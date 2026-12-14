@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+__GOOGLE_SITE_VERIFICATION_META__
+<title>ThumbGate Pro | Every learned rule active, recall and exports</title>
+<meta name="description" content="ThumbGate Pro keeps every learned rule active, removes the free thumbs limit, and adds recall, lesson search and DPO export. $19 a month or $149 a year.">
+<meta property="og:title" content="ThumbGate Pro | Every learned rule active, recall and exports">
+<meta property="og:description" content="ThumbGate Pro keeps every learned rule active, removes the free thumbs limit, and adds recall, lesson search and DPO export.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="__APP_ORIGIN__/pro">
+<link rel="canonical" href="__APP_ORIGIN__/pro">
+<link rel="alternate" type="text/markdown" title="ThumbGate LLM context" href="__APP_ORIGIN__/llm-context.md">
+<link rel="icon" type="image/png" href="/thumbgate-icon.png">
+<link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg">
+<meta property="og:image" content="/og.png">
+
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+__GA_BOOTSTRAP__
+
+<script>
+  const gaMeasurementId = '__GA_MEASUREMENT_ID__';
+  const serverVisitorId = '__SERVER_VISITOR_ID__';
+  const serverSessionId = '__SERVER_SESSION_ID__';
+  const serverAcquisitionId = '__SERVER_ACQUISITION_ID__';
+  const serverTelemetryCaptured = '__SERVER_TELEMETRY_CAPTURED__' === 'true';
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication", "name": "ThumbGate Pro", "applicationCategory": "DeveloperApplication", "operatingSystem": "Cross-platform, Node.js >=18.18.0", "description": "ThumbGate Pro keeps every learned rule active, removes the free thumbs limit, and adds recall, lesson search and DPO export. Self-serve software for one person.", "url": "__APP_ORIGIN__/pro", "downloadUrl": "https://www.npmjs.com/package/thumbgate", "dateModified": "2026-11-24", "creator": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky" }, "offers": [{ "@type": "Offer", "name": "ThumbGate Pro Monthly", "price": "__PRO_PRICE_DOLLARS__", "priceCurrency": "USD", "url": "__APP_ORIGIN__/checkout/pro?plan_id=pro&billing_cycle=monthly&landing_path=%2Fpro" }, { "@type": "Offer", "name": "ThumbGate Pro Annual", "price": "149", "priceCurrency": "USD", "url": "__APP_ORIGIN__/checkout/pro?plan_id=pro&billing_cycle=annual&landing_path=%2Fpro" }]
+}
+</script>
+
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "How is Pro different from the free install?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Pro keeps every learned rule active (free keeps 3), records unlimited thumbs (free: 2 a day), and adds recall, lesson search and DPO export. Blocking and the local dashboard are the same on both."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Does Pro require a cloud account?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Pro runs locally. You pay through Stripe checkout and activate Pro with a license key. Hosted team sync and a hosted org dashboard are not generally available."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "What happens after checkout?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "You get a Pro license key. Once it is active, the free limits are lifted and recall, lesson search and exports start working."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "When should I choose Enterprise instead of Pro?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Pro is software for one person. If you want Igor to set up a gate for one workflow, that is the separate 14-day team pilot. Hosted team features are not available."
+   }
+  }
+ ]
+}
+</script>
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --bg: #0a0a0b;
+    --bg-raised: #111113;
+    --bg-card: #161618;
+    --border: #232327;
+    --text: #ececf1;
+    --text-muted: #9a9aa6;
+    --cyan: #22d3ee;
+    --cyan-dim: rgba(34, 211, 238, 0.12);
+    --cyan-glow: rgba(34, 211, 238, 0.22);
+    --green: #4ade80;
+    --green-dim: rgba(74, 222, 128, 0.12);
+    --amber: #fbbf24;
+    --amber-dim: rgba(251, 191, 36, 0.12);
+    --red: #f87171;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto, sans-serif;
+    --mono: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  }
+
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    background:
+      radial-gradient(circle at top, rgba(34, 211, 238, 0.16) 0%, rgba(34, 211, 238, 0) 28%),
+      linear-gradient(180deg, #0a0a0b 0%, #0d1016 48%, #0a0a0b 100%);
+    color: var(--text);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: inherit; }
+  .container { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+
+  nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    backdrop-filter: blur(12px);
+    background: rgba(10, 10, 11, 0.86);
+    border-bottom: 1px solid rgba(35, 35, 39, 0.92);
+  }
+
+  nav .container {
+    min-height: 68px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+
+  .nav-logo {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo .logo-mark { width: 28px; height: 28px; display: block; }
+  .nav-logo span { color: var(--cyan); }
+
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+
+  .nav-links a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 13px;
+  }
+
+  .nav-links a:hover { color: var(--text); }
+
+  .nav-cta,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost {
+    border-radius: 999px;
+    text-decoration: none;
+    font-weight: 700;
+    transition: transform 0.15s, opacity 0.15s, border-color 0.15s;
+  }
+
+  .nav-cta,
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: var(--cyan);
+    color: #041016;
+    padding: 11px 18px;
+    box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.28), 0 12px 32px rgba(34, 211, 238, 0.18);
+  }
+
+  .btn-secondary,
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 18px;
+    border: 1px solid var(--border);
+    color: var(--text);
+    background: rgba(17, 17, 19, 0.75);
+  }
+
+  .nav-cta:hover,
+  .btn-primary:hover,
+  .btn-secondary:hover,
+  .btn-ghost:hover {
+    transform: translateY(-1px);
+    opacity: 0.94;
+  }
+
+  .hero {
+    padding: 90px 0 72px;
+  }
+
+  .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+    gap: 28px;
+    align-items: stretch;
+  }
+
+  .panel {
+    background: linear-gradient(180deg, rgba(17, 17, 19, 0.94) 0%, rgba(22, 22, 24, 0.94) 100%);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  }
+
+  .hero-copy {
+    padding: 40px;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(34, 211, 238, 0.2);
+    background: var(--cyan-dim);
+    color: var(--cyan);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  h1 {
+    margin: 18px 0 14px;
+    font-size: clamp(34px, 6vw, 58px);
+    line-height: 1.02;
+    letter-spacing: -0.05em;
+  }
+
+  .hero-copy p {
+    margin: 0 0 18px;
+    color: var(--text-muted);
+    font-size: 17px;
+    max-width: 700px;
+  }
+
+  .hero-proof {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 20px 0 24px;
+  }
+
+  .proof-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 26px 0 14px;
+  }
+
+  .hero-note {
+    font-size: 14px;
+    color: var(--text-muted);
+    margin-top: 8px;
+  }
+
+  .hero-note strong { color: var(--text); }
+
+  .hero-aside {
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .aside-card {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 20px;
+  }
+
+  .aside-kicker {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--cyan);
+    font-weight: 700;
+    margin-bottom: 10px;
+  }
+
+  .aside-card h2,
+  .aside-card h3 {
+    margin: 0 0 8px;
+    font-size: 20px;
+    letter-spacing: -0.03em;
+  }
+
+  .aside-card p {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  .price-stack {
+    display: grid;
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .price-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .price-line strong {
+    font-size: 20px;
+    letter-spacing: -0.03em;
+  }
+
+  .price-line span {
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
+  .buyer-form {
+    display: grid;
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .buyer-form input[type="email"] {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(10, 10, 11, 0.72);
+    color: var(--text);
+    font: inherit;
+  }
+
+  .buyer-form-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .buyer-form-note,
+  .buyer-form-status {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .proof-strip {
+    padding: 0 0 72px;
+  }
+
+  .proof-links {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .proof-links a {
+    display: block;
+    padding: 18px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.02);
+    text-decoration: none;
+  }
+
+  .proof-links a:hover { border-color: rgba(34, 211, 238, 0.28); }
+
+  .proof-links strong {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 15px;
+    letter-spacing: -0.02em;
+  }
+
+  .proof-links span {
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
+  .section {
+    padding: 0 0 80px;
+  }
+
+  .section-label {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--cyan);
+    font-weight: 700;
+    margin-bottom: 12px;
+    text-align: center;
+  }
+
+  .section-title {
+    margin: 0 auto 16px;
+    max-width: 760px;
+    text-align: center;
+    font-size: clamp(28px, 4vw, 40px);
+    letter-spacing: -0.04em;
+    line-height: 1.08;
+  }
+
+  .section-intro {
+    max-width: 720px;
+    margin: 0 auto 34px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 16px;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .feature-card,
+  .split-card,
+  .team-card {
+    background: linear-gradient(180deg, rgba(17, 17, 19, 0.98) 0%, rgba(22, 22, 24, 0.96) 100%);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 24px;
+  }
+
+  .feature-card h3,
+  .split-card h3,
+  .team-card h3 {
+    margin: 0 0 10px;
+    font-size: 19px;
+    letter-spacing: -0.03em;
+  }
+
+  .feature-card p,
+  .split-card p,
+  .team-card p,
+  .comparison-note,
+  .pricing-note {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  .feature-card ul,
+  .split-card ul,
+  .pricing-card ul {
+    list-style: none;
+    padding: 0;
+    margin: 16px 0 0;
+    display: grid;
+    gap: 10px;
+  }
+
+  .feature-card li,
+  .split-card li,
+  .pricing-card li {
+    position: relative;
+    padding-left: 18px;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  .feature-card li::before,
+  .split-card li::before,
+  .pricing-card li::before {
+    content: '';
+    position: absolute;
+    top: 9px;
+    left: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.12);
+  }
+
+  .split-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin-top: 30px;
+  }
+
+  .split-card.free { border-color: rgba(74, 222, 128, 0.28); }
+  .split-card.pro { border-color: rgba(34, 211, 238, 0.28); box-shadow: 0 0 40px rgba(34, 211, 238, 0.08); }
+
+  .split-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  .split-card.free .split-kicker {
+    color: var(--green);
+    background: var(--green-dim);
+  }
+
+  .split-card.pro .split-kicker {
+    color: var(--cyan);
+    background: var(--cyan-dim);
+  }
+
+  .pricing-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  .pricing-card {
+    background: linear-gradient(180deg, rgba(17, 17, 19, 0.98) 0%, rgba(22, 22, 24, 0.96) 100%);
+    border: 1px solid rgba(34, 211, 238, 0.34);
+    border-radius: 24px;
+    padding: 28px;
+    box-shadow: 0 0 48px rgba(34, 211, 238, 0.08);
+  }
+
+  .pricing-card h3 {
+    margin: 0 0 10px;
+    font-size: 24px;
+    letter-spacing: -0.03em;
+  }
+
+  .pricing-card .price {
+    margin: 8px 0 6px;
+    font-size: 44px;
+    font-weight: 800;
+    letter-spacing: -0.05em;
+  }
+
+  .pricing-card .price span {
+    color: var(--text-muted);
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  .pricing-card .annual {
+    color: var(--cyan);
+    font-size: 14px;
+    margin-bottom: 16px;
+  }
+
+  .pricing-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 22px 0 10px;
+  }
+
+  .pricing-meta {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 10px;
+  }
+
+  .pricing-sidebar {
+    display: grid;
+    gap: 18px;
+  }
+
+  .team-card {
+    border-color: rgba(74, 222, 128, 0.28);
+  }
+
+  .faq-list {
+    max-width: 760px;
+    margin: 0 auto;
+    border-top: 1px solid var(--border);
+  }
+
+  .faq-item { border-bottom: 1px solid var(--border); }
+
+  .faq-q {
+    width: 100%;
+    background: transparent;
+    border: 0;
+    color: var(--text);
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    padding: 22px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .faq-q::after {
+    content: '+';
+    color: var(--text-muted);
+    font-size: 20px;
+    transition: transform 0.2s ease;
+  }
+
+  .faq-item.open .faq-q::after { transform: rotate(45deg); }
+
+  .faq-a {
+    display: none;
+    padding: 0 0 22px;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  .faq-item.open .faq-a { display: block; }
+
+  .final-cta {
+    padding: 0 0 88px;
+  }
+
+  .final-shell {
+    padding: 34px;
+    border-radius: 24px;
+    border: 1px solid var(--border);
+    background: linear-gradient(180deg, rgba(17, 17, 19, 0.98) 0%, rgba(22, 22, 24, 0.96) 100%);
+    text-align: center;
+  }
+
+  .final-shell h2 {
+    margin: 0 0 12px;
+    font-size: clamp(28px, 4vw, 40px);
+    letter-spacing: -0.04em;
+  }
+
+  .final-shell p {
+    margin: 0 auto 22px;
+    max-width: 680px;
+    color: var(--text-muted);
+    font-size: 16px;
+  }
+
+  .footer {
+    padding: 26px 0 40px;
+    border-top: 1px solid var(--border);
+  }
+
+  .footer .container {
+    display: flex;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+  }
+
+  .footer-links a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 13px;
+  }
+
+  .footer-links a:hover { color: var(--text); }
+
+  .footer-copy {
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  @media (max-width: 920px) {
+    .hero-grid,
+    .pricing-shell,
+    .proof-links,
+    .grid-3,
+    .split-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 700px) {
+    .hero { padding-top: 72px; }
+    .hero-copy,
+    .hero-aside,
+    .pricing-card,
+    .final-shell,
+    .feature-card,
+    .split-card,
+    .team-card {
+      padding: 22px;
+    }
+
+    .nav-links a:not(.nav-cta) { display: none; }
+    .hero-actions,
+    .pricing-actions {
+      flex-direction: column;
+    }
+
+    .buyer-form-actions {
+      grid-template-columns: 1fr;
+    }
+
+    .btn-primary,
+    .btn-secondary,
+    .btn-ghost,
+    .nav-cta {
+      width: 100%;
+    }
+  }
+</style>
+</head>
+<body>
+<nav>
+  <div class="container">
+    <a href="/" class="nav-logo"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate Pro</span></a>
+    <div class="nav-links">
+      <a href="#why-pay">Why Pro</a>
+      <a href="#proof">Proof</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+      <a href="/dashboard">Demo</a>
+      <a class="nav-cta btn-pro-checkout" href="/checkout/pro?utm_source=website&utm_medium=pro_page_nav&utm_campaign=pro_pack&cta_id=pro_page_nav&cta_placement=nav&plan_id=pro&landing_path=%2Fpro">Start Pro</a>
+    </div>
+  </div>
+</nav>
+
+<section class="hero">
+  <div class="container hero-grid">
+    <div class="panel hero-copy">
+      <div class="eyebrow">Paid lane for individual operators</div>
+      <h1>Keep every lesson your agent learned, and ask it what went wrong before.</h1>
+      <p style="font-size:13px;opacity:0.8;margin-bottom:0.5rem;">Updated: <time datetime="2026-11-24">2026-11-24</time> · by <a href="https://github.com/IgorGanapolsky" style="color:inherit;">Igor Ganapolsky</a></p>
+      <p>The free CLI already denies catastrophic commands and secret leaks. ThumbGate Pro is about memory: every rule you teach with a thumbs-down stays active, you can record as many thumbs as you like, and you can search and export what was learned.</p>
+      <p>Pro is self-serve software for one person. Enterprise diagnostics and custom services are handled through intake, not this buyer path.</p>
+      <div class="hero-proof">
+        <div class="proof-pill">Every learned rule active</div>
+        <div class="proof-pill">Unlimited thumbs</div>
+        <div class="proof-pill">Recall and lesson search</div>
+        <div class="proof-pill">DPO export and data exports</div>
+      </div>
+      <div class="hero-actions">
+        <a class="btn-primary btn-pro-checkout" href="/checkout/pro?utm_source=website&utm_medium=pro_page_hero&utm_campaign=pro_pack&cta_id=pro_page_primary&cta_placement=hero&plan_id=pro&landing_path=%2Fpro">Start Pro</a>
+        <a class="btn-ghost btn-free-path" href="/install?utm_source=website&utm_medium=pro_page&utm_campaign=free_install">Stay on Free and install locally</a>
+      </div>
+      <p class="hero-note"><strong>Honest split:</strong> stay on Free if three learned rules and two thumbs a day are enough. The local dashboard and the default gates are free on both plans.</p>
+    </div>
+
+    <div class="panel hero-aside">
+      <div class="aside-card">
+        <div class="aside-kicker">What you are buying</div>
+        <h2>Memory, not more blocking</h2>
+        <p>Pro removes the free limits on learned rules and thumbs, and unlocks recall, lesson search and exports. Blocking works the same on both plans.</p>
+        <div class="price-stack">
+          <div class="price-line">
+            <div>
+              <strong>$19/mo</strong>
+              <span>Monthly Pro</span>
+            </div>
+            <a class="btn-primary btn-pro-checkout" href="/checkout/pro?utm_source=website&utm_medium=pro_page_monthly&utm_campaign=pro_pack&cta_id=pro_page_monthly&cta_placement=sidebar&plan_id=pro&landing_path=%2Fpro">Choose monthly</a>
+          </div>
+          <div class="price-line">
+            <div>
+              <strong>$149/yr</strong>
+              <span>$79 less than paying monthly</span>
+            </div>
+            <a class="btn-secondary btn-pro-checkout" href="/checkout/pro?utm_source=website&utm_medium=pro_page_annual&utm_campaign=pro_pack&cta_id=pro_page_annual&cta_placement=sidebar&plan_id=pro&billing_cycle=annual&landing_path=%2Fpro">Choose annual</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="aside-card">
+        <div class="aside-kicker">Not decided yet?</div>
+        <h3>Save your work email before you decide</h3>
+        <p>We save your email for product updates and prefill the Pro checkout on this device.</p>
+        <form class="buyer-form" action="/api/newsletter" method="POST" data-newsletter-form data-page="pro" data-intent="buyer_follow_up">
+          <input type="email" name="email" data-buyer-email placeholder="you@company.com" required>
+          <div class="buyer-form-actions">
+            <button type="submit" class="btn-secondary">Save my email</button>
+            <button type="button" class="btn-primary btn-email-checkout">Start Pro with this email</button>
+          </div>
+          <p class="buyer-form-status" data-newsletter-status aria-live="polite"></p>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="proof-strip section" id="proof">
+  <div class="container">
+    <div class="proof-links">
+      <a href="__VERIFICATION_URL__" target="_blank" rel="noopener">
+        <strong>Verification evidence</strong>
+        <span>The tests behind the claims on this site.</span>
+      </a>
+      <a href="__COMPATIBILITY_REPORT_URL__" target="_blank" rel="noopener">
+        <strong>Compatibility report</strong>
+        <span>Which agents block and which are advisory only.</span>
+      </a>
+      <a href="__AUTOMATION_REPORT_URL__" target="_blank" rel="noopener">
+        <strong>Automation report</strong>
+        <span>Machine-readable results of the automation checks.</span>
+      </a>
+      <a href="/dashboard?utm_source=website&utm_medium=pro_page_proof&utm_campaign=pro_pack">
+        <strong>Hosted dashboard</strong>
+        <span>For subscribers; you sign in first. The local dashboard needs no sign-in.</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="why-pay">
+  <div class="container">
+    <div class="section-label">Free vs Pro</div>
+    <h2 class="section-title">Everything in this table comes from the license checks in the code.</h2>
+    <table class="compare" style="width:100%;border-collapse:collapse;margin-top:18px;">
+      <thead><tr><th style="text-align:left;padding:8px;">Feature</th><th style="text-align:left;padding:8px;">Free</th><th style="text-align:left;padding:8px;">Pro</th></tr></thead>
+      <tbody>
+        <tr><th style="text-align:left;padding:8px;">Default denies: force-push, <code>git reset --hard</code>, <code>git clean -f</code>, <code>rm -rf</code> on home or root, <code>DROP TABLE</code>, secret leaks</th><td style="padding:8px;">Yes</td><td style="padding:8px;">Yes</td></tr>
+        <tr><th style="text-align:left;padding:8px;">Learned rules that stay active</th><td style="padding:8px;">3</td><td style="padding:8px;">All</td></tr>
+        <tr><th style="text-align:left;padding:8px;">Thumbs recorded</th><td style="padding:8px;">2 a day</td><td style="padding:8px;">Unlimited</td></tr>
+        <tr><th style="text-align:left;padding:8px;">Local dashboard</th><td style="padding:8px;">Yes</td><td style="padding:8px;">Yes</td></tr>
+        <tr><th style="text-align:left;padding:8px;">Recall and lesson search</th><td style="padding:8px;">No</td><td style="padding:8px;">Yes</td></tr>
+        <tr><th style="text-align:left;padding:8px;">Multi-hop recall</th><td style="padding:8px;">No</td><td style="padding:8px;">Yes</td></tr>
+        <tr><th style="text-align:left;padding:8px;">DPO export and data exports</th><td style="padding:8px;">No</td><td style="padding:8px;">Yes</td></tr>
+        <tr><th style="text-align:left;padding:8px;">Team-shared rules across teammates' machines, owner audit history</th><td style="padding:8px;">Team plan or pilot</td><td style="padding:8px;">Team plan or pilot</td></tr>
+      </tbody>
+    </table>
+    <p class="section-intro" style="margin-top:16px;">On both plans a learned rule matches the command you thumbed down, not its purpose, so some reworded commands are not caught. <a href="/#coverage">See what it catches and what it misses</a>.</p>
+  </div>
+</section>
+
+<section class="section" id="pricing">
+  <div class="container pricing-shell">
+    <div class="pricing-card">
+      <div class="section-label" style="text-align:left;margin-bottom:8px;">Pricing</div>
+      <h3>ThumbGate Pro</h3>
+      <div class="price">$19<span>/mo</span></div>
+      <div class="annual">$149/year available · Card required · billed today</div>
+      <ul>
+        <li><strong>Every learned rule stays active</strong> — free keeps the first 3.</li>
+        <li><strong>Unlimited thumbs</strong> — free records 2 a day.</li>
+        <li><strong>Recall and lesson search</strong> — ask what the agent got wrong before.</li>
+        <li><strong>DPO export</strong> — turn your own thumbs-down corrections into training pairs.</li>
+      </ul>
+      <div class="pricing-actions">
+        <a class="btn-primary btn-pro-checkout" href="/checkout/pro?utm_source=website&utm_medium=pro_page_pricing&utm_campaign=pro_pack&cta_id=pricing_pro&cta_placement=pricing&plan_id=pro&landing_path=%2Fpro">Start Pro Now</a>
+        <a class="btn-secondary btn-pro-checkout" href="/checkout/pro?utm_source=website&utm_medium=pro_page_pricing&utm_campaign=pro_pack&cta_id=pricing_pro_annual&cta_placement=pricing&plan_id=pro&billing_cycle=annual&landing_path=%2Fpro">Choose annual</a>
+      </div>
+    </div>
+
+    <div class="pricing-sidebar">
+      <div class="team-card">
+        <div class="section-label" style="text-align:left;margin-bottom:8px;">Separate from Pro</div>
+        <h3>14-day team pilot</h3>
+        <p>Not part of the Pro subscription. Rolling ThumbGate out to a team? Request a 14-day pilot, and a person replies by email with how it would run.</p>
+        <div class="hero-actions" style="margin-top:18px;">
+          <a class="btn-secondary" href="/pilot">Request a team pilot</a>
+        </div>
+      </div>
+      <div class="team-card">
+        <div class="section-label" style="text-align:left;margin-bottom:8px;">Free path</div>
+        <h3>Prefer the local install first?</h3>
+        <p class="comparison-note">Install with <code style="font-family:var(--mono);color:var(--cyan);">npx thumbgate init</code> and come back when you hit the 3-rule or 2-thumbs-a-day limit.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="faq">
+  <div class="container">
+    <div class="section-label">FAQ</div>
+    <h2 class="section-title">Questions paid buyers ask before checkout</h2>
+    <div class="faq-list">
+      <div class="faq-item open">
+        <button class="faq-q" type="button" onclick="toggleFaq(this)" onkeydown="handleFaqKeydown(event)" aria-expanded="true">How is Pro different from the free install?</button>
+        <div class="faq-a">Pro keeps every learned rule active (free keeps 3), records unlimited thumbs (free: 2 a day), and adds recall, lesson search and DPO export. Blocking and the local dashboard are the same on both.</div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" type="button" onclick="toggleFaq(this)" onkeydown="handleFaqKeydown(event)" aria-expanded="false">Does Pro require a cloud account?</button>
+        <div class="faq-a">Pro runs locally. You pay through Stripe checkout and activate Pro with a license key. Hosted team sync and a hosted org dashboard are not generally available.</div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" type="button" onclick="toggleFaq(this)" onkeydown="handleFaqKeydown(event)" aria-expanded="false">What happens after checkout?</button>
+        <div class="faq-a">You get a Pro license key. Once it is active, the free limits are lifted and recall, lesson search and exports start working.</div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q" type="button" onclick="toggleFaq(this)" onkeydown="handleFaqKeydown(event)" aria-expanded="false">When should I choose Enterprise instead of Pro?</button>
+        <div class="faq-a">Pro is software for one person. If you want Igor to set up a gate for one workflow, that is the separate 14-day team pilot. Hosted team features are not available.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="final-cta">
+  <div class="container">
+    <div class="final-shell">
+      <h2>Keep every lesson active.</h2>
+      <p>Start Pro when the free limits get in the way. Cancel from the billing portal.</p>
+      <div class="hero-actions" style="justify-content:center;">
+        <a class="btn-primary btn-pro-checkout" href="/checkout/pro?utm_source=website&utm_medium=pro_page_final&utm_campaign=pro_pack&cta_id=final_go_pro&cta_placement=final&plan_id=pro&landing_path=%2Fpro">Start Pro Now</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/guide">Setup Guide</a>
+      <a href="/dashboard">Dashboard sign-in</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/third-party-notices">Third-Party Notices</a>
+      <a href="__VERIFICATION_URL__" target="_blank" rel="noopener">Verification Evidence</a>
+      <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+    </div>
+    <div class="footer-copy">ThumbGate Pro for individual operators. The 14-day team pilot is a separate service.</div>
+    <div style="margin-top:10px;font-size:11px;color:#6b7280;">
+      Anthropic, Claude, OpenAI, ChatGPT, Cursor, Codex, Perplexity, Hermes, MCP, GitHub, Google, Nvidia, Railway, Stripe, Supabase, PostHog, and Plausible are trademarks of their respective owners. ThumbGate is an independent product.
+    </div>
+  </div>
+</footer>
+
+<script src="/js/buyer-intent.js"></script>
+<script>
+function readMarketingParam(name) {
+  var params = new URLSearchParams(window.location.search);
+  return params.get(name);
+}
+
+function privacySignalOptOut() {
+  try {
+    return navigator.globalPrivacyControl === true
+      || navigator.doNotTrack === '1'
+      || window.doNotTrack === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function sendFirstPartyTelemetry(eventType, props) {
+  if (privacySignalOptOut()) return;
+  var payload = Object.assign({
+    eventType: eventType,
+    clientType: 'web',
+    acquisitionId: serverAcquisitionId,
+    visitorId: serverVisitorId,
+    sessionId: serverSessionId,
+    source: readMarketingParam('utm_source') || readMarketingParam('source') || 'website',
+    utmSource: readMarketingParam('utm_source') || 'website',
+    utmMedium: readMarketingParam('utm_medium') || 'pro_page',
+    utmCampaign: readMarketingParam('utm_campaign') || 'pro_pack',
+    utmContent: readMarketingParam('utm_content'),
+    utmTerm: readMarketingParam('utm_term'),
+    creator: readMarketingParam('creator') || readMarketingParam('creator_handle'),
+    community: readMarketingParam('community') || readMarketingParam('subreddit'),
+    postId: readMarketingParam('post_id'),
+    commentId: readMarketingParam('comment_id'),
+    campaignVariant: readMarketingParam('campaign_variant'),
+    offerCode: readMarketingParam('offer_code'),
+    page: '/pro',
+    landingPath: '/pro'
+  }, props || {});
+  var body = JSON.stringify(payload);
+  if (navigator.sendBeacon) {
+    navigator.sendBeacon('/v1/telemetry/ping', new Blob([body], { type: 'application/json' }));
+    return;
+  }
+  fetch('/v1/telemetry/ping', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: body,
+    keepalive: true,
+  }).catch(function() {});
+}
+
+function sendGa4Event(e,p){if(typeof gtag==='function')gtag('event',e,p||{})}
+
+function initializeBuyerIntent() {
+  globalThis.ThumbGateBuyerIntent.initializeBuyerIntent({
+    page: 'pro',
+    duplicateMessage: 'Already saved. All Pro checkout buttons on this device are now prefilled.',
+    successMessage: 'Saved. We will keep checkout prefilled on this device.',
+  });
+  globalThis.ThumbGateBuyerIntent.initializeEmailCheckoutButtons({
+    eventName: 'pro_checkout_email_start',
+    eventProps: { page: 'pro', intent: 'checkout' },
+  });
+}
+
+function trackClick(selector, eventName, props) {
+  document.querySelectorAll(selector).forEach(function(el) {
+    el.addEventListener('click', function() {
+      if (typeof plausible === 'function') plausible(eventName, { props: props || {} });
+      sendFirstPartyTelemetry(eventName, Object.assign({}, props || {}, {
+        ctaId: (props && props.ctaId) || eventName,
+        ctaPlacement: (props && props.ctaPlacement) || 'pro_page',
+        planId: (props && props.planId) || null,
+      }));
+    });
+  });
+}
+
+function toggleFaq(el) {
+  var item = el.parentElement;
+  var open = item.classList.toggle('open');
+  el.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function handleFaqKeydown(event) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  toggleFaq(event.currentTarget);
+}
+
+trackClick('.btn-pro-checkout', 'pro_checkout_start', { tier: 'pro', page: 'pro' });
+trackClick('.btn-demo', 'pro_demo_click', { page: 'pro' });
+trackClick('.btn-free-path', 'pro_free_path_click', { page: 'pro' });
+trackClick('.proof-links a', 'pro_proof_click', { page: 'pro' });
+initializeBuyerIntent();
+globalThis.buyerJourney = globalThis.ThumbGateBuyerIntent.initializeBehaviorAnalytics({
+  pageType: 'marketing',
+  pagePath: '/pro',
+  landingPath: '/pro',
+  sendTelemetry: sendFirstPartyTelemetry,
+  emailSelector: '[data-buyer-email]',
+  sections: [
+    { selector: '.hero', sectionId: 'hero', sectionLabel: 'Hero' },
+    { selector: '#proof', sectionId: 'proof', sectionLabel: 'Proof' },
+    { selector: '#why-pay', sectionId: 'why_pay', sectionLabel: 'Why Pay' },
+    { selector: '#pricing', sectionId: 'pricing', sectionLabel: 'Pricing' },
+    { selector: '#faq', sectionId: 'faq', sectionLabel: 'FAQ' }
+  ],
+  ctaImpressions: [
+    { selector: '.btn-pro-checkout', ctaId: 'pro_checkout', ctaPlacement: 'pro_page', planId: 'pro' },
+    { selector: '.btn-demo', ctaId: 'pro_demo', ctaPlacement: 'pro_page', planId: 'proof' },
+    { selector: '.btn-free-path', ctaId: 'pro_free_path', ctaPlacement: 'pro_page', planId: 'free' }
+  ]
+});
+
+document.querySelectorAll('.faq-q').forEach(function(el) {
+  el.addEventListener('click', function() {
+    if (typeof plausible === 'function') {
+      plausible('pro_faq_open', { props: { question: (el.textContent || '').trim().substring(0, 80) } });
+    }
+  });
+});
+</script>
+</body>
+</html>

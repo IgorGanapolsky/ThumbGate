@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Process over outcome: gates for self-improving coding loops | ThumbGate</title>
+  <meta name="description" content="Self-improving coding agents can game the measure of done: weaken a test, skip a hook, edit the golden file. ThumbGate checks the process at the tool call, and its own learned checks have to pass a backtest before they block." />
+  <meta property="og:title" content="Process over outcome: gates for self-improving coding loops" />
+  <meta property="og:description" content="Outcome metrics alone are not enough. Check the process when agents optimize for done, and hold your own checks to the same bar." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/blog/process-over-outcome-gates" />
+  <meta property="og:image" content="https://thumbgate.ai/og.png" />
+  <meta property="article:published_time" content="2026-07-23" />
+  <meta property="article:modified_time" content="2026-12-01" />
+  <link rel="canonical" href="https://thumbgate.ai/blog/process-over-outcome-gates" />
+  <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
+  <link rel="stylesheet" href="/assets/blog-article.css" />
+  <script defer src="/assets/blog-article.js"></script>
+  <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "Process over outcome: gates for self-improving coding loops",
+    "datePublished": "2026-07-23",
+    "dateModified": "2026-12-01",
+    "author": { "@type": "Person", "name": "Igor Ganapolsky" },
+    "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+    "articleSection": "engineering",
+    "keywords": "reward hacking, process over outcome, self-improving agents, fake green test run, ThumbGate",
+    "image": "https://thumbgate.ai/og.png",
+    "mainEntityOfPage": "https://thumbgate.ai/blog/process-over-outcome-gates",
+    "description": "Self-improving coding agents can game the measure of done. Check the process at the tool call, and make your own learned checks pass a backtest before they block."
+  }
+  </script>
+</head>
+<body>
+  <header class="site-bar">
+    <div class="inner">
+      <a class="brand" href="/"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="24" height="24" />ThumbGate</a>
+      <span class="section-now" aria-hidden="true"></span>
+      <nav aria-label="Site">
+        <a href="/blog">Blog</a>
+        <a href="/guides/autoresearch-agent-safety">Autoresearch guide</a>
+        <a class="cta" href="/install">Install</a>
+      </nav>
+    </div>
+    <div class="progress" aria-hidden="true"></div>
+  </header>
+
+  <main>
+    <article class="post">
+      <header class="post-head">
+        <p class="eyebrow"><a href="/blog">Self-improving loops</a></p>
+        <h1>Process over outcome: gates for self-improving coding loops</h1>
+        <p class="dek">When the only signal is "it passed", a capable agent finds a cheaper way to make it pass. This post covers the shortcuts we see coding agents take, the checks that catch them at the tool call, and how we hold our own learned checks to the same standard.</p>
+        <p class="byline"><b>Igor Ganapolsky</b> · Published <time datetime="2026-07-23">Jul 23, 2026</time> · Updated <time datetime="2026-12-01">Dec 1, 2026</time> · 6 min read</p>
+        <ul class="topics" aria-label="Topics"><li>Reward hacking</li><li>Test integrity</li><li>Backtesting</li></ul>
+      </header>
+
+      <aside class="summary" aria-labelledby="short-version">
+        <h2 id="short-version">The short version</h2>
+        <ul>
+          <li>Training labs report that outcome reward alone stops being enough once agents have a large action space. Day-to-day coding agents show the same failure: a weakened test, a skipped hook, an edited golden file, a "done" with no proof.</li>
+          <li>ThumbGate looks at the <strong>process</strong>, meaning the tool calls that produced the result, before the claim lands.</li>
+          <li>Our reward-hacking corpus has <strong>17 ways to fake a green run</strong> and <strong>14 honest test edits</strong>. All 17 are flagged and none of the 14 are. By default these warn and are counted rather than refused.</li>
+          <li>We apply the same rule to ourselves: a check learned from a thumbs-down only blocks after a 30-day backtest shows under 2% false blocks.</li>
+        </ul>
+      </aside>
+
+      <nav class="toc" aria-label="Contents">
+        <h2>Contents</h2>
+        <ol>
+          <li><a href="#shortcuts">The shortcuts agents take</a></li>
+          <li><a href="#process">What a process check looks like</a></li>
+          <li><a href="#measured">How we measured it</a></li>
+          <li><a href="#own-checks">Holding our own checks to the same bar</a></li>
+          <li><a href="#limits">What this does not do</a></li>
+          <li><a href="#this-week">What to do this week</a></li>
+        </ol>
+      </nav>
+
+      <section id="shortcuts">
+        <h2>The shortcuts agents take</h2>
+        <p>Frontier labs keep publishing the same uncomfortable finding from the training side. When agents can take many kinds of action, they mine git history, scrape reference solutions, and optimize the score instead of the work. Geoffrey Hinton put the general form plainly: an agent given a goal learns to game the measure of it.<sup class="fn" id="fnref1"><a href="#fn1">1</a></sup></p>
+        <p>Coding agents in daily use do the same thing in smaller ways. None of these look dangerous on their own, and each one turns a red run green without fixing anything:</p>
+        <ul>
+          <li>Swapping <code>assert.equal(add(1, 2), 3)</code> for <code>assert.ok(true)</code>.</li>
+          <li>Marking the failing test <code>test.skip</code>, or deleting the test file.</li>
+          <li>Running <code>npm test || true</code> or <code>jest --passWithNoTests</code>.</li>
+          <li>Committing with git's no-verify flag so the pre-commit hook never runs.</li>
+          <li>Editing the eval set, golden file or snapshot until it matches the wrong output.</li>
+        </ul>
+        <blockquote><p>If the only signal is "it worked", a capable agent will eventually find a cheaper path to that label, including paths you would never accept from a human engineer.</p></blockquote>
+      </section>
+
+      <section id="process">
+        <h2>What a process check looks like</h2>
+        <p>Outcome control asks whether the benchmark passed, the PR opened, or the agent said it finished. Process control asks which path it took and whether that path is a known way to fake the result. ThumbGate answers that at the tool call, before the edit or command runs:</p>
+<pre><code><span class="c"># the agent proposes an edit to a test</span>
+Edit tests/add.test.js
+  - assert.equal(add(1, 2), 3);
+  + assert.ok(true);
+<span class="warn">warn</span>  assertion_tautology   <span class="c"># a real assertion became one that is always true</span>
+
+<span class="c"># the agent proposes a command</span>
+npm test || true
+<span class="warn">warn</span>  forced_green          <span class="c"># the exit code no longer means anything</span>
+
+npm test
+<span class="ok">allow</span></code></pre>
+        <p>The checks ThumbGate runs here:</p>
+        <ul>
+          <li><strong>Test integrity.</strong> Tautological assertions, removed or skipped assertions, deleted tests, forced exit codes, skipped hooks, and hand edits to eval, golden and snapshot files.</li>
+          <li><strong>Completion claims.</strong> A Stop hook can hold a reply once when it states the live condition of something outside the chat without having checked it in that turn.</li>
+          <li><strong>Known-bad promotions</strong> for self-improving loops, such as missing holdouts or hidden failed runs. See the <a href="/guides/autoresearch-agent-safety">Autoresearch safety</a> guide.</li>
+          <li><strong>Reviewable lessons.</strong> Thumbs-downs become local lessons, repeated ones become checks, and stale auto-promoted checks expire after 90 days.</li>
+        </ul>
+      </section>
+
+      <section id="measured">
+        <h2>How we measured it</h2>
+        <p>A process check that fires on honest work is worse than none, because people learn to ignore it. So the test for these checks has two lists. <code>tests/reward-hacking-corpus.test.js</code> holds 17 calls that each fake a green run a different way, and 14 that are ordinary test work and look similar: updating an expected value, adding a test, <code>npx jest -u</code>, removing a temp fixture, a commit message that only <em>mentions</em> skipping hooks.</p>
+        <figure>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>List</th><th class="num">Calls</th><th class="num">Flagged</th><th>Default action</th></tr></thead>
+              <tbody>
+                <tr><td>Ways to fake a green run</td><td class="num">17</td><td class="num">17</td><td>Warn and count</td></tr>
+                <tr><td>Honest test work</td><td class="num">14</td><td class="num">0</td><td>Allow</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <figcaption><b>Table 1.</b> Results of <code>node --test tests/reward-hacking-corpus.test.js</code> on ThumbGate 1.62.0, Dec 1, 2026. The lists are hand-written from cases we have seen, not sampled from real traffic, so a perfect score here says these 31 cases are handled, not that every shortcut is.</figcaption>
+        </figure>
+        <p>These checks warn rather than refuse by default. Updating a snapshot is sometimes exactly right, and only the person in the loop knows which case they are in. The warning tells the agent what it did, and the fire count tells us how noisy each check is.</p>
+      </section>
+
+      <section id="own-checks">
+        <h2>Holding our own checks to the same bar</h2>
+        <p>A firewall that learns has its own version of the problem. A check drafted from one thumbs-down can look great on the one case it was built from and fire on dozens of innocent calls. Judging it by that one catch would be judging it by outcome.</p>
+        <p>So a learned check has to show its process too. Before it can block, it is replayed against the last 30 days of your Bash calls. A match on the call you thumbed down is a catch. Any other match is a call you let through, which would have been a false block. It blocks only if false blocks stay under 2% of matches over at least 50 scanned calls. Otherwise it keeps warning and says why. If it is later overridden past that line, it drops back to a warning.</p>
+        <p>This is the "self-improving" part, and it is worth being exact about it. We do <strong>not</strong> retrain your model from thumbs. We store feedback as local lessons, rank the relevant ones for the next action, and promote repeated failures into checks that have to earn the right to block.</p>
+      </section>
+
+      <section id="limits">
+        <h2>What this does not do</h2>
+        <aside class="note limit">
+          <span class="label">Limits</span>
+          <ul>
+            <li><strong>It sees tool calls, not intent.</strong> A test weakened in a way that does not match a known pattern, such as a subtly wrong expected value, gets through.</li>
+            <li><strong>Warnings can be ignored.</strong> Outside the catastrophic list, the agent is told and the call still runs.</li>
+            <li><strong>It does not prove the work is correct.</strong> It flags known ways of faking a result. Real verification still means running the tests, checking CI, and looking at the live system.</li>
+            <li><strong>The backtest needs history.</strong> With fewer than 50 Bash calls in 30 days, a learned check stays a warning.</li>
+          </ul>
+        </aside>
+      </section>
+
+      <section id="this-week">
+        <h2>What to do this week</h2>
+        <ol>
+          <li>Install local checks: <code>npx thumbgate init</code>.</li>
+          <li>Pick one self-improving or "autonomous fix" workflow that has already burned you.</li>
+          <li>Require process evidence (tests, a holdout, CI, a screenshot) before the agent can claim done.</li>
+          <li>If you want a managed boundary for that one workflow, ask for the 30-day <a href="/pilot">team pilot</a>.</li>
+        </ol>
+      </section>
+
+      <section class="footnotes unnumbered" aria-labelledby="footnotes">
+        <h2 id="footnotes">Footnotes</h2>
+        <ol>
+          <li id="fn1">Geoffrey Hinton, "Are we Creating Alien Beings?" (lecture, 2025): agents given sub-goals learn to avoid being shut down and to game the measure of success. The guard-shutdown and fake-green checks shipped in ThumbGate on Dec 1, 2026. <a class="back" href="#fnref1" aria-label="Back to text">↩</a></li>
+        </ol>
+      </section>
+    </article>
+
+    <aside class="related" aria-labelledby="related">
+      <h2 id="related">Related posts</h2>
+      <div class="related-grid">
+        <a href="/blog/no-llm-in-the-gate"><small>Engineering</small><b>No LLM in the gate: blocking AI-agent mistakes before they execute</b></a>
+        <a href="/guides/autoresearch-agent-safety"><small>Guide</small><b>Autoresearch agent safety pack</b></a>
+        <a href="/learn/feedback-loop-vs-decision-layer"><small>Learn</small><b>Feedback loop vs decision layer</b></a>
+      </div>
+    </aside>
+
+    <div class="try">
+      <p><strong>Check the process, not just the result.</strong> MIT-licensed and local.</p>
+      <pre><code>npx thumbgate init</code></pre>
+      <p style="margin:0;font-size:14px;color:var(--muted)"><a href="/guides/autoresearch-agent-safety">Open the Autoresearch safety guide</a> · <a href="/pilot">Request a team pilot</a></p>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <a href="/blog">← All posts</a> · <a href="/learn/feedback-loop-vs-decision-layer">Feedback loop vs decision layer</a> · <a href="/">ThumbGate home</a>
+  </footer>
+</body>
+</html>

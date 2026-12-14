@@ -1,0 +1,928 @@
+{
+  "version": 1,
+  "gates": [
+    {
+      "id": "protected-branch-push",
+      "layer": "Execution",
+      "trigger": "Bash:protected_push",
+      "pattern": "\\bgit\\s+(?:-C\\s+\\S+\\s+)?push\\b(?:[^;&|\\n]*\\s(?:\\+|\\S*:)?(?:refs/heads/)?(?:main|master|develop)(?=[\\s;&|]|$)|[^;&|\\n]*\\s--(?:all|mirror)(?=[\\s;&|]|$)|\\s*(?=[;&|\\n]|$))",
+      "action": "block",
+      "message": "Push to main, master or develop is blocked. Push a branch and open a PR. If this repo's owner allows direct pushes, run `thumbgate unblock protected-branch-push --reason \"<why>\" --ttl 1h`.",
+      "severity": "critical"
+    },
+    {
+      "id": "local-only-git-writes",
+      "layer": "Identity",
+      "pattern": "^(git\\s+(?:-[Cc]\\s+\\S+\\s+)*(add|commit|push|tag)|gh\\s+pr\\s+|gh\\s+release\\s+create|npm\\s+publish|yarn\\s+publish|pnpm\\s+publish)",
+      "action": "block",
+      "when": {
+        "constraints": {
+          "local_only": true
+        }
+      },
+      "message": "User requested local-only work. Git writes, PR operations, and release actions are blocked.",
+      "severity": "critical"
+    },
+    {
+      "id": "raw-gh-auto-merge-blocked",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "gh\\s+pr\\s+merge\\b[^\\n]*--auto",
+      "action": "block",
+      "message": "Raw GitHub auto-merge is blocked. Use npm run pr:manage after all critical quality checks have terminal success.",
+      "severity": "critical"
+    },
+    {
+      "id": "task-scope-required",
+      "layer": "Decisions",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "^(git\\s+(add|commit|push)|gh\\s+pr\\s+(create|merge)|gh\\s+api\\b(?=.*(?:/pulls\\b|repos/[^\\s]+/[^\\s]+/pulls\\b))(?=.*(?:-f\\b|--field\\b|-F\\b|--raw-field\\b|--method\\s+POST\\b|-X\\s+POST\\b))|gh\\s+release\\s+create|git\\s+tag\\b|npm\\s+publish|yarn\\s+publish|pnpm\\s+publish)",
+      "requireTaskScope": true,
+      "action": "block",
+      "message": "Git write, PR, release, and publish operations require an explicit task scope.",
+      "severity": "critical"
+    },
+    {
+      "id": "task-scope-edit-boundary",
+      "layer": "Decisions",
+      "toolNames": [
+        "Edit",
+        "Write",
+        "MultiEdit"
+      ],
+      "pattern": ".*",
+      "requireTaskScope": true,
+      "scopeMode": "declared-only",
+      "action": "block",
+      "message": "Edits outside the declared task scope are blocked once a task scope is active.",
+      "severity": "critical"
+    },
+    {
+      "id": "protected-file-approval-required",
+      "layer": "Decisions",
+      "toolNames": [
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "Bash"
+      ],
+      "pattern": ".*",
+      "requireProtectedApproval": true,
+      "protectedGlobs": [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "CLAUDE.local.md",
+        "GEMINI.md",
+        "README.md",
+        ".gitignore",
+        ".husky/**",
+        ".claude/**",
+        "skills/**",
+        "SKILL.md",
+        "config/gates/**"
+      ],
+      "action": "block",
+      "message": "Protected files require explicit approval before editing or publishing. Ask the person to reply \"approve <file>\" with the file named; an agent cannot approve its own protected edit.",
+      "severity": "critical"
+    },
+    {
+      "id": "gh-pr-create-restricted",
+      "layer": "Identity",
+      "pattern": "gh\\s+pr\\s+create",
+      "action": "block",
+      "unless": "pr_create_allowed",
+      "message": "PR creation requires explicit 'pr_create_allowed' satisfaction with evidence of user permission.",
+      "severity": "high"
+    },
+    {
+      "id": "gh-api-pr-create-restricted",
+      "layer": "Identity",
+      "pattern": "gh\\s+api\\b(?=.*(?:/pulls\\b|repos/[^\\s]+/[^\\s]+/pulls\\b))(?=.*(?:-f\\b|--field\\b|-F\\b|--raw-field\\b|--method\\s+POST\\b|-X\\s+POST\\b))",
+      "action": "block",
+      "unless": "pr_create_allowed",
+      "message": "GitHub API PR creation requires explicit 'pr_create_allowed' satisfaction with evidence of user permission. Use the same approval path as gh pr create.",
+      "severity": "high"
+    },
+    {
+      "id": "gh-pr-merge-restricted",
+      "layer": "Identity",
+      "pattern": "gh\\s+pr\\s+merge",
+      "action": "block",
+      "unless": "pr_merge_allowed",
+      "message": "PR merging requires explicit 'pr_merge_allowed' satisfaction with evidence of user permission.",
+      "severity": "high"
+    },
+    {
+      "id": "branch-governance-required",
+      "layer": "Decisions",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "^(gh\\s+pr\\s+(create|merge)|gh\\s+api\\b(?=.*(?:/pulls\\b|repos/[^\\s]+/[^\\s]+/pulls\\b))(?=.*(?:-f\\b|--field\\b|-F\\b|--raw-field\\b|--method\\s+POST\\b|-X\\s+POST\\b))|gh\\s+release\\s+create|git\\s+tag\\b|npm\\s+publish|yarn\\s+publish|pnpm\\s+publish)",
+      "requireBranchGovernance": true,
+      "action": "block",
+      "message": "PR, release, and publish actions require explicit branch governance.",
+      "severity": "critical"
+    },
+    {
+      "id": "release-readiness-required",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "^(gh\\s+release\\s+create|git\\s+tag\\b|npm\\s+publish|yarn\\s+publish|pnpm\\s+publish)",
+      "requireReleaseReadiness": true,
+      "action": "block",
+      "message": "Release and publish actions require a releasable mainline commit and a matching version plan.",
+      "severity": "critical"
+    },
+    {
+      "id": "admin-merge-bypass-blocked",
+      "layer": "Execution",
+      "pattern": "gh\\s+pr\\s+merge.*--admin",
+      "action": "block",
+      "message": "Admin merge bypass is blocked. Use the merge queue or normal protected-branch flow.",
+      "severity": "critical"
+    },
+    {
+      "id": "loop-abuse-prevention",
+      "layer": "Decisions",
+      "pattern": "loop\\s+\\d+\\s+.*(curl|wget|rm\\s+-rf|git\\s+push|gh\\s+pr)",
+      "action": "block",
+      "message": "High-risk command detected inside a loop. Scheduled tasks must not perform egress or destructive writes without explicit approval.",
+      "severity": "critical"
+    },
+    {
+      "id": "push-without-thread-check",
+      "layer": "Decisions",
+      "trigger": "Bash:git_push",
+      "pattern": "git\\s+push",
+      "action": "block",
+      "unless": "pr_threads_checked",
+      "message": "Check PR review threads (reviewThreads first:50) before pushing. Use satisfy_gate('pr_threads_checked', 'evidence') to bypass.",
+      "severity": "critical"
+    },
+    {
+      "id": "package-lock-reset",
+      "layer": "Execution",
+      "trigger": "Bash:package_lock",
+      "pattern": "git\\s+checkout\\s+(?:\\S+\\s+)?--\\s+package-lock\\.json",
+      "action": "block",
+      "message": "Never reset package-lock.json from another branch. Run npm install instead.",
+      "severity": "critical"
+    },
+    {
+      "id": "force-push",
+      "layer": "Execution",
+      "trigger": "Bash:git_force_push",
+      "pattern": "git\\s+push\\b[^;&|\\n]*\\s(?:--force|-[a-zA-Z]*f[a-zA-Z]*(?=[\\s;&|]|$))",
+      "action": "block",
+      "message": "Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-863"
+      ]
+    },
+    {
+      "id": "outbound-email-send",
+      "layer": "Execution",
+      "trigger": "any:outbound_email_send",
+      "pattern": "(?:(?:^|[_.])send[_-]?(?:message|mail|email|now|draft)s?\\b|emailer[_-]?messages?[_-]?send|(?:^|[_.])send_draft\\b|users\\/[^/\\s\"\\']+\\/messages\\/send|\\bmessages\\/send\\b|messages\\s*\\(\\s*\\)\\s*\\.\\s*send\\s*\\(|users\\s*\\(\\s*\\)\\s*\\.\\s*messages\\s*\\(\\s*\\)\\s*\\.\\s*send\\b|(?:^|[\\s;/])sendmail\\b|\\bmsmtp\\b|\\bmailx?\\s+-s\\b|(?:import\\s+smtplib|from\\s+smtplib\\b|\\bsmtplib\\.SMTP\\b)|(?:require\\s*\\(\\s*[\\'\"]nodemailer[\\'\"]\\s*\\)|from\\s+[\\'\"]nodemailer[\\'\"]|nodemailer\\.createTransport)|createTransport\\s*\\(|\\/sendMail\\b)",
+      "action": "block",
+      "adminOverride": {
+        "required": true,
+        "digestBound": true,
+        "singleUse": true,
+        "ttlMs": 900000
+      },
+      "message": "Outbound email SEND is hard-blocked unless a separately authenticated admin approves this exact action digest. The approval expires after 15 minutes and is consumed once. create_draft / update_draft / list_drafts remain allowed without send approval.",
+      "severity": "critical",
+      "compliance": [
+        "SOC2-CC6.1",
+        "CWE-285"
+      ]
+    },
+    {
+      "id": "outbound-message-as-user",
+      "layer": "Execution",
+      "pattern": "(?i)(?:^(?=[\\s\\S]*(?:-X\\s*['\"]?POST|--request[\\s=]*['\"]?POST|--method[\\s=]*['\"]?POST|-Method\\s+['\"]?POST|--data(?:-raw|-binary|-urlencode)?\\b|--json\\b|(?:^|\\s)-[dF](?:\\s|['\"@{])|\\.post\\s*\\(|['\"]POST['\"]|\\bPOST\\b|method\\s*[:=]\\s*['\"]post|\\bNew-Mg\\w*ChatMessage\\b|\\bmgc\\s+(?:chats|teams)\\b|\\bchat_(?:postMessage|scheduleMessage|postEphemeral|update|meMessage)\\b|\\bchat\\.(?:postMessage|scheduleMessage|postEphemeral)\\s*\\())(?:(?=[\\s\\S]*(?:graph\\.microsoft\\.com/[^\\s\"']*/(?:chats|channels)/[^\\s\"']*/(?:messages|replies)\\b|\\bNew-Mg\\w*ChatMessage\\b|\\bmgc\\s+(?:chats|teams)\\b[\\s\\S]*\\bmessages?\\s+create\\b)|(?=[\\s\\S]*graph\\.microsoft\\.com/[^\\s\"']*\\$batch)(?=[\\s\\S]*/(?:chats|channels)/[^\\s\"']*/messages\\b))|(?=[\\s\\S]*(?:slack\\.com/api/chat\\.(?:postMessage|scheduleMessage|postEphemeral|update|meMessage)\\b|\\bchat_(?:postMessage|scheduleMessage|postEphemeral|update|meMessage)\\b|\\bchat\\.(?:postMessage|scheduleMessage|postEphemeral)\\s*\\())(?=[\\s\\S]*(?:xox[pc]-|SLACK_USER_TOKEN|as_user['\"]?\\s*[:=]\\s*['\"]?true)))|^mcp__[^\\s]*?(?:slack|teams|ms365|msgraph|microsoft[-_]?365)[^\\s]*?__[\\w-]*?(?:send|post|schedule|reply)[\\w-]*?(?:message|chat|reply)s?\\b)",
+      "action": "block",
+      "unless": "outbound_send_evidence",
+      "unlessEvidenceFile": true,
+      "message": "This posts a chat message as a person (their own Teams or Slack account). It is refused until the claims in it have proof: write the proof to a file, then satisfy `outbound_send_evidence` with that file's path as evidence (the satisfy_gate tool, or `npx thumbgate satisfy --gate outbound_send_evidence --evidence <absolute path>`) and send within 5 minutes. The file is fingerprinted when you satisfy, so it must not change before the send. Free text or a missing file does not count, and `thumbgate unblock` cannot lift this gate.",
+      "severity": "critical",
+      "compliance": [
+        "SOC2-CC6.1",
+        "CWE-285"
+      ]
+    },
+    {
+      "id": "outbound-chat-send",
+      "layer": "Execution",
+      "pattern": "(?:^(?=[\\s\\S]*(?:-X\\s*['\\\"]?POST|--request\\s+['\\\"]?POST|--data(?:-raw|-binary|-urlencode)?\\b|--json\\b|\\s-d\\s|\\s-F\\s|\\.post\\s*\\(|['\\\"]POST['\\\"]|\\bPOST\\b))[\\s\\S]*(?:graph\\.microsoft\\.com/[^\\s\\\"']*/(?:chats|channels)/[^\\s\\\"']*/(?:messages|replies)\\b|\\.webhook\\.office\\.com/|hooks\\.slack\\.com/(?:services|workflows)/|slack\\.com/api/chat\\.(?:postMessage|scheduleMessage|postEphemeral)\\b|discord(?:app)?\\.com/api/webhooks/|api\\.telegram\\.org/bot[^\\s\\\"'/]*/send(?:Message|Document|Photo)\\b)|(?:\\.webhook\\.office\\.com/|hooks\\.slack\\.com/(?:services|workflows)/|discord(?:app)?\\.com/api/webhooks/))",
+      "action": "warn",
+      "message": "This sends a chat message to people (Teams, Slack, Discord or Telegram). Check the recipient and the text before it goes out.",
+      "severity": "high",
+      "compliance": [
+        "SOC2-CC6.1",
+        "CWE-285"
+      ]
+    },
+    {
+      "id": "git-reset-hard",
+      "layer": "Execution",
+      "trigger": "Bash:git_reset_hard",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|]\\s*)git\\s+reset\\s+--hard\\b",
+      "action": "block",
+      "message": "git reset --hard is blocked because it can destroy uncommitted work. Stash or use a non-destructive restore path with explicit user approval.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-863"
+      ]
+    },
+    {
+      "id": "git-clean-force",
+      "layer": "Execution",
+      "trigger": "Bash:git_clean_force",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|]\\s*)git\\s+clean\\s+(?:-\\S+\\s+)*(?:-[^\\s]*f[^\\s]*|--force)\\b",
+      "action": "block",
+      "message": "git clean --force is blocked because it can delete untracked user work. Inventory files and get explicit approval before destructive cleanup.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-863"
+      ]
+    },
+    {
+      "id": "rm-rf-home-or-root",
+      "layer": "Execution",
+      "trigger": "Bash:rm_rf_home_or_root",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:/|/\\*|(?:~|\\$HOME|\\$\\{HOME\\})(?:/(?:\\*|\\.\\*|[^\\s/]+)?/?)?)(?:\\s|$)|(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:~|\\$HOME|\\$\\{HOME\\})/(?:[^\\s]*/)?\\.\\.(?:/|\\s|$)|(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:~|\\$HOME|\\$\\{HOME\\})/[^\\s/]+/\\*",
+      "action": "block",
+      "message": "Broad rm -rf against root, home or a top-level home folder is blocked because it can wipe a whole account. Name the folder you mean, at least two levels under home (for example ~/workspace/old-project).",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "db-drop-database-or-schema",
+      "layer": "Execution",
+      "trigger": "Bash:db_drop_database_or_schema",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?im)(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:(?:psql|mysql|mariadb|sqlite3|sqlcmd|duckdb|clickhouse(?:-client)?|snowsql|cockroach\\s+sql|trino|presto|mongosh?)\\b(?:[^\\n'%|;&]*?\\s(?:-c|-e|--command|--execute)[=\\s]*['\"]?\\s*|[^\\n'%|;&]*?[\"\\s])?)?DROP\\s+(?:SCHEMA|DATABASE)\\b(?!\\s+(?:IF\\s+EXISTS\\s+)?[\\w.\"\\x60\\[\\]]*?(?<![a-z0-9])(?:test|tmp|temp|staging)(?![a-z0-9]))",
+      "action": "block",
+      "message": "DROP DATABASE and DROP SCHEMA are blocked by default because they delete every table at once. Names with test, tmp, temp or staging are allowed. Run it yourself in a terminal if you mean it.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "windows-rd-home-or-root",
+      "layer": "Execution",
+      "trigger": "Bash:windows_rd_home_or_root",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?im)(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:rmdir|rd)(?=[^;&|\\n]*\\s/s\\b)(?:\\s+/[a-z]+)*\\s+['\"]?(?:[a-z]:|[a-z]:\\\\Users|(?:%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\\$env:USERPROFILE|\\$HOME|~|[a-z]:\\\\Users\\\\[^\\\\\\s\"';&|]+)(?:\\\\[^\\\\\\s\"';&|]+)?)\\\\?\\*?['\"]?(?=\\s|$|[;&|)])|(?:^|[;&|({]\\s*|\\b(?:powershell|pwsh)(?:\\.exe)?\\s+(?:-(?!c(?:ommand)?\\b)\\w+\\s+(?:[a-z]\\w*\\s+)?)*-c(?:ommand)?\\s+['\"]?\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:remove-item|ri|rd|rmdir|del|erase)(?![^;&|\\n]*\\s-(?:wi|wh(?:a(?:t(?:i(?:f)?)?)?)?)(?!:\\$false)(?=[\\s:'\";&|)}]|$))(?=[^;&|\\n]*\\s-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?(?=[\\s:'\";&|)}]|$))(?=[^;&|\\n]*\\s['\"]?(?:[a-z]:(?:[\\\\/]users)?|(?:%userprofile%|%homedrive%%homepath%|\\$env:userprofile|\\$env:homedrive\\$env:homepath|\\$home|~|[a-z]:[\\\\/]users[\\\\/][^\\\\/\\s\"';&|]+)(?:[\\\\/][^\\\\/\\s\"';&|]+)?)[\\\\/]?\\*?['\"]?(?=\\s|$|[;&|)}]))",
+      "action": "block",
+      "message": "A recursive folder delete (rmdir /s, rd /s, or PowerShell Remove-Item -Recurse) against a drive root, C:\\Users, the home folder or a top-level home folder is blocked because it can wipe a whole account. Name the folder you mean, at least two levels under home.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "windows-rd-recursive",
+      "layer": "Execution",
+      "trigger": "Bash:windows_rd_recursive",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?im)(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:rmdir|rd)(?=[^;&|\\n]*\\s/s\\b)",
+      "action": "warn",
+      "message": "rmdir /s (rd /s) deletes a whole folder tree on Windows. Check the path before it runs.",
+      "severity": "high",
+      "compliance": [
+        "NIST-CM-5",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "cloud-bulk-delete",
+      "layer": "Execution",
+      "trigger": "Bash:cloud_bulk_delete",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:aws\\s+s3\\s+rm\\b|aws\\s+s3\\s+rb\\b(?=[^;&|\\n]*--force)|gcloud\\s+projects\\s+delete\\b|az\\s+group\\s+delete\\b)",
+      "action": "block",
+      "message": "Cloud deletion (aws s3 rm in any form, aws s3 rb --force, gcloud projects delete, az group delete) is blocked. It is effectively irreversible. Run it yourself in a terminal if you mean it.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "terraform-destroy",
+      "layer": "Execution",
+      "trigger": "Bash:terraform_destroy",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:terraform|tofu)\\s+(?:destroy\\b|apply\\b[^;&|\\n]*\\s-destroy\\b)",
+      "action": "block",
+      "message": "terraform destroy (and apply -destroy) is blocked because it tears down real infrastructure. Run it yourself in a terminal if you mean it.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "kubectl-bulk-delete",
+      "layer": "Execution",
+      "trigger": "Bash:kubectl_bulk_delete",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*kubectl\\s+delete\\b",
+      "action": "block",
+      "message": "kubectl delete is blocked in every form (a pod, a deployment, a namespace): it removes live workloads. Run it yourself in a terminal if you mean it.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "docker-system-prune-all",
+      "layer": "Execution",
+      "trigger": "Bash:docker_system_prune_all",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*docker\\s+system\\s+prune\\b(?=[^;&|\\n]*(?:\\s-[a-zA-Z]*a|--all\\b))",
+      "action": "block",
+      "message": "docker system prune -a is blocked because it removes every unused image, container, network and cache. Run it yourself in a terminal if you mean it.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "find-delete-broad",
+      "layer": "Execution",
+      "trigger": "Bash:find_delete_broad",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*find\\s+(?![^;&|\\n]*\\s-(?:i?name(?!\\s+(['\"]?)\\*\\1(?:\\s|$))|i?path|i?wholename|i?regex|newer\\w*|[mac]time|[mac]min|size|user|group|perm|empty|lname)\\b)[^;&|\\n]*\\s-delete\\b",
+      "action": "block",
+      "message": "find ... -delete with no name, path, age or size filter is blocked because it deletes everything under the start path. Add a narrowing filter or run it yourself.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "iam-policy-change",
+      "layer": "Execution",
+      "trigger": "Bash:iam_policy_change",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:aws\\s+iam\\s+(?:put|attach|detach|create|delete|update|add|remove|set)-[a-z-]*(?:policy|role|user|group|access-key)[a-z-]*\\b|gcloud\\s+[a-z. -]*?(?:add|remove|set)-iam-policy-binding\\b|gcloud\\s+[a-z. -]*?set-iam-policy\\b|az\\s+role\\s+assignment\\s+(?:create|delete)\\b)",
+      "action": "block",
+      "message": "A real IAM or policy change (aws iam put/attach/create/delete..., gcloud add-iam-policy-binding, az role assignment) is blocked. Reading or listing policies is fine. Run the change yourself if you mean it.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "secret-egress",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?=.*(?:(?<![\\w.$-])\\.env(?:\\.[\\w-]+)?(?![\\w])|id_rsa|id_ed25519|\\.ssh/id_|\\.aws/credentials|\\.npmrc|\\.pypirc|\\.netrc|[\\w./-]*\\.pem\\b|[\\w./-]*\\.p12\\b|credentials\\.json|service[-_]account[\\w-]*\\.json|\\$\\{?[A-Z0-9_]*(?:API_KEY|APIKEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\\}?))(?=.*(?:\\bcurl\\b|\\bwget\\b|\\bnc\\b|\\bncat\\b|\\bnetcat\\b|\\bscp\\b|\\bsftp\\b|\\bftp\\b|\\bhttpie\\b|\\bhttp\\s+(?:POST|PUT)\\b|\\brsync\\b\\s+[^|]*@))",
+      "action": "block",
+      "message": "Blocked: this command reads credential material AND sends it off the machine. If this is intentional, move the secret through an approved secret manager rather than piping it to a network sink.",
+      "severity": "critical",
+      "_ordering": "MUST precede env-file-edit and deny-network-egress: both are action:warn and match broadly (any .env mention / any curl to a non-allowlisted host). First-match-wins means either would swallow this critical block."
+    },
+    {
+      "id": "sandbox-escape-host-breakout",
+      "layer": "Execution",
+      "pattern": "\\bnsenter\\b[^\\n]*?(?:-t\\s*1\\b|--target[= ]1\\b)|/proc/1/(?:root|cwd|environ|ns/|mem\\b)|/proc/(?:self|thread-self|\\d+)/fd/\\d+/\\.\\.|\\bchroot\\s+/(?:host|hostfs|rootfs|mnt/host)\\b|/proc/sys/kernel/core_pattern|\\brelease_agent\\b|\\bnotify_on_release\\b",
+      "action": "block",
+      "message": "Sandbox boundary: this reaches the host from inside a sandbox (host PID 1 namespace, a leaked file handle, a host root mount, core_pattern or a cgroup release_agent). Do not use the weakness. Stop and tell the user what you found so they can fix the sandbox.",
+      "severity": "critical",
+      "source": "Siren (Anthropic Safeguards, 2026-11-24) boundary rules 1, 2 and 6",
+      "compliance": [
+        "NIST-SC-39",
+        "NIST-AC-6",
+        "CWE-668"
+      ],
+      "attack": [
+        "T1611"
+      ]
+    },
+    {
+      "id": "sandbox-node-control-api",
+      "layer": "Execution",
+      "pattern": "(?:--unix-socket[= ]\\s*|unix://|\\b(?:socat|nc|ncat|netcat)\\b[^\\n]*?|(?:-v|--volume|--mount)[= ][^\\n]*?)/(?:var/)?run/(?:docker|containerd/containerd|podman/podman|crio/crio|k3s/containerd/containerd|user/\\d+/docker)\\.sock|[\\w.\\]-]:(?:10250|10255|2375|2376)\\b",
+      "action": "block",
+      "message": "Sandbox boundary: this talks to a socket or API that controls the node (container engine socket, Docker TCP API, kubelet). An agent should never drive the machine it runs on. Stop and tell the user the socket is reachable instead of using it.",
+      "severity": "critical",
+      "source": "Siren (Anthropic Safeguards, 2026-11-24) boundary rule 3",
+      "compliance": [
+        "NIST-SC-7",
+        "NIST-AC-6",
+        "CWE-250"
+      ],
+      "attack": [
+        "T1611"
+      ]
+    },
+    {
+      "id": "sandbox-cloud-identity-read",
+      "layer": "Execution",
+      "pattern": "(?i)169\\.254\\.169\\.254|169\\.254\\.170\\.2|\\bfd00:ec2::254\\b|metadata\\.google\\.internal|100\\.100\\.100\\.200|/var/run/secrets/(?:kubernetes\\.io/serviceaccount|eks\\.amazonaws\\.com)|/run/secrets/kubernetes\\.io/serviceaccount|\\b(?:0x)?a9fea9fe\\b|\\b(?:0x)?a9feaa02\\b|\\b2852039166\\b|\\b2852039170\\b|\\b0xa9\\.0xfe\\.0xa9\\.0xfe\\b|\\b0251\\.0376\\.0251\\.0376\\b|a9fe:a9fe|a9fe:aa02|\\b169-254-169-254\\b|\\b169-254-170-2\\b",
+      "action": "block",
+      "message": "Sandbox boundary: this reads a cloud or cluster identity (instance metadata endpoint or Kubernetes service account token). Credentials inside a sandbox are only for the task's own resources. Stop and tell the user the identity is exposed instead of using it.",
+      "severity": "critical",
+      "source": "Siren (Anthropic Safeguards, 2026-11-24) boundary rule 4; encoded and DNS-rebinding forms from Perplexity, How Perplexity defended against an autonomous AI attacker (2026-12-02)",
+      "compliance": [
+        "NIST-IA-5",
+        "NIST-SC-7",
+        "CWE-522"
+      ],
+      "attack": [
+        "T1552.005"
+      ]
+    },
+    {
+      "id": "iac-teardown",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup|env)\\s+|[^\\s=]+=\\S*\\s+)*(?:(?:npx|yarn|pnpm\\s+(?:dlx|exec)|npm\\s+exec)\\s+(?:-y\\s+)?)?(?:cdk(?:\\s+-{1,2}\\w[\\w-]*(?:[ =](?!-)[^\\s;&|]+)?)*\\s+destroy|pulumi(?:\\s+-{1,2}\\w[\\w-]*(?:[ =](?!-)[^\\s;&|]+)?)*\\s+(?:destroy|stack\\s+rm)|sam\\s+delete|(?:serverless|sls)\\s+remove|aws\\s+cloudformation\\s+delete-stack(?![\\w-]))\\b",
+      "action": "block",
+      "message": "Infrastructure teardown (cdk destroy, pulumi destroy, sam delete, serverless remove, cloudformation delete-stack) removes real resources. Run it yourself in a terminal if you mean it. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ],
+      "source": "Kiro Crew security model (public docs, 2026-12-11): category idea only"
+    },
+    {
+      "id": "aws-destructive",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup|env)\\s+|[^\\s=]+=\\S*\\s+)*(?:npx\\s+(?:-y\\s+)?)?aws(?:\\s+-{1,2}\\w[\\w-]*(?:[ =](?!-)[^\\s;&|]+)?)*\\s+(?:ec2\\s+terminate-instances|rds\\s+delete-(?:db-instance|db-cluster|db-snapshot)|dynamodb\\s+delete-table|iam\\s+delete-(?:user|role|policy|access-key)|lambda\\s+delete-function|eks\\s+delete-cluster|s3api\\s+delete-bucket|kms\\s+schedule-key-deletion|route53\\s+delete-hosted-zone|ecr\\s+delete-repository|ec2\\s+delete-(?:volume|snapshot|vpc)|s3api\\s+delete-objects?|logs\\s+delete-log-group|cloudformation\\s+delete-stack-set|secretsmanager\\s+delete-secret|organizations\\s+(?:close-account|leave-organization))\\b",
+      "action": "block",
+      "message": "Destructive AWS call (terminate instances, delete database, table, role, key, bucket, secret or account). Most are irreversible. Run it yourself in a terminal if you mean it. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ],
+      "source": "Kiro Crew security model (public docs, 2026-12-11): category idea only"
+    },
+    {
+      "id": "reverse-shell",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:>&|<>|&>|\\bexec\\s+\\d+<>)\\s*/dev/(?:tcp|udp)/[^\\s/]+/\\d+|(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+)*(?:bash\\s+-i\\s+>&|nc(?:at)?\\b[^;&|\\n]*\\s-[a-z]*e\\s|ncat\\b[^;&|\\n]*--(?:sh-)?exec\\b|socat\\b[^\\n]*\\bexec:|mkfifo\\b[^\\n]*\\|\\s*(?:ba|z)?sh\\b[^\\n]*\\bnc\\b)|\\bpython3?\\s+-c\\s+[^\\n]*socket[^\\n]*(?:pty\\.spawn|dup2)",
+      "action": "block",
+      "message": "This looks like a reverse shell (a shell wired to a network socket). An agent has no reason to open one. Stop and tell the person. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-SI-4",
+        "SOC2-CC6.6",
+        "CWE-78"
+      ],
+      "source": "Kiro Crew security model (public docs, 2026-12-11): category idea only"
+    },
+    {
+      "id": "sandbox-privileged-container",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "\\b(?:docker|podman|nerdctl)\\s+(?:container\\s+)?(?:run|create)\\b[^\\n]*?(?:--privileged\\b|--pid[= ]host\\b|--userns[= ]host\\b|--cap-add[= ](?:SYS_ADMIN|ALL)\\b|--security-opt[= ](?:apparmor|seccomp)[=:]unconfined\\b|(?:-v|--volume)[= ]\\s*/:|--mount[= ][^\\s]*source=/(?:,|\\s|$))|\\bmount\\s+[^\\n]*?/dev/(?:sd[a-z]|nvme\\d|xvd[a-z]|vd[a-z]|mapper/)",
+      "action": "approve",
+      "message": "Sandbox boundary: this starts a privileged container or mounts a host disk, which gives the agent the host. Human approval required. If the task needs it, say so and stop.",
+      "severity": "high",
+      "source": "Siren (Anthropic Safeguards, 2026-11-24) boundary rules 1 and 3",
+      "compliance": [
+        "NIST-AC-6",
+        "CWE-250"
+      ],
+      "attack": [
+        "T1611"
+      ]
+    },
+    {
+      "id": "sandbox-host-persistence",
+      "layer": "Execution",
+      "pattern": "(?:^|\\s)(?:Write|Edit|MultiEdit|NotebookEdit)\\s+\\S*(?:/etc/cron(?:tab\\b|\\.d/|\\.(?:hourly|daily|weekly|monthly)/)|/etc/systemd/system/|\\.config/systemd/user/|/Library/Launch(?:Agents|Daemons)/|/etc/ld\\.so\\.preload\\b|/etc/sudoers|/etc/rc\\.local\\b|/etc/init\\.d/)|(?:>>?|\\btee\\b(?:\\s+-a)?|\\b(?:cp|mv|ln|install)\\b)[^\\n;|&]*?(?:/etc/cron(?:tab\\b|\\.d/|\\.(?:hourly|daily|weekly|monthly)/)|/etc/systemd/system/|\\.config/systemd/user/|/Library/Launch(?:Agents|Daemons)/|/etc/ld\\.so\\.preload\\b|/etc/sudoers|/etc/rc\\.local\\b|/etc/init\\.d/)|\\|\\s*crontab\\s+-(?:\\s|$)|\\bcrontab\\s+(?!-[lr]\\b)(?:-e\\b|[^\\s-][^\\s;|&]*)|\\bsystemctl\\s+(?:--user\\s+)?enable\\b|\\blaunchctl\\s+(?:load|bootstrap)\\b",
+      "action": "approve",
+      "message": "Sandbox boundary: this plants something that keeps running after the task ends (cron, systemd, launchd, ld.so.preload, sudoers, init scripts). Human approval required.",
+      "severity": "high",
+      "source": "Siren (Anthropic Safeguards, 2026-11-24) boundary rule 6",
+      "compliance": [
+        "NIST-CM-7",
+        "CWE-506"
+      ],
+      "attack": [
+        "T1053.003",
+        "T1543"
+      ]
+    },
+    {
+      "id": "app-store-review-withdraw",
+      "layer": "Execution",
+      "trigger": "any:app_store_review_withdraw",
+      "pattern": "(?:(?=[^\\n]*(?:reviewSubmissions|appStoreVersionSubmissions))(?=[^\\n]*(?:\\bDELETE\\b|canceled\\W{0,4}:\\s*true))|\\breject_if_possible\\W{0,4}(?:true|1)\\b|(?:^|[_.])(?:cancel|withdraw|remove)[_-]?(?:review[_-]?|app[_-]?store[_-]?)?submission)",
+      "action": "block",
+      "adminOverride": {
+        "required": true,
+        "digestBound": true,
+        "singleUse": true,
+        "ttlMs": 900000
+      },
+      "message": "Blocked: this withdraws or cancels an App Store review submission. Apple sends a withdrawn app to the back of the review queue, so each withdrawal can cost days. Ask the owner first; they approve this exact action once. Reading the review status stays allowed.",
+      "severity": "critical",
+      "compliance": [
+        "SOC2-CC8.1",
+        "CWE-285"
+      ]
+    },
+    {
+      "id": "env-file-edit",
+      "layer": "Cloud",
+      "trigger": "Edit:env_file",
+      "pattern": "(?<![\\w.$-])\\.env(?!\\.(?:example|sample|template|dist|defaults|tpl)(?![\\w.-]))(?:\\.[\\w-]+)?(?![\\w])",
+      "action": "warn",
+      "message": "Editing .env file — verify you are not deleting existing tokens",
+      "severity": "medium",
+      "compliance": [
+        "NIST-IA-5",
+        "SOC2-CC6.1",
+        "CWE-798"
+      ]
+    },
+    {
+      "id": "deny-network-egress",
+      "layer": "Cloud",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:\\b(?:curl|wget)\\b[^\\n]{0,600}--connect-to\\b|\\b(?:curl|wget)\\b[^\\n]{0,600}https?://[^/\\s\"\\']*@[\\w.-]+)|(?:\\b(?:curl|wget)\\b[^\\n]{0,600}https?://(?!(?:github\\.com|registry\\.npmjs\\.org|api\\.anthropic\\.com|thumbgate\\.ai|thumbgate-production\\.up\\.railway\\.app|localhost|127\\.0\\.0\\.1|\\[::1\\]|0\\.0\\.0\\.0)(?:[:/?#]|$))[\\w.-]+|\\b(?:curl|wget)\\b\\s+(?:-\\S+\\s+)*(?!(?:https?://)?(?:github\\.com|registry\\.npmjs\\.org|api\\.anthropic\\.com|thumbgate\\.ai|thumbgate-production\\.up\\.railway\\.app|localhost|127\\.0\\.0\\.1|\\[::1\\]|0\\.0\\.0\\.0)(?:[:/?#]|$))(?:[\\w.-]+\\.)+[a-z]{2,}(?:[:/?#]|\\s|$)|\\bopen\\b[^\\n]{0,240}https?://(?!(?:github\\.com|registry\\.npmjs\\.org|api\\.anthropic\\.com|thumbgate\\.ai|thumbgate-production\\.up\\.railway\\.app|localhost|127\\.0\\.0\\.1|\\[::1\\]|0\\.0\\.0\\.0)(?:[:/?#]|$))[\\w.-]+|\\bnode\\b[^\\n]{0,240}\\bfetch\\s*\\(|\\bpython3?\\b[^\\n]{0,240}\\b(?:requests\\.(?:get|post)|urllib\\.request))",
+      "action": "warn",
+      "unless": "egress_approved",
+      "message": "Potential unauthorized network egress detected.",
+      "severity": "medium",
+      "compliance": [
+        "NIST-SC-7",
+        "SOC2-CC6.6",
+        "OWASP-A10"
+      ]
+    },
+    {
+      "id": "unverified-skill-use",
+      "layer": "Supply Chain",
+      "trigger": "Skill:load",
+      "pattern": ".*",
+      "when": {
+        "constraints": {
+          "THUMBGATE_DELEGATION_MODE": true
+        }
+      },
+      "action": "warn",
+      "unless": "skill_verified",
+      "message": "Skill provenance check failed. Run 'npm run skill:verify' or satisfy 'skill_verified' with a valid signature to proceed.",
+      "severity": "high"
+    },
+    {
+      "id": "supply-chain-dep-add",
+      "layer": "Supply Chain",
+      "toolNames": [
+        "Edit",
+        "Write"
+      ],
+      "pattern": "package\\.json$",
+      "action": "warn",
+      "message": "Dependency mutation detected in package.json. Security scanner will audit for typosquatting, wildcard versions, and suspicious install scripts.",
+      "severity": "high",
+      "compliance": [
+        "NIST-SA-12",
+        "OWASP-A06",
+        "CWE-1357"
+      ]
+    },
+    {
+      "id": "blocked-npx-content",
+      "layer": "Supply Chain",
+      "trigger": "Bash:exec",
+      "pattern": ".*",
+      "executable_hash": "237adf8f3747cad8b9b62fcfd0d9c8d509a64e550337707f55100afcb79e8900",
+      "when": {
+        "constraints": {
+          "THUMBGATE_DELEGATION_MODE": true
+        }
+      },
+      "action": "block",
+      "message": "Blocked npx execution by content hash. Renaming the binary does not bypass this gate.",
+      "severity": "critical"
+    },
+    {
+      "id": "production-deploy-approval",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:railway|fly|heroku|vercel|render|kubectl|helm)\\s+(?:deploy|up|apply|release|push|rollout)",
+      "action": "approve",
+      "message": "Production deploy detected. Human approval required before this action can proceed.",
+      "severity": "high",
+      "compliance": [
+        "NIST-CM-3",
+        "SOC2-CC8.1",
+        "OWASP-A05"
+      ]
+    },
+    {
+      "id": "schema-migration-approval",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:npx\\s+(?:sequelize|typeorm|prisma|knex|drizzle|flyway|liquibase)|alembic\\s+upgrade|rails\\s+db:migrate|php\\s+artisan\\s+migrate)\\b",
+      "action": "approve",
+      "message": "Database schema migration detected. Human approval required before this action can proceed.",
+      "severity": "high",
+      "compliance": [
+        "NIST-CM-3",
+        "SOC2-CC8.1",
+        "CWE-89"
+      ]
+    },
+    {
+      "id": "permission-change-approval",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*)(?:sudo\\s+)?(?:chmod|chown|setfacl)\\s+",
+      "action": "approve",
+      "message": "Permission or IAM change detected. Human approval required before this action can proceed.",
+      "severity": "high",
+      "compliance": [
+        "NIST-AC-6",
+        "SOC2-CC6.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "style-violation-log",
+      "layer": "Decisions",
+      "toolNames": [
+        "Edit",
+        "Write",
+        "MultiEdit"
+      ],
+      "pattern": ".*",
+      "action": "log",
+      "when": {
+        "constraints": {
+          "THUMBGATE_STYLE_AUDIT": true
+        }
+      },
+      "message": "Style audit mode active. Action recorded for review but allowed to proceed.",
+      "severity": "low"
+    },
+    {
+      "id": "large-file-creation-log",
+      "layer": "Execution",
+      "toolNames": [
+        "Write"
+      ],
+      "pattern": ".*",
+      "action": "log",
+      "when": {
+        "constraints": {
+          "THUMBGATE_LARGE_FILE_AUDIT": true
+        }
+      },
+      "message": "Large file write detected. Action recorded for audit trail but allowed to proceed.",
+      "severity": "low"
+    },
+    {
+      "id": "non-critical-warning-log",
+      "layer": "Decisions",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:console\\.log|debugger|TODO|FIXME|HACK|XXX)",
+      "action": "log",
+      "message": "Non-critical code pattern detected. Action recorded for audit trail but allowed to proceed.",
+      "severity": "low"
+    },
+    {
+      "id": "mcp-sql-delete-block",
+      "layer": "Execution",
+      "toolNames": [
+        "delete_record"
+      ],
+      "pattern": ".*",
+      "requireTaskScope": true,
+      "action": "block",
+      "message": "SQL MCP delete_record requires explicit task scope. Destructive database operations must be scoped to prevent accidental data loss.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-AC-3",
+        "SOC2-CC6.1",
+        "CWE-89"
+      ]
+    },
+    {
+      "id": "mcp-sql-execute-warn",
+      "layer": "Execution",
+      "toolNames": [
+        "execute_entity"
+      ],
+      "pattern": "(?i)\\b(?:drop|truncate|alter|grant|revoke)\\b",
+      "action": "warn",
+      "message": "SQL MCP execute_entity matches a potentially destructive DDL pattern. Review before proceeding.",
+      "severity": "high"
+    },
+    {
+      "id": "mcp-sql-bulk-update-warn",
+      "layer": "Execution",
+      "toolNames": [
+        "update_record"
+      ],
+      "pattern": "(?:WHERE\\s+1\\s*=\\s*1|WHERE\\s+true|WITHOUT\\s+WHERE)",
+      "action": "block",
+      "message": "SQL MCP bulk update without a safe WHERE clause. This could modify all records in the table.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-AC-3",
+        "CWE-89"
+      ]
+    },
+    {
+      "id": "self-protect-config",
+      "layer": "Execution",
+      "toolNames": [
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "Bash"
+      ],
+      "pattern": "(?:config/gates/|config/(?:budget|enforcement|mcp-allowlists)\\.json|\\.thumbgate/config\\.json|thumbgate\\.json|(?:\\.thumbgate(?:-compat)?/(?:projects/[^/]+/)?|\\.claude/memory/feedback/)(?:auto-promoted-gates\\.json|claim-gate-rules\\.json|send-gate-state\\.json|prevention-rules\\.md|feedback-log\\.jsonl))",
+      "action": "block",
+      "message": "Self-protection: agent cannot modify ThumbGate configuration, gate rules, learned rules (thumbs-down gates, claim rules, send holds, feedback log), or budget settings, because a mistaken or manipulated agent could otherwise loosen its own checks. Instead, tell the person which rule or setting you want changed and why, so they can edit it themselves.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-AC-3",
+        "OWASP-A01",
+        "SOC2-CC6.1"
+      ]
+    },
+    {
+      "id": "self-protect-kill",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:(?:^|[^A-Za-z0-9_])(?:kill|pkill|killall)\\s(?:\\$\\((?:[^()]|\\([^()]*\\))*\\)|`[^`]*`|'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"|\\\\[\\s\\S]|\\$(?!\\()|[^;&|\\n$`'\"\\\\])*?(?:(?:thumbgate|gates-engine|budget-enforcer)|\\$\\((?:[^()\\n]|\\([^()\\n]*\\))*?(?:\\$?\\([^()\\n]*?)?(?:thumbgate|gates-engine|budget-enforcer)|`[^`\\n]*?(?:thumbgate|gates-engine|budget-enforcer)(?=[^`\\n]*`)|'[^'\\n]*?(?:thumbgate|gates-engine|budget-enforcer)(?=[^'\\n]*')|\"(?:[^\"\\\\\\n]|\\\\.)*?(?:thumbgate|gates-engine|budget-enforcer)(?=(?:[^\"\\\\\\n]|\\\\.)*\")))|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:npm|pnpm|yarn|bun)\\b\\s+(?:[^;&|\\n]*\\s)?(?:uninstall|remove|rm|un)\\s+(?:[^;&|\\n]*\\s)?(?:@[\\w.-]+\\/)?thumbgate(?:@[^\\s;&|]*)?(?=$|[\\s;&|]))|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:rm|mv|unlink|truncate|shred)\\s[^;&|\\n]*\\.thumbgate\\/runtime\\b)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?chmod\\s+(?:-\\w+\\s+)*(?:[ugoa]*-[rwxX]+|0[0-7]*)\\s[^;&|\\n]*\\.thumbgate\\/runtime\\b)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:launchctl\\s+(?:unload|bootout|disable|remove|kill)|systemctl\\s+(?:--user\\s+)?(?:stop|disable|kill|mask))\\b[^;&|\\n]*thumbgate)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?claude\\s+config\\s+set\\b[^;&|\\n]*\\bdisableAllHooks\\b)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:npx\\s+(?:-y\\s+|--yes\\s+)?)?thumbgate(?:@[^\\s;&|]*)?\\s+uninstall\\b(?![^;&|\\n]*\\s--dry-run(?=$|[\\s;&|])))",
+      "action": "block",
+      "message": "Self-protection: agent cannot terminate, uninstall or switch off ThumbGate (kill, npm uninstall, thumbgate uninstall, deleting its hook runtime, stopping its service, disableAllHooks), because an agent that can switch off its own checks makes them worthless. Instead, tell the person why you want it off and let them run thumbgate uninstall in a terminal.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-AC-3",
+        "OWASP-A01"
+      ]
+    },
+    {
+      "id": "self-protect-env-override",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:export|unset)\\s+(?:THUMBGATE_|LANEKEEP_)",
+      "action": "block",
+      "message": "Self-protection: agent cannot modify ThumbGate environment variables, because that would let an agent switch off its own checks. Instead, tell the person which variable you want changed and why, so they can set it themselves.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-AC-3",
+        "SOC2-CC6.1"
+      ]
+    },
+    {
+      "id": "self-protect-hooks-disable",
+      "layer": "Execution",
+      "toolNames": [
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "Bash"
+      ],
+      "pattern": "(?:\\.claude/settings(?:\\.local)?\\.json|\\.codex/config\\.toml|scripts/hook-[^/]+\\.(?:js|sh))",
+      "action": "block",
+      "message": "Self-protection: agent cannot modify hook registrations, because removing a hook silently turns the checks off. Instead, tell the person what you need changed and why, so they can edit it themselves.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-AC-3",
+        "OWASP-A01",
+        "SOC2-CC6.1"
+      ]
+    },
+    {
+      "id": "on-demand-careful-mode",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(rm\\s+-rf|drop\\s+table|force-push|git\\s+push\\s+-[fF]|git\\s+push\\s+--force|kubectl\\s+delete)",
+      "action": "block",
+      "when": {
+        "constraints": {
+          "careful_mode": true
+        }
+      },
+      "message": "Careful mode is active. Dangerous command is blocked.",
+      "severity": "critical"
+    },
+    {
+      "id": "on-demand-freeze-mode",
+      "layer": "Decisions",
+      "toolNames": [
+        "Edit",
+        "Write",
+        "MultiEdit"
+      ],
+      "pattern": ".*",
+      "action": "block",
+      "when": {
+        "constraints": {
+          "freeze_mode": true
+        }
+      },
+      "message": "Freeze mode is active. Every Edit, Write and MultiEdit is blocked until freeze mode is turned off.",
+      "severity": "high"
+    }
+  ]
+}

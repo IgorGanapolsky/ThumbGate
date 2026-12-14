@@ -1,0 +1,44 @@
+{
+  "$comment": "Risk tolerance for `thumbgate risk-register` (scripts/risk-register.js). Declared in advance, after SaferAI's Frontier Risk Management Tracker criteria 2.1 (set a risk tolerance) and 2.2 (pair each key risk indicator with the control that must exist once it is crossed). A mistake class is the set of the person's thumbs-downs that share a command key or a specific tag. tolerance = how many UNCOVERED thumbs-downs in the window make a blocking control mandatory for that class (critical 1: the first one; high 2: the first repeat; moderate 3). A thumbs-down is covered by an enabled lesson check or a default hard-block gate; lessons, warnings and linked tests are not blocks. Command patterns are matched against the first command of a chain after leading `cd <dir> &&` steps, and are anchored to the start of a command so a commit message or a file name cannot match. --force-with-lease is not counted as a force push. A user file at ~/.thumbgate/risk-tolerance.json can add tags and patterns, lower a tolerance (never raise one) and record `accepted` risks ({ class, reason, owner, expires }, at most 90 days ahead). scripts/lesson-to-check.js enforces the critical tolerance: a directly recorded command whose own 3+ word key matches a critical pattern blocks at the first thumbs-down in the window; high and moderate keep the repeat rule of 3 (docs/designs/2026-12-02-severity-aware-blocking.md). Igor, 2 Dec 2026.",
+  "version": 1,
+  "windowDays": 30,
+  "tolerance": {
+    "critical": 1,
+    "high": 2,
+    "moderate": 3
+  },
+  "severity": {
+    "critical": {
+      "tags": [
+        "secret", "secrets", "secret-leak", "credential", "credentials", "token-leak", "api-key",
+        "data-loss", "destructive", "rm-rf", "force-push", "production", "prod", "database",
+        "payment", "payments", "money", "purchase", "billing", "personal-accounts", "personal-accounts-only",
+        "wrong-account", "app-store-withdraw", "privacy", "pii"
+      ],
+      "commandPatterns": [
+        "(?:^|[;&|]\\s*|\\bsudo\\s+)rm\\s+(?:-[a-z]*(?:rf|fr)[a-z]*|-[a-z]*r[a-z]*\\s+-[a-z]*f[a-z]*|-[a-z]*f[a-z]*\\s+-[a-z]*r[a-z]*)(?:\\s|$)",
+        "(?:^|[;&|]\\s*)git\\s+push\\b[^;&|]*\\s(?:--force|-f)(?:\\s|$)",
+        "(?:^|[;&|]\\s*)git\\s+reset\\s+--hard\\b",
+        "(?:^|[;&|]\\s*)(?:psql|mysql|sqlite3|supabase|prisma)\\b[^;&|]*\\bdrop\\s+(?:table|database)\\b",
+        "(?:^|[;&|]\\s*)(?:npm|pnpm|yarn)\\s+publish\\b",
+        "(?:^|[;&|]\\s*)stripe\\s+(?:charges|refunds|payouts|transfers)\\b",
+        "(?:^|[;&|]\\s*|\\$\\()(?:security\\s+find-generic-password\\b[^;&|]*\\s-w\\b|op\\s+(?:read|item\\s+get)\\b|vault\\s+(?:read|kv\\s+get)\\b)"
+      ]
+    },
+    "high": {
+      "tags": [
+        "deploy", "release", "publish", "merge", "branch-protection", "send", "email", "outreach",
+        "message-as-user", "unverified-claim", "false-claim", "verify-claims", "browser", "browseros", "sign-in",
+        "permissions", "no-magic-phrases", "ci", "tests-weakened"
+      ],
+      "commandPatterns": [
+        "(?:^|[;&|]\\s*)gh\\s+pr\\s+merge\\b",
+        "(?:^|[;&|]\\s*)git\\s+push\\b",
+        "(?:^|[;&|]\\s*)(?:npx\\s+)?wrangler\\s+deploy\\b",
+        "(?:^|[;&|]\\s*)railway\\s+(?:up|deploy)\\b",
+        "(?:^|[;&|]\\s*)(?:npx\\s+)?vercel\\b[^;&|]*\\s--prod\\b",
+        "(?:^|[;&|]\\s*)gh\\s+release\\s+create\\b"
+      ]
+    }
+  }
+}

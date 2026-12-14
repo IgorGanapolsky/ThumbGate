@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How to Stop AI Coding Agents From Repeating Mistakes — ThumbGate Guide</title>
+<!-- Privacy-friendly analytics by Plausible -->
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="The complete guide to preventing AI coding agent mistakes with pre-action checks, history-aware lesson distillation, and automatic prevention rules.">
+<meta name="keywords" content="AI agent mistakes, Claude Code force push, AI coding agent memory, MCP server guardrails, pre-action checks, vibe coding safety, PreToolUse hooks, ThumbGate, SpecLock alternative, Mem0 alternative">
+<meta property="og:title" content="How to Stop AI Coding Agents From Repeating Mistakes">
+<meta property="og:description" content="Pre-action checks that flag and log known agent mistakes — and hard-block the catastrophic ones. The complete guide.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/guide">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/guide">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "How to Stop AI Coding Agents From Repeating Mistakes",
+  "description": "Complete guide to preventing AI agent mistakes with pre-action checks, feedback capture, history-aware lesson distillation, and automatic prevention rule generation.",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "datePublished": "2026-03-27",
+  "dateModified": "2026-12-01",
+  "mainEntityOfPage": "https://thumbgate.ai/guide",
+  "about": [
+    {"@type": "Thing", "name": "AI coding agents"},
+    {"@type": "Thing", "name": "Model Context Protocol"},
+    {"@type": "Thing", "name": "pre-action checks"}
+  ]
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "How to install ThumbGate and prevent AI agent mistakes",
+  "description": "Install ThumbGate in one command to stop your AI coding agent from repeating known mistakes.",
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Install ThumbGate",
+      "text": "Run npx thumbgate init to auto-detect your agent and configure hooks."
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Give feedback when your agent makes a mistake",
+      "text": "Say thumbs down with context about what went wrong. In the current Claude auto-capture path, vague negative signals can reuse up to 8 prior recorded entries and stay linked to a 60-second feedback session."
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Feedback auto-promotes to prevention rules",
+      "text": "After repeated failures, ThumbGate generates a prevention rule and wires it as a pre-action check."
+    },
+    {
+      "@type": "HowToStep",
+      "position": 4,
+      "name": "Checks flag mistakes before they happen",
+      "text": "PreToolUse hooks intercept tool calls and check them against known failure patterns. Risky actions are flagged and logged before execution; catastrophic ones (secret exfiltration, destructive deletes) are hard-blocked, and any rule can hard-block under strict mode."
+    }
+  ]
+}
+</script>
+
+<!-- product-facts:faq-jsonld:start -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What does ThumbGate deny on a fresh install?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; git push origin main (a push to the default branch); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does a thumbs-down block the command next time?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "A command you gave a thumbs-down, right after and each time it runs again: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c \"shutil.rmtree(...)\" after a thumbs-down on rm -rf): Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What only warns?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What does strict mode change?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down. Built-in checks that warn by default, such as npm publish, are Denied."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which agents does ThumbGate enforce in?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What is free and what does Pro add?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: saml single sign-on."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What leaves my machine?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can my team share rules?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, for teams on a Team plan or pilot. Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2 (two seats minimum, pick your seat count at checkout, enter a card, charged on day 14, cancel anytime before day 14, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot. Not shipped in any plan: saml single sign-on."
+      }
+    }
+  ]
+}
+</script>
+<!-- product-facts:faq-jsonld:end -->
+
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg: #0a0a0b;
+    --bg-card: #161618;
+    --border: #222225;
+    --text: #e8e8ec;
+    --muted: #8b8b94;
+    --cyan: #22d3ee;
+    --green: #34d399;
+    --red: #f87171;
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+  .container { max-width: 780px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+  nav { padding: 1rem 2rem; border-bottom: 1px solid var(--border); display: flex; gap: 1.5rem; align-items: center; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 0.9rem; }
+  nav a:hover { color: var(--cyan); }
+  nav .brand { color: var(--text); font-weight: 700; font-size: 1.1rem; }
+  h1 { font-size: 2.2rem; line-height: 1.2; margin: 2rem 0 1rem; }
+  h2 { font-size: 1.5rem; margin: 2.5rem 0 1rem; color: var(--cyan); }
+  h3 { font-size: 1.15rem; margin: 1.5rem 0 0.5rem; }
+  p, li { color: var(--text); margin-bottom: 0.75rem; }
+  ul { padding-left: 1.5rem; }
+  li { margin-bottom: 0.5rem; }
+  code { background: #1a1a1e; padding: 0.15em 0.4em; border-radius: 4px; font-size: 0.9em; color: var(--cyan); }
+  pre { background: #111113; border: 1px solid var(--border); border-radius: 8px; padding: 1rem; overflow-x: auto; margin: 1rem 0; }
+  pre code { background: none; padding: 0; color: var(--text); }
+  .highlight { color: var(--cyan); }
+  .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; margin: 1.5rem 0; }
+  .comparison-table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; font-size: 0.9rem; }
+  .comparison-table th, .comparison-table td { padding: 0.75rem; border: 1px solid var(--border); text-align: left; }
+  .comparison-table th { background: #111113; color: var(--cyan); }
+  .comparison-table td:first-child { font-weight: 600; }
+  .cta { display: inline-block; background: var(--cyan); color: #000; padding: 0.75rem 1.5rem; border-radius: 8px; text-decoration: none; font-weight: 600; margin: 1rem 0; }
+  .cta:hover { opacity: 0.9; }
+  .cta-secondary { background: transparent; color: var(--text); border: 1px solid var(--border); margin-left: 0.75rem; }
+  .cta-secondary:hover { border-color: var(--cyan); color: var(--cyan); }
+  .breadcrumb { color: var(--muted); font-size: 0.85rem; margin-bottom: 0.5rem; }
+  .breadcrumb a { color: var(--muted); }
+  .proof-links { display: grid; gap: 0.85rem; margin: 1.25rem 0 0; }
+  .proof-links a {
+    display: block;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    text-decoration: none;
+    color: var(--text);
+    background: #111113;
+  }
+  .proof-links a strong { color: var(--cyan); display: block; margin-bottom: 0.2rem; }
+  .proof-links a span { color: var(--muted); font-size: 0.95rem; }
+  .buyer-paths { margin-top: 1rem; }
+  @media (max-width: 600px) { h1 { font-size: 1.6rem; } .container { padding: 1rem; } table { display: block; overflow-x: auto; } }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand">ThumbGate</a>
+  <a href="/guide">Guide</a>
+  <a href="/dashboard">Dashboard</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a>
+</nav>
+
+<div class="container">
+<p class="breadcrumb"><a href="/">Home</a> / Guide</p>
+
+<h1>How to Stop AI Coding Agents From Repeating Mistakes</h1>
+<p style="color:var(--muted);">The complete guide to pre-action checks, feedback capture, history-aware lesson distillation, and automatic prevention rules.</p>
+
+<h2>The Problem</h2>
+<p>Your AI coding agent force-pushes to main. You correct it. Next session, it force-pushes again. You add a rule to CLAUDE.md. It ignores it. You lose an afternoon reverting.</p>
+<p>This happens because <strong>prompt rules are suggestions</strong>. The agent can read them, forget them, or override them. There is no enforcement at the tool-call level.</p>
+
+<h2>The Fix: Pre-Action Checks</h2>
+<p>ThumbGate adds an enforcement layer between your agent and its tools. When the agent tries to execute a tool call, a <code>PreToolUse</code> hook fires <em>before</em> the action runs. The hook checks the call against known failure patterns. If it matches a check, the action is flagged and logged — and hard-blocked by default for catastrophic commands (force-push, git reset --hard, rm -rf on home or root, DROP TABLE, cloud wipes), secret exfiltration and guardrail-tampering. Everything else, supply-chain risks included, warns by default and hard-blocks when strict enforcement (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) is on.</p>
+
+<div class="card">
+<h3>Before ThumbGate</h3>
+<pre><code>Agent: git push --force origin main
+Result: Force-pushed. You lose 3 commits. Again.</code></pre>
+<h3>After ThumbGate</h3>
+<pre><code>Agent: git push --force origin main
+[GATE:force-push] Denied by default: force push rewrites remote history and cannot be undone
+Agent: git push origin feature-branch
+[check] Passed</code></pre>
+</div>
+
+<h2>Install (One Command)</h2>
+<p><strong>Older npm route.</strong> npm is frozen at an older build. For the newest release, use the <a href="/#install">Claude Code plugin steps</a> or the <a href="/grok">Grok Build quick start</a>.</p>
+<pre><code># Auto-detect your agent and configure hooks
+npx thumbgate init
+
+# Or specify your agent directly
+npx thumbgate init --agent claude-code
+npx thumbgate init --agent codex
+npx thumbgate init --agent cursor
+npx thumbgate init --agent gemini</code></pre>
+<p><strong>First run:</strong> a thumbs-down typed right after the agent ran a command creates a rule that warns before a matching retry. By default ThumbGate denies catastrophic commands, secret leaks and attempts to switch it off; other built-in checks warn. A thumbs-down that is only a sentence, with no command attached, is saved as a lesson. To gate one command without a thumbs-down, run <code>thumbgate force-gate "&lt;command&gt;"</code>. That gate denies only when strict enforcement is on (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>); in default mode it warns. Measured 24 Nov 2026 on a throwaway directory: warn in default mode, deny in strict mode, including <code>bash -c "&lt;command&gt;"</code>.</p>
+
+<h3>Install scope: machine-wide vs per-project</h3>
+<table>
+  <thead>
+    <tr><th>Scope</th><th>Command</th><th>Claude Code hooks</th><th>Lessons and dashboard data</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Machine-wide</strong> (default)</td>
+      <td><code>npx thumbgate init</code></td>
+      <td><code>~/.claude/settings.json</code>, so they run in every repo on this machine</td>
+      <td><code>&lt;repo&gt;/.thumbgate/</code></td>
+    </tr>
+    <tr>
+      <td><strong>Per-project</strong></td>
+      <td><code>npx thumbgate init --project</code> (run inside the repo)</td>
+      <td><code>&lt;repo&gt;/.claude/settings.json</code>, so they run only in this repo</td>
+      <td><code>&lt;repo&gt;/.thumbgate/</code></td>
+    </tr>
+  </tbody>
+</table>
+<p>Both scopes also write the MCP entry to <code>&lt;repo&gt;/.mcp.json</code>. Lessons stay per repo either way: a thumbs-down in <code>repo-A</code> does not flag anything in <code>repo-B</code>. Keep <code>.thumbgate/</code> gitignored. For an MCP-only install, <code>npx thumbgate install-mcp</code> adds the server to <code>~/.claude/settings.json</code>, and <code>npx thumbgate install-mcp --project</code> adds it to <code>&lt;repo&gt;/.claude/settings.json</code>. Neither writes hooks.</p>
+
+<h2 id="signs">Signs you need this</h2>
+<ul>
+  <li>Your agent repeated a mistake you had already corrected.</li>
+  <li>The rule is written in your instructions file and the agent ran the command anyway.</li>
+  <li>The agent can run something that is hard to undo: a deploy, a migration, a force-push, a delete.</li>
+  <li>You let it work without reading every tool call.</li>
+</ul>
+<p>If none of these fit, you may not need it yet. ThumbGate checks tool calls before they run; it is not a sandbox.</p>
+
+<h2 id="first-week">Your first week</h2>
+<h3>Day 1: install and pick one repeated mistake</h3>
+<pre><code>npx thumbgate init
+npx thumbgate doctor    # look for: Overall: READY</code></pre>
+<p>Pick one command your agent has run when it should not have.</p>
+<h3>Day 2: gate it and trigger it once</h3>
+<p>Use a harmless sample in a scratch project. Give the command a thumbs-down and explain why. Open a fresh session in the same project and repeat it. A learned warning allows the command to run. Releasing a <a href="#holds">hold</a> keeps the learned rule. A warning may omit your original wording.</p>
+<h3>Days 3 to 7: count real blocks and false blocks</h3>
+<pre><code>npx thumbgate gate-stats    # Actions blocked, Actions warned, Top blocked gate
+npx thumbgate gate-audit    # replays learned gates on past allowed actions: false-fire rate</code></pre>
+<p>The counts include the test you ran on day 2. ThumbGate cannot know that a block was wrong, so when one stops something you wanted, write it down. With few past actions, <code>gate-audit</code> has no rate to show yet.</p>
+<h3>Day 7: keep, tune or remove</h3>
+<ul>
+  <li><strong>Keep</strong> it if it stopped the mistake and you noted no false blocks. Nothing to do.</li>
+  <li><strong>Tune</strong> it if it was too broad: remove it, then give a thumbs-down right after the exact command you mean, with a clearer reason.</li>
+  <li><strong>Remove</strong> a learned gate yourself: delete its entry from <code>.thumbgate/auto-promoted-gates.json</code> in the project, using the id <code>gate-stats</code> or the block message shows. Another thumbs-down on the same command can bring it back. A hold clears with <code>npx thumbgate holds release</code>.</li>
+</ul>
+
+<h2>How It Works</h2>
+
+<h3>1. You give feedback</h3>
+<p>When your agent makes a mistake, tell it. ThumbGate captures the feedback as structured data with context, tags, and domain. In the current Claude auto-capture path, if the thumbs-down is vague, it can reuse up to 8 prior recorded entries and the failed tool call to propose a better lesson instead of discarding the feedback.</p>
+<pre><code># Your agent force-pushed. You say:
+"thumbs down — force-pushed to main, lost commits"
+
+# ThumbGate captures:
+{
+  signal: "negative",
+  context: "force-pushed to main, lost commits",
+  tags: ["git", "force-push", "destructive"],
+  domain: "version-control"
+}</code></pre>
+
+<h3>2. Feedback auto-promotes to prevention rules</h3>
+<p>After repeated failures with the same pattern, ThumbGate generates a prevention rule automatically. No manual rule writing needed.</p>
+
+<h3>3. Rules become checks</h3>
+<p>Prevention rules are enforced as pre-action checks. The check fires at the <code>PreToolUse</code> hook level — inside the agent's runtime, before the tool call executes.</p>
+
+<h3>4. You see whether it stuck</h3>
+<p><code>thumbgate effect</code> counts repeat mistakes per 100 and the blocks you overrode, and <code>thumbgate stats</code> shows your approval trend. <code>thumbgate improve</code> proposes loosening checks you keep overriding and tightening ones that are never overridden. By default it only proposes; nothing changes until you run it with <code>--apply</code>.</p>
+
+<h2>Memory That Persists Across Sessions</h2>
+<p>ThumbGate stores feedback in a local SQLite database with FTS5 full-text indexing. Lookups are sub-millisecond even at tens of thousands of entries. Old entries that contradict newer evidence are auto-pruned via Bayesian belief decay.</p>
+<ul>
+  <li><code>recall</code> — injects relevant context at session start</li>
+  <li><code>search_lessons</code> — finds promoted lessons with corrective actions</li>
+  <li><code>retrieve_lessons</code> — surfaces lessons for the tool or action you are about to run</li>
+  <li><code>session_handoff</code> — preserves continuity across sessions</li>
+</ul>
+
+<h2>History-Aware Feedback Sessions</h2>
+<p>ThumbGate supports linked feedback sessions for the messy reality of AI debugging. In the current Claude flow, accepted feedback opens a 60-second follow-up session. You can append more context, reset the timer, and finalize once the lesson is clear.</p>
+<ul>
+  <li><code>open_feedback_session</code> starts a linked correction thread.</li>
+  <li><code>append_feedback_context</code> adds later notes, failed tool output, or user corrections to the same thread.</li>
+  <li><code>finalize_feedback_session</code> promotes the combined evidence into one reusable lesson.</li>
+  <li><code>reflect_on_feedback</code> proposes a reusable rule from the same transcript when the failure pattern is obvious.</li>
+</ul>
+
+<h2>Pre-Action Checks vs Prompt Rules</h2>
+<table class="comparison-table">
+  <tr><th>Feature</th><th>Prompt Rules</th><th>Pre-Action Checks</th></tr>
+  <tr><td>Where they live</td><td>CLAUDE.md, .cursorrules</td><td>PreToolUse hooks</td></tr>
+  <tr><td>Enforcement</td><td>Suggestion (can be ignored)</td><td>Flags + logs; hard-blocks critical / strict mode</td></tr>
+  <tr><td>When they fire</td><td>At prompt load</td><td>Before a tool runs</td></tr>
+  <tr><td>Auto-generated</td><td>No — hand-written</td><td>Yes — from feedback</td></tr>
+  <tr><td>Adaptive</td><td>No</td><td>Proposes changes from your overrides (<code>thumbgate improve</code>)</td></tr>
+  <tr><td>Persist across sessions</td><td>Only if in a file</td><td>SQLite + JSONL</td></tr>
+</table>
+
+<h2>ThumbGate vs Alternatives</h2>
+<table class="comparison-table">
+  <tr><th>Feature</th><th>ThumbGate</th><th>SpecLock</th><th>Mem0</th></tr>
+  <tr><td>Flags mistakes before execution</td><td>Yes — PreToolUse checks (built-in rules deny a short list; other matches warn)</td><td>Yes — Patch Firewall</td><td>No</td></tr>
+  <tr><td>Turns feedback into rules</td><td>Yes — thumbs up/down</td><td>Not stated in its README; it reads existing rule files</td><td>Yes — auto-capture</td></tr>
+  <tr><td>Auto-generates rules</td><td>Auto-promotes a warning rule from repeated thumbs-downs</td><td>Not compared</td><td>No</td></tr>
+  <tr><td>Agent support</td><td>Claude Code, Codex, Gemini, Amp, Cursor, OpenCode</td><td>Claude Code, Cursor, Windsurf, Cline</td><td>Claude, Cursor</td></tr>
+  <tr><td>Install</td><td><code>npx thumbgate init</code></td><td><code>npx speclock setup</code></td><td>Cloud signup</td></tr>
+<tr><td>Cost</td><td>Free local CLI; Pro $__PRO_PRICE_DOLLARS__/month</td><td>Free</td><td>Free tier + paid</td></tr>
+</table>
+
+<h2>Common Scenarios</h2>
+
+<h3>Agent keeps deleting files</h3>
+<p>Give a thumbs-down: "deleted production config file." ThumbGate saves the lesson and warns before a matching command. It does not block on a thumbs-down alone.</p>
+
+<h3>Agent ignores test failures</h3>
+<p>Give a thumbs-down: "committed code with failing tests." ThumbGate learns the pattern and checks future commits when test results show failures.</p>
+
+<h3>Agent uses wrong API endpoint</h3>
+<p>Give a thumbs-down: "called staging API in production code." The check flags and logs tool calls that reference staging URLs in production contexts (and hard-blocks them under strict mode).</p>
+
+<h2 id="what-it-does">What it denies, and what it only warns about</h2>
+<p>ThumbGate uses four words for what happens to a command. They mean the same thing on every ThumbGate page.</p>
+<!-- product-facts:terms:start -->
+<dl class="product-terms">
+<dt>Warning</dt><dd>The agent sees a warning before execution. The command can still run.</dd>
+<dt>Denied</dt><dd>The hook stops the command before it runs.</dd>
+<dt>Strict mode</dt><dd>THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down.</dd>
+<dt>Advisory</dt><dd>The agent is asked to run the check itself, so nothing stops a command it skips.</dd>
+</dl>
+<!-- product-facts:terms:end -->
+<!-- product-facts:capability-table:start -->
+<table class="compare">
+<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-11. The page footer shows the current release.</caption>
+<thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
+<tbody>
+<tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="catastrophic-cloud"><th><code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code> and other cloud or cluster wipes</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch)</th><td>Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push --reason "why you need it"</code>)</td><td>Denied</td></tr>
+<tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again</th><td>Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.</td><td>Denied (a rule that would have blocked your past safe calls stays a Warning)</td></tr>
+<tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
+<tr data-capability="deploy-claim"><th>Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
+<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged.</td><td>Warning for common rewordings, not caught for the rest</td></tr>
+<tr data-capability="not-a-sandbox"><th>Damage from a command ThumbGate allows</th><td>Not contained. ThumbGate is not a sandbox.</td><td>Not contained</td></tr>
+</tbody>
+</table>
+<!-- product-facts:capability-table:end -->
+
+<h2 id="telemetry">What the CLI sends</h2>
+<!-- product-facts:telemetry:start -->
+<p class="hero-note">Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
+<!-- product-facts:telemetry:end -->
+
+<h2 id="holds">Holds, and how to release or remove a gate</h2>
+<div class="stuck-box" role="note" style="border:2px solid #f59e0b;border-radius:8px;padding:12px 16px;margin:0 0 16px;background:rgba(245,158,11,.10)">
+<p style="margin:0 0 6px"><strong>Stuck? Do this.</strong></p>
+<p style="margin:0">1. Say "go ahead" to your agent, or give a thumbs-up.<br>2. Or run <code>npx thumbgate unblock</code> to see what refused the call and how to clear it (<a href="#unblock">details</a>).<br>3. To stop holds for good, run <code>npx thumbgate holds off</code>. Your other gates stay on.</p>
+</div>
+<p>A hold is a pause. When you type a thumbs-down right after the agent ran something, ThumbGate warns the agent before that same action (the same tool; for a shell command, the same first three words) until you say to go on. In strict mode, or with <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold</code>, the hold refuses it instead. A hold on inline code (<code>python3 -c</code>, a heredoc, a pipe into Python) covers that script in any form, not every later <code>python3</code> run. It stops the agent from repeating what you just marked wrong. A hold lasts up to 24 hours, and several thumbs-downs on the same action count as one hold.</p>
+<p>Three ways out: start your message with "go ahead" (or "continue", "proceed", "resume", "unblock"), or give a thumbs-up; run <code>npx thumbgate holds release</code> in the project folder to clear it now; or run <code>npx thumbgate holds off</code> to turn the hold off, even in a session that is already running (<code>npx thumbgate holds on</code> brings it back).</p>
+<h3 id="unblock">Unblock a gate</h3>
+<p>Run <code>npx thumbgate unblock</code> to see which gate or hold refused a call and the exact command that clears it. <code>npx thumbgate unblock holds</code> releases thumbs-down holds. <code>npx thumbgate unblock &lt;gate&gt; --reason "why" --ttl 1h</code> grants a time-boxed, audited override for that one gate (24 hours at most; <code>--revoke</code> ends it early). The override turns that gate into a warning even in strict mode or under <code>THUMBGATE_HARD_BLOCK_GATES</code>. Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked: change the command instead. From 1.61.0 the money and outbound-send gates (<code>financial-control</code>, <code>outbound-email-send</code>) can't be unblocked either, if you've turned them into blocks. From 1.61.0 the local dashboard (<code>npx thumbgate dashboard --open</code>) has an Unblock panel that does the same with buttons.</p>
+<p>Turning the hold off keeps every other gate on, including the commands denied by default and the chat send rules. <code>THUMBGATE_SEND_GATE=0</code> turns off the whole chat send gate, holds included. <code>npx thumbgate break-glass</code> does not lift a hold. A hold matches the same tool or the same first three words, so reordered flags are still held but a command that starts differently (another tool, for example) is not, and ThumbGate is not a sandbox.</p>
+
+<h2>When ThumbGate becomes a paid decision</h2>
+<p>Stay on the free plan while three learned rules cover the mistakes you correct. Pro starts to pay off when you correct your agent often enough to want every rule kept active, and to search what you taught it last month.</p>
+<div class="card buyer-paths">
+  <h3>Three honest next steps</h3>
+  <ul>
+    <li><strong>Free:</strong> use <code>npx thumbgate init</code> to prove one workflow on one machine.</li>
+    <li><strong>Pro:</strong> buy it when you hit the 3-rule limit and want every learned rule kept, plus recall, lesson search and exports. The local dashboard is free on both plans.</li>
+    <li><strong>Team pilot:</strong> request a 14-day pilot with the team when one workflow, one owner, and one repeated failure are already clear. No checkout is live for this.</li>
+  </ul>
+</div>
+
+<h2>Proof before a buyer says yes</h2>
+<p>The repo sales plan is proof-led, not hype-led. Commercial claims stay anchored to the current truth file, and engineering claims stay anchored to verification evidence and machine-readable proof reports.</p>
+<div class="proof-links">
+  <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/COMMERCIAL_TRUTH.md" target="_blank" rel="noopener">
+    <strong>Commercial Truth</strong>
+    <span>Current pricing, traction guardrails, and what the product can honestly claim today.</span>
+  </a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md" target="_blank" rel="noopener">
+    <strong>Verification Evidence</strong>
+    <span>Human-readable proof log for the engineering and workflow claims used across the site.</span>
+  </a>
+</div>
+
+<!-- product-facts:faq:start -->
+<section id="facts-faq">
+<h2>Questions, answered from the product facts</h2>
+<h3>What does ThumbGate deny on a fresh install?</h3>
+<p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; git push origin main (a push to the default branch); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan.</p>
+<h3>Does a thumbs-down block the command next time?</h3>
+<p>A command you gave a thumbs-down, right after and each time it runs again: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged.</p>
+<h3>What only warns?</h3>
+<p>Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead.</p>
+<h3>What does strict mode change?</h3>
+<p>THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down. Built-in checks that warn by default, such as npm publish, are Denied.</p>
+<h3>Which agents does ThumbGate enforce in?</h3>
+<p>Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only.</p>
+<h3>What is free and what does Pro add?</h3>
+<p>Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: saml single sign-on.</p>
+<h3>What leaves my machine?</h3>
+<p>Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
+<h3>Can my team share rules?</h3>
+<p>Yes, for teams on a Team plan or pilot. Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&amp;seat_count=2 (two seats minimum, pick your seat count at checkout, enter a card, charged on day 14, cancel anytime before day 14, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot. Not shipped in any plan: saml single sign-on.</p>
+</section>
+<!-- product-facts:faq:end -->
+
+<h2>Get Started</h2>
+<pre><code>npx thumbgate init</code></pre>
+<p>One command. Works with Claude Code, Cursor, Codex, Gemini, Amp, and OpenCode. Claude Code can also call Codex for review, adversarial review, and second-pass handoffs through the repo-local bridge plugin.</p>
+<a href="/pilot?utm_source=guide&amp;utm_medium=cta_button&amp;utm_campaign=workflow_diagnostic" class="cta">Request a team pilot</a>
+<a href="https://thumbgate.ai/#workflow-sprint-intake" class="cta cta-secondary">Send workflow first</a>
+<p style="color:var(--muted); font-size:0.85rem;">Free: 2 captures/day, 3 active prevention rules, hook blocking. Pro: recall, lesson search, unlimited captures and rules, DPO export. The local dashboard is free. Enterprise service work is qualified and signed after intake; hosted team sync and a hosted org dashboard are not generally available.</p>
+
+</div>
+<script src="/js/buyer-intent.js"></script>
+</body>
+</html>

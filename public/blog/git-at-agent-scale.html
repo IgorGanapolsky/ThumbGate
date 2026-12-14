@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Git at agent scale: what a pre-action check can afford to ask Git | ThumbGate</title>
+  <meta name="description" content="When agents make dozens of tool calls a minute, asking git for repo state on every call costs about 10 ms. Here is what ThumbGate's cached repo state, worktree routing and hash-anchored edits measure on a reproducible benchmark, and where they are and are not used today." />
+  <meta property="og:title" content="Git at agent scale: what a pre-action check can afford to ask Git" />
+  <meta property="og:description" content="Measured, reproducible timings for cached repo state, rendezvous worktree routing and hash-anchored edits, with the limits stated." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/blog/git-at-agent-scale" />
+  <meta property="og:image" content="https://thumbgate.ai/og.png" />
+  <meta property="article:published_time" content="2026-08-19" />
+  <meta property="article:modified_time" content="2026-12-01" />
+  <link rel="canonical" href="https://thumbgate.ai/blog/git-at-agent-scale" />
+  <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
+  <link rel="stylesheet" href="/assets/blog-article.css" />
+  <script defer src="/assets/blog-article.js"></script>
+  <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "Git at agent scale: what a pre-action check can afford to ask Git",
+    "datePublished": "2026-08-19",
+    "dateModified": "2026-12-01",
+    "author": { "@type": "Person", "name": "Igor Ganapolsky" },
+    "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+    "articleSection": "engineering",
+    "keywords": "Git at scale, AI coding agents, rendezvous hashing, hash-anchored edits, pre-action checks, ThumbGate",
+    "image": "https://thumbgate.ai/og.png",
+    "mainEntityOfPage": "https://thumbgate.ai/blog/git-at-agent-scale",
+    "description": "Measured, reproducible timings for cached repo state, rendezvous worktree routing and hash-anchored edits, and where each is used in ThumbGate today."
+  }
+  </script>
+</head>
+<body>
+  <header class="site-bar">
+    <div class="inner">
+      <a class="brand" href="/"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="24" height="24" />ThumbGate</a>
+      <span class="section-now" aria-hidden="true"></span>
+      <nav aria-label="Site">
+        <a href="/blog">Blog</a>
+        <a href="/guide">Setup</a>
+        <a class="cta" href="/install">Install</a>
+      </nav>
+    </div>
+    <div class="progress" aria-hidden="true"></div>
+  </header>
+
+  <main>
+    <article class="post">
+      <header class="post-head">
+        <p class="eyebrow"><a href="/blog">Systems architecture</a></p>
+        <h1>Git at agent scale: what a pre-action check can afford to ask Git</h1>
+        <p class="dek">Agents make dozens of tool calls a minute, and a check that runs before each one has a tight time budget. This post measures three building blocks for that budget on a benchmark you can re-run, and says plainly which of them ThumbGate uses today.</p>
+        <p class="byline"><b>Igor Ganapolsky</b> · Published <time datetime="2026-08-19">Aug 19, 2026</time> · Updated <time datetime="2026-12-01">Dec 1, 2026</time> · 7 min read</p>
+        <ul class="topics" aria-label="Topics"><li>Git</li><li>Latency</li><li>Multi-agent</li></ul>
+      </header>
+
+      <aside class="summary" aria-labelledby="short-version">
+        <h2 id="short-version">The short version</h2>
+        <ul>
+          <li>Asking git whether a repo is dirty and what is staged takes about <strong>10 to 12 ms</strong> on a 2,000-file repo. That is two subprocesses, and it is too slow to repeat on every tool call.</li>
+          <li>A cached answer, keyed on the mtimes of <code>HEAD</code> and the index, comes back in about <strong>0.02 ms</strong>. The catch is that an unstaged edit does not change either mtime, so the cache can say "clean" for up to its 3-second lifetime.</li>
+          <li>Routing a session to one of 8 worktrees with rendezvous hashing takes about <strong>0.008 ms</strong> and needs no lock or shared table.</li>
+          <li>Checking that a 10-line edit target is unchanged in a 3,000-line file takes about <strong>0.07 ms</strong>.</li>
+          <li>Today only the hash-anchored edit check runs inside ThumbGate, in one design-patch path. The cache and the router are library modules, not part of the default PreToolUse check.</li>
+        </ul>
+      </aside>
+
+      <nav class="toc" aria-label="Contents">
+        <h2>Contents</h2>
+        <ol>
+          <li><a href="#problem">Agents ask Git more often than people do</a></li>
+          <li><a href="#blocks">Three building blocks</a></li>
+          <li><a href="#measured">How we measured</a></li>
+          <li><a href="#results">Results</a></li>
+          <li><a href="#limits">What this does not do</a></li>
+          <li><a href="#next">What we would do next</a></li>
+        </ol>
+      </nav>
+
+      <section id="problem">
+        <h2>Agents ask Git more often than people do</h2>
+        <p>Git workflows were built for a person who commits a few times an hour. A coding agent can propose 30 tool calls from one prompt, such as file reads, edits, test runs and commits, and several agents can share one repository. Cursor has written about the storage side of this on <a href="https://cursor.com/blog">its engineering blog</a>. This post is about the other side: the check that runs before each tool call.</p>
+        <p>Some checks want to know repository state: is the tree dirty, what is staged, which branch is this. If every check shells out to <code>git</code>, the time adds up across a session, and it is spent before the agent's action even starts.</p>
+      </section>
+
+      <section id="blocks">
+        <h2>Three building blocks</h2>
+        <h3>Cached repo state</h3>
+        <p><code>src/git-fast-cache.js</code> reads <code>HEAD</code> directly, runs <code>git status --porcelain</code> and <code>git diff --cached --name-only</code> once, and keeps the answer in memory. A later lookup reuses it if the mtimes of <code>.git/HEAD</code> and <code>.git/index</code> are unchanged and the entry is younger than its time to live (3 seconds by default).</p>
+        <h3>Rendezvous worktree routing</h3>
+        <p><code>src/rendezvous-router.js</code> picks a worktree for a session with highest-random-weight hashing. Each worktree gets a score from a hash of the session key and the worktree name, and the highest score wins. Every process computes the same answer without a lock or a shared table, and adding or removing a worktree moves only the sessions that were on it (Figure 1).</p>
+
+        <figure class="figure-wide">
+          <div class="figure-frame">
+            <svg viewBox="0 0 880 250" role="img" aria-labelledby="fig1-title fig1-desc" font-family="ui-sans-serif, system-ui, sans-serif">
+            <title id="fig1-title">Rendezvous routing of agent sessions to worktrees</title>
+            <desc id="fig1-desc">Three agent sessions each score every worktree with a hash of the session key and the worktree name. Each session goes to its highest-scoring worktree. No lock or shared table is involved.</desc>
+            <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#95a1b3"/></marker></defs>
+            <g fill="#131b28" stroke="#243045" stroke-width="1.5"><rect x="10" y="20" width="190" height="50" rx="10"/><rect x="10" y="100" width="190" height="50" rx="10"/><rect x="10" y="180" width="190" height="50" rx="10"/><rect x="300" y="60" width="240" height="130" rx="12" fill="#0b1a22" stroke="#38d7ff"/><rect x="640" y="20" width="230" height="50" rx="10"/><rect x="640" y="100" width="230" height="50" rx="10"/><rect x="640" y="180" width="230" height="50" rx="10"/></g>
+            <g fill="#eef1f6" font-size="14" font-weight="700" text-anchor="middle"><text x="105" y="50">session A</text><text x="105" y="130">session B</text><text x="105" y="210">session C</text><text x="420" y="100">score = hash(key, worktree)</text><text x="755" y="50">worktree 1</text><text x="755" y="130">worktree 2</text><text x="755" y="210">worktree 3</text></g>
+            <g fill="#95a1b3" font-size="12.5" text-anchor="middle"><text x="420" y="124">for every worktree;</text><text x="420" y="142">highest score wins</text><text x="420" y="166">no lock, no shared table</text></g>
+            <g stroke="#95a1b3" stroke-width="1.5" fill="none" marker-end="url(#arr)"><path d="M200 45 H295"/><path d="M200 125 H295"/><path d="M200 205 H295"/></g>
+            <g stroke-width="1.5" fill="none" marker-end="url(#arr)"><path d="M540 95 C590 95 590 45 635 45" stroke="#56e39f"/><path d="M540 125 C590 125 590 205 635 205" stroke="#56e39f"/><path d="M540 155 C590 155 590 125 635 125" stroke="#56e39f"/></g>
+            </svg>
+          </div>
+          <figcaption><b>Figure 1.</b> Rendezvous routing. Each session goes to the worktree with its highest score. Which worktree each session lands on here is illustrative. Routing decides where a session should work; it does not stop two sessions from being given the same worktree when there are more sessions than worktrees.</figcaption>
+        </figure>
+
+        <h3>Hash-anchored edits</h3>
+        <p><code>src/hash-anchored-edit.js</code> hashes the block an agent read before it edits. Just before the edit lands, it hashes the same block again. If someone else changed that block in between, the hashes differ and the edit is refused with <code>hash_anchor_mismatch</code>, instead of silently overwriting their change.</p>
+      </section>
+
+      <section id="measured">
+        <h2>How we measured</h2>
+        <p><code>bench/git-at-agent-scale.bench.js</code> builds a throwaway repository in the system temp folder with 2,000 tracked files, one unstaged edit and one staged file. It times each operation with <code>process.hrtime</code> and reports the median and 95th percentile. Then it deletes the repository.</p>
+<pre><code><span class="c"># from a ThumbGate checkout</span>
+node bench/git-at-agent-scale.bench.js          <span class="c"># table</span>
+node bench/git-at-agent-scale.bench.js --json   <span class="c"># raw numbers + machine info</span></code></pre>
+        <p>The numbers below come from three runs on Dec 1, 2026, on a cloud Linux VM (Intel Xeon at 2.1 GHz, Node 22.23, git 2.43). Your laptop will differ. The ratios matter more than the absolute values.</p>
+      </section>
+
+      <section id="results">
+        <h2>Results</h2>
+        <figure>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Operation</th><th class="num">Median</th><th class="num">p95</th><th class="num">Runs</th></tr></thead>
+              <tbody>
+                <tr><td><code>git status</code> + <code>git diff --cached</code> subprocesses</td><td class="num">10.1–11.9 ms</td><td class="num">13.8–21.1 ms</td><td class="num">50</td></tr>
+                <tr><td>Cached repo state, miss (runs the same subprocesses)</td><td class="num">9.9–10.8 ms</td><td class="num">11.7–17.0 ms</td><td class="num">50</td></tr>
+                <tr><td>Cached repo state, hit</td><td class="num">0.014–0.020 ms</td><td class="num">0.026–0.042 ms</td><td class="num">2,000</td></tr>
+                <tr><td>Rendezvous route, 8 worktrees</td><td class="num">0.006–0.008 ms</td><td class="num">0.013–0.016 ms</td><td class="num">20,000</td></tr>
+                <tr><td>Hash-anchored edit check, 3,000-line file</td><td class="num">0.062–0.084 ms</td><td class="num">0.139–0.184 ms</td><td class="num">2,000</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <figcaption><b>Table 1.</b> Ranges across three runs of <code>bench/git-at-agent-scale.bench.js</code>, Dec 1, 2026. A cache hit is only as fast as it is right; see the limits below. An earlier version of this post compared against "file lock" timings we can no longer reproduce, so they are gone.</figcaption>
+        </figure>
+        <p>A cache hit is several hundred times faster than asking git, but the first lookup costs the same as asking git. The saving only shows up when the same repository is checked many times within a few seconds, which is exactly what a busy agent session does.</p>
+      </section>
+
+      <section id="limits">
+        <h2>What this does not do</h2>
+        <aside class="note limit">
+          <span class="label">Limits</span>
+          <ul>
+            <li><strong>The cache can miss an unstaged edit.</strong> Editing a tracked file without staging it changes neither <code>HEAD</code> nor the index, so within the 3-second lifetime a cache hit can still report "clean". We confirmed this on Dec 1. A check that must not miss a dirty tree should ask git directly.</li>
+            <li><strong>The cache and the router are not in the default check.</strong> ThumbGate's PreToolUse check does not call them today. The hash-anchored edit check runs in one place, the design-source patch path in <code>src/openshell-lovable-engine.js</code>.</li>
+            <li><strong>Routing is not isolation.</strong> It spreads sessions across worktrees. It does not lease a worktree to one session; <code>scripts/session-lease.js</code> handles leases for the git maintenance commands.</li>
+            <li><strong>One machine, one repo shape.</strong> 2,000 small files on a cloud VM. A monorepo with a large index, or a slow disk, will look different.</li>
+          </ul>
+        </aside>
+      </section>
+
+      <section id="next">
+        <h2>What we would do next</h2>
+        <p>Before the cache could sit in the default check, it would need to notice unstaged edits. One way is to also fingerprint the mtimes of tracked files the agent touched in the session. Another is to use git's filesystem monitor where it is available. Until then, the honest default is the slower subprocess, and the benchmark above is how we will know whether a fix is worth it.</p>
+      </section>
+
+      <section class="footnotes unnumbered" aria-labelledby="footnotes">
+        <h2 id="footnotes">Notes</h2>
+        <ol>
+          <li id="fn1">This post was first published on Aug 19, 2026 with a latency table that claimed speedups of 150 to 300 times and described all three modules as part of the gate. On Dec 1 we re-measured, replaced the table with numbers anyone can reproduce, and corrected where each module is used.</li>
+        </ol>
+      </section>
+    </article>
+
+    <aside class="related" aria-labelledby="related">
+      <h2 id="related">Related posts</h2>
+      <div class="related-grid">
+        <a href="/blog/no-llm-in-the-gate"><small>Engineering</small><b>No LLM in the gate: blocking AI-agent mistakes before they execute</b></a>
+        <a href="/blog/process-over-outcome-gates"><small>Self-improving loops</small><b>Process over outcome: gates for self-improving coding loops</b></a>
+        <a href="/blog/a-receipt-is-not-world-state"><small>Research</small><b>A receipt is not world-state</b></a>
+      </div>
+    </aside>
+
+    <div class="try">
+      <p><strong>Try the local gate.</strong> MIT-licensed, and the check runs on your machine with no network call.</p>
+      <pre><code>npx thumbgate init</code></pre>
+      <p style="margin:0;font-size:14px;color:var(--muted)"><a href="/guide">Setup guide</a> · <a href="/pilot">Team pilot</a></p>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <a href="/blog">← All posts</a> · <a href="/">ThumbGate home</a> · <a href="/privacy">Privacy</a>
+  </footer>
+</body>
+</html>

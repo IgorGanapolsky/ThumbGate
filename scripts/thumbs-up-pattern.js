@@ -1,0 +1,135 @@
+'use strict';
+
+/**
+ * A bare 👍 says "that was right" but not what. Without more, ThumbGate saved nothing reusable
+ * ("Reusable memory: not created", 2026-11-30 field report). The Claude Code transcript already holds what was
+ * approved: the person's last request and the agent's answer to it. This turns that turn into a one-line pattern.
+ */
+const fs = require('node:fs');
+const { collectTurns } = require('./claim-gate-stop');
+const { redactSecrets } = require('./secret-redaction');
+
+const TAIL_BYTES = 2 * 1024 * 1024;
+// Feedback on the last answer, not a new request: never the turn that was approved.
+const THUMBS_ONLY_RE = /^\s*(?:👍|:\+1:|\+1|thumbs?[\s-]*up|ty|thanks?|thank\s+you|great|nice|perfect|good(?:\s+job)?|lgtm)[\s!.]*$/iu;
+// A confirmation ("yes", "ok, do it") can start real work; that turn is kept, described by the request it confirmed.
+const CONFIRM_RE = /^\s*(?:yes|yep|yeah|y|ok(?:ay)?|sure|go\s+ahead|do\s+it|proceed)[\s!.,]*(?:do\s+it|go\s+ahead|please)?[\s!.]*$/iu;
+
+// An answer that only acknowledges ("Understood.", "Got it") did no work worth keeping as a pattern.
+const ACK_ONLY_RE = /^\s*(?:understood|got\s+it|noted|ok(?:ay)?|sure|will\s+do|thanks?(?:\s+you)?|you'?re\s+welcome|glad\s+(?:it|that)\s+helped)[\s!.,]*$/iu;
+
+function readTail(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - TAIL_BYTES);
+    const buf = Buffer.alloc(size - start);
+    fs.readSync(fd, buf, 0, buf.length, start);
+    const lines = buf.toString('utf8').split('\n');
+    if (start > 0) lines.shift(); // a partial first line
+    return lines;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const oneLine = (text, max) => {
+  const flat = redactSecrets(String(text || '')).replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : flat;
+};
+
+/** The approved turn: the last one with an answer whose request was not itself feedback (👍, thanks). */
+function approvedTurn(entries, before = null) {
+  const cutoff = Number.isFinite(before) ? before : null;
+  const turns = collectTurns(entries)
+    .filter((t) => t.text.length || t.calls.length)
+    .filter((t) => cutoff === null || !t.timestamp || Date.parse(t.timestamp) < cutoff);
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    if (THUMBS_ONLY_RE.test(turns[i].prompt || '')) continue;
+    if (CONFIRM_RE.test(turns[i].prompt || '') && !turns[i].calls.length && turns[i].text.every((t) => ACK_ONLY_RE.test(t))) continue;
+    // "yes" after a question: the work is this turn's, the request is the one before it.
+    const asked = CONFIRM_RE.test(turns[i].prompt || '') && i > 0 ? `${turns[i - 1].prompt} (confirmed: ${turns[i].prompt.trim()})` : turns[i].prompt;
+    return { ...turns[i], asked };
+  }
+  return null;
+}
+
+function readEntries(transcriptPath) {
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
+  try {
+    return readTail(transcriptPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return null; }
+}
+
+/**
+ * The turn a thumb rates: the person's request and the agent's reply to it, plus the calls made in that turn.
+ * null when there is no transcript to read (the caller cannot know the turn); empty request/reply when the
+ * transcript has no answered turn before the thumb, which the capture refuses to turn into a lesson.
+ * @returns {{request: string, reply: string, calls: Array<{name: string, summary: string}>}|null}
+ */
+function lastAnsweredTurn(entries, before = null) {
+  const cutoff = Number.isFinite(before) ? before : null;
+  const turns = collectTurns(entries)
+    .filter((t) => t.text.length || t.calls.length)
+    .filter((t) => cutoff === null || !t.timestamp || Date.parse(t.timestamp) < cutoff);
+  const turn = turns[turns.length - 1];
+  return turn ? { ...turn, asked: turn.prompt } : null;
+}
+
+function ratedTurn(transcriptPath, { before = null, signal = 'up' } = {}) {
+  const entries = readEntries(transcriptPath);
+  if (!entries) return null;
+  // A 👎 rates the reply right before it, even an acknowledgment; only a 👍 looks past those for a reusable pattern.
+  const turn = signal === 'down' ? lastAnsweredTurn(entries, before) : approvedTurn(entries, before);
+  if (!turn) return { request: '', reply: '', calls: [] };
+  const tools = [...new Set(turn.calls.map((c) => c.name))].slice(0, 4).join(', ');
+  return {
+    request: oneLine(turn.asked, 160),
+    reply: oneLine(turn.text[turn.text.length - 1] || '', 220),
+    tools,
+    calls: turn.calls,
+    replyId: turn.replyId || null,
+    sessionId: turn.sessionId || null,
+  };
+}
+
+/** True when `command` was run in the rated turn (a thumb is about that turn, not an older command). */
+function commandInTurn(turn, command) {
+  const want = String(command || '').slice(0, 400).trim();
+  return Boolean(want && turn && Array.isArray(turn.calls) && turn.calls.some((c) => String(c.summary || '').trim() === want));
+}
+
+/**
+ * @param {string} transcriptPath Claude Code session transcript (JSONL)
+ * @returns {{whatWorked: string, context: string}|null}
+ */
+function patternFromTranscript(transcriptPath, { before = null } = {}) {
+  const turn = ratedTurn(transcriptPath, { before });
+  if (!turn || !turn.request) return null;
+  const did = turn.reply || (turn.tools ? `used ${turn.tools}` : '');
+  if (!did) return null;
+  return {
+    whatWorked: `For "${turn.request}", the approved approach: ${did}${turn.reply && turn.tools ? ` (tools: ${turn.tools})` : ''}`,
+    context: `Thumbs-up on the answer to "${turn.request}"`,
+  };
+}
+
+/** Claude Code keeps each session at ~/.claude/projects/<project path with every other character as '-'>/<id>.jsonl. */
+function findTranscript({ sessionId, projectDir, home = null } = {}) {
+  if (!sessionId || !/^[\w-]+$/.test(String(sessionId))) return null;
+  const root = home ? require('node:path').join(home, '.claude', 'projects')
+    : process.env.THUMBGATE_TRANSCRIPTS_DIR || require('node:path').join(require('node:os').homedir(), '.claude', 'projects');
+  if (projectDir) {
+    const direct = require('node:path').join(root, String(projectDir).replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`);
+    if (fs.existsSync(direct)) return direct;
+  }
+  try {
+    for (const dir of fs.readdirSync(root)) {
+      const candidate = require('node:path').join(root, dir, `${sessionId}.jsonl`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  } catch { /* no projects folder */ }
+  return null;
+}
+
+module.exports = { patternFromTranscript, ratedTurn, commandInTurn, approvedTurn, findTranscript, THUMBS_ONLY_RE, CONFIRM_RE };

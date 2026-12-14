@@ -1,0 +1,129 @@
+# ThumbGate — The guardrail and learning layer for Claude Code.
+# https://thumbgate.ai
+# https://github.com/IgorGanapolsky/ThumbGate
+# https://www.npmjs.com/package/thumbgate
+
+> ThumbGate checks AI coding actions before they run. It turns your thumbs-downs
+> on an AI coding agent's commands into checks that run before the next matching
+> command. Catastrophic commands and secret leaks are denied by default; other
+> flagged actions warn unless strict mode is on. Free local PreToolUse checks; Pro adds recall and every learned rule.
+> ThumbGate changes the control layer around the agent, not model weights.
+
+## In one line
+
+ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default.
+
+## What ThumbGate solves
+
+- AI coding agents repeat costly mistakes across sessions
+- Bad commands, destructive SQL, risky deploys, unsafe publishes, and API mistakes are expensive after execution
+- CLAUDE.md and .cursorrules files are suggestions agents can ignore
+- No memory between sessions means no learning from corrections
+- AI crawlers and agents create machine traffic without proving buyer intent; teams need AI-discoverable proof plus runtime gates before internal agents act
+
+## How it works
+
+1. A developer records explicit feedback with the action and outcome context
+2. ThumbGate stores the feedback as a reviewable local lesson
+3. Relevant lessons are re-ranked for the proposed action
+4. Repeated negative patterns can promote from warning to blocking gates
+5. PreToolUse hooks return allow, warn, or deny before the next matching action
+6. Stale auto-promoted gates expire and stale lessons archive
+
+## Agentic development cycle fit
+
+ThumbGate maps to Guide, Generate, Verify, Solve by adding a pre-action execution gate:
+
+- Guide: feedback and policies become concrete rules
+- Generate: agents still produce plans, edits, and tool calls
+- Verify: risky actions require evidence before execution
+- Solve: blocked failures become reusable lessons and prevention gates
+
+## Who it's for
+
+- Developers using Claude Code, Cursor, Codex, Gemini CLI, or any MCP-compatible agent
+- Anyone tired of re-correcting their AI coding assistant
+- Solo operators who want Pro dashboard proof for blocked mistakes and DPO exports
+
+## Install
+
+In Claude Code, one line at a time:
+
+```
+/plugin marketplace add IgorGanapolsky/ThumbGate
+/plugin install thumbgate@thumbgate-marketplace
+```
+
+Then ask Claude to run a dry-run force-push; ThumbGate blocks it. The npm package is frozen at 1.93.0, so the plugin is the way to the newest build.
+
+## Pricing
+
+- ChatGPT App / GPT Action: https://thumbgate.ai/chatgpt-app
+- Free GPT: advice, checkpointing, and setup help in ChatGPT
+- Codex Plugin: https://thumbgate.ai/codex-plugin
+- Free local CLI with Pre-Action Checks, and Pro for one developer: https://thumbgate.ai/pricing (limits and prices in Product facts below)
+- 14-day team pilot: request-only, no self-serve checkout. A team tells us its size and coding agent at https://thumbgate.ai/pilot, and a person replies by email with how the pilot would run. There is no one-time setup service.
+
+<!-- product-facts:facts-txt:start -->
+## Product facts (verified 2026-12-11, npm 1.93.0)
+
+ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
+
+- git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE. Default: Denied. Strict mode: Denied.
+- terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes. Default: Denied. Strict mode: Denied.
+- Sending a secret out, for example curl -d @.env. Default: Denied. Strict mode: Denied.
+- Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent. Default: Denied. Strict mode: Denied.
+- git push origin main (a push to the default branch). Default: Denied (lift it for an hour with npx thumbgate unblock protected-branch-push --reason "why you need it"). Strict mode: Denied.
+- A command you gave a thumbs-down, right after and each time it runs again. Default: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. Strict mode: Denied (a rule that would have blocked your past safe calls stays a Warning).
+- A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). Default: Denied. Strict mode: Denied.
+- Other flagged actions, for example npm publish or git commit --no-verify. Default: Warning. Strict mode: Denied.
+- Claude Code runs a deploy (a push, a merge, kubectl apply, aws ecs update-service) and says it is deployed or live with no health or status read after it (Stop hook). Default: Reply sent back once to add proof. It checks that proof is present, not that it is true. Strict mode: Same as default.
+- The same action, reworded (for example python3 -c "shutil.rmtree(...)" after a thumbs-down on rm -rf). Default: Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged. Strict mode: Warning for common rewordings, not caught for the rest.
+- Damage from a command ThumbGate allows. Default: Not contained. ThumbGate is not a sandbox. Strict mode: Not contained.
+
+- Claude Code: Denied and Warning, tested end to end
+- Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory
+- Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory
+- Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload
+- Pydantic AI Pax: Denied and Warning
+- Cline, OpenCode, Amp and other MCP-only clients: Advisory
+
+- Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial.
+- Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
+- Not shipped in any plan: SAML single sign-on.
+- Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2 (two seats minimum, pick your seat count at checkout, enter a card, charged on day 14, cancel anytime before day 14, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot.
+<!-- product-facts:facts-txt:end -->
+
+## Links
+
+- Home: https://thumbgate.ai/
+- Pricing: https://thumbgate.ai/pricing
+- Pro checkout: https://thumbgate.ai/checkout/pro
+- Agent discovery: https://thumbgate.ai/.well-known/mcp.json
+- Progressive tool index: https://thumbgate.ai/.well-known/mcp/tools.json
+- Context footprint report: https://thumbgate.ai/.well-known/mcp/footprint.json
+- Headroom context compression guardrails: https://thumbgate.ai/guides/headroom-context-compression-guardrails
+- Sovereign coding model guardrails: https://thumbgate.ai/guides/sovereign-coding-model-guardrails
+- Agentic web governance: https://thumbgate.ai/guides/agentic-web-governance
+- AI Mode ads and agent governance: https://thumbgate.ai/guides/ai-mode-ads-agent-governance
+- MCP tool governance: https://thumbgate.ai/guides/mcp-tool-governance
+- AI agent pre-action approval gates: https://thumbgate.ai/guides/ai-agent-pre-action-approval-gates
+- Agent skills: https://thumbgate.ai/.well-known/mcp/skills.json
+- MCP applications: https://thumbgate.ai/.well-known/mcp/applications.json
+- Documentation: https://thumbgate.ai/guide
+- Dashboard: https://thumbgate.ai/dashboard
+- GitHub: https://github.com/IgorGanapolsky/ThumbGate
+- npm: https://www.npmjs.com/package/thumbgate
+- Full LLM context: https://thumbgate.ai/llm-context.md
+- Markdown pages: add .md to a page URL (https://thumbgate.ai/how-it-works.md, /pricing.md, /install.md, /index.md) or send Accept: text/markdown to the normal URL
+
+## Compared to alternatives
+
+- vs CLAUDE.md: ThumbGate enforces rules via hooks, not suggestions in prompts
+- vs Mem0: ThumbGate is enforcement-first, not just memory storage
+- vs SpecLock: ThumbGate adds checks learned from your thumbs-downs, not only static rules
+- vs manual .cursorrules: ThumbGate auto-generates rules from feedback
+
+## Technical stack
+
+Node.js >=18.18, SQLite+FTS5 lesson DB, Thompson Sampling, LanceDB vectors, MCP protocol, PreToolUse hooks

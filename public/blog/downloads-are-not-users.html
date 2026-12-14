@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Downloads are not users: 9,628 npm downloads, 0 checkout clicks | ThumbGate</title>
+  <meta name="description" content="Last week ThumbGate had 9,628 npm downloads, 41 CLI installs that reported in, 30 that hit a real gated call, and 0 checkout clicks. What we got wrong by watching the big number, how we measured, and what we changed." />
+  <meta property="og:title" content="Downloads are not users: 9,628 npm downloads, 0 checkout clicks" />
+  <meta property="og:description" content="A week of ThumbGate's real funnel, from npm downloads to checkout clicks, with the method and the limits stated." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/blog/downloads-are-not-users" />
+  <meta property="og:image" content="https://thumbgate.ai/og.png" />
+  <meta property="article:published_time" content="2026-12-01" />
+  <meta property="article:modified_time" content="2026-12-01" />
+  <link rel="canonical" href="https://thumbgate.ai/blog/downloads-are-not-users" />
+  <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
+  <link rel="stylesheet" href="/assets/blog-article.css" />
+  <script defer src="/assets/blog-article.js"></script>
+  <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "Downloads are not users: 9,628 npm downloads, 0 checkout clicks",
+    "datePublished": "2026-12-01",
+    "dateModified": "2026-12-01",
+    "author": { "@type": "Person", "name": "Igor Ganapolsky" },
+    "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+    "articleSection": "lessons",
+    "keywords": "npm downloads, activation funnel, developer tools, ThumbGate, lessons learned",
+    "image": "https://thumbgate.ai/og.png",
+    "mainEntityOfPage": "https://thumbgate.ai/blog/downloads-are-not-users",
+    "description": "A week of ThumbGate's real funnel, from npm downloads to checkout clicks, with the method and the limits stated."
+  }
+  </script>
+</head>
+<body>
+  <header class="site-bar">
+    <div class="inner">
+      <a class="brand" href="/"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="24" height="24" />ThumbGate</a>
+      <span class="section-now" aria-hidden="true"></span>
+      <nav aria-label="Site">
+        <a href="/blog">Blog</a>
+        <a href="/guide">Setup</a>
+        <a class="cta" href="/install">Install</a>
+      </nav>
+    </div>
+    <div class="progress" aria-hidden="true"></div>
+  </header>
+
+  <main>
+    <article class="post">
+      <header class="post-head">
+        <p class="eyebrow"><a href="/blog">Lessons and mistakes</a></p>
+        <h1>Downloads are not users: 9,628 npm downloads, 0 checkout clicks</h1>
+        <p class="dek">We spent a week shipping releases and grading ourselves while the one number that pays the bills stayed at zero. This is the funnel we should have been watching, how we measured it, and what we changed.</p>
+        <p class="byline"><b>Igor Ganapolsky</b> · Published <time datetime="2026-12-01">Dec 1, 2026</time> · 5 min read</p>
+        <ul class="topics" aria-label="Topics"><li>Lessons</li><li>Funnel</li><li>npm</li></ul>
+      </header>
+
+      <aside class="summary" aria-labelledby="short-version">
+        <h2 id="short-version">The short version</h2>
+        <ul>
+          <li>npm counted <strong>9,628 downloads</strong> of <code>thumbgate</code> from Nov 24 to Nov 30, 2026. Our own telemetry saw <strong>41 CLI installs</strong> in the same week.</li>
+          <li><strong>30</strong> of those 41 hit a real gated tool call, so the product works for people who actually run it.</li>
+          <li><strong>2</strong> were shown the upgrade line, <strong>3</strong> checkout pages were viewed, and there were <strong>0</strong> checkout clicks.</li>
+          <li>The biggest leak is versions: <strong>0 of 47</strong> installs that reported a version in the last 30 days run the current release. What we ship this week mostly never reaches anyone.</li>
+          <li>We had four separate daily scorecards. None of them led with paying customers. We merged them into one that does.</li>
+        </ul>
+      </aside>
+
+      <nav class="toc" aria-label="Contents">
+        <h2>Contents</h2>
+        <ol>
+          <li><a href="#mistake">The mistake: watching the biggest number</a></li>
+          <li><a href="#measured">How we measured</a></li>
+          <li><a href="#funnel">The funnel, step by step</a></li>
+          <li><a href="#limits">What this does not show</a></li>
+          <li><a href="#next">What we changed</a></li>
+        </ol>
+      </nav>
+
+      <section id="mistake">
+        <h2>The mistake: watching the biggest number</h2>
+        <p>Weekly npm downloads went from a few hundred to almost ten thousand in late November. It felt like traction. It was mostly us: we published releases 1.52 through 1.63 in about a week, and every publish triggers mirrors, CI runs, security scanners and our own test installs. npm counts every tarball fetch as a download. It does not know who, or why.</p>
+        <p>At the same time we were running four daily scorecards (channels, tools, site and engineering, and two writing platforms). Each one graded its own slice and posted its own lesson. Two of them posted to LinkedIn two minutes apart on Nov 28. None of them put "paying customers: 0" at the top. Grading felt like progress, the same way the download chart did.</p>
+      </section>
+
+      <section id="measured">
+        <h2>How we measured</h2>
+        <ul>
+          <li><strong>Downloads:</strong> the public npm API, <code>api.npmjs.org/downloads/point/last-week/thumbgate</code>, read Dec 1, 2026 (9,628 for Nov 24 to 30; 12,526 for all of November).</li>
+          <li><strong>Everything else:</strong> ThumbGate's public funnel endpoint, <code>thumbgate.ai/v1/metrics/real</code>, read the same day on production 1.63.0. A "CLI install" is a distinct install id that sent at least one CLI telemetry ping; "activated" means that install reported a first gated tool call. Internal, owner and CI entries are filtered out before counting (<code>scripts/activation-tracker.js</code>).</li>
+          <li>Anyone can re-run both reads. The endpoint's numbers move every day, so yours will differ.</li>
+        </ul>
+      </section>
+
+      <section id="funnel">
+        <h2>The funnel, step by step</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Step (Nov 24-30, 2026)</th><th>Count</th></tr></thead>
+            <tbody>
+              <tr><td>npm downloads</td><td>9,628</td></tr>
+              <tr><td>Install ids that pinged from any client</td><td>403</td></tr>
+              <tr><td>CLI installs</td><td>41</td></tr>
+              <tr><td>Activated (first gated tool call)</td><td>30</td></tr>
+              <tr><td>On a version that can show the upgrade line</td><td>11</td></tr>
+              <tr><td>Shown the upgrade line</td><td>2</td></tr>
+              <tr><td>Checkout pages viewed from the CLI</td><td>3</td></tr>
+              <tr><td>Checkout clicks</td><td>0</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Two things stand out. First, activation is good: 30 of 41 people who ran the CLI reached a real gate. The product is not the bottleneck at that step. Second, almost nobody reaches the point where we ask for money, because most installs run an older version that never asks. Over 30 days, 47 installs reported a hook version, 21 of them on a version that can show the upgrade line, and none on the release we published that day.</p>
+      </section>
+
+      <section id="limits">
+        <h2>What this does not show</h2>
+        <aside class="note">
+          <ul>
+            <li><strong>Telemetry undercounts.</strong> People who turn telemetry off, or run ThumbGate where it cannot reach the network, are invisible here. The real number of users is higher than 41; we do not know by how much.</li>
+            <li><strong>We cannot split npm downloads by source.</strong> "Mostly our own churn" is an inference from the release count and the gap to telemetry, not a measured share.</li>
+            <li><strong>One week is a small sample.</strong> Three checkout views and zero clicks says the path is broken or unused; it does not say why.</li>
+          </ul>
+        </aside>
+      </section>
+
+      <section id="next">
+        <h2>What we changed</h2>
+        <ul>
+          <li><strong>One scoreboard.</strong> The four daily scorecards are now one, and its first line is paying customers (0 today, target 1 this week).</li>
+          <li><strong>The download chart is out of the headline.</strong> We report CLI installs, activations and checkout clicks instead.</li>
+          <li><strong>Version reach comes first.</strong> The next engineering work is getting existing installs onto a current release, because a fix that never arrives does nothing.</li>
+          <li><strong>Talk to the 30.</strong> The people who activated last week are the only ones whose answer to "what would make this worth paying for" matters right now.</li>
+        </ul>
+      </section>
+    </article>
+    <aside class="related" aria-labelledby="related">
+      <h2 id="related">Related posts</h2>
+      <div class="related-grid">
+        <a href="/blog/process-over-outcome-gates"><small>Self-improving loops</small><b>Process over outcome: gates for self-improving coding loops</b></a>
+        <a href="/blog/no-llm-in-the-gate"><small>Engineering</small><b>No LLM in the gate: blocking AI-agent mistakes before they execute</b></a>
+        <a href="/blog/git-at-agent-scale"><small>Systems architecture</small><b>Git at agent scale</b></a>
+      </div>
+    </aside>
+    <div class="try">
+      <p><strong>Try the local gate.</strong> MIT-licensed, and the check runs on your machine.</p>
+      <pre><code>npx thumbgate init</code></pre>
+      <p style="margin:0;font-size:14px;color:var(--muted)"><a href="/guide">Setup guide</a> · <a href="/pilot">Team pilot</a></p>
+    </div>
+  </main>
+  <footer class="site-foot">
+    <a href="/blog">← All posts</a> · <a href="/">ThumbGate home</a> · <a href="/privacy">Privacy</a>
+  </footer>
+</body>
+</html>

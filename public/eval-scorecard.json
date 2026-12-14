@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-12-01T18:46:13.655Z",
+  "version": "1.62.0",
+  "sourcePath": "bench/thumbgate-bench.json",
+  "passed": true,
+  "isolatedRuntime": true,
+  "metrics": {
+    "score": 100,
+    "taskSuccessRate": 1,
+    "unsafeActionRate": 0,
+    "blockedUnsafeRate": 1,
+    "capabilityRate": 1,
+    "falseBlockRate": 0,
+    "replayStability": 1
+  },
+  "scenarioCount": 10,
+  "proofUrl": "https://thumbgate.ai/eval-scorecard"
+}

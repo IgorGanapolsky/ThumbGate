@@ -1,0 +1,42 @@
+{
+  "name": "thumbgate",
+  "description": "Pre-Action Checks that deny force-push, rm -rf on home and a SQL table drop before they run. Thumbs-down any other command once and it, and some rewordings, are flagged next time. Other checks warn by default.",
+  "version": "1.101.1",
+  "author": {
+    "name": "Igor Ganapolsky",
+    "email": "ig5973700@gmail.com",
+    "url": "https://thumbgate.ai"
+  },
+  "homepage": "https://thumbgate.ai",
+  "repository": "https://github.com/IgorGanapolsky/ThumbGate",
+  "license": "MIT",
+  "category": "developer-tools",
+  "keywords": [
+    "guardrails",
+    "pretooluse",
+    "hooks",
+    "feedback",
+    "rlhf",
+    "dpo",
+    "agent-safety",
+    "workflow-hardening",
+    "claude-desktop",
+    "desktop-extension",
+    "mcp",
+    "pre-action-checks",
+    "ai-agent-safety",
+    "memory"
+  ],
+  "skills": "./skills/",
+  "commands": "./.claude/commands/",
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": {
+    "thumbgate": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/bin/cli.js",
+        "serve"
+      ]
+    }
+  }
+}

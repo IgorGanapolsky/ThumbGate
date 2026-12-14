@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "thumbgate": {
+      "command": "npx",
+      "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "serve"]
+    }
+  },
+  "hooks": {
+    "preToolUse": {
+      "command": "npx",
+      "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "gate-check"]
+    },
+    "userPromptSubmit": {
+      "command": "npx",
+      "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "hook-auto-capture"]
+    }
+  }
+}

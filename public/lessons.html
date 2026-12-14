@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ThumbGate — Lessons Learned</title>
+<meta name="description" content="Lessons ThumbGate learned from real AI coding agent feedback: blocked actions, gate activity and the rules that prevent repeat mistakes.">
+<meta property="og:title" content="ThumbGate — Lessons Learned">
+<meta property="og:description" content="Lessons ThumbGate learned from real AI coding agent feedback: blocked actions, gate activity and the rules that prevent repeat mistakes.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://thumbgate.ai/lessons">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://thumbgate.ai/lessons">
+<link rel="icon" type="image/png" href="/thumbgate-icon.png">
+<link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg">
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "ThumbGate Lessons Learned",
+  "url": "https://thumbgate.ai/lessons",
+  "dateModified": "2026-04-20",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky",
+    "sameAs": [
+      "https://github.com/IgorGanapolsky",
+      "https://www.linkedin.com/in/igorganapolsky"
+    ]
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  }
+}
+</script>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg: #0a0a0b; --bg-raised: #111113; --bg-card: #161618; --border: #222225;
+    --text: #e8e8ec; --text-muted: #8b8b96; --cyan: #22d3ee;
+    --cyan-dim: rgba(34,211,238,0.12); --green: #4ade80; --red: #f87171;
+    --yellow: #fbbf24; --purple: #a78bfa;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto, sans-serif;
+    --mono: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  }
+  html { scroll-behavior: smooth; }
+  body { font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.6; -webkit-font-smoothing: antialiased; }
+  .container { max-width: 1060px; margin: 0 auto; padding: 0 24px; }
+
+  /* NAV */
+  nav.app-top-nav { position: sticky; top: 0; z-index: 50; background: rgba(8, 11, 16, 0.88); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(39, 50, 70, 0.75); padding: 8px 0; }
+  nav.app-top-nav .container { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: nowrap; }
+  nav.app-top-nav .nav-logo { font-weight: 700; font-size: 16px; letter-spacing: -0.02em; color: #f5f7fb; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; flex-shrink: 0; white-space: nowrap; }
+  nav.app-top-nav .nav-logo:hover { color: #ffffff; }
+  nav.app-top-nav .nav-logo .logo-mark { width: 28px; height: 28px; display: block; flex-shrink: 0; }
+  nav.app-top-nav .nav-links { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
+  nav.app-top-nav .nav-tab { color: #9ca8ba; text-decoration: none; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid transparent; transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease; white-space: nowrap; }
+  nav.app-top-nav .nav-tab:hover { color: #f5f7fb; background: rgba(255, 255, 255, 0.05); }
+  nav.app-top-nav .nav-tab.active { color: #f5f7fb; background: rgba(56, 215, 255, 0.12); border-color: rgba(56, 215, 255, 0.34); }
+  nav.app-top-nav .nav-github { color: #9ca8ba; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 999px; border: 1px solid rgba(39, 50, 70, 0.65); background: rgba(17, 22, 31, 0.55); transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease; flex-shrink: 0; }
+  nav.app-top-nav .nav-github:hover { color: #f5f7fb; border-color: rgba(56, 215, 255, 0.45); background: rgba(56, 215, 255, 0.1); }
+  @media (max-width: 640px) { nav.app-top-nav .container { padding-left: 14px; padding-right: 14px; gap: 8px; } nav.app-top-nav .nav-logo { font-size: 15px; gap: 8px; } nav.app-top-nav .nav-links { gap: 4px; } nav.app-top-nav .nav-tab { font-size: 13px; padding: 0 10px; } }
+  /* STATS */
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 32px 0; }
+  .stat-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; transition: border-color 0.15s, transform 0.1s; cursor: pointer; }
+  .stat-card:hover { border-color: rgba(34,211,238,0.4); transform: translateY(-2px); }
+  .stat-card:active { transform: translateY(0); border-color: rgba(34,211,238,0.7); }
+  .stat-card.selected { border-color: rgba(34,211,238,0.6); background: rgba(34,211,238,0.05); }
+  .stat-label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+  .stat-value { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+  .stat-value.green { color: var(--green); }
+  .stat-value.red { color: var(--red); }
+  .stat-value.cyan { color: var(--cyan); }
+  .stat-value.purple { color: var(--purple); }
+  .stat-sub { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
+  /* IMPROVEMENT METRICS */
+  .metrics-panel { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 22px; margin: 0 0 24px; }
+  .metrics-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 18px; }
+  .metrics-header h2 { margin-bottom: 6px; }
+  .metrics-header p { font-size: 13px; color: var(--text-muted); max-width: 720px; }
+  .metrics-summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+  .metric-tile { background: var(--bg-raised); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-height: 94px; }
+  .metric-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 6px; }
+  .metric-number { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+  .metric-number.green { color: var(--green); }
+  .metric-number.red { color: var(--red); }
+  .metric-number.cyan { color: var(--cyan); }
+  .metric-number.purple { color: var(--purple); }
+  .metric-note { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+  .metrics-chart-wrap { background: var(--bg-raised); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .metrics-chart-title { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 12px; }
+  .metrics-chart-title h3 { font-size: 14px; margin: 0; }
+  .metrics-chart-title p { font-size: 12px; color: var(--text-muted); }
+  .metrics-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); margin-bottom: 12px; }
+  .metrics-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .metrics-legend-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
+  .metrics-legend-dot.up { background: var(--green); }
+  .metrics-legend-dot.down { background: var(--red); }
+  .metrics-legend-dot.deny { background: var(--cyan); }
+  .metrics-legend-dot.warn { background: var(--yellow); }
+  .metrics-chart { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 8px; align-items: end; min-height: 180px; }
+  .metrics-bar { background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 8px 4px; color: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+  .metrics-bar:hover { border-color: rgba(34,211,238,0.35); background: rgba(34,211,238,0.04); }
+  .metrics-bar.selected { border-color: rgba(34,211,238,0.65); background: rgba(34,211,238,0.08); }
+  .metrics-bar-body { width: 100%; display: flex; justify-content: center; align-items: flex-end; gap: 6px; }
+  .metrics-bar-stack { width: 100%; max-width: 28px; height: 120px; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; }
+  .metrics-bar-stack.gate { max-width: 16px; height: 84px; }
+  .metrics-bar-empty { width: 100%; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px dashed rgba(255,255,255,0.05); flex: 1; }
+  .metrics-segment { width: 100%; border-radius: 8px; min-height: 0; }
+  .metrics-segment.up { background: linear-gradient(180deg, rgba(74,222,128,0.95), rgba(74,222,128,0.55)); }
+  .metrics-segment.down { background: linear-gradient(180deg, rgba(248,113,113,0.95), rgba(248,113,113,0.55)); }
+  .metrics-segment.deny { background: linear-gradient(180deg, rgba(34,211,238,0.95), rgba(34,211,238,0.55)); }
+  .metrics-segment.warn { background: linear-gradient(180deg, rgba(251,191,36,0.95), rgba(251,191,36,0.55)); }
+  .metrics-bar-total { font-size: 12px; font-weight: 600; color: var(--text); }
+  .metrics-bar-subtotal { font-size: 10px; color: var(--text-muted); line-height: 1; }
+  .metrics-bar-label { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+  .metrics-chart-note { font-size: 12px; color: var(--text-muted); margin-top: 12px; }
+
+  /* TABS */
+  .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
+  .tab { padding: 12px 20px; font-size: 14px; font-weight: 500; color: var(--text-muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--cyan); border-bottom-color: var(--cyan); }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  /* SEARCH */
+  .search-bar { display: flex; gap: 12px; margin-bottom: 16px; }
+  .search-input { flex: 1; background: var(--bg-raised); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; color: var(--text); font-size: 15px; }
+  .search-input:focus { outline: none; border-color: var(--cyan); }
+  .search-input::placeholder { color: var(--text-muted); }
+  .btn { background: var(--cyan); color: var(--bg); padding: 10px 20px; border: none; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
+  .btn:hover { opacity: 0.85; }
+  .filter-row { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+  .filter-btn { background: var(--bg-raised); border: 1px solid var(--border); border-radius: 6px; padding: 6px 14px; color: var(--text-muted); font-size: 12px; cursor: pointer; }
+  .filter-btn:hover, .filter-btn.active { border-color: var(--cyan); color: var(--cyan); }
+
+  /* RULE CARDS */
+  .rules-list { display: flex; flex-direction: column; gap: 12px; }
+  .rule-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 20px; transition: border-color 0.15s; }
+  .rule-card:hover { border-color: rgba(34,211,238,0.3); }
+  .rule-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; gap: 12px; }
+  .rule-title { font-size: 15px; font-weight: 600; }
+  .rule-severity { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .rule-severity.critical { background: rgba(248,113,113,0.15); color: var(--red); }
+  .rule-severity.warning { background: rgba(251,191,36,0.15); color: var(--yellow); }
+  .rule-severity.info { background: var(--cyan-dim); color: var(--cyan); }
+  .rule-context { font-size: 13px; color: var(--text-muted); line-height: 1.5; margin-bottom: 10px; }
+  .rule-meta { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+  .rule-meta-item { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 4px; }
+  .rule-meta-item .value { color: var(--text); font-weight: 600; }
+  .rule-meta-item .value.green { color: var(--green); }
+  .rule-effectiveness { font-size: 12px; font-weight: 600; color: var(--green); background: rgba(74,222,128,0.1); padding: 2px 8px; border-radius: 4px; }
+  .rule-tags { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .tag { font-size: 11px; background: var(--cyan-dim); color: var(--cyan); padding: 2px 8px; border-radius: 4px; }
+
+  /* TIMELINE */
+  .timeline { position: relative; padding-left: 24px; }
+  .timeline::before { content: ''; position: absolute; left: 8px; top: 0; bottom: 0; width: 2px; background: var(--border); }
+  .timeline-item { position: relative; margin-bottom: 20px; }
+  .timeline-dot { position: absolute; left: -20px; top: 6px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--bg); }
+  .timeline-dot.up { background: var(--green); }
+  .timeline-dot.down { background: var(--red); }
+  .timeline-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .timeline-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .timeline-signal { font-size: 13px; font-weight: 600; }
+  .timeline-signal.up { color: var(--green); }
+  .timeline-signal.down { color: var(--red); }
+  .timeline-date { font-size: 12px; color: var(--text-muted); }
+  .timeline-context { font-size: 13px; color: var(--text-muted); }
+  .timeline-learned { font-size: 12px; color: var(--cyan); margin-top: 6px; }
+
+  /* INSIGHTS */
+  .insight-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin-bottom: 16px; }
+  .insight-card h3 { font-size: 15px; margin-bottom: 12px; }
+  .insight-card .insight-list { list-style: none; }
+  .insight-card .insight-list li { font-size: 13px; color: var(--text-muted); padding: 8px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+  .insight-card .insight-list li:last-child { border-bottom: none; }
+  .pro-badge { background: linear-gradient(135deg, var(--cyan-dim), rgba(167,139,250,0.12)); border: 1px solid rgba(34,211,238,0.3); border-radius: 10px; padding: 20px; text-align: center; margin: 20px 0; }
+  .pro-badge h3 { color: var(--cyan); margin-bottom: 8px; }
+  .pro-badge p { font-size: 13px; color: var(--text-muted); margin-bottom: 16px; }
+  .pro-badge a { color: var(--bg); background: var(--cyan); padding: 10px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px; }
+  .pro-badge a:hover { opacity: 0.85; }
+
+  .empty { text-align: center; padding: 48px; color: var(--text-muted); font-size: 15px; }
+  .loading { text-align: center; padding: 24px; color: var(--text-muted); }
+  h2 { font-size: 20px; font-weight: 700; margin-bottom: 16px; letter-spacing: -0.02em; }
+
+  @media (max-width: 700px) {
+    .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    .metrics-header { flex-direction: column; }
+    .metrics-summary-grid { grid-template-columns: repeat(2, 1fr); }
+    .metrics-chart { grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 12px; }
+    .filter-row { flex-wrap: wrap; }
+    .rule-meta { flex-direction: column; gap: 8px; }
+  }
+
+  /* Feedback dialog: reason chips, optional note, submit stays off until a reason is chosen. */
+  .feedback-widget { position: fixed; bottom: 20px; right: 20px; z-index: 1000; }
+  .feedback-toggle { background: var(--cyan); color: var(--bg); border: none; border-radius: 50px; padding: 12px 20px; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 12px rgba(34,211,238,0.3); }
+  .feedback-backdrop { display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,0.55); border: 0; padding: 0; }
+  .feedback-widget.is-open .feedback-backdrop { display: block; }
+  .feedback-panel { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 32px)); max-height: calc(100svh - 32px); overflow: auto; background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: 0 22px 80px rgba(0,0,0,0.45); z-index: 1001; }
+  .feedback-widget.is-open .feedback-panel { display: block; }
+  .feedback-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .feedback-panel h3 { font-size: 18px; margin: 0; letter-spacing: -0.02em; }
+  .feedback-close { background: transparent; color: var(--text-muted); border: 0; font-size: 22px; line-height: 1; cursor: pointer; padding: 4px 8px; }
+  .feedback-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .feedback-chip { background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 8px 12px; font-size: 13px; line-height: 18px; cursor: pointer; font-family: inherit; }
+  .feedback-chip[aria-pressed="true"] { background: rgba(34,211,238,0.16); border-color: var(--cyan); }
+  .feedback-chip:focus-visible, .feedback-close:focus-visible, .feedback-submit:focus-visible, .feedback-panel textarea:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .feedback-panel textarea { width: 100%; min-height: 96px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; color: var(--text); padding: 12px; font-size: 14px; font-family: inherit; resize: vertical; }
+  .feedback-note { color: var(--text-muted); font-size: 12px; line-height: 1.5; margin: 8px 0 14px; }
+  .feedback-actions { display: flex; justify-content: flex-end; }
+  .feedback-submit { background: var(--cyan); color: var(--bg); border: none; border-radius: 8px; padding: 10px 18px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .feedback-submit:disabled { opacity: 0.45; cursor: not-allowed; }
+  .feedback-success { color: var(--green); font-size: 13px; margin-top: 12px; }
+  @media (max-width: 480px) {
+    .feedback-panel { padding: 16px; border-radius: 14px; }
+    .feedback-chip { padding: 10px 12px; }
+  }
+
+</style>
+<script src="/project-switcher.js?v=20261127"></script>
+</head>
+<body>
+
+<!-- __SIGNED_IN_APP_NAV_START__ -->
+<nav class="app-top-nav" aria-label="Primary navigation">
+  <div class="container">
+    <a href="/" class="nav-logo" aria-label="ThumbGate home"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+    <div class="nav-links">
+      <a href="/dashboard" class="nav-tab">Dashboard</a>
+      <a href="/lessons" class="nav-tab active" aria-current="page">Lessons</a>
+      <a href="https://github.com/IgorGanapolsky/ThumbGate" class="nav-github" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+    </div>
+  </div>
+</nav>
+<!-- __SIGNED_IN_APP_NAV_END__ -->
+
+<div class="container">
+  <div style="margin:32px 0 24px;padding:24px;background:linear-gradient(135deg,rgba(167,139,250,0.08),rgba(34,211,238,0.05));border:1px solid rgba(167,139,250,0.2);border-radius:12px;">
+    <h1 style="font-size:22px;font-weight:700;margin-bottom:8px;letter-spacing:-0.02em;">📚 Lessons Learned</h1>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Updated: <time datetime="2026-04-20">2026-04-20</time> · by <a href="https://github.com/IgorGanapolsky" style="color:inherit;">Igor Ganapolsky</a></p>
+    <p style="font-size:14px;color:var(--text-muted);line-height:1.6;max-width:700px;">See what ThumbGate learned from your feedback, which failure patterns keep repeating, and how many actions the approval layer actually blocked. <span style="color:var(--purple);font-weight:600;">This view separates repeated failures from recorded gate blocks so the proof stays honest.</span></p>
+    <div style="display:flex;gap:16px;margin-top:12px;font-size:12px;color:var(--text-muted);">
+      <span>📋 <strong style="color:var(--text);">Active Rules</strong> — what was learned</span>
+      <span>📊 <strong style="color:var(--text);">Timeline</strong> — when it was learned</span>
+      <span>💡 <strong style="color:var(--text);">Insights</strong> — what to do next</span>
+    </div>
+  </div>
+  <div class="stats-grid">
+    <div class="stat-card" onclick="switchTab('rules'); filterSeverity('all')">
+      <div class="stat-label">Active Rules</div>
+      <div class="stat-value cyan" id="statRules">0</div>
+      <div class="stat-sub">Auto-generated from feedback</div>
+    </div>
+    <div class="stat-card" onclick="switchTab('rules'); filterSeverity('critical')">
+      <div class="stat-label">Critical</div>
+      <div class="stat-value red" id="statCritical">0</div>
+      <div class="stat-sub">Highest severity rules</div>
+    </div>
+    <div class="stat-card" onclick="switchTab('timeline')">
+      <div class="stat-label">Actions Blocked</div>
+      <div class="stat-value green" id="statBlocked">0</div>
+      <div class="stat-sub">Recorded gate denies, not inferred repeats</div>
+    </div>
+    <div class="stat-card" onclick="switchTab('insights')">
+      <div class="stat-label">Approval Trend</div>
+      <div class="stat-value purple" id="statTrend">--</div>
+      <div class="stat-sub" id="statTrendSub">7-day rolling</div>
+    </div>
+  </div>
+
+  <div id="lessonsMode" style="margin:-8px 0 20px;padding:12px 16px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);font-size:13px;color:var(--text-muted);">
+    Loading lessons view...
+  </div>
+
+  <div class="metrics-panel" id="metricsPanel">
+    <div class="metrics-header">
+      <div>
+        <h2>Improvement Over Time</h2>
+        <p id="metricsSummary">Loading defensible live metrics...</p>
+      </div>
+      <button class="filter-btn" id="metricsClearBtn" type="button" style="display:none;" onclick="clearTimelineDayFilter()">Clear day filter</button>
+    </div>
+    <div class="metrics-summary-grid" id="metricsSummaryGrid">
+      <div class="metric-tile">
+        <div class="metric-kicker">Fast path rate</div>
+        <div class="metric-number purple">--</div>
+        <div class="metric-note">Waiting for live decisions</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-kicker">Override rate</div>
+        <div class="metric-number red">--</div>
+        <div class="metric-note">Waiting for live decisions</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-kicker">Rollback rate</div>
+        <div class="metric-number cyan">--</div>
+        <div class="metric-note">Waiting for live decisions</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-kicker">Median latency</div>
+        <div class="metric-number green">--</div>
+        <div class="metric-note">Time from recommendation to recorded outcome</div>
+      </div>
+    </div>
+    <div class="metrics-chart-wrap">
+      <div class="metrics-chart-title">
+        <h3>Recent Feedback + Gate Activity</h3>
+        <p>Click any day to inspect the recorded feedback behind the trend and compare it with gate interceptions.</p>
+      </div>
+      <div class="metrics-legend">
+        <span><i class="metrics-legend-dot up"></i> Positive feedback</span>
+        <span><i class="metrics-legend-dot down"></i> Negative feedback</span>
+        <span><i class="metrics-legend-dot deny"></i> Gate deny</span>
+        <span><i class="metrics-legend-dot warn"></i> Gate warn</span>
+      </div>
+      <div class="metrics-chart" id="metricsChart">
+        <div class="loading" style="grid-column:1 / -1;">Loading chart...</div>
+      </div>
+      <div class="metrics-chart-note" id="metricsChartNote">The chart uses recorded feedback events, not inferred rule strength.</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('rules')">📋 Active Rules</div>
+    <div class="tab" onclick="switchTab('timeline')">📊 Feedback Timeline</div>
+    <div class="tab" onclick="switchTab('insights')">💡 Insights <span style="font-size:10px;color:var(--purple);font-weight:700;">PRO</span></div>
+  </div>
+
+  <!-- TAB 1: ACTIVE RULES -->
+  <div class="tab-content active" id="tab-rules">
+    <div class="search-bar">
+      <input type="text" class="search-input" id="ruleSearch" placeholder="Search rules... (try: git, push, test, env)" onkeydown="if(event.key==='Enter')searchRules()">
+      <button class="btn" onclick="searchRules()">Search</button>
+    </div>
+    <div class="filter-row">
+      <button class="filter-btn active" onclick="filterSeverity('all', this)">All</button>
+      <button class="filter-btn" onclick="filterSeverity('critical', this)">Critical</button>
+      <button class="filter-btn" onclick="filterSeverity('warning', this)">Warning</button>
+      <button class="filter-btn" onclick="filterSeverity('info', this)">Info</button>
+    </div>
+    <div class="rules-list" id="rulesList">
+      <div class="loading">Loading rules...</div>
+    </div>
+  </div>
+
+  <!-- TAB 2: FEEDBACK TIMELINE -->
+  <div class="tab-content" id="tab-timeline">
+    <div class="filter-row">
+      <button class="filter-btn active" onclick="filterTimeline('all', this)">All</button>
+      <button class="filter-btn" onclick="filterTimeline('up', this)">👍 Positive</button>
+      <button class="filter-btn" onclick="filterTimeline('down', this)">👎 Negative</button>
+    </div>
+    <div class="timeline" id="timelineList">
+      <div class="loading">Loading timeline...</div>
+    </div>
+  </div>
+
+  <!-- TAB 3: INSIGHTS (PRO) -->
+  <div class="tab-content" id="tab-insights">
+    <div class="insight-card">
+      <h3>🔥 Top Recurring Failure Patterns</h3>
+      <ul class="insight-list" id="insightMistakes">
+        <li><span>Loading...</span></li>
+      </ul>
+    </div>
+    <div class="insight-card">
+      <h3>🛡️ Most Reinforced Rules</h3>
+      <ul class="insight-list" id="insightEffective">
+        <li><span>Loading...</span></li>
+      </ul>
+    </div>
+    <div class="insight-card">
+      <h3>🗑️ Stale Rules (no triggers in 30 days)</h3>
+      <ul class="insight-list" id="insightStale">
+        <li><span>Loading...</span></li>
+      </ul>
+    </div>
+    <div class="pro-badge" id="proBadge" style="display:none;">
+      <h3>Unlock Full Insights</h3>
+      <p>DPO training data export, effectiveness charts, pattern clustering, weekly auto-digests, and a learned intervention policy trained from feedback, audits, and diagnostics.</p>
+      <a href="/pilot">Request a team pilot</a>
+    </div>
+  </div>
+</div>
+
+<script>
+function projectFetch(input, init) { return fetch(window.ThumbGateProjects.url(input), init); }
+
+var allRules = [];
+var allTimeline = [];
+var isDemo = true;
+var API_KEY = '';
+var dashboardSnapshot = null;
+var activeTimelineSignal = 'all';
+var activeTimelineDay = null;
+var currentImprovementSeries = [];
+const BOOTSTRAP_API_KEY = __LESSONS_BOOTSTRAP_KEY__;
+const LOCAL_PRO_BOOTSTRAP = __LESSONS_BOOTSTRAP_ENABLED__;
+
+function escHtml(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function escAttr(s) { return escHtml(String(s || '')).replace(/"/g, '&quot;'); }
+
+let ACTIVE_PROJECT_KEY = '';
+try {
+  var urlParams = new URLSearchParams(window.location.search);
+  ACTIVE_PROJECT_KEY = urlParams.get('project') || '';
+} catch (e) {}
+
+function preserveProjectQueryParams() {
+  if (!ACTIVE_PROJECT_KEY) return;
+  var links = document.querySelectorAll('a[href^="/dashboard"], a[href^="/lessons"], a[href="/"]');
+  links.forEach(function(link) {
+    try {
+      var url = new URL(link.href, window.location.origin);
+      url.searchParams.set('project', ACTIVE_PROJECT_KEY);
+      link.href = url.pathname + url.search + url.hash;
+    } catch (e) {}
+  });
+}
+
+window.addEventListener('DOMContentLoaded', preserveProjectQueryParams);
+
+function getHeaders() {
+  var headers = { 'Content-Type': 'application/json' };
+  if (API_KEY) {
+    headers['Authorization'] = 'Bearer ' + API_KEY;
+  }
+  if (ACTIVE_PROJECT_KEY) {
+    headers['x-thumbgate-project'] = ACTIVE_PROJECT_KEY;
+  }
+  return headers;
+}
+
+function hasBootstrapKey() {
+  return LOCAL_PRO_BOOTSTRAP && Boolean(BOOTSTRAP_API_KEY);
+}
+
+function setMode(message, demoMode) {
+  isDemo = demoMode;
+  var el = document.getElementById('lessonsMode');
+  if (!el) return;
+  el.textContent = message;
+  el.style.borderColor = demoMode ? 'var(--border)' : 'rgba(74,222,128,0.25)';
+  el.style.color = demoMode ? 'var(--text-muted)' : 'var(--green)';
+}
+
+// Free plan: lesson search and the timeline are Pro features. The message names the plan and links to checkout.
+function setProRequiredMode() {
+  isDemo = false;
+  var el = document.getElementById('lessonsMode');
+  if (!el) return;
+  el.textContent = 'Free plan — your lessons are saved, but searching them here is a Pro feature. ';
+  var link = document.createElement('a');
+  link.href = 'https://thumbgate.ai/checkout/pro?utm_source=local_dashboard&utm_medium=lessons_page&utm_content=pro_required';
+  link.textContent = 'Upgrade to Pro ($19/mo)';
+  link.setAttribute('data-upgrade-link', 'lessons');
+  link.style.cssText = 'color:var(--cyan);font-weight:600;';
+  el.appendChild(link);
+  el.style.borderColor = 'rgba(56,215,255,0.3)';
+  el.style.color = 'var(--text)';
+}
+
+function formatDate(value) {
+  if (!value) return '';
+  var ts = new Date(value);
+  if (Number.isNaN(ts.getTime())) return String(value);
+  return ts.toLocaleString(undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+}
+
+function formatShortDay(dayKey) {
+  if (!dayKey) return '';
+  var ts = new Date(dayKey + 'T00:00:00');
+  if (Number.isNaN(ts.getTime())) return dayKey;
+  return ts.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function normalizeSignal(value) {
+  var signal = String(value || '').toLowerCase();
+  if (signal === 'up' || signal === 'positive' || signal === 'thumbs_up') return 'up';
+  return 'down';
+}
+
+function toDayKey(value) {
+  if (!value) return '';
+  var ts = new Date(value);
+  if (Number.isNaN(ts.getTime())) return '';
+  var year = ts.getFullYear();
+  var month = String(ts.getMonth() + 1).padStart(2, '0');
+  var day = String(ts.getDate()).padStart(2, '0');
+  return year + '-' + month + '-' + day;
+}
+
+function highlightCard(index) {
+  document.querySelectorAll('.stat-card').forEach(function(c, i) {
+    c.classList.toggle('selected', i === index);
+  });
+}
+function switchTab(name) {
+  // Highlight the correct tab header (only inside .tabs, not stat cards)
+  document.querySelectorAll('.tabs .tab').forEach(function(t) { t.classList.remove('active'); });
+  document.querySelectorAll('.tab-content').forEach(function(c) { c.classList.remove('active'); });
+  var tabHeaders = document.querySelectorAll('.tabs .tab');
+  var tabMap = { rules: 0, timeline: 1, insights: 2 };
+  if (tabHeaders[tabMap[name]]) tabHeaders[tabMap[name]].classList.add('active');
+  var content = document.getElementById('tab-' + name);
+  if (content) content.classList.add('active');
+  // Highlight the corresponding stat card
+  var cardMap = { rules: 0, timeline: 2, insights: 3 };
+  highlightCard(cardMap[name] !== undefined ? cardMap[name] : -1);
+  // Scroll the active tab content into view so the click has a visible effect.
+  // Without this, clicking a stat card or tab header when its content is below
+  // the fold appears to do nothing — the tab changes silently and the user
+  // never sees the new content. The tab-strip itself stays visible so the
+  // selected-state is still observable.
+  if (content && typeof content.scrollIntoView === 'function') {
+    try {
+      content.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (_err) {
+      content.scrollIntoView();
+    }
+  }
+  if (typeof plausible === 'function') plausible('lessons_tab', { props: { tab: name } });
+}
+
+function filterSeverity(level, el) {
+  // Update filter button active state
+  var filterBtns = document.querySelectorAll('#tab-rules .filter-btn');
+  filterBtns.forEach(function(b) { b.classList.remove('active'); });
+  if (el) {
+    el.classList.add('active');
+  } else {
+    // Find the matching button and activate it
+    filterBtns.forEach(function(b) {
+      if (b.textContent.trim().toLowerCase() === level || (level === 'all' && b.textContent.trim() === 'All')) {
+        b.classList.add('active');
+      }
+    });
+  }
+  // Highlight Critical card (index 1) when filtering critical, else Active Rules card (index 0)
+  if (level === 'critical') { highlightCard(1); } else { highlightCard(0); }
+  var filtered = level === 'all' ? allRules : allRules.filter(function(r) { return r.severity === level; });
+  renderRules(filtered);
+}
+
+function filterTimeline(signal, el) {
+  activeTimelineSignal = signal;
+  if (el) {
+    document.querySelectorAll('#tab-timeline .filter-btn').forEach(function(b) { b.classList.remove('active'); });
+    el.classList.add('active');
+  }
+  renderTimeline(getFilteredTimelineItems());
+  updateMetricsSelection();
+}
+
+function getFilteredTimelineItems() {
+  return allTimeline.filter(function(item) {
+    if (activeTimelineSignal !== 'all' && item.signal !== activeTimelineSignal) return false;
+    if (activeTimelineDay && item.dayKey !== activeTimelineDay) return false;
+    return true;
+  });
+}
+
+function focusTimelineDay(dayKey) {
+  activeTimelineDay = dayKey;
+  switchTab('timeline');
+  renderTimeline(getFilteredTimelineItems());
+  updateMetricsSelection();
+}
+
+function clearTimelineDayFilter() {
+  activeTimelineDay = null;
+  renderTimeline(getFilteredTimelineItems());
+  updateMetricsSelection();
+}
+
+function updateMetricsSelection() {
+  document.querySelectorAll('.metrics-bar').forEach(function(bar) {
+    bar.classList.toggle('selected', activeTimelineDay && bar.getAttribute('data-day-key') === activeTimelineDay);
+  });
+  var clearBtn = document.getElementById('metricsClearBtn');
+  if (clearBtn) clearBtn.style.display = activeTimelineDay ? 'inline-flex' : 'none';
+  var note = document.getElementById('metricsChartNote');
+  if (!note) return;
+  if (activeTimelineDay) {
+    var selected = currentImprovementSeries.find(function(item) { return item.dayKey === activeTimelineDay; }) || null;
+    if (selected) {
+      note.textContent = 'Showing timeline events for ' + formatShortDay(activeTimelineDay) + '. Feedback: ' + selected.total + ' (' + selected.up + ' positive, ' + selected.down + ' negative). Gate audit: ' + selected.intercepted + ' intercepted (' + selected.deny + ' denies, ' + selected.warn + ' warns).';
+    } else {
+      note.textContent = 'Showing timeline events for ' + formatShortDay(activeTimelineDay) + '. Clear the day filter to return to the full timeline.';
+    }
+  } else {
+    note.textContent = 'The chart combines recorded feedback events with daily gate-audit activity. Decision-loop metrics above come from recorded evaluations and outcomes.';
+  }
+}
+
+function searchRules() {
+  var q = document.getElementById('ruleSearch').value.toLowerCase().trim();
+  if (!q) { renderRules(allRules); return; }
+  var filtered = allRules.filter(function(r) {
+    return (r.title || '').toLowerCase().includes(q) ||
+           (r.context || '').toLowerCase().includes(q) ||
+           (r.tags || []).some(function(t) { return t.toLowerCase().includes(q); });
+  });
+  renderRules(filtered);
+}
+
+function getSeverity(rule) {
+  if (rule.occurrences >= 10 || (rule.tags || []).includes('CRITICAL')) return 'critical';
+  if (rule.occurrences >= 3) return 'warning';
+  return 'info';
+}
+
+function renderRules(rules) {
+  var el = document.getElementById('rulesList');
+  if (!rules.length) { el.innerHTML = '<div class="empty">No rules match your filter</div>'; return; }
+  el.innerHTML = rules.map(function(r) {
+    var sev = r.severity || getSeverity(r);
+    return '<div class="rule-card" data-rule-id="' + escHtml(r.id || '') + '">' +
+      '<div class="rule-header">' +
+        '<div class="rule-title"><a href="/lessons/' + encodeURIComponent(r.id || '') + '" style="color:inherit;text-decoration:none" onmouseover="this.style.color=\'var(--cyan)\'" onmouseout="this.style.color=\'inherit\'">' + escHtml(r.title || r.id || 'Rule') + '</a></div>' +
+        '<span class="rule-severity ' + sev + '">' + sev + '</span>' +
+      '</div>' +
+      (r.context ? '<div class="rule-context">' + escHtml(r.context) + '</div>' : '') +
+      '<div class="rule-meta">' +
+        '<div class="rule-meta-item">Seen in feedback <span class="value">' + (r.occurrences || 0) + '</span> times</div>' +
+        (r.lastTriggered ? '<div class="rule-meta-item">Last: <span class="value">' + escHtml(r.lastTriggered) + '</span></div>' : '') +
+      '</div>' +
+      (r.tags && r.tags.length ? '<div class="rule-tags">' + r.tags.map(function(t) { return '<span class="tag">' + escHtml(t) + '</span>'; }).join('') + '</div>' : '') +
+    '</div>';
+  }).join('');
+}
+
+function renderTimeline(items) {
+  var el = document.getElementById('timelineList');
+  if (!items.length) { el.innerHTML = '<div class="empty">No feedback events</div>'; return; }
+  el.innerHTML = items.map(function(item) {
+    var sig = item.signal || 'down';
+    var emoji = sig === 'up' ? '👍' : '👎';
+    var fbId = item.feedbackId || item.id || '';
+    return '<div class="timeline-item" data-feedback-id="' + escHtml(fbId) + '">' +
+      '<div class="timeline-dot ' + sig + '"></div>' +
+      '<div class="timeline-card">' +
+        '<div class="timeline-header">' +
+          '<span class="timeline-signal ' + sig + '">' + emoji + ' ' + (sig === 'up' ? 'Positive' : 'Negative') + '</span>' +
+          '<span class="timeline-date">' + escHtml(item.date || '') + '</span>' +
+        '</div>' +
+        '<div class="timeline-context"><a href="/lessons/' + encodeURIComponent(item.feedbackId || '') + '" style="color:inherit;text-decoration:none" onmouseover="this.style.color=\'var(--cyan)\'" onmouseout="this.style.color=\'inherit\'">' + escHtml(item.context || item.title || '') + '</a></div>' +
+        (item.learned ? '<div class="timeline-learned">→ Rule created: ' + escHtml(item.learned) + '</div>' : '') +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+
+function renderInsights(data) {
+  var mistakes = document.getElementById('insightMistakes');
+  var effective = document.getElementById('insightEffective');
+  var stale = document.getElementById('insightStale');
+
+  // Dedup by title — keep the one with highest occurrences
+  var seen = {};
+  var dedupedRules = allRules.filter(function(r) {
+    var key = (r.title || '').trim().toLowerCase();
+    if (!key) return false;
+    if (seen[key] && seen[key].occurrences >= (r.occurrences || 0)) return false;
+    seen[key] = r;
+    return true;
+  });
+
+  var topMistakes = dedupedRules.filter(function(r) { return r.severity === 'critical'; })
+    .sort(function(a, b) { return (b.occurrences || 0) - (a.occurrences || 0); }).slice(0, 5);
+  var topEffective = dedupedRules.slice().sort(function(a, b) { return (b.occurrences || 0) - (a.occurrences || 0); })
+    .filter(function(r) { return (r.occurrences || 0) > 1; }).slice(0, 5);
+  var staleRules = dedupedRules.filter(function(r) { return !r.lastTriggered || r.lastTriggered === 'never'; });
+
+  function insightRow(r, badge) {
+    var title = r.title.length > 80 ? r.title.slice(0, 77) + '...' : r.title;
+    return '<li style="cursor:pointer" onclick="switchTab(\'rules\'); searchAndHighlight(\'' + escHtml(r.id) + '\')">'
+      + '<span title="' + escHtml(r.title) + '">' + escHtml(title) + '</span>' + badge + '</li>';
+  }
+
+  mistakes.innerHTML = topMistakes.length ? topMistakes.map(function(r) {
+    return insightRow(r, '<span style="color:var(--red);font-weight:600">' + (r.occurrences || 0) + 'x</span>');
+  }).join('') : '<li><span style="color:var(--green)">No critical repeated failures this week</span></li>';
+
+  effective.innerHTML = topEffective.length ? topEffective.map(function(r) {
+    return insightRow(r, '<span class="rule-effectiveness">Seen ' + (r.occurrences || 0) + 'x</span>');
+  }).join('') : '<li><span>No reinforced rules yet</span></li>';
+
+  stale.innerHTML = staleRules.length ? staleRules.map(function(r) {
+    return insightRow(r, '<span style="color:var(--text-muted)">Archive?</span>');
+  }).join('') : '<li><span style="color:var(--green)">All rules are active</span></li>';
+}
+
+function buildFeedbackSeries(items, dayCount) {
+  var series = [];
+  var today = new Date();
+  today.setHours(0, 0, 0, 0);
+  var counts = {};
+  items.forEach(function(item) {
+    if (!item.dayKey) return;
+    if (!counts[item.dayKey]) counts[item.dayKey] = { up: 0, down: 0 };
+    counts[item.dayKey][item.signal] = (counts[item.dayKey][item.signal] || 0) + 1;
+  });
+  for (var idx = dayCount - 1; idx >= 0; idx--) {
+    var day = new Date(today);
+    day.setDate(today.getDate() - idx);
+    var dayKey = toDayKey(day.toISOString());
+    var entry = counts[dayKey] || { up: 0, down: 0 };
+    series.push({
+      dayKey: dayKey,
+      label: formatShortDay(dayKey),
+      up: entry.up || 0,
+      down: entry.down || 0,
+      total: (entry.up || 0) + (entry.down || 0)
+    });
+  }
+  return series;
+}
+
+function renderImprovementMetrics(stats, data) {
+  var summary = document.getElementById('metricsSummary');
+  var grid = document.getElementById('metricsSummaryGrid');
+  var chart = document.getElementById('metricsChart');
+  if (!summary || !grid || !chart) return;
+
+  if (isDemo) {
+    summary.textContent = 'Live improvement trends appear here once local Pro is connected. The decision tiles are based on recorded evaluations plus override and rollback outcomes, while the chart below stays anchored to feedback and gate audits.';
+    grid.innerHTML = [
+      { label: 'Fast path rate', value: '62%', tone: 'purple', note: 'Sample auto-execute share' },
+      { label: 'Override rate', value: '14%', tone: 'red', note: 'Sample operator overrides' },
+      { label: 'Rollback rate', value: '4%', tone: 'cyan', note: 'Sample reversed decisions' },
+      { label: 'Median latency', value: '6m', tone: 'green', note: 'Sample decision completion speed' }
+    ].map(function(tile) {
+      return '<div class="metric-tile"><div class="metric-kicker">' + escHtml(tile.label) + '</div><div class="metric-number ' + escHtml(tile.tone) + '">' + escHtml(tile.value) + '</div><div class="metric-note">' + escHtml(tile.note) + '</div></div>';
+    }).join('');
+    currentImprovementSeries = [];
+    chart.innerHTML = '<div class="empty" style="grid-column:1 / -1;">Upgrade to Pro to see the clickable live feedback and gate-audit timeline.</div>';
+    updateMetricsSelection();
+    return;
+  }
+
+  var gateStats = (data && data.gateStats) || {};
+  var gateAudit = (data && data.gateAudit) || {};
+  var liveMetrics = (data && data.liveMetrics) || {};
+  var decisionLoop = (data && data.decisions) || {};
+  var harness = (data && data.harness) || {};
+  var approvalRate = Math.round(((stats && (stats.recentRate || stats.approvalRate)) || 0) * 100);
+  var errorTrend = liveMetrics.errorTrend || {};
+  var fastPathRate = Math.round(((decisionLoop.fastPathRate || 0) * 100));
+  var overrideRate = Math.round(((decisionLoop.overrideRate || 0) * 100));
+  var rollbackRate = Math.round(((decisionLoop.rollbackRate || 0) * 100));
+  var medianLatencyMs = Number(decisionLoop.medianLatencyMs || 0);
+  var medianLatencyText = medianLatencyMs >= 3600000
+    ? (medianLatencyMs / 3600000).toFixed(1) + 'h'
+    : medianLatencyMs >= 60000
+      ? Math.round(medianLatencyMs / 60000) + 'm'
+      : Math.round(medianLatencyMs / 1000) + 's';
+  var thisWeekNeg = errorTrend.thisWeek || 0;
+  var lastWeekNeg = errorTrend.lastWeek || 0;
+  var blocked = gateStats.blocked || 0;
+  var resolvedCount = decisionLoop.resolvedCount || 0;
+
+  if (window.ThumbGateProjects.selected && data.decisions === null) {
+    summary.textContent = 'Decision metrics are unavailable for this project. The chart shows recorded project feedback and gate decisions.';
+    grid.textContent = 'Unavailable for this project';
+  } else {
+  summary.textContent = 'ThumbGate is auto-routing ' + fastPathRate + '% of tracked decisions while holding override rate at ' + overrideRate + '% and rollback rate at ' + rollbackRate + '% across '
+    + resolvedCount + ' resolved decision' + (resolvedCount === 1 ? '' : 's') + '. Feedback approval is ' + approvalRate + '%, and gates still recorded ' + blocked + ' deny decision' + (blocked === 1 ? '' : 's') + '.';
+
+  grid.innerHTML = [
+    { label: 'Fast path rate', value: fastPathRate + '%', tone: 'purple', note: 'Recorded evaluations that stayed auto-executable' },
+    { label: 'Override rate', value: overrideRate + '%', tone: 'red', note: 'Resolved decisions later changed by a human' },
+    { label: 'Rollback rate', value: rollbackRate + '%', tone: 'cyan', note: 'Resolved decisions later reversed' },
+    { label: 'Median latency', value: medianLatencyText, tone: 'green', note: 'Time from recommendation to recorded outcome' }
+  ].map(function(tile) {
+    return '<div class="metric-tile"><div class="metric-kicker">' + escHtml(tile.label) + '</div><div class="metric-number ' + escHtml(tile.tone) + '">' + escHtml(tile.value) + '</div><div class="metric-note">' + escHtml(tile.note) + '</div></div>';
+  }).join('');
+
+  }
+
+  var gateDays = {};
+  ((gateAudit.days) || []).forEach(function(day) {
+    gateDays[day.dayKey] = day;
+  });
+  var series = buildFeedbackSeries(allTimeline, 14).map(function(item) {
+    var gateDay = gateDays[item.dayKey] || { deny: 0, warn: 0, intercepted: 0 };
+    return {
+      dayKey: item.dayKey,
+      label: item.label,
+      up: item.up,
+      down: item.down,
+      total: item.total,
+      deny: gateDay.deny || 0,
+      warn: gateDay.warn || 0,
+      intercepted: gateDay.intercepted || 0
+    };
+  });
+  currentImprovementSeries = series;
+  var maxFeedbackTotal = series.reduce(function(max, item) { return Math.max(max, item.total); }, 0);
+  var maxGateTotal = series.reduce(function(max, item) { return Math.max(max, item.intercepted); }, 0);
+  if (maxFeedbackTotal === 0 && maxGateTotal === 0) {
+    currentImprovementSeries = [];
+    chart.innerHTML = '<div class="empty" style="grid-column:1 / -1;">No recent feedback events to chart yet.</div>';
+    updateMetricsSelection();
+    return;
+  }
+
+  chart.innerHTML = series.map(function(item) {
+    if (!item.total && !item.intercepted) {
+      return '<button class="metrics-bar" type="button" data-day-key="' + escAttr(item.dayKey) + '" onclick="focusTimelineDay(\'' + escAttr(item.dayKey) + '\')">' +
+        '<div class="metrics-bar-body"><div class="metrics-bar-stack"><div class="metrics-bar-empty"></div></div><div class="metrics-bar-stack gate"><div class="metrics-bar-empty"></div></div></div>' +
+        '<div class="metrics-bar-total">F0</div>' +
+        '<div class="metrics-bar-subtotal">G0</div>' +
+        '<div class="metrics-bar-label">' + escHtml(item.label) + '</div>' +
+      '</button>';
+    }
+    var feedbackHeight = item.total > 0 ? Math.max(14, Math.round((item.total / Math.max(maxFeedbackTotal, 1)) * 120)) : 0;
+    var upHeight = item.up > 0 ? Math.max(8, Math.round((item.up / Math.max(item.total, 1)) * feedbackHeight)) : 0;
+    var downHeight = item.down > 0 ? Math.max(8, feedbackHeight - upHeight) : 0;
+    if (item.up > 0 && item.down > 0 && upHeight + downHeight > 120) downHeight = Math.max(8, 120 - upHeight);
+    var gateHeight = item.intercepted > 0 ? Math.max(12, Math.round((item.intercepted / Math.max(maxGateTotal, 1)) * 84)) : 0;
+    var denyHeight = item.deny > 0 ? Math.max(8, Math.round((item.deny / Math.max(item.intercepted, 1)) * gateHeight)) : 0;
+    var warnHeight = item.warn > 0 ? Math.max(8, gateHeight - denyHeight) : 0;
+    if (item.deny > 0 && item.warn > 0 && denyHeight + warnHeight > 84) warnHeight = Math.max(8, 84 - denyHeight);
+    return '<button class="metrics-bar" type="button" data-day-key="' + escAttr(item.dayKey) + '" onclick="focusTimelineDay(\'' + escAttr(item.dayKey) + '\')">' +
+      '<div class="metrics-bar-body">' +
+        '<div class="metrics-bar-stack">' +
+          (item.up ? '<div class="metrics-segment up" style="height:' + upHeight + 'px" title="' + item.up + ' positive feedback"></div>' : '') +
+          (item.down ? '<div class="metrics-segment down" style="height:' + downHeight + 'px" title="' + item.down + ' negative feedback"></div>' : '') +
+          (!item.total ? '<div class="metrics-bar-empty"></div>' : '') +
+        '</div>' +
+        '<div class="metrics-bar-stack gate">' +
+          (item.deny ? '<div class="metrics-segment deny" style="height:' + denyHeight + 'px" title="' + item.deny + ' gate denies"></div>' : '') +
+          (item.warn ? '<div class="metrics-segment warn" style="height:' + warnHeight + 'px" title="' + item.warn + ' gate warns"></div>' : '') +
+          (!item.intercepted ? '<div class="metrics-bar-empty"></div>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="metrics-bar-total">F' + item.total + '</div>' +
+      '<div class="metrics-bar-subtotal">G' + item.intercepted + '</div>' +
+      '<div class="metrics-bar-label">' + escHtml(item.label) + '</div>' +
+    '</button>';
+  }).join('');
+  updateMetricsSelection();
+}
+
+function searchAndHighlight(ruleId) {
+  var el = document.querySelector('[data-rule-id="' + ruleId + '"]');
+  if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.borderColor = 'var(--cyan)'; setTimeout(function() { el.style.borderColor = ''; }, 2000); }
+}
+
+function deriveSeverity(lesson) {
+  var severity = String(lesson.importance || '').toLowerCase();
+  if (severity === 'critical' || severity === 'high') return 'critical';
+  if (severity === 'medium') return 'warning';
+  return 'info';
+}
+
+function cleanLiveTitle(titleText, contextText) {
+  if (!titleText) return 'Lesson';
+  var prefix = '';
+  var rest = titleText;
+  var match = titleText.match(/^(MISTAKE|SUCCESS|LEARNING|PREFERENCE):\s*(.*)/i);
+  if (match) {
+    prefix = match[1].toUpperCase() + ': ';
+    rest = match[2];
+  }
+  
+  var trimmed = rest.trim();
+  var isJson = trimmed.indexOf('{') === 0;
+  
+  if (isJson) {
+    try {
+      var parsed = JSON.parse(trimmed);
+      var promptVal = parsed.prompt;
+      var hookVal = parsed.hook_event_name || parsed.hookEventName;
+      if (promptVal) {
+        var dirName = parsed.cwd ? parsed.cwd.split('/').pop() : '';
+        return prefix + 'Prompt "' + promptVal + '"' + (dirName ? ' inside ' + dirName : '');
+      }
+      if (hookVal) {
+        var dirName = parsed.cwd ? parsed.cwd.split('/').pop() : '';
+        return prefix + 'Hook event ' + hookVal + (dirName ? ' inside ' + dirName : '');
+      }
+      if (parsed.signal) {
+        var dirName = parsed.cwd ? parsed.cwd.split('/').pop() : '';
+        return prefix + (parsed.signal === 'up' ? 'Thumbs Up' : 'Thumbs Down') + (dirName ? ' inside ' + dirName : '');
+      }
+    } catch (e) {
+      if (contextText) {
+        var ctxTrimmed = contextText.trim();
+        if (ctxTrimmed.indexOf('{') === 0) {
+          try {
+            var parsedCtx = JSON.parse(ctxTrimmed);
+            var promptValCtx = parsedCtx.prompt;
+            var hookValCtx = parsedCtx.hook_event_name || parsedCtx.hookEventName;
+            if (promptValCtx) {
+              var dirName = parsedCtx.cwd ? parsedCtx.cwd.split('/').pop() : '';
+              return prefix + 'Prompt "' + promptValCtx + '"' + (dirName ? ' inside ' + dirName : '');
+            }
+            if (hookValCtx) {
+              var dirName = parsedCtx.cwd ? parsedCtx.cwd.split('/').pop() : '';
+              return prefix + 'Hook event ' + hookValCtx + (dirName ? ' inside ' + dirName : '');
+            }
+          } catch (err) {
+            // ignore
+          }
+        }
+      }
+    }
+    
+    var promptMatch = rest.match(/"prompt"\s*:\s*"([^"]+)"/) || (contextText && contextText.match(/"prompt"\s*:\s*"([^"]+)"/));
+    if (promptMatch) {
+      var cwdMatch = rest.match(/"cwd"\s*:\s*"([^"]+)"/) || (contextText && contextText.match(/"cwd"\s*:\s*"([^"]+)"/));
+      var dirName = cwdMatch ? cwdMatch[1].split('/').pop() : '';
+      return prefix + 'Prompt "' + promptMatch[1] + '"' + (dirName ? ' inside ' + dirName : '');
+    }
+    
+    var hookMatch = rest.match(/"hook_?event_?name"\s*:\s*"([^"]+)"/i) || (contextText && contextText.match(/"hook_?event_?name"\s*:\s*"([^"]+)"/i));
+    if (hookMatch) {
+      var cwdMatch = rest.match(/"cwd"\s*:\s*"([^"]+)"/) || (contextText && contextText.match(/"cwd"\s*:\s*"([^"]+)"/));
+      var dirName = cwdMatch ? cwdMatch[1].split('/').pop() : '';
+      return prefix + 'Hook event ' + hookMatch[1] + (dirName ? ' inside ' + dirName : '');
+    }
+  }
+  return titleText;
+}
+
+function cleanLiveContext(contextText) {
+  if (!contextText) return '';
+  var trimmed = contextText.trim();
+  if (trimmed.indexOf('{') === 0 && trimmed.indexOf('}') === trimmed.length - 1) {
+    try {
+      var parsed = JSON.parse(trimmed);
+      if (parsed.prompt) {
+        var dirName = parsed.cwd ? parsed.cwd.split('/').pop() : '';
+        var parts = [];
+        parts.push('Prompt: "' + parsed.prompt + '"');
+        if (parsed.cwd) parts.push('Working dir: ' + parsed.cwd);
+        if (parsed.hook_event_name) parts.push('Hook event: ' + parsed.hook_event_name);
+        return parts.join(' · ');
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+  return contextText;
+}
+
+function mapLiveRules(payload) {
+  return (payload.results || []).map(function(result) {
+    var linkedGate = (((result.systemResponse || {}).linkedAutoGates) || [])[0] || null;
+    var sourceFeedback = ((result.systemResponse || {}).sourceFeedback) || null;
+    var rawTitle = result.title || ((result.lesson || {}).summary) || 'Lesson';
+    var rawContext = ((result.lesson || {}).howToAvoid) || ((result.lesson || {}).summary) || (sourceFeedback && sourceFeedback.context) || '';
+    return {
+      id: result.id,
+      title: cleanLiveTitle(rawTitle, rawContext),
+      context: cleanLiveContext(rawContext),
+      occurrences: linkedGate && linkedGate.occurrences ? linkedGate.occurrences : 1,
+      severity: deriveSeverity(result),
+      tags: Array.isArray(result.tags) ? result.tags : [],
+      lastTriggered: sourceFeedback && sourceFeedback.timestamp ? formatDate(sourceFeedback.timestamp) : formatDate(result.timestamp),
+      sourceFeedbackId: sourceFeedback && sourceFeedback.id ? sourceFeedback.id : result.sourceFeedbackId
+    };
+  });
+}
+
+function mapTimelineItems(payload, lessonMap) {
+  return (payload.results || []).map(function(entry) {
+    var linkedLesson = lessonMap.get(entry.id) || null;
+    var timestamp = entry.timestamp || null;
+    var rawContext = entry.context || entry.title || '';
+    return {
+      signal: normalizeSignal(entry.signal || entry.feedback),
+      context: cleanLiveContext(rawContext),
+      date: formatDate(entry.timestamp),
+      timestamp: timestamp,
+      dayKey: toDayKey(timestamp),
+      learned: linkedLesson ? cleanLiveTitle(linkedLesson.title, rawContext) : '',
+      feedbackId: entry.id || ''
+    };
+  });
+}
+
+// Demo data
+var demoRules = [
+  { id: 'execution-gap', title: 'Push before claiming done', context: 'After tests pass, immediately git add + commit + push. Never announce completion without pushing.', occurrences: 36, prevented: 22, severity: 'critical', tags: ['execution-gap', 'git-workflow'], lastTriggered: '2 hours ago' },
+  { id: 'anti-lying', title: 'Never claim without evidence', context: 'Check with tools before claiming anything. Show evidence. Say "I don\'t know" instead of guessing.', occurrences: 24, prevented: 15, severity: 'critical', tags: ['anti-lying', 'trust'], lastTriggered: '1 hour ago' },
+  { id: 'speed', title: 'Switch strategy after first failure', context: 'Prefer text-based assertions over slow UI tools. No repeated retries.', occurrences: 21, prevented: 12, severity: 'critical', tags: ['speed', 'efficiency'], lastTriggered: '3 hours ago' },
+  { id: 'pr-review', title: 'Check PR state after every push', context: 'Run gh pr view after push. Code changes alone do NOT resolve conversations.', occurrences: 15, prevented: 8, severity: 'warning', tags: ['pr-review', 'verification'], lastTriggered: '5 hours ago' },
+  { id: 'git-workflow', title: 'Tests pass then add-commit-push', context: 'Never announce completion without pushing. Verify git diff HEAD origin is empty.', occurrences: 12, prevented: 7, severity: 'warning', tags: ['git-workflow', 'push'], lastTriggered: 'yesterday' },
+  { id: 'delegation', title: 'Execute, don\'t ask permission', context: 'On clear instructions, execute immediately. Never ask "want me to do X?"', occurrences: 11, prevented: 6, severity: 'warning', tags: ['delegation', 'autonomy'], lastTriggered: 'yesterday' },
+  { id: 'config-before-code', title: 'curl first, never edit .env', context: 'On API failures: curl endpoint, check .env, check Postman, check Slack. Never modify code for auth issues.', occurrences: 4, prevented: 3, severity: 'info', tags: ['config', 'api', 'auth'], lastTriggered: '3 days ago' },
+  { id: 'jest-hoisting', title: 'No const/let before jest.mock()', context: 'jest.mock() is hoisted. Use captured-props pattern instead.', occurrences: 2, prevented: 1, severity: 'info', tags: ['jest', 'testing'], lastTriggered: '1 week ago' },
+];
+
+var demoTimeline = [
+  { signal: 'down', context: 'Claimed fix done without pushing code', date: '2 hours ago', learned: 'Push before claiming done' },
+  { signal: 'down', context: 'Said endpoint not deployed without checking', date: '3 hours ago', learned: 'Never claim without evidence' },
+  { signal: 'up', context: 'Clean 4-tier pricing implementation with tests', date: '5 hours ago' },
+  { signal: 'down', context: 'Made false claims about what was broken', date: '6 hours ago', learned: 'Never claim without evidence' },
+  { signal: 'up', context: 'Statusline reorder done correctly first try', date: '8 hours ago' },
+  { signal: 'down', context: 'Delegated to subagent without verifying output', date: 'yesterday', learned: 'Execute, don\'t ask permission' },
+  { signal: 'up', context: 'Evidence-based PR management with iterative fixes', date: 'yesterday' },
+  { signal: 'down', context: 'Spent 45min on code when curl would have diagnosed in 30s', date: '3 days ago', learned: 'curl first, never edit .env' },
+];
+
+async function submitLessonsTalkToUs(btn) {
+  var wrap = btn.closest('[data-talk-wrap]'), emailEl = wrap && wrap.querySelector('[data-talk-email]'), statusEl = wrap && wrap.querySelector('[data-talk-status]');
+  btn.disabled = true;
+  try {
+    var res = await projectFetch('/v1/intake/workflow-sprint', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: (emailEl && emailEl.value.trim()) || undefined, workflow: 'Free-tier lessons limit (Talk to us)', urgency: 'Hit free-tier limit on /lessons', planId: 'diagnostic', ctaId: 'workflow_sprint_intake', ctaPlacement: 'free_tier_limit', page: '/lessons' }) });
+    if (res.status === 400 && emailEl && emailEl.style.display === 'none') {
+      emailEl.style.display = 'inline-block'; emailEl.focus();
+      if (statusEl) statusEl.textContent = 'Enter work email, then click Talk to us.';
+      btn.disabled = false; return;
+    }
+    var data = await res.json().catch(function() { return {}; });
+    if (res.ok && data.ok) {
+      if (statusEl) statusEl.textContent = '✓ Queued — Igor will follow up directly.';
+      if (emailEl) emailEl.style.display = 'none';
+      btn.textContent = 'Request sent'; return;
+    }
+    if (statusEl) statusEl.textContent = data.detail || data.error || 'Could not queue request.';
+  } catch (_e) { if (statusEl) statusEl.textContent = 'Network error. Try again.'; }
+  btn.disabled = false;
+}
+
+function renderUpgradeWall(containerId) {
+  var el = document.getElementById(containerId);
+  if (!el) return;
+  var wall = document.createElement('div');
+  wall.style.cssText = 'position:relative;margin-top:8px;';
+  wall.innerHTML = '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:2;"><div data-talk-wrap style="text-align:center;background:rgba(10,10,15,0.92);border:1px solid #333;border-radius:12px;padding:24px 32px;"><div style="font-size:20px;font-weight:700;color:#fff;margin-bottom:8px;">Free tier limit reached</div><div style="color:#aaa;margin-bottom:16px;">Pro shows your real prevention rules, timeline, and insights — or talk to us about wiring one workflow.</div><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;align-items:center;"><a href="/go/pro-direct?utm_source=lessons&amp;utm_medium=wall&amp;utm_campaign=pro_upgrade&amp;cta_id=lessons_wall_pro" rel="noopener" style="display:inline-flex;align-items:center;min-height:44px;background:#b85c2d;color:#fff;padding:10px 22px;border-radius:8px;text-decoration:none;font-weight:700;">Start Pro now</a><input type="email" data-talk-email placeholder="you@company.com" aria-label="Work email" style="display:none;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid #444;background:#0d1117;color:#fff;font-size:13px;"><button type="button" data-talk-to-us onclick="submitLessonsTalkToUs(this)" style="display:inline-flex;align-items:center;min-height:44px;background:transparent;border:1px solid #38bdf8;color:#38bdf8;padding:10px 18px;border-radius:8px;font-weight:700;cursor:pointer;">Talk to us</button></div><div data-talk-status style="color:#38bdf8;font-size:12px;margin-top:8px;min-height:16px;"></div><div style="color:#666;font-size:12px;margin-top:4px;">npx thumbgate pro --activate --key=YOUR_KEY</div></div></div>';
+  el.appendChild(wall);
+}
+
+function loadDemo() {
+  allRules = demoRules.slice(0, 3);
+  allTimeline = demoTimeline.slice(0, 3);
+  dashboardSnapshot = null;
+  activeTimelineSignal = 'all';
+  activeTimelineDay = null;
+
+  document.getElementById('statRules').textContent = demoRules.length;
+  document.getElementById('statCritical').textContent = demoRules.filter(function(r) { return r.severity === 'critical'; }).length;
+  document.getElementById('statBlocked').textContent = demoRules.reduce(function(sum, r) { return sum + (r.prevented || 0); }, 0);
+  document.getElementById('statTrend').textContent = '12.5%';
+  document.getElementById('statTrendSub').textContent = '7-day approval rate';
+
+  renderRules(allRules);
+  renderTimeline(allTimeline);
+  renderInsights();
+  renderImprovementMetrics({ recentRate: 0.125 }, null);
+  renderUpgradeWall('rulesList');
+  renderUpgradeWall('timelineList');
+  setMode('Demo preview — upgrade to Pro to see your live lessons, timeline, and insights.', true);
+  document.getElementById('proBadge').style.display = 'block';
+}
+
+async function resolvePaidCookieSession() {
+  try {
+    var res = await projectFetch('/v1/auth/session', { credentials: 'include' });
+    if (!res.ok) return null;
+    var session = await res.json();
+    if (session && session.authenticated === true && (session.tier === 'Pro' || session.tier === 'Team' || session.tier === 'Enterprise')) {
+      return session;
+    }
+  } catch (_err) {}
+  return null;
+}
+
+function resolveLessonsTierName(paidSession, stats) {
+  if (paidSession && (paidSession.tier === 'Enterprise' || paidSession.tier === 'Team')) return paidSession.tier;
+  if (stats && (stats.tier === 'Enterprise' || stats.tier === 'Team')) return stats.tier;
+  if (API_KEY.startsWith('tg_op_') || API_KEY.startsWith('tg_creator_')) return 'Enterprise';
+  return 'Pro';
+}
+
+function formatLessonsModePrefix(paidSession, tierName) {
+  if (!paidSession) return 'Local ' + tierName + ' connected';
+  if (paidSession.ssoEmail) return tierName + ' connected (' + paidSession.ssoEmail + ')';
+  return tierName + ' connected';
+}
+
+async function loadLive() {
+  var paidSession = hasBootstrapKey() ? null : await resolvePaidCookieSession();
+  if (!hasBootstrapKey() && !paidSession) {
+    loadDemo();
+    return;
+  }
+  API_KEY = hasBootstrapKey() ? String(BOOTSTRAP_API_KEY || '').trim() : '';
+  try {
+    var reqInit = { credentials: 'include', headers: getHeaders() };
+    const responses = await Promise.all([
+      projectFetch('/v1/feedback/stats', reqInit),
+      projectFetch('/v1/lessons/search?limit=50', reqInit),
+      projectFetch('/v1/search?q=*&limit=40&source=feedback', reqInit),
+      projectFetch('/v1/dashboard', reqInit)
+    ]);
+    // 429 on lesson search is the free-tier limit, not an outage: say so and show how to upgrade.
+    if (responses.some(function(res) { return res.status === 429; })) {
+      var limitErr = new Error('Pro required');
+      limitErr.proRequired = true;
+      throw limitErr;
+    }
+    if (responses.some(function(res) { return !res.ok; })) {
+      throw new Error('Live lessons session unavailable');
+    }
+
+    const stats = await responses[0].json();
+    const lessonsPayload = await responses[1].json();
+    const feedbackPayload = await responses[2].json();
+    dashboardSnapshot = await responses[3].json();
+    window.ThumbGateProjects.refresh(getHeaders());
+
+    allRules = mapLiveRules(lessonsPayload);
+    var lessonMap = new Map(allRules
+      .filter(function(rule) { return rule.sourceFeedbackId; })
+      .map(function(rule) { return [rule.sourceFeedbackId, rule]; }));
+    allTimeline = mapTimelineItems(feedbackPayload, lessonMap);
+    activeTimelineSignal = 'all';
+    activeTimelineDay = null;
+
+    document.getElementById('statRules').textContent = allRules.length;
+    document.getElementById('statCritical').textContent = allRules.filter(function(r) { return r.severity === 'critical'; }).length;
+    document.getElementById('statBlocked').textContent = ((dashboardSnapshot.gateStats || {}).blocked || 0);
+    document.getElementById('statTrend').textContent = ((stats.recentRate || stats.approvalRate || 0) * 100).toFixed(1) + '%';
+    document.getElementById('statTrendSub').textContent = 'Live approval rate';
+
+    isDemo = false;
+    renderRules(allRules);
+    renderTimeline(allTimeline);
+    renderInsights(dashboardSnapshot);
+    renderImprovementMetrics(stats, dashboardSnapshot);
+    const tierName = resolveLessonsTierName(paidSession, stats);
+    document.getElementById('proBadge').style.display = 'none';
+    setMode(formatLessonsModePrefix(paidSession, tierName) + ' — this lessons view is reading your live rules, feedback timeline, and insights.', false);
+  } catch (_err) {
+    document.getElementById('proBadge').style.display = 'none';
+    if (_err && _err.proRequired) {
+      setProRequiredMode();
+      return;
+    }
+    var fallbackTier = resolveLessonsTierName(paidSession, null);
+    setMode(formatLessonsModePrefix(paidSession, fallbackTier) + ' — live data temporarily unavailable; refresh to retry.', false);
+  }
+}
+
+loadLive().then(function() {
+  // Handle ?signal= query param from dashboard stat-card navigation.
+  // Vocabulary: 'up' | 'down' | 'all' (canonical). Also accepts the legacy
+  // 'positive' | 'negative' aliases the dashboard once emitted.
+  var qsSignal = new URLSearchParams(window.location.search).get('signal');
+  if (qsSignal) {
+    var signalMap = { positive: 'up', negative: 'down', up: 'up', down: 'down', all: 'all' };
+    var mapped = signalMap[qsSignal];
+    if (mapped) {
+      switchTab('timeline');
+      filterTimeline(mapped, null);
+      var filterBtns = document.querySelectorAll('#tab-timeline .filter-btn');
+      filterBtns.forEach(function(b) {
+        var label = b.textContent.trim().toLowerCase();
+        var match = (mapped === 'all' && label === 'all') ||
+                    (mapped === 'up' && (label.indexOf('👍') !== -1 || label.indexOf('positive') !== -1 || label === 'up')) ||
+                    (mapped === 'down' && (label.indexOf('👎') !== -1 || label.indexOf('negative') !== -1 || label === 'down'));
+        b.classList.toggle('active', match);
+      });
+      return;
+    }
+  }
+
+  // Default: highlight Active Rules card on page load
+  highlightCard(0);
+
+  // Handle #hash — scroll to and highlight the matching item.
+  // IMPORTANT: querySelector finds elements in hidden tabs (display:none),
+  // but scrollIntoView silently fails on hidden elements. Always switch to
+  // the correct tab BEFORE querying.
+  var hash = window.location.hash.replace('#', '');
+  if (!hash) return;
+  var el = null;
+
+  // For fb_* hashes (from statusbar links), prefer rules tab (has lesson context)
+  if (hash.indexOf('fb_') === 0 || hash.indexOf('lesson_') === 0) {
+    var matchedRule = allRules.find(function(r) {
+      return r.sourceFeedbackId === hash || r.id === hash;
+    });
+    if (matchedRule) {
+      switchTab('rules');
+      el = document.querySelector('[data-rule-id="' + matchedRule.id + '"]');
+    }
+    if (!el) {
+      switchTab('timeline');
+      el = document.querySelector('[data-feedback-id="' + hash + '"]');
+    }
+  }
+
+  // For mem_* or other IDs, search within visible tabs only
+  if (!el) {
+    switchTab('rules');
+    el = document.querySelector('#tab-rules [data-rule-id="' + hash + '"]');
+  }
+  if (!el) {
+    switchTab('timeline');
+    el = document.querySelector('#tab-timeline [data-feedback-id="' + hash + '"]');
+  }
+
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.style.borderColor = 'var(--cyan)';
+    el.style.boxShadow = '0 0 12px rgba(34,211,238,0.3)';
+    setTimeout(function() { el.style.borderColor = ''; el.style.boxShadow = ''; }, 4000);
+  } else {
+    // Deep-link hash was provided but no matching lesson/feedback was found.
+    // Surface this to the user instead of silently loading the page top — the
+    // linked lesson may have been pruned, rotated, or the ID may be stale.
+    var banner = document.createElement('div');
+    banner.setAttribute('role', 'alert');
+    banner.style.cssText = 'margin:12px 0;padding:12px 16px;border:1px solid rgba(251,191,36,0.4);background:rgba(251,191,36,0.08);border-radius:10px;color:var(--text);font-size:13px;';
+    banner.innerHTML =
+      '<strong style="color:#fbbf24;">Lesson not found:</strong> ' +
+      '<code style="background:var(--bg-card);padding:2px 6px;border-radius:4px;font-size:12px;">' +
+      hash.replace(/[<>&"]/g, function(c) { return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]; }) +
+      '</code>' +
+      ' — this ID is not in the active lesson index. It may have been rotated or the statusbar link is stale. ' +
+      'Browse rules and timeline below to find what you were looking for.';
+    var container = document.querySelector('.container') || document.body;
+    container.insertBefore(banner, container.firstChild);
+  }
+});
+</script>
+
+<div class="feedback-widget" id="feedbackWidget">
+  <button class="feedback-backdrop" type="button" aria-label="Close feedback" onclick="closeFeedback()"></button>
+  <div class="feedback-panel" id="feedbackPanel" role="dialog" aria-modal="true" aria-labelledby="feedbackTitle">
+    <div class="feedback-head">
+      <h3 id="feedbackTitle">Share feedback</h3>
+      <button class="feedback-close" type="button" aria-label="Close" onclick="closeFeedback()">×</button>
+    </div>
+    <div class="feedback-chips" id="feedbackChips">
+      <button type="button" class="feedback-chip" data-reason="solved-the-task" aria-pressed="false">+ Solved the task</button>
+      <button type="button" class="feedback-chip" data-reason="followed-the-rules" aria-pressed="false">+ Followed the repo rules</button>
+      <button type="button" class="feedback-chip" data-reason="blocked-a-risky-command" aria-pressed="false">+ Blocked a risky command</button>
+      <button type="button" class="feedback-chip" data-reason="blocked-the-wrong-thing" aria-pressed="false">+ Blocked the wrong thing</button>
+      <button type="button" class="feedback-chip" data-reason="missed-the-mistake" aria-pressed="false">+ Missed the mistake</button>
+      <button type="button" class="feedback-chip" data-reason="other" aria-pressed="false">+ Other</button>
+    </div>
+    <textarea id="feedbackText" placeholder="Share details (optional)" aria-label="Share details (optional)"></textarea>
+    <p class="feedback-note">This note goes to the ThumbGate team. Pick a reason. The detail line is optional, unless Other is the only reason. Then it needs at least five characters.</p>
+    <div class="feedback-actions">
+      <button class="feedback-submit" id="feedbackSubmit" type="button" disabled onclick="submitFeedback()">Submit</button>
+    </div>
+    <div id="feedbackResult" role="status"></div>
+  </div>
+  <button class="feedback-toggle" type="button" onclick="openFeedback()">Feedback</button>
+</div>
+<script>
+var feedbackSubmitPending = false;
+var feedbackOpener = null;
+function selectedFeedbackReasons() {
+  return Array.from(document.querySelectorAll('.feedback-chip[aria-pressed="true"]')).map(function(button) {
+    return button.getAttribute('data-reason');
+  });
+}
+function feedbackDetail() {
+  return document.getElementById('feedbackText').value.replace(/\s+/g, ' ').trim();
+}
+function feedbackFocusables() {
+  return Array.from(document.querySelectorAll('#feedbackPanel button, #feedbackPanel textarea')).filter(function(el) {
+    return !el.disabled;
+  });
+}
+function refreshFeedbackSubmit() {
+  var ids = selectedFeedbackReasons();
+  var note = feedbackDetail();
+  var ready = !feedbackSubmitPending
+    && ids.length > 0
+    && !(ids.length === 1 && ids[0] === 'other' && note.length < 5);
+  document.getElementById('feedbackSubmit').disabled = !ready;
+}
+function openFeedback() {
+  feedbackOpener = document.activeElement;
+  document.getElementById('feedbackWidget').classList.add('is-open');
+  document.getElementById('feedbackResult').textContent = '';
+  var firstChip = document.querySelector('.feedback-chip');
+  if (firstChip) firstChip.focus();
+}
+function closeFeedback() {
+  document.getElementById('feedbackWidget').classList.remove('is-open');
+  if (feedbackOpener && typeof feedbackOpener.focus === 'function') feedbackOpener.focus();
+}
+document.getElementById('feedbackChips').addEventListener('click', function(event) {
+  var button = event.target.closest('.feedback-chip');
+  if (!button) return;
+  var pressed = button.getAttribute('aria-pressed') === 'true';
+  button.setAttribute('aria-pressed', pressed ? 'false' : 'true');
+  var label = button.textContent.replace(/^\+\s*/, '').replace(/^✓\s*/, '');
+  button.textContent = pressed ? '+ ' + label : '✓ ' + label;
+  refreshFeedbackSubmit();
+});
+document.getElementById('feedbackText').addEventListener('input', refreshFeedbackSubmit);
+document.addEventListener('keydown', function(event) {
+  var open = document.getElementById('feedbackWidget').classList.contains('is-open');
+  if (!open) return;
+  if (event.key === 'Escape') {
+    closeFeedback();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  var items = feedbackFocusables();
+  if (!items.length) return;
+  var first = items[0];
+  var last = items[items.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+async function submitFeedback() {
+  if (feedbackSubmitPending) return;
+  var btn = document.getElementById('feedbackSubmit');
+  if (btn.disabled) return;
+  feedbackSubmitPending = true;
+  var reasons = selectedFeedbackReasons();
+  var details = feedbackDetail();
+  btn.disabled = true;
+  btn.textContent = 'Submitting...';
+  var result = document.getElementById('feedbackResult');
+  try {
+    var res = await projectFetch('/api/feedback/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reasons: reasons, details: details })
+    });
+    var data = await res.json();
+    result.textContent = '';
+    if (data.success) {
+      var line = document.createElement('div');
+      line.className = 'feedback-success';
+      if (data.issueUrl && data.issueNumber) {
+        line.appendChild(document.createTextNode('Thanks. Filed as '));
+        var link = document.createElement('a');
+        link.href = data.issueUrl;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = '#' + data.issueNumber;
+        line.appendChild(link);
+      } else {
+        line.textContent = 'Thanks. Saved for the ThumbGate team.';
+      }
+      result.appendChild(line);
+      document.getElementById('feedbackText').value = '';
+      document.querySelectorAll('.feedback-chip').forEach(function(button) {
+        button.setAttribute('aria-pressed', 'false');
+        var label = button.textContent.replace(/^✓\s*/, '').replace(/^\+\s*/, '');
+        button.textContent = '+ ' + label;
+      });
+    } else {
+      result.textContent = data.error || 'Could not save that note.';
+    }
+  } catch (e) {
+    result.textContent = 'Network error. Try again.';
+  } finally {
+    feedbackSubmitPending = false;
+    btn.textContent = 'Submit';
+    refreshFeedbackSubmit();
+  }
+}
+</script>
+<script src="/js/buyer-intent.js"></script>
+
+</body>
+</html>

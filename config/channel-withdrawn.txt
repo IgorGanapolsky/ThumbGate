@@ -1,0 +1,2 @@
+# Versions that must never be (re)published to the channel-github release or named by latest.txt. One x.y.z per line.
+# Used by .github/workflows/publish-github-tarball.yml. See docs/designs/2026-12-10-github-tarball-channel.md.

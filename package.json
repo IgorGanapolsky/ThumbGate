@@ -1,0 +1,26 @@
+{
+  "name": "thumbgate",
+  "version": "1.101.1",
+  "description": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default.",
+  "license": "MIT",
+  "homepage": "https://thumbgate.ai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/IgorGanapolsky/ThumbGate.git"
+  },
+  "bin": {
+    "thumbgate": "bin/cli.js",
+    "thumbgate-dashboard": "bin/dashboard-cli.js",
+    "thumbgate-revenue-evidence": "scripts/grafana-revenue-evidence.js",
+    "futureagi-bridge": "bin/futureagi-bridge"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "dotenv": "^18.0.1",
+    "js-yaml": "5.6.0",
+    "stripe": "^23.3.0"
+  }
+}

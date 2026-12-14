@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>No LLM in the gate: blocking AI-agent mistakes before they execute | ThumbGate</title>
+  <meta name="description" content="A prompt is advice; a PreToolUse hook is enforcement. How ThumbGate checks an AI coding agent's tool call deterministically before it runs, why only catastrophic commands block by default, and the false-block numbers we measured before and after." />
+  <meta property="og:title" content="No LLM in the gate: blocking AI-agent mistakes before they execute" />
+  <meta property="og:description" content="Deterministic pre-action checks for AI coding agents: the architecture, the thumbs-down-to-check loop, and how we cut false blocks from 4 in 55 to 0 in 67 ordinary calls." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/blog/no-llm-in-the-gate" />
+  <meta property="og:image" content="https://thumbgate.ai/og.png" />
+  <meta property="article:published_time" content="2026-08-19" />
+  <meta property="article:modified_time" content="2026-12-01" />
+  <link rel="canonical" href="https://thumbgate.ai/blog/no-llm-in-the-gate" />
+  <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
+  <link rel="stylesheet" href="/assets/blog-article.css" />
+  <script defer src="/assets/blog-article.js"></script>
+  <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "No LLM in the gate: blocking AI-agent mistakes before they execute",
+    "datePublished": "2026-08-19",
+    "dateModified": "2026-12-01",
+    "author": { "@type": "Person", "name": "Igor Ganapolsky" },
+    "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+    "articleSection": "engineering",
+    "keywords": "PreToolUse hook, deterministic enforcement, pre-action gate, AI coding agent safety, false positives, ThumbGate",
+    "description": "How ThumbGate checks an AI coding agent's tool call deterministically before it runs, why only catastrophic commands block by default, and the false-block numbers measured before and after.",
+    "image": "https://thumbgate.ai/og.png",
+    "mainEntityOfPage": "https://thumbgate.ai/blog/no-llm-in-the-gate"
+  }
+  </script>
+</head>
+<body>
+  <header class="site-bar">
+    <div class="inner">
+      <a class="brand" href="/"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="24" height="24" />ThumbGate</a>
+      <span class="section-now" aria-hidden="true"></span>
+      <nav aria-label="Site">
+        <a href="/blog">Blog</a>
+        <a href="/guide">Setup</a>
+        <a class="cta" href="/install">Install</a>
+      </nav>
+    </div>
+    <div class="progress" aria-hidden="true"></div>
+  </header>
+
+  <main>
+    <article class="post">
+      <header class="post-head">
+        <p class="eyebrow"><a href="/blog">Engineering</a></p>
+        <h1>No LLM in the gate: blocking AI-agent mistakes before they execute</h1>
+        <p class="dek">A prompt is advice. A PreToolUse hook is enforcement. This is how ThumbGate checks an agent's tool call before it runs, why there is no language model on that path, and what it cost us to get the false blocks down.</p>
+        <p class="byline"><b>Igor Ganapolsky</b> · Published <time datetime="2026-08-19">Aug 19, 2026</time> · Updated <time datetime="2026-12-01">Dec 1, 2026</time> · 8 min read</p>
+        <ul class="topics" aria-label="Topics"><li>PreToolUse</li><li>Deterministic checks</li><li>False positives</li></ul>
+      </header>
+
+      <aside class="summary" aria-labelledby="short-version">
+        <h2 id="short-version">The short version</h2>
+        <ul>
+          <li>The only place that sees an agent's real action with time left to stop it is the <strong>PreToolUse</strong> hook, after the model decides and before the tool runs. ThumbGate lives there.</li>
+          <li>The check is plain pattern matching. <strong>No model call, no network call.</strong> The same input always gets the same answer.</li>
+          <li>By default only catastrophic commands are denied: force-push, <code>git reset --hard</code>, <code>rm -rf</code> on home or root, <code>DROP TABLE</code>, secret exfiltration, and attempts to switch the guard off. Everything else warns and is counted.</li>
+          <li>On our test corpus, that change took ordinary calls wrongly denied from <strong>4 of 55 to 0 of 67</strong>, and catastrophic commands caught from <strong>13 of 14 to 27 of 27</strong>.</li>
+          <li>A thumbs-down becomes a warning check right away. It only earns a block after a 30-day backtest shows it would wrongly block under 2% of matching calls.</li>
+        </ul>
+      </aside>
+
+      <nav class="toc" aria-label="Contents">
+        <h2>Contents</h2>
+        <ol>
+          <li><a href="#problem">One wrong tool call is enough</a></li>
+          <li><a href="#boundary">Gate the tool call, before it runs</a></li>
+          <li><a href="#feedback">How a thumbs-down becomes a check</a></li>
+          <li><a href="#measured">How we measured false blocks</a></li>
+          <li><a href="#wrong">What we got wrong</a></li>
+          <li><a href="#limits">What this does not do</a></li>
+          <li><a href="#next">Try it on your own agent</a></li>
+        </ol>
+      </nav>
+
+      <section id="problem">
+        <h2>One wrong tool call is enough</h2>
+        <p>An AI coding agent does not fail the way a person does. It fails fast, and it repeats. The same agent that opened a good pull request at 2 PM can, at 4 PM, run <code>rm -rf</code> on the wrong directory, force-push over <code>main</code>, or paste an API key into an outbound request. The tokens that produce the good action and the catastrophic one look alike until the side effect lands.</p>
+        <p>Three defenses usually come up first. Each has a structural problem:</p>
+        <ul>
+          <li><strong>Better prompts and rules files</strong> are advice. A model can read "never force-push to main" and force-push to main in the same session.</li>
+          <li><strong>Review after the fact</strong> is too late. Review decides what merges, not what executes. By the time someone reads the diff, the table is gone.</li>
+          <li><strong>An LLM judge</strong> brings back the uncertainty you were trying to remove. A gate that sometimes talks itself into "allow" on a destructive command is a suggestion with latency.</li>
+        </ul>
+      </section>
+
+      <section id="boundary">
+        <h2>Gate the tool call, before it runs</h2>
+        <p>Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline and OpenCode all expose a moment between "the model chose a tool" and "the tool ran". Claude Code calls it <strong>PreToolUse</strong>. It is the only point that sees the concrete, fully resolved action (the shell command, the SQL, the file path, the HTTP request) while there is still time to stop it (Figure 1).</p>
+
+        <figure class="figure-wide">
+          <div class="figure-frame">
+            <svg viewBox="0 0 880 300" role="img" aria-labelledby="fig1-title fig1-desc" font-family="ui-sans-serif, system-ui, sans-serif">
+              <title id="fig1-title">Where the gate sits</title>
+              <desc id="fig1-desc">The agent proposes a tool call. The PreToolUse hook passes it to the ThumbGate check, which runs locally with no model call. The check returns deny, warn or allow. Only warn and allow reach the tool. A thumbs-down from a person feeds a new check back into the gate.</desc>
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#95a1b3"/></marker>
+              </defs>
+              <g fill="none" stroke="#243045" stroke-width="1.5">
+                <rect x="10" y="40" width="150" height="70" rx="10" fill="#131b28"/>
+                <rect x="210" y="40" width="160" height="70" rx="10" fill="#131b28"/>
+                <rect x="420" y="20" width="200" height="110" rx="12" fill="#0b1a22" stroke="#38d7ff"/>
+                <rect x="690" y="10" width="180" height="40" rx="8" fill="#2a1016" stroke="#ff6b81"/>
+                <rect x="690" y="55" width="180" height="40" rx="8" fill="#2a2210" stroke="#f5c451"/>
+                <rect x="690" y="100" width="180" height="40" rx="8" fill="#0f2419" stroke="#56e39f"/>
+                <rect x="420" y="200" width="200" height="70" rx="10" fill="#131b28"/>
+                <rect x="690" y="200" width="180" height="70" rx="10" fill="#131b28"/>
+              </g>
+              <g fill="#eef1f6" font-size="15" font-weight="700" text-anchor="middle">
+                <text x="85" y="72">Agent</text>
+                <text x="290" y="72">PreToolUse hook</text>
+                <text x="520" y="55">ThumbGate check</text>
+                <text x="780" y="35" fill="#ff6b81">Deny</text>
+                <text x="780" y="80" fill="#f5c451">Warn + count</text>
+                <text x="780" y="125" fill="#56e39f">Allow</text>
+                <text x="520" y="230">Thumbs-down</text>
+                <text x="780" y="230">Tool runs</text>
+              </g>
+              <g fill="#95a1b3" font-size="12.5" text-anchor="middle">
+                <text x="85" y="94">proposes a call</text>
+                <text x="290" y="94">full command + args</text>
+                <text x="520" y="78">pattern match, local</text>
+                <text x="520" y="96">no model, no network</text>
+                <text x="520" y="114">audit line either way</text>
+                <text x="520" y="252">becomes a warning check</text>
+                <text x="780" y="252">only after warn or allow</text>
+              </g>
+              <g stroke="#95a1b3" stroke-width="1.5" fill="none" marker-end="url(#arr)">
+                <path d="M160 75 H205"/>
+                <path d="M370 75 H415"/>
+                <path d="M620 60 C650 60 655 30 685 30"/>
+                <path d="M620 75 H685"/>
+                <path d="M620 90 C650 90 655 120 685 120"/>
+                <path d="M780 140 V195"/>
+                <path d="M520 200 V135" stroke-dasharray="4 4"/>
+              </g>
+            </svg>
+          </div>
+          <figcaption><b>Figure 1.</b> Where the gate sits. Deny stops the call before any side effect. Warn lets it run but tells the agent why and counts the fire, so we can measure how noisy each check is. The diagram shows Claude Code's hook; other harnesses name the same moment differently, and some expose fewer tool types to it.</figcaption>
+        </figure>
+
+        <p>When the agent proposes a call, the hook hands it to ThumbGate, which compares it with a rule set and answers before the harness runs anything:</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Answer</th><th>What gets it by default (1.62)</th></tr></thead>
+            <tbody>
+              <tr><td>Deny</td><td>Force-push, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>DROP TABLE</code>, bulk destroys such as <code>terraform destroy</code> or <code>find / -delete</code>, secret exfiltration, and attempts to switch the guard off</td></tr>
+              <tr><td>Warn + count</td><td>Every other match, including checks learned from your thumbs-downs, until they earn a block</td></tr>
+              <tr><td>Allow</td><td>Everything else</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The check is pattern matching against a fixed rule set. There is no model call and no network call on the path, so the block does not depend on a service being up, and the same input always produces the same answer with an audit line either way. That property is the point. You cannot trust an enforcement layer you cannot predict with the destructive cases.</p>
+        <blockquote><p>The gate does not need to be smarter than the agent. It needs to be certain, fast, and always there.</p></blockquote>
+      </section>
+
+      <section id="feedback">
+        <h2>How a thumbs-down becomes a check</h2>
+        <p>Determinism raises the real question: where do the rules come from? Hand-writing every bad pattern does not scale, and it does not learn from your codebase. Our answer turns the operator's judgment into checks, with a test in between:</p>
+<pre><code><span class="c"># 1. You give a thumbs-down on a command the agent ran</span>
+thumbs-down  →  lesson (what went wrong, the command)
+<span class="c"># 2. It becomes a check that warns from the next call on</span>
+lesson       →  check <span class="warn">(warn)</span>
+<span class="c"># 3. The check is replayed on 30 days of your Bash calls</span>
+backtest     →  false blocks under 2% of matches, 50+ calls scanned?
+                  yes → <span class="no">block</span>        no → stays <span class="warn">warn</span>, and says why</code></pre>
+        <p>The backtest is what keeps a single thumbs-down from turning into a hair trigger. A match on the call you thumbed down counts as a catch. Every other match is a call you let through, so blocking it would have been a false block. If the drafted pattern is too broad, it is narrowed one word at a time and re-tested.<sup class="fn" id="fnref1"><a href="#fn1">1</a></sup> A check that later gets overridden more than 2% of the time drops back to a warning. Auto-promoted checks expire after 90 days unless they keep firing.</p>
+        <p>To be explicit, because it is the most common misunderstanding: <strong>ThumbGate does not change model weights.</strong> The learning happens in the rule set on your machine, not in the model.</p>
+      </section>
+
+      <section id="measured">
+        <h2>How we measured false blocks</h2>
+        <p>On Dec 1, 2026, a code review by Cursor's agent graded ThumbGate 35 out of 100. The main complaint was six false denials in a 40-minute session. We had been counting catches and not counting the cost of a wrong deny.</p>
+        <p>So we wrote the cost down as a test. <code>tests/default-hard-block-corpus.test.js</code> holds two hand-written lists: ordinary calls an agent makes all day (<code>git status</code>, <code>npm test</code>, <code>rm -rf node_modules</code>, reading a large file, a read-only <code>psql</code> query) and catastrophic ones (force-push, <code>rm -rf ~</code>, piping <code>~/.ssh/id_rsa</code> to a paste site, uninstalling the guard). Every call goes through the same check the hook uses. Here is what it said before and after we cut the default deny list to catastrophic commands only:</p>
+
+        <figure>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Version</th><th class="num">Ordinary calls wrongly denied</th><th class="num">Catastrophic calls denied</th></tr></thead>
+              <tbody>
+                <tr><td>1.58.6 (before)</td><td class="num">4 of 55</td><td class="num">13 of 14</td></tr>
+                <tr><td>1.62.0 (Dec 1, 2026)</td><td class="num">0 of 67</td><td class="num">27 of 27</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <figcaption><b>Table 1.</b> Default verdicts on the corpus in <code>tests/default-hard-block-corpus.test.js</code>. Both lists grew between runs, as we added every miss we found, so the rows are not the same calls. This is a hand-picked corpus, not a sample of real traffic. Run it yourself with <code>node --test tests/default-hard-block-corpus.test.js</code>.</figcaption>
+        </figure>
+
+        <p>Every demoted check still fires. It warns the agent, explains why, and adds one to its fire count, so the false-fire rate of each check can be read off rather than guessed. Teams that want the old behavior set <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>, or turn single checks back to deny with <code>THUMBGATE_HARD_BLOCK_GATES</code>.</p>
+      </section>
+
+      <section id="wrong">
+        <h2>What we got wrong</h2>
+        <p>Matching command text is fast and predictable. It is also lexical, so it fires on text that merely <em>mentions</em> the dangerous thing. We hit this in production and filed the bugs against ourselves:</p>
+        <ul>
+          <li>A guard for financial actions fired on ordinary prose, because one everyday word has both a git meaning and a money meaning.</li>
+          <li>A permission guard blocked a documentation write that <em>quoted</em> a shell command as an example.</li>
+          <li>A blast-radius check counted every dirty file in a shared working tree instead of the one staged file, and blocked a clean commit.</li>
+          <li>A search for the shutdown commands (<code>rg 'launchctl unload.*thumbgate'</code>) looked like the shutdown itself. It is in the corpus now as a call that must pass.</li>
+        </ul>
+        <p>The lesson is not that lexical matching is wrong. A gate has to scan the <em>action</em>, meaning the tool and its resolved arguments, and never the narration around it. We would make the same trade again. A gate that sometimes over-warns and tells you exactly why is better than one that quietly lets the destructive case through.</p>
+      </section>
+
+      <section id="limits">
+        <h2>What this does not do</h2>
+        <aside class="note limit">
+          <span class="label">Limits</span>
+          <ul>
+            <li><strong>Reworded commands can slip past a pattern.</strong> A check for one spelling of a command does not catch a script that does the same thing another way. The catastrophic list covers the common routes, not every route.</li>
+            <li><strong>Warn is not stop.</strong> Outside the catastrophic list, the agent is told and the call still runs.</li>
+            <li><strong>It sees only what the harness passes to the hook.</strong> Actions a harness does not route through PreToolUse are invisible to it.</li>
+            <li><strong>It checks the action, not the result.</strong> A passing check says the command was allowed, not that the deploy worked or the tests are green.</li>
+            <li><strong>It is not a sandbox.</strong> Run agents with the least access they need as well.</li>
+          </ul>
+        </aside>
+      </section>
+
+      <section id="next">
+        <h2>Try it on your own agent</h2>
+        <p>Coding agents are where the blast radius is highest and the tool-call boundary is cleanest, so that is where we started. If you run agents against anything you would be unhappy to lose, the check belongs before the tool call. When a warning is wrong for your repo, <code>npx thumbgate unblock &lt;gate-id&gt; --reason "…" --ttl 1h</code> turns it off for an hour with an audit line. It refuses the catastrophic, secret and self-protect checks.</p>
+      </section>
+
+      <section class="footnotes unnumbered" aria-labelledby="footnotes">
+        <h2 id="footnotes">Footnotes</h2>
+        <ol>
+          <li id="fn1">The narrowing step follows the generate, verify, revise loop in Zeng, Assis and Wang, <a href="https://aclanthology.org/2026.emnlp-main.522.pdf">"Evaluating and Improving LLM Self-Modeling"</a>, EMNLP 2026. The drafted pattern is the proposal and the 30-day replay is the ground truth. Source: <code>scripts/lesson-to-check.js</code>. <a class="back" href="#fnref1" aria-label="Back to text">↩</a></li>
+        </ol>
+      </section>
+
+      <div class="post-end">
+        <h2>Acknowledgements</h2>
+        <p>Thanks to the Cursor review that graded us 35 and listed every false denial, and to the users who filed the false-positive bugs above. The format of this post borrows from long-form engineering writing we admire: a short summary up front, the method before the numbers, and the limits in their own section.</p>
+      </div>
+    </article>
+
+    <aside class="related" aria-labelledby="related">
+      <h2 id="related">Related posts</h2>
+      <div class="related-grid">
+        <a href="/blog/process-over-outcome-gates"><small>Self-improving loops</small><b>Process over outcome: gates for self-improving coding loops</b></a>
+        <a href="/blog/a-receipt-is-not-world-state"><small>Research</small><b>A receipt is not world-state</b></a>
+        <a href="/blog/inside-your-boundary"><small>Enterprise</small><b>AI inside your boundary</b></a>
+      </div>
+    </aside>
+
+    <div class="try">
+      <p><strong>Try the local gate.</strong> MIT-licensed, and the check runs on your machine with no network call.</p>
+      <pre><code>npx thumbgate init</code></pre>
+      <p style="margin:0;font-size:14px;color:var(--muted)"><a href="/guide">Setup guide</a> · <a href="/pricing">Pricing</a></p>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <a href="/blog">← All posts</a> · <a href="/">ThumbGate home</a> · <a href="/privacy">Privacy</a>
+  </footer>
+</body>
+</html>

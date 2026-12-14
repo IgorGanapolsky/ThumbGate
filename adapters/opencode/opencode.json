@@ -1,0 +1,17 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "thumbgate": {
+      "type": "local",
+      "command": [
+        "npx",
+        "--yes",
+        "--package",
+        "thumbgate@latest",
+        "thumbgate",
+        "serve"
+      ],
+      "enabled": true
+    }
+  }
+}
