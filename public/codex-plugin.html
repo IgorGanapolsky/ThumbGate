@@ -23,7 +23,7 @@
   "name": "ThumbGate for Codex",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Linux, Windows with Node.js",
-  "description": "ThumbGate for Codex installs an MCP server and hook launcher that resolves thumbgate@latest at startup, captures thumbs-up/down feedback, and enforces Pre-Action Checks before risky agent actions run. The supported fast path is npx thumbgate init --agent codex; the zip is a portable plugin bundle, not a double-click desktop installer.",
+  "description": "ThumbGate for Codex installs an MCP server and hook launcher that resolves thumbgate@latest at startup, captures thumbs-up/down feedback, and enforces Pre-Action Checks before risky agent actions run. The supported fast path is thumbgate init --agent codex; the zip is a portable plugin bundle, not a double-click desktop installer.",
   "url": "https://thumbgate.ai/codex-plugin",
   "downloadUrl": "https://github.com/IgorGanapolsky/ThumbGate/releases/latest/download/thumbgate-codex-plugin.zip",
   "installUrl": "https://thumbgate.ai/codex-plugin",
@@ -73,7 +73,7 @@
       "name": "What is the fastest Codex install path?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Run npx thumbgate init --agent codex for the automatic local setup. Use the standalone Codex plugin bundle only when you want a portable plugin folder for review, marketplace wiring, offline handoff, or a Codex build that exposes local plugin import."
+        "text": "Run thumbgate init --agent codex for the automatic local setup. Use the standalone Codex plugin bundle only when you want a portable plugin folder for review, marketplace wiring, offline handoff, or a Codex build that exposes local plugin import."
       }
     },
     {
@@ -81,7 +81,7 @@
       "name": "Does the release zip install itself in Codex Desktop?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. The zip is not a double-click installer. Extract it and install the folder through a Codex plugin directory or marketplace flow if your Codex build exposes one. Otherwise use npx thumbgate init --agent codex."
+        "text": "No. The zip is not a double-click installer. Extract it and install the folder through a Codex plugin directory or marketplace flow if your Codex build exposes one. Otherwise use thumbgate init --agent codex."
       }
     }
   ]
@@ -218,7 +218,7 @@
     <a href="/guide">Setup Guide</a>
     <a href="/dashboard">Dashboard</a>
     <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
-    <a href="https://www.npmjs.com/package/thumbgate" target="_blank" rel="noopener">npm</a>
+    <a href="https://thumbgate.ai/install" target="_blank" rel="noopener">Install ThumbGate</a>
   </div>
 </nav>
 
@@ -240,8 +240,8 @@
         <a href="/checkout/pro?utm_source=codex&utm_medium=plugin_page&utm_campaign=codex_plugin_follow_on&utm_content=pro&campaign_variant=pro_follow_on&offer_code=CODEX-PRO_FOLLOW_ON&cta_id=codex_pro_follow_on&cta_placement=plugin_page&plan_id=pro&surface=codex_plugin">Upgrade after one caught repeat</a>
         <a href="/?utm_source=codex&utm_medium=plugin_page&utm_campaign=codex_team_follow_on&utm_content=workflow_sprint&campaign_variant=teams_follow_on&offer_code=CODEX-TEAMS_FOLLOW_ON&cta_id=codex_team_follow_on&cta_placement=plugin_page&surface=codex_plugin#workflow-sprint-intake">Team workflow sprint</a>
       </nav>
-      <pre class="terminal">$ npx thumbgate init --agent codex
-$ npx thumbgate feedback-self-test
+      <pre class="terminal">$ thumbgate init --agent codex
+$ thumbgate feedback-self-test
 # Writes ~/.codex/config.toml and ~/.codex/config.json
 # Restart Codex, then confirm ThumbGate is enabled in Plugins or MCP settings</pre>
     </div>
@@ -286,7 +286,7 @@ $ npx thumbgate feedback-self-test
     <div>
       <div class="eyebrow">What Codex gets</div>
       <h2>MCP memory, hook checks, and a dashboard lane in the same install path.</h2>
-      <p>Use <code>npx thumbgate init --agent codex</code> when you want the shortest path on this machine. Use the standalone zip only when you need a portable plugin folder for audit, offline handoff, marketplace wiring, or a Codex build that exposes local plugin import.</p>
+      <p>Use <code>thumbgate init --agent codex</code> when you want the shortest path on this machine. Use the standalone zip only when you need a portable plugin folder for audit, offline handoff, marketplace wiring, or a Codex build that exposes local plugin import.</p>
       <p class="status">The Codex launcher checks npm on startup. Restart Codex after a ThumbGate publish to let the MCP server and hook bundle pick up the latest runtime.</p>
     </div>
     <figure class="proof">
@@ -301,7 +301,7 @@ $ npx thumbgate feedback-self-test
     <div class="steps">
       <div class="step">
         <h3>1. Automatic setup</h3>
-        <p>Run <code>npx thumbgate init --agent codex</code>. ThumbGate writes the MCP server block and hook bundle into your Codex config files.</p>
+        <p>Run <code>thumbgate init --agent codex</code>. ThumbGate writes the MCP server block and hook bundle into your Codex config files.</p>
       </div>
       <div class="step">
         <h3>2. Plugin directory</h3>
@@ -320,7 +320,7 @@ $ npx thumbgate feedback-self-test
     <div class="steps">
       <div class="step">
         <h3>Use first</h3>
-        <p><code>npx thumbgate init --agent codex</code> is the supported self-serve path. It configures MCP, hooks, and the status line without asking the user to understand plugin internals.</p>
+        <p><code>thumbgate init --agent codex</code> is the supported self-serve path. It configures MCP, hooks, and the status line without asking the user to understand plugin internals.</p>
       </div>
       <div class="step">
         <h3>Use when available</h3>

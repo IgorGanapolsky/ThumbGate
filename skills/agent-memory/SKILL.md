@@ -93,5 +93,4 @@ This is the core value. The agent doesn't learn — but it reads the rules and f
 ## Links
 
 - [GitHub](https://github.com/IgorGanapolsky/thumbgate)
-- [npm](https://www.npmjs.com/package/thumbgate)
 - [MCP Registry](https://registry.modelcontextprotocol.io)

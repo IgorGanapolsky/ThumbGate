@@ -219,7 +219,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
   <div class="container">
     <div>
       <span id="authTitle" style="font-size:14px;font-weight:600;">Checking your session…</span>
-      <span id="authHelp" style="font-size:13px;color:var(--text-muted);margin-left:8px;">Sign in to open your workspace, or launch locally with <code style="font-family:var(--mono);font-size:12px;background:var(--cyan-dim);color:var(--cyan);padding:2px 6px;border-radius:4px;">npx thumbgate pro</code>.</span>
+      <span id="authHelp" style="font-size:13px;color:var(--text-muted);margin-left:8px;">Sign in to open your workspace, or launch locally with <code style="font-family:var(--mono);font-size:12px;background:var(--cyan-dim);color:var(--cyan);padding:2px 6px;border-radius:4px;">thumbgate pro</code>.</span>
     </div>
     <div id="dashboardSsoButtons" style="display:flex;flex-direction:column;gap:8px;width:240px;max-width:100%;"><!-- __DASHBOARD_SSO_BUTTONS__ --></div>
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
@@ -247,7 +247,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
       </div>
       <div>
         <span style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:4px;">Wire local hooks:</span>
-        <code style="font-family:var(--mono);font-size:12px;background:var(--bg-raised);color:var(--cyan);padding:4px 8px;border-radius:6px;border:1px solid var(--border);">npx thumbgate quick-start</code>
+        <code style="font-family:var(--mono);font-size:12px;background:var(--bg-raised);color:var(--cyan);padding:4px 8px;border-radius:6px;border:1px solid var(--border);">thumbgate quick-start</code>
       </div>
     </div>
     <div class="ob-grid">
@@ -260,7 +260,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
       <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span id="onboardingVerdictBadge" style="font-weight:700;font-size:12px;padding:2px 8px;border-radius:4px;"></span><span id="onboardingVerdictLatency" style="font-size:11px;color:var(--text-muted);font-family:var(--mono);"></span></div>
       <div id="onboardingVerdictCommand" style="font-family:var(--mono);font-size:12px;margin-bottom:4px;word-break:break-all;"></div>
       <div id="onboardingVerdictMessage" style="font-size:13px;color:var(--text-muted);"></div>
-      <div id="onboardingVerdictAha" style="margin-top:8px;font-size:12px;color:var(--cyan);font-weight:600;display:none;">🎉 First mistake blocked! Run <code>npx thumbgate quick-start</code> locally or <a href="/go/pro-direct" style="color:var(--cyan);">upgrade to Pro ($19/mo)</a>.</div>
+      <div id="onboardingVerdictAha" style="margin-top:8px;font-size:12px;color:var(--cyan);font-weight:600;display:none;">🎉 First mistake blocked! Run <code>thumbgate quick-start</code> locally or <a href="/go/pro-direct" style="color:var(--cyan);">upgrade to Pro ($19/mo)</a>.</div>
     </div>
   </div>
 </div>
@@ -270,7 +270,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <div style="min-width:220px;flex:1">
       <div id="upNextKicker" style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--cyan);margin-bottom:4px">Finish setup</div>
       <div id="upNextTitle" style="font-size:16px;font-weight:700;color:var(--text);margin-bottom:4px">Finish setup to record your first gate block →</div>
-      <div id="upNextDetail" style="font-size:13px;color:var(--text-muted);line-height:1.5">Run npx thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).</div>
+      <div id="upNextDetail" style="font-size:13px;color:var(--text-muted);line-height:1.5">Run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).</div>
     </div>
     <a class="btn" id="upNextActionBtn" href="/install#quickstart" style="text-decoration:none;white-space:nowrap">Finish setup →</a>
   </div>
@@ -303,12 +303,12 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <p id="selfImproveRate" style="margin:0 0 6px;font-size:15px;"></p>
     <p id="selfImproveTrend" style="margin:0 0 6px;font-size:13px;color:var(--text-muted);"></p>
     <ul id="selfImproveChanges" style="margin:0;padding-left:18px;font-size:13px;"></ul>
-    <p style="margin:8px 0 0;font-size:12px;color:var(--text-muted);">Repeat misses: thumbs-downs on the same kind of mistake after ThumbGate gave the agent that lesson, per 100 lessons given. Lower is better. Run <code>npx thumbgate improve</code> for the full cycle.</p>
+    <p style="margin:8px 0 0;font-size:12px;color:var(--text-muted);">Repeat misses: thumbs-downs on the same kind of mistake after ThumbGate gave the agent that lesson, per 100 lessons given. Lower is better. Run <code>thumbgate improve</code> for the full cycle.</p>
   </div>
 
   <div class="panel" id="hostedFeedbackEmpty" role="status" style="display:none;margin-bottom:20px;">
     <strong>No human feedback recorded on this hosted account yet.</strong>
-    <p style="margin:8px 0 0;color:var(--text-muted);line-height:1.6;">Local feedback history is not automatically synced here until you link a machine. On the machine where you use ThumbGate, run <code>npx thumbgate sync login</code> once and approve the code in this signed-in browser: your feedback, lessons, blocks and warnings then flow here on their own, backfill included (opt-in, undo with <code>npx thumbgate sync logout</code>). To view local data without linking, run <code>npx thumbgate dashboard --open</code>. Configured gates are available rules; lessons are independent records, not human feedback.</p>
+    <p style="margin:8px 0 0;color:var(--text-muted);line-height:1.6;">Local feedback history is not automatically synced here until you link a machine. On the machine where you use ThumbGate, run <code>thumbgate sync login</code> once and approve the code in this signed-in browser: your feedback, lessons, blocks and warnings then flow here on their own, backfill included (opt-in, undo with <code>thumbgate sync logout</code>). To view local data without linking, run <code>thumbgate dashboard --open</code>. Configured gates are available rules; lessons are independent records, not human feedback.</p>
   </div>
 
   <div class="panel" id="chatPanel" style="margin-bottom:20px;">
@@ -556,7 +556,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
         <div class="panel">
           <h3>Export Evidence</h3>
           <div class="template-summary" style="margin-bottom:12px;">CLI export:</div>
-          <pre style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:12px;color:var(--text);">npx thumbgate ai-inventory --format=cyclonedx --output=.thumbgate/ai-mlbom.json</pre>
+          <pre style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:12px;color:var(--text);">thumbgate ai-inventory --format=cyclonedx --output=.thumbgate/ai-mlbom.json</pre>
           <div class="template-summary" style="margin-top:12px;">API export:</div>
           <pre style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:12px;color:var(--text);">GET /v1/dashboard/ai-inventory?format=cyclonedx</pre>
           <div id="aiInventoryExportNote" class="template-summary" style="margin-top:12px;margin-bottom:0;">Waiting for inventory evidence...</div>
@@ -579,7 +579,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
   <div class="tab-content" id="tab-settings">
     <div class="templates-section">
       <h2>Policy Origins</h2>
-      <p class="template-summary">These are the dashboard server’s resolved settings. To inspect your project’s local setup, run <code>npx thumbgate doctor</code> in that project.</p>
+      <p class="template-summary">These are the dashboard server’s resolved settings. To inspect your project’s local setup, run <code>thumbgate doctor</code> in that project.</p>
       <div class="template-summary" id="settingsSummary">Loading settings hierarchy...</div>
       <div class="settings-grid" id="settingsSummaryCards"><div class="loading">Loading settings summary...</div></div>
       <div class="team-columns">
@@ -993,7 +993,7 @@ function toggleLicenseKeyBox(forceOpen) {
 }
 
 var AUTH_RESOLVING_TITLE = 'Checking your session…';
-var DEFAULT_AUTH_HELP_HTML = 'Sign in to open your workspace, or launch locally with <code style="font-family:var(--mono);font-size:12px;background:var(--cyan-dim);color:var(--cyan);padding:2px 6px;border-radius:4px;">npx thumbgate pro</code>.';
+var DEFAULT_AUTH_HELP_HTML = 'Sign in to open your workspace, or launch locally with <code style="font-family:var(--mono);font-size:12px;background:var(--cyan-dim);color:var(--cyan);padding:2px 6px;border-radius:4px;">thumbgate pro</code>.';
 
 function syncAuthBarVisibility(state, options) {
   var opts = options || {}, ssoBox = document.getElementById('dashboardSsoButtons'), helpEl = document.getElementById('authHelp'), keyToggle = document.getElementById('dashboardKeyToggle'), proBtn = document.getElementById('getProBtn'), demoBtn = document.getElementById('demoBtn'), discBtn = document.getElementById('disconnectBtn');
@@ -1272,7 +1272,7 @@ function renderGateStatusChips(chips) {
 var DEFAULT_FINISH_SETUP_BAR = {
   kicker: 'Finish setup',
   title: 'Finish setup to record your first gate block →',
-  detail: 'Run npx thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).',
+  detail: 'Run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).',
   actionLabel: 'Finish setup →',
   actionHref: '/install#quickstart'
 };
@@ -1402,7 +1402,7 @@ async function search() {
     const data = await res.json();
     const results = data.results || data.memories || [];
     if (!results.length) {
-      container.innerHTML = '<div class="empty">No results found in this dashboard. Local memories are not automatically uploaded. Search locally with <code>npx thumbgate search-lessons --query="Your search terms"</code>, or open your local data with <code>npx thumbgate dashboard --open</code>.</div>';
+      container.innerHTML = '<div class="empty">No results found in this dashboard. Local memories are not automatically uploaded. Search locally with <code>thumbgate search-lessons --query="Your search terms"</code>, or open your local data with <code>thumbgate dashboard --open</code>.</div>';
       return;
     }
     container.innerHTML = results.map(renderResult).join('');
@@ -1878,7 +1878,7 @@ function renderGateCards(gates) {
       '<p>Times fired. Today: not tracked yet · 30 days: not tracked yet. Lifetime totals are not period counts.</p>' +
       '<p>To edit or disable this rule, edit or remove its entry in the loaded configuration’s <code>gates</code> array. The primary file is <code>THUMBGATE_GATES_CONFIG</code>, or <code>config/gates/default.json</code> by default. Auto-promoted rules are in <code>auto-promoted-gates.json</code> beside the feedback log; harness rules use <code>THUMBGATE_HARNESS_CONFIG</code>. There is no dashboard disable switch.</p>' +
       '<div class="gate-pattern"><strong>Pattern:</strong> ' + escHtml(g.pattern || g.match || 'not recorded') + '</div></div></div>';
-  }).join('') : '<div class="empty">No active checks. Run <code>npx thumbgate doctor</code> in your project to check the hook and gate configuration.</div>';
+  }).join('') : '<div class="empty">No active checks. Run <code>thumbgate doctor</code> in your project to check the hook and gate configuration.</div>';
   document.querySelectorAll('.gate-toggle').forEach(function(button) {
     button.addEventListener('click', function() {
       var expanded = button.getAttribute('aria-expanded') !== 'true';
@@ -1894,7 +1894,7 @@ function showFlowStep(button) {
   var count = function(value) { return stats.incomplete ? 'not available (audit history is incomplete)' : stats.tracked && Number.isFinite(value) ? String(value) : 'not tracked yet'; };
   var panels = {
     tool: 'The agent asks to run a tool, such as reading a file or executing a shell command, and supplies its arguments. ThumbGate checks that request before the tool runs. This diagram does not display a live pending request.',
-    hook: 'ThumbGate’s PreToolUse hook intercepts the requested action and invokes the gate check before execution. Run <code>npx thumbgate doctor</code> in the project to see which hooks are installed and whether they are wired correctly.',
+    hook: 'ThumbGate’s PreToolUse hook intercepts the requested action and invokes the gate check before execution. Run <code>thumbgate doctor</code> in the project to see which hooks are installed and whether they are wired correctly.',
     gates: 'The gate check compares the request with the configured rules. Active gates: ' + escHtml(String(resolveActiveGateCount(data) ?? 'not loaded')) + '. <a href="#gatesList" onclick="document.getElementById(\'gatesList\').focus();return false;">Inspect the Active Gates list</a> for each rule’s explanation and pattern.',
     block: 'A blocking rule stops the requested action before it runs. Recorded blocks today: ' + count(stats.blockedToday) + '. Recorded blocks over 30 days: ' + count(stats.blocked30Days) + '. <a href="#gateBlockedEntries" onclick="document.getElementById(\'gateBlockedEntries\').open=true;document.getElementById(\'gateBlockedEntries\').scrollIntoView();return false;">View recorded blocked entries</a>. Counts describe this dashboard’s audit log.',
     allow: 'An allowed request proceeds to the tool. Recorded allows over 30 days: ' + count(stats.allowed30Days) + '. A missing audit log is not evidence that no tools ran.'
@@ -2047,7 +2047,7 @@ function renderAiInventory(inventory) {
   ].join('');
 
   if (!components.length) {
-    componentsEl.innerHTML = '<div class="empty">No AI/ML components detected in the server’s working directory. Scan your project locally with <code>npx thumbgate ai-inventory --format=cyclonedx --output=.thumbgate/ai-mlbom.json</code>.</div>';
+    componentsEl.innerHTML = '<div class="empty">No AI/ML components detected in the server’s working directory. Scan your project locally with <code>thumbgate ai-inventory --format=cyclonedx --output=.thumbgate/ai-mlbom.json</code>.</div>';
   } else {
     componentsEl.innerHTML = components.map(function(item) {
       var evidence = Array.isArray(item.evidence) ? item.evidence.slice(0, 4) : [];
@@ -2118,7 +2118,7 @@ function renderGeneratedView(spec) {
   var components = spec && Array.isArray(spec.components) ? spec.components : [];
   document.getElementById('generatedViewCanvas').innerHTML = components.length
     ? components.map(renderGeneratedComponent).join('')
-    : '<div class="empty">No generated view available in this dashboard. Open your local data with <code>npx thumbgate dashboard --open</code>. Views need recorded feedback and agent activity; local files are not automatically uploaded.</div>';
+    : '<div class="empty">No generated view available in this dashboard. Open your local data with <code>thumbgate dashboard --open</code>. Views need recorded feedback and agent activity; local files are not automatically uploaded.</div>';
 }
 
 function buildDemoGeneratedViewSpec(viewName) {
@@ -2412,7 +2412,7 @@ function renderAgentRegister(reg) {
   var pick = function(arr, n) { return (arr || []).filter(function(r) { return !seenIds[r.kind + ':' + r.id]; }).slice(0, n); };
   var rows = unreg.concat(pick(reg.agents, 4), pick(reg.mcpServers, 3), pick(reg.models, 3), pick(reg.hookSources, 3)).slice(0, 14);
   if (!rows.length) {
-    listEl.innerHTML = '<div class="empty" style="padding:12px 0;">No tool calls recorded in this dashboard in the last 30 days. Local hook events are not automatically uploaded when you sign in here. Inspect your project’s local activity with <code>npx thumbgate inventory --days=30 --json</code>, and view it with <code>npx thumbgate dashboard --open</code>. Run <code>npx thumbgate doctor</code> to check hook wiring. There is no supported hosted hook-event upload command yet.</div>';
+    listEl.innerHTML = '<div class="empty" style="padding:12px 0;">No tool calls recorded in this dashboard in the last 30 days. Local hook events are not automatically uploaded when you sign in here. Inspect your project’s local activity with <code>thumbgate inventory --days=30 --json</code>, and view it with <code>thumbgate dashboard --open</code>. Run <code>thumbgate doctor</code> to check hook wiring. There is no supported hosted hook-event upload command yet.</div>';
     return;
   }
   listEl.innerHTML = rows.map(function(row) {
@@ -3110,7 +3110,7 @@ function renderPipeline(pipeline) {
   var rates = pipeline.rates || {};
   var container = document.getElementById('pipelineFlow');
   if (!stages.length) {
-    container.innerHTML = '<div class="empty">No pipeline data recorded in this dashboard. Capture real project feedback with <code>npx thumbgate feedback --feedback=up --context="Describe what worked"</code>, then view local lessons with <code>npx thumbgate dashboard --open</code>. Local feedback is not automatically uploaded.</div>';
+    container.innerHTML = '<div class="empty">No pipeline data recorded in this dashboard. Capture real project feedback with <code>thumbgate feedback --feedback=up --context="Describe what worked"</code>, then view local lessons with <code>thumbgate dashboard --open</code>. Local feedback is not automatically uploaded.</div>';
     return;
   }
   var stageLinks = {

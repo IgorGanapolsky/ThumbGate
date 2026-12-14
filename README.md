@@ -18,7 +18,6 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 <p align="center">
   <a href="https://github.com/IgorGanapolsky/ThumbGate/actions/workflows/ci.yml"><img src="https://github.com/IgorGanapolsky/ThumbGate/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest"><img src="https://img.shields.io/github/v/release/IgorGanapolsky/ThumbGate" alt="Latest release" /></a>
-  <a href="https://www.npmjs.com/package/thumbgate"><img src="https://img.shields.io/npm/dw/thumbgate" alt="npm weekly downloads" /></a>
   <a href="https://github.com/marketplace/actions/thumbgate-agent-governance"><img src="https://img.shields.io/badge/GitHub_Marketplace-ThumbGate_Agent_Governance-0969da" alt="GitHub Marketplace: ThumbGate Agent Governance" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
   <a href="https://www.valtersit.com/it-projects/"><img src="https://www.valtersit.com/it-projects/badge.svg" alt="Listed on ValtersIT IT Projects" /></a>
@@ -48,7 +47,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate doctor   # prints "Overall: READY" when the hooks are wired
 ```
 
-The script installs the newest GitHub release and checks its SHA-256 first (macOS, Linux and WSL). On native Windows, use `npx thumbgate init --agent claude-code`; npm is frozen at 1.93.0 while it reviews our publishing account, so npm gives you an older release.
+The script installs the newest GitHub release and checks its SHA-256 first (macOS, Linux and WSL). On native Windows, use the Claude Code plugin above or run the script inside WSL.
 
 Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clients) and their support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent).
 
@@ -97,7 +96,7 @@ flowchart LR
 | After 10 thumbs-downs | Noticed |
 |---|---|
 | Exact repeats | 10 of 10 |
-| Rewordings written blind | 7 of 10 |
+| Rewordings written blind (fresh set, 14 Dec) | 10 of 20 by the lesson, 13 of 20 by any check |
 | Rewordings we wrote | 14 of 20 |
 | Near-miss commands falsely flagged | 3 of 19 (1 from the lesson, 2 from other checks; 5 of 20 before the Dec 12 fix) |
 | Repeats that ran unwarned over 8 sessions | 4 of 30 (30 of 30 without ThumbGate; 23 of 30 with the free limits) |
@@ -122,7 +121,7 @@ Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you 
 This hands ThumbGate the same input your agent's hook would, without running the command:
 
 ```bash
-echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | npx thumbgate gate-check
+echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
 ```
 
 You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.` In a real session the agent gets that answer and the push never runs. A full first-gate walkthrough, from a thumbs-down to a held command, is in [your first gate, start to finish](docs/README-DETAILS.md#your-first-gate-start-to-finish-claude-code).
@@ -131,9 +130,9 @@ You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.
 
 - **👎 in Claude Code:** type `thumbs down: <what went wrong>`. The agent is warned before it repeats that command until you say "go ahead", and the lesson is saved as a check that warns. After three matching thumbs-downs it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
 - **👍:** type `thumbs up` to record what worked and release a hold.
-- **Release a hold:** `npx thumbgate holds release`.
-- **Lift a gate for an hour:** `npx thumbgate unblock <gate-id> --reason "why"`. Catastrophic, secret and self-protect gates cannot be lifted; change the command instead.
-- **See what fired:** `npx thumbgate dashboard --open` (empty on day one is normal).
+- **Release a hold:** `thumbgate holds release`.
+- **Lift a gate for an hour:** `thumbgate unblock <gate-id> --reason "why"`. Catastrophic, secret and self-protect gates cannot be lifted; change the command instead.
+- **See what fired:** `thumbgate dashboard --open` (empty on day one is normal).
 
 Details: [what a 👍 and a 👎 do](docs/README-DETAILS.md#what-a--and-a--do), [holds](docs/README-DETAILS.md#holds-and-how-to-release-or-remove-a-gate), [unblock a gate](docs/README-DETAILS.md#unblock-a-gate), and the [Progressive Setup Guide](GUIDE.md).
 

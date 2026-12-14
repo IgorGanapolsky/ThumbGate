@@ -1,7 +1,6 @@
 # ThumbGate — The guardrail and learning layer for Claude Code.
 # https://thumbgate.ai
 # https://github.com/IgorGanapolsky/ThumbGate
-# https://www.npmjs.com/package/thumbgate
 
 > ThumbGate checks AI coding actions before they run. It turns your thumbs-downs
 > on an AI coding agent's commands into checks that run before the next matching
@@ -113,7 +112,6 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - Documentation: https://thumbgate.ai/guide
 - Dashboard: https://thumbgate.ai/dashboard
 - GitHub: https://github.com/IgorGanapolsky/ThumbGate
-- npm: https://www.npmjs.com/package/thumbgate
 - Full LLM context: https://thumbgate.ai/llm-context.md
 - Markdown pages: add .md to a page URL (https://thumbgate.ai/how-it-works.md, /pricing.md, /install.md, /index.md) or send Accept: text/markdown to the normal URL
 

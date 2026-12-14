@@ -1,16 +1,30 @@
 name: Deploy to Railway
 
-# Production deploys at most once an hour, from the head of main, not on every push.
-# Railway holds each new deployment 40 to 60 minutes before the container starts and only the
-# newest queued one goes live, so a deploy per merge (8 in a row on 25 Nov 2026) replaced each
-# other and nothing shipped. Run it by hand for an urgent fix: gh workflow run deploy-railway.yml
+# Production deploys once a day, at 07:17 UTC (2:17 AM EST / 3:17 AM EDT), from the head of main.
+# The service keeps its data on a Railway volume, so Railway stops the old container before the new
+# one answers and every deploy drops thumbgate.ai for about 30 seconds (502s at 2:29 PM ET on
+# 2026-12-12, after 17 runs that day). Design: docs/designs/2026-12-12-daily-deploy-and-uptime-check.md
+# A manual run deploys only from main, marked urgent, with a reason (it ships all of main):
+#   gh workflow run deploy-railway.yml -f urgent=true -f reason="checkout is broken"
+# Any other manual run does nothing and says when the next deploy is.
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 7 * * *'
   workflow_dispatch:
+    inputs:
+      urgent:
+        description: 'Deploy now (urgent fix). Without it the run does nothing; main ships at 07:17 UTC.'
+        type: boolean
+        default: false
+      reason:
+        description: 'Why this cannot wait for the daily deploy'
+        type: string
+        default: ''
 
+# A manual run that will be held gets a group of its own, so it never replaces a pending deploy
+# (GitHub keeps one pending run per group) and is never cancelled itself.
 concurrency:
-  group: deploy-railway
+  group: ${{ (github.event_name == 'workflow_dispatch' && (inputs.urgent != true || inputs.reason == '' || github.ref != 'refs/heads/main')) && format('deploy-railway-held-{0}', github.run_id) || 'deploy-railway' }}
   cancel-in-progress: false
 
 jobs:
@@ -81,7 +95,8 @@ jobs:
           # Only a run that finished successfully and whose "Deploy to Railway" step succeeded inside the
           # window counts. A failed run, or one that skipped the upload, never extends the window, so the
           # next hourly run uploads again and its own verification posts the receipt.
-          for run_id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-railway.yml/runs?event=schedule&head_sha=${GITHUB_SHA}&created=%3E%3D${lookback}&per_page=20" \
+          # Any event counts: an urgent manual deploy of this commit is as good as a scheduled one.
+          for run_id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-railway.yml/runs?head_sha=${GITHUB_SHA}&created=%3E%3D${lookback}&per_page=20" \
             --jq ".workflow_runs[] | select(.id != ${GITHUB_RUN_ID} and .conclusion == \"success\") | .id" || true); do
             uploaded="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs" \
               --jq "[.jobs[].steps[]? | select(.name == \"Deploy to Railway\" and .conclusion == \"success\" and (.completed_at // \"\") >= \"${since}\")] | length" || echo 0)"
@@ -91,6 +106,11 @@ jobs:
           echo "Earlier hourly run for ${GITHUB_SHA} since ${since}: ${sha:-none}"
       - name: Detect deployable changes
         id: deploy-scope
+        env:
+          # Passed as data, never interpolated into the script. Empty on scheduled runs.
+          DISPATCH_URGENT: ${{ inputs.urgent }}
+          DISPATCH_REASON: ${{ inputs.reason }}
+          DISPATCH_REF: ${{ github.ref }}
         run: |
           DEPLOY_SCOPE_RECENT_SUBMIT_SHA='${{ steps.recent-submit.outputs.sha }}' \
           BEFORE_SHA='${{ github.event.before }}' \
@@ -322,6 +342,24 @@ jobs:
           if ! retry_railway "deploy with railway up" railway up --ci --detach --project "$RAILWAY_PROJECT_ID" --environment "$RAILWAY_ENVIRONMENT_ID" "${SERVICE_ARGS[@]}"; then
             verify_live_build_sha_after_railway_failure
           fi
+      - name: Announce urgent deploy
+        if: success() && github.event_name == 'workflow_dispatch' && steps.railway-config.outputs.enabled == 'true'
+        continue-on-error: true
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_ALERTS_WEBHOOK_URL }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          case "${SLACK_WEBHOOK}" in
+            https://hooks.slack.com/*) ;;
+            *) echo "SLACK_ALERTS_WEBHOOK_URL not set to a hooks.slack.com URL; urgent deploy not announced."; exit 0 ;;
+          esac
+          reason="$(node -p "require('./deploy-scope.json').dispatchReason || ''")"
+          line="Urgent production deploy of ${GITHUB_SHA:0:7} by ${ACTOR}: ${reason} ${RUN_URL}"
+          # Slack mrkdwn needs &, < and > escaped so a reason cannot ping a channel; jq builds the JSON.
+          payload=$(jq -cn --arg t "${line}" '{text: ($t | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;"))}')
+          curl -sS --max-time 10 -o /dev/null -w 'Slack answered %{http_code}\n' -X POST -H 'Content-Type: application/json' --data "${payload}" "${SLACK_WEBHOOK}" || true
       - name: Cancel superseded Railway deploys
         # The /data volume makes Railway run queued deploys one at a time, and each handoff has taken
         # up to an hour, so a busy main piled up 15+ QUEUED deploys and production ran hours behind.

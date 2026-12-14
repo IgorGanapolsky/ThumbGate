@@ -258,7 +258,6 @@ test('GET /install serves the verified distribution and buyer path page', async 
     assert.match(res.headers.get('content-type') || '', /text\/html/);
     const html = await res.text();
     assert.match(html, /Registry versions checked/);
-    assert.match(html, /npm package/);
     assert.match(html, /VS Code Marketplace/);
     assert.match(html, /Open VSX/);
     assert.match(html, /MCP Registry/);
@@ -322,8 +321,8 @@ test('agent setup prompt is served as markdown and listed in the sitemap', async
   assert.match(res.headers.get('content-type') || '', /text\/markdown/);
   const body = await res.text();
   assert.match(body, /^# You are setting up ThumbGate/m);
-  assert.match(body, /npx thumbgate init/);
-  assert.match(body, /npx thumbgate doctor/);
+  assert.match(body, /thumbgate init/);
+  assert.match(body, /thumbgate doctor/);
   const xml = await (await fetch(`${origin}/sitemap.xml`)).text();
   assert.match(xml, /\/setup-prompt\.md<\/loc>/);
 });
@@ -404,7 +403,7 @@ test('GET /chatgpt-app serves the ChatGPT app and GPT Action landing HTML', asyn
     assert.match(body, /GPT Action schema/);
     assert.match(body, /Open ThumbGate GPT/);
     assert.match(body, /native thumbs rating buttons are not the ThumbGate memory path/i);
-    assert.match(body, /npx thumbgate init --agent codex/);
+    assert.match(body, /thumbgate init --agent codex/);
     assert.match(body, /does not claim official OpenAI marketplace approval/i);
   }
 });

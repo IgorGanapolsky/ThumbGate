@@ -33,7 +33,7 @@ function deployUrl(pathname = '/') {
   return new URL(pathname, deployOrigin).toString();
 }
 
-function runDeployScopeFixture(changePath, eventName = 'push', beforeShaOverride = null, deployedSha = null, recentSubmitSha = null) {
+function runDeployScopeFixture(changePath, eventName = 'push', beforeShaOverride = null, deployedSha = null, recentSubmitSha = null, extraEnv = {}) {
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-deploy-scope-'));
   const githubOutput = path.join(repoDir, 'github-output.txt');
   const jsonOutput = path.join(repoDir, 'deploy-scope.json');
@@ -76,6 +76,11 @@ function runDeployScopeFixture(changePath, eventName = 'push', beforeShaOverride
         RAILWAY_HEALTHCHECK_URL: '',
         DEPLOY_SCOPE_DEPLOYED_SHA: resolvedDeployedSha,
         DEPLOY_SCOPE_RECENT_SUBMIT_SHA: resolvedRecentSubmitSha,
+        // Manual-dispatch inputs; tests opt in through extraEnv.
+        DISPATCH_URGENT: '',
+        DISPATCH_REASON: '',
+        DISPATCH_REF: '',
+        ...extraEnv,
       },
       stdio: 'pipe',
     });
@@ -804,9 +809,12 @@ test('deploy-scope script decides from the actual push range and writes reusable
   assert.equal(workerRuntimeChange.scopeReason, 'non_runtime_changes');
   assert.deepEqual(workerRuntimeChange.changedFiles, ['workers/src/index.ts']);
 
+  // A manual run without urgent=true and a reason is held: routine work ships in the daily deploy.
   const manualDeploy = runDeployScopeFixture('docs/manual-note.md', 'workflow_dispatch');
-  assert.equal(manualDeploy.shouldDeploy, true);
-  assert.equal(manualDeploy.scopeReason, 'workflow_dispatch');
+  assert.equal(manualDeploy.shouldDeploy, false);
+  assert.equal(manualDeploy.scopeReason, 'dispatch_not_urgent');
+  assert.equal(manualDeploy.dispatchUrgent, false);
+  assert.equal(manualDeploy.dispatchReason, null);
 
   const unreachableBefore = runDeployScopeFixture(
     'docs/unreachable-note.md',
@@ -1196,8 +1204,78 @@ test('Deploy to Railway workflow serializes main deploys without cancelling in-f
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'deploy-railway.yml'), 'utf8');
 
   assert.match(workflow, /concurrency:/);
-  assert.match(workflow, /group:\s*deploy-railway/);
+  // Scheduled runs and complete urgent dispatches share one queue; a manual run that will be held
+  // gets a group of its own, so it can never replace a pending deploy.
+  assert.match(workflow, /group: \$\{\{ \(github\.event_name == 'workflow_dispatch' && \(inputs\.urgent != true \|\| inputs\.reason == '' \|\| github\.ref != 'refs\/heads\/main'\)\) && format\('deploy-railway-held-\{0\}', github\.run_id\) \|\| 'deploy-railway' \}\}/);
   assert.match(workflow, /cancel-in-progress:\s*false/);
+});
+
+test('manual deploys need main, urgent=true and a reason, and never redeploy what production serves', () => {
+  const urgent = runDeployScopeFixture('docs/a.md', 'workflow_dispatch', null, null, null, {
+    DISPATCH_URGENT: 'true', DISPATCH_REASON: '  checkout is broken  ', DISPATCH_REF: 'refs/heads/main',
+  });
+  assert.equal(urgent.shouldDeploy, true);
+  assert.equal(urgent.scopeReason, 'workflow_dispatch');
+  assert.equal(urgent.dispatchUrgent, true);
+  assert.equal(urgent.dispatchReason, 'checkout is broken');
+
+  const blankReason = runDeployScopeFixture('docs/a.md', 'workflow_dispatch', null, null, null, {
+    DISPATCH_URGENT: 'true', DISPATCH_REASON: ' \t ', DISPATCH_REF: 'refs/heads/main',
+  });
+  assert.equal(blankReason.shouldDeploy, false);
+  assert.equal(blankReason.scopeReason, 'dispatch_not_urgent');
+
+  const cleaned = runDeployScopeFixture('docs/a.md', 'workflow_dispatch', null, null, null, {
+    DISPATCH_URGENT: 'true', DISPATCH_REASON: `fix 100%\n::error::fake\r${'é'.repeat(300)}`, DISPATCH_REF: 'refs/heads/main',
+  });
+  assert.equal(cleaned.shouldDeploy, true);
+  assert.doesNotMatch(cleaned.dispatchReason, /[\r\n]/);
+  assert.equal([...cleaned.dispatchReason].length, 200);
+  assert.doesNotMatch(cleaned.dispatchReason, /\uFFFD/);
+  assert.match(cleaned.dispatchReason, /^fix 100% ::error::fake /);
+
+  const otherBranch = runDeployScopeFixture('docs/a.md', 'workflow_dispatch', null, null, null, {
+    DISPATCH_URGENT: 'true', DISPATCH_REASON: 'hotfix', DISPATCH_REF: 'refs/heads/fix/branch',
+  });
+  assert.equal(otherBranch.shouldDeploy, false);
+  assert.equal(otherBranch.scopeReason, 'dispatch_not_main');
+
+  const atHead = runDeployScopeFixture('docs/a.md', 'workflow_dispatch', null, '__HEAD__', null, {
+    DISPATCH_URGENT: 'true', DISPATCH_REASON: 'hotfix', DISPATCH_REF: 'refs/heads/main',
+  });
+  assert.equal(atHead.shouldDeploy, false);
+  assert.equal(atHead.scopeReason, 'dispatch_prod_at_head');
+
+  const scheduled = runDeployScopeFixture('src/x.js', 'schedule');
+  assert.equal(scheduled.dispatchUrgent, false);
+  assert.equal(scheduled.dispatchReason, null);
+});
+
+test('production deploys once a day and announces urgent manual deploys', () => {
+  const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'deploy-railway.yml'), 'utf8');
+  assert.match(workflow, /schedule:\n    - cron: '17 7 \* \* \*'\n/);
+  assert.doesNotMatch(workflow, /cron: '17 \* \* \* \*'/);
+  assert.match(workflow, /workflow_dispatch:\n    inputs:\n      urgent:[\s\S]*?type: boolean[\s\S]*?reason:[\s\S]*?type: string/);
+  // Inputs reach the script only as data.
+  assert.match(workflow, /id: deploy-scope\n        env:\n(?:.*\n)*?          DISPATCH_URGENT: \$\{\{ inputs\.urgent \}\}\n          DISPATCH_REASON: \$\{\{ inputs\.reason \}\}\n          DISPATCH_REF: \$\{\{ github\.ref \}\}/);
+  const scopeRun = workflow.slice(workflow.indexOf('id: deploy-scope'), workflow.indexOf('Upload deploy scope evidence'));
+  assert.doesNotMatch(scopeRun, /inputs\.reason \}\}'/);
+  // An urgent dispatch upload counts for the night run's duplicate-upload check.
+  assert.match(workflow, /deploy-railway\.yml\/runs\?head_sha=\$\{GITHUB_SHA\}/);
+  assert.doesNotMatch(workflow, /runs\?event=schedule/);
+  const announce = workflow.indexOf('- name: Announce urgent deploy');
+  assert.ok(announce > workflow.indexOf('- name: Deploy to Railway'));
+  assert.ok(announce < workflow.indexOf('- name: Cancel superseded Railway deploys'));
+  assert.match(workflow, /if: success\(\) && github\.event_name == 'workflow_dispatch' && steps\.railway-config\.outputs\.enabled == 'true'/);
+  assert.match(workflow, /gsub\("<"; "&lt;"\)/);
+});
+
+test('deploy receipt stays quiet on held manual runs and covers a full daily batch', () => {
+  const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'verify-deploy-comment.yml'), 'utf8');
+  assert.match(workflow, /dispatch_not_urgent\|dispatch_not_main\|dispatch_prod_at_head\)/);
+  assert.ok(workflow.indexOf('dispatch_not_urgent|') < workflow.indexOf('RANGE_BASE="${MERGE_SHA}~1"\n          COMMITS='));
+  assert.match(workflow, /head -n 300\)/);
+  assert.doesNotMatch(workflow, /head -n 50\)/);
 });
 
 test('Publish Tessl workflow verifies exports and only publishes when a Tessl token exists', () => {
