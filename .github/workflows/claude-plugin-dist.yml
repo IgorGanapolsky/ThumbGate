@@ -55,7 +55,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Plumbing commands never run git hooks; the repository's own hooks are gone once the tree is replaced.
-          git config core.hooksPath /dev/null
+          mkdir -p "$RUNNER_TEMP/nohooks"
+          git config core.hooksPath "$RUNNER_TEMP/nohooks"
           # Git 2.54+ also runs hooks set as hook.<name>.command (pre-push included), which core.hooksPath does not turn off.
           git config --local --name-only --get-regexp '^hook\.' | sed 's/\.[^.]*$//' | sort -u \
             | xargs -r -n1 git config --local --remove-section
