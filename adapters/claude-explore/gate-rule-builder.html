@@ -161,7 +161,7 @@ RULES.forEach(function(r){
 });
 ["id","action","severity","tools","pattern","message","samples","demoCmd"].forEach(function(i){$(i).addEventListener("input",render)});
 $("run").onclick=runDemo;
-document.querySelectorAll("[data-copy]").forEach(function(b){b.onclick=function(){var t=$(b.getAttribute("data-copy")).textContent;try{navigator.clipboard.writeText(t).then(function(){b.textContent="Copied"},function(){b.textContent="Select and copy by hand"})}catch(e){b.textContent="Select and copy by hand"}}});
+document.querySelectorAll("[data-copy]").forEach(function(b){b.onclick=function(){var src=document.getElementById(b.getAttribute("data-copy")),t=src?src.textContent:"";try{navigator.clipboard.writeText(t).then(function(){b.textContent="Copied"},function(){b.textContent="Select and copy by hand"})}catch(e){b.textContent="Select and copy by hand"}}});
 $("share").onclick=function(){
  var k=$("id").value.trim(),known=RULES.some(function(r){return r.k===k}),url="https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs"+(known?"#rule-"+k:"");
  try{navigator.clipboard.writeText(url).then(function(){$("shared").textContent=known?"Copied: "+url:"Copied the page link. Custom rules can be shared as the JSON below."},function(){$("shared").textContent=url})}catch(e){$("shared").textContent=url}

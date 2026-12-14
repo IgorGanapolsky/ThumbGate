@@ -152,6 +152,18 @@
       "message": "Looks like a GitHub token."
     },
     {
+      "id": "ai-chat-token",
+      "severity": "block",
+      "regex": "\\b(sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|xox[abprs]-[A-Za-z0-9-]{20,}|npm_[A-Za-z0-9]{36}|AIza[0-9A-Za-z_-]{35})",
+      "message": "Looks like an Anthropic, OpenAI, Slack, npm or Google API key."
+    },
+    {
+      "id": "jwt",
+      "severity": "block",
+      "regex": "\\beyJ[A-Za-z0-9_-]{10,2048}\\.eyJ[A-Za-z0-9_-]{10,2048}\\.[A-Za-z0-9_-]{10,2048}",
+      "message": "Looks like a signed JWT."
+    },
+    {
       "id": "no-verify",
       "severity": "block",
       "regex": "--no-verify",

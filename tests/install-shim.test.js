@@ -74,7 +74,7 @@ describe('install-shim', () => {
     delete require.cache[require.resolve('../scripts/install-shim')];
     const { shimContent } = require('../scripts/install-shim');
     const content = shimContent();
-    assert.ok(content.includes('https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github'));
+    assert.match(content, /https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/download\/channel-github/);
     assert.doesNotMatch(content, /CHANNEL_BASE_URL/, 'no environment override of the download host');
     assert.ok(content.includes('--proto =https'), 'channel downloads are https only');
     assert.ok(content.includes('THUMBGATE_UPDATE_CHANNEL'), 'should honour the channel opt-out');

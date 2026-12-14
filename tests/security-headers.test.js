@@ -27,10 +27,11 @@ test('CSP keeps the third-party scripts existing pages load (dashboard Chart.js,
   const csp = SECURITY_HEADERS['Content-Security-Policy'];
   const script = csp.split('; ').find((d) => d.startsWith('script-src '));
   const connect = csp.split('; ').find((d) => d.startsWith('connect-src '));
-  assert.ok(script.split(' ').includes('https://cdn.jsdelivr.net'), 'dashboard Chart.js');
-  assert.ok(script.split(' ').includes('https://www.clarity.ms'), 'Clarity tag');
+  const scriptSources = new Set(script.split(' '));
+  assert.ok(scriptSources.has('https://cdn.jsdelivr.net'), 'dashboard Chart.js');
+  assert.ok(scriptSources.has('https://www.clarity.ms'), 'Clarity tag');
   // The tag at www.clarity.ms loads the recorder itself from scripts.clarity.ms; without it nothing is recorded.
-  assert.ok(script.split(' ').includes('https://scripts.clarity.ms'), 'Clarity recorder script');
+  assert.ok(scriptSources.has('https://scripts.clarity.ms'), 'Clarity recorder script');
   assert.ok(connect.includes('https://*.clarity.ms'), 'Clarity beacons');
 });
 

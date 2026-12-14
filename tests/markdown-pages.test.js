@@ -131,3 +131,10 @@ test('server renders template values before converting pricing to Markdown', asy
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('htmlToMarkdown does not rebuild a tag or script from nested pieces', () => {
+  const md = htmlToMarkdown('<body><h1>Hi</h1><p>a<scr<script>x</script>ipt>alert(1)</scr<script>y</script>ipt>b <<b>b>tail</p></body>');
+  assert.doesNotMatch(md, /<\s*\/?\s*script/i);
+  assert.doesNotMatch(md, /<[a-z/]/i);
+  assert.match(md, /# Hi/);
+});

@@ -312,7 +312,7 @@ test('audit log is hash-chained, alerts go to Slack and webhook, and tampering i
   assert.equal(audit.chain.ok, true);
   assert.ok(audit.chain.head && audit.chain.checked >= 6);
   assert.equal(team.teamStatus(dir, owner, hooks).team.alerts.slack, true);
-  assert.equal(JSON.stringify(team.teamStatus(dir, owner, hooks)).includes('hooks.slack.com'), false, 'webhook urls are never read back');
+  assert.doesNotMatch(JSON.stringify(team.teamStatus(dir, owner, hooks)), /hooks\.slack\.com/, 'webhook urls are never read back');
 
   // Edit one past entry on disk: the chain breaks at that entry.
   const file = path.join(dir, team.STORE_FILE);
