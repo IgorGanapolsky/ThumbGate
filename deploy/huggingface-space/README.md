@@ -42,7 +42,6 @@ npx thumbgate dashboard --open
 | Home | https://thumbgate.ai/?utm_source=huggingface&utm_medium=space&utm_campaign=thumbgate_space |
 | Pricing / Pro | https://thumbgate.ai/pricing?utm_source=huggingface&utm_medium=space&utm_campaign=thumbgate_space |
 | Install | https://thumbgate.ai/install?utm_source=huggingface&utm_medium=space&utm_campaign=thumbgate_space |
-| npm | https://www.npmjs.com/package/thumbgate |
 | GitHub | https://github.com/IgorGanapolsky/ThumbGate |
 | Context engineering learn | https://thumbgate.ai/learn/context-engineering-for-coding-agents?utm_source=huggingface&utm_medium=space&utm_campaign=thumbgate_space |
 

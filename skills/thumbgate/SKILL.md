@@ -111,6 +111,5 @@ ThumbGate works with any MCP-compatible agent:
 
 ## Links
 
-- NPM: [thumbgate](https://www.npmjs.com/package/thumbgate)
 - Repository: [IgorGanapolsky/ThumbGate](https://github.com/IgorGanapolsky/ThumbGate)
 - Dashboard: <https://thumbgate.ai/dashboard>

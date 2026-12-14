@@ -142,15 +142,15 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <h2>Install in the project where your agent works.</h2>
       <p><code>init</code> finds your agent and wires ThumbGate in. Claude Code, Codex and Gemini CLI get a hard pre-tool hook, and Cursor gets one for shell commands. Cline, OpenCode and other MCP agents get the checks as an advisory <code>gate_check</code> tool the model can skip, so the blocks below are guaranteed only where a hook is installed. <code>doctor</code> confirms the wiring and prints <code>Overall: READY</code>.</p>
       <p class="why">No account, no API key and no cloud service are needed for the checks. They run on your machine. This npm command installs an older build; for the newest, see <a href="/install">the install steps</a>, or the <a href="/grok">Grok Build quick start</a>.</p>
-      <button class="copy" type="button" data-copy="npx thumbgate init" data-cta="demo_copy_init"><span>npx thumbgate init</span><span class="tag">Copy</span></button>
+      <button class="copy" type="button" data-copy="thumbgate init" data-cta="demo_copy_init"><span>thumbgate init</span><span class="tag">Copy</span></button>
       <div class="nav-row"><button class="btn primary" type="button" data-next>Next: a built-in block →</button></div>
     </div>
     <div class="terminal" aria-label="Terminal: install">
       <div class="bar"><i></i><i></i><i></i><span>your-project</span></div>
-<pre><span class="cmd">npx thumbgate init</span>
+<pre><span class="cmd">thumbgate init</span>
 <span class="dim"># detects your agent and installs the hooks</span>
 
-<span class="cmd">npx thumbgate doctor</span>
+<span class="cmd">thumbgate doctor</span>
 <span class="dim"># checks the hooks are wired; exits 0 when ready</span>
 <span class="ok">Overall: READY</span></pre>
     </div>
@@ -163,12 +163,12 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <p>Before each tool call, the agent's hook hands ThumbGate the proposed command. A built-in gate matches <code>git push --force</code> and answers <code>deny</code>. The agent gets the reason, and the push never happens.</p>
       <p class="why">This is the whole idea: the check happens before the action, not in a review afterwards.</p>
       <p>Try it yourself without risking anything. This feeds ThumbGate the same input the hook would, without running the push:</p>
-      <button class="copy" type="button" data-copy="echo '{&quot;tool_name&quot;:&quot;Bash&quot;,&quot;tool_input&quot;:{&quot;command&quot;:&quot;git push --force&quot;}}' | npx thumbgate gate-check" data-cta="demo_copy_gatecheck"><span>echo '…git push --force…' | npx thumbgate gate-check</span><span class="tag">Copy</span></button>
+      <button class="copy" type="button" data-copy="echo '{&quot;tool_name&quot;:&quot;Bash&quot;,&quot;tool_input&quot;:{&quot;command&quot;:&quot;git push --force&quot;}}' | thumbgate gate-check" data-cta="demo_copy_gatecheck"><span>echo '…git push --force…' | thumbgate gate-check</span><span class="tag">Copy</span></button>
       <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: one thumbs-down →</button></div>
     </div>
     <div class="terminal" aria-label="Terminal: built-in block">
       <div class="bar"><i></i><i></i><i></i><span>PreToolUse hook · gate-check</span></div>
-<pre><span class="cmd">echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | npx thumbgate gate-check</span>
+<pre><span class="cmd">echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</span>
 {"hookSpecificOutput":{
   "hookEventName": "PreToolUse",
   "permissionDecision": <span class="deny">"deny"</span>,
@@ -220,7 +220,7 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` gets a warning with 
 <pre><span class="dim"># agent proposes: npm run db:seed -- --prod (default install: the warning from the last chapter, command runs)</span>
 <span class="warn">"permissionDecision":"deny"</span>
 "permissionDecisionReason":"[GATE:auto-npm-run-db-seed-prod-…] Auto-promoted repeated executable action ..."
-<span class="dim"># lift it for an hour: npx thumbgate unblock auto-npm-run-db-seed-prod-… --reason "…" --ttl 1h</span></pre>
+<span class="dim"># lift it for an hour: thumbgate unblock auto-npm-run-db-seed-prod-… --reason "…" --ttl 1h</span></pre>
     </div>
   </section>
 

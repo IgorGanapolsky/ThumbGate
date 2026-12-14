@@ -12,7 +12,6 @@ Non-exclusive. Igor already agreed to a free look and simple pricing (2026-09-25
 - Tags: `agents`, `secrets`, `pretooluse`, `governance`, `security`
 - Allowed hosts, matching `external_urls` in SKILL.md:
   - https://thumbgate.ai
-  - https://www.npmjs.com/package/thumbgate
   - https://github.com/IgorGanapolsky/ThumbGate
 
 ## Listing description

@@ -3,7 +3,6 @@ name: thumbgate-pretool-gate
 description: "Hard-blocks secret exfiltration and repeats of a ranked lesson before a tool call, instead of warning and continuing. Use when the user asks to gate an agent, block a secret, stop a repeat mistake, capture thumbs-down feedback, check gate stats, or install ThumbGate."
 external_urls:
   - https://thumbgate.ai
-  - https://www.npmjs.com/package/thumbgate
   - https://github.com/IgorGanapolsky/ThumbGate
 ---
 
