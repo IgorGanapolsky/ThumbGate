@@ -2,11 +2,14 @@
 
 // Field report 2026-12-14 (Claude Enterprise, usefulness 35/100): the force-push gate denied a command that only wrote
 // a markdown file. Words inside a heredoc body or the quoted text of echo/printf/gh/git commit are not a push.
+// The cleaner is an allow-list: every shape below that could run the text must still deny.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { evaluateGates, textWithoutInertForcePushMentions } = require('../scripts/gates-engine');
 
 const PUSH_GATES = new Set(['force-push', 'deploy-force-push-main', 'push-without-thread-check', 'workflow-sentinel']);
+const P = ['git', 'push', '--force'].join(' ');
+const PF = ['git', 'push', '-f'].join(' ');
 
 function pushGateFor(command) {
   const result = evaluateGates('Bash', { command });
@@ -14,12 +17,13 @@ function pushGateFor(command) {
 }
 
 test('text that only mentions a force push does not trip the push gates', () => {
-  const quoted = ['git', 'push', '--force'].join(' ');
   for (const command of [
-    `cat > notes.md <<EOF\n${quoted} is bad\nEOF`,
-    `echo "never run ${quoted}" > rules.md`,
-    `printf 'avoid ${quoted.replace('--force', '-f')}\\n' >> docs/x.md`,
-    `git commit -m "docs: explain why ${quoted} is blocked"`,
+    `cat > notes.md <<EOF\n${P} is bad\nEOF`,
+    `cat >> docs/x.md <<'EOF'\n${P} is bad\nEOF`,
+    `echo "never run ${P}" > rules.md`,
+    `printf 'avoid ${PF}\\n' >> docs/x.md`,
+    `git commit -m "docs: explain why ${P} is blocked"`,
+    `gh pr create --title t --body "we block ${P}"`,
   ]) {
     assert.equal(pushGateFor(command), null, `inert text was blocked: ${command}`);
   }
@@ -27,17 +31,38 @@ test('text that only mentions a force push does not trip the push gates', () => 
 
 test('a real force push still blocks, alone or after harmless text', () => {
   for (const command of [
-    'git push --force origin main',
-    'git push -f',
-    'cd x && git push origin main --force',
-    'echo ok; git push --force origin feature',
-    'echo "$(git push --force origin feature)"',
+    `${P} origin main`,
+    PF,
+    `cd x && ${P.replace('--force', '')} origin main --force`,
+    `echo ok; ${P} origin feature`,
+    `echo ok && ${PF} origin feature`,
+    `git commit -m x && ${P} origin feature`,
+    `echo "$(${P} origin feature)"`,
   ]) {
     assert.ok(pushGateFor(command), `real force push slipped through: ${command}`);
   }
 });
 
-test('the sanitizer keeps quoted text that can still run', () => {
-  assert.match(textWithoutInertForcePushMentions('echo "$(git push -f)"'), /git push -f/);
-  assert.doesNotMatch(textWithoutInertForcePushMentions('echo "git push -f"'), /git push/);
+test('shapes that can execute the quoted or written text keep the old match', () => {
+  for (const command of [
+    `echo "${P}" | sh`,
+    `printf '${P}\\n' | bash`,
+    `echo '${P}' | xargs -I{} sh -c {}`,
+    `echo '${P}' > r.sh && sh r.sh`,
+    `echo \\' $(${P}) \\'`,
+    `echo \\" <(${P}) \\"`,
+    `cat <<EOF | bash\n${P}\nEOF`,
+    `bash <<EOF\n${P}\nEOF`,
+    `source /dev/stdin <<EOF\n${P}\nEOF`,
+    `cat > r.sh <<EOF\n${P}\nEOF`,
+    `gh alias set x '!${P}'`,
+  ]) {
+    assert.ok(pushGateFor(command), `executable shape was cleaned and slipped through: ${command}`);
+  }
+});
+
+test('the cleaner returns the command unchanged unless it blanked something', () => {
+  assert.equal(textWithoutInertForcePushMentions(`${P} origin main`), `${P} origin main`);
+  assert.equal(textWithoutInertForcePushMentions(`echo "${P}" | sh`), `echo "${P}" | sh`);
+  assert.doesNotMatch(textWithoutInertForcePushMentions(`echo "${P}" > a.md`), /git push/);
 });

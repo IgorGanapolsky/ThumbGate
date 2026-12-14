@@ -4296,26 +4296,36 @@ function splitSelfProtectShellSegments(command) {
 }
 
 
-// Field report 2026-12-14: the force-push gate denied commands that only wrote or quoted the words "git push --force"
-// (a heredoc into a file, echo/printf, a commit message, a PR body). The text of a heredoc body or of a quoted argument to
-// a text-only command is not a push. Quoted text that can still run ($(...) or backticks) is kept, and every
-// other command shape keeps the old match, so a real push in any position still blocks.
-const TEXT_ONLY_COMMAND_WORDS = new Set(['echo', 'printf', 'gh']);
-const TEXT_ONLY_GIT_SUBCOMMANDS = new Set(['commit', 'tag', 'notes', 'log', 'grep']);
+// Field report 2026-12-14: the push gates denied commands that only wrote or quoted the words of a force push
+// (a heredoc into a notes file, echo/printf, a commit message, a PR body). Design: docs/designs/2026-12-14-inert-push-text.md.
+// This is an allow-list. Text is cleaned only when the whole command has no way to run it: no pipe, backtick, $(...),
+// <(...), >(...), backslash or $'..' outside quotes, and any file it writes is a document (md, txt, json...), not a script.
+// Anything else comes back unchanged, so the old matching applies and a real push still blocks.
+const TEXT_ONLY_COMMAND_WORDS = new Set(['echo', 'printf']);
+const TEXT_ONLY_GIT_SUBCOMMANDS = new Set(['commit', 'tag', 'notes']);
+const TEXT_ONLY_GH_AREAS = new Set(['pr', 'issue', 'release']);
+const DOCUMENT_TARGET = /\.(?:md|txt|log|json|jsonl|csv|yml|yaml|html|rst)$/i;
+const HEREDOC_TEXT_HEADER = /^\s*(?:cat|tee)\s+(?:-a\s+)?>{0,2}\s*(\S+)\s*<<-?\s*(['"]?)(\w+)\2\s*$/;
+
+// Blanks quote contents. Returns null when the segment is not provably inert (unbalanced quote, expansion inside
+// double quotes, a backslash or `$'` outside quotes).
 function blankInertQuotedText(segment) {
   let out = '';
   let i = 0;
   while (i < segment.length) {
     const ch = segment[i];
+    if (ch === '\\') return null;
+    if (ch === '$' && segment[i + 1] === '\'') return null;
     if (ch === '\'' || ch === '"') {
       let j = i + 1;
       while (j < segment.length && segment[j] !== ch) {
-        if (ch === '"' && segment[j] === '\\') j += 1;
+        if (ch === '"' && segment[j] === '\\') return null;
         j += 1;
       }
+      if (j >= segment.length) return null;
       const body = segment.slice(i + 1, j);
-      const expands = ch === '"' && /\$\(|`/.test(body);
-      out += expands ? segment.slice(i, j + 1) : ch + ' '.repeat(body.length) + (j < segment.length ? ch : '');
+      if (ch === '"' && /[$`]/.test(body)) return null;
+      out += ch + ' '.repeat(body.length) + ch;
       i = j + 1;
     } else {
       out += ch;
@@ -4324,18 +4334,56 @@ function blankInertQuotedText(segment) {
   }
   return out;
 }
-function textWithoutInertForcePushMentions(command) {
-  const stripped = stripNonInterpreterHeredocBodies(command);
-  return splitSelfProtectShellSegments(stripped).map((segment) => {
-    const words = segment.trim().replace(/^(?:\w+=\S*\s+)+/, '').split(/\s+/);
-    const first = (words[0] || '').replace(/^.*\//, '');
-    const textOnly = TEXT_ONLY_COMMAND_WORDS.has(first)
-      || (first === 'git' && TEXT_ONLY_GIT_SUBCOMMANDS.has(words.find((w, idx) => idx > 0 && !w.startsWith('-')) || ''));
-    return textOnly ? blankInertQuotedText(segment) : segment;
-  }).join('\n');
+
+function segmentIsTextOnly(segment) {
+  const words = segment.trim().split(/\s+/);
+  const first = (words[0] || '').replace(/^.*\//, '');
+  if (TEXT_ONLY_COMMAND_WORDS.has(first)) return true;
+  if (first === 'gh') return TEXT_ONLY_GH_AREAS.has(words[1] || '');
+  if (first === 'git') return TEXT_ONLY_GIT_SUBCOMMANDS.has(words.find((w, idx) => idx > 0 && !w.startsWith('-')) || '');
+  return false;
 }
 
-function isInertGitPushText(gate, toolName, toolInput) {  if ((gate.source && gate.source !== 'harness') || toolName !== 'Bash' || !gate.pattern) return false;
+// Every `>` or `>>` redirect target in the (quote-blanked) text must be a document.
+function redirectsOnlyToDocuments(blanked) {
+  const targets = [...blanked.matchAll(/>{1,2}\s*([^\s;&|<>]+)/g)].map((m) => m[1]);
+  return targets.every((t) => DOCUMENT_TARGET.test(t));
+}
+
+function textWithoutInertForcePushMentions(command) {
+  const original = String(command || '');
+  const lines = original.split(/\r?\n/);
+  const kept = [];
+  let changed = false;
+  for (let n = 0; n < lines.length; n += 1) {
+    const header = HEREDOC_TEXT_HEADER.exec(lines[n]);
+    if (header && DOCUMENT_TARGET.test(header[1])) {
+      const end = lines.findIndex((l, idx) => idx > n && l.trim() === header[3]);
+      if (end === -1) return original;
+      kept.push(lines[n]);
+      n = end;
+      changed = true;
+      continue;
+    }
+    kept.push(lines[n]);
+  }
+  const rest = kept.join('\n');
+  // The whole remaining command must be free of anything that can run quoted text.
+  if (/[`|]|\$\(|<\(|>\(|\\/.test(rest.replace(/(['"])(?:(?!\1).)*\1/g, (q) => q.replace(/[`|$()<>\\]/g, ' ')))) return original;
+  const segments = splitSelfProtectShellSegments(rest);
+  const cleaned = [];
+  for (const segment of segments) {
+    if (!segmentIsTextOnly(segment)) { cleaned.push(segment); continue; }
+    const blanked = blankInertQuotedText(segment);
+    if (blanked === null || !redirectsOnlyToDocuments(blanked)) return original;
+    if (blanked !== segment) changed = true;
+    cleaned.push(blanked);
+  }
+  return changed ? cleaned.join('\n') : original;
+}
+
+function isInertGitPushText(gate, toolName, toolInput) {
+  if ((gate.source && gate.source !== 'harness') || toolName !== 'Bash' || !gate.pattern) return false;
   if (!/^git\\s\+push/.test(String(gate.pattern).replace(/^\(\?[a-z]+\)/, ''))) return false;
   try {
     return !compileGatePattern(gate).test(textWithoutInertForcePushMentions(String((toolInput && toolInput.command) || '')));
