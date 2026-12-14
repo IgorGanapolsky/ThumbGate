@@ -151,7 +151,7 @@ test('README and distribution docs promote IDE marketplaces without claiming pub
   assert.match(ideDistribution, /Cursor dashboard screenshot from 2026-06-03 shows no installed ThumbGate plugin/);
   assert.match(cursorReadme, /Cursor Marketplace Status/);
   assert.match(cursorReadme, /do not claim public Cursor Marketplace availability/);
-  assert.match(cursorReadme, /npx thumbgate init --agent cursor/);
+  assert.match(cursorReadme, /thumbgate init --agent cursor/);
   assert.doesNotMatch(cursorReadme, /Search for \*\*ThumbGate\*\* in the Cursor marketplace and install/);
   assert.match(publishWorkflow, /Publish IDE Marketplace Extension/);
   assert.match(publishWorkflow, /OVSX_PAT/);

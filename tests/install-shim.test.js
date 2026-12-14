@@ -40,8 +40,9 @@ describe('install-shim', () => {
     const content = shimContent();
     assert.ok(content.startsWith('#!/usr/bin/env bash'), 'should have bash shebang');
     assert.ok(content.includes('exec "$RUNTIME_BIN" "$@"'), 'should exec runtime binary');
-    assert.ok(content.includes('thumbgate@latest'), 'should reference @latest for auto-update');
-    assert.ok(content.includes('npx --yes'), 'should use npx fallback');
+    assert.ok(!content.includes('thumbgate@latest'), 'must not ask the npm registry for latest');
+    assert.ok(!content.includes('npx'), 'must not fall back to npx');
+    assert.ok(content.includes('install.sh'), 'should tell the person how to install');
   });
 
   // Runs the installed shim with stub curl, npm and npx on PATH (real node and bash). `curl` serves latest.txt saying
@@ -77,7 +78,7 @@ describe('install-shim', () => {
     assert.doesNotMatch(content, /CHANNEL_BASE_URL/, 'no environment override of the download host');
     assert.ok(content.includes('--proto =https'), 'channel downloads are https only');
     assert.ok(content.includes('THUMBGATE_UPDATE_CHANNEL'), 'should honour the channel opt-out');
-    assert.ok(content.indexOf('if channel_install; then') < content.indexOf('exec npx --yes'), 'channel comes before npx');
+    assert.ok(content.indexOf('if channel_install; then') < content.indexOf('could not install the release build'), 'channel comes before the install hint');
   });
 
   test('a verified channel build is installed into the runtime dir and run', () => {
@@ -116,7 +117,8 @@ describe('install-shim', () => {
 
   test('a hook that loses the lock never deletes it', () => {
     const r = runShim({ pre: (h) => { fs.mkdirSync(path.join(h, '.thumbgate', 'channel-install.lock'), { recursive: true }); } });
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), true, 'the holder lock survives');
     assert.equal(npmCalls(), 0);
     assert.equal(fs.existsSync(rt()), false, 'no runtime dir created for the winner to nest into');
@@ -135,49 +137,56 @@ describe('install-shim', () => {
       const old = new Date(Date.now() - 30 * 60 * 1000); fs.utimesSync(l, old, old);
     } });
     // The stamp is fresh and no lock is held after reclaiming it, so the pause applies: npx, quickly, no 45 second wait.
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), false, 'the dead lock was removed');
   });
 
-  test('with the channel unreachable the shim falls back to npx, says so and pauses channel tries', () => {
+  test('with the channel unreachable the shim stops with an install hint, says so and pauses channel tries', () => {
     const r = runShim({ version: 'not-a-version' });
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.match(r.stderr, /release channel build not installed/);
     assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-fail')), true, 'a failure stamp pauses retries');
     assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), false, 'the lock is released');
     const again = require('child_process').spawnSync('bash', [path.join(tmpDir, '.thumbgate', 'bin', 'thumbgate-hook'), 'x'], { env: stubs({}).env, encoding: 'utf8' });
-    assert.match(again.stdout, /npx-fallback/, 'the pause sends the next call straight to npx');
+    assert.match(again.stderr, /install\.sh/, 'the pause sends the next call straight to the install hint');
     assert.equal(npmCalls(), 0);
   });
 
   test('a version string with look-alike separators is refused', () => {
     const r = runShim({ version: '1x99y2' });
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.equal(npmCalls(), 0);
   });
 
   test('a tarball whose hash does not match the published hash is never installed', () => {
     const r = runShim({ pointer: 'a'.repeat(64), shaFile: 'a'.repeat(64) });
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.equal(npmCalls(), 0, 'npm must not install an unverified tarball');
   });
 
   test('latest.txt and the .sha256 file disagreeing is refused even when the bytes match one of them', () => {
     const real = require('crypto').createHash('sha256').update('tarball\n').digest('hex');
     const r = runShim({ pointer: real, shaFile: 'b'.repeat(64) });
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.equal(npmCalls(), 0);
   });
 
   test('a build older than the one that wrote the shim is refused', () => {
     const r = runShim({ version: '0.0.1' });
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.equal(npmCalls(), 0);
   });
 
   test('an existing runtime directory is never replaced', () => {
     const r = runShim({ pre: (h) => { fs.mkdirSync(path.join(h, '.thumbgate', 'runtime', 'keep'), { recursive: true }); } });
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.equal(fs.existsSync(rt('keep')), true, 'existing contents survive');
     assert.equal(npmCalls(), 0);
   });
@@ -185,14 +194,16 @@ describe('install-shim', () => {
   test('a symlinked runtime directory is left alone', () => {
     const target = path.join(tmpDir, 'pinned');
     const r = runShim({ pre: (h) => { fs.mkdirSync(target); fs.mkdirSync(path.join(h, '.thumbgate'), { recursive: true }); fs.symlinkSync(target, path.join(h, '.thumbgate', 'runtime')); } });
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.equal(fs.lstatSync(rt()).isSymbolicLink(), true);
     assert.deepEqual(fs.readdirSync(target), []);
   });
 
   test('a runtime whose native module does not load is not installed', () => {
     const r = runShim({ nativeOk: false });
-    assert.match(r.stdout, /npx-fallback/);
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(r.stdout.includes('npx-fallback'), false);
     assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), false);
   });
 
@@ -211,15 +222,14 @@ describe('install-shim', () => {
     assert.equal(shimInstalled(), true);
   });
 
-  test('shim makes background upgrades opt-in instead of default self-mutation', () => {
+  test('shim never upgrades itself through the npm registry', () => {
     delete require.cache[require.resolve('../scripts/install-shim')];
     const { shimContent } = require('../scripts/install-shim');
 
     const content = shimContent();
-    assert.ok(content.includes('THUMBGATE_SHIM_AUTO_UPDATE'), 'should gate background upgrades behind an env toggle');
-    assert.ok(content.includes('nohup npm install'), 'should retain an explicit opt-in upgrade path');
-    assert.doesNotMatch(content, /if \[ -x "\$RUNTIME_BIN" \]; then\n\s*\( nohup npm install/, 'fast path must not upgrade unconditionally');
-    assert.ok(content.includes('>/dev/null 2>&1'), 'background upgrade should be silent');
+    assert.doesNotMatch(content, /npm install/, 'no registry installs');
+    assert.doesNotMatch(content, /THUMBGATE_SHIM_AUTO_UPDATE/, 'the registry upgrade toggle is gone');
+    assert.ok(content.includes('>/dev/null 2>&1'), 'the daily background check stays silent');
   });
 
   test('hook-runtime uses shim path when shim is installed (non-source-checkout)', () => {

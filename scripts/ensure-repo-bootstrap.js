@@ -6,8 +6,8 @@ const path = require('path');
 
 const REPO_ROOT = path.resolve(process.argv[2] || process.cwd());
 const THUMBGATE_ENTRY = {
-  command: 'npx',
-  args: ['-y', 'thumbgate@latest', 'serve'],
+  command: 'thumbgate',
+  args: ['serve'],
 };
 const MCP_SERVER_KEY = 'thumbgate';
 const LEGACY_SERVER_NAMES = ['rlhf', 'mcp-memory-gateway', 'rlhf_feedback_loop'];
