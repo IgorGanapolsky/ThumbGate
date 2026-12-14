@@ -432,7 +432,7 @@ test('E2E: learn hub and article pages serve live over HTTP', async (t) => {
   const articleHtml = await articleRes.text();
   assert.match(articleHtml, /The Agent Harness Pattern/);
   assert.match(articleHtml, /"@type":\s*"TechArticle"/);
-  assert.match(articleHtml, /npx thumbgate init/);
+  assert.match(articleHtml, /thumbgate init/);
 });
 
 test('E2E: workflow sprint intake progresses to paid team and surfaces in dashboard analytics', async (t) => {

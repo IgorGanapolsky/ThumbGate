@@ -59,11 +59,11 @@ describe('cursor agent support in auto-wire-hooks', () => {
     const written = JSON.parse(fs.readFileSync(mcpPath, 'utf8'));
     assert.ok(written.mcpServers, 'must have mcpServers section');
     assert.ok(written.mcpServers.thumbgate, 'must register thumbgate server');
-    assert.equal(written.mcpServers.thumbgate.command, 'npx');
+    assert.equal(written.mcpServers.thumbgate.command, 'thumbgate');
     assert.ok(
       Array.isArray(written.mcpServers.thumbgate.args) &&
-      written.mcpServers.thumbgate.args.includes('thumbgate'),
-      'args must include thumbgate',
+      written.mcpServers.thumbgate.args.includes('serve'),
+      'args must include serve',
     );
   });
 

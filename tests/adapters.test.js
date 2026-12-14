@@ -237,8 +237,8 @@ test('ensure-repo-bootstrap writes canonical ThumbGate runtime surfaces', () => 
 
     assert.equal(result.createdThumbgateDir, true);
     assert.equal(fs.existsSync(path.join(tmpRepo, '.thumbgate')), true);
-    assert.equal(mcpConfig.mcpServers.thumbgate.command, 'npx');
-    assert.deepEqual(mcpConfig.mcpServers.thumbgate.args, ['-y', 'thumbgate@latest', 'serve']);
+    assert.equal(mcpConfig.mcpServers.thumbgate.command, 'thumbgate');
+    assert.deepEqual(mcpConfig.mcpServers.thumbgate.args, ['serve']);
     assert.equal(Object.prototype.hasOwnProperty.call(mcpConfig.mcpServers, 'rlhf'), false);
     assert.equal(Object.prototype.hasOwnProperty.call(claudeSettings.mcpServers, 'thumbgate'), true);
     assert.equal(Object.prototype.hasOwnProperty.call(claudeSettings.mcpServers, 'rlhf'), false);
@@ -270,8 +270,8 @@ test('ensure-repo-bootstrap supports worktree-style .git files', () => {
 
     assert.equal(result.updatedMcpJson, true);
     assert.equal(result.updatedInfoExclude, true);
-    assert.equal(mcpConfig.mcpServers.thumbgate.command, 'npx');
-    assert.deepEqual(mcpConfig.mcpServers.thumbgate.args, ['-y', 'thumbgate@latest', 'serve']);
+    assert.equal(mcpConfig.mcpServers.thumbgate.command, 'thumbgate');
+    assert.deepEqual(mcpConfig.mcpServers.thumbgate.args, ['serve']);
     assert.equal(infoExclude.includes('.thumbgate/'), true);
     assert.equal(infoExclude.includes('.mcp.json'), true);
   } finally {
@@ -288,7 +288,7 @@ test('ensure-repo-bootstrap is idempotent for an already bootstrapped repo', () 
   fs.mkdirSync(gitInfoDir, { recursive: true });
   fs.writeFileSync(path.join(tmpRepo, '.mcp.json'), JSON.stringify({
     mcpServers: {
-      thumbgate: { command: 'npx', args: ['-y', 'thumbgate@latest', 'serve'] },
+      thumbgate: { command: 'thumbgate', args: ['serve'] },
     },
   }, null, 2) + '\n');
   fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify({ mcpServers: {} }, null, 2));
@@ -380,7 +380,7 @@ test('chatgpt openapi.yaml contains /v1/feedback/capture path', () => {
   assert.match(content, /\/v1\/feedback\/capture/, 'openapi.yaml must contain /v1/feedback/capture');
 });
 
-test('cursor marketplace plugin keeps metadata versioned while runtime tracks the latest npm tag', () => {
+test('cursor marketplace plugin keeps metadata versioned while runtime runs the installed ThumbGate', () => {
   const marketplacePath = path.join(root, '.cursor-plugin', 'marketplace.json');
   const pluginManifestPath = path.join(root, 'plugins', 'cursor-marketplace', '.cursor-plugin', 'plugin.json');
   const pluginConfigPath = path.join(root, 'plugins', 'cursor-marketplace', 'mcp.json');
@@ -392,7 +392,9 @@ test('cursor marketplace plugin keeps metadata versioned while runtime tracks th
   assert.equal(marketplace.metadata.version, packageVersion);
   assert.equal(marketplace.plugins[0].name, pluginManifest.name);
   assert.equal(pluginManifest.version, packageVersion);
-  assert.deepEqual(pluginConfig.mcpServers.thumbgate.args, explicitLatestServeArgs);
+  assert.equal(pluginConfig.mcpServers.thumbgate.command, 'thumbgate');
+  assert.deepEqual(pluginConfig.mcpServers.thumbgate.args, ['serve']);
+  assert.doesNotMatch(JSON.stringify(pluginConfig.mcpServers.thumbgate), /npx|npm/);
   assert.equal(pluginManifest.homepage, 'https://thumbgate.ai');
   assert.equal(pluginManifest.repository, 'https://github.com/IgorGanapolsky/ThumbGate');
 });
@@ -486,7 +488,8 @@ test('Claude Codex bridge plugin surface is present and aligned to ThumbGate met
   assert.equal(pluginManifest.repository, 'https://github.com/IgorGanapolsky/ThumbGate');
   assert.equal(pluginManifest.name, 'codex-bridge');
   // The bridge follows npm latest so it never stays on the version it was installed with.
-  assert.deepEqual(pluginConfig.mcpServers.thumbgate.args, ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve']);
+  assert.equal(pluginConfig.mcpServers.thumbgate.command, 'sh');
+  assert.match(pluginConfig.mcpServers.thumbgate.args[1], /thumbgate-hook/);
   assert.match(readme, /Claude Code plugin/i);
   assert.match(readme, /adversarial review/i);
   assert.match(readme, /second-pass handoff/i);

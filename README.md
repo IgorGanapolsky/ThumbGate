@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Your coding agent shouldn't need the same correction twice.</b><br>
-  ThumbGate is a pre-execution gate for AI coding agents that checks AI coding actions before they run: allow, warn or deny. It is the guardrail <b>and</b> learning layer for Claude Code. One thumbs-down with a reason becomes a local lesson and a check. Repeated patterns auto-promote. Measurement shows whether it stuck. You (or a restricted auto-tighten) decide what changes. The next matching action is flagged before it runs, in any session.
+  ThumbGate is a pre-execution gate for AI coding agents that checks AI coding actions before they run: allow, warn or deny. It is the guardrail <b>and</b> learning layer for Claude Code. One thumbs-down with a reason becomes a local lesson and a check, so the next matching action is flagged before it runs, in any session.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -27,27 +27,36 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 <p align="center"><a href="https://thumbgate.ai/how-it-works#watch"><img src="https://thumbgate.ai/media/explainers/hero-30s-wide-poster.jpg" alt="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked" width="80%" /></a></p>
 
-Plain-language videos with real terminal output: [install and first block (30 s)](https://thumbgate.ai/how-it-works#watch), [it remembers your thumbs-down (45 s)](https://thumbgate.ai/how-it-works#watch) and the [Grok Build quick start](https://thumbgate.ai/install#grok).
+Real terminal output: [install and first block (30 s)](https://thumbgate.ai/how-it-works#watch), [it remembers your thumbs-down (45 s)](https://thumbgate.ai/how-it-works#watch).
 
 ## Install for Claude Code
 
 <p align="center"><img src="docs/media/claude-code-flow.png" alt="Claude Code proposes a command, the ThumbGate PreToolUse hook checks it first, and you stay the judge" width="100%" /></p>
 
-You need [Node.js](https://nodejs.org) 18.18 or newer (check with `node -v`). Inside Claude Code, add the plugin:
+In a terminal (Claude Code 2.1.292+, [Node.js](https://nodejs.org) 18.18+):
+
+```bash
+claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
+```
+
+Restart Claude Code, then ask it to run `git push --force --dry-run`; it answers `[GATE:force-push] Force push blocked.`
+
+Inside Claude Code, one at a time:
 
 ```
 /plugin marketplace add IgorGanapolsky/ThumbGate
 /plugin install thumbgate@thumbgate-marketplace
+/reload-plugins
 ```
 
-The plugin needs no npm. Or from a terminal, in the project where Claude Code works:
+Without the plugin, from your project:
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
 thumbgate doctor   # prints "Overall: READY" when the hooks are wired
 ```
 
-The script installs the newest GitHub release and checks its SHA-256 first (macOS, Linux and WSL). On native Windows, use the Claude Code plugin above or run the script inside WSL.
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux, WSL). On native Windows, use the plugin.
 
 Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clients) and their support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent).
 
@@ -62,7 +71,7 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
 
-**Shipped today:** the default denies, thumbs-down holds and learned checks, and `thumbgate stats`, `effect` and `improve` to show whether corrections stuck. Foresight at session start lists mistakes that repeated across your recent Claude Code sessions; it is advisory and blocks nothing. **Not shipped yet (coming):** predicting risky actions before they run, self-healing checks, and the Claude Desktop extension.
+**Shipped today:** the default denies, thumbs-down holds, learned checks, and `stats`, `effect` and `improve`. Session-start foresight lists mistakes that repeated across recent sessions; it is advisory. **Not shipped yet:** predicting risky actions, self-healing checks, the Claude Desktop extension.
 
 [**▶ Teach it a rule in your browser**](https://thumbgate.ai/?utm_source=github&utm_medium=readme&utm_campaign=teach_demo#demo) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs)
 
@@ -78,7 +87,7 @@ flowchart LR
   F["Recent sessions: failures, reverts, declined calls"] --> G["Advisory briefing at session start"]
 ```
 
-**How the system improves:** ThumbGate improves the local rule corpus on your machine. A thumbs-down becomes a lesson. Repeated matching failures auto-promote into active checks. `thumbgate effect` and `stats` measure whether the same mistake came back. `thumbgate improve` proposes loosening checks you keep overriding and tightening ones that keep firing; nothing changes until you run it with `--apply`. Optional `THUMBGATE_SELF_TUNE=apply` tightens only. The underlying model is never retrained. Free keeps 3 active learned rules; Pro keeps all. Rules expire after 90 days by default.
+**How the system improves:** ThumbGate improves the rule corpus on your machine. A thumbs-down becomes a lesson, and repeated matching failures auto-promote into active checks. `thumbgate improve` proposes loosening or tightening; nothing changes without `--apply`, and `THUMBGATE_SELF_TUNE=apply` only tightens. The model is never retrained. Free keeps 3 active learned rules; Pro keeps all. Rules expire after 90 days.
 
 1. **Session 1:** your agent runs `migrate --env prod --force`. You reply 👎 *Wrong database. Do not migrate production without my approval.* A lesson and a matching check are saved locally.
 2. **Session 2, a brand-new chat:** the same command is flagged before it runs (the warning names the command; it does not quote your words yet). It warns by default and the command can still run; strict mode denies it. Some rewordings slip through.
@@ -104,7 +113,7 @@ flowchart LR
 
 Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · [interactive replay](https://thumbgate.ai/learn/learning-replay) · [how rules improve](https://thumbgate.ai/learn/how-thumbgate-improves-its-rules) · `node scripts/three-arm-benchmark.js` · `node scripts/repeat-curve-benchmark.js` (a recorded agent, so it does not show whether a live agent proposes mistakes less often).
 
-Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Set `THUMBGATE_SELF_TUNE=apply` for unattended tuning that only tightens; loosening always waits for you. Rules learned automatically carry a 90-day expiry. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
+Does it stick? `thumbgate effect` counts repeat mistakes per 100 and `thumbgate stats` shows your approval trend. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
 
 | What | Runs on its own? | Can it stop a command? |
 |---|---|---|
@@ -124,7 +133,7 @@ This hands ThumbGate the same input your agent's hook would, without running the
 echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
 ```
 
-You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.` In a real session the agent gets that answer and the push never runs. A full first-gate walkthrough, from a thumbs-down to a held command, is in [your first gate, start to finish](docs/README-DETAILS.md#your-first-gate-start-to-finish-claude-code).
+You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.` In a real session the agent gets that answer and the push never runs. Walkthrough: [your first gate, start to finish](docs/README-DETAILS.md#your-first-gate-start-to-finish-claude-code).
 
 ## Thumbs, holds and unblocking
 
@@ -134,7 +143,7 @@ You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.
 - **Lift a gate for an hour:** `thumbgate unblock <gate-id> --reason "why"`. Catastrophic, secret and self-protect gates cannot be lifted; change the command instead.
 - **See what fired:** `thumbgate dashboard --open` (empty on day one is normal).
 
-Details: [what a 👍 and a 👎 do](docs/README-DETAILS.md#what-a--and-a--do), [holds](docs/README-DETAILS.md#holds-and-how-to-release-or-remove-a-gate), [unblock a gate](docs/README-DETAILS.md#unblock-a-gate), and the [Progressive Setup Guide](GUIDE.md).
+Details: [👍 and 👎](docs/README-DETAILS.md#what-a--and-a--do), [holds](docs/README-DETAILS.md#holds-and-how-to-release-or-remove-a-gate), [unblock](docs/README-DETAILS.md#unblock-a-gate), [setup guide](GUIDE.md).
 
 ## Free and Pro
 
@@ -144,7 +153,7 @@ Free keeps the default checks and up to 3 active learned rules, on your machine.
 
 - [Full README](docs/README-DETAILS.md): how enforcement works, gate coverage by host, integrations, product facts, pricing detail and project background.
 - [Docs index](docs/INDEX.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
-- Agent runs: [WORKFLOW.md](WORKFLOW.md); file agent work with the [ready-for-agent](https://github.com/IgorGanapolsky/ThumbGate/issues/new?template=ready-for-agent.yml) template.
+- Agent runs: [WORKFLOW.md](WORKFLOW.md) and the [ready-for-agent](https://github.com/IgorGanapolsky/ThumbGate/issues/new?template=ready-for-agent.yml) template.
 - Questions and bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License
