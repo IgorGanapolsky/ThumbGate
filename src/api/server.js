@@ -3394,30 +3394,35 @@ function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = 
 <script defer data-domain="${plausibleDomain}" src="https://plausible.io/js/script.tagged-events.js"></script>
 <script>window.plausible=window.plausible||function(){(window.plausible.q=window.plausible.q||[]).push(arguments)};</script>
 <style>
-body{background:#0a0a0a;color:#eee;font-family:system-ui,-apple-system,sans-serif;line-height:1.5}
-main{max-width:520px;margin:8vh auto;padding:0 20px}
-.brand{display:flex;align-items:center;gap:10px;margin-bottom:24px;font-size:14px;color:#94a3b8}
-.brand-mark{width:24px;height:24px;background:#22d3ee;border-radius:6px;display:inline-block}
-h1{font-size:24px;margin:0 0 8px;color:#fff}.price{font-size:32px;font-weight:700;color:#22d3ee;margin:8px 0 4px}.price small{font-size:14px;color:#94a3b8;font-weight:400}
+:root{color-scheme:dark;--bg:#080b10;--panel:#111722;--text:#f5f7fb;--muted:#9ca8ba;--line:#273246;--cyan:#38d7ff;--green:#56e39f}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);background:radial-gradient(circle at 72% 4%,rgba(56,215,255,.13),transparent 32rem),linear-gradient(180deg,#080b10 0%,#0b1018 45%,#080b10 100%);font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
+main{max-width:520px;margin:6vh auto;padding:28px 24px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.brand{display:flex;align-items:center;gap:10px;min-height:44px;margin-bottom:22px;font-weight:850;letter-spacing:-.02em;color:var(--text);text-decoration:none}
+.brand img{width:31px;height:31px}
+h1{font-size:24px;margin:0 0 8px;color:var(--text)}.price{font-size:32px;font-weight:800;color:var(--text);margin:8px 0 4px}.price small{font-size:14px;color:var(--muted);font-weight:400}
 p{color:#cbd5e1;margin:8px 0}form{margin:0}
-input[type=email]{width:100%;box-sizing:border-box;padding:14px 16px;border:1px solid #374151;border-radius:8px;background:#111827;color:#fff;font-size:15px;margin:16px 0 0;outline:none}
-input[type=email]:focus{border-color:#22d3ee}input[type=email]::placeholder{color:#64748b}
-button.primary,a.primary{box-sizing:border-box;background:#22d3ee;color:#000;padding:16px;text-align:center;border-radius:8px;font-weight:700;font-size:16px;margin:10px 0;border:none;cursor:pointer;width:100%}
-a{display:block;text-decoration:none}a.secondary,button.secondary{box-sizing:border-box;display:block;width:100%;border:1px solid #374151;color:#cbd5e1;background:transparent;padding:12px;text-align:center;border-radius:8px;margin:8px 0 0;font-size:14px;cursor:pointer}
-.trust,.objection-box{margin:24px 0;padding:16px;border:1px solid #1f2937;border-radius:8px;background:#0f172a}
-.trust-item{font-size:13px;color:#cbd5e1;padding:4px 0;display:flex;gap:8px}.trust-item::before{content:"✓";color:#22d3ee;font-weight:700}
-.choice-note,.email-note,.objection-note{font-size:13px;color:#94a3b8;margin-top:10px}
+input[type=email]{width:100%;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:#0b1018;color:var(--text);font-size:15px;margin:16px 0 0;outline:none}
+input[type=email]:focus{border-color:var(--cyan)}input[type=email]::placeholder{color:#64748b}
+button.primary,a.primary{background:var(--green);color:#06130d;min-height:50px;padding:0 16px;text-align:center;border-radius:10px;font-weight:850;font-size:16px;margin:14px 0 10px;border:none;cursor:pointer;width:100%;box-shadow:0 12px 35px rgba(86,227,159,.2)}
+button.primary:focus-visible,a:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;width:100%;border:1px solid var(--line);color:#cbd5e1;background:transparent;padding:12px;text-align:center;border-radius:10px;margin:8px 0 0;font-size:14px;cursor:pointer}
+.trust,.objection-box{margin:24px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:#0b1018}
+.trust-item{font-size:13px;color:#cbd5e1;padding:4px 0;display:flex;gap:8px}.trust-item::before{content:"✓";color:var(--green);font-weight:700}
+.choice-note,.email-note,.objection-note{font-size:13px;color:var(--muted);margin-top:10px}
+.gate-note{font-size:13px;color:#ffd166}
 .objection-grid{display:grid;gap:8px;margin-top:12px}
-.objection-grid button{border:1px solid #374151;background:#111827;color:#e5e7eb;border-radius:8px;padding:10px 12px;text-align:left;cursor:pointer}
-.objection-grid button:hover,.objection-grid button:focus{border-color:#22d3ee;outline:none}
-.feedback-saved{display:none;color:#22d3ee;font-size:13px;margin-top:10px}
-.more-options{margin:16px 0 0}.more-options>summary{cursor:pointer;color:#94a3b8;font-size:13px;text-align:center}
-.back{text-align:center;color:#64748b;font-size:12px;margin-top:24px}.back a{color:#64748b;display:inline}
+.objection-grid button{border:1px solid var(--line);background:#0b1018;color:#e5e7eb;border-radius:10px;padding:10px 12px;text-align:left;cursor:pointer}
+.objection-grid button:hover,.objection-grid button:focus{border-color:var(--cyan);outline:none}
+.feedback-saved{display:none;color:var(--green);font-size:13px;margin-top:10px}
+.more-options{margin:16px 0 0}.more-options>summary{cursor:pointer;color:var(--muted);font-size:13px;text-align:center}
+.back{text-align:center;color:var(--muted);font-size:13px;margin-top:24px}.back a{color:var(--muted);display:inline}
+@media(max-width:560px){main{margin:0;border-radius:0;border-left:0;border-right:0;min-height:100vh}}
 </style>
 </head>
 <body>
 <main>
-<div class="brand"><span class="brand-mark"></span><span>ThumbGate</span></div>
+<a class="brand" href="/" aria-label="ThumbGate home"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="31" height="31"><span>ThumbGate</span></a>
 <h1>${planView.title}</h1>
 <div class="price">${planView.team
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
@@ -3433,7 +3438,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-<p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days of the first charge (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
+<p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
     ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/pricing?seat_count=${planView.team.seats}#team-seats" id="team-back">← Back to pricing</a></p>`
