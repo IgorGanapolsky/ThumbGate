@@ -517,7 +517,10 @@ function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now(),
   // A thumb rates one reply. When the caller knows that reply's calls, only an action that reply ran can be held; a
   // thumb on words alone holds nothing (field report 14 Dec 2026: a thumbs-down landed on an unrelated command).
   const recent = Array.isArray(ratedCalls) ? inWindow.filter((a) => ranInRatedTurn(a, ratedCalls)) : inWindow;
-  if (Array.isArray(ratedCalls) && !recent.length) return null;
+  // Calls with no shell signature (chat sends) match on the tool name alone: when that names several chats, the thumb
+  // cannot be tied to one of them, so hold none rather than the wrong one.
+  const ambiguous = Array.isArray(ratedCalls) && new Set(recent.filter((a) => !a.signature).map((a) => a.chatKey || '')).size > 1;
+  if (Array.isArray(ratedCalls) && (!recent.length || ambiguous)) return null;
   const last = recent[recent.length - 1] || null;
   const base = {
     id: `hold_${now.toString(36)}`,

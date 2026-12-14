@@ -54,3 +54,12 @@ test('without rated calls (no transcript) the old behaviour holds the latest act
   assert.ok(hold);
   assert.match(String(hold.signature), /fix-mentions/);
 });
+
+test('two chat sends by the same tool cannot be told apart, so the thumb holds neither', () => {
+  const { feedbackDir } = setup();
+  const send = (chat, text) => sendGate.evaluate({ feedbackDir, toolName: 'mcp__teams__send_chat_message', toolInput: { chat_id: chat, text }, sessionId: 's' });
+  send('chat-a', 'first update');
+  send('chat-b', 'second update');
+  const hold = sendGate.placeHold({ feedbackDir, sessionId: 's', reason: 'thumbs down', ratedCalls: [{ name: 'mcp__teams__send_chat_message', summary: '' }] });
+  assert.equal(hold, null);
+});
