@@ -109,7 +109,9 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.doesNotMatch(body, /Every learned rule stays active \(free keeps 3\)/);
     assert.doesNotMatch(body, /playbook-999|bundle-49|Email a receipt|attributable buyer intent/);
     assert.doesNotMatch(body, /\$149\/yr/);
-    assert.match(body, /Cancel anytime\. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days/);
+    // Same promise as /terms and the pricing block: a full refund on request within 7 days, no conditions.
+    assert.match(body, /Cancel anytime\. Not for you\? Ask, and we refund your first payment within 7 days of the first charge, no conditions/);
+    assert.match(body, /<img src="\/assets\/brand\/thumbgate-mark-inline-v3\.svg"/, 'the confirmation page shows the real ThumbGate mark');
     assert.match(body, /href="\/checkout\/pro\?plan_id=team/);
     assert.doesNotMatch(body, /bot-deflects/);
     assert.doesNotMatch(body, /buy\.stripe\.com\//);
