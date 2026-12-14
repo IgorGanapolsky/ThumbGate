@@ -3392,10 +3392,10 @@ function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = 
 <script defer data-domain="${plausibleDomain}" src="https://plausible.io/js/script.tagged-events.js"></script>
 <script>window.plausible=window.plausible||function(){(window.plausible.q=window.plausible.q||[]).push(arguments)};</script>
 <style>
-body{background:#0a0a0a;color:#eee;font-family:system-ui,-apple-system,sans-serif;line-height:1.5}
+body{background:#080b10;color:#eee;font-family:Inter,system-ui,-apple-system,sans-serif;line-height:1.5}
 main{max-width:520px;margin:8vh auto;padding:0 20px}
-.brand{display:flex;align-items:center;gap:10px;margin-bottom:24px;font-size:14px;color:#94a3b8}
-.brand-mark{width:24px;height:24px;background:#22d3ee;border-radius:6px;display:inline-block}
+.brand{display:inline-flex;align-items:center;gap:10px;min-height:44px;margin-bottom:24px;font-size:15px;font-weight:800;color:#f5f7fb}
+.brand img{width:28px;height:28px;display:block}
 h1{font-size:24px;margin:0 0 8px;color:#fff}.price{font-size:32px;font-weight:700;color:#22d3ee;margin:8px 0 4px}.price small{font-size:14px;color:#94a3b8;font-weight:400}
 p{color:#cbd5e1;margin:8px 0}form{margin:0}
 input[type=email]{width:100%;box-sizing:border-box;padding:14px 16px;border:1px solid #374151;border-radius:8px;background:#111827;color:#fff;font-size:15px;margin:16px 0 0;outline:none}
@@ -3415,7 +3415,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{box-sizing:bor
 </head>
 <body>
 <main>
-<div class="brand"><span class="brand-mark"></span><span>ThumbGate</span></div>
+<a class="brand" href="/" aria-label="ThumbGate home"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="28" height="28"><span>ThumbGate</span></a>
 <h1>${planView.title}</h1>
 <div class="price">${planView.team
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`

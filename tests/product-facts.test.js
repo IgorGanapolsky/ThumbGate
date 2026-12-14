@@ -149,7 +149,9 @@ test('the pricing page shows the same first-charge block as the homepage, inside
   const home = block('public/index.html');
   const pricing = block('public/pricing.html');
   assert.equal(pricing.inner, home.inner);
-  assert.match(pricing.inner, /today without a promotion code, then/);
+  assert.match(pricing.inner, /today, then \$[\w_]+ every month until you cancel/);
+  assert.match(pricing.inner, /__PRO_PRICE_LABEL__\. Either one renews until you cancel/);
+  assert.match(pricing.inner, /we refund your first payment within 7 days of the first charge/);
   const card = pricing.html.indexOf('id="enterprise-gate"');
   assert.ok(card !== -1 && card < pricing.at && pricing.at < pricing.html.indexOf('</aside>', card), 'the block sits inside the Pro card');
 });

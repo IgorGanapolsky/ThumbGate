@@ -255,13 +255,17 @@ function renderHomeFaqJsonLd(facts, c) {
   return `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`;
 }
 
-// What the buyer pays today and at renewal, side by side. No discount is assumed, and the copy says so.
+// What the buyer pays today and at renewal, in plain words: the auto-renewal is disclosed next to the price,
+// and the refund promise the checkout page makes is shown before anyone reaches checkout.
 function renderProCharge(c) {
-  const lines = c.templated
-    ? [`<li><strong>Monthly:</strong> $${c.monthly} today without a promotion code, then $${c.monthly} every month.</li>`,
-      `<li><strong>Monthly or yearly:</strong> ${c.label}. Without a promotion, what you pay today is what renews. Cancel any time.</li>`]
-    : [`<li><strong>Monthly:</strong> $${c.monthly} today without a promotion code, then $${c.monthly} every month.</li>`,
-      `<li><strong>Yearly:</strong> $${c.annual} today without a promotion code, then $${c.annual} every year.</li>`];
+  const lines = [
+    `<li><strong>Monthly:</strong> $${c.monthly} today, then $${c.monthly} every month until you cancel.</li>`,
+    // HTML pages are server templates, so the yearly price comes from the configured label, never a typed number.
+    c.templated
+      ? `<li><strong>Monthly or yearly:</strong> ${c.label}. Either one renews until you cancel.</li>`
+      : `<li><strong>Yearly:</strong> $${c.annual} today, then $${c.annual} every year until you cancel.</li>`,
+    `<li><strong>Refund:</strong> if ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days of the first charge (<a href="/terms">terms</a>).</li>`,
+  ];
   return ['<ul class="pro-charge">', ...lines, '</ul>'].join('\n');
 }
 

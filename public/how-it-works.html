@@ -76,6 +76,9 @@
   .note { border-left:3px solid var(--amber); background:#17140c; padding:0.7rem 1rem; border-radius:0 8px 8px 0; margin:1rem 0; color:#e6dcc4; font-size:0.94rem; }
   .cta { display:inline-flex; align-items:center; min-height:44px; background:var(--cyan); color:#001018; font-weight:700; padding:0 1.1rem; border-radius:8px; text-decoration:none; margin:0.4rem 0.7rem 0.4rem 0; }
   .footer-note { color:var(--muted); font-size:0.85rem; margin-top:3rem; }
+.improves .learn-loop{margin:16px 0}.improves .learn-loop svg{width:100%;height:auto;max-width:760px}
+.improves .learn-loop figcaption,.improves .hero-note{color:#9ca8ba;font-size:14px}
+.improves table.ladder{border-collapse:collapse;margin:8px 0}.improves table.ladder th,.improves table.ladder td{border:1px solid #273246;padding:8px 10px;text-align:left;vertical-align:top}
 </style>
 </head>
 <body>
@@ -260,6 +263,44 @@
     <li><strong>The next matching call is checked first.</strong> The <code>PreToolUse</code> hook asks the gate, the rule matches, and your reason is shown to the agent. Warn lets it run; deny stops it.</li>
     <li><strong>You stay in control.</strong> <code>npx thumbgate unblock &lt;gate-id&gt; --reason "…" --ttl 1h</code> lifts a deny for an hour. A 👍 saves a success lesson and counts in your stats; it never loosens a check.</li>
   </ol>
+
+  <h2 id="improves">How the rules improve</h2>
+  <div class="improves">
+        <figure class="learn-loop">
+          <svg viewBox="0 0 760 150" role="img" aria-label="Loop: thumbs-down becomes a saved lesson, the lesson becomes a check before the next action, stats and effect show whether it stuck, and improve proposes changes you approve.">
+            <defs><marker id="lp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#56e39f"/></marker></defs>
+            <g font-family="ui-monospace,Menlo,monospace" font-size="13" fill="#e8eef7" text-anchor="middle">
+              <rect x="6" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="71" y="64">Your 👎</text><text x="71" y="82" fill="#9ca8ba">with a reason</text>
+              <rect x="166" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="231" y="64">Saved lesson</text><text x="231" y="82" fill="#9ca8ba">in .thumbgate/</text>
+              <rect x="326" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="391" y="64">Check before</text><text x="391" y="82" fill="#9ca8ba">the next action</text>
+              <rect x="486" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="551" y="64">stats · effect</text><text x="551" y="82" fill="#9ca8ba">did it stick?</text>
+              <rect x="646" y="40" width="108" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="700" y="64">improve</text><text x="700" y="82" fill="#9ca8ba">you approve</text>
+            </g>
+            <g stroke="#56e39f" stroke-width="2" fill="none" marker-end="url(#lp-arrow)"><path d="M136 68H162"/><path d="M296 68H322"/><path d="M456 68H482"/><path d="M616 68H642"/><path d="M700 100V128H231V100" stroke-dasharray="5 5"/></g>
+          </svg>
+          <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
+        </figure>
+        <p class="hero-note">Most guardrails are static policy. ThumbGate turns your corrections into checks and shows whether they stuck. <a href="/compare">Compared honestly</a>.</p>
+        <h3>How the system improves</h3>
+        <ol class="improve-steps">
+          <li><strong>Capture.</strong> Thumbs-down a mistake with a reason; it is saved as a lesson in <code>.thumbgate/</code>.</li>
+          <li><strong>Auto-promote.</strong> Repeats of the same pattern become an active check, with no rule writing.</li>
+          <li><strong>Measure.</strong> <code>thumbgate effect --receipts</code> lists each correction and whether it came back.</li>
+          <li><strong>Tune.</strong> <code>thumbgate improve</code> proposes changes; nothing happens until <code>--apply</code>.</li>
+          <li><strong>Foresight.</strong> Session start lists mistakes that repeated across recent sessions (advisory).</li>
+        </ol>
+        <p class="hero-note">This improves the rule corpus on your machine; it does not retrain the model. <a href="/learn/how-thumbgate-improves-its-rules">How rules improve</a> · <a href="/learn/learning-replay">Replay it</a>.</p>
+        <h3>Does it get better? Measure it.</h3>
+        <table class="ladder"><tbody>
+          <tr><th>Learns on its own</th><td>Session-start briefing of repeated mistakes (advisory); learned rules expire after 90 days.</td></tr>
+          <tr><th>Proposes</th><td><code>thumbgate improve</code> suggests changes; <code>THUMBGATE_SELF_TUNE=apply</code> only tightens.</td></tr>
+          <tr><th>Warns</th><td>Learned rules and most checks, by default.</td></tr>
+          <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
+        </tbody></table>
+        <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
+        <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free keeps your first 3 learned rules.</p>
+        <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="/#coverage">See coverage</a>.</p>
+  </div>
 
   <h2 id="mcp">MCP setup</h2>
   <p>Any MCP client can run ThumbGate as a local stdio server. This is the full config:</p>
