@@ -18,8 +18,9 @@ const PROJECT_ROOT = path.join(__dirname, '..');
 
 test('GitHub Actions schedules stay limited to security maintenance', () => {
   const workflowsDir = path.join(PROJECT_ROOT, '.github', 'workflows');
-  // deploy-railway.yml deploys main HEAD hourly (PR #5286) because one deploy per merge kept
-  // replacing itself in Railway's 40-60 minute queue; it skips when production already serves HEAD.
+  // deploy-railway.yml deploys main HEAD once a day at 07:17 UTC (2026-12-12): each deploy of the
+  // volume-backed service drops the site for about 30 seconds; it skips when production already serves HEAD.
+  // uptime-check.yml checks thumbgate.ai from outside every 5 minutes and alerts the owner on down and recovery.
   // daily-user-journeys.yml walks production, the npm release and main in a browser every morning (Igor, 2026-11-27:
   // "you should every day"); the mocked e2e suite missed a dashboard that did not load at all.
   // docs-drift.yml crawls the live docs once a day at 6:17 AM ET and files a docs-drift issue (docs grade work, 2026-12-01).
@@ -27,7 +28,7 @@ test('GitHub Actions schedules stay limited to security maintenance', () => {
   // design-drift.yml, eval-second-family.yml and freehand-real-binary.yml are weekly Monday checks, slack-daily-digest.yml
   // posts once a day and publish-github-tarball.yml (npm-independent install channel, #6021) refreshes the release daily.
   // All five already ran on a schedule; they were missing from this list, which left the test red on main (2026-12-11 audit).
-  const allowedScheduledWorkflows = new Set(['codeql.yml', 'pr-stale-sweeper.yml', 'deploy-railway.yml', 'daily-user-journeys.yml', 'docs-drift.yml', 'rule-audit.yml', 'design-drift.yml', 'eval-second-family.yml', 'freehand-real-binary.yml', 'slack-daily-digest.yml', 'publish-github-tarball.yml']);
+  const allowedScheduledWorkflows = new Set(['codeql.yml', 'pr-stale-sweeper.yml', 'deploy-railway.yml', 'daily-user-journeys.yml', 'docs-drift.yml', 'rule-audit.yml', 'design-drift.yml', 'eval-second-family.yml', 'freehand-real-binary.yml', 'slack-daily-digest.yml', 'publish-github-tarball.yml', 'uptime-check.yml']);
   const offenders = fs.readdirSync(workflowsDir)
     .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
     .filter((name) => {
@@ -127,7 +128,9 @@ test('countBy groups items by the provided keyFn', () => {
 test('buildReport produces a snapshot with all expected sections from injected fixtures', () => {
   const now = new Date('2026-05-17T00:00:00Z');
   // Stub the gh CLI by injecting a fake exec.
+  const seen = [];
   const fakeGh = (args) => {
+    seen.push(args);
     const cmd = args.join(' ');
     if (cmd.includes('pr list')) {
       return JSON.stringify([
@@ -152,6 +155,8 @@ test('buildReport produces a snapshot with all expected sections from injected f
   };
   const report = buildReport({ gh: fakeGh, now });
   assert.equal(report.openPrCount, 2);
+  // Only failures are fetched, date-filtered on GitHub's side, so a busy green workflow cannot crowd them out.
+  assert.ok(seen.some((args) => args.join(' ') === 'run list --repo IgorGanapolsky/ThumbGate --status failure --created >=2026-05-10 --limit 1000 --json name,conclusion,createdAt'), JSON.stringify(seen));
   assert.equal(report.byMergeState.CLEAN, 1);
   assert.equal(report.byMergeState.DIRTY, 1);
   assert.equal(report.mergeBacklog.length, 1);

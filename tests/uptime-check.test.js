@@ -1,0 +1,137 @@
+'use strict';
+
+// scripts/uptime-check.sh and .github/workflows/uptime-check.yml
+// (docs/designs/2026-12-12-daily-deploy-and-uptime-check.md): alert once on down, once on recovery.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { execFile } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..');
+const SCRIPT = path.join(ROOT, 'scripts', 'uptime-check.sh');
+const WORKFLOW = path.join(ROOT, '.github', 'workflows', 'uptime-check.yml');
+
+function listen(handler) {
+  return new Promise((resolve) => {
+    const server = http.createServer(handler);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+function closedPortUrl() {
+  return new Promise((resolve) => {
+    const server = http.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(`http://127.0.0.1:${port}/`));
+    });
+  });
+}
+
+// Async on purpose: the fake servers live in this process, so a sync spawn would block them.
+function run(env) {
+  return new Promise((resolve) => {
+    execFile('bash', [SCRIPT], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        UPTIME_ATTEMPTS: '1',
+        UPTIME_RETRY_SECONDS: '0',
+        UPTIME_CURL_MAX_TIME: '5',
+        UPTIME_ALLOW_ANY_WEBHOOK: '1',
+        ...env,
+      },
+      timeout: 30000,
+    }, (err, stdout, stderr) => resolve({ code: err ? (err.code ?? 1) : 0, stdout, stderr }));
+  });
+}
+
+test('uptime check alerts once on down and once on recovery, and keeps the down start time', async (t) => {
+  const site = await listen((req, res) => { res.writeHead(200); res.end('ok'); });
+  const messages = [];
+  const slack = await listen((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => { messages.push(JSON.parse(body).text); res.writeHead(200); res.end('ok'); });
+  });
+  t.after(() => { site.close(); slack.close(); });
+  const up = `http://127.0.0.1:${site.address().port}/health`;
+  const down = await closedPortUrl();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
+  const stateFile = path.join(dir, 'state', 'state');
+  const output = path.join(dir, 'out');
+  const base = { UPTIME_STATE_FILE: stateFile, SLACK_WEBHOOK: `http://127.0.0.1:${slack.address().port}/hook`, GITHUB_OUTPUT: output };
+
+  // No state, up: nothing sent, state up.
+  let r = await run({ ...base, UPTIME_URLS: up });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(messages.length, 0);
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^up \d{4}-\d\d-\d\dT/);
+  assert.match(fs.readFileSync(output, 'utf8'), /state=up/);
+
+  // Up -> down (either URL failing counts): one alert, exit 1.
+  r = await run({ ...base, UPTIME_URLS: `${up} ${down}` });
+  assert.equal(r.code, 1, r.stdout + r.stderr);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /thumbgate\.ai is DOWN/);
+  assert.match(messages[0], /HTTP 000/);
+  const downLine = fs.readFileSync(stateFile, 'utf8');
+  assert.match(downLine, /^down /);
+
+  // Still down: no message, exit 0, original start time kept.
+  r = await run({ ...base, UPTIME_URLS: down });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(messages.length, 1);
+  assert.equal(fs.readFileSync(stateFile, 'utf8'), downLine);
+
+  // Down -> up: one recovery note with the outage length.
+  r = await run({ ...base, UPTIME_URLS: up });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(messages.length, 2);
+  assert.match(messages[1], /back up/);
+  assert.match(messages[1], /about \d+ minutes/);
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
+});
+
+test('uptime test alert fails when a channel is missing and never touches the state', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
+  const stateFile = path.join(dir, 'state');
+  const output = path.join(dir, 'out');
+  const r = await run({ UPTIME_TEST_ALERT: 'true', UPTIME_STATE_FILE: stateFile, GITHUB_OUTPUT: output });
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /slack: skipped/);
+  assert.match(r.stdout, /email: skipped/);
+  assert.equal(fs.existsSync(stateFile), false);
+  assert.equal(fs.existsSync(output), false);
+});
+
+test('uptime check accepts only hooks.slack.com webhooks outside tests', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
+  const r = await run({
+    UPTIME_TEST_ALERT: 'true',
+    UPTIME_ALLOW_ANY_WEBHOOK: '',
+    SLACK_WEBHOOK: 'http://127.0.0.1:1/not-slack',
+    UPTIME_STATE_FILE: path.join(dir, 'state'),
+  });
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /slack: skipped/);
+});
+
+test('uptime-check workflow: schedule, queue, cache state and secrets only through env', () => {
+  const wf = fs.readFileSync(WORKFLOW, 'utf8');
+  assert.match(wf, /^name: Uptime check$/m);
+  assert.match(wf, /cron: '3-59\/5 \* \* \* \*'/);
+  assert.match(wf, /test_alert:/);
+  assert.match(wf, /concurrency:\n  group: uptime-check\n  cancel-in-progress: false/);
+  assert.match(wf, /key: uptime-state-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(wf, /restore-keys: uptime-state-/);
+  assert.match(wf, /if: \$\{\{ !cancelled\(\) && steps\.check\.outputs\.state != '' \}\}/);
+  assert.match(wf, /id: check/);
+  assert.match(wf, /run: bash scripts\/uptime-check\.sh/);
+  for (const line of wf.split('\n').filter((l) => /^\s*run:/.test(l))) {
+    assert.doesNotMatch(line, /\$\{\{\s*secrets/);
+  }
+});

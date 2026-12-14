@@ -150,11 +150,15 @@ function listRecentRuns({ repo, days = 7, gh, now = new Date() } = {}) {
   // wall-clock window (hours on a busy repo, weeks on a quiet one).
   // Pull the last 500 and filter to the explicit window so the signal
   // means what the report claims.
+  // Only failures are counted (classifyWorkflowFailures), so fetch only failures, filtered by date on
+  // GitHub's side: a frequent green workflow (uptime-check.yml runs every 5 minutes) can no longer push
+  // the window's older failures out of a fixed run count.
+  const cutoff = now.getTime() - days * 24 * 60 * 60 * 1000;
+  const cutoffDay = new Date(cutoff).toISOString().slice(0, 10);
   const all = ghJson([
-    'run', 'list', '--repo', repo, '--limit', '500',
+    'run', 'list', '--repo', repo, '--status', 'failure', '--created', `>=${cutoffDay}`, '--limit', '1000',
     '--json', 'name,conclusion,createdAt',
   ], gh);
-  const cutoff = now.getTime() - days * 24 * 60 * 60 * 1000;
   return all.filter((r) => {
     const t = new Date(r.createdAt).getTime();
     return Number.isFinite(t) && t >= cutoff;
