@@ -45,6 +45,8 @@ test('heredoc shapes that can run the text keep the old match', () => {
     `cat > n.md <<EOF\n\`${P}\`\nEOF`,
     `cat <<EOF | bash\n${P}\nEOF`,
     `bash <<EOF\n${P}\nEOF`,
+    `cat > a.md <<-EOF\n\tEOF\n${P} origin feat\nEOF`,
+    `tee a.md <<-'EOF'\n\t\tEOF\n${P} origin feat\nEOF`,
     `source /dev/stdin <<EOF\n${P}\nEOF`,
     `cat > r.sh <<'EOF'\n${P}\nEOF`,
     `cat > n.md <<'EOF'\n${P}\nEOF\r`,

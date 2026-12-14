@@ -4303,7 +4303,7 @@ function splitSelfProtectShellSegments(command) {
 // expanded; an unquoted TAG expands `$`, backticks and backslashes, so a body with any of those declines.
 // Anything else comes back unchanged, so the old matching applies and a real push still blocks.
 const DOCUMENT_TARGET = /^[\w./~-]+\.(?:md|txt|log|json|jsonl|csv|yml|yaml|html|rst)$/i;
-const HEREDOC_TEXT_HEADER = /^(?:cat|tee)\s+(?:-a\s+)?(?:>{1,2}\s*)?([\w./~-]+)\s*<<-?\s*(['"]?)(\w+)\2$/;
+const HEREDOC_TEXT_HEADER = /^(?:cat|tee)\s+(?:-a\s+)?(?:>{1,2}\s*)?([\w./~-]+)\s*<<\s*(['"]?)(\w+)\2$/;
 
 function textWithoutInertForcePushMentions(command) {
   const original = String(command || '');
@@ -4316,7 +4316,7 @@ function textWithoutInertForcePushMentions(command) {
   if (lines.slice(end + 1).some((line) => line.trim() !== '')) return original;
   const body = lines.slice(1, end).join('\n');
   if (!header[2] && /[$`\\]/.test(body)) return original;
-  return lines[0].replace(/\s*<<-?\s*['"]?\w+['"]?$/, '');
+  return lines[0].replace(/\s*<<\s*['"]?\w+['"]?$/, '');
 }
 
 function isInertGitPushText(gate, toolName, toolInput) {
