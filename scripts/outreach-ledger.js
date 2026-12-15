@@ -132,7 +132,10 @@ function splitRecipients(value) {
   let cur = '';
   let quoted = false;
   let angle = false;
+  let escaped = false;
   for (const ch of String(value || '')) {
+    if (escaped) { escaped = false; cur += ch; continue; }
+    if (quoted && ch === '\\') { escaped = true; cur += ch; continue; }
     if (ch === '"') quoted = !quoted;
     else if (!quoted && ch === '<') angle = true;
     else if (!quoted && ch === '>') angle = false;

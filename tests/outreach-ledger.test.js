@@ -65,3 +65,11 @@ test('splitRecipients keeps commas inside quoted display names', () => {
     ['"Smith, Alice" <alice@example.com>', 'bob@example.com']
   );
 });
+
+test('splitRecipients honors escaped quotes in display names', () => {
+  const { splitRecipients } = require('../scripts/outreach-ledger');
+  assert.deepStrictEqual(
+    splitRecipients('"Alice \\" Smith" <alice@example.com>, ed@pub.example'),
+    ['"Alice \\" Smith" <alice@example.com>', 'ed@pub.example']
+  );
+});
