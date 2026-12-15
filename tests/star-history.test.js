@@ -124,7 +124,7 @@ test('README surfaces a live star badge without hardcoded star counts', () => {
   assert.match(readme, /Who it's for/);
   assert.match(readme, /not.*GitHub star package/i);
   assert.match(readme, /not fake engagement/i);
-  const coc = fs.readFileSync(path.join(ROOT, 'CODE_OF_CONDUCT.md'), 'utf8');
+  const coc = fs.readFileSync(path.join(ROOT, '.github', 'CODE_OF_CONDUCT.md'), 'utf8');
   assert.match(coc, /Contributor Covenant/);
   const issueConfig = fs.readFileSync(
     path.join(ROOT, '.github', 'ISSUE_TEMPLATE', 'config.yml'),

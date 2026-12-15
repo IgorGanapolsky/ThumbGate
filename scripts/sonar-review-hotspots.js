@@ -4,7 +4,7 @@
 /**
  * sonar-review-hotspots.js
  *
- * Walks .sonar-hotspot-reviews.json and marks each declared (filePath,
+ * Walks .github/sonar-hotspot-reviews.json and marks each declared (filePath,
  * ruleKey, lineSubstring) triple as REVIEWED / <resolution> via the
  * SonarCloud API. Runs in CI between the Sonar scan and the Quality Gate
  * check so `new_security_hotspots_reviewed` passes without forcing a
@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const SONAR_HOST = process.env.SONAR_HOST_URL || 'https://sonarcloud.io';
-const ALLOWLIST_PATH = path.join(__dirname, '..', '.sonar-hotspot-reviews.json');
+const ALLOWLIST_PATH = path.join(__dirname, '..', '.github', 'sonar-hotspot-reviews.json');
 
 function log(msg) {
   process.stdout.write(`[sonar-review-hotspots] ${msg}\n`);
