@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
-const WORKFLOW_PATH = path.join(PROJECT_ROOT, 'WORKFLOW.md');
+const WORKFLOW_PATH = path.join(PROJECT_ROOT, 'docs', 'WORKFLOW.md');
 const ISSUE_TEMPLATE_PATH = path.join(PROJECT_ROOT, '.github', 'ISSUE_TEMPLATE', 'ready-for-agent.yml');
 const PR_TEMPLATE_PATH = path.join(PROJECT_ROOT, '.github', 'pull_request_template.md');
 const README_PATH = path.join(PROJECT_ROOT, 'README.md');
@@ -204,7 +204,7 @@ function validateReadmeFile(text) {
 function runWorkflowContractValidation(options = {}) {
   const projectRoot = options.projectRoot || PROJECT_ROOT;
   const files = {
-    workflow: path.join(projectRoot, 'WORKFLOW.md'),
+    workflow: path.join(projectRoot, 'docs', 'WORKFLOW.md'),
     issueTemplate: path.join(projectRoot, '.github', 'ISSUE_TEMPLATE', 'ready-for-agent.yml'),
     pullRequestTemplate: path.join(projectRoot, '.github', 'pull_request_template.md'),
     readme: path.join(projectRoot, 'README.md'),
