@@ -106,6 +106,16 @@ test('extractPromptEnvelope separates source identity fields from human lesson t
   assert.equal(Object.hasOwn(envelope, 'transcriptPath'), false);
 });
 
+test('only local attribution opts into a transcript path, with either host spelling', () => {
+  for (const field of ['transcript_path', 'transcriptPath']) {
+    const payload = JSON.stringify({ prompt: 'thumbs down', [field]: '/private/sentinel.jsonl' });
+    const local = extractPromptEnvelope(payload, { includeTranscriptPath: true });
+    assert.equal(local.transcriptPath, '/private/sentinel.jsonl');
+    assert.equal(Object.hasOwn(extractPromptEnvelope(payload), 'transcriptPath'), false);
+    assert.equal(extractPromptText(payload), 'thumbs down');
+  }
+});
+
 test('extractPromptText yields no text for a metadata-only payload (no .prompt)', () => {
   assert.equal(extractPromptText(POLLUTION_BLOB), '');
 });

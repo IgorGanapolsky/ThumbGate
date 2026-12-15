@@ -1,4 +1,5 @@
 'use strict';
+const { cleanLearnedGate } = require('./feedback-sanitizer');
 
 const { tenantDataScope, assertScopedDataPath } = require('./feedback-scope');
 
@@ -194,7 +195,9 @@ function readAutoGates(options = {}) {
   if (options.projectKey != null) return { gates: require('./project-catalog').readProjectGates(resolveLessonPaths(options).FEEDBACK_DIR, options).filter(require('./project-identity').isGeneratedGate) };
   const { AUTO_GATES_PATH } = resolveLessonPaths(options);
   try {
-    return JSON.parse(require('node:fs').readFileSync(AUTO_GATES_PATH, 'utf-8'));
+    const data = JSON.parse(require('node:fs').readFileSync(AUTO_GATES_PATH, 'utf-8'));
+    if (Array.isArray(data.gates)) data.gates = data.gates.map(cleanLearnedGate);
+    return data;
   } catch {
     return { version: 1, gates: [], promotionLog: [] };
   }

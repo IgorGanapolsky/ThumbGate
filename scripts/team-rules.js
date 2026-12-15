@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { cleanLearnedGate, stripLegacyAttribution } = require('./feedback-sanitizer');
 
 /**
  * team-rules.js
@@ -358,11 +359,11 @@ function pushRules(dir, identity, payload = {}, hooks = {}) {
   for (const input of rules) {
     const valid = validateRuleInput(input);
     if (!valid.ok) { result.rejected.push({ error: valid.error }); continue; }
-    const incoming = valid.rule;
+    const incoming = cleanLearnedGate(valid.rule);
     const current = team.rules[incoming.id];
     const expected = Number(input.expectedVersion) || 0;
     if (!current || current.deleted) {
-      if (current && current.deleted && expected !== 0 && expected !== current.version) { result.conflicts.push({ id: incoming.id, reason: 'removed_by_teammate', server: current }); continue; }
+      if (current && current.deleted && expected !== 0 && expected !== current.version) { result.conflicts.push({ id: incoming.id, reason: 'removed_by_teammate', server: cleanLearnedGate(current) }); continue; }
       if (Object.values(team.rules).filter((r) => !r.deleted).length >= MAX_RULES) { result.rejected.push({ id: incoming.id, error: 'team_rule_limit' }); continue; }
       if (budget <= 0) { result.rejected.push({ id: incoming.id, error: 'rate_limited' }); continue; }
       budget -= 1;
@@ -372,8 +373,8 @@ function pushRules(dir, identity, payload = {}, hooks = {}) {
       result.applied.push({ id: incoming.id, version: team.rules[incoming.id].version });
       continue;
     }
-    if (current.mode === incoming.mode && current.message === incoming.message) { result.unchanged.push({ id: incoming.id, version: current.version }); continue; }
-    if (expected !== current.version && !payload.force) { result.conflicts.push({ id: incoming.id, reason: 'changed_by_teammate', server: current }); continue; }
+    if (current.mode === incoming.mode && stripLegacyAttribution(current.message) === incoming.message) { result.unchanged.push({ id: incoming.id, version: current.version }); continue; }
+    if (expected !== current.version && !payload.force) { result.conflicts.push({ id: incoming.id, reason: 'changed_by_teammate', server: cleanLearnedGate(current) }); continue; }
     if (budget <= 0) { result.rejected.push({ id: incoming.id, error: 'rate_limited' }); continue; }
     budget -= 1;
     team.rev += 1;
@@ -406,7 +407,7 @@ function pullRules(dir, identity, since, hooks = {}) {
   if (!entitled(store, ctx.team, hooks.planAllows)) return { ok: false, status: 402, error: 'team_plan_required' };
   const from = Math.max(0, Number(since) || 0);
   const changes = Object.values(ctx.team.rules).filter((r) => r.rev > from).sort((a, b) => a.rev - b.rev)
-    .map((r) => ({ id: r.id, pattern: r.deleted ? undefined : r.pattern, message: r.message, mode: r.mode, version: r.version, deleted: Boolean(r.deleted), author: r.createdBy, updatedAt: r.updatedAt }));
+    .map((r) => ({ id: r.id, pattern: r.deleted ? undefined : r.pattern, message: stripLegacyAttribution(r.message), mode: r.mode, version: r.version, deleted: Boolean(r.deleted), author: r.createdBy, updatedAt: r.updatedAt }));
   return { ok: true, rev: ctx.team.rev, changes, team: publicTeam(ctx.team, ctx.key) };
 }
 
@@ -531,7 +532,7 @@ function gatesPath(options = {}) {
 }
 function loadLocalGates(options = {}) {
   const data = readJson(gatesPath(options), null);
-  return data && Array.isArray(data.gates) ? data : { version: 1, gates: [], promotionLog: [] };
+  return data && Array.isArray(data.gates) ? { ...data, gates: data.gates.map(cleanLearnedGate) } : { version: 1, gates: [], promotionLog: [] };
 }
 
 function teamGateFrom(change, teamId) {
@@ -540,7 +541,7 @@ function teamGateFrom(change, teamId) {
     id: `team-${change.id}`, scope: 'global', active: true, trigger: 'team', origin: 'team', teamId, teamRuleId: change.id, teamVersion: change.version,
     pattern: change.pattern, action: deny ? 'block' : 'warn', severity: deny ? 'critical' : 'medium',
     ...(deny ? { hardDeny: true } : {}),
-    message: `Team rule${change.author ? ` from ${change.author}` : ''}: ${change.message || change.pattern}`,
+    message: `Team rule${change.author ? ` from ${change.author}` : ''}: ${stripLegacyAttribution(change.message || change.pattern)}`,
     occurrences: 1, promotedAt: change.updatedAt || new Date().toISOString(), expiresAt: null, lastFiredAt: null, source: 'team',
   };
 }
@@ -615,7 +616,12 @@ async function pushToTeam(options = {}) {
   let res;
   try { res = await api(link, 'POST', '/v1/team/rules', { rules, removals, machine: os.hostname(), force: Boolean(options.force) }, options); } catch (err) { return { ok: false, error: 'network', message: err.message }; }
   if (!res.ok) return { ok: false, error: res.body.error || `http_${res.status}`, status: res.status };
-  return { ok: true, ...res.body };
+  // Older servers can echo a legacy rule in either kind of conflict.
+  const result = { ok: true, ...res.body };
+  if (Array.isArray(result.conflicts)) {
+    result.conflicts = result.conflicts.map(c => c?.server ? { ...c, server: cleanLearnedGate(c.server) } : c);
+  }
+  return result;
 }
 
 async function teamLogin(options = {}) {

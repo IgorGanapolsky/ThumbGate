@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { cleanLearnedGate } = require('./feedback-sanitizer');
 
 const fs = require('fs');
 const path = require('path');
@@ -25,7 +26,7 @@ function loadGatesFile(filePath) {
 function calculateStats(options = {}) {
   const autoGatesPath = options.autoGatesPath || getAutoGatesPath();
   const manualGates = loadGatesFile(options.manualGatesPath || MANUAL_GATES_PATH);
-  const autoGates = loadGatesFile(autoGatesPath);
+  const autoGates = loadGatesFile(autoGatesPath).map(cleanLearnedGate);
   const statsPath = options.statsPath || STATS_PATH;
   const allGates = [...manualGates, ...autoGates];
 
