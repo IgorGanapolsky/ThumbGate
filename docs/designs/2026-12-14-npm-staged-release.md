@@ -1,0 +1,86 @@
+# npm staged release recovery
+Author: Codex
+Date: 2026-12-14
+Status: Proposed
+
+## Problem
+The prepared ThumbGate package declares dual-use but .github/workflows/publish-npm.yml directly publishes through OIDC. npm currently returns E404; its restriction scope remains unconfirmed. DISCLOSURE incorrectly says runtime updates use npm only. The workflow also treats upload and public availability as one operation.
+The source baseline is 99c7dd90208132802b5c8f27ce84ce53846ce8d9. Success means a tested code change that can stage through the existing publisher after reinstatement, requires human 2FA, and produces public-release evidence only after verification. This change cannot itself restore the account or prove revenue.
+
+## Goals and boundaries
+Keep workflow filename and OIDC identity, package/name, version source, provenance, release safety checks, package scans, runtime smoke, customer-pin checks and normal review gates. No direct publication, token fallback, account mutation, automatic stage approval, runtime-update behavior change, or new schedule.
+Uploads remain paused unless repository variable THUMBGATE_NPM_STAGING_ENABLED equals true after provider clearance. Build/package validation still runs while paused. A successful paused run is never publication evidence.
+
+## Plan
+### Workflow and credentials
+Retain name Publish to NPM and filename publish-npm.yml. Remove the release-published trigger, which duplicates the main push. Use package-wide concurrency publish-npm-thumbgate, with cancellation disabled. Require refs/heads/main. workflow_dispatch offers operation stage (default) or verify; verify additionally requires numeric staging_run and a strict semver version. Other branches fail before mutations.
+Use Node24 and npm>=11.15.0. Remove NPM_TOKEN and fallback inputs. OIDC is used only for stage publish; owner review/approval occurs in npm. GitHub contents:write supports existing release/tag writes; actions:read supports receipt readback. No credentials are embedded in artifacts.
+Copy the small standalone receipt verifier from the trusted workflow checkout to RUNNER_TEMP before any checkout selected by a receipt. Validate inputs/run metadata/receipt with that trusted copy.
+
+### Stage path
+1. Run existing release safety, package-boundary and local scanner checks. Query the public version; only HTTP404 means publicly unavailable. Timeout,403,5xx, invalid JSON and mismatched metadata fail closed. A404 says nothing about pending stages.
+2. When uploads are disabled, summarize paused and exit without tag, staging or release mutations. When enabled, use the existing publish plan. Reject an existing vVERSION tag at a different commit; never move it. Resolve annotated tags to commits. Already-public versions skip uploading and do not generate unverified receipts.
+3. Pack into RUNNER_TEMP with npm pack --json, retaining name/version/SHA512/filename. Smoke-test that exact tarball before upload. Check tracked files stay clean. Select and record the previous v* tag from source ancestry (excluding the current version); abort if no predecessor can be resolved for this existing package.
+4. Before contacting npm, atomically create a durable lightweight tag npm-stage-vVERSION at the release SHA. A pre-existing marker blocks another attempt regardless of where it points; a failed push/lookup is unknown and fails. No automatic deletion or replacement. This marker survives artifact expiry. Upload a small intent artifact before staging; upload failure stops the attempt.
+5. Run npm stage publish . --tag NPM_TAG --provenance --json, using the checkout so npm retains gitHead metadata. Capture JSON and process exit. There is exactly one registry write attempt; no automatic retry. The result must include the expected name/version, a bounded opaque stageId, and integrity identical to the pretested pack.
+6. On accepted and matching output, write npm-stage-VERSION receipt artifact with schemaVersion1, state=staged, operation=stage, package=thumbgate, version, tag, sha, integrity, stageId, previousTag, repository, workflow path, runId, runAttempt. Upload it with90-day retention and print awaiting maintainer approval. Preserve intent/diagnostic output on failure; never call that output published.
+A mismatch, lost acknowledgment, crash or failed receipt upload leaves the immutable intent marker and an unresolved stage. An owner must inspect npm's stage list and reconcile it; agents do not create another identity or reset the marker. OIDC cannot query or approve pending stages.
+
+### Owner promotion and verification
+The staging summary supplies the exact stage ID and inspection/approval commands. The maintainer reviews the artifact and completes npm2FA outside CI.
+Verification is a separate manual dispatch after the version is publicly available. It performs no npm writes and is safe to retry. Validate the source GitHub run: same canonical repository, exact workflow path, allowed event push/workflow_dispatch, head_branch main, completed/success, exact numeric run ID/attempt and head SHA matching the receipt. Require schema, staged state, valid stageId, expected version/tag, SHA512 and previousTag. A paused/verify run cannot qualify because it lacks a stage receipt. Download only the named receipt artifact from that run; expired, absent, ambiguous or digest-invalid artifacts fail closed. Use the pinned download-artifact action's integrity verification; explicitly verify the downloaded JSON/schema and source-run binding.
+After those checks, checkout the validated source SHA and prove it is in origin/main ancestry, package.json version matches, and peeled vVERSION and npm-stage-vVERSION both equal the receipt SHA. Never use the newer verification dispatch SHA as the release identity.
+Run existing release checks. Require exact gitHead using a new --require-exact option in verify-npm-githead.js; other callers retain ancestor acceptance. Then require registry name, version, exact gitHead, dist.integrity and intended dist-tag to match the receipt. Preserve the existing clean published-runtime smoke and strict public-pin checks. No release mutation or success receipt precedes all these checks.
+Use the validated SHA and recorded previousTag in release-notes.js, whose existing --previous-tag option prevents a newer tag becoming the comparison base. Confirm previousTag is an ancestor and differs from current tag. Existing GitHub Releases must still target the immutable vVERSION tag. Only then write/upload notes and publication receipt.
+
+### Disclosure
+Describe banner-only postinstall separately from prepare/Git-hook setup, init/MCP/hook refresh, four-hour checks, cold bootstrap, npm dependencies and native rebuilds, GitHub/HTTPS override/redirects, checksum limitations, and distinct opt-outs. Do not claim a scanner cause, universal provenance or removal of all updating.
+
+## Critical user journeys
+- Given unresolved publisher access and no staging variable, a main push validates and reports paused with no mutation.
+- Given clearance, a new version and clean tested package, one stage attempt records intent then a stage receipt; no public release is claimed.
+- Given a crash after acceptance, the durable marker prevents a blind rerun and the operator reconciles the existing stage.
+- Given owner promotion, verification on a later main revision uses the staged source/bytes and only records publication after all public checks pass.
+- Given wrong run/source/tag/digest, absent package or dependency failure, verification fails without release mutation.
+
+## Alternatives
+Direct interactive publishing would remove CI artifact binding and still needs2FA. Direct token fallback cannot solve dual-use policy or enforcement. One-line staging retains false immediate-public assumptions. A second workflow duplicates checks and changes the trusted filename; one workflow with explicit operations keeps the current identity. Runtime update removal changes customer behavior and is outside this fix.
+
+## Accepted trade-offs
+A durable intent marker can hold an attempt that failed before npm received it. This deliberately requires owner reconciliation because the alternative may repeat a write after uncertain acceptance.90-day artifact retention is not a claim about npm stage expiry; expiration requires recovery rather than a fabricated receipt.
+Pack is run once for local smoke and again internally by directory staging; returned SHA512 must match exactly. A mismatch leaves a staged object unapproved and fails, rather than claiming the pretested bytes were uploaded.
+Verification deliberately requires the intended dist-tag still points at the candidate. A superseded historical version fails that current-release check; this workflow never rewinds a tag.
+Reinstatement, owner2FA and any required human PR review remain external completion gates. Tests use fake processes/network fixtures and do not stage/publish.
+
+## Files
+- .github/workflows/publish-npm.yml
+- scripts/npm-oidc-cli-floor.js
+- scripts/publish-decision.js
+- scripts/verify-npm-githead.js
+- scripts/npm-stage-receipt.js (new, CI-only)
+- tests/npm-oidc-sept2026-publish.test.js
+- tests/publish-decision.test.js
+- tests/verify-npm-githead.test.js
+- tests/npm-stage-receipt.test.js (new)
+- tests/deployment.test.js
+- DISCLOSURE
+- .changeset/npm-staged-recovery.md (new)
+- docs/designs/2026-12-14-npm-staged-release.md (this document)
+- docs/designs/reviews/2026-12-14-npm-staged-release/concepts_brief.md
+- docs/designs/reviews/2026-12-14-npm-staged-release/comprehension.md
+- docs/designs/reviews/2026-12-14-npm-staged-release/adversarial.md
+- docs/designs/reviews/2026-12-14-npm-staged-release/readiness.md
+
+## Detailed Implementation Plan
+Implement the standalone receipt helper with pure validators and small CLI commands for presence, intent, record, source validation and public verification. Inputs come from environment/files, with strict schemas, bounded values and no evaluation or shell interpolation of JSON. Node built-ins suffice. Workflow handles artifact upload/download and existing commands; helper emits only validated GitHub outputs.
+Update publish-decision's mismatched-tag branch to throw and its wording to describe staging, leaving output names compatible. Add exact mode to the existing gitHead verifier, keeping default behavior. Replace obsolete direct-publish workflow assertions with staged phase/order assertions and behavioral tests for the scripts extracted from YAML.
+Regression tests cover paused/non-main runs, malformed/missing stage IDs, package/byte mismatch, wrong run/repo/workflow/attempt/SHA, receipt state, registry error versus404, wrong dist-tag, tagged different source, existing intent, missing predecessor and exact-mode ancestor rejection. Exercise failure process exits and retain the existing tag-race tests.
+Run focused suites, npm run test:deployment, npm test, and the design gate. Inspect the actual diff and normal PR checks. No live npm write is a test. Final reporting separates code prepared/merged, provider reinstated, approved, publicly installable, and revenue.
+
+## Sources
+- https://docs.npmjs.com/policies/dual-use/
+- https://docs.npmjs.com/staged-publishing/
+- https://docs.npmjs.com/cli/v11/commands/npm-stage/
+- https://api-docs.npmjs.com/
+- Existing linked source files are listed under Files; also scripts/release-notes.js, scripts/prove-packaged-runtime.js, scripts/check-package-scan.js, scripts/runtime-auto-update.js, scripts/channel-update.js and scripts/install-shim.js.
+
