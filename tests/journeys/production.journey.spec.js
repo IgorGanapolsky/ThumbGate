@@ -63,7 +63,9 @@ test('install page loads with the install command', async ({ page }) => {
   const errors = trackPageErrors(page);
   await page.goto(`${BASE}/install?probe=1`);
   await expect(page.locator('h1').first()).toBeVisible();
-  await expect(page.locator('body')).toContainText('npx thumbgate');
+  // The install page leads with the install.sh route while npm is suspended (PR 6281 dropped npx).
+  await expect(page.locator('body')).toContainText('install.sh');
+  await expect(page.locator('body')).toContainText('thumbgate init');
   expect(errors).toEqual([]);
 });
 
