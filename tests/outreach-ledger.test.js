@@ -79,3 +79,10 @@ test('normalizeAddress ignores brackets inside quoted display names', () => {
   assert.strictEqual(normalizeAddress('"Editor <press@safe.example>" <ed@pub.example>'), 'ed@pub.example');
   assert.strictEqual(normalizeAddress('<a@x.example> <b@y.example>'), null);
 });
+
+test('normalizeAddress rejects mailbox comments and junk (fail closed)', () => {
+  const { normalizeAddress } = require('../scripts/outreach-ledger');
+  assert.strictEqual(normalizeAddress('ed@pub.example (Editor)'), null);
+  assert.strictEqual(normalizeAddress('Ed <ed@pub.example>'), 'ed@pub.example');
+  assert.strictEqual(normalizeAddress('ed+tag@Pub.Example'), 'ed@pub.example');
+});

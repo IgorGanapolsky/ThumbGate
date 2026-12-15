@@ -30,7 +30,10 @@ function normalizeAddress(raw) {
   const at = addr.lastIndexOf('@');
   if (at < 1) return null;
   const local = addr.slice(0, at).split('+')[0];
-  return `${local}@${addr.slice(at + 1)}`;
+  const domain = addr.slice(at + 1);
+  // Strict mailbox only: comments, spaces or stray punctuation fail closed instead of matching a different contact.
+  if (!/^[^\s@<>()[\]",;:\\]+$/.test(local) || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(domain)) return null;
+  return `${local}@${domain}`;
 }
 
 function loadLedger(file = ledgerPath()) {
