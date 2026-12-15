@@ -30,4 +30,4 @@ Majors:
 2. No changeset or release plan for the `scripts/sync-version.js` edit. Resolution: `.changeset/move-distribution-folder.md` and the line-622 comment added to Files.
 3. External-listing risk accepted without evidence. Resolution: Risks now records that `git grep` found no absolute GitHub URL to the old path inside the moved files and that GitHub does not redirect moved folders.
 
-Nits: the standards-presets design proposes a pack in `distribution/rule-packs/` (dependency noted in the plan); the npm file count cannot change by construction (stated); `tests/no-real-estate-outbound.test.js` does not scan `marketing/` (stated as accepted); the 86 to 82 count is correct.
+Nits: the standards-presets design proposes a pack in `distribution/rule-packs/` (dependency noted in the plan); the npm file count cannot change by construction (stated); the off-brand outbound scan test does not scan `marketing/` (stated as accepted); the 86 to 82 count is correct.
