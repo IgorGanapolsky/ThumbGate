@@ -964,7 +964,7 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
-    else if (/^(unblock|satisfy|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
+    else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
       || (sub === 'holds' && rest.includes('release'))
       || (sub === 'auto-approve' && rest.includes('on'))
       || (sub === 'hooks' && /remove|uninstall|off|disable/.test(rest.join(' ')))
@@ -974,7 +974,7 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     }
   }
   if (cmd === 'unset' && argv.some((a) => /^THUMBGATE_/.test(a))) add(ctx, 'ask', 'tg-sec-guard-tamper', 'Unsetting ThumbGate settings. Human approval required.', { tier: 'high' });
-  if (cmd === 'export' && argv.some((a) => /^THUMBGATE_(HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/.test(a))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
+  if (cmd === 'export' && argv.some((a) => /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/.test(a))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
 }
 
 // ---------------------------------------------------------------------------------------------------------

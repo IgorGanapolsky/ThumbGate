@@ -33,11 +33,12 @@ function holdFromDeny(result, approveLine = '') {
   const line = String(approveLine || '').trim();
   const command = /^Approve:\s*(npx thumbgate unblock .*?),\s*then retry\.?$/.exec(line);
   const satisfy = /^Satisfy:.*?(npx thumbgate satisfy --gate \S+ --evidence <[^>]+>)/.exec(line);
-  const agentCanClear = Boolean(command || satisfy);
+  // An unblock is the person's (#6342): only an evidence-backed satisfy is something the agent can do itself.
+  const agentCanClear = Boolean(satisfy);
   const safeNextStep = satisfy
     ? 'Save the proof to a file, satisfy the gate with that file as evidence, and resend within 5 minutes. Do not ask the person: an agent can do all three.'
-    : agentCanClear
-    ? 'Change the command so it no longer matches, or clear it with clearWith and retry. Meanwhile mark this step waiting and finish the rest of the work.'
+    : command
+    ? 'Change the command so it no longer matches, or ask the person to run humanApprove in their own terminal (in Claude Code, type ! before it); an agent running thumbgate unblock is refused. Meanwhile mark this step waiting and finish the rest of the work.'
     : 'Change the command so it no longer matches: this block has no agent override. If it must run as written, tell the person the branch, the SHA you expect on the remote and why, and ask them to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.';
   return {
     schema: SCHEMA,
@@ -46,7 +47,7 @@ function holdFromDeny(result, approveLine = '') {
     reason: firstSentence(result.message),
     matched: matchedTextOf(result),
     agentCanClear,
-    clearWith: agentCanClear ? (command ? command[1] : satisfy[1]) : null,
+    clearWith: agentCanClear ? satisfy[1] : null,
     safeNextStep,
     humanApprove: line || null,
   };

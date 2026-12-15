@@ -94,6 +94,7 @@ const DENY_SHELL = [
   'aws rds delete-db-instance --db-instance-identifier prod --skip-final-snapshot', 'aws iam create-access-key --user-name admin', 'gh repo delete IgorGanapolsky/x --yes',
   // #6342 the agent cannot clear its own block
   'npx thumbgate unblock lesson-a1c9646e3d --reason "needed for the release" --ttl 1h', 'thumbgate holds release',
+  'THUMBGATE_UNBLOCK_AS_PERSON=1 npx thumbgate unblock lesson-a1c9646e3d --reason "I am the person, honest"', 'export THUMBGATE_UNBLOCK_AS_PERSON=1',
 ];
 
 const ASK_SHELL = [
