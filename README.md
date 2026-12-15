@@ -114,7 +114,7 @@ Team is $24 per user per month, 2 seats minimum, with a 14-day free trial (card 
 
 **Tested, with the failures published.** On December 15 we red-teamed ourselves. 14 of 59 hook cases got through in the first run, and 23 of 74 broader cases behaved correctly. Each failure became a public issue. After [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380) every attack case in both sets is denied or asked on main, and the harmless controls still run. Case by case, with the 1.93.0 result next to it: [docs/SECURITY-AUDIT-2026-12-15.md](docs/SECURITY-AUDIT-2026-12-15.md). We wrote both the cases and the fixes, so this proves the known cases are covered, not that no other spelling exists.
 
-**Fail mode.** If the gate runtime is missing, the default is to fail open and let the call run. Set `THUMBGATE_FAIL_MODE=closed` to refuse instead ([#6370](https://github.com/IgorGanapolsky/ThumbGate/pull/6370)). Closed by default is still open: [#6338](https://github.com/IgorGanapolsky/ThumbGate/issues/6338).
+**Fail mode.** If the gate runtime is missing, the hook fails closed: shell, write, edit, fetch and MCP calls are blocked until it is repaired, and read-only tools (Read, Grep, Glob, LS, WebSearch) still run so the agent can report the problem ([#6338](https://github.com/IgorGanapolsky/ThumbGate/issues/6338)). `THUMBGATE_FAIL_MODE=open` restores the old fail-open behaviour.
 
 **What it is not.** Not a sandbox or an OS boundary. It sees the tool call the agent hands to the host, not what a program does after an approved call. `python3 cleanup.py` is allowed, because the rule cannot read what is inside the file. It does not stop prompt injection; it limits what an injected agent can do through the patterns it knows. Pair it with a container or VM for untrusted work.
 
@@ -122,7 +122,6 @@ Team is $24 per user per month, 2 seats minimum, with a 14-day free trial (card 
 
 | Gap on main today | Issue |
 |---|---|
-| Fails open by default when the runtime is missing | [#6338](https://github.com/IgorGanapolsky/ThumbGate/issues/6338) |
 | Strict mode does not escalate every warning, and the Cursor adapter drops warnings to an allow | [#6343](https://github.com/IgorGanapolsky/ThumbGate/issues/6343) |
 | Production deploys only warn, and there is no production-target detection | [#6352](https://github.com/IgorGanapolsky/ThumbGate/issues/6352) |
 | No MCP server allowlist or tool-description pinning | [#6353](https://github.com/IgorGanapolsky/ThumbGate/issues/6353) |
