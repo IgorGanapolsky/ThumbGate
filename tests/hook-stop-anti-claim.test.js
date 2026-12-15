@@ -92,6 +92,7 @@ test('findClaim leaves instructions, questions and negations about hedged wordin
   assert.equal(findClaim('Run npm test, which should now pass only after the fix lands?'), null);
   assert.equal(findClaim('It is not probably fixed; I have not looked.'), null);
   assert.equal(findClaim('You should work on the README next.'), null);
+  assert.equal(findClaim("I'm confident I understand the request, but I have not implemented anything yet."), null);
 });
 
 test('findClaim ignores benign phrasing', () => {

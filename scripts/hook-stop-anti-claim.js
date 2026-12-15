@@ -66,7 +66,7 @@ const CLAIM_PATTERNS = [
   /\bshould\s+(?:now|all)\s+(?:work|pass)\b/i,
   /\bshould\s+be\s+(?:fixed|working|resolved)\b/i,
   /\bprobably\s+(?:fixed|works|working|passes|resolved)\b/i,
-  /\b(?:i'?m|i\s+am)\s+(?:fully\s+|totally\s+)?confident\b/i,
+  /\b(?:i'?m|i\s+am)\s+(?:fully\s+|totally\s+)?confident\b[^.!?\n]{0,60}?\b(?:works?|working|passes|passing|fixed|resolved|correct|done|ready|complete[d]?)\b/i,
   /\blooks\s+(?:correct|good|right)\s+now\b/i,
 ];
 
