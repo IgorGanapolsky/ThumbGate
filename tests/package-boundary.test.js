@@ -205,7 +205,6 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     'scripts/reddit-monitor-cron.sh',
     'docs/commercial/sales/apollo-buyer-search.json',
     'scripts/perplexity-command-center.js',
-    'scripts/perplexity-marketing.js',
     'scripts/build-claude-mcpb.js',
     'scripts/build-codex-plugin.js',
     'scripts/session-episode-store.js',
