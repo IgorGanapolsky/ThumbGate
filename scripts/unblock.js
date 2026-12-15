@@ -158,6 +158,14 @@ function runCli(argv = [], opts = {}) {
     error('A thumbs-down hold is the person\'s to release. Tell the person which step is held and ask them to say "go ahead" in chat, or to run `npx thumbgate holds release` in their own terminal.');
     return 2;
   }
+  // #6342: relaxing a gate is the person's call. A caller with no terminal or an agent-runtime marker (an agent's
+  // Bash tool) is refused; the hook also denies the command itself (tg-sec-agent-self-unblock). A person scripting it
+  // on purpose sets THUMBGATE_UNBLOCK_AS_PERSON=1 in their own shell.
+  if (!opts.asPerson && process.env.THUMBGATE_UNBLOCK_AS_PERSON !== '1' && !refusalFor(gateId)
+    && require('./person-approval').shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout)) {
+    error(`Only the person can unblock ${gateId}. Tell them which step is blocked and why; they run \`npx thumbgate unblock ${gateId} --reason "..."\` in their own terminal (in Claude Code, type ! before it) or use the dashboard.`);
+    return 2;
+  }
   const result = unblockGate({ gateId, reason: args.reason, by: args.by, ttl: args.ttl, cwd, file: args._[1] });
   if (!result.ok) { error(result.error); return result.refused ? 2 : 1; }
   if (result.kind === 'secret-path') log(`${result.entry.path}: ${result.entry.fingerprints.length} flagged line(s) marked safe (${result.entry.labels.join(', ')}). A new or changed line in that file is still scanned. Retry the commit.`);
