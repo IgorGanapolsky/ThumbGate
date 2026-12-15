@@ -1,0 +1,8 @@
+{"event":"stripe_checkout_completed","status":"paid","timestamp":"2026-12-09T00:01:00Z","sessionId":"web-a","customerId":"fixture-a"}
+{"event":"stripe_checkout_completed","status":"paid","timestamp":"2026-12-09T00:01:01Z","sessionId":"web-a","customerId":"fixture-a"}
+{"event":"stripe_checkout_completed","status":"paid","timestamp":"2026-12-08T22:00:45Z","installId":"install-d"}
+{"event":"stripe_checkout_completed","status":"refunded","timestamp":"2026-12-08T22:02:00Z","installId":"install-d"}
+{"event":"stripe_checkout_completed","status":"paid","installId":"install-d"}
+{"event":"stripe_checkout_completed","timestamp":"2026-12-08T22:02:00Z","installId":"install-d"}
+{"event":"stripe_checkout_completed","status":"paid","timestamp":"2026-12-08T20:02:00Z","installId":"install-b"}
+{"event":"stripe_checkout_completed","status":"paid","timestamp":"2026-12-09T08:03:00Z","installId":"unseen"}

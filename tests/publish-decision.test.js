@@ -22,7 +22,7 @@ test('decidePublishPlan publishes a new untagged version', () => {
   assert.equal(plan.createTag, true);
   assert.equal(plan.publishNpm, true);
   assert.equal(plan.npmTag, 'latest');
-  assert.equal(plan.ensureRelease, true);
+  assert.equal(plan.ensureRelease, false);
   assert.equal(plan.skipPublish, false);
 });
 
@@ -39,7 +39,7 @@ test('decidePublishPlan resumes npm publish when the tag already matches the cur
   assert.equal(plan.createTag, false);
   assert.equal(plan.publishNpm, true);
   assert.equal(plan.npmTag, 'latest');
-  assert.equal(plan.ensureRelease, true);
+  assert.equal(plan.ensureRelease, false);
 });
 
 test('decidePublishPlan skips when the current commit is already fully released', () => {
@@ -54,7 +54,7 @@ test('decidePublishPlan skips when the current commit is already fully released'
   assert.equal(plan.mode, 'skip');
   assert.equal(plan.publishNpm, false);
   assert.equal(plan.npmTag, 'latest');
-  assert.equal(plan.ensureRelease, true);
+  assert.equal(plan.ensureRelease, false);
   assert.equal(plan.tagMatchesCurrentCommit, true);
 });
 
@@ -86,18 +86,9 @@ test('decidePublishPlan rejects ambiguous published versions without tags', () =
   }, /already published on npm but has no remote tag/);
 });
 
-test('decidePublishPlan publishes when tag points at a different commit and version is not on npm', () => {
-  const plan = decidePublishPlan({
-    version: '0.8.5',
-    currentSha: 'abc123',
-    published: false,
-    tagExists: true,
-    tagSha: 'other-commit',
-  });
-  assert.equal(plan.mode, 'publish');
-  assert.equal(plan.publishNpm, true);
-  assert.equal(plan.createTag, true);
-  assert.match(plan.reason, /Publishing from current/);
+test('an unpublished version at another SHA stops before tag or package writes', () => {
+  assert.throws(() => decidePublishPlan({ version: '0.8.5', currentSha: 'abc123', published: false,
+    tagExists: true, tagSha: 'other-commit' }), /Refusing to move v0.8.5/);
 });
 
 test('decidePublishPlan refuses to publish from a non-default branch', () => {

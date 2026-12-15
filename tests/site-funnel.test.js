@@ -106,3 +106,38 @@ test('the install ref is the campaign, else the page name', () => {
   assert.equal(runFunnel({ pathname: '/' }).context.window.tgInstallRef(), 'home');
   assert.equal(runFunnel({ pathname: '/learn/claude-code-deleted-my-files' }).context.window.tgInstallRef(), 'claude-code-deleted-my-files');
 });
+
+test('both helpers fan out once and preserve legacy destinations, respecting GPC, DNT and consent', () => {
+  const helper = fs.readFileSync(path.join(__dirname, '../public/tg-analytics.js'), 'utf8');
+  for (const mode of ['granted', 'gpc', 'dnt', 'window-dnt', 'denied']) {
+    const { context, sent, gtag, click } = runFunnel({ search: '?email=private' });
+    const events = [];
+    const plausible = [];
+    const w = context.window;
+    w.localStorage = { getItem: () => mode === 'denied' ? 'denied' : 'granted' };
+    w.posthog = { capture: (name, props) => events.push({ name, props }) };
+    w.plausible = (name) => plausible.push(name);
+    if (mode === 'gpc') context.navigator.globalPrivacyControl = true;
+    if (mode === 'dnt') context.navigator.doNotTrack = '1';
+    if (mode === 'window-dnt') w.doNotTrack = '1';
+    vm.runInNewContext(helper, context);
+    click({ 'data-cta-id': 'hero_install_copy_primary', 'data-copy-plugin': '' });
+    click({ 'data-cta-id': 'hero_install_copy', 'data-copy-install': '' });
+    click({ 'data-cta-id': 'nav_install_free', href: '#install' });
+    w.tgTrack('pricing_view', { email: 'private', utm_source: 'private' });
+    w.tgFunnelTrack('click_pro_cta', { plan_id: 'team', href: 'private', cta_id: 'private' });
+    if (mode !== 'granted') {
+      assert.deepEqual(events, [], mode);
+      continue;
+    }
+    assert.deepEqual(events.map((e) => e.name), ['install_click', 'install_click', 'install_click', 'pricing_view', 'click_pro_cta']);
+    assert.equal(events[4].props.plan_id, 'team');
+    assert.doesNotMatch(JSON.stringify(events), /private/);
+    assert.deepEqual(plausible, ['install_copy', 'install_copy', 'cta_click', 'pricing_view', 'click_pro_cta']);
+    assert.deepEqual(gtag.map((e) => e[1]), plausible);
+    assert.equal(sent.length, 4);
+    w.posthog.capture = () => { throw new Error('offline'); };
+    w.tgFunnelTrack('cta_click');
+    assert.equal(sent.length, 5);
+  }
+});

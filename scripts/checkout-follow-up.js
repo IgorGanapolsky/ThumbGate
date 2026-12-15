@@ -130,4 +130,4 @@ function main(argv = process.argv.slice(2)) {
 
 if (require.main === module) main();
 
-module.exports = { buildReport, toMarkdown, readJsonl, main };
+module.exports = { buildReport, toMarkdown, readJsonl, keysOf, timeOf, main };
