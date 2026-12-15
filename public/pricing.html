@@ -91,6 +91,7 @@
     .nav-buy:hover,.button:hover { background:var(--green2); }
     main { padding:56px 0 84px; }
     .hero { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(300px,.95fr); gap:28px; align-items:start; }
+    .cta-reassure { margin:8px 0 0; font-size:.9rem; color:var(--muted); }
     .offer-grid { display:grid; grid-template-columns:1fr; gap:18px; }
     .card,.pro-card { border:1px solid var(--line); border-radius:18px; background:linear-gradient(180deg,rgba(17,23,34,.96),rgba(11,16,24,.96)); box-shadow:0 24px 60px rgba(0,0,0,.35); padding:30px; }
     .pro-card { border-color:rgba(86,227,159,.45); }
@@ -237,12 +238,6 @@
       <div id="connect-panel" aria-label="Connect ThumbGate to your agent"><noscript><a href="/install#claude-code-plugin">Manual plugin setup</a></noscript></div>
 
       <div class="offer-grid" id="buy">
-        <aside id="free-card" class="card" aria-labelledby="free-card-title">
-            <h2 id="free-card-title">ThumbGate Free</h2>
-            <div class="price">Free</div>
-            <p>MIT, runs on your machine, no account. Every default Denied check, learned rules from your thumbs-downs (the first 3 stay active; a fourth is saved but inactive at the plan limit) and the local dashboard.</p>
-            <a class="button" href="/install" data-cta-id="pricing_free_install" data-cta-placement="offers">Install free</a>
-          </aside>
         <aside id="enterprise-gate" class="card pro-card" data-primary-checkout>
             <h2>ThumbGate Pro</h2>
             <div class="price">$__PRO_PRICE_DOLLARS__<span>/month</span></div>
@@ -255,8 +250,15 @@
 <!-- product-facts:pro-charge:end -->
             <p>Pro keeps every learned rule active and adds recall, lesson search and exports. The free local CLI includes local capture, the local dashboard and PreToolUse gates.</p>
             <a class="button button-primary" href="/checkout/pro" data-offer-link data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro</a>
+            <p class="cta-reassure">Cancel anytime. Full refund within 7 days of your first charge.</p>
             <p class="annual-option" id="pro-annual">Or pay yearly: <strong>$149/year</strong> (about $12.42/month, saves $79 against twelve monthly payments). <a href="/checkout/pro?billing_cycle=annual" data-offer-link data-value="149" data-revenue-cta data-cta-id="pricing_pro_annual_checkout" data-cta-placement="offers" data-plan-id="pro_annual">Get Pro yearly</a></p>
             <p><a href="/install">Start with the free CLI</a></p>
+          </aside>
+        <aside id="free-card" class="card" aria-labelledby="free-card-title">
+            <h2 id="free-card-title">ThumbGate Free</h2>
+            <div class="price">Free</div>
+            <p>MIT, runs on your machine, no account. Every default Denied check, learned rules from your thumbs-downs (the first 3 stay active; a fourth is saved but inactive at the plan limit) and the local dashboard.</p>
+            <a class="button" href="/install" data-cta-id="pricing_free_install" data-cta-placement="offers">Install free</a>
           </aside>
       </div>
     </div>
@@ -486,6 +488,96 @@ document.addEventListener('DOMContentLoaded', function () {
     tgTrack('pricing_view', tgUtm());
   }
 });
+</script>
+<script id="pricing-direct-checkout">
+/*
+ * Pricing page: one click from "Get Pro" to Stripe.
+ *
+ * Before: Get Pro -> /checkout/pro ("Confirm" page) -> second click -> Stripe. 140 buyers
+ * abandoned on that page against 20 who clicked through (issue #6329).
+ *
+ * The human gate is unchanged. The click on this page is the human click: the browser asks
+ * the same-origin /v1/checkout/click-token endpoint for a single-use token, then POSTs it to
+ * the same /go/ route the confirm page posts to. Only a trusted (real) click is handled.
+ * Without JavaScript, or on any failure, the link opens /checkout/pro as before.
+ */
+(function (root) {
+  'use strict';
+
+  var ROUTES = {
+    monthly: { action: '/go/pro-direct', campaign: 'pro_upgrade' },
+    annual: { action: '/go/pro-annual', campaign: 'pro_annual_149' }
+  };
+
+  function routeFor(link) {
+    var plan = String(link.getAttribute('data-plan-id') || '').toLowerCase();
+    if (plan !== 'pro' && plan !== 'pro_annual') return null;
+    var url;
+    try { url = new URL(link.getAttribute('href') || '', root.location.href); } catch (_) { return null; }
+    if (url.pathname.replace(/\/+$/, '') !== '/checkout/pro') return null;
+    if (url.searchParams.get('plan_id') === 'team') return null;
+    var annual = plan === 'pro_annual' || url.searchParams.get('billing_cycle') === 'annual';
+    return { url: url, route: annual ? ROUTES.annual : ROUTES.monthly };
+  }
+
+  function buildForm(doc, link, resolved, token) {
+    var form = doc.createElement('form');
+    form.method = 'POST';
+    form.action = resolved.route.action;
+    var fields = {};
+    resolved.url.searchParams.forEach(function (value, key) { fields[key] = value; });
+    fields.utm_source = fields.utm_source || 'website';
+    fields.utm_medium = fields.utm_medium || 'pricing_page';
+    fields.utm_campaign = fields.utm_campaign || resolved.route.campaign;
+    fields.cta_id = link.getAttribute('data-cta-id') || fields.cta_id || 'pricing_pro_checkout';
+    fields.cta_placement = link.getAttribute('data-cta-placement') || fields.cta_placement || 'pricing';
+    fields.landing_path = fields.landing_path || '/pricing';
+    fields.customer_email = fields.customer_email || '';
+    fields.click_token = token;
+    Object.keys(fields).forEach(function (key) {
+      var input = doc.createElement('input');
+      input.type = 'hidden';
+      input.name = key;
+      input.value = fields[key];
+      form.appendChild(input);
+    });
+    return form;
+  }
+
+  function onClick(ev) {
+    if (!ev || !ev.isTrusted || ev.defaultPrevented) return;
+    if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    var link = ev.target && ev.target.closest ? ev.target.closest('a[data-offer-link]') : null;
+    if (!link) return;
+    var resolved = routeFor(link);
+    if (!resolved) return;
+    ev.preventDefault();
+    if (link.getAttribute('data-direct-busy') === '1') return;
+    link.setAttribute('data-direct-busy', '1');
+    var fallback = link.href;
+    root.fetch('/v1/checkout/click-token', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ buttonId: 'pro_checkout_direct_stripe', landingPage: root.location.pathname })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('token ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      if (!data || !data.token) throw new Error('no token');
+      var form = buildForm(root.document, link, resolved, data.token);
+      root.document.body.appendChild(form);
+      form.submit();
+    }).catch(function () {
+      link.removeAttribute('data-direct-busy');
+      root.location.assign(fallback);
+    });
+  }
+
+  if (root.document && root.document.addEventListener) {
+    root.document.addEventListener('click', onClick, false);
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
 </script>
 </body>
 </html>
