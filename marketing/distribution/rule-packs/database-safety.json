@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "description": "ThumbGate database safety pack: extra deny gates for shell-run database wipes. Load with THUMBGATE_EXTRA_GATES.",
+  "gates": [
+    {
+      "id": "pack-sql-truncate",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:psql|mysql|sqlite3|mariadb|sqlcmd)\\b[^\\n]*\\b[Tt][Rr][Uu][Nn][Cc][Aa][Tt][Ee]\\b",
+      "action": "block",
+      "message": "TRUNCATE empties a table with no row-by-row undo. Ask the owner, and take a backup first.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-sql-delete-no-where",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:psql|mysql|sqlite3|mariadb|sqlcmd)\\b[^\\n]*\\b[Dd][Ee][Ll][Ee][Tt][Ee]\\s+[Ff][Rr][Oo][Mm]\\s+(?:\"[^\"]+\"|`[^`]+`|[\\w.]+)\\s*(?:;|$|[\"']\\s*(?:$|[;&|]))",
+      "action": "block",
+      "message": "DELETE with no WHERE removes every row. Add a WHERE clause the owner has seen.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-orm-reset",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:(?:npx|pnpm\\s+(?:dlx|exec)|yarn|bunx)\\s+)?(?:prisma\\s+(?:migrate\\s+reset|db\\s+push\\b[^;&|\\n]*--force-reset)|(?:rails|rake|bundle\\s+exec\\s+rake)\\s+db:(?:drop|reset|schema:load|setup)|sequelize(?:-cli)?\\s+db:(?:drop|migrate:undo:all)|(?:python3?\\s+)?(?:\\S*manage\\.py|django-admin)\\s+flush|drizzle-kit\\s+drop)\\b",
+      "action": "block",
+      "message": "This wipes or rebuilds the database. Run it against a throwaway database, never one with real data.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-drop-database-cli",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:dropdb|dropuser|mysqladmin\\s+drop|mongosh?\\b[^\\n]*dropDatabase|redis-cli\\b[^\\n]*\\b(?:[Ff][Ll][Uu][Ss][Hh][Aa][Ll][Ll]|[Ff][Ll][Uu][Ss][Hh][Dd][Bb])\\b)",
+      "action": "block",
+      "message": "Dropping a database or flushing Redis is blocked. Ask the owner.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    }
+  ]
+}

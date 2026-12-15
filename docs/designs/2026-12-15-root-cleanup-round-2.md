@@ -88,3 +88,17 @@ Edited (exact paths):
 | `gate-program.md`, `harnesses/`, `assets/` | read at runtime by `bin/cli.js`, `scripts/natural-language-harness.js`, `Dockerfile` and `src/api/server.js` | code and `Dockerfile` edits (release area) |
 | `VERIFICATION_EVIDENCE.md` | 14 code references and a diverging copy in `docs/` | its own pass |
 | `src`, `bin`, `scripts`, `public`, `tests`, `docs`, `config`, `hooks`, `skills`, `vendor`, `marketing`, `evals`, `.github`, `.changeset`, `.thumbgate` | the product itself | none |
+
+<!-- design-review
+verdict: GO
+doc_sha256: f3e8489a268f82fe32ecef3205a364d181137341aad38ecd5f27bff9540633da
+author_run: session_01XTbxEWGFpumcy22nUbPD6F
+stamped_at: 2026-12-15T21:44:33Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-15-root-cleanup-round-2/comprehension.md
+report_sha256 comprehension: 9b84557ac62fb7d6381fedf204ab9c9acb2c285392d557ee182d9611fefed480
+review adversarial: docs/designs/reviews/2026-12-15-root-cleanup-round-2/adversarial.md
+report_sha256 adversarial: 6a0ee5b6a171a8c0bc704ae757669a705d120d2cf4b8e79837b1e53bbfe25189
+review readiness: docs/designs/reviews/2026-12-15-root-cleanup-round-2/readiness.md
+report_sha256 readiness: a75b22ff6906611ee3a3d89ac4aa2b0d2d4658888e198f2258fece87648bbc98
+-->

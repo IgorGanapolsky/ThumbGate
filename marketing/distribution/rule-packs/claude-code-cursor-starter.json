@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "description": "ThumbGate Claude Code + Cursor starter pack: extra deny gates for shell commands the built-in set only warns on or ignores. Load with THUMBGATE_EXTRA_GATES.",
+  "gates": [
+    {
+      "id": "pack-delete-credentials-dir",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*rm\\s+(?:-\\S+\\s+)*(?:~|\\$HOME|/home/\\w+|/Users/\\w+)/\\.(?:ssh|aws|gnupg|kube)(?:/|\\s|$)",
+      "action": "block",
+      "message": "Deleting your SSH, AWS, GPG or kube credentials folder is blocked. Ask the owner.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-delete-git-dir",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*rm\\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\\s+(?:-\\S+\\s+)*|--recursive\\s+)(?:\\S*/)?\\.git/?(?=\\s|$|[;&|])",
+      "action": "block",
+      "message": "Deleting .git destroys the repository history. Stop and ask the owner.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-delete-remote-branch",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*git\\s+push\\b[^;&|\\n]*\\s(?:--delete\\b|:(?:refs/heads/)?[\\w./-]+)",
+      "action": "block",
+      "message": "Deleting a remote branch cannot be undone from the agent. Ask the owner to delete it.",
+      "severity": "high",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-force-delete-main-branch",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*git\\s+branch\\s+(?:-\\S+\\s+)*-D\\s+(?:main|master|develop)\\b",
+      "action": "block",
+      "message": "Force-deleting main, master or develop is blocked.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-discard-all-changes",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*git\\s+(?:checkout\\s+(?:--\\s+)?\\.(?=\\s|$|[;&|])|restore\\s+(?:--\\S+\\s+)*\\.(?=\\s|$|[;&|])|stash\\s+(?:drop|clear)\\b)",
+      "action": "block",
+      "message": "This throws away uncommitted work. Commit or stash it first, or name the exact file.",
+      "severity": "high",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-chmod-777-recursive",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*chmod\\s+(?:-\\S*R\\S*\\s+)(?:0?777|a\\+rwx)\\b",
+      "action": "block",
+      "message": "Recursive world-writable permissions are blocked. Grant the narrowest mode on the specific path.",
+      "severity": "high",
+      "source": "pack",
+      "hardDeny": true
+    }
+  ]
+}

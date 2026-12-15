@@ -1,6 +1,6 @@
 'use strict';
 
-// The sellable rule packs in distribution/rule-packs/ are extra-gates files. Each pack must (1) parse in the
+// The sellable rule packs in marketing/distribution/rule-packs/ are extra-gates files. Each pack must (1) parse in the
 // real gate format, (2) deny every command it claims to deny, (3) let the safe lookalikes through, and
 // (4) add value: the built-in gates alone do not already deny the pack's commands.
 
@@ -12,7 +12,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
-const PACK_DIR = path.join(__dirname, '..', 'distribution', 'rule-packs');
+const PACK_DIR = path.join(__dirname, '..', 'marketing', 'distribution', 'rule-packs');
 
 const CASES = {
   'claude-code-cursor-starter.json': {
