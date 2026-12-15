@@ -65,3 +65,17 @@ A browser success event misses closed tabs and can be forged. The server can dis
 ## Rollout and recovery
 
 A single reviewable PR with local results. No release, billing configuration or branch-protection changes. After normal review, inspect the served script and PostHog project for actual traffic. A missing key disables both senders. Roll back the PR through normal review on regressions. Browser consent is separate from the minimal server-side transaction notification. Observe event totals separately from the financial ledger.
+
+<!-- design-review
+verdict: GO
+doc_sha256: b2d09d26c4b9aef78ae6a3146616f0f4d495e7265de28a98c893da5f741286b9
+author_run: codex-npm-recovery-6cca0550
+stamped_at: 2026-12-15T02:11:00Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-14-posthog-funnel/comprehension.md
+report_sha256 comprehension: 1ceff425af2eb238823b2de84612815914dd72a470cd3c5fb76c0000d8b2ef3d
+review adversarial: docs/designs/reviews/2026-12-14-posthog-funnel/adversarial.md
+report_sha256 adversarial: 55a11553cf328280f863b351f999da6e1ff123391dabcb461eb5ea04498ffa11
+review readiness: docs/designs/reviews/2026-12-14-posthog-funnel/readiness.md
+report_sha256 readiness: 71b8efe06f68911023f81e49eb60862394c37fdad5a2840ccd9edb87549e1b7e
+-->
