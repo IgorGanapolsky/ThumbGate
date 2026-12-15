@@ -29,7 +29,7 @@ body:
       label: In scope
       description: List the exact files, modules, and behaviors the agent is allowed to change.
       placeholder: |
-        - WORKFLOW.md
+        - docs/WORKFLOW.md
         - .github/ISSUE_TEMPLATE/ready-for-agent.yml
         - scripts/validate-workflow-contract.js
         - tests/workflow-contract.test.js
@@ -61,7 +61,7 @@ body:
       label: Acceptance criteria
       description: One line per required outcome.
       placeholder: |
-        - Repo-owned workflow contract exists at WORKFLOW.md
+        - Repo-owned workflow contract exists at docs/WORKFLOW.md
         - CI fails if the workflow contract or proof template drifts
         - Verification evidence is updated with exact commands and results
     validations:
@@ -87,7 +87,7 @@ body:
       label: Context links
       description: Link specs, PRs, screenshots, or docs the agent should use.
       placeholder: |
-        - WORKFLOW.md contract proposal
+        - docs/WORKFLOW.md contract proposal
         - docs/VERIFICATION_EVIDENCE.md
         - https://github.com/openai/symphony/blob/main/SPEC.md
 

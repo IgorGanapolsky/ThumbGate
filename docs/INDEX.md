@@ -7,7 +7,7 @@ Start with the root [README](../README.md): install, what a 👍 and a 👎 do, 
 | Doc | When to open it |
 |-----|-----------------|
 | [../README.md](../README.md) | Install, the 👍/👎 table, enforcement defaults, `thumbgate unblock` |
-| [../GUIDE.md](../GUIDE.md) | Phased setup with a verify step at each stage |
+| [GUIDE.md](GUIDE.md) | Phased setup with a verify step at each stage |
 | [../README.md#unblock-a-gate](../README.md#unblock-a-gate) | A gate or hold stopped your agent: see what refused it and clear it |
 | [host-compatibility.md](host-compatibility.md) | Which agents get a real block and which are advisory only |
 | [MCP_AUTONOMOUS_SETUP.md](MCP_AUTONOMOUS_SETUP.md) | MCP stdio and autonomous setup |
@@ -54,7 +54,7 @@ What blocks by default (1.59.0 and later): catastrophic commands (`rm -rf` on ho
 | [diagrams/thumbgate_architecture.png](diagrams/thumbgate_architecture.png) | Stack diagram |
 | [explanation/self-harness-governance.md](explanation/self-harness-governance.md) | Self-harness governance |
 | [adr/](adr/) | Architecture decision records |
-| [../WORKFLOW.md](../WORKFLOW.md) | Agent workflow contract |
+| [WORKFLOW.md](WORKFLOW.md) | Agent workflow contract |
 
 ## Contributing and releases
 
