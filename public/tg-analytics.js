@@ -1,6 +1,92 @@
-// Shared event helper for thumbgate.ai. Fires to GA4 and Plausible when present.
+// Shared event helper for thumbgate.ai. PostHog requires a scoped public grant.
 (function () {
-  function tgTrack(name, params) {
+  var events = ['$pageview', 'install_click', 'install_copy', 'cta_click', 'click_pro_cta', 'checkout_direct_post',
+    'view_pricing', 'pricing_view', 'matrix_view', 'ai_agent_click'];
+  var dimensions = {
+    cta_id: ['hero_install_copy_primary', 'hero_install_copy', 'nav_install_free', 'pricing_team_seats_checkout',
+      'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'nav_pro_checkout'],
+    plan_id: ['pro', 'team'], route: ['plugin', 'script'], billing_cycle: ['monthly', 'annual']
+  };
+  function consented() {
+    try {
+      return navigator.globalPrivacyControl !== true && navigator.doNotTrack !== '1' && window.doNotTrack !== '1'
+        && window.localStorage.getItem('thumbgate_analytics_consent') === 'granted'
+        && window.localStorage.getItem('thumbgate_posthog_consent') === 'granted';
+    } catch (_) { return false; }
+  }
+  function safeProps(input) {
+    var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
+    var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/host-matrix'].includes(page) ? page : 'other' };
+    Object.keys(dimensions).forEach(function (field) {
+      if (input && dimensions[field].includes(input[field])) props[field] = input[field];
+    });
+    return props;
+  }
+  function capture(name, props) {
+    try {
+      if (window.posthog && consented() && events.includes(name)) window.posthog.capture(name, safeProps(props));
+    } catch (_) {}
+  }
+  window.tgPostHogCapture = capture;
+  window.tgPostHog = function (key, init) {
+    if (!/^phc_[a-zA-Z0-9_-]+$/.test(key) || window.tgPostHogConsent) return;
+    var started = false;
+    // The SDK adds URLs, referrers and other properties after capture. Rebuild the
+    // wire event here so even SDK-added metadata cannot contain form or URL data.
+    function beforeSend(data) {
+      if (!consented() || !events.includes(data.event)) return null;
+      var props = safeProps(data.properties);
+      props.token = key;
+      props.$process_person_profile = false;
+      props.$geoip_disable = true;
+      var id = data.properties && data.properties.distinct_id;
+      if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return null;
+      props.distinct_id = id;
+      // The SDK retries failed beacons after withdrawal. Own the single attempt
+      // and return null so the SDK neither duplicates nor queues this payload.
+      try {
+        var payload = JSON.stringify({ api_key: key, event: data.event, properties: props });
+        navigator.sendBeacon('/ingest/capture/', new Blob([payload], { type: 'application/json' }));
+      } catch (_) {}
+      return null;
+    }
+    function sync() {
+      try {
+        if (!consented()) {
+          if (started && Array.isArray(window.posthog)) window.posthog.length = 0;
+          return;
+        }
+        if (started || window.posthog) return;
+        started = true;
+        // Minimal PostHog snippet queue. array.js consumes _i and replays capture calls.
+        var q = window.posthog = [];
+        q._i = [];
+        q.people = [];
+        q.__SV = 1;
+        q.init = function (token, options) { q._i.push([token, options, 'posthog']); };
+        q.capture = function (name, props) { q.push(['capture', name, props]); };
+        init(q, key, {
+          capture_pageview: false, capture_pageleave: false, autocapture: false, capture_exceptions: false,
+          disable_session_recording: true, disable_surveys: true, advanced_disable_feature_flags: true,
+          advanced_disable_flags: true, disable_external_dependency_loading: true, disable_web_experiments: true,
+          persistence: 'memory', request_batching: false, api_transport: 'sendBeacon', before_send: beforeSend
+        });
+        capture('$pageview');
+        var script = document.createElement('script');
+        script.async = true;
+        script.referrerPolicy = 'no-referrer';
+        script.src = '/ingest/static/array.js';
+        document.head.appendChild(script);
+      } catch (_) {}
+    }
+    window.tgPostHogConsent = sync;
+    window.addEventListener('storage', sync);
+    sync();
+  };
+
+  function tgTrack(name, params, posthogOnly) {
+    capture(name, params);
+    if (posthogOnly === true) return;
     var p = params || {};
     try {
       if (typeof window.gtag === 'function') window.gtag('event', name, p);

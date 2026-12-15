@@ -180,3 +180,18 @@ test('REQ-11: no browser time-zone or region rule decides consent; the owner con
     assert.deepEqual(r.queue()[0], ['consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' }]);
   }
 });
+
+test('only a named public grant enables PostHog, including after a GA-only or legacy choice', () => {
+  const scoped = tagSource(PAGE.replace('</body>', '<script data-tg-posthog></script></body>'));
+  assert.equal(scoped.match(/PostHog measures/g).length, 2);
+  const checkout = clarity.injectAnalyticsTags(PAGE.replace('<head>', '<head><meta data-thumbgate-ga>'), { pathname: '/checkout/pro' });
+  const ga = run({ source: checkout.match(/<script data-thumbgate-consent>([\s\S]*?)<\/script>/)[1] });
+  ga.press('granted');
+  assert.equal(ga.store.has('thumbgate_posthog_consent'), false);
+  const r = run({ source: scoped, stored: ga.store.get('thumbgate_analytics_consent') });
+  const updates = [];
+  r.window.tgPostHogConsent = () => updates.push(r.store.get('thumbgate_posthog_consent'));
+  r.press('granted');
+  r.window.thumbgateConsent.decline();
+  assert.deepEqual(updates, ['granted', 'denied']);
+});

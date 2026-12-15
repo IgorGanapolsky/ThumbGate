@@ -467,21 +467,21 @@ test('PostHog ingest proxy forwards allowed analytics requests to PostHog', asyn
     return {
       on() { return this; },
       write(chunk) {
-        captured.writes.push(String(chunk));
+        captured.writes.push(Buffer.from(chunk));
       },
       end() {
         const proxyRes = Readable.from(['{"ok":true}']);
         proxyRes.statusCode = 202;
-        proxyRes.headers = { 'content-type': 'application/json' };
+        proxyRes.headers = { 'content-type': 'application/json', 'set-cookie': 'private', location: 'https://example.com' };
         callback(proxyRes);
       },
     };
   };
 
   try {
-    const res = await fetch(apiUrl('/ingest/capture?ip=1'), {
+    const res = await fetch(apiUrl('/ingest/capture?ip=1&email=private'), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-posthog-test': 'yes' },
+      headers: { 'content-type': 'application/json', 'x-posthog-test': 'yes', cookie: 'private', authorization: 'private', referer: 'private' },
       body: JSON.stringify({ event: '$pageview' }),
     });
     assert.equal(res.status, 202);
@@ -491,8 +491,20 @@ test('PostHog ingest proxy forwards allowed analytics requests to PostHog', asyn
     assert.equal(captured.options.path, '/capture?ip=1');
     assert.equal(captured.options.method, 'POST');
     assert.equal(captured.options.headers.host, 'us.i.posthog.com');
-    assert.equal(captured.options.headers['x-posthog-test'], 'yes');
+    assert.deepEqual(captured.options.headers, { host: 'us.i.posthog.com', 'content-type': 'application/json' });
+    assert.equal(res.headers.get('set-cookie'), null);
+    assert.equal(res.headers.get('location'), null);
     assert.equal(captured.writes.join(''), '{"event":"$pageview"}');
+    for (const asset of ['/static/array.js', '/array/phc_fixture/config.js']) {
+      await (await fetch(apiUrl('/ingest' + asset))).text();
+      assert.equal(captured.options.hostname, 'us-assets.i.posthog.com');
+      assert.equal(captured.options.path, asset);
+    }
+    const bytes = require('node:zlib').gzipSync('{"event":"install_click"}');
+    captured.writes.length = 0;
+    await (await fetch(apiUrl('/ingest/i/v0/e/?compression=gzip-js&ip=secret'), { method: 'POST', body: bytes })).text();
+    assert.equal(captured.options.path, '/i/v0/e/?compression=gzip-js');
+    assert.deepEqual(Buffer.concat(captured.writes), bytes);
   } finally {
     https.request = originalRequest;
   }
@@ -510,10 +522,36 @@ test('PostHog ingest proxy rejects non-allowlisted upstream paths', async () => 
     const res = await fetch(apiUrl('/ingest/captureevil'));
     assert.equal(res.status, 403);
     assert.equal(await res.text(), 'Forbidden');
+    assert.equal((await fetch(apiUrl('/ingest/static/other.js'))).status, 403);
+    assert.equal((await fetch(apiUrl('/ingest/flags'), { method: 'PUT' })).status, 403);
+    assert.equal((await fetch(apiUrl('/ingest/e/'), { method: 'POST', headers: { dnt: '1' } })).status, 204);
+    assert.equal((await fetch(apiUrl('/ingest/e/'), { method: 'POST', body: Buffer.alloc(1024 * 1024 + 1) })).status, 413);
     assert.equal(called, false);
   } finally {
     https.request = originalRequest;
   }
+});
+
+test('PostHog slow uploads and upstream timeouts leave webhook capacity available', { timeout: 12000 }, async (t) => {
+  const http = require('node:http');
+  const pending = [];
+  t.after(() => pending.forEach((req) => req.destroy()));
+  let destroyed = false;
+  t.mock.method(https, 'request', () => ({ on() {}, end() {}, destroy() { destroyed = true; } }));
+  const stalled = fetch(apiUrl('/ingest/static/array.js'));
+  const uploads = Array.from({ length: 31 }, () => new Promise((resolve, reject) => {
+    const req = http.request(apiUrl('/ingest/e/'), { method: 'POST' }, (res) => { res.resume(); resolve(res.statusCode); });
+    req.on('error', reject);
+    pending.push(req);
+    req.write('partial');
+  }));
+  await Promise.all(pending.map((r) => new Promise((resolve) => r.on('socket', (socket) => socket.once('connect', resolve)))));
+  const webhook = await fetch(apiUrl('/v1/billing/webhook'), { method: 'POST', body: '{}' });
+  assert.notEqual(webhook.status, 429);
+  assert.equal((await fetch(apiUrl('/ingest/static/array.js'))).status, 429);
+  assert.equal((await stalled).status, 504);
+  assert.equal(destroyed, true);
+  assert.deepEqual(await Promise.all(uploads), Array(31).fill(408));
 });
 
 test('newsletter endpoint stores the optional launch-list pain answer from the homepage', async () => {

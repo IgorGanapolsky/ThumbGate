@@ -433,6 +433,7 @@
       form.addEventListener('submit', function () {
         const n = seatsOf();
         if (!n || privacySignalOptOut()) return;
+        if (window.tgTrack) window.tgTrack('click_pro_cta', { plan_id: 'team', cta_id: 'pricing_team_seats_checkout' }, true);
         const props = offerProps('pricing_team_seats_checkout', 'team_note', 'team', String(n * 24), 'team_rollout');
         window.plausible('checkout_start', { props: props });
         sendFirstPartyTelemetry('checkout_start', props);
@@ -469,6 +470,11 @@
     sendFirstPartyTelemetry('pricing_page_view', { landingPath: '/pricing', experimentId: 'value_packaging_v1' });
   </script>
 <script src="/tg-analytics.js"></script>
+<script data-tg-posthog>
+if (window.tgPostHog) window.tgPostHog('__POSTHOG_API_KEY__', function (posthog, key, config) {
+  posthog.init(key, { api_host: '/ingest', ui_host: 'https://us.posthog.com', person_profiles: 'identified_only', ...config });
+});
+</script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (typeof tgTrack === 'function') {
