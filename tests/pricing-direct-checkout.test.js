@@ -1,0 +1,129 @@
+'use strict';
+
+// Issue #6329 items 4-6: Pro card above the Free card, one click from Get Pro to Stripe
+// (human gate unchanged), and the stated refund policy next to the Pro button.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const pricing = fs.readFileSync(path.join(root, 'public', 'pricing.html'), 'utf8');
+const scriptMatch = pricing.match(/<script id="pricing-direct-checkout">([\s\S]*?)<\/script>/);
+const script = scriptMatch ? scriptMatch[1] : '';
+
+test('pricing page shows the Pro card before the Free card', () => {
+  const pro = pricing.indexOf('id="enterprise-gate"');
+  const free = pricing.indexOf('id="free-card"');
+  assert.ok(pro !== -1 && free !== -1);
+  assert.ok(pro < free, 'Pro card must come first');
+});
+
+test('refund and cancel line sits between the Get Pro button and the yearly option', () => {
+  const button = pricing.indexOf('data-cta-id="pricing_pro_checkout"');
+  const line = pricing.indexOf('Cancel anytime. Full refund within 7 days of your first charge.');
+  const yearly = pricing.indexOf('id="pro-annual"');
+  assert.ok(button !== -1 && line > button && line < yearly);
+  // Same policy the pro-charge facts block already states.
+  assert.match(pricing, /a full refund within 7 days of your first charge/);
+});
+
+test('pricing page carries the direct-checkout script and never inlines a Stripe URL', () => {
+  assert.ok(script.includes('/v1/checkout/click-token'), 'inline script present');
+  assert.ok(!/buy\.stripe\.com|checkout\.stripe\.com/.test(pricing), 'bot-guard contract: no Stripe URL in static HTML');
+});
+
+function harness({ tokenOk = true } = {}) {
+  const calls = { fetch: [], submitted: null, assigned: null };
+  function makeEl(tag) {
+    const el = { tag, children: [], attrs: {}, appendChild(c) { this.children.push(c); } };
+    if (tag === 'form') el.submit = function () { calls.submitted = el; };
+    return el;
+  }
+  const link = {
+    attrs: { 'data-plan-id': 'pro', href: '/checkout/pro', 'data-cta-id': 'pricing_pro_checkout', 'data-cta-placement': 'offers' },
+    href: 'https://thumbgate.ai/checkout/pro',
+    getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+  };
+  let handler;
+  const doc = {
+    addEventListener(type, fn) { if (type === 'click') handler = fn; },
+    createElement: makeEl,
+    body: makeEl('body'),
+  };
+  const ctx = {
+    document: doc,
+    location: { href: 'https://thumbgate.ai/pricing', pathname: '/pricing', assign(u) { calls.assigned = u; } },
+    fetch(url, opts) {
+      calls.fetch.push({ url, opts });
+      return Promise.resolve(tokenOk
+        ? { ok: true, json: () => Promise.resolve({ token: 'tok123' }) }
+        : { ok: false, json: () => Promise.resolve({}) });
+    },
+    URL,
+    module: { exports: {} },
+  };
+  vm.runInNewContext(script.replace("typeof window !== 'undefined' ? window : globalThis", 'ctx'), { ...ctx, ctx });
+  const event = (over = {}) => ({
+    isTrusted: true, button: 0, defaultPrevented: false, prevented: false,
+    target: { closest: () => link },
+    preventDefault() { this.prevented = true; },
+    ...over,
+  });
+  return { handler, calls, link, event };
+}
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a trusted click fetches a click token and POSTs it to /go/pro-direct', async () => {
+  const { handler, calls, event } = harness();
+  const ev = event();
+  handler(ev);
+  await tick(); await tick(); await tick();
+  assert.equal(ev.prevented, true);
+  assert.equal(calls.fetch[0].url, '/v1/checkout/click-token');
+  assert.equal(JSON.parse(calls.fetch[0].opts.body).buttonId, 'pro_checkout_direct_stripe');
+  const form = calls.submitted;
+  assert.ok(form, 'form submitted');
+  assert.equal(form.method, 'POST');
+  assert.equal(form.action, '/go/pro-direct');
+  const fields = Object.fromEntries(form.children.map((i) => [i.name, i.value]));
+  assert.equal(fields.click_token, 'tok123');
+  assert.equal(fields.cta_id, 'pricing_pro_checkout');
+  assert.equal(fields.utm_medium, 'pricing_page');
+  assert.equal(fields.utm_campaign, 'pro_upgrade');
+});
+
+test('the yearly link posts to /go/pro-annual', async () => {
+  const { handler, calls, link, event } = harness();
+  link.attrs['data-plan-id'] = 'pro_annual';
+  link.attrs.href = '/checkout/pro?billing_cycle=annual';
+  link.href = 'https://thumbgate.ai/checkout/pro?billing_cycle=annual';
+  handler(event());
+  await tick(); await tick(); await tick();
+  assert.equal(calls.submitted.action, '/go/pro-annual');
+});
+
+test('untrusted, modified and non-Pro clicks are left alone', () => {
+  const { handler, calls, link, event } = harness();
+  for (const over of [{ isTrusted: false }, { metaKey: true }, { button: 1 }]) {
+    const ev = event(over);
+    handler(ev);
+    assert.equal(ev.prevented, false);
+  }
+  link.attrs['data-plan-id'] = 'team';
+  const ev = event();
+  handler(ev);
+  assert.equal(ev.prevented, false);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test('a refused token falls back to the confirm page', async () => {
+  const { handler, calls, event } = harness({ tokenOk: false });
+  handler(event());
+  await tick(); await tick(); await tick();
+  assert.equal(calls.submitted, null);
+  assert.equal(calls.assigned, 'https://thumbgate.ai/checkout/pro');
+});
