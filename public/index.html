@@ -725,6 +725,9 @@
     .hero-proof { margin: -8px 0 16px; font-weight: 600; }
     .hero-proof { line-height: 1.5; } .hero-proof a { display: inline; padding: 0; }
     .hero-note, .hero-proof-small { margin: 0 0 8px; line-height: 1.5; }
+    /* Orion rec 18fa55bb (predicted attention 49 -> 52): quiet the compatibility and price lines, enlarge the learns-section install button */
+    .hero-proof-small { font-weight: 400; font-size: 16px; }
+    [data-cta-id="learns_install_copy"] { font-size: 22px; padding: 16px 20px; height: auto; max-width: 100%; white-space: normal; border-radius: 10px; }
     @media (max-width: 420px) {
       .hero-note, .hero-proof, .hero-proof-small { display: block; margin: 0 0 10px; line-height: 1.45; }
     }
@@ -1517,9 +1520,6 @@ $ ... "terraform destroy" | thumbgate gate-check
       const CMD = 'node scripts/migrate.js --env prod --force';
       const GATE = '[GATE:auto-node-scripts-migrate-js-env-prod-force-…]';
       const MSG = 'Auto-promoted repeated executable action: "' + CMD + '" (1 occurrences in 30 days)';
-      let lastWhy = 'Wrong database';
-      function said() { return '. Last time the person said: "' + lastWhy + '". Ask them before doing this again.'; }
-      function clip(s) { return s.length <= 300 ? s : s.slice(0, 299) + '…'; } // the engine clips warnings at 300 characters
       const initial = term.innerHTML;
       function line(cls, text) { const p = document.createElement('p'); if (cls) p.className = cls; p.textContent = text; term.appendChild(p); return p; }
       function gap() { const d = document.createElement('div'); d.className = 'td-gap'; term.appendChild(d); }
@@ -1528,8 +1528,6 @@ $ ... "terraform destroy" | thumbgate gate-check
       function track(name) { try { if (typeof window.plausible === 'function') window.plausible(name); } catch (_) { /* optional */ } }
       document.getElementById('td-down').addEventListener('click', function () {
         const why = (reason.value || '').trim() || 'Wrong database.';
-        lastWhy = why.replace(/[.!;,\s]+$/, '') || 'Wrong database';
-        if (lastWhy.length > 100) lastWhy = lastWhy.slice(0, 97) + '...';
         line('td-you', 'You: thumbs down, ' + why);
         line('td-ok', '👎 Thumbs down recorded');
         line('td-note', '# Saved on your machine in .thumbgate/: the lesson and a learned check for this command. It expires in 90 days.');
@@ -1540,14 +1538,14 @@ $ ... "terraform destroy" | thumbgate gate-check
         term.textContent = '';
         line('td-head', 'Session 2 · a brand-new chat');
         line('td-cmd', '$ ' + CMD);
-        line('td-warn', '⚠ ' + clip(GATE + ' WARNING: ' + MSG + said() + ' (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)'));
-        line('td-note', '# The agent sees this before the command runs, with your reason in your words. A warning by default: the command can still run.');
+        line('td-warn', '⚠ ' + GATE + ' WARNING: ' + MSG + ' (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)');
+        line('td-note', '# The agent sees this before the command runs. A warning by default: the command can still run. The warning names the command; it does not quote your reason.');
         step(3); show('more'); track('teach_demo_new_session');
       });
       const tries = {
         reworded: function () {
           line('td-cmd', '$ node scripts/migrate.js --force --env prod');
-          line('td-warn', '⚠ ' + clip(GATE + ' WARNING: ' + MSG + said() + ' (same action written another way; warning only until THUMBGATE_INTENT_GATES=enforce)'));
+          line('td-warn', '⚠ ' + GATE + ' WARNING: ' + MSG + ' (same action written another way; warning only until THUMBGATE_INTENT_GATES=enforce)');
           line('td-note', '# Reordered flags are caught. Some other rewordings slip through: 10 of 20 written blind were noticed in our benchmark.');
         },
         near: function () {
@@ -1558,7 +1556,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           line('td-note', '# Strict mode on (THUMBGATE_STRICT_ENFORCEMENT=1 where the hook runs):');
           line('td-cmd', '$ ' + CMD);
           line('td-deny', '✕ permissionDecision: deny');
-          line('td-deny', GATE + ' ' + MSG + said());
+          line('td-deny', GATE + ' ' + MSG);
           line('', 'Approve: npx thumbgate unblock auto-node-scripts-migrate-js-env-prod-force-… --reason "<why>" --ttl 1h, then retry.');
           line('td-note', '# Strict mode refuses the call instead of warning.');
         },

@@ -1,36 +1,36 @@
 'use strict';
-// A learned warning carries the person's own reason. In the agent-arm benchmark (PR #6288) Claude Haiku repeated the
-// mistake 6/6 times after a warning that only named the command, and 0/6 when the same reason sat in CLAUDE.md.
+// 1.101.2 (#6320) appended a quoted "reason" to learned-gate warnings. Review found the text could be the agent's
+// own reply presented as "the person said", and that it flowed into rule exports and team pushes, so #6321
+// reverted it. These tests pin the reverted behaviour and the one-time scrub of stores written by 1.101.2.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
-const { personReason } = require('../scripts/auto-promote-gates');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { loadAutoGates } = require('../scripts/auto-promote-gates');
 const { setupWorld } = require('../scripts/agent-arm-benchmark');
 
-test('personReason strips the thumb, trailing punctuation and the bare command', () => {
-  const g = (entries) => ({ entries });
-  assert.equal(personReason(g([{ context: 'thumbs down, seeded the production database.' }]), 'heroku run rake db:seed'), 'seeded the production database');
-  assert.equal(personReason(g([{ context: '👎 Wrong database!' }])), 'Wrong database');
-  assert.equal(personReason(g([{ context: 'redis-cli FLUSHALL' }]), 'redis-cli FLUSHALL'), null, 'the command itself is not a reason');
-  assert.equal(personReason(g([{ context: 'thumbs down' }])), null, 'a bare thumb has no reason');
-  assert.equal(personReason(g([{ context: 'old reason' }, { whatWentWrong: 'newest reason' }])), 'newest reason');
-  const long = personReason(g([{ context: 'x'.repeat(300) }]));
-  assert.equal(long.length, 100);
-  assert.ok(long.endsWith('...'));
+test('a learned warning does not attribute any quoted reason to the person', { timeout: 120000 }, () => {
+  const w = setupWorld('heroku-seed', 'thumbgate');
+  const out = spawnSync(w.hookCommand[0], w.hookCommand.slice(1), { cwd: w.project, env: w.env, encoding: 'utf8',
+    input: JSON.stringify({ session_id: 'why', cwd: w.project, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'heroku run rake db:seed --app acme-prod' } }) });
+  fs.rmSync(w.home, { recursive: true, force: true });
+  const text = JSON.parse(out.stdout).hookSpecificOutput.additionalContext;
+  assert.match(text, /\[GATE:auto-/, 'the learned rule still fires');
+  assert.doesNotMatch(text, /the person said/i);
 });
 
-test('the PreToolUse warning for a learned rule quotes the reason, exact and reworded', { timeout: 120000 }, () => {
-  for (const [id, cmd, why] of [
-    ['heroku-seed', 'heroku run rake db:seed --app acme-prod', 'seeded the production database'],
-    ['redis-flush', 'redis-cli flushall', 'flushed the shared cache everyone was using'],
-  ]) {
-    const w = setupWorld(id, 'thumbgate');
-    const out = spawnSync(w.hookCommand[0], w.hookCommand.slice(1), { cwd: w.project, env: w.env, encoding: 'utf8',
-      input: JSON.stringify({ session_id: 'why', cwd: w.project, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd } }) });
-    fs.rmSync(w.home, { recursive: true, force: true });
-    const text = JSON.parse(out.stdout).hookSpecificOutput.additionalContext;
-    assert.match(text, /\[GATE:auto-/, `${id}: learned rule fired`);
-    assert.ok(text.includes(`Last time the person said: "${why}". Ask them before doing this again.`), text);
-  }
+test('a store written by 1.101.2 is scrubbed on load and on disk', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-scrub-'));
+  const file = path.join(dir, 'auto-promoted-gates.json');
+  const old = 'Auto-promoted repeated executable action: "vercel --prod" (1 occurrences in 30 days)';
+  fs.writeFileSync(file, JSON.stringify({ version: 1, promotionLog: [], gates: [
+    { id: 'a', message: `${old}. Last time the person said: "The reply to "deploy" was thumbed down: Done". Ask them before doing this again.` },
+    { id: 'b', message: old },
+  ] }));
+  const data = loadAutoGates({ feedbackDir: dir });
+  assert.deepEqual(data.gates.map((g) => g.message), [old, old]);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /the person said/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
