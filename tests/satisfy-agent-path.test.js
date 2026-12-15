@@ -95,10 +95,19 @@ test('a human-granted condition never gets the agent satisfy line', () => {
 });
 
 test('the refusal looks where the hook evaluated: an options cwd wins over the server folder', () => {
-  withState(() => {
-    const session = fs.mkdtempSync(path.join(os.tmpdir(), 'satisfy-hookcwd-'));
-    const result = engine.evaluateGates('Bash', { command: 'gh pr create --title a --body b' }, undefined, { cwd: session });
-    const line = result.reasoning.find((r) => /Bypassable via satisfy_gate/.test(r));
-    assert.ok(line.includes(`(${session})`), line);
+  withState((server) => {
+    // A real checkout's changed files can trigger task-scope-required before the PR gate.
+    const original = process.cwd();
+    const session = fs.mkdtempSync(path.join(server, 'satisfy-hookcwd-'));
+    try {
+      process.chdir(server);
+      const result = engine.evaluateGates('Bash', { command: 'gh pr create --title a --body b' }, undefined, { cwd: session });
+      assert.equal(result.gate, 'gh-pr-create-restricted');
+      const line = result.reasoning.find((r) => /Bypassable via satisfy_gate/.test(r));
+      assert.ok(line?.includes(`(${session})`), line || 'Expected a satisfy_gate location in the refusal');
+    } finally {
+      process.chdir(original);
+      fs.rmSync(server, { recursive: true, force: true });
+    }
   });
 });
