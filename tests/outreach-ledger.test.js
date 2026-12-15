@@ -86,3 +86,10 @@ test('normalizeAddress rejects mailbox comments and junk (fail closed)', () => {
   assert.strictEqual(normalizeAddress('Ed <ed@pub.example>'), 'ed@pub.example');
   assert.strictEqual(normalizeAddress('ed+tag@Pub.Example'), 'ed@pub.example');
 });
+
+test('normalizeAddress canonicalizes Gmail dot and googlemail variants only', () => {
+  const { normalizeAddress } = require('../scripts/outreach-ledger');
+  assert.strictEqual(normalizeAddress('First.Last+x@googlemail.com'), 'firstlast@gmail.com');
+  assert.strictEqual(normalizeAddress('firstlast@gmail.com'), 'firstlast@gmail.com');
+  assert.strictEqual(normalizeAddress('first.last@corp.example'), 'first.last@corp.example');
+});

@@ -33,6 +33,8 @@ function normalizeAddress(raw) {
   const domain = addr.slice(at + 1);
   // Strict mailbox only: comments, spaces or stray punctuation fail closed instead of matching a different contact.
   if (!/^[^\s@<>()[\]",;:\\]+$/.test(local) || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(domain)) return null;
+  // Gmail ignores dots and treats googlemail.com as gmail.com; apply only to those domains.
+  if (domain === 'gmail.com' || domain === 'googlemail.com') return `${local.replace(/\./g, '')}@gmail.com`;
   return `${local}@${domain}`;
 }
 
