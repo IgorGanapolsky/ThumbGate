@@ -119,7 +119,8 @@ test('public enforcement claims match the implemented default and strict boundar
     assert.equal(runGate(command), 'deny', command);
   }
   // Ordinary flagged actions still warn by default and deny in strict mode.
-  assert.equal(runGate('npm publish'), 'allow');
+  // npm publish is irreversible: the security baseline asks the person (#6344).
+  assert.equal(runGate('npm publish'), 'ask');
   assert.equal(runGate('npm publish', { THUMBGATE_STRICT_ENFORCEMENT: '1' }), 'deny');
   assert.match(HOME_HTML, /id="coverage"/);
   assert.match(HOME_HTML, /Sending a secret out[^<]*<code>curl -d @\.env<\/code><\/th><td>Denied<\/td>/);

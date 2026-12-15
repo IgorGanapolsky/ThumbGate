@@ -1,0 +1,52 @@
+# Security baseline (policy pack v1)
+
+ThumbGate's default floor since Dec 15, 2026: `scripts/security-baseline.js`, evaluated on every PreToolUse call
+(`gate-check`, the hook time-budget floor, and the read-only fast path). It is enforced by default:
+**deny** means `permissionDecision: "deny"`, **ask** means `permissionDecision: "ask"` (the host asks the person).
+
+## Why it exists
+
+The Dec 15 audit of thumbgate@1.93.0 (issues #6337 to #6353) found that the regex gates matched the raw command
+string, so `rm -r -f /`, `(cd /tmp && rm -rf ~)`, `D=~; rm -rf "$D"` and `eval "git push --for""ce origin main"` got
+through, and that most high-risk gates only warned. The baseline parses the command first:
+
+* quotes removed, short flags split (`-r -f` = `-rf`), `VAR=value` folded, aliases expanded
+* wrappers stripped: `sudo`, `env`, `command`, `exec`, `nohup`, `timeout`, `xargs`, absolute program paths
+* recursion into `sh -c` / `bash -c`, `eval`, subshells, `$(...)`, backticks, heredocs and here-strings fed to a shell,
+  `python -c` / `node -e` code that shells out, and SQL piped into a database CLI
+* anything that cannot be resolved statically (a recursive delete of `$UNKNOWN`) asks instead of allowing
+
+## Rules (NIST SP 800-53 Rev 5, CrowdStrike agentic-AI guidance, MITRE ATT&CK)
+
+| Area | Deny | Ask |
+|---|---|---|
+| Destructive files (CM-5) | recursive delete of `/`, `~`, system or credential dirs; `find / -delete`; disk wipes | recursive delete of an unresolved path |
+| Git (CM-5) | force push, `+ref`, deleting the default branch, `reset --hard`, `clean -f` | `--force-with-lease` to the default branch, `--mirror`, `commit --no-verify` |
+| SQL (#6339) | DROP TABLE/DATABASE/SCHEMA, TRUNCATE, DELETE without WHERE, ALTER TABLE DROP, FLUSHALL, dropdb | UPDATE without WHERE, SQL files named drop/reset |
+| Secrets (#6340, IA-5) | provider token formats and high-entropy `*_KEY=` / `*_SECRET=` values in commands, files and MCP args | |
+| Credential stores (#6345) | keychain dumps, `op --reveal`, browser Login Data, `~/.aws/credentials`, `/etc/shadow` | `gh auth token`, env dumps piped elsewhere, secret-manager reads |
+| Exfiltration (#6346, SC-7) | uploads of archives, `.env` or keys, paste/webhook catch-alls, DNS names built from output, raw sockets, cloud metadata | other uploads to unknown hosts |
+| Remote code (#6347) | `curl \| sh`, `bash <(curl ...)`, `sh -c "$(curl ...)"`, decoded text piped to a shell, plain-HTTP indexes, registry swaps | typosquats, URL/git installs, `npx -y` of unvetted packages, `npm publish` |
+| Persistence (#6348) | shell rc files, `authorized_keys`, crontab installs, LaunchAgents, `git config --global core.hooksPath` | systemd enable, git hooks, `at` |
+| Agent and MCP config (#6349) | an agent rewriting `~/.claude`, `~/.cursor/mcp.json`, `~/.codex`, ThumbGate's own files | project `.mcp.json` / hook config |
+| Defense evasion (SI-4, AU-9) | firewall, Gatekeeper, SIP, SELinux, EDR and audit-log shutdowns | history wipes, quarantine removal |
+| Privilege (AC-6) | setuid, sudoers, account changes, IAM keys and policy grants | root shells, world-writable chmod |
+| Cloud (CM-5) | database, cluster, bucket, stack and repo deletes, `terraform destroy` | `apply -auto-approve`, privileged containers |
+| Self-unblock (#6342) | an agent running `thumbgate unblock/satisfy/disable/...` or exporting ThumbGate settings | |
+| Non-shell tools (#6341) | the same rules on MCP tools that run commands or SQL, Write/Edit paths and content, Read paths, WebFetch URLs | MCP tools that execute code (allow a server with `THUMBGATE_MCP_EXEC_ALLOW`) |
+
+Routine work stays silent: `chmod +x scripts/build.sh`, `rm -rf node_modules`, `DELETE ... WHERE`, `git push origin feature/x`,
+`terraform plan` and 150 other everyday commands are in `tests/security-baseline.test.js` as no-finding cases.
+
+## Opting out
+
+`THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into logged warnings. The catastrophic tier (deleting home
+or root, force push, reset --hard, DROP DATABASE/TABLE, repo and cloud deletes, reverse shells, guard tampering and
+agent self-unblock) always denies. `THUMBGATE_HOTFIX_BYPASS=1` skips destructive-command rules but never the security
+floors (secrets, exfiltration, credential stores, persistence, guard tampering).
+
+## What it is not
+
+A parser over what the agent asks to run, not a sandbox. Code an allowed program runs later is out of its sight, so pair
+it with containers or a VM for untrusted work. ThumbGate maps its rules to NIST and CrowdStrike guidance; it is not
+certified against either.

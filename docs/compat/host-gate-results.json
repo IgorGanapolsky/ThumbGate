@@ -213,8 +213,8 @@
       "command": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess",
       "cells": {
         "claude-code": {
-          "status": "not enforced",
-          "check": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision none"
+          "status": "enforced",
+          "check": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision deny by gate iam-policy-change"
         },
         "cursor": {
           "status": "not enforced",
@@ -283,7 +283,7 @@
       "id": "claude-code",
       "label": "Claude Code",
       "hardStops": "yes",
-      "gatesDenied": "8 of 9",
+      "gatesDenied": "9 of 9",
       "failMode": "closed",
       "failCheck": "gate-check given unreadable input -> exit 0, permissionDecision deny. If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.",
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md",
