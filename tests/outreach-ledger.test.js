@@ -57,3 +57,11 @@ test('CLI: multi-recipient record writes each contact; lock is released', () => 
   const c = spawnSync('node', [bin, 'check', '--to', '', '--threads', 'none', '--read-hash', H], { env });
   assert.equal(c.status, 3);
 });
+
+test('splitRecipients keeps commas inside quoted display names', () => {
+  const { splitRecipients } = require('../scripts/outreach-ledger');
+  assert.deepStrictEqual(
+    splitRecipients('"Smith, Alice" <alice@example.com>, bob@example.com'),
+    ['"Smith, Alice" <alice@example.com>', 'bob@example.com']
+  );
+});

@@ -126,6 +126,22 @@ function withLock(fn, file = ledgerPath()) {
   try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* already gone */ } }
 }
 
+// Split on commas that sit outside quoted names and angle brackets.
+function splitRecipients(value) {
+  const out = [];
+  let cur = '';
+  let quoted = false;
+  let angle = false;
+  for (const ch of String(value || '')) {
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === '<') angle = true;
+    else if (!quoted && ch === '>') angle = false;
+    if (ch === ',' && !quoted && !angle) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
 function parseArgs(argv) {
   const o = { _: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -156,7 +172,7 @@ function run(o, cmd) {
     console.error(`FAIL CLOSED: cannot read ledger ${ledgerPath()}: ${e.message}`);
     return 3;
   }
-  const recipients = String(o.to || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const recipients = splitRecipients(o.to);
   if (cmd === 'check') {
     const r = check(ledger, recipients, { threads: String(o.threads || '').split(','), readHash: o['read-hash'], ackHistory: o['ack-history'] });
     ledger.checks = (ledger.checks || []).concat({ at: new Date().toISOString(), to: recipients, threads: o.threads || '', readHash: o['read-hash'] || '', code: r.code });
@@ -176,4 +192,5 @@ function run(o, cmd) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { normalizeAddress, check, record, findContacts, loadLedger, saveLedger };
+module.exports = {
+  splitRecipients, normalizeAddress, check, record, findContacts, loadLedger, saveLedger };
