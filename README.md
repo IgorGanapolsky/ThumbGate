@@ -75,6 +75,10 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 
 [**▶ Teach it a rule in your browser**](https://thumbgate.ai/?utm_source=github&utm_medium=readme&utm_campaign=teach_demo#demo) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs)
 
+## Building a chatbot or personal assistant?
+
+The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check in front of your bot's tools. `createChatbotGuard().guardTools({...})` wraps your tool functions: a blocked call never runs and the model is told why, secrets in tool results are redacted, and `guard.feedback('down', {...})` turns your user's thumbs-down into a rule. Mobile and browser apps call it over a small HTTP server (`createGuardServer`). It is a Node library with TypeScript types; there is no separate mobile package, and rules stay on the machine that runs it.
+
 ## How it learns (and improves)
 
 ```mermaid
