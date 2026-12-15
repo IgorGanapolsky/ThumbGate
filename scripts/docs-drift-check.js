@@ -25,7 +25,7 @@ const SITE = process.env.THUMBGATE_DRIFT_SITE || 'https://thumbgate.ai';
 // Files people and answer engines read. Historical records (CHANGELOG, dated evidence and audit
 // docs, docs/archive) are left alone on purpose: they describe what was true then.
 const SURFACE_GLOBS = [
-  'README.md', 'GUIDE.md', 'SKILL.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'SECURITY.md',
+  'README.md', 'docs/GUIDE.md', 'SKILL.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'SECURITY.md',
   '.well-known', 'public', 'skills', 'plugins', 'adapters', 'docs/guides', 'docs/INDEX.md', 'docs/README.md',
 ];
 const SURFACE_EXT = new Set(['.md', '.html', '.txt', '.json', '.yaml', '.yml', '.js', '.ts', '.kt']);

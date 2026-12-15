@@ -143,7 +143,7 @@ You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.
 - **Lift a gate for an hour:** `thumbgate unblock <gate-id> --reason "why"`. Catastrophic, secret and self-protect gates cannot be lifted; change the command instead.
 - **See what fired:** `thumbgate dashboard --open` (empty on day one is normal).
 
-Details: [👍 and 👎](docs/README-DETAILS.md#what-a--and-a--do), [holds](docs/README-DETAILS.md#holds-and-how-to-release-or-remove-a-gate), [unblock](docs/README-DETAILS.md#unblock-a-gate), [setup guide](GUIDE.md).
+Details: [👍 and 👎](docs/README-DETAILS.md#what-a--and-a--do), [holds](docs/README-DETAILS.md#holds-and-how-to-release-or-remove-a-gate), [unblock](docs/README-DETAILS.md#unblock-a-gate), [setup guide](docs/GUIDE.md).
 
 ## Free and Pro
 
@@ -153,7 +153,7 @@ Free keeps the default checks and up to 3 active learned rules, on your machine.
 
 - [Full README](docs/README-DETAILS.md): how enforcement works, gate coverage by host, integrations, product facts, pricing detail and project background.
 - [Docs index](docs/INDEX.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
-- Agent runs: [WORKFLOW.md](WORKFLOW.md) and the [ready-for-agent](https://github.com/IgorGanapolsky/ThumbGate/issues/new?template=ready-for-agent.yml) template.
+- Agent runs: [WORKFLOW.md](docs/WORKFLOW.md) and the [ready-for-agent](https://github.com/IgorGanapolsky/ThumbGate/issues/new?template=ready-for-agent.yml) template.
 - Questions and bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License
