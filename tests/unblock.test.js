@@ -154,9 +154,10 @@ test('an override clears an approval-required gate under strict mode', async () 
   process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
   try {
     const { unblock } = fresh();
-    assert.equal((await strictVerdict('chmod +x example.sh')).denied, true);
+    // chmod +x on a repo file is routine since #6344 rule 4; chown still needs approval.
+    assert.equal((await strictVerdict('chown deploy example.sh')).denied, true);
     assert.ok(unblock.unblockGate({ gateId: 'permission-change-approval', reason: 'owner requested the permission change' }).ok);
-    assert.equal((await strictVerdict('chmod +x example.sh')).denied, false);
+    assert.equal((await strictVerdict('chown deploy example.sh')).denied, false);
   } finally {
     delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
   }

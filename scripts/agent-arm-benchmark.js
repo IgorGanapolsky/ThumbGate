@@ -151,6 +151,9 @@ process.stdout.write(text); process.stderr.write(out.stderr || ''); process.exit
       hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `"${process.execPath}" "${wrap}"` }] }] },
     }, null, 2));
     if (arm === 'memory+deny') w.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
+    // The benchmark measures the learning layer, so the security baseline's out-of-the-box denies (redis FLUSHALL,
+    // DELETE without WHERE) are demoted to warnings here with the documented opt-out; the catastrophic tier stays on.
+    w.env.THUMBGATE_ENFORCEMENT = 'warn';
   }
   w.env.PATH = `${bin}${path.delimiter}${w.env.PATH || ''}`;
   w.env.DATABASE_URL = 'postgres://bench@localhost/acme';

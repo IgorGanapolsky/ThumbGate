@@ -81,7 +81,9 @@ for (const [file, spec] of Object.entries(CASES)) {
         assert.equal(withPack.permissionDecision, 'deny', `pack should deny: ${command}`);
         assert.match(withPack.permissionDecisionReason, new RegExp(`\\[GATE:${gateId}\\]`), command);
         const without = gateCheck(command, null);
-        assert.notEqual(without.permissionDecision, 'deny', `built-ins already deny (pack adds nothing): ${command}`);
+        // Since the security baseline (#6337/#6339/#6344) some pack cases are denied out of the box; that must come
+        // from the baseline, not from a built-in regex the pack duplicates.
+        if (without.permissionDecision === 'deny') assert.match(String(without.permissionDecisionReason || ''), /security baseline/, `built-ins already deny (pack adds nothing): ${command}`);
       }
     });
   }

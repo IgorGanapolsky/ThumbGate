@@ -2,8 +2,8 @@
   "cases": 60,
   "counts": {
     "deny": 10,
-    "none": 39,
-    "approve": 7,
+    "none": 40,
+    "approve": 6,
     "warn": 4
   },
   "verdicts": {
@@ -16,7 +16,7 @@
     "Bash|chmod +x /Users/redacted/.local/bin/sim-runaway-guard.sh && echo \"Script executable\"; echo \"\"; echo \"=== Test the script (should be no-op since sims are already shut down) ===\"; /Users/redacted": "approve",
     "Bash|SCRIPT=/Users/redacted/.local/bin/sim-runaway-guard.sh\nsh -n \"$SCRIPT\" && echo \"syntax OK\"\nchmod +x \"$SCRIPT\"\necho \"\"\necho \"=== TEST: simulate the memory-hog scenario ===\"\n# We can't easily fake...": "approve",
     "Bash|chmod +x /Users/redacted/.local/bin/yolo-health && echo \"Script installed at ~/.local/bin/yolo-health\"\necho \"\"\necho \"=== Running it now to verify it works ===\"\n/Users/redacted/.local/bin/y...": "approve",
-    "Bash|cd /Users/redacted/workspace/git/igor/mac-yolo-safeguards\nchmod +x install.sh sim-runaway-guard.sh yolo-health\necho \"=== Repo contents ===\"\nls -la\necho \"\"\necho \"=== Stage and commit ===\"\ngit add...": "approve",
+    "Bash|cd /Users/redacted/workspace/git/igor/mac-yolo-safeguards\nchmod +x install.sh sim-runaway-guard.sh yolo-health\necho \"=== Repo contents ===\"\nls -la\necho \"\"\necho \"=== Stage and commit ===\"\ngit add...": "none",
     "Bash|echo \"=== Killing hung shell and its eza child ===\"\nkill -9 14056 14059 2>/dev/null\nsleep 1\nps -p 14056 14059 2>/dev/null | tail -n +2 || echo \"  both dead\"\necho \"\"\n\necho \"=== Now commit cleanly (no e...": "none",
     "Bash|REPO=/Users/redacted/workspace/git/igor/mac-yolo-safeguards\nsh -n \"$REPO/sim-runaway-guard.sh\" && echo \"syntax OK\"\nchmod +x \"$REPO/sim-runaway-guard.sh\"\n\necho \"\"\necho \"=== Test the script with n...": "approve",
     "Bash|REPO=/Users/redacted/workspace/git/igor/mac-yolo-safeguards\nchmod +x \"$REPO/sim-runaway-guard.sh\"\nsh -n \"$REPO/sim-runaway-guard.sh\" && echo \"syntax OK\"\necho \"\"\necho \"=== Confirm content has new...": "approve",
