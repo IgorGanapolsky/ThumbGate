@@ -4784,6 +4784,7 @@ async function reportPosthogPayment(session, customerEmail, source, live) {
       amount: session.amount_total, // Stripe minor units
       currency: session.currency,
       source: ['website', 'pricing', 'homepage', 'install', 'cli', 'github', 'google', 'chatgpt', 'direct'].includes(source) ? source : 'other',
+      is_test: false,
       $process_person_profile: false, $geoip_disable: true,
     };
     await fetch('https://us.i.posthog.com/capture/', {

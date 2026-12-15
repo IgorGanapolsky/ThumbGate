@@ -16,6 +16,7 @@ const savedEnv = {
   _TEST_ORDER_EMAIL_LEDGER_PATH: process.env._TEST_ORDER_EMAIL_LEDGER_PATH,
   _TEST_TRIAL_EMAIL_LEDGER_PATH: process.env._TEST_TRIAL_EMAIL_LEDGER_PATH,
   POSTHOG_API_KEY: process.env.POSTHOG_API_KEY,
+  THUMBGATE_POSTHOG_ENABLED: process.env.THUMBGATE_POSTHOG_ENABLED,
   THUMBGATE_OWNER_EMAILS: process.env.THUMBGATE_OWNER_EMAILS,
   THUMBGATE_PLAUSIBLE_DISABLE: process.env.THUMBGATE_PLAUSIBLE_DISABLE,
   RESEND_API_KEY: process.env.RESEND_API_KEY,
@@ -212,7 +213,7 @@ test('legacy Stripe webhook returns 200 for verified tracked events', async (t) 
 
 test('signed paid Checkout reports once, without exposing the receipt or delaying fulfillment', { timeout: 10000 }, async (t) => {
   const posts = [];
-  const key = ['phc', 'fixture'].join('_');
+  const key = ['phc', 'fixture_ingestion_token_not_real'].join('_');
   const secret = 'whsec_fixture';
   t.mock.method(global, 'fetch', (url, init) => {
     if (url === 'https://us.i.posthog.com/capture/') {
@@ -224,7 +225,7 @@ test('signed paid Checkout reports once, without exposing the receipt or delayin
     return Promise.resolve(new Response('{}'));
   });
   const handle = await startServerWithBillingOverrides({}, {
-    POSTHOG_API_KEY: key, STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: secret,
+    POSTHOG_API_KEY: key, THUMBGATE_POSTHOG_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: secret,
     THUMBGATE_PLAUSIBLE_DISABLE: '1', RESEND_API_KEY: '', THUMBGATE_OWNER_EMAILS: 'owner@widget.invalid',
   });
   t.after(async () => {
@@ -257,12 +258,19 @@ test('signed paid Checkout reports once, without exposing the receipt or delayin
   const baseline = await deliver('disabled');
   assert.equal(posts.length, 0);
   process.env.POSTHOG_API_KEY = key;
+  process.env.THUMBGATE_POSTHOG_ENABLED = '0';
+  assert.deepEqual(await deliver('flag_off'), baseline);
+  delete process.env.THUMBGATE_POSTHOG_ENABLED;
+  assert.deepEqual(await deliver('flag_unset'), baseline);
+  assert.equal(posts.length, 0);
+  process.env.THUMBGATE_POSTHOG_ENABLED = '1';
   assert.deepEqual(await deliver('confirmed'), baseline);
   await deliver('confirmed');
   assert.equal(posts.length, 1);
   const payload = JSON.parse(posts[0].body);
   assert.equal(posts[0].method, 'POST');
   assert.equal(payload.event, 'stripe_paid');
+  assert.equal(payload.properties.is_test, false);
   assert.equal(payload.api_key, key);
   assert.equal(payload.uuid, 'cd958a26-8c61-5a38-82e2-12a456bc7311');
   assert.equal(payload.properties.distinct_id, '0404ae5796bef5cb39e832ab87b8d71e7ff5f1374b26e067b1f6107b8e6db93f');

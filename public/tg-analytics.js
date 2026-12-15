@@ -29,7 +29,7 @@
   }
   window.tgPostHogCapture = capture;
   window.tgPostHog = function (key, init) {
-    if (!/^phc_[a-zA-Z0-9_-]+$/.test(key) || window.tgPostHogConsent) return;
+    if (!/^phc_[a-zA-Z0-9_-]{16,}$/.test(key) || window.tgPostHogConsent) return;
     var started = false;
     // The SDK adds URLs, referrers and other properties after capture. Rebuild the
     // wire event here so even SDK-added metadata cannot contain form or URL data.
@@ -37,6 +37,7 @@
       if (!consented() || !events.includes(data.event)) return null;
       var props = safeProps(data.properties);
       props.token = key;
+      props.is_test = false;
       props.$process_person_profile = false;
       props.$geoip_disable = true;
       var id = data.properties && data.properties.distinct_id;

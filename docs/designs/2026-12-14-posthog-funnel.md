@@ -73,3 +73,17 @@ A browser success event misses closed tabs and can be forged. The server can dis
 ## Rollout and recovery
 
 Keep this PR focused on consented public browser events and verified payment notifications, coordinated with the separate hosted CLI PR #6327. Each PR stays below the repository review-size threshold. Run compatibility checks with both changes locally before enablement. No release, billing configuration or branch-protection changes. After normal review, inspect the served script and PostHog project for actual traffic. A missing or invalid key, or THUMBGATE_POSTHOG_ENABLED not equal to 1, disables both senders and the proxy. Test all three enable states against rendered pages, payment captures and proxy upstream call counts. Test is_test:false at the final browser before_send output and the serialized Stripe wire request, with startup diagnostics remaining is_test:true. Roll back the PR through normal review on regressions. Browser consent is separate from the minimal server-side transaction notification. Observe event totals separately from the financial ledger.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 80c8ee363bf9471d7f39095a3af5bd93b4bfd5b320fbd13bf76346a70197a619
+author_run: chatgpt-thumbgate-20261215-browser
+stamped_at: 2026-12-15T12:35:47Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-14-posthog-funnel/comprehension.md
+report_sha256 comprehension: a77ebf74d2bbc34964629b20f1195a1eeabaca79189a9581b767457c368fe088
+review adversarial: docs/designs/reviews/2026-12-14-posthog-funnel/adversarial.md
+report_sha256 adversarial: 2a302d2be098b256e78eefd3961df8f90d25506de1cffc7725b9c36766d5f972
+review readiness: docs/designs/reviews/2026-12-14-posthog-funnel/readiness.md
+report_sha256 readiness: 2c5da3b736997abda5b4f05100dbe23fb0f13bd1c12625dec1066acfe7645586
+-->

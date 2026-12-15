@@ -459,7 +459,31 @@ test('private-core API module helpers report unknown and unavailable modules cle
   });
 });
 
-test('PostHog ingest proxy forwards allowed analytics requests to PostHog', async () => {
+function enablePosthogProxy(t) {
+  const saved = { POSTHOG_API_KEY: process.env.POSTHOG_API_KEY, THUMBGATE_POSTHOG_ENABLED: process.env.THUMBGATE_POSTHOG_ENABLED };
+  process.env.POSTHOG_API_KEY = 'phc_fixture_ingestion_token_not_real';
+  process.env.THUMBGATE_POSTHOG_ENABLED = '1';
+  t.after(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
+}
+
+test('PostHog disabled proxy refuses assets and events without upstream I/O', async (t) => {
+  enablePosthogProxy(t);
+  let calls = 0;
+  t.mock.method(https, 'request', () => { calls++; throw new Error('disabled proxy attempted network'); });
+  for (const enabled of [undefined, '0', 'true']) {
+    if (enabled === undefined) delete process.env.THUMBGATE_POSTHOG_ENABLED;
+    else process.env.THUMBGATE_POSTHOG_ENABLED = enabled;
+    assert.equal((await fetch(apiUrl('/ingest/static/array.js'))).status, 503);
+    assert.equal((await fetch(apiUrl('/ingest/capture/'), { method: 'POST', body: '{}' })).status, 503);
+  }
+  process.env.THUMBGATE_POSTHOG_ENABLED = '1';
+  process.env.POSTHOG_API_KEY = 'phx_invalid';
+  assert.equal((await fetch(apiUrl('/ingest/static/array.js'))).status, 503);
+  assert.equal(calls, 0);
+});
+
+test('PostHog ingest proxy forwards allowed analytics requests to PostHog', async (t) => {
+  enablePosthogProxy(t);
   const originalRequest = https.request;
   const captured = { writes: [] };
   https.request = (options, callback) => {
@@ -510,7 +534,8 @@ test('PostHog ingest proxy forwards allowed analytics requests to PostHog', asyn
   }
 });
 
-test('PostHog ingest proxy rejects non-allowlisted upstream paths', async () => {
+test('PostHog ingest proxy rejects non-allowlisted upstream paths', async (t) => {
+  enablePosthogProxy(t);
   const originalRequest = https.request;
   let called = false;
   https.request = () => {
@@ -533,6 +558,7 @@ test('PostHog ingest proxy rejects non-allowlisted upstream paths', async () => 
 });
 
 test('PostHog slow uploads and upstream timeouts leave webhook capacity available', { timeout: 12000 }, async (t) => {
+  enablePosthogProxy(t);
   const http = require('node:http');
   const pending = [];
   t.after(() => pending.forEach((req) => req.destroy()));

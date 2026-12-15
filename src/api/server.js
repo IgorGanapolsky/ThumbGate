@@ -84,6 +84,7 @@ function buildPosthogProxyRequestOptions(req, posthogPath, search) {
 // Bound both slow uploads and stalled upstreams. Never forward browser credentials
 // or turn compressed event bytes into UTF-8 text.
 function proxyPosthog(req, res, parsed) {
+  if (!resolvePosthogKey()) return res.writeHead(503).end();
   const path = getPosthogProxyPath(parsed.pathname);
   const asset = POSTHOG_ASSET.test(path);
   if (!isAllowedPosthogProxyPath(path) || !(asset ? ['GET', 'HEAD'].includes(req.method) : req.method === 'POST')) {
@@ -4705,7 +4706,8 @@ function loadPublicMarketingTemplateHtml(templatePath, runtimeConfig, pageContex
     '__AUTOMATION_REPORT_URL__': 'https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md',
     '__GTM_PLAN_URL__': 'https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/GO_TO_MARKET_REVENUE_WEDGE_2026-03.md',
     '__GITHUB_URL__': 'https://github.com/IgorGanapolsky/ThumbGate',
-    '__POSTHOG_API_KEY__': privacyOptOut ? '' : resolvePosthogKey({ POSTHOG_API_KEY: runtimeConfig.posthogApiKey }),
+    // runtimeConfig.posthogApiKey is already gated by the shared enable flag.
+    '__POSTHOG_API_KEY__': privacyOptOut ? '' : resolvePosthogKey({ POSTHOG_API_KEY: runtimeConfig.posthogApiKey, THUMBGATE_POSTHOG_ENABLED: '1' }),
     '<!-- __LANDING_SSO_BUTTONS__ -->': buildLandingSsoButtonsHtml(getConfiguredSsoProviders()),
   });
   const normalized = normalizePublicMarketingHtml(rendered, runtimeConfig, pageContext.requestHost);

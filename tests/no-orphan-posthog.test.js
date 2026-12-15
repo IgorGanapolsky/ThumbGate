@@ -21,7 +21,7 @@ test('no public page calls posthog.capture without a PostHog loader on the same 
 const vm = require('node:vm');
 const { resolveHostedBillingConfig } = require('../scripts/hosted-config');
 const { __test__: { loadPublicMarketingTemplateHtml, injectPosthog } } = require('../src/api/server');
-const key = ['phc', 'fixture'].join('_');
+const key = ['phc', 'fixture_ingestion_token_not_real'].join('_');
 const html = (page) => fs.readFileSync(path.join(publicDir, page), 'utf8');
 const stub = (page) => html(page).match(/<script data-tg-posthog>([\s\S]*?)<\/script>/)?.[1];
 
@@ -37,7 +37,7 @@ test('home, pricing, install and every helper page initialize the proxied SDK on
 
 test('server substitutes only configured project tokens, including helper pages, never private pages', () => {
   for (const value of [undefined, '', '__POSTHOG_API_KEY__', 'phx_private', "phc_</script>", key]) {
-    const env = { POSTHOG_API_KEY: value };
+    const env = { POSTHOG_API_KEY: value, THUMBGATE_POSTHOG_ENABLED: '1' };
     const config = resolveHostedBillingConfig({}, env);
     const expected = value === key ? key : '';
     for (const page of ['index.html', 'pricing.html', 'install.html']) {
@@ -58,6 +58,15 @@ test('server substitutes only configured project tokens, including helper pages,
       assert.doesNotMatch(injectPosthog(html('index.html'), '/', headers, env), /posthog\.init/);
     }
   }
+});
+
+test('project configuration requires the explicit shared enable flag', () => {
+  for (const enabled of [undefined, '', '0', 'true']) {
+    const env = { POSTHOG_API_KEY: key, THUMBGATE_POSTHOG_ENABLED: enabled };
+    assert.equal(resolveHostedBillingConfig({}, env).posthogApiKey, '');
+    assert.doesNotMatch(injectPosthog(html('index.html'), '/', {}, env), /posthog\.init/);
+  }
+  assert.equal(resolveHostedBillingConfig({}, { POSTHOG_API_KEY: key, THUMBGATE_POSTHOG_ENABLED: '1' }).posthogApiKey, key);
 });
 
 function boot({ token = key, consent = 'granted', scope = 'granted', signals = {} } = {}) {
@@ -101,11 +110,12 @@ test('late grant, one pageview, SDK enrichment filtering, withdrawal while loadi
   assert.equal(config.disable_session_recording, true);
   const sent = [];
   w.navigator.sendBeacon = (url, blob) => { sent.push({ url, blob }); return false; };
-  const event = { event: '$pageview', properties: { distinct_id: '12345678-1111-4444-8888-000000000000', email: 'private', $current_url: '/?secret', $referrer: 'private' }, $set: { name: 'private' } };
+  const event = { event: '$pageview', properties: { distinct_id: '12345678-1111-4444-8888-000000000000', email: 'private', is_test: true, $current_url: '/?secret', $referrer: 'private' }, $set: { name: 'private' } };
   assert.equal(config.before_send(event), null);
   assert.equal(sent[0].url, '/ingest/capture/');
   const payload = await sent[0].blob.text();
   assert.equal(JSON.parse(payload).event, '$pageview');
+  assert.equal(JSON.parse(payload).properties.is_test, false);
   assert.doesNotMatch(payload, /private|secret/);
   assert.equal(config.before_send({ event: 'stripe_paid', properties: {} }), null);
   storage.thumbgate_analytics_consent = 'denied';

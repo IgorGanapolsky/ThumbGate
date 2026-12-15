@@ -151,8 +151,9 @@ function buildHostedCancelUrl(appOrigin, traceId) {
 }
 
 function resolvePosthogKey(env = process.env) {
+  if (env.THUMBGATE_POSTHOG_ENABLED !== '1') return '';
   const value = String(env.POSTHOG_API_KEY || '').trim();
-  return /^phc_[a-zA-Z0-9_-]+$/.test(value) ? value : '';
+  return /^phc_[a-zA-Z0-9_-]{16,}$/.test(value) ? value : '';
 }
 
 function resolveHostedBillingConfig({ requestOrigin } = {}, env = process.env) {
