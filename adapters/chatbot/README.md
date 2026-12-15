@@ -27,7 +27,7 @@ const tools = guard.guardTools({
   run_shell: async ({ command }) => exec(command),
 });
 
-// In your tool-call loop, call tools[name](args) as usual.
+// In your tool-call loop, call the wrapped function with your args as usual.
 // A blocked call returns { blocked: true, reason, message } for the model instead of running.
 // Results are cleaned of secrets and instruction-like text before the model sees them.
 
