@@ -53,7 +53,7 @@ corpus; each deletion PR therefore strikes the file name from this plan in the s
 
 Kept, on purpose, with the reason (decision for Igor, not for this audit): `scripts/gates/cloud-egress-confirm.js` and
 `scripts/post-action-verification-window.js` are complete, unwired features that look security-relevant (wire or delete is
-a product decision); `scripts/publish-bluesky-direct.js` was edited 2026-11-12 (stays until its author says otherwise).
+a product decision; deleted on 2026-12-15, last commit with them beb9dd3faea5c4e05c98456688bf150c6c071bf8, wire option kept as Linear AGENT-3890); `scripts/publish-bluesky-direct.js` was edited 2026-11-12 (stays until its author says otherwise).
 Gate: `npm test` no new failures, `npm run prove:adapters`, plus `tests/capability-wiring-ratchet`,
 `public-repo-hygiene`, `no-internal-orchestration-leaks`, the outbound-content scan test. Lower `MAX_ORPHANS` by the number of
 removed orphans. None of the 4 is in `package.json` `files`, so bundle ceilings do not change.
