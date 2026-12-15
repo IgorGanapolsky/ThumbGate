@@ -1,4 +1,5 @@
 'use strict';
+const { cleanLearnedGate } = require('./feedback-sanitizer');
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -210,7 +211,9 @@ function readProjectGates(root, options = {}) {
     let config; try { config = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
     for (const item of Array.isArray(config) ? config : config.gates || []) {
       let gate = { ...item };
-      const generated = file !== primaryFile && (path.basename(file) === 'auto-promoted-gates.json' || isGeneratedGate(gate));
+      const learnedFile = file !== primaryFile && path.basename(file) === 'auto-promoted-gates.json';
+      if (learnedFile) gate = cleanLearnedGate(gate);
+      const generated = learnedFile || (file !== primaryFile && isGeneratedGate(gate));
       if (generated && (!gate.projectKey || gate.projectKey === 'unassigned')) {
         gate = { ...gate, ...projectForRecord(gate, attributionForFile(attribution, file)), scope: 'project' };
         if (gate.projectKey === 'unassigned') gate.active = false;
