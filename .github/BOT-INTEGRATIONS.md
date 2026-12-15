@@ -254,11 +254,6 @@ No CLI automation possible - owner must do:
    - Owner: Install from GitHub Marketplace (1 click)
    - Agent: Verify it's active (runs automatically)
 
-4. **Gitar**
-   - Owner: Install with repository-scoped GitHub access only
-   - Agent: Maintain `.gitar/review/` instructions and `.gitar/config/approve.md`
-   - Pilot stance: advisory/non-blocking until false positives and accepted findings are measured
-   - ThumbGate loop: convert repeated accepted Gitar findings into `npx thumbgate capture` lessons
 
 ### Phase 2: Conditional (Depends on Sentry Setup)
 1. **Sentry**
