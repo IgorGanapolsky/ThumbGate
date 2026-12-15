@@ -32,7 +32,9 @@ Two PRs. PR A: `CODE_OF_CONDUCT.md`, `packs/`, `.sonar-hotspot-reviews.json` (no
 ## Risks and limits
 
 - `scripts/sync-version.js` wraps both agensi paths in `fs.existsSync`, so a missed path would pass `--check` silently. Verification therefore also checks that the two files exist at the new path and that `node scripts/sync-version.js` (write mode, then `git diff --stat`) reports no change.
-- The rule-packs page links to `github.com/.../tree/main/distribution/rule-packs`. The page edit goes live at the next deploy (daily 07:17 UTC), so for up to about a day the old link, which was live before the merge, points at a moved folder. The same applies to any external listing text that deep-links the old path. Accepted: the folder is a catalogue, not a buyer path, and `CHANGELOG.md` history keeps the old strings by design.
+- `marketing/packs/TW-*/server.json` also holds `"../../../bin/cli.js"` (line 6). From `packs/TW-X/` that already resolves outside the repo; from `marketing/packs/TW-X/` it resolves to the repo root and is correct. Nothing reads these files at runtime (`serve` ignores `--pack`), so this is left unchanged on purpose.
+- No file under `distribution/` contains an absolute GitHub URL to its own path (checked with `git grep`), so the only broken deep links are the page edit in `public/learn/rule-packs.html` and any outside the repo that cannot be searched; GitHub does not redirect moved folders, so those stay broken until the owner of that listing updates them.
+- The rule-packs page links to `github.com/.../tree/main/distribution/rule-packs`. The page edit goes live at the next deploy (daily 07:17 UTC), so for up to about a day the live page links to the old folder path. The same applies to any external listing text that deep-links the old path. Accepted: the folder is a catalogue, not a buyer path, and `CHANGELOG.md` history keeps the old strings by design.
 - File count in the npm package must not grow; the package-boundary test already fails on `main` (844 files against a 843 ceiling) for an unrelated reason, so this change is checked by comparing `npm pack --dry-run --json` file counts before and after.
 - Rollback: `git revert` of the merge commit. All moves are renames, so the revert is clean; the only residual effect is the same one-day link window.
 
@@ -58,13 +60,15 @@ Edited (exact paths):
 - `tests/agensi-skill-listing.test.js` (path segments, lines 11 and 34)
 - `tests/rule-packs.test.js` (path segments, line 15, and the comment)
 - `public/learn/rule-packs.html` (links to the moved folder)
+- `.changeset/move-distribution-folder.md` (new; patch note, since `scripts/sync-version.js` is a release-area path)
+- `scripts/sync-version.js` comment on line 622 (same file, same edit)
 
 ## Detailed Implementation Plan
 
 1. Branch from `origin/main`; `git mv` each source so history follows.
 2. Update each file under Files. After each, `git grep` the old path; zero hits are expected outside `docs/designs/`, `CHANGELOG.md` and `.agents/`/`.claude/context-engine` snapshots.
 3. Run and show: `node --test tests/star-history.test.js tests/agensi-skill-listing.test.js tests/rule-packs.test.js tests/capability-wiring-ratchet.test.js tests/test-suite-parity.test.js tests/public-package-parity.test.js tests/docs-drift-check.test.js`; `node scripts/sync-version.js --check`; `node scripts/docs-drift-check.js`; the existence check and the write-mode no-diff check from Risks.
-4. Compare `npm pack --dry-run --json` file counts on `origin/main` and on the branch; they must match.
+4. Compare `npm pack --dry-run --json` file counts on `origin/main` and on the branch; they must match. None of `packs/`, `distribution/`, `marketing/` or `.github/` is in `package.json` `files`, so the count is unchanged by construction; the comparison confirms it. `tests/no-real-estate-outbound.test.js` scans `src`, `scripts`, `public`, `docs`, `sales`, `skills`, `.agents/skills` and `assets` but not `marketing/`, so moved outbound listing copy leaves that scan; accepted, since `distribution/` was never scanned under that name either, and it is listed in the report. A design doc `docs/designs/2026-12-11-standards-presets.md` proposes a new pack in `distribution/rule-packs/`; if that work lands first, it moves with the folder.
 5. Open PR A and PR B. PR B needs a GO-stamped design (`node scripts/design-review-gate.js stamp`). The ship gate squash-merges when checks are green with zero open review threads; the agent merges `needs-igor` PRs itself under the repository's rules.
 6. Afterwards check live: `public/learn/rule-packs.html` link after the next deploy, and `thumbgate.ai/health`.
 
