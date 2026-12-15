@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ThumbGate brand kit renderer. Usage:
-//   node brand-kit/render.js <template> <spec.json> <out.png>
-//   node brand-kit/render.js <template> <spec.json> <out.json> --fragment   (for in-page attach, see page-attach.js)
+//   node marketing/brand-kit/render.js <template> <spec.json> <out.png>
+//   node marketing/brand-kit/render.js <template> <spec.json> <out.json> --fragment   (for in-page attach, see page-attach.js)
 // Templates: cover | flow | meme | quote | chart
 // Charts take ONLY real numbers you pass in the spec; cite the source in spec.source.
 'use strict';
@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
 
 const C = { bg: '#080b10', panel: '#0f1520', line: '#1d2838', ink: '#eaf1f8', mute: '#8fa0b3', green: '#56e39f', cyan: '#38d7ff', red: '#ff6b6b' };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const mark = fs.readFileSync(path.join(__dirname, '..', 'public/assets/brand/thumbgate-mark.svg'), 'utf8');
+const mark = fs.readFileSync(path.join(__dirname, '..', '..', 'public/assets/brand/thumbgate-mark.svg'), 'utf8');
 const markUri = 'data:image/svg+xml;base64,' + Buffer.from(mark).toString('base64');
 
 // Returns an XHTML-safe fragment (self-contained: inline <style>, data-URI logo) so it can be
