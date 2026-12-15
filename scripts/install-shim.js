@@ -194,6 +194,12 @@ fi
 
 # No npm registry fallback: the registry is not a ThumbGate install route. Tell the person how to install instead.
 printf '%s\n' "thumbgate: could not install the release build. Run: curl -fsSL https://thumbgate.ai/install.sh | sh" >&2
+# Opt-in fail-closed (issue #6338): exit 1 is a non-blocking error to Claude Code, so the tool call would run unchecked.
+# Exit 2 blocks it. Default stays open until the false-block rate is measured: THUMBGATE_FAIL_MODE=closed turns it on.
+if [ "\${THUMBGATE_FAIL_MODE:-open}" = "closed" ] && [ "\${1:-}" = "gate-check" ]; then
+  printf '%s\n' "thumbgate: gate runtime missing, blocking this tool call (THUMBGATE_FAIL_MODE=closed). Repair: curl -fsSL https://thumbgate.ai/install.sh | sh" >&2
+  exit 2
+fi
 exit 1
 `;
 }
