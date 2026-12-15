@@ -21,6 +21,14 @@ Apply clarity.isPrivatePath and isSiteFunnelSkippedPath plus explicit receipt an
 
 The delegated site-funnel click listener routes hero copy and nav install to tgTrack for install_click while keeping legacy install_copy and cta_click first-party events. Other helper events keep their names. Pro checkout links emit click_pro_cta via track. The separate Team form emits click_pro_cta via tgTrack on valid submit. Both count intent. Only the consented initializer owns $pageview. An unpaid completion returns payment_pending before the revenue claim. A later paid async success may therefore claim the session once. Test this sequence and replay.
 
+## Verification and limits
+
+Cover hero_install_copy_primary, hero_install_copy and nav_install_free. Filter both before capture and at the SDK before_send hook. Use immediate sendBeacon without SDK batching, disable automatic SDK features and clear the pending stub queue on withdrawal. Inspect real SDK traffic with offline synthetic inputs, including withdrawal before load and no later retry. In-flight requests cannot be recalled. Limit analytics to 32 concurrent requests per process, including upload, return 429 on overload and cancel slow uploads after five seconds. Check that saturation leaves the billing route available.
+
+## Accepted trade-offs
+
+The public ingestion token allows fabricated events. Treat all PostHog counts as unauthenticated indicators. Resolve any discrepancies against Stripe reconciliation and the ledger. No analytics signal authorizes fulfillment, and no real payment or third-party data is needed for tests.
+
 ## Alternatives
 
 A browser success event misses closed tabs and can be forged. The server can distinguish a collected payment from a trial. A durable analytics outbox would increase writes and retention. The existing per-session ledger boundary plus best-effort delivery keeps analytics off the critical path. Aggregate revenue is reconciled independently.
