@@ -265,10 +265,28 @@ function loadAutoGates(options = {}) {
     return { version: 1, gates: [], promotionLog: [] };
   }
   try {
-    return JSON.parse(fs.readFileSync(autoGatesPath, 'utf-8'));
+    return scrubQuotedReasons(JSON.parse(fs.readFileSync(autoGatesPath, 'utf-8')), autoGatesPath);
   } catch {
     return { version: 1, gates: [], promotionLog: [] };
   }
+}
+
+// 1.101.2 appended `. Last time the person said: "...". Ask them before doing this again.` to learned-gate
+// messages; that text could be the agent's own reply and flows into rule exports and team pushes (reverted in
+// #6321). Strip it from stored gates once, and write the cleaned store back so every reader sees the old message.
+const QUOTED_REASON = /\. Last time the person said: "[\s\S]*?"\. Ask them before doing this again\./g;
+function scrubQuotedReasons(data, autoGatesPath) {
+  let changed = false;
+  for (const gate of (data && Array.isArray(data.gates) ? data.gates : [])) {
+    if (gate && typeof gate.message === 'string' && gate.message.includes('. Last time the person said: "')) {
+      gate.message = gate.message.replace(QUOTED_REASON, '');
+      changed = true;
+    }
+  }
+  if (changed && autoGatesPath) {
+    try { fs.writeFileSync(autoGatesPath, JSON.stringify(data, null, 2) + '\n'); } catch { /* read-only store: the cleaned copy is still returned */ }
+  }
+  return data;
 }
 
 function saveAutoGates(data, options = {}) {
@@ -343,20 +361,6 @@ function recordedCommand(entry) {
     || null;
   const text = typeof fromTool === 'string' ? fromTool.trim() : '';
   return text.length >= 4 ? text : null;
-}
-
-// The reason the person typed with their thumbs-down, newest first: never the command itself, never a bare thumb.
-function personReason(g, executable) {
-  const entries = [...((g && g.entries) || [])].reverse();
-  for (const e of entries) {
-    for (const raw of [e && e.whatWentWrong, e && e.context]) {
-      const text = String(raw || '').replace(/^\s*(?:thumbs?[\s-]*down|\u{1F44E})[\s,:;.!-]*/iu, '').replace(/\s+/g, ' ').trim().replace(/[.!;,\s]+$/, '');
-      if (text.length < 4 || (executable && text === String(executable).trim())) continue;
-      // Short enough that the reason survives the engine's 300-character warning clip for a typical command.
-      return text.length > 100 ? `${text.slice(0, 97)}...` : text;
-    }
-  }
-  return null;
 }
 
 function extractExecutableAction(entry) {
@@ -712,11 +716,7 @@ function buildGateRule(group, actionOverride) {
       : (fromExecutable ? 'repeated executable action' : 'derived surface guard');
 
   const occurrencesText = g.count === 'MANUAL' ? 'manual' : `${g.count == null ? 0 : g.count} occurrences`;
-  // The person's own words travel with the warning: a bare "repeated action" warning was ignored 6/6 by Claude
-  // in the agent-arm benchmark, while the same reason in CLAUDE.md stopped 6/6 (PR #6288).
-  const why = personReason(g, fromExecutable);
-  const suggestedMessage = `Auto-promoted ${kind}: "${context}" (${occurrencesText} in ${WINDOW_DAYS} days)`
-    + (why ? `. Last time the person said: "${why}". Ask them before doing this again.` : '');
+  const suggestedMessage = `Auto-promoted ${kind}: "${context}" (${occurrencesText} in ${WINDOW_DAYS} days)`;
 
   // TTL: auto-promoted rules expire after the configured window unless
   // refreshed by a fresh fire. Manual force-promote bypasses TTL — operator
@@ -1137,7 +1137,6 @@ if (require.main === module) {
 
 module.exports = {
   promote,
-  personReason,
   forcePromote,
   runCli,
   gatePromptFor,
