@@ -117,7 +117,7 @@ From then on the agent sees that lesson before a matching action. After three ma
 
 To see your rules and what was caught, run `thumbgate dashboard --open`. An empty dashboard on day one is normal; it means nothing has fired yet.
 
-Want a phased walkthrough with a verify step at every stage? Follow the [Progressive Setup Guide](../GUIDE.md) ([Progressive wiring](https://thumbgate.ai/guides/progressive-wiring) online; numbered configs in [`config/progressive/`](../config/progressive/)).
+Want a phased walkthrough with a verify step at every stage? Follow the [Progressive Setup Guide](GUIDE.md) ([Progressive wiring](https://thumbgate.ai/guides/progressive-wiring) online; numbered configs in [`config/progressive/`](../config/progressive/)).
 
 ---
 
@@ -542,7 +542,7 @@ Full index: **[docs/INDEX.md](../docs/INDEX.md)**
 | Need | Link |
 |------|------|
 | Free video course (41 min) | [Claude Code + ThumbGate on Udemy](https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&utm_source=github&utm_medium=readme) |
-| Agent workflow contract | [WORKFLOW.md](../WORKFLOW.md) |
+| Agent workflow contract | [WORKFLOW.md](WORKFLOW.md) |
 | Ready-for-agent intake | [.github/ISSUE_TEMPLATE/ready-for-agent.yml](../.github/ISSUE_TEMPLATE/ready-for-agent.yml) |
 | Cloud-to-Mac dispatch loop | [docs/guides/mac-dispatch-loop.md](../docs/guides/mac-dispatch-loop.md) |
 | Verification Evidence | [docs/VERIFICATION_EVIDENCE.md](../docs/VERIFICATION_EVIDENCE.md) |

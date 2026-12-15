@@ -11,7 +11,7 @@ ThumbGate has $0 revenue and needs adoption more than secrecy. Every competitor 
 | Company | What is open or free | What is paid |
 |---|---|---|
 | Semgrep | Community Edition engine, LGPL-2.1; free for up to 10 contributors | Teams from $30 per contributor per month: cross-file Pro rules, AI triage, SSO |
-| Sentry | Source under FSL-1.1-Apache-2.0; free Developer plan for one user | Team $29/mo, Business $89/mo (SAML + SCIM), Enterprise custom |
+| Sentry | Source under FSL-1.1-Apache-2.0; free Developer plan for one user | paid Team and Business tiers (SAML + SCIM on Business), Enterprise custom |
 | PostHog | MIT outside `ee/`; free tier used by 97% of companies | Usage above free limits and advanced features |
 | Supabase | Apache-2.0; free plan | Pro from $25/mo; Team from $599/mo for SSO, SOC 2, ISO 27001 |
 | Snyk Agent Scan (ex-Invariant mcp-scan) | Apache-2.0 scanner | Snyk platform: Team from $25/mo, enterprise credits |

@@ -11,12 +11,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '..');
-const guidePath = path.join(repoRoot, 'GUIDE.md');
+const guidePath = path.join(repoRoot, 'docs', 'GUIDE.md');
 const readmePath = path.join(repoRoot, 'README.md');
 const cliPath = path.join(repoRoot, 'bin', 'cli.js');
 
 test('GUIDE.md exists and is substantial', () => {
-  assert.ok(fs.existsSync(guidePath), 'GUIDE.md must exist at repo root');
+  assert.ok(fs.existsSync(guidePath), 'GUIDE.md must exist under docs/');
   const body = fs.readFileSync(guidePath, 'utf8');
   assert.ok(body.length > 4000, 'guide should be a real document, not a stub');
 });
