@@ -39,3 +39,21 @@ test('ledger-known thread not read, or none with prior contact, fails closed', (
   assert.equal(check(ledger(), ['lead@co.example'], { threads: ['none'], readHash: H, ackHistory: true }).code, 3);
   assert.equal(check(ledger(), ['new@x.example'], { threads: ['none'], readHash: 'nothex' }).code, 3);
 });
+test('empty recipient list fails closed', () => {
+  assert.equal(check(ledger(), [], { threads: ['none'], readHash: H }).code, 3);
+});
+test('CLI: multi-recipient record writes each contact; lock is released', () => {
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const { spawnSync } = require('node:child_process');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ol-')), 'l.json');
+  fs.writeFileSync(f, JSON.stringify({ contacts: [] }));
+  const env = { ...process.env, OUTREACH_LEDGER: f };
+  const bin = path.join(__dirname, '..', 'scripts', 'outreach-ledger.js');
+  const r = spawnSync('node', [bin, 'record', '--to', 'a@a.example,b@b.example', '--subject', 'S', '--summary', 'x'], { env });
+  assert.equal(r.status, 0);
+  const l = JSON.parse(fs.readFileSync(f, 'utf8'));
+  assert.deepEqual(l.contacts.map((c) => c.addresses[0]).sort(), ['a@a.example', 'b@b.example']);
+  assert.equal(fs.existsSync(`${f}.lock`), false);
+  const c = spawnSync('node', [bin, 'check', '--to', '', '--threads', 'none', '--read-hash', H], { env });
+  assert.equal(c.status, 3);
+});

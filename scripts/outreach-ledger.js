@@ -69,6 +69,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
  * matched contact must be among them, so a skipped or trashed thread fails closed.
  */
 function check(ledger, recipients, opts = {}) {
+  if (!recipients.length) return { code: 3, reason: 'FAIL CLOSED: no recipients given (--to is empty).' };
   const threads = (opts.threads || []).map((t) => String(t).trim()).filter(Boolean);
   if (!threads.length || !HEX64.test(String(opts.readHash || '').toLowerCase())) {
     return { code: 3, reason: 'FAIL CLOSED: evidence missing. Pass --threads <gmail thread ids read, in:anywhere incl. Trash, or none> and --read-hash <sha256 of the text read>.' };
@@ -110,6 +111,21 @@ function record(ledger, entry) {
   return c;
 }
 
+/** Serialize the whole load/modify/save transaction across agents (mkdir lock). */
+function withLock(fn, file = ledgerPath()) {
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + 10000;
+  for (;;) {
+    try { fs.mkdirSync(lock); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 30000) fs.rmdirSync(lock); } catch { /* raced */ }
+      if (Date.now() > deadline) throw new Error('ledger busy: could not take lock');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* already gone */ } }
+}
+
 function parseArgs(argv) {
   const o = { _: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -126,13 +142,22 @@ function parseArgs(argv) {
 function main(argv) {
   const o = parseArgs(argv);
   const cmd = o._[0];
+  try {
+    return withLock(() => run(o, cmd));
+  } catch (e) {
+    console.error(`FAIL CLOSED: ${e.message}`);
+    return 3;
+  }
+}
+
+function run(o, cmd) {
   let ledger;
   try { ledger = loadLedger(); } catch (e) {
     console.error(`FAIL CLOSED: cannot read ledger ${ledgerPath()}: ${e.message}`);
     return 3;
   }
+  const recipients = String(o.to || '').split(',').map((x) => x.trim()).filter(Boolean);
   if (cmd === 'check') {
-    const recipients = String(o.to || '').split(',').filter(Boolean);
     const r = check(ledger, recipients, { threads: String(o.threads || '').split(','), readHash: o['read-hash'], ackHistory: o['ack-history'] });
     ledger.checks = (ledger.checks || []).concat({ at: new Date().toISOString(), to: recipients, threads: o.threads || '', readHash: o['read-hash'] || '', code: r.code });
     saveLedger(ledger);
@@ -140,12 +165,13 @@ function main(argv) {
     return r.code;
   }
   if (cmd === 'record') {
-    record(ledger, { to: o.to, name: o.name, subject: o.subject, thread: o.thread, sender: o.sender, summary: o.summary, commitment: o.commitment });
+    if (!recipients.length || recipients.some((r) => !normalizeAddress(r))) throw new Error('record needs valid --to address(es)');
+    for (const to of recipients) record(ledger, { to, name: recipients.length === 1 ? o.name : undefined, subject: o.subject, thread: o.thread, sender: o.sender, summary: o.summary, commitment: o.commitment });
     saveLedger(ledger);
-    console.log('recorded');
+    console.log(`recorded ${recipients.length}`);
     return 0;
   }
-  console.error('usage: outreach-ledger.js check --to a@b.com[,c@d.com] --threads id1,id2|none --read-hash SHA256 [--ack-history] | record --to a@b.com --subject S --thread ID --sender ADDR --summary TEXT [--commitment TEXT]');
+  console.error('usage: outreach-ledger.js check --to a@b.com[,c@d.com] --threads id1,id2|none --read-hash SHA256 [--ack-history] | record --to a@b.com[,c@d.com] --subject S --thread ID --sender ADDR --summary TEXT [--commitment TEXT]');
   return 3;
 }
 
