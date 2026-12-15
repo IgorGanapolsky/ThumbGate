@@ -2,12 +2,15 @@
 review: comprehension
 reviewer: egm-comprehension
 doc: docs/designs/2026-12-14-npm-staged-release.md
-doc_sha256: b8c31d0a5684754555dca56babdb949e7f34098be5353cede64af99f4f4e8fef
-reviewer_run: /root/npm_egm_comprehension
-verdict: NO-GO
-blockers: 1
+doc_sha256: 933fa96cb03f322383a59e52004ba26828e7118cf82373f340278b8784455763
+reviewer_run: /root/npm_recheck
+verdict: GO
+blockers: 0
 ---
 
+A fresh reviewer accepted the revised design with no blockers. The initial review by /root/npm_egm_comprehension of b8c31d0a5684754555dca56babdb949e7f34098be5353cede64af99f4f4e8fef recorded NO-GO. The release tag and previous tag now have explicit selection rules. The later review called for precise owner checks before approval, defining the customer pin check and a recovery path when a marker exists without a stage. The revision addresses those by requiring a passing source run, identity and integrity comparison before approval, naming the exact command, and retiring even an absent candidate after a failed attempt.
+
+## Initial review (historical)
 ## What this proposes
 Convert the existing npm publishing workflow into a paused-by-default process with separate staging, human approval, and public verification phases. An enabled staging run validates the package, records a durable intent marker, makes one staging attempt, and saves a receipt tying the result to the source commit and tested package integrity. A maintainer approves the stage through npm with 2FA; a later manual verification run checks the originating run, receipt, source, tags, and publicly available package before creating release evidence. The change also corrects the runtime-update disclosure without changing runtime behavior.
 
@@ -26,4 +29,3 @@ The reviewer read the complete document and no other project files. Raw file SHA
 
 ## Resolution status
 Open pending document corrections and a new fresh comprehension review. The original verdict is NO-GO and is not changed by the author's intention to fix it.
-
