@@ -721,7 +721,7 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.match(hero, /data-copy-plugin[^>]*>Copy (the free Claude Code )?install/);
+  assert.match(hero, /data-copy-plugin[^>]*>Copy Claude Code install/);
   assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate';/, 'the hero copies the plugin install, not npm or curl');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
