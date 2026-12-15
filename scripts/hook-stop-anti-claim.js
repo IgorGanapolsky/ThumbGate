@@ -61,6 +61,13 @@ const CLAIM_PATTERNS = [
   /\bgood\s+to\s+go\b/i,
   /\brace\s+(?:is\s+)?over\b/i,
   /\bno\s+longer\s+racing\b/i,
+  // Hedged completion wording: the same unchecked claim in softer words (verification-before-completion idea from
+  // obra/superpowers, MIT). The same-turn proof gate below still silences these when a check ran.
+  /\bshould\s+(?:now|all)\s+(?:work|pass)\b/i,
+  /\bshould\s+be\s+(?:fixed|working|resolved)\b/i,
+  /\bprobably\s+(?:fixed|works|working|passes|resolved)\b/i,
+  /\b(?:i'?m|i\s+am)\s+(?:fully\s+|totally\s+)?confident\b/i,
+  /\blooks\s+(?:correct|good|right)\s+now\b/i,
 ];
 
 // Proof-of-verification patterns. If the SAME turn included one of these
