@@ -9,6 +9,7 @@
  */
 
 const fs = require('fs');
+const { cleanLearnedGate } = require('./feedback-sanitizer');
 const path = require('path');
 const { execSync } = require('child_process');
 
@@ -44,7 +45,7 @@ function generateRuleSection(gates) {
     ''
   ];
 
-  gates.forEach(gate => {
+  gates.map(cleanLearnedGate).forEach(gate => {
     // Extract rule message or pattern
     const ruleText = gate.message ? gate.message.replace('Automatically blocked due to repeated failures: ', '') : `NEVER match pattern: ${gate.pattern}`;
     lines.push(`- **Rule [${gate.id}]**: ${ruleText}`);
@@ -135,6 +136,8 @@ function main() {
   }
   console.log('Self-Harness optimization complete.');
 }
+
+module.exports = { generateRuleSection };
 
 if (require.main === module) {
   main();

@@ -1805,6 +1805,11 @@ $ ... "terraform destroy" | thumbgate gate-check
 </script>
 <script src="/js/connect-panel.js" defer></script>
 <script src="/tg-analytics.js"></script>
+<script data-tg-posthog>
+if (window.tgPostHog) window.tgPostHog('__POSTHOG_API_KEY__', function (posthog, key, config) {
+  posthog.init(key, { api_host: '/ingest', ui_host: 'https://us.posthog.com', person_profiles: 'identified_only', ...config });
+});
+</script>
 <script>if (typeof tgUtm === 'function') tgUtm();</script>
 <script>
 // Latest release, read live from GitHub through /v1/version/release: the version the Claude Code plugin installs

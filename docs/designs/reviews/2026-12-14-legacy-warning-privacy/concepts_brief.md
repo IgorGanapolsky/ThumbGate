@@ -1,0 +1,3 @@
+# Protect the first read after an upgrade
+
+The user wants working ThumbGate fixes. The GitHub channel still serves the release whose learned warnings included attributed text. The main branch reverts creation and cleans one loader, but the team client, engine and several exports have separate readers. Treat historical feedback text as private by default. Clean the generated message suffix at use, independent of which consumer runs first. Preserve protection and the underlying command pattern. Use synthetic inputs and local test doubles. Assume no access to other machines, old exports, or hosted records. The release workflow and its approval process are separate work in progress under AGENT-3837. This patch must be reviewable independently.

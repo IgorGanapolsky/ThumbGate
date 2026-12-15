@@ -113,6 +113,12 @@
     p.page = p.page || location.pathname;
     var ai = aiSource();
     if (ai) p.ai_source = ai;
+    // Keep the existing first-party, GA and Plausible event names and counts.
+    if (window.tgTrack && ['hero_install_copy_primary', 'hero_install_copy', 'nav_install_free'].includes(p.cta_id)) {
+      window.tgTrack('install_click', p, true);
+    } else if (window.tgPostHogCapture) {
+      window.tgPostHogCapture(name, p);
+    }
     try { if (typeof window.gtag === 'function') window.gtag('event', name, p); } catch (_) {}
     try { if (typeof window.plausible === 'function') window.plausible(name, { props: p }); } catch (_) {}
     try {
@@ -303,6 +309,6 @@
   document.addEventListener('click', function (ev) {
     var link = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
     if (!link || !checkoutUrlOf(link)) return;
-    track('click_pro_cta', { cta_id: clean(link.getAttribute('data-cta-id') || 'pro_link'), source: refHost() || 'direct' });
+    track('click_pro_cta', { plan_id: checkoutUrlOf(link).searchParams.get('plan_id') === 'team' ? 'team' : 'pro', cta_id: clean(link.getAttribute('data-cta-id') || 'pro_link'), source: refHost() || 'direct' });
   }, true);
 })();
