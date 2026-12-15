@@ -1,0 +1,33 @@
+# Measure consented visits and confirmed payments
+
+## Problem
+
+Public pages load tracking helpers, but nothing initializes PostHog. The existing proxy forwards browser headers, converts binary data to text and omits SDK paths. A completed Stripe Checkout session can start a free trial. Counting success-page visits, pending payments or free trials as payments misstates demand.
+
+## Goals
+
+One pageview per consented page load and one install or checkout signal per intended action. One best-effort stripe_paid emission per newly recorded external, live, positive, paid Checkout session. Keep analytics errors invisible to the payment path. Keep anonymous browser and payment counts separate. Never infer a linked purchase conversion or profit.
+
+## Plan
+
+1. The existing server replaces __POSTHOG_API_KEY__ from POSTHOG_API_KEY. Accept only safe public project tokens prefixed phc_, never a personal key. Fail closed on invalid input. Use an inline initializer on the six pages with tg-analytics.js and add it at render time for other pages with site-funnel.js. Exclude private paths including sign-in, receipt, checkout, owner, strict CSP, errors, GPC and DNT. Omit configuration for those responses. Keep existing CSP. Serve static assets and array config from the fixed US assets host, event and flags paths from the fixed US ingestion host. Preserve binary bodies, strip client credentials, cookies, IP, origin and referrer headers, and never forward upstream cookies or redirects.
+2. Use the existing banner and its stored granted choice, including live accept, withdrawal and cross-tab changes. Start once after consent. No new tracking storage. Disable automatic capture, replay, surveys, profiles for anonymous people, automatic page and leave events and feature flag requests. Use the SDK queue and explicitly capture $pageview. Gate every send, including buffered events, on current consent and privacy signals. Drop user input, URL parameters, fragments, referrers, dynamic paths, raw UTM values, email, customer data and unknown properties using an allowlist. Permit only fixed routes, categorical event properties, anonymous technical identifiers and the public token. Never loosen privacy or interfere with existing GA, Plausible or first-party delivery. Use a single owner per PostHog event. Route hero and navigation install clicks through tgTrack, retain existing first-party signals and handle the separate Team form.
+3. In scripts/billing.js, reuse the signature-verified handler for checkout.session.completed and checkout.session.async_payment_succeeded. After the durable revenue claim and successful ledger append, only for isNewRevenueRecord, require payment_status paid, live mode, positive integer amount_total, an external buyer classification and a real session ID. Ignore test, internal, unknown, unsigned, pending, trial, replay and failed writes. The webhook response and fulfillment remain unchanged. Guard every analytics operation, including serialization, synchronous errors and asynchronous rejection. No await or retry in the webhook. Send one short-timeout JSON POST to https://us.i.posthog.com/capture/ without redirects. Omit secrets and identity fields except the requested session ID. Use it as distinct_id and derive a deterministic event-specific UUIDv5 from it, because PostHog drops raw non-UUID IDs. Include plan and source from known categories, amount in Stripe minor units and currency. Unknown labels become other. Disable person profiles and GeoIP enrichment.
+4. Test offline with synthetic signed events and mocked transport. Assert duplicate suppression, no effect on HTTP response on a failed or stalled request, exclusion of unconfirmed events, missing config and refusal of private values. Run consent and propagation tests, script loading and proxy tests, existing regressions, local suite and packaging checks. No production event or checkout for testing. Keep CI off per the request. Inspect only genuine post-deploy activity before claiming collection. The first-party ledger stays authoritative. There is no historical backfill or delivery guarantee.
+
+## Alternatives
+
+A browser success event misses closed tabs and can be forged. The server can distinguish a collected payment from a trial. A durable analytics outbox would increase writes and retention. The existing per-session ledger boundary plus best-effort delivery keeps analytics off the critical path. Aggregate revenue is reconciled independently.
+
+## Files
+
+- scripts/billing.js handles the paid event.
+- src/api/server.js and scripts/hosted-config.js handle rendering, public-key validation and proxy routing.
+- scripts/clarity.js connects the consent manager.
+- public/tg-analytics.js and public/js/site-funnel.js implement consented browser events.
+- public/index.html, public/pricing.html, public/install.html, public/grok.html, public/host-matrix.html and public/udemy.html carry the initializer.
+- tests/no-orphan-posthog.test.js, tests/site-funnel.test.js, tests/api-server.test.js and tests/stripe-webhook-route.test.js cover the behavior.
+
+## Rollout and recovery
+
+A single reviewable PR with local results. No release, billing configuration or branch-protection changes. After normal review, inspect the served script and PostHog project for actual traffic. A missing key disables both senders. Roll back the PR through normal review on regressions. Browser consent is separate from the minimal server-side transaction notification. Observe event totals separately from the financial ledger.
