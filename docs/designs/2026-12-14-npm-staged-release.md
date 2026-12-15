@@ -94,3 +94,17 @@ Wire tests/npm-stage-receipt.test.js into package.json test:deployment, preservi
 
 
 Additional artifact reference: https://docs.github.com/en/actions/tutorials/store-and-share-data (digest mismatch is a warning in the download action); archive digest metadata: https://docs.github.com/en/rest/actions/artifacts.
+
+<!-- design-review
+verdict: GO
+doc_sha256: f06f892602a7508007030ed15326446cc632131217887c01ded3b2d11c5e4dd4
+author_run: codex-npm-recovery-6cca0550
+stamped_at: 2026-12-15T00:31:45Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-14-npm-staged-release/comprehension.md
+report_sha256 comprehension: bffea5dbc138a47cf5ba82677e762be6e640d0881de85a50bd7a6997761a570d
+review adversarial: docs/designs/reviews/2026-12-14-npm-staged-release/adversarial.md
+report_sha256 adversarial: 205602bfa422e0ee932c58eb72a58de417caad6685882d7fb7e3d1986b9899f1
+review readiness: docs/designs/reviews/2026-12-14-npm-staged-release/readiness.md
+report_sha256 readiness: b08f1b57e547143fd60b07494201093129772dbdf1f383af5d1866252d5ff21c
+-->

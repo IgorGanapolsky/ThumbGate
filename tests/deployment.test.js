@@ -972,21 +972,21 @@ test('Publish to NPM workflow uses the tested publish-decision guardrail', () =>
 
   assert.match(workflow, /name:\s*Publish to NPM/);
   assert.match(workflow, /concurrency:/);
-  assert.match(workflow, /group:\s*publish-npm-\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*github\.ref\s*\}\}/);
+  assert.match(workflow, /group:\s*publish-npm-thumbgate/);
   assert.match(workflow, /cancel-in-progress:\s*false/);
-  assert.match(workflow, /permissions:\s+contents:\s+write\s+id-token:\s+write/s);
-  assert.match(workflow, /Publishing via GitHub Actions OIDC trusted publisher/);
-  assert.match(workflow, /THUMBGATE_NPM_TOKEN_FALLBACK/);
+  assert.match(workflow, /permissions:\s+contents:\s+read\s+id-token:\s+write/s);
+  assert.match(workflow, /Stage once via OIDC/);
+  assert.doesNotMatch(workflow, /NPM_TOKEN|token_fallback/);
   assert.match(workflow, /node-version:\s*'24\.x'/);
   assert.match(workflow, /timeout-minutes:\s*25/);
   assert.match(workflow, /package-manager-cache:\s*false/);
   assert.doesNotMatch(workflow, /cache:\s*'npm'/);
   assert.match(workflow, /Require npm CLI for OIDC trusted publishing/);
-  assert.match(workflow, /Trusted publishing needs npm >= 11\.5\.1/);
+  assert.match(workflow, /npm-stage-receipt\.js preflight/);
   assert.match(workflow, /node scripts\/npm-oidc-cli-floor\.js --version=/);
-  assert.match(workflow, /token_fallback:/);
-  assert.match(workflow, /GAT bypass-2FA direct publish is scheduled to die Jan 2027/);
-  assert.match(workflow, /Allow npm publish/);
+  assert.match(workflow, /npm-stage-receipt\.js reserve/);
+  assert.match(workflow, /npm-stage-receipt\.js stage/);
+  assert.match(workflow, /THUMBGATE_NPM_STAGING_ENABLED/);
   assert.match(workflow, /name: Run release safety checks/);
   assert.match(workflow, /node scripts\/sync-version\.js --check/);
   assert.match(workflow, /npm run test:deployment/);
@@ -996,7 +996,7 @@ test('Publish to NPM workflow uses the tested publish-decision guardrail', () =>
   assert.match(workflow, /npm pack --dry-run/);
   assert.match(workflow, /name: Verify published npm commit identity/);
   assert.match(workflow, /node scripts\/verify-npm-githead\.js/);
-  assert.match(workflow, /--expected-sha="\$\{GITHUB_SHA\}"/);
+  assert.match(workflow, /--expected-sha="\$\{SOURCE_SHA\}"/);
   assert.doesNotMatch(workflow, /run:\s*npm test/);
   assert.match(workflow, /name: Plan publish action/);
   assert.match(workflow, /run: node scripts\/publish-decision\.js/);
@@ -1019,8 +1019,8 @@ test('Publish to NPM workflow uses the tested publish-decision guardrail', () =>
     /Treating this no-op as release-audited until the next versioned publish lands\./,
     'the unbounded exemption must not return',
   );
-  assert.match(workflow, /NPM_TAG:\s*\$\{\{\s*steps\.plan\.outputs\.npm_tag \|\| 'latest'\s*\}\}/);
-  assert.match(workflow, /npm publish --tag "\$\{NPM_TAG\}" --provenance/);
+  assert.match(workflow, /NPM_TAG:\s*\$\{\{\s*needs\.build\.outputs\.tag\s*\}\}/);
+  assert.doesNotMatch(workflow, /npm publish --/);
   assert.match(workflow, /unset NODE_AUTH_TOKEN/);
   assert.match(workflow, /--install-attempts 12 --install-delay-ms 10000/);
 });

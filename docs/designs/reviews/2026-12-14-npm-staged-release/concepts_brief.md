@@ -16,4 +16,3 @@ A one-line command replacement loses public verification. Token fallback conflic
 
 ## Decisions
 One package-wide workflow; explicit stage and verify operations; durable per-version intent before upload; reviewed source and tested bytes in receipt; owner approval; verification may safely retry. Fresh design reviews precede implementation.
-

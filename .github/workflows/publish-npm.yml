@@ -8,33 +8,47 @@ on:
       - 'package-lock.json'
       - 'server.json'
       - '.github/workflows/publish-npm.yml'
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
-      token_fallback:
-        description: 'Emergency NODE_AUTH_TOKEN fallback. GAT bypass-2FA direct publish dies Jan 2027 — prefer OIDC.'
-        type: boolean
-        default: false
+      operation:
+        type: choice
+        options: [stage, verify]
+        default: stage
+      staging_run:
+        description: Successful staging run ID for verification
+        type: string
+      version:
+        description: Exact staged version for verification
+        type: string
 
 permissions:
-  contents: write
-  id-token: write
-
+  contents: read
+  actions: read
 concurrency:
-  group: publish-npm-${{ github.workflow }}-${{ github.ref }}
-  # Never cancel a release after it may have created its immutable tag. A later
-  # main push waits instead of stranding or racing the npm publication.
+  group: publish-npm-thumbgate
   cancel-in-progress: false
-
+env:
+  ENABLED: ${{ vars.THUMBGATE_NPM_STAGING_ENABLED }}
+  STAGING_RUN: ${{ inputs.staging_run }}
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      submit: ${{ steps.plan.outputs.publish_npm }}
+      version: ${{ steps.package.outputs.version }}
+      tag: ${{ steps.plan.outputs.npm_tag }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+      previous: ${{ steps.pack.outputs.previousTag }}
+      previous_sha: ${{ steps.pack.outputs.previousSha }}
+      source: ${{ steps.source.outputs.sha }}
     steps:
+      - name: Require canonical main
+        run: test "$GITHUB_REF" = refs/heads/main && test "$GITHUB_REPOSITORY" = IgorGanapolsky/ThumbGate
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # npm provenance on GitHub Actions is most reliable on current LTS.
@@ -43,15 +57,21 @@ jobs:
           # Trusted publishing: never cache the package manager in release builds
           # (docs.npmjs.com/trusted-publishers, 2026-09-04).
           package-manager-cache: false
-      - name: Require npm CLI for OIDC trusted publishing
+      - name: Validate successful source run and receipt before checking out its source
+        id: source
+        if: inputs.operation == 'verify'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
-          set -euo pipefail
-          # Trusted publishing needs npm >= 11.5.1. Do not jump to npm 12 here:
-          # v12 flipped install-script defaults (GitHub changelog 2026-07-08).
-          # Parse patch: npm 11.5.0 is below the OIDC floor (see scripts/npm-oidc-cli-floor.js).
-          current="$(npm -v)"
-          echo "npm ${current}"
-          node scripts/npm-oidc-cli-floor.js --version="$current"
+          cp scripts/npm-stage-receipt.js "$RUNNER_TEMP/verifier.cjs"
+          node "$RUNNER_TEMP/verifier.cjs" source
+      - if: inputs.operation == 'verify'
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: git checkout --detach "$SOURCE_SHA"
+      - name: Require npm CLI for OIDC trusted publishing
+        run: node scripts/npm-oidc-cli-floor.js --version="$(npm -v)"
       - run: npm ci --onnxruntime-node-install-cuda=skip
       - name: Run release safety checks
         run: |
@@ -68,32 +88,32 @@ jobs:
       - name: Resolve package version
         id: package
         run: |
-          version=$(node -e 'process.stdout.write(require("./package.json").version)')
+          version=$(node -p "require('./scripts/npm-stage-receipt').version(require('./package.json').version)")
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Check whether version is already on npm
         id: npm
-        run: |
-          if npm view "thumbgate@${{ steps.package.outputs.version }}" version >/dev/null 2>&1; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          fi
+        if: inputs.operation != 'verify'
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+        run: node scripts/npm-stage-receipt.js presence
+      - name: Report paused uploads
+        if: inputs.operation != 'verify' && env.ENABLED != 'true'
+        run: echo 'Validated locally. Staging paused pending npm clearance. Nothing submitted.' >> "$GITHUB_STEP_SUMMARY"
       - name: Inspect release tag provenance
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: inputs.operation != 'verify' && env.ENABLED == 'true'
         id: tag
         env:
           VERSION: ${{ steps.package.outputs.version }}
         run: |
-          remote_tag_sha="$(git ls-remote --tags origin "refs/tags/v${VERSION}" | awk '{print $1}')"
-
-          if [ -n "$remote_tag_sha" ]; then
+          if git show-ref --verify --quiet "refs/tags/v$VERSION"; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "sha=$remote_tag_sha" >> "$GITHUB_OUTPUT"
+            sha=$(git rev-parse "refs/tags/v$VERSION^{commit}")
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Plan publish action
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: inputs.operation != 'verify' && env.ENABLED == 'true'
         id: plan
         env:
           VERSION: ${{ steps.package.outputs.version }}
@@ -105,14 +125,14 @@ jobs:
           TAG_SHA: ${{ steps.tag.outputs.sha }}
         run: node scripts/publish-decision.js
       - name: Report publish no-op
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.skip_publish == 'true'
-        run: echo "${{ steps.plan.outputs.reason }}"
+        if: (inputs.operation != 'verify' && env.ENABLED == 'true') && steps.plan.outputs.skip_publish == 'true'
+        run: echo "Already public. No new receipt." >> "$GITHUB_STEP_SUMMARY"
       - name: Guard against silent no-op when main has content changes since last publish
         # Prevents the "1.5.2 already on npm, content changes don't ship" failure mode.
         # If the published version already exists but main has meaningful source changes
         # (README, HTML, scripts) since that tag, we should have bumped the version
         # unless an audited changeset is still pending.
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.npm.outputs.published == 'true' && steps.plan.outputs.skip_publish == 'true'
+        if: (inputs.operation != 'verify' && env.ENABLED == 'true') && steps.npm.outputs.published == 'true' && steps.plan.outputs.skip_publish == 'true'
         env:
           VERSION: ${{ steps.package.outputs.version }}
         run: |
@@ -154,10 +174,50 @@ jobs:
                 'src/**' 'bin/**' 'README.md' 'CHANGELOG.md' | head -20
               exit 1
             }
-      - name: Create release tag
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.create_tag == 'true'
+      - name: Smoke test the candidate and record the last public predecessor
+        id: pack
+        if: steps.plan.outputs.publish_npm == 'true'
         env:
           VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          npm pack --json --ignore-scripts --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/pack.json"
+          node scripts/npm-stage-receipt.js preflight
+          node scripts/prove-packaged-runtime.js --package-spec "$RUNNER_TEMP/thumbgate-$VERSION.tgz" --expected-version "$VERSION"
+          git diff --exit-code HEAD --
+      - name: Verify published npm commit identity
+        if: inputs.operation == 'verify'
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          node scripts/verify-npm-githead.js --require-exact --version="$VERSION" --expected-sha="${SOURCE_SHA}" --json
+          node scripts/prove-packaged-runtime.js --package-spec "thumbgate@${VERSION}" --expected-version "${VERSION}" --install-attempts 12 --install-delay-ms 10000
+          node scripts/check-npm-published-versions.js
+      - name: Check public bytes and dist-tag
+        if: inputs.operation == 'verify'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: node "$RUNNER_TEMP/verifier.cjs" public
+
+  reserve:
+    needs: build
+    if: needs.build.outputs.submit == 'true' && vars.THUMBGATE_NPM_STAGING_ENABLED == 'true' && inputs.operation != 'verify'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      INTEGRITY: ${{ needs.build.outputs.integrity }}
+      NPM_TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Reject reruns before creating either tag
+        run: node scripts/npm-stage-receipt.js guard
+      - name: Create release tag
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -180,84 +240,99 @@ jobs:
               echo "::error::Tag v${VERSION} exists at ${remote_sha:-unknown}, not ${GITHUB_SHA}." && exit 1
             fi
           fi
-      - name: Publish npm package
-        if: ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.publish_npm == 'true') || (github.event_name == 'release' && steps.npm.outputs.published == 'false')
-        # OIDC-first (id-token: write above). A stale classic NPM_TOKEN returns
-        # E404 "Not found" and masks trusted publishing. Only inject NODE_AUTH_TOKEN
-        # when workflow_dispatch token_fallback=true or vars.THUMBGATE_NPM_TOKEN_FALLBACK=1.
-        # Default is OIDC-only. GAT bypass-2FA direct publish is scheduled to die Jan 2027
-        # (github.blog/changelog/2026-07-31-restricting-npm-bypass-2fa-granular-access-tokens).
-        # Configs created after 2026-09-03 default to npm stage publish unless
-        # "Allow npm publish" is checked on the Trusted Publisher form.
+      - name: Reserve this version once
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_TOKEN_FALLBACK: ${{ github.event.inputs.token_fallback == 'true' && '1' || vars.THUMBGATE_NPM_TOKEN_FALLBACK }}
-          NPM_TAG: ${{ steps.plan.outputs.npm_tag || 'latest' }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/npm-stage-receipt.js reserve
+      - name: Preserve submission intent
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-intent-${{ env.VERSION }}
+          path: ${{ runner.temp }}/intent.json
+          if-no-files-found: error
+          retention-days: 90
+
+  stage:
+    needs: [build, reserve]
+    if: needs.build.outputs.submit == 'true' && vars.THUMBGATE_NPM_STAGING_ENABLED == 'true' && inputs.operation != 'verify'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      NPM_TAG: ${{ needs.build.outputs.tag }}
+      INTEGRITY: ${{ needs.build.outputs.integrity }}
+      PREVIOUS_TAG: ${{ needs.build.outputs.previous }}
+      PREVIOUS_SHA: ${{ needs.build.outputs.previous_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # npm provenance on GitHub Actions is most reliable on current LTS.
+          node-version: '24.x'
+          registry-url: 'https://registry.npmjs.org'
+          # Trusted publishing: never cache the package manager in release builds
+          # (docs.npmjs.com/trusted-publishers, 2026-09-04).
+          package-manager-cache: false
+      - name: Require npm CLI for OIDC trusted publishing
+        run: node scripts/npm-oidc-cli-floor.js --version="$(npm -v)"
+      - name: Stage once via OIDC for owner review
         run: |
-          set -euo pipefail
-          if [ "${NPM_TOKEN_FALLBACK:-}" = "1" ] && [ -n "${NPM_TOKEN:-}" ]; then
-            export NODE_AUTH_TOKEN="${NPM_TOKEN}"
-            echo "Using NPM_TOKEN fallback (THUMBGATE_NPM_TOKEN_FALLBACK=1)."
-          else
-            unset NODE_AUTH_TOKEN || true
-            echo "Publishing via GitHub Actions OIDC trusted publisher (no NODE_AUTH_TOKEN)."
-          fi
-          if ! npm publish --tag "${NPM_TAG}" --provenance; then
-            echo "::error::npm publish failed. Configure Trusted Publisher on npmjs.com for package thumbgate → GitHub Actions → IgorGanapolsky/ThumbGate / publish-npm.yml (WebAuthn once), then re-run. Do not pin unpublished versions in customer emails (see thumbgate-npm-pin-honesty)."
-            exit 1
-          fi
-      - name: Verify published npm runtime smoke
-        if: ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.publish_npm == 'true') || (github.event_name == 'release' && steps.npm.outputs.published == 'false')
+          unset NODE_AUTH_TOKEN
+          node scripts/npm-stage-receipt.js stage
+      - name: Preserve staged receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-stage-${{ env.VERSION }}
+          path: ${{ runner.temp }}/npm-stage-receipt.json
+          if-no-files-found: error
+          retention-days: 90
+
+  release:
+    needs: build
+    if: inputs.operation == 'verify' && needs.build.outputs.source != ''
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+      SOURCE_SHA: ${{ needs.build.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate successful source run and receipt before checking out its source
+        id: source
+        if: inputs.operation == 'verify'
         env:
-          VERSION: ${{ steps.package.outputs.version }}
-        run: node scripts/prove-packaged-runtime.js --package-spec "thumbgate@${VERSION}" --expected-version "${VERSION}" --install-attempts 12 --install-delay-ms 10000
-      - name: Verify published npm commit identity
-        if: ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.publish_npm == 'true') || (github.event_name == 'release' && steps.npm.outputs.published == 'false')
-        env:
-          VERSION: ${{ steps.package.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
-          node scripts/verify-npm-githead.js \
-            --version="${VERSION}" \
-            --expected-sha="${GITHUB_SHA}" \
-            --max-attempts=12 \
-            --retry-delay-ms=10000 \
-            --json
-      - name: Verify every pinned thumbgate@version in public surfaces exists on npm (strict)
-        # Post-publish: no allowance for package.json's version, it is on npm now.
-        if: ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.publish_npm == 'true') || (github.event_name == 'release' && steps.npm.outputs.published == 'false')
-        run: node scripts/check-npm-published-versions.js
+          cp scripts/npm-stage-receipt.js "$RUNNER_TEMP/verifier.cjs"
+          node "$RUNNER_TEMP/verifier.cjs" source
+      - if: inputs.operation == 'verify'
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: git checkout --detach "$SOURCE_SHA"
       - name: Resolve npm publish receipt
         id: receipt
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.ensure_release == 'true'
         env:
-          VERSION: ${{ steps.package.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          CHECKED_SHA: ${{ steps.source.outputs.sha }}
         run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const { execFileSync } = require('node:child_process');
-
-          const version = process.env.VERSION;
-          const metadata = JSON.parse(execFileSync('npm', [
-            'view',
-            `thumbgate@${version}`,
-            'dist',
-            'time',
-            '--json',
-          ], { encoding: 'utf8' }));
-          const dist = metadata.dist || {};
-          const time = metadata.time || {};
-          const lines = [
-            `shasum=${dist.shasum || ''}`,
-            `tarball=${dist.tarball || ''}`,
-            `published_at=${time[version] || ''}`,
-          ];
-
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
-          NODE
+          test "$SOURCE_SHA" = "$CHECKED_SHA"
+          node "$RUNNER_TEMP/verifier.cjs" public
       - name: Build full changeset release notes
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.ensure_release == 'true'
         env:
-          VERSION: ${{ steps.package.outputs.version }}
+          PREVIOUS_TAG: ${{ steps.source.outputs.previous }}
           GITHUB_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
           NPM_SHASUM: ${{ steps.receipt.outputs.shasum }}
           NPM_TARBALL_URL: ${{ steps.receipt.outputs.tarball }}
@@ -266,7 +341,8 @@ jobs:
           notes_file="thumbgate-${VERSION}-release-notes.md"
           node scripts/release-notes.js \
             --version="${VERSION}" \
-            --current-ref="${GITHUB_SHA}" \
+            --current-ref="${SOURCE_SHA}" \
+            --previous-tag="${PREVIOUS_TAG}" \
             --github-run-url="${GITHUB_RUN_URL}" \
             --npm-shasum="${NPM_SHASUM}" \
             --npm-tarball-url="${NPM_TARBALL_URL}" \
@@ -274,22 +350,22 @@ jobs:
             --output="${notes_file}"
           cat "${notes_file}" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload full release notes artifact
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.ensure_release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           retention-days: 7
-          name: thumbgate-${{ steps.package.outputs.version }}-release-notes
-          path: thumbgate-${{ steps.package.outputs.version }}-release-notes.md
+          name: thumbgate-${{ inputs.version }}-release-notes
+          path: |
+            thumbgate-${{ inputs.version }}-release-notes.md
+            thumbgate-${{ inputs.version }}-published.json
           if-no-files-found: error
       - name: Ensure GitHub Release exists
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.ensure_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.package.outputs.version }}
         run: |
           notes_file="thumbgate-${VERSION}-release-notes.md"
+          test "$(git rev-parse "refs/tags/v${VERSION}^{commit}")" = "$SOURCE_SHA"
           if ! gh release view "v${VERSION}" >/dev/null 2>&1; then
-            gh release create "v${VERSION}" --title "thumbgate@${VERSION}" --notes-file "${notes_file}"
+            gh release create "v${VERSION}" --title "thumbgate@${VERSION}" --notes-file "${notes_file}" --verify-tag
           else
             gh release edit "v${VERSION}" --title "thumbgate@${VERSION}" --notes-file "${notes_file}"
           fi
