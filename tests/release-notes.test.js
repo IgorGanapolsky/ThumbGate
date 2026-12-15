@@ -229,7 +229,10 @@ test('publish workflow writes full release notes instead of GitHub generated not
   assert.match(workflow, /Build full changeset release notes/);
   assert.match(workflow, /scripts\/release-notes\.js/);
   assert.match(workflow, /Resolve npm publish receipt/);
-  assert.match(workflow, /npm'\s*,\s*\[\s*'view'/);
+  assert.match(workflow, /verifier\.cjs" public/);
+  assert.match(workflow, /--previous-tag="\$\{PREVIOUS_TAG\}"/);
+  assert.match(workflow, /--current-ref="\$\{SOURCE_SHA\}"/);
+  assert.match(workflow, /--verify-tag/);
   assert.match(workflow, /--npm-shasum="\$\{NPM_SHASUM\}"/);
   assert.match(workflow, /--npm-tarball-url="\$\{NPM_TARBALL_URL\}"/);
   assert.match(workflow, /--npm-published-at="\$\{NPM_PUBLISHED_AT\}"/);
