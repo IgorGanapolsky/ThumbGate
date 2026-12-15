@@ -82,15 +82,19 @@ function main() {
     unit.ok ? 'cloudflare sandbox planner + API tests passed' : unit.output.trim(),
   );
 
-  const worker = runCommand(npmCommand(), [
-    'exec',
-    '--yes',
-    '--package=tsx',
-    '--',
-    'tsx',
-    '--test',
-    'workers/src/sandbox.test.ts',
-  ]);
+  // Running the loader directly needs no IPC socket. Preserve the npm fallback
+  // for source checkouts where the workers dependencies are not installed.
+  let loader;
+  try {
+    loader = require('node:url').pathToFileURL(require.resolve('tsx', { paths: [path.join(ROOT, 'workers')] })).href;
+  } catch (err) {
+    if (err.code !== 'MODULE_NOT_FOUND') throw err;
+  }
+  const worker = loader
+    ? runCommand(process.execPath, ['--import', loader, '--test', 'workers/src/sandbox.test.ts'])
+    : runCommand(npmCommand(), [
+      'exec', '--yes', '--package=tsx', '--', 'tsx', '--test', 'workers/src/sandbox.test.ts',
+    ]);
   addCheck(
     report,
     'CFW-02',
