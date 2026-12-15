@@ -6,7 +6,7 @@
         "../../../bin/cli.js",
         "serve",
         "--pack",
-        "packs/TW-NEON-01"
+        "marketing/packs/TW-NEON-01"
       ],
       "env": {
         "THUMBGATE_ALLOW_INSECURE": "true"

@@ -6,7 +6,7 @@
         "../../../bin/cli.js",
         "serve",
         "--pack",
-        "packs/TW-MINIMAL-01"
+        "marketing/packs/TW-MINIMAL-01"
       ],
       "env": {
         "THUMBGATE_ALLOW_INSECURE": "true"

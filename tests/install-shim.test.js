@@ -257,4 +257,20 @@ describe('install-shim', () => {
       mcpConfig.isSourceCheckout = origIsSource;
     }
   });
+
+  test('fail mode: a missing runtime blocks gate-check only when THUMBGATE_FAIL_MODE=closed (issue #6338)', () => {
+    delete require.cache[require.resolve('../scripts/install-shim')];
+    const { installShim } = require('../scripts/install-shim');
+    const shim = installShim();
+    const { spawnSync } = require('child_process');
+    const run = (args, extra) => spawnSync('bash', [shim, ...args], {
+      env: { PATH: process.env.PATH, HOME: tmpDir, THUMBGATE_UPDATE_CHANNEL: '0', ...extra },
+      encoding: 'utf8',
+    });
+    assert.equal(run(['gate-check'], {}).status, 1, 'default stays fail-open');
+    const closed = run(['gate-check'], { THUMBGATE_FAIL_MODE: 'closed' });
+    assert.equal(closed.status, 2, 'closed mode exits 2, which Claude Code treats as a block');
+    assert.match(closed.stderr, /blocking this tool call/);
+    assert.equal(run(['status'], { THUMBGATE_FAIL_MODE: 'closed' }).status, 1, 'only gate-check is blocked');
+  });
 });

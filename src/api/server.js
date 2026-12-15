@@ -16,6 +16,8 @@ const { applySecurityHeaders } = require('./security-headers');
 const { negotiateMarkdown, markdownAlternateHeaders } = require('./markdown-pages');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
+const { AsyncLocalStorage } = require('node:async_hooks');
+const posthogTelemetryContext = new AsyncLocalStorage();
 const pkg = require('../../package.json');
 const {
   createUnavailableAsyncOperation,
@@ -501,7 +503,7 @@ const {
   searchThumbgateAsync,
 } = require('../../scripts/thumbgate-search');
 const {
-  appendTelemetryPing,
+  appendTelemetryPing: persistTelemetryPing,
   headerHasPrivacyOptOut,
 } = require('../../scripts/telemetry-analytics');
 const {
@@ -663,6 +665,7 @@ const STATIC_MIME_BY_EXT = Object.freeze({
   '.html': 'text/html; charset=utf-8',
 });
 const PRIVATE_API_MODULES = Object.freeze({
+  posthogTelemetry: path.resolve(__dirname, '../../scripts/posthog-telemetry.js'),
   intentRouter: path.resolve(__dirname, '../../scripts/intent-router.js'),
   delegationRuntime: path.resolve(__dirname, '../../scripts/delegation-runtime.js'),
   hostedJobLauncher: path.resolve(__dirname, '../../scripts/hosted-job-launcher.js'),
@@ -4452,6 +4455,29 @@ function sendPublicBillingPreflight(res) {
   res.end();
 }
 
+// The delivery worker belongs to the hosted runtime; the public package stays local-only.
+function createPosthogTelemetry(options = {}) {
+  const worker = loadPrivateApiModule('posthogTelemetry');
+  if (worker) return worker.createPosthogTelemetry(options);
+  const env = options.env || process.env;
+  const enabled = env.THUMBGATE_POSTHOG_ENABLED === '1' && !env.NODE_TEST_CONTEXT && env.NODE_ENV !== 'test';
+  const configuration = enabled ? 'unavailable' : 'disabled';
+  return {
+    record: () => ({ queued: false, reason: configuration }),
+    status: () => ({ configuration, queryReadbackVerified: false }),
+    start: () => Promise.resolve(), flush: () => Promise.resolve(), stop() {},
+  };
+}
+
+function appendTelemetryPing(feedbackDir, payload, headers, options = {}) {
+  const entry = persistTelemetryPing(feedbackDir, payload, headers, options);
+  if (entry) {
+    try { posthogTelemetryContext.getStore()?.record(entry, { origin: options.ingest === 'beacon' ? 'client_reported' : 'server_recorded', payload }); }
+    catch { /* third-party delivery cannot change first-party acceptance */ }
+  }
+  return entry;
+}
+
 function appendBestEffortTelemetry(feedbackDir, payload, headers, context) {
   try {
     const written = appendTelemetryPing(feedbackDir, payload, headers);
@@ -5549,6 +5575,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/raw-logs-agent-memory', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-memory-tool-backend', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/approval-gates-agent-sdk-mastra', changefreq: 'weekly', priority: '0.85' },
+    { path: '/learn/chatbot-builders-sdk', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/zero-trust-for-ai-agents-what-thumbgate-covers', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/anthropic-agent-playbook-where-gates-fit', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/proof-scorecard-method', changefreq: 'weekly', priority: '0.85' },
@@ -8280,15 +8307,18 @@ const CONTINUE_DATA_SCOPE = Symbol('trustedDataScopeContinuation');
 
 function createApiServer({ ownerAdminDependencies = {} } = {}) {
   humanGate = buildHumanGate();
+  const posthog = createPosthogTelemetry({ feedbackDir: withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR), buildSha: BUILD_METADATA.buildSha });
   const server = withoutDataScope(() => createUnscopedApiServer({ ownerAdminDependencies }));
+  server.once('listening', () => { void posthog.start(); });
+  server.once('close', () => posthog.stop());
   // The once-a-minute heartbeat the owner console's uptime figure counts gaps in. Not under the test runner.
   if (!process.env.NODE_TEST_CONTEXT) server.once('listening', () => opsLog.startHeartbeat(withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR)));
   const [listener] = server.listeners('request');
   server.removeListener('request', listener);
-  server.on('request', (req, res) => {
+  server.on('request', (req, res) => posthogTelemetryContext.run(posthog, () => {
     req[CONTINUE_DATA_SCOPE] = (scope) => withDataScope(scope, () => listener(req, res));
     return withoutDataScope(() => listener(req, res));
-  });
+  }));
   return server;
 }
 
@@ -11666,6 +11696,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         source,
         telemetry: { rows: [], truncated: false, totalAfterSince: 0 },
         funnel: { rows: [], truncated: false, totalAfterSince: 0 },
+        posthog: posthogTelemetryContext.getStore()?.status() || { configuration: 'not_started' },
         journeySummary: null,
       };
 
@@ -15431,6 +15462,9 @@ module.exports = {
   createApiServer,
   startServer,
   __test__: {
+    createPosthogTelemetry,
+    posthogTelemetryContext,
+    appendTelemetryPing,
     teamSeatsFor,
     teamPlanAllows,
     injectSiteFunnelScript,

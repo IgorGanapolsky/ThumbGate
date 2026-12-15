@@ -3,9 +3,9 @@
 ## Scale The Vibe / buyer walkthrough
 
 ```bash
-bash demo/scale-the-vibe-demo.sh          # full (includes MCP)
-bash demo/scale-the-vibe-demo.sh --fast   # skip MCP
-bash demo/scale-the-vibe-demo.sh --learn  # self-improving beat only
+bash scripts/demo/scale-the-vibe-demo.sh          # full (includes MCP)
+bash scripts/demo/scale-the-vibe-demo.sh --fast   # skip MCP
+bash scripts/demo/scale-the-vibe-demo.sh --learn  # self-improving beat only
 ```
 
 Runs in a throwaway sandbox (`HOME` + `THUMBGATE_FEEDBACK_DIR`) so it never

@@ -8,7 +8,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
-const SKILL_DIR = path.join(ROOT, 'distribution', 'agensi', 'thumbgate-pretool-gate');
+const SKILL_DIR = path.join(ROOT, 'marketing', 'distribution', 'agensi', 'thumbgate-pretool-gate');
 const VERSION = require(path.join(ROOT, 'package.json')).version;
 
 function read(name) {
@@ -31,7 +31,7 @@ test('the Agensi skill folder matches its frontmatter and the published version'
 test('the listing zip has the skill at the folder root and no scan-bait', () => {
   const zipPath = path.join(os.tmpdir(), `thumbgate-pretool-gate-${process.pid}.zip`);
   const packed = spawnSync('zip', ['-r', '-X', zipPath, 'thumbgate-pretool-gate'], {
-    cwd: path.join(ROOT, 'distribution', 'agensi'),
+    cwd: path.join(ROOT, 'marketing', 'distribution', 'agensi'),
     encoding: 'utf8',
   });
   assert.equal(packed.status, 0, packed.stderr);

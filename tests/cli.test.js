@@ -2434,18 +2434,18 @@ describe('bin/cli.js', () => {
     const settingsPath = path.join(isolatedHome, '.claude', 'settings.json');
     const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
     assert.match(result.stdout, /Added hooks for claude-code:/);
-    assert.equal(
-      settings.hooks.PreToolUse[0].hooks[0].command,
-      `node ${JSON.stringify(path.join(PKG_ROOT, 'bin', 'cli.js'))} gate-check`
-    );
-    assert.equal(
-      settings.hooks.Stop[0].hooks[0].command,
-      `node ${JSON.stringify(path.join(PKG_ROOT, 'bin', 'cli.js'))} claim-stop-check`
-    );
-    assert.equal(
-      settings.statusLine.command,
-      `node ${JSON.stringify(path.join(PKG_ROOT, 'bin', 'cli.js'))} statusline-render`
-    );
+    // A disposable worktree can disappear after merge. Hooks must survive it.
+    const gitDir = path.join(PKG_ROOT, '.git');
+    const stableSource = fs.existsSync(gitDir) && fs.statSync(gitDir).isDirectory()
+      && !/(^|\/)(?:worktrees|\.thumbgate-worktrees)\//.test(PKG_ROOT.split(path.sep).join('/'));
+    const launcher = path.join(isolatedHome, '.thumbgate', 'bin', 'thumbgate-hook');
+    if (!stableSource) fs.accessSync(launcher, fs.constants.X_OK);
+    const command = stableSource
+      ? `node ${JSON.stringify(path.join(PKG_ROOT, 'bin', 'cli.js'))}`
+      : JSON.stringify(launcher);
+    assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, `${command} gate-check`);
+    assert.equal(settings.hooks.Stop[0].hooks[0].command, `${command} claim-stop-check`);
+    assert.equal(settings.statusLine.command, `${command} statusline-render`);
 
     fs.rmSync(isolatedDir, { recursive: true, force: true });
     fs.rmSync(isolatedHome, { recursive: true, force: true });

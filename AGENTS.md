@@ -209,9 +209,7 @@ Permanent (not auto-generated; do not dilute into generic "investigate"). Applie
 
 ## Superpowers Skills: Which One, When (Igor, 2026-12-15)
 
-- **Rule:** The Superpowers plugin (obra/superpowers v7.1.0, MIT) is installed on Igor's Claude account, so its skills load as `superpowers:*` in cloud sessions. Use the one that matches the step, no more: a multi-step TG row starts with `superpowers:writing-plans` (one short plan, no plan files committed); any code or bugfix starts with `superpowers:test-driven-development` (red, then green, then the `verify` skill); any failing test, red check or odd behavior starts with `superpowers:systematic-debugging` before a fix is proposed; any "done", "fixed", "passing" or "deployed" claim goes through `superpowers:verification-before-completion` together with the repo's `verify` skill and the Completion Claim Contract; a review comment gets `superpowers:receiving-code-review` before it is applied; `superpowers:finishing-a-development-branch` is skipped here because `npm run ship` owns landing. Use `superpowers:brainstorming` only for new features, and the Elephant-Goldfish `/design-review` stays the gate for the changes listed in Design Reviews above.
-- **Limits that win over any skill:** one PR per task titled `[TG-n]`, never a new GitHub Actions workflow, push once per finished unit (Actions Minutes rule), and no worktrees or parallel subagents unless 2 or more independent read-heavy jobs pay for their tokens (`superpowers:dispatching-parallel-agents`, Explore subagent for search). Where a skill says to commit plan or spec files, or to ask the person a question, this repo's rules (no stray docs, decide and act) win. Never copy Superpowers text into the repo; borrow ideas and cite the source.
-- **Why:** Igor, 2026-12-15: "set this up and use it fully". The skills fix the usual failure modes (code first, guess-fixes, unproven "done"); the limits keep Actions minutes and tokens inside budget.
+- **Full rule (moved verbatim to keep this file under the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read it before acting on this topic.
 
 ## Operational Standards
 

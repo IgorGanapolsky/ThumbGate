@@ -28,6 +28,7 @@ function resetModules() {
 
 async function withIsolatedRuntime(fn) {
   const previousHome = process.env.HOME;
+  const previousState = process.env.THUMBGATE_STATE_DIR;
   const previousFeedbackDir = process.env.THUMBGATE_FEEDBACK_DIR;
   const previousNoRateLimit = process.env.THUMBGATE_NO_RATE_LIMIT;
   const previousMcpProfile = process.env.THUMBGATE_MCP_PROFILE;
@@ -35,6 +36,8 @@ async function withIsolatedRuntime(fn) {
   const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-claim-feedback-'));
 
   process.env.HOME = homeDir;
+  // An inherited XDG_STATE_HOME can otherwise reuse a previous proof's actions.
+  process.env.THUMBGATE_STATE_DIR = path.join(homeDir, '.thumbgate');
   process.env.THUMBGATE_FEEDBACK_DIR = feedbackDir;
   process.env.THUMBGATE_NO_RATE_LIMIT = '1';
   // CLAIM-05 verifies expanded claim-authoring tools, which intentionally sit
@@ -49,6 +52,8 @@ async function withIsolatedRuntime(fn) {
     return await fn({ gatesEngine, mcpServer, verifyRun, homeDir, feedbackDir });
   } finally {
     resetModules();
+    if (previousState === undefined) delete process.env.THUMBGATE_STATE_DIR;
+    else process.env.THUMBGATE_STATE_DIR = previousState;
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
     if (previousFeedbackDir === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR;

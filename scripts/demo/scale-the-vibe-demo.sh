@@ -14,15 +14,15 @@
 #   - Pattern is command-derived so tag grouping cannot leave inert gates.
 #
 # Usage:
-#   bash demo/scale-the-vibe-demo.sh
-#   bash demo/scale-the-vibe-demo.sh --fast
-#   bash demo/scale-the-vibe-demo.sh --learn
+#   bash scripts/demo/scale-the-vibe-demo.sh
+#   bash scripts/demo/scale-the-vibe-demo.sh --fast
+#   bash scripts/demo/scale-the-vibe-demo.sh --learn
 #
 # MUST set THUMBGATE_FEEDBACK_DIR or auto gates write into the repo .thumbgate/.
 
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CLI="$ROOT/bin/cli.js"
 SANDBOX="$(mktemp -d)"
 FEEDBACK_DIR="$SANDBOX/feedback"

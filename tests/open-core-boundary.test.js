@@ -38,7 +38,7 @@ test('the runtime stays MIT, matching package.json and the README promise', () =
 });
 
 test('MOAT.md and the commercialization strategy point at the same boundary', () => {
-  const moat = read('MOAT.md');
+  const moat = read('docs/MOAT.md');
   const strategy = read('docs/business/COMMERCIALIZATION_STRATEGY.md');
   assert.match(moat, /docs\/business\/open-core-boundary\.json/);
   assert.match(moat, /open core, paid at the server/i);
@@ -49,5 +49,5 @@ test('MOAT.md and the commercialization strategy point at the same boundary', ()
 test('docs do not claim paid hosted surfaces are generally available before they ship', () => {
   const notGa = boundary.paid.filter((s) => s.status === 'not-ga');
   if (notGa.length === 0) return;
-  assert.match(read('MOAT.md'), /not generally available/i);
+  assert.match(read('docs/MOAT.md'), /not generally available/i);
 });

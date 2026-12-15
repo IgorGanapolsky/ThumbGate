@@ -75,6 +75,10 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 
 [**▶ Teach it a rule in your browser**](https://thumbgate.ai/?utm_source=github&utm_medium=readme&utm_campaign=teach_demo#demo) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs)
 
+## Building a chatbot or personal assistant?
+
+The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check in front of your bot's tools. `createChatbotGuard().guardTools({...})` wraps your tool functions: a blocked call never runs and the model is told why, secrets in tool results are redacted, and `guard.feedback('down', {...})` turns your user's thumbs-down into a rule. Mobile and browser apps call it over a small HTTP server (`createGuardServer`). It is a Node library with TypeScript types; there is no separate mobile package, and rules stay on the machine that runs it.
+
 ## How it learns (and improves)
 
 ```mermaid
@@ -143,7 +147,7 @@ You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.
 - **Lift a gate for an hour:** `thumbgate unblock <gate-id> --reason "why"`. Catastrophic, secret and self-protect gates cannot be lifted; change the command instead.
 - **See what fired:** `thumbgate dashboard --open` (empty on day one is normal).
 
-Details: [👍 and 👎](docs/README-DETAILS.md#what-a--and-a--do), [holds](docs/README-DETAILS.md#holds-and-how-to-release-or-remove-a-gate), [unblock](docs/README-DETAILS.md#unblock-a-gate), [setup guide](GUIDE.md).
+Details: [👍 and 👎](docs/README-DETAILS.md#what-a--and-a--do), [holds](docs/README-DETAILS.md#holds-and-how-to-release-or-remove-a-gate), [unblock](docs/README-DETAILS.md#unblock-a-gate), [setup guide](docs/GUIDE.md).
 
 ## Free and Pro
 
@@ -153,7 +157,7 @@ Free keeps the default checks and up to 3 active learned rules, on your machine.
 
 - [Full README](docs/README-DETAILS.md): how enforcement works, gate coverage by host, integrations, product facts, pricing detail and project background.
 - [Docs index](docs/INDEX.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
-- Agent runs: [WORKFLOW.md](WORKFLOW.md) and the [ready-for-agent](https://github.com/IgorGanapolsky/ThumbGate/issues/new?template=ready-for-agent.yml) template.
+- Agent runs: [WORKFLOW.md](docs/WORKFLOW.md) and the [ready-for-agent](https://github.com/IgorGanapolsky/ThumbGate/issues/new?template=ready-for-agent.yml) template.
 - Questions and bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License
