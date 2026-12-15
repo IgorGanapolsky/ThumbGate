@@ -100,3 +100,21 @@ test('HTTP server lets a mobile or web client check, scrub and send feedback', w
 test('server refuses to start without a token off loopback', () => {
   assert.throws(() => createGuardServer({ host: '0.0.0.0' }), /token/i);
 });
+
+test('feedback uses the configured cwd, the same project store as check()', withHome(async (home) => {
+  delete process.env.THUMBGATE_FEEDBACK_DIR;
+  const project = path.join(home, 'bot-project');
+  fs.mkdirSync(project, { recursive: true });
+  const guard = createChatbotGuard({ cwd: project });
+  const res = guard.feedback('down', { context: 'bot sent a message to the wrong person', whatWentWrong: 'sent without asking first', whatToChange: 'ask before sending any message' });
+  assert.equal(res.accepted, true);
+  const found = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p); else if (e.name === 'feedback-log.jsonl') found.push(p);
+    }
+  })(home);
+  assert.ok(found.length > 0, 'a feedback log is written under the temp home');
+  assert.ok(found.every((p) => p.startsWith(project)), `feedback log must live under the bot project, got ${found.join(', ')}`);
+}));

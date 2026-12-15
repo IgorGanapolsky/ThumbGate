@@ -73,14 +73,16 @@ function createChatbotGuard(options = {}) {
   /** Record a thumbs-up or thumbs-down from your user. signal: 'up' | 'down'. */
   function feedback(signal, details = {}) {
     const feedbackLoop = require('../../scripts/feedback-loop');
+    const cwd = options.cwd || process.cwd();
     return feedbackLoop.captureFeedback({
       signal,
+      cwd,
       context: details.context || '',
       whatWentWrong: details.whatWentWrong,
       whatToChange: details.whatToChange,
       whatWorked: details.whatWorked,
       tags: Array.isArray(details.tags) ? details.tags : [],
-    });
+    }, { cwd });
   }
 
   return { check, scrub, guardTools, feedback };
