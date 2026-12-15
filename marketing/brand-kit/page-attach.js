@@ -1,5 +1,5 @@
 // Attach a brand-kit visual on ANY site, even when its CSP blocks fetch (X, TikTok, Bluesky, Substack...).
-// 1. Locally: node brand-kit/render.js flow spec.json /tmp/f.json --fragment   (a ~5 KB JSON {w,h,html})
+// 1. Locally: node marketing/brand-kit/render.js flow spec.json /tmp/f.json --fragment   (a ~5 KB JSON {w,h,html})
 // 2. In the signed-in tab, run via javascript_tool (REPL, top-level await OK):
 //      <paste this file>  then:  await tgAttach(<fragment JSON>, 'name.png')
 // It rasterises the fragment in-page (SVG foreignObject -> canvas -> PNG), then sets the page's
