@@ -22,8 +22,11 @@ const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmai
 function ledgerPath() { return process.env.OUTREACH_LEDGER || DEFAULT_LEDGER; }
 
 function normalizeAddress(raw) {
-  const m = String(raw || '').match(/<([^>]+)>/);
-  const addr = (m ? m[1] : String(raw || '')).trim().toLowerCase();
+  // Drop quoted display names (with escapes) so text inside them can never be read as the mailbox.
+  const text = String(raw || '').replace(/"(?:\\.|[^"\\])*"/g, ' ');
+  const brackets = text.match(/<[^>]*>/g) || [];
+  if (brackets.length > 1) return null; // ambiguous: fail closed
+  const addr = (brackets.length ? brackets[0].slice(1, -1) : text).trim().toLowerCase();
   const at = addr.lastIndexOf('@');
   if (at < 1) return null;
   const local = addr.slice(0, at).split('+')[0];

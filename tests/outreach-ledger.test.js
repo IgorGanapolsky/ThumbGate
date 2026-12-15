@@ -73,3 +73,9 @@ test('splitRecipients honors escaped quotes in display names', () => {
     ['"Alice \\" Smith" <alice@example.com>', 'ed@pub.example']
   );
 });
+
+test('normalizeAddress ignores brackets inside quoted display names', () => {
+  const { normalizeAddress } = require('../scripts/outreach-ledger');
+  assert.strictEqual(normalizeAddress('"Editor <press@safe.example>" <ed@pub.example>'), 'ed@pub.example');
+  assert.strictEqual(normalizeAddress('<a@x.example> <b@y.example>'), null);
+});
