@@ -222,11 +222,15 @@ test('the Pro line names the learned-rule count once the free cap is hit', () =>
   assert.match(buildLine('force-push', 'deny', 5), /^ThumbGate just stopped a force push\. You have 5 useful checks; Free keeps 3 active\. Pro keeps all 5 active - /);
 });
 
-test('an install under the rule cap takes the first-real-stop path, not the cap line', () => {
+test('an install under the rule cap takes the first-real-stop path, not the cap line', (t) => {
+  t.mock.method(require('../scripts/pro-local-dashboard'), 'isCreatorDev', () => false);
+  t.mock.method(require('../scripts/license'), 'isProLicensed', () => false);
+  t.mock.method(require('../scripts/cli-telemetry'), 'classifyInstall', () => 'real_user');
   const { defaultExempt } = require('../scripts/first-block-upsell');
   assert.equal(defaultExempt({}, 0), 'under-cap');
   assert.equal(defaultExempt({}, 3), 'under-cap');
   assert.notEqual(defaultExempt({}, 4), 'under-cap');
+  assert.equal(defaultExempt({ THUMBGATE_API_KEY: 'test-key' }, 0), 'paid');
 });
 
 test('under the rule cap, the line shows on the first real stop, then leads with the count', () => {

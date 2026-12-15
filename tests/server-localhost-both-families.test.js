@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const os = require('node:os');
+const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -24,7 +25,16 @@ test('a server started on "localhost" answers on 127.0.0.1 as well as ::1', asyn
   t.after(async () => { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(await health('127.0.0.1', port), 200, 'IPv4 loopback must answer');
-  // Hosts without an IPv6 loopback cannot be checked; where it exists it must answer too.
-  const hasV6 = Object.values(os.networkInterfaces()).flat().some((i) => i && i.address === '::1');
+  // Sandboxes can allow ::1 while denying interface enumeration. Probe an
+  // independent ephemeral port so a broken application listener still fails.
+  const hasV6 = await new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', (err) => {
+      if (['EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EPROTONOSUPPORT'].includes(err.code)) resolve(false);
+      else reject(err);
+    });
+    probe.listen({ host: '::1', port: 0 }, () => probe.close(() => resolve(true)));
+  });
+  t.diagnostic(hasV6 ? 'Checking IPv4 and IPv6 loopback' : 'Host has no IPv6 loopback');
   if (hasV6) assert.equal(await health('::1', port), 200, 'IPv6 loopback must answer');
 });

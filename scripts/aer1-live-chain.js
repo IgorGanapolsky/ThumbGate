@@ -5,7 +5,7 @@
  * Makes a real AER-1 receipt chain from real gate decisions.
  *
  * Runs the actual `thumbgate gate-check` PreToolUse hook (bin/cli.js) once per tool call below, in an isolated
- * temporary feedback directory with a fresh Ed25519 key, with the AER-1 emitter switched on. Each verdict is
+ * temporary feedback and gate-state directories with a fresh Ed25519 key, with the AER-1 emitter switched on. Each verdict is
  * recorded in the signed ledger and as an AER-1 receipt. Copies the ledger, the AER-1 receipts, the public key
  * and the decisions (what the hook actually printed) to the output directory.
  *
@@ -36,6 +36,8 @@ function main(outDir) {
   const keyPath = path.join(work, 'receipt-key.pem');
   const env = {
     ...process.env,
+    XDG_STATE_HOME: path.join(work, 'state'),
+    THUMBGATE_STATE_DIR: path.join(work, 'state', 'thumbgate'),
     THUMBGATE_FEEDBACK_DIR: path.join(work, 'feedback'),
     THUMBGATE_RECEIPT_ED25519_KEY: keyPath,
     THUMBGATE_AER1_EMIT: '1',

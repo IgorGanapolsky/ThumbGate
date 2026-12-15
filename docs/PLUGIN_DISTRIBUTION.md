@@ -15,7 +15,7 @@ Rubric scoring and anti-hacking guardrails are shared via `config/rubrics/defaul
 
 ## Commercial packaging model
 
-The moat is hosted infrastructure + adapter coverage + dashboard + support, not closed-source intelligence. See [`MOAT.md`](../MOAT.md) for the authoritative reasoning.
+The moat is hosted infrastructure + adapter coverage + dashboard + support, not closed-source intelligence. See [`MOAT.md`](MOAT.md) for the authoritative reasoning.
 
 1. Ship the full ThumbGate runtime publicly in this repo/package (`thumbgate`); public code is permissive on purpose. Intelligence features (ranking, synthesis, adaptive gates) land in the public repo by default.
 2. Offer managed hosted API + analytics + hosted lesson state as paid SaaS.
@@ -25,7 +25,7 @@ This avoids platform-specific rewrite cost and keeps the product under a small b
 
 ## Public vs Core boundary
 
-Per [`MOAT.md`](../MOAT.md): ~212 of 216 Core scripts also ship publicly via npm, so there is no closed-core intelligence moat.
+Per [`MOAT.md`](MOAT.md): ~212 of 216 Core scripts also ship publicly via npm, so there is no closed-core intelligence moat.
 
 1. Public repo owns the CLI shell, hook bootstrap, adapter manifests, public schemas, docs, safe local-first behavior, and the intelligence features.
 2. The private `ThumbGate-Core` repo holds only the handful of RLHF-cache scripts that genuinely cannot be public plus pre-release staging — it is not the moat surface.

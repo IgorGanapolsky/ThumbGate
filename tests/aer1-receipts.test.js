@@ -263,14 +263,24 @@ test('live chain: the standalone checker fails a changed ledger decision, a drop
   assert.match(c.stdout, /Ed25519 signature does not verify/);
 });
 
-test('live chain: scripts/aer1-live-chain.js reproduces a verifiable chain from the real hook', { timeout: 120000 }, () => {
+test('live chain: scripts/aer1-live-chain.js reproduces a verifiable chain from the real hook', { timeout: 120000 }, (t) => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-regen-'));
-  const make = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'aer1-live-chain.js'), out], { encoding: 'utf8' });
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const inheritedState = path.join(out, 'inherited', 'thumbgate');
+  fs.mkdirSync(inheritedState, { recursive: true });
+  const constraintsPath = path.join(inheritedState, 'session-constraints.json');
+  const constraints = JSON.stringify({ local_only: { value: true, timestamp: Date.now() } });
+  fs.writeFileSync(constraintsPath, constraints);
+  const make = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'aer1-live-chain.js'), out], {
+    encoding: 'utf8',
+    env: { ...process.env, XDG_STATE_HOME: path.dirname(inheritedState), THUMBGATE_STATE_DIR: inheritedState },
+  });
   assert.equal(make.status, 0, make.stdout + make.stderr);
   const run = runStandalone(path.join(out, 'aer1-receipts.json'), path.join(out, 'ledger-signed.jsonl'), path.join(out, 'public-key.pem'));
   assert.equal(run.status, 0, run.stdout);
   const decisions = JSON.parse(fs.readFileSync(path.join(out, 'decisions.json'), 'utf8')).decisions;
   assert.deepEqual(decisions.map(isDeny), [false, false, true, true, false]);
+  assert.equal(fs.readFileSync(constraintsPath, 'utf8'), constraints);
 });
 
 test('live chain: the standalone checker fails duplicated receipts, a corrupted unreferenced ledger entry and forged tool arguments', () => {

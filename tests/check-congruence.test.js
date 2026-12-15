@@ -22,8 +22,8 @@ function readText(relativePath) {
   return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 }
 
-// Isolated HOME and feedback dir: the gate rate-limits repeat warnings from state under
-// the real HOME, so an ambient dev or agent machine made this test pass or fail by history.
+// Isolate every state location: inherited XDG or explicit state directories can
+// contain task constraints from earlier tests, even when HOME and feedback are fresh.
 const ISOLATED_STATE = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-congruence-'));
 process.on('exit', () => fs.rmSync(ISOLATED_STATE, { recursive: true, force: true }));
 
@@ -35,7 +35,14 @@ function gateCheck(command, env = {}) {
       tool_input: { command },
       cwd: ROOT,
     }),
-    env: { ...process.env, HOME: ISOLATED_STATE, THUMBGATE_FEEDBACK_DIR: ISOLATED_STATE, ...env },
+    env: {
+      ...process.env,
+      ...env,
+      HOME: ISOLATED_STATE,
+      XDG_STATE_HOME: ISOLATED_STATE,
+      THUMBGATE_STATE_DIR: path.join(ISOLATED_STATE, 'thumbgate'),
+      THUMBGATE_FEEDBACK_DIR: ISOLATED_STATE,
+    },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -163,6 +170,26 @@ test('public enforcement copy matches observed CLI decisions', () => {
     assert.match(surface, /warn by default|warn and log by default|warn unless strict/i);
     assert.match(surface, /strict mode|strict enforcement/i);
   }
+});
+
+test('gate fixture preserves catastrophic denial with inherited task constraints', (t) => {
+  const inheritedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-congruence-inherited-'));
+  t.after(() => fs.rmSync(inheritedRoot, { recursive: true, force: true }));
+  const inheritedState = path.join(inheritedRoot, 'thumbgate');
+  fs.mkdirSync(inheritedState);
+  const constraintsPath = path.join(inheritedState, 'session-constraints.json');
+  const constraints = JSON.stringify({ local_only: { value: true, timestamp: Date.now() } });
+  fs.writeFileSync(constraintsPath, constraints);
+
+  for (const env of [
+    { XDG_STATE_HOME: inheritedRoot, THUMBGATE_STATE_DIR: '' },
+    { THUMBGATE_STATE_DIR: inheritedState },
+  ]) {
+    const result = gateCheck('git push --force origin main', env);
+    assert.equal(result.decision, 'deny');
+    assert.match(result.context, /\[GATE:force-push\]/);
+  }
+  assert.equal(fs.readFileSync(constraintsPath, 'utf8'), constraints);
 });
 
 // 2 launch-content tests removed 2026-06-06 — docs/marketing/launch-content.md

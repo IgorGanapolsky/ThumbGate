@@ -110,7 +110,7 @@ test('status line: the real statusline-render command prints the same numbers', 
   assert.deepEqual(surfaces.statusLine, EXPECTED);
 });
 
-test('dashboard server and headless browser read the same numbers', async () => {
+test('dashboard server and headless browser read the same numbers', async (t) => {
   const { server, port } = await require('../../src/api/server').startServer({ host: '127.0.0.1', port: 0 });
   const origin = `http://127.0.0.1:${port}`;
   const query = `project=${encodeURIComponent(projectKey)}&projectDir=${encodeURIComponent(projectDir)}`;
@@ -136,6 +136,7 @@ test('dashboard server and headless browser read the same numbers', async () => 
       // The CI runner has no Chromium. Anywhere else a missing browser is a failure, not a pass.
       if (process.env.CI && /Executable doesn't exist/.test(String(error.message))) {
         surfaces.dashboardPage = 'skipped: no Chromium on this CI runner';
+        t.skip('Chromium executable is unavailable; dashboard browser assertions did not run');
         return;
       }
       throw error;

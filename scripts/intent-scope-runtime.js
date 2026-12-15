@@ -32,7 +32,7 @@ const SURFACES = Object.freeze({
   sessionLease: 'scripts/session-lease.js',
   mcpAllowlists: 'config/mcp-allowlists.json',
   identityChecklist: 'scripts/ai-identity-checklist.js',
-  guide: 'GUIDE.md',
+  guide: 'docs/GUIDE.md',
 });
 
 function asArray(value) {
@@ -116,7 +116,7 @@ function evaluateCheckout(input = {}) {
     'runtime_intercept',
     runtime ? 'pass' : 'fail',
     runtime
-      ? 'Mapped to scripts/gates-engine.js + GUIDE.md PreToolUse. Not an AgentMinder sidecar gateway.'
+      ? 'Mapped to scripts/gates-engine.js + docs/GUIDE.md PreToolUse. Not an AgentMinder sidecar gateway.'
       : 'Missing gates-engine or GUIDE PreToolUse docs',
   ));
 
