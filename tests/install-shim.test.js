@@ -258,7 +258,7 @@ describe('install-shim', () => {
     }
   });
 
-  test('fail mode: a missing runtime blocks gate-check only when THUMBGATE_FAIL_MODE=closed (issue #6338)', () => {
+  test('fail mode: a missing runtime blocks gate-check by default, read-only tools pass, THUMBGATE_FAIL_MODE=open opts out (issue #6338)', () => {
     delete require.cache[require.resolve('../scripts/install-shim')];
     const { installShim } = require('../scripts/install-shim');
     const shim = installShim();
@@ -267,10 +267,17 @@ describe('install-shim', () => {
       env: { PATH: process.env.PATH, HOME: tmpDir, THUMBGATE_UPDATE_CHANNEL: '0', ...extra },
       encoding: 'utf8',
     });
-    assert.equal(run(['gate-check'], {}).status, 1, 'default stays fail-open');
-    const closed = run(['gate-check'], { THUMBGATE_FAIL_MODE: 'closed' });
-    assert.equal(closed.status, 2, 'closed mode exits 2, which Claude Code treats as a block');
+    const runIn = (args, extra, input) => spawnSync('bash', [shim, ...args], {
+      env: { PATH: process.env.PATH, HOME: tmpDir, THUMBGATE_UPDATE_CHANNEL: '0', ...extra }, input, encoding: 'utf8',
+    });
+    const bashCall = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push --force origin main' } });
+    const readCall = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/tmp/x' } });
+    const closed = runIn(['gate-check'], {}, bashCall);
+    assert.equal(closed.status, 2, 'default is fail-closed: exit 2, which Claude Code treats as a block');
     assert.match(closed.stderr, /blocking this tool call/);
-    assert.equal(run(['status'], { THUMBGATE_FAIL_MODE: 'closed' }).status, 1, 'only gate-check is blocked');
+    assert.equal(runIn(['gate-check'], {}, readCall).status, 0, 'a read-only tool still passes so the agent can report the repair');
+    assert.equal(runIn(['gate-check'], { THUMBGATE_FAIL_MODE: 'closed' }, bashCall).status, 2);
+    assert.equal(runIn(['gate-check'], { THUMBGATE_FAIL_MODE: 'open' }, bashCall).status, 1, 'THUMBGATE_FAIL_MODE=open opts out');
+    assert.equal(run(['status'], {}).status, 1, 'only gate-check is blocked');
   });
 });
