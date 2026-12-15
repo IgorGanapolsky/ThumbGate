@@ -2,18 +2,16 @@
 review: comprehension
 reviewer: egm-comprehension
 doc: docs/designs/2026-12-14-posthog-funnel.md
-doc_sha256: 9ade8bf2d12d727a1df6f4d47525b4d137fa3e7d0d7036f11ae7f437d786d41b
-reviewer_run: /root/ph_comprehension
+doc_sha256: 2e9d7101578eb208ffe6529a30468648088f60683530a49ef4b58eb3d3a7a59a
+reviewer_run: /root/posthog_contract_comprehension
 verdict: GO
 blockers: 0
 ---
 
-Public helpers currently lack initialization. Explicit pageviews, installs and checkout actions remain separate from ledger-backed server notifications.
+Fresh document-only review of committed 4318619. Reviewer returned PASS WITH CLARIFICATIONS and no concrete design-level blocker. No source files inspected or implementation tests run.
 
-Major — Pending completion may reserve the claim and suppress asynchronous success. Resolved by documenting the return before the claim and requiring the pending then success test.
+The proposal enables PostHog only for valid process configuration and explicitly consented public pages, with controlled intent events and independent best-effort paid notifications after a newly claimed successfully appended qualifying payment. Existing helpers and shared consent are retained. Completed Checkout may still mean trial or pending payment.
 
-Major — Specify one owner, event and trigger per action and when the Team submission counts. Resolved with an action map and explicit intent semantics.
+Major clarification: name the shared preference, scope marker and public consent tag, and the acceptance path allowed to grant scope. Major clarification: distinguish the allowed legacy event names from the exact PostHog-only install-click mapping and boolean dispatch option. Nit: specify re-grant after withdrawal before SDK load, including pageview and dropped-event behavior.
 
-Nit — Clarify private and unfamiliar paths. Resolved by naming the private and funnel route filters and requiring eligible public HTML with a consent tag.
-
-GO
+Author resolution: added Explicit consent and dispatch definitions to the design after this review, stating the actual localStorage keys and granted values, data-tg-posthog marker, public-banner grant ownership, the three mapped install triggers, boolean true third argument, and no replay or additional pageview after re-grant. The final readiness reviewer must verify the revised document hash. This report preserves the hash actually reviewed rather than claiming a fresh review of the clarification.

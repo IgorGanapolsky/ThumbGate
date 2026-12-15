@@ -2,22 +2,20 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-14-posthog-funnel.md
-doc_sha256: 0628d3f8c2e174b68539f7306cd3c3bcaba6b84f2a2121c6e5c8b3775e905b1e
-reviewer_run: /root/ph_critic
+doc_sha256: 2e9d7101578eb208ffe6529a30468648088f60683530a49ef4b58eb3d3a7a59a
+reviewer_run: /root/posthog_contract_adversarial
 verdict: GO
 blockers: 0
 ---
 
-First review (/root/ph_design) returned NO-GO. Both blockers were addressed before independent re-review. The session ID can disclose customer details and keys, so derive the two identifiers separately and assert absence of the raw ID. Require public PostHog-specific consent on desktop and mobile in addition to shared consent. GA-only and historic choices cannot grant it. The earlier majors required a bounded proxy and classification against the buyer email plus the live session metadata. Both are in the revised design.
+Fresh review of committed design 4318619. The independent reviewer returned PASS for the design with no Blocker or Major specification findings. This records that result as GO for the gate; implementation verification remains outstanding.
 
-Re-review (/root/ph_critic) returned GO with zero blockers.
+Only exact enable value 1 permits browser configuration, payment capture and proxy forwarding. Invalid keys fail closed before upstream I/O. The three-state verification covers each boundary; process restart and already in-flight requests are stated limits.
 
-Major — SDK-added properties evade capture-time filtering. Apply before_send, avoid batching and retries, discard queued events on withdrawal, inspect real SDK requests offline.
+The separate PostHog scope and shared grant, disclosure on both banner layouts, legacy re-prompt, no checkout-created scope, withdrawal and cross-tab checks address the material consent bypasses. Final filtering and single-attempt transport address SDK enrichment and retries after withdrawal.
 
-Major — Anybody with the public token can submit stripe_paid. Treat event totals as untrusted and reconcile against the ledger. No authenticated dashboard claim.
+The final wire contract fixes eligible browser and admitted paid observations to is_test:false, retains diagnostic is_test:true, rejects client overrides, rebuilds allowed properties and forbids raw receipt-capable IDs or buyer information. Payment admission requires verified live, positive, paid external sessions and a newly successful durable revenue record. Analytics does not control fulfillment.
 
-Major — Limit concurrent uploads and connections, add upload deadline and overload response, test alongside webhooks.
+PR #6327 must remove web-event paths and reject persisted legacy web rows before enablement. Joint compatibility verification remains required. Unauthenticated counts, separate browser/payment populations, best-effort loss, no backfill and no recall of in-flight requests are accepted limits. The binary proxy cannot authenticate consent or make submitted events trustworthy; public-token counts remain indicators.
 
-Nit — Name both hero CTAs and nav explicitly. The final design covers all three.
-
-GO
+In the reviewed snapshot, resolvePosthogKey still lacks the planned enable check and minimum length, and both payload constructors lack is_test:false. These are implementation deltas to verify, not missing design decisions. No implementation or production outcome is certified by this review.
