@@ -9215,6 +9215,11 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         const opposite = signal === 'up' ? 'down' : 'up';
         const oppEmoji = signal === 'up' ? '👎' : '👍';
         const feedbackId = result.feedbackEvent?.id || 'saved';
+        // A deduplicated click still needs a session for its follow-up note.
+        // Capture deliberately returns the existing event without opening one.
+        const feedbackSession = result.feedbackSession || (result.duplicate && result.feedbackEvent?.id
+          ? require('../../scripts/feedback-session').openSession(feedbackId, signal, 'Quick feedback follow-up')
+          : null);
         const promoted = result.accepted ? 'Promoted to memory' : 'Stored';
         sendHtml(res, 200, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>ThumbGate — ${label} feedback</title>
 <style>
@@ -9243,7 +9248,7 @@ async function addContext(){
   const ctx=document.getElementById('contextInput').value.trim();
   if(!ctx)return;
   try{
-    await fetch('/feedback/quick/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({signal:'${signal}',context:ctx,relatedFeedbackId:'${feedbackId}',feedbackSessionId:'${result.feedbackSession?.sessionId || ''}'})});
+    await fetch('/feedback/quick/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({signal:'${signal}',context:ctx,relatedFeedbackId:'${feedbackId}',feedbackSessionId:'${feedbackSession?.sessionId || ''}'})});
     document.getElementById('toast').style.display='block';
     document.getElementById('contextForm').style.display='none';
     setTimeout(()=>document.getElementById('toast').style.display='none',3000);

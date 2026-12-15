@@ -37,9 +37,9 @@ While these autonomous capabilities are powerful, they present unique security, 
 
 ### 1. Wire MCP & Hooks
 Merge the corresponding template in `adapters/hermes/` into your agent's configuration:
-*   For Claude Code: Merge [adapters/hermes/.mcp.json](file:///Users/igorganapolsky/workspace/git/igor/ThumbGate/repo/adapters/hermes/.mcp.json).
-*   For Codex: Merge [adapters/hermes/config.toml](file:///Users/igorganapolsky/workspace/git/igor/ThumbGate/repo/adapters/hermes/config.toml).
-*   For OpenCode: Merge [adapters/hermes/opencode.json](file:///Users/igorganapolsky/workspace/git/igor/ThumbGate/repo/adapters/hermes/opencode.json).
+*   For Claude Code: Merge [adapters/hermes/.mcp.json](.mcp.json).
+*   For Codex: Merge [adapters/hermes/config.toml](config.toml).
+*   For OpenCode: Merge [adapters/hermes/opencode.json](opencode.json).
 
 ### 2. Enable Gating Rules
 To activate the new templates, enable them in your local `.thumbgate/rules.json` or run:

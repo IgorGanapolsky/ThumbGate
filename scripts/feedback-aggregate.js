@@ -40,6 +40,12 @@ function normalizePath(candidate) {
   }
 }
 
+function resolvedPath(candidate) {
+  const normalized = normalizePath(candidate);
+  if (!normalized) return null;
+  try { return fs.realpathSync(normalized); } catch { return normalized; }
+}
+
 function uniquePaths(values = []) {
   const seen = new Set();
   const out = [];
@@ -109,10 +115,12 @@ function listFeedbackStoreDirs(options = {}) {
     .filter(Boolean);
   const explicitFeedbackDir = options.feedbackDir || env.THUMBGATE_FEEDBACK_DIR;
   const normalizedExplicitFeedbackDir = normalizePath(explicitFeedbackDir);
+  const tempRoot = resolvedPath(os.tmpdir());
+  const resolvedExplicitFeedbackDir = resolvedPath(explicitFeedbackDir);
 
   if (
     normalizedExplicitFeedbackDir &&
-    normalizedExplicitFeedbackDir.startsWith(normalizePath(os.tmpdir()) + path.sep) &&
+    tempRoot && resolvedExplicitFeedbackDir && resolvedExplicitFeedbackDir.startsWith(tempRoot + path.sep) &&
     explicitRoots.length === 0
   ) {
     return uniquePaths([explicitFeedbackDir]).filter((dir) => !isExcludedDir(dir, env))

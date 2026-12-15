@@ -277,6 +277,7 @@
     "scripts/feedback-aggregate.js",
     "scripts/feedback-attribution.js",
     "scripts/feedback-history-distiller.js",
+    "scripts/history-distiller.js",
     "scripts/feedback-loop.js",
     "scripts/feedback-paths.js",
     "scripts/feedback-quality.js",

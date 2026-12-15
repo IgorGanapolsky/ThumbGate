@@ -2,6 +2,8 @@
 
 See CLAUDE.md and AGENTS.md.
 
+Follow [correspondence history checks](docs/INBOX_CORRESPONDENCE_REVIEW.md) before sending email.
+
 When using Gemini inside this repo, use the local dev ThumbGate wiring defined in `.mcp.json`.
 
 Key: Always dogfood the latest local changes before publishing.

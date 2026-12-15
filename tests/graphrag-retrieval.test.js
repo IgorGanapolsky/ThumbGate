@@ -125,6 +125,18 @@ test('multiHopSearch end-to-end: seeds intact, meta reports the graph layer', ()
   assert.equal(results[0].id, 'doc:git-force');
 });
 
+test('multiHopSearch exposes linked lessons without displacing the top seed', () => {
+  const corpus = CORPUS.map((doc) => ({ ...doc, title: doc.id,
+    content: `${doc.id} lesson content ${doc.tags.join(' ')}`, signal: 'negative', timestamp: '2026-08-01T00:00:00.000Z' }));
+  const { results, relatedResults } = multiHopSearch({ corpus, query: 'git push force to the main branch',
+    toolName: 'Bash', options: { topK: 1, relatedK: 3 } });
+  assert.equal(results[0].id, 'doc:git-force');
+  assert.ok(relatedResults.length > 0);
+  assert.ok(relatedResults.every((doc) => doc.graphHop > 0 && doc.id !== results[0].id));
+  const expanded = expandWithGraph([{ id: 'doc:git-force' }, { id: 'doc:git-rebase' }], buildGraph(corpus));
+  assert.equal(expanded.find((doc) => doc.id === 'doc:git-rebase').hop, 0);
+});
+
 test('multiHopSearch never drops single-hop recall on the real golden corpus', () => {
   const { loadGolden } = require('../scripts/retrieval-ranking-eval.js');
   const golden = loadGolden();

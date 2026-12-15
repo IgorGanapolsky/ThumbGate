@@ -17,6 +17,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { evaluateBrandStandards } = require('./brand-standards-gate');
+const { buildConversationContext, checkConversationReview, checkHistoryEvidence, hashReply } = require('./inbox-conversation-context');
 
 const DISPOSITIONS = Object.freeze(['REPLIED', 'DRAFTED_FOR_APPROVAL', 'NO_REPLY_NEEDED', 'WAITING_FOR_INFORMATION', 'BLOCKED', 'OPTED_OUT']);
 
@@ -158,8 +159,14 @@ function normalizeDoNotContactSet(doNotContact = [], stateDir = null) {
   if (dncPath && fs.existsSync(dncPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(dncPath, 'utf8'));
-      addCleanedAddresses(entries, Array.isArray(parsed) ? parsed : (parsed?.entries || []));
-    } catch { /* ignore malformed DNC file */ }
+      const list = Array.isArray(parsed) ? parsed : parsed?.entries;
+      if (!Array.isArray(list) || list.some((entry) => typeof entry !== 'string')) throw new Error('invalid entries');
+      addCleanedAddresses(entries, list);
+    } catch {
+      const error = new Error('Cannot verify do-not-contact list');
+      error.code = 'THUMBGATE_DNC_UNAVAILABLE';
+      throw error;
+    }
   }
   return entries;
 }
@@ -252,13 +259,27 @@ function inspectCandidateReplyBlockers(thread, candidateReply, dncSet, approvalT
 function evaluatePreSendCheck(thread, candidateReply = null, options = {}) {
   if (!thread) return { allowed: false, blockers: ['missing_thread'] };
   const blockers = [];
-  const dncSet = normalizeDoNotContactSet(options.doNotContact || [], options.stateDir || null);
+  let dncSet;
+  try { dncSet = normalizeDoNotContactSet(options.doNotContact || [], options.stateDir || null); }
+  catch { return { allowed: false, blockers: ['do_not_contact_list_unavailable'] }; }
   const threshold = parseApprovalThresholdUsd(options.approvalThresholdUsd);
   if (thread.eciIsolationBlocked || FORBIDDEN_CORP_RE.test(thread.recipient || '')) blockers.push('eci_corporate_address_isolation');
   if (thread.disposition === 'OPTED_OUT') blockers.push('recipient_opted_out');
+  if (thread.result === 'SEND_FAILED') blockers.push('provider_send_failure_requires_reconciliation');
   if (thread.oneTouchLocked || thread.status === 'REPLIED_IN_SENT') blockers.push('already_replied_in_sent');
   if (!thread.recipient || SELF_RE.test(thread.recipient)) blockers.push('missing_valid_recipient');
   if (matchesDoNotContact(thread.recipient, dncSet)) blockers.push('do_not_contact_list');
+  if (!candidateReply) blockers.push('missing_candidate_reply');
+  blockers.push(...checkHistoryEvidence(thread.conversationContext, thread.historyEvidence));
+  if (candidateReply && thread.conversationContext?.latestInboundMessageId &&
+      candidateReply.inReplyToMessageId !== thread.conversationContext.latestInboundMessageId) {
+    blockers.push('reply_to_latest_inbound_required');
+  }
+  blockers.push(...checkConversationReview(thread.conversationContext, candidateReply?.contextReview || options.contextReview));
+  const review = candidateReply?.contextReview || options.contextReview;
+  if (candidateReply && thread.conversationContext?.requiresReview && review?.replyHash !== hashReply(candidateReply)) {
+    blockers.push('reviewed_reply_changed');
+  }
   if (candidateReply) blockers.push(...inspectCandidateReplyBlockers(thread, candidateReply, dncSet, threshold));
   const uniqueBlockers = [...new Set(blockers)];
   return { allowed: uniqueBlockers.length === 0 && thread.sendEligible === true, blockers: uniqueBlockers };
@@ -573,7 +594,48 @@ function classifyThreads(messages = [], options = {}) {
     }
   }
   const ctx = { checkedAt, approvalThresholdUsd, dncSet, persistedConfirmed: persisted.confirmedSent, optedOutRecipients: persisted.optedOutRecipients, getProviderConfirmation };
-  const threads = [...byThread.values()].map((bucket) => evaluateBucket(bucket, ctx));
+  // Index prior outbound messages across subjects for the same correspondent.
+  // This catches a fresh pitch thread after an earlier exchange was accepted.
+  const sentByRecipient = new Map();
+  const inboundBySender = new Map();
+  for (const bucket of byThread.values()) {
+    if (bucket.corporateLeakDetected) continue;
+    for (const message of bucket.inbound) {
+      const sender = extractEmailAddress(message.from);
+      if (!sender || SELF_RE.test(sender)) continue;
+      if (!inboundBySender.has(sender)) inboundBySender.set(sender, []);
+      inboundBySender.get(sender).push({ bucket, message });
+    }
+    for (const message of bucket.sent) {
+      const recipients = new Set([...toAddressList(message.to), ...toAddressList(message.cc)]
+        .filter((address) => !SELF_RE.test(address)));
+      for (const recipient of recipients) {
+        if (!sentByRecipient.has(recipient)) sentByRecipient.set(recipient, []);
+        sentByRecipient.get(recipient).push({ bucket, message });
+      }
+    }
+  }
+  const threads = [...byThread.values()].map((bucket) => {
+    const thread = evaluateBucket(bucket, ctx);
+    const related = (sentByRecipient.get(thread.recipient) || [])
+      .filter((entry) => entry.bucket !== bucket).map((entry) => entry.message);
+    const relatedInbound = (inboundBySender.get(thread.recipient) || [])
+      .filter((entry) => entry.bucket !== bucket).map((entry) => entry.message);
+    const conversationContext = buildConversationContext({
+      inbound: bucket.inbound, sent: bucket.sent, relatedSent: related, relatedInbound,
+    });
+    const reviews = options.reviewedContextByThread || {};
+    const review = reviews instanceof Map ? reviews.get(thread.threadId) : reviews[thread.threadId];
+    const evidenceByThread = options.historyEvidenceByThread || {};
+    const historyEvidence = evidenceByThread instanceof Map ? evidenceByThread.get(thread.threadId) : evidenceByThread[thread.threadId];
+    const blockers = [...checkConversationReview(conversationContext, review), ...checkHistoryEvidence(conversationContext, historyEvidence)];
+    if (thread.sendEligible && thread.result !== 'SEND_FAILED' && blockers.length) {
+      return { ...thread, conversationContext, historyEvidence, sendEligible: false, disposition: 'WAITING_FOR_INFORMATION',
+        status: 'PRIOR_CORRESPONDENCE_REVIEW_REQUIRED', reason: blockers[0],
+        result: 'CONTEXT_REVIEW_REQUIRED', actionRequired: true, followUpRequired: true };
+    }
+    return { ...thread, conversationContext, historyEvidence };
+  });
   threads.sort((a, b) => {
     const aTime = Math.max(Date.parse(a.latestInboundAt || 0), Date.parse(a.latestSentAt || 0), Date.parse(a.latestDraftAt || 0));
     const bTime = Math.max(Date.parse(b.latestInboundAt || 0), Date.parse(b.latestSentAt || 0), Date.parse(b.latestDraftAt || 0));

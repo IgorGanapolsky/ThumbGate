@@ -2696,6 +2696,15 @@ test('quick feedback follow-up context endpoint enriches the original lesson wit
   assert.ok(relatedFeedbackId, 'quick feedback page should include the created lesson id');
   assert.ok(feedbackSessionId, 'quick feedback page should include the open feedback session id');
 
+  const repeatedRes = await fetch(apiUrl('/feedback/quick?signal=up'), {
+    method: 'POST',
+    headers: authHeader,
+  });
+  const repeatedHtml = await repeatedRes.text();
+  assert.equal(repeatedRes.status, 200);
+  assert.equal(repeatedHtml.match(/\/lessons\/([^"']+)/)?.[1], relatedFeedbackId);
+  assert.ok(repeatedHtml.match(/feedbackSessionId:'([^']+)'/)?.[1], 'a repeated click still accepts follow-up context');
+
   const res = await fetch(apiUrl('/feedback/quick/context'), {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...authHeader },

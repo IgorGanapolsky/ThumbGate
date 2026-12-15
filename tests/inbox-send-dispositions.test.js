@@ -12,9 +12,82 @@ const {
   recordProviderSendConfirmation, writeLedgerSnapshot,
 } = require('../scripts/thumbgate-inbox-sentinel');
 const brandStandards = require('../config/brand-standards.json');
+const { hashReply, buildConversationContext, checkHistoryEvidence } = require('../scripts/inbox-conversation-context');
 
 const msg = (threadId, mailbox, from, subject, body, extra = {}) => ({
-  threadId, mailbox, date: '2026-11-12T14:00:00.000Z', from, to: ['igor@igorganapolsky.com'], cc: [], subject, body, ...extra,
+  threadId, mailbox, date: '2026-11-12T14:00:00.000Z', from, to: ['igor@igorganapolsky.com'], cc: [], subject, body,
+  messageId: `${threadId || from}-${mailbox}-${subject}`, ...extra,
+});
+
+// Synthetic provider evidence for tests that exercise an authorized send.
+function classifyWithVerifiedHistory(messages, options = {}) {
+  const initial = classifyThreads(messages, options);
+  const historyEvidenceByThread = Object.fromEntries(initial.threads.map((thread) => [thread.threadId, {
+    complete: true, fingerprint: thread.conversationContext.fingerprint, providerReference: 'synthetic-provider-snapshot', verifiedAt: new Date().toISOString(),
+  }]));
+  return classifyThreads(messages, { ...options, historyEvidenceByThread });
+}
+
+test('prior correspondence across subjects must be reviewed before another pitch', () => {
+  const messages = [
+    msg('pitch', 'INBOX', 'Editor <editor@example.org>', 'Guest essay', 'Please send a draft.', { messageId: 'in-1', date: '2026-12-10T12:00:00Z' }),
+    msg('pitch', 'Sent Mail', 'Igor <igor@igorganapolsky.com>', 'Re: Guest essay', 'Here is the essay.', {
+      to: ['editor@example.org'], messageId: 'out-1', date: '2026-12-10T12:03:00Z',
+    }),
+    msg('pitch', 'INBOX', 'Editor <editor@example.org>', 'Re: Guest essay', 'Accepted for Wednesday.', {
+      messageId: 'in-2', date: '2026-12-11T12:00:00Z',
+    }),
+    msg('new-pitch', 'INBOX', 'Editor <editor@example.org>', 'New proposal', 'Can we discuss?', {
+      messageId: 'in-3', date: '2026-12-15T12:00:00Z',
+    }),
+  ];
+  const getThread = (report, id) => report.threads.find((thread) => thread.threadId === id);
+  const thread = getThread(classifyThreads(messages), 'new-pitch');
+  assert.equal(thread.sendEligible, false);
+  assert.equal(thread.reason, 'prior_correspondence_review_required');
+  assert.ok(thread.conversationContext.messages.some((entry) => entry.role === 'related_sent' && entry.id === 'out-1'));
+  assert.ok(thread.conversationContext.messages.some((entry) => entry.role === 'related_inbound' && entry.id === 'in-2'));
+  const review = { fingerprint: thread.conversationContext.fingerprint, inReplyToMessageId: 'in-3',
+    intent: 'respond_to_latest', rationale: 'Address the latest question in light of the accepted essay.',
+    reviewedMessageIds: thread.conversationContext.messages.map((entry) => entry.id) };
+  const candidate = { to: ['editor@example.org'], body: 'Thanks.', inReplyToMessageId: 'in-3' };
+  review.replyHash = hashReply(candidate);
+  const reviewed = getThread(classifyWithVerifiedHistory(messages, { reviewedContextByThread: { 'new-pitch': review } }), 'new-pitch');
+  assert.equal(reviewed.sendEligible, true);
+  assert.equal(evaluatePreSendCheck(reviewed, { ...candidate, contextReview: review }).allowed, true);
+  assert.equal(evaluatePreSendCheck(reviewed, { ...candidate, body: 'A new pitch.', contextReview: review }).allowed, false);
+  assert.equal(evaluatePreSendCheck(reviewed, { to: ['editor@example.org'], body: 'Thanks.' }).allowed, false);
+  assert.equal(evaluatePreSendCheck(reviewed, { to: ['editor@example.org'], body: 'Thanks.', contextReview: { ...review, reviewedMessageIds: [] } }).allowed, false);
+  assert.equal(evaluatePreSendCheck({ ...reviewed, historyEvidence: null }, { to: ['editor@example.org'], body: 'Thanks.', contextReview: review }).allowed, false);
+  const changed = [...messages, msg('new-pitch', 'INBOX', 'Editor <editor@example.org>', 'New proposal', 'Please hold.', {
+    messageId: 'in-4', date: '2026-12-16T12:00:00Z',
+  })];
+  assert.equal(getThread(classifyThreads(changed, { reviewedContextByThread: { 'new-pitch': review } }), 'new-pitch').sendEligible, false);
+  const laterSend = [...messages, msg('other-subject', 'Sent Mail', 'Igor <igor@igorganapolsky.com>', 'Other subject', 'Already sent.', {
+    to: ['editor@example.org'], messageId: 'out-2', date: '2026-12-15T13:00:00Z',
+  })];
+  assert.equal(getThread(classifyWithVerifiedHistory(laterSend, { reviewedContextByThread: { 'new-pitch': review } }), 'new-pitch').sendEligible, false);
+});
+
+test('incomplete or expired history cannot authorize a send', () => {
+  const context = buildConversationContext({ inbound: [{ messageId: 'in', date: '2026-12-15T12:00:00Z', body: 'Question?' }] });
+  const evidence = { complete: true, fingerprint: context.fingerprint, providerReference: 'snapshot', verifiedAt: '2000-01-01T00:00:00Z' };
+  assert.deepEqual(checkHistoryEvidence(context, evidence), ['provider_history_verification_expired']);
+  const truncated = buildConversationContext({ inbound: [{ messageId: 'in', date: '2026-12-15T12:00:00Z', body: 'x'.repeat(1501) }] });
+  assert.deepEqual(checkHistoryEvidence(truncated, evidence), ['conversation_history_incomplete']);
+});
+
+test('an unreadable do-not-contact list blocks classification and sending', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-dnc-invalid-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'do-not-contact.json'), '{invalid');
+    assert.throws(() => classifyThreads([], { stateDir: dir }), { code: 'THUMBGATE_DNC_UNAVAILABLE' });
+    assert.deepEqual(evaluatePreSendCheck({ sendEligible: true }, null, { stateDir: dir }), {
+      allowed: false, blockers: ['do_not_contact_list_unavailable'],
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('six exhaustive dispositions and domain/threshold helpers prevent spoofing and NaN fail-open', () => {
@@ -37,7 +110,10 @@ test('ordinary reply -> REPLIED-eligible, counts as sent only on provider confir
       msg('th_ordinary_1', 'INBOX', 'Dana Founder <dana@devagent.io>', 'ThumbGate MCP PreToolUse hook setup question', 'Note: does ThumbGate Pro ($19/mo or $149/yr) work with Claude Code and Cursor on macOS?'),
     ];
 
-    const unconfirmed = classifyThreads(messages, { stateDir: tmpDir });
+    const held = classifyThreads(messages, { stateDir: tmpDir }).threads[0];
+    assert.equal(held.sendEligible, false);
+    assert.equal(held.reason, 'provider_history_verification_required');
+    const unconfirmed = classifyWithVerifiedHistory(messages, { stateDir: tmpDir });
     const thread = unconfirmed.threads[0];
     assert.equal(thread.disposition, 'REPLIED');
     assert.equal(thread.sendEligible, true);
@@ -48,6 +124,7 @@ test('ordinary reply -> REPLIED-eligible, counts as sent only on provider confir
 
     assert.equal(evaluatePreSendCheck(thread, {
       threadId: 'th_ordinary_1',
+      inReplyToMessageId: thread.conversationContext.latestInboundMessageId,
       to: ['dana@devagent.io'],
       body: 'Yes — ThumbGate runs locally across Claude Code and Cursor via PreToolUse hooks. Learn more at https://thumbgate.ai.',
     }).allowed, true);
@@ -79,7 +156,7 @@ test('ordinary reply -> REPLIED-eligible, counts as sent only on provider confir
     assert.equal(confirmed.threads[0].sendEligible, false);
     assert.equal(confirmed.cycleReport.sentCount, 1);
 
-    const nextCycle = classifyThreads([
+    const nextCycle = classifyWithVerifiedHistory([
       ...messages,
       msg('th_same_subj_other_sender', 'INBOX', 'Other <other@another.io>', 'ThumbGate MCP PreToolUse hook setup question', 'Can we try ThumbGate Pro too?'),
     ], { stateDir: tmpDir });

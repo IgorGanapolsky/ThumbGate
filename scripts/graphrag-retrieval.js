@@ -97,6 +97,7 @@ function expandFrontierHop(frontier, graph, decay, best, seedScore, visited, hop
     const edges = graph.adjacency.get(node.id) || [];
     for (const edge of edges) {
       if (edge.weight <= 0) continue;
+      if (seedScore.has(edge.to)) continue;
       const finalScore = node.score * decay * (Math.min(edge.weight, 3) / 3);
       if (finalScore <= 0) continue;
       const existing = best.get(edge.to);
@@ -180,9 +181,7 @@ function expandWithGraph(seeds = [], graph, options = {}) {
   const visited = new Set(seeds.map((s) => s.id));
   for (let hop = 1; hop <= maxHops; hop += 1) {
     const { nextFrontier, newVisited } = expandFrontierHop(frontier, graph, decay, best, seedScore, visited, hop);
-    if (newVisited.size > visited.size) {
-      for (const id of newVisited) visited.add(id);
-    }
+    for (const id of newVisited) visited.add(id);
     frontier = nextFrontier;
     if (frontier.length === 0) break;
   }
@@ -203,7 +202,7 @@ function expandWithGraph(seeds = [], graph, options = {}) {
  * @param {string} params.query
  * @param {string} [params.toolName]
  * @param {Object} [params.options] forwarded to pragmaticHybridSearch + expansion knobs
- * @returns {{results: Array, meta: Object}}
+ * @returns {{results: Array, relatedResults: Array, meta: Object}}
  */
 function multiHopSearch(params = {}) {
   const { corpus = [], query = '', toolName = 'Bash', options = {} } = params;
@@ -219,11 +218,11 @@ function multiHopSearch(params = {}) {
   });
 
   if (seeds.length === 0) {
-    return { results: [], meta: { ...meta, graphExpanded: false, hops: 0, edges: 0 } };
+    return { results: [], relatedResults: [], meta: { ...meta, graphExpanded: false, hops: 0, edges: 0 } };
   }
 
   const graph = buildGraph(corpus);
-  const expanded = expandWithGraph(seeds, graph, {
+  const expanded = expandWithGraph(seeds.slice(0, topK), graph, {
     maxHops: options.maxHops,
     decay: options.decay,
   });
@@ -247,21 +246,27 @@ function multiHopSearch(params = {}) {
   const graphOnlyEntries = expanded.filter((e) => !seedIds.has(e.id));
   const merged = [...seedResults, ...graphOnlyEntries].slice(0, topK);
 
-  const results = merged.map((entry) => ({
+  const toResult = (entry) => ({
     ...(byId.get(entry.id) || { id: entry.id }),
     graphHop: entry.hop,
     graphVia: entry.via,
     graphScore: Number(entry.finalScore.toFixed(4)),
-  }));
+  });
+  const results = merged.map(toResult);
+  // Return graph-only neighbors separately so the baseline top-K stays intact.
+  const relatedK = Number.isInteger(options.relatedK) && options.relatedK >= 0 ? options.relatedK : 3;
+  const relatedResults = expanded.filter((entry) => entry.hop > 0 && !seedIds.has(entry.id))
+    .slice(0, relatedK).map(toResult);
 
   return {
     results,
+    relatedResults,
     meta: {
       ...meta,
       strategy: `${meta.strategy || 'lexical'}+graphrag`,
       graphExpanded: true,
       graphEdges: graph.edgeCount,
-      hopsUsed: Math.max(...results.map((r) => r.graphHop || 0), 0),
+      hopsUsed: Math.max(...[...results, ...relatedResults].map((r) => r.graphHop || 0), 0),
     },
   };
 }

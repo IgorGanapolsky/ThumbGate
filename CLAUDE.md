@@ -1,5 +1,7 @@
 # CLAUDE.md — ThumbGate (`thumbgate`)
 
+Follow [correspondence history checks](docs/INBOX_CORRESPONDENCE_REVIEW.md) before sending email.
+
 ## Constants
 
 ```
