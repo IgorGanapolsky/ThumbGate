@@ -496,7 +496,7 @@ Free tier: **2 feedback captures/day** and **up to 3 active auto-promoted preven
 | Hosted team lesson sync | — | — | Not general availability |
 | Hosted org dashboard | — | — | Not general availability |
 
-**Team path:** request a **14-day team pilot**. Tell us your team size and coding agent, and a person replies by email with how the pilot would run. There is no self-serve team checkout. **[Request a team pilot →](https://thumbgate.ai/pilot?utm_source=github&utm_medium=readme&utm_campaign=team_rollout)**
+**Team path:** request a **14-day team pilot**. Tell us your team size and coding agent, and a person replies by email with how the pilot would run. You can also start the self-serve Team trial ($24 per user per month, 14-day trial, 2 seats minimum) at https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2. **[Request a team pilot →](https://thumbgate.ai/pilot?utm_source=github&utm_medium=readme&utm_campaign=team_rollout)**
 
 **Local technical path:** install the CLI and use `init` plus the documented setup so Pre-Action Checks evaluate tool calls where the agent actually runs.
 
