@@ -47,3 +47,17 @@ Cleaning only the main loader depends on access order and write permission. Clea
 ## Accepted trade-offs
 
 Deploy the updated service before distributing the client. Only an upgraded server can guarantee that an unchanged cleaned push consumes no revision or audit allowance. An older server can still count a revision or send a legacy response. The client can clean such a response for local display, but cannot undo server effects. The suffix cleanup intentionally preserves the preexisting rule description, which can contain up to 120 characters of incident context. Review the rule before choosing to share it. This patch does not promise full anonymization.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 4c07de34d7e93f53799b6c61fedec2a350bafb02edb3aefb736b8dded3668457
+author_run: codex-npm-recovery-6cca0550
+stamped_at: 2026-12-15T00:24:27Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-14-legacy-warning-privacy/comprehension.md
+report_sha256 comprehension: 783390b8698b148de7a39d7a93bb20708d1322fd72edece8f2888497a86374c9
+review adversarial: docs/designs/reviews/2026-12-14-legacy-warning-privacy/adversarial.md
+report_sha256 adversarial: 7230953301727d532abfc64c606ae2b3c41bae17fa336672f9f45d452974e66d
+review readiness: docs/designs/reviews/2026-12-14-legacy-warning-privacy/readiness.md
+report_sha256 readiness: 33c0f040b71ccd37a9844f227f417793c1030ae4c46faa86a72b0a3695b9a6b0
+-->

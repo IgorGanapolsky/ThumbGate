@@ -249,7 +249,26 @@ function actionFingerprint(parts) {
   return crypto.createHash('sha256').update(stable).digest('hex').slice(0, 16);
 }
 
+// 1.101.2 appended attributed feedback to learned descriptions. A quote may
+// contain its own closing phrase, or be truncated by a team message limit.
+// Never rely on finding the end of that untrusted suffix.
+const ATTRIBUTION = '. Last time the person said: "';
+
+function stripLegacyAttribution(message) {
+  if (typeof message !== 'string') return message;
+  const start = message.indexOf(ATTRIBUTION);
+  return start < 0 ? message : message.slice(0, start);
+}
+
+function cleanLearnedGate(gate) {
+  if (!gate || typeof gate.message !== 'string') return gate;
+  const message = stripLegacyAttribution(gate.message);
+  return message === gate.message ? gate : { ...gate, message };
+}
+
 module.exports = {
+  stripLegacyAttribution,
+  cleanLearnedGate,
   TRANSPORT_WORDS,
   REJECT_SUBSTRINGS,
   sanitizeFeedbackText,
