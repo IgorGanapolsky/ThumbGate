@@ -67,6 +67,11 @@ footer{margin-top:56px;color:#6c6c75;font-size:13px}
 
 <footer>ThumbGate - <a href="https://thumbgate.ai">thumbgate.ai</a> - <a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a></footer>
 <script src="/tg-analytics.js"></script>
+<script data-tg-posthog>
+if (window.tgPostHog) window.tgPostHog('__POSTHOG_API_KEY__', function (posthog, key, config) {
+  posthog.init(key, { api_host: '/ingest', ui_host: 'https://us.posthog.com', person_profiles: 'identified_only', ...config });
+});
+</script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (typeof tgTrack === 'function') {
