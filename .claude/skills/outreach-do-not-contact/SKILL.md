@@ -48,7 +48,7 @@ files named the contact only in prose. Now:
 2. Search Gmail `in:anywhere` (Sent, Trash, every alias) for each recipient and
    read each full thread. If a thread can't be read ("sensitive or suspicious"),
    that is UNSURE: do not send.
-3. Run `node scripts/outreach-ledger.js check --to <addr[,addr]> --gmail-checked`.
+3. Run `node scripts/outreach-ledger.js check --to <addr[,addr]> --threads <thread ids read incl. Trash, or none> --read-hash <sha256 of the text read>`.
    Exit 0 allow; 2 do-not-contact; 3 unsure (fails closed); 4 prior contact:
    read the printed history and commitments, make the message consistent, then
    re-run with `--ack-history`. Only exit 0 permits a send.

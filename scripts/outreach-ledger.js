@@ -59,16 +59,33 @@ function findContacts(ledger, recipients) {
   return { contacts: out };
 }
 
-/** Pure decision function. opts: {gmailChecked, ackHistory} */
+const HEX64 = /^[0-9a-f]{64}$/;
+
+/**
+ * Pure decision function. opts: {threads: string[], readHash: string, ackHistory}
+ * Evidence, not a self-asserted flag: the caller must name every Gmail thread id
+ * it read (Trash included; the literal 'none' if the search found nothing) and
+ * the sha256 of the text it read. Every thread id the ledger already knows for a
+ * matched contact must be among them, so a skipped or trashed thread fails closed.
+ */
 function check(ledger, recipients, opts = {}) {
-  if (!opts.gmailChecked) {
-    return { code: 3, reason: 'FAIL CLOSED: --gmail-checked missing. Search Gmail in:anywhere (Sent, Trash, every alias) for each recipient and read each full thread first.' };
+  const threads = (opts.threads || []).map((t) => String(t).trim()).filter(Boolean);
+  if (!threads.length || !HEX64.test(String(opts.readHash || '').toLowerCase())) {
+    return { code: 3, reason: 'FAIL CLOSED: evidence missing. Pass --threads <gmail thread ids read, in:anywhere incl. Trash, or none> and --read-hash <sha256 of the text read>.' };
   }
   const found = findContacts(ledger, recipients);
   if (found.error) return { code: 3, reason: `FAIL CLOSED: ${found.error}` };
   const dnc = found.contacts.find((c) => c.doNotContact);
   if (dnc) return { code: 2, reason: `BLOCKED do-not-contact: ${dnc.name} (${dnc.dncReason || 'no reason recorded'})` };
   const prior = found.contacts.filter((c) => (c.messages || []).length > 0);
+  const known = new Set(prior.flatMap((c) => (c.messages || []).map((m) => m.thread).filter(Boolean)));
+  const missing = [...known].filter((id) => !threads.includes(id));
+  if (missing.length) {
+    return { code: 3, reason: `FAIL CLOSED: ledger knows Gmail thread(s) you did not read: ${missing.join(', ')}. Read them (Trash included) and pass their ids in --threads.` };
+  }
+  if (prior.length && threads.length === 1 && threads[0] === 'none') {
+    return { code: 3, reason: 'FAIL CLOSED: --threads none contradicts prior contact in the ledger. Search Gmail in:anywhere again.' };
+  }
   if (prior.length && !opts.ackHistory) {
     const lines = prior.flatMap((c) => [
       `${c.name}: status=${c.status}`,
@@ -99,7 +116,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const k = a.slice(2);
-      if (['gmail-checked', 'ack-history'].includes(k)) o[k] = true;
+      if (k === 'ack-history') o[k] = true;
       else o[k] = argv[++i];
     } else o._.push(a);
   }
@@ -115,7 +132,10 @@ function main(argv) {
     return 3;
   }
   if (cmd === 'check') {
-    const r = check(ledger, String(o.to || '').split(',').filter(Boolean), { gmailChecked: o['gmail-checked'], ackHistory: o['ack-history'] });
+    const recipients = String(o.to || '').split(',').filter(Boolean);
+    const r = check(ledger, recipients, { threads: String(o.threads || '').split(','), readHash: o['read-hash'], ackHistory: o['ack-history'] });
+    ledger.checks = (ledger.checks || []).concat({ at: new Date().toISOString(), to: recipients, threads: o.threads || '', readHash: o['read-hash'] || '', code: r.code });
+    saveLedger(ledger);
     console.log(r.reason);
     return r.code;
   }
@@ -125,7 +145,7 @@ function main(argv) {
     console.log('recorded');
     return 0;
   }
-  console.error('usage: outreach-ledger.js check --to a@b.com[,c@d.com] --gmail-checked [--ack-history] | record --to a@b.com --subject S --thread ID --sender ADDR --summary TEXT [--commitment TEXT]');
+  console.error('usage: outreach-ledger.js check --to a@b.com[,c@d.com] --threads id1,id2|none --read-hash SHA256 [--ack-history] | record --to a@b.com --subject S --thread ID --sender ADDR --summary TEXT [--commitment TEXT]');
   return 3;
 }
 
