@@ -8,13 +8,12 @@ const pkg = require('../package.json');
 // Hosted-only PostHog delivery. Shared CLI persistence never imports or invokes this adapter.
 // Wire contract: https://posthog.com/docs/api/capture-v1 (checked 2026-12-15).
 const POSTHOG_CLI_EVENTS = new Set(['cli_init', 'first_block', 'first_block_upsell_shown', 'first_block_upsell_skipped']);
-const POSTHOG_WEB_EVENTS = new Set(['checkout_interstitial_shown', 'checkout_interstitial_cta_clicked', 'stripe_redirect_started', 'pro_checkout_direct_stripe']);
 const POSTHOG_UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const POSTHOG_VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
 const POSTHOG_AGENTS = new Set(['claude-code', 'cursor', 'codex', 'other']);
 const POSTHOG_PLATFORMS = new Set(['linux', 'darwin', 'win32', 'freebsd', 'openbsd', 'aix', 'sunos']);
 const POSTHOG_RETRY_STATUS = new Set([404, 408, 429, 500, 502, 503, 504]);
-const POSTHOG_PROPERTY_KEYS = new Set(['$geoip_disable', 'is_test', 'capture_origin', 'identity_scope', 'event_time_basis', 'agent', 'platform', 'version', 'plan', 'checkout_route', 'minutes_since_install', 'build_sha']);
+const POSTHOG_PROPERTY_KEYS = new Set(['$geoip_disable', 'is_test', 'capture_origin', 'identity_scope', 'event_time_basis', 'agent', 'platform', 'version', 'plan', 'minutes_since_install', 'build_sha']);
 const POSTHOG_RECEIPT_REASON = /^(?:provider_ok|provider_warning|provider_drop|provider_retry|unknown_result|quota|network_error|missing_result|malformed_2xx|corrupt_record|target_changed|retry_expired|storage_error|queue_full|state_corrupt|http_(?:\d{3}|invalid))$/;
 
 function posthogUuid(now = Date.now()) {
@@ -33,35 +32,27 @@ function buildPosthogEvent(entry, { origin, payload = {} } = {}) {
   if (excluded(entry) || excluded(payload) || excluded(payload.props)) return null;
   if (entry.audience !== 'external' || entry.isExternal !== true || /^(owner|ci|bot|test|internal)$/i.test(entry.visitorType || '')) return null;
   const name = entry.eventType || entry.event;
-  const cli = POSTHOG_CLI_EVENTS.has(name);
-  const id = String(cli ? entry.installId || '' : entry.visitorId || '').toLowerCase();
+  // First-party browser consent is not consent to export to PostHog. Browser
+  // events have a separate consent-gated sender; never mirror them here.
+  if (!POSTHOG_CLI_EVENTS.has(name)) return null;
+  const id = String(entry.installId || '').toLowerCase();
   const installId = (v) => POSTHOG_UUID.test(v) || /^[a-f0-9]{32}$/.test(v);
-  if (cli) {
-    if (entry.clientType !== 'cli' || entry.visitorType !== 'real_user' || !installId(id)) return null;
-    // The separate project-config init ping has no session ID; it is not another installation.
-    if (name !== 'first_block' && (!installId(String(entry.sessionId || '')) || origin !== 'client_reported')) return null;
-  } else {
-    if (!POSTHOG_WEB_EVENTS.has(name) || entry.clientType !== 'web') return null;
-    if (!POSTHOG_UUID.test(id) && !/^visitor_[a-z0-9]{6,14}_[a-f0-9]{12}$/.test(id)) return null;
-    const serverEvent = ['stripe_redirect_started', 'pro_checkout_direct_stripe'].includes(name);
-    if (origin !== (serverEvent ? 'server_recorded' : 'client_reported')) return null;
-    const pages = name === 'pro_checkout_direct_stripe' ? ['/go/pro-direct', '/go/pro-annual', '/go/founding-100'] : ['/checkout/pro'];
-    if (!pages.includes(entry.page)) return null;
-  }
+  if (entry.clientType !== 'cli' || entry.visitorType !== 'real_user' || !installId(id)) return null;
+  // The separate project-config init ping has no session ID; it is not another installation.
+  if (name !== 'first_block' && (!installId(String(entry.sessionId || '')) || origin !== 'client_reported')) return null;
   if (!Number.isFinite(Date.parse(entry.receivedAt))) return null;
   const properties = {
     $geoip_disable: true, is_test: false, capture_origin: origin,
-    identity_scope: cli ? 'install' : 'browser', event_time_basis: 'server_received',
+    identity_scope: 'install', event_time_basis: 'server_received',
   };
   if (POSTHOG_AGENTS.has(entry.agent)) properties.agent = entry.agent;
   if (POSTHOG_PLATFORMS.has(entry.platform)) properties.platform = entry.platform;
   if (POSTHOG_VERSION.test(entry.version || '')) properties.version = entry.version;
   if (['pro', 'team'].includes(entry.planId)) properties.plan = entry.planId;
-  if (!cli) properties.checkout_route = entry.page;
-  if (cli && Number.isFinite(entry.minutesSinceInstall) && entry.minutesSinceInstall >= 0 && entry.minutesSinceInstall <= 5256000) properties.minutes_since_install = entry.minutesSinceInstall;
+  if (Number.isFinite(entry.minutesSinceInstall) && entry.minutesSinceInstall >= 0 && entry.minutesSinceInstall <= 5256000) properties.minutes_since_install = entry.minutesSinceInstall;
   return {
     event: name,
-    distinct_id: `thumbgate:${cli ? 'install' : 'visitor'}:${crypto.createHash('sha256').update(id).digest('hex')}`,
+    distinct_id: `thumbgate:install:${crypto.createHash('sha256').update(id).digest('hex')}`,
     timestamp: new Date(entry.receivedAt).toISOString(), options: { process_person_profile: false }, properties,
   };
 }
@@ -78,22 +69,17 @@ function validPosthogQueue(row, id) {
   if (diagnostic) {
     if (!/^thumbgate:diagnostic:[a-f0-9-]{36}$/.test(e.distinct_id) || p.is_test !== true || p.capture_origin !== 'server_diagnostic' || p.identity_scope !== 'diagnostic' || p.event_time_basis !== 'server_started') return false;
   } else {
-    const cli = POSTHOG_CLI_EVENTS.has(e.event);
-    if (!cli && !POSTHOG_WEB_EVENTS.has(e.event)) return false;
-    if (!new RegExp(`^thumbgate:${cli ? 'install' : 'visitor'}:[a-f0-9]{64}$`).test(e.distinct_id) || p.is_test !== false || p.identity_scope !== (cli ? 'install' : 'browser') || p.event_time_basis !== 'server_received') return false;
+    // Revalidate persisted rows too, so a previously queued web event cannot
+    // escape the current browser consent contract after a restart.
+    if (!POSTHOG_CLI_EVENTS.has(e.event)) return false;
+    if (!/^thumbgate:install:[a-f0-9]{64}$/.test(e.distinct_id) || p.is_test !== false || p.identity_scope !== 'install' || p.event_time_basis !== 'server_received') return false;
     if (!['client_reported', 'server_recorded'].includes(p.capture_origin)) return false;
-    if (cli && e.event !== 'first_block' && p.capture_origin !== 'client_reported') return false;
-    if (!cli) {
-      const serverEvent = ['stripe_redirect_started', 'pro_checkout_direct_stripe'].includes(e.event);
-      const pages = e.event === 'pro_checkout_direct_stripe' ? ['/go/pro-direct', '/go/pro-annual', '/go/founding-100'] : ['/checkout/pro'];
-      if (p.capture_origin !== (serverEvent ? 'server_recorded' : 'client_reported') || !pages.includes(p.checkout_route)) return false;
-    }
+    if (e.event !== 'first_block' && p.capture_origin !== 'client_reported') return false;
   }
   if (p.version !== undefined && !POSTHOG_VERSION.test(p.version)) return false;
   if (p.agent !== undefined && !POSTHOG_AGENTS.has(p.agent)) return false;
   if (p.platform !== undefined && !POSTHOG_PLATFORMS.has(p.platform)) return false;
   if (p.plan !== undefined && !['pro', 'team'].includes(p.plan)) return false;
-  if (p.checkout_route !== undefined && !['/checkout/pro', '/go/pro-direct', '/go/pro-annual', '/go/founding-100'].includes(p.checkout_route)) return false;
   if (p.minutes_since_install !== undefined && (!Number.isFinite(p.minutes_since_install) || p.minutes_since_install < 0 || p.minutes_since_install > 5256000)) return false;
   return p.build_sha === undefined || /^[a-f0-9]{40}$/.test(p.build_sha);
 }
@@ -153,7 +139,7 @@ function createPosthogTelemetry({ feedbackDir, env = process.env, fetchImpl = gl
   }
   function finish(file, row, outcome) {
     const uuid = path.basename(file).slice(0, 36);
-    const receipt = { target: /^[a-f0-9]{64}$/.test(outcome.target || '') ? outcome.target : target, uuid, event: row?.event?.event && [...POSTHOG_CLI_EVENTS, ...POSTHOG_WEB_EVENTS, 'thumbgate_posthog_started'].includes(row.event.event) ? row.event.event : 'unknown', at: Number.isFinite(Date.parse(outcome.at)) ? new Date(outcome.at).toISOString() : new Date(now()).toISOString(), attempt: Number.isInteger(row?.attempt) ? row.attempt : 0, result: outcome.result, reason: outcome.reason };
+    const receipt = { target: /^[a-f0-9]{64}$/.test(outcome.target || '') ? outcome.target : target, uuid, event: row?.event?.event && [...POSTHOG_CLI_EVENTS, 'thumbgate_posthog_started'].includes(row.event.event) ? row.event.event : 'unknown', at: Number.isFinite(Date.parse(outcome.at)) ? new Date(outcome.at).toISOString() : new Date(now()).toISOString(), attempt: Number.isInteger(row?.attempt) ? row.attempt : 0, result: outcome.result, reason: outcome.reason };
     // Save a terminal marker before cleanup; a crash after acceptance must not resend this row.
     write(file, { ...row, terminal: receipt });
     write(path.join(outbox, `${uuid}.receipt`), receipt);
@@ -259,7 +245,7 @@ function createPosthogTelemetry({ feedbackDir, env = process.env, fetchImpl = gl
           if (receipt?.target === target && Object.hasOwn(result.receipts, receipt.result) && POSTHOG_RECEIPT_REASON.test(receipt.reason)) {
             result.receipts[receipt.result]++;
             const at = Number.isFinite(Date.parse(receipt.at)) ? new Date(receipt.at).toISOString() : null;
-            if (!result.lastReceipt || Date.parse(at) >= Date.parse(result.lastReceipt.at)) result.lastReceipt = { uuid: name.slice(0, 36), event: [...POSTHOG_CLI_EVENTS, ...POSTHOG_WEB_EVENTS, 'thumbgate_posthog_started'].includes(receipt.event) ? receipt.event : 'unknown', result: receipt.result, reason: receipt.reason, at, attempt: Number.isInteger(receipt.attempt) ? receipt.attempt : 0 };
+            if (!result.lastReceipt || Date.parse(at) >= Date.parse(result.lastReceipt.at)) result.lastReceipt = { uuid: name.slice(0, 36), event: [...POSTHOG_CLI_EVENTS, 'thumbgate_posthog_started'].includes(receipt.event) ? receipt.event : 'unknown', result: receipt.result, reason: receipt.reason, at, attempt: Number.isInteger(receipt.attempt) ? receipt.attempt : 0 };
           }
         }
       }

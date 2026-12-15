@@ -1,6 +1,6 @@
 # Hosted PostHog funnel delivery
 
-AGENT-3850 adds a hosted adapter in `scripts/posthog-telemetry.js`, connected by `src/api/server.js`. It mirrors a small set of accepted first-party observations. It does not load a browser SDK, add network behavior to shared CLI persistence, backfill old data, or report purchases.
+AGENT-3850 adds a hosted adapter in `scripts/posthog-telemetry.js`, connected by `src/api/server.js`. It mirrors a small set of accepted first-party CLI observations. It does not load a browser SDK, add network behavior to shared CLI persistence, backfill old data, or report purchases.
 
 ## Configuration
 
@@ -25,18 +25,14 @@ All ordinary events have `is_test:false`, `event_time_basis:server_received`, `$
 | `first_block` | `client_reported` or `server_recorded` | CLI gate activation report, including the authenticated account route. Authentication does not independently verify the block. |
 | `first_block_upsell_shown` | `client_reported` | CLI reports displaying the offer. |
 | `first_block_upsell_skipped` | `client_reported` | CLI reports that the due offer could not be displayed. |
-| `checkout_interstitial_shown` | `client_reported` | Browser reports rendering `/checkout/pro`. |
-| `checkout_interstitial_cta_clicked` | `client_reported` | Browser reports clicking; this alone does not prove a Stripe session exists. |
-| `stripe_redirect_started` | `server_recorded` | The server obtained a checkout URL and began redirecting. |
-| `pro_checkout_direct_stripe` | `server_recorded` | The admitted direct-checkout route obtained a Stripe session URL. |
 
-The public ping endpoint cannot submit server-only checkout events, purchases, or startup diagnostics. Internal, test, owner, CI, bot and demo observations are excluded. GPC/DNT still stops first-party persistence and mirroring. CLI opt-in remains unchanged: the server does not enable clients' telemetry.
+The adapter rejects all browser and checkout observations, including legacy persisted web rows. Browser PostHog capture has its own explicit consent gate in PR #6328; first-party telemetry consent cannot authorize this export. The public ping endpoint cannot submit purchases or startup diagnostics. Internal, test, owner, CI, bot and demo observations are excluded. GPC/DNT still stops first-party persistence and mirroring. CLI opt-in remains unchanged: the server does not enable clients' telemetry.
 
-Properties are fixed enums or bounded values: `capture_origin`, `identity_scope`, `event_time_basis`, `is_test`, optional `agent`, `platform`, numeric release `version`, `plan`, fixed `checkout_route`, and `minutes_since_install`. No email, command, gate ID, feedback text, raw installation/browser/session ID, URL query, UTM value, referrer, request header or user-agent string is mirrored.
+Properties are fixed enums or bounded values: `capture_origin`, `identity_scope`, `event_time_basis`, `is_test`, optional `agent`, `platform`, numeric release `version`, `plan`, and `minutes_since_install`. No email, command, gate ID, feedback text, raw installation/browser/session ID, URL query, UTM value, referrer, request header or user-agent string is mirrored.
 
 ### Identity limits
 
-Distinct IDs use separate hashed namespaces for global CLI installation IDs and browser visitor IDs. No identity aliases or person profiles are created. Existing upsell links intentionally omit an installation ID, so this change cannot join the CLI and browser stages into a complete person-level install-to-checkout funnel. Count observed installations within the CLI namespace, and checkout observations within the browser namespace. Repeat init reports remain possible; event totals are not installation counts.
+Distinct IDs hash global CLI installation IDs in the `thumbgate:install` namespace. No identity aliases or person profiles are created. Existing upsell links intentionally omit an installation ID, so this change cannot join CLI and browser stages into a complete person-level install-to-checkout funnel. Count observed installations within the CLI namespace. Repeat init reports remain possible; event totals are not installation counts.
 
 ## Delivery and receipts
 

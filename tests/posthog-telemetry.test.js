@@ -57,9 +57,7 @@ test('canonical CLI stages have stable installation identity; duplicate init and
   assert.equal(init.properties.$geoip_disable, true);
   assert.equal(buildPosthogEvent(cli('cli_init', { sessionId: null }), context), null);
   assert.equal(buildPosthogEvent(cli('first_block', { installId: 'person@example.test' }), context), null);
-  const browser = buildPosthogEvent(web('checkout_interstitial_shown', { visitorId: INSTALL }), context);
-  assert.notEqual(browser.distinct_id, init.distinct_id);
-  assert.equal(browser.properties.identity_scope, 'browser');
+  assert.equal(buildPosthogEvent(web('checkout_interstitial_shown', { visitorId: INSTALL }), context), null);
 });
 
 test('only external real CLI observations pass; raw exclusion flags can only reject', () => {
@@ -79,11 +77,39 @@ test('public payloads cannot forge checkout completion, paid events, server orig
   for (const event of ['stripe_redirect_started', 'pro_checkout_direct_stripe', 'purchase', 'checkout_paid_confirmed', 'thumbgate_posthog_started']) {
     assert.equal(buildPosthogEvent(web(event), { ...context, payload: { origin: 'server_recorded', verified: true } }), null);
   }
-  assert.ok(buildPosthogEvent(web('stripe_redirect_started'), { origin: 'server_recorded' }));
-  assert.ok(buildPosthogEvent(web('pro_checkout_direct_stripe', { page: '/go/pro-direct' }), { origin: 'server_recorded' }));
+  assert.equal(buildPosthogEvent(web('stripe_redirect_started'), { origin: 'server_recorded' }), null);
+  assert.equal(buildPosthogEvent(web('pro_checkout_direct_stripe', { page: '/go/pro-direct' }), { origin: 'server_recorded' }), null);
   assert.equal(buildPosthogEvent(web('pro_checkout_direct_stripe'), { origin: 'server_recorded' }), null);
   assert.equal(buildPosthogEvent(web('checkout_interstitial_shown'), { origin: 'server_recorded' }), null);
   assert.equal(buildPosthogEvent(web('checkout_interstitial_shown', { page: '/signin' }), context), null);
+});
+
+test('first-party web observations never bypass the separate browser PostHog consent', async (t) => {
+  const f = fixture(t);
+  for (const eventType of ['checkout_interstitial_shown', 'checkout_interstitial_cta_clicked', 'stripe_redirect_started', 'pro_checkout_direct_stripe']) {
+    for (const origin of ['client_reported', 'server_recorded']) {
+      const entry = web(eventType, { page: eventType === 'pro_checkout_direct_stripe' ? '/go/pro-direct' : '/checkout/pro' });
+      assert.equal(f.delivery.record(entry, { origin, payload: { posthogConsent: true } }).queued, false);
+    }
+  }
+  await f.delivery.flush();
+  assert.equal(f.calls.length, 0);
+});
+
+test('legacy queued web observations are retired without sending after consent contract changes', async (t) => {
+  const f = fixture(t);
+  const { uuid } = f.delivery.record(cli(), context);
+  const file = path.join(f.dir, 'posthog-outbox', `${uuid}.json`);
+  const row = JSON.parse(fs.readFileSync(file, 'utf8'));
+  row.event.event = 'checkout_interstitial_shown';
+  row.event.distinct_id = 'thumbgate:visitor:' + 'a'.repeat(64);
+  row.event.properties.identity_scope = 'browser';
+  row.event.properties.checkout_route = '/checkout/pro';
+  fs.writeFileSync(file, JSON.stringify(row));
+  await f.delivery.flush();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.delivery.status().pending, 0);
+  assert.equal(f.delivery.status().receipts.failed, 1);
 });
 
 test('unconfigured, disabled, test runtime, personal-key, and unsafe-host configurations do no I/O', async (t) => {
