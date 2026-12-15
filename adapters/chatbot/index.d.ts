@@ -20,4 +20,4 @@ export interface ChatbotGuard {
   feedback(signal: 'up' | 'down', details?: FeedbackDetails): { accepted: boolean; reason?: string; [key: string]: unknown };
 }
 export function createChatbotGuard(options?: ChatbotGuardOptions): ChatbotGuard;
-export function createGuardServer(options?: ChatbotGuardOptions & { token?: string; host?: string }): import('node:http').Server;
+export function createGuardServer(options?: ChatbotGuardOptions & { token: string }): import('node:http').Server;

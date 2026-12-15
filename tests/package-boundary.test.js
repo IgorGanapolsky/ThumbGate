@@ -1118,14 +1118,15 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.20 -> 13.22 MB (2026-12-12): the learning story, measured-results lines and benchmark docs (about 30 bytes over 13.20 on top of main). 13.24 MB (2026-12-12): honest competitor table on /compare.
   // 13.24 -> 13.27 MB (2026-12-12): thumbgate update command, plugin-dedupe and the install.sh channel options.
   // 13.15 -> 13.20 MB (2026-12-11): main measured 13.152 MB against the 13.15 ceiling after the OpenAI Ads measurement scripts (about 15 KB).
+  // 13.35 -> 13.36 MB (2026-12-15): adapters/chatbot (SDK, about 9 KB) plus main changes since; measured 13,350,501 against the 13.35 ceiling.
   // 13.33 -> 13.35 MB (2026-12-14): main measured 13,330,270 against the 13.33 ceiling after the thumb-attribution, starter-reply-rule and blocks-scorecard changes (a few KB each).
   // 13.28 -> 13.33 MB (2026-12-14): scripts/session-review.js (about 38 KB), which the shipped plugin hooks load (PR #6253). CI-style local measure 13,318,804.
   // 13.27 -> 13.28 MB (2026-12-13, PR #6228): command-family v4 (inline ENV=, script runners, generic short flags,
   //   TRUNCATE, quoted run commands), learned rules warning on every repeat, and stale-family re-derivation: about
   //   6.3 KB of runtime code in already-shipped scripts/command-family.js, warn-budget.js, rule-mutation.js and bin/cli.js;
   //   no new files enter the tarball. CI measured 13,273,688 unpacked, 3,688 over the old cap. Narrow headroom retained.
-  manifest.unpackedSize <= 13_350_000,
-  `npm package should stay <= 13.35 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 13_360_000,
+  `npm package should stay <= 13.36 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

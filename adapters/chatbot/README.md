@@ -49,10 +49,10 @@ Run the server next to your backend:
 
 ```js
 const { createGuardServer } = require('thumbgate/adapters/chatbot');
-createGuardServer({ token: process.env.THUMBGATE_TOKEN }).listen(8787, '127.0.0.1');
+createGuardServer({ token: process.env.THUMBGATE_TOKEN }).listen(8787, '127.0.0.1');  // token: 8+ characters
 ```
 
-A token is required unless the server is bound to loopback. Endpoints (JSON, `Authorization: Bearer <token>`):
+A token is always required (the server will not start without one), and `listen` is yours to bind: pass `'127.0.0.1'` as above unless you put it behind a proxy. Endpoints (JSON, `Authorization: Bearer <token>`):
 
 | Method and path | Body | Answer |
 | --- | --- | --- |

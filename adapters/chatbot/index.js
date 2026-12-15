@@ -12,16 +12,16 @@
 // can pick another action. Tool results are cleaned of secrets and instruction-like text before the model sees them.
 //
 // Mobile and browser apps cannot load this module, so createGuardServer wraps the same calls in a small HTTP API
-// (POST /v1/check, /v1/scrub, /v1/feedback; GET /health) that the app calls over HTTP.
+// (POST /v1/check, /v1/scrub, /v1/feedback; GET /health) that the app calls over HTTP. It always needs a token.
 //
 // This module is a local library: rules and feedback live on the machine or server that runs it.
 
 const http = require('node:http');
+const crypto = require('node:crypto');
 const sdk = require('../claude-agent-sdk/index.js');
 const { defaultMapToolCall, denyReason } = require('../mastra/index.js');
 
 const MAX_BODY_BYTES = 64 * 1024;
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
 
 /**
  * @param {{ cwd?: string, mapToolCall?: Function, scrub?: boolean, injection?: 'strip'|'warn'|'off',
@@ -48,7 +48,20 @@ function createChatbotGuard(options = {}) {
   /** Clean one tool result. Returns the result with the same shape. */
   function scrub(result) {
     if (options.scrub === false || result === undefined) return result;
-    return sdk.scrubToolResponse(result, { injection }).output;
+    return scrubValue(result, 0);
+  }
+
+  // Clean string leaves only. Dates, Buffers, class instances and other non-plain values pass through untouched,
+  // so a tool result keeps its shape.
+  function scrubValue(value, depth) {
+    if (typeof value === 'string') return sdk.scrubToolResponse(value, { injection }).output;
+    if (depth > 20 || value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map((item) => scrubValue(item, depth + 1));
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const out = {};
+    for (const [key, item] of Object.entries(value)) out[key] = scrubValue(item, depth + 1);
+    return out;
   }
 
   /** Wrap `{ toolName: async (args) => result }` so each call is checked first and each result cleaned. */
@@ -112,19 +125,24 @@ function send(res, status, body) {
 
 /**
  * HTTP wrapper for apps that cannot load this module (React Native, Swift, Kotlin, browser).
- * Call .listen(port, host) on the result. A token is required unless host is loopback (the default).
- * @param {{ token?: string, host?: string }} [options] plus any createChatbotGuard option
+ * Call .listen(port, host) on the result. A token is always required: Node binds listen(port) to every interface,
+ * so this module cannot promise the server is loopback-only.
+ * @param {{ token: string }} options plus any createChatbotGuard option
  */
 function createGuardServer(options = {}) {
-  const host = options.host || '127.0.0.1';
-  if (!options.token && !LOOPBACK.has(host)) throw new Error('createGuardServer needs a token when it is not bound to loopback');
+  if (typeof options.token !== 'string' || options.token.length < 8) throw new Error('createGuardServer needs a token of at least 8 characters');
   const guard = createChatbotGuard(options);
+  const expected = Buffer.from(`Bearer ${options.token}`);
+  const tokenOk = (header) => {
+    const got = Buffer.from(String(header || ''));
+    return got.length === expected.length && crypto.timingSafeEqual(got, expected);
+  };
 
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true });
-      if (options.token && req.headers.authorization !== `Bearer ${options.token}`) return send(res, 401, { error: 'unauthorized' });
+      if (!tokenOk(req.headers.authorization)) return send(res, 401, { error: 'unauthorized' });
       if (req.method !== 'POST') return send(res, 404, { error: 'not found' });
       const body = await readJson(req);
       if (url.pathname === '/v1/check') {
