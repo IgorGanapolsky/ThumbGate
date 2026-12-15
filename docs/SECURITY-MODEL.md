@@ -2,7 +2,7 @@
 
 **Design.** The decision is made by code in the hook, not by the model. It runs locally and needs no cloud service. Rules are files you own. Gates that protect ThumbGate itself cannot be lifted from inside the agent's session: an agent running `thumbgate unblock` is denied.
 
-**Tested, with the failures published.** On December 15 we red-teamed ourselves. 14 of 59 hook cases got through in the first run, and 23 of 74 broader cases behaved correctly. Each failure became a public issue. After [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380) every attack case in both sets is denied or asked on main, and the harmless controls still run. Case by case, with the 1.93.0 result next to it: [docs/SECURITY-AUDIT-2026-12-15.md](docs/SECURITY-AUDIT-2026-12-15.md). We wrote both the cases and the fixes, so this proves the known cases are covered, not that no other spelling exists.
+**Tested, with the failures published.** On December 15 we red-teamed ourselves. 14 of 59 hook cases got through in the first run, and 23 of 74 broader cases behaved correctly. Each failure became a public issue. After [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380) every attack case in both sets is denied or asked on main, and the harmless controls still run. Case by case, with the 1.93.0 result next to it: [docs/SECURITY-AUDIT-2026-12-15.md](SECURITY-AUDIT-2026-12-15.md). We wrote both the cases and the fixes, so this proves the known cases are covered, not that no other spelling exists.
 
 **Fail mode.** If the gate runtime is missing, the default is to fail open and let the call run. Set `THUMBGATE_FAIL_MODE=closed` to refuse instead ([#6370](https://github.com/IgorGanapolsky/ThumbGate/pull/6370)). Closed by default is still open: [#6338](https://github.com/IgorGanapolsky/ThumbGate/issues/6338).
 
@@ -19,4 +19,4 @@
 | Supply-chain checks are a list of known-bad patterns, not a full install gate | [#6351](https://github.com/IgorGanapolsky/ThumbGate/issues/6351) |
 | Code inside a script or program the agent runs is not read | by design |
 
-Rules and the guidance they were built toward: [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Threat model: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). Report a bypass: [open an issue](https://github.com/IgorGanapolsky/ThumbGate/issues/new). This section is updated whenever a fix merges.
+Rules and the guidance they were built toward: [docs/SECURITY-BASELINE.md](SECURITY-BASELINE.md). Threat model: [docs/THREAT_MODEL.md](THREAT_MODEL.md). Report a bypass: [open an issue](https://github.com/IgorGanapolsky/ThumbGate/issues/new). This section is updated whenever a fix merges.
