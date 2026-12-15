@@ -842,6 +842,7 @@
         <a href="/how-it-works" data-cta-id="nav_for_engineers">For engineers</a>
         <a href="#offers">Pricing</a>
         <a href="#coverage">Coverage</a>
+        <a href="#security">Security</a>
         <button type="button" id="navPaidLoginBtn" data-cta-id="nav_paid_login" aria-expanded="false" aria-controls="paidLoginBar" onclick="window.tgTogglePaidLogin()" style="display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:8px 13px;border-radius:8px;border:1px solid rgba(56,215,255,0.45);background:rgba(56,215,255,0.08);color:var(--cyan);font:800 13px/1 inherit;">Log in</button>
         <a id="navPaidDashboardLink" href="/dashboard" data-cta-id="nav_paid_dashboard" style="display:none;align-items:center;min-height:44px;min-width:44px;padding:8px 13px;border-radius:8px;border:1px solid rgba(86,227,159,0.45);background:rgba(86,227,159,0.12);color:var(--green);font:800 13px/1 inherit;text-decoration:none;">Dashboard →</a>
         <a class="nav-buy" href="/checkout/pro" data-cta-id="nav_pro_checkout">Get Pro</a>
@@ -1170,6 +1171,21 @@ $ ... "terraform destroy" | thumbgate gate-check
       </div>
     </section>
 
+    <section id="security">
+      <div class="shell">
+        <div class="section-kicker">Security model</div>
+        <h2 class="section-title">Enforced by code, outside the model.</h2>
+        <p class="section-lede">CrowdStrike's December 2026 <a href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener">OpenClaw research</a> tricked an agent into running code with a crafted email. A safer model made it harder, not impossible. What worked was "a simple security check operating independently of the model". ThumbGate is that kind of check: a rule in the hook matches the tool call, and the same call gets the same answer every time. It follows NIST's <a href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems" target="_blank" rel="noopener">agent identity design tenets</a> on separating policy from reasoning. That is alignment with published guidance, not a certification.</p>
+        <ul class="why-list">
+          <li><strong>Denied by default.</strong> Force-push, <code>git reset --hard</code>, <code>rm -rf</code> on home or root, <code>DROP TABLE</code>, <code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code>, AWS keys and GitHub tokens in commands, reads of <code>~/.ssh</code>, and switching ThumbGate off from inside the agent.</li>
+          <li><strong>Warns, and denies in strict mode.</strong> Download-and-run, reverse shells, production deploys, <code>npm publish</code> and your thumbs-downs. Set <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> to deny.</li>
+          <li><strong>Out of scope.</strong> Not a sandbox. It does not prevent prompt injection and does not see what a process does after an approved call.</li>
+          <li><strong>Team policy.</strong> A thumbs-down becomes a shared rule on every teammate's machine, with owner alerts and a hash-chained history of rule changes. $24/user/month, 14-day trial. <a href="/pricing#team-seats" data-cta-id="security_team_seats">Choose seats</a>.</li>
+        </ul>
+        <p class="hero-note">We red-team ourselves in public. Open gaps, such as reworded commands and destructive SQL variants, each have an issue with a repro: <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359" target="_blank" rel="noopener">tracking issue #6359</a> and the <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THREAT_MODEL.md" target="_blank" rel="noopener">threat model</a>. This section lists only what is shipped on main.</p>
+      </div>
+    </section>
+
     <section id="offers">
       <div class="shell">
         <h2 class="section-title">Free or Pro: what you get.</h2>
@@ -1191,7 +1207,7 @@ $ ... "terraform destroy" | thumbgate gate-check
             <div class="section-kicker">ThumbGate Pro</div>
             <h3 class="section-title" id="pro-plan-title">Pro is about memory.</h3>
             <p><strong>Every learned rule stays active.</strong> Free keeps your first 3. A fourth thumbs-down is saved, but nothing checks it: in our replay, free kept 3 of 10 lessons. If you correct your agent every week, that is where Pro starts to pay. Recall and lesson search let you ask what you already taught it.</p>
-            <p><strong>One real month:</strong> in the founder's own 30 days of Claude Code and Cursor (not a customer), ThumbGate stopped 15 tool calls: 9 commands carrying a secret, 5 force-pushes and 1 repeat of a mistake already thumbed down. The first two kinds are free. Pro is for the third kind, once you have more than three of them. <a href="/guides/founder-30-day-proof">The audit</a>.</p>
+            <p><strong>Where Pro starts to pay:</strong> when you correct your agent every week. Free checks the first three corrections; the fourth is saved but not checked. Pro keeps all of them active.</p>
 <!-- product-facts:pro-charge:start -->
 <ul class="pro-charge">
 <li><strong>Price:</strong> __PRO_PRICE_LABEL__. Without a promotion code, that is also the renewal price. Cancel any time.</li>
