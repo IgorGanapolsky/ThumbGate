@@ -1,75 +1,86 @@
-# Root cleanup, round 2: move test/doc-pinned entries, delete two unwired gate scripts
+# Root cleanup, round 2: move four test- and doc-pinned root entries
 
-Date: 2026-12-15. Status: design for review.
+Date: 2026-12-15. Status: design for Elephant-Goldfish review (`.claude/skills/design-review/SKILL.md`).
+
+## Goals and non-goals
+
+Goal: shrink the visible repository root without breaking a workflow, the npm package, the production image or a live page.
+
+Non-goals: touching entries pinned by workflows, `config/ship-policy.json`, the `Dockerfile`, Railway or the npm `files` list; wiring or deleting the two unwired gate scripts (see Alternatives); changing any behaviour.
 
 ## Problem
 
-The repository root had 91 entries before round 1 and has 86 now. The owner called the root "in disarray" with "many garbage disorganized files". Round 1 (#6357, #6360, #6362, #6363, #6365) moved or removed what no workflow, policy or release file pinned. This round handles entries that are pinned only by tests, docs or a one-line path in a script, plus two gate scripts that nothing calls.
+The root had 91 entries before round 1 and has 86 now. The owner called it "in disarray" with "many garbage disorganized files". Round 1 (PRs #6357, #6360, #6362, #6363, #6365: deleted seven dead files and the Gitar pilot, moved GUIDE, MOAT, WORKFLOW, brand-kit and eval, trimmed AGENTS.md and CLAUDE.md under their word limits) handled what nothing pinned. This round looks at entries pinned only by a test, a doc or a one-line path in a script.
 
-Evidence that the two scripts are unwired: a `git grep` for `cloud-egress-confirm` and `post-action-verification-window` outside `docs/designs/` matches only `scripts/gates/cloud-egress-confirm.js` itself. They are 130 and 362 lines and are listed in `docs/designs/tech-debt-audit-20261113.md` as an open "wire or delete" decision. Deleting gate logic is gate-area work (20+ lines), so it needs this design.
+An adversarial review of the first draft of this doc found that three candidates are not safe: `demo/` (its script resolves the repo root as `..`), `infra/cloud-browser/` (its README says it is a Railway service root, set in the Railway dashboard where grep cannot see it) and `integrations/` (moving it into `scripts/` would copy Python into the Docker image through `COPY scripts/` and into Sonar through `sonar.sources`). They stay at the root for now. The two unwired gate scripts (`scripts/gates/cloud-egress-confirm.js`, `scripts/post-action-verification-window.js`) also stay: `docs/designs/tech-debt-audit-20261113.md` records "wire or delete" as the owner's decision, and no owner decision to delete exists.
 
 ## Plan
 
-Seven moves and two deletions. After each move, every reference is updated in the same PR and the tests that name the old path are run.
+Four moves. After each, every reference is updated in the same PR, and the tests that name the old path are run.
 
-| From | To | Why it is safe to move |
+| From | To | Why it is safe |
 | --- | --- | --- |
-| `CODE_OF_CONDUCT.md` | `.github/CODE_OF_CONDUCT.md` | GitHub recognises `.github/`; referenced only by `CONTRIBUTING.md` and `tests/star-history.test.js` |
-| `demo/` | `scripts/demo/` | two files; referenced only by `tests/scale-the-vibe-demo.test.js`; `scripts/demo/` already exists |
-| `packs/` | `marketing/packs/` | eight files; referenced only by prose in `docs/research/agentic-asset-factory.md` |
-| `infra/cloud-browser/` | `deploy/cloud-browser/` | zero references in code, tests, workflows or docs |
-| `integrations/` | `scripts/integrations/` | Python helpers, zero references; `scripts/` ships through an explicit per-file list in `package.json`, so no new files reach the npm package |
-| `distribution/` | `marketing/distribution/` | `scripts/sync-version.js` (two path strings), two tests, one public page link |
-| `.sonar-hotspot-reviews.json` | `.github/sonar-hotspot-reviews.json` | one path string in `scripts/sonar-review-hotspots.js` |
+| `CODE_OF_CONDUCT.md` | `.github/CODE_OF_CONDUCT.md` | GitHub recognises `.github/`; referenced only by `CONTRIBUTING.md:5` and `tests/star-history.test.js:127` |
+| `packs/` | `marketing/packs/` | eight files; the only reference is prose in `docs/research/agentic-asset-factory.md`; each pack's `server.json` holds the string `packs/TW-...` (line 9), updated to the new path; `marketing/` already exists |
+| `distribution/` | `marketing/distribution/` | referenced by `scripts/sync-version.js:622-640`, `tests/agensi-skill-listing.test.js:11,34`, `tests/rule-packs.test.js:15` and one link in `public/learn/rule-packs.html:98` |
+| `.sonar-hotspot-reviews.json` | `.github/sonar-hotspot-reviews.json` | one path in `scripts/sonar-review-hotspots.js:27` |
 
-Deletions: `scripts/gates/cloud-egress-confirm.js` and `scripts/post-action-verification-window.js`.
+Result: 86 entries become 82.
 
-Result: the root goes from 86 to 79 entries. The entries that stay, with what pins each, are listed at the end so the next round knows which workflow or policy change would unlock them.
+Two PRs. PR A: `CODE_OF_CONDUCT.md`, `packs/`, `.sonar-hotspot-reviews.json` (no protected path). PR B: `distribution/`, because `scripts/sync-version.js` is a release-area file under `config/design-review-policy.json`; its body carries `Design-Doc:` for this document.
 
-Ship as two PRs: (A) moves that touch no protected path; (B) the gate-script deletion plus the `distribution/` move, because `scripts/sync-version.js` is a release-area file. This document is linked from PR B and also covers PR A.
+## Risks and limits
+
+- `scripts/sync-version.js` wraps both agensi paths in `fs.existsSync`, so a missed path would pass `--check` silently. Verification therefore also checks that the two files exist at the new path and that `node scripts/sync-version.js` (write mode, then `git diff --stat`) reports no change.
+- The rule-packs page links to `github.com/.../tree/main/distribution/rule-packs`. The page edit goes live at the next deploy (daily 07:17 UTC), so for up to about a day the old link, which was live before the merge, points at a moved folder. The same applies to any external listing text that deep-links the old path. Accepted: the folder is a catalogue, not a buyer path, and `CHANGELOG.md` history keeps the old strings by design.
+- File count in the npm package must not grow; the package-boundary test already fails on `main` (844 files against a 843 ceiling) for an unrelated reason, so this change is checked by comparing `npm pack --dry-run --json` file counts before and after.
+- Rollback: `git revert` of the merge commit. All moves are renames, so the revert is clean; the only residual effect is the same one-day link window.
 
 ## Alternatives
 
-1. Delete `packs/`, `infra/cloud-browser/` and `integrations/` outright. Rejected: they are unreferenced, not proven dead, and hold distinct work (asset packs, a cloud-browser image, Slack and PAX helpers). A move is reversible with one `git mv`.
-2. Wire the two gate scripts instead of deleting them. Rejected for now: wiring changes live gate behaviour and needs its own design; the Nov 13 audit left it unresolved for a month. Deleting is reversible from git history.
-3. Move `assets/static/leash-beta.html` as well. Rejected: `Dockerfile` copies `assets/` and `src/api/server.js` reads it; a wrong move breaks the production page for no visible gain.
-4. Move `SECURITY.md` into `.github/`. Rejected: `scripts/build-claude-mcpb.js` copies it by root-relative path into the plugin bundle.
-5. Do nothing more. Rejected: the complaint is about the visible root.
+1. Move `demo/`, `infra/cloud-browser/` and `integrations/` now. Rejected after review (see Problem); each needs its own change (a script root fix, a Railway dashboard change, a non-`scripts/` destination).
+2. Delete the two gate scripts. Rejected for this round: the audit records the decision as the owner's, they look security-relevant, and reversing a deletion costs more than leaving two orphans. They count against the ratchet limit of seven orphan scripts, which still holds.
+3. Delete `packs/` and `distribution/`. Rejected: they hold sellable and listed content; a move keeps history.
+4. Place `distribution/` under `docs/` instead of `marketing/`. Rejected: it is outbound listing material, and `marketing/` already holds `brand-kit` and now `packs`.
+5. Move `SECURITY.md`, `THIRD_PARTY_NOTICES.md` and `assets/`. Rejected: `scripts/build-claude-mcpb.js` copies `SECURITY.md` by root path, the notices file is in the npm `files` list and legal-page tests, and `Dockerfile` plus `src/api/server.js` read `assets/`.
 
 ## Files
 
-Moved (content unchanged): `CODE_OF_CONDUCT.md`, `demo/README.md`, `demo/scale-the-vibe-demo.sh`, everything under `packs/`, everything under `infra/cloud-browser/`, everything under `integrations/`, everything under `distribution/`, `.sonar-hotspot-reviews.json`.
-
-Deleted: `scripts/gates/cloud-egress-confirm.js`, `scripts/post-action-verification-window.js`.
+Moved by `git mv`: `CODE_OF_CONDUCT.md`, every file under `packs/`, every file under `distribution/`, `.sonar-hotspot-reviews.json`.
 
 Edited (exact paths):
-- `CONTRIBUTING.md` (link to the moved code of conduct)
-- `tests/star-history.test.js` (path to the code of conduct)
-- `tests/scale-the-vibe-demo.test.js` (demo path)
+- `CONTRIBUTING.md` (link to the code of conduct)
+- `tests/star-history.test.js` (path)
 - `docs/research/agentic-asset-factory.md` (packs path)
+- `marketing/packs/TW-MINIMAL-01/server.json` and `marketing/packs/TW-NEON-01/server.json` (the `packs/TW-...` string; other `server.json` files under `packs/` get the same one-line edit)
 - `scripts/sonar-review-hotspots.js` (allowlist path)
-- `scripts/sync-version.js` (two `distribution/agensi/...` path strings; release area, protected)
-- `tests/agensi-skill-listing.test.js` (path segments)
-- `tests/rule-packs.test.js` (path segments and one comment)
+- `scripts/sync-version.js` (two `distribution/agensi/...` strings; release area, protected)
+- `tests/agensi-skill-listing.test.js` (path segments, lines 11 and 34)
+- `tests/rule-packs.test.js` (path segments, line 15, and the comment)
 - `public/learn/rule-packs.html` (links to the moved folder)
 
 ## Detailed Implementation Plan
 
-1. Branch from `origin/main`. Use `git mv` for each source so history follows.
-2. Update the references listed under Files. After each edit, `git grep` the old path again and confirm zero hits outside `docs/designs/`, `CHANGELOG.md` and history.
-3. Delete the two gate scripts and confirm a `git grep` for their names returns only design docs.
-4. Run and show output for: `node --test tests/star-history.test.js tests/scale-the-vibe-demo.test.js tests/agensi-skill-listing.test.js tests/rule-packs.test.js tests/capability-wiring-ratchet.test.js tests/test-suite-parity.test.js tests/public-package-parity.test.js tests/docs-drift-check.test.js`, then `node scripts/sync-version.js --check` and `node scripts/docs-drift-check.js`.
-5. Compare the `npm pack --dry-run --json` file count against `origin/main`; it must not grow (the package-boundary ceiling is already exceeded on `main`, so no new file may ship).
-6. Open PR A (moves without protected paths) and PR B (deletions and `distribution/`), let the ship gate run, merge when green with zero open threads.
-7. Rollback: `git revert` the merge commit. All moves are renames, so the revert is clean.
+1. Branch from `origin/main`; `git mv` each source so history follows.
+2. Update each file under Files. After each, `git grep` the old path; zero hits are expected outside `docs/designs/`, `CHANGELOG.md` and `.agents/`/`.claude/context-engine` snapshots.
+3. Run and show: `node --test tests/star-history.test.js tests/agensi-skill-listing.test.js tests/rule-packs.test.js tests/capability-wiring-ratchet.test.js tests/test-suite-parity.test.js tests/public-package-parity.test.js tests/docs-drift-check.test.js`; `node scripts/sync-version.js --check`; `node scripts/docs-drift-check.js`; the existence check and the write-mode no-diff check from Risks.
+4. Compare `npm pack --dry-run --json` file counts on `origin/main` and on the branch; they must match.
+5. Open PR A and PR B. PR B needs a GO-stamped design (`node scripts/design-review-gate.js stamp`). The ship gate squash-merges when checks are green with zero open review threads; the agent merges `needs-igor` PRs itself under the repository's rules.
+6. Afterwards check live: `public/learn/rule-packs.html` link after the next deploy, and `thumbgate.ai/health`.
 
-## Entries that stay at the root, and what pins them
+## Root entries that stay, and what would unlock each
 
-- Tool-discovery files and folders: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.mcp.json`, `.agents`, `.claude`, `.claude-plugin`, `.codex`, `.cursor`, `.cursor-plugin`, `.entire`, `.grok`, `.hermes`, `.opencode`, `.vscode`, `.well-known`.
-- Platform config the host reads from the root: `Dockerfile`, `.dockerignore`, `railway.json`, `netlify.toml`, `vercel.json`, `sonar-project.properties`, `.gitguardian.yaml`, `.coderabbit.yaml`, `playwright.config.js`, `playwright.journeys.config.js`, `opencode.json`, `action.yml`.
-- Registry listings: `glama.json`, `smithery.yaml`, `mcpize.yaml`, `server.json`.
-- Package-pinned files: `DISCLOSURE` (required by `scripts/check-package-scan.js`), `THIRD_PARTY_NOTICES.md` (`package.json` files and legal-page tests), `SKILL.md` (22 tests), `README.md`, `LICENSE`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md` (bundled by `scripts/build-claude-mcpb.js`).
-- Policy-pinned: `REVIEW.md` (`config/ship-policy.json`), `specs/` and `conformance/` (ship-policy), `proofs/` (`proofs.yml`), `verification/` (`.githooks/pre-commit`), `.github`, `.githooks`, `.changeset`.
-- Workflow-pinned folders: `deploy`, `workers`, `adapters`, `plugins`, `dist`, `bench`, `commands`, `openapi`, `rules`.
-- Runtime-read paths: `gate-program.md` (read from the user's working directory), `harnesses/` (read by `scripts/natural-language-harness.js`), `assets/` (`Dockerfile` and `src/api/server.js`), `src`, `bin`, `scripts`, `public`, `tests`, `docs`, `config`, `hooks`, `skills`, `vendor`.
-- `VERIFICATION_EVIDENCE.md`: 14 code references and a diverging copy in `docs/`; needs its own pass.
+| Entry | Pinned by | Change that would unlock it |
+| --- | --- | --- |
+| `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.mcp.json`, `.agents`, `.claude`, `.claude-plugin`, `.codex`, `.cursor`, `.cursor-plugin`, `.entire`, `.grok`, `.hermes`, `.opencode`, `.vscode`, `.well-known` | tools discover them at the root | none (tool conventions) |
+| `Dockerfile`, `.dockerignore`, `railway.json`, `netlify.toml`, `vercel.json`, `sonar-project.properties`, `.gitguardian.yaml`, `.coderabbit.yaml`, `playwright.config.js`, `playwright.journeys.config.js`, `opencode.json`, `action.yml` | hosts read them at the root | none, or per-host config-path settings |
+| `glama.json`, `smithery.yaml`, `mcpize.yaml`, `server.json` | registry listings, `package.json` `files`, contract tests | registry-side path settings |
+| `DISCLOSURE`, `THIRD_PARTY_NOTICES.md`, `SKILL.md`, `SECURITY.md` | `package.json` `files`, `scripts/check-package-scan.js`, 22 tests, `scripts/build-claude-mcpb.js` | a `files` change plus test edits (release area) |
+| `REVIEW.md`, `specs/`, `conformance/` | `config/ship-policy.json` | a ship-policy change (zero-threshold design) |
+| `proofs/`, `verification/`, `.githooks` | `proofs.yml`, `.githooks/pre-commit` | workflow or hook edits |
+| `deploy`, `workers`, `adapters`, `plugins`, `dist`, `bench`, `commands`, `openapi`, `rules` | workflows, `package.json` `files`, tests | workflow and `files` edits |
+| `demo/`, `integrations/` | `demo/scale-the-vibe-demo.sh` computes the root as `..`; `integrations/` is unreferenced but unsafe under `scripts/` | script and test edits; a non-`scripts/` destination |
+| `infra/` | Railway service root recorded in its README, set in the Railway dashboard | a Railway dashboard change in the same window |
+| `gate-program.md`, `harnesses/`, `assets/` | read at runtime by `bin/cli.js`, `scripts/natural-language-harness.js`, `Dockerfile` and `src/api/server.js` | code and `Dockerfile` edits (release area) |
+| `VERIFICATION_EVIDENCE.md` | 14 code references and a diverging copy in `docs/` | its own pass |
+| `src`, `bin`, `scripts`, `public`, `tests`, `docs`, `config`, `hooks`, `skills`, `vendor`, `marketing`, `evals`, `.github`, `.changeset`, `.thumbgate` | the product itself | none |
