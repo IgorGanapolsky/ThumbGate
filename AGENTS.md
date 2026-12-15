@@ -259,3 +259,8 @@ Igor / ThumbGate spends `$0` in outbound cash, forever. Do not offer to pay cash
 ## Session protocol: PR & branch hygiene
 
 Evidence-based claims, squash-merge only green non-draft PRs, never edit gates, delete branches only with approval and a SHA log. Full text: [docs/agents/session-protocol.md](docs/agents/session-protocol.md).
+
+## Outreach Ledger: No Send Without History (Igor, 2026-12-15)
+
+- **Rule:** Before ANY outbound message to a person, company or agent (email, DM, comment, intro), the sender reads the outreach ledger, searches Gmail `in:anywhere` (Sent, Trash, all aliases) and reads each full thread, then runs `node scripts/outreach-ledger.js check --to <addr> --gmail-checked` (exit 0 only; 2 do-not-contact, 3 unsure fails closed, 4 prior contact: read history, then `--ack-history`). After the send, `outreach-ledger.js record ...`; never trash a thread before it is recorded. Never send a second version of a deliverable or a different promise to someone already contacted. Byron Acohido (securitist.com) is do-not-contact by agents; Igor replies by hand. Skill: `.claude/skills/outreach-do-not-contact/SKILL.md`.
+- **Why:** Igor, 2026-12-15: three memoryless agent emails made The Last Watchdog's editor pull an accepted essay.

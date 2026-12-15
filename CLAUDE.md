@@ -66,6 +66,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size and Docs drift re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 Actions minutes). No PR for a docs-only note; fold it into an open one. Keep gates untouched: push less, check the same.
 - **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????".
 
+## Outreach Ledger: No Send Without History (Igor, 2026-12-15)
+
+- **Rule:** Before ANY outbound message to a person, company or agent (email, DM, comment, intro), the sender reads the outreach ledger, searches Gmail `in:anywhere` (Sent, Trash, all aliases) and reads each full thread, then runs `node scripts/outreach-ledger.js check --to <addr> --gmail-checked` (exit 0 only; 2 do-not-contact, 3 unsure fails closed, 4 prior contact: read history, then `--ack-history`). After the send, `outreach-ledger.js record ...`; never trash a thread before it is recorded. Never send a second version of a deliverable or a different promise to someone already contacted. Byron Acohido (securitist.com) is do-not-contact by agents; Igor replies by hand. Skill: `.claude/skills/outreach-do-not-contact/SKILL.md`.
+- **Why:** Igor, 2026-12-15: three memoryless agent emails made The Last Watchdog's editor pull an accepted essay.
+
 ## Current Offers (Igor, 2026-12-11)
 
 - **Rule:** Quote only prices on `https://thumbgate.ai/pricing`. Every diagnostic and sprint is retired (`/diagnostic` answers 410).
