@@ -32,10 +32,18 @@ Default deny at each boundary. The fixed HTTPS us-assets.i.posthog.com host serv
 Public events are $pageview, install_click, install_copy, cta_click, click_pro_cta, checkout_direct_post, view_pricing, pricing_view, matrix_view and ai_agent_click. Browser property page is /, /pricing, /install, /host-matrix, /grok, /udemy or other. Permit cta_id from the three named install IDs plus pricing_team_seats_checkout, pricing_pro_checkout, pricing_pro_annual_checkout, hero_pro_link, nav_pro_checkout, plan_id pro or team, route plugin or script, billing_cycle annual or monthly. Use the third tgTrack argument for PostHog-only dispatch for install and Team, checking unchanged GA/Plausible counts with both helpers. Use in-memory persistence. Rebuild final properties with these fields, configured token, random SDK UUID distinct_id, no profile processing or GeoIP. Allow only SDK UUID and timestamp as envelope metadata. Example after redaction:
     {"event":"install_click","properties":{"page":"/","cta_id":"nav_install_free","token":"<project>","distinct_id":"<random uuid>","$process_person_profile":false,"$geoip_disable":true}}
 
-Server source is website, pricing, homepage, install, cli, github, google, chatgpt, direct or other. Plan is pro, team, pro_annual, annual, diagnostic, sprint or other. Currency is lowercase three-letter ISO code, amount a positive safe integer. No arbitrary metadata. Example after redaction:
+Server source is website, pricing, homepage, install, cli, github, google, chatgpt, direct or other. Plan is pro, team, pro_annual, diagnostic, sprint or other. Currency is lowercase three-letter ISO code, amount a positive safe integer. No arbitrary metadata. Example after redaction:
     {"api_key":"<project>","event":"stripe_paid","uuid":"<uuidv5>","properties":{"distinct_id":"<hash>","amount":1900,"currency":"usd","plan":"pro","source":"pricing","$process_person_profile":false,"$geoip_disable":true}}
 
 For offline verification use the captured https://www.thumbgate.ai/ingest/static/array.js (SHA-256 45017ac99d76458100d5b3fa32d2bd5e9d3c8d3d8bff182f6b0ec819ebbda2d3). If changed, record its new digest and repeat the checks. In local Chromium intercept all requests, fulfill only local HTML, helper scripts and that SDK from disk, stub sendBeacon, decode JSON or compressed bodies and reject all real network calls. Simulate withdrawal before release of the SDK script, then a failed transport and denial. Assert no delayed events after ten seconds. Use a synthetic project value and private URL canaries. No live writes.
+
+## Fixed payment mapping and checkpoints
+
+Narrow the payment contract to exactly one representation. Use the lower-case hex SHA-256 of UTF-8 thumbgate:checkout: followed immediately by the session ID. The event uses RFC 4122 UUIDv5 in the standard URL namespace 6ba7b811-9dad-11d1-80b4-00c04fd430c8 over UTF-8 https://thumbgate.ai/stripe_paid/ followed immediately by that same ID. Fixture cs_live_confirmed yields 0404ae5796bef5cb39e832ab87b8d71e7ff5f1374b26e067b1f6107b8e6db93f and cd958a26-8c61-5a38-82e2-12a456bc7311. Assert these outputs and absence of raw ID and buyer information in the entire request.
+
+Choose metadata.planId then plan then packId. Map annual Pro (plan pro plus billingCycle annual, annual or pro_annual) to pro_annual. Monthly Pro stays pro. Source follows existing extractAttribution (utmSource, source, then checkout-reference fallback). Apply categorical limits after mapping.
+
+Build and test the signed webhook (including monthly and annual mappings), then public consent and event tests, then proxy tests (reverse the custom header expectation in tests/api-server.test.js) before the local suite. No other sender, dashboard change or historical data import is in scope.
 
 ## Accepted trade-offs
 
