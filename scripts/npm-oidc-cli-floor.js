@@ -4,8 +4,8 @@
 /**
  * Comparable npm CLI floor for GitHub Actions OIDC trusted publishing.
  *
- * npm docs (trusted publishers, 2026-09): OIDC publish needs npm >= 11.5.1.
- * npm 11.5.0 is not enough — comparing only major.minor lets 11.5.0 through.
+ * https://docs.npmjs.com/staged-publishing/ — staging needs npm >= 11.15.0.
+ * Earlier direct publishers could run with older npm versions.
  *
  * CI-only. Not added to package.json files (not a packaged runtime).
  *
@@ -17,14 +17,14 @@
 
 const path = require('node:path');
 
-const FLOOR = { major: 11, minor: 5, patch: 1 };
-const FLOOR_LABEL = '11.5.1';
-const ERROR_PREFIX = 'trusted publishing needs npm >= 11.5.1';
+const FLOOR = { major: 11, minor: 15, patch: 0 };
+const FLOOR_LABEL = '11.15.0';
+const ERROR_PREFIX = 'trusted publishing needs npm >= 11.15.0';
 
 function parseNpmVersion(raw) {
   const text = String(raw || '').trim().replace(/^v/i, '');
   if (!text) return null;
-  // Stable X.Y.Z plus optional build metadata. Prerelease (11.5.1-rc.0) is below
+  // Stable X.Y.Z plus optional build metadata. Prerelease (11.15.0-rc.0) is below
   // the OIDC floor even when the numeric triple matches.
   const match = /^(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(text);
   if (!match) return null;

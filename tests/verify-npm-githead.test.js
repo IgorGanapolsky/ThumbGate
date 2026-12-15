@@ -209,3 +209,10 @@ test('verifyNpmGitHead still fails when HEAD does not descend from the release',
   });
   assert.equal(report.verdict, 'fail');
 });
+
+test('promotion verification rejects a published ancestor even when the main drift check would accept it', async () => {
+  const opts = parseArgs(['--require-exact', '--expected-sha=current', '--version=1.2.3']);
+  const result = await verifyNpmGitHead({ ...opts, resolveAncestry: () => 'ancestor',
+    queryRegistry: async () => ({ state: 'published', metadata: { gitHead: 'older', version: '1.2.3' } }) });
+  assert.equal(result.verdict, 'fail');
+});

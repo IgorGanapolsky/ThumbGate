@@ -150,6 +150,12 @@ function buildHostedCancelUrl(appOrigin, traceId) {
   return `${joinPublicUrl(appOrigin, '/cancel')}${traceQuery}`;
 }
 
+function resolvePosthogKey(env = process.env) {
+  if (env.THUMBGATE_POSTHOG_ENABLED !== '1') return '';
+  const value = String(env.POSTHOG_API_KEY || '').trim();
+  return /^phc_[a-zA-Z0-9_-]{16,}$/.test(value) ? value : '';
+}
+
 function resolveHostedBillingConfig({ requestOrigin } = {}, env = process.env) {
   const inferredOrigin = normalizeOrigin(requestOrigin) || DEFAULT_PUBLIC_APP_ORIGIN;
   const appOrigin = resolveNormalizedOrigin(env.THUMBGATE_PUBLIC_APP_ORIGIN, inferredOrigin) || inferredOrigin;
@@ -157,7 +163,7 @@ function resolveHostedBillingConfig({ requestOrigin } = {}, env = process.env) {
   const proPriceDollars = normalizePriceDollars(env.THUMBGATE_PRO_PRICE_DOLLARS) || DEFAULT_PRO_PRICE_DOLLARS;
   const proPriceLabel = env.THUMBGATE_PRO_PRICE_LABEL || DEFAULT_PRO_PRICE_LABEL;
   const [gaMeasurementId = '', gaExtraMeasurementId = ''] = resolveGaMeasurementIds(env);
-  const posthogApiKey = env.POSTHOG_API_KEY || '';
+  const posthogApiKey = resolvePosthogKey(env);
   const googleSiteVerification = normalizeTrackingId(env.THUMBGATE_GOOGLE_SITE_VERIFICATION);
   const sprintDiagnosticCheckoutUrl = normalizeAbsoluteUrl(env.THUMBGATE_SPRINT_DIAGNOSTIC_CHECKOUT_URL)
     || DEFAULT_SPRINT_DIAGNOSTIC_CHECKOUT_URL;
@@ -211,5 +217,6 @@ module.exports = {
   createTraceId,
   buildHostedSuccessUrl,
   buildHostedCancelUrl,
+  resolvePosthogKey,
   resolveHostedBillingConfig,
 };

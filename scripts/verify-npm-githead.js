@@ -23,6 +23,7 @@ function parseArgs(argv = []) {
   };
   for (const arg of argv) {
     if (arg === '--allow-unpublished') options.allowUnpublished = true;
+    else if (arg === '--require-exact') options.requireExact = true;
     else if (arg === '--json') options.json = true;
     else if (arg.startsWith('--package=')) options.packageName = arg.slice('--package='.length);
     else if (arg.startsWith('--version=')) options.version = arg.slice('--version='.length);
@@ -157,7 +158,7 @@ async function verifyNpmGitHead(options = {}) {
       allowUnpublished,
       registryResult,
       attempts: attempt,
-      ancestry: observedSha ? await ancestryResolver(observedSha, expectedSha) : 'unknown',
+      ancestry: observedSha && !options.requireExact ? await ancestryResolver(observedSha, expectedSha) : 'unknown',
     });
     if (report.verdict !== 'retry') return report;
     if (attempt < maxAttempts) await delay(retryDelayMs);

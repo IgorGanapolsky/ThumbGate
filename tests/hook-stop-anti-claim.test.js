@@ -77,6 +77,24 @@ test('findClaim matches "fixed" / "working" wording; "live" and "deployed" belon
   assert.ok(findClaim('Customer-facing permissions are fixed.'));
 });
 
+// Hedged completion wording ("should work now", "probably fixed", "I'm confident") is the same unchecked claim in softer
+// words. Idea borrowed from the rationalization tables in obra/superpowers (MIT) verification-before-completion.
+test('findClaim holds hedged completion wording that has no proof behind it', () => {
+  assert.ok(findClaim('That should now work.'));
+  assert.ok(findClaim('The suite should now pass.'));
+  assert.ok(findClaim('It should be fixed.'));
+  assert.ok(findClaim('This is probably fixed.'));
+  assert.ok(findClaim("I'm confident the checkout works."));
+  assert.ok(findClaim('It looks correct now.'));
+});
+
+test('findClaim leaves instructions, questions and negations about hedged wording alone', () => {
+  assert.equal(findClaim('Run npm test, which should now pass only after the fix lands?'), null);
+  assert.equal(findClaim('It is not probably fixed; I have not looked.'), null);
+  assert.equal(findClaim('You should work on the README next.'), null);
+  assert.equal(findClaim("I'm confident I understand the request, but I have not implemented anything yet."), null);
+});
+
 test('findClaim ignores benign phrasing', () => {
   assert.equal(findClaim('live-streaming events'), null);
   assert.equal(findClaim('ready-made template'), null);

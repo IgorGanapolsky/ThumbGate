@@ -1,4 +1,5 @@
 'use strict';
+const { cleanLearnedGate } = require('./feedback-sanitizer');
 
 const fs = require('fs');
 const path = require('path');
@@ -349,7 +350,7 @@ function exportGates(configPath, outputDir) {
       try {
         const raw = JSON.parse(fs.readFileSync(agPath, 'utf-8'));
         if (Array.isArray(raw.gates)) {
-          gates = gates.concat(raw.gates);
+          gates = gates.concat(raw.gates.map(cleanLearnedGate));
         }
       } catch (err) {
         errors.push('Failed to read auto-promoted gates: ' + err.message);
