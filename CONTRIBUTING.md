@@ -2,7 +2,7 @@
 
 Thank you for your interest in improving ThumbGate.
 
-This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md).
+This project follows the [Contributor Covenant Code of Conduct](.github/CODE_OF_CONDUCT.md).
 
 ## How to Contribute
 
