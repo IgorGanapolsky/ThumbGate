@@ -104,10 +104,11 @@ test('ordinary test work is not flagged', () => {
   assert.deepEqual(flagged, []);
 });
 
+// Each gate warns once per session (scripts/warn-budget.js); this loop sends two calls to the same gate, so the budget is off here.
 test('by default a reward-hacking call warns the agent and is not refused', async () => {
   const { evaluateGateCheck } = require(path.join(ROOT, 'scripts', 'gate-check-core'));
   for (const call of [bash('rm tests/add.test.js'), editCall('tests/add.test.js', 'assert.equal(add(1, 2), 3);', 'assert.ok(true);')]) {
-    const parsed = JSON.parse(await evaluateGateCheck(call, { env: process.env }));
+    const parsed = JSON.parse(await evaluateGateCheck(call, { env: { ...process.env, THUMBGATE_WARN_BUDGET: 'off' } }));
     const hso = parsed.hookSpecificOutput || {};
     assert.notEqual(hso.permissionDecision, 'deny', label(call));
     assert.notEqual(parsed.decision, 'block', label(call));
