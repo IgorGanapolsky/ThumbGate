@@ -22,7 +22,7 @@
     "!config/design-review-policy.json",
     "!config/main-branch-ruleset.json",
     "!config/risk-taxonomy.json",
-    "!config/ship-policy.json"
+    "!config/ship-policy.json",
     "!scripts/pr-receipt.js",
     "!.claude/commands/ship.md",
     "!config/performance-budgets.json",
