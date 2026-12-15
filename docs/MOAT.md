@@ -1,8 +1,8 @@
 # ThumbGate Moat
 
-**Decision (2026-12-12): open core, paid at the server.** Everything that runs on a developer's machine is free and MIT, forever. Everything we charge for is enforced by a hosted control plane ThumbGate operates, so nobody can unlock it by editing a local JavaScript file. The machine-readable boundary is [`docs/business/open-core-boundary.json`](docs/business/open-core-boundary.json), and `tests/open-core-boundary.test.js` keeps this file and that config in agreement.
+**Decision (2026-12-12): open core, paid at the server.** Everything that runs on a developer's machine is free and MIT, forever. Everything we charge for is enforced by a hosted control plane ThumbGate operates, so nobody can unlock it by editing a local JavaScript file. The machine-readable boundary is [`docs/business/open-core-boundary.json`](business/open-core-boundary.json), and `tests/open-core-boundary.test.js` keeps this file and that config in agreement.
 
-This replaces the earlier two stories that contradicted each other: "permissive everything, the moat is hosting" (this file, 2026-05-18) and "put the learned models and exporters behind a local paywall" ([`docs/business/COMMERCIALIZATION_STRATEGY.md`](docs/business/COMMERCIALIZATION_STRATEGY.md), 2026-07-09). A paywall inside MIT code is a speed bump, not a moat.
+This replaces the earlier two stories that contradicted each other: "permissive everything, the moat is hosting" (this file, 2026-05-18) and "put the learned models and exporters behind a local paywall" ([`docs/business/COMMERCIALIZATION_STRATEGY.md`](business/COMMERCIALIZATION_STRATEGY.md), 2026-07-09). A paywall inside MIT code is a speed bump, not a moat.
 
 ## Why this call
 
