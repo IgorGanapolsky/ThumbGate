@@ -61,6 +61,17 @@ curl -H "Authorization: Bearer YOUR_KEY" \
 
 # Verification log
 
+## December 9, 2026 — Install cohort funnel
+
+Run `node scripts/cohort-funnel.js --dir tests/fixtures/cohort-funnel` to reproduce the fixture output below. Add `--json` for stage counts and per-transition drop rates as fractions. For an operator's local logs, `--dir` points to the directory containing `telemetry-pings.jsonl` and `revenue-events.jsonl` and defaults to the active feedback directory.
+
+Each install belongs to the UTC day of its first observed `cli_init`. A stage counts once per install and requires an identity match and every preceding stage in timestamp order. The install and first-block counts depend on opt-in CLI telemetry. Checkout and payment records can exist independently but need a shared key and the earlier events to appear in a cohort. Drop rates use the preceding stage as the denominator and describe what the supplied ledgers show so far.
+
+| Install date (UTC) | Install | First verified block | Checkout start | Paid | Install → First verified block drop | First verified block → Checkout start drop | Checkout start → Paid drop |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-08 | 4 | 3 | 2 | 1 | 1 (25.0%) | 1 (33.3%) | 1 (50.0%) |
+| 2026-12-09 | 1 | 0 | 0 | 0 | 1 (100.0%) | — | — |
+
 ## December 8, 2026 — Report-only crypto inventory
 
 Run `npx thumbgate crypto-inventory --enable` in a Git working tree. Use `--root <dir>` to select another repository or `--session <id>` to scan only file paths recorded for that session in the project's audit log. The scan reads supported source files from the working tree, including non-ignored new files. It skips documentation, license directories, lockfiles, dependency folders, symbolic links, and files over 1 MiB. Findings are heuristic migration candidates.

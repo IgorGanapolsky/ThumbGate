@@ -24,6 +24,7 @@ const {
   createTraceId,
   joinPublicUrl,
   normalizeOrigin,
+  resolvePosthogKey,
 } = require('./hosted-config');
 const {
   getFeedbackPaths,
@@ -4758,6 +4759,42 @@ function verifyWebhookSignature(rawBody, signature) {
   return parts.v1.some((candidate) => safeCompareHex(expected, candidate));
 }
 
+// Checkout IDs can unlock receipts. Use separate, stable one-way identifiers for
+// the session and event. PostHog drops events with non-UUID event IDs.
+async function reportPosthogPayment(session, customerEmail, source, live) {
+  try {
+    const key = resolvePosthogKey();
+    if (!key || !CONFIG.STRIPE_WEBHOOK_SECRET || live !== true || session.livemode !== true
+      || session.payment_status !== 'paid' || !Number.isSafeInteger(session.amount_total) || session.amount_total <= 0
+      || !/^cs_[a-zA-Z0-9_]+$/.test(session.id) || !/^[a-z]{3}$/.test(session.currency)
+      || classifyRevenueRecord({ ...session, customerEmail }) !== 'external') return;
+
+    // RFC 4122 URL namespace, version 5.
+    const digest = crypto.createHash('sha1').update(Buffer.from('6ba7b8119dad11d180b400c04fd430c8', 'hex'))
+      .update('https://thumbgate.ai/stripe_paid/' + session.id).digest();
+    digest[6] = (digest[6] & 15) | 80;
+    digest[8] = (digest[8] & 63) | 128;
+    const hex = digest.subarray(0, 16).toString('hex');
+    const uuid = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+    const label = session.metadata?.planId || session.metadata?.plan || session.metadata?.packId;
+    const plan = label === 'annual' || (label === 'pro' && session.metadata?.billingCycle === 'annual') ? 'pro_annual' : label;
+    const properties = {
+      distinct_id: crypto.createHash('sha256').update('thumbgate:checkout:' + session.id).digest('hex'),
+      plan: ['pro', 'team', 'pro_annual', 'diagnostic', 'sprint'].includes(plan) ? plan : 'other',
+      amount: session.amount_total, // Stripe minor units
+      currency: session.currency,
+      source: ['website', 'pricing', 'homepage', 'install', 'cli', 'github', 'google', 'chatgpt', 'direct'].includes(source) ? source : 'other',
+      is_test: false,
+      $process_person_profile: false, $geoip_disable: true,
+    };
+    await fetch('https://us.i.posthog.com/capture/', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(2500),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key: key, event: 'stripe_paid', uuid, properties }),
+    });
+  } catch { /* Best effort only. Never fail fulfillment or log the payload. */ }
+}
+
 async function handleWebhook(rawBody, signature) {
   if (LOCAL_MODE()) return { handled: false, reason: 'local_mode' };
   if (!CONFIG.STRIPE_WEBHOOK_SECRET && !allowUnsignedStripeWebhooks()) {
@@ -4983,6 +5020,7 @@ async function handleWebhook(rawBody, signature) {
         },
       };
       if (isNewRevenueRecord) {
+        void reportPosthogPayment(session, customerEmail, attribution.source, event.livemode);
         if (diagnosticOrder) {
           void plausibleEvent('Workflow Diagnostic Purchase Completed', purchaseEventOptions);
         } else {

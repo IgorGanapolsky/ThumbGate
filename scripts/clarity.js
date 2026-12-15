@@ -102,10 +102,11 @@ const GA_ONLY_BANNER_TEXT = 'May we use Google Analytics cookies to measure visi
   + 'your email or payment details.';
 const GA_ONLY_PATH = /^\/(checkout|success)(\/|$|\.|\?)/i;
 
-function buildConsentTag({ clarityId = '', orionSrc = '', trackCheckout = false, gaOnly = false } = {}) {
+function buildConsentTag({ clarityId = '', orionSrc = '', trackCheckout = false, gaOnly = false, posthog = false } = {}) {
   const clarity = gaOnly ? '' : (PROJECT_ID_PATTERN.test(clarityId || '') ? clarityId : '');
   if (gaOnly) orionSrc = '';
-  if (!clarity && !orionSrc && !gaOnly) return '';
+  if (!clarity && !orionSrc && !gaOnly && !posthog) return '';
+  const notice = posthog ? ' PostHog measures page views and button clicks after you accept.' : '';
   const lines = [
     `<script ${CONSENT_MARKER}>`,
     '(function(w,d,cfg){',
@@ -141,7 +142,7 @@ function buildConsentTag({ clarityId = '', orionSrc = '', trackCheckout = false,
     "  function hide(){ var b=d.getElementById('tg-consent'); if (b && b.parentNode) b.parentNode.removeChild(b); }",
     // Google Analytics (scripts/ga-tag.js) follows the same choice through Consent Mode.
     "  function ga(v){ try { if (typeof w.gtag==='function') w.gtag('consent','update',{analytics_storage:v==='granted'?'granted':'denied'}); } catch (_) {} }",
-    "  function choose(v){ put(v); hide(); ga(v); if (v==='granted') load(); else stop(); }",
+    "  function choose(v){ try { if (cfg.posthog || v==='denied') w.localStorage.setItem('thumbgate_posthog_consent',v); } catch (_) {} put(v); hide(); ga(v); if(w.tgPostHogConsent) w.tgPostHogConsent(); if (v==='granted') load(); else stop(); }",
     '  function show(){',
     "    if (d.getElementById('tg-consent')) return;",
     "    if (!d.body) { d.addEventListener('DOMContentLoaded',show); return; }",
@@ -163,8 +164,8 @@ function buildConsentTag({ clarityId = '', orionSrc = '', trackCheckout = false,
     "    if (n && n.nodeType===1) { if (e.preventDefault) e.preventDefault(); show(); } });",
     // A choice made in another tab applies here too (withdrawal stops this page's Clarity and Orion).
     "  try { w.addEventListener('storage',function(e){ if (e.key!==KEY) return; hide(); ga(e.newValue); if (e.newValue==='granted') load(); else if (e.newValue==='denied') stop(); }); } catch (_) {}",
-    "  var state=get(); if (state==='granted') load(); else if (state!=='denied') show();",
-    `})(window, document, ${JSON.stringify({ key: CONSENT_KEY, clarity, orion: orionSrc, text: gaOnly ? GA_ONLY_BANNER_TEXT : BANNER_TEXT, short: gaOnly ? GA_ONLY_BANNER_TEXT : SHORT_BANNER_TEXT })});`,
+    "  var state=get(); if (state==='granted') { load(); try { if (cfg.posthog && w.localStorage.getItem('thumbgate_posthog_consent')!=='granted') show(); } catch (_) {} } else if (state!=='denied') show();",
+    `})(window, document, ${JSON.stringify({ key: CONSENT_KEY, clarity, orion: orionSrc, posthog, text: gaOnly ? GA_ONLY_BANNER_TEXT : BANNER_TEXT + notice, short: gaOnly ? GA_ONLY_BANNER_TEXT : SHORT_BANNER_TEXT + notice })});`,
     '</script>',
   ];
   return lines.join('\n');
@@ -189,7 +190,7 @@ function injectAnalyticsTags(html, { pathname = '/', headers = {}, env = process
   }
   const clarityId = resolveClarityProjectId(env) || '';
   const orionSrc = orionEnabled(env) ? ORION_SRC : '';
-  const tag = buildConsentTag({ clarityId, orionSrc, trackCheckout: linksToProCheckout(html) });
+  const tag = buildConsentTag({ clarityId, orionSrc, trackCheckout: linksToProCheckout(html), posthog: html.includes('<script data-tg-posthog>') });
   if (!tag) return html;
   const page = clarityId ? maskFormFields(html) : html;
   return page.replace(/<\/head>/i, `${tag}\n</head>`);

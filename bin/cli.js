@@ -4032,7 +4032,8 @@ function hookAutoCapture() {
   syncActiveProjectContext();
   const { extractPromptEnvelope } = require(path.join(PKG_ROOT, 'scripts', 'feedback-sanitizer'));
   const rawStdin = readStdinText();
-  const promptEnvelope = extractPromptEnvelope(rawStdin);
+  // Only the local hold lookup needs the transcript path. Never persist this envelope.
+  const promptEnvelope = extractPromptEnvelope(rawStdin, { includeTranscriptPath: true });
   // stdin on a UserPromptSubmit hook is the JSON payload
   // {session_id, transcript_path, cwd, prompt, ...}. Persist ONLY the human
   // `.prompt` field — never the whole stdin object — so session metadata blobs

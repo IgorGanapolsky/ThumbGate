@@ -47,7 +47,7 @@ test('checkout page does not reflect a malicious email as executable markup', ()
 
 test('checkout page Pro copy stays truthful about personal vs Enterprise features', () => {
   const html = renderCheckoutIntentPage('buyer@example.com');
-  assert.match(html, /Every learned rule stays active \(free keeps 3\), plus recall, lesson search and exports/);
+  assert.match(html, /Free keeps 3 learned checks active\. Pro keeps all of them active in Claude Code, plus recall and search of every lesson/);
   assert.match(html, /name="customer_email" value="buyer@example\.com"/, 'a valid email is passed on to Stripe');
   assert.doesNotMatch(html, /team-shared rules|org dashboard is included/i);
   assert.doesNotMatch(html, /Lessons synced across all your machines/i);
