@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Add a safety check to your personal chatbot or assistant with the ThumbGate SDK - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="A small Node SDK that checks every tool call your chatbot makes, redacts secrets in tool results and turns your users' thumbs-down into rules. Web and Node today; mobile apps call it over HTTP.">
+<meta name="keywords" content="chatbot guardrails, personal AI assistant safety, tool call guard, chatbot SDK, thumbs down feedback, ThumbGate">
+<meta property="og:title" content="Add a safety check to your personal chatbot or assistant with the ThumbGate SDK">
+<meta property="og:description" content="Check tool calls, redact secrets and learn from thumbs-down in any chatbot you build.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/chatbot-builders-sdk">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/chatbot-builders-sdk">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Add a safety check to your personal chatbot or assistant with the ThumbGate SDK",
+  "description": "A small Node SDK that checks every tool call your chatbot makes, redacts secrets in tool results and turns your users' thumbs-down into rules. Web and Node today; mobile apps call it over HTTP.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-15",
+  "dateModified": "2026-12-15",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/chatbot-builders-sdk"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "Is there a mobile SDK?", "acceptedAnswer": {"@type": "Answer", "text": "Not as a package. The SDK is a Node library. A React Native, Swift, Kotlin or browser app calls a small HTTP server that wraps it, which you run on your backend."}},
+    {"@type": "Question", "name": "What happens when a tool call is blocked?", "acceptedAnswer": {"@type": "Answer", "text": "The tool never runs. Your model gets a short message with the reason and can choose another action."}}
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Chatbot builders</div>
+  <h1>Add a safety check to your personal chatbot or assistant with the ThumbGate SDK</h1>
+  <p style="color:var(--muted);">3 min read &middot; For developers building a personal chatbot, assistant or bot with tools</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> A chatbot with tools (send a message, run a command, edit a file) does what the model decides. The ThumbGate chatbot SDK puts a check in front of each tool in your own code. A blocked call never runs, secrets in tool results are redacted, and your user's thumbs-down becomes a rule.</div>
+
+  <h2>Node or web backend</h2>
+  <p>Wrap your tool functions once, then call them from your tool-call loop as before:</p>
+<pre><code>const { createChatbotGuard } = require('thumbgate/adapters/chatbot');
+
+const guard = createChatbotGuard();
+const tools = guard.guardTools({
+  send_message: async ({ to, body }) => sender.send(to, body),
+  run_shell: async ({ command }) => exec(command),
+});
+
+// When your user taps thumbs down in your UI:
+guard.feedback('down', {
+  context: 'bot messaged the wrong person',
+  whatWentWrong: 'sent without asking',
+  whatToChange: 'ask before sending a message',
+});</code></pre>
+  <p>A blocked call returns <code>{ blocked: true, reason, message }</code> to the model instead of running, so it can pick another action. It uses the same check as the Claude Code hook, so the default denies (secret leaks, force-push, <code>rm -rf</code> on home or root) and the rules you teach apply to your bot.</p>
+
+  <h2>Mobile and browser apps</h2>
+  <p>There is no React Native, Swift or Kotlin package. Run <code>createGuardServer({ token })</code> on your backend and call it over HTTP from the app: <code>POST /v1/check</code>, <code>/v1/scrub</code> and <code>/v1/feedback</code>. Keep the token on your backend and proxy the call rather than shipping it inside the app.</p>
+
+  <h2>What this does not do</h2>
+  <ul>
+    <li><strong>It only sees tools you wrap.</strong> A tool you call directly is not checked.</li>
+    <li><strong>It is local.</strong> Rules and feedback live on the machine or server that runs it; there is no hosted service in this path.</li>
+    <li><strong>It cannot see what a rule does not name.</strong> A call that matches no rule goes through.</li>
+    <li><strong>Install is the GitHub release tarball</strong> while the npm publisher is suspended. The <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/chatbot/README.md">SDK README</a> has the command.</li>
+  </ul>
+
+  <div class="cta-box">
+    <h2>Rules your chatbot cannot talk its way past</h2>
+    <p>Pre-action checks built from your users' thumbs-down, in the bot you already wrote.</p>
+    <div class="cta-actions">
+      <a class="cta-link" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/chatbot/README.md">SDK README</a>
+      <a class="cta-link cta-link-secondary" href="/guide?utm_source=chatbot_sdk&amp;utm_medium=learn&amp;utm_campaign=chatbot_builders">Setup guide</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/approval-gates-agent-sdk-mastra">A gate before any tool call in Agent SDK and Mastra</a>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+  </div>
+</div>
+
+</body>
+</html>
