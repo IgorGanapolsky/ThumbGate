@@ -44,3 +44,17 @@ Edited: `docs/designs/tech-debt-audit-20261113.md` (one sentence under the "Kept
 - A user or private branch may rely on the scripts by path. Nothing in this repository does, and neither ships in the npm package, so no installed copy contains them.
 - The deletion removes two security-looking features. They were never active, so no protection is lost; the Linear issue keeps the wire option visible.
 - The audit left this as an owner decision. It is made here on the owner's standing rule to decide rather than ask, is reversible (see rollback), and the owner is told in the report that sends this change.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 75060265f500259cf0ca62f0d801c0c39f8775cc190d62bb5040e16346f85fef
+author_run: session_01XTbxEWGFpumcy22nUbPD6F
+stamped_at: 2026-12-15T21:55:17Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-15-delete-unwired-gate-scripts/comprehension.md
+report_sha256 comprehension: b0fe2cca1831d90b65d023f75dea1b38ade6258b65f10c193c239004a9beea4c
+review adversarial: docs/designs/reviews/2026-12-15-delete-unwired-gate-scripts/adversarial.md
+report_sha256 adversarial: 87380cb87cef1c62b6e265e3e3aae62c36cb72dd0348e5e3e295da93919af18c
+review readiness: docs/designs/reviews/2026-12-15-delete-unwired-gate-scripts/readiness.md
+report_sha256 readiness: efba20ba5afa141c10b5b770dce99aae1843f0c568c59b0674aa1e9c9c6e11e7
+-->
