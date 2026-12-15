@@ -6,7 +6,7 @@ Every post on every channel ships with at least one strong visual and one specif
 ## Render a visual (no paid tools)
 
 ```bash
-node brand-kit/render.js <cover|flow|meme|quote|chart> spec.json out.png
+node marketing/brand-kit/render.js <cover|flow|meme|quote|chart> spec.json out.png
 ```
 
 | Template | Size | Use it for | Spec fields |
@@ -24,7 +24,7 @@ Palette: bg #080b10, green #56e39f, cyan #38d7ff, alert #ff6b6b. Font: Inter.
 
 X, TikTok, Bluesky and Substack block `fetch` to GitHub raw, and the clipboard/OS dialog routes fail. What works:
 
-1. `node brand-kit/render.js <template> spec.json frag.json --fragment` (a ~5 KB JSON of self-contained HTML).
+1. `node marketing/brand-kit/render.js <template> spec.json frag.json --fragment` (a ~5 KB JSON of self-contained HTML).
 2. In the signed-in tab, run `page-attach.js` then `await tgAttach(frag, 'name.png')` through javascript_tool. It rasterises in-page (SVG foreignObject to canvas to PNG) and sets the file input. No network.
 3. Per site: X reply/compose has a file input, so `tgAttach` works as is. Bluesky has no input until you click the image icon (native dialog, avoid): dispatch a `paste` ClipboardEvent with the File on the composer's contenteditable instead (it can attach twice, remove the duplicate). Substack: paste event on `.ProseMirror` after a real click puts the caret at the end of the paragraph; the social preview image goes in Post settings > Social preview > Edit (file input appears), and the cover is 1200x630 (`"h":630` in the cover spec).
 4. Add alt text on every image. Confirm the post shows the image before reporting it.
