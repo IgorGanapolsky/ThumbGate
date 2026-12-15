@@ -242,7 +242,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <div style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;">
       <div>
         <span class="tag" style="cursor:default;font-weight:700;text-transform:uppercase;">🛡️ < 5 Minute First Block</span>
-        <h2 style="font-size:18px;margin:6px 0 4px;">Test the PreToolUse Firewall in 1 Click</h2>
+        <h2 style="font-size:18px;margin:6px 0 4px;">Test the PreToolUse gate in 1 click</h2>
         <p style="font-size:13px;color:var(--text-muted);margin:0;">Click any agent command to evaluate it against real ThumbGate policies in < 5ms:</p>
       </div>
       <div>
@@ -437,6 +437,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
       <div id="unblockPanel" class="template-summary" hidden>
         <strong>Unblock</strong>
         <p style="margin:4px 0 8px;color:var(--text-muted);">Only catastrophic commands, secrets and attempts to kill the guard block by default, and those never unblock. Anything else that refuses a call can be overridden here for up to 24 hours. Every override is written to the audit log.</p>
+        <p id="securityModelNote" style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Security model: these checks run as a hook on your machine, outside the model, and the same command gets the same answer every time. A <em>warn</em> lets the command run unless strict mode is on (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). ThumbGate is not a sandbox and does not prevent prompt injection. <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359" target="_blank" rel="noopener" style="color:var(--cyan)">Known gaps</a> · <a href="/#security" style="color:var(--cyan)">Security model</a></p>
         <input id="unblockReason" type="text" maxlength="200" placeholder="Why (one sentence, required)" style="width:100%;margin-bottom:8px;">
         <div id="unblockList"></div>
         <div id="unblockResult" role="status" aria-live="polite" style="margin-top:6px;"></div>
@@ -518,7 +519,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
   <div class="tab-content" id="tab-enterprise">
     <div class="templates-section">
       <h2>Governed Data Chat</h2>
-      <p class="template-summary">Ask questions over your local ThumbGate data (lessons, raw feedback via LanceDB vectors, gate stats, receipts). Uses local retrieval plus your configured LLM, including open-source/local endpoints through <code>THUMBGATE_LOCAL_LLM_ENDPOINT</code>. Dialogflow is not the chatbot layer; DFCX/Vertex cards are optional deployment-readiness checks for buyers who run their own Google agent stack.</p>
+      <p class="template-summary">Ask questions over your local ThumbGate data (lessons, raw feedback via LanceDB vectors, gate stats, receipts). Uses local retrieval plus your configured LLM, including open-source/local endpoints through <code>THUMBGATE_LOCAL_LLM_ENDPOINT</code>. Dialogflow CX and Vertex cards are optional deployment-readiness checks for teams that already run their own Google agent stack.</p>
       <div class="enterprise-chat-layout">
         <div class="panel">
           <h3>Chat With Local ThumbGate Data</h3>
