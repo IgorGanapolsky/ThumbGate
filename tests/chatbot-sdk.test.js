@@ -16,7 +16,11 @@ const FAKE_KEY = ['sk', 'ant', 'api03', 'Qw7'.repeat(30)].join('-');
 function withHome(fn) {
   return async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-chatbot-'));
-    const saved = { HOME: process.env.HOME, THUMBGATE_FEEDBACK_DIR: process.env.THUMBGATE_FEEDBACK_DIR };
+    // npm sets INIT_CWD/PWD to the checkout; the path resolver prefers them over the injected cwd,
+    // so strip them or feedback lands in the repo's own .thumbgate (fails in CI under npm).
+    const keys = ['HOME', 'THUMBGATE_FEEDBACK_DIR', 'INIT_CWD', 'PWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR'];
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    for (const k of keys.slice(2)) delete process.env[k];
     process.env.HOME = home;
     process.env.THUMBGATE_FEEDBACK_DIR = path.join(home, 'fb');
     try { await fn(home); } finally {
