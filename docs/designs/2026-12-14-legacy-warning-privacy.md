@@ -1,0 +1,44 @@
+# Keep old feedback text out of warnings and shared rules
+
+## Problem
+
+ThumbGate learns a rule when someone corrects a coding agent. Version 1.101.2 appended a sentence quoting feedback or even the agent's reply to a learned rule's message. This attributed the text to the user. Commit 99c7dd9 stopped appending the sentence and cleans saved rules when the main loader reads them. Other readers can run first, including an explicit team share. They can expose the sentence without calling that loader. A read-only store may never be rewritten.
+
+## Goals and limits
+
+On the first use of an upgraded client, remove the generated attribution and everything following its opening marker from the learned message. Preserve command patterns, identifiers, decisions, ownership, ordering, limits and expiration. Test on synthetic data only. This change covers the named readers below. It cannot recall an earlier export, erase hosted audit history, edit prior user files outside the existing migration, or upgrade an installed client by itself. The command a rule protects can still appear by design. Normal feedback records are outside this migration.
+
+## Plan
+
+Use a tiny pure helper in the shipped package. The reserved delimiter is the literal string `. Last time the person said: "` including the period, space and opening straight double quote. Version 1.101.2 always emitted it before the quoted data. Cut at the first occurrence. This also handles inner quotation marks, repeated markers, embedded closing phrases and a truncated end. A truncation before the full marker contains none of the attributed text. Do not parse arbitrary prose. A deliberate exact match within a message can shorten the displayed description. Accept that tradeoff for learned and shared messages only. Keep manually configured primary policy outside the helper. Make no changes to rule matching or enforcement criteria.
+
+## Detailed implementation plan
+
+1. Introduce a dependency-free module offering string cleanup and a wrapper for a single gate object. For unchanged or non-string values return the original value. A cleaned gate is a shallow copy with only its message replaced. Add the file to the package allowlist. The existing migration may still write its own store when text changed. Use its existing error handling so a failed write leaves a clean in-memory result. Other read paths must never write to clean data.
+2. Apply the helper on auto-promoted gates in the hook's secondary configuration loader, team local reader and team pull application, project catalog, lesson search, statistics, Obsidian export and the local prompt generator. Keep the existing scope checks and explicit opt-in for team sharing. Sanitize the message before the client shortens it. In the team service sanitize messages returned by the pull endpoint and new messages saved after the existing full validation, including secret checks, without editing old hosted records. Keep the existing owner-only audit trail intact. Preserve an empty sanitized message rather than falling back to the original text.
+3. Add synthetic tests to the existing learned-warning test suite. Start every consumer with a raw store so an earlier write cannot hide a missed path. Capture the client request using injected fetch and a dummy link, never a live endpoint. Check the hook, exports, stats and team round-trip. Verify ordinary messages, clipped text, repeated delimiters, inner quotes, blocked and warned actions, unchanged metadata and idempotence. Keep the existing disk migration test. Test the packaged helper using npm pack with lifecycle scripts disabled.
+4. Run relevant tests, package boundary, and the repository test suite. Include a patch changeset. The release owner should ship under a new version through the existing release rules, after the npm staging safety work is in place. No changes to workflows, provider access or publishing here. Revert the patch if it changes enforcement or breaks loading. A revert cannot restore discarded description text or recall previously shared files.
+
+## Alternatives
+
+Cleaning only the main loader depends on access order and write permission. Cleaning only the web service leaves local hooks and offline exports exposed. A startup rewrite across every project would add unrequested writes and races. Limiting edits to the generated message at existing read boundaries keeps the operation local and deterministic.
+
+## Files
+
+- scripts/learned-warning-text.js
+- package.json
+- scripts/auto-promote-gates.js
+- scripts/gates-engine.js
+- scripts/team-rules.js
+- scripts/project-catalog.js
+- scripts/lesson-search.js
+- scripts/gate-stats.js
+- scripts/obsidian-export.js
+- scripts/self-harness-optimizer.js
+- tests/learned-warning-says-why.test.js
+- .changeset/legacy-warning-privacy.md
+- docs/designs/2026-12-14-legacy-warning-privacy.md
+- docs/designs/reviews/2026-12-14-legacy-warning-privacy/concepts_brief.md
+- docs/designs/reviews/2026-12-14-legacy-warning-privacy/comprehension.md
+- docs/designs/reviews/2026-12-14-legacy-warning-privacy/adversarial.md
+- docs/designs/reviews/2026-12-14-legacy-warning-privacy/readiness.md
