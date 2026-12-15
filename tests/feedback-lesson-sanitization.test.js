@@ -99,11 +99,12 @@ test('extractPromptEnvelope separates source identity fields from human lesson t
     prompt: 'thumbs up Evidence was clear',
     sessionId: 'session-123',
     promptId: 'prompt-456',
+    transcriptPath: '/tmp/transcript.jsonl',
     projectDir: '/tmp/project',
     timestamp: '1775750156301',
     hookEventName: 'UserPromptSubmit',
   });
-  assert.equal(Object.hasOwn(envelope, 'transcriptPath'), false);
+  assert.equal(envelope.prompt.includes('/tmp/transcript.jsonl'), false);
 });
 
 test('only local attribution opts into a transcript path, with either host spelling', () => {

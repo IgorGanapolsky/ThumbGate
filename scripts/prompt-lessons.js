@@ -86,7 +86,7 @@ function scorePromptLesson(lesson, terms, weights = null, promptWords = terms.le
     // A long word (an identifier like "stockservice") says more than a short common one ("review", "ready").
     else if (hasWord(text, term)) { score += (term.length >= 8 ? 2 : 1) * weight; matched += 1; }
   }
-  // 14 Dec 2026 field report: real-estate, tax and notebook lessons were shown during PR work because one tag word
+  // 14 Dec 2026 field report: property, tax and notebook lessons were shown during PR work because one tag word
   // ("price", "score") also appears in code talk. A lone tag hit now needs a distinctive word (7+ letters, like
   // "dotloop"); a short one needs a second shared word, unless the prompt itself has only one or two words (counted before stop words are dropped).
   if (tagHit && matched < 2 && !longTagHit && promptWords > 2) return score >= 3 ? score : 0;
