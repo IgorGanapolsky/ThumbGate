@@ -82,7 +82,8 @@ Each coding agent looks for its own folder or file at the project root, so these
 | `scripts` | Gate engine, tooling and release scripts |
 | `config` | Gates, policies and the OpenAPI spec |
 | `conformance` | Provider-attestation test vectors, kept here because `docs/specs/provider-execution-attestation-v1.md` publishes their URL as permanent |
-| `adapters` | One folder per agent host, plus the Python and Slack integrations |
+| `adapters` | One folder per agent host |
+| `integrations` | The PAX hook and Slack scripts; existing setups call them by this path, and PAX skips the gate if its hook can't start |
 | `plugins` | IDE and marketplace plugins |
 | `skills` | Agent skills shipped with the package |
 | `commands`, `hooks` | Claude Code plugin commands and hooks (the plugin's default paths) |

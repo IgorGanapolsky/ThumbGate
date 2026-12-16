@@ -15,9 +15,9 @@ Each invocation makes exactly one `chat.postMessage` API request. The scripts do
 ```sh
 export SLACK_BOT_TOKEN='xoxb-…'
 export SLACK_CHANNEL_ID='C0123456789'
-python3 adapters/slack/notify.py event.json
+python3 integrations/slack/notify.py event.json
 # Or pass one JSON object on standard input:
-echo '{"action":"read_file","rule":"sensitive-path","decision":"warn"}' | python3 adapters/slack/notify.py
+echo '{"action":"read_file","rule":"sensitive-path","decision":"warn"}' | python3 integrations/slack/notify.py
 ```
 
 The JSON object requires non-empty string fields `action`, `rule`, and `decision`; `decision` must be `allow`, `warn`, or `deny`. An optional `timestamp` must be an ISO 8601 timestamp (a trailing `Z` is accepted). If omitted, the notification leaves the timestamp out.
@@ -25,9 +25,9 @@ The JSON object requires non-empty string fields `action`, `rule`, and `decision
 ## Daily JSONL digest
 
 ```sh
-python3 adapters/slack/digest.py decisions.jsonl
+python3 integrations/slack/digest.py decisions.jsonl
 # Or read JSONL from standard input:
-cat decisions.jsonl | python3 adapters/slack/digest.py
+cat decisions.jsonl | python3 integrations/slack/digest.py
 ```
 
 Each nonblank JSONL line is one JSON object with the same required `action`, `rule`, and `decision` fields, plus a required ISO 8601 `timestamp`. Timestamps with offsets are converted to the machine's local timezone before grouping by local calendar day; naive timestamps are treated as local time. The digest includes all `deny` decisions for the current local day and repeated flagged action/rule pairs. A flagged decision is `warn` or `deny`; a pair is repeated when it appears at least twice that day. The message stays under 35,000 characters (Slack truncates past 40,000): on a busy day the denial list is cut and ends with how many denials were left out, while the totals and the repeated-action summary are always kept. An empty input log posts exactly `No decisions`. A nonempty log without current-day events posts a dated digest indicating there were no decisions for that day.
@@ -37,7 +37,7 @@ Each nonblank JSONL line is one JSON object with the same required `action`, `ru
 Run from the repository root:
 
 ```sh
-python3 -m unittest discover -s adapters/slack
+python3 -m unittest discover -s integrations/slack
 ```
 
 The tests mock HTTP requests and make no network calls.

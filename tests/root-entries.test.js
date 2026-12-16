@@ -41,6 +41,7 @@ const ALLOWED = {
   adapters: 'host adapters', bin: 'CLI', commands: 'Claude plugin commands (default plugin path)',
   config: 'config', conformance: 'vectors at a URL the attestation spec calls permanent', deploy: 'deploy kits; netlify.toml base', docs: 'docs', evals: 'evals',
   hooks: 'Claude plugin hooks (default plugin path)', infra: 'Railway service root (dashboard setting)',
+  integrations: 'PAX hook and Slack scripts that existing setups call by this path (moving them silently disables the PAX gate)',
   marketing: 'public distribution files linked from thumbgate.ai; docs/marketing is gitignored',
   plugins: 'IDE and agent plugins', public: 'site', scripts: 'scripts', skills: 'skills', src: 'source',
   tests: 'tests', vendor: 'vendored EGM', workers: 'Cloudflare workers',
