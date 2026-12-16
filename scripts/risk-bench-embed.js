@@ -25,8 +25,21 @@ async function main(argv) {
   const vectorStore = require('./vector-store.js');
   const bench = JSON.parse(fs.readFileSync(input, 'utf8'));
   const vectors = [];
-  for (const row of bench.rows) {
+  const modelOf = () => {
+    const p = vectorStore.getLastEmbeddingProfile ? vectorStore.getLastEmbeddingProfile() : null;
+    return p && p.activeProfile ? String(p.activeProfile.model || p.activeProfile.id || 'unknown') : 'unknown';
+  };
+  let pinnedModel = null;
+  let pinnedDim = null;
+  for (const [index, row] of bench.rows.entries()) {
     const vector = await vectorStore.embed(String(row.text || '').slice(0, 2000));
+    // One embedding space for the whole matrix: a mid-run fallback would silently mix spaces.
+    const model = modelOf();
+    if (pinnedModel === null) { pinnedModel = model; pinnedDim = vector.length; }
+    if (model !== pinnedModel || vector.length !== pinnedDim) {
+      process.stderr.write('embedding profile changed at row ' + index + ' (' + pinnedModel + '/' + pinnedDim + ' -> ' + model + '/' + vector.length + '); aborting, rerun to regenerate the full matrix\n');
+      return 3;
+    }
     vectors.push(Array.from(vector, (v) => Math.round(v * 1e5) / 1e5));
   }
   const profile = vectorStore.getLastEmbeddingProfile ? vectorStore.getLastEmbeddingProfile() : null;

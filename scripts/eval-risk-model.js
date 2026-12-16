@@ -89,14 +89,15 @@ function resample(rows, options, resamples) {
 
 function summarize(reports) {
   if (!reports.length) return { available: false };
-  const pick = (field) => reports.map((report) => Number(report[field])).filter(Number.isFinite);
+  // null (e.g. AUC on a single-class window) is unmeasured, not zero.
+  const pick = (field) => reports.map((report) => (report[field] == null ? NaN : Number(report[field]))).filter(Number.isFinite);
   const lift = pick('lift');
   return {
     available: true,
     resamples: reports.length,
     meanTestCount: Math.round(mean(pick('testCount'))),
     lift: { mean: mean(lift), sd: standardDeviation(lift), foldsBeatingBaseline: lift.filter((value) => value > 0).length },
-    rocAuc: { mean: mean(pick('rocAuc')), sd: standardDeviation(pick('rocAuc')) },
+    rocAuc: { mean: mean(pick('rocAuc')), sd: standardDeviation(pick('rocAuc')), folds: pick('rocAuc').length },
     mcc: { mean: mean(pick('mcc')), sd: standardDeviation(pick('mcc')) },
     brierScore: { mean: mean(pick('brierScore')) },
     expectedCalibrationError: { mean: mean(pick('expectedCalibrationError')) },
@@ -125,9 +126,11 @@ function foldReports(rows, resamples, alpha = DEFAULT_ALPHA) {
       const trainRows = fold.train.map((i) => rows[i]);
       const testRows = fold.test.map((i) => rows[i]);
       const labels = testRows.map((row) => riskScorer.deriveTargetRisk(row));
-      // Unavailable, not failed: an empty or single-class fold measures nothing, so it is
-      // dropped here (as resample() drops unavailable holdouts) instead of scoring coverage 0.
-      if (testRows.length === 0 || trainRows.length < 6 || new Set(labels).size < 2
+      // Unavailable, not failed: an empty test set or a single-class TRAIN set measures nothing,
+      // so it is dropped (as resample() drops unavailable holdouts) instead of scoring coverage 0.
+      // A single-class TEST window is kept: coverage, Brier and accuracy are still measurable
+      // there (only AUC is undefined, reported as null), and that is exactly a class shift.
+      if (testRows.length === 0 || trainRows.length < 6
         || new Set(trainRows.map((row) => riskScorer.deriveTargetRisk(row))).size < 2) return null;
       const raw = riskScorer.probeProbabilities(trainRows, testRows, ENTITLEMENT);
       const rawReport = evaluate(raw.map((probability, i) => ({ probability, label: labels[i] })));

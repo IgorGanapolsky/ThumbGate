@@ -190,3 +190,14 @@ test('gate treats unmeasurable folds as unavailable, not as failed coverage (rev
   assert.deepEqual(gateFailures(unavailable), []);
 });
 
+
+test('single-class time windows stay in the guard evaluation, AUC reported as unmeasured (review finding)', () => {
+  const evalLib = require('../scripts/eval-risk-model.js');
+  if (typeof evalLib.foldReports !== 'function') return;
+  const rows = fixture({ planted: true, count: 120 }).map((row, i) => ({ ...row, timestamp: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() }));
+  // make the last half all high-risk so later time windows are single-class
+  for (let i = 60; i < rows.length; i++) rows[i] = { ...rows[i], targetReward: -1, targetRisk: 1, label: 'negative', signal: 'negative' };
+  const reports = evalLib.foldReports(rows, 2);
+  assert.ok(reports.time.length > 0, 'single-class test windows must not be dropped');
+  for (const r of reports.time) assert.ok(Number.isFinite(r.guard.coverage));
+});
