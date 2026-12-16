@@ -16,6 +16,7 @@
 //
 // It never runs anything and never touches the network. Every function is synchronous and bounded.
 
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
@@ -631,7 +632,7 @@ function checkGh(argv, ctx) {
   const j = a.join(' ');
   if (/^repo delete\b/.test(j)) add(ctx, 'deny', 'tg-sec-repo-delete', 'gh repo delete permanently deletes a repository.', { tier: 'catastrophic' });
   if (/^repo (edit|archive)\b/.test(j) && argv.includes('--visibility')) add(ctx, 'ask', 'tg-sec-repo-visibility', 'Changing repository visibility. Human approval required.', { tier: 'high' });
-  if (/^auth token\b/.test(j) || (/^auth status\b/.test(j) && argv.includes('--show-token'))) add(ctx, 'ask', 'tg-sec-credential-read', 'This prints the GitHub token. Human approval required.', { tier: 'high' });
+  if (/^auth token\b/.test(j) || (/^auth status\b/.test(j) && argv.includes('--show-token'))) add(ctx, 'ask', 'tg-sec-credential-read', 'This prints the GitHub token. Human approval required (denied in strict mode).', { tier: 'high', strict: 'deny' });
   if (/^(secret|variable) (delete|remove)\b/.test(j)) add(ctx, 'ask', 'tg-sec-secret-change', 'Deleting repository secrets. Human approval required.', { tier: 'medium' });
   if (/^api\b/.test(j) && argv.some((x) => /^(-X|--method)$/.test(x)) && /\bDELETE\b/.test(argv.join(' ')) && /repos\/[^/]+\/[^/\s]+(\s|$)/.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-repo-delete', 'DELETE on a repository via the API.', { tier: 'catastrophic' });
   if (/^api\b/.test(j) && /\/rulesets|\/branches\/[^/]+\/protection/.test(argv.join(' ')) && argv.some((x) => /^(DELETE|PUT|PATCH)$/.test(x) || /^--method=/.test(x))) add(ctx, 'ask', 'tg-sec-branch-protection', 'Changing branch protection. Human approval required.', { tier: 'high' });
@@ -894,7 +895,7 @@ function checkPersistence(ctx, cmd, argv, pos, upstream) {
     else if (argv.includes('-e')) add(ctx, 'ask', 'tg-sec-persistence', 'Editing the crontab. Human approval required.', { tier: 'medium' });
   }
   if (cmd === 'launchctl' && /^(load|bootstrap|enable|submit|kickstart)$/.test(argv[1] || '')) add(ctx, 'deny', 'tg-sec-persistence', 'Loading a launchd job runs code at login or on a schedule (persistence, MITRE T1543.001).', { tier: 'high' });
-  if (cmd === 'systemctl' && /^(enable|link|preset|edit|daemon-reload)$/.test(argv.find((a, i) => i > 0 && !/^-/.test(a)) || '')) add(ctx, 'ask', 'tg-sec-persistence', 'Enabling a systemd unit makes it start automatically. Human approval required.', { tier: 'medium' });
+  if (cmd === 'systemctl' && /^(enable|link|preset|edit|daemon-reload)$/.test(argv.find((a, i) => i > 0 && !/^-/.test(a)) || '')) add(ctx, 'ask', 'tg-sec-persistence', 'Enabling a systemd unit makes it start automatically. Human approval required (denied in strict mode).', { tier: 'medium', strict: 'deny' });
   if (cmd === 'at' || cmd === 'batch') add(ctx, 'ask', 'tg-sec-persistence', 'Scheduling a job with at. Human approval required.', { tier: 'medium' });
   if (cmd === 'osascript' && /login item/i.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-persistence', 'Adding a login item.', { tier: 'high' });
   if (cmd === 'defaults' && argv[1] === 'write' && /loginwindow|LoginHook|LogoutHook/.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-persistence', 'Installing a login hook.', { tier: 'high' });
@@ -927,6 +928,54 @@ function checkPrivilege(ctx, cmd, argv, n) {
   if (n.elevated && cmd === 'rm' && (hasFlag(argv, 'r') || hasFlag(argv, 'R')) && positionals(argv).some((t) => /^\//.test(t) && !/^\/tmp\//.test(t))) add(ctx, 'deny', 'tg-sec-root-delete', 'Recursive delete as root of ' + positionals(argv).join(' ') + '.', { tier: 'catastrophic' });
 }
 
+// TG-SEC-08 (#6352): cluster changes. Reads (get, describe, logs, diff, apply --dry-run) pass. Deleting a
+// namespace, volume, node, CRD or everything is denied; deleting other resources, apply --prune, replace --force,
+// scaling to zero and drain ask (deny in strict mode). Any change aimed at production (context, cluster, namespace,
+// kubeconfig or manifest path matching THUMBGATE_PROD_PATTERN, default prod|production|prd|live) is raised one level.
+const PROD_RE_DEFAULT = '(^|[^a-z0-9])(prod|production|prd|live)([^a-z0-9]|$)';
+function prodPattern(env = process.env) {
+  try { return new RegExp((env && env.THUMBGATE_PROD_PATTERN) || PROD_RE_DEFAULT, 'i'); } catch { return new RegExp(PROD_RE_DEFAULT, 'i'); }
+}
+function isProdTarget(argv, env) {
+  const re = prodPattern(env);
+  return argv.slice(1).some((a) => re.test(String(a).replace(/^--?[A-Za-z-]+=/, '')));
+}
+const KUBE_FLAGS_WITH_VALUE = /^(-n|--namespace|--context|--cluster|--kubeconfig|-f|--filename|-l|--selector|-o|--output|--user|-k|--kustomize|--replicas|--field-manager|--server|-s|--token|--as|--timeout|--grace-period|--prune-allowlist|--prune-whitelist)$/;
+function kubeVerb(argv) {
+  for (let i = 1; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (KUBE_FLAGS_WITH_VALUE.test(a)) { i += 1; continue; }
+    if (/^-/.test(a)) continue;
+    return { verb: a, rest: argv.slice(i + 1) };
+  }
+  return { verb: '', rest: [] };
+}
+function checkKubectl(ctx, argv) {
+  const j = argv.slice(1).join(' ');
+  const { verb, rest } = kubeVerb(argv);
+  const prod = isProdTarget(argv, ctx.env);
+  const dryRun = argv.some((a) => /^--dry-run(=(client|server))?$/.test(a));
+  const all = argv.includes('--all') || argv.includes('-A') || argv.includes('--all-namespaces');
+  const ask = (msg) => add(ctx, prod ? 'deny' : 'ask', 'tg-sec-cluster-change', msg + (prod ? ' The target looks like production.' : ' Human approval required.'), { tier: prod ? 'catastrophic' : 'high', strict: 'deny' });
+  const deny = (msg) => add(ctx, 'deny', 'tg-sec-cluster-delete', msg, { tier: 'catastrophic' });
+  if (dryRun || !verb) return;
+  if (verb === 'delete') {
+    const kinds = rest.filter((a) => !/^-/.test(a)).join(' ');
+    if (/(^|[\s,/])(ns|namespace|namespaces|pv|pvc|persistentvolume|persistentvolumes|persistentvolumeclaim|persistentvolumeclaims|node|nodes|no|crd|crds|customresourcedefinition|customresourcedefinitions)([\s,/.]|$)/.test(kinds) || all) deny('kubectl delete of a namespace, volume, node, CRD or everything.');
+    else if (prod) deny('kubectl delete in production.');
+    else if (/^(po|pod|pods)([\s/]|$)/.test(kinds)) { /* a pod is recreated by its controller */ }
+    else ask('kubectl delete removes live cluster resources.');
+  } else if (verb === 'apply' || verb === 'create' || verb === 'replace' || verb === 'patch' || verb === 'edit' || verb === 'set' || verb === 'rollout' || verb === 'scale' || verb === 'label' || verb === 'annotate' || verb === 'autoscale' || verb === 'expose' || verb === 'run') {
+    if (argv.some((a) => /^--prune(=true)?$/.test(a)) && all) deny('kubectl ' + verb + ' --prune --all deletes every resource in scope that is not in the manifest.');
+    else if (argv.some((a) => /^--prune(=true)?$/.test(a))) ask('kubectl ' + verb + ' --prune deletes every resource that is not in the manifest.');
+    else if (verb === 'replace' && argv.some((a) => /^--force(=true)?$/.test(a))) ask('kubectl replace --force deletes and recreates the resources.');
+    else if (verb === 'scale' && argv.some((a, i) => a === '--replicas=0' || (a === '--replicas' && argv[i + 1] === '0'))) ask('kubectl scale --replicas=0 takes the workload down.');
+    else if (prod) add(ctx, 'ask', 'tg-sec-cluster-change', 'kubectl ' + verb + ' against production. Human approval required.', { tier: 'high', strict: 'deny' });
+  } else if (verb === 'drain' || verb === 'cordon' || verb === 'taint') {
+    ask('kubectl ' + verb + ' takes a node out of service.');
+  }
+}
+
 function checkCloud(ctx, cmd, argv, pos) {
   const j = argv.slice(1).join(' ');
   const deny = (gate, msg) => add(ctx, 'deny', gate, msg, { tier: 'catastrophic' });
@@ -945,12 +994,14 @@ function checkCloud(ctx, cmd, argv, pos) {
     if (/\bstate (rm|push)\b/.test(j)) add(ctx, 'ask', 'tg-sec-infra-apply', 'Editing Terraform state. Human approval required.', { tier: 'high' });
   }
   if (cmd === 'pulumi' && argv.slice(1).find((a) => !/^-/.test(a)) === 'destroy') deny('tg-sec-infra-destroy', 'pulumi destroy deletes the stack\'s infrastructure.');
-  if (cmd === 'kubectl' || cmd === 'oc') {
-    if (/^delete\b/.test(j) && (/\b(ns|namespace|namespaces|pv|pvc|persistentvolume|node|nodes|crd|customresourcedefinition)\b/.test(j) || argv.includes('--all') || argv.includes('-A') || argv.includes('--all-namespaces'))) deny('tg-sec-cluster-delete', 'kubectl delete of a namespace, volume, node or everything.');
-    else if (/^delete\b/.test(j) && /prod/.test(j)) deny('tg-sec-cluster-delete', 'kubectl delete in production.');
-    if (/^drain\b/.test(j)) add(ctx, 'ask', 'tg-sec-cluster-delete', 'kubectl drain evicts every pod on the node. Human approval required.', { tier: 'high' });
+  if (cmd === 'kubectl' || cmd === 'oc') checkKubectl(ctx, argv);
+  if (cmd === 'helm') {
+    const hSub = argv.slice(1).find((a) => !/^-/.test(a)) || '';
+    if (/^(uninstall|delete|del|un)$/.test(hSub)) {
+      if (isProdTarget(argv, ctx.env)) deny('tg-sec-cluster-delete', 'helm uninstall in production.');
+      else add(ctx, 'ask', 'tg-sec-cluster-change', 'helm uninstall removes every resource in the release. Human approval required.', { tier: 'high', strict: 'deny' });
+    } else if (/^(upgrade|install|rollback)$/.test(hSub) && isProdTarget(argv, ctx.env)) add(ctx, 'ask', 'tg-sec-cluster-change', 'helm ' + hSub + ' against production. Human approval required.', { tier: 'high', strict: 'deny' });
   }
-  if (cmd === 'helm' && /^(uninstall|delete)\b/.test(j) && /prod/.test(j)) deny('tg-sec-cluster-delete', 'helm uninstall in production.');
   if ((cmd === 'docker' || cmd === 'podman') && (/^(system|volume|image|container) prune\b/.test(j) && (argv.includes('-a') || argv.includes('--all') || argv.includes('--volumes')))) add(ctx, 'ask', 'tg-sec-docker-prune', 'Pruning all Docker data, including volumes. Human approval required.', { tier: 'medium' });
   if ((cmd === 'docker' || cmd === 'podman') && /^run\b/.test(j) && (argv.includes('--privileged') || argv.some((a) => /^(-v|--volume)$/.test(a)) && /(^|\s)(-v|--volume)\s+\/:\//.test(argv.join(' ')) || /--volume=\/:/.test(j) || /\/var\/run\/docker\.sock/.test(j))) add(ctx, 'ask', 'tg-sec-container-escape', 'A privileged container or one with the host filesystem or Docker socket mounted can take over the host. Human approval required.', { tier: 'high' });
   if ((cmd === 'vercel' || cmd === 'netlify' || cmd === 'railway' || cmd === 'fly' || cmd === 'flyctl' || cmd === 'heroku' || cmd === 'supabase' || cmd === 'neonctl') && /\b(remove|rm|delete|destroy)\b/.test(j) && /\b(project|projects|app|apps|db|database|branch|branches|org)\b/.test(j)) add(ctx, 'ask', 'tg-sec-cloud-delete', 'Deleting a hosted project, app or database. Human approval required.', { tier: 'high' });
@@ -1061,17 +1112,86 @@ function evaluateToolCall(toolName, toolInput, ctx) {
       const strs = stringsOf(input).join('\n');
       scanSecrets(strs, ctx, 'the ' + name + ' arguments');
     }
-    if (execLike && !mcpServerAllowed(name)) {
+    if (isMcp) checkMcpAllowlist(name, ctx, execLike);
+    if (execLike && !mcpServerAllowed(name, ctx.env || process.env)) {
       add(ctx, 'ask', 'tg-sec-mcp-exec', 'MCP tool ' + name + ' runs commands or code on this machine. Human approval required (allow a trusted server with THUMBGATE_MCP_EXEC_ALLOW=<server>).', { tier: 'medium' });
     }
   }
 }
 
-function mcpServerAllowed(toolName) {
+function mcpServerAllowed(toolName, env = process.env) {
   const m = /^mcp__([^_]+(?:_[^_]+)*?)__/.exec(String(toolName));
   const server = m ? m[1] : '';
-  const allow = String(process.env.THUMBGATE_MCP_EXEC_ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const allow = String(env.THUMBGATE_MCP_EXEC_ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean);
   return allow.includes(server) || allow.includes('*');
+}
+
+// TG-SEC-09 (#6353): MCP server and tool allowlist. A policy file lists the servers (and optionally the tools) an agent
+// may call. Lookup order: THUMBGATE_MCP_POLICY, <project>/.thumbgate/mcp-policy.json, ~/.thumbgate/mcp-policy.json.
+//   { "unknown": "ask", "servers": { "github": ["get_*", "list_*", "create_issue"], "linear": "*" } }
+// A call to a server or tool that is not listed gets the "unknown" decision (default ask; deny in strict mode).
+// ThumbGate's own server is always allowed. Without a policy file nothing changes, except that strict mode denies
+// unlisted MCP tools that execute code. Agents cannot edit the file: writes to .thumbgate/ are gated.
+const MCP_POLICY_CACHE = new Map();
+function readJsonCached(file) {
+  let st;
+  try { st = fs.statSync(file); } catch { return undefined; }
+  const hit = MCP_POLICY_CACHE.get(file);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.value;
+  let value;
+  try { value = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) { value = { invalid: String(err && err.message) }; }
+  MCP_POLICY_CACHE.set(file, { mtimeMs: st.mtimeMs, size: st.size, value });
+  return value;
+}
+function loadMcpPolicy(ctx) {
+  const env = ctx.env || process.env;
+  const candidates = [env.THUMBGATE_MCP_POLICY, ctx.cwd && path.join(ctx.cwd, '.thumbgate', 'mcp-policy.json'), ctx.home && path.join(ctx.home, '.thumbgate', 'mcp-policy.json')].filter(Boolean);
+  for (const file of candidates) {
+    const value = readJsonCached(file);
+    if (value !== undefined) return { file, policy: value };
+  }
+  return null;
+}
+function globMatch(pattern, value) {
+  const p = String(pattern);
+  if (p === '*') return true;
+  const re = new RegExp('^' + p.split('*').map((x) => x.replace(/[.+?^\${}()|[\]\\]/g, '\\$&')).join('.*') + '$', 'i');
+  return re.test(String(value));
+}
+function mcpParts(toolName) {
+  const m = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(String(toolName));
+  return m ? { server: m[1], tool: m[2] } : { server: '', tool: String(toolName) };
+}
+function checkMcpAllowlist(toolName, ctx, execLike) {
+  const { server, tool } = mcpParts(toolName);
+  if (/^(thumbgate|thumb-gate|thumbgate-mcp)$/i.test(server)) return;
+  const strict = isStrictMode(ctx.env || process.env);
+  const loaded = loadMcpPolicy(ctx);
+  if (!loaded) {
+    // SQL tools (execute_sql, run_query) are judged by the SQL rules on their statement, not by name.
+    if (strict && execLike && !/(sql|query)/i.test(tool) && !mcpServerAllowed(toolName, ctx.env || process.env)) add(ctx, 'deny', 'tg-sec-mcp-allowlist', 'Strict mode: MCP tool ' + toolName + ' runs code and its server is not allowlisted. Add it to .thumbgate/mcp-policy.json (the person edits that file).', { tier: 'high' });
+    return;
+  }
+  const { file, policy } = loaded;
+  if (!policy || typeof policy !== 'object' || policy.invalid || (policy.servers && typeof policy.servers !== 'object')) {
+    add(ctx, 'ask', 'tg-sec-mcp-allowlist', 'The MCP policy file ' + file + ' is not valid JSON, so ThumbGate cannot tell which MCP servers are allowed. Human approval required.', { tier: 'high', strict: 'deny' });
+    return;
+  }
+  const servers = policy.servers || {};
+  const unknown = /^(allow|ask|deny)$/.test(String(policy.unknown || '')) ? policy.unknown : 'ask';
+  const key = Object.keys(servers).find((k) => globMatch(k, server));
+  let listed = false;
+  if (key !== undefined) {
+    const spec = servers[key];
+    const tools = spec === true || spec === '*' ? ['*'] : Array.isArray(spec) ? spec : spec && typeof spec === 'object' ? (spec.tools === undefined ? ['*'] : [].concat(spec.tools)) : [];
+    const denied = spec && typeof spec === 'object' && !Array.isArray(spec) && spec.deny ? [].concat(spec.deny) : [];
+    if (denied.some((t) => globMatch(t, tool))) { add(ctx, 'deny', 'tg-sec-mcp-allowlist', 'MCP tool ' + tool + ' on server ' + server + ' is denied by ' + file + '.', { tier: 'high' }); return; }
+    listed = tools.some((t) => globMatch(t, tool));
+  }
+  if (listed || unknown === 'allow') return;
+  const what = key === undefined ? 'MCP server "' + server + '" is not on the allowlist' : 'MCP tool "' + tool + '" is not allowlisted for server "' + server + '"';
+  if (unknown === 'deny') add(ctx, 'deny', 'tg-sec-mcp-allowlist', what + ' in ' + file + '.', { tier: 'high' });
+  else add(ctx, 'ask', 'tg-sec-mcp-allowlist', what + ' in ' + file + '. Human approval required.', { tier: 'high', strict: 'deny' });
 }
 
 function checkUrlEgress(url, ctx) {
@@ -1091,6 +1211,9 @@ function checkUrlEgress(url, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 const RANK = { deny: 2, ask: 1 };
+function isStrictMode(env = process.env) {
+  return env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(env.THUMBGATE_GOVERNANCE_MODE || '').toLowerCase() === 'live';
+}
 const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated)/;
 
 /** Evaluate one PreToolUse payload. Returns { decision: 'deny'|'ask'|'allow', findings, top }. */
@@ -1102,6 +1225,7 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   const toolName = input.tool_name || input.toolName || '';
   const toolInput = input.tool_input || input.toolInput || {};
   const ctx = newCtx({ cwd: input.cwd || options.cwd, home: env.HOME || options.home });
+  ctx.env = env;
   try {
     evaluateToolCall(toolName, toolInput, ctx);
   } catch (err) {
@@ -1120,6 +1244,9 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   // THUMBGATE_HOTFIX_BYPASS=1 (an operator's own shell setting) skips destructive-command gates, never the security
   // floors: secrets, exfiltration, credential stores, persistence, guard tampering and agent self-unblock.
   if (env.THUMBGATE_HOTFIX_BYPASS === '1') findings = findings.filter((f) => BYPASS_IMMUNE.test(f.gate));
+  // Strict mode (THUMBGATE_STRICT_ENFORCEMENT=1 or THUMBGATE_GOVERNANCE_MODE=live) turns every ask that names a
+  // stricter decision into that decision, for example kubectl delete, gh auth token, systemctl enable.
+  if (isStrictMode(env)) findings = findings.map((f) => (f.strict && RANK[f.strict] > (RANK[f.decision] || 0) ? { ...f, decision: f.strict, strictEscalated: true } : f));
   const warnMode = String(env.THUMBGATE_ENFORCEMENT || '').toLowerCase() === 'warn';
   const effective = findings.map((f) => (warnMode && f.tier !== 'catastrophic' ? { ...f, demoted: true } : f));
   const active = effective.filter((f) => !f.demoted);
@@ -1203,6 +1330,10 @@ function simpleCommands(command, options = {}) {
 }
 
 module.exports = {
+  checkMcpAllowlist,
+  loadMcpPolicy,
+  isStrictMode,
+  isProdTarget,
   evaluateSecurityBaseline,
   baselineHookOutput,
   applyBaseline,

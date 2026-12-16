@@ -32,6 +32,7 @@ function gateCheck(input, env = {}) {
         THUMBGATE_PRO_MODE: '1',
         THUMBGATE_NO_RATE_LIMIT: '1',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_WARN_BUDGET: 'off', // once-per-session warnings would hide this test's warning when HOME is shared (CI)
         THUMBGATE_HOTFIX_BYPASS: '',
         THUMBGATE_STRICT_ENFORCEMENT: '',
         THUMBGATE_SELF_PROTECT_OVERRIDE: '',
@@ -72,6 +73,7 @@ function pluginHook(input, env = {}) {
         THUMBGATE_PRO_MODE: '1',
         THUMBGATE_NO_RATE_LIMIT: '1',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_WARN_BUDGET: 'off', // once-per-session warnings would hide this test's warning when HOME is shared (CI)
         ...env,
       },
       encoding: 'utf8',
