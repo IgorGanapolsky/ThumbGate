@@ -51,6 +51,7 @@ test('approving the gate never lets a later blocking check through (Codex review
 });
 
 test('two approval gates: one prompt that names both, so one key never approves something unseen', () => {
+  // crontab -e, not systemctl enable: strict mode now denies systemctl enable outright (#6348), so it cannot be approved.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ask2-'));
   const env = { ...process.env, HOME: path.join(root, 'home'), THUMBGATE_FEEDBACK_DIR: path.join(root, 'fb'), THUMBGATE_STRICT_ENFORCEMENT: '1' };
   for (const k of ['CI', 'GITHUB_ACTIONS', 'THUMBGATE_AUTONOMOUS', 'CLAUDE_CODE_REMOTE', 'THUMBGATE_API_KEY']) delete env[k];
