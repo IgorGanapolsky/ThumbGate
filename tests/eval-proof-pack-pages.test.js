@@ -22,11 +22,11 @@ const PAGES = [
     file: 'whitepaper.html',
     mustInclude: [
       'How we know ThumbGate works',
-      'Golden evaluation dataset',
-      'Tool-call correctness',
-      'unsafeActionRate',
-      'Human review',
-      'Production monitoring',
+      'Threat model',
+      'Security baseline that cannot be overridden',
+      'Person-only override',
+      'Limitations',
+      'UPDATE-WITH-NEW-RESULTS: eval',
     ],
   },
   {
