@@ -260,6 +260,16 @@ test('Codex GitHub creates use the target repo and only claim the returned PR', 
   assert.deepEqual(gates.recordOpenedPrs({ ...payload, tool_response: error }, { env }), []);
 });
 
+test('MCP creates without a returned PR URL never claim links in response bodies', () => {
+  const env = ledgerEnv();
+  const body = 'Replaces https://github.com/o/r/pull/3';
+  for (const tool_response of [{ structuredContent: { body } }, { body }, { url: { body } }, body]) {
+    const payload = { session_id: 'codex', tool_name: 'mcp__codex_apps__github_create_pull_request', tool_response };
+    assert.deepEqual(gates.recordOpenedPrs(payload, { env }), []);
+  }
+  assert.equal(fs.existsSync(path.join(env.THUMBGATE_PR_LEDGER_DIR, 'session-prs.json')), false);
+});
+
 test('the ledger keeps entries another session recorded while Stop was checking GitHub', async () => {
   const env = ledgerEnv();
   gates.recordOpenedPrs({ session_id: 'a', tool_name: 'Bash', tool_input: { command: 'gh pr create -t x' }, tool_response: 'https://github.com/o/r/pull/1' }, { env });

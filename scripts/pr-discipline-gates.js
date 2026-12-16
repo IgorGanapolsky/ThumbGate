@@ -236,8 +236,9 @@ function recordOpenedPrs(payload, options = {}) {
   if (PR_CREATE_TOOLS.has(toolName)) {
     if (response?.isError) return [];
     const pr = response?.structuredContent ?? response;
-    // The body can link other PRs that belong to another session.
-    response = pr?.display_url || pr?.html_url || pr?.url || pr;
+    // Legacy MCP can return a bare URL. Never search a response body for a PR.
+    response = typeof pr === 'string' ? pr.trim() : pr?.display_url || pr?.html_url || pr?.url;
+    if (typeof response !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/.test(response)) return [];
   } else if (toolName === 'Bash') {
     const create = PR_CREATE_COMMAND.exec(command);
     if (!create) return [];

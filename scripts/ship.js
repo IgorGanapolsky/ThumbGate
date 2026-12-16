@@ -90,9 +90,6 @@ function classifyPrState(view = {}, policy = loadPolicy()) {
   if (mergeState === 'DIRTY') {
     return { done: true, code: EXIT.conflict, message: 'Conflicts with main. Merge origin/main, resolve, commit, and run ship again.' };
   }
-  if ((!mergeState || mergeState === 'UNKNOWN') && labels.has('needs-rebase')) {
-    return { done: true, code: EXIT.conflict, message: 'Labelled needs-rebase. Verify mergeability and resolve any conflicts before review.' };
-  }
   if (checks.state === 'red') {
     return { done: true, code: EXIT.red, message: `Failing: ${checks.failing.join(', ')}. Fix, commit, and run ship again.`, failing: checks.failing };
   }
@@ -101,6 +98,9 @@ function classifyPrState(view = {}, policy = loadPolicy()) {
     return { done: true, code: EXIT.red, message: 'Changes requested. The PR owner must address the feedback and run ship again.' };
   }
   // A fresh push can still carry labels from the previous head.
+  if ((!mergeState || mergeState === 'UNKNOWN') && labels.has('needs-rebase')) {
+    return { done: false, message: 'Waiting for GitHub to confirm mergeability after the latest push.' };
+  }
   if (!(view.statusCheckRollup || []).length) {
     return { done: false, message: 'Waiting for checks to start.' };
   }
@@ -136,14 +136,17 @@ function parseArgs(argv) {
   return out;
 }
 
+function normalizeAgentOwner(alias) {
+  if (typeof alias !== 'string') return null;
+  const owner = alias.trim().toLowerCase();
+  if (owner === 'unclaimed' || owner.length > 32 || /^(?:sk-|xox[baprs]-)/.test(owner)) return null;
+  return /^[a-z]{1,16}(?:-[a-z]{1,16})*(?:-?\d{1,2})?$/.test(owner) ? owner : null;
+}
+
 // Only publish an explicit short alias or a fixed host name. Never copy session IDs or local paths.
 function agentOwner(args, env) {
   const alias = args['agent-owner'] ?? env.THUMBGATE_PR_OWNER;
-  if (alias !== undefined) {
-    return typeof alias === 'string' && alias.length <= 32 && /^[a-z]{1,16}(?:-[a-z]{1,16})*(?:-?\d{1,2})?$/i.test(alias)
-      && !/^(?:sk-|xox[baprs]-)/i.test(alias)
-      ? alias.toLowerCase() : 'unclaimed';
-  }
+  if (alias !== undefined) return normalizeAgentOwner(alias) ?? 'unclaimed';
   const hosts = [];
   if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) hosts.push('codex');
   if (env.CLAUDECODE === '1' || env.CLAUDE_CODE_ENTRYPOINT) hosts.push('claude-code');
@@ -273,4 +276,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { EXIT, branchNameFor, classifyPrState, ghEnv, parseArgs, slugify, withAgentOwner };
+module.exports = { EXIT, branchNameFor, classifyPrState, ghEnv, normalizeAgentOwner, parseArgs, slugify, withAgentOwner };

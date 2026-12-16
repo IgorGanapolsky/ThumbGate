@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { EXIT, branchNameFor, classifyPrState, parseArgs, slugify, withAgentOwner } = require('../scripts/ship');
+const { EXIT, branchNameFor, classifyPrState, normalizeAgentOwner, parseArgs, slugify, withAgentOwner } = require('../scripts/ship');
 const { loadPolicy, summarizeChecks } = require('../scripts/ship-policy');
 
 const policy = loadPolicy();
@@ -37,9 +37,6 @@ test('classifyPrState maps PR state to exit codes', () => {
 test('needs-igor does not hide conflicts, red checks, review changes or needs-fix', () => {
   const view = { state: 'OPEN', labels: [{ name: 'needs-igor' }], statusCheckRollup: green };
   assert.equal(classifyPrState({ ...view, mergeStateStatus: 'DIRTY' }, policy).code, EXIT.conflict);
-  const rebase = { ...view, labels: ['needs-igor', 'needs-rebase'], reviewDecision: 'REVIEW_REQUIRED' };
-  assert.equal(classifyPrState({ ...rebase, mergeStateStatus: 'UNKNOWN' }, policy).code, EXIT.conflict);
-  assert.equal(classifyPrState({ ...rebase, mergeStateStatus: 'CLEAN' }, policy).code, EXIT.human);
   for (const name of ['Entire Gates', 'test']) {
     const failed = { name, status: 'COMPLETED', conclusion: 'FAILURE' };
     const result = classifyPrState({ ...view, statusCheckRollup: [failed], reviewDecision: 'REVIEW_REQUIRED' }, policy);
@@ -51,6 +48,19 @@ test('needs-igor does not hide conflicts, red checks, review changes or needs-fi
   for (const statusCheckRollup of [[], [{ name: 'test', status: 'IN_PROGRESS' }]]) {
     assert.equal(classifyPrState({ ...view, statusCheckRollup }, policy).done, false);
   }
+});
+
+test('a stale needs-rebase label waits for GitHub to confirm a conflict', () => {
+  const view = { state: 'OPEN', labels: ['needs-igor', 'needs-rebase'], reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: green };
+  for (const mergeStateStatus of [undefined, '', 'UNKNOWN']) {
+    const result = classifyPrState({ ...view, mergeStateStatus }, policy);
+    assert.equal(result.done, false);
+    assert.equal(result.code, undefined);
+  }
+  assert.equal(classifyPrState({ ...view, mergeStateStatus: 'DIRTY' }, policy).code, EXIT.conflict);
+  assert.equal(classifyPrState({ ...view, mergeStateStatus: 'CLEAN' }, policy).code, EXIT.human);
+  const failed = { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' };
+  assert.equal(classifyPrState({ ...view, mergeStateStatus: 'UNKNOWN', statusCheckRollup: [failed] }, policy).code, EXIT.red);
 });
 
 test('a merged PR with failed Entire findings needs a follow-up on the exact reviewed head', () => {
@@ -94,6 +104,14 @@ test('the PR owner stays responsible while explicit holds and required reviews r
     const result = classifyPrState({ ...view, ...extra }, policy);
     assert.equal(result.code, EXIT.human);
     assert.match(result.message, /PR owner/);
+  }
+});
+
+test('the owner validator and ship writer agree on aliases and unclaimed values', () => {
+  assert.equal(normalizeAgentOwner('Release-Bot-2'), 'release-bot-2');
+  for (const alias of [null, undefined, true, '', 'Unclaimed', 'agent-12345678', 'sk-x', 'xoxb-private']) {
+    assert.equal(normalizeAgentOwner(alias), null);
+    assert.equal(withAgentOwner('', { 'agent-owner': alias }, {}), 'Agent-Owner: unclaimed\n');
   }
 });
 
