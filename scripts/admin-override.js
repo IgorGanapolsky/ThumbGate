@@ -344,13 +344,13 @@ const m = /"([^]*?)" \| why:/.exec(line);
 return m ? m[1] : String(command).slice(0, 120);
 } catch { return String(command).slice(0, 120); }
 }
-function recordRecentBlock({ tool, command, gate, reason }, env) {
+function recordRecentBlock({ tool, command, gate, reason, session }, env) {
 const file = files.recent(env);
 const list = readJson(file, []);
 const key = commandKey(tool, command);
 const next = (Array.isArray(list) ? list : []).filter((b) => b && b.key !== key);
 next.push({ id: key.slice(0, 12), key, tool, command: String(command).slice(0, 4000), shown: shownText(command), gate,
-reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString() });
+reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString(), session: String(session || '').slice(0, 120) });
 writeJson(file, next.slice(-RECENT_KEEP));
 }
 function readRecentBlocks(env = process.env) {
@@ -481,7 +481,7 @@ audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: 'perso
 return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled by the person in the override page for now; logged, not blocked.' } });
 }
 }
-try { recordRecentBlock({ tool, command, gate, reason }, env); } catch { /* listing is best effort */ }
+try { recordRecentBlock({ tool, command, gate, reason, session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
 return JSON.stringify(appendHint(parsed));
 } catch {
 return output; // never change a verdict because the override layer failed

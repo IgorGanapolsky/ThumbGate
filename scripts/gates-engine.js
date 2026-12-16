@@ -4641,7 +4641,7 @@ const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hoo
 const AGENT_CLI_EXECUTABLES = new Set(['claude', 'codex', 'gemini', 'cursor-agent']);
 const SCAN_EXTRA_INTERPRETERS = new Set(['bun', 'deno', 'tsx', 'ts-node']);
 const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate)\s*\(/;
-const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]/i;
+const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]|\b(?:admin(?:istrator)?\s+override|override\s+tg-sec-[\w-]+|(?:override|unblock)\s+(?:it|that|this|the\s+(?:block|gate))\b|unblock\s+[a-z0-9]+(?:-[a-z0-9]+)+)/i;
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx']);
 const WRAPPER_VALUE_FLAGS = {
   sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-R', '-T', '-U']),

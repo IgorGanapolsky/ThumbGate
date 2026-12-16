@@ -83,6 +83,7 @@ const OVERRIDE_RE = new RegExp(`^\\s*${OVERRIDE_FILLER}(?:an?\\s+|the\\s+)?(admi
 const OVERRIDE_TTL_RE = /\bfor\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\b/i;
 const OVERRIDE_GATE_RE = /\b([a-z][a-z0-9]*(?:[-_.][a-z0-9]+)+)\b/gi;
 const OVERRIDE_ACK = new Set(['it', 'that', 'this', 'the', 'block', 'blocked', 'gate', 'gates', 'all', 'please', 'go', 'ahead', 'now', 'and', 'retry', 'then', 'thanks', 'thank', 'you', 'ok', 'okay', 'so', 'on', 'again', 'rule', 'check', 'one', 'of', 'those', 'these']);
+const OVERRIDE_WITHHELD_RE = /\b(?:not|never|no|don'?t|do\s+not|dont|stop|cancel|revoke|wait|later|unless|until|if|only\s+(?:after|if|when)|after\s+i|once\s+i|when\s+i|before\s+i)\b/i;
 const OVERRIDE_DEFAULT_TTL_MS = 60 * 60 * 1000;
 const OVERRIDE_RECENT_MS = 15 * 60 * 1000;
 const OVERRIDE_BURST_MS = 2 * 60 * 1000;
@@ -105,11 +106,19 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
     ttlMs = Math.round(Number(ttl[1]) * (unit === 'm' ? 60_000 : unit === 'd' ? 86_400_000 : 3_600_000));
     rest = rest.replace(ttl[0], ' ');
   }
+  // A refusal, a condition or a deferral withholds the authorization, whatever else the sentence names.
+  if (OVERRIDE_WITHHELD_RE.test(rest)) return null;
   const known = new Set(knownGates.map((g) => String(g).toLowerCase()));
   let gate = null;
+  let unknownGate = null;
   for (const hit of rest.matchAll(OVERRIDE_GATE_RE)) {
-    if (known.has(hit[1].toLowerCase())) { gate = hit[1]; rest = rest.replace(hit[0], ' '); break; }
+    const id = hit[1];
+    // Security-baseline gates (tg-sec-*) are enforced by security-baseline.js, not the gate config, so they are known by shape.
+    if (known.has(id.toLowerCase()) || /^tg-sec-[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(id)) { gate = id; rest = rest.replace(hit[0], ' '); break; }
+    if (!unknownGate && /^tg-/i.test(id)) unknownGate = id;
   }
+  // A named gate that does not exist is refused, never read as "override whatever just blocked".
+  if (!gate && unknownGate) return { admin, gate: null, unknownGate, ttlMs, reason, explicit: true };
   const words = rest.toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const plain = words.every((w) => OVERRIDE_ACK.has(w));
   // Accepted: "admin override ..." in any wording, a named known gate, or a bare override with nothing else in it.
@@ -126,15 +135,20 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
  * @param {{unblockGate: Function, recentBlocks: Function, knownGates: Function, now?: number}} deps
  * @returns {{granted: object[], refused: object[], message: string}|null}
  */
-function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates, now = Date.now() } = {}) {
+function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates, sessionId = '', now = Date.now() } = {}) {
   if (typeof disableRule !== 'function') return null;
   const parsed = parseOverride(prompt, { knownGates: typeof knownGates === 'function' ? knownGates() : [] });
   if (!parsed) return null;
+  if (parsed.unknownGate) {
+    return { granted: [], refused: [], message: `ThumbGate: no gate named ${parsed.unknownGate}, so nothing was overridden. Name an existing gate, or say "admin override" right after a block.` };
+  }
   let gates = [];
   if (parsed.gate) gates = [parsed.gate];
   else {
     // The gate(s) that just blocked: the newest block, plus any other gate that fired within two minutes of it.
     const recent = (typeof recentBlocks === 'function' ? recentBlocks() : [])
+      // Only blocks from the session that is typing: another session sharing this home must not borrow the approval.
+      .filter((b) => !sessionId || (b && b.session === sessionId))
       .map((b) => ({ gate: String((b && b.gate) || ''), at: Date.parse(b && b.at) }))
       .filter((b) => b.gate && Number.isFinite(b.at) && now - b.at <= OVERRIDE_RECENT_MS)
       .sort((a, b) => b.at - a.at);

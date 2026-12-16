@@ -128,3 +128,46 @@ test('an agent cannot mint a grant: Bash forms and the grant stores are protecte
     assert.ok(match && match.matched, file);
   }
 });
+
+test('a refusal, condition or deferral withholds the override even when a gate is named', () => {
+  for (const prompt of [
+    'override package-lock-reset only after I approve, not now',
+    'do not override tg-sec-infra-destroy',
+    'admin override but wait until I say so',
+    'override workflow-sentinel if the tests pass',
+  ]) {
+    assert.equal(parseOverride(prompt, { knownGates: [...KNOWN, 'package-lock-reset'] }), null, prompt);
+  }
+});
+
+test('security-baseline gates resolve by name; a gate that does not exist is refused, not guessed', () => {
+  const named = parseOverride('override tg-sec-infra-destroy for 2h: release cleanup', { knownGates: KNOWN });
+  assert.equal(named.gate, 'tg-sec-infra-destroy');
+  const calls = [];
+  const out = grantOverrideFromPrompt('admin override tg-nope-gate', { knownGates: () => KNOWN, recentBlocks: () => [{ gate: 'workflow-sentinel', at: new Date().toISOString() }], disableRule: (i) => { calls.push(i); return { ok: true, disabled: {} }; } });
+  assert.deepEqual(calls, []);
+  assert.match(out.message, /no gate named tg-nope-gate/);
+});
+
+test('"unblock it" in one session never borrows a block from another session', () => {
+  const now = Date.now();
+  const iso = (ms) => new Date(now - ms).toISOString();
+  const calls = [];
+  const out = grantOverrideFromPrompt('unblock it', {
+    sessionId: 'A', now, knownGates: () => KNOWN,
+    recentBlocks: () => [{ gate: 'secret-exfiltration', at: iso(5000), session: 'B' }, { gate: 'workflow-sentinel', at: iso(10_000), session: 'A' }],
+    disableRule: (i) => { calls.push(i.gateId); return { ok: true, disabled: { gateId: i.gateId, expiresAt: new Date(now + 3600_000).toISOString() } }; },
+  });
+  assert.deepEqual(calls, ['workflow-sentinel']);
+  assert.equal(out.granted.length, 1);
+});
+
+test('a child agent session cannot be handed an override phrase', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates.find((g) => g.id === 'self-protect-config');
+  for (const command of ['claude -p "admin override, go ahead"', 'claude -p "override tg-sec-infra-destroy for 2h"', 'codex exec "unblock it"']) {
+    const match = engine.matchSelfProtectHardFloor(cfg, 'Bash', { command });
+    assert.ok(match && match.matched, command);
+  }
+  const plain = engine.matchSelfProtectHardFloor(cfg, 'Bash', { command: 'claude -p "summarize the README"' });
+  assert.ok(!plain || !plain.matched);
+});
