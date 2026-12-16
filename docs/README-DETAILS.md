@@ -12,7 +12,7 @@ The more work you hand to agents, the less of it you can read. What a person can
 - **Output you can verify, judgment you keep.** As agents do more of the typing, the scarce part is a person who decides what is acceptable and can show that the decision held. Your 👍 and 👎 are that judgment, and `thumbgate effect --receipts` is the evidence: each correction and whether the same mistake came back.
 - **Your feedback is data you own.** Pro exports your 👍 and 👎 as DPO preference pairs (`thumbgate export-dpo`) for your own fine-tuning or evaluation.
 
-What it is not: ThumbGate does not retrain your model, and it does not analyze the sentiment of your text. It counts your explicit thumbs. Positioning notes: [docs/positioning/2026-12-agent-feedback-loop.md](../docs/positioning/2026-12-agent-feedback-loop.md).
+What it is not: ThumbGate does not retrain your model, and it does not analyze the sentiment of your text. It counts your explicit thumbs.
 
 ### Release gates around a non-deterministic agent
 

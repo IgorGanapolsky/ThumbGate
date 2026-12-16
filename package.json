@@ -175,7 +175,6 @@
     "scripts/allowlist-bridge-honesty.js",
     "scripts/gitlab-sdlc-prompts.js",
     "scripts/agent-memory-lifecycle.js",
-    "scripts/agent-operations-planner.js",
     "scripts/agent-outcome-eval.js",
     "scripts/agent-outcome-monitor.js",
     "scripts/agent-readiness.js",
