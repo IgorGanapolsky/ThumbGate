@@ -9468,8 +9468,10 @@ async function addContext(){
         else if (action === 'disable-learned') result = ovr.editLearnedRule(requestFeedbackDir, body.id, 'disable');
         else if (action === 'enable-learned') result = ovr.editLearnedRule(requestFeedbackDir, body.id, 'enable');
         else if (action === 'remove-learned') result = ovr.editLearnedRule(requestFeedbackDir, body.id, 'remove');
-        else if (action === 'release-holds') {
-          const released = require('../../scripts/send-gate').releaseHolds({ feedbackDir: requestFeedbackDir, by: 'person-browser' });
+        else if (action === 'release-holds' || action === 'release-hold') {
+          const only = action === 'release-hold' ? String(body.id || '') : null;
+          if (action === 'release-hold' && !only) { sendJson(res, 400, { error: 'Missing hold id.' }); return; }
+          const released = require('../../scripts/send-gate').releaseHolds({ feedbackDir: requestFeedbackDir, by: 'person-browser', only });
           result = { ok: true, message: `${released} hold(s) released.` };
         } else result = { ok: false, error: 'Unknown action.' };
         if (result.ok && !result.message) {

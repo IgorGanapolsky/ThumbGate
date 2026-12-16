@@ -30,11 +30,11 @@ Two lessons follow. First, nobody wins by hiding the engine; they win by owning 
 
 **Paid (hosted, server-enforced):**
 
-- **Team, $24 per seat per month (two seats minimum, the current checkout):** org policy sync, fleet-shared learned rules, a hosted team dashboard, hosted append-only audit receipts, and managed rule packs.
-- **Pro, $19/mo:** personal cloud sync and backup across machines.
+- **Team, $24 per seat per month (two seats minimum, 14-day free trial, the current checkout).** Shipped and server-enforced today: shared warn and deny rules that every teammate's machine pulls from the hosted `/v1/team` API, Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides, and an owner-only hash-chained audit log (`/team`). Planned, not yet built: signed org policy bundles, reviewed fleet-wide promotion of learned rules, a hosted org dashboard of blocks across seats, server-signed compliance receipts, and managed rule packs.
+- **Pro, $19/mo or $149/yr.** As sold today, Pro keeps every learned rule active (Free keeps 3) and adds recall, lesson search and exports. Those limits are checked by `scripts/license.js` and `scripts/entitlement.js` in MIT code, so today's Pro is a convenience tier, not the moat. The planned server-enforced Pro surface is personal cloud sync and backup across machines.
 - **Enterprise, by proposal:** SAML SSO, SCIM and roles, MDM and managed-settings rollout kits, SIEM export, and an adapter-fix SLA.
 
-The paid surfaces are not generally available yet (`docs/COMMERCIAL_TRUTH.md`). Pricing and sales copy must not describe them as shipped until they are.
+Only the shipped Team items above are generally available. The planned Team items, personal cloud sync and every Enterprise item are not generally available yet (`docs/COMMERCIAL_TRUTH.md`, `status` in `docs/business/open-core-boundary.json`). Pricing and sales copy must not describe them as shipped until they are.
 
 ## What is retired as a moat
 
