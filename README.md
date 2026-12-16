@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Deterministic gates for AI coding agents, taught by your thumbs-down.</b><br>
-  ThumbGate checks an AI coding agent's actions before they run. It is plain code in the PreToolUse hook on your machine, so the decision does not depend on the model's judgment. It is the local-first Pre-Action Checks engine: it runs in the PreToolUse hook to evaluate the proposed tool call before execution, so costly mistakes are caught before they happen. A 👎 with a reason becomes a saved rule that is flagged before the next matching action, in any session. On a Team plan those rules become shared policy with an audit trail.
+  ThumbGate checks an AI coding agent's actions before they run. It is plain code in the PreToolUse hook on your machine, so the decision does not depend on the model's judgment. A 👎 with a reason becomes a saved rule that is flagged before the next matching action, in any session. On a Team plan those rules become shared policy with an audit trail.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -24,20 +24,13 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 ## What is ThumbGate?
 
-- **Stop the repeat mistake.** A 👎 with a reason becomes a saved rule. The next matching command is flagged before it runs, in any session.
-- **The decision is code, not a guess.** The check is plain code in the PreToolUse hook on your machine. The same call gets the same answer every time.
-- **Your rules stay yours.** Rules and logs are files in `.thumbgate/` that you can read, version or delete. Free, MIT, no account.
+- **Stop the repeat mistake.** A 👎 becomes a rule, in any session.
+- **Code, not a guess.** Same call, same answer.
+- **Yours.** Plain files, MIT.
 
 <p align="center">
-  <img src="docs/media/thumbgate-how-it-works.svg" alt="Your coding agent proposes a tool call. The ThumbGate hook on your machine checks it against default gates and your saved rules, then allows, warns or denies. A thumbs-down with a reason becomes a new saved rule." width="100%" />
+  <img src="docs/media/thumbgate-how-it-works.svg" alt="Tool call, ThumbGate hook, allow, warn or deny; a thumbs-down adds a rule." width="100%" />
 </p>
-
-## What can you do with ThumbGate?
-
-- **Stop the same correction twice.** [Replay real hook results](https://thumbgate.ai/learn/learning-replay).
-- **Keep destructive commands off the table.** Force-push and `rm -rf ~` are denied by default. [When Claude Code force-pushed to main](https://thumbgate.ai/learn/claude-code-force-pushed-to-main).
-- **Make "deployed" mean deployed.** A deploy claim with no health check after it is sent back once. [How the Stop hook works](https://thumbgate.ai/learn/proof-before-claim-deploy-gate).
-- **Check your own commands first.** [Paste them into the browser preview](https://thumbgate.ai/#try); nothing you paste is sent.
 
 ## Why a hook and not a prompt
 
@@ -57,24 +50,23 @@ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 
 Restart Claude Code and ask it to run `git push --force --dry-run`. It should answer `[GATE:force-push] Force push blocked.`
 
-Check the hook without running anything:
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
 ```
 
-Without the plugin, from your project:
+Without the plugin:
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
 thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
-The script installs the newest GitHub release after checking its SHA-256. Cursor, Codex, Gemini CLI, Grok Build and other agents, with their support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
+The script installs the newest GitHub release after checking its SHA-256. Other agents and support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
 
 ## What it blocks today
 
-ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first (quotes, variables, wrappers, nested shells), then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above, or see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
+ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first, then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above; see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
 
 | Class | Examples | Default result |
 |---|---|---|
