@@ -1850,6 +1850,11 @@ function stats() {
     topBlockedGate: gateConfigData.topBlocked ? gateConfigData.topBlocked.id : null,
     firstTimeFixRate: gateConfigData.firstTimeFixRate,
   };
+  try {
+    const actionLabels = require(path.join(PKG_ROOT, 'scripts', 'action-labels'));
+    actionLabels.syncOverrideLabels();
+    payload.labeledActions = actionLabels.labelProgress();
+  } catch { /* labels are advisory: stats must still print */ }
 
   if (args.json) {
     console.log(JSON.stringify(payload, null, 2));
@@ -1862,6 +1867,7 @@ function stats() {
   console.log(`  Total Signals   : ${payload.total}`);
   console.log(`  Approval Rate   : ${payload.approvalRate}%`);
   console.log(`  Recent Trend    : ${payload.recentTrend}%`);
+  if (payload.labeledActions) console.log(`  Labeled actions : ${payload.labeledActions.labeled}/${payload.labeledActions.target} (run \`thumbgate label\` to tap blocks right or wrong)`);
   try {
     const weekly = require(path.join(PKG_ROOT, 'scripts', 'weekly-loop-line')).weeklyLoopLine();
     if (weekly) console.log(`  ${weekly}`);
@@ -6534,6 +6540,9 @@ switch (COMMAND) {
     break;
   case 'holds':
     holdsCommand();
+    break;
+  case 'label':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'action-labels')).main(process.argv.slice(3));
     break;
   case 'mcp-pin':
     require(path.join(PKG_ROOT, 'scripts', 'mcp-pin')).runCli(process.argv.slice(3), { cwd: CWD })

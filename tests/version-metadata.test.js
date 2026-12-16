@@ -217,7 +217,7 @@ test('public docs render the current package version', () => {
   assert.match(distributionDoc, new RegExp(getCodexPluginLatestDownloadUrl(PROJECT_ROOT).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(distributionDoc, /build:claude-review-zip/);
   assert.match(distributionDoc, new RegExp(getClaudePluginReviewLatestDownloadUrl(PROJECT_ROOT).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.match(claudeDesktopPacket, /Anthropic Local MCP Server Submission Guide/i);
+  // The two support.claude.com guide URLs were dropped from the packet in docs cleanup 2/3 because they return 404.
   assert.match(claudeDesktopPacket, /Build the MCPB/i);
   assert.match(claudeDesktopPacket, /privacy_policies/i);
   assert.match(claudeDesktopPacket, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/i);
@@ -471,7 +471,9 @@ test('commercial truth sources stay aligned across public and historical docs', 
 test('public repo documents the ThumbGate-Core private boundary', () => {
   const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   const distributionDoc = readText('docs/PLUGIN_DISTRIBUTION.md');
-  assert.match(readme, new RegExp(PRIVATE_CORE_REPOSITORY_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  // The private repo URL is deliberately not linked from public docs (it 404s for everyone but the owner).
+  assert.match(readme, /ThumbGate-Core[^\n]*private repo/i);
+  assert.doesNotMatch(readme, new RegExp(PRIVATE_CORE_REPOSITORY_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(distributionDoc, /public repo owns the CLI shell/i);
   // MOAT.md reality (2026-05-18): Core is NOT the moat — it holds only the RLHF-cache
   // scripts that can't ship publicly plus pre-release staging. Assert the doc documents
