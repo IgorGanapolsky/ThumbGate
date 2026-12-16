@@ -26,6 +26,8 @@ jobs:
           node-version: '20'
           cache: npm
       - run: npm ci --onnxruntime-node-install-cuda=skip
+      - name: Show node path
+        run: node -p process.execPath
       - name: Run tests
         env:
           THUMBGATE_PUBLISH_STATE: unpublished
