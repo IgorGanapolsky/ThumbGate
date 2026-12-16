@@ -22,6 +22,9 @@ outreach; it wins over this file if they differ. As of 2026-11-11:
 | Who | Match on | Rule |
 |-----|----------|------|
 | Boardy (boardy.ai intro agent) | any address at `boardy.ai`, Boardy's phone/text thread | **Allowed since 2026-12-07.** The operator re-engaged in his own words ("why isn't anybody driving Boardy???") and answers its intros himself. Free, written, async terms only; check Sent for an existing reply first. |
+| Byron Acohido (Last Watchdog editor) | `securitist.com` and subdomains | **No agent contact of any kind.** Igor-only since 2026-12-15 (pulled an accepted essay after memoryless agent emails). Igor replies by hand. |
+| OpenAI Partner Support | `partnersupport@openai.com` | Only the OpenAI Partner Network thread writes to it, by hand at Igor's word. No sweep or other thread; send nothing until it replies. |
+| marblism.com | `marblism.com` and subdomains | Never contact. |
 | Richard (Cash Path) | any address at `whsproperty.com` | **No email.** Already emailed 2026-09-15; no follow-up. |
 
 Also skip anyone whose latest message says "stop", "unsubscribe", "remove me",
@@ -30,18 +33,43 @@ or "not interested", and any lead with 2 unanswered nudges (see
 re-engage that named person; record it in project memory. Listed entries
 above follow section 3 instead.
 
-Addresses are matched by domain, case-insensitive, after trimming display
-names and `+tags`. When in doubt whether a recipient is on the list, don't
+Addresses are matched case-insensitive after trimming display names and
+`+tags`; a listed domain also covers its subdomains. The machine-enforced
+floor is `config/outreach-seed.json`; keep it in step with this table. When in doubt whether a recipient is on the list, don't
 send.
 
-## 2. Before each send
+## 2. Before each send (enforced by `scripts/outreach-ledger.js`, since 2026-12-15)
 
-1. Normalize every recipient (to, cc, bcc, phone, handle).
-2. Check each against the list and the stop signals above.
-3. Search sent mail / outreach receipts for prior contact with that person or
-   domain. Don't send a duplicate of something already sent.
-4. Any match → **do not send**. Record `SKIPPED (do-not-contact: <who>)` in
-   the receipts log. Don't look for another channel to reach the same person.
+On 2026-12-15 three emails to one editor showed no memory of each other (a
+promise and an essay, then a demo follow-up, then a different essay) and he
+pulled the accepted piece. Cause: each sender trusted a default Gmail search,
+which hides Trash and other aliases, and handled threads were trashed. The
+gate now reads the history itself, so no agent can skip or invent it:
+
+1. Run `node scripts/outreach-ledger.js check --to <addr[,addr]>` for every
+   recipient (to, cc, bcc). It checks the do-not-contact floor
+   (`config/outreach-seed.json`, subdomains included), then searches Gmail
+   `in:anywhere` (Sent, Trash, Spam, every alias, and the recipient's company
+   domain) through the Gmail API and hashes what it found.
+2. Exit 0 allow. 2 do-not-contact: stop, never find another channel. 3 unsure:
+   no Gmail credentials, API error, unparseable address, or a thread the
+   ledger records that Gmail did not return; fix it, do not send. 4 prior
+   contact: read the printed history and commitments, make the message
+   consistent, then re-run with `--ack-history <hash>` using the hash the gate
+   printed. A new message changes the hash, so an old acknowledgement fails.
+3. Gmail access comes from `OUTREACH_GMAIL_TOKEN`, or `OUTREACH_GMAIL_CLIENT_ID`,
+   `OUTREACH_GMAIL_CLIENT_SECRET` and `OUTREACH_GMAIL_REFRESH_TOKEN`. Without
+   them every check exits 3. Never paste those values into chat or a commit.
+4. After the send is confirmed, run `outreach-ledger.js record --to ... --subject
+   ... --thread ... --sender ... --summary ... [--commitment ...]`. It writes the
+   working ledger (`$OUTREACH_LEDGER`, else `/mnt/project-files/outreach/ledger.json`
+   where writable, else `~/.thumbgate/outreach-ledger.json`). Never trash a
+   thread before it is recorded.
+5. Promises ("by Monday") and attachments (an essay) are commitments: record
+   them, and never send a second version of a deliverable already sent.
+6. Also check phones and handles against the list and the stop signals above.
+   Any match: do not send; record `SKIPPED (do-not-contact: <who>)` in the
+   receipts log.
 
 ## 3. Changing the list
 

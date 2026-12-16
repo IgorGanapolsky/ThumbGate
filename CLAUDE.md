@@ -71,6 +71,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** Entire (code review, Slop, Trails) is our review workspace beside GitHub: resolve every Entire finding before merge, and own your PR until it merges or closes. Details: `docs/agents/entire-review.md`.
 - **Why:** Igor, 2026-12-16: agents left PRs open with Entire findings unresolved.
 
+## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
+
+- **Rule:** Before any outbound message to a person or company, run `node scripts/outreach-ledger.js check --to <addr>` and send only on exit 0. It reads Gmail `in:anywhere` itself; on exit 4 read the history, then pass `--ack-history <hash>`. Then `record`. Skill: `outreach-do-not-contact`.
+- **Why:** 2026-12-15: memoryless agent emails made an editor pull an accepted essay.
+
 ## Current Offers (Igor, 2026-12-11)
 
 - **Rule:** Quote only prices on `https://thumbgate.ai/pricing`. Every diagnostic and sprint is retired (`/diagnostic` answers 410).
