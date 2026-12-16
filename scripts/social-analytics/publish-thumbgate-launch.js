@@ -85,10 +85,10 @@ const CAMPAIGN_POSTS = [
     slug: 'proof_pack',
     path: '/install',
     posts: {
-      twitter: 'Sharing a branch? Try two JSON inputs with thumbgate gate-check. Expect git status to pass and a force push to be blocked. Get the CLI',
+      twitter: 'Shared branch? Try two JSON inputs with thumbgate gate-check. Expect git status to pass and a force push to be blocked. Get the ThumbGate CLI',
       linkedin: `Your teammate just merged a fix. Would the default force-push rule protect it?\n\nWith the ThumbGate CLI installed, pass this example as text. Git never runs.\n\n${REPLAY}\n\n${EXPECTED} Replace the command inside the JSON with git status and the check should allow it.\n\nGet the CLI`,
       instagram: 'Two proposed commands. Neither runs during the check.\n\nDefault results with thumbgate gate-check\ngit status → allowed\nForce push → blocked\n\nGet the ThumbGate CLI',
-      tiktok: 'Can an agent rewrite your branch?\n\nFeed text to thumbgate gate-check. Git stays idle.\ngit status → allowed\nForce push → blocked\n\nGet the CLI',
+      tiktok: 'Can an agent rewrite your branch?\n\nSend JSON to thumbgate gate-check.\ngit status → allowed\nForce push → blocked\n\nGet the ThumbGate CLI',
       youtube: `Check a proposed push without touching the remote. The ThumbGate CLI reads this JSON as data.\n\n${REPLAY}\n\n${EXPECTED} For a second test, replace the command in the JSON with git status. It should pass.\n\nGet the CLI`,
     },
   },

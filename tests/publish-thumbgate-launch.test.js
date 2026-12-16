@@ -123,6 +123,7 @@ test('campaign receipts stay attributable to the example and the next step', () 
     for (const [platform, copy] of Object.entries(posts)) {
       const url = checkPost(platform, copy);
       assert.match(copy, expected);
+      assert.match(copy, /ThumbGate/, platform + ' should name the product in the preview');
       if (slug === 'free_local') {
         assert.match(copy, /Claude Code/i);
         assert.match(copy, /hook/i);
