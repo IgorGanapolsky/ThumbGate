@@ -294,3 +294,14 @@ test('#6342 strict mode: a reworded match of a person\'s thumbs-down rule stays 
     for (const k of keys) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   }
 });
+
+test('#6342 remainder: version pins, long flag spellings and flag/value order still match a learned rule', () => {
+  assert.ok(covers('npx prettier --write .', 'npx prettier@latest --write .'));
+  assert.ok(covers('npx @scope/tool@1.2.3 deploy --prod', 'npx @scope/tool deploy --prod'));
+  assert.ok(covers('npx prettier --write .', 'npx prettier . --write'));
+  assert.ok(covers("sed -i 's/foo/bar/' config.yml", "sed --in-place 's/foo/bar/' config.yml"));
+  assert.ok(!covers('npx prettier --write .', 'npx prettier --check .'));
+  assert.ok(!covers('npx prettier --write .', 'npx eslint --write .'));
+  // Pairs still stay paired.
+  assert.ok(!covers('node scripts/migrate.js --env prod --source staging', 'node scripts/migrate.js --env staging --source prod'));
+});
