@@ -51,6 +51,14 @@ test('a Pro, Team or Free-rule figure that differs from the code fails', () => {
   assert.equal(checkPrices('README.md', bad, commerce).length, 3);
 });
 
+test('every price in a combined offer is checked, including the annual one', () => {
+  const ok = '**Pro:** $' + offer.PRO_MONTHLY_PRICE_DOLLARS + '/mo or $' + offer.PRO_ANNUAL_PRICE_DOLLARS + '/yr.';
+  assert.deepEqual(checkPrices('README.md', ok, commerce), []);
+  const bad = checkPrices('README.md', '**Pro:** $' + offer.PRO_MONTHLY_PRICE_DOLLARS + '/mo or $999/yr.', commerce);
+  assert.equal(bad.length, 1);
+  assert.match(bad[0].detail, /\$999/);
+});
+
 test('banned wording fails anywhere', () => {
   for (const phrase of ['ThumbGate is NIST compliant', 'CrowdStrike recommended', 'it prevents prompt injection']) {
     assert.equal(checkWording('docs/a.md', phrase, [], false).length, 1, phrase);

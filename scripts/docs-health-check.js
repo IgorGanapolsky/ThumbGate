@@ -138,15 +138,20 @@ function loadCommerce(root) {
 function checkPrices(file, text, commerce) {
   const problems = [];
   const flat = text.replace(/\s+/g, ' ');
-  const proRe = /\bPro\b[^.$]{0,60}?\$(\d+(?:\.\d{2})?)\s*(?:\/|per |a )\s*(?:mo|month|yr|year)\b/g;
-  for (const m of flat.matchAll(proRe)) {
-    const v = m[1].replace(/\.00$/, '');
-    if (!commerce.pro.has(v)) problems.push({ file, check: 'price', detail: 'Pro price $' + v + ' does not match $' + [...commerce.pro].join(' / $') + ': "' + m[0].slice(0, 90) + '"' });
-  }
-  const teamRe = /\bTeam\b[^.$]{0,60}?\$(\d+(?:\.\d{2})?)\s*(?:\/|per |a )\s*(?:user|seat)/g;
-  for (const m of flat.matchAll(teamRe)) {
-    const v = m[1].replace(/\.00$/, '');
-    if (!commerce.team.has(v)) problems.push({ file, check: 'price', detail: 'Team price $' + v + ' does not match $' + [...commerce.team].join(' / $') + ': "' + m[0].slice(0, 90) + '"' });
+  // An offer can list several prices ("$19/mo or $149/yr"); every one of them is checked.
+  const AMOUNT = '\\$\\d+(?:\\.\\d{2})?\\s*';
+  const PERIOD = '(?:\\/|per |a )\\s*(?:mo|month|yr|year)\\b';
+  const SEAT = '(?:\\/|per |a )\\s*(?:user|seat)[^.$]{0,12}?';
+  const JOIN = '\\s*(?:or|and|,|\\/|\\(|;)\\s*';
+  const proRe = new RegExp('\\bPro\\b[^.$]{0,60}?(' + AMOUNT + PERIOD + '(?:' + JOIN + AMOUNT + PERIOD + ')*)', 'g');
+  const teamRe = new RegExp('\\bTeam\\b[^.$]{0,60}?(' + AMOUNT + SEAT + '(?:' + JOIN + AMOUNT + SEAT + ')*)', 'g');
+  for (const [label, re, allowed] of [['Pro', proRe, commerce.pro], ['Team', teamRe, commerce.team]]) {
+    for (const m of flat.matchAll(re)) {
+      for (const a of m[1].matchAll(/\$(\d+(?:\.\d{2})?)/g)) {
+        const v = a[1].replace(/\.00$/, '');
+        if (!allowed.has(v)) problems.push({ file, check: 'price', detail: label + ' price $' + v + ' does not match $' + [...allowed].join(' / $') + ': "' + m[0].slice(0, 90) + '"' });
+      }
+    }
   }
   const freeRe = /\bFree\b[^.]{0,60}?\b(\d+)\s+(?:active\s+)?(?:learned\s+)?rules\b/gi;
   for (const m of flat.matchAll(freeRe)) {
