@@ -183,6 +183,17 @@ test('runner global options preserve package checks without treating scripts as 
   assert.strictEqual(decide('pnpm --silent run dlx fixture-package'), 'allow');
 });
 
+test('npm command strings reach the same agent checks as positional commands', () => {
+  for (const runner of ['npx', 'npm exec']) {
+    const prefix = runner + ' --yes --package @anthropic-ai/claude-code ';
+    for (const call of ['-c ', '--call ', '--call=']) {
+      assertAsk(prefix + call + '"claude --dangerously-skip-permissions"', 'tg-sec-unguarded-agent');
+      assert.strictEqual(decide(prefix + call + '"claude --version"'), 'allow');
+    }
+    assert.strictEqual(decide(prefix + 'echo --call "claude --dangerously-skip-permissions"'), 'allow');
+  }
+});
+
 test('the executable selects agent flags independently of package order', () => {
   for (const packages of [
     '--package @anthropic-ai/claude-code --package @google/gemini-cli',

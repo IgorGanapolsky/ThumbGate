@@ -731,15 +731,19 @@ function packageRunnerStart(argv) {
 }
 
 // Repeated package options supply dependencies. The first positional names the executable.
-function agentCommandIndex(argv) {
+function runnerTarget(argv) {
   let i = packageRunnerStart(argv);
-  if (i < 0) return 0;
+  if (i < 0) return { commandIndex: 0 };
   while (i < argv.length && argv[i].startsWith('-')) {
     const flag = argv[i++];
     if (flag === '--') break;
+    if ((argv[0] === 'npm' || argv[0] === 'npx') && /^(?:-c|--call)(?:=|$)/.test(flag)) {
+      const script = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i];
+      return { commandIndex: argv.length, script };
+    }
     if (/^(?:--package|-p|--workspace|-w|--prefix|--registry|--cache|--userconfig|--loglevel)$/.test(flag)) i += 1;
   }
-  return i;
+  return { commandIndex: i };
 }
 
 function checkCommand(n, env) {
@@ -778,7 +782,11 @@ function checkCommand(n, env) {
   }
   // Ask before starting another agent with its permission checks disabled.
   {
-    const commandIndex = agentCommandIndex(argv);
+    const { commandIndex, script } = runnerTarget(argv);
+    if (script) {
+      if (script.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'The package runner script is built at runtime and cannot be checked.', { tier: 'high' });
+      else analyzeShell(script, childCtx(ctx));
+    }
     const agentName = commandIndex ? path.win32.basename(argv[commandIndex] || '').split('@')[0] : path.win32.basename(winCmd);
     if (/^(claude|claude-code|gemini|gemini-cli|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/.test(agentName)) {
       const rest = argv.slice(commandIndex + 1);
