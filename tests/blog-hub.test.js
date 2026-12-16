@@ -137,3 +137,56 @@ test('git-at-agent-scale reports reproducible timings and states where each modu
   assert.doesNotMatch(post, /213x|312x|149x/);
   assert.doesNotMatch(post, /<style>/);
 });
+
+test('the featured tutorial links to a canonical post with matching metadata', () => {
+  const hub = read('public', 'blog.html');
+  const post = read('public', 'blog', 'check-before-push.html');
+  const metadata = html => JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  const url = 'https://thumbgate.ai/blog/check-before-push';
+  const entry = metadata(hub).blogPost.find(item => item.url === url);
+  const article = metadata(post);
+  assert.match(hub, /href="\/blog\/check-before-push"/);
+  assert.ok(entry);
+  assert.equal(entry.headline, article.headline);
+  assert.equal(entry.datePublished, article.datePublished);
+  assert.equal(article.mainEntityOfPage, url);
+  assert.ok(post.includes(`rel="canonical" href="${url}"`));
+  assert.match(post, /src="\/assets\/thumbgate-decision\.svg"[^>]*alt="[^"]+"/);
+  assert.match(post, /href="\/guide"/);
+});
+
+test('the two JSON examples in the force-push tutorial reproduce the documented decisions', t => {
+  const { spawnSync } = require('node:child_process');
+  const { tmpdir } = require('node:os');
+  const post = read('public', 'blog', 'check-before-push.html');
+  // Replay only the JSON on stdin. Never pass a command from the article to a shell.
+  const examples = [...post.matchAll(/<pre><code>thumbgate gate-check &lt;&lt;'JSON'\n([\s\S]*?)\nJSON<\/code>/g)];
+  assert.equal(examples.length, 2);
+  assert.deepEqual(examples.map(([, input]) => JSON.parse(input).tool_input.command), ['git status', 'git push --force']);
+  // Readers can enter from the installation page or GitHub. Keep the copyable inputs identical.
+  const expected = examples.map(([, input]) => JSON.parse(input));
+  for (const page of [read('public', 'install.html'), read('docs', 'README.md')]) {
+    assert.ok(page.includes('/blog/check-before-push'));
+    const snippets = page.replaceAll('&lt;', '<').matchAll(/thumbgate gate-check <<'JSON'\n([\s\S]*?)\nJSON/g);
+    assert.deepEqual(Array.from(snippets, ([, input]) => JSON.parse(input)), expected);
+  }
+  const home = fs.mkdtempSync(path.join(tmpdir(), 'thumbgate-tutorial-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const [status, push] = examples.map(([, input]) => {
+    const result = spawnSync(process.execPath, [path.join(root, 'bin', 'cli.js'), 'gate-check'], {
+      input, encoding: 'utf8', cwd: home, timeout: 15000,
+      env: {
+        PATH: process.env.PATH, NODE_PATH: process.env.NODE_PATH, HOME: home, USERPROFILE: home,
+        THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_UPDATE: '1', CI: 'true',
+      },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  });
+  assert.deepEqual(status, {});
+  assert.equal(push.hookSpecificOutput.permissionDecision, 'deny');
+  const reason = '[GATE:force-push] Force push blocked.';
+  assert.ok(push.hookSpecificOutput.permissionDecisionReason.startsWith(reason));
+  assert.ok(post.includes(reason));
+});

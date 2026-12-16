@@ -7,13 +7,13 @@
     <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
     <meta
       name="description"
-      content="Engineering notes on pre-action checks, process-over-outcome gates, and local-first agent governance from the ThumbGate team."
+      content="Run a local check on a coding agent’s next command. Explore Git workflows, hook performance and what we learned building ThumbGate."
     />
     <link rel="canonical" href="https://thumbgate.ai/blog" />
     <meta property="og:title" content="ThumbGate Blog — Agent Firewall Engineering" />
     <meta
       property="og:description"
-      content="Process-over-outcome gates, boundary-local enforcement, and release notes for ThumbGate."
+      content="Run a local check on a coding agent’s next command. Explore Git workflows, hook performance and what we learned building ThumbGate."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://thumbgate.ai/blog" />
@@ -25,9 +25,16 @@
         "@type": "Blog",
         "name": "ThumbGate Blog",
         "url": "https://thumbgate.ai/blog",
-        "description": "Engineering notes on pre-action checks, process-over-outcome gates, and local-first agent governance.",
+        "description": "Run a local check on a coding agent’s next command. Explore Git workflows, hook performance and what we learned building ThumbGate.",
         "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
         "blogPost": [
+          {
+            "@type": "BlogPosting",
+            "headline": "Would your coding agent force-push? Test the hook locally",
+            "url": "https://thumbgate.ai/blog/check-before-push",
+            "datePublished": "2026-12-16",
+            "keywords": "Git, force push, PreToolUse, coding agents, ThumbGate"
+          },
           {
             "@type": "BlogPosting",
             "headline": "Downloads are not users: 9,628 npm downloads, 0 checkout clicks",
@@ -209,6 +216,14 @@
       }
       .card p { margin: 0; color: var(--muted); font-size: 15px; }
       .card .arrow { display: inline-block; margin-top: 12px; color: var(--cyan); font-weight: 750; font-size: 14px; }
+      .featured {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+        align-items: center;
+        gap: 24px;
+        padding: clamp(16px, 3vw, 28px);
+      }
+      .featured img { display: block; width: 100%; height: auto; border-radius: 10px; }
       .archive { padding: 36px 0 72px; border-top: 1px solid rgba(39, 50, 70, 0.65); margin-top: 36px; }
       .archive h2 {
         margin: 0 0 16px;
@@ -236,6 +251,7 @@
       @media (max-width: 640px) {
         .shell { width: min(calc(100% - 24px), var(--max)); }
         .nav-links a:not(.nav-buy) { display: none; }
+        .featured { grid-template-columns: minmax(0, 1fr); gap: 16px; }
         .archive a { flex-direction: column; gap: 4px; }
       }
     </style>
@@ -258,12 +274,20 @@
 
     <main class="shell">
       <section class="hero">
-        <div class="eyebrow">Work in the open</div>
-        <h1>Engineering notes on pre-action checks that learn from feedback.</h1>
-        <p class="lede">
-          How pre-action checks learn from feedback, when outcome metrics get gamed, and how to keep agent control inside your boundary—without a monorepo of product docs on every page.
-        </p>
+        <div class="eyebrow">ThumbGate engineering</div>
+        <h1>Before the agent runs a command</h1>
+        <p class="lede">Try a local check, see how the hook works and read what we learned building ThumbGate.</p>
       </section>
+
+      <a class="card featured" href="/blog/check-before-push">
+        <div>
+          <div class="card-meta"><span>Tutorial</span><time datetime="2026-12-16">Dec 16, 2026</time><span>2 min read</span></div>
+          <h2>Would your coding agent force-push? Test the hook locally</h2>
+          <p>Two Git requests return the same exit code. One gets blocked. See which field tells you why, without pushing a commit.</p>
+          <span class="arrow">Try the two checks →</span>
+        </div>
+        <img src="/assets/thumbgate-decision.svg" width="1200" height="675" alt="ThumbGate blocks a proposed force push before Git runs." />
+      </a>
 
       <section class="series" aria-labelledby="series-lessons">
         <h2 class="series-title" id="series-lessons">Lessons and mistakes</h2>
@@ -282,11 +306,11 @@
       <section class="series" aria-labelledby="series-architecture">
         <h2 class="series-title" id="series-architecture">Systems Architecture & Scale</h2>
         <div class="cards">
-          <a class="card" href="/blog/git-at-agent-scale.html">
+          <a class="card" href="/blog/git-at-agent-scale">
             <div class="card-meta"><span>2026-08-19</span><span>Updated 2026-12-01</span><span>Systems Architecture</span><span>Igor Ganapolsky · 7 min read</span></div>
             <h2>Git at agent scale: what a pre-action check can afford to ask Git</h2>
             <p>
-              Asking git for repo state costs about 10 ms per tool call; a cached answer costs 0.02 ms but can miss an unstaged edit. Reproducible timings for cached state, rendezvous worktree routing and hash-anchored edits, and where each is used today.
+              A cached Git result can miss an unstaged edit. Run the benchmark to compare a fresh Git query with a cache hit and see where ThumbGate uses each.
             </p>
             <span class="arrow">Read the post →</span>
           </a>
@@ -314,7 +338,7 @@
             <div class="card-meta"><span>2026-08-19</span><span>research</span></div>
             <h2>A $10 VPS is not a Computer</h2>
             <p>
-              Cursor publishes dated, authored engineering notes on its own domain. We stole that format. Hosted Hermes POSTs chat completions. thumbgate.ai is the pre-action gate. Neither is OpenClaw.
+              A hosted agent answers your request in chat. Which parts of the job can it actually perform? Follow the request through Hermes and see where ThumbGate checks a proposed action.
             </p>
             <span class="arrow">Igor Ganapolsky · 7 min read →</span>
           </a>
@@ -322,7 +346,7 @@
             <div class="card-meta"><span>2026-08-19</span><span>research</span><span>Igor Ganapolsky · 11 min read</span></div>
             <h2>A receipt is not world-state</h2>
             <p>
-              thumbgate.ai evaluates the tool call, blocks the unsafe ones, and leaves a receipt. A receipt is not production, CI, or a completed task. First-party research with a table of contents — the Cursor blog format, applied to the Infrastructure Firewall.
+              An agent says the deploy finished. What can a ThumbGate receipt prove? Learn which facts it records and where to check whether the change reached production.
             </p>
             <span class="arrow">Read the post →</span>
           </a>

@@ -76,6 +76,14 @@ test('an unpinned install fails closed when latest.txt is missing', () => {
   assert.match(r.stderr, /could not read .*latest\.txt/);
 });
 
+test('an empty latest.txt reports the missing release pointer before installation', () => {
+  const dir = channel();
+  fs.writeFileSync(path.join(dir, 'latest.txt'), '');
+  const r = run(dir, { THUMBGATE_VERSION: '' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /could not read .*latest\.txt/);
+});
+
 test('when npm refuses install scripts, install.sh retries without them and rebuilds better-sqlite3', () => {
   const dir = channel();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fake-npm-'));

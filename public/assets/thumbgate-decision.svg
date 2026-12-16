@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" viewBox="0 0 1200 675" width="1200" height="675">
+  <title id="title">How ThumbGate checks a proposed Git command</title>
+  <desc id="desc">The agent sends its command to a local PreToolUse hook. With the default rules git status can continue. ThumbGate denies git push --force before Git runs.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1">
+      <stop stop-color="#102633"/><stop offset=".52" stop-color="#101926"/><stop offset="1" stop-color="#0a111b"/>
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.4" fill="#6295ad" opacity=".28"/>
+    </pattern>
+    <linearGradient id="rail">
+      <stop stop-color="#55e6af"/><stop offset=".5" stop-color="#65dfff"/><stop offset="1" stop-color="#ff8d91"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="675" rx="32" fill="url(#sky)"/>
+  <rect width="1200" height="675" rx="32" fill="url(#dots)"/>
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M600 135V200m-16-17 16 17 16-17" stroke="#75daf8" stroke-width="5"/>
+    <path d="M600 344v25q0 16-16 16H337q-25 0-25 25v30m288-71q0 16 16 16h247q25 0 25 25v30" stroke="url(#rail)" stroke-width="5"/>
+    <path d="m296 427 16 16 16-16" stroke="#55e6af" stroke-width="5"/>
+    <path d="m872 427 16 16 16-16" stroke="#ff8d91" stroke-width="5"/>
+    <rect x="201" y="39" width="798" height="99" rx="21" fill="#152638" stroke="#486178" stroke-width="2"/>
+    <path d="m272 73 16 16-16 16m26 0h21" stroke="#bcd3e7" stroke-width="6"/>
+    <rect x="293" y="207" width="614" height="137" rx="24" fill="#092b3b" stroke="#58dafa" stroke-width="3"/>
+    <path d="M365 235l35 13v25q0 29-35 45-35-16-35-45v-25z" stroke="#63e4fa" stroke-width="5"/>
+    <path d="m349 274 11 11 22-26" stroke="#63e4fa" stroke-width="6"/>
+    <rect x="42" y="451" width="540" height="183" rx="22" fill="#0d2e2e" stroke="#317664" stroke-width="2"/>
+    <rect x="618" y="451" width="540" height="183" rx="22" fill="#321e2b" stroke="#a35468" stroke-width="2"/>
+    <circle cx="103" cy="567" r="23" stroke="#68ebb9" stroke-width="4"/>
+    <path d="m92 567 8 8 14-17" stroke="#68ebb9" stroke-width="5"/>
+    <path d="M667 544h21l13 13v20l-13 13h-21l-13-13v-20zM667 567h21" stroke="#ff929e" stroke-width="5"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#f5faff">
+    <text x="345" y="103" font-size="43" font-weight="700">Agent proposes a command</text>
+    <text x="437" y="269" font-size="52" font-weight="700">ThumbGate</text>
+    <text x="439" y="315" font-size="35" fill="#b1eaf9">Local PreToolUse hook</text>
+    <g font-family="Menlo, Consolas, 'Liberation Mono', monospace" font-size="43">
+      <text x="82" y="519">git status</text>
+      <text x="655" y="519">git push --force</text>
+    </g>
+    <g font-size="39" font-weight="700">
+      <text x="146" y="581" fill="#68ebb9">Can continue</text>
+      <text x="720" y="581" fill="#ff929e">Blocked before Git</text>
+    </g>
+  </g>
+</svg>

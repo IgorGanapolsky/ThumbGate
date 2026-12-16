@@ -162,3 +162,19 @@ test('the Claude card names the release it was tested on and how to fix old vers
   assert.ok(a < x || (a === x && (b < y || (b === y && c <= z))), `stamp ${stamp} is not newer than the package`);
   assert.match(src, /'claude update'/, 'the card says how to fix an old Claude Code');
 });
+
+test('the homepage Git example matches the diagram and the default preview decisions', () => {
+  const home = read('public', 'index.html');
+  const diagram = read('public', 'assets', 'thumbgate-decision.svg');
+  const example = home.match(/id="preview-app" data-example="([^"]+)"/);
+  assert.ok(example, 'the tester starts with the two Git requests');
+  const requests = C.classifyCommands(example[1].replace(/&#10;/g, '\n'));
+  assert.deepEqual(requests.map(({ line, verdict }) => [line, verdict]), [
+    ['git status', 'allow'],
+    ['git push --force', 'block'],
+  ]);
+  for (const { line } of requests) assert.ok(diagram.includes('>' + line + '<'));
+  assert.match(diagram, /<desc id="desc">[^<]+<\/desc>/);
+  assert.ok(home.includes('href="/blog/check-before-push"'));
+  assert.ok(read('README.md').includes('public/assets/thumbgate-decision.svg'));
+});

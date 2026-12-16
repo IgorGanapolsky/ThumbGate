@@ -291,6 +291,21 @@
     .section-kicker { color: var(--cyan); }
     .section-title { max-width: 780px; margin: 12px 0 14px; font-size: clamp(32px, 4vw, 50px); line-height: 1.08; letter-spacing: -0.04em; }
     .section-lede { max-width: 700px; margin: 0; color: var(--muted); font-size: 18px; }
+    .decision-layout { display: grid; grid-template-columns: 1fr 1.18fr; align-items: center; gap: clamp(24px, 4vw, 60px); }
+    .decision-layout .section-title { font-size: clamp(29px, 3.2vw, 42px); }
+    .decision-layout .why-list { gap: 14px; }
+    .decision-layout li::marker { color: var(--cyan); }
+    .decision-layout img { width: 100%; height: auto; }
+    .trace-link { display: inline-block; padding: 14px 0; color: var(--cyan); font-weight: 650; text-underline-offset: 4px; }
+    .trace-link:hover { text-decoration: underline; }
+    .try-intro { max-width: 880px; margin: 46px auto 0; }
+    .try-intro h3 { font-size: clamp(22px, 2.4vw, 30px); margin: 0 0 8px; letter-spacing: -.025em; }
+    .try-intro p { margin: 0; color: #c5ceda; }
+    @media (max-width: 900px) {
+      .decision-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+      .decision-layout img { max-width: 650px; justify-self: center; }
+      .try-intro { margin-top: 28px; }
+    }
     .loop { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 38px; }
     .loop-step {
       position: relative;
@@ -950,24 +965,40 @@
 
     <section id="try">
       <div class="shell">
-        <div class="section-kicker">Try your own commands</div>
-        <h2 class="section-title">Paste commands from your last agent session.</h2>
-        <p class="section-lede">See which ones the default rules leave allowed, warned, or denied. This runs in your browser and nothing you paste is sent.</p>
-        <div id="preview-app" aria-label="Try the default ThumbGate rules in your browser"></div>
+        <div class="decision-layout">
+          <div>
+            <div class="section-kicker">Before Git runs</div>
+            <h2 class="section-title">Will a force push get through?</h2>
+            <p class="section-lede">Your agent rebased a shared branch while a teammate pushed a fix. Claude Code checks the next command with ThumbGate.</p>
+            <ul class="why-list">
+              <li><strong>Inspect the branch.</strong> <code>git status</code> can continue.</li>
+              <li><strong>Protect the fix.</strong> ThumbGate blocks <code>git push --force</code> before Git runs.</li>
+              <li><strong>Set a project rule.</strong> A thumbs-down on another command warns on the next match by default.</li>
+            </ul>
+            <a class="trace-link" href="/blog/check-before-push">Read the two hook responses <span aria-hidden="true">→</span></a>
+          </div>
+          <img src="/assets/thumbgate-decision.svg" width="1200" height="675" loading="lazy"
+            alt="ThumbGate’s local PreToolUse hook lets git status continue and stops git push --force before Git runs.">
+        </div>
+        <div class="try-intro">
+          <h3>Try the two commands</h3>
+          <p>Edit the example or paste your own. The browser checks text without running it.</p>
+        </div>
+        <div id="preview-app" data-example="git status&#10;git push --force" aria-label="Try the default ThumbGate rules in your browser"></div>
       </div>
     </section>
 
     <section id="why-not-auto-mode">
       <div class="shell">
-        <div class="section-kicker">Next to Claude Code auto mode</div>
-        <h2 class="section-title">Auto mode guesses. ThumbGate remembers.</h2>
-        <p class="section-lede">Auto mode judges each action as it comes. ThumbGate adds checks you taught it yourself, and it runs as a hook beside auto mode, so a Denied command is stopped either way.</p>
+        <div class="section-kicker">Claude Code</div>
+        <h2 class="section-title">What does ThumbGate add to auto mode?</h2>
+        <p class="section-lede">Auto mode evaluates new situations. ThumbGate runs alongside it and checks known patterns.</p>
         <ul class="why-list">
-          <li><strong>Learned from your corrections.</strong> A thumbs-down with a reason becomes a check for that command in your repo.</li>
-          <li><strong>Same answer every time.</strong> A check matches the command text. It does not ask a model, so it does not change with the conversation.</li>
-          <li><strong>Plain files you own.</strong> Rules live in <code>.thumbgate/</code>. Read them, version them, delete them.</li>
+          <li><strong>Keep corrections.</strong> Give a thumbs-down with a reason to save a project rule.</li>
+          <li><strong>Repeat a decision.</strong> Matching uses command text, independent of conversation history.</li>
+          <li><strong>Review your rules.</strong> Inspect or version the files in <code>.thumbgate/</code>.</li>
         </ul>
-        <p class="hero-note">It does not replace auto mode's judgement on new situations: ThumbGate only checks what it ships with or what you taught it. <a href="#coverage">See coverage</a>.</p>
+        <p class="hero-note">A reworded command can miss a rule. <a href="#coverage">See coverage</a>.</p>
       </div>
     </section>
 
@@ -976,8 +1007,8 @@
         <div class="section-kicker">How it works</div>
         <h2 class="section-title">Four steps, all on your machine.</h2>
         <ol class="loop-steps">
-          <li><strong>Capture feedback.</strong> Type thumbs down (or thumbs up) in the chat, with a reason.</li>
-          <li><strong>Remember locally.</strong> The lesson is saved in <code>.thumbgate/</code> in your repo.</li>
+          <li><strong>Capture feedback.</strong> Explain your thumbs-down in chat.</li>
+          <li><strong>Remember locally.</strong> ThumbGate saves the lesson in <code>.thumbgate/</code>.</li>
           <li><strong>Rank and refine.</strong> A command you keep correcting becomes a learned rule.</li>
           <li><strong>Gate the next action.</strong> Before the next matching tool call, the PreToolUse hook warns or denies it.</li>
         </ol>
