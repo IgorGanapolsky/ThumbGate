@@ -282,6 +282,8 @@ function recordAuditEvent(params = {}) {
 
   // Safe stringify, the hash chain and the append live in appendChained: evaluation + audit must not throw.
   const stored = appendChained(logPath, record);
+  // Intermediate events run on the timeout path too. Leave expensive maintenance to the regular writer.
+  if (record.source === 'security-baseline') return stored;
   if (interventionPolicyStale(path.dirname(logPath))) {
     try {
       const { trainAndPersistInterventionPolicy } = require('./intervention-policy');
@@ -372,7 +374,7 @@ function chainLine(prevHash, record) {
 /**
  * Appends one record to the audit log with prevHash/entryHash, under a lock so parallel hooks keep one chain. A lock
  * older than 1 s is treated as abandoned. If the lock still cannot be taken after about 3 s the event is written anyway
- * (an audit record must never be dropped): two writers can then share a predecessor and `audit-verify` reports a
+ * for ordinary events. Two writers can then share a predecessor and `audit-verify` reports a
  * break. That is a false alarm in a rare race, never a missed edit.
  */
 function appendChained(logPath, record) {
@@ -380,6 +382,8 @@ function appendChained(logPath, record) {
   let held = false;
   for (let i = 0; i < 600 && !held; i += 1) {
     try { fs.closeSync(fs.openSync(lock, 'wx')); held = true; } catch {
+      // Drop this optional stage row rather than spin, remove a lock or write an unchained event.
+      if (record.source === 'security-baseline') return null;
       try { if (Date.now() - fs.statSync(lock).mtimeMs > 1000) fs.unlinkSync(lock); } catch { /* raced */ }
       const until = Date.now() + 5; while (Date.now() < until) { /* brief spin */ }
     }
@@ -681,7 +685,7 @@ function evaluateSelfHealTrigger(opts = {}) {
   const cutoff = Date.now() - windowMs;
 
   const recentDenials = entries.filter(e =>
-    e.decision === 'deny' && new Date(e.timestamp).getTime() > cutoff
+    e.source !== 'security-baseline' && e.decision === 'deny' && new Date(e.timestamp).getTime() > cutoff
   );
 
   if (recentDenials.length < denyThreshold) {
@@ -724,9 +728,9 @@ const CACHE_TUNE_STATE_FILENAME = 'cache-tune-state.json';
  * @returns {{ currentThreshold: number, recommendedThreshold: number, denyRate: number, applied: boolean }}
  */
 function tuneCacheThreshold(logPath) {
-  const stats = auditStats(logPath);
-  const total = stats.total || 1;
-  const denyRate = stats.deny / total;
+  const outcomes = readAuditLog(logPath).filter(entry => entry.source !== 'security-baseline');
+  const total = outcomes.length;
+  const denyRate = outcomes.filter(entry => entry.decision === 'deny').length / (total || 1);
 
   const currentThreshold = parseFloat(process.env.THUMBGATE_SEMANTIC_CACHE_THRESHOLD || '0.7');
   const MIN_THRESHOLD = 0.5;
@@ -750,7 +754,7 @@ function tuneCacheThreshold(logPath) {
     currentThreshold,
     recommendedThreshold: recommended,
     denyRate: Math.round(denyRate * 10000) / 100,
-    totalEvents: stats.total,
+    totalEvents: total,
   };
 
   try {
