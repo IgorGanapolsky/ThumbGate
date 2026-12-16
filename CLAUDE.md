@@ -71,7 +71,7 @@ Read the [push policy](docs/agents/superpowers-and-cost-rules.md).
 
 ## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
 
-- **Rule:** Before any outbound message to a person or company, run `node scripts/outreach-ledger.js check --to <addr>` and send only on exit 0. It reads Gmail `in:anywhere` itself; on exit 4 read the history, then pass `--ack-history <hash>`. Then `record`. Skill: `outreach-do-not-contact`.
+- **Rule:** Before any outbound message (email, DM, comment, text), follow `.claude/skills/outreach-do-not-contact/SKILL.md`: `node scripts/outreach-ledger.js check ...` (only exit 0 sends), then `node scripts/outreach-ledger.js record ...`.
 - **Why:** 2026-12-15: memoryless agent emails made an editor pull an accepted essay.
 
 ## Current Offers (Igor, 2026-12-11)
