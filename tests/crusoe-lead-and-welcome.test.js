@@ -23,7 +23,7 @@ function savingEnv(keys) {
   };
 }
 
-test('day-0 signup welcome email renders two CTA buttons, postal address, and opt-out, and blocks test/owner addresses', async () => {
+test('day-0 signup welcome email renders a primary install button, team pilot link, postal address, and opt-out, and blocks test/owner addresses', async () => {
   const restore = savingEnv([
     'RESEND_API_KEY',
     'RESEND_FROM_EMAIL',
@@ -95,7 +95,8 @@ test('day-0 signup welcome email renders two CTA buttons, postal address, and op
     assert.match(rendered.html, /2261 Market Street #4242, San Francisco, CA 94114/);
     assert.match(rendered.html, /Unsubscribe/);
     assert.doesNotMatch(rendered.html, /checkout\.stripe\.com/i);
-    assert.match(rendered.text, /npx thumbgate init/);
+    assert.ok(rendered.text.includes('Install ThumbGate free · https://thumbgate.ai/#install'));
+    assert.doesNotMatch(rendered.text + rendered.html, /npx thumbgate init/);
     assert.match(rendered.text, /https:\/\/thumbgate\.ai\/pilot/);
     assert.match(rendered.text, /Unsubscribe: igor@igorganapolsky\.com/);
     assert.match(rendered.text, /2261 Market Street #4242, San Francisco, CA 94114/);
