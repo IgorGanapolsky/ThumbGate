@@ -272,10 +272,10 @@ function printfConvert(sp, v) {
   if (conv === 'c') return v.charAt(0);
   const n = parseInt(v, /^0x/i.test(v) ? 16 : 10);
   const num = Number.isFinite(n) ? n : 0;
-  if (conv === 'x') return num.toString(16);
-  if (conv === 'X') return num.toString(16).toUpperCase();
-  if (conv === 'o') return num.toString(8);
-  return String(num);
+  let digits = conv === 'x' ? Math.abs(num).toString(16) : conv === 'X' ? Math.abs(num).toString(16).toUpperCase() : conv === 'o' ? Math.abs(num).toString(8) : String(Math.abs(num));
+  // Integer precision is a minimum digit count, and zero with precision 0 prints no digits ('%.0d' of 0 is empty).
+  if (prec !== null) digits = num === 0 && prec === 0 ? '' : digits.padStart(prec, '0');
+  return (num < 0 ? '-' : '') + digits;
 }
 
 function renderPrintf(words) {
@@ -614,6 +614,8 @@ function normPath(p, ctx) {
     const resolved = path.posix.normalize(isHome ? '/__home__/' + s.slice(2) : s);
     s = isHome ? (resolved.startsWith('/__home__') ? '~' + resolved.slice('/__home__'.length) : resolved) : resolved;
     if (s === '') s = '/';
+    // /etc/../root/.ssh resolves to the home directory: fold it to ~ again so home rules still apply.
+    if (home && (s === home || s.startsWith(home + '/'))) s = '~' + s.slice(home.length);
   }
   if (s.length > 1) s = s.replace(/\/\*?$/, '');
   if (s === '/*') s = '/';
@@ -829,7 +831,7 @@ function checkInlineCode(code, ctx) {
   const shellCalls = /\b(?:os\.system|subprocess\.(?:run|call|check_call|check_output|Popen)|execSync|exec|spawnSync|system|popen)\s*\(\s*(['"\x60])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
   let m;
   let guard = 0;
-  while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2].replace(/\\([\s\S])/g, '$1'), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2].replace(/\\\r?\n/g, '').replace(/\\([\s\S])/g, '$1'), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
   scanSecrets(c, ctx, 'inline code');
 }
 

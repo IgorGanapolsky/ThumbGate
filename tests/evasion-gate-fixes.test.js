@@ -167,3 +167,17 @@ test('review: printf precision and numeric conversions are rendered, not copied'
   assert.strictEqual(decide("printf '%.8s' 'rm -rf ~' | sh"), 'deny');
   assert.strictEqual(decide("printf '%10s' 'rm -rf ~' | sh"), 'deny');
 });
+
+test('review: integer precision 0 of zero prints nothing', () => {
+  assert.strictEqual(decide("printf 'rm -rf /etc%.0d' '' | sh"), 'deny');
+  assert.strictEqual(decide("printf '%.3d' 7"), 'allow');
+});
+
+test('review: a backslash-newline inside an inline string literal is a continuation', () => {
+  assert.strictEqual(decide('python3 -c \'import os; os.system("rm -rf /et\\\nc")\''), 'deny');
+});
+
+test('review: a path that resolves into home after .. still gets home protection', () => {
+  const home = os.homedir();
+  assert.strictEqual(decide('rm -rf /etc/..' + home + '/.ssh'), 'deny');
+});
