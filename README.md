@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Deterministic gates for AI coding agents, taught by your thumbs-down.</b><br>
-  ThumbGate checks an AI coding agent's actions before they run. It is plain code in the PreToolUse hook on your machine, so the decision does not depend on the model's judgment. A 👎 with a reason becomes a saved rule that is flagged before the next matching action, in any session. On a Team plan those rules become shared policy with an audit trail.
+  ThumbGate checks an AI coding agent's actions before they run. It is plain code in the PreToolUse hook on your machine, so the decision does not depend on the model's judgment. It is the local-first Pre-Action Checks engine: it runs in the PreToolUse hook to evaluate the proposed tool call before execution, so costly mistakes are caught before they happen. A 👎 with a reason becomes a saved rule that is flagged before the next matching action, in any session. On a Team plan those rules become shared policy with an audit trail.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -23,10 +23,6 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 </p>
 
 ## What is ThumbGate?
-
-- **Stop the repeat mistake.** A 👎 becomes a rule, in any session.
-- **Code, not a guess.** Same call, same answer.
-- **Yours.** Plain files, MIT.
 
 <p align="center">
   <img src="docs/media/thumbgate-how-it-works.svg" alt="Tool call, ThumbGate hook, allow, warn or deny; a thumbs-down adds a rule." width="100%" />
