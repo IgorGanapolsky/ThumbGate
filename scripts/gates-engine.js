@@ -3016,7 +3016,7 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
       if (!gate.authored && !CATASTROPHIC_DECLARATIVE_GATE_IDS.has(gateId) && !gateBlocks(gateId)) continue;
       if (gate.when && !checkWhenClause(gate.when, constraints)) continue;
       if (gate.unless && gateUnlessSatisfied(gate, execution)) continue;
-      return { decision: 'deny', gate: gateId, message: buildGateMessage(gate, matchDetails), severity: gate.severity };
+      return { decision: 'deny', gate: gateId, ...(gate.authored && { authored: true }), message: buildGateMessage(gate, matchDetails), severity: gate.severity };
     }
     return null;
   };
@@ -7620,7 +7620,9 @@ async function runAsyncCore(rawInput, runOptions = {}) {
 
   const sequenceGuard = evaluateSequenceState(toolName, toolInput);
   if (sequenceGuard && sequenceGuard.decision === 'deny') {
-    return formatOutput(applyEnforcementPosture(sequenceGuard));
+    const sequence = applyEnforcementPosture(sequenceGuard);
+    if (sequence.decision !== 'warn') return formatOutput(sequence);
+    advisories.push(sequence);
   }
 
   const result = await evaluateGatesAsync(toolName, toolInput, undefined, { ...hookAuditOptions(input), approvedGateIds: runOptions.approvedGateIds });
@@ -7686,7 +7688,9 @@ function runCore(rawInput, runOptions = {}) {
 
   const sequenceGuard = evaluateSequenceState(toolName, toolInput);
   if (sequenceGuard && sequenceGuard.decision === 'deny') {
-    return formatOutput(applyEnforcementPosture(sequenceGuard));
+    const sequence = applyEnforcementPosture(sequenceGuard);
+    if (sequence.decision !== 'warn') return formatOutput(sequence);
+    advisories.push(sequence);
   }
 
   const result = evaluateGates(toolName, toolInput, undefined, { ...hookAuditOptions(input), approvedGateIds: runOptions.approvedGateIds });

@@ -189,6 +189,7 @@ function timeoutVerdictInner(input, limit, env, error = null) {
     return denyOutput(`ThumbGate could not check this call in time (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`);
   }
   if (floor && floor.decision === 'deny') {
+    if (floor.authored) return gatesEngine.formatOutput(floor);
     return denyOutput(floor.message || `ThumbGate blocked this call (${floor.gate}).`);
   }
   // Strict mode is denied: there, approval gates refuse, and only the full check applies them.

@@ -15,16 +15,13 @@ const globalRulesPath = (env = process.env) => path.join(stateDir(env), 'rules.j
 const projectRulesPath = (dir) => path.join(dir, '.thumbgate', 'rules.json');
 const auditPath = (env = process.env) => path.join(stateDir(env), 'rules-audit.jsonl');
 const ledgerPath = (env = process.env) => path.join(stateDir(env), 'authored-rules-ledger.json');
-function inspect(p) {
-  try { return fs.lstatSync(p); } catch (err) { if (err.code !== 'ENOENT') throw err; }
-}
+const inspect = file => fs.lstatSync(file, { throwIfNoEntry: false });
 // Discovery must include inaccessible scopes so readScopeFile can report them.
 const mayExist = (p) => { try { return !!inspect(p); } catch { return true; } };
 function compilePattern(pattern) {
   const source = String(pattern);
   const inline = /^\(\?([ims]+)\)/.exec(source);
-  if (!inline) return new RegExp(source);
-  return new RegExp(source.slice(inline[0].length), [...new Set(inline[1])].join(''));
+  return inline ? new RegExp(source.slice(inline[0].length), [...new Set(inline[1])].join('')) : new RegExp(source);
 }
 const NESTED_REPEAT = 'pattern has a nested repeat (a repeated group that itself repeats or has alternatives, like (a+)+ or (a|aa)+), which can hang the hook; simplify it (a character class like [ab]+ is fine)';
 const BACKREF = 'pattern uses a backreference, which can hang the hook; remove it';
@@ -130,21 +127,21 @@ function writeJsonAtomic(file, data) {
 }
 const versionKey = (r) => JSON.stringify([r.pattern, r.action, r.reason]);
 const dominates = (r, v) => r.pattern === v.pattern && r.reason === v.reason && RANK[r.action] >= RANK[v.action];
+function checkSize(files) {
+  if (Object.values(files).flatMap(Object.values).flat().length > MAX_VERSIONS) throw new Error('the rules ledger holds more than ' + MAX_VERSIONS + ' rule versions');
+}
 function readLedger(env = process.env) {
-  let raw;
-  try { raw = fs.readFileSync(ledgerPath(env), 'utf8'); } catch (err) {
+  let d;
+  try { d = JSON.parse(fs.readFileSync(ledgerPath(env), 'utf8')); } catch (err) {
     if (err && err.code === 'ENOENT') return { files: Object.create(null) };
     throw new Error('cannot read the rules ledger ' + ledgerPath(env) + ' (' + ((err && err.code) || 'error') + ')');
   }
-  let d = null;
-  try { d = JSON.parse(raw); } catch { /* invalid below */ }
   const ok = d && d.version === LEDGER_VERSION && d.files && typeof d.files === 'object'
     && Object.values(d.files).every((e) => e && typeof e === 'object' && Object.values(e).every((list) => Array.isArray(list) && list.every((r) => !validateRule(r).length)));
   if (!ok) throw new Error('the rules ledger ' + ledgerPath(env) + ' is not valid');
   const files = Object.create(null);
-  let count = 0;
-  for (const [key, entry] of Object.entries(d.files)) { files[key] = Object.assign(Object.create(null), entry); for (const list of Object.values(entry)) count += list.length; }
-  if (count > MAX_VERSIONS) throw new Error('the rules ledger holds more than ' + MAX_VERSIONS + ' rule versions');
+  checkSize(d.files);
+  for (const [key, entry] of Object.entries(d.files)) files[key] = Object.assign(Object.create(null), entry);
   return { files };
 }
 function withVersion(list, r) {
@@ -164,6 +161,7 @@ function persistLedger(env, files) {
       const into = now[key] || (now[key] = Object.create(null));
       for (const [id, list] of Object.entries(entry)) into[id] = list.reduce(withVersion, into[id] || []);
     }
+    checkSize(now);
     writeJsonAtomic(file, { version: LEDGER_VERSION, files: now });
     readLedger(env);
   };
@@ -196,10 +194,7 @@ function scopesFor({ roots = [], env = process.env } = {}, ledgerFiles = Object.
   out.set('global', { scope: 'global', dir: h, file: globalRulesPath(env), keys: ['global'] });
   return [...out.values()];
 }
-function displayPath(file, env) {
-  const h = home(env);
-  return file.startsWith(h + path.sep) ? '~/' + path.relative(h, file) : file;
-}
+const displayPath = (file, env) => file.startsWith(home(env) + path.sep) ? '~/' + path.relative(home(env), file) : file;
 function toGate(rule, s, env, reason) {
   return {
     id: rule.id, layer: 'Execution', pattern: rule.pattern, toolNames: ['Bash'], action: ENGINE_ACTION[rule.action],
@@ -218,15 +213,14 @@ function retainedVersions(keys, files) {
 /** Only hook calls record versions. Dashboard and receipt readers leave state unchanged. */
 function gatesForEngine({ roots = [], env = process.env, record = false } = {}) {
   const invalid = [];
-  let ledger = { files: Object.create(null) }, ledgerOk = true;
+  let ledger = { files: Object.create(null) }, ledgerOk = true, anyFile = false;
   try { ledger = readLedger(env); } catch (err) { ledgerOk = false; invalid.push({ file: null, error: err.message + '. Fix or remove it in your own terminal; agents are refused' }); }
   const scopes = scopesFor({ roots, env }, ledger.files);
   const updates = Object.create(null);
   const versions = [];
-  let anyFile = false;
   for (const s of scopes) {
     const state = readScopeFile(s.file);
-    anyFile = anyFile || state.exists;
+    anyFile ||= state.exists;
     if (!state.ok) invalid.push({ file: s.file, error: state.error });
     const kept = retainedVersions(s.keys, ledger.files);
     for (const r of state.rules) {
@@ -298,7 +292,7 @@ function authoredMatches(gate, toolName, toolInput = {}) {
 }
 function invalidGateMatches(gate, toolName, toolInput = {}) {
   const tool = String(toolName || '');
-  if (/^(?:Read|Glob|Grep|LS|NotebookRead)$/.test(tool)) return false;
+  if (require('./read-only-fast-path').READ_ONLY_TOOLS.has(tool)) return false;
   const target = toolInput.file_path || toolInput.path || toolInput.notebook_path;
   return !(/^(?:Edit|Write|MultiEdit)$/.test(tool) && target && (gate.invalidFiles || []).includes(path.resolve(String(target))));
 }
@@ -336,14 +330,12 @@ function protectMatches(gate, toolName, toolInput = {}) {
   if (tool !== 'Bash') {
     if (!EDITOR.test(tool)) return false;
     const fields = ['file_path', 'path', 'filePath', 'filename', 'target_file', 'notebook_path', 'file'];
-    if (fields.some((key) => PROTECTED_RECORD.test(toolInput[key]))) return true;
+    const targetsRecord = (name) => typeof name === 'string' && (PROTECTED_RECORD.test(name) ||
+      [process.cwd(), gate.cwd, toolInput.cwd].filter(Boolean).some(dir => PROTECTED_RECORD.test(realOr(path.resolve(dir, name.trim())))));
+    if (fields.some((key) => targetsRecord(toolInput[key]))) return true;
     const bodies = typeof toolInput === 'string' ? [toolInput] : Object.values(toolInput);
     const header = /^(?:\*\*\* (?:(?:Add|Delete|Update) File|Move to):|(?:\+\+\+|---)[ \t])(.+)$/gm;
-    for (const body of bodies) {
-      if (typeof body !== 'string') continue;
-      for (const [, target] of body.matchAll(header)) if (PROTECTED_RECORD.test(target)) return true;
-    }
-    return false;
+    return bodies.some(body => typeof body === 'string' && [...body.matchAll(header)].some(([, target]) => targetsRecord(target)));
   }
   const command = String(toolInput.command || '');
   try {
