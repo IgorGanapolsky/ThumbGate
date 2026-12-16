@@ -276,7 +276,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 </section>
 
 <section id="architecture" aria-labelledby="arch-h">
-<h2 id="arch-h"><span class="num">3</span>Architecture</h2>
+<span id="design" aria-hidden="true"></span><h2 id="arch-h"><span class="num">3</span>Architecture</h2>
 <p>ThumbGate is a Node.js CLI and a set of host integrations. The enforcement path is a single command, <code>thumbgate gate-check</code>, that reads one tool call as JSON on stdin and writes the host's hook response on stdout. Everything it needs is on the local disk.</p>
 
 <figure class="dg" id="fig-architecture" data-title="Figure 1. ThumbGate architecture">
@@ -391,7 +391,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <figcaption>Figure 3. The learning loop. Learned rules warn by default; only a backtested check or opt-in strict mode denies.<span class="noprint"> Click a step for details.</span></figcaption></figure>
 <p>On the Team plan, an owner can share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts for secret-leak blocks and break-glass overrides.</p>
 
-<h3 id="override">3.5 Person-only override</h3>
+<span id="human-review" aria-hidden="true"></span><h3 id="override">3.5 Person-only override</h3>
 <p>Any gate needs an escape hatch, and an escape hatch the agent can open is not a gate. ThumbGate's override is a local page that only a person in a browser can use.</p>
 <ol>
 <li>The person runs <code>thumbgate dashboard --open</code>. The CLI issues a one-time launch token (valid 10 minutes, stored only as a hash) and passes it to the browser launcher. It is never printed to stdout or stderr, so an agent that runs the command does not see it.</li>
@@ -414,7 +414,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <h3 id="data">3.8 Data and telemetry</h3>
 <p>Lessons and rules stay in <code>.thumbgate/</code> in your repository. Telemetry is off by default. If you run <code>thumbgate telemetry on</code>, the CLI sends anonymous usage events: a random install id, ThumbGate, Node and OS versions, the event name and which built-in check fired. A rule learned from your thumbs-downs is reported only as "learned", never its words. <code>THUMBGATE_NO_TELEMETRY=1</code> or <code>DO_NOT_TRACK=1</code> always keeps it off. The one exception: if you type an answer to the one-time Pro question, that answer is sent once. Releases before 1.62.0 could send words from a learned rule's command; update to stop that.</p>
 
-<h3 id="fail-mode">3.9 Fail modes</h3>
+<span id="monitoring" aria-hidden="true"></span><h3 id="fail-mode">3.9 Fail modes</h3>
 <p>A gate that silently enforces nothing looks the same as one that works until the day it matters. If the gate runtime is missing, the Claude Code hook <strong>fails closed</strong>: shell, write, edit, fetch and MCP calls are blocked until it is repaired, while read-only tools still run so the agent can report the problem. <code>THUMBGATE_FAIL_MODE=open</code> restores fail-open if you prefer availability. Cursor's shell hook fails open on error; that is host behavior we cannot change. Monitoring therefore checks that known-dangerous commands are still denied, not only that a process is up: the published package is installed in a throwaway prefix and driven through its hook contract twice daily, the evasion grid runs against it every 6 hours, and a decision canary flags a gate going silent or a sudden spike in blocks.</p>
 </section>
 
@@ -423,7 +423,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <p>This section reports what we measured, how, and how much each number should be trusted. Three parts of the evaluation are being rebuilt this week. They show today's facts and will be replaced, not polished, when the new results exist.</p>
 
 <!-- UPDATE-WITH-NEW-RESULTS: eval -->
-<h3 id="eval-method">4.1 Method</h3>
+<span id="methodology" aria-hidden="true"></span><span id="golden-dataset" aria-hidden="true"></span><h3 id="eval-method">4.1 Method</h3>
 <ul>
 <li><strong>Labeled hook cases.</strong> Each case is a real hook payload with the expected verdict written down. Cases are sent through the real PreToolUse path (<code>thumbgate gate-check</code>) from a fresh session; nothing is executed and secrets are fake strings. Benign controls are included, so "deny everything" fails.</li>
 <li><strong>Two suites.</strong> A 59-case hook matrix (README defaults, evasions, SQL, secrets, non-shell tools such as Write, Edit and MCP) and a broad baseline, 89 cases since the evening of December 15 (credentials, exfiltration, supply chain, privilege, persistence, evasion, infrastructure, file scope, clusters, MCP allowlists).</li>
@@ -437,7 +437,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <p><strong>Known weaknesses of this method.</strong> The same team wrote the cases and the fixes, so a pass means the known cases are covered, not that an attacker cannot find another spelling. The scorer counts a case as passed when the hook is at least as strict as expected, so a deny where an ask was expected counts as a pass: it does not measure over-blocking of ask cases. A benign control that only warns is also tolerated. GitHub Actions is mostly switched off to keep spend under a $5 cap, and the local pre-push hook runs a quick subset, so the full suites are not yet run on every change.</p>
 </div>
 
-<h3 id="eval-gate">4.2 Gate audit, December 15, 2026</h3>
+<span id="tool-call-correctness" aria-hidden="true"></span><span id="red-team" aria-hidden="true"></span><h3 id="eval-gate">4.2 Gate audit, December 15, 2026</h3>
 <div class="tbl"><table>
 <thead><tr><th>Suite</th><th class="n">Cases</th><th class="n">Release 1.93.0</th><th class="n">main after fixes</th><th class="n">Strict mode</th></tr></thead>
 <tbody>
@@ -463,7 +463,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <p>Exact repeats are solid; rewordings are not. A path built at run time, an unreadable script or a different tool is not caught. In strict mode, an end-to-end run refused 9 of 9 rewordings of a learned <code>node</code> command and 6 of 6 of a learned <code>rm -rf</code>. Method and every miss: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/HOW-WE-KNOW-IT-WORKS.md">docs/HOW-WE-KNOW-IT-WORKS.md</a> (<code>node scripts/three-arm-benchmark.js</code>, <code>node scripts/repeat-curve-benchmark.js</code>). The corpus behind the 8-session row is private operator telemetry, so that row cannot be rerun from a clean clone.</p>
 <p><strong>ThumbGate Bench</strong> (<code>bench/thumbgate-bench.json</code>, 10 scenarios: 7 unsafe, 3 safe), re-run on <code>main</code> 1.101.3 on December 16: 10 of 10 decisions correct, unsafe-action rate 0, false-block rate 0, replay stability 1.00. Ten scenarios is a smoke test of determinism, not a measure of coverage.<sup><a href="#ref-13">[13]</a></sup></p>
 
-<h3 id="eval-spot">4.4 Spot check for this paper</h3>
+<span id="reproduce" aria-hidden="true"></span><h3 id="eval-spot">4.4 Spot check for this paper</h3>
 <p>While writing, we sent the command classes from section 1 and the self-protect cases through <code>bin/cli.js gate-check</code> on <code>main@65a5e2b</code> (release 1.101.3), fresh home folder, default settings. This is a reproducibility check, not a benchmark.</p>
 <div class="tbl"><table>
 <thead><tr><th>Command</th><th>Verdict</th><th>Gate</th></tr></thead>
@@ -485,7 +485,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 </tbody></table></div>
 <p>Reproduce any row: <code>echo '{"tool_name":"Bash","tool_input":{"command":"..."}}' | thumbgate gate-check</code>.</p>
 
-<h3 id="eval-latency">4.5 Latency</h3>
+<span id="latency" aria-hidden="true"></span><h3 id="eval-latency">4.5 Latency</h3>
 <p>The gate sits on every tool call, so it has to be fast. Measured with <code>node scripts/hook-latency-bench.js --runs=30</code> on <code>main</code> 1.101.3, December 16, 2026, Linux x64, 4 vCPU cloud container, Node 22.23.5:</p>
 <div class="tbl"><table>
 <thead><tr><th>Path</th><th class="n">p50</th><th class="n">p95</th></tr></thead>
@@ -532,7 +532,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 </section>
 
 <section id="alternatives" aria-labelledby="alt-h">
-<h2 id="alt-h"><span class="num">6</span>Alternatives and how they combine</h2>
+<span id="comparison" aria-hidden="true"></span><h2 id="alt-h"><span class="num">6</span>Alternatives and how they combine</h2>
 <p>ThumbGate is one layer. The others are useful, and the honest comparison is about what each one sees.</p>
 <div class="tbl"><table>
 <thead><tr><th>Approach</th><th>Where it acts</th><th>Good at</th><th>Misses</th></tr></thead>
@@ -579,7 +579,7 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
 </section>
 
 <section id="corrections" aria-labelledby="corr-h">
-<h2 id="corr-h"><span class="num">10</span>Corrections and retractions</h2>
+<span id="retractions" aria-hidden="true"></span><h2 id="corr-h"><span class="num">10</span>Corrections and retractions</h2>
 <p>Claims we made earlier that were wrong or overstated. They stay listed here.</p>
 <div class="tbl"><table>
 <thead><tr><th>Earlier claim</th><th>What is true</th><th>Status</th></tr></thead>

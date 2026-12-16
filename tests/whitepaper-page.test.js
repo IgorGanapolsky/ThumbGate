@@ -29,6 +29,14 @@ describe('whitepaper page', () => {
     for (const ref of refs) assert.ok(ids.has(ref), 'dangling #' + ref);
   });
 
+  it('keeps the anchors edition 2.0 published, so old links still land on the right section', () => {
+    // public/evaluations.html links /whitepaper#retractions (review of #6471).
+    for (const id of ['retractions', 'comparison', 'design', 'methodology', 'golden-dataset', 'tool-call-correctness', 'red-team',
+      'latency', 'learning', 'human-review', 'monitoring', 'reproduce', 'threat-model', 'problem', 'abstract', 'references']) {
+      assert.match(html, new RegExp(' id="' + id + '"'), 'missing anchor #' + id);
+    }
+  });
+
   it('carries a last-updated date, the audited commit and the release', () => {
     assert.match(html, /Last updated: <time datetime="\d{4}-\d{2}-\d{2}">/);
     assert.match(html, /commit\/[0-9a-f]{40}/);
