@@ -38,12 +38,11 @@ const ALLOWED = {
   'smithery.yaml': 'Smithery registry', 'mcpize.yaml': 'MCPize registry', 'server.json': 'MCP Registry',
   'gate-program.md': 'session-start hard-block list, read from the project root (scripts/meta-agent-loop.js)',
   // Source and product folders.
-  adapters: 'host adapters', assets: 'served by src/api/server.js', bin: 'CLI',
-  commands: 'plugin commands', config: 'config', conformance: 'attestation vectors', deploy: 'deploy kits',
-  docs: 'docs', evals: 'evals', hooks: 'plugin hooks',
-  infra: 'Railway service root', marketing: 'outbound copy',
-  openapi: 'API spec', plugins: 'IDE and agent plugins',
-  public: 'site', scripts: 'scripts', skills: 'skills', specs: 'specs (ship policy)', src: 'source',
+  adapters: 'host adapters', bin: 'CLI', commands: 'Claude plugin commands (default plugin path)',
+  config: 'config', deploy: 'deploy kits; netlify.toml base', docs: 'docs', evals: 'evals',
+  hooks: 'Claude plugin hooks (default plugin path)', infra: 'Railway service root (dashboard setting)',
+  marketing: 'public distribution files linked from thumbgate.ai; docs/marketing is gitignored',
+  plugins: 'IDE and agent plugins', public: 'site', scripts: 'scripts', skills: 'skills', src: 'source',
   tests: 'tests', vendor: 'vendored EGM', workers: 'Cloudflare workers',
 };
 
@@ -51,5 +50,19 @@ test('the repository root holds only allowed entries', () => {
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' })
     .split('\0').filter(Boolean).map((p) => p.split('/')[0]);
   const unexpected = [...new Set(tracked)].filter((name) => !Object.hasOwn(ALLOWED, name)).sort();
-  assert.deepEqual(unexpected, [], `New root entries: ${unexpected.join(', ')}. Move them under docs/, marketing/, adapters/, scripts/ or tests/, or add them to ALLOWED in tests/root-entries.test.js with the reason they must sit at the root.`);
+  assert.deepEqual(unexpected, [], `New root entries: ${unexpected.join(', ')}. Move them under docs/, adapters/, evals/, scripts/ or tests/, or add them to ALLOWED in tests/root-entries.test.js and to docs/REPOSITORY_LAYOUT.md with the reason they must sit at the root.`);
+});
+
+test('docs/REPOSITORY_LAYOUT.md explains every allowed root entry and no other', () => {
+  const layout = require('node:fs').readFileSync(path.join(ROOT, 'docs', 'REPOSITORY_LAYOUT.md'), 'utf8');
+  // Entries are the backticked names in the first column of each table row.
+  const listed = new Set();
+  for (const line of layout.split('\n')) {
+    const cell = line.startsWith('| `') ? line.split('|')[1] : '';
+    for (const m of cell.matchAll(/`([^`]+)`/g)) listed.add(m[1]);
+  }
+  const missing = Object.keys(ALLOWED).filter((name) => !listed.has(name)).sort();
+  const extra = [...listed].filter((name) => !Object.hasOwn(ALLOWED, name)).sort();
+  assert.deepEqual(missing, [], `Add these root entries to docs/REPOSITORY_LAYOUT.md: ${missing.join(', ')}`);
+  assert.deepEqual(extra, [], `docs/REPOSITORY_LAYOUT.md lists entries that are not allowed at the root: ${extra.join(', ')}`);
 });

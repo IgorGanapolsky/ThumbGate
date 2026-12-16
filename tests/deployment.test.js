@@ -351,7 +351,10 @@ test('runtime Docker image installs git for operational integrity checks', () =>
 test('runtime Docker image copies the canonical OpenAPI spec used by hosted GPT Actions import', () => {
   const dockerfile = fs.readFileSync(path.join(PROJECT_ROOT, 'Dockerfile'), 'utf8');
 
-  assert.match(dockerfile, /COPY openapi\/ \.\/openapi\//);
+  // The spec lives at config/openapi/openapi.yaml (moved off the repository root on 2026-12-16),
+  // so the image gets it through the config/ copy.
+  assert.match(dockerfile, /COPY config\/ \.\/config\//);
+  assert.ok(fs.existsSync(path.join(PROJECT_ROOT, 'config', 'openapi', 'openapi.yaml')));
 });
 
 test('Deploy to Railway workflow is the single authoritative Railway deploy lane', () => {

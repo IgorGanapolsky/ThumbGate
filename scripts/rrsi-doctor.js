@@ -1368,10 +1368,10 @@ const SDD_2026_STAGES = Object.freeze([
   {
     stage: 1,
     title: '1. Constitution & EARS',
-    subtitle: 'specs/NNN/spec.md',
+    subtitle: 'docs/specs/NNN/spec.md',
     badge: 'Verified Spec Ingress',
     role: 'Coordinator / Architect',
-    artifact: 'specs/NNN-feature/spec.md',
+    artifact: 'docs/specs/NNN-feature/spec.md',
     keyMechanism: 'EARS syntax acceptance criteria + Explicit Out-of-Scope boundaries + Bitwise Jaccard Retrieval',
     failureRoutingGuardrail: 'On ambiguity: auto-routes to human architect; suppresses speculative implementation turns.',
     nextEdge: 'warm',

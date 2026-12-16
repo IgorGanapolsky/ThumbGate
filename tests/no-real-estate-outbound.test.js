@@ -307,7 +307,7 @@ test('tracked ThumbGate code, docs, skills, sales, and public assets contain zer
     'docs/designs/2026-12-15-root-cleanup-round-2.md',
     'docs/designs/reviews/2026-12-15-root-cleanup-round-2/adversarial.md',
   ]);
-  const rootsToScan = ['src', 'scripts', 'public', 'docs', 'sales', 'skills', '.agents/skills', 'assets'];
+  const rootsToScan = ['src', 'scripts', 'public', 'docs', 'sales', 'skills', '.agents/skills'];
   const tracked = execFileSync('git', ['ls-files', '--', ...rootsToScan], {
     cwd: REPO_ROOT,
     encoding: 'utf8',

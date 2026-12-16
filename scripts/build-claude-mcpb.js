@@ -19,7 +19,6 @@ const RUNTIME_COPY_PATHS = [
   'config',
   'plugins',
   'skills',
-  'openapi',
   'public',
   '.well-known',
   '.claude-plugin',
