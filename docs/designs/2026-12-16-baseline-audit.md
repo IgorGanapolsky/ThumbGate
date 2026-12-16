@@ -37,3 +37,17 @@ The PR edits `scripts/gate-check-core.js`, `scripts/audit-trail.js`, `scripts/in
 - `docs/designs/reviews/2026-12-16-baseline-audit/comprehension.md`
 - `docs/designs/reviews/2026-12-16-baseline-audit/adversarial.md`
 - `docs/designs/reviews/2026-12-16-baseline-audit/readiness.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: 9160ed756b0a6858a227729672c6a12d0bfb81a88c52f8e7a73c098647c1e961
+author_run: codex-pr-ownership-20261216T060949
+stamped_at: 2026-12-16T06:18:35Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-16-baseline-audit/comprehension.md
+report_sha256 comprehension: e0f85d942b53a87d7870f6bbed477594f4b7199247e5353a9e2db6e6aa2f583a
+review adversarial: docs/designs/reviews/2026-12-16-baseline-audit/adversarial.md
+report_sha256 adversarial: 55263f9e0ecd476bae729a0b7756b25e49c74286e1548a7a403319ec3c6c6340
+review readiness: docs/designs/reviews/2026-12-16-baseline-audit/readiness.md
+report_sha256 readiness: 6af0cae94d9ac9541b43b9a8e76f90f4712711c2ea5176281c108ffd31bf8097
+-->
