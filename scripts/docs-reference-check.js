@@ -57,7 +57,18 @@ function loadTruth() {
   // THUMBGATE_DOCS_CHECK_CLI points at another copy (for example an unpacked release) when needed.
   const cliFile = process.env.THUMBGATE_DOCS_CHECK_CLI || path.join(ROOT, 'bin', 'cli.js');
   const cliSource = fs.readFileSync(cliFile, 'utf8');
-  for (const m of cliSource.matchAll(/case '([a-z][a-z0-9:-]*)'/g)) commands.add(m[1]);
+  // Only the top-level `switch (COMMAND)` counts: nested switches (for example the `explore` sub-views
+  // `firings` and `gates`) are not commands you can run as `thumbgate <name>`.
+  const open = cliSource.match(/^([ \t]*)switch \(COMMAND\) \{$/m);
+  if (!open) throw new Error('docs-reference-check: cannot find `switch (COMMAND) {` in the CLI entrypoint');
+  const indent = `${open[1]}  `;
+  const rest = cliSource.slice(open.index + open[0].length);
+  const close = rest.search(new RegExp(`^${open[1]}\\}`, 'm'));
+  const body = close === -1 ? rest : rest.slice(0, close);
+  for (const line of body.split('\n')) {
+    const m = line.startsWith(indent) && line.match(/^\s*case '([a-z][a-z0-9:-]*)':/);
+    if (m && line.slice(indent.length).startsWith('case ')) commands.add(m[1]);
+  }
   return { version: pkg.version, npmScripts: new Set(Object.keys(pkg.scripts || {})), commands };
 }
 
