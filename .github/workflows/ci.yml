@@ -28,13 +28,16 @@ jobs:
     runs-on: ubuntu-latest
     # Headroom for the full suite, the coverage re-run and the proof lanes.
     timeout-minutes: 90
+    # PR runs execute the branch's own code, so they get no repository secrets:
+    # the tests force local Stripe mode, and only tag, dispatch and main runs
+    # see the real keys.
     env:
-      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-      STRIPE_PRICE_ID: ${{ secrets.STRIPE_PRICE_ID }}
-      STRIPE_PRODUCT_ID: ${{ secrets.STRIPE_PRODUCT_ID }}
-      STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
-      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
-      THUMBGATE_API_KEY: ${{ secrets.THUMBGATE_API_KEY }}
+      STRIPE_SECRET_KEY: ${{ github.event_name != 'pull_request' && secrets.STRIPE_SECRET_KEY || '' }}
+      STRIPE_PRICE_ID: ${{ github.event_name != 'pull_request' && secrets.STRIPE_PRICE_ID || '' }}
+      STRIPE_PRODUCT_ID: ${{ github.event_name != 'pull_request' && secrets.STRIPE_PRODUCT_ID || '' }}
+      STRIPE_PUBLISHABLE_KEY: ${{ github.event_name != 'pull_request' && secrets.STRIPE_PUBLISHABLE_KEY || '' }}
+      STRIPE_WEBHOOK_SECRET: ${{ github.event_name != 'pull_request' && secrets.STRIPE_WEBHOOK_SECRET || '' }}
+      THUMBGATE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.THUMBGATE_API_KEY || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -142,7 +145,7 @@ jobs:
         if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && secrets.GH_PAT || github.token }}
         run: npm run branch-protection:check
       - name: Check repository ruleset congruence
         # Non-blocking drift monitor for the active main governance ruleset
@@ -150,7 +153,7 @@ jobs:
         if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && secrets.GH_PAT || github.token }}
         run: npm run rulesets:check
 
       - name: Run tests

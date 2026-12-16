@@ -1085,7 +1085,7 @@ test('CI workflow runs on PRs and merges to main and cancels stale non-main runs
   assert.match(workflow, /^  test:\n(?:    #.*\n)*    name: CI full suite$/m);
   assert.match(workflow, /cancel-in-progress:\s*\$\{\{\s*github\.ref != 'refs\/heads\/main'\s*\}\}/);
   assert.match(workflow, /name: Check operational integrity[\s\S]*?GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}[\s\S]*?npm run ops:integrity:ci/);
-  assert.match(workflow, /name: Check branch protection congruence[\s\S]*?if:\s*github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.user\.login != 'dependabot\[bot\]'[\s\S]*?GH_TOKEN:\s*\$\{\{\s*secrets\.GH_PAT \|\| github\.token\s*\}\}[\s\S]*?npm run branch-protection:check/);
+  assert.match(workflow, /name: Check branch protection congruence[\s\S]*?if:\s*github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.user\.login != 'dependabot\[bot\]'[\s\S]*?GH_TOKEN:\s*\$\{\{\s*github\.event_name != 'pull_request' && secrets\.GH_PAT \|\| github\.token\s*\}\}[\s\S]*?npm run branch-protection:check/);
   assert.match(workflow, /name: Check repository ruleset congruence[\s\S]*?npm run rulesets:check/);
 });
 
@@ -1124,6 +1124,48 @@ test('CI workflow syncs GitHub About only from the newest main commit', () => {
   assert.match(workflow, /id:\s*main-head[\s\S]*?git ls-remote origin refs\/heads\/main[\s\S]*?latest=/);
   assert.match(workflow, /name: Sync GitHub About metadata on main\n\s*if:[^\n]*steps\.main-head\.outputs\.latest == 'true'/);
   assert.match(workflow, /name: Verify live GitHub About congruence on main\n\s*if:[^\n]*steps\.main-head\.outputs\.latest == 'true'/);
+});
+
+test('CI main-head step reports latest=true only when origin main is this commit', () => {
+  const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const step = workflow.match(/id:\s*main-head[\s\S]*?run: \|\n((?: {10}.*\n)+)/);
+  assert.ok(step, 'main-head step must have a run block');
+  const script = step[1].replace(/^ {10}/gm, '');
+  const os = require('node:os');
+  const { execFileSync } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-main-head-'));
+  try {
+    const head = 'a'.repeat(40);
+    const fakeGit = path.join(dir, 'git');
+    fs.writeFileSync(fakeGit, '#!/bin/sh\nprintf "%s\\trefs/heads/main\\n" "$FAKE_REMOTE_SHA"\n', { mode: 0o755 });
+    const run = (remoteSha) => {
+      const out = path.join(dir, `out-${remoteSha.slice(0, 1)}`);
+      fs.writeFileSync(out, '');
+      execFileSync('bash', ['-c', script], {
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_SHA: head, GITHUB_OUTPUT: out, FAKE_REMOTE_SHA: remoteSha },
+      });
+      return fs.readFileSync(out, 'utf8').trim();
+    };
+    assert.equal(run(head), 'latest=true');
+    assert.equal(run('b'.repeat(40)), 'latest=false');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CI pull_request runs get no repository secrets', () => {
+  const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  // PR runs execute the branch's own code; a secret reference must be gated off
+  // for pull_request or sit in a step that runs only on a push to main.
+  const lines = workflow.split('\n');
+  const refs = lines.map((line, i) => ({ line, i })).filter(({ line }) => /secrets\./.test(line));
+  assert.ok(refs.length > 0);
+  for (const { line, i } of refs) {
+    if (/github\.event_name != 'pull_request' && secrets\.[A-Z_]+ \|\| /.test(line)) continue;
+    const stepStart = lines.slice(0, i).map((l, j) => j).filter((j) => /^\s*- name:/.test(lines[j])).pop();
+    const stepIf = lines.slice(stepStart, i).find((l) => /^\s*if:/.test(l)) || '';
+    assert.match(stepIf, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/, `ungated secret on line ${i + 1}: ${line.trim()}`);
+  }
 });
 
 test('CodeQL workflow supports merge queue and cancels stale non-main runs', () => {
