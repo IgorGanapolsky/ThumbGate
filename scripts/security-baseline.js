@@ -727,7 +727,8 @@ function packageRunnerStart(argv) {
     if (flag === '--') break;
     if ((cmd === 'npm' && flag === '-w') || /^(?:-C|--dir|--prefix|--workspace|--registry|--cache|--userconfig|--loglevel|--reporter|--filter)$/.test(flag)) i += 1;
   }
-  return argv[i] === (cmd === 'npm' ? 'exec' : 'dlx') ? i + 1 : -1;
+  const runsPackage = cmd === 'npm' ? ['exec', 'x'].includes(argv[i]) : argv[i] === 'dlx';
+  return runsPackage ? i + 1 : -1;
 }
 
 // Repeated package options supply dependencies. The first positional names the executable.
@@ -1578,7 +1579,7 @@ function checkCloud(ctx, cmd, argv, pos) {
 
 function checkGuardTamper(ctx, cmd, argv, pos) {
   const j = argv.join(' ');
-  const tg = cmd === 'thumbgate' || ((cmd === 'npx' || cmd === 'pnpx' || cmd === 'bunx' || (cmd === 'npm' && argv[1] === 'exec') || (cmd === 'pnpm' && argv[1] === 'dlx') || cmd === 'node') && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
+  const tg = cmd === 'thumbgate' || ((cmd === 'node' || packageRunnerStart(argv) >= 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
   if (tg) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';

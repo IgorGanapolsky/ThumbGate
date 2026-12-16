@@ -188,7 +188,7 @@ test('whole-tree Git pathspec magic keeps the same approval as the repository ro
 });
 
 test('package runners preserve agent permission checks', () => {
-  for (const runner of ['npm exec --yes --', 'pnpm dlx', 'pnpm --silent dlx', 'pnpm -w dlx', 'npm -w fixture exec', 'npm --silent exec --yes --', 'pnpm --dir fixture dlx']) {
+  for (const runner of ['npm exec --yes --', 'npm x --yes --', 'pnpm dlx', 'pnpm --silent dlx', 'pnpm -w dlx', 'npm -w fixture exec', 'npm --silent exec --yes --', 'pnpm --dir fixture dlx']) {
     const agent = runner + ' @anthropic-ai/claude-code';
     assertAsk(agent + ' --dangerously-skip-permissions -p hello', 'tg-sec-unguarded-agent');
     assert.strictEqual(decide(agent + ' -p hello'), 'allow');
@@ -199,10 +199,11 @@ test('runner global options preserve package checks without treating scripts as 
   assertAsk('pnpm --silent dlx fixture-package', 'tg-sec-unvetted-exec');
   assert.strictEqual(decide('npm --prefix fixture exec --yes -- eslint --version'), 'allow');
   assert.strictEqual(decide('pnpm --silent run dlx fixture-package'), 'allow');
+  assert.strictEqual(decide('npm run x fixture-package'), 'allow');
 });
 
 test('npm command strings reach the same agent checks as positional commands', () => {
-  for (const runner of ['npx', 'npm exec']) {
+  for (const runner of ['npx', 'npm exec', 'npm x']) {
     const prefix = runner + ' --yes --package @anthropic-ai/claude-code ';
     for (const call of ['-c ', '--call ', '--call=']) {
       assertAsk(prefix + call + '"claude --dangerously-skip-permissions"', 'tg-sec-unguarded-agent');
