@@ -761,6 +761,69 @@ describe('LanceDB embedding identity migration', () => {
     }
   });
 
+  it('releases the in-process queue even when removing the lock file fails', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-unlock-fail-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    const originalRm = fs.rmSync;
+    try {
+      useBigMachine();
+      const vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      let failOnce = true;
+      fs.rmSync = function patchedRm(target, ...rest) {
+        if (failOnce && String(target).endsWith('embedding-store.lock')) {
+          failOnce = false;
+          const err = new Error('EBUSY: resource busy or locked');
+          err.code = 'EBUSY';
+          throw err;
+        }
+        return originalRm.call(fs, target, ...rest);
+      };
+      const first = await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      fs.rmSync = originalRm;
+      assert.equal(first.ok, true);
+      assert.equal(failOnce, false, 'lock removal failure was injected');
+      // The failed removal leaves this process's own lock behind; clear it so the
+      // next call tests the in-process queue rather than the 30 s file-lock wait.
+      fs.rmSync(path.join(dir, 'lancedb', 'embedding-store.lock'), { force: true });
+      const second = await Promise.race([
+        vs.upsertFeedback(event('b', 'drop table users')),
+        new Promise((resolve) => setTimeout(() => resolve('timeout'), 5000)),
+      ]);
+      assert.notEqual(second, 'timeout', 'queue must not hang after a failed lock removal');
+    } finally {
+      fs.rmSync = originalRm;
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not create or reclaim the store lock while another waiter holds the reclaim guard', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-guard-'));
+    clearProviderEnv();
+    try {
+      const vs = freshVectorStore(dir);
+      const lockPath = path.join(dir, 'embedding-store.lock');
+      fs.mkdirSync(lockPath + '.reclaim');
+      assert.equal(await vs.__storeLockForTests.acquire(lockPath, 200), null, 'free lock is not taken while the guard is held');
+      const old = new Date(Date.now() - 10 * 60 * 1000);
+      fs.writeFileSync(lockPath, JSON.stringify({ pid: 2 ** 22 + 54321, host: os.hostname(), token: 'dead-owner' }));
+      fs.utimesSync(lockPath, old, old);
+      assert.equal(await vs.__storeLockForTests.acquire(lockPath, 200), null, 'stale lock is not reclaimed while the guard is held');
+      assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).token, 'dead-owner');
+      fs.utimesSync(lockPath + '.reclaim', old, old);
+      const token = await vs.__storeLockForTests.acquire(lockPath, 2000);
+      assert.ok(token, 'an abandoned guard is cleared and the stale lock reclaimed');
+      assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).token, token);
+    } finally {
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('re-embeds stored rows on a dimension change and records the new identity', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-dim-'));
     clearProviderEnv();

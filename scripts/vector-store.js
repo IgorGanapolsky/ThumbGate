@@ -773,28 +773,57 @@ async function acquireStoreFileLock(lockPath, waitMs = STORE_LOCK_WAIT_MS) {
   const token = crypto.randomUUID();
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
   for (;;) {
-    try {
-      fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), token }), { flag: 'wx', mode: 0o600 });
-      return token;
-    } catch (err) {
-      if (!err || err.code !== 'EEXIST') throw err;
+    if (!fs.existsSync(lockPath + '.reclaim')) {
+      try {
+        fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), token }), { flag: 'wx', mode: 0o600 });
+        return token;
+      } catch (err) {
+        if (!err || err.code !== 'EEXIST') throw err;
+      }
     }
+    // Only one waiter at a time may judge and remove a stale lock. The guard is a
+    // directory created atomically; while it is held, nobody else reclaims or
+    // creates the lock, so a live replacement can never be moved aside.
+    const guard = lockPath + '.reclaim';
+    let guarding = false;
     try {
-      const owner = readStoreLockOwner(lockPath);
-      const age = Date.now() - fs.statSync(lockPath).mtimeMs;
-      if (age > STORE_LOCK_STALE_MS && !storeLockOwnerAlive(owner)) {
-        // Move the stale lock aside, then make sure it was the one we judged stale.
-        const aside = lockPath + '.' + token + '.stale';
-        fs.renameSync(lockPath, aside);
-        const moved = readStoreLockOwner(aside);
-        if (moved && owner && moved.token !== owner.token) {
-          try { fs.linkSync(aside, lockPath); } catch { /* the lock was retaken meanwhile */ }
+      try {
+        fs.mkdirSync(guard);
+        guarding = true;
+      } catch (err) {
+        if (!err || err.code !== 'EEXIST') throw err;
+        try {
+          const guardAge = Date.now() - fs.statSync(guard).mtimeMs;
+          if (guardAge > STORE_LOCK_STALE_MS) fs.rmSync(guard, { recursive: true, force: true });
+        } catch {
+          /* guard changed */
         }
-        fs.rmSync(aside, { force: true });
-        continue;
+      }
+      if (guarding) {
+        let exists = true;
+        let owner = null;
+        let age = 0;
+        try {
+          owner = readStoreLockOwner(lockPath);
+          age = Date.now() - fs.statSync(lockPath).mtimeMs;
+        } catch {
+          exists = false;
+        }
+        if (!exists) {
+          // Nobody holds the lock: create it ourselves while the guard is held.
+          fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), token }), { flag: 'wx', mode: 0o600 });
+          return token;
+        }
+        if (age > STORE_LOCK_STALE_MS && !storeLockOwnerAlive(owner)) {
+          fs.rmSync(lockPath, { force: true });
+          fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), token }), { flag: 'wx', mode: 0o600 });
+          return token;
+        }
       }
     } catch {
       /* lock changed under us; retry */
+    } finally {
+      if (guarding) fs.rmSync(guard, { recursive: true, force: true });
     }
     if (Date.now() > deadline) return null;
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -841,13 +870,18 @@ async function withStoreLock(lanceDir, fn) {
     }
     return await fn();
   } finally {
-    if (heartbeat) clearInterval(heartbeat);
-    if (held) {
-      const owner = readStoreLockOwner(lockPath);
-      if (owner && owner.token === held) fs.rmSync(lockPath, { force: true });
+    try {
+      if (heartbeat) clearInterval(heartbeat);
+      if (held) {
+        const owner = readStoreLockOwner(lockPath);
+        if (owner && owner.token === held) fs.rmSync(lockPath, { force: true });
+      }
+    } catch (err) {
+      console.warn('[vector-store] Could not remove the store lock file (' + (err && err.message ? err.message : err) + '); it is reclaimed once its owner exits.');
+    } finally {
+      release();
+      if (_storeLocks.get(lanceDir) === chained) _storeLocks.delete(lanceDir);
     }
-    release();
-    if (_storeLocks.get(lanceDir) === chained) _storeLocks.delete(lanceDir);
   }
 }
 
