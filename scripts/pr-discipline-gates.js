@@ -229,16 +229,34 @@ function extractPrUrls(response) {
   return [...found.values()];
 }
 
+// Legacy GitHub MCP returns JSON in text blocks. Decode only the known result
+// shapes and accept a whole PR URL, never links embedded in a description.
+function mcpCreatedPrUrl(raw) {
+  const decode = (value) => typeof value === 'string' ? parseJson(value, value.trim()) : value;
+  const result = decode(raw);
+  if (result?.isError) return null;
+  const candidates = [decode(result?.structuredContent), result];
+  const blocks = Array.isArray(result) ? result : result?.content;
+  if (Array.isArray(blocks)) {
+    for (const block of blocks) {
+      if (typeof block?.text === 'string' && (!block.type || block.type === 'text')) candidates.push(decode(block.text));
+    }
+  }
+  for (const pr of candidates) {
+    if (pr?.isError) continue;
+    const url = typeof pr === 'string' ? pr : pr?.display_url || pr?.html_url || pr?.url;
+    if (typeof url === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/.test(url)) return url;
+  }
+  return null;
+}
+
 function recordOpenedPrs(payload, options = {}) {
   const toolName = payload.tool_name || '';
   const command = payload.tool_input?.command;
   let response = payload.tool_response;
   if (PR_CREATE_TOOLS.has(toolName)) {
-    if (response?.isError) return [];
-    const pr = response?.structuredContent ?? response;
-    // Legacy MCP can return a bare URL. Never search a response body for a PR.
-    response = typeof pr === 'string' ? pr.trim() : pr?.display_url || pr?.html_url || pr?.url;
-    if (typeof response !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/.test(response)) return [];
+    response = mcpCreatedPrUrl(response);
+    if (!response) return [];
   } else if (toolName === 'Bash') {
     const create = PR_CREATE_COMMAND.exec(command);
     if (!create) return [];

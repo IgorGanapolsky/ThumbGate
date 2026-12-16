@@ -260,10 +260,34 @@ test('Codex GitHub creates use the target repo and only claim the returned PR', 
   assert.deepEqual(gates.recordOpenedPrs({ ...payload, tool_response: error }, { env }), []);
 });
 
+test('legacy GitHub MCP JSON in text blocks records only the created PR and blocks Stop on red CI', async () => {
+  const env = ledgerEnv();
+  const pr = { html_url: 'https://github.com/o/r/pull/42', url: 'https://api.github.com/repos/o/r/pulls/42', body: 'Replaces https://github.com/o/r/pull/3' };
+  const block = { type: 'text', text: JSON.stringify(pr) };
+  const envelope = { content: [{ type: 'text', text: 'created' }, block] };
+  const payload = { session_id: 'legacy', tool_name: 'mcp__github__create_pull_request' };
+  for (const tool_response of [envelope, JSON.stringify(envelope), envelope.content, block.text, pr, pr.html_url]) {
+    assert.deepEqual(gates.recordOpenedPrs({ ...payload, tool_response }, { env }), [{ owner: 'o', repo: 'r', number: 42 }]);
+  }
+  const gh = fakeGh([
+    ['/repos/o/r/pulls/42', { state: 'open', head: { sha: 'abc' } }],
+    [/\/commits\/abc\/check-runs/, { check_runs: [{ name: 'Entire Gates', conclusion: 'failure' }] }],
+  ]);
+  const stop = await gates.evaluateStop(payload, { env, gh });
+  assert.equal(stop.block, true);
+  assert.match(stop.reason, /o\/r#42.*red checks: Entire Gates/);
+});
+
 test('MCP creates without a returned PR URL never claim links in response bodies', () => {
   const env = ledgerEnv();
   const body = 'Replaces https://github.com/o/r/pull/3';
-  for (const tool_response of [{ structuredContent: { body } }, { body }, { url: { body } }, body]) {
+  const text = JSON.stringify({ html_url: 'https://github.com/o/r/pull/3' });
+  for (const tool_response of [
+    { structuredContent: { body } }, { body }, { url: { body } }, body,
+    { isError: true, content: [{ type: 'text', text }] },
+    { content: [{ type: 'image', text }, { type: 'text', text: JSON.stringify({ body }) }] },
+    { content: [{ type: 'text', text: body }, { type: 'text', text: text.slice(0, -1) }] },
+  ]) {
     const payload = { session_id: 'codex', tool_name: 'mcp__codex_apps__github_create_pull_request', tool_response };
     assert.deepEqual(gates.recordOpenedPrs(payload, { env }), []);
   }
