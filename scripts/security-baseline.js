@@ -258,6 +258,26 @@ function shellQuote(v) {
   return String(v).replace(/[^A-Za-z0-9_@%+=:,.\/-]/g, (c) => (c === '\n' ? "$'\\n'" : '\\' + c));
 }
 
+// One printf conversion as bash renders it: precision truncates %s/%b/%q (printf '%.0s' x prints nothing), numeric
+// conversions print a number, %c one character. Width only pads with spaces, which cannot add a command.
+function printfConvert(sp, v) {
+  const m = /^%[-+ #0]*(\d*)(?:\.(\d*))?([sbdiqcxXuo])$/.exec(sp);
+  if (!m) return '';
+  const prec = m[2] === undefined ? null : Number(m[2] || 0);
+  const conv = m[3];
+  const cut = (t) => (prec === null ? t : t.slice(0, prec));
+  if (conv === 's') return cut(v);
+  if (conv === 'b') return cut(decodeEscapes(v));
+  if (conv === 'q') return shellQuote(cut(v));
+  if (conv === 'c') return v.charAt(0);
+  const n = parseInt(v, /^0x/i.test(v) ? 16 : 10);
+  const num = Number.isFinite(n) ? n : 0;
+  if (conv === 'x') return num.toString(16);
+  if (conv === 'X') return num.toString(16).toUpperCase();
+  if (conv === 'o') return num.toString(8);
+  return String(num);
+}
+
 function renderPrintf(words) {
   const args = words.slice();
   while (args.length && /^-v$/.test(args[0])) args.splice(0, 2);
@@ -279,8 +299,7 @@ function renderPrintf(words) {
       if (sp === '%%') { out += '%'; continue; }
       const v = k < args.length ? args[k] : '';
       k += 1;
-      if (/q$/.test(sp)) out += shellQuote(v);
-      else out += /b$/.test(sp) ? decodeEscapes(v) : v;
+      out += printfConvert(sp, v);
     }
     rounds += 1;
   } while (consumes && k < args.length && rounds < 64);

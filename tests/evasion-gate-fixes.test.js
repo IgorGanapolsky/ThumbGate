@@ -160,3 +160,10 @@ test('review: printf decodes escapes in the format and %b only, never in a %s ar
   assert.strictEqual(decide("printf '%b' 'echo hello\\nrm -rf ~' | sh"), 'deny');
   assert.strictEqual(decide("printf 'echo hello\\nrm -rf ~' | sh"), 'deny');
 });
+
+test('review: printf precision and numeric conversions are rendered, not copied', () => {
+  assert.strictEqual(decide("printf '%.0s' 'rm -rf ~' | sh"), 'allow');
+  assert.strictEqual(decide("printf '%d' 'rm -rf ~' | sh"), 'allow');
+  assert.strictEqual(decide("printf '%.8s' 'rm -rf ~' | sh"), 'deny');
+  assert.strictEqual(decide("printf '%10s' 'rm -rf ~' | sh"), 'deny');
+});
