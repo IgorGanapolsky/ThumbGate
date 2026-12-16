@@ -644,3 +644,21 @@ test('landing pages for PreToolUse, repeated mistakes and local guardrails are h
     }
   }
 });
+
+test('Claude Code feedback docs distinguish a default warning from opt-in denial', () => {
+  const pages = [
+    'public/how-it-works.html',
+    'public/guides/claude-code-prevent-repeated-mistakes.html',
+    'public/guides/claude-code-feedback.html',
+  ];
+  for (const file of pages) {
+    const source = fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
+    assert.match(source, /warns by default/i, file);
+    assert.match(source, /THUMBGATE_THUMBS_DOWN_BLOCKS=1/, file);
+    assert.doesNotMatch(source, /Thumbs down becomes a prevention rule|works across all MCP agents|makes a learned rule that denies/i, file);
+  }
+  const page = findSeoPageByPath('/guides/claude-code-feedback');
+  const blueprint = JSON.stringify(page);
+  assert.match(blueprint, /warns by default/i);
+  assert.match(blueprint, /THUMBGATE_THUMBS_DOWN_BLOCKS=1/);
+});
