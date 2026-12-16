@@ -31,12 +31,12 @@ Matching command substrings would mistake data and option values for operations.
 verdict: GO
 doc_sha256: 27486312d69dbff24d13d86875af102332bd058ea8191c753b9385065658f9d0
 author_run: b48b8043-a8f0-40ee-8546-75220140ace0-r1036
-stamped_at: 2026-12-16T10:52:40Z
+stamped_at: 2026-12-16T11:43:09Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-16-incident-gate-fixes/comprehension.md
-report_sha256 comprehension: f6e9f20cc1859b202a160eea989226e495d2214dd1a4a06c6f5f10d71acf0c7a
+report_sha256 comprehension: e249c778e692c2dc909bed31016d5aa6a41323fb435064e811f175ebeb394a6e
 review adversarial: docs/designs/reviews/2026-12-16-incident-gate-fixes/adversarial.md
-report_sha256 adversarial: 1eb5152c39ccd7ed8c8a9262054b7d68835e24dd66558a65685fcb00ba474c98
+report_sha256 adversarial: 4664c887c85020fd8123b3a5e3b193574fad0e60370622a3aad4292ba29cdc31
 review readiness: docs/designs/reviews/2026-12-16-incident-gate-fixes/readiness.md
 report_sha256 readiness: 25cac982959be2874164bceae9bb481055b3af49f324b7d8c50609d7d259aa37
 -->

@@ -105,6 +105,17 @@ test('git restore applies positive and negative index and worktree options in or
 });
 
 // Parser inputs only. No subprocess, remote or filesystem actions.
+test('recursive PowerShell flags distinguish split paths from explicitly quoted targets', () => {
+  for (const flag of ['-r', '-Recurse']) {
+    const prefix = 'Remove-Item ' + flag + ' -Path ';
+    const split = evaluate(prefix + 'D:\\fixture folder\\cache');
+    assert.strictEqual(split.decision, 'deny', flag);
+    assert.ok(split.findings.some((f) => f.gate === 'rm-rf-home-or-root' && f.decision === 'deny'), flag);
+    assert.strictEqual(decide(prefix + '"D:\\fixture folder\\cache", "D:\\fixture folder\\logs"'), 'allow', flag);
+    assert.strictEqual(decide(prefix + 'D:\\fixture folder\\cache -WhatIf'), 'allow', flag);
+  }
+});
+
 test('quoted Windows targets and a command body retain separate quoting contexts', () => {
   assert.strictEqual(decide('Remove-Item -Recurse -LiteralPath "D:/fixture/a", "D:/fixture/b"'), 'allow');
   assert.strictEqual(decide('del /s /q "D:\\fixture\\logs\\*.tmp" "D:\\fixture\\cache\\*.tmp"'), 'allow');
@@ -129,6 +140,13 @@ test('checkout asks once when flags and paths protect the same worktree', () => 
     assert.strictEqual(result.decision, 'ask', args);
     assert.strictEqual(result.findings.filter(f => f.gate === 'git-discard-worktree').length, 1, args);
   }
+});
+
+test('a required denial wins over a separate approval request', () => {
+  const result = evaluate('git restore . && Remove-Item -r -Path D:/fixture folder/cache');
+  assert.ok(result.findings.some(f => f.gate === 'git-discard-worktree' && f.decision === 'ask'));
+  assert.ok(result.findings.some(f => f.gate === 'rm-rf-home-or-root' && f.decision === 'deny'));
+  assert.strictEqual(result.decision, 'deny');
 });
 
 test('independent worktree operations retain their own approval findings', () => {

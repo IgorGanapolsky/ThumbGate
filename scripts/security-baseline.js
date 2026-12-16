@@ -818,7 +818,7 @@ function checkCommand(n, env) {
       splitTargets.push(a);
       if (!n.quoted[i]) allQuoted = false;
     }
-    if (recursive && !dryRun && !allQuoted && splitTargets.length > 1 && splitTargets.some((t) => /^[A-Za-z]:/.test(t)) && argv.some((a) => /^\/s$/i.test(a) || /^-recurse$/i.test(a))) {
+    if (recursive && !dryRun && !allQuoted && splitTargets.length > 1 && splitTargets.some((t) => /^[A-Za-z]:/.test(t))) {
       add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete with an unquoted Windows path: the spaces split it into ' + splitTargets.length + ' separate delete targets. Quote the full path and delete one folder.', { tier: 'catastrophic', matchText: argv.join(' ') });
     }
     if (recursive && !dryRun && targets.some(winTarget)) {
@@ -1924,9 +1924,6 @@ function simpleCommands(command, options = {}) {
 }
 
 module.exports = {
-  // Shell normalizer, reusable by other rule engines: normalizeSimple(raw, ctx), where raw is one entry of parseShell(text, ctx).pipelines[i] and ctx comes from newCtx({ cwd, home }); simpleCommands(text) already returns the normalized argv lists.
-  normalizeSimple,
-  newCtx,
   checkMcpAllowlist,
   loadMcpPolicy,
   isStrictMode,

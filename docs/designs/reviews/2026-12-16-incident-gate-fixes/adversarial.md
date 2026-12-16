@@ -2,9 +2,9 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-16-incident-gate-fixes.md
-doc_sha256: 73ae1298cfde0419647b1ef187ea1eab8b2d5f7b85d58ea5771b270ae367d79b
-reviewer_run: /root/egm_design_6489_73ae
+doc_sha256: 27486312d69dbff24d13d86875af102332bd058ea8191c753b9385065658f9d0
+reviewer_run: /root/egm_design_6489_2748
 verdict: GO
 blockers: 0
 ---
-The reviewer found no blockers or major issues. The alternatives, limits of local parsing, release criteria, rollback and manifest were clear. Two minor findings concerned scope and test coverage. The decision table now limits the named-file allowance to ordinary calls and explains force precedence. The suite also checks that a checkout followed by a restore retains both findings. Identical messages still collapse under the existing rule. The review covered the design and linked files without running commands.
+The plan separates argument parsing from policy decisions, preserves denial precedence, and pairs each affected operation with an ordinary control. Counting one Git finding when force and scope overlap, then two for checkout followed by restore, directly tests the reported duplication. The package limits and rollback scope are explicit. Two additional assertions would improve confidence. Verify that a denial wins when an approval also applies, and distinguish the per-operation finding count from the final count after the evaluator collapses identical messages.
