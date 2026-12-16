@@ -225,7 +225,7 @@ function loadCases(inputPath) {
 async function main(argv = process.argv.slice(2)) {
   const inputIndex = argv.indexOf('--input');
   const outputIndex = argv.indexOf('--output');
-  const inputPath = inputIndex >= 0 ? argv[inputIndex + 1] : 'bench/observability-eval-suite.json';
+  const inputPath = inputIndex >= 0 ? argv[inputIndex + 1] : 'evals/bench/observability-eval-suite.json';
   const outputPath = outputIndex >= 0 ? argv[outputIndex + 1] : 'proof/async-eval-observability-report.json';
   const report = await runAsyncEvaluation(loadCases(inputPath), { outputPath });
   process.stdout.write(`${JSON.stringify({

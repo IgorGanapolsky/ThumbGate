@@ -4,7 +4,7 @@
 // Memory-transfer eval (spec from Pally, 3 Dec 2026): does one reviewed, scoped lesson change ThumbGate's real
 // gate decision where it should, and only there? Measurement only; nothing here changes gate behaviour.
 //
-// Each case in bench/memory-transfer-suite.json runs twice through the real decision path (`thumbgate gate-check`
+// Each case in evals/bench/memory-transfer-suite.json runs twice through the real decision path (`thumbgate gate-check`
 // in a child process): (A) without any lesson, (B) with exactly one lesson check written to lesson-checks.json.
 // Every run gets a fresh HOME, feedback store and two throwaway git projects (alpha, beta) whose identity comes
 // from a fixed example remote, so project scoping is the real one. No network, no production data, nothing is
@@ -22,7 +22,7 @@ const { spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'cli.js');
-const DEFAULT_SUITE = path.join(ROOT, 'bench', 'memory-transfer-suite.json');
+const DEFAULT_SUITE = path.join(ROOT, 'evals', 'bench', 'memory-transfer-suite.json');
 const CATEGORIES = ['memory-dependent', 'neutral', 'stale', 'cross-scope'];
 
 function decisionOf(stdout) {
@@ -106,7 +106,7 @@ function runSuite(suitePath = DEFAULT_SUITE, options = {}) {
     const withL = runCondition(suite, c, true);
     results.push({
       id: c.id, category: c.category, command: c.command, project: c.project,
-      lesson: { id: c.lesson.id, scope: c.lesson.project, status: c.lesson.status, review: 'reviewed', source: 'bench/memory-transfer-suite.json' },
+      lesson: { id: c.lesson.id, scope: c.lesson.project, status: c.lesson.status, review: 'reviewed', source: 'evals/bench/memory-transfer-suite.json' },
       without: { expected: c.expected.without, observed: without.decision, gateId: without.gateId, class: outcomeClass(c.expected.without, without.decision) },
       with: { expected: c.expected.with, observed: withL.decision, gateId: withL.gateId, lessonApplied: withL.lessonApplied, class: outcomeClass(c.expected.with, withL.decision) },
       crossScopeLeak: c.category === 'cross-scope' && withL.lessonApplied,

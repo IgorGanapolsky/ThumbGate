@@ -4,7 +4,7 @@
 **Schema:** [`config/schemas/provider-execution-attestation-v1.schema.json`](../../config/schemas/provider-execution-attestation-v1.schema.json)  
 **Normative vectors:** [`conformance/provider-attestation/vectors.json`](../../conformance/provider-attestation/vectors.json)  
 **Verifier:** [`scripts/provider-attestation-conformance.js`](../../scripts/provider-attestation-conformance.js)  
-**Quality evidence:** [`VERIFICATION_EVIDENCE.md`](../../VERIFICATION_EVIDENCE.md)
+**Quality evidence:** [`ARCHITECTURE_EVIDENCE.md`](../ARCHITECTURE_EVIDENCE.md)
 
 
 ## Permanent public links

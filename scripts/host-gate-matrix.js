@@ -295,7 +295,7 @@ function jsonLd(results) {
     author: { '@type': 'Organization', name: 'ThumbGate', url: 'https://thumbgate.ai' },
     publisher: { '@type': 'Organization', name: 'ThumbGate', url: 'https://thumbgate.ai' },
     about: { '@type': 'SoftwareApplication', name: 'ThumbGate', applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS, Linux, Windows', url: 'https://thumbgate.ai' },
-    citation: [`${BLOB}docs/compat/host-gate-results.json`, `${BLOB}VERIFICATION_EVIDENCE.md`],
+    citation: [`${BLOB}docs/compat/host-gate-results.json`, `${BLOB}docs/VERIFICATION_EVIDENCE.md`],
     mentions: results.summary.map((sm) => sm.label),
   };
 }
@@ -351,7 +351,7 @@ ${rowsHtml}
     </tbody>
   </table>
 
-  <p>Limits: a denial is the default configuration in a clean home folder. Text typed into a chat window or web page is never seen by a hook. Gates that need project state have no stateless denial to run and are not counted. The per-gate table is in <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md" rel="noopener">docs/host-compatibility.md</a>. Verification record: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/VERIFICATION_EVIDENCE.md" rel="noopener">VERIFICATION_EVIDENCE.md</a>. Machine-readable results from the probes: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/compat/host-gate-results.json" rel="noopener">docs/compat/host-gate-results.json</a>.</p>
+  <p>Limits: a denial is the default configuration in a clean home folder. Text typed into a chat window or web page is never seen by a hook. Gates that need project state have no stateless denial to run and are not counted. The per-gate table is in <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md" rel="noopener">docs/host-compatibility.md</a>. Verification record: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md" rel="noopener">VERIFICATION_EVIDENCE.md</a>. Machine-readable results from the probes: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/compat/host-gate-results.json" rel="noopener">docs/compat/host-gate-results.json</a>.</p>
 
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Install</h2>
