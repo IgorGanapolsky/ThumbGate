@@ -55,7 +55,7 @@ test('two approval gates: one prompt that names both, so one key never approves 
   const env = { ...process.env, HOME: path.join(root, 'home'), THUMBGATE_FEEDBACK_DIR: path.join(root, 'fb'), THUMBGATE_STRICT_ENFORCEMENT: '1' };
   for (const k of ['CI', 'GITHUB_ACTIONS', 'THUMBGATE_AUTONOMOUS', 'CLAUDE_CODE_REMOTE', 'THUMBGATE_API_KEY']) delete env[k];
   fs.mkdirSync(env.HOME, { recursive: true });
-  const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `${COMMAND} && systemctl enable evil.service` }, cwd: root, ...claudeCode };
+  const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `${COMMAND} && crontab -e` }, cwd: root, ...claudeCode };
   try {
     const r = spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: root, env, input: JSON.stringify(input), encoding: 'utf8', timeout: 60000 });
     const out = JSON.parse(r.stdout).hookSpecificOutput || {};
