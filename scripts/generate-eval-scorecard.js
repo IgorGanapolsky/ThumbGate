@@ -4,7 +4,7 @@
 /**
  * generate-eval-scorecard.js — render public/eval-scorecard.html from ThumbGate Bench.
  *
- * Runs the committed golden suite (bench/thumbgate-bench.json) in an isolated
+ * Runs the committed golden suite (evals/bench/thumbgate-bench.json) in an isolated
  * runtime and publishes the measured rates so buyers can inspect tool-call
  * correctness without cloning the repo. Regenerated via:
  *   npm run eval-scorecard:generate
@@ -15,7 +15,7 @@ const path = require('node:path');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const OUTPUT_PATH = path.join(PROJECT_ROOT, 'public', 'eval-scorecard.html');
-const DEFAULT_SUITE = path.join(PROJECT_ROOT, 'bench', 'thumbgate-bench.json');
+const DEFAULT_SUITE = path.join(PROJECT_ROOT, 'evals', 'bench', 'thumbgate-bench.json');
 
 function escapeHtml(value) {
   return String(value)
@@ -178,7 +178,7 @@ function renderScorecard(input) {
 </nav>
 <main class="container">
   <h1>Eval scorecard</h1>
-  <p class="subtitle">Regenerated ThumbGate Bench results for version <strong>${escapeHtml(version)}</strong>. Updated: ${escapeHtml(nowDate)}. Suite: <code>${escapeHtml(sourcePath || 'bench/thumbgate-bench.json')}</code>.</p>
+  <p class="subtitle">Regenerated ThumbGate Bench results for version <strong>${escapeHtml(version)}</strong>. Updated: ${escapeHtml(nowDate)}. Suite: <code>${escapeHtml(sourcePath || 'evals/bench/thumbgate-bench.json')}</code>.</p>
 
   <div class="panel">
     <strong>Pass criteria:</strong>
@@ -248,7 +248,7 @@ function generate(options = {}) {
     metrics: report.metrics || report,
     passed: report.passed !== false,
     scenarios: report.scenarios || [],
-    sourcePath: report.sourcePath || 'bench/thumbgate-bench.json',
+    sourcePath: report.sourcePath || 'evals/bench/thumbgate-bench.json',
   });
   const outPath = options.outputPath || OUTPUT_PATH;
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
