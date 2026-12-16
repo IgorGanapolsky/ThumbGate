@@ -28,7 +28,7 @@ A prompt rule is a request to the model. A hook is code the model cannot talk pa
 
 CrowdStrike's December 2026 [OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) tricked an agent into running code on its host with a crafted email. A safer model did not stop it. What worked was "a simple security check operating independently of the model". NIST's [design tenets for agent identity management](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) list "architectural separation of policy from reasoning" and "deterministic access decisions". ThumbGate follows that shape: a rule matches the tool call, and the same call gets the same answer every time.
 
-This is alignment with published guidance, not certification. ThumbGate is not NIST compliant or CrowdStrike endorsed, it is not a sandbox, and it does not prevent prompt injection. It limits what a hijacked agent can do at the tool-call boundary, for the patterns it knows. [Security model](#security-model) below lists what it misses.
+This is alignment with published guidance, not certification. ThumbGate holds no NIST certification and no CrowdStrike endorsement, it is not a sandbox, and prompt injection can still reach your agent. It limits what a hijacked agent can do at the tool-call boundary, for the patterns it knows. [Security model](#security-model) below lists what it misses.
 
 ## Install in 60 seconds
 
@@ -121,7 +121,7 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 
 - [Full README](docs/README-DETAILS.md): enforcement, hosts, integrations.
 - Risk score: advisory, never blocks, asks when unsure, no unseen-action lift: [evaluations](docs/ML-EVALUATION.md).
-- [Progressive guide](docs/GUIDE.md) · [Docs index](docs/INDEX.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+- [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [ready-for-agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
 - MCP clients (Glama and others) start the stdio server with `npx -y thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
