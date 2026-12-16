@@ -49,11 +49,11 @@ function inspect(pr, now = Date.now(), policy = loadPolicy(), repo = DEFAULT_REP
     .some(list => list?.pageInfo.hasNextPage);
   const checks = (contexts?.nodes ?? []).map(c => ({
     ...c, workflowName: c.checkSuite?.workflowRun?.workflow?.name,
-    startedAt: c.startedAt || c.createdAt,
+    startedAt: c.startedAt || c.createdAt || c.completedAt,
   }));
   const { failing, pending } = current ? summarizeChecks(checks, policy) : { failing: [], pending: [] };
   const gate = checks.filter(c => c.name === 'Entire Gates' && c.checkSuite?.app?.slug === 'entire')
-    .sort((a, b) => (Date.parse(b.startedAt) || 0) - (Date.parse(a.startedAt) || 0))[0];
+    .sort((a, b) => (Date.parse(a.startedAt) || 0) - (Date.parse(b.startedAt) || 0)).at(-1);
   const entire = !gate ? 'MISSING' : gate.status === 'COMPLETED' ? gate.conclusion : gate.status;
   const trail = trailNumber(gate?.detailsUrl, repo);
   const threads = pr.reviewThreads.nodes.filter(t => !t.isResolved).length;
@@ -75,7 +75,6 @@ function inspect(pr, now = Date.now(), policy = loadPolicy(), repo = DEFAULT_REP
     actions.push('Track required approval');
   }
   if (now - Date.parse(pr.updatedAt) >= 24 * 3600 * 1000) actions.push('Check for stalled work');
-  // Even a passing rollup is not proof of merge or delivery.
   actions.push('Verify final disposition and target branch CI');
   return {
     number: pr.number, url: pr.url, sha: pr.headRefOid, owner,
@@ -105,8 +104,7 @@ function readTrail(number, repo) {
   };
 }
 
-// Entire can report a failed pipeline while GitHub still shows a pending
-// review. Use the selected change's checks, never another repo in the Trail.
+// Only use the selected change in a multi-repository Trail.
 function buildkiteForHead(row, branch, details) {
   const change = details.changes.find(c => c.url === row.trailUrl && c.branch === branch);
   const current = change?.mergeability;
@@ -158,25 +156,23 @@ function includeTrail(row, branch, read, repo) {
 function census(fetch = fetchPage, read, repo = DEFAULT_REPO) {
   if (!/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(repo)) throw new Error('Expected owner/repository');
   const policy = loadPolicy();
-  const items = [];
-  const seen = new Set();
+  const items = new Map();
   let cursor;
   do {
     const response = fetch(cursor, repo);
     const page = response.data?.repository?.pullRequests;
     if (response.errors?.length || !page) throw new Error('Incomplete GitHub response');
     for (const pr of page.nodes) {
-      if (seen.has(pr.number)) throw new Error('PR list changed while paging');
-      seen.add(pr.number);
+      if (items.has(pr.number)) throw new Error('PR list changed while paging');
       const row = inspect(pr, Date.now(), policy, repo);
       if (read) includeTrail(row, pr.headRefName, read, repo);
-      items.push(row);
+      items.set(pr.number, row);
     }
     if (!page.pageInfo.hasNextPage) break;
     cursor = page.pageInfo.endCursor;
     if (!cursor || !page.nodes.length) throw new Error('Missing GitHub page');
   } while (cursor);
-  return items;
+  return [...items.values()];
 }
 
 if (require.main === module) {

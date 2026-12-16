@@ -77,6 +77,11 @@ test('missing, skipped or unrelated checks cannot stand in for a successful Enti
   const newer = { ...gate, startedAt: '2026-12-11T10:00:00Z', conclusion: 'FAILURE' };
   assert.equal(inspect(pr(newer, gate)).entire, 'FAILURE');
   assert.equal(inspect(pr(gate, newer)).entire, 'FAILURE');
+  const completed = { ...newer, startedAt: null, completedAt: newer.startedAt };
+  assert.equal(inspect(pr(completed, gate)).entire, 'FAILURE');
+  for (const startedAt of [gate.startedAt, undefined]) {
+    assert.equal(inspect(pr({ ...gate, startedAt }, { ...newer, startedAt })).entire, 'FAILURE');
+  }
 });
 
 test('owners are declarations only, ambiguous or absent aliases stay unclaimed', () => {
