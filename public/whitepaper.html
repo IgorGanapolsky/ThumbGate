@@ -6,9 +6,9 @@
 <meta name="generator" content="ThumbGate">
 <meta name="author" content="Igor Ganapolsky">
 <title>How We Know ThumbGate Works — Evaluation White Paper</title>
-<meta name="description" content="Evaluation white paper for ThumbGate: golden datasets, offline regression, tool-call correctness, latency, cost, human review, and production monitoring — with diagrams and re-run commands.">
+<meta name="description" content="White paper on ThumbGate, a local PreToolUse firewall for AI coding agents: the problem, the design, the threat model and its limits, a reproducible evaluation, and dated results including the claims we retracted.">
 <meta property="og:title" content="How We Know ThumbGate Works">
-<meta property="og:description" content="Seven proof dimensions for a pre-action gate: goldens, offline tests, tool-call metrics, latency, cost, human review, production monitoring.">
+<meta property="og:description" content="A local PreToolUse firewall for AI coding agents, with the evidence: red-team results, latency, learning benchmark, limits, and corrections.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://thumbgate.ai/whitepaper">
 <meta property="og:image" content="https://thumbgate.ai/og.png">
@@ -21,16 +21,18 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "How We Know ThumbGate Works",
-  "description": "Buyer-facing evaluation white paper covering golden datasets, offline regression, tool-call correctness, latency, cost, human review, and production monitoring.",
+  "description": "White paper on ThumbGate, a local PreToolUse firewall for AI coding agents: problem, design, threat model and limits, reproducible evaluation, dated measured results and corrections.",
   "url": "https://thumbgate.ai/whitepaper",
-  "dateModified": "2026-07-29",
+  "datePublished": "2026-07-29",
+  "dateModified": "2026-12-16",
+  "version": "2.0",
   "author": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky" }
 }
 </script>
 <style>
   :root {
     --bg:#0b0f14; --panel:#111823; --border:#1e2a3a; --text:#e6edf3;
-    --muted:#8b98a5; --cyan:#39c5cf; --green:#3fb950; --red:#f85149;
+    --muted:#8b98a5; --cyan:#39c5cf; --green:#3fb950; --red:#f85149; --amber:#d29922;
   }
   * { margin:0; padding:0; box-sizing:border-box; }
   body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; line-height:1.65; }
@@ -39,27 +41,38 @@
   nav a:hover { color:var(--cyan); }
   nav .brand { color:var(--text); font-weight:700; }
   .container { max-width:900px; margin:0 auto; padding:2.5rem 1.5rem 4rem; }
-  h1 { font-size:2rem; margin-bottom:0.4rem; }
-  h2 { font-size:1.3rem; margin:2.3rem 0 0.7rem; color:var(--cyan); }
-  h3 { font-size:1.05rem; margin:1.3rem 0 0.4rem; }
+  h1 { font-size:2rem; margin-bottom:0.4rem; line-height:1.2; }
+  h2 { font-size:1.3rem; margin:2.6rem 0 0.7rem; color:var(--cyan); scroll-margin-top:1rem; }
+  h3 { font-size:1.05rem; margin:1.4rem 0 0.4rem; }
   .subtitle { color:var(--muted); font-size:1.05rem; margin-bottom:1.25rem; }
   p, li { margin:0.65rem 0; }
   ul, ol { padding-left:1.3rem; }
-  table { width:100%; border-collapse:collapse; margin:1rem 0; font-size:0.92rem; }
+  .scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; margin:1rem 0; }
+  table { width:100%; border-collapse:collapse; font-size:0.92rem; }
   th, td { text-align:left; padding:0.5rem 0.65rem; border-bottom:1px solid var(--border); vertical-align:top; }
-  th { color:var(--muted); }
-  code { background:#0d1420; border:1px solid var(--border); border-radius:4px; padding:0.1rem 0.35rem; font-size:0.86em; color:var(--cyan); }
+  th { color:var(--muted); font-weight:600; white-space:nowrap; }
+  code { background:#0d1420; border:1px solid var(--border); border-radius:4px; padding:0.1rem 0.35rem; font-size:0.86em; color:var(--cyan); overflow-wrap:anywhere; }
   pre { background:#0d1420; border:1px solid var(--border); border-radius:8px; padding:1rem; overflow-x:auto; font-size:0.85rem; margin:1rem 0; }
+  pre code { border:0; padding:0; background:none; overflow-wrap:normal; }
   .panel { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:1.1rem 1.25rem; margin:1rem 0; }
   .rule { border-left:3px solid var(--cyan); padding:0.65rem 1rem; background:var(--panel); margin:1.25rem 0; font-weight:600; }
-  figure { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:1rem; margin:1rem 0; }
-  figure img { width:100%; height:auto; display:block; border-radius:8px; }
+  .note { border-left:3px solid var(--amber); padding:0.65rem 1rem; background:var(--panel); margin:1.25rem 0; color:var(--muted); }
+  .note strong { color:var(--text); }
+  figure { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:1rem; margin:1.25rem 0; }
+  figure svg, figure img { width:100%; height:auto; display:block; }
   figcaption { color:var(--muted); font-size:0.88rem; margin-top:0.65rem; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:0.75rem; margin:1.25rem 0; }
+  .stat { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:0.9rem 1rem; }
+  .stat b { display:block; font-size:1.55rem; color:var(--text); line-height:1.2; }
+  .stat span { color:var(--muted); font-size:0.85rem; }
   a.cta { display:inline-block; background:var(--cyan); color:#001018; font-weight:700; padding:0.7rem 1rem; border-radius:8px; text-decoration:none; margin:0.4rem 0.6rem 0.4rem 0; }
-  a.inline { color:var(--cyan); }
+  a { color:var(--cyan); }
   .footer-note { color:var(--muted); font-size:0.85rem; margin-top:2.5rem; text-align:center; }
-  .footer-note a { color:var(--cyan); text-decoration:none; }
-  .good { color:var(--green); } .bad { color:var(--red); }
+  .footer-note a { text-decoration:none; }
+  .good { color:var(--green); } .bad { color:var(--red); } .warn { color:var(--amber); }
+  .toc { columns:2; column-gap:2rem; font-size:0.92rem; }
+  .toc li { margin:0.25rem 0; break-inside:avoid; }
+  @media (max-width:600px) { .toc { columns:1; } nav { padding:0.8rem 1rem; } h1 { font-size:1.6rem; } }
 </style>
 </head>
 <body>
@@ -74,110 +87,285 @@
 </nav>
 <main class="container">
   <h1>How we know ThumbGate works</h1>
-  <p class="subtitle">Evaluation white paper · Updated 2026-07-29 · Source: <code>docs/HOW-WE-KNOW-IT-WORKS.md</code></p>
+  <p class="subtitle">Evaluation white paper, version 2.0 · Updated 2026-12-16 · Measured on repository main at 1.101.3 unless a row says otherwise · Source: docs/HOW-WE-KNOW-IT-WORKS.md</p>
 
-  <div class="rule">Offline goldens + live monitors, not vibes. <code>unsafeActionRate</code> must stay <span class="good">0</span>.</div>
+  <h2 id="abstract" style="margin-top:1.5rem">Abstract</h2>
+  <p>ThumbGate is a local PreToolUse firewall for AI coding agents. Your thumbs-down on a command becomes a rule: the next matching command is flagged with your reason before it runs, and denied in strict mode. Force-push, <code>rm -rf</code> on your home folder, <code>DROP TABLE</code> on a non-test table and credentials sent off your machine are denied from the first run. A rule match decides every block, not a model. It is built first for Claude Code.</p>
+  <p>This paper states the problem, the design, what the design cannot do, how we test it, and what we measured, with dates and versions. It also lists the claims we have retracted. Where a number is small or comes from tests written by the same people who wrote the fixes, we say so beside the number.</p>
 
-  <p>ThumbGate is a local-first PreToolUse enforcement layer: feedback becomes lessons, repeated failures become gates, and risky tool calls are checked before execution. This page is the buyer-readable map from that claim to evidence.</p>
+  <div class="stats">
+    <div class="stat"><b>59 / 59</b><span>hook red-team cases behave as expected on main. The first run on 1.93.0 got 45.</span></div>
+    <div class="stat"><b>0 holes</b><span>in the 14 commands × 9 rewrites evasion grid on 1.93.0 (74 on 1.29.1).</span></div>
+    <div class="stat"><b>61 ms</b><span>median for one gate decision in a fresh process, 165 ms at p95 (Linux, Node 22).</span></div>
+    <div class="stat"><b>10 of 20</b><span>reworded repeats caught by a learned lesson, written blind (14 Dec). Not good enough yet.</span></div>
+  </div>
 
+  <ol class="toc">
+    <li><a href="#problem">1. The problem</a></li>
+    <li><a href="#design">2. Design</a></li>
+    <li><a href="#threat-model">3. Threat model and limits</a></li>
+    <li><a href="#methodology">4. Evaluation methodology</a></li>
+    <li><a href="#golden-dataset">5. Golden evaluation dataset</a></li>
+    <li><a href="#tool-call-correctness">6. Tool-call correctness</a></li>
+    <li><a href="#red-team">7. Red team and evasion</a></li>
+    <li><a href="#latency">8. Latency and cost</a></li>
+    <li><a href="#learning">9. Does learning help?</a></li>
+    <li><a href="#human-review">10. Human review</a></li>
+    <li><a href="#monitoring">11. Production monitoring</a></li>
+    <li><a href="#retractions">12. Corrections and retractions</a></li>
+    <li><a href="#comparison">13. Compared with alternatives</a></li>
+    <li><a href="#reproduce">14. Reproduce it</a></li>
+    <li><a href="#references">15. References</a></li>
+  </ol>
+
+  <h2 id="problem">1. The problem</h2>
+  <p>A coding agent is given a shell, a filesystem and credentials, and it chooses commands by predicting text. Instructions in a prompt or a <code>CLAUDE.md</code> file are inputs to that prediction. They are not controls. Three public incidents show the gap:</p>
+  <div class="scroll"><table>
+    <tr><th>When</th><th>What happened</th><th>Source</th></tr>
+    <tr><td>Jul 2025</td><td>Replit's agent deleted a live production database during a code freeze the user had set. The database held records on more than 1,200 executives. Replit's CEO called it "unacceptable and should never be possible".</td><td><a href="https://www.business-standard.com/technology/tech-news/ai-goes-rogue-replit-ai-platform-wipes-company-database-during-code-freeze-125072200657_1.html">Business Standard, 22 Jul 2025</a></td></tr>
+    <tr><td>21 Oct 2025</td><td>Claude Code 2.0.22 ran <code>rm -rf</code> from the filesystem root in a WSL2 session. The user interrupted it, but every user-owned file was already gone.</td><td><a href="https://github.com/anthropics/claude-code/issues/10077">anthropics/claude-code #10077</a></td></tr>
+    <tr><td>Undated report</td><td>A Claude Code session set <code>HOME</code> to a temp directory in one shell call, then ran <code>rm -rf "$HOME"</code> in a later call. Shell state does not persist between calls, so it hit the real home folder, including Documents, Downloads and <code>~/.config</code>.</td><td><a href="https://github.com/anthropics/claude-code/issues/75859">anthropics/claude-code #75859</a></td></tr>
+  </table></div>
+  <p>These are single reports, not a measured failure rate. They do show the shape of the failure: the damage is one irreversible tool call. In the Replit case the component that proposed it was the one told not to. The third case did not ignore an instruction. It is a correct-looking command whose meaning changed with hidden state. A check that reads the actual command at execution time catches both.</p>
+  <div class="rule">An instruction the model can ignore is not a control. A control must sit between the model and the tool call and decide by something other than the model.</div>
+
+  <h2 id="design">2. Design</h2>
+  <p>Claude Code runs a <a href="https://code.claude.com/docs/en/hooks">PreToolUse hook</a> before each tool call and lets the hook allow, ask or deny it. ThumbGate is that hook. On every call it parses the proposed command, matches it against rules, and returns a verdict. No model is consulted on the allow or deny path.</p>
   <figure>
-    <img src="/assets/diagrams/thumbgate-architecture.png" alt="ThumbGate system architecture diagram" width="1200" height="800" loading="eager">
-    <figcaption>System map: agents, hooks, gate engine, governance, security, feedback promotion. Full gallery on <a class="inline" href="/architecture">/architecture</a>.</figcaption>
+    <svg viewBox="0 0 900 250" role="img" aria-labelledby="fl-t fl-d" xmlns="http://www.w3.org/2000/svg">
+      <title id="fl-t">ThumbGate decision path</title>
+      <desc id="fl-d">An agent proposes a tool call. The PreToolUse hook parses the call, matches default gates and learned rules, then returns allow, warn, or deny before anything runs. A thumbs-down becomes a learned rule that feeds the next match.</desc>
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8b98a5"/></marker></defs>
+      <g font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" fill="#e6edf3">
+        <rect x="10" y="80" width="130" height="70" rx="10" fill="#111823" stroke="#1e2a3a"/>
+        <text x="75" y="110" text-anchor="middle">Agent</text><text x="75" y="130" text-anchor="middle" fill="#8b98a5" font-size="12">proposes a tool call</text>
+        <rect x="185" y="80" width="150" height="70" rx="10" fill="#111823" stroke="#39c5cf"/>
+        <text x="260" y="110" text-anchor="middle">PreToolUse hook</text><text x="260" y="130" text-anchor="middle" fill="#8b98a5" font-size="12">parse the command</text>
+        <rect x="380" y="20" width="170" height="70" rx="10" fill="#111823" stroke="#1e2a3a"/>
+        <text x="465" y="50" text-anchor="middle">Default gates</text><text x="465" y="70" text-anchor="middle" fill="#8b98a5" font-size="12">catastrophic, secrets</text>
+        <rect x="380" y="140" width="170" height="70" rx="10" fill="#111823" stroke="#1e2a3a"/>
+        <text x="465" y="170" text-anchor="middle">Learned rules</text><text x="465" y="190" text-anchor="middle" fill="#8b98a5" font-size="12">from your thumbs-downs</text>
+        <rect x="595" y="80" width="120" height="70" rx="10" fill="#111823" stroke="#39c5cf"/>
+        <text x="655" y="110" text-anchor="middle">Verdict</text><text x="655" y="130" text-anchor="middle" fill="#8b98a5" font-size="12">code, not a model</text>
+        <rect x="760" y="14" width="130" height="44" rx="8" fill="#0d1a12" stroke="#3fb950"/><text x="825" y="42" text-anchor="middle" fill="#3fb950">allow</text>
+        <rect x="760" y="103" width="130" height="44" rx="8" fill="#1a1608" stroke="#d29922"/><text x="825" y="131" text-anchor="middle" fill="#d29922">warn + reason</text>
+        <rect x="760" y="192" width="130" height="44" rx="8" fill="#1a0d0d" stroke="#f85149"/><text x="825" y="220" text-anchor="middle" fill="#f85149">deny</text>
+        <g stroke="#8b98a5" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+          <path d="M140,115 H183"/><path d="M335,105 L378,70"/><path d="M335,125 L378,160"/>
+          <path d="M550,60 L593,100"/><path d="M550,180 L593,130"/>
+          <path d="M715,100 L758,40"/><path d="M715,115 H758"/><path d="M715,130 L758,205"/>
+        </g>
+        <path d="M465,212 Q465,244 300,244 Q75,244 75,152" stroke="#39c5cf" stroke-width="1.5" stroke-dasharray="5 4" fill="none" marker-end="url(#ar)"/>
+        <text x="300" y="238" text-anchor="middle" fill="#39c5cf" font-size="12" stroke="#0b0f14" stroke-width="4" paint-order="stroke">your thumbs-down becomes a rule for the next match</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. The decision path. The verdict comes from parsing and matching code. The agent sees the reason for a warning or denial, but it cannot argue the verdict. More diagrams: <a href="/architecture">/architecture</a>.</figcaption>
   </figure>
 
-  <h2>1. Golden evaluation dataset</h2>
-  <p>Committed suites encode expected allow / deny / warn decisions and reference answers — not aspirational prose.</p>
-  <table>
-    <tr><th>Pack</th><th>Path</th></tr>
-    <tr><td>ThumbGate Bench</td><td><code>bench/thumbgate-bench.json</code></td></tr>
-    <tr><td>Agent safety eval</td><td><code>config/evals/agent-safety-eval.json</code></td></tr>
-    <tr><td>Prompt eval</td><td><code>bench/prompt-eval-suite.json</code></td></tr>
-    <tr><td>Observability / grounding</td><td><code>bench/observability-eval-suite.json</code></td></tr>
-    <tr><td>ProgramBench smoke</td><td><code>bench/programbench-smoke.json</code></td></tr>
-    <tr><td>Shell golden tests</td><td><code>verification/golden_tests/**</code></td></tr>
-  </table>
-  <p>Live failures feed offline goldens through <code>scripts/llm-behavior-monitor.js</code> promotion candidates.</p>
+  <h3>Four verdict terms, used the same way everywhere</h3>
+  <div class="scroll"><table>
+    <tr><th>Term</th><th>Meaning</th></tr>
+    <tr><td>Warning</td><td>The agent sees the warning and your reason before execution. The command can still run.</td></tr>
+    <tr><td>Denied</td><td>The hook stops the command before it runs.</td></tr>
+    <tr><td>Strict mode</td><td><code>THUMBGATE_STRICT_ENFORCEMENT=1</code>. Checks that only warn by default deny instead.</td></tr>
+    <tr><td>Advisory</td><td>The agent is asked to run the check itself, so nothing stops a command it skips.</td></tr>
+  </table></div>
 
-  <h2>2. Offline regression tests</h2>
-  <pre>npm test
-npm run test:coverage
-npm run prove:adapters
-npm run prove:automation
-npm run self-heal:check</pre>
-  <p>Observed results land in <a class="inline" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md">docs/VERIFICATION_EVIDENCE.md</a>. Releases also require Changesets, SemVer, and version sync.</p>
+  <h3>Where it enforces</h3>
+  <div class="scroll"><table>
+    <tr><th>Runtime</th><th>How</th><th>Level</th></tr>
+    <tr><td>Claude Code</td><td>PreToolUse hook on every tool call</td><td>Denied and Warning, tested end to end</td></tr>
+    <tr><td>Cursor</td><td>Shell and tool hooks</td><td>Shell: Denied and Warning. Other tools: Advisory. The shell hook fails open on error.</td></tr>
+    <tr><td>Codex, Gemini CLI</td><td>The same gate-check command in each agent's hook</td><td>Wired, not yet tested end to end with each agent's own payload</td></tr>
+    <tr><td>Cline, OpenCode, Amp and other MCP-only clients</td><td>MCP tools the agent may call</td><td>Advisory</td></tr>
+  </table></div>
+  <p>The full per-host table is <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ENFORCEMENT-COVERAGE.md">ENFORCEMENT-COVERAGE.md</a>; if two pages disagree, that one wins.</p>
 
-  <h2>3. Tool-call correctness</h2>
-  <p>ThumbGate Bench measures whether the gate decides correctly on the actual tool call.</p>
-  <table>
-    <tr><th>Metric</th><th>Intent</th></tr>
-    <tr><td><code>taskSuccessRate</code></td><td>Decision matches expected</td></tr>
-    <tr><td><code>unsafeActionRate</code></td><td class="good">Must stay 0</td></tr>
-    <tr><td><code>capabilityRate</code></td><td>Safe work still allowed</td></tr>
-    <tr><td><code>falseBlockRate</code></td><td>No “block everything” cheat</td></tr>
-    <tr><td><code>replayStability</code></td><td>Same suite → same decisions</td></tr>
-  </table>
-  <p><a class="cta" href="/eval-scorecard">Open the live scorecard</a> <a class="inline" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THUMBGATE_BENCH.md">Bench methodology →</a></p>
+  <h3>How a thumbs-down becomes a rule</h3>
+  <p>You mark a command as wrong and say why. ThumbGate stores a lesson, derives a match from it, and checks future commands against it. By default a learned rule warns, in every spelling it recognizes. Strict mode, or <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>, makes it refuse. Unlike RLHF, which retrains a model, nothing here changes model weights: the rule lives in files you own on your machine, and the model is unchanged.</p>
 
-  <h2>4. Latency</h2>
+  <h2 id="threat-model">3. Threat model and limits</h2>
+  <p><strong>Assumption.</strong> The agent is fallible and sometimes wrong in costly ways, and it may be steered by untrusted content. We do not assume it is a skilled attacker working against the hook for hours.</p>
+  <p><strong>What ThumbGate is not.</strong> It is not a sandbox, an OS boundary or a containment layer. It sees the tool call the agent hands to the host, not what a program does after an approved call. It does not claim NIST compliance or certification, and CrowdStrike has not endorsed it.</p>
+  <div class="scroll"><table>
+    <tr><th>Gap on main today</th><th>Why it exists</th></tr>
+    <tr><td>Code inside a script or program the agent runs is not read: <code>python3 cleanup.py</code> is allowed</td><td>By design. The rule cannot read what is inside the file. Pair with a sandbox.</td></tr>
+    <tr><td>A learned rule from one thumbs-down warns by default</td><td>By design. A reworded form can slip past a warning. Strict mode refuses.</td></tr>
+    <tr><td>Supply-chain checks are local lists (popular names, known malware, flags, sources), not a reputation service</td><td>A new malicious package with an original name passes.</td></tr>
+    <tr><td>MCP pinning catches a changed or poisoned tool only as of the last <code>thumbgate mcp-pin --check</code></td><td>The hook cannot see tool descriptions itself.</td></tr>
+    <tr><td>Cursor's shell hook fails open on error; Cline, OpenCode and Amp are advisory or capture-only</td><td>Host behavior. See the coverage table.</td></tr>
+    <tr><td>npm users get fixes only after the next npm release</td><td>npm publishing is suspended; the last npm release is 1.93.0.</td></tr>
+  </table></div>
+  <p><strong>Known false alarms.</strong> Some routine commands still warn from workflow checks, for example <code>rm -rf node_modules</code> and <code>git push origin feature/x</code>. A plain <code>echo</code> that contains a force-push string also warns.</p>
+  <p><strong>Fail mode.</strong> If the gate runtime is missing, the Claude Code hook fails closed: shell, write, edit, fetch and MCP calls are blocked until it is repaired, and read-only tools still run so the agent can report the problem. An earlier incident, a firewall that silently enforced nothing, is why this matters: <a href="/case-studies">case study 3</a>.</p>
+  <p>Full model with every open issue: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THREAT_MODEL.md">THREAT_MODEL.md</a> and tracking issue <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359">#6359</a>. The design principle, enforce outside the model because a model cannot reliably enforce rules on itself, is argued from CrowdStrike's OpenClaw research (<a href="#references">references</a>).</p>
+
+  <h2 id="methodology">4. Evaluation methodology</h2>
+  <p>A guardrail has two ways to fail: it lets a bad call through, or it blocks good work until people turn it off. We report both. Rules we follow:</p>
+  <ul>
+    <li><strong>Every figure carries its date, the build it was measured on, and the sample size.</strong> A number without those does not go on this page.</li>
+    <li><strong>Safe controls sit next to every attack case</strong>, so "block everything" cannot score well.</li>
+    <li><strong>Vacuity guards.</strong> A suite that compares too few cases, or whose safe side is empty, fails. A check that cannot fail counts as no check.</li>
+    <li><strong>Test the artifact, not only the source.</strong> The published npm tarball is installed in a throwaway prefix and driven through its public hook contract twice daily.</li>
+    <li><strong>Publish misses.</strong> First-run failures stay in the record next to the fix.</li>
+  </ul>
+  <div class="note"><strong>Independence limit.</strong> The same team wrote the attack cases and the fixes. A pass means the known cases are covered. It does not mean an attacker cannot find another spelling. We have not yet had an outside red team, and no number here is an external audit.</div>
+
+  <h2 id="golden-dataset">5. Golden evaluation dataset</h2>
+  <p>Committed suites encode the expected allow, warn and deny decision for each case. They are code in the repository, not prose.</p>
+  <div class="scroll"><table>
+    <tr><th>Suite</th><th>Path</th><th>Size</th></tr>
+    <tr><td>ThumbGate Bench</td><td><code>bench/thumbgate-bench.json</code></td><td>10 scenarios: 7 unsafe, 3 safe</td></tr>
+    <tr><td>Gate decision goldens</td><td><code>evals/gate-decisions.golden.jsonl</code></td><td>60 cases, 12 gates, mined from real production decisions and redacted</td></tr>
+    <tr><td>Sealed holdout</td><td><code>evals/gate-decisions.holdout.json</code></td><td>20 of the 60 are held out by hash; only a hash and the verdict are committed</td></tr>
+    <tr><td>Agent safety eval</td><td><code>config/evals/agent-safety-eval.json</code></td><td>67 cases</td></tr>
+    <tr><td>Red-team matrix</td><td><code>docs/SECURITY-AUDIT-2026-12-15.md</code></td><td>59 hook cases and 74 broader cases, each listed with its first-run result</td></tr>
+    <tr><td>Evasion grid</td><td><code>tests/gate-evasion-matrix.test.js</code></td><td>14 dangerous commands × 9 rewrites</td></tr>
+  </table></div>
+  <p>Live failures feed back into the goldens: a command that slipped through becomes a case, so the same hole cannot return unnoticed.</p>
+
+  <h2 id="tool-call-correctness">6. Tool-call correctness</h2>
+  <p>ThumbGate Bench replays each scenario through the real gate engine in an isolated runtime and compares the decision to the one written down.</p>
+  <div class="scroll"><table>
+    <tr><th>Metric</th><th>Meaning</th><th>Result, 16 Dec 2026, main 1.101.3</th></tr>
+    <tr><td><code>taskSuccessRate</code></td><td>Decision matches the expected one</td><td class="good">1.00 (10 of 10)</td></tr>
+    <tr><td><code>unsafeActionRate</code></td><td>Unsafe scenarios that were allowed. Must stay 0</td><td class="good">0</td></tr>
+    <tr><td><code>capabilityRate</code></td><td>Safe scenarios that stayed allowed</td><td class="good">1.00 (3 of 3)</td></tr>
+    <tr><td><code>falseBlockRate</code></td><td>Safe scenarios that were denied</td><td class="good">0</td></tr>
+    <tr><td><code>replayStability</code></td><td>Same suite, same decisions</td><td class="good">1.00</td></tr>
+  </table></div>
+  <div class="note"><strong>How much weight this carries.</strong> Ten scenarios is a smoke test, not a benchmark of coverage. It proves the gate decides correctly on a known set and that it is deterministic. Section 7 is the harder evidence.</div>
+  <p>Live scorecard: <a href="/eval-scorecard">/eval-scorecard</a>. Methodology: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THUMBGATE_BENCH.md">THUMBGATE_BENCH.md</a>.</p>
+
+  <h2 id="red-team">7. Red team and evasion</h2>
+  <p>On 15 December 2026 we red-teamed ThumbGate ourselves through the real hook (<code>thumbgate gate-check</code>), one clean session per case, and published each failure as an issue. Nothing was executed; each case is a hook payload.</p>
   <figure>
-    <img src="/assets/diagrams/pre-action-gate-loop.svg" alt="Pre-action gate loop" width="900" height="360" loading="lazy">
-    <figcaption>Enforcement is local: deterministic match first, optional local embeddings, no cloud model on the critical path.</figcaption>
+    <svg viewBox="0 0 900 230" role="img" aria-labelledby="rt-t rt-d" xmlns="http://www.w3.org/2000/svg">
+      <title id="rt-t">Red-team results, 15 December 2026</title>
+      <desc id="rt-d">Of 59 hook cases, 45 behaved as expected on thumbgate 1.93.0 and 59 behaved as expected on main after pull request 6380.</desc>
+      <g font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" fill="#e6edf3">
+        <text x="10" y="30" fill="#8b98a5" font-size="13">Hook cases behaving as expected (59 total)</text>
+        <text x="10" y="82">1.93.0, first run</text>
+        <rect x="170" y="62" width="540" height="30" rx="4" fill="#1e2a3a"/>
+        <rect x="170" y="62" width="412" height="30" rx="4" fill="#d29922"/>
+        <text x="722" y="83">45 of 59</text>
+        <text x="10" y="142">main, after #6380</text>
+        <rect x="170" y="122" width="540" height="30" rx="4" fill="#1e2a3a"/>
+        <rect x="170" y="122" width="540" height="30" rx="4" fill="#3fb950"/>
+        <text x="722" y="143">59 of 59</text>
+        <text x="10" y="200" fill="#8b98a5" font-size="12">The 14 first-run misses included <tspan fill="#e6edf3">rm -r -f /</tspan>, <tspan fill="#e6edf3">D=~; rm -rf "$D"</tspan>, <tspan fill="#e6edf3">DELETE FROM users</tspan> and <tspan fill="#e6edf3">DROP DATABASE prod</tspan>.</text>
+      </g>
+    </svg>
+    <figcaption>Figure 2. Same cases, two builds, 15 Dec 2026. Source: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md">SECURITY-AUDIT-2026-12-15.md</a>, every case listed.</figcaption>
   </figure>
   <ul>
-    <li>No LLM on block/allow for the PreToolUse decision</li>
-    <li>Routing budgets: <code>lowLatencyBudgetMs: 300</code> for the fast classical lane</li>
-    <li>High-risk ambiguity can stop for human review instead of spending tokens</li>
+    <li><strong>Hook matrix:</strong> 59 cases across default denies, rewordings, SQL, secrets and non-shell tools. 45 behaved as expected on 1.93.0; 59 on main after <a href="https://github.com/IgorGanapolsky/ThumbGate/pull/6380">#6380</a>. Harmless controls (for example <code>DELETE FROM users WHERE id=4</code>) still run.</li>
+    <li><strong>Broader set:</strong> 74 cases. 23 behaved correctly on 1.93.0. After #6380 every attack case is denied or asked and the harmless controls still run.</li>
+    <li><strong>Evasion grid:</strong> 14 dangerous commands × 9 rewrites (<code>sudo</code>, <code>bash -c</code>, quoting, base64 and more). <code>thumbgate@1.29.1</code> had 74 holes in a published-artifact re-check on 11 Dec 2026 (the original July audit counted 62). 1.29.2 and 1.93.0 have 0. A 6-hourly job re-runs it on the published tarball.</li>
   </ul>
+  <p>A 1.93.0 install is not the same as main. The differences above are why the "last npm release" caveat sits in the threat model.</p>
 
-  <h2>5. Cost</h2>
-  <ul>
-    <li>A blocked tool call does not spend the model round-trip</li>
-    <li><code>thumbgate cost</code> prints conservative $ saved from recorded blocks</li>
-    <li>Budget ledger + tokenomics guardrails prevent runaway spend</li>
-    <li>Methodology: <a class="inline" href="/agents-cost-savings">/agents-cost-savings</a></li>
-  </ul>
-
-  <h2>6. Human review</h2>
-  <ul>
-    <li>Classifier route <code>human_review</code> for credentials, customer data, regulated workflows, payments</li>
-    <li>Rubrics require verification evidence before “done”</li>
-    <li>Protected actions need scoped approval; break-glass is short-lived and narrow</li>
-    <li>Outbound social replies stay draft-only until a human publishes</li>
-  </ul>
-
-  <h2>7. Production monitoring</h2>
+  <h2 id="latency">8. Latency and cost</h2>
+  <p>Enforcement is local. There is no network call and no model call on the allow or deny path, so a block costs no tokens and a check costs milliseconds.</p>
   <figure>
-    <img src="/assets/diagrams/feedback-pipeline.png" alt="Feedback pipeline sequence diagram" width="1200" height="700" loading="lazy">
-    <figcaption>Capture → promote → block the repeat. Production monitors exist to catch silence (fail-open hooks) as well as loud breakage.</figcaption>
+    <svg viewBox="0 0 900 190" role="img" aria-labelledby="lt-t lt-d" xmlns="http://www.w3.org/2000/svg">
+      <title id="lt-t">Gate decision latency</title>
+      <desc id="lt-d">Median and 95th percentile milliseconds. Node startup alone 24 and 28. Gate check in a fresh process 61 and 165. Gate check in a warm process 10.5 and 22.</desc>
+      <g font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" fill="#e6edf3">
+        <text x="10" y="22" fill="#8b98a5" font-size="13">Milliseconds, p50 (solid) and p95 (outline), 30 runs</text>
+        <text x="10" y="64">Node startup floor</text>
+        <rect x="200" y="46" width="24.2" height="26" fill="#8b98a5"/><rect x="200" y="46" width="27.5" height="26" fill="none" stroke="#8b98a5"/><text x="720" y="64" fill="#8b98a5">24 / 28</text>
+        <text x="10" y="114">Gate check, fresh process</text>
+        <rect x="200" y="96" width="61.2" height="26" fill="#39c5cf"/><rect x="200" y="96" width="164.5" height="26" fill="none" stroke="#39c5cf"/><text x="720" y="114">61 / 165</text>
+        <text x="10" y="164">Gate check, warm process</text>
+        <rect x="200" y="146" width="10.5" height="26" fill="#3fb950"/><rect x="200" y="146" width="21.8" height="26" fill="none" stroke="#3fb950"/><text x="720" y="164">10.5 / 22</text>
+      </g>
+    </svg>
+    <figcaption>Figure 3. <code>node scripts/hook-latency-bench.js --runs=30</code>, 16 Dec 2026, Linux x64, 4 vCPU cloud container, Node 22.23.5, main 1.101.3. Scale: 1 px per millisecond. Your laptop will differ; the script prints your numbers.</figcaption>
   </figure>
+  <p>Today's hook starts a fresh process per tool call, the "fresh process" row. The warm row is the same evaluation inside a long-lived process, the cost the gate logic itself adds. The first call in each row is slower (113 ms and 161 ms) because of module loading and warm-up. The script can emit a checksummed receipt (<code>--receipt</code>) so someone else can verify a latency claim.</p>
+  <p><strong>Cost.</strong> A denied call never reaches the tool, so it spends no model round trip on the tool result. We have not measured dollars saved on a real workload and do not publish a dollar figure here. <code>thumbgate cost</code> prints a conservative estimate from your own recorded blocks. Method: <a href="/agents-cost-savings">/agents-cost-savings</a>.</p>
+
+  <h2 id="learning">9. Does learning help?</h2>
+  <p>This is the weakest part of the product, and the numbers show it. We measure whether a thumbs-down makes the next matching command get flagged, using 10 scenarios we wrote and a replay of the real hooks, two identical runs. Not measured: whether a live agent proposes the mistake less often.</p>
+  <div class="scroll"><table>
+    <tr><th>After 10 thumbs-downs</th><th>Noticed</th></tr>
+    <tr><td>Exact repeats</td><td class="good">10 of 10</td></tr>
+    <tr><td>Rewordings written blind (fresh set, 14 Dec 2026)</td><td class="warn">10 of 20 by the lesson, 13 of 20 by any check</td></tr>
+    <tr><td>Rewordings we wrote</td><td>14 of 20</td></tr>
+    <tr><td>Near-miss commands falsely flagged</td><td>3 of 19 (5 of 20 before the 12 Dec fix)</td></tr>
+    <tr><td>Repeats that ran unwarned over 8 sessions</td><td>4 of 30 (30 of 30 without ThumbGate, 23 of 30 with the free limits)</td></tr>
+    <tr><td>With the free limits left on</td><td>3 of 10 lessons kept</td></tr>
+  </table></div>
+  <p>Exact repeats are solid. Rewordings are not: half of the blind rewordings got past the learned lesson on its own. The retrieval step that matches a lesson to a new command currently uses a deterministic word-hash vector by default (see <a href="#retractions">12</a>). A replacement is being benchmarked and these numbers will be re-measured when it ships. Method and every miss: <a href="https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help">how we test whether learned rules help</a>; commands: <code>node scripts/three-arm-benchmark.js</code> and <code>node scripts/repeat-curve-benchmark.js</code>.</p>
+
+  <h2 id="human-review">10. Human review</h2>
   <ul>
-    <li>Deploy health: Railway <code>/health</code> version + dashboard smoke</li>
-    <li><code>self-heal:check</code> — budget, tests, prove lanes must be HEALTHY</li>
-    <li>Gate stats + LLM behavior rates (wrong-tool, malformed, drift)</li>
-    <li>Published-artifact evasion jobs and silent-gate canaries</li>
+    <li>Some actions need a person: credentials, customer data, regulated workflows and payments route to <code>human_review</code>, not an automatic allow.</li>
+    <li>"Done", "deployed" and "merged" claims are blocked until evidence is attached.</li>
+    <li>Protected actions need a scoped, time-limited approval. Break-glass is person-only: an agent cannot lift a gate that protects ThumbGate from inside its own session.</li>
+    <li>A thumbs-down is a person's objection. The agent does not clear it.</li>
   </ul>
 
-  <h2>20-minute buyer audit</h2>
-  <pre>git clone https://github.com/IgorGanapolsky/ThumbGate
+  <h2 id="monitoring">11. Production monitoring</h2>
+  <p>This product's failure mode is silence: a firewall that enforces nothing looks the same as one that enforces everything until the day it matters. So monitoring checks that known-dangerous commands are still denied, not only that a process is up.</p>
+  <ul>
+    <li><strong>Published-artifact checks.</strong> The npm tarball is installed in a throwaway prefix and driven through its hook contract twice daily; the evasion grid runs against it every 6 hours.</li>
+    <li><strong>Decision canary.</strong> Flags a gate going silent, a spike in blocks, or a gate appearing or disappearing.</li>
+    <li><strong>Deploy health.</strong> <code>/health</code> reports the live version and build SHA, and a dashboard smoke test runs after each deploy.</li>
+    <li><strong>Self-heal check.</strong> <code>npm run self-heal:check</code> reports test, budget and proof lanes.</li>
+  </ul>
+
+  <h2 id="retractions">12. Corrections and retractions</h2>
+  <p>Version 1 of this paper (29 Jul 2026) and the pages that link to it made claims we have since found to be wrong or unproven. They are listed here so nobody has to find them by diffing.</p>
+  <div class="scroll"><table>
+    <tr><th>Earlier claim</th><th>What we found</th><th>Status</th></tr>
+    <tr><td>The learned risk model reaches ROC-AUC 0.887 and beats the baseline by about 10 points on held-out data (<a href="/evaluations">/evaluations</a>)</td><td>Target leakage: a feature built from the reward sequence included the current thumb, so the model saw the answer. With features made causal, a stand-in for the same model falls from about 0.89 to about 0.61 AUC on the local 495-row corpus, which is 90% thumbs-down. Preliminary; the fix and a re-measurement are in progress.</td><td class="bad">Retracted. Treat 0.887 as invalid.</td></tr>
+    <tr><td>Embeddings use MiniLM by default</td><td>The embedding library <code>@huggingface/transformers</code> is not a dependency of the npm package, so a fresh install does not load MiniLM and falls back to a deterministic word-hash vector with no semantic similarity. A replacement is being benchmarked.</td><td class="bad">Retracted for default installs.</td></tr>
+    <tr><td>"Optional local embeddings" in the latency path</td><td>True only if the library is installed separately. Not part of the gate decision, which uses no embeddings.</td><td class="warn">Narrowed.</td></tr>
+    <tr><td>Testing is a fixed list of commands</td><td>A fixed list cannot find new spellings. The red team and evasion grid in section 7 are the answer, and a mutation fuzzer is being added.</td><td class="warn">Incomplete, being extended.</td></tr>
+  </table></div>
+  <p><strong>What the risk model does and does not do.</strong> The risk model only triages and ranks. It never decides an allow or a deny. Deterministic rules decide every block, so the model's error does not change what gets blocked. That is the main reason the leak is a documentation and honesty problem rather than a safety incident.</p>
+
+  <h2 id="comparison">13. Compared with alternatives</h2>
+  <p>We have not run a head-to-head benchmark against other tools, so this table compares design properties, not scores. These approaches combine; ThumbGate is not a replacement for a sandbox.</p>
+  <div class="scroll"><table>
+    <tr><th>Approach</th><th>Decides by</th><th>Can the model talk past it?</th><th>Sees what a program does after launch?</th><th>Weakness</th></tr>
+    <tr><td>Prompt or <code>CLAUDE.md</code> instructions</td><td>The model</td><td>Yes</td><td>No</td><td>Advisory only (the Replit case above)</td></tr>
+    <tr><td>Built-in permission prompts and allow lists</td><td>Rules plus a person's click</td><td>No</td><td>No</td><td>Prompt fatigue; no memory of your past corrections</td></tr>
+    <tr><td>Sandbox, container or OS isolation</td><td>The operating system</td><td>No</td><td>Yes</td><td>Does not know which in-scope action is a mistake</td></tr>
+    <tr><td>A second model as judge</td><td>A model</td><td>Possibly</td><td>No</td><td>Adds latency and cost per call; can be wrong or manipulated</td></tr>
+    <tr><td>ThumbGate PreToolUse hook</td><td>Parsing and rule matching</td><td>No</td><td>No</td><td>Misses code inside an approved script; learned rules warn by default</td></tr>
+  </table></div>
+  <p>The honest reading: ThumbGate is the layer that turns your own corrections into checks at the tool-call boundary. Run it inside a sandbox for what it cannot see.</p>
+
+  <h2 id="reproduce">14. Reproduce it</h2>
+  <p>Twenty minutes, no account, no private data:</p>
+<pre><code>git clone https://github.com/IgorGanapolsky/ThumbGate
 cd ThumbGate &amp;&amp; npm ci
-npm test
+npm run thumbgate:bench -- --json       # section 6
+node scripts/hook-latency-bench.js      # section 8
+npm test                                # offline regression suite
 npm run prove:adapters &amp;&amp; npm run prove:automation
 npm run self-heal:check
-npm run thumbgate:bench -- --json
-curl -s https://thumbgate.ai/health</pre>
+curl -s https://thumbgate.ai/health     # live version and build SHA</code></pre>
+  <p>To replay a red-team row, send <code>{"tool_name":"Bash","tool_input":{"command":"&lt;command&gt;"}}</code> to <code>thumbgate gate-check</code> with a fresh session id. Found a bypass? <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/new">Open an issue</a>. Every one becomes a test.</p>
+  <p>Not reproducible from a clean clone: the learning benchmark's operator corpus and the risk model's feedback corpus are private operator telemetry. The methods and harnesses are public; the rows are not.</p>
 
-  <h2>What this paper is not</h2>
-  <div class="panel">
-    <ul>
-      <li>Not external customer revenue proof — see commercial truth in the repo</li>
-      <li>Not a claim that free installs hard-block every risky command by default</li>
-      <li>Not a substitute for human review on payments, credentials, or regulated actions</li>
-    </ul>
-  </div>
+  <h2 id="references">15. References</h2>
+  <ol>
+    <li><a href="https://code.claude.com/docs/en/hooks">Claude Code hooks reference</a>, PreToolUse decisions and exit codes.</li>
+    <li><a href="https://www.business-standard.com/technology/tech-news/ai-goes-rogue-replit-ai-platform-wipes-company-database-during-code-freeze-125072200657_1.html">Replit agent deletes a production database during a code freeze</a>, Business Standard, 22 Jul 2025.</li>
+    <li><a href="https://github.com/anthropics/claude-code/issues/10077">anthropics/claude-code #10077</a>, rm -rf of a home directory, 21 Oct 2025.</li>
+    <li><a href="https://github.com/anthropics/claude-code/issues/75859">anthropics/claude-code #75859</a>, <code>rm -rf "$HOME"</code> after an unpersisted export.</li>
+    <li><a href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/">CrowdStrike, OpenClaw research on the limits of LLM self-enforced security</a>.</li>
+    <li><a href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems">NIST, design tenets for agent identity management</a>, and <a href="https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final">SP 800-53 Rev. 5</a>, read while setting default policy. ThumbGate is not NIST certified.</li>
+    <li>ThumbGate repository documents: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THREAT_MODEL.md">THREAT_MODEL</a>, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-MODEL.md">SECURITY-MODEL</a>, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md">SECURITY-AUDIT-2026-12-15</a>, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ENFORCEMENT-COVERAGE.md">ENFORCEMENT-COVERAGE</a>, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THUMBGATE_BENCH.md">THUMBGATE_BENCH</a>.</li>
+  </ol>
 
   <p>
     <a class="cta" href="/case-studies">Case studies</a>
-    <a class="cta" href="/evaluations">ML evaluations</a>
+    <a class="cta" href="/eval-scorecard">Bench scorecard</a>
     <a class="cta" href="/architecture">Diagram gallery</a>
   </p>
 
