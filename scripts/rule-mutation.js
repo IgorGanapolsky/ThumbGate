@@ -141,7 +141,14 @@ function deleteTargetsOf(toolName, toolInput) {
     targets.push(...[...shellRmTargets(marked), ...findTargets(marked), ...rsyncDeleteTargets(marked)]
       .map((t) => (/[\uE000\uE001]/.test(t) ? restoreLiteral(t) : aliasPath(t))));
   }
-  targets.push(...deleteEquivalence.pythonDeleteTargets(text), ...nodeDeleteTargets(text));
+  if (isShell) {
+    const embedded = pythonTargetsOf(String(toolInput.command), markLiteralExpansions(String(toolInput.command)));
+    if (embedded.length) targets.push(...embedded);
+    else targets.push(...deleteEquivalence.pythonDeleteTargets(text));
+  } else {
+    targets.push(...deleteEquivalence.pythonDeleteTargets(text));
+  }
+  targets.push(...nodeDeleteTargets(text));
   return [...new Set(targets)];
 }
 
@@ -159,10 +166,17 @@ function markLiteralExpansions(text) {
   let literal = false;
   let inDouble = false;
   let doubleIsBody = false;
+  const shells = []; // bodies handed to an inner shell, with the quote that opened them
+  let openShell = -1;
   for (let i = 0; i < t.length; i += 1) {
     const ch = t[i];
     if (inSingle) {
-      if (ch === "'") inSingle = false;
+      if (ch === "'") { inSingle = false; if (openShell >= 0 && shells[openShell].quote === "'") { shells[openShell].end = i; openShell = -1; } }
+      if (!literal && ch === '\\' && (t[i + 1] === '$' || t[i + 1] === '`' || t[i + 1] === '\\')) {
+        out += t[i + 1] === '$' ? LIT_DOLLAR : t[i + 1] === '`' ? LIT_BACKQUOTE : '\\\\';
+        i += 1;
+        continue;
+      }
       out += literal && ch === '$' ? LIT_DOLLAR : literal && ch === '`' ? LIT_BACKQUOTE : ch;
       continue;
     }
@@ -184,13 +198,46 @@ function markLiteralExpansions(text) {
       inSingle = true;
       // sh -c '...' and eval '...' hand the body to a shell that expands it.
       literal = !SHELL_BODY_BEFORE.test(t.slice(Math.max(0, i - 40), i));
+      if (!literal) { shells.push({ quote: "'", start: i + 1, end: t.length }); openShell = shells.length - 1; }
     } else if (ch === '"') {
       inDouble = !inDouble;
       if (inDouble) doubleIsBody = SHELL_BODY_BEFORE.test(t.slice(Math.max(0, i - 40), i));
+      if (inDouble) { if (doubleIsBody) { shells.push({ quote: '"', start: i + 1, end: t.length }); openShell = shells.length - 1; } }
+      else if (openShell >= 0 && shells[openShell].quote === '"') { shells[openShell].end = i; openShell = -1; }
     }
     out += ch;
   }
+  markLiteralExpansions.shells = shells;
   return out;
+}
+
+// Python code embedded in a shell command. Its string literals are literal to Python, but the shell expands $PWD and
+// $HOME in them first when the code is unquoted or in double quotes: python3 -c "shutil.rmtree('$PWD/build')" deletes
+// build, python3 -c 'shutil.rmtree("$PWD/build")' deletes a directory named "$PWD" (review of #6451). A body handed to
+// sh -c is expanded by the inner shell with the quote that opened that body.
+function pythonTargetsOf(command, marked) {
+  const raw = String(command || '');
+  const found = [];
+  const bodies = [{ text: raw, quote: null, offset: 0 }];
+  for (const sh of markLiteralExpansions.shells || []) bodies.push({ text: raw.slice(sh.start, sh.end), quote: sh.quote, offset: sh.start });
+  const re = /\bpython[0-9.]*\s+(?:-[A-Za-z]+\s+)*-c\s*(["'])/g;
+  for (const body of bodies) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(body.text))) {
+      const q = m[1];
+      const start = m.index + m[0].length;
+      let j = start;
+      while (j < body.text.length && body.text[j] !== q) j += body.text[j] === '\\' ? 2 : 1;
+      const code = marked.slice(body.offset + start, body.offset + Math.min(j, body.text.length));
+      const expands = q === '"' || (q !== "'" && false) || (body.quote === '"' && q !== "'") || (body.quote === null && q === '"');
+      for (const tgt of deleteEquivalence.pythonDeleteTargets(code)) {
+        found.push(expands && !/[\uE000\uE001]/.test(tgt) ? aliasPath(tgt) : restoreLiteral(tgt));
+      }
+      re.lastIndex = Math.min(j, body.text.length) + 1;
+    }
+  }
+  return found;
 }
 function restoreLiteral(target) {
   return String(target).replace(/\uE000/g, '$').replace(/\uE001/g, '`');

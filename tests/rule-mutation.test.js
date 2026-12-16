@@ -209,3 +209,12 @@ test('#6342 review 6: an escaped quote does not open a quoted region', () => {
   const plain = { intent: rm.intentFor('rm -rf build') };
   assert.equal(rm.intentMatches(plain, 'Bash', { command: "printf it\\'s; rm -fr '$PWD/build'" }), false);
 });
+
+test('#6342 review 7 (#6451): Python code in double quotes sees the shell-expanded $PWD; sh -c bodies keep escaped dollars literal', () => {
+  const rm = require('../scripts/rule-mutation');
+  const gate = (l) => ({ id: 'auto-x', action: 'block', source: 'auto-promote', intent: rm.intentFor(l), pattern: l });
+  assert.equal(rm.intentMatches(gate('python3 -c "import shutil; shutil.rmtree(' + "'" + '$PWD/build' + "'" + ')"'), 'Bash', { command: 'rm -fr $PWD/build' }), true);
+  assert.equal(rm.intentMatches(gate('rm -fr $PWD/build'), 'Bash', { command: 'python3 -c "import shutil; shutil.rmtree(' + "'" + '$PWD/build' + "'" + ')"' }), true);
+  assert.equal(rm.intentMatches(gate("rm -rf '$PWD/build'"), 'Bash', { command: "sh -c 'rm -fr \\$PWD/build'" }), true);
+  assert.equal(rm.intentMatches(gate('rm -rf build'), 'Bash', { command: "sh -c 'rm -fr \\$PWD/build'" }), false);
+});

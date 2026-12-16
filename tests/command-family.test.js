@@ -311,3 +311,8 @@ test('#6342 review 3: pair reordering only for flags that take no value', () => 
   assert.ok(covers('npx prettier --write .', 'npx prettier . --write'));
   assert.ok(!covers('node --require ./instrument.js app.js', 'node ./instrument.js app.js --require'));
 });
+
+test('#6342 review 7 (#6451): --write is reorderable only for prettier', () => {
+  assert.ok(covers('npx prettier --write .', 'npx prettier . --write'));
+  assert.ok(!covers('node scripts/rule-sprawl.js --write report.json', 'node scripts/rule-sprawl.js report.json --write'));
+});

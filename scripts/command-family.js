@@ -339,13 +339,16 @@ function familyCovers(family, command) {
   if (!Array.isArray(family) || family.length < MIN_TOKENS) return false;
   const want = family.map(String);
   return familyOf(command).some((f) => f.tokens[0] === want[0]
-    && want.every((t) => f.tokens.includes(t) || pairPartsPresent(t, f.tokens))
+    && want.every((t) => f.tokens.includes(t) || pairPartsPresent(t, f.tokens, f.tokens[0]))
     && !hasStopFlag(f, want));
 }
 
-const REORDERABLE_FLAGS = new Set([...BOOLEAN_FLAGS, '--write', '--fix', '--yes', '--verbose']);
+const REORDERABLE_FLAGS = new Set([...BOOLEAN_FLAGS, '--yes', '--verbose']);
+// Flags that take no value only for some programs: --write is boolean for prettier, but node scripts/rule-sprawl.js
+// --write report.json takes a path, so report.json --write writes nothing (review of #6451).
+const PROGRAM_BOOLEAN_FLAGS = { prettier: new Set(['--write']), eslint: new Set(['--fix']) };
 // A learned "--write ." pair also matches the same flag and value in another order (prettier . --write) (#6342).
-function pairPartsPresent(token, tokens) {
+function pairPartsPresent(token, tokens, prog) {
   if (!token.startsWith('pair:')) return false;
   const body = token.slice(5);
   const i = body.indexOf(' ');
@@ -353,7 +356,7 @@ function pairPartsPresent(token, tokens) {
   const flag = body.slice(0, i);
   const value = body.slice(i + 1);
   // Only flags known to take no value: node --require ./x.js app.js is not node ./x.js app.js --require (review of #6438).
-  if (!REORDERABLE_FLAGS.has(flag)) return false;
+  if (!REORDERABLE_FLAGS.has(flag) && !(PROGRAM_BOOLEAN_FLAGS[prog] && PROGRAM_BOOLEAN_FLAGS[prog].has(flag))) return false;
   if (!tokens.includes(flag) || !tokens.includes(value)) return false;
   // Only when neither is paired with something else: --env staging --source prod is not --env prod.
   return !tokens.some((t) => t.startsWith('pair:') && (t.startsWith('pair:' + flag + ' ') || t.endsWith(' ' + value)));
