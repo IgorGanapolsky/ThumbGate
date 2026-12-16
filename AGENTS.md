@@ -13,6 +13,11 @@
 - `npm run eval:holdout:check` and `npm run eval:baseline`: gate-decision evals.
 - `npm run rulesets:check` and `npm run branch-protection:check`: detect protection drift.
 
+## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
+
+- **Rule:** Before any outbound message to a person or company, run `node scripts/outreach-ledger.js check --to <addr>` and send only on exit 0. It reads Gmail `in:anywhere` itself; on exit 4 read the history, then pass `--ack-history <hash>`. Then `record`. Skill: `outreach-do-not-contact`.
+- **Why:** 2026-12-15: memoryless agent emails made an editor pull an accepted essay.
+
 ## Session PR Management and System Hygiene
 
 At session start, run `bin/agent-loop --health --json` (fail closed), then read

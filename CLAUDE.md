@@ -70,6 +70,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size and Docs drift re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 Actions minutes). No PR for a docs-only note; fold it into an open one. Keep gates untouched: push less, check the same.
 - **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????".
 
+## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
+
+- **Rule:** Before any outbound message to a person or company, run `node scripts/outreach-ledger.js check --to <addr>` and send only on exit 0. It reads Gmail `in:anywhere` itself; on exit 4 read the history, then pass `--ack-history <hash>`. Then `record`. Skill: `outreach-do-not-contact`.
+- **Why:** 2026-12-15: memoryless agent emails made an editor pull an accepted essay.
+
 ## Current Offers (Igor, 2026-12-11)
 
 - **Rule:** Quote only prices on `https://thumbgate.ai/pricing`. Every diagnostic and sprint is retired (`/diagnostic` answers 410).
