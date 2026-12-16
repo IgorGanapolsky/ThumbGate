@@ -119,6 +119,17 @@ test('an action needs the person session and the typed APPROVE', async () => {
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
 });
 
+test('the page offers a per-hold release behind the typed APPROVE, and a single release needs an id', async () => {
+  const cookie = await personCookie();
+  const page = await call('GET', '/override', { headers: { Cookie: cookie } });
+  assert.match(String(page.body), /release-hold/);
+  assert.match(String(page.body), /Type APPROVE to enable the action buttons/);
+  const noId = await call('POST', '/override/action', { headers: { Cookie: cookie }, body: { action: 'release-hold', confirm: 'APPROVE' } });
+  assert.equal(noId.status, 400);
+  const noApprove = await call('POST', '/override/action', { headers: { Cookie: cookie }, body: { action: 'release-hold', id: 'hold_x', confirm: '' } });
+  assert.equal(noApprove.status, 400);
+});
+
 test('the old dashboard Unblock POST routes refuse callers without the person session', async () => {
   const r = await call('POST', '/v1/unblock', { headers: { Authorization: 'Bearer test-api-key' }, body: { gate: 'stateful-helper-script-bypass', reason: 'agent tries to self approve' } });
   assert.equal(r.status, 403);
