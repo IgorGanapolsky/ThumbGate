@@ -74,3 +74,17 @@ One store, one library, three surfaces.
 5. Server and page as in Plan item 6; actions reuse `ovr.CONFIRM_WORD` and return `{ ok, message }`.
 6. Tests. `user-rules.test.js`: validation (empty, `.*`, `x|`, `(?:)`, `[\s\S]*`, `(a+)+$`, `(x|xx)+y`, bad regex, 301 characters, fewer than 3 literal characters, a leading `(?m)`, the 101st rule, `mcp__*`); create/update/remove/disable round trips; mutators refuse without `actor`; atomic write and lock; tombstone; corrupt store reports an error; id and projectKey immutability; `unassigned` refused; no id shadowing of `force-push`; agent-shell refusal (exit 2); a rule fires in its own project and not in another. `user-rules-engine.test.js`: a warn rule warns on the next `evaluateGates` call with no restart; a block rule denies; editing the pattern changes the next verdict; disable and delete stop it; a command matching a user block and `force-push` is denied by `force-push` and allow-once and disable-rule on the user id are refused; a user rule cannot lift any default hard block; free-tier lesson-check room is unchanged by user rules; the head-and-tail window; a user block overlapping a built-in warn gate denies in both the full run and the floor pass; selected-project mismatch refused; Write and Bash-redirect into `custom-gates.json`, its tombstone and lock are refused; the hook denies an agent's `thumbgate rules delete`, `npx thumbgate@latest rules delete`, `node bin/cli.js rules delete`, a `bash -c` wrapper and a `node -e` that requires `user-rules`, and `THUMBGATE_RULES_AS_PERSON=1 …` from an agent; `/override/action` refuses each new action without a session or without APPROVE, and without a concrete project; `rule-change` events do not move override counters and preview ignores them; 100 rules add under 5 ms to a gate check; a slow user pattern does not suspend a hard block. After the tests, a real-browser run of the page and a CLI run in a temp project, recorded in the PR.
 7. Changeset `.changeset/user-managed-gates.md` (a `minor` bump of the `thumbgate` package, the repo's changeset convention).
+
+<!-- design-review
+verdict: GO
+doc_sha256: 1aa76881dbd0f3519028eb18c226621a5e1c6c61e745194a77e52cee6d1b9c20
+author_run: claude-thread-p0jstc
+stamped_at: 2026-12-16T04:09:20Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-16-user-managed-gates/comprehension.md
+report_sha256 comprehension: c93bbd24e416215449f28552567fbaa2ac4b3c2e49028a5f833f443561421f19
+review adversarial: docs/designs/reviews/2026-12-16-user-managed-gates/adversarial.md
+report_sha256 adversarial: fe2e1815e0870ec3a1428c16312d0407b4fe6e950cb80d94139285722e44795a
+review readiness: docs/designs/reviews/2026-12-16-user-managed-gates/readiness.md
+report_sha256 readiness: 1a877b23a7e1e64e157625e0deb3da22b5022fd040369224ac7c9b6bc6e45bc8
+-->
