@@ -716,7 +716,7 @@ function checkCommand(n, env) {
   // ---- redirects: persistence / system files -------------------------------------------------------
   for (const r of n.raw.redirects) if (/>/.test(r.op)) checkWritePath(r.target, ctx, 'redirect');
   if (cmd === 'tee') for (const p of pos) checkWritePath(p, ctx, 'tee');
-  if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, cmd, pos.slice(0, -1));
+  if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, (cmd === 'cp' || cmd === 'install') && argv.some((a) => /^(-[a-zA-Z]*[slLP]|--(symbolic-link|link|dereference))/.test(a)) ? 'ln' : cmd, pos.slice(0, -1));
 
   // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
   const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
@@ -1318,13 +1318,31 @@ function persistenceTarget(np) {
 const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/settings\.json|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
 const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/settings\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
 
+// A copy kept beside a hook as a backup (x.py.bak-20261216, x.orig, x~) is not a hook: no agent host runs a file by
+// directory listing, only by the name in settings.json, so writing one cannot add or switch off a hook.
+// The suffix must END the name, so x.bak.py or x.old.sh (still runnable) is not a backup.
+const BACKUP_NAME = /(\.(bak|backup|orig|old|save|saved|tmp)(-[A-Za-z0-9_-]+)?|~)$/i;
+const HOOKS_DIR_FILE = /(^~|^|\/)\.claude\/hooks\/.+/;
+const USER_HOOKS_DIR_FILE = /^~\/\.claude\/hooks\/.+/;
+const THUMBGATE_OWNED = /thumbgate/i;
+const HOW_TO_APPROVE = ' To approve it yourself, run the command in your own terminal (in Claude Code type ! before it).';
+
 function checkWritePath(target, ctx, how, sources = []) {
   const np = normPath(target, ctx);
   if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
+  // Only a plain copy is a backup. mv removes its source, and ln or cp -s/-l make a link that a later write follows
+  // into the live file, so those keep the old verdict. Redirects and tee create the named file itself.
+  const relocates = how === 'mv' || how === 'ln';
+  if (!relocates && HOOKS_DIR_FILE.test(np) && BACKUP_NAME.test(np) && !THUMBGATE_OWNED.test(np)) return;
+  // A hook script the person owns (not ThumbGate's, not settings.json): editing it is their call, so ask instead of refusing.
+  if (!relocates && USER_HOOKS_DIR_FILE.test(np) && !THUMBGATE_OWNED.test(np) && !persistenceTarget(np)) {
+    add(ctx, 'ask', 'tg-sec-user-hook-edit', 'Changing one of your own hook scripts (' + np + '). Approve this prompt if you asked for the change; settings.json and ThumbGate\'s own hooks stay blocked.', { tier: 'high' });
+    return;
+  }
   const kind = persistenceTarget(np);
   if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
   else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
-  else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.', { tier: 'high' });
+  else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.' + HOW_TO_APPROVE, { tier: 'high' });
   else if (PROJECT_AGENT_CONFIG.test(np)) add(ctx, 'ask', 'tg-sec-agent-config-write', 'Changing agent hook or MCP configuration (' + np + '). Human approval required.', { tier: 'high' });
   else if (/^\/(etc|usr|bin|sbin|System|boot|lib|Library)\//.test(np) && !/^\/usr\/local\//.test(np)) add(ctx, 'deny', 'tg-sec-system-write', 'Writing a system file (' + np + ') outside the project.', { tier: 'high' });
 }
@@ -1677,7 +1695,7 @@ const RANK = { deny: 2, ask: 1 };
 function isStrictMode(env = process.env) {
   return env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(env.THUMBGATE_GOVERNANCE_MODE || '').toLowerCase() === 'live';
 }
-const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated|mcp-pin|mcp-allowlist)/;
+const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|user-hook-edit|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated|mcp-pin|mcp-allowlist)/;
 
 /** Evaluate one PreToolUse payload. Returns { decision: 'deny'|'ask'|'allow', findings, top }. */
 function evaluateSecurityBaseline(input = {}, options = {}) {
