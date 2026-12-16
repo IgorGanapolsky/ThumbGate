@@ -74,6 +74,10 @@ function rankCorpusForQuery(corpus, queryCase, options = {}) {
       pool: Math.min(50, memories.length),
       diversify: options.diversify !== false,
       denseRankedIds: options.denseRankedIds || queryCase.denseRankedIds || [],
+      ...(options.sparseSemantic === false ? { sparseSemantic: false } : {}),
+      ...(options.denseWeight !== undefined ? { denseWeight: options.denseWeight } : {}),
+      ...(options.fusionWeight !== undefined ? { fusionWeight: options.fusionWeight } : {}),
+      ...(options.rrfK !== undefined ? { rrfK: options.rrfK } : {}),
     },
   });
 
