@@ -47,7 +47,7 @@ const RAIL_MAP = Object.freeze([
   },
   {
     buildkite: 'fail-fast cancels remaining jobs; fast checks before slow suites',
-    githubActions: 'concurrency cancel-in-progress on PRs; never cancel main; ci-scope deps/web/full',
+    githubActions: 'concurrency cancel-in-progress on PRs; never cancel main; full suite on every PR',
   },
   {
     buildkite: 'depends_on / wait; continue_on_failure only for annotations after a fail',
@@ -55,7 +55,7 @@ const RAIL_MAP = Object.freeze([
   },
   {
     buildkite: 'skip / if / branches skip unnecessary work',
-    githubActions: 'paths: + ci-scope; merge_group and main stay full required checks',
+    githubActions: 'paths: on E2E; CI runs the full suite on every PR and main push',
   },
   {
     buildkite: 'build annotations summarize failures',
