@@ -159,6 +159,16 @@ test('whole-tree approvals use normalized relative paths', () => {
   }
 });
 
+test('whole-tree Git pathspec magic keeps the same approval as the repository root', () => {
+  for (const sub of ['checkout', 'restore']) {
+    for (const spec of [':(top)', ':/*']) {
+      assertAsk("git " + sub + " -- '" + spec + "'", 'git-discard-worktree');
+    }
+    assert.strictEqual(decide("git " + sub + " -- ':(top)README.md'"), 'allow');
+  }
+  assert.strictEqual(decide("git restore --staged -- ':/*'"), 'allow');
+});
+
 test('package runners preserve agent permission checks', () => {
   for (const runner of ['npm exec --yes --', 'pnpm dlx', 'pnpm --silent dlx', 'pnpm -w dlx', 'npm -w fixture exec', 'npm --silent exec --yes --', 'pnpm --dir fixture dlx']) {
     const agent = runner + ' @anthropic-ai/claude-code';
@@ -171,6 +181,19 @@ test('runner global options preserve package checks without treating scripts as 
   assertAsk('pnpm --silent dlx fixture-package', 'tg-sec-unvetted-exec');
   assert.strictEqual(decide('npm --prefix fixture exec --yes -- eslint --version'), 'allow');
   assert.strictEqual(decide('pnpm --silent run dlx fixture-package'), 'allow');
+});
+
+test('the executable selects agent flags independently of package order', () => {
+  for (const packages of [
+    '--package @anthropic-ai/claude-code --package @google/gemini-cli',
+    '--package @google/gemini-cli --package @anthropic-ai/claude-code',
+  ]) {
+    const runner = 'npx --yes ' + packages;
+    assertAsk(runner + ' gemini -y', 'tg-sec-unguarded-agent');
+    for (const args of [' gemini -p hello', ' claude -y']) {
+      assert.ok(!evaluate(runner + args).findings.some((f) => f.gate === 'tg-sec-unguarded-agent'));
+    }
+  }
 });
 
 test('agent permission checks distinguish runner flags from Gemini options', () => {

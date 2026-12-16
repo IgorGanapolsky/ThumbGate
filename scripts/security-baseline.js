@@ -730,6 +730,18 @@ function packageRunnerStart(argv) {
   return argv[i] === (cmd === 'npm' ? 'exec' : 'dlx') ? i + 1 : -1;
 }
 
+// Repeated package options supply dependencies. The first positional names the executable.
+function agentCommandIndex(argv) {
+  let i = packageRunnerStart(argv);
+  if (i < 0) return 0;
+  while (i < argv.length && argv[i].startsWith('-')) {
+    const flag = argv[i++];
+    if (flag === '--') break;
+    if (/^(?:--package|-p|--workspace|-w|--prefix|--registry|--cache|--userconfig|--loglevel)$/.test(flag)) i += 1;
+  }
+  return i;
+}
+
 function checkCommand(n, env) {
   const { ctx, upstream, downstream } = env;
   const argv = n.argv;
@@ -766,18 +778,14 @@ function checkCommand(n, env) {
   }
   // Ask before starting another agent with its permission checks disabled.
   {
-    const start = packageRunnerStart(argv);
-    const runnerIndex = start > 0
-      ? argv.findIndex((a, i) => i >= start && /(^|\/)(claude-code|gemini-cli|codex|kiro-cli)(@|$)/.test(a)) : -1;
-    const viaRunner = runnerIndex > 0;
-    const agentName = path.win32.basename(winCmd);
-    if (viaRunner || /^(claude|gemini|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/.test(agentName)) {
-      const rest = argv.slice(1);
+    const commandIndex = agentCommandIndex(argv);
+    const agentName = commandIndex ? path.win32.basename(argv[commandIndex] || '').split('@')[0] : path.win32.basename(winCmd);
+    if (/^(claude|claude-code|gemini|gemini-cli|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/.test(agentName)) {
+      const rest = argv.slice(commandIndex + 1);
       const bypass = rest.some((a) => /^--(dangerously-skip-permissions|allow-dangerously-skip-permissions|dangerously-bypass-approvals-and-sandbox|yolo|trust-all-tools|permission-mode=bypassPermissions|approval-mode=yolo)$/.test(a))
         || rest.some((a, i) => (a === '--permission-mode' && rest[i + 1] === 'bypassPermissions') || (a === '--approval-mode' && rest[i + 1] === 'yolo') || ((a === '-s' || a === '--sandbox') && rest[i + 1] === 'danger-full-access'))
         || rest.some((a) => /^(?:--sandbox=|-s=?)danger-full-access$/.test(a))
-        || (agentName === 'gemini' && rest.includes('-y'))
-        || (viaRunner && /(^|\/)gemini-cli(@|$)/.test(argv[runnerIndex]) && argv.includes('-y', runnerIndex + 1));
+        || ((agentName === 'gemini' || agentName === 'gemini-cli') && rest.includes('-y'));
       if (bypass) add(ctx, 'ask', 'tg-sec-unguarded-agent', 'This starts another AI agent with its permission checks off, so none of its commands go through a gate. Human approval required.', { tier: 'high' });
     }
   }
@@ -1083,7 +1091,8 @@ function discardsWorktree(sub, rest) {
   if (sub === 'restore' && staged && !worktree) return false;
   return externalPaths || paths.some((spec) => {
     if (!spec) return false;
-    const target = path.posix.normalize(spec);
+    // Both Git top-magic forms anchor the remaining path at the repository root.
+    const target = path.posix.normalize(spec.replace(/^:(?:\/|\(top\))/, ''));
     return target === '.' || target === './' || target === ':/' || target === '*';
   });
 }
