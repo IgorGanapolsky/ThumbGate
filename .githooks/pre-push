@@ -62,7 +62,7 @@ if (errors.length) {
 # Igor 2026-11-18: no PRs, so this hook is the gate before main).
 # Don't run everything (too slow for pre-push); run the regression guards.
 # Money attack matrix is mandatory: never-spend class must fail the push, not CI later.
-FAST_TESTS="tests/public-package-parity.test.js tests/test-suite-parity.test.js tests/landing-page-claims.test.js tests/financial-spend-attack-matrix.test.js tests/never-bypass-branch-protection.test.js tests/sync-repository-rulesets.test.js tests/sync-branch-protection.test.js"
+FAST_TESTS="tests/public-package-parity.test.js tests/test-suite-parity.test.js tests/landing-page-claims.test.js tests/financial-spend-attack-matrix.test.js tests/never-bypass-branch-protection.test.js tests/sync-repository-rulesets.test.js tests/sync-branch-protection.test.js tests/docs-health-check.test.js"
 echo -e "${YELLOW}pre-push:${NC} running fast unit tests one file at a time (nice -n 15)..."
 for t in $FAST_TESTS; do
   [ -f "$t" ] || continue
