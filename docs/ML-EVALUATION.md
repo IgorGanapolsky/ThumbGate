@@ -16,13 +16,16 @@
 > | constant base rate | 0.0 / 0.500 | 0.0 / 0.500 / 0.000 | 0.0 / 0.500 |
 > | AdaBoost before #6458 (label leak, retired) | +1.1 (9/12) / 0.926 | -2.3 (2/12) / 0.893 / 0.060 | +1.4 (4/5) / 0.924 |
 > | **AdaBoost as shipped** | -0.2 (2/12) / 0.603 | **-0.7 (1/12) / 0.516 [0.483, 0.549] / 0.066 [0.052, 0.080]** | 0.0 (0/5) / 0.613 |
-> | logistic regression, structural features | -0.2 (5/12) / 0.651 | -1.3 (1/12) / 0.544 [0.504, 0.591] / 0.066 [0.050, 0.081] | -0.9 (0/5) / 0.623 |
-> | logistic regression + sentence embeddings | -0.3 (4/12) / 0.633 | -1.6 (0/12) / 0.534 [0.498, 0.574] / 0.080 [0.066, 0.093] | -0.7 (0/5) / 0.547 |
-> | LightGBM, structural features | +0.7 (8/12) / 0.693 | -0.8 (3/12) / 0.562 [0.513, 0.614] / 0.070 [0.060, 0.081] | +0.9 (3/5) / 0.693 |
-> | LightGBM + sentence embeddings | +0.6 (6/12) / 0.733 | -1.0 (0/12) / 0.584 [0.532, 0.631] / 0.074 [0.065, 0.085] | 0.0 (1/5) / 0.742 |
-> | XGBoost + sentence embeddings | +0.7 (9/12) / 0.738 | -1.1 (1/12) / 0.606 [0.568, 0.643] / 0.067 [0.061, 0.074] | +0.2 (1/5) / 0.741 |
-> | same, + isotonic calibration | -0.6 (2/12) / 0.671 | -0.8 (0/12) / 0.590 [0.556, 0.623] / 0.064 [0.046, 0.085] | -0.2 (0/5) / 0.651 |
-> | TabPFN v2 (reference, time split only) | n/a | n/a | 0.0 (0/5) / 0.591 [0.501, 0.687] |
+> | logistic regression, structural features | -0.1 (4/12) / 0.645 | -1.3 (0/12) / 0.555 [0.518, 0.594] / 0.058 [0.043, 0.072] | -0.9 (0/5) / 0.624 |
+> | logistic regression + sentence embeddings | 0.0 (4/12) / 0.629 | -1.5 (1/12) / 0.541 [0.507, 0.577] / 0.072 [0.057, 0.087] | -0.7 (0/5) / 0.546 |
+> | LightGBM, structural features | 0.0 (5/12) / 0.702 | -1.0 (0/12) / 0.565 [0.522, 0.607] / 0.064 [0.053, 0.075] | -0.2 (0/5) / 0.692 |
+> | LightGBM + sentence embeddings | +0.7 (10/12) / 0.721 | -1.5 (1/12) / 0.599 [0.552, 0.644] / 0.075 [0.066, 0.083] | 0.0 (1/5) / 0.724 |
+> | XGBoost + sentence embeddings | +0.7 (10/12) / 0.732 | -1.4 (1/12) / 0.624 [0.587, 0.658] / 0.063 [0.053, 0.074] | +0.2 (2/5) / 0.741 |
+> | same, + isotonic calibration | -0.3 (2/12) / 0.675 | -1.0 (0/12) / 0.573 [0.551, 0.597] / 0.068 [0.046, 0.091] | -0.2 (0/5) / 0.664 |
+> | TabPFN v2 (reference, time split only, run before the gap fix below) | n/a | n/a | 0.0 (0/5) / 0.591 [0.501, 0.687] |
+>
+> History features exclude the gap to the event being scored, which inference never sees (review
+> fix; the candidate rows above were rerun after it; the AdaBoost rows do not use these features).
 >
 > Brackets are percentile-bootstrap 95% intervals over folds (2000 resamples). Folds share rows,
 > so they describe resplit variability, not exact sampling error. Brier scores and every interval,
@@ -39,7 +42,7 @@
 > a Node hook. On this CPU it needs minutes per fold, so it ran on the time split only, with its
 > raw model fitted on the fit part of each fold.
 >
-> Gradient boosting with embeddings lifts IID and time AUC to about 0.74 and beats the baseline
+> Gradient boosting with embeddings lifts IID and time AUC to about 0.72 to 0.74 and beats the baseline
 > on most IID folds. That is a real, if small, gain on familiar action types. But no candidate
 > beats the constant on the novel split in most folds, and none has lift above zero there, so
 > **no new model shipped**. The shipping rule was lift > 0 on most novel folds and lower ECE,

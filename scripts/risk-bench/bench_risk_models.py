@@ -148,7 +148,9 @@ def main():
         if a.only_splits and split not in a.only_splits.split(","): continue
         if a.max_folds and split != "time": folds = folds[: a.max_folds]
         for fi, fold in enumerate(folds):
-            tr = np.array(fold["train"]); te = np.array(fold["test"])
+            tr = np.array(fold["train"], dtype=int); te = np.array(fold["test"], dtype=int)
+            if len(tr) == 0 or len(te) == 0 or len(set(y[tr].tolist())) < 2:
+                print("skip unavailable fold", split, fi, file=sys.stderr, flush=True); continue
             yte = y[te]
             # incumbent AdaBoost, scored by its own JS code
             for variant in sorted(bench["adaboost"].keys()):

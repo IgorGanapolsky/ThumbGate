@@ -42,7 +42,8 @@ function priorSequence(row, options = {}) {
   const gaps = toArray(features.timeGaps).map(Number).filter(Number.isFinite);
   const logged = options.isLogged !== undefined ? options.isLogged : row && row.targetReward !== undefined;
   if (!logged) return { rewards, gaps };
-  return { rewards: rewards.slice(0, -1), gaps };
+  // The last logged gap is between the previous event and THIS one, which inference never sees.
+  return { rewards: rewards.slice(0, -1), gaps: gaps.slice(0, -1) };
 }
 
 const COMMAND_RULES = {

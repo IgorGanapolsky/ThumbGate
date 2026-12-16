@@ -151,6 +151,13 @@ test('v2 features strip a stored row\'s own verdict but keep a candidate\'s hist
   assert.equal(featureMap(stored)['hist:negatives'], flipped['hist:negatives'], 'own verdict must not move the features');
 });
 
+test('logged rows drop the gap to the current event, matching inference history (review finding)', () => {
+  const logged = { targetReward: -1, features: { rewardSequence: [1, 1, -1], timeGaps: [1, 100] } };
+  const candidate = { features: { rewardSequence: [1, 1], timeGaps: [1] } };
+  assert.deepEqual(priorSequence(logged).gaps, [1]);
+  assert.equal(featureMap(logged)['hist:logLastGap'], featureMap(candidate)['hist:logLastGap']);
+});
+
 test('isotonic pools tied scores whatever the label order (review finding)', () => {
   for (const labels of [[0, 1], [1, 0]]) {
     const table = guardLib.fitIsotonic([0.5, 0.5], labels);
