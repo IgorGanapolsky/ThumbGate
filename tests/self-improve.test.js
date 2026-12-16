@@ -195,12 +195,12 @@ test('formatReport surfaces observed-failure gates and healed/taught counts when
       warnGates: 1,
       overrides: 0,
       repeatMissesPer100: null,
-      observedFailures: { patterns: 3, byStatus: { gate: 1, watching: 2 }, healed: 2, taught: 1 },
+      observedFailures: { patterns: 4, byStatus: { gate: 1, watching: 2, terminal: 1 }, healed: 2, taught: 1 },
       changes: [],
     },
     verdicts: [],
     applied: [],
     trend: { change: null },
   });
-  assert.match(text, /observed failures: 3 tracked \(1 active gate\(s\), 2 watching, 2 healed, 1 taught, 0 demoted\)/);
+  assert.match(text, /observed failures: 4 tracked \(1 gate, 2 watching, 0 demoted, 1 terminal; lifetime: 2 healed, 1 taught\)/);
 });

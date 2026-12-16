@@ -16,6 +16,10 @@
 //      `git commit` on a non-main branch, registers a "thread-resolution-
 //      verified" claim_gate before allowing the commit through. Subsequent
 //      tool calls must satisfy that gate.
+//   5. (Always unless THUMBGATE_OBSERVED_FAILURES=off) Evaluates promoted
+//      observed-failure patterns on Bash calls via scripts/observed-failure-learner.js:
+//      emits pre-action reminders on allow, supports `# thumbgate:proceed`, and
+//      enforces opt-in same-session retry deny when THUMBGATE_OBSERVED_FAILURE_BLOCK=1.
 //
 // Hook I/O contract (Claude Code):
 //   stdin  : JSON { session_id, tool_name, tool_input, hook_event_name, cwd }
@@ -768,20 +772,20 @@ function main() {
   const blockReason = maybeBlockOnRisk(lessons);
   if (blockReason) return block(blockReason);
 
-  // Autonomous zero-thumb failure learner: remind on promoted repeated failures, opt-in deny on
-  // same-session retry (THUMBGATE_OBSERVED_FAILURE_BLOCK=1), self-heals on consecutive successes.
-  let observedFailureNote = '';
+  // Autonomous zero-thumb failure learner: evaluate read-only first so a downstream financial
+  // block or user-declined ask never mutates reminder/override counters.
+  let observedEval = null;
   try {
-    const obs = require('./observed-failure-learner').evaluate({
+    observedEval = require('./observed-failure-learner').evaluate({
       tool_name: toolName,
       tool_input: effectiveInput,
-      session_id: input.session_id || input.sessionId || '',
-    });
-    if (obs && obs.deny) {
-      return block(obs.message || '[GATE:observed-failure] Repeated failing command blocked.');
-    }
-    if (obs && obs.message) {
-      observedFailureNote = obs.message;
+      session_id: input.session_id || input.sessionId || input.conversation_id || input.conversationId || '',
+    }, { dryRun: true });
+    if (observedEval && observedEval.deny) {
+      const reason = observedEval.message
+        ? `[GATE:observed-failure] ${observedEval.message}`
+        : '[GATE:observed-failure] Repeated failing command blocked.';
+      return block(reason);
     }
   } catch (err) {
     failOpen(err);
@@ -810,11 +814,24 @@ function main() {
   const contextParts = [];
   if (lessons.length > 0) {
     // Shared with gate-check and the prompt hook: a lesson another hook already showed this session is not repeated.
-    const { text } = require('./context-budget').budgetText(formatInjectableReminder(lessons), { sessionId: input.session_id || input.sessionId || '' });
-    if (text) contextParts.push(text);
+    try {
+      const { text } = require('./context-budget').budgetText(formatInjectableReminder(lessons), { sessionId: input.session_id || input.sessionId || '' });
+      if (text) contextParts.push(text);
+    } catch (err) {
+      failOpen(err);
+    }
   }
-  if (observedFailureNote) {
-    contextParts.push(observedFailureNote);
+  if (observedEval && !pendingAsk) {
+    if (typeof observedEval.commit === 'function') {
+      try {
+        observedEval.commit();
+      } catch (err) {
+        failOpen(err);
+      }
+    }
+    if (observedEval.message) {
+      contextParts.push(observedEval.message);
+    }
   }
   if (autogate) {
     contextParts.push([

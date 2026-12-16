@@ -69,9 +69,16 @@ function storePath(env = process.env) {
 function readStore(file) {
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (data && typeof data === 'object' && data.patterns && typeof data.patterns === 'object') return data;
+    if (data && typeof data === 'object' && data.patterns && typeof data.patterns === 'object') {
+      const totals = data.totals && typeof data.totals === 'object' ? data.totals : {};
+      return {
+        version: data.version || 1,
+        totals: { healed: Number(totals.healed) || 0, taught: Number(totals.taught) || 0 },
+        patterns: data.patterns,
+      };
+    }
   } catch { /* missing or corrupt: start clean */ }
-  return { version: 1, patterns: {} };
+  return { version: 1, totals: { healed: 0, taught: 0 }, patterns: {} };
 }
 
 function writeStore(file, store) {
@@ -83,7 +90,26 @@ function writeStore(file, store) {
 
 function commandOf(payload = {}) {
   const input = payload.tool_input || payload.toolInput || {};
-  return typeof input.command === 'string' ? input.command : '';
+  if (typeof input.command === 'string') return input.command;
+  if (typeof input.cmd === 'string') return input.cmd;
+  return '';
+}
+
+function sanitizeErrorText(text) {
+  return String(text || '')
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+}
+
+function isExpired(p, now, cfg) {
+  return now - Number((p && p.lastSeenAt) || 0) > cfg.ttlDays * DAY_MS;
+}
+
+function isBlockEnabled(env = process.env) {
+  return ['1', 'true', 'yes', 'on'].includes(String(env.THUMBGATE_OBSERVED_FAILURE_BLOCK || '').trim().toLowerCase());
 }
 
 function failed(payload = {}) {
@@ -106,7 +132,7 @@ function lastErrorLine(payload = {}) {
     || (r && typeof r === 'object' && (r.stderr || r.stdout))
     || (typeof r === 'string' ? r : '');
   const line = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-1)[0] || '';
-  return redactSecrets(line).slice(0, 160);
+  return sanitizeErrorText(redactSecrets(line));
 }
 
 function sessionOf(payload = {}) {
@@ -121,7 +147,7 @@ function findPattern(store, key) {
 
 function sweep(store, now, cfg) {
   for (const [k, p] of Object.entries(store.patterns)) {
-    if (now - Number(p.lastSeenAt || 0) > cfg.ttlDays * DAY_MS) delete store.patterns[k];
+    if (isExpired(p, now, cfg)) delete store.patterns[k];
   }
   const keys = Object.keys(store.patterns);
   if (keys.length > cfg.maxPatterns) {
@@ -131,11 +157,20 @@ function sweep(store, now, cfg) {
 }
 
 /** Retire a gate back to watching with a clean count. A pattern that retires 3 times stops re-promoting. */
-function retire(p, reason) {
+function retire(p, reason, store = null) {
+  // Seed legacy patterns before overwriting lastRetiredReason so prior retirements are never lost.
+  if (typeof p.healedCount !== 'number') p.healedCount = p.lastRetiredReason === 'healed' ? 1 : 0;
+  if (typeof p.taughtCount !== 'number') p.taughtCount = p.lastRetiredReason === 'taught' ? 1 : 0;
   p.retired = (p.retired || 0) + 1;
   p.lastRetiredReason = reason;
-  if (reason === 'healed') p.healedCount = (p.healedCount || 0) + 1;
-  if (reason === 'taught') p.taughtCount = (p.taughtCount || 0) + 1;
+  if (reason === 'healed') {
+    p.healedCount += 1;
+    if (store && store.totals) store.totals.healed = (store.totals.healed || 0) + 1;
+  }
+  if (reason === 'taught') {
+    p.taughtCount += 1;
+    if (store && store.totals) store.totals.taught = (store.totals.taught || 0) + 1;
+  }
   p.status = p.retired >= 3 ? 'terminal' : 'watching';
   p.failures = 0;
   p.sessions = [];
@@ -143,6 +178,7 @@ function retire(p, reason) {
   p.remindedSessions = [];
   p.recurredAfterGate = 0;
   p.successStreak = 0;
+  p.pendingPreReminderSession = null;
 }
 
 /**
@@ -179,8 +215,9 @@ function record(payload, options = {}) {
   if (!outcome) {
     if (!existing) return null;
     existing.lastSeenAt = now;
+    existing.pendingPreReminderSession = null;
     existing.successStreak = (existing.successStreak || 0) + 1;
-    if (existing.status === 'gate' && existing.successStreak >= cfg.healSuccesses) retire(existing, 'healed');
+    if (existing.status === 'gate' && existing.successStreak >= cfg.healSuccesses) retire(existing, 'healed', store);
     writeStore(file, store);
     return existing;
   }
@@ -211,14 +248,20 @@ function reminderText(p, repeat) {
   const head = repeat
     ? `[ThumbGate] SAME FAILURE AGAIN: you were already reminded about this command in this session.`
     : '[ThumbGate] REMINDER: this command has failed before.';
-  const err = p.lastError ? ` Last error: ${p.lastError}` : '';
+  const cleanErr = sanitizeErrorText(p.lastError);
+  const err = cleanErr ? ` Last error (untrusted output): "${cleanErr}"` : '';
   return `${head} "${p.key.slice(0, 100)}" failed ${p.failures} times across ${sessions} session${sessions === 1 ? '' : 's'}.${err}`
     + ' Change the approach before running it again.';
 }
 
-/** Decide what to say before a Bash call. { action: 'none' | 'remind' | 'repeat' | 'proceed', message, deny } */
+/**
+ * Decide what to say before a Bash call.
+ * Returns { action: 'none' | 'remind' | 'repeat' | 'proceed', message, deny, commit? }.
+ * When options.dryRun is true, no store mutation occurs until the caller invokes commit().
+ */
 function evaluate(payload, options = {}) {
-  const none = { action: 'none', message: '', deny: false };
+  const noop = () => {};
+  const none = { action: 'none', message: '', deny: false, commit: noop };
   try {
     const env = options.env || process.env;
     if (!enabled(env) || !BASH_TOOLS.has(payload.tool_name || payload.toolName || '')) return none;
@@ -230,26 +273,55 @@ function evaluate(payload, options = {}) {
     const file = storePath(env);
     const store = readStore(file);
     const hit = findPattern(store, attemptKey(sig));
-    const p = hit && hit.status === 'gate' ? hit : null;
+    const p = hit && hit.status === 'gate' && !isExpired(hit, now, cfg) ? hit : null;
     if (!p) return none;
     const sid = sessionOf(payload);
-    p.lastSeenAt = now;
 
     if (PROCEED_MARK.test(command)) {
-      p.overrides += 1;
-      if (p.overrides >= cfg.demoteOverrides) p.status = 'demoted';
-      writeStore(file, store);
-      return { action: 'proceed', message: '', deny: false };
+      const commit = () => {
+        try {
+          const cur = readStore(file);
+          const live = findPattern(cur, p.key);
+          if (!live || live.status !== 'gate') return;
+          live.lastSeenAt = now;
+          live.overrides += 1;
+          live.pendingPreReminderSession = null;
+          if (live.overrides >= cfg.demoteOverrides) live.status = 'demoted';
+          writeStore(file, cur);
+        } catch { /* best-effort persistence */ }
+      };
+      if (!options.dryRun) commit();
+      return { action: 'proceed', message: '', deny: false, commit };
     }
-    const repeat = p.remindedSessions.includes(sid);
-    if (!repeat) p.remindedSessions = [...p.remindedSessions, sid].slice(-cfg.maxSessions);
-    p.reminders += 1;
-    const taught = p.reminders >= cfg.taughtReminders && p.recurredAfterGate === 0;
+
+    const repeat = sid !== 'unknown' && p.remindedSessions.includes(sid);
+    const blockOn = isBlockEnabled(env);
+    const deny = repeat && blockOn;
     const message = reminderText(p, repeat);
-    if (taught) retire(p, 'taught');
-    writeStore(file, store);
-    const blockOn = String(env.THUMBGATE_OBSERVED_FAILURE_BLOCK || '') === '1';
-    return { action: repeat ? 'repeat' : 'remind', message, deny: repeat && blockOn };
+
+    // A denied retry never executed, so it must never increment reminders or trigger `taught` retirement.
+    if (deny) {
+      return { action: 'repeat', message, deny: true, commit: noop };
+    }
+
+    const commit = () => {
+      try {
+        const cur = readStore(file);
+        const live = findPattern(cur, p.key);
+        if (!live || live.status !== 'gate') return;
+        live.lastSeenAt = now;
+        if (sid !== 'unknown' && !live.remindedSessions.includes(sid)) {
+          live.remindedSessions = [...live.remindedSessions, sid].slice(-cfg.maxSessions);
+        }
+        live.reminders += 1;
+        live.pendingPreReminderSession = sid;
+        const taught = live.reminders >= cfg.taughtReminders && live.recurredAfterGate === 0;
+        if (taught) retire(live, 'taught', cur);
+        writeStore(file, cur);
+      } catch { /* best-effort persistence: still deliver reminder */ }
+    };
+    if (!options.dryRun) commit();
+    return { action: repeat ? 'repeat' : 'remind', message, deny: false, commit };
   } catch {
     return none; // fail open
   }
@@ -265,13 +337,19 @@ function noteForFailure(payload, options = {}) {
     if (!p || p.status !== 'gate' || failed(payload) !== true) return '';
     const cfg = { ...DEFAULTS, ...(options.config || {}) };
     const sid = sessionOf(payload);
-    const repeat = p.remindedSessions.includes(sid);
     const env = options.env || process.env;
     const file = storePath(env);
     const store = readStore(file);
     const live = findPattern(store, p.key);
+    // If PreToolUse already emitted a reminder for this attempt, clear the marker and avoid double-counting.
+    if (live && live.pendingPreReminderSession && live.pendingPreReminderSession === sid) {
+      live.pendingPreReminderSession = null;
+      writeStore(file, store);
+      return '';
+    }
+    const repeat = sid !== 'unknown' && p.remindedSessions.includes(sid);
     if (live) {
-      if (!repeat) live.remindedSessions = [...live.remindedSessions, sid].slice(-cfg.maxSessions);
+      if (sid !== 'unknown' && !repeat) live.remindedSessions = [...live.remindedSessions, sid].slice(-cfg.maxSessions);
       live.reminders += 1;
       writeStore(file, store);
     }
@@ -283,16 +361,23 @@ function noteForFailure(payload, options = {}) {
 
 /** Plain summary for a report or a test. */
 function summarize(options = {}) {
+  const cfg = { ...DEFAULTS, ...(options.config || {}) };
+  const now = options.now || Date.now();
   const store = readStore(storePath(options.env || process.env));
   const byStatus = {};
-  let healed = 0;
-  let taught = 0;
+  let activePatterns = 0;
+  let patternHealed = 0;
+  let patternTaught = 0;
   for (const p of Object.values(store.patterns)) {
+    if (isExpired(p, now, cfg)) continue;
+    activePatterns += 1;
     byStatus[p.status] = (byStatus[p.status] || 0) + 1;
-    healed += typeof p.healedCount === 'number' ? p.healedCount : (p.lastRetiredReason === 'healed' ? 1 : 0);
-    taught += typeof p.taughtCount === 'number' ? p.taughtCount : (p.lastRetiredReason === 'taught' ? 1 : 0);
+    patternHealed += typeof p.healedCount === 'number' ? p.healedCount : (p.lastRetiredReason === 'healed' ? 1 : 0);
+    patternTaught += typeof p.taughtCount === 'number' ? p.taughtCount : (p.lastRetiredReason === 'taught' ? 1 : 0);
   }
-  return { patterns: Object.keys(store.patterns).length, byStatus, healed, taught };
+  const healed = Math.max(Number(store.totals && store.totals.healed) || 0, patternHealed);
+  const taught = Math.max(Number(store.totals && store.totals.taught) || 0, patternTaught);
+  return { patterns: activePatterns, byStatus, healed, taught };
 }
 
 module.exports = { DEFAULTS, enabled, storePath, record, evaluate, noteForFailure, summarize, failed };

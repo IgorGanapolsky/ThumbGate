@@ -278,10 +278,10 @@ function formatReport(report) {
     lines.push(`  trend: ${dir} ${Math.abs(report.trend.change)} since ${report.trend.from.at.slice(0, 10)} (${report.trend.points} daily points)`);
   }
   const obs = s.observedFailures;
-  if (obs && obs.patterns > 0) {
+  if (obs && (obs.patterns > 0 || obs.healed > 0 || obs.taught > 0)) {
     const by = obs.byStatus || {};
     lines.push(
-      `  observed failures: ${obs.patterns} tracked (${by.gate || 0} active gate(s), ${by.watching || 0} watching, ${obs.healed || 0} healed, ${obs.taught || 0} taught, ${by.demoted || 0} demoted)`
+      `  observed failures: ${obs.patterns} tracked (${by.gate || 0} gate, ${by.watching || 0} watching, ${by.demoted || 0} demoted, ${by.terminal || 0} terminal; lifetime: ${obs.healed || 0} healed, ${obs.taught || 0} taught)`
     );
   }
   const changes = report.verdicts.filter((v) => v.verdict !== 'keep');
