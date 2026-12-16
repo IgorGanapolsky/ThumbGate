@@ -71,7 +71,7 @@ the markdown package and the HTML routes in the same PR.
 
 Give counsel this folder plus:
 
-- Live pricing / diagnostic copy (`public/pricing.html`, `public/diagnostic.html`)
+- Live pricing / diagnostic copy (`public/pricing.html`; the diagnostic page is gone and `/diagnostic` answers 410)
 - `docs/COMMERCIAL_TRUTH.md`
 - `docs/legal/CLAIMS_SUBSTANTIATION.md`
 - `THIRD_PARTY_NOTICES.md` and `LICENSE`
