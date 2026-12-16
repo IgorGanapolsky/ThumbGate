@@ -406,23 +406,6 @@ async function check(seed, ledger, recipients, opts = {}) {
   if (offEmail.length && !channelHistory) {
     return { code: 3, reason: `FAIL CLOSED: ${offEmail.join(', ')} is not email. Read the DM/comment/text history on that channel and pass --channel-history <sha256 of what you read>, or --channel-history none if it is empty.` };
   }
-  const emailRecipients = recipients.filter((r, i) => isEmailKey(found.keys[i]));
-
-  let threads;
-  const truncatedFor = [];
-  try {
-    const perRecipient = [];
-    for (const r of emailRecipients) {
-      const got = await opts.fetchHistory(normalizeAddress(r), rawMailbox(r));
-      if (got && got.truncated) truncatedFor.push(normalizeAddress(r));
-      perRecipient.push(...got);
-    }
-    const byId = new Map(perRecipient.map((t) => [t.id, t]));
-    threads = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
-  } catch (e) {
-    return { code: 3, reason: `FAIL CLOSED: could not read Gmail history (${e.message}). Nothing may be sent without it.` };
-  }
-
   const ledgerPrior = linkedContacts.filter((c) => (c.messages || []).length > 0);
   // Only email contacts have Gmail threads; a handle's or phone's thread id is a DM/text thread Gmail never returns.
   const known = [...new Set(ledgerPrior.flatMap((c) => {
@@ -439,6 +422,34 @@ async function check(seed, ledger, recipients, opts = {}) {
       return /^[0-9a-f]{10,}$/.test(String(m.thread));
     }).map((m) => m.thread);
   }))];
+
+  // A recorded Gmail thread still needs verification on a DM or phone check.
+  // Linked mailboxes extend the lookup only, never the delivery targets.
+  const emailRecipients = new Set(recipients.filter((r, i) => isEmailKey(found.keys[i])).map(rawMailbox));
+  if (known.length) {
+    for (const contact of linkedContacts) {
+      for (const raw of contact.addresses || []) {
+        const key = normalizeRecipient(raw);
+        if (key && isEmailKey(key) && aliasKeys.includes(key)) emailRecipients.add(rawMailbox(raw));
+      }
+    }
+  }
+
+  let threads;
+  const truncatedFor = [];
+  try {
+    const perRecipient = [];
+    for (const r of emailRecipients) {
+      const got = await opts.fetchHistory(normalizeAddress(r), rawMailbox(r));
+      if (got && got.truncated) truncatedFor.push(normalizeAddress(r));
+      perRecipient.push(...got);
+    }
+    const byId = new Map(perRecipient.map((t) => [t.id, t]));
+    threads = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+  } catch (e) {
+    return { code: 3, reason: `FAIL CLOSED: could not read Gmail history (${e.message}). Nothing may be sent without it.` };
+  }
+
   const seen = new Set(threads.map((t) => t.id));
   const gone = known.filter((id) => !seen.has(id));
   if (gone.length) {

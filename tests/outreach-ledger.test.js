@@ -600,3 +600,41 @@ test('overlapping contacts share duplicate checks, commitments and acknowledgeme
   const other = await lib.check(seed, ledger, ['reddit:other'], { channelHistory: 'none', messageHash: MSG_HASH });
   assert.strictEqual(other.code, 0);
 });
+
+test('handle and phone checks verify linked email threads without changing the recipients', async () => {
+  const inbox = 'ed+news@pub.example';
+  const ledger = { contacts: [
+    { addresses: [inbox], messages: [{ thread: 'm-prior', to: 'ed@pub.example', summary: 'Already asked' }] },
+    { addresses: ['reddit:editor', 'sms:5550001234', inbox] },
+  ] };
+  const calls = [];
+  const fetchHistory = async (key, raw) => {
+    calls.push([key, raw]);
+    return [{ id: 'm-prior', messages: [] }];
+  };
+  const check = (to, extra) => lib.check({ contacts: [] }, ledger, [to], {
+    messageHash: MSG_HASH, channelHistory: 'none', fetchHistory, ...extra,
+  });
+  const prior = await check('reddit:editor');
+  assert.strictEqual(prior.code, 4, prior.reason);
+  assert.deepStrictEqual(calls, [['ed@pub.example', inbox]]);
+  const ackHistory = prior.reason.match(/--ack-history ([0-9a-f]{64})/)[1];
+  const allowed = await check('reddit:editor', { ackHistory });
+  assert.strictEqual(allowed.code, 0);
+  assert.deepStrictEqual(allowed.keys, ['reddit:editor']);
+  assert.strictEqual((await check('sms:5550001234')).code, 4);
+  const gone = await check('sms:5550001234', { fetchHistory: async () => [] });
+  assert.strictEqual(gone.code, 3);
+  assert.match(gone.reason, /m-prior/);
+  assert.strictEqual((await check('reddit:editor', { fetchHistory: async () => { throw new Error('offline'); } })).code, 3);
+});
+
+test('an off-email check reads Gmail only when it must verify a recorded mail thread', async () => {
+  const c = { addresses: ['ed@pub.example', 'reddit:editor'], messages: [{ thread: 'dm-1', to: 'reddit:editor' }] };
+  const check = () => lib.check({ contacts: [] }, { contacts: [c] }, ['reddit:editor'], {
+    messageHash: MSG_HASH, channelHistory: 'none', fetchHistory: async () => { throw new Error('unexpected'); },
+  });
+  assert.strictEqual((await check()).code, 4);
+  c.messages.push({ thread: '18c0ffee1234abcd' });
+  assert.match((await check()).reason, /unexpected/);
+});
