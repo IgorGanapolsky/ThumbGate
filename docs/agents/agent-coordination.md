@@ -20,7 +20,7 @@ The single source for how ThumbGate agents (Claude, Codex, ChatGPT, Grok bots, G
 
 - Never wait on or block another agent, and never tell another agent to stop or wait. Task notes and claims (vault claims, Linear "In Progress", Shared Memory notes) are advisory: if someone is already on a task, pick other useful work or work in your own branch.
 - Checkout ownership is not advisory. Never edit, reset, clean or commit in a checkout another live session leases, and never write another agent's state file.
-- `bash .claude/scripts/session-bootstrap/fleet-coordination-check.sh` always exits 0. When another live session holds this checkout's lease, a live vault claim covers ThumbGate, or `THUMBGATE_SESSION_AGENT` is unset, it prints an `ISOLATE` note with the exact `git worktree add` command. Run that command and keep working in your own worktree and branch.
+- `bash .claude/scripts/session-bootstrap/fleet-coordination-check.sh` always exits 0. When another live session holds this checkout's lease, a live vault claim covers ThumbGate, or `THUMBGATE_SESSION_AGENT` is unset, it prints an `ISOLATE` note with the exact `git worktree add` command. Run that command (it includes `export THUMBGATE_SESSION_AGENT=...` when the id is unset, and `node scripts/session-lease.js claim` in the new worktree) and keep working there. In your own linked worktree, other agents' vault claims are advisory, so the next sweep is clear.
 - `node scripts/session-lease.js guard` (and `scripts/git-at-scale.js`) still refuse mutating git commands in a checkout whose live lease belongs to another session. That is the overwrite protection; a worktree has its own lease, so isolation never stops you.
 
 ## Finish what you open
