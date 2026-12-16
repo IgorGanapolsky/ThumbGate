@@ -1052,6 +1052,7 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
     else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
+      || (sub === 'mcp-pin' && !rest.includes('--check'))
       || (sub === 'holds' && rest.includes('release'))
       || (sub === 'auto-approve' && rest.includes('on'))
       || (sub === 'hooks' && /remove|uninstall|off|disable/.test(rest.join(' ')))
@@ -1149,6 +1150,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
       scanSecrets(strs, ctx, 'the ' + name + ' arguments');
     }
     if (isMcp) checkMcpAllowlist(name, ctx, execLike);
+    if (isMcp) checkMcpPins(name, ctx);
     if (execLike && !mcpServerAllowed(name, ctx.env || process.env)) {
       add(ctx, 'ask', 'tg-sec-mcp-exec', 'MCP tool ' + name + ' runs commands or code on this machine. Human approval required (allow a trusted server with THUMBGATE_MCP_EXEC_ALLOW=<server>).', { tier: 'medium' });
     }
@@ -1228,6 +1230,25 @@ function checkMcpAllowlist(toolName, ctx, execLike) {
   const what = key === undefined ? 'MCP server "' + server + '" is not on the allowlist' : 'MCP tool "' + tool + '" is not allowlisted for server "' + server + '"';
   if (unknown === 'deny') add(ctx, 'deny', 'tg-sec-mcp-allowlist', what + ' in ' + file + '.', { tier: 'high' });
   else add(ctx, 'ask', 'tg-sec-mcp-allowlist', what + ' in ' + file + '. Human approval required.', { tier: 'high', strict: 'deny' });
+}
+
+// #6405: pinned MCP tools (scripts/mcp-pin.js). thumbgate mcp-pin stores a hash of each tool's name, description and
+// schema; thumbgate mcp-pin --check records drift. A drifted or poisoned tool is denied; an unpinned tool of a pinned
+// server asks (denied in strict mode). Lookup: THUMBGATE_MCP_PINS, <project>/.thumbgate/mcp-pins.json, ~/.thumbgate/mcp-pins.json.
+function checkMcpPins(toolName, ctx) {
+  const { server, tool } = mcpParts(toolName);
+  if (!server || /^(thumbgate|thumb-gate|thumbgate-mcp)$/i.test(server)) return;
+  const env = ctx.env || process.env;
+  const files = [env.THUMBGATE_MCP_PINS, ctx.cwd && path.join(ctx.cwd, '.thumbgate', 'mcp-pins.json'), ctx.home && path.join(ctx.home, '.thumbgate', 'mcp-pins.json')].filter(Boolean);
+  for (const file of files) {
+    const pins = readJsonCached(file);
+    if (!pins || typeof pins !== 'object' || pins.invalid) continue;
+    const v = require('./mcp-pin').pinVerdict(pins, server, tool);
+    if (!v) continue;
+    if (v.decision === 'deny') add(ctx, 'deny', 'tg-sec-mcp-pin', v.reason, { tier: 'high' });
+    else add(ctx, 'ask', 'tg-sec-mcp-pin', v.reason, { tier: 'high', strict: 'deny' });
+    return;
+  }
 }
 
 function checkUrlEgress(url, ctx) {

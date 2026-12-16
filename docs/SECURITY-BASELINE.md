@@ -66,6 +66,21 @@ Put the MCP servers and tools your agents may call in `.thumbgate/mcp-policy.jso
 * Not done yet: pinning a hash of each tool's description and schema to catch a rug pull. The PreToolUse hook does not
   see tool descriptions, so that needs a separate `thumbgate mcp pin` step (tracked in #6353).
 
+### Pinning MCP tools (#6405)
+
+The hook never sees an MCP tool's description, so a server can change what a tool says after you approved it (a rug pull) or hide instructions in it (tool poisoning). `npx thumbgate mcp-pin` reads every MCP server in `.mcp.json`, `.cursor/mcp.json`, `~/.claude.json` and `~/.cursor/mcp.json` (stdio and HTTP), and stores a SHA-256 of each tool's name, description and input schema in `.thumbgate/mcp-pins.json`. It flags descriptions that name credential or agent-config paths, tell the model to ignore its instructions, hide things from the user, call other tools first or send data somewhere, or use zero-width characters.
+
+`npx thumbgate mcp-pin --check` (safe for an agent, CI or a cron job) re-reads the servers and records drift; it exits 1 when something changed. Then, in the hook (`tg-sec-mcp-pin`):
+
+| Tool state | Decision |
+|---|---|
+| Changed since pinned, or added after pinning (drift recorded by --check) | deny until the person runs `thumbgate mcp-pin` again |
+| Description flagged as poisoned | deny until the person runs `thumbgate mcp-pin --trust server/tool` (trust lapses if the tool changes) |
+| Not exposed when its server was pinned | ask (deny in strict mode) |
+| Pinned and unchanged | no finding |
+
+Only the person pins or trusts: the CLI refuses an agent shell and the hook denies `thumbgate mcp-pin` without `--check`. Agents cannot edit `.thumbgate/`. The check is only as fresh as the last `--check` run, so run it on a schedule or before each session.
+
 ## Strict mode
 
 `THUMBGATE_STRICT_ENFORCEMENT=1` (or `THUMBGATE_GOVERNANCE_MODE=live`) turns the asks that carry a stricter decision into
