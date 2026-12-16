@@ -429,7 +429,7 @@ function normalizeSimple(cmd, ctx) {
       while (words.length && (/^-/.test(words[0]) || assign.test(words[0]))) {
         const f = words.shift(); dyn.shift();
         ctx.wrapperDirectory?.(f, words[0], '-C');
-        const split = ctx.wrapperDirectory && /^(?:-[iv0]*S|--split-string(?:=|$))/.exec(f);
+        const split = ctx.expandEnv && /^(?:-[iv0]*S|--split-string(?:=|$))/.exec(f);
         if (split) {
           // Reinsert literal env arguments. Refuse ambiguous quoting, escapes or expansion in path checks.
           const value = f === split[0] && !f.endsWith('=') ? (dyn.shift(), words.shift()) : f.slice(split[0].length);
@@ -636,7 +636,7 @@ function prescanAssignments(text, ctx) {
     if (counts[name] > 1) { ctx.vars[name] = DYN; return; }
     const sub = parseShell('x ' + value, { ...ctx, depth: ctx.depth + 1, vars: { ...ctx.vars } });
     const c = sub.pipelines[0] && sub.pipelines[0][0];
-    if (c && c.words.length === 2 && !c.dyn[1]) ctx.vars[name] = c.words[1];
+    if (c?.words?.length === 2 && !c.dyn[1]) ctx.vars[name] = c.words[1];
     else ctx.vars[name] = DYN;
   };
   // Budget counts assignments actually read. If it runs out, every folded value is dropped (unresolved), so a late
@@ -1787,6 +1787,7 @@ function baselineFlags(input = {}, options = {}) {
 function simpleCommands(command, options = {}) {
   const out = [];
   const ctx = newCtx(options);
+  ctx.expandEnv = options.expandEnv;
   if (options.includeWrapperDirectories) ctx.wrapperDirectory = (flag, value, short) => {
     const dir = flag === short || flag === '--chdir' ? value
       : flag.startsWith(short) ? flag.slice(2) : flag.startsWith('--chdir=') ? flag.slice(8) : null;
@@ -1806,6 +1807,7 @@ function simpleCommands(command, options = {}) {
       const n = normalizeSimple(raw, ctx);
       if (!n && out.length > start) out.length = start;
       if (!n) continue;
+      if (n.xargs && options.rejectXargs?.(n.argv[0])) throw new Error('unresolved input to mutating xargs');
       out.push(n.argv.map((a) => a.replace(/\u0000DYN\u0000/g, '$?')));
       if (SHELLS.has(n.argv[0])) { const i = n.argv.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a)); if (i > 0 && n.argv[i + 1]) walk(n.argv[i + 1], depth + 1); }
       if (n.argv[0] === 'eval') walk(n.argv.slice(1).join(' '), depth + 1);

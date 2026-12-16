@@ -42,10 +42,7 @@ Merge the corresponding template in `adapters/hermes/` into your agent's configu
 *   For OpenCode: Merge [adapters/hermes/opencode.json](file:///Users/igorganapolsky/workspace/git/igor/ThumbGate/repo/adapters/hermes/opencode.json).
 
 ### 2. Enable Gating Rules
-To activate the new templates, run:
-```bash
-npx thumbgate gate-templates --enable block-unauthorized-multi-channel-posts
-```
+For a shell check, copy `id` and `pattern` from `block-unauthorized-multi-channel-posts` in [gate templates](../../config/gate-templates.json) into a [project rule](../../docs/authored-rules.md). Set `action` to `block` and use the template’s `problem` as `reason`. This checks shell text only. Direct messaging tools need separate controls.
 
 ### 3. Capture Feedback for DPO
 When running evaluations on Hermes tasks, capture structured feedback with relevant tags. This allows you to generate DPO training sets for model tuning later:
