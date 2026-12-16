@@ -51,6 +51,8 @@ test('source hooks belong to this CLI, even in a checkout with a neutral name', 
   try {
     const root = path.join(w.home, 'ci checkout');
     fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    // Keep this mock checkout independent of the parent directory's module type.
+    fs.writeFileSync(path.join(root, 'package.json'), '{"type":"commonjs"}');
     for (const name of ['uninstall.js', 'published-cli.js']) {
       fs.copyFileSync(path.join(__dirname, '..', 'scripts', name), path.join(root, 'scripts', name));
     }
