@@ -263,8 +263,7 @@ function shellQuote(v) {
 function printfConvert(sp, v) {
   const m = /^%[-+ #0]*(\d*)(?:\.(\d*))?([sbdiqcxXuo])$/.exec(sp);
   if (!m) return '';
-  // Bounded: a huge precision ('%.99999999d') must not allocate (or throw) and end the check early.
-  const prec = m[2] === undefined ? null : Math.min(Number(m[2] || 0), 4096);
+  const prec = m[2] === undefined ? null : Number(m[2] || 0);
   const conv = m[3];
   const cut = (t) => (prec === null ? t : t.slice(0, prec));
   if (conv === 's') return cut(v);
@@ -275,13 +274,16 @@ function printfConvert(sp, v) {
   const num = Number.isFinite(n) ? n : 0;
   let digits = conv === 'x' ? Math.abs(num).toString(16) : conv === 'X' ? Math.abs(num).toString(16).toUpperCase() : conv === 'o' ? Math.abs(num).toString(8) : String(Math.abs(num));
   // Integer precision is a minimum digit count, and zero with precision 0 prints no digits ('%.0d' of 0 is empty).
-  if (prec !== null) digits = num === 0 && prec === 0 ? '' : digits.padStart(prec, '0');
+  // Zero padding beyond 4096 digits is not built (it would allocate or throw); it only adds zeros, never a command.
+  if (prec !== null) digits = num === 0 && prec === 0 ? '' : prec <= 4096 ? digits.padStart(prec, '0') : digits;
   return (num < 0 ? '-' : '') + digits;
 }
 
 function renderPrintf(words) {
   const args = words.slice();
-  while (args.length && /^-v$/.test(args[0])) args.splice(0, 2);
+  // printf -v var ...: the output goes into the variable, and nothing reaches stdout.
+  if (args[0] === '-v') return '';
+  if (args[0] === '--') args.shift();
   if (!args.length) return '';
   const format = args.shift();
   const spec = /%(%|[-+ #0-9.]*[sbdiqcxXuo])/g;

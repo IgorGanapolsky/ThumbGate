@@ -189,3 +189,11 @@ test('review: a huge printf precision cannot end the check early', () => {
 test('review: a format with no conversions ignores extra arguments', () => {
   assert.strictEqual(decide("printf 'rm -rf /etc' ignored | sh"), 'deny');
 });
+
+test('review: a large %s precision does not truncate the checked script', () => {
+  assert.strictEqual(decide("printf '%.5000s' 'echo " + 'x'.repeat(4100) + "; rm -rf ~' | sh"), 'deny');
+});
+
+test('review: printf -v writes a variable, not stdout', () => {
+  assert.strictEqual(decide("printf -v x '%s' 'rm -rf ~' | sh"), 'allow');
+});
