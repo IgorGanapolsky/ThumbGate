@@ -31,8 +31,19 @@ Workflows with identical display names, job names and app slugs can still collid
 
 ## Files
 
-- `scripts/ship-policy.js` owns the shared check summary.
-- `scripts/pr-ownership.js` reads GitHub and Entire evidence. `scripts/ship.js` consumes the summary during shipping. `scripts/pr-discipline-gates.js` tracks creation.
-- `tests/ship-policy.test.js`, `tests/pr-ownership.test.js`, `tests/ship.test.js` and `tests/pr-discipline-gates.test.js` cover the summary and related ownership behavior.
-- `package.json`, `.github/pull_request_template.md` and `docs/guides/anti-babysitting-gates.md` expose the ownership workflow.
-- `docs/designs/2026-12-16-pr-check-identity.md` and the concepts brief and three review reports in `docs/designs/reviews/2026-12-16-pr-check-identity/` record the design.
+This revision changes four code and test files.
+
+- `scripts/ship-policy.js` distinguishes independent check sources.
+- `scripts/pr-ownership.js` withholds mismatched rollups.
+- `tests/ship-policy.test.js` covers status, app and workflow identity.
+- `tests/pr-ownership.test.js` covers retries and head mismatches.
+
+The review records are part of this revision.
+
+- `docs/designs/2026-12-16-pr-check-identity.md`
+- `docs/designs/reviews/2026-12-16-pr-check-identity/concepts_brief.md`
+- `docs/designs/reviews/2026-12-16-pr-check-identity/comprehension.md`
+- `docs/designs/reviews/2026-12-16-pr-check-identity/adversarial.md`
+- `docs/designs/reviews/2026-12-16-pr-check-identity/readiness.md`
+
+Read-only references for this revision include `config/ship-policy.json` and the existing ownership work on this branch in `scripts/ship.js`, `scripts/pr-discipline-gates.js`, `tests/ship.test.js`, `tests/pr-discipline-gates.test.js`, `package.json`, `.github/pull_request_template.md` and `docs/guides/anti-babysitting-gates.md`.
