@@ -16,7 +16,8 @@
 // Bump when any table or rule below changes what a command reduces to: stored families from another version stop matching.
 // v4: ENV=value prefixes reduce to --env value; generic short-flag aliases; TRUNCATE == DELETE FROM; quoted `run "a b"`.
 // v5: npm config flags before `--` in `npm run` read as npm-config:<flag>; flags after `--` go to the script.
-const TOKENIZER_VERSION = 5;
+// v6: path aliases: $PWD/x, ${PWD}/x and $(pwd)/x read as x; $HOME/x and ${HOME}/x read as ~/x (#6342).
+const TOKENIZER_VERSION = 6;
 const WRAPPERS = new Set(['sudo', 'nohup', 'time', 'command', 'exec', 'env']);
 const RUNNERS = new Set(['npm', 'yarn', 'pnpm', 'bun']);
 const RUN_WORDS = new Set(['run', 'run-script']);
@@ -126,6 +127,8 @@ function cleanValue(text, quoted, cwd, fold) {
   let t = String(text).trim();
   if (quoted && /\s/.test(t)) return canonicalSql(t.toLowerCase().replace(/[;\s]+$/g, '').replace(/\s+/g, ' '));
   t = t.replace(/^["']|["']$/g, '').replace(/;+$/, '');
+  // Path aliases (#6342): the same file named through $PWD or $HOME is the same target.
+  t = t.replace(/^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)\/+/, '').replace(/^(?:\$HOME|\$\{HOME\})(?=\/|$)/, '~');
   if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(t)) return `$${t.replace(/[${}]/g, '').toLowerCase()}`;
   if (t.startsWith('--')) return t.toLowerCase();
   if (t.startsWith('-')) return t;

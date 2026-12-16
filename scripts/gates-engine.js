@@ -708,7 +708,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   const autoConfigPath = getAutoGatesPath(options);
   if (!configPath && fs.existsSync(autoConfigPath)) {
     // A learned rule past its 90-day TTL stops applying now, not only after the next thumbs-down prunes the file.
-    const autoGates = loadOne(autoConfigPath, false).map(cleanLearnedGate).filter((g) => !isGateExpired(g)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
+    const autoGates = loadOne(autoConfigPath, false).map(cleanLearnedGate).filter((g) => !isGateExpired(g) && !(g && g.disabled === true)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
     const legacyUnscoped = autoGates.filter((g) => g.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
@@ -2942,7 +2942,7 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
  * strict-mode gates), from the same config and harness as a full run. Admin overrides are not consumed here, so a
  * gate that needs one denies. Skips lesson retrieval. Returns a deny result or null.
  */
-function evaluateBlockingFloor(rawInput = {}) {
+function evaluateBlockingFloor(rawInput = {}, options = {}) {
   const input = canonicalizeHookInput(rawInput);
   const { hardFloor } = evaluateUnconditionalHardFloor(input);
   if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
@@ -2983,6 +2983,8 @@ function evaluateBlockingFloor(rawInput = {}) {
   const retried = retry ? pass(retry) : null;
   if (retried) return retried;
   // Last, as in a full run: an allow consumes a single-use financial reservation, so one approval cannot pay twice.
+  // A caller that already ran the financial floor (the settings-only plugin hook, #6387) passes skipFinancial.
+  if (options.skipFinancial) return null;
   const financial = finalizeFinancialAuthorization(input);
   if (isBlockingDecision(financial)) return { ...financial, decision: 'deny' };
   return null;
@@ -4122,6 +4124,9 @@ function gateForIntentMatch(gate, matchDetails) {
   if (require('./rule-mutation').intentEnforced()) return gate;
   // The person turned on refusing thumbed-down commands: the same command written another way (command family) is refused too.
   if (gate.hardDeny === true && thumbsDownBlocks() && gate.intent && gate.intent.kind === 'command-family') return gate;
+  // Strict mode (#6342): a person's own thumbs-down rule is refused in every spelling it recorded (flag order, quoting,
+  // joined flags, ./ and $PWD paths, cd-then-run), not only the literal text.
+  if (gate.hardDeny === true && (process.env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(process.env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live')) return gate;
   const { hardDeny, ...rest } = gate;
   return {
     ...rest,
@@ -6772,7 +6777,7 @@ function evaluateRepeatAfterDeny(input = {}) {
     const learned = require('./auto-promote-gates').loadAutoGates({ feedbackDir: call.feedbackDir }).gates;
     // Same cap as every other learned rule (see loadGatesConfig).
     const gate = (isProTier() ? learned : learned.slice(0, FREE_TIER_MAX_GATES))
-      .find((g) => g && g.condition === repeatAfterDeny.CONDITION && g.active !== false
+      .find((g) => g && g.condition === repeatAfterDeny.CONDITION && g.active !== false && g.disabled !== true
         && !isGateExpired(g) && gateAppliesToProject(g, projectKey));
     if (!gate) return null;
     const result = { decision: 'deny', gate: gate.id, message: gate.message, severity: 'critical', reasoning: [] };

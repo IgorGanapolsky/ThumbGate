@@ -107,8 +107,25 @@ function docText(memory) {
  * Rank corpus ids by sparse-semantic cosine to the query. Returns [{id, score}]
  * sorted desc; zero-score docs are dropped.
  */
+// features() is pure, so a lesson's counts are cached by its text; the corpus is re-ranked on
+// every tool call and re-tokenising thousands of unchanged lessons dominated the cost.
+const FEATURE_CACHE_MAX = 20000;
+const featureCache = new Map();
+function cachedFeatures(text) {
+  let counts = featureCache.get(text);
+  if (counts) return counts;
+  counts = features(text);
+  if (featureCache.size >= FEATURE_CACHE_MAX) featureCache.delete(featureCache.keys().next().value);
+  featureCache.set(text, counts);
+  return counts;
+}
+
+function featureWeight(key, count, idf) {
+  return (1 + Math.log(count)) * (key.startsWith('g:') ? 0.35 : 1) * (idf.get(key) || 1);
+}
+
 function rankBySparseSemantic(corpus, query, options = {}) {
-  const docs = (corpus || []).map((memory) => ({ id: memory.id, counts: features(docText(memory)) }));
+  const docs = (corpus || []).map((memory) => ({ id: memory.id, counts: cachedFeatures(docText(memory)) }));
   if (docs.length === 0) return [];
   const df = new Map();
   for (const doc of docs) for (const key of doc.counts.keys()) df.set(key, (df.get(key) || 0) + 1);
@@ -119,11 +136,18 @@ function rankBySparseSemantic(corpus, query, options = {}) {
   const minScore = options.minScore == null ? 0.03 : options.minScore;
   const scored = [];
   for (const doc of docs) {
-    const dv = toVector(doc.counts, idf);
+    // Same cosine as toVector(doc.counts, idf), without building the doc vector: the norm needs
+    // every feature, the dot product only the query's.
+    let norm = 0;
+    for (const [key, count] of doc.counts) {
+      const w = featureWeight(key, count, idf);
+      norm += w * w;
+    }
+    norm = Math.sqrt(norm) || 1;
     let dot = 0;
     for (const [key, weight] of q) {
-      const other = dv.get(key);
-      if (other) dot += weight * other;
+      const count = doc.counts.get(key);
+      if (count) dot += weight * (featureWeight(key, count, idf) / norm);
     }
     if (dot >= minScore) scored.push({ id: doc.id, score: dot });
   }

@@ -38,9 +38,32 @@ function withBaseline(output, input, env) {
   try { return require('./security-baseline').applyBaseline(output, input, { env }); } catch { return output; }
 }
 
+// Strict mode (#6343): a high-risk warning (destructive delete, data loss, secret, high-risk action) no longer passes as
+// an allow with a note. It asks the person, the same as the Cursor adapter does. Other warnings stay warnings.
+const STRICT_ASK_WARNING = /destructive_delete|data_loss|data-loss|secret|high_risk_action|warehouse-catalog-delete|db-raw-sql-no-migration/i;
+function strictWarningsAsk(output, env) {
+  const strict = env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live';
+  if (!strict) return output;
+  let parsed;
+  try { parsed = JSON.parse(output); } catch { return output; }
+  const hso = parsed && parsed.hookSpecificOutput;
+  if (!hso || parsed.decision === 'block' || hso.permissionDecision) return output;
+  const note = String(hso.additionalContext || '');
+  if (!STRICT_ASK_WARNING.test(note)) return output;
+  hso.permissionDecision = 'ask';
+  hso.permissionDecisionReason = 'Strict mode: ThumbGate flagged this as high risk, so a person approves it. ' + note.split('\n')[0].slice(0, 400);
+  return JSON.stringify(parsed);
+}
+
+// Admin override page (15 Dec 2026): a deny the person allowed once, or whose rule the person disabled, is let
+// through; any other deny tells the agent how the person can override (scripts/admin-override-dashboard.js).
+function withPersonOverrides(output, input, env) {
+  try { return require('./admin-override').dashboard.applyPersonOverrides(output, input, env || process.env); } catch { return output; }
+}
+
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
-  return withBaseline(await evaluateGateCheckInner(input, options), input, env);
+  return withPersonOverrides(strictWarningsAsk(withBaseline(await evaluateGateCheckInner(input, options), input, env), env), input, env);
 }
 
 async function evaluateGateCheckInner(input = {}, options = {}) {
@@ -125,7 +148,7 @@ function hookBudgetMs(env = process.env) {
 }
 
 function timeoutVerdict(input, limit, env, error = null) {
-  return withBaseline(timeoutVerdictInner(input, limit, env, error), input, env || process.env);
+  return withPersonOverrides(withBaseline(timeoutVerdictInner(input, limit, env, error), input, env || process.env), input, env || process.env);
 }
 
 function timeoutVerdictInner(input, limit, env, error = null) {
@@ -179,4 +202,5 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
   }
 }
 
-module.exports = { hookRunOptions, evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };
+module.exports = {
+  strictWarningsAsk, hookRunOptions, evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };
