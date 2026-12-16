@@ -50,7 +50,7 @@ Without the plugin, from your project:
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
-thumbgate doctor   # prints "Overall: READY" when the hooks are wired
+thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
 The script installs the newest GitHub release after checking its SHA-256. Cursor, Codex, Gemini CLI, Grok Build and other agents, with their support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
@@ -119,11 +119,12 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 
 ## More
 
-- [Full README](docs/README-DETAILS.md): how enforcement works, gate coverage by host, integrations, product facts and project background.
+- [Full README](docs/README-DETAILS.md): enforcement, hosts.
+- Risk score: advisory, never blocks, asks when unsure, no unseen-action lift: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [ready-for-agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
 - MCP clients (Glama and others) start the stdio server with `npx -y thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
-- Questions and bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
+- Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License
 
