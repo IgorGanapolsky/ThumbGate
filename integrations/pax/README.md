@@ -12,7 +12,7 @@ The adapter requires Python 3 and `npx` with ThumbGate available to the local en
         "tools": ["Bash", "write_file", "edit_file"],
         "command": [
           "python3",
-          "/absolute/path/to/ThumbGate/adapters/pax/before-tool/pax_gate.py"
+          "/absolute/path/to/ThumbGate/integrations/pax/pax_gate.py"
         ],
         "timeout": 30
       }

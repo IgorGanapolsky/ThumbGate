@@ -3,8 +3,8 @@
 
 // Reproducible timings for the "Git at Agent Scale" blog post (public/blog/git-at-agent-scale.html).
 //
-//   node bench/git-at-agent-scale.bench.js          # table
-//   node bench/git-at-agent-scale.bench.js --json   # machine-readable
+//   node evals/bench/git-at-agent-scale.bench.js          # table
+//   node evals/bench/git-at-agent-scale.bench.js --json   # machine-readable
 //
 // Builds a throwaway git repo in the OS temp dir (2,000 tracked files, one dirty, one staged), then times:
 //   1. the two git subprocesses a repo-state check needs (status --porcelain + diff --cached --name-only);
