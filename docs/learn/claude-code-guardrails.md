@@ -27,7 +27,7 @@ Instead of relying on the LLM to remember rules, we can intercept the tool call 
 
 The Model Context Protocol (MCP) allows us to inject middleware between the LLM's decision and the actual execution on your machine. By using a local gateway like ThumbGate, we can evaluate every proposed action against a database of past mistakes.
 
-If the action matches a known bad pattern, the gateway fires and logs it by default. For the catastrophic classes — secret exfiltration, supply-chain tampering, destructive deletes — it hard-blocks the execution and returns an error to the LLM, forcing it to correct itself. Under strict enforcement mode (`THUMBGATE_STRICT_ENFORCEMENT=1`), every matched rule hard-blocks.
+If the action matches a known bad pattern, the gateway fires and logs it by default. For the catastrophic classes — secret exfiltration, supply-chain tampering, destructive deletes — it hard-blocks the execution and returns an error to the LLM, forcing it to correct itself. Under strict enforcement mode (`THUMBGATE_STRICT_ENFORCEMENT=1`), checks that only warn by default deny instead, except a rule learned from a single thumbs-down, which still warns.
 
 ## Step 1: Install ThumbGate
 
@@ -40,8 +40,8 @@ npx thumbgate init --agent claude-code
 ```
 
 This command does two things:
-1. It creates a local SQLite database (`.thumbgate/memory.db`) to store your rules.
-2. It registers the ThumbGate MCP server with your local Claude Code configuration.
+1. It creates the project's `.thumbgate/` folder, where lessons and rules are stored (JSONL logs, a SQLite lesson index `lessons.sqlite` and a LanceDB vector index).
+2. It wires the ThumbGate hooks into your Claude Code settings.
 
 ## Step 2: Give Feedback (The "Thumbs Down")
 
