@@ -73,25 +73,28 @@ function collectStaticRuntimeDependencies(entryFile, packagedFiles) {
 
 test('npm package excludes generated runtime state from included directories', () => {
   const runtimeDb = path.join(root, 'scripts', 'social-analytics', 'db', 'package-leak-test.sqlite');
-  const pycacheDir = path.join(root, 'scripts', '__pycache__');
-  const pycacheFile = path.join(pycacheDir, 'package_leak_test.cpython-314.pyc');
+  const cacheDirs = ['scripts/__pycache__', 'adapters/claude-agent-sdk/__pycache__'];
+  const bytecode = cacheDirs.map((dir) => `${dir}/package_leak_test.${process.pid}.pyc`);
 
   fs.mkdirSync(path.dirname(runtimeDb), { recursive: true });
-  fs.mkdirSync(pycacheDir, { recursive: true });
   fs.writeFileSync(runtimeDb, 'local sqlite state must not ship\n');
-  fs.writeFileSync(pycacheFile, 'compiled bytecode must not ship\n');
-
   try {
+    for (const file of bytecode) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), 'compiled bytecode must not ship\n');
+    }
     const files = npmPackFiles();
     assert.equal(files.includes('scripts/social-analytics/db/package-leak-test.sqlite'), false);
-    assert.equal(files.includes('scripts/__pycache__/package_leak_test.cpython-314.pyc'), false);
+    for (const file of bytecode) assert.equal(files.includes(file), false, file);
   } finally {
     fs.rmSync(runtimeDb, { force: true });
-    fs.rmSync(pycacheFile, { force: true });
-    try {
-      fs.rmdirSync(pycacheDir);
-    } catch {
-      // Keep the directory if a developer has other local bytecode files.
+    for (const file of bytecode) {
+      fs.rmSync(path.join(root, file), { force: true });
+      try {
+        fs.rmdirSync(path.dirname(path.join(root, file)));
+      } catch {
+        // Keep the directory if a developer has other local bytecode files.
+      }
     }
   }
 });
@@ -136,6 +139,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   ];
   const requiredRuntimeFiles = [
     ...labelAssets,
+    'scripts/risk-guard.js', // risk-scorer.js loads this at startup (#6476).
     'src/index.js',
     'src/api/server.js',
     'bin/cli.js',
