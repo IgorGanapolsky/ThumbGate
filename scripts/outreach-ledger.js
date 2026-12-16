@@ -50,6 +50,7 @@ function normalizeAddress(raw) {
 }
 
 function loadLedger(file = ledgerPath()) {
+  if (!fs.existsSync(file)) saveLedger({ contacts: [] }, file); // first use: seed an empty ledger
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!data || !Array.isArray(data.contacts)) throw new Error('ledger has no contacts array');
   for (const c of data.contacts) {
@@ -63,7 +64,7 @@ function loadLedger(file = ledgerPath()) {
 
 function saveLedger(data, file = ledgerPath()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(data, null, 2)}\n`);
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(`${file}.tmp`, file);
 }
 
@@ -88,7 +89,8 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 /**
  * Pure decision function. opts: {threads: string[], readHash: string, ackHistory}
- * Evidence, not a self-asserted flag: the caller must name every Gmail thread id
+ * Evidence the caller supplies (the script cannot verify it against Gmail; it makes skipping
+ * the read an explicit, logged act rather than an implicit one): the caller must name every Gmail thread id
  * it read (Trash included; the literal 'none' if the search found nothing) and
  * the sha256 of the text it read. Every thread id the ledger already knows for a
  * matched contact must be among them, so a skipped or trashed thread fails closed.
@@ -131,7 +133,7 @@ function record(ledger, entry) {
   const addr = normalizeAddress(entry.to);
   if (!addr) throw new Error('record needs a valid --to');
   if (!String(entry.thread || '').trim()) throw new Error('record needs --thread (the Gmail thread id, or a message URL/id for non-email channels)');
-  let c = ledger.contacts.find((x) => matches(x, addr));
+  let c = ledger.contacts.find((x) => (x.addresses || []).map(normalizeAddress).includes(addr)) || ledger.contacts.find((x) => matches(x, addr));
   if (!c) {
     const d = addr.includes('@') ? addr.split('@')[1] : null;
     c = { name: entry.name || addr, addresses: [addr], domains: d && !FREE_MAIL.has(d) ? [d] : [], status: 'contacted', doNotContact: false, messages: [], commitments: [] };
@@ -209,7 +211,7 @@ function run(o, cmd) {
   const recipients = splitRecipients(o.to);
   if (cmd === 'check') {
     const r = check(ledger, recipients, { threads: String(o.threads || '').split(','), readHash: o['read-hash'], ackHistory: o['ack-history'] });
-    ledger.checks = (ledger.checks || []).concat({ at: new Date().toISOString(), to: recipients, threads: o.threads || '', readHash: o['read-hash'] || '', code: r.code });
+    ledger.checks = (ledger.checks || []).slice(-199).concat({ at: new Date().toISOString(), to: recipients, threads: o.threads || '', readHash: o['read-hash'] || '', code: r.code });
     saveLedger(ledger);
     console.log(r.reason);
     return r.code;
