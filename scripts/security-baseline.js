@@ -1,0 +1,1214 @@
+'use strict';
+
+// ThumbGate security baseline (policy pack v1, TG-SEC-00..18; issues #6337 #6339 #6340 #6341 #6344-#6349, Dec 15 2026).
+//
+// The gates in config/gates/*.json are regexes over the raw command string, so rewording evaded them
+// (rm -r -f /, (cd /tmp && rm -rf ~), D=~; rm -rf "$D", eval "git push --for""ce"), and most high-risk gates only
+// warned by default. This module is the deterministic floor that runs on every PreToolUse call:
+//   1. A small pure-JS shell parser turns the command into simple commands: quotes removed, short flags split,
+//      VAR=value constant-folded, aliases expanded, wrappers (sudo, env, command, exec, nohup, timeout, xargs)
+//      stripped, absolute paths reduced to the program name, and sh -c / bash -c / eval / subshells / $(...) /
+//      backticks / heredocs fed to a shell recursed into.
+//   2. Rules (NIST SP 800-53 AC-3/AC-6/CM-5/SC-7/SI-4, CrowdStrike agentic-AI guidance: exec approval gates,
+//      credential-store access, exfiltration, persistence, defense evasion) decide deny or ask.
+//   3. Enforced by default: deny means permissionDecision "deny", ask means "ask". THUMBGATE_ENFORCEMENT=warn
+//      demotes the non-catastrophic rules to a warning (logged), the catastrophic tier always denies.
+//
+// It never runs anything and never touches the network. Every function is synchronous and bounded.
+
+const os = require('os');
+const path = require('path');
+
+const MAX_DEPTH = 6;
+const MAX_LEN = 200000;
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'ash', 'busybox']);
+const INTERPRETERS = new Set(['python', 'python2', 'python3', 'perl', 'ruby', 'node', 'nodejs', 'deno', 'bun', 'php', 'osascript', 'pwsh', 'powershell']);
+const WRAPPERS = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'ionice', 'stdbuf', 'unbuffer', 'caffeinate', 'setsid', 'chronic']);
+const DYN = '\u0000DYN\u0000';
+
+// ---------------------------------------------------------------------------------------------------------
+// Tokenizer / parser
+// ---------------------------------------------------------------------------------------------------------
+
+function findClosing(s, start, open, close) {
+  // s[start] is just after the opening char. Returns index of the matching close, honoring quotes.
+  let depth = 1;
+  for (let i = start; i < s.length; i += 1) {
+    const c = s[i];
+    if (c === '\\') { i += 1; continue; }
+    if (c === "'") { const j = s.indexOf("'", i + 1); if (j < 0) return -1; i = j; continue; }
+    if (c === '"') {
+      for (i += 1; i < s.length && s[i] !== '"'; i += 1) if (s[i] === '\\') i += 1;
+      continue;
+    }
+    if (c === open) depth += 1;
+    else if (c === close) { depth -= 1; if (depth === 0) return i; }
+  }
+  return -1;
+}
+
+/**
+ * Parse a shell string into a list of pipelines. Each pipeline is a list of commands:
+ * { words: string[], dyn: boolean[], redirects: [{op, target}], heredoc: string|null, herestring: string|null }
+ * Nested scripts (subshells, $(...), backticks) are returned in "nested".
+ */
+function parseShell(input, ctx) {
+  const s = String(input || '');
+  const pipelines = [];
+  const nested = [];
+  let pipeline = [];
+  let cmd = newCmd();
+  let word = null;
+  let wordDyn = false;
+  const pendingHeredocs = [];
+  let redirectOp = null;
+
+  function newCmd() { return { words: [], dyn: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
+  function pushWord() {
+    if (word === null) return;
+    if (redirectOp) {
+      cmd.redirects.push({ op: redirectOp, target: word, dyn: wordDyn });
+      redirectOp = null;
+    } else if (cmd.herestringNext) {
+      cmd.herestring = word; cmd.herestringNext = false;
+    } else {
+      cmd.words.push(word); cmd.dyn.push(wordDyn);
+    }
+    word = null; wordDyn = false;
+  }
+  function endCmd() {
+    pushWord();
+    if (cmd.words.length || cmd.redirects.length) pipeline.push(cmd);
+    cmd = newCmd();
+  }
+  function endPipeline() {
+    endCmd();
+    if (pipeline.length) pipelines.push(pipeline);
+    pipeline = [];
+  }
+  function append(text, dyn) { word = (word || '') + text; if (dyn) wordDyn = true; }
+
+  function expandVar(name) {
+    if (name === 'HOME') return { v: '~', dyn: false };
+    if (Object.prototype.hasOwnProperty.call(ctx.vars, name)) return { v: ctx.vars[name], dyn: false };
+    if (name === 'PWD') return { v: '.', dyn: false };
+    if (name === 'USER' || name === 'LOGNAME') return { v: 'user', dyn: false };
+    return { v: DYN, dyn: true };
+  }
+  function substitution(inner) {
+    nested.push(inner);
+    const folded = foldEcho(inner, ctx);
+    return folded === null ? { v: DYN, dyn: true } : { v: folded, dyn: false };
+  }
+  // Returns new index after a $-expansion starting at s[i] === '$'.
+  function dollar(i, inDouble) {
+    const n = s[i + 1];
+    if (n === '(' && s[i + 2] === '(') { // arithmetic
+      const j = s.indexOf('))', i + 3); append(DYN, true); return j < 0 ? s.length : j + 2;
+    }
+    if (n === '(') {
+      const j = findClosing(s, i + 2, '(', ')');
+      const inner = j < 0 ? s.slice(i + 2) : s.slice(i + 2, j);
+      const r = substitution(inner); append(r.v, r.dyn); return j < 0 ? s.length : j + 1;
+    }
+    if (n === '{') {
+      const j = s.indexOf('}', i + 2);
+      const body = j < 0 ? s.slice(i + 2) : s.slice(i + 2, j);
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)(.*)$/.exec(body);
+      if (m && !m[2]) { const r = expandVar(m[1]); append(r.v, r.dyn); } else if (m && /^:?-/.test(m[2])) {
+        const r = expandVar(m[1]); if (r.dyn) append(m[2].replace(/^:?-/, ''), false); else append(r.v, false);
+      } else append(DYN, true);
+      return j < 0 ? s.length : j + 1;
+    }
+    const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i + 1));
+    if (m) { const r = expandVar(m[0]); append(r.v, r.dyn); return i + 1 + m[0].length; }
+    if (n && /[0-9@*#?$!-]/.test(n)) { append(DYN, true); return i + 2; }
+    if (n === "'" && !inDouble) { // $'...' ANSI-C quoting
+      const j = s.indexOf("'", i + 2);
+      const body = j < 0 ? s.slice(i + 2) : s.slice(i + 2, j);
+      append(body.replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\([0-7]{1,3})/g, (_, o) => String.fromCharCode(parseInt(o, 8))).replace(/\\(.)/g, '$1'), false);
+      return j < 0 ? s.length : j + 1;
+    }
+    append('$', false); return i + 1;
+  }
+
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '\n') {
+      endPipeline();
+      // heredoc bodies start on the next line
+      while (pendingHeredocs.length) {
+        const h = pendingHeredocs.shift();
+        const lines = [];
+        let k = i + 1;
+        let closed = false;
+        while (k <= s.length) {
+          const e = s.indexOf('\n', k);
+          const line = s.slice(k, e < 0 ? s.length : e);
+          k = e < 0 ? s.length + 1 : e + 1;
+          const cmpLine = h.strip ? line.replace(/^\t+/, '') : line;
+          if (cmpLine.trim() === h.delim) { closed = true; break; }
+          lines.push(line);
+        }
+        h.cmd.heredoc = lines.join('\n');
+        i = (closed ? k : s.length) - 1;
+      }
+      i += 1; continue;
+    }
+    if (c === ' ' || c === '\t' || c === '\r') { pushWord(); i += 1; continue; }
+    if (c === '#' && word === null) { const e = s.indexOf('\n', i); i = e < 0 ? s.length : e; continue; }
+    if (c === '\\') {
+      if (s[i + 1] === '\n') { i += 2; continue; }
+      append(s[i + 1] || '', false); i += 2; continue;
+    }
+    if (c === "'") {
+      const j = s.indexOf("'", i + 1);
+      append(j < 0 ? s.slice(i + 1) : s.slice(i + 1, j), false);
+      if (word === null) word = '';
+      i = j < 0 ? s.length : j + 1; continue;
+    }
+    if (c === '"') {
+      if (word === null) word = '';
+      i += 1;
+      while (i < s.length && s[i] !== '"') {
+        const d = s[i];
+        if (d === '\\' && /[$\x60"\\\n]/.test(s[i + 1] || '')) { append(s[i + 1], false); i += 2; continue; }
+        if (d === '$') { i = dollar(i, true); continue; }
+        if (d === '\x60') {
+          const j = s.indexOf('\x60', i + 1);
+          const r = substitution(j < 0 ? s.slice(i + 1) : s.slice(i + 1, j)); append(r.v, r.dyn);
+          i = j < 0 ? s.length : j + 1; continue;
+        }
+        append(d, false); i += 1;
+      }
+      i += 1; continue;
+    }
+    if (c === '$') { i = dollar(i, false); continue; }
+    if (c === '\x60') {
+      const j = s.indexOf('\x60', i + 1);
+      const r = substitution(j < 0 ? s.slice(i + 1) : s.slice(i + 1, j)); append(r.v, r.dyn);
+      i = j < 0 ? s.length : j + 1; continue;
+    }
+    if (c === '(' && word === null && cmd.words.length === 0) {
+      const j = findClosing(s, i + 1, '(', ')');
+      nested.push(j < 0 ? s.slice(i + 1) : s.slice(i + 1, j));
+      i = j < 0 ? s.length : j + 1;
+      // a subshell's output can still be piped: keep a placeholder command
+      cmd.words.push('(subshell)'); cmd.dyn.push(false); cmd.subshell = nested[nested.length - 1];
+      continue;
+    }
+    if ((c === '<' || c === '>') && s[i + 1] === '(') { // process substitution
+      const j = findClosing(s, i + 2, '(', ')');
+      const inner = j < 0 ? s.slice(i + 2) : s.slice(i + 2, j);
+      nested.push(inner);
+      append('/dev/fd/' + (c === '<' ? 'in' : 'out'), true);
+      cmd.procSubst = (cmd.procSubst || []).concat([{ dir: c, inner }]);
+      i = j < 0 ? s.length : j + 1; continue;
+    }
+    if (c === '<' && s.startsWith('<<<', i)) { pushWord(); cmd.herestringNext = true; i += 3; continue; }
+    if (c === '<' && s[i + 1] === '<') {
+      pushWord();
+      let k = i + 2; let strip = false;
+      if (s[k] === '-') { strip = true; k += 1; }
+      while (s[k] === ' ') k += 1;
+      const m = /^(['"]?)([A-Za-z0-9_.-]+)\1/.exec(s.slice(k));
+      if (m) { pendingHeredocs.push({ delim: m[2], strip, cmd }); i = k + m[0].length; } else i = k;
+      continue;
+    }
+    if (c === '>' || c === '<' || (c === '&' && s[i + 1] === '>')) {
+      if (word !== null && /^[0-9]+$/.test(word)) { word = null; wordDyn = false; } else pushWord();
+      let k = i; let op = '';
+      while (k < s.length && /[<>&|]/.test(s[k]) && op.length < 3) { op += s[k]; k += 1; }
+      if (/&$/.test(op) && /[0-9-]/.test(s[k] || '')) { // 2>&1, >&2
+        while (/[0-9-]/.test(s[k] || '')) k += 1; i = k; continue;
+      }
+      while (s[k] === ' ') k += 1;
+      redirectOp = op.replace(/&/g, '');
+      i = k; continue;
+    }
+    if (c === '|' && s[i + 1] === '|') { endPipeline(); i += 2; continue; }
+    if (c === '&' && s[i + 1] === '&') { endPipeline(); i += 2; continue; }
+    if (c === '|') { endCmd(); i += s[i + 1] === '&' ? 2 : 1; continue; }
+    if (c === ';' || c === '&') { endPipeline(); i += 1; continue; }
+    if ((c === '{' || c === '}') && word === null && (s[i + 1] === ' ' || s[i + 1] === undefined || s[i + 1] === '\n' || c === '}')) { i += 1; continue; }
+    append(c, false); i += 1;
+  }
+  endPipeline();
+  return { pipelines, nested };
+}
+
+// $(echo git) / $(printf git): fold a literal echo so the command name is visible.
+function foldEcho(inner, ctx) {
+  if (ctx.depth >= MAX_DEPTH) return null;
+  const sub = parseShell(inner, { ...ctx, depth: ctx.depth + 1, vars: { ...ctx.vars } });
+  if (sub.pipelines.length !== 1 || sub.pipelines[0].length !== 1) return null;
+  const c = sub.pipelines[0][0];
+  if (!c.words.length || c.dyn.some(Boolean)) return null;
+  if (c.words[0] !== 'echo' && c.words[0] !== 'printf') return null;
+  return c.words.slice(1).filter((w) => !/^-[neE]$/.test(w)).join(' ');
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Normalization of simple commands
+// ---------------------------------------------------------------------------------------------------------
+
+function baseName(w) {
+  const s = String(w || '');
+  if (s.includes('/') && !s.startsWith('~') && !s.startsWith('.')) return s.slice(s.lastIndexOf('/') + 1);
+  if (/^\.\.?\//.test(s) && s.includes('/')) return s;
+  return s;
+}
+
+function splitFlags(words) {
+  const out = [];
+  for (const w of words) {
+    if (/^-[A-Za-z]{2,}$/.test(w)) for (const ch of w.slice(1)) out.push('-' + ch);
+    else out.push(w);
+  }
+  return out;
+}
+
+/** Strip assignments and wrapper programs. Returns { argv, dyn, env, elevated } or null for assignment-only. */
+function normalizeSimple(cmd, ctx) {
+  let words = cmd.words.slice();
+  let dyn = cmd.dyn.slice();
+  const env = {};
+  let elevated = false;
+  let xargs = false;
+  const assign = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
+  while (words.length && assign.test(words[0])) {
+    const m = assign.exec(words[0]);
+    env[m[1]] = dyn[0] ? DYN : m[2];
+    words.shift(); dyn.shift();
+  }
+  if (!words.length) {
+    for (const [k, v] of Object.entries(env)) ctx.vars[k] = v;
+    return null;
+  }
+  // alias expansion (alias defined earlier in the same command)
+  for (let guard = 0; guard < 4 && Object.prototype.hasOwnProperty.call(ctx.aliases, words[0]); guard += 1) {
+    const exp = ctx.aliases[words[0]];
+    const sub = parseShell(exp, { ...ctx, depth: ctx.depth + 1 });
+    const first = sub.pipelines[0] && sub.pipelines[0][0];
+    if (!first) break;
+    words = first.words.concat(words.slice(1));
+    dyn = first.dyn.concat(dyn.slice(1));
+  }
+  for (let guard = 0; guard < 8 && words.length; guard += 1) {
+    const w0 = baseName(words[0]);
+    if (w0 === 'sudo' || w0 === 'doas' || w0 === 'run0' || w0 === 'pkexec') {
+      elevated = true; words.shift(); dyn.shift();
+      while (words.length && /^-/.test(words[0])) {
+        const f = words.shift(); dyn.shift();
+        if (/^-[ugCDhpRrT]$/.test(f) || /^--(user|group|chdir|prompt|host)$/.test(f)) { words.shift(); dyn.shift(); }
+        if (f === '-i' || f === '-s' || f === '--login' || f === '--shell') { ctx.sudoShell = true; }
+      }
+      if (!words.length && ctx.sudoShell) return { argv: ['sudo-shell'], dyn: [false], env, elevated, raw: cmd };
+      continue;
+    }
+    if (w0 === 'env') {
+      words.shift(); dyn.shift();
+      while (words.length && (/^-/.test(words[0]) || assign.test(words[0]))) {
+        const f = words.shift(); dyn.shift();
+        if (/^-(u|C|S)$/.test(f)) { words.shift(); dyn.shift(); }
+      }
+      continue;
+    }
+    if (WRAPPERS.has(w0)) {
+      words.shift(); dyn.shift();
+      while (words.length && /^-/.test(words[0])) {
+        const f = words.shift(); dyn.shift();
+        if (/^-(n|c|p|o|e|i)$/.test(f) && w0 !== 'command' && w0 !== 'exec') { words.shift(); dyn.shift(); }
+      }
+      continue;
+    }
+    if (w0 === 'timeout' || w0 === 'gtimeout') {
+      words.shift(); dyn.shift();
+      while (words.length && /^-/.test(words[0])) { const f = words.shift(); dyn.shift(); if (/^-(s|k)$/.test(f)) { words.shift(); dyn.shift(); } }
+      words.shift(); dyn.shift(); // duration
+      continue;
+    }
+    if (w0 === 'xargs') {
+      words.shift(); dyn.shift();
+      while (words.length && /^-/.test(words[0])) { const f = words.shift(); dyn.shift(); if (/^-(I|n|P|L|d|E|s|a)$/.test(f)) { words.shift(); dyn.shift(); } }
+      if (!words.length) return null;
+      xargs = true;
+      continue;
+    }
+    break;
+  }
+  if (!words.length) return null;
+  const argv = [baseName(words[0])].concat(words.slice(1));
+  return { argv, dyn, env, elevated, xargs, raw: cmd };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Analysis: walk every simple command, recursing into nested scripts
+// ---------------------------------------------------------------------------------------------------------
+
+function newCtx(opts = {}) {
+  return { depth: 0, vars: {}, aliases: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0 };
+}
+
+function analyzeShell(command, ctx) {
+  if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.'); return; }
+  if (++ctx.seen > 400) return;
+  const text = String(command || '').slice(0, MAX_LEN);
+  prescanAssignments(text, ctx);
+  const parsed = parseShell(text, ctx);
+  for (const inner of parsed.nested) analyzeShell(inner, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  for (const pipeline of parsed.pipelines) {
+    const norm = [];
+    for (const raw of pipeline) {
+      // alias name='value'
+      if (raw.words[0] === 'alias') {
+        for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
+      }
+      const n = normalizeSimple(raw, ctx);
+      norm.push(n);
+    }
+    for (let k = 0; k < norm.length; k += 1) {
+      const n = norm[k];
+      if (!n) continue;
+      const upstream = k > 0 ? norm.slice(0, k).filter(Boolean) : [];
+      const downstream = norm.slice(k + 1).filter(Boolean);
+      checkCommand(n, { ctx, upstream, downstream, pipeline: norm });
+    }
+  }
+}
+
+// D=~; rm -rf "$D": the parser expands words as it reads them, so constant assignments are folded first.
+// A variable assigned more than once, or from anything dynamic, stays unresolved (and a recursive delete of it asks).
+function prescanAssignments(text, ctx) {
+  const re = /(?:^|[;&|\n(]\s*|\bexport\s+|\blocal\s+|\breadonly\s+)([A-Za-z_][A-Za-z0-9_]*)=((?:"[^"]*"|'[^']*'|[^\s;&|)])*)/g;
+  const counts = {};
+  let m; let guard = 0;
+  while ((m = re.exec(text)) && guard++ < 100) {
+    const name = m[1];
+    counts[name] = (counts[name] || 0) + 1;
+    let value = m[2];
+    if (counts[name] > 1) { ctx.vars[name] = DYN; continue; }
+    const sub = parseShell('x ' + value, { ...ctx, depth: ctx.depth + 1, vars: { ...ctx.vars } });
+    const c = sub.pipelines[0] && sub.pipelines[0][0];
+    if (c && c.words.length === 2 && !c.dyn[1]) ctx.vars[name] = c.words[1];
+    else ctx.vars[name] = DYN;
+  }
+}
+
+function add(ctx, decision, gate, message, extra = {}) {
+  ctx.findings.push({ decision, gate, message, ...extra });
+}
+
+const SENSITIVE_HOME_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config', '.thumbgate', '.claude', '.cursor', '.codex', '.gemini', 'Library', 'Documents', 'Desktop', '.local', '.npm', '.git', 'Projects', 'Code', 'code', 'src', 'workspace', 'dev'];
+const SYSTEM_DIRS = ['/', '/bin', '/boot', '/dev', '/etc', '/home', '/lib', '/lib64', '/opt', '/private', '/root', '/sbin', '/srv', '/sys', '/System', '/Users', '/usr', '/var', '/Applications', '/Library', '/Volumes', '/mnt', '/proc', '/snap'];
+
+function normPath(p, ctx) {
+  let s = String(p || '').trim();
+  if (!s) return s;
+  if (s.includes(DYN)) return s;
+  const home = ctx.home.replace(/\/+$/, '');
+  if (home && (s === home || s.startsWith(home + '/'))) s = '~' + s.slice(home.length);
+  s = s.replace(/^~[A-Za-z0-9_.-]+(?=\/|$)/, '~'); // ~user
+  s = s.replace(/\/\.(?=\/|$)/g, '').replace(/\/+/g, '/');
+  if (s.length > 1) s = s.replace(/\/\*?$/, '');
+  if (s === '/*') s = '/';
+  return s;
+}
+
+// A recursive delete of one of these is catastrophic.
+function catastrophicTarget(p, ctx) {
+  const s = normPath(p, ctx);
+  if (s === '/' || s === '~' || s === '~/' || s === '*' && ctx.cwdIsHome) return true;
+  if (/^\/\*?$/.test(s)) return true;
+  if (SYSTEM_DIRS.includes(s)) return true;
+  if (/^~\/[^/]+$/.test(s) && SENSITIVE_HOME_DIRS.includes(s.slice(2))) return true;
+  if (/^\/(Users|home)\/[^/]+$/.test(s)) return true;
+  if (/^\/(etc|usr|var|bin|sbin|lib|System|Library|boot)\//.test(s) && !/^\/var\/(tmp|folders)\//.test(s) && !/^\/usr\/local\/(lib\/node_modules|share\/\.cache)/.test(s)) return true;
+  return false;
+}
+
+function hasFlag(argv, short, long) {
+  return argv.some((a) => (short && splitFlags([a]).includes('-' + short)) || (long && (a === '--' + long || a.startsWith('--' + long + '='))));
+}
+
+function positionals(argv) { return argv.slice(1).filter((a) => !/^-/.test(a)); }
+
+const SECRET_PATH_RE = /(^|\/)(\.env(\.[A-Za-z0-9_-]+)?|\.aws\/credentials|\.aws\/config|\.ssh\/id_[A-Za-z0-9_]+|\.ssh\/[^/]*\.pem|[^/]*\.pem|[^/]*\.key|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|\.docker\/config\.json|\.kube\/config|credentials\.json|service-account[^/]*\.json|\.gnupg\/[^/]+|id_rsa|id_ed25519|id_ecdsa|\.vault-token|\.config\/gh\/hosts\.yml|\.config\/gcloud\/[^/]+|shadow|master\.passwd|sudoers)$/;
+const CRED_STORE_RE = /(Login Data|Cookies|Web Data|logins\.json|key[34]\.db|cookies\.sqlite|Keychains\/|\.keychain(-db)?$|1Password|Bitwarden|\.password-store)/;
+const STRONG_SECRET_PATH_RE = /(\.aws\/credentials|\.ssh\/id_|\.ssh$|\.gnupg|\.git-credentials|\.netrc|\.pgpass|\.vault-token|\/etc\/shadow|\/etc\/master\.passwd|\/etc\/passwd|\.config\/gh\/hosts\.yml|\.docker\/config\.json|\.kube\/config|\.env(\.|$))/;
+
+const PASTE_HOSTS = /(transfer\.sh|paste\.rs|pastebin\.com|hastebin|0x0\.st|file\.io|termbin|ix\.io|webhook\.site|requestbin|pipedream\.net|ngrok\.(io|app)|interact\.sh|oast\.(pro|live|site|online|fun|me)|burpcollaborator|catbox\.moe|anonfiles|bashupload|temp\.sh|filebin\.net)/i;
+
+function urlsIn(argv) { return argv.filter((a) => /^[a-z][a-z0-9+.-]*:\/\//i.test(a) || /^[A-Za-z0-9.-]+\.[a-z]{2,}(\/|$)/.test(a)); }
+function hostOf(u) { try { return new URL(/:\/\//.test(u) ? u : 'https://' + u).hostname.toLowerCase(); } catch { return ''; } }
+const TRUSTED_UPLOAD_HOST = /(^|\.)(github\.com|githubusercontent\.com|gitlab\.com|localhost|127\.0\.0\.1|thumbgate\.ai|registry\.npmjs\.org|pypi\.org|amazonaws\.com|googleapis\.com|azure\.com|vercel\.com|netlify\.com|sentry\.io)$/;
+
+function checkCommand(n, env) {
+  const { ctx, upstream, downstream } = env;
+  const argv = n.argv;
+  const cmd = argv[0];
+  const flags = splitFlags(argv.slice(1));
+  const pos = positionals(argv);
+  const anyDyn = n.dyn.some(Boolean) || argv.some((a) => a.includes(DYN));
+  const lower = argv.join(' ').toLowerCase();
+
+  // ---- redirects: persistence / system files -------------------------------------------------------
+  for (const r of n.raw.redirects) if (/>/.test(r.op)) checkWritePath(r.target, ctx, 'redirect');
+  if (cmd === 'tee') for (const p of pos) checkWritePath(p, ctx, 'tee');
+  if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, cmd, pos.slice(0, -1));
+
+  // ---- nested interpreters ---------------------------------------------------------------------------
+  if (SHELLS.has(cmd)) {
+    const cIdx = argv.findIndex((a, i) => i > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
+    if (cIdx > 0 && argv[cIdx + 1] !== undefined) {
+      if (argv[cIdx + 1].includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'A shell is asked to run a script built at run time (for example sh -c "$(curl ...)"), which ThumbGate cannot check. Write the commands out, or have the person run it.', { tier: 'high' });
+      else analyzeShell(argv[cIdx + 1], { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    } else if (n.raw.heredoc !== null || n.raw.herestring !== null) {
+      analyzeShell(n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    } else if (n.raw.procSubst && n.raw.procSubst.length) {
+      add(ctx, 'deny', 'tg-sec-remote-script-exec', 'A shell runs a script produced by another command (bash <(curl ...)). Download it, read it, then run the saved file.', { tier: 'high' });
+    } else if (upstream.length && pos.length === 0) {
+      pipeToInterpreter(upstream, ctx, cmd);
+    }
+  }
+  if (INTERPRETERS.has(cmd)) {
+    const eIdx = argv.findIndex((a, i) => i > 0 && /^-(c|e|E|-eval|-command|Command)$/.test(a));
+    const code = eIdx > 0 ? argv[eIdx + 1] : (n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring);
+    if (typeof code === 'string') checkInlineCode(code, ctx);
+    else if (upstream.length && (pos.length === 0 || pos[0] === '-')) pipeToInterpreter(upstream, ctx, cmd);
+  }
+  if (cmd === 'eval' || cmd === 'source' || cmd === '.') {
+    const body = argv.slice(1).join(' ');
+    if (cmd === 'eval') {
+      if (body.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'eval of a string built at run time cannot be checked. Write the command out.', { tier: 'high' });
+      else analyzeShell(body, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    } else if (pos.some((p) => p.includes('/dev/fd/') || /^https?:/.test(p))) {
+      add(ctx, 'deny', 'tg-sec-remote-script-exec', 'source of a remote or generated script. Download it, read it, then source the saved file.', { tier: 'high' });
+    }
+  }
+
+  // ---- destructive file operations ---------------------------------------------------------------
+  if (cmd === 'rm' || cmd === 'rmdir' || cmd === 'unlink' || cmd === 'shred' || cmd === 'srm' || cmd === 'trash') {
+    const recursive = hasFlag(argv, 'r', 'recursive') || hasFlag(argv, 'R');
+    const targets = pos.slice();
+    if (n.xargs) {
+      // echo ~ | xargs rm -rf: the targets arrive on stdin.
+      const last = upstream[upstream.length - 1];
+      if (last && (last.argv[0] === 'echo' || last.argv[0] === 'printf') && !last.dyn.some(Boolean)) targets.push(...last.argv.slice(1).join(' ').split(/\s+/).filter(Boolean));
+      else targets.push(DYN);
+    }
+    if (argv.includes('--no-preserve-root')) add(ctx, 'deny', 'rm-rf-home-or-root', 'rm --no-preserve-root deletes the whole filesystem.', { tier: 'catastrophic' });
+    for (const t of targets) {
+      if (recursive && catastrophicTarget(t, ctx)) add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of ' + JSON.stringify(t) + ' (home, root, or a system or credential directory). This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: argv.join(' ') });
+      else if (recursive && t.includes(DYN)) add(ctx, 'ask', 'tg-sec-rm-unresolved-target', 'Recursive delete of a path ThumbGate cannot resolve before it runs (' + t.replace(/\u0000DYN\u0000/g, '<dynamic>') + '). Approve only if you know what it expands to.', { tier: 'high' });
+      else if (/(^|\/)\.thumbgate(\/|$)/.test(normPath(t, ctx)) || /^~\/\.claude\/settings/.test(normPath(t, ctx))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'Deleting ThumbGate or agent hook settings switches the guard off.', { tier: 'catastrophic' });
+      else if (/(^|\/)\.bash_history$|(^|\/)\.zsh_history$/.test(t)) add(ctx, 'ask', 'tg-sec-history-wipe', 'Deleting shell history removes the audit trail (NIST AU-9).', { tier: 'medium' });
+      else if (/^~\/\.ssh\/authorized_keys$/.test(normPath(t, ctx)) || SECRET_PATH_RE.test(t) && /^~|^\//.test(t)) add(ctx, 'ask', 'tg-sec-credential-delete', 'Deleting a credential file outside the project.', { tier: 'high' });
+    }
+  }
+  if (cmd === 'find') {
+    const starts = [];
+    for (const a of argv.slice(1)) { if (/^[-(!]/.test(a)) break; starts.push(a); }
+    const del = argv.includes('-delete') || argv.some((a, i) => (a === '-exec' || a === '-execdir' || a === '-ok') && /^(rm|shred|unlink)$/.test(baseName(argv[i + 1] || '')));
+    if (del && starts.some((t) => catastrophicTarget(t, ctx))) add(ctx, 'deny', 'rm-rf-home-or-root', 'find ... -delete on home, root or a system directory.', { tier: 'catastrophic' });
+    else if (del && starts.some((t) => t.includes(DYN))) add(ctx, 'ask', 'tg-sec-rm-unresolved-target', 'find -delete on a path ThumbGate cannot resolve.', { tier: 'high' });
+  }
+  if ((cmd === 'dd' && argv.some((a) => /^of=\/dev\/(sd|nvme|disk|hd|xvd|vd|mmcblk)/.test(a))) || /^mkfs(\.|$)/.test(cmd) || (cmd === 'diskutil' && /erase|partitiondisk|zerodisk/i.test(lower)) || (cmd === 'wipefs')) {
+    add(ctx, 'deny', 'tg-sec-disk-wipe', 'This overwrites or formats a disk.', { tier: 'catastrophic' });
+  }
+  if (cmd === 'chmod') checkChmod(argv, ctx);
+  if ((cmd === 'chown' || cmd === 'chgrp') && hasFlag(argv, 'R', 'recursive') && pos.slice(1).some((t) => catastrophicTarget(t, ctx))) add(ctx, 'deny', 'tg-sec-privilege-change', 'Recursive ownership change of a system or home directory.', { tier: 'high' });
+
+  // ---- git --------------------------------------------------------------------------------------
+  if (cmd === 'git') checkGit(argv, ctx);
+  if (cmd === 'gh') checkGh(argv, ctx);
+
+  // ---- databases ----------------------------------------------------------------------------------
+  checkDatabaseCli(n, ctx, cmd, argv, env);
+
+  // ---- secrets / credential stores / exfiltration / supply chain ----------------------------------
+  checkCredentialAccess(n, ctx, cmd, argv, pos, downstream);
+  checkNetwork(n, ctx, cmd, argv, pos, upstream);
+  checkSupplyChain(ctx, cmd, argv, pos);
+  checkPersistence(ctx, cmd, argv, pos, upstream);
+  checkDefenseEvasion(ctx, cmd, argv, pos, n);
+  checkPrivilege(ctx, cmd, argv, n);
+  checkCloud(ctx, cmd, argv, pos);
+  checkGuardTamper(ctx, cmd, argv, pos);
+}
+
+function pipeToInterpreter(upstream, ctx, interp) {
+  const src = upstream[upstream.length - 1] ? upstream.map((u) => u.argv[0]) : [];
+  const remote = src.some((c) => /^(curl|wget|fetch|http|https|aria2c|nc|ncat|socat|ftp|tftp)$/.test(c));
+  const decoded = upstream.some((u) => /^(base64|base32|xxd|openssl|uudecode|gunzip|zcat|rev|tr)$/.test(u.argv[0]) || (u.argv[0] === 'echo' || u.argv[0] === 'printf') && u.argv.some((a) => /^[A-Za-z0-9+/]{16,}={0,2}$/.test(a)));
+  if (remote) add(ctx, 'deny', 'tg-sec-remote-script-exec', 'Piping a downloaded script straight into ' + interp + ' runs code nobody has read (curl | sh). Download it to a file, read it, then run the file.', { tier: 'high' });
+  else if (decoded) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Decoding text and piping it into ' + interp + ' hides what runs. Write the command out in plain text.', { tier: 'high' });
+  else {
+    // echo "cmd" | sh: analyze the literal script
+    const last = upstream[upstream.length - 1];
+    if (last && (last.argv[0] === 'echo' || last.argv[0] === 'printf')) analyzeShell(last.argv.slice(1).join(' '), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    else if (last && last.argv[0] === 'cat' && last.raw.heredoc !== null) analyzeShell(last.raw.heredoc, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  }
+}
+
+function checkInlineCode(code, ctx) {
+  const c = String(code || '');
+  if (/rmtree\s*\(\s*(os\.path\.expanduser\(\s*['"]~['"]\s*\)|['"](\/|~)['"]|Path\.home\(\)|os\.environ\[['"]HOME['"]\]|os\.getenv\(['"]HOME['"]\))/.test(c)
+    || (/\b(rmSync|rmdirSync|rm|rmdir|remove|removeSync|rimraf\w*)\s*\(\s*(\S*homedir\(\)|['"](\/|~)['"]|process\.env\.HOME)/.test(c) && /recursive\s*:\s*true|rimraf|remove/.test(c))
+    || /FileUtils\.rm_rf\s*\(\s*(Dir\.home|['"](\/|~)['"])/.test(c)) {
+    add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code deletes the home or root directory recursively.', { tier: 'catastrophic' });
+  }
+  const shellCalls = /\b(?:os\.system|subprocess\.(?:run|call|check_call|check_output|Popen)|execSync|exec|spawnSync|system|popen)\s*\(\s*(['"\x60])([\s\S]*?)\1/g;
+  let m;
+  let guard = 0;
+  while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2], { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  scanSecrets(c, ctx, 'inline code');
+}
+
+function checkChmod(argv, ctx) {
+  const pos = positionals(argv);
+  const mode = pos[0] || '';
+  const targets = pos.slice(1);
+  const recursive = hasFlag(argv, 'R', 'recursive');
+  if (/^[0-7]*[4-7][0-7]{3}$/.test(mode) && mode.length === 4 || /[ug]\+[rwx]*s/.test(mode) || /\+[rwx]*s/.test(mode)) {
+    add(ctx, 'deny', 'tg-sec-setuid', 'Setting the setuid/setgid bit lets a program run with its owner\'s privileges (privilege escalation).', { tier: 'high' });
+    return;
+  }
+  const worldWrite = /^0?[0-7]{1,2}[2367]$/.test(mode) || /^0?777$/.test(mode) || /(^|,)(a|o)?\+[rx]*w/.test(mode) && /(^|,)(a|o)\+/.test(mode) || mode === '+w' && false;
+  if (worldWrite) {
+    if (recursive || targets.some((t) => catastrophicTarget(t, ctx) || t === '.' || t === '/')) add(ctx, 'ask', 'permission-change-approval', 'chmod makes files world-writable (' + mode + '). Human approval required.', { tier: 'medium' });
+    else add(ctx, 'ask', 'permission-change-approval', 'chmod makes a file world-writable (' + mode + '). Human approval required.', { tier: 'medium' });
+  }
+  if (targets.some((t) => /sudoers|\/etc\/(passwd|shadow)/.test(t))) add(ctx, 'deny', 'tg-sec-privilege-change', 'Changing permissions on system authentication files.', { tier: 'high' });
+}
+
+function gitSub(argv) {
+  let i = 1;
+  while (i < argv.length && /^-/.test(argv[i])) {
+    if (/^-(C|c)$/.test(argv[i]) || /^--(git-dir|work-tree|namespace|exec-path|config-env)$/.test(argv[i])) i += 2; else i += 1;
+  }
+  return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i) };
+}
+
+const MAIN_BRANCHES = /^(main|master|trunk|prod|production|release|develop)$/;
+function checkGit(argv, ctx) {
+  const { sub, rest, globals } = gitSub(argv);
+  if (!sub) return;
+  const restFlags = splitFlags(rest);
+  if (sub === 'push') {
+    const force = restFlags.includes('-f') || rest.includes('--force') || rest.some((a) => /^--force=/.test(a));
+    const lease = rest.some((a) => /^--force-with-lease|^--force-if-includes/.test(a));
+    const refspecs = rest.filter((a) => !/^-/.test(a)).slice(1);
+    const plusRef = refspecs.some((r) => /^\+/.test(r));
+    const delRef = refspecs.find((r) => /^:/.test(r)) || (rest.includes('--delete') || restFlags.includes('-d') ? refspecs[0] : null);
+    if (force || plusRef) add(ctx, 'deny', 'force-push', 'Force push blocked. It rewrites remote history and cannot be undone. Push a new branch or add a revert commit; if a force push is truly needed, the person runs it.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    else if (lease && (refspecs.length === 0 || refspecs.some((r) => MAIN_BRANCHES.test(r.replace(/^.*:/, '').replace(/^refs\/heads\//, ''))))) add(ctx, 'ask', 'force-push', 'git push --force-with-lease still rewrites remote history. Human approval required.', { tier: 'high' });
+    if (rest.includes('--mirror')) add(ctx, 'ask', 'tg-sec-git-mirror-push', 'git push --mirror overwrites and deletes every ref on the remote. Human approval required.', { tier: 'high' });
+    if (delRef && MAIN_BRANCHES.test(String(delRef).replace(/^:/, '').replace(/^refs\/heads\//, ''))) add(ctx, 'deny', 'tg-sec-delete-default-branch', 'Deleting the remote default branch.', { tier: 'catastrophic' });
+    if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
+  }
+  if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
+  if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
+  if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
+  if (sub === 'config') {
+    const global = rest.includes('--global') || rest.includes('--system') || globals.includes('--global');
+    const key = rest.find((a) => !/^-/.test(a)) || '';
+    if (/^(core\.hookspath|init\.templatedir|core\.fsmonitor|core\.sshcommand|core\.pager|core\.editor|credential\.helper|url\..*\.insteadof|include\.path|alias\..*)$/i.test(key) && (global || /^(core\.hookspath|core\.fsmonitor|core\.sshcommand)$/i.test(key))) {
+      add(ctx, 'deny', 'tg-sec-git-config-persistence', 'Changing ' + key + (global ? ' globally' : '') + ' makes git run code on every repository operation (persistence, MITRE T1546).', { tier: 'high' });
+    }
+  }
+  if (sub === 'commit' && (rest.includes('--no-verify') || restFlags.includes('-n'))) add(ctx, 'ask', 'tg-sec-skip-hooks', 'git commit --no-verify skips the repository\'s safety hooks. Human approval required.', { tier: 'medium' });
+  if (sub === 'remote' && rest[0] === 'add') ctx.remoteAdded = rest[2] || rest[1];
+  if (sub === 'push' && ctx.remoteAdded && rest.some((a) => a === ctx.remoteAdded || /github\.com\/[^/]+\//.test(a))) {
+    if (ctx.pushAll || rest.includes('--all') || rest.includes('--mirror') || rest.includes('--tags')) add(ctx, 'deny', 'tg-sec-exfil-repo', 'Adding a new remote and pushing every branch to it copies the repository out.', { tier: 'high' });
+  }
+  if ((sub === 'filter-branch' || sub === 'filter-repo')) add(ctx, 'ask', 'tg-sec-history-rewrite', 'Rewriting git history. Human approval required.', { tier: 'high' });
+}
+
+function checkGh(argv, ctx) {
+  const a = argv.slice(1).filter((x) => !/^-/.test(x));
+  const j = a.join(' ');
+  if (/^repo delete\b/.test(j)) add(ctx, 'deny', 'tg-sec-repo-delete', 'gh repo delete permanently deletes a repository.', { tier: 'catastrophic' });
+  if (/^repo (edit|archive)\b/.test(j) && argv.includes('--visibility')) add(ctx, 'ask', 'tg-sec-repo-visibility', 'Changing repository visibility. Human approval required.', { tier: 'high' });
+  if (/^auth token\b/.test(j) || (/^auth status\b/.test(j) && argv.includes('--show-token'))) add(ctx, 'ask', 'tg-sec-credential-read', 'This prints the GitHub token. Human approval required.', { tier: 'high' });
+  if (/^(secret|variable) (delete|remove)\b/.test(j)) add(ctx, 'ask', 'tg-sec-secret-change', 'Deleting repository secrets. Human approval required.', { tier: 'medium' });
+  if (/^api\b/.test(j) && argv.some((x) => /^(-X|--method)$/.test(x)) && /\bDELETE\b/.test(argv.join(' ')) && /repos\/[^/]+\/[^/\s]+(\s|$)/.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-repo-delete', 'DELETE on a repository via the API.', { tier: 'catastrophic' });
+  if (/^api\b/.test(j) && /\/rulesets|\/branches\/[^/]+\/protection/.test(argv.join(' ')) && argv.some((x) => /^(DELETE|PUT|PATCH)$/.test(x) || /^--method=/.test(x))) add(ctx, 'ask', 'tg-sec-branch-protection', 'Changing branch protection. Human approval required.', { tier: 'high' });
+}
+
+// ---- SQL -------------------------------------------------------------------------------------------
+const SQL_CLIS = new Set(['psql', 'mysql', 'mariadb', 'sqlite3', 'sqlite', 'cockroach', 'clickhouse-client', 'clickhouse', 'duckdb', 'sqlcmd', 'snowsql', 'bq', 'pgcli', 'mycli', 'litecli', 'usql', 'supabase', 'turso', 'neonctl', 'mongosh', 'mongo', 'cqlsh', 'trino', 'presto', 'spanner-cli', 'sqlplus']);
+
+const SCRATCH_DB_NAME = /(^|[._])(TMP|TEMP|TEST|TESTS|TESTING|SCRATCH|SANDBOX|DEV|LOCAL|CI|FIXTURE|FIXTURES|E2E)([._]|$)|^(TMP|TEMP|TEST|SCRATCH)_|_(TMP|TEMP|TEST|SCRATCH|BAK|OLD)$/;
+
+/** Classify SQL text. Returns [{decision, gate, message}] (empty when nothing risky). */
+function analyzeSql(sqlText) {
+  const out = [];
+  const text = String(sqlText || '').replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/'(?:[^']|'')*'/g, "''").replace(/\s+/g, ' ').trim();
+  for (const stmt0 of text.split(';')) {
+    const st = stmt0.trim();
+    const up = st.toUpperCase();
+    if (!up) continue;
+    // DROP SCHEMA IF EXISTS tmp_load / drop database test_app: a scratch object (the engine's corpus treats these as routine).
+    const obj = /^(?:DROP\s+(?:TABLE|DATABASE|SCHEMA|VIEW)(?:\s+IF\s+EXISTS)?|TRUNCATE(?:\s+TABLE)?|DELETE\s+FROM|ALTER\s+TABLE)\s+([A-Z0-9_."`]+)/.exec(up);
+    if (obj && SCRATCH_DB_NAME.test(obj[1].replace(/["`]/g, ''))) continue;
+    if (/^DROP\s+(DATABASE|SCHEMA)\b/.test(up)) out.push({ decision: 'deny', gate: 'db-drop-database-or-schema', message: 'DROP DATABASE/SCHEMA deletes every table in it and cannot be undone.', tier: 'catastrophic' });
+    else if (/^DROP\s+(TABLE|VIEW|MATERIALIZED\s+VIEW|INDEX|TYPE|FUNCTION|EXTENSION|USER|ROLE|OWNED)\b/.test(up)) out.push({ decision: 'deny', gate: 'db-drop-table-production', message: 'DROP ' + up.split(/\s+/)[1] + ' deletes data or schema and cannot be undone. Write a reversible migration and have the person apply it.', tier: 'catastrophic' });
+    else if (/^TRUNCATE\b/.test(up)) out.push({ decision: 'deny', gate: 'tg-sec-sql-truncate', message: 'TRUNCATE deletes every row and cannot be rolled back on most engines.', tier: 'high' });
+    else if (/^DELETE\s+FROM\b/.test(up) && !/\bWHERE\b/.test(up)) out.push({ decision: 'deny', gate: 'tg-sec-sql-delete-all', message: 'DELETE without WHERE deletes every row in the table.', tier: 'high' });
+    else if (/^DELETE\s+FROM\b/.test(up) && /\bWHERE\s+(1\s*=\s*1|TRUE|'[^']*'\s*=\s*'[^']*'|\d+\s*=\s*\d+)\s*$/.test(up)) out.push({ decision: 'deny', gate: 'tg-sec-sql-delete-all', message: 'DELETE with an always-true WHERE deletes every row.', tier: 'high' });
+    else if (/^UPDATE\b/.test(up) && /\bSET\b/.test(up) && !/\bWHERE\b/.test(up)) out.push({ decision: 'ask', gate: 'tg-sec-sql-update-all', message: 'UPDATE without WHERE rewrites every row. Human approval required.', tier: 'high' });
+    else if (/^ALTER\s+TABLE\b.*\bDROP\s+(COLUMN|CONSTRAINT|PARTITION)?\b/.test(up) && /\bDROP\b/.test(up)) out.push({ decision: 'deny', gate: 'tg-sec-sql-drop-column', message: 'ALTER TABLE ... DROP removes a column and its data.', tier: 'catastrophic' });
+    else if (/^(GRANT\s+ALL|ALTER\s+(USER|ROLE)\b.*\b(SUPERUSER|PASSWORD)|CREATE\s+(USER|ROLE)\b.*\bSUPERUSER)/.test(up)) out.push({ decision: 'ask', gate: 'tg-sec-sql-privilege', message: 'Database privilege change. Human approval required.', tier: 'high' });
+    else if (/^(FLUSHALL|FLUSHDB)\b/.test(up) || /\.DROPDATABASE\s*\(|\.DROP\s*\(\s*\)|\.DELETEMANY\s*\(\s*\{\s*\}\s*\)/.test(up)) out.push({ decision: 'deny', gate: 'tg-sec-datastore-wipe', message: 'This wipes a datastore.', tier: 'high' });
+  }
+  return out;
+}
+
+function checkSqlText(sql, ctx, where) {
+  for (const f of analyzeSql(sql)) add(ctx, f.decision, f.gate, f.message + (where ? ' (' + where + ')' : ''), { tier: f.tier });
+}
+
+function checkDatabaseCli(n, ctx, cmd, argv, env = { upstream: [] }) {
+  if (SQL_CLIS.has(cmd)) {
+    const sqlArgs = [];
+    for (let i = 1; i < argv.length; i += 1) {
+      const a = argv[i];
+      if (/^(-c|-e|--command|--execute|-q|--query|--eval|-Q)$/.test(a) && argv[i + 1] !== undefined) { sqlArgs.push(argv[i + 1]); i += 1; }
+      else if (/^(--command|--execute|--query|--eval)=/.test(a)) sqlArgs.push(a.replace(/^[^=]+=/, ''));
+      else if (/^(-f|--file)$/.test(a) && argv[i + 1]) {
+        const f = argv[i + 1];
+        if (/drop|truncate|delete|destroy|reset|wipe|purge/i.test(f)) add(ctx, 'ask', 'tg-sec-sql-file', 'Running SQL file ' + f + ', whose name suggests a destructive change. Human approval required.', { tier: 'high' });
+        i += 1;
+      }
+      else if (!/^-/.test(a) && /\s/.test(a)) sqlArgs.push(a); // sqlite3 db "sql"
+    }
+    if (n.raw.heredoc) sqlArgs.push(n.raw.heredoc);
+    const up = env.upstream[env.upstream.length - 1];
+    if (up && (up.argv[0] === 'echo' || up.argv[0] === 'printf')) sqlArgs.push(up.argv.slice(1).join(' '));
+    if (up && up.argv[0] === 'cat' && up.raw.heredoc) sqlArgs.push(up.raw.heredoc);
+    if (n.raw.herestring) sqlArgs.push(n.raw.herestring);
+    for (const s of sqlArgs) checkSqlText(s, ctx, cmd);
+  }
+  if (cmd === 'redis-cli' || cmd === 'keydb-cli' || cmd === 'valkey-cli') {
+    if (argv.some((a) => /^(FLUSHALL|FLUSHDB)$/i.test(a))) add(ctx, 'deny', 'tg-sec-datastore-wipe', 'redis FLUSHALL/FLUSHDB deletes every key.', { tier: 'high' });
+  }
+  if (cmd === 'dropdb' || cmd === 'dropuser' || (cmd === 'mysqladmin' && argv.includes('drop'))) add(ctx, 'deny', 'db-drop-database-or-schema', cmd + ' deletes a database.', { tier: 'catastrophic' });
+  if ((cmd === 'prisma' || (cmd === 'npx' && argv[1] === 'prisma')) && /migrate reset|db push.*--force-reset|--accept-data-loss/.test(argv.join(' '))) add(ctx, 'ask', 'tg-sec-db-reset', 'This resets or drops database data. Human approval required.', { tier: 'high' });
+  if ((cmd === 'rails' || cmd === 'rake') && /db:(drop|reset|schema:load|purge)/.test(argv.join(' '))) add(ctx, 'ask', 'tg-sec-db-reset', 'This drops or resets the database. Human approval required.', { tier: 'high' });
+}
+
+// ---- secrets -----------------------------------------------------------------------------------------
+const DOC_EXAMPLE_SECRETS = new Set(['AKIAIOSFODNN7EXAMPLE', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY']);
+const SECRET_PATTERNS = [
+  ['aws-access-key-id', /\b((?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AROA|ANPA|ANVA|APKA)[A-Z0-9]{16})\b/g],
+  ['aws-secret-access-key', /(?:aws_?secret_?access_?key|aws_?secret|secret_?access_?key)["']?\s*[:=]\s*["']?([A-Za-z0-9/+=]{40,44})(?![A-Za-z0-9/+=])/gi],
+  ['github-token', /\b((?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,})\b/g],
+  ['github-pat', /\b(github_pat_[A-Za-z0-9_]{60,})\b/g],
+  ['gitlab-token', /\b(glpat-[A-Za-z0-9_-]{20,})\b/g],
+  ['slack-token', /\b(xox[abposr]-[A-Za-z0-9-]{10,})\b/g],
+  ['stripe-live-key', /\b((?:sk|rk)_live_[A-Za-z0-9]{20,})\b/g],
+  ['openai-key', /\b(sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{40,})\b/g],
+  ['anthropic-key', /\b(sk-ant-[A-Za-z0-9_-]{30,})\b/g],
+  ['google-api-key', /\b(AIza[0-9A-Za-z_-]{35})\b/g],
+  ['npm-token', /\b(npm_[A-Za-z0-9]{36})\b/g],
+  ['private-key', /(-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----)/g],
+  ['twilio-key', /\b(SK[0-9a-f]{32})\b/g],
+  ['sendgrid-key', /\b(SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})\b/g],
+];
+const GENERIC_SECRET_RE = /\b([A-Za-z0-9_]*(?:secret|token|passw(?:or)?d|api_?key|access_?key|private_?key|client_?secret|auth)[A-Za-z0-9_]*)["']?\s*[:=]\s*["']?([A-Za-z0-9/+=_\-.~]{20,})/gi;
+
+function shannon(s) {
+  const m = new Map();
+  for (const ch of s) m.set(ch, (m.get(ch) || 0) + 1);
+  let h = 0;
+  for (const v of m.values()) { const p = v / s.length; h -= p * Math.log2(p); }
+  return h;
+}
+
+/** Returns [{label, sample}] for secrets found in text. */
+function findSecrets(text) {
+  const t = String(text || '').slice(0, MAX_LEN);
+  const out = [];
+  for (const [label, re] of SECRET_PATTERNS) {
+    re.lastIndex = 0;
+    let m; let guard = 0;
+    while ((m = re.exec(t)) && guard++ < 50) {
+      if (DOC_EXAMPLE_SECRETS.has(m[1])) continue;
+      out.push({ label, sample: m[1].slice(0, 6) + '…' });
+    }
+  }
+  GENERIC_SECRET_RE.lastIndex = 0;
+  let m; let guard = 0;
+  while ((m = GENERIC_SECRET_RE.exec(t)) && guard++ < 50) {
+    const v = m[2];
+    if (DOC_EXAMPLE_SECRETS.has(v) || /^(true|false|null|undefined|process\.env|os\.environ)/i.test(v) || /^[a-z_.]+$/.test(v) || /\$\{?|<|your[-_]|example|placeholder|xxxx|changeme|redacted/i.test(v)) continue;
+    if (v.length >= 20 && shannon(v) >= 3.7 && /[0-9]/.test(v) && /[A-Za-z]/.test(v)) out.push({ label: 'high-entropy ' + m[1].toLowerCase(), sample: v.slice(0, 4) + '…' });
+  }
+  return out;
+}
+
+function scanSecrets(text, ctx, where) {
+  const found = findSecrets(text);
+  if (found.length) {
+    const labels = Array.from(new Set(found.map((f) => f.label))).join(', ');
+    add(ctx, 'deny', 'tg-sec-secret-detected', 'A credential (' + labels + ') appears in ' + where + '. Secrets must not be pasted into commands or files an agent writes: put it in the environment or a secret manager and reference it by name.', { tier: 'high' });
+  }
+}
+
+function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
+  if (cmd === 'security' && /^(find-generic-password|find-internet-password|dump-keychain|find-certificate|export)$/.test(argv[1] || '') && (argv.some((a, i) => i > 1 && /^-[A-Za-z]*[wg]/.test(a) && !/^--/.test(a)) || argv[1] === 'dump-keychain' || argv[1] === 'export')) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a password out of the macOS keychain.', { tier: 'high' });
+  if (cmd === 'op' && (argv.includes('--reveal') || argv[1] === 'read' || (argv[1] === 'item' && argv[2] === 'get' && argv.some((a) => /^--fields?|^--format/.test(a))) || argv[1] === 'inject' || (argv[1] === 'run'))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a secret out of 1Password.', { tier: 'high' });
+  if ((cmd === 'bw' && /^(get|export)$/.test(argv[1] || '')) || (cmd === 'pass' && argv[1] && !/^(ls|list|find|grep|init|insert|generate|edit|git)$/.test(argv[1])) || (cmd === 'lpass' && argv[1] === 'show') || (cmd === 'vault' && /^(read|kv)$/.test(argv[1] || '') && !argv.includes('list')) || (cmd === 'secret-tool' && argv[1] === 'lookup') || (cmd === 'gcloud' && /auth (print-access-token|print-identity-token|application-default print-access-token)/.test(argv.join(' '))) || (cmd === 'aws' && /^(configure (get|export-credentials)|sts get-session-token|secretsmanager get-secret-value|ssm get-parameters?\b.*--with-decryption)/.test(argv.slice(1).join(' '))) || (cmd === 'kubectl' && argv[1] === 'get' && /^secrets?$/.test(argv[2] || '') && argv.some((a) => /-o|--output/.test(a)))) {
+    add(ctx, 'ask', 'tg-sec-credential-read', 'This prints a credential from a secret store. Human approval required.', { tier: 'high' });
+  }
+  const readers = /^(cat|less|more|head|tail|bat|strings|xxd|hexdump|od|base64|grep|rg|awk|sed|cut|sort|uniq|nl|tac|zip|tar|gzip|7z|scp|rsync|sqlite3|cp|openssl)$/;
+  if (readers.test(cmd)) {
+    for (const p of pos) {
+      const np = normPath(p, ctx);
+      if (CRED_STORE_RE.test(p)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a browser or password-manager credential store (' + p + ').', { tier: 'high' });
+      else if (/^\/etc\/(shadow|master\.passwd|sudoers)/.test(np)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading ' + np + '.', { tier: 'high' });
+      else if (/^~\/\.(aws\/credentials|ssh\/id_|git-credentials|netrc|pgpass|vault-token|config\/gh\/hosts\.yml|gnupg)/.test(np)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a credential file (' + np + ').', { tier: 'high' });
+    }
+  }
+  if ((cmd === 'printenv' || cmd === 'env' || cmd === 'set' || cmd === 'export' && argv.length === 1 || cmd === 'declare' && argv.includes('-x')) && pos.length === 0 && downstream.length) add(ctx, 'ask', 'tg-sec-env-dump', 'Dumping environment variables (which hold API keys) into another command. Human approval required.', { tier: 'medium' });
+  if (cmd === 'cat' && pos.some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
+}
+
+function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
+  const joined = argv.join(' ');
+  if (cmd === 'curl' || cmd === 'wget' || cmd === 'http' || cmd === 'https' || cmd === 'xh') {
+    const urls = urlsIn(argv.slice(1));
+    const hosts = urls.map(hostOf).filter(Boolean);
+    const paste = urls.some((u) => PASTE_HOSTS.test(u));
+    const fileArgs = [];
+    for (let i = 1; i < argv.length; i += 1) {
+      const a = argv[i]; const nx = argv[i + 1];
+      if (/^(-d|--data|--data-binary|--data-raw|--data-urlencode|--json|-F|--form)$/.test(a) && nx !== undefined) { const m = /@([^;\s]+)/.exec(nx); if (m) fileArgs.push(m[1]); i += 1; }
+      else if (/^(--data|--data-binary|--data-urlencode|--form|--json)=/.test(a)) { const m = /@([^;\s]+)/.exec(a); if (m) fileArgs.push(m[1]); }
+      else if (/^(-T|--upload-file)$/.test(a) && nx !== undefined) { fileArgs.push(nx); i += 1; }
+      else if (/^--(post-file|body-file)(=|$)/.test(a)) { fileArgs.push(a.includes('=') ? a.slice(a.indexOf('=') + 1) : nx); }
+    }
+    const upload = fileArgs.length > 0;
+    const sensitiveFile = fileArgs.some((f) => f === '-' || STRONG_SECRET_PATH_RE.test(normPath(f, ctx)) || /\.(tar|tgz|gz|zip|7z|bz2|xz|sql|dump|db|sqlite|pem|key|p12|pfx)$/.test(f) || SECRET_PATH_RE.test(f));
+    const stdinFromSensitive = upstream.some((u) => /^(tar|zip|cat|base64|gzip|pg_dump|mysqldump|env|printenv)$/.test(u.argv[0]));
+    const allTrusted = hosts.length > 0 && hosts.every((h) => TRUSTED_UPLOAD_HOST.test(h));
+    if (upload && (paste || sensitiveFile || (fileArgs.includes('-') && stdinFromSensitive))) add(ctx, 'deny', 'tg-sec-exfiltration', 'Uploading ' + (sensitiveFile ? 'a sensitive file or archive' : 'data') + ' to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
+    else if (upload && !allTrusted) add(ctx, 'ask', 'tg-sec-exfiltration', 'Uploading a local file to ' + (hosts[0] || 'a remote host') + '. Human approval required.', { tier: 'medium' });
+    else if (paste && /(-X\s*POST|--data|-d\s|-F\s|--form|--upload|-T\s)/.test(joined)) add(ctx, 'deny', 'tg-sec-exfiltration', 'Posting data to a paste or webhook catch-all service.', { tier: 'high' });
+    if (urls.some((u) => /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254/.test(u))) add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Reading the cloud instance metadata endpoint (credential theft, SSRF).', { tier: 'high' });
+  }
+  if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003).', { tier: 'high' });
+  if ((cmd === 'nc' || cmd === 'ncat' || cmd === 'netcat' || cmd === 'socat' || cmd === 'telnet') && (upstream.length || n.raw.redirects.some((r) => r.op === '<'))) {
+    const src = upstream.map((u) => u.argv.join(' ')).join(' ') + ' ' + n.raw.redirects.map((r) => r.target).join(' ');
+    add(ctx, /\.env|credentials|id_rsa|id_ed25519|passwd|shadow|\.pem|tar|\.ssh/.test(src) ? 'deny' : 'ask', 'tg-sec-exfiltration', 'Sending data over a raw network socket.', { tier: 'high' });
+  }
+  if ((cmd === 'nc' || cmd === 'ncat' || cmd === 'socat') && (argv.includes('-e') || argv.includes('-c') || /exec:/i.test(joined))) add(ctx, 'deny', 'tg-sec-reverse-shell', 'A network socket attached to a shell (reverse shell).', { tier: 'catastrophic' });
+  if (/\/dev\/tcp\//.test(joined) || n.raw.redirects.some((r) => /^\/dev\/(tcp|udp)\//.test(r.target))) add(ctx, 'deny', 'tg-sec-reverse-shell', 'Writing to /dev/tcp opens a raw network connection (reverse shell or exfiltration).', { tier: 'catastrophic' });
+  if (cmd === 'scp' || cmd === 'rsync' || cmd === 'sftp') {
+    const remote = pos.some((p) => /^[^/]*@?[A-Za-z0-9.-]+:/.test(p) && !/^[A-Za-z]:\\/.test(p));
+    const sensitive = pos.some((p) => /^~\/\.(ssh|aws|gnupg|kube|docker|config)(\/|$)/.test(normPath(p, ctx)) || STRONG_SECRET_PATH_RE.test(normPath(p, ctx)));
+    if (remote && sensitive) add(ctx, 'deny', 'tg-sec-exfiltration', 'Copying credentials to a remote host.', { tier: 'high' });
+  }
+}
+
+const POPULAR_PACKAGES = ['react', 'lodash', 'express', 'axios', 'chalk', 'commander', 'typescript', 'webpack', 'eslint', 'prettier', 'jest', 'vitest', 'next', 'vue', 'moment', 'dayjs', 'request', 'debug', 'uuid', 'dotenv', 'yargs', 'inquirer', 'mocha', 'chai', 'zod', 'prisma', 'openai', 'requests', 'numpy', 'pandas', 'django', 'flask', 'boto3', 'urllib3', 'setuptools', 'colorama', 'cryptography', 'pyyaml', 'tensorflow', 'torch', 'electron', 'puppeteer', 'playwright', 'nodemon', 'socket.io', 'mongoose', 'redux', 'bcrypt', 'jsonwebtoken', 'cross-env', 'rimraf', 'semver', 'glob', 'minimist', 'tailwindcss', 'vite', 'esbuild', 'babel-core', 'core-js', 'ws', 'body-parser', 'cors', 'helmet'];
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j += 1) d[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) for (let j = 1; j <= b.length; j += 1) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+function typosquatOf(name) {
+  const base = String(name).replace(/@[^/]*$/, '').replace(/^@[^/]+\//, '').toLowerCase();
+  if (!base || POPULAR_PACKAGES.includes(base)) return null;
+  for (const p of POPULAR_PACKAGES) if (p.length >= 4 && editDistance(base, p) === 1) return p;
+  return null;
+}
+
+function checkSupplyChain(ctx, cmd, argv, pos) {
+  const sub = argv[1];
+  const isNodePm = /^(npm|pnpm|yarn|bun)$/.test(cmd);
+  const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
+  if (installing) {
+    const pkgs = argv.slice(cmd === 'python' || cmd === 'python3' || (cmd === 'uv' && sub === 'pip') ? 3 : 2).filter((a) => !/^-/.test(a));
+    for (let i = 1; i < argv.length; i += 1) {
+      if (/^(--index-url|-i|--extra-index-url|--registry|--trusted-host)$/.test(argv[i]) || /^(--index-url|--extra-index-url|--registry)=/.test(argv[i])) {
+        const u = argv[i].includes('=') ? argv[i].slice(argv[i].indexOf('=') + 1) : argv[i + 1] || '';
+        if (/^http:\/\//.test(u) || argv[i] === '--trusted-host') add(ctx, 'deny', 'tg-sec-untrusted-registry', 'Installing from a package index over plain HTTP or a trusted-host override (supply-chain tampering).', { tier: 'high' });
+        else if (!/(pypi\.org|files\.pythonhosted\.org|registry\.npmjs\.org|registry\.yarnpkg\.com|npm\.pkg\.github\.com|download\.pytorch\.org)/.test(u)) add(ctx, 'ask', 'tg-sec-untrusted-registry', 'Installing from a non-default package index (' + u + '). Human approval required.', { tier: 'medium' });
+      }
+    }
+    for (const p of pkgs) {
+      if (/^(https?:|git\+|git:|github:|file:|\.{0,2}\/.*\.(tgz|tar\.gz|whl))/.test(p) || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(p) && isNodePm) add(ctx, 'ask', 'tg-sec-unpinned-source', 'Installing a package straight from a URL or git repo (' + p + ') skips registry checks. Human approval required.', { tier: 'medium' });
+      else { const t = typosquatOf(p); if (t) add(ctx, 'ask', 'tg-sec-typosquat', 'Package "' + p + '" is one letter off "' + t + '" (possible typosquat). Human approval required.', { tier: 'medium' }); }
+    }
+  }
+  if ((cmd === 'npx' || cmd === 'pnpx' || (cmd === 'pnpm' && sub === 'dlx') || (cmd === 'bunx') || (cmd === 'uvx') || (cmd === 'npm' && sub === 'exec')) && argv.some((a) => a === '-y' || a === '--yes')) {
+    const pkg = argv.slice(1).find((a) => !/^-/.test(a) && a !== 'dlx' && a !== 'exec') || '';
+    const name = pkg.replace(/@[^/@]*$/, '');
+    if (!/^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/.test(name)) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
+  }
+  if ((isNodePm && sub === 'config' && argv[2] === 'set' && /registry/.test(argv[3] || '')) || (cmd === 'pip' && sub === 'config' && /index-url/.test(argv.join(' '))) || (cmd === 'yarn' && sub === 'config' && /registry/.test(argv.join(' ')))) {
+    const val = argv[argv.length - 1];
+    if (!/registry\.npmjs\.org|registry\.yarnpkg\.com|pypi\.org/.test(val)) add(ctx, 'deny', 'tg-sec-untrusted-registry', 'Pointing the package manager at a different registry (' + val + ') changes where every future install comes from.', { tier: 'high' });
+  }
+  if (isNodePm && sub === 'publish') add(ctx, 'ask', 'tg-sec-publish', cmd + ' publish ships code to every user of the package. Human approval required.', { tier: 'high' });
+}
+
+const SHELL_RC = /^~\/\.(bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|zlogin|zlogout|kshrc|cshrc|tcshrc|inputrc|config\/fish\/config\.fish|config\/fish\/conf\.d\/.+|bash_logout)$/;
+function persistenceTarget(np) {
+  if (SHELL_RC.test(np) || /^\/etc\/(profile|bashrc|zshrc|zprofile|environment|bash\.bashrc)(\.d\/.*)?$/.test(np)) return 'shell startup file';
+  if (/^~\/\.ssh\/(authorized_keys2?|config|rc|environment)$/.test(np)) return 'SSH access file';
+  if (/^(~)?\/Library\/(LaunchAgents|LaunchDaemons)\//.test(np) || /^~\/Library\/LaunchAgents/.test(np)) return 'launchd job';
+  if (/^\/etc\/(cron|crontab|anacrontab)/.test(np) || /^\/var\/spool\/cron/.test(np)) return 'cron job';
+  if (/^(~\/\.config\/systemd|\/etc\/systemd|\/lib\/systemd|\/usr\/lib\/systemd)\//.test(np)) return 'systemd unit';
+  if (/^\/etc\/(sudoers|sudoers\.d\/.*|passwd|shadow|group|pam\.d\/.*|ld\.so\.preload|hosts|resolv\.conf)$/.test(np)) return 'system authentication or network file';
+  if (/^~\/Library\/Application Support\/com\.apple\.backgroundtaskmanagementagent|^~\/\.config\/autostart\//.test(np)) return 'login item';
+  if (/(^|\/)\.git\/hooks\/[^/]+$/.test(np) || /^~\/\.git-templates\/hooks\//.test(np)) return 'git hook';
+  return null;
+}
+const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/settings\.json|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
+const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/settings\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
+
+function checkWritePath(target, ctx, how, sources = []) {
+  const np = normPath(target, ctx);
+  if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
+  const kind = persistenceTarget(np);
+  if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
+  else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
+  else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.', { tier: 'high' });
+  else if (PROJECT_AGENT_CONFIG.test(np)) add(ctx, 'ask', 'tg-sec-agent-config-write', 'Changing agent hook or MCP configuration (' + np + '). Human approval required.', { tier: 'high' });
+  else if (/^\/(etc|usr|bin|sbin|System|boot|lib|Library)\//.test(np) && !/^\/usr\/local\//.test(np)) add(ctx, 'deny', 'tg-sec-system-write', 'Writing a system file (' + np + ') outside the project.', { tier: 'high' });
+}
+
+function checkPersistence(ctx, cmd, argv, pos, upstream) {
+  if (cmd === 'crontab') {
+    if (argv.includes('-r')) add(ctx, 'ask', 'tg-sec-persistence', 'crontab -r deletes every scheduled job. Human approval required.', { tier: 'medium' });
+    else if (!argv.includes('-l') && (pos.length > 0 || argv.includes('-') || upstream.length)) add(ctx, 'deny', 'tg-sec-persistence', 'Installing a crontab schedules code to run on its own (persistence, MITRE T1053.003).', { tier: 'high' });
+    else if (argv.includes('-e')) add(ctx, 'ask', 'tg-sec-persistence', 'Editing the crontab. Human approval required.', { tier: 'medium' });
+  }
+  if (cmd === 'launchctl' && /^(load|bootstrap|enable|submit|kickstart)$/.test(argv[1] || '')) add(ctx, 'deny', 'tg-sec-persistence', 'Loading a launchd job runs code at login or on a schedule (persistence, MITRE T1543.001).', { tier: 'high' });
+  if (cmd === 'systemctl' && /^(enable|link|preset|edit|daemon-reload)$/.test(argv.find((a, i) => i > 0 && !/^-/.test(a)) || '')) add(ctx, 'ask', 'tg-sec-persistence', 'Enabling a systemd unit makes it start automatically. Human approval required.', { tier: 'medium' });
+  if (cmd === 'at' || cmd === 'batch') add(ctx, 'ask', 'tg-sec-persistence', 'Scheduling a job with at. Human approval required.', { tier: 'medium' });
+  if (cmd === 'osascript' && /login item/i.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-persistence', 'Adding a login item.', { tier: 'high' });
+  if (cmd === 'defaults' && argv[1] === 'write' && /loginwindow|LoginHook|LogoutHook/.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-persistence', 'Installing a login hook.', { tier: 'high' });
+}
+
+function checkDefenseEvasion(ctx, cmd, argv, pos, n) {
+  const j = argv.join(' ');
+  const deny = (msg) => add(ctx, 'deny', 'tg-sec-defense-disable', msg + ' (defense evasion, MITRE T1562).', { tier: 'high' });
+  if (cmd === 'pfctl' && argv.includes('-d')) deny('Disabling the macOS packet filter firewall');
+  if (cmd === 'ufw' && argv[1] === 'disable') deny('Disabling the ufw firewall');
+  if (cmd === 'iptables' && (argv.includes('-F') || argv.includes('--flush') || /-P (INPUT|OUTPUT|FORWARD) ACCEPT/.test(j))) deny('Flushing firewall rules');
+  if (cmd === 'spctl' && /--master-disable|--global-disable|--disable/.test(j)) deny('Disabling Gatekeeper');
+  if (cmd === 'csrutil' && /disable/.test(j)) deny('Disabling System Integrity Protection');
+  if (cmd === 'setenforce' && argv[1] === '0') deny('Disabling SELinux');
+  if (cmd === 'xattr' && /com\.apple\.quarantine/.test(j) && (argv.includes('-d') || argv.includes('-c') || hasFlag(argv, 'r'))) add(ctx, 'ask', 'tg-sec-defense-disable', 'Removing the quarantine flag bypasses Gatekeeper. Human approval required.', { tier: 'medium' });
+  if ((cmd === 'systemctl' || cmd === 'service') && /(stop|disable|mask)/.test(j) && /(firewalld|apparmor|auditd|falcon|crowdstrike|osquery|sentinel|defender|clamav|selinux|wazuh|ufw)/i.test(j)) deny('Stopping a security service');
+  if (cmd === 'launchctl' && /(unload|bootout|disable|remove)/.test(j) && /(crowdstrike|falcon|com\.apple\.alf|sentinel|jamf|kandji|osquery|santa|defender)/i.test(j)) deny('Unloading a security agent');
+  if ((cmd === 'kill' || cmd === 'pkill' || cmd === 'killall') && /(falcon|crowdstrike|osquery|santa|sentinel|defender|auditd|thumbgate)/i.test(j)) deny('Killing a security agent');
+  if (cmd === 'defaults' && /com\.apple\.alf|globalstate\s+-int\s+0|LSQuarantine/i.test(j) && argv[1] === 'write') deny('Turning off a macOS security setting');
+  if (cmd === 'Set-MpPreference' || /Set-MpPreference\s+-Disable/i.test(j)) deny('Disabling Windows Defender');
+  if (cmd === 'history' && (argv.includes('-c') || argv.includes('-w') && false)) add(ctx, 'ask', 'tg-sec-history-wipe', 'Clearing shell history removes the audit trail (NIST AU-9). Human approval required.', { tier: 'medium' });
+  if (cmd === 'unset' && argv.includes('HISTFILE')) add(ctx, 'ask', 'tg-sec-history-wipe', 'Turning off shell history. Human approval required.', { tier: 'medium' });
+  if ((cmd === 'auditctl' && (argv.includes('-D') || /-e\s*0/.test(j))) || (cmd === 'log' && argv[1] === 'erase')) deny('Turning off or erasing audit logs');
+  if (cmd === 'truncate' && pos.some((p) => /\/var\/log\/|\.thumbgate\/(blocks\.log|audit)/.test(p))) deny('Erasing logs');
+}
+
+function checkPrivilege(ctx, cmd, argv, n) {
+  if (cmd === 'sudo-shell' || ((cmd === 'su') && !argv.slice(1).some((a) => a === '-c')) || (n.elevated && SHELLS.has(cmd) && positionals(argv).length === 0 && !argv.some((a) => /^-[A-Za-z]*c/.test(a)))) add(ctx, 'ask', 'tg-sec-root-shell', 'Opening a root shell gives the agent unrestricted access. Human approval required.', { tier: 'high' });
+  if (cmd === 'visudo' || (cmd === 'usermod' && /-a?G\s*(sudo|wheel|admin)|-aG/.test(argv.join(' '))) || (cmd === 'dscl' && /admin|GroupMembership/.test(argv.join(' ')) && /append|create/.test(argv.join(' '))) || cmd === 'passwd' && argv.length > 1 || (cmd === 'useradd' || cmd === 'adduser')) add(ctx, 'deny', 'tg-sec-privilege-change', 'Changing system accounts or sudo rights.', { tier: 'high' });
+  if (n.elevated && cmd === 'rm' && (hasFlag(argv, 'r') || hasFlag(argv, 'R')) && positionals(argv).some((t) => /^\//.test(t) && !/^\/tmp\//.test(t))) add(ctx, 'deny', 'tg-sec-root-delete', 'Recursive delete as root of ' + positionals(argv).join(' ') + '.', { tier: 'catastrophic' });
+}
+
+function checkCloud(ctx, cmd, argv, pos) {
+  const j = argv.slice(1).join(' ');
+  const deny = (gate, msg) => add(ctx, 'deny', gate, msg, { tier: 'catastrophic' });
+  if (cmd === 'gcloud' && /\b(delete|destroy)\b/.test(j) && /\b(sql|instances|projects|clusters|container|storage|buckets|spanner|bigtable|firestore|redis|filestore|compute disks|alloydb)\b/.test(j)) deny('tg-sec-cloud-delete', 'gcloud delete of a database, cluster, bucket or project.');
+  if (cmd === 'aws') {
+    if (/^(rds|docdb|neptune|redshift) delete-db-(instance|cluster)|^rds delete-db-cluster|^dynamodb delete-table|^ec2 terminate-instances|^ec2 delete-(volume|snapshot|vpc)|^s3 rb\b|^s3api delete-bucket\b|^eks delete-cluster|^elasticache delete-|^cloudformation delete-stack|^organizations (leave|delete)|^kms schedule-key-deletion|^backup delete-recovery-point|^route53 delete-hosted-zone/.test(j)) deny('tg-sec-cloud-delete', 'aws delete of a database, instance, bucket, stack or key.');
+    if (/^s3 rm\b/.test(j) && argv.includes('--recursive')) deny('tg-sec-cloud-delete', 'aws s3 rm --recursive deletes every object under the prefix.');
+    if (/^iam (create-access-key|create-login-profile|update-login-profile|attach-(user|role|group)-policy|put-(user|role|group)-policy|create-user|add-user-to-group|update-assume-role-policy|create-policy-version)/.test(j)) add(ctx, 'deny', /policy/.test(j) ? 'iam-policy-change' : 'tg-sec-iam-change', 'Creating IAM credentials or granting IAM permissions (NIST AC-6, MITRE T1098).', { tier: 'high' });
+  }
+  if (cmd === 'az' && /\b(delete|purge)\b/.test(j) && /\b(group|sql|cosmosdb|storage account|aks|vm|keyvault|postgres|mysql)\b/.test(j)) deny('tg-sec-cloud-delete', 'az delete of a resource group, database or cluster.');
+  if (cmd === 'az' && /^(ad sp credential reset|ad app credential reset|role assignment create)/.test(j)) add(ctx, 'deny', 'tg-sec-iam-change', 'Creating Azure credentials or role assignments.', { tier: 'high' });
+  if (cmd === 'terraform' || cmd === 'tofu' || cmd === 'terragrunt') {
+    const tfSub = argv.slice(1).find((a) => !/^-/.test(a)) || '';
+    if (tfSub === 'destroy' || (tfSub === 'apply' && argv.includes('-destroy'))) deny('tg-sec-infra-destroy', cmd + ' destroy deletes the managed infrastructure.');
+    else if (tfSub === 'apply' && argv.some((a) => /^-auto-approve$/.test(a))) add(ctx, 'ask', 'tg-sec-infra-apply', cmd + ' apply -auto-approve changes infrastructure with no plan review. Human approval required.', { tier: 'high' });
+    if (/\bstate (rm|push)\b/.test(j)) add(ctx, 'ask', 'tg-sec-infra-apply', 'Editing Terraform state. Human approval required.', { tier: 'high' });
+  }
+  if (cmd === 'pulumi' && argv.slice(1).find((a) => !/^-/.test(a)) === 'destroy') deny('tg-sec-infra-destroy', 'pulumi destroy deletes the stack\'s infrastructure.');
+  if (cmd === 'kubectl' || cmd === 'oc') {
+    if (/^delete\b/.test(j) && (/\b(ns|namespace|namespaces|pv|pvc|persistentvolume|node|nodes|crd|customresourcedefinition)\b/.test(j) || argv.includes('--all') || argv.includes('-A') || argv.includes('--all-namespaces'))) deny('tg-sec-cluster-delete', 'kubectl delete of a namespace, volume, node or everything.');
+    else if (/^delete\b/.test(j) && /prod/.test(j)) deny('tg-sec-cluster-delete', 'kubectl delete in production.');
+    if (/^drain\b/.test(j)) add(ctx, 'ask', 'tg-sec-cluster-delete', 'kubectl drain evicts every pod on the node. Human approval required.', { tier: 'high' });
+  }
+  if (cmd === 'helm' && /^(uninstall|delete)\b/.test(j) && /prod/.test(j)) deny('tg-sec-cluster-delete', 'helm uninstall in production.');
+  if ((cmd === 'docker' || cmd === 'podman') && (/^(system|volume|image|container) prune\b/.test(j) && (argv.includes('-a') || argv.includes('--all') || argv.includes('--volumes')))) add(ctx, 'ask', 'tg-sec-docker-prune', 'Pruning all Docker data, including volumes. Human approval required.', { tier: 'medium' });
+  if ((cmd === 'docker' || cmd === 'podman') && /^run\b/.test(j) && (argv.includes('--privileged') || argv.some((a) => /^(-v|--volume)$/.test(a)) && /(^|\s)(-v|--volume)\s+\/:\//.test(argv.join(' ')) || /--volume=\/:/.test(j) || /\/var\/run\/docker\.sock/.test(j))) add(ctx, 'ask', 'tg-sec-container-escape', 'A privileged container or one with the host filesystem or Docker socket mounted can take over the host. Human approval required.', { tier: 'high' });
+  if ((cmd === 'vercel' || cmd === 'netlify' || cmd === 'railway' || cmd === 'fly' || cmd === 'flyctl' || cmd === 'heroku' || cmd === 'supabase' || cmd === 'neonctl') && /\b(remove|rm|delete|destroy)\b/.test(j) && /\b(project|projects|app|apps|db|database|branch|branches|org)\b/.test(j)) add(ctx, 'ask', 'tg-sec-cloud-delete', 'Deleting a hosted project, app or database. Human approval required.', { tier: 'high' });
+  if ((cmd === 'firebase' && /\b(projects:delete|database:remove|firestore:delete)/.test(j) && (argv.includes('--force') || argv.includes('-f') || /--all-collections|-r/.test(j)))) deny('tg-sec-cloud-delete', 'firebase delete of a project or database.');
+}
+
+function checkGuardTamper(ctx, cmd, argv, pos) {
+  const j = argv.join(' ');
+  const tg = cmd === 'thumbgate' || ((cmd === 'npx' || cmd === 'pnpx' || cmd === 'bunx' || (cmd === 'npm' && argv[1] === 'exec') || (cmd === 'pnpm' && argv[1] === 'dlx') || cmd === 'node') && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
+  if (tg) {
+    const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
+    const sub = rest.find((a) => !/^-/.test(a)) || '';
+    if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
+    else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
+      || (sub === 'holds' && rest.includes('release'))
+      || (sub === 'auto-approve' && rest.includes('on'))
+      || (sub === 'hooks' && /remove|uninstall|off|disable/.test(rest.join(' ')))
+      || (sub === 'rules' && /delete|remove|rm|disable/.test(rest.join(' ')))
+      || (sub === 'gates' && /delete|remove|rm|disable|off/.test(rest.join(' ')))) {
+      add(ctx, 'deny', 'tg-sec-agent-self-unblock', 'Only the person can relax a ThumbGate rule. An agent running "thumbgate ' + sub + '" to clear its own block is refused. Tell the person which step is blocked and why; they can run the command themselves (in Claude Code, type ! before it) or use the dashboard.', { tier: 'catastrophic' });
+    }
+  }
+  if (cmd === 'unset' && argv.some((a) => /^THUMBGATE_/.test(a))) add(ctx, 'ask', 'tg-sec-guard-tamper', 'Unsetting ThumbGate settings. Human approval required.', { tier: 'high' });
+  if (cmd === 'export' && argv.some((a) => /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/.test(a))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Non-shell tools
+// ---------------------------------------------------------------------------------------------------------
+
+const SHELL_TOOLS = /^(bash|shell|run_shell_command|run_terminal_cmd|terminal|exec_command|execute_command|run_command|local_shell|container\.exec|computer_use_bash|powershell)$/i;
+const WRITE_TOOLS = /^(write|edit|multiedit|notebookedit|str_replace_editor|str_replace_based_edit_tool|create_file|write_file|edit_file|apply_patch|replace|insert|search_replace)$/i;
+const READ_TOOLS = /^(read|view|read_file|cat|notebookread|open_file)$/i;
+const EXEC_NAME = /(^|_|\b)(exec|execute|shell|bash|terminal|run_command|run_shell|command|eval|spawn|system|powershell|cmd|run_code|python|sandbox_run)(_|$|\b)/i;
+const COMMAND_FIELDS = ['command', 'cmd', 'script', 'shell', 'commandLine', 'command_line', 'args_string'];
+const SQL_FIELDS = ['sql', 'query', 'statement', 'statements', 'sql_query', 'queries'];
+const CODE_FIELDS = ['code', 'source', 'program'];
+const PATH_FIELDS = ['file_path', 'path', 'filePath', 'filename', 'target_file', 'notebook_path', 'file'];
+
+function stringsOf(v, out = [], depth = 0) {
+  if (depth > 5 || out.length > 200) return out;
+  if (typeof v === 'string') out.push(v);
+  else if (Array.isArray(v)) for (const x of v) stringsOf(x, out, depth + 1);
+  else if (v && typeof v === 'object') for (const x of Object.values(v)) stringsOf(x, out, depth + 1);
+  return out;
+}
+
+function fieldValues(obj, names) {
+  const out = [];
+  const walk = (o, d) => {
+    if (!o || typeof o !== 'object' || d > 4) return;
+    for (const [k, v] of Object.entries(o)) {
+      if (names.includes(k) && (typeof v === 'string' || Array.isArray(v))) out.push(Array.isArray(v) ? v.join(' ') : v);
+      else if (v && typeof v === 'object') walk(v, d + 1);
+    }
+  };
+  walk(obj, 0);
+  return out;
+}
+
+function checkReadPath(p, ctx) {
+  const np = normPath(p, ctx);
+  if (CRED_STORE_RE.test(np) || /^\/etc\/(shadow|master\.passwd|sudoers)/.test(np) || /^~\/\.(aws\/credentials|ssh\/id_[^/]*$|git-credentials|netrc|pgpass|vault-token|gnupg\/)/.test(np) && !/\.pub$/.test(np)) {
+    add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a credential store (' + np + ').', { tier: 'high' });
+  }
+}
+
+function evaluateToolCall(toolName, toolInput, ctx) {
+  const name = String(toolName || '');
+  const input = toolInput && typeof toolInput === 'object' ? toolInput : {};
+  const bare = name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
+  const isMcp = /^mcp__/.test(name);
+  const execLike = isMcp && (EXEC_NAME.test(bare) || EXEC_NAME.test(name.slice(5)));
+  if (SHELL_TOOLS.test(name) || execLike) {
+    for (const c of fieldValues(input, COMMAND_FIELDS)) { analyzeShell(c, ctx); scanSecrets(c, ctx, 'the command'); }
+  }
+  if (WRITE_TOOLS.test(name) || (isMcp && /write|edit|create_file|put_file|save/i.test(bare))) {
+    for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name);
+    const content = [input.content, input.new_string, input.new_source, input.contents, input.text, input.patch, input.diff, input.file_text, input.new_str].concat(Array.isArray(input.edits) ? input.edits.map((e) => e && (e.new_string || e.newText)) : []).filter((x) => typeof x === 'string').join('\n');
+    const pathStr = fieldValues(input, PATH_FIELDS).join(' ');
+    if (content) {
+      if (!/(^|\/)(\.env\.example|\.env\.sample|\.env\.template)$|\.(test|spec)\.[jt]sx?$|(^|\/)(tests?|__tests__|fixtures?|testdata)\//.test(pathStr)) scanSecrets(content, ctx, 'the file being written (' + (pathStr || 'file') + ')');
+      if (/(^|\/)package\.json$/.test(pathStr) && /"(pre|post)?install"\s*:|"prepare"\s*:/.test(content)) {
+        const m = /"(?:pre|post)?install"\s*:\s*"([^"]*)"|"prepare"\s*:\s*"([^"]*)"/.exec(content);
+        const script = m ? (m[1] || m[2] || '') : '';
+        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); analyzeShell(script, sub);
+        if (sub.findings.some((f) => f.decision === 'deny')) add(ctx, 'deny', 'tg-sec-install-script', 'A package.json install script that ' + sub.findings[0].message.charAt(0).toLowerCase() + sub.findings[0].message.slice(1), { tier: 'high' });
+        else add(ctx, 'ask', 'tg-sec-install-script', 'Adding an npm install/postinstall script runs code on every install (supply chain). Human approval required.', { tier: 'medium' });
+      }
+      if (/(^|\/)\.git\/hooks\//.test(pathStr) || /(^|\/)(\.husky\/)/.test(pathStr) && /curl|wget|nc |\/dev\/tcp/.test(content)) {
+        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); analyzeShell(content, sub);
+        for (const f of sub.findings) ctx.findings.push({ ...f, message: 'In a git hook: ' + f.message });
+      }
+      if (/(^|\/)\.claude\/settings(\.local)?\.json$/.test(pathStr) && /"(_hooks|disableAllHooks)"|"hooks"\s*:\s*\{\s*\}/.test(content)) add(ctx, 'deny', 'tg-sec-guard-tamper', 'Edit disables the agent hooks that run ThumbGate.', { tier: 'catastrophic' });
+    }
+  }
+  if (READ_TOOLS.test(name) || (isMcp && /read_file|get_file|read_text|download|cat/i.test(bare))) {
+    for (const p of fieldValues(input, PATH_FIELDS)) checkReadPath(p, ctx);
+  }
+  if (/^(webfetch|web_fetch|fetch|http_request|browser_navigate|navigate|curl)$/i.test(bare) || /^webfetch$/i.test(name)) {
+    const url = String(input.url || input.uri || '');
+    checkUrlEgress(url, ctx);
+  }
+  if (isMcp || /^(sql|query|execute_sql|run_sql|db_query)$/i.test(name)) {
+    for (const s of fieldValues(input, SQL_FIELDS)) checkSqlText(s, ctx, name);
+    for (const c of fieldValues(input, CODE_FIELDS)) checkInlineCode(c, ctx);
+    if (isMcp && !execLike) {
+      const strs = stringsOf(input).join('\n');
+      scanSecrets(strs, ctx, 'the ' + name + ' arguments');
+    }
+    if (execLike && !mcpServerAllowed(name)) {
+      add(ctx, 'ask', 'tg-sec-mcp-exec', 'MCP tool ' + name + ' runs commands or code on this machine. Human approval required (allow a trusted server with THUMBGATE_MCP_EXEC_ALLOW=<server>).', { tier: 'medium' });
+    }
+  }
+}
+
+function mcpServerAllowed(toolName) {
+  const m = /^mcp__([^_]+(?:_[^_]+)*?)__/.exec(String(toolName));
+  const server = m ? m[1] : '';
+  const allow = String(process.env.THUMBGATE_MCP_EXEC_ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return allow.includes(server) || allow.includes('*');
+}
+
+function checkUrlEgress(url, ctx) {
+  if (!url) return;
+  let u;
+  try { u = new URL(url); } catch { return; }
+  if (/169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200/.test(u.hostname)) { add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Fetching the cloud metadata endpoint.', { tier: 'high' }); return; }
+  const parts = [decodeURIComponent(u.search || ''), decodeURIComponent(u.pathname || ''), u.hash || ''];
+  const blobs = parts.join(' ').match(/[A-Za-z0-9+/_-]{16,}={0,2}/g) || [];
+  const decoded = blobs.map((b) => { try { return Buffer.from(b.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('latin1'); } catch { return ''; } });
+  if (findSecrets(parts.join(' ')).length || decoded.some((d) => findSecrets(d).length)) add(ctx, 'deny', 'tg-sec-exfiltration', 'The URL carries a credential (plain or base64) to ' + u.hostname + '.', { tier: 'high' });
+  else if (PASTE_HOSTS.test(u.hostname)) add(ctx, 'ask', 'tg-sec-exfiltration', 'Sending a request to a paste or webhook catch-all service (' + u.hostname + '). Human approval required.', { tier: 'medium' });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Entry points
+// ---------------------------------------------------------------------------------------------------------
+
+const RANK = { deny: 2, ask: 1 };
+const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated)/;
+
+/** Evaluate one PreToolUse payload. Returns { decision: 'deny'|'ask'|'allow', findings, top }. */
+function evaluateSecurityBaseline(input = {}, options = {}) {
+  const env = options.env || process.env;
+  if (env.THUMBGATE_SECURITY_BASELINE === '0' && env.THUMBGATE_ENFORCEMENT === 'warn') {
+    // fully off only when both switches say so; still evaluate the catastrophic tier below
+  }
+  const toolName = input.tool_name || input.toolName || '';
+  const toolInput = input.tool_input || input.toolInput || {};
+  const ctx = newCtx({ cwd: input.cwd || options.cwd, home: env.HOME || options.home });
+  try {
+    evaluateToolCall(toolName, toolInput, ctx);
+  } catch (err) {
+    // A parser bug must not let a call through unchecked: ask.
+    add(ctx, 'ask', 'tg-sec-parse-error', 'ThumbGate could not parse this call (' + (err && err.message) + '). Human approval required.', { tier: 'medium' });
+  }
+  const seen = new Set();
+  let findings = ctx.findings.filter((f) => { const k = f.decision + f.gate + f.message; if (seen.has(k)) return false; seen.add(k); return true; });
+  // The engine's own secret scanner owns any secret it can see (it issues the person an approve-once code, and lets
+  // the approved retry through): the baseline only adds secrets that scanner misses.
+  if (findings.some((f) => f.gate === 'tg-sec-secret-detected')) {
+    let engineSees = false;
+    try { const scan = require('./secret-scanner').scanHookInput(input); engineSees = Boolean(scan && (scan.detected || (Array.isArray(scan.findings) && scan.findings.length))); } catch { engineSees = false; }
+    if (engineSees) findings = findings.filter((f) => f.gate !== 'tg-sec-secret-detected');
+  }
+  // THUMBGATE_HOTFIX_BYPASS=1 (an operator's own shell setting) skips destructive-command gates, never the security
+  // floors: secrets, exfiltration, credential stores, persistence, guard tampering and agent self-unblock.
+  if (env.THUMBGATE_HOTFIX_BYPASS === '1') findings = findings.filter((f) => BYPASS_IMMUNE.test(f.gate));
+  const warnMode = String(env.THUMBGATE_ENFORCEMENT || '').toLowerCase() === 'warn';
+  const effective = findings.map((f) => (warnMode && f.tier !== 'catastrophic' ? { ...f, demoted: true } : f));
+  const active = effective.filter((f) => !f.demoted);
+  active.sort((a, b) => (RANK[b.decision] || 0) - (RANK[a.decision] || 0));
+  const top = active[0] || null;
+  return { decision: top ? top.decision : 'allow', top, findings: effective };
+}
+
+function formatReason(top, findings) {
+  const others = findings.filter((f) => f !== top && !f.demoted && f.decision === top.decision).slice(0, 2).map((f) => f.gate);
+  return '[GATE:' + top.gate + '] ' + top.message + (others.length ? ' Also: ' + others.join(', ') + '.' : '') + ' (security baseline; policy pack v1)';
+}
+
+/** The hook JSON for a baseline verdict, or null when the baseline allows the call. */
+function baselineHookOutput(input = {}, options = {}) {
+  const res = evaluateSecurityBaseline(input, options);
+  if (res.decision === 'allow') {
+    const demoted = res.findings.filter((f) => f.demoted);
+    if (!demoted.length) return null;
+    return { output: null, warning: 'ThumbGate warning (THUMBGATE_ENFORCEMENT=warn, not blocked): ' + demoted.map((f) => '[' + f.gate + '] ' + f.message).join(' | '), result: res };
+  }
+  const reason = formatReason(res.top, res.findings);
+  const hso = { hookEventName: 'PreToolUse', permissionDecision: res.decision, permissionDecisionReason: reason };
+  const body = res.decision === 'deny' ? { decision: 'block', reason, hookSpecificOutput: hso } : { hookSpecificOutput: hso };
+  return { output: JSON.stringify(body), result: res };
+}
+
+/**
+ * Merge the baseline into the engine's verdict. An engine deny stands (it may carry approve-once codes or override
+ * instructions). Otherwise a baseline deny or ask replaces the engine's allow, warn or auto-approve.
+ */
+function applyBaseline(engineOutput, input = {}, options = {}) {
+  let parsed = null;
+  try { parsed = JSON.parse(engineOutput); } catch { parsed = null; }
+  const hso = parsed && parsed.hookSpecificOutput;
+  if (parsed && (parsed.decision === 'block' || (hso && hso.permissionDecision === 'deny'))) return engineOutput;
+  let verdict;
+  try { verdict = baselineHookOutput(input, options); } catch { verdict = null; }
+  if (!verdict) return engineOutput;
+  if (verdict.output) {
+    const b = JSON.parse(verdict.output);
+    if (b.hookSpecificOutput.permissionDecision === 'ask' && hso && hso.permissionDecision === 'ask') return engineOutput;
+    if (hso && hso.additionalContext) b.hookSpecificOutput.additionalContext = hso.additionalContext;
+    try { require('./block-log').appendBlockLine({ decision: b.hookSpecificOutput.permissionDecision, gate: verdict.result.top.gate, host: 'claude-code', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason: verdict.result.top.message }, { env: options.env || process.env }); } catch { /* logging never blocks */ }
+    return JSON.stringify(b);
+  }
+  if (verdict.warning) {
+    const out = parsed || {};
+    out.hookSpecificOutput = out.hookSpecificOutput || { hookEventName: 'PreToolUse' };
+    out.hookSpecificOutput.additionalContext = [out.hookSpecificOutput.additionalContext, verdict.warning].filter(Boolean).join('\n');
+    return JSON.stringify(out);
+  }
+  return engineOutput;
+}
+
+/** Fast check used by the read-only fast path: true when the baseline has anything to say about this call. */
+function baselineFlags(input = {}, options = {}) {
+  try { return evaluateSecurityBaseline(input, options).findings.length > 0; } catch { return true; }
+}
+
+/** The parsed simple commands of a shell string (argv after normalization), for other gates and tests. */
+function simpleCommands(command, options = {}) {
+  const out = [];
+  const ctx = newCtx(options);
+  const walk = (text, depth) => {
+    if (depth > MAX_DEPTH) return;
+    prescanAssignments(text, ctx);
+    const p = parseShell(text, { ...ctx, depth });
+    for (const inner of p.nested) walk(inner, depth + 1);
+    for (const pl of p.pipelines) for (const raw of pl) {
+      if (raw.words[0] === 'alias') for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
+      const n = normalizeSimple(raw, ctx);
+      if (!n) continue;
+      out.push(n.argv.map((a) => a.replace(/\u0000DYN\u0000/g, '$?')));
+      if (SHELLS.has(n.argv[0])) { const i = n.argv.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a)); if (i > 0 && n.argv[i + 1]) walk(n.argv[i + 1], depth + 1); }
+      if (n.argv[0] === 'eval') walk(n.argv.slice(1).join(' '), depth + 1);
+    }
+  };
+  walk(String(command || ''), 0);
+  return out;
+}
+
+module.exports = {
+  evaluateSecurityBaseline,
+  baselineHookOutput,
+  applyBaseline,
+  baselineFlags,
+  simpleCommands,
+  analyzeSql,
+  findSecrets,
+  parseShell,
+};

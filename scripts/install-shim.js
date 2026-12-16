@@ -194,10 +194,16 @@ fi
 
 # No npm registry fallback: the registry is not a ThumbGate install route. Tell the person how to install instead.
 printf '%s\n' "thumbgate: could not install the release build. Run: curl -fsSL https://thumbgate.ai/install.sh | sh" >&2
-# Opt-in fail-closed (issue #6338): exit 1 is a non-blocking error to Claude Code, so the tool call would run unchecked.
-# Exit 2 blocks it. Default stays open until the false-block rate is measured: THUMBGATE_FAIL_MODE=closed turns it on.
-if [ "\${THUMBGATE_FAIL_MODE:-open}" = "closed" ] && [ "\${1:-}" = "gate-check" ]; then
-  printf '%s\n' "thumbgate: gate runtime missing, blocking this tool call (THUMBGATE_FAIL_MODE=closed). Repair: curl -fsSL https://thumbgate.ai/install.sh | sh" >&2
+# Fail closed by default (issue #6338): exit 1 is a non-blocking error to Claude Code, so the tool call would run
+# unchecked. Exit 2 blocks it. Read-only tools (Read, Grep, Glob, LS, WebSearch, TodoWrite) still pass so the agent can
+# look around and tell the person to repair; every shell, write, edit, fetch and MCP call is blocked until the runtime
+# is back. THUMBGATE_FAIL_MODE=open restores the old fail-open behaviour.
+if [ "\${THUMBGATE_FAIL_MODE:-closed}" != "open" ] && [ "\${1:-}" = "gate-check" ]; then
+  PAYLOAD="$(head -c 65536 2>/dev/null || true)"
+  if printf '%s' "$PAYLOAD" | grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"(Read|Grep|Glob|LS|NotebookRead|WebSearch|TodoWrite|TodoRead)"'; then
+    exit 0
+  fi
+  printf '%s\n' "thumbgate: gate runtime missing, blocking this tool call (fail-closed; THUMBGATE_FAIL_MODE=open to allow). Repair: curl -fsSL https://thumbgate.ai/install.sh | sh" >&2
   exit 2
 fi
 exit 1
