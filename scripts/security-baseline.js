@@ -239,10 +239,13 @@ function parseShell(input, ctx) {
       redirectOp = op.replace(/&/g, '');
       i = k; continue;
     }
-    if (c === '|' && s[i + 1] === '|') { endPipeline(); i += 2; continue; }
+    if (c === '|' && s[i + 1] === '|') { cmd.onFailure = true; endPipeline(); i += 2; continue; }
     if (c === '&' && s[i + 1] === '&') { endPipeline(); i += 2; continue; }
     if (c === '|') { endCmd(); i += s[i + 1] === '&' ? 2 : 1; continue; }
-    if ((c === ';' && !ctx.cmdBody) || c === '&') { endPipeline(); i += 1; continue; }
+    if ((c === ';' && !ctx.cmdBody) || c === '&') {
+      if (c === '&' && !ctx.cmdBody) cmd.background = true;
+      endPipeline(); i += 1; continue;
+    }
     if ((c === '{' || c === '}') && word === null && (s[i + 1] === ' ' || s[i + 1] === undefined || s[i + 1] === '\n' || c === '}')) { i += 1; continue; }
     append(c, false); i += 1;
   }
@@ -567,6 +570,15 @@ function analyzeShell(command, ctx) {
       const upstream = k > 0 ? norm.slice(0, k).filter(Boolean) : [];
       const downstream = norm.slice(k + 1).filter(Boolean);
       checkCommand(n, { ctx, upstream, downstream, pipeline: norm });
+      // A foreground cd changes the shell directory, never the hook's policy directory.
+      if (norm.length === 1 && n.raw.words[0] === 'cd' && !n.raw.background && !n.raw.onFailure) {
+        const args = n.argv.slice(1);
+        if (/^(?:--|-[LP]+)$/.test(args[0])) args.shift();
+        const dir = args.length ? args[0] : ctx.home;
+        if (args.length <= 1 && dir && dir !== '-' && !dir.includes(DYN)) {
+          ctx.shellCwd = resolveDirectory(ctx.shellCwd || ctx.cwd, dir.replace(/^~(?=\/|$)/, () => ctx.home));
+        }
+      }
     }
   }
 }
@@ -1094,13 +1106,14 @@ function checkChmod(argv, ctx) {
   if (targets.some((t) => /sudoers|\/etc\/(passwd|shadow)/.test(t))) add(ctx, 'deny', 'tg-sec-privilege-change', 'Changing permissions on system authentication files.', { tier: 'high' });
 }
 
+function resolveDirectory(cwd, dir) {
+  return (path.posix.isAbsolute(cwd) ? path.posix : path.win32).resolve(cwd, dir);
+}
+
 function gitSub(argv, cwd) {
   let i = 1;
   while (i < argv.length && /^-/.test(argv[i])) {
-    if (argv[i] === '-C' && argv[i + 1]) {
-      const pathsApi = path.posix.isAbsolute(cwd) ? path.posix : path.win32;
-      cwd = pathsApi.resolve(cwd, argv[i + 1]);
-    }
+    if (argv[i] === '-C' && argv[i + 1]) cwd = resolveDirectory(cwd, argv[i + 1]);
     if (/^-(C|c)$/.test(argv[i]) || /^--(git-dir|work-tree|namespace|exec-path|config-env)$/.test(argv[i])) i += 2; else i += 1;
   }
   return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i), cwd };
@@ -1149,7 +1162,7 @@ function discardsWorktree(sub, rest, cwd) {
     if (!spec || excluded(spec)) return false;
     const magic = /^:(?:\/|\(([^)]*)\))/.exec(spec);
     const flags = (magic?.[1] || '').split(',');
-    // Compare absolute operands with the hook's cwd without reading the repository.
+    // Compare absolute operands with Git's effective directory without reading the repository.
     const pathsApi = path.posix.isAbsolute(cwd) ? path.posix : path.win32;
     const operand = spec.slice(magic?.[0].length || 0);
     const target = pathsApi.isAbsolute(operand)
@@ -1161,7 +1174,7 @@ function discardsWorktree(sub, rest, cwd) {
 }
 
 function checkGit(argv, ctx) {
-  const { sub, rest, globals, cwd } = gitSub(argv, ctx.cwd);
+  const { sub, rest, globals, cwd } = gitSub(argv, ctx.shellCwd || ctx.cwd);
   if (!sub) return;
   const restFlags = splitFlags(rest);
   if (sub === 'push') {

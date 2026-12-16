@@ -201,6 +201,19 @@ test('absolute worktree paths follow repeated Git -C options in order', () => {
   assertAsk('git -C repo -C src restore -- /work/repo/src', 'git-discard-worktree', '/work');
 });
 
+test('absolute worktree paths follow cd within the same shell', () => {
+  const cwd = '/work';
+  assertAsk('cd /work/repo && git restore -- /work/repo', 'git-discard-worktree', cwd);
+  assertAsk('cd repo; cd src && git checkout -- /work/repo', 'git-discard-worktree', cwd);
+  assertAsk('cd -- "my repo" && git -C src restore -- "/work/my repo/src"', 'git-discard-worktree', cwd);
+  assertAsk('cd repo && sh -c "git restore -- /work/repo"', 'git-discard-worktree', cwd);
+  assert.strictEqual(evaluate('cd repo && git restore -- /work/repo/file.txt', cwd).decision, 'allow');
+  assert.strictEqual(evaluate('cd repo && git restore --staged -- /work/repo', cwd).decision, 'allow');
+  for (const prefix of ['(cd repo);', 'sh -c "cd repo";', 'cd repo | cat;', 'cd repo &', 'cd repo ||']) {
+    assert.strictEqual(evaluate(prefix + ' git restore -- /work/repo', cwd).decision, 'allow', prefix);
+  }
+});
+
 test('CMD quoting ambiguity is preserved for the baseline and other consumers', () => {
   for (const cmd of ['cmd /c', 'cmd.exe /K', 'cmd /d /c']) {
     const command = cmd + ` "echo 'one & echo two'"`;
