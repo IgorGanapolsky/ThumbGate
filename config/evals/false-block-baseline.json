@@ -1,0 +1,26 @@
+{
+ "schema": "thumbgate.false-block-baseline/1",
+ "measuredOn": "2026-12-16",
+ "total": 4641,
+ "denied": 65,
+ "rate": 1.4,
+ "byGate": {
+  "self-protect-env-override": 24,
+  "tg-sec-secret-detected": 1,
+  "tg-sec-credential-store": 1,
+  "db-drop-table-production": 7,
+  "self-protect-hooks-disable": 1,
+  "secret-exfiltration": 3,
+  "tg-sec-agent-config-write": 1,
+  "self-protect-config": 5,
+  "force-push": 3,
+  "tg-sec-dynamic-shell": 10,
+  "tg-sec-git-config-persistence": 1,
+  "protected-branch-push": 2,
+  "tailscale-october-access": 1,
+  "tg-sec-persistence": 3,
+  "self-protect-kill": 1,
+  "tg-sec-exfiltration": 1
+ },
+ "note": "Denied command text is not stored: several are documentation lines that contain example key formats."
+}
