@@ -238,3 +238,18 @@ test('review: a malformed printf conversion with many zeros stays fast', () => {
   decide("printf '%" + '0'.repeat(32000) + "..s' x | sh");
   assert.ok(Date.now() - t0 < 1000, 'took ' + (Date.now() - t0) + 'ms');
 });
+
+test('review: printf field width keeps the spaces that split shell words', () => {
+  assert.strictEqual(decide("printf 'rm -rf /tmp%10s' /etc | sh"), 'deny');
+  assert.strictEqual(decide("printf '%5d' 3"), 'allow');
+  assert.notStrictEqual(decide("printf '%999999999s' x | sh"), 'allow');
+});
+
+test('review: comments in inline code are not deletions', () => {
+  assert.strictEqual(decide('python3 -c \'# shutil.rmtree("/var/lib/myapp")\nprint("ok")\''), 'allow');
+  assert.strictEqual(decide('python3 -c \'import shutil; shutil.rmtree("/var/lib/postgresql")  # cleanup\''), 'deny');
+  assert.strictEqual(decide('python3 -c \'x = 5 // 2; import shutil; shutil.rmtree("/var/lib/postgresql")\''), 'deny');
+  assert.strictEqual(decide('node -e \'// require("fs").rmSync("/etc", {recursive: true})\nconsole.log(1)\''), 'allow');
+  assert.strictEqual(decide('python3 -c \'import os; os.system("rm -rf ~")  # cleanup\''), 'deny');
+  assert.strictEqual(decide('python3 -c \'s = "# not a comment"; import shutil; shutil.rmtree("/var/lib/postgresql")\''), 'deny');
+});

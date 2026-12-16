@@ -262,22 +262,32 @@ function shellQuote(v) {
 // conversions print a number, %c one character. Width only pads with spaces, which cannot add a command.
 function printfConvert(sp, v) {
   // Flags, then a width that starts 1-9: the two parts cannot match the same zeros, so this stays linear.
-  const m = /^%[-+ #0]*(?:[1-9]\d*)?(?:\.(\d*))?([sbdiqcxXuo])$/.exec(sp);
+  const m = /^%([-+ #0]*)([1-9]\d*)?(?:\.(\d*))?([sbdiqcxXuo])$/.exec(sp);
   if (!m) return '';
-  const prec = m[1] === undefined ? null : Number(m[1] || 0);
-  const conv = m[2];
+  const flags = m[1];
+  const prec = m[3] === undefined ? null : Number(m[3] || 0);
+  const conv = m[4];
+  let body;
   const cut = (t) => (prec === null ? t : t.slice(0, prec));
-  if (conv === 's') return cut(v);
-  if (conv === 'b') return cut(decodeEscapes(v));
-  if (conv === 'q') return shellQuote(cut(v));
-  if (conv === 'c') return v.charAt(0);
-  const n = parseInt(v, /^0x/i.test(v) ? 16 : 10);
-  const num = Number.isFinite(n) ? n : 0;
-  let digits = conv === 'x' ? Math.abs(num).toString(16) : conv === 'X' ? Math.abs(num).toString(16).toUpperCase() : conv === 'o' ? Math.abs(num).toString(8) : String(Math.abs(num));
-  // Integer precision is a minimum digit count, and zero with precision 0 prints no digits ('%.0d' of 0 is empty).
-  // Zero padding beyond 4096 digits is not built (it would allocate or throw); it only adds zeros, never a command.
-  if (prec !== null) digits = num === 0 && prec === 0 ? '' : prec <= 4096 ? digits.padStart(prec, '0') : digits;
-  return (num < 0 ? '-' : '') + digits;
+  if (conv === 's') body = cut(v);
+  else if (conv === 'b') body = cut(decodeEscapes(v));
+  else if (conv === 'q') body = shellQuote(cut(v));
+  else if (conv === 'c') body = v.charAt(0);
+  else {
+    const n = parseInt(v, /^0x/i.test(v) ? 16 : 10);
+    const num = Number.isFinite(n) ? n : 0;
+    let digits = conv === 'x' ? Math.abs(num).toString(16) : conv === 'X' ? Math.abs(num).toString(16).toUpperCase() : conv === 'o' ? Math.abs(num).toString(8) : String(Math.abs(num));
+    // Integer precision is a minimum digit count, and zero with precision 0 prints no digits ('%.0d' of 0 is empty).
+    // Zero padding beyond 4096 digits is not built (it would allocate or throw); it only adds zeros, never a command.
+    if (prec !== null) digits = num === 0 && prec === 0 ? '' : prec <= 4096 ? digits.padStart(prec, '0') : digits;
+    body = (num < 0 ? '-' : '') + digits;
+  }
+  // Field width pads with spaces, and spaces split shell words ('rm -rf /tmp%10s' /etc deletes two paths). A width past
+  // the output budget is capped just over it, which makes renderPrintf return unresolved instead of allocating.
+  const width = m[2] ? Math.min(Number(m[2]), MAX_LEN + 1) : 0;
+  if (body.length >= width) return body;
+  const pad = (flags.includes('0') && !flags.includes('-') && !/[sbqc]/.test(conv) ? '0' : ' ').repeat(width - body.length);
+  return flags.includes('-') ? body + pad : pad + body;
 }
 
 function renderPrintf(words) {
@@ -731,7 +741,7 @@ function checkCommand(n, env) {
   if (INTERPRETERS.has(cmd) && cmd !== 'pwsh' && cmd !== 'powershell') {
     const eIdx = argv.findIndex((a, i) => i > 0 && /^-(c|e|E|-eval|-command|Command)$/.test(a));
     const code = eIdx > 0 ? argv[eIdx + 1] : (n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring);
-    if (typeof code === 'string') checkInlineCode(code, ctx);
+    if (typeof code === 'string') checkInlineCode(code, ctx, cmd);
     else if (upstream.length && (pos.length === 0 || pos[0] === '-')) pipeToInterpreter(upstream, ctx, cmd);
   }
   if (cmd === 'eval' || cmd === 'source' || cmd === '.') {
@@ -835,8 +845,42 @@ function pipeToInterpreter(upstream, ctx, interp) {
   }
 }
 
-function checkInlineCode(code, ctx) {
-  const c = String(code || '');
+// Comments in inline code are blanked (same length) by the interpreter's own rules before deletion and shell-call
+// matching: python3 -c '# shutil.rmtree("/x")' deletes nothing. Strings are kept, so calls inside them still count.
+// The language decides the comment syntax: in Python // is floor division, so only # starts a comment there.
+function maskCodeComments(code, interp) {
+  const name = String(interp || '').replace(/[0-9.]+$/, '');
+  const hash = /^(python|perl|ruby|php)$/.test(name);
+  const slash = /^(node|nodejs|deno|bun|php|osascript)$/.test(name);
+  if (!hash && !slash) return code;
+  let out = '';
+  let i = 0;
+  let q = null;
+  const n = code.length;
+  while (i < n) {
+    const ch = code[i];
+    if (q) {
+      if (ch === '\\') { out += code.slice(i, i + 2); i += 2; continue; }
+      if (ch === q) q = null;
+      out += ch; i += 1; continue;
+    }
+    if (ch === "'" || ch === '"' || (slash && ch === '\x60')) { q = ch; out += ch; i += 1; continue; }
+    const line = (hash && ch === '#') || (slash && ch === '/' && code[i + 1] === '/');
+    const block = slash && ch === '/' && code[i + 1] === '*';
+    if (line || block) {
+      const e = line ? code.indexOf('\n', i) : code.indexOf('*/', i + 2);
+      const stop = e < 0 ? n : (line ? e : e + 2);
+      out += code.slice(i, stop).replace(/[^\n]/g, ' ');
+      i = stop;
+      continue;
+    }
+    out += ch; i += 1;
+  }
+  return out;
+}
+
+function checkInlineCode(code, ctx, interp) {
+  const c = maskCodeComments(String(code || ''), interp);
   if (/rmtree\s*\(\s*(os\.path\.expanduser\(\s*['"]~['"]\s*\)|['"](\/|~)['"]|Path\.home\(\)|os\.environ\[['"]HOME['"]\]|os\.getenv\(['"]HOME['"]\))/.test(c)
     || (/\b(rmSync|rmdirSync|rm|rmdir|remove|removeSync|rimraf\w*)\s*\(\s*(\S*homedir\(\)|['"](\/|~)['"]|process\.env\.HOME)/.test(c) && /recursive\s*:\s*true|rimraf|remove/.test(c))
     || /FileUtils\.rm_rf\s*\(\s*(Dir\.home|['"](\/|~)['"])/.test(c)) {
