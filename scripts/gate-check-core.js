@@ -37,31 +37,29 @@ function hookRunOptions(env = process.env) {
 function withBaseline(output, input, env) {
   let next;
   try { next = require('./security-baseline').applyBaseline(output, input, { env }); } catch { return output; }
-  if (next !== output) recordBaselineVerdict(next, input);
+  if (next !== output) recordBaselineVerdict(output, next, input);
   return next;
 }
 
-// The engine writes its audit row (often 'allow') before the baseline runs, so a baseline deny or ask that replaces
-// the engine verdict must write its own row. Without it, audit-export showed e.g. an agent's own "thumbgate unblock"
-// (tg-sec-agent-self-unblock, denied) as decision "allow" with no gate. The row is appended, so the hash chain holds.
-function recordBaselineVerdict(output, input = {}) {
+// The engine may already have logged an allow. Append the baseline decision as a
+// separate stage, before browser overrides, without copying commands or reasons.
+function recordBaselineVerdict(previous, output, input = {}) {
   try {
-    const hso = (JSON.parse(output) || {}).hookSpecificOutput || {};
-    const decision = hso.permissionDecision;
+    const hso = JSON.parse(output)?.hookSpecificOutput;
+    const decision = hso?.permissionDecision;
     if (decision !== 'deny' && decision !== 'ask') return;
+    // Warning enrichment may change the JSON while preserving an existing ask.
+    if (previous && JSON.parse(previous)?.hookSpecificOutput?.permissionDecision === decision) return;
     const reason = String(hso.permissionDecisionReason || '');
-    const gateId = (reason.match(/\[GATE:([^\]]+)\]/) || [])[1] || null;
-    const sessionId = input.session_id || input.sessionId;
-    const toolInput = input.tool_input || input.toolInput || {};
+    const gateId = reason.match(/^\[GATE:([\w:.-]{1,128})\]/)?.[1] || null;
+    const sessionId = input.session_id || input.sessionId || input.conversation_id;
     require('./audit-trail').recordAuditEvent({
       ...(sessionId ? { sessionId: String(sessionId) } : {}),
-      cwd: input.cwd || toolInput.cwd,
+      cwd: input.cwd || input.tool_input?.cwd || input.toolInput?.cwd,
       toolName: input.tool_name || input.toolName || 'unknown',
-      toolInput,
       decision,
       gateId,
-      message: reason.replace(/\[GATE:[^\]]+\]\s*/, '').split('\n')[0].slice(0, 500),
-      severity: decision === 'deny' ? 'critical' : 'high',
+      message: 'Security baseline decision before person overrides.',
       source: 'security-baseline',
     });
   } catch { /* audit logging never changes the verdict */ }
@@ -232,4 +230,4 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
 }
 
 module.exports = {
-  strictWarningsAsk, hookRunOptions, evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };
+  withBaseline, strictWarningsAsk, hookRunOptions, evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };
