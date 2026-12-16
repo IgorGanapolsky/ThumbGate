@@ -35,6 +35,11 @@ test('accepts colon-delimited commands the CLI dispatches', () => {
   assert.deepEqual(check('Run `npx thumbgate billing:setup`.'), []);
 });
 
+test('does not accept explore sub-views as top-level commands', () => {
+  assert.deepEqual(check('Run `npx thumbgate firings`.'), ['unknown-command:thumbgate firings']);
+  assert.deepEqual(check('Run `npx thumbgate explore`.'), []);
+});
+
 test('flags an npm script that is not in package.json', () => {
   assert.deepEqual(check('Run `npm run no:such-script`.'), ['unknown-npm-script:npm run no:such-script']);
 });
