@@ -13,6 +13,7 @@
  */
 
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 
 const LOG_LINE = /^\[([^\]]+)\]\s*\[([^\]]+)\]\s*ACTION:\s*(.*?)(?:\s*\|\s*WHO:\s*(.*?))?(?:\s*\|\s*RECEIPT:\s*(.*))?$/;
 
@@ -39,9 +40,11 @@ function addSharedMemory(graph, { logText = '', ledger = null } = {}) {
     if (!graph.adjacency.has(src)) graph.adjacency.set(src, []);
     graph.adjacency.get(src).push({ target: tgt, relation, weight: 1 });
   };
-  entries.forEach((e, i) => {
+  for (const e of entries) {
     const agentId = `agent:${e.agent.toLowerCase()}`;
-    const actionId = `action:${i + 1}`;
+    const digest = crypto.createHash('sha256').update(`${e.when}|${e.agent}|${e.action}|${e.who}|${e.receipt}`).digest('hex').slice(0, 12);
+    const actionId = `action:${digest}`;
+    if (graph.nodes.has(actionId)) continue;
     graph.nodes.set(agentId, { id: agentId, label: e.agent, type: 'AGENT' });
     graph.nodes.set(actionId, { id: actionId, label: `${e.when} ${e.action}`, type: 'ACTION', receipt: e.receipt });
     add(agentId, actionId, 'PERFORMED');
@@ -55,7 +58,7 @@ function addSharedMemory(graph, { logText = '', ledger = null } = {}) {
       graph.nodes.set(rid, { id: rid, label: e.receipt, type: 'RECEIPT' });
       add(actionId, rid, 'EVIDENCED_BY');
     }
-  });
+  }
   for (const c of (ledger && ledger.contacts) || []) {
     const personId = `person:${String(c.name || '').toLowerCase()}`;
     graph.nodes.set(personId, { id: personId, label: c.name, type: 'PERSON', doNotContact: Boolean(c.doNotContact) });
@@ -73,6 +76,19 @@ function loadAndAdd(graph, docPath, ledgerPath) {
   return addSharedMemory(graph, { logText, ledger });
 }
 
+function actionsFor(graph, query) {
+  const q = String(query || '').toLowerCase();
+  const seeds = [...graph.nodes.values()].filter((n) => (n.type === 'AGENT' || n.type === 'PERSON') && String(n.label || '').toLowerCase().includes(q));
+  const ids = new Set();
+  for (const seed of seeds) {
+    for (const e of graph.adjacency.get(seed.id) || []) if (e.relation === 'PERFORMED') ids.add(e.target);
+  }
+  for (const [src, edges] of graph.adjacency) {
+    for (const e of edges) if (e.relation === 'TARGETED' && seeds.some((n) => n.id === e.target)) ids.add(src);
+  }
+  return [...ids].map((id) => graph.nodes.get(id)).filter(Boolean);
+}
+
 function whoTouched(graph, name) {
   const needle = String(name).toLowerCase();
   const out = [];
@@ -84,7 +100,7 @@ function whoTouched(graph, name) {
   return out;
 }
 
-module.exports = { parseSharedMemoryLog, addSharedMemory, loadAndAdd, whoTouched };
+module.exports = { parseSharedMemoryLog, addSharedMemory, loadAndAdd, whoTouched, actionsFor };
 
 if (require.main === module) {
   const [docPath, ledgerPath, query = ''] = process.argv.slice(2);
@@ -92,6 +108,6 @@ if (require.main === module) {
   const g = buildAgenticGraph();
   const stats = loadAndAdd(g, docPath, ledgerPath);
   const q = query.toLowerCase();
-  const hits = [...g.nodes.values()].filter((n) => q && String(n.label || '').toLowerCase().includes(q) && n.type !== 'RECEIPT');
+  const hits = q ? actionsFor(g, q) : [];
   console.log(JSON.stringify({ stats, agentsWritten: [...g.nodes.values()].filter((n) => n.type === 'AGENT').map((n) => n.label), hits: hits.slice(0, 5).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt })) }, null, 2));
 }

@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { buildAgenticGraph } = require('../scripts/agentic-graph-rag');
-const { parseSharedMemoryLog, addSharedMemory, whoTouched } = require('../scripts/shared-memory-graph');
+const { parseSharedMemoryLog, addSharedMemory, whoTouched, actionsFor } = require('../scripts/shared-memory-graph');
 
 const LOG = [
   '[2026-12-15 7:50 PM ET] [Grok Scout] ACTION: GitHub reply | WHO: tarsain | RECEIPT: https://example.com/1',
@@ -23,4 +23,15 @@ test('graph answers who touched a person and which agents wrote', () => {
   assert.deepStrictEqual(s, { entries: 3, agents: 3 });
   assert.strictEqual(whoTouched(g, 'instinct').length, 1);
   assert.strictEqual(g.nodes.get('person:byron').doNotContact, true);
+});
+
+test('repeated imports keep attribution and queries traverse relations', () => {
+  const g = buildAgenticGraph({ graphPath: '/nonexistent' });
+  addSharedMemory(g, { logText: LOG.split('\n')[1] });
+  addSharedMemory(g, { logText: LOG.split('\n')[0] });
+  addSharedMemory(g, { logText: LOG.split('\n')[0] });
+  assert.strictEqual(whoTouched(g, 'instinct').length, 1);
+  assert.strictEqual(actionsFor(g, 'instinct')[0].receipt, 'https://example.com/2');
+  assert.strictEqual(actionsFor(g, 'chief').length, 1);
+  assert.strictEqual(actionsFor(g, 'scout').length, 1);
 });
