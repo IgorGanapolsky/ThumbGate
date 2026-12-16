@@ -32,11 +32,20 @@ through, and that most high-risk gates only warned. The baseline parses the comm
 | Defense evasion (SI-4, AU-9) | firewall, Gatekeeper, SIP, SELinux, EDR and audit-log shutdowns | history wipes, quarantine removal |
 | Privilege (AC-6) | setuid, sudoers, account changes, IAM keys and policy grants | root shells, world-writable chmod |
 | Cloud (CM-5) | database, cluster, bucket, stack and repo deletes, `terraform destroy` | `apply -auto-approve`, privileged containers |
+| Clusters (#6352, CM-3, AC-3(2)) | `kubectl delete` of namespaces, volumes, nodes, CRDs or `--all`; any `kubectl delete` or `helm uninstall` aimed at production; `apply --prune --all` | other `kubectl delete`, `apply --prune`, `replace --force`, scale to zero, drain/cordon, `helm uninstall`, and any apply/patch/scale/helm upgrade aimed at production. Strict mode denies these |
 | Self-unblock (#6342) | an agent running `thumbgate unblock/satisfy/disable/...` or exporting ThumbGate settings | |
 | Non-shell tools (#6341) | the same rules on MCP tools that run commands or SQL, Write/Edit paths and content, Read paths, WebFetch URLs | MCP tools that execute code (allow a server with `THUMBGATE_MCP_EXEC_ALLOW`) |
 
 Routine work stays silent: `chmod +x scripts/build.sh`, `rm -rf node_modules`, `DELETE ... WHERE`, `git push origin feature/x`,
 `terraform plan` and 150 other everyday commands are in `tests/security-baseline.test.js` as no-finding cases.
+
+## Strict mode
+
+`THUMBGATE_STRICT_ENFORCEMENT=1` (or `THUMBGATE_GOVERNANCE_MODE=live`) turns the asks that carry a stricter decision into
+denies. Today that covers cluster changes (#6352). Production is detected from the context, cluster, namespace,
+kubeconfig or manifest path: anything matching `prod`, `production`, `prd` or `live` as a word, or your own regex in
+`THUMBGATE_PROD_PATTERN`. A production target raises a cluster change one level (allow to ask, ask to deny).
+Read-only calls (`get`, `describe`, `logs`, `diff`, `--dry-run`) always pass.
 
 ## Opting out
 
