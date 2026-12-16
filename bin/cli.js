@@ -4284,7 +4284,9 @@ function hookAutoCapture() {
   // The same grade echoed in full on every prompt is noise: the first two per session show the whole block, later ones one line.
   try {
     const sessionId = String(promptEnvelope.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
-    if (sessionId && (signal === 'up' || signal === 'down') && result.feedbackResult && result.feedbackResult.accepted) {
+    const hasOffer = Boolean((result.forceGateHint && result.forceGateHint.message)
+      || (result.feedbackResult && result.feedbackResult.synthesis && result.feedbackResult.synthesis.blockProposal));
+    if (sessionId && !hasOffer && (signal === 'up' || signal === 'down') && result.feedbackResult && result.feedbackResult.accepted) {
       const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       const file = path.join(resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), `echo-${sessionId}.json`);
       let counts = {};
