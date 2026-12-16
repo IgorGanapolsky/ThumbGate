@@ -2944,8 +2944,11 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
  */
 function evaluateBlockingFloor(rawInput = {}, options = {}) {
   const input = canonicalizeHookInput(rawInput);
-  const { hardFloor } = evaluateUnconditionalHardFloor(input);
-  if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
+  // skipHardFloor: the caller already ran it on the full envelope (the settings-only plugin hook, #6387).
+  if (!options.skipHardFloor) {
+    const { hardFloor } = evaluateUnconditionalHardFloor(input);
+    if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
+  }
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
   const execution = gateExecution(toolInput, hookAuditOptions(input));
