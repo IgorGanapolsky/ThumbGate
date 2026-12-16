@@ -295,7 +295,7 @@ function jsonLd(results) {
     author: { '@type': 'Organization', name: 'ThumbGate', url: 'https://thumbgate.ai' },
     publisher: { '@type': 'Organization', name: 'ThumbGate', url: 'https://thumbgate.ai' },
     about: { '@type': 'SoftwareApplication', name: 'ThumbGate', applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS, Linux, Windows', url: 'https://thumbgate.ai' },
-    citation: [`${BLOB}docs/compat/host-gate-results.json`, `${BLOB}VERIFICATION_EVIDENCE.md`],
+    citation: [`${BLOB}docs/compat/host-gate-results.json`, `${BLOB}docs/VERIFICATION_EVIDENCE.md`],
     mentions: results.summary.map((sm) => sm.label),
   };
 }
