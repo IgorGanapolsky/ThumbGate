@@ -224,6 +224,15 @@ test('app slug and record kind each distinguish results without workflow names',
   assert.deepEqual(summarizeChecks([fail, status], {}).failing, ['test']);
 });
 
+test('status retries use creation time and keep the last record on ties', () => {
+  const red = { context: 'external', state: 'FAILURE', createdAt: '2026-12-16T05:38:14Z' };
+  const green = { ...red, state: 'SUCCESS', createdAt: '2026-12-16T05:38:33Z' };
+  const tied = { ...green, state: 'FAILURE' };
+  assert.equal(summarizeChecks([green, red], {}).state, 'green');
+  assert.equal(summarizeChecks([green, tied], {}).state, 'red');
+  assert.equal(summarizeChecks([tied, green], {}).state, 'green');
+});
+
 test('summarizeChecks treats an expected check that never reported as pending', () => {
   assert.ok((policy.expectedChecks || []).includes('design-review'));
   const r = summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }], policy);

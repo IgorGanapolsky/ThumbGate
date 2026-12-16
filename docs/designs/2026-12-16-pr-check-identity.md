@@ -47,3 +47,17 @@ The review records are part of this revision.
 - `docs/designs/reviews/2026-12-16-pr-check-identity/readiness.md`
 
 Read-only references for this revision include `config/ship-policy.json` and the existing ownership work on this branch in `scripts/ship.js`, `scripts/pr-discipline-gates.js`, `tests/ship.test.js`, `tests/pr-discipline-gates.test.js`, `package.json`, `.github/pull_request_template.md` and `docs/guides/anti-babysitting-gates.md`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: ca039c312e87469c8deb655029adf4db183fd89042afe329332861b627792513
+author_run: b48b8043-a8f0-40ee-8546-75220140ace0-20261216T051948Z
+stamped_at: 2026-12-16T05:50:15Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-16-pr-check-identity/comprehension.md
+report_sha256 comprehension: f2915c6ad4bdb009bcbabd5c8e63c2ce24bac037a1995abd5c57367ffdc67b44
+review adversarial: docs/designs/reviews/2026-12-16-pr-check-identity/adversarial.md
+report_sha256 adversarial: f234af7c4cada20c0f770d89a3bb515ccd41e392104364a3280c671ea126df20
+review readiness: docs/designs/reviews/2026-12-16-pr-check-identity/readiness.md
+report_sha256 readiness: 76efc7b87de5ebb89e2df83a6c6581c323557880a4a3deb82c66bf3cec36f7cf
+-->
