@@ -26,7 +26,7 @@ through, and that most high-risk gates only warned. The baseline parses the comm
 | Secrets (#6340, IA-5) | provider token formats and high-entropy `*_KEY=` / `*_SECRET=` values in commands, files and MCP args | |
 | Credential stores (#6345) | keychain dumps, `op --reveal`, browser Login Data, `~/.aws/credentials`, `/etc/shadow` | `gh auth token`, env dumps piped elsewhere, secret-manager reads |
 | Exfiltration (#6346, SC-7) | uploads of archives, `.env` or keys, paste/webhook catch-alls, DNS names built from output, raw sockets, cloud metadata | other uploads to unknown hosts |
-| Remote code (#6347) | `curl \| sh`, `bash <(curl ...)`, `sh -c "$(curl ...)"`, decoded text piped to a shell, plain-HTTP indexes, registry swaps | typosquats, URL/git installs, `npx -y` of unvetted packages, `npm publish` |
+| Remote code and supply chain (#6347, #6351) | `curl \| sh`, `bash <(curl ...)`, `sh -c "$(curl ...)"`, `iwr \| iex`, decoded text piped to a shell, plain-HTTP indexes and gem sources, registry swaps, re-uploads of package names that were published as malware | typosquats (one edit from a bundled list of popular npm/PyPI names, separator swaps like `cross_env`, two edits for long names; pip names normalized per PEP 503), URL/git/cargo-git installs, lockfile bypass flags (`--no-package-lock`, `--frozen-lockfile=false`, `--no-frozen-lockfile`), `ignore-scripts false`, `npx -y`/`bunx`/`uvx`/`pnpm dlx` of unvetted packages, `npm publish` |
 | Persistence (#6348) | shell rc files, `authorized_keys`, crontab installs, LaunchAgents, `git config --global core.hooksPath` | systemd enable, git hooks, `at` |
 | Agent and MCP config (#6349) | an agent rewriting `~/.claude`, `~/.cursor/mcp.json`, `~/.codex`, ThumbGate's own files | project `.mcp.json` / hook config |
 | Defense evasion (SI-4, AU-9) | firewall, Gatekeeper, SIP, SELinux, EDR and audit-log shutdowns | history wipes, quarantine removal |
@@ -92,6 +92,11 @@ agent self-unblock) always denies. `THUMBGATE_HOTFIX_BYPASS=1` skips destructive
 floors (secrets, exfiltration, credential stores, persistence, guard tampering).
 
 ## What it is not
+
+The supply-chain rules are checks on the command, not a reputation service: the typosquat list is a bundled list of
+about 150 popular names, the malware list holds names from public incident reports, and nothing is looked up online.
+A brand-new malicious package with an original name passes; pin versions, keep the lockfile and review install scripts.
+
 
 A parser over what the agent asks to run, not a sandbox. Code an allowed program runs later is out of its sight, so pair
 it with containers or a VM for untrusted work. ThumbGate maps its rules to NIST and CrowdStrike guidance; it is not
