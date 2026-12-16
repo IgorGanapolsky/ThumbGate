@@ -25,7 +25,6 @@ tasks:
     with:
       repository: https://github.com/IgorGanapolsky/ThumbGate.git
       ref: ${{ init.commit-sha }}
-      github-token: ${{ github.token }}
 
   - key: node
     call: nodejs/install 1.2.1
