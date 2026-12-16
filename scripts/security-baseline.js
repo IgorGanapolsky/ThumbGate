@@ -1474,6 +1474,11 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
+    // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
+    // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
+    else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(j)) {
+      add(ctx, 'ask', 'tg-sec-agent-self-unblock', 'This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ' + j, { tier: 'high' });
+    }
     else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
       || (sub === 'mcp-pin' && !rest.includes('--check'))
       || (sub === 'holds' && rest.includes('release'))

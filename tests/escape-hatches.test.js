@@ -111,3 +111,28 @@ test('the field-report fixture for this session exists', () => {
   const { sessions } = require('./fixtures/field-reports/sessions.json');
   assert.ok(sessions.some((s) => s.id === '2026-12-16-escape-hatches-blocked'));
 });
+
+// The real hook path (gate-check, then the security baseline) must agree with the floor: the unit tests above call the floor only.
+const { spawnSync } = require('node:child_process');
+function gateCheck(command, mode = 'default') {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-escape-e2e-'));
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'gate-check'], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, transcript_path: path.join(work, '.claude', 'projects', 'p', 's.jsonl'), permission_mode: mode, session_id: 's1', cwd: work }),
+    encoding: 'utf8',
+    cwd: work,
+    env: { ...process.env, HOME: work, THUMBGATE_FEEDBACK_DIR: path.join(work, 'fb'), THUMBGATE_STATE_DIR: path.join(work, 'state'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1' },
+  });
+  return JSON.parse(r.stdout.trim().split('\n').filter(Boolean).pop()).hookSpecificOutput || {};
+}
+
+test('end to end: a lone uninstall asks, everything else stays denied', () => {
+  for (const command of ['npx thumbgate uninstall', 'thumbgate uninstall --yes', 'npm uninstall -g thumbgate']) {
+    assert.equal(gateCheck(command).permissionDecision, 'ask', command);
+  }
+  assert.equal(gateCheck('npx thumbgate uninstall', 'bypassPermissions').permissionDecision, 'deny');
+  assert.equal(gateCheck('npx thumbgate uninstall', 'auto').permissionDecision, 'deny');
+  assert.equal(gateCheck('npx thumbgate uninstall && echo hi').permissionDecision, 'deny');
+  const bg = gateCheck('npx thumbgate break-glass --reason "fix the hook"');
+  assert.equal(bg.permissionDecision, 'deny');
+  assert.match(bg.permissionDecisionReason, /break glass: <reason>/);
+});
