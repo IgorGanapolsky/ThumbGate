@@ -55,3 +55,10 @@ test('a link into a backup name still denies: a later write would follow it (rev
     assert.notEqual(decide(bash(cmd)).decision, 'allow', cmd);
   }
 });
+
+test('rsync that removes its source into a backup name still denies (review finding on PR 6506)', () => {
+  for (const cmd of ['rsync --remove-source-files ~/.claude/settings.json ~/.claude/hooks/settings.json.bak', 'rsync -a --remove-sent-files ~/.claude/hooks/thumbgate-gate.js ~/.claude/hooks/thumbgate-gate.js.bak']) {
+    assert.notEqual(decide(bash(cmd)).decision, 'allow', cmd);
+  }
+  assert.equal(decide(bash('rsync -a ~/.claude/hooks/my-gate/check.py ~/.claude/hooks/my-gate/check.py.bak')).decision, 'allow');
+});

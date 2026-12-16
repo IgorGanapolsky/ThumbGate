@@ -4355,13 +4355,16 @@ function splitSelfProtectShellSegments(command) {
 // expanded; an unquoted TAG expands `$`, backticks and backslashes, so a body with any of those declines.
 // Anything else comes back unchanged, so the old matching applies and a real push still blocks.
 const DOCUMENT_TARGET = /^[\w./~-]+\.md$/i;
+// Field report 2026-12-16: a scratch folder made first (`mkdir -p dir && cd dir && cat > notes.md <<'EOF'`) made the whole command
+// "something else", so notes that mention a force push drew the hard block. Plain mkdir and cd steps before the heredoc are inert.
+const SCRATCH_PREFIX = /^((?:(?:mkdir(?:[ \t]+-p)?|cd)[ \t]+[\w./~-]+[ \t]*&&[ \t]*)*)/;
 const HEREDOC_TEXT_HEADER = /^(?:cat|tee)[ \t]+(?:-a[ \t]+)?(?:>{1,2}[ \t]*)?([\w./~][\w./~-]*)[ \t]*<<[ \t]*(['"]?)(\w+)\2$/;
 
 // Review finding (Codex P1, PR 6274): `cat`/`tee` are only inert if they are the real programs. Decline when the
 // environment can swap them: exported shell functions, startup files that run before each command, or a relative
 // or empty PATH entry that a repository file could shadow.
 function shellEnvironmentKeepsCatAndTeeReal(env = process.env) {
-  if (Object.keys(env).some((key) => /^BASH_FUNC_(?:cat|tee)(?:%%|\(\))$/.test(key))) return false;
+  if (Object.keys(env).some((key) => /^BASH_FUNC_(?:cat|tee|mkdir|cd)(?:%%|\(\))$/.test(key))) return false;
   if (env.BASH_ENV || env.ENV || env.CLAUDE_ENV_FILE || env.ZDOTDIR || env.SHELLOPTS) return false;
   return String(env.PATH || '').split(':').every((dir) => dir.startsWith('/'));
 }
@@ -4370,7 +4373,8 @@ function textWithoutInertForcePushMentions(command, env = process.env) {
   const original = String(command || '');
   if (!shellEnvironmentKeepsCatAndTeeReal(env)) return original;
   const lines = original.split('\n');
-  const header = HEREDOC_TEXT_HEADER.exec(lines[0]);
+  const prefix = SCRATCH_PREFIX.exec(lines[0])[1];
+  const header = HEREDOC_TEXT_HEADER.exec(lines[0].slice(prefix.length));
   // JavaScript treats NBSP, VT, FF and BOM as whitespace and `\w` as ASCII only; bash does neither, so accept printable ASCII, tab and newline only.
   if (!/^[\t\n\x20-\x7e]*$/.test(original)) return original;
   if (!header || !DOCUMENT_TARGET.test(header[1])) return original;
