@@ -32,11 +32,48 @@ through, and that most high-risk gates only warned. The baseline parses the comm
 | Defense evasion (SI-4, AU-9) | firewall, Gatekeeper, SIP, SELinux, EDR and audit-log shutdowns | history wipes, quarantine removal |
 | Privilege (AC-6) | setuid, sudoers, account changes, IAM keys and policy grants | root shells, world-writable chmod |
 | Cloud (CM-5) | database, cluster, bucket, stack and repo deletes, `terraform destroy` | `apply -auto-approve`, privileged containers |
+| Clusters (#6352, CM-3, AC-3(2)) | `kubectl delete` of namespaces, volumes, nodes, CRDs or `--all`; any `kubectl delete` or `helm uninstall` aimed at production; `apply --prune --all` | other `kubectl delete`, `apply --prune`, `replace --force`, scale to zero, drain/cordon, `helm uninstall`, and any apply/patch/scale/helm upgrade aimed at production. Strict mode denies these |
 | Self-unblock (#6342) | an agent running `thumbgate unblock/satisfy/disable/...` or exporting ThumbGate settings | |
 | Non-shell tools (#6341) | the same rules on MCP tools that run commands or SQL, Write/Edit paths and content, Read paths, WebFetch URLs | MCP tools that execute code (allow a server with `THUMBGATE_MCP_EXEC_ALLOW`) |
 
 Routine work stays silent: `chmod +x scripts/build.sh`, `rm -rf node_modules`, `DELETE ... WHERE`, `git push origin feature/x`,
 `terraform plan` and 150 other everyday commands are in `tests/security-baseline.test.js` as no-finding cases.
+
+## MCP allowlist (#6353)
+
+Put the MCP servers and tools your agents may call in `.thumbgate/mcp-policy.json` (project), `~/.thumbgate/mcp-policy.json`
+(user) or the file named by `THUMBGATE_MCP_POLICY` (team, for example a checked-in path). The first file found wins.
+
+```json
+{
+  "unknown": "ask",
+  "servers": {
+    "github": ["get_*", "list_*", "create_issue"],
+    "linear": "*",
+    "filesystem": { "tools": "*", "deny": ["write_*", "delete_*"] }
+  }
+}
+```
+
+* A tool on a listed server and pattern passes (the other baseline rules still apply to its arguments, so
+  `read_file ~/.ssh/id_rsa` is still denied). A `deny` pattern always denies.
+* An unlisted server or tool gets `unknown`: `ask` by default (deny in strict mode), `deny` for a closed list, `allow` to
+  only log. A file that is not valid JSON asks rather than allowing.
+* ThumbGate's own MCP server is always allowed. Agents cannot edit the policy: writes under `.thumbgate/` ask and
+  writes under `~/.thumbgate/` are denied.
+* With no policy file, ordinary MCP tools pass as before, tools that execute code ask, and strict mode denies those
+  unless their server is in `THUMBGATE_MCP_EXEC_ALLOW`.
+* Not done yet: pinning a hash of each tool's description and schema to catch a rug pull. The PreToolUse hook does not
+  see tool descriptions, so that needs a separate `thumbgate mcp pin` step (tracked in #6353).
+
+## Strict mode
+
+`THUMBGATE_STRICT_ENFORCEMENT=1` (or `THUMBGATE_GOVERNANCE_MODE=live`) turns the asks that carry a stricter decision into
+denies. Today that covers cluster changes (#6352), unlisted MCP servers and tools (#6353), printing the GitHub token
+(`gh auth token`, #6345) and enabling a systemd unit (#6348). Production is detected from the context, cluster, namespace,
+kubeconfig or manifest path: anything matching `prod`, `production`, `prd` or `live` as a word, or your own regex in
+`THUMBGATE_PROD_PATTERN`. A production target raises a cluster change one level (allow to ask, ask to deny).
+Read-only calls (`get`, `describe`, `logs`, `diff`, `--dry-run`) always pass.
 
 ## Opting out
 
