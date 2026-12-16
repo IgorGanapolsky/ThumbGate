@@ -60,3 +60,19 @@ test('Cursor shell calls now go through the security baseline (gh auth token ask
   const plain = await cursor.runCursorShellGate(JSON.stringify({ command: 'npm test', cwd: tmpHome }), { env: process.env });
   assert.equal(plain.permission, 'allow');
 });
+
+test('the Cursor plugin gate-check.sh passes an ask through instead of treating it as no answer (#6343)', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { spawnSync } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cursor-ask-'));
+  const fake = path.join(dir, 'fake-cli.js');
+  fs.writeFileSync(fake, "process.stdout.write(JSON.stringify({ permission: 'ask', user_message: '[GATE:tg-sec-credential-read] approve?', agent_message: 'ask' }) + '\\n');");
+  const script = path.join(__dirname, '..', 'plugins', 'cursor-marketplace', 'scripts', 'gate-check.sh');
+  const res = spawnSync('bash', [script], { input: JSON.stringify({ command: 'gh auth token' }), encoding: 'utf8', env: { ...process.env, THUMBGATE_CLI: process.execPath + ' ' + fake } });
+  assert.equal(res.status, 0);
+  const out = JSON.parse(res.stdout.trim().split('\n').pop());
+  assert.equal(out.permission, 'ask', res.stdout);
+  assert.doesNotMatch(res.stdout, /did not answer within its time budget/);
+});
