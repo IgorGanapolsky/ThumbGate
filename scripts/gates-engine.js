@@ -7557,8 +7557,11 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   // Attach security warnings to allow/warn results
   if (securityScan && securityScan.decision === 'warn') {
     if (result) {
-      result.securityWarnings = securityScan.securityScan.findings;
+      // A demoted floor (demotedFloor) is a plain warn result without the nested scan object.
+      result.securityWarnings = (securityScan.securityScan && securityScan.securityScan.findings) || securityScan.findings || [];
       result.reasoning = (result.reasoning || []).concat(securityScan.reasoning);
+      // A flat scan warning has no findings list: keep its message in the default output next to the other gate's.
+      if (!result.securityWarnings.length && securityScan.message && result.message && !String(result.message).includes(securityScan.message)) result.message = result.message + '\n' + securityScan.message;
     } else {
       return formatOutput(mergeAdvisories(securityScan, advisories));
     }
@@ -7620,8 +7623,11 @@ function runCore(rawInput, runOptions = {}) {
   // Attach security warnings to allow/warn results
   if (securityScan && securityScan.decision === 'warn') {
     if (result) {
-      result.securityWarnings = securityScan.securityScan.findings;
+      // A demoted floor (demotedFloor) is a plain warn result without the nested scan object.
+      result.securityWarnings = (securityScan.securityScan && securityScan.securityScan.findings) || securityScan.findings || [];
       result.reasoning = (result.reasoning || []).concat(securityScan.reasoning);
+      // A flat scan warning has no findings list: keep its message in the default output next to the other gate's.
+      if (!result.securityWarnings.length && securityScan.message && result.message && !String(result.message).includes(securityScan.message)) result.message = result.message + '\n' + securityScan.message;
     } else {
       return formatOutput(mergeAdvisories(securityScan, advisories));
     }
