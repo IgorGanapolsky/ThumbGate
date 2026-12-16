@@ -94,6 +94,11 @@ test('the CLI shows status, refuses hard blocks with exit 2, and revokes', () =>
   const refused = run('git-reset-hard', '--reason', 'want to throw away local changes');
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /never unblocked/);
+  // #6342: a caller with no terminal (an agent's Bash tool) cannot unblock; the person's own scripted call can.
+  const agentTry = run('stateful-helper-script-bypass', '--reason', 'owner checked the mabl run by hand', '--ttl', '10m');
+  assert.equal(agentTry.status, 2);
+  assert.match(agentTry.stderr, /Only the person can unblock/);
+  env.THUMBGATE_UNBLOCK_AS_PERSON = '1';
   const granted = run('stateful-helper-script-bypass', '--reason', 'owner checked the mabl run by hand', '--ttl', '10m');
   assert.equal(granted.status, 0, granted.stderr);
   assert.match(granted.stdout, /now warns instead of blocking/);

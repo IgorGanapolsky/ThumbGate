@@ -99,7 +99,7 @@ Team is $24 per user per month, 2 seats minimum, with a 14-day free trial (card 
 
 ## Security model
 
-The decision is made by code in the hook, not the model, and runs locally. It is not a sandbox and does not stop prompt injection. It fails open if the gate runtime is missing (`THUMBGATE_FAIL_MODE=closed` refuses). We red-teamed ourselves on December 15 and published the failures. Design, results, limits and open gaps: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
+Code in the hook decides, not the model, locally. If the gate runtime is missing it fails closed (`THUMBGATE_FAIL_MODE=open` restores fail-open). It is not a sandbox and does not stop prompt injection. We red-teamed ourselves on December 15 and published the failures. Design, results and open gaps: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
 ## Pricing
 

@@ -25,7 +25,6 @@ Checked through the real PreToolUse hook (`thumbgate gate-check`) on a clean ins
 
 | Gap | Issue |
 |---|---|
-| A missing gate runtime fails open by default. `THUMBGATE_FAIL_MODE=closed` refuses instead ([#6370](https://github.com/IgorGanapolsky/ThumbGate/pull/6370)). | [#6338](https://github.com/IgorGanapolsky/ThumbGate/issues/6338) |
 | Strict mode does not escalate every warning; the Cursor adapter drops warnings to an allow | [#6343](https://github.com/IgorGanapolsky/ThumbGate/issues/6343) |
 | Production deploys only warn; no production-target detection | [#6352](https://github.com/IgorGanapolsky/ThumbGate/issues/6352) |
 | No MCP server allowlist or tool-description pinning (rugpull, tool poisoning) | [#6353](https://github.com/IgorGanapolsky/ThumbGate/issues/6353) |
