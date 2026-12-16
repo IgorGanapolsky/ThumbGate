@@ -3910,8 +3910,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     const rules = require('./authored-rules');
     const matches = gate.id === rules.INVALID_GATE_ID ? rules.invalidGateMatches
       : gate.id === rules.PROTECT_GATE_ID ? rules.protectMatches : rules.authoredMatches;
-    if (!matches(gate, toolName, toolInput)) return { matched: false };
-    return { matched: true, matchText: String(toolInput.command || toolName || ''), affectedFiles: [] };
+    return { matched: matches(gate, toolName, toolInput), matchText: String(toolInput.command || toolName || ''), affectedFiles: [] };
   }
   // A bare `git push` names no branch; it pushes the current one, so look it up.
   if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
@@ -4889,7 +4888,7 @@ function askOwner(result, input, rerun) {
   // Approving this gate must not let a later blocking check through: re-run every check with this gate set aside first.
   const after = (out) => {
     const rest = JSON.parse(out).hookSpecificOutput || {}; // every run*Core path returns formatOutput JSON
-    if (rest.permissionDecision === 'deny') return out;
+    if (rest.permissionDecision === 'deny') return result.authored ? JSON.stringify({ ...JSON.parse(out), authored: true }) : out;
     // A second approval gate's prompt text and any warnings from the re-run go into the same prompt, so one key never approves something unseen.
     const more = [rest.permissionDecisionReason, rest.additionalContext].filter(Boolean).map((t) => `\n${t}`).join('');
     return formatOutput({ ...result, decision: 'ask', message: `APPROVAL REQUIRED: ${result.message}${more}` });
@@ -7074,6 +7073,12 @@ function isBlockingDecision(result) {
 
 function runHardFloor(input, options = {}) {
   const { hardFloor } = evaluateUnconditionalHardFloor(input, options);
+  if (!hardFloor && options.checkAuthored) {
+    const call = canonicalizeHookInput(input), execution = gateExecution(call.tool_input || {}, hookAuditOptions(call));
+    const { gates } = loadGatesConfig(undefined, undefined, execution);
+    const match = evaluateAuthoredRules(gates, call.tool_name, call.tool_input || {}, execution, []);
+    if (match) return formatOutput(match);
+  }
   return hardFloor ? formatOutput(hardFloor) : null;
 }
 

@@ -132,7 +132,7 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   // The operator bypass only skips advisory and strict-mode gates. Security and
   // self-protection floors are evaluated before the early approval path.
   if (env.THUMBGATE_HOTFIX_BYPASS === '1') {
-    const hardFloorOutput = gatesEngine.runHardFloor(input);
+    const hardFloorOutput = gatesEngine.runHardFloor(input, { checkAuthored: true });
     if (hardFloorOutput) return hardFloorOutput;
     return JSON.stringify({
       decision: 'approve',

@@ -24,33 +24,19 @@ function compilePattern(pattern) {
 const NESTED_REPEAT = 'pattern has a nested repeat (a repeated group that itself repeats or has alternatives, like (a+)+ or (a|aa)+), which can hang the hook; simplify it (a character class like [ab]+ is fine)';
 const BACKREF = 'pattern uses a backreference, which can hang the hook; remove it';
 function repeatRisk(src) {
-  const QUANT = /^(?:[+*?]|\{\d*,?\d*\})/;
-  const repeatsMany = q => q === '*' || q === '+' || q.endsWith(',}')
-    || q.slice(1, -1).split(',').some(bound => Number(bound) > 1);
-  const stack = [];
-  let i = 0;
-  while (i < src.length) {
-    const ch = src[i];
-    if (ch === '(') {
-      stack.push({ q: false, alt: false });
-      i += 1;
-      if (src[i] === '?') { const m = /^\?(?:[:=!]|<[=!]|<[A-Za-z_]\w*>|[ims]+\))/.exec(src.slice(i)); i += m ? m[0].length : 1; }
-      continue;
-    }
-    if (ch === '|') { if (stack.length) stack[stack.length - 1].alt = true; i += 1; continue; }
-    let group = null;
-    if (ch === ')') { group = stack.pop() || { q: false, alt: false }; i += 1; }
-    else if (ch === '\\') { if (/[1-9k]/.test(src[i + 1] || '')) return BACKREF; i += 2; }
-    else if (ch === '[') { i += 1; if (src[i] === '^') i += 1; if (src[i] === ']') i += 1; while (i < src.length && src[i] !== ']') i += src[i] === '\\' ? 2 : 1; i += 1; }
-    else i += 1;
-    const qm = QUANT.exec(src.slice(i));
-    if (qm) {
-      i += qm[0].length;
-      if (src[i] === '?') i += 1;
-      if (group && repeatsMany(qm[0]) && (group.q || group.alt)) return NESTED_REPEAT;
-      if (stack.length) stack[stack.length - 1].q = true;
-    }
-    if (group && stack.length) { const top = stack[stack.length - 1]; top.q = top.q || group.q; top.alt = top.alt || group.alt; }
+  // One pass over regex atoms. A group inherits all repeats and alternatives since it opened.
+  const atoms = /(\(\?(?:[:=!]|<[=!]|<[A-Za-z_]\w*>|[ims]+\))|\[(?:[^\]\\]|\\[\s\S])*\]|\\[\s\S]|[\s\S])([+*?]|\{\d*,?\d*\})?\??/g;
+  const starts = [];
+  let marks = 0;
+  for (const [, atom, q] of src.matchAll(atoms)) {
+    if (/^\\[1-9k]/.test(atom)) return BACKREF;
+    if (atom.startsWith('(')) { starts.push(marks); continue; }
+    if (atom === '|') marks++;
+    const start = atom === ')' ? starts.pop() : undefined;
+    if (!q) continue;
+    const many = q === '*' || q === '+' || q.endsWith(',}') || q.slice(1, -1).split(',').some(n => Number(n) > 1);
+    if (many && start < marks) return NESTED_REPEAT;
+    marks++;
   }
   return null;
 }
@@ -115,11 +101,6 @@ function readScopeFile(file) {
     return { exists: true, rules: [], ...validateFile(JSON.parse(fs.readFileSync(file, 'utf8'))) };
   } catch (err) { return { exists: true, ok: false, rules: [], error: 'cannot be read (' + err.message + ')' }; }
 }
-function writeJsonAtomic(file, data) {
-  const tmp = file + '.' + process.pid + '.' + crypto.randomBytes(3).toString('hex') + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
-  fs.renameSync(tmp, file);
-}
 const versionKey = (r) => JSON.stringify([r.pattern, r.action, r.reason]);
 const dominates = (r, v) => r.pattern === v.pattern && r.reason === v.reason && RANK[r.action] >= RANK[v.action];
 function checkSize(files) {
@@ -141,10 +122,9 @@ function readLedger(env = process.env) {
 }
 function withVersion(list, r) {
   if (list.some((v) => versionKey(v) === versionKey(r))) return list;
-  const at = list.findIndex((v) => dominates(r, v));
+  const at = list.findIndex(v => dominates(r, v));
   if (at < 0) return list.concat(r);
-  return list.map((v, i) => i === at ? r : v)
-    .filter((v, i) => i === at || !dominates(r, v));
+  return list.filter((v, i) => i === at || !dominates(r, v)).map((v, i) => i === at ? r : v);
 }
 /** Serialize only changes. Re-read under the lock so another hook's commit cannot be overwritten. */
 function persistLedger(env, files) {
@@ -157,7 +137,9 @@ function persistLedger(env, files) {
       for (const [id, list] of Object.entries(entry)) into[id] = list.reduce(withVersion, into[id] || []);
     }
     checkSize(now);
-    writeJsonAtomic(file, { version: LEDGER_VERSION, files: now });
+    const tmp = file + '.' + crypto.randomUUID() + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ version: LEDGER_VERSION, files: now }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, file);
     readLedger(env);
   };
   for (let attempt = 0; ; attempt += 1) {
@@ -178,9 +160,7 @@ const realOr = (dir) => { try { return fs.realpathSync(dir); } catch { return di
 function scopesFor({ roots = [], env = process.env } = {}, ledgerFiles = Object.create(null)) {
   const h = path.resolve(home(env)), realHome = realOr(h);
   const dirs = [env.THUMBGATE_PROJECT_DIR, env.CLAUDE_PROJECT_DIR, ...roots, process.cwd()].filter((d) => typeof d === 'string' && d.trim()).map(d => path.resolve(d));
-  const out = new Map();
-  // A link into a subdirectory has two distinct chains of inherited rules.
-  const starts = [...new Set([...dirs, ...dirs.map(realOr)])];
+  const out = new Map(), starts = [...new Set([...dirs, ...dirs.map(realOr)])]; // Include both ancestor chains of symlinks.
   for (const d of new Set(starts.flatMap(start => ancestors(start).slice(0, 64)))) {
     const real = realOr(d);
     const keys = [...new Set(['project:' + real, 'project:' + d])];
@@ -197,11 +177,10 @@ const toGate = (rule, s, env, reason) => ({
 });
 /** Only hook calls record versions. Dashboard and receipt readers leave state unchanged. */
 function gatesForEngine({ roots = [], env = process.env, record = false } = {}) {
-  const invalid = [];
+  const invalid = [], updates = Object.create(null), versions = [], budget = {};
   let ledger = { files: Object.create(null) }, ledgerOk = true, anyFile = false;
   try { ledger = readLedger(env); } catch (err) { ledgerOk = false; invalid.push({ file: null, error: err.message + '. Fix or remove it in your own terminal; agents are refused' }); }
   const scopes = scopesFor({ roots, env }, ledger.files);
-  const updates = Object.create(null), versions = [], budget = {};
   for (const s of scopes) {
     const state = readScopeFile(s.file);
     anyFile ||= state.exists;
@@ -247,10 +226,8 @@ function braces(word, out = []) {
   for (const alt of m[2].split(',')) { braces(m[1] + alt + m[3], out); if (out.length > 64) throw new Error('brace list over 64 words'); }
   return out;
 }
-function commandArgv(command, options) {
-  const cmds = require('./security-baseline').simpleCommands(String(command).replace(/\x24"/g, '"'), options);
-  return cmds.map((argv) => argv.flatMap((w) => braces(String(w))));
-}
+const commandArgv = (command, options) => require('./security-baseline').simpleCommands(String(command).replace(/\x24"/g, '"'), options)
+  .map(argv => Array.isArray(argv) ? argv.flatMap(w => braces(String(w))) : argv);
 let lastCommand = null, lastTexts = [];
 function matchTexts(command) {
   if (command !== lastCommand) { lastTexts = [...new Set([command, ...commandArgv(command).flatMap((a) => [a.join(' '), ...braces(a.join(' '))])])]; lastCommand = command; }
@@ -286,8 +263,7 @@ const CLASSES = { alpha: 'a-zA-Z', lower: 'a-z', upper: 'A-Z', digit: '0-9', aln
 /** One glob segment as a regex, the way bash reads it: [!x] and [^x] negate, [[:alpha:]] classes, * and ? stay in the segment. */
 const globSeg = (seg) => seg.replace(/\[([!^]?)(\]?(?:\[:[a-z]+:\]|[^\]])*)\]|(\*)|(\?)|([.+^${}()|\\[\]])/g, globToken);
 function globToken(match, neg, body, star, q, esc) {
-  if (star) return '[^/]*';
-  if (q) return '[^/]';
+  if (star || q) return star ? '[^/]*' : '[^/]';
   if (esc) return '\\' + esc;
   const chars = body.replace(/\\/g, '\\\\').replace(/^\]/, '\\]').replace(/\[:([a-z]+):\]/g, (x, c) => CLASSES[c] || '\\s\\S');
   return '[' + (neg ? '^' : '') + chars + ']';
@@ -300,6 +276,8 @@ function restoreTarget(verb, args) {
   if (verb === 'tar' || verb === 'bsdtar') return args.some((a, i) => (i === 0 && /^-?[A-Za-z]*x/.test(a)) || /^-[A-Za-z]*x/.test(a) || /^--(?:extract|get)$/.test(a)) ? optVal(args, ['-C', '--directory']) || '.' : null;
   if (verb === 'unzip') return optVal(args, ['-d']) || '.';
   if (!/^(?:rsync|cp|ditto)$/.test(verb) || (verb === 'cp' && !args.some((a) => /^-[a-zA-Z]*[aRrT]|^--(?:recursive|archive|no-target)/.test(a)))) return null;
+  if (verb === 'cp' && args.length === 3 && /^(-[aRr]|--archive|--recursive)$/.test(args[0])
+    && /^\.\/?$/.test(args[2]) && /\/[A-Za-z0-9_-]+$/.test(args[1])) return path.basename(args[1]);
   return optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() || null;
 }
 const PROTECTED_RECORD = /authored-rules-ledger|rules-audit\.jsonl/;
@@ -316,21 +294,20 @@ function protectMatches(gate, toolName, toolInput = {}) {
     return bodies.some(body => typeof body === 'string' && [...body.matchAll(header)].some(([, target]) => targetsRecord(target)));
   }
   const command = String(toolInput.command || '');
-  try {
-    return command.length > MAX_COMMAND || shellTouchesState(gate, command, toolInput.cwd || '.');
-  } catch { return true; }
+  try { return command.length > MAX_COMMAND || shellTouchesState(gate, command, toolInput.cwd || '.'); } catch { return true; }
 }
 function shellTouchesState(gate, command, toolCwd) {
-  const host = gate.cwd || process.cwd(), dirs = new Set([host, path.resolve(host, toolCwd)]);
+  const host = gate.cwd || process.cwd(), parents = [];
+  let dirs = new Set([host, path.resolve(host, toolCwd)]);
   const resolve = (dir, word) => path.resolve(dir, word.replace(/^~(?=\/|$)/, gate.home || os.homedir()));
   if (PROTECTED_RECORD.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
   if (matchTexts(command).some((t) => INTERPRETER.test(t) && STATE_NAME.test(t))) return true;
   const locs = (gate.locations || []).flatMap(ancestors);
   const protectedPath = (p, mover) => {
     if (/[*?[]/.test(p)) {
-      const re = globPathRe(p);
       const prefix = dir => p.split('/').slice(0, dir.split('/').length).join('/');
       if ((gate.locations || []).some(dir => globPathRe(prefix(dir)).test(dir))) return true;
+      const re = globPathRe(p);
       return mover && locs.some(dir => re.test(dir));
     }
     return (mover && locs.includes(p)) || /(?:^|\/)\.thumbgate(?:\/|$)/.test(p);
@@ -342,6 +319,8 @@ function shellTouchesState(gate, command, toolCwd) {
     return prefix && protectedPath(path.join(fs.realpathSync(prefix), path.relative(prefix, p)), mover);
   });
   for (let argv of commandArgv(command, { includeOutputRedirects: true, includeWrapperDirectories: true })) {
+    if (!argv) { dirs = parents.pop(); continue; }
+    if (argv.dir) { parents.push(dirs); dirs = new Set(dirs); argv = ['cd', argv.dir]; }
     if (path.basename(argv[0] || '') === 'busybox') argv = argv.slice(1);
     const verb = path.basename(argv[0] || ''), args = argv.slice(1);
     if (verb === '>' && args.some(a => hits(a, false))) return true;
@@ -352,18 +331,16 @@ function shellTouchesState(gate, command, toolCwd) {
     const target = restoreTarget(verb, args);
     if (target && hits(target, true)) return true;
     // A name filter limits the files find selects. Explicit action arguments are independent.
-    if (verb === 'find') {
-      for (let i = 0; i < args.length; i += 1) {
-        if (!/^-(?:exec|ok)(?:dir)?$/.test(args[i])) continue;
-        const moves = MOVERS.has(path.basename(args[i + 1] || ''));
-        for (i += 1; i < args.length && args[i] !== ';' && args[i] !== '+'; i += 1) {
-          const a = args[i];
-          if (a !== '{}' && (hits(a, moves) || hits(a.slice(a.lastIndexOf('=') + 1), moves))) return true;
-        }
+    const action = verb === 'find' ? args.findIndex((a) => /^-(?:delete|exec|ok)/.test(a)) : -1;
+    for (let i = action; i >= 0 && i < args.length; i += 1) {
+      if (!/^-(?:exec|ok)(?:dir)?$/.test(args[i])) continue;
+      const moves = MOVERS.has(path.basename(args[i + 1] || ''));
+      for (i += 1; i < args.length && args[i] !== ';' && args[i] !== '+'; i += 1) {
+        const a = args[i];
+        if (a !== '{}' && (hits(a, moves) || hits(a.slice(a.lastIndexOf('=') + 1), moves))) return true;
       }
     }
     // Only a positive name filter before the first action can narrow its scope.
-    const action = verb === 'find' ? args.findIndex((a) => /^-(?:delete|exec|ok)/.test(a)) : -1;
     const names = args.slice(0, Math.max(0, action)).filter((a, i) => /^-i?name$/.test(args[i - 1]));
     const safeFind = names.length > 0 && !args.some((a) => /^(?:[!(),]|-(?:not|i?path|i?regex|wholename|o|or))$/.test(a))
       && !names.some((g) => [...locs.map(p => path.basename(p)), '.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some((n) => new RegExp('^' + globSeg(g) + '$', 'i').test(n)));

@@ -79,6 +79,8 @@ function parseShell(input, ctx) {
   }
   function endCmd() {
     pushWord();
+    // In path checks expand nested scripts at the enclosing command, after preceding directory changes.
+    if (ctx.wrapperDirectory && nested.length) pipeline.push(...nested.splice(0).map(inner => ({ inner })));
     if (cmd.words.length || cmd.redirects.length) pipeline.push(cmd);
     cmd = newCmd();
   }
@@ -427,7 +429,15 @@ function normalizeSimple(cmd, ctx) {
       while (words.length && (/^-/.test(words[0]) || assign.test(words[0]))) {
         const f = words.shift(); dyn.shift();
         ctx.wrapperDirectory?.(f, words[0], '-C');
-        if (/^(?:-[uCS]|--chdir)$/.test(f)) { words.shift(); dyn.shift(); }
+        const split = ctx.wrapperDirectory && /^(?:-[iv0]*S|--split-string(?:=|$))/.exec(f);
+        if (split) {
+          // Reinsert literal env arguments. Refuse ambiguous quoting, escapes or expansion in path checks.
+          const value = f === split[0] && !f.endsWith('=') ? (dyn.shift(), words.shift()) : f.slice(split[0].length);
+          if (!value?.trim() || /[^a-zA-Z0-9_.,~\/:=*?+@% \t-]/.test(value)) throw new Error('ambiguous env split-string');
+          const args = value.trim().split(/[ \t]+/);
+          words = args.concat(words);
+          dyn = args.map(() => false).concat(dyn);
+        } else if (/^(?:-[uCS]|--chdir)$/.test(f)) { words.shift(); dyn.shift(); }
       }
       continue;
     }
@@ -1780,7 +1790,7 @@ function simpleCommands(command, options = {}) {
   if (options.includeWrapperDirectories) ctx.wrapperDirectory = (flag, value, short) => {
     const dir = flag === short || flag === '--chdir' ? value
       : flag.startsWith(short) ? flag.slice(2) : flag.startsWith('--chdir=') ? flag.slice(8) : null;
-    if (dir) out.push(['cd', dir]);
+    if (dir) out.push({ dir });
   };
   const walk = (text, depth) => {
     if (depth > MAX_DEPTH) return;
@@ -1788,15 +1798,18 @@ function simpleCommands(command, options = {}) {
     const p = parseShell(text, { ...ctx, depth });
     for (const inner of p.nested) walk(inner, depth + 1);
     for (const pl of p.pipelines) for (const raw of pl) {
-      if (options.includeOutputRedirects) for (const { op, target } of raw.redirects) {
+      if (raw.inner !== undefined) { walk(raw.inner, depth + 1); continue; }
+      if (options.includeOutputRedirects) for (const { op, target } of raw.redirects)
         if (op.includes('>')) out.push(['>', target]);
-      }
       if (raw.words[0] === 'alias') for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
+      const start = out.length;
       const n = normalizeSimple(raw, ctx);
+      if (!n && out.length > start) out.length = start;
       if (!n) continue;
       out.push(n.argv.map((a) => a.replace(/\u0000DYN\u0000/g, '$?')));
       if (SHELLS.has(n.argv[0])) { const i = n.argv.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a)); if (i > 0 && n.argv[i + 1]) walk(n.argv[i + 1], depth + 1); }
       if (n.argv[0] === 'eval') walk(n.argv.slice(1).join(' '), depth + 1);
+      for (let i = start; out[i]?.dir; i++) out.push(null); // end each wrapper's child scope
     }
   };
   walk(String(command || ''), 0);
