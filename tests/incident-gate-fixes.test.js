@@ -7,8 +7,8 @@ const assert = require('node:assert');
 const os = require('node:os');
 const { evaluateSecurityBaseline, simpleCommands } = require('../scripts/security-baseline');
 
-function evaluate(command) {
-  const result = evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() }, { env: {} });
+function evaluate(command, cwd = os.tmpdir()) {
+  const result = evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command }, cwd }, { env: {} });
   assert.ok(!result.findings.some((f) => f.gate === 'tg-sec-parse-error'), 'Parser failed for ' + command);
   return result;
 }
@@ -17,8 +17,8 @@ function decide(command) {
   return evaluate(command).decision;
 }
 
-function assertAsk(command, gate) {
-  const result = evaluate(command);
+function assertAsk(command, gate, cwd) {
+  const result = evaluate(command, cwd);
   assert.strictEqual(result.decision, 'ask', command);
   const matches = result.findings.filter((f) => f.gate === gate);
   assert.strictEqual(matches.length, 1, 'Expected one ' + gate + ' for ' + command);
@@ -123,6 +123,33 @@ test('quoted Windows targets and a command body retain separate quoting contexts
   assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture/cache"'), 'allow');
 });
 
+test('quoted targets stay aligned through assignments, aliases and wrappers', () => {
+  for (const cmd of ['MODE=test env -u NAME command del /s /q ', 'alias clean="del /s"; MODE=test clean /q ']) {
+    assert.strictEqual(decide(cmd + '"D:/fixture/a" "D:/fixture/b"'), 'allow');
+    assert.strictEqual(decide(cmd + '"D:/fixture/a" D:/fixture/b'), 'deny');
+  }
+});
+
+test('CMD switches before /c and /k preserve the command and its arguments', () => {
+  for (const prefix of ['cmd /d /c ', 'cmd.exe /D /S /K ', 'cmd /v:off /q /c ']) {
+    for (const body of ['"git restore ."', 'git restore .']) {
+      assertAsk(prefix + body, 'git-discard-worktree');
+      assert.deepEqual(simpleCommands(prefix + body), [['git', 'restore', '.']]);
+    }
+    assertAsk(prefix + '"gemini --yolo"', 'tg-sec-unguarded-agent');
+    assert.strictEqual(decide(prefix + 'del /s "D:/fixture/a" "D:/fixture/b"'), 'allow');
+  }
+});
+
+test('a semicolon is literal in CMD and separates commands in a POSIX shell', () => {
+  const body = 'echo cleanup; rmdir /s /q D:/fixture folder';
+  const cmd = 'cmd /c "' + body + '"';
+  assert.strictEqual(decide(cmd), 'allow');
+  assert.deepEqual(simpleCommands(cmd), [body.split(' ')]);
+  assert.strictEqual(decide(body), 'deny');
+  assertAsk(`cmd /c "sh -c 'echo first; git restore .'"`, 'git-discard-worktree');
+});
+
 test('CMD variables keep the command dynamic for the baseline and other gates', () => {
   for (const command of ['cmd /c "echo %FIXTURE%"', 'cmd.exe /K echo %FIXTURE%', 'cmd /V:ON /C "echo !FIXTURE!"']) {
     assertAsk(command, 'tg-sec-dynamic-shell');
@@ -147,6 +174,20 @@ test('worktree restores of an ancestor require approval and named files remain n
     assert.strictEqual(decide('git ' + sub + ' -- ../notes.txt'), 'allow');
   }
   assert.strictEqual(decide('git restore --staged -- ..'), 'allow');
+});
+
+test('absolute worktree paths use the evaluation directory and its ancestors', () => {
+  for (const repo of ['/work/repo', 'C:/work/repo']) {
+    const cwd = repo + '/src';
+    for (const sub of ['restore', 'checkout']) {
+      const command = 'git ' + sub + ' -- ';
+      assertAsk(command + cwd, 'git-discard-worktree', cwd);
+      assertAsk(command + repo + '/src/../', 'git-discard-worktree', cwd);
+      assert.strictEqual(evaluate(command + cwd + '/README.md', cwd).decision, 'allow');
+      assert.strictEqual(evaluate(command + repo + '/sr', cwd).decision, 'allow');
+    }
+    assert.strictEqual(evaluate('git restore --staged -- ' + repo, cwd).decision, 'allow');
+  }
 });
 
 test('CMD quoting ambiguity is preserved for the baseline and other consumers', () => {
@@ -242,6 +283,14 @@ test('runner global options preserve package checks without treating scripts as 
   assert.strictEqual(decide('npm --prefix fixture exec --yes -- eslint --version'), 'allow');
   assert.strictEqual(decide('pnpm --silent run dlx fixture-package'), 'allow');
   assert.strictEqual(decide('npm run x fixture-package'), 'allow');
+});
+
+test('runner option values stay distinct from the package and executable', () => {
+  for (const prefix of ['npm --prefix fixture exec', 'npm exec --prefix fixture', 'npx --prefix fixture']) {
+    assert.strictEqual(decide(prefix + ' --yes -- eslint --version'), 'allow');
+    assertAsk(prefix + ' --yes --package=fixture-package -- eslint --version', 'tg-sec-unvetted-exec');
+    assertAsk(prefix + ' --yes --package eslint --package fixture-package -- eslint --version', 'tg-sec-unvetted-exec');
+  }
 });
 
 test('npm command strings reach the same agent checks as positional commands', () => {

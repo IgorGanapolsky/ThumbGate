@@ -242,7 +242,7 @@ function parseShell(input, ctx) {
     if (c === '|' && s[i + 1] === '|') { endPipeline(); i += 2; continue; }
     if (c === '&' && s[i + 1] === '&') { endPipeline(); i += 2; continue; }
     if (c === '|') { endCmd(); i += s[i + 1] === '&' ? 2 : 1; continue; }
-    if (c === ';' || c === '&') { endPipeline(); i += 1; continue; }
+    if ((c === ';' && !ctx.cmdBody) || c === '&') { endPipeline(); i += 1; continue; }
     if ((c === '{' || c === '}') && word === null && (s[i + 1] === ' ' || s[i + 1] === undefined || s[i + 1] === '\n' || c === '}')) { i += 1; continue; }
     append(c, false); i += 1;
   }
@@ -402,7 +402,12 @@ function cmdNeedsReview(words) {
 function normalizeSimple(cmd, ctx) {
   let words = cmd.words.slice();
   let dyn = cmd.dyn.slice();
-  let quoted = cmd.quoted || [];
+  let quoted = cmd.quoted?.slice() || [];
+  function shiftWord() {
+    dyn.shift();
+    quoted.shift();
+    return words.shift();
+  }
   const env = {};
   let elevated = false;
   let xargs = false;
@@ -411,7 +416,7 @@ function normalizeSimple(cmd, ctx) {
   while (words.length && assign.test(words[0])) {
     const m = assign.exec(words[0]);
     env[m[1]] = dyn[0] ? DYN : m[2];
-    words.shift(); dyn.shift();
+    shiftWord();
   }
   if (!words.length) {
     for (const [k, v] of Object.entries(env)) ctx.vars[k] = v;
@@ -423,7 +428,7 @@ function normalizeSimple(cmd, ctx) {
     const sub = parseShell(exp, { ...ctx, depth: ctx.depth + 1 });
     const first = sub.pipelines[0] && sub.pipelines[0][0];
     if (!first) break;
-    quoted = first.quoted.concat(quoted.slice(quoted.length - words.length + 1));
+    quoted = first.quoted.concat(quoted.slice(1));
     words = first.words.concat(words.slice(1));
     dyn = first.dyn.concat(dyn.slice(1));
   }
@@ -432,57 +437,61 @@ function normalizeSimple(cmd, ctx) {
   for (let guard = 0; guard < 8 && words.length; guard += 1) {
     const w0 = baseName(words[0]);
     if (w0 === 'sudo' || w0 === 'doas' || w0 === 'run0' || w0 === 'pkexec') {
-      elevated = true; words.shift(); dyn.shift();
+      elevated = true; shiftWord();
       while (words.length && /^-/.test(words[0])) {
-        const f = words.shift(); dyn.shift();
-        if (/^-[ugCDhpRrT]$/.test(f) || /^--(user|group|chdir|prompt|host)$/.test(f)) { words.shift(); dyn.shift(); }
+        const f = shiftWord();
+        if (/^-[ugCDhpRrT]$/.test(f) || /^--(user|group|chdir|prompt|host)$/.test(f)) { shiftWord(); }
         if (f === '-i' || f === '-s' || f === '--login' || f === '--shell') { ctx.sudoShell = true; }
       }
       if (!words.length && ctx.sudoShell) return { argv: ['sudo-shell'], dyn: [false], env, elevated, raw: cmd };
       continue;
     }
     if (w0 === 'env') {
-      words.shift(); dyn.shift();
+      shiftWord();
       while (words.length && (/^-/.test(words[0]) || assign.test(words[0]))) {
-        const f = words.shift(); dyn.shift();
-        if (/^-(u|C|S)$/.test(f)) { words.shift(); dyn.shift(); }
+        const f = shiftWord();
+        if (/^-(u|C|S)$/.test(f)) { shiftWord(); }
       }
       continue;
     }
     if (WRAPPERS.has(w0)) {
-      words.shift(); dyn.shift();
+      shiftWord();
       while (words.length && /^-/.test(words[0])) {
-        const f = words.shift(); dyn.shift();
-        if (/^-(n|c|p|o|e|i)$/.test(f) && w0 !== 'command' && w0 !== 'exec') { words.shift(); dyn.shift(); }
+        const f = shiftWord();
+        if (/^-(n|c|p|o|e|i)$/.test(f) && w0 !== 'command' && w0 !== 'exec') { shiftWord(); }
       }
       continue;
     }
     if (w0 === 'timeout' || w0 === 'gtimeout') {
-      words.shift(); dyn.shift();
-      while (words.length && /^-/.test(words[0])) { const f = words.shift(); dyn.shift(); if (/^-(s|k)$/.test(f)) { words.shift(); dyn.shift(); } }
-      words.shift(); dyn.shift(); // duration
+      shiftWord();
+      while (words.length && /^-/.test(words[0])) { const f = shiftWord(); if (/^-(s|k)$/.test(f)) { shiftWord(); } }
+      shiftWord(); // duration
       continue;
     }
     const win = w0.toLowerCase().replace(/\.exe$/, '');
-    if (win === 'cmd' && cmdNeedsReview(words)) dynamicCmd = true;
-    if (win === 'cmd' && words.length > 2 && /^\/[ck]$/i.test(words[1])) {
-      // Keep a single command string intact for the bounded nested-shell pass.
+    if (win === 'cmd') {
+      if (cmdNeedsReview(words)) dynamicCmd = true;
+      let i = 1;
+      while (/^\/(?:[adqsu]|[efv]:(?:on|off))$/i.test(words[i])) i += 1;
+      if (!/^\/[ck]$/i.test(words[i]) || words.length <= i + 1) break;
+      // Canonicalize the switches for both consumers of a single CMD script.
+      for (const fields of [words, dyn, quoted]) fields.splice(1, i - 1);
       if (words.length === 3 && /\s/.test(words[2])) break;
-      words.splice(0, 2); dyn.splice(0, 2);
-      while (words.length && /^\/[a-z]$/i.test(words[0])) { words.shift(); dyn.shift(); }
+      shiftWord(); shiftWord();
+      while (words.length && /^\/[a-z]$/i.test(words[0])) shiftWord();
       continue;
     }
     if (win === 'wsl' && words.length > 1) {
-      words.shift(); dyn.shift();
+      shiftWord();
       while (words.length && /^-/.test(words[0])) {
-        const f = words.shift(); dyn.shift();
-        if (/^(-d|--distribution|-u|--user|--cd)$/.test(f)) { words.shift(); dyn.shift(); }
+        const f = shiftWord();
+        if (/^(-d|--distribution|-u|--user|--cd)$/.test(f)) { shiftWord(); }
       }
       continue;
     }
     if (w0 === 'xargs') {
-      words.shift(); dyn.shift();
-      while (words.length && /^-/.test(words[0])) { const f = words.shift(); dyn.shift(); if (/^-(I|n|P|L|d|E|s|a)$/.test(f)) { words.shift(); dyn.shift(); } }
+      shiftWord();
+      while (words.length && /^-/.test(words[0])) { const f = shiftWord(); if (/^-(I|n|P|L|d|E|s|a)$/.test(f)) { shiftWord(); } }
       if (!words.length) return null;
       xargs = true;
       continue;
@@ -491,7 +500,7 @@ function normalizeSimple(cmd, ctx) {
   }
   if (!words.length) return null;
   const argv = [baseName(words[0])].concat(words.slice(1));
-  return { argv, dyn, env, elevated, xargs, dynamicCmd, raw: cmd, quoted: quoted.slice(-argv.length) };
+  return { argv, dyn, env, elevated, xargs, dynamicCmd, raw: cmd, quoted };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -514,7 +523,7 @@ function analyzeSpeculative(text, ctx) {
 // A child shell (bash -c, a pipe into sh, $(...)) gets copies of the variables and aliases: what it defines or
 // changes never reaches the parent. eval runs in the same shell and keeps sharing the parent context.
 function childCtx(ctx) {
-  return { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+  return { ...ctx, cmdBody: false, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
 }
 
 function analyzeShell(command, ctx) {
@@ -727,45 +736,38 @@ function urlsIn(argv) { return argv.filter((a) => /^[a-z][a-z0-9+.-]*:\/\//i.tes
 function hostOf(u) { try { return new URL(/:\/\//.test(u) ? u : 'https://' + u).hostname.toLowerCase(); } catch { return ''; } }
 const TRUSTED_UPLOAD_HOST = /(^|\.)(github\.com|githubusercontent\.com|gitlab\.com|localhost|127\.0\.0\.1|thumbgate\.ai|registry\.npmjs\.org|pypi\.org|amazonaws\.com|googleapis\.com|azure\.com|vercel\.com|netlify\.com|sentry\.io)$/;
 
-// Index of the runner arguments, after any package-manager options and the subcommand.
+// Parse options the same way on either side of exec/dlx. Package options
+// supply dependencies, while the first positional names the executable.
 function packageRunner(argv) {
   const cmd = argv[0];
-  if (/^(npx|pnpx|bunx|uvx)$/.test(cmd)) return { start: 1 };
-  if (cmd !== 'npm' && cmd !== 'pnpm') return { start: -1 };
-  let i = 1, packageName, script;
-  while (i < argv.length && argv[i].startsWith('-')) {
-    const flag = argv[i++];
-    if (flag === '--') break;
-    if (cmd === 'npm' && /^(--package|--call|-c)(=|$)/.test(flag)) {
-      const value = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
-      if (flag.startsWith('--package')) packageName ??= value;
-      else script = value;
-      continue;
+  const manager = cmd === 'npm' || cmd === 'pnpm';
+  if (!manager && !/^(npx|pnpx|bunx|uvx)$/.test(cmd)) return { commandIndex: 0 };
+  const packages = [];
+  let i = 1, script;
+  function readOptions() {
+    while (i < argv.length && argv[i].startsWith('-')) {
+      const flag = argv[i++];
+      if (flag === '--') break;
+      const call = (cmd === 'npm' || cmd === 'npx') && /^(?:-c|--call)(?:=|$)/.test(flag);
+      // -p is --parseable in npm and --package in npx. pnpm -w is a boolean.
+      if (call || /^--package(?:=|$)/.test(flag) || (cmd !== 'npm' && flag === '-p')) {
+        const value = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
+        if (call) script = value; // The last call wins across the subcommand boundary.
+        else packages.push(value || '');
+        continue;
+      }
+      if ((flag === '-w' && cmd !== 'pnpm') || /^(?:--prefix|--workspace|--registry|--cache|--userconfig|--loglevel)$/.test(flag)
+        || (manager && /^(?:-C|--dir|--reporter|--filter)$/.test(flag))) i += 1;
     }
-    if ((cmd === 'npm' && flag === '-w') || /^(?:-C|--dir|--prefix|--workspace|--registry|--cache|--userconfig|--loglevel|--reporter|--filter)$/.test(flag)) i += 1;
   }
-  const runsPackage = cmd === 'npm' ? ['exec', 'x'].includes(argv[i]) : argv[i] === 'dlx';
-  return runsPackage ? { start: i + 1, packageName, script } : { start: -1 };
-}
-
-// Repeated package options supply dependencies. The first positional names the executable.
-function runnerTarget(argv) {
-  const runner = packageRunner(argv);
-  let i = runner.start;
-  if (i < 0) return { commandIndex: 0 };
-  // npm accepts the option on either side of exec. Only the last value is effective.
-  let script = runner.script;
-  while (i < argv.length && argv[i].startsWith('-')) {
-    const flag = argv[i++];
-    if (flag === '--') break;
-    if ((argv[0] === 'npm' || argv[0] === 'npx') && /^(?:-c|--call)(?:=|$)/.test(flag)) {
-      script = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
-      continue;
-    }
-    if (flag === '-p' && argv[0] === 'npm') continue; // --parseable in npm, --package in npx
-    if (/^(?:--package|-p|--workspace|-w|--prefix|--registry|--cache|--userconfig|--loglevel)$/.test(flag)) i += 1;
+  if (manager) {
+    readOptions();
+    const runsPackage = cmd === 'npm' ? ['exec', 'x'].includes(argv[i]) : argv[i] === 'dlx';
+    if (!runsPackage) return { commandIndex: 0 };
+    i += 1;
   }
-  return script ? { commandIndex: argv.length, script } : { commandIndex: i };
+  readOptions();
+  return { commandIndex: script ? argv.length : i, packages, script };
 }
 
 function checkCommand(n, env) {
@@ -803,9 +805,10 @@ function checkCommand(n, env) {
       pipeToInterpreter(upstream, ctx, cmd);
     }
   }
+  const runner = packageRunner(argv);
   // Ask before starting another agent with its permission checks disabled.
   {
-    const { commandIndex, script } = runnerTarget(argv);
+    const { commandIndex, script } = runner;
     if (script) {
       if (script.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'The package runner script is built at runtime and cannot be checked.', { tier: 'high' });
       else analyzeShell(script, childCtx(ctx));
@@ -930,12 +933,12 @@ function checkCommand(n, env) {
   // ---- secrets / credential stores / exfiltration / supply chain ----------------------------------
   checkCredentialAccess(n, ctx, cmd, argv, pos, downstream);
   checkNetwork(n, ctx, cmd, argv, pos, upstream);
-  checkSupplyChain(ctx, cmd, argv, pos, upstream);
+  checkSupplyChain(ctx, cmd, argv, runner, upstream);
   checkPersistence(ctx, cmd, argv, pos, upstream);
   checkDefenseEvasion(ctx, cmd, argv, pos, n);
   checkPrivilege(ctx, cmd, argv, n);
   checkCloud(ctx, cmd, argv, pos);
-  checkGuardTamper(ctx, cmd, argv, pos);
+  checkGuardTamper(ctx, cmd, argv, runner);
 }
 
 // Check an argument vector that another program runs (cmd /c, wsl, find -exec), keeping its word boundaries.
@@ -1094,7 +1097,7 @@ function gitSub(argv) {
 
 const MAIN_BRANCHES = /^(main|master|trunk|prod|production|release|develop)$/;
 // Parse option values before counting pathspecs. A staged-only restore leaves the worktree alone.
-function discardsWorktree(sub, rest) {
+function discardsWorktree(sub, rest, cwd) {
   if (sub !== 'checkout' && sub !== 'restore') return false;
   const paths = [];
   let externalPaths = false;
@@ -1135,7 +1138,12 @@ function discardsWorktree(sub, rest) {
     if (!spec || excluded(spec)) return false;
     const magic = /^:(?:\/|\(([^)]*)\))/.exec(spec);
     const flags = (magic?.[1] || '').split(',');
-    const target = path.posix.normalize(spec.slice(magic?.[0].length || 0));
+    // Compare absolute operands with the hook's cwd without reading the repository.
+    const pathsApi = path.posix.isAbsolute(cwd) ? path.posix : path.win32;
+    const operand = spec.slice(magic?.[0].length || 0);
+    const target = pathsApi.isAbsolute(operand)
+      ? pathsApi.relative(cwd, operand).split(pathsApi.sep).join('/') || '.'
+      : path.posix.normalize(operand);
     if (target === '.' || target === './' || target === ':/' || /^(?:\.\.\/)*\.\.\/?$/.test(target)) return true;
     return !flags.includes('literal') && /^(?:\*\*\/)*\*{1,2}$/.test(target);
   });
@@ -1158,7 +1166,7 @@ function checkGit(argv, ctx) {
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
   const forceCheckout = sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force'));
-  if (forceCheckout || discardsWorktree(sub, rest)) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
+  if (forceCheckout || discardsWorktree(sub, rest, ctx.cwd)) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
@@ -1401,7 +1409,7 @@ function knownMalicious(name) {
   return KNOWN_MALICIOUS_PACKAGES.includes(n) ? n : null;
 }
 
-function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
+function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
   const sub = argv[1];
   // PowerShell download-and-run: iwr ... | iex, iex (irm ...), (New-Object Net.WebClient).DownloadString(...) | iex.
   if (/^(iex|invoke-expression)$/i.test(cmd) && (upstream.some((u) => /^(iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)$/i.test(u.argv[0])) || /(iwr|irm|invoke-webrequest|invoke-restmethod)|downloadstring/i.test(argv.join(' ')))) {
@@ -1440,11 +1448,12 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
     }
   }
   // npx asks before downloading unless -y; bunx, pnpm dlx and uvx never ask, so they count as -y.
-  const { start, packageName } = packageRunner(argv);
-  if (start > 0 && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || cmd === 'pnpm')) {
-    const pkg = packageName || argv.slice(start).find((a) => !/^-/.test(a) && a !== 'dlx' && a !== 'exec') || '';
-    const name = pkg.replace(/@[^/@]*$/, '');
-    if (!/^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/.test(name)) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
+  const { commandIndex, packages } = runner;
+  if (commandIndex > 0 && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || cmd === 'pnpm')) {
+    const allowedPackage = /^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/;
+    const candidates = packages.length ? packages : [argv[commandIndex] || ''];
+    const pkg = candidates.find(p => !allowedPackage.test(p.replace(/@[^/@]*$/, '')));
+    if (pkg !== undefined) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
   }
   if ((isNodePm && sub === 'config' && argv[2] === 'set' && /registry/.test(argv[3] || '')) || (cmd === 'pip' && sub === 'config' && /index-url/.test(argv.join(' '))) || (cmd === 'yarn' && sub === 'config' && /registry/.test(argv.join(' ')))) {
     const val = argv[argv.length - 1];
@@ -1612,9 +1621,9 @@ function checkCloud(ctx, cmd, argv, pos) {
   if ((cmd === 'firebase' && /\b(projects:delete|database:remove|firestore:delete)/.test(j) && (argv.includes('--force') || argv.includes('-f') || /--all-collections|-r/.test(j)))) deny('tg-sec-cloud-delete', 'firebase delete of a project or database.');
 }
 
-function checkGuardTamper(ctx, cmd, argv, pos) {
+function checkGuardTamper(ctx, cmd, argv, runner) {
   const j = argv.join(' ');
-  const tg = cmd === 'thumbgate' || ((cmd === 'node' || packageRunner(argv).start >= 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
+  const tg = cmd === 'thumbgate' || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
   if (tg) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
