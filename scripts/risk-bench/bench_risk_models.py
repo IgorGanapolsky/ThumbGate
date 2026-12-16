@@ -184,13 +184,17 @@ def main():
                         t0 = time.time(); full.fit(mat(tr, pca_full), y[tr])
                         p_raw = full.predict_proba(mat(te, pca_full))[:, 1]
                         timing.setdefault(key, []).append(time.time() - t0)
+                    except Exception as err:
+                        print("skip", key, split, fi, err, file=sys.stderr); continue
+                    raw = evaluate(p_raw, yte)
+                    try:
                         # calibrated variants: fit part only, calibrator on held-out cal part
                         model = make_model(mname, fi)
                         model.fit(mat(fit, pca), y[fit])
                         p_cal = model.predict_proba(mat(cal, pca))[:, 1]; p_te = model.predict_proba(mat(te, pca))[:, 1]
                     except Exception as err:
-                        print("skip", key, split, fi, err, file=sys.stderr); continue
-                    raw = evaluate(p_raw, yte)
+                        # keep the raw result so every model is scored on the same folds
+                        add(key + ":raw", split, raw); print("calibration fit failed", key, split, fi, err, file=sys.stderr); continue
                     if len(set(y[cal].tolist())) < 2:
                         # single-class calibration slice: calibrated variants are undefined here
                         add(key + ":raw", split, raw); print("calibration slice single-class", key, split, fi, file=sys.stderr)

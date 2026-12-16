@@ -235,10 +235,10 @@ function main(argv) {
     return 2;
   }
 
-  const collected = resample(rows, { skipGuard: true }, resamples);
+  const collected = resample(rows, { ...ENTITLEMENT, skipGuard: true }, resamples);
   const iid = summarize(collected.iid);
   const novel = summarize(collected.novel);
-  const inSample = riskScorer.trainRiskModel(rows, { skipHoldout: true }).metrics.trainingAccuracy;
+  const inSample = riskScorer.trainRiskModel(rows, { ...ENTITLEMENT, skipHoldout: true }).metrics.trainingAccuracy;
   const perFold = foldReports(rows, resamples);
   const splits = {};
   for (const [name, reports] of Object.entries(perFold)) {
@@ -288,9 +288,9 @@ function main(argv) {
     // Answers a specific question that came up during design: boosting picked the same feature
     // six times out of eight, so does bounding that help? Measured, not assumed.
     process.stdout.write('Feature-diversity cap comparison (paired over identical splits)\n');
-    const baseline = resample(rows, {}, resamples).iid.map((report) => report.lift);
+    const baseline = resample(rows, { ...ENTITLEMENT }, resamples).iid.map((report) => report.lift);
     for (const cap of [1, 2, 3]) {
-      const capped = resample(rows, { maxPerFeature: cap }, resamples).iid.map((report) => report.lift);
+      const capped = resample(rows, { ...ENTITLEMENT, maxPerFeature: cap }, resamples).iid.map((report) => report.lift);
       const { t, meanDifference } = pairedT(capped, baseline);
       const verdict = Math.abs(t) > 2.2 ? 'SIGNIFICANT at p<0.05' : 'not significant';
       process.stdout.write(`  cap=${cap}: mean lift difference ${meanDifference >= 0 ? '+' : ''}${meanDifference.toFixed(4)}`
