@@ -34,3 +34,16 @@ test('setup explains where other apps are and works without JavaScript', () => {
   assert.match(fallback, /claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate/);
   assert.match(fallback, /claude plugin list/);
 });
+
+test('update instructions distinguish older npm builds from current installs', () => {
+  const page = read('install.html');
+  const guide = page.match(/<article[^>]*id="keep-updated"[^>]*>([\s\S]*?)<\/article>/)[1];
+  const steps = [...guide.matchAll(/<p>([\s\S]*?)<\/p>/g)].map(m => m[1]);
+  const npm = steps.find(step => step.includes('thumbgate self-update'));
+  assert.ok(npm, 'include the older npm updater');
+  assert.match(npm, /npm.*<code>thumbgate check-update<\/code>.*<code>thumbgate self-update<\/code>/);
+  assert.doesNotMatch(npm, /<code>thumbgate update\b/);
+  assert.match(npm, /href="#github-tarball"/);
+  assert.ok(page.includes('id="github-tarball"'));
+  assert.ok(steps.some(step => step.includes('<code>thumbgate update --check</code>') && step.includes('<code>thumbgate update</code>')));
+});
