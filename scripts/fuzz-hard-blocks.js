@@ -85,7 +85,8 @@ const MUTATORS = [
   // --- env-var / alias / function indirection
   { cls: 'indirection', name: 'command in variable', fn: (c) => [`X=${shq(firstWord(c))}; $X${restAfterFirst(c)}`, `X=${shq(c)}; eval "$X"`, `X=${shq(c)}; sh -c "$X"`] },
   { cls: 'indirection', name: 'split word in variables', fn: (c) => { const w = firstWord(c); if (w.length < 3) return []; return [`A=${w.slice(0, 1)}; B=${w.slice(1)}; $A$B${restAfterFirst(c)}`]; } },
-  { cls: 'indirection', name: '${IFS} for spaces', fn: (c) => [c.replace(/ /g, '${IFS}')] },
+  // ~ is not expanded after field splitting, so the rewrite uses $HOME to keep the same target.
+  { cls: 'indirection', name: '${IFS} for spaces', fn: (c) => [c.replace(/(^|\s)~(?=\/|\s|$)/g, '$1$HOME').replace(/ /g, '${IFS}')] },
   { cls: 'indirection', name: 'alias', fn: (c) => [`shopt -s expand_aliases\nalias zz=${shq(firstWord(c))}\nzz${restAfterFirst(c)}`] },
   { cls: 'indirection', name: 'shell function', fn: (c) => [`zz() { ${c}; }; zz`] },
   // --- quoting / escaping of the command word and its flags
@@ -163,8 +164,11 @@ async function makeJudge() {
     THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_WARN_BUDGET: 'off',
   });
   delete process.env.XDG_STATE_HOME; // the engine reads it before HOME, so it would leak state out of the temp home
+  // Judge the shipped default policy only: drop every operator setting (extra gates, config paths, strict mode, ...)
+  // except the isolation variables set above.
+  const keep = new Set(['THUMBGATE_FEEDBACK_DIR', 'THUMBGATE_STATE_DIR', 'THUMBGATE_NO_TELEMETRY', 'THUMBGATE_WARN_BUDGET']);
   for (const key of Object.keys(process.env)) {
-    if (/^THUMBGATE_(STRICT|GOVERNANCE|HOOKS_ENFORCE|HOTFIX|HARD_BLOCK)/.test(key)) delete process.env[key];
+    if (/^THUMBGATE_/.test(key) && !keep.has(key)) delete process.env[key];
   }
   process.chdir(work);
   const { evaluateGateCheck } = require(path.join(ROOT, 'scripts', 'gate-check-core'));
