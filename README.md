@@ -115,7 +115,7 @@ Full table: [thumbgate.ai/pricing](https://thumbgate.ai/pricing?utm_source=githu
 
 ## Building a chatbot or personal assistant
 
-The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) gates your bot's tools: blocked calls never run, the model is told why, and `guard.feedback('down', {...})` turns thumbs-down into a rule. TypeScript-typed Node library; rules stay local.
+The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check in front of your bot's tools: a blocked call never runs and the model is told why, and `guard.feedback('down', {...})` turns your user's thumbs-down into a rule. Node library with TypeScript types; rules stay on the machine that runs it.
 
 ## More
 
@@ -123,7 +123,7 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) gates your bot's too
 - Risk score: advisory, never blocks, asks when unsure, no unseen-action lift: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
-- MCP clients (Glama and others) start the stdio server with `npx -y thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
+- MCP clients (Glama and others) run `npx -y thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License
