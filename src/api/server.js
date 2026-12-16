@@ -3456,7 +3456,7 @@ function renderProCycleSwitch(planView, parsed, includeAttribution) {
   const toAnnual = planView.directAction !== '/go/pro-annual';
   const params = new URLSearchParams({ billing_cycle: toAnnual ? 'annual' : 'monthly' });
   if (includeAttribution && parsed?.searchParams) {
-    for (const key of ['install_id', 'trace_id', 'acquisition_id', 'visitor_id', 'visitor_session_id', ...LANDING_UTM_KEYS]) {
+    for (const key of ['install_id', 'trace_id', 'acquisition_id', 'visitor_id', 'session_id', 'visitor_session_id', ...LANDING_UTM_KEYS]) {
       const value = normalizeHiddenAttributionValue(parsed.searchParams.get(key));
       if (value) params.set(key, value);
     }
