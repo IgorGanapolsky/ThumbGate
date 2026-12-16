@@ -10,9 +10,9 @@ test('no selected tests means evidence depth none', () => {
 });
 
 test('unit tests only, on a contract surface, tell the reviewer it is unverified against consumers', () => {
-  const out = buildReceipt({ changed: ['openapi/openapi.yaml'], tests: ['tests/openapi.test.js'] });
+  const out = buildReceipt({ changed: ['config/openapi/openapi.yaml'], tests: ['tests/openapi.test.js'] });
   assert.match(out, /Evidence depth: unit/);
-  assert.match(out, /Contract surface touched:\*\* `openapi\/openapi.yaml`/);
+  assert.match(out, /Contract surface touched:\*\* `config\/openapi\/openapi.yaml`/);
   assert.match(out, /treat this as unverified/);
 });
 
