@@ -35,6 +35,7 @@ function world(list = [RULE], record = false) {
       ${checks}
     }`, env);
   w.ledger = rules.ledgerPath(w.env());
+  w.snapshot = () => [w.ledger, rules.auditPath(w.env())].map(file => fs.readFileSync(file));
   w.write(list);
   if (record) denied(w, 'make deploy-prod');
   return w;
@@ -120,7 +121,8 @@ test('a symlinked rules file cannot swap in a weaker rule, and the hook refuses 
   denied(w, "echo '{\"version\":1,\"rules\":[]}' > .thumbgate/rules.json");
 }));
 test('the agent cannot step outside the project rules by changing cwd or adding a nested .git', recorded((w) => {
-  const roots = require('../scripts/cursor-shell-gate').cursorPayloadToPreToolUse({ workspace_roots: [w.OUT, w.PROJ] }).workspace_roots;
+  const cursor = require('../scripts/cursor-shell-gate'), roots = [w.OUT, w.PROJ];
+  for (const adapt of [cursor.cursorPayloadToPreToolUse, cursor.cursorMcpPayloadToPreToolUse]) assert.deepEqual(adapt({ workspace_roots: roots }).workspace_roots, roots);
   denied(w, 'make deploy-prod', { cwd: w.OUT, proc: w.OUT, roots });
   denied(w, 'make deploy-prod', { cwd: w.OUT, proc: w.OUT, env: { CLAUDE_PROJECT_DIR: w.PROJ } });
   const sub = fs.mkdirSync(path.join(w.PROJ, 'sub', '.git'), { recursive: true });
@@ -132,10 +134,10 @@ test('a ledger writer permits unchanged reads and prevents conflicting updates',
     assert.notEqual(w.hook('ls -la').decision, 'deny');
     denied(w, 'make deploy-prod');
     w.write([RULE, { ...RULE, id: 'no-drop', pattern: 'dropdb' }]);
-    const snapshot = fs.readFileSync(w.ledger);
+    const snapshot = w.snapshot();
     assert.match(denied(w, 'ls -la').text, /THUMBGATE_LEDGER_BUSY/);
     assert.notEqual(w.hook('', { tool: 'Read', input: { file_path: w.FILE } }).decision, 'deny');
-    assert.deepEqual(fs.readFileSync(w.ledger), snapshot);
+    assert.deepEqual(w.snapshot(), snapshot);
   });
   denied(w, 'dropdb prod');
 }));
@@ -192,10 +194,12 @@ scenario('995 slow rules share a deadline and overflow in a different project pr
   const extra = i => ({ ...RULE, id: 'extra' + i });
   w.write([0, 1, 2, 3, 4].map(extra));
   denied(w, 'make deploy-prod');
-  const before = fs.readFileSync(w.ledger);
+  const before = w.snapshot();
+  w.write([{ ...extra(0), action: 'warn' }]);
+  assert.match(denied(w, 'make deploy-prod').text, /GATE:extra0/);
   w.write([extra(5)], w.OUT);
   assert.match(denied(w, 'make test', { cwd: w.OUT, proc: w.OUT }).text, /1000/);
-  assert.deepEqual(fs.readFileSync(w.ledger), before);
+  assert.deepEqual(w.snapshot(), before);
 });
 test('scope lookup covers both sides of a linked project subdirectory, including recorded rules', fresh((w, t, env) => {
   const sub = fs.mkdtempSync(path.join(w.PROJ, 'sub')), alias = path.join(w.OUT, 'alias');
@@ -223,7 +227,7 @@ test('scope lookup distinguishes a missing file from an inspection error, withou
 }));
 scenario('a new rule blocks on the next call, an ask rule asks, and other commands pass', [RULE, { id: 'ask-migrate', pattern: String.raw`db\s+migrate`, action: 'ask', reason: 'Migrations need a person.' }], w => {
   denied(w, 'make deploy-prod');
-  denied(w, 'make deploy-prod', { env: { THUMBGATE_HOTFIX_BYPASS: '1' } });
+  for (const cmd of ['make deploy-prod', 'db migrate']) denied(w, cmd, { env: { THUMBGATE_HOTFIX_BYPASS: '1' } });
   assert.match(denied(w, 'db migrate').text, /APPROVAL REQUIRED/);
   assert.equal(w.hook('make test').decision, 'allow');
 });

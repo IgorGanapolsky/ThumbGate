@@ -101,7 +101,6 @@ function readScopeFile(file) {
     return { exists: true, rules: [], ...validateFile(JSON.parse(fs.readFileSync(file, 'utf8'))) };
   } catch (err) { return { exists: true, ok: false, rules: [], error: 'cannot be read (' + err.message + ')' }; }
 }
-const versionKey = (r) => JSON.stringify([r.pattern, r.action, r.reason]);
 const dominates = (r, v) => r.pattern === v.pattern && r.reason === v.reason && RANK[r.action] >= RANK[v.action];
 function checkSize(files) {
   if (Object.values(files).flatMap(Object.values).flat().length > MAX_VERSIONS) throw new Error('the rules ledger holds more than ' + MAX_VERSIONS + ' rule versions');
@@ -115,32 +114,33 @@ function readLedger(env = process.env) {
   const ok = d && d.version === LEDGER_VERSION && d.files && typeof d.files === 'object'
     && Object.values(d.files).every((e) => e && typeof e === 'object' && Object.values(e).every((list) => Array.isArray(list) && list.every((r) => !validateRule(r).length)));
   if (!ok) throw new Error('the rules ledger ' + ledgerPath(env) + ' is not valid');
-  const files = Object.create(null);
   checkSize(d.files);
-  for (const [key, entry] of Object.entries(d.files)) files[key] = Object.assign(Object.create(null), entry);
-  return { files };
+  for (const entry of Object.values(d.files)) Object.setPrototypeOf(entry, null);
+  return { files: Object.setPrototypeOf(d.files, null) };
 }
 function withVersion(list, r) {
-  if (list.some((v) => versionKey(v) === versionKey(r))) return list;
-  const at = list.findIndex(v => dominates(r, v));
-  if (at < 0) return list.concat(r);
-  return list.filter((v, i) => i === at || !dominates(r, v)).map((v, i) => i === at ? r : v);
+  if (list.some(v => dominates(v, r))) return list;
+  const replaced = list.find(v => dominates(r, v));
+  return replaced ? list.map(v => v === replaced ? r : v) : list.concat(r);
+}
+function mergeHistory(into, entry = {}) {
+  for (const [id, list] of Object.entries(entry)) into[id] = list.reduce(withVersion, into[id] || []);
 }
 /** Serialize only changes. Re-read under the lock so another hook's commit cannot be overwritten. */
-function persistLedger(env, files) {
+function persistLedger(env, files, events) {
   const file = ledgerPath(env);
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const save = () => {
     const now = readLedger(env).files;
-    for (const [key, entry] of Object.entries(files)) {
-      const into = now[key] || (now[key] = Object.create(null));
-      for (const [id, list] of Object.entries(entry)) into[id] = list.reduce(withVersion, into[id] || []);
-    }
+    const fresh = events.filter(({ key, rule }) => !now[key]?.[rule.id]?.some(v => dominates(v, rule)));
+    if (!fresh.length) return;
+    for (const [key, entry] of Object.entries(files)) mergeHistory(now[key] ??= Object.create(null), entry);
     checkSize(now);
     const tmp = file + '.' + crypto.randomUUID() + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify({ version: LEDGER_VERSION, files: now }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     fs.renameSync(tmp, file);
     readLedger(env);
+    for (const { key, ...event } of fresh) audit(event, env);
   };
   for (let attempt = 0; ; attempt += 1) {
     try { return require('./file-ledger-lock').withFileLedgerLock(file + '.write.lock', save); } catch (err) {
@@ -177,7 +177,7 @@ const toGate = (rule, s, env, reason) => ({
 });
 /** Only hook calls record versions. Dashboard and receipt readers leave state unchanged. */
 function gatesForEngine({ roots = [], env = process.env, record = false } = {}) {
-  const invalid = [], updates = Object.create(null), versions = [], budget = {};
+  const invalid = [], events = [], updates = Object.create(null), versions = [], budget = {};
   let ledger = { files: Object.create(null) }, ledgerOk = true, anyFile = false;
   try { ledger = readLedger(env); } catch (err) { ledgerOk = false; invalid.push({ file: null, error: err.message + '. Fix or remove it in your own terminal; agents are refused' }); }
   const scopes = scopesFor({ roots, env }, ledger.files);
@@ -186,21 +186,18 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
     anyFile ||= state.exists;
     if (!state.ok) invalid.push({ file: s.file, error: state.error });
     const kept = Object.create(null);
-    for (const [id, list] of s.keys.flatMap(key => Object.entries(ledger.files[key] || {}))) {
-      const history = kept[id] ||= [];
-      for (const v of list) if (!history.some(x => versionKey(x) === versionKey(v))) history.push(v);
-    }
+    for (const key of s.keys) mergeHistory(kept, ledger.files[key]);
     for (const r of state.rules) {
       const list = kept[r.id] || [];
       kept[r.id] = withVersion(list, r);
       if (kept[r.id] === list) continue;
       (updates[s.keys[0]] ??= Object.create(null))[r.id] = kept[r.id];
-      if (record) audit({ change: kept[r.id].length > list.length ? 'rule-recorded' : 'rule-tightened', scope: s.scope, file: s.file, id: r.id, rule: r }, env);
+      if (record) events.push({ key: s.keys[0], change: kept[r.id].length > list.length ? 'rule-recorded' : 'rule-tightened', scope: s.scope, file: s.file, id: r.id, rule: r });
     }
     for (const list of Object.values(kept)) for (const v of list) versions.push(toGate(v, s, env, list[0].reason));
   }
   if (record && ledgerOk && Object.keys(updates).length) {
-    try { persistLedger(env, updates); } catch (err) { invalid.push({ file: null, error: 'cannot save the rules ledger (' + ((err && err.code) || (err && err.message) || 'error') + ')' }); }
+    try { persistLedger(env, updates, events); } catch (err) { invalid.push({ file: null, error: 'cannot save the rules ledger (' + ((err && err.code) || (err && err.message) || 'error') + ')' }); }
   }
   const hard = [...versions.filter((g) => g.action === 'block'), ...versions.filter((g) => g.action === 'approve')];
   for (const gate of versions) matchBudgets.set(gate, budget);
@@ -305,8 +302,7 @@ function shellTouchesState(gate, command, toolCwd) {
   const locs = (gate.locations || []).flatMap(ancestors);
   const protectedPath = (p, mover) => {
     if (/[*?[]/.test(p)) {
-      const prefix = dir => p.split('/').slice(0, dir.split('/').length).join('/');
-      if ((gate.locations || []).some(dir => globPathRe(prefix(dir)).test(dir))) return true;
+      if (gate.locations?.some(dir => globPathRe(p.split('/').slice(0, dir.split('/').length).join('/')).test(dir))) return true;
       const re = globPathRe(p);
       return mover && locs.some(dir => re.test(dir));
     }

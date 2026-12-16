@@ -2,9 +2,9 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-16-authored-rules-core.md
-doc_sha256: 90e03b29294e9885abea2a78388dc226b4277de12d364e6836ded05422f44f4c
-reviewer_run: /root/egm_design_6466_90e0
+doc_sha256: 64ca7715fe888aa1f0dd667dc34bab1060a6ee3e34c2279d1f862224c56b34b2
+reviewer_run: /root/egm_design_6466_64ca
 verdict: GO
 blockers: 0
 ---
-The design reviewer reported no blockers. Two majors identified a ledger overflow check after replacement and a timing fixture whose extra parent rule and broad denial assertion could conceal an unrelated failure. The revised design checks the limit inside the lock before publication, preserves the prior snapshot and calls for a second project at the boundary. The timing test starts empty, verifies the saved count and identifies the matching slow rule on both calls. A nit about lock naming prompted use of the actual writer lock.
+No blockers. Two major findings concerned a weaker duplicate consuming the last ledger slot and an audit entry claiming success before the write. The revised plan skips weaker duplicates, emits events only after the save and compares both files after lock contention and overflow. The reviewer also requested reproducible workload and Cursor checks. The existing 995-rule fixture is now identified by its exact test filter. Both Cursor conversions have an explicit two-root check.
