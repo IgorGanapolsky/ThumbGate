@@ -12,6 +12,7 @@ const PRO_WORKFLOW_PATH = path.join(PKG_ROOT, '.github', 'workflows', 'publish-n
 const EMBEDDED_PRO_DIR = path.join(PKG_ROOT, 'pro');
 const SONAR_PROJECT_PATH = path.join(PKG_ROOT, 'sonar-project.properties');
 
+// Docs cleanup 2/3 (#6475) dropped the private repo's URL: public readers get a 404 there. The docs still name it.
 test('public docs explain the private staging repo without sending readers to a private URL', () => {
   const readme = fs.readFileSync(README_PATH, 'utf8') + '\n' + fs.readFileSync(path.join(PKG_ROOT, 'docs', 'README-DETAILS.md'), 'utf8');
   const distributionDoc = fs.readFileSync(DISTRIBUTION_DOC_PATH, 'utf8');
