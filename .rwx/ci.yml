@@ -1,0 +1,51 @@
+# RWX trial: runs ThumbGate's `npm test` alongside GitHub Actions (which stays
+# the required CI). Used only to compare wall-clock time. Not a required check.
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+  github:
+    pull_request:
+      init:
+        commit-sha: ${{ event.git.sha }}
+
+base:
+  image: ubuntu:26.04
+  config: rwx/base 1.2.3
+
+tasks:
+  - key: system-packages
+    run: |
+      sudo apt-get update
+      sudo apt-get install -y --no-install-recommends build-essential python3 python3-pip python3-venv git jq ca-certificates
+      sudo rm -rf /var/lib/apt/lists/*
+
+  - key: code
+    call: git/clone 2.4.1
+    with:
+      repository: https://github.com/IgorGanapolsky/ThumbGate.git
+      ref: ${{ init.commit-sha }}
+      github-token: ${{ github.token }}
+
+  - key: node
+    call: nodejs/install 1.2.1
+    with:
+      node-version: 20.20.0
+
+  - key: python-deps
+    use: system-packages
+    run: pip install --break-system-packages pytest scikit-learn joblib
+
+  - key: npm-install
+    use: [node, code]
+    run: npm ci --onnxruntime-node-install-cuda=skip
+    filter:
+      - package.json
+      - package-lock.json
+
+  - key: test
+    use: [npm-install, python-deps]
+    run: npm test
+    env:
+      THUMBGATE_PUBLISH_STATE: unpublished
+      THUMBGATE_PUBLISHED_CLI_STATE: unavailable
