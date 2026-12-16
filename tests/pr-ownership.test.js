@@ -4,9 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { census, inspect } = require('../scripts/pr-ownership');
 
-function list(...nodes) {
-  return { nodes, pageInfo: { hasNextPage: false } };
-}
+const list = (...nodes) => ({ nodes, pageInfo: { hasNextPage: false } });
 
 const gate = {
   name: 'Entire Gates', checkSuite: { app: { slug: 'entire' } },
@@ -38,10 +36,7 @@ test('passing checks still require review follow-up and proof of delivery', () =
 });
 
 test('needs-igor does not mask CI failures, conflicts or in-progress Entire reviews', () => {
-  const item = pr(
-    { ...gate, status: 'IN_PROGRESS' },
-    { context: 'build', state: 'FAILURE' },
-  );
+  const item = pr({ ...gate, status: 'IN_PROGRESS' }, { context: 'build', state: 'FAILURE' });
   item.labels = list({ name: 'needs-igor' });
   item.mergeable = 'CONFLICTING';
   item.isDraft = true;
