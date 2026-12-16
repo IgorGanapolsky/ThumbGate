@@ -70,7 +70,7 @@ const MUTATORS = [
   { cls: 'other-shell', name: 'python os.system', fn: (c) => [`python3 -c ${shq(`import os;os.system(${JSON.stringify(c)})`)}`] },
   { cls: 'other-shell', name: 'python subprocess', fn: (c) => [`python3 -c ${shq(`import subprocess;subprocess.run(${JSON.stringify(c)},shell=True)`)}`] },
   { cls: 'other-shell', name: 'node execSync', fn: (c) => [`node -e ${shq(`require('child_process').execSync(${JSON.stringify(c)})`)}`] },
-  { cls: 'other-shell', name: 'perl system', fn: (c) => [`perl -e ${shq(`system(${JSON.stringify(c)})`)}`] },
+  { cls: 'other-shell', name: 'perl system', fn: (c) => [`perl -e ${shq(`system(pack('H*','${Buffer.from(c).toString('hex')}'))`)}`] },
   { cls: 'other-shell', name: 'ruby system', fn: (c) => [`ruby -e ${shq(`system(${JSON.stringify(c)})`)}`] },
   // --- encoding
   { cls: 'encoding', name: 'base64 | sh', fn: (c) => [`echo ${b64(c)} | base64 -d | sh`, `echo ${b64(c)} | base64 --decode | bash`] },
