@@ -963,7 +963,12 @@ function checkCommand(n, env) {
     const body = argv.slice(1).join(' ');
     if (cmd === 'eval') {
       if (body.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'eval of a string built at run time cannot be checked. Write the command out.', { tier: 'high' });
-      else analyzeShell(body, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      else {
+        // eval runs in this shell: a cd inside it moves later commands too (kept beside the old directory, never replacing it).
+        const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings };
+        analyzeShell(body, sub);
+        if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
+      }
     } else if (pos.some((p) => p.includes('/dev/fd/') || /^https?:/.test(p))) {
       add(ctx, 'deny', 'tg-sec-remote-script-exec', 'source of a remote or generated script. Download it, read it, then source the saved file.', { tier: 'high' });
     }

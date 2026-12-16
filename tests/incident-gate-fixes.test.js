@@ -65,9 +65,7 @@ for (const command of MUST_ALLOW) {
 }
 
 test('PowerShell option values are not extra delete targets', () => {
-  assert.strictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter "*.tmp"'), 'allow');
-  assert.strictEqual(decide('Remove-Item -Recurse -Force "D:\\work\\build" -Include *.log -ErrorAction Stop'), 'allow');
-  assert.strictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter:*.tmp'), 'allow');
+  for (const opts of ['-Filter "*.tmp"', '-Include *.log -ErrorAction Stop', '-Filter:*.tmp']) assert.strictEqual(decide('Remove-Item -Recurse -Force "D:\\work\\build" ' + opts), 'allow');
   assert.strictEqual(decide('Remove-Item -Recurse -Path D:\\My Projects\\cache'), 'deny');
   assert.strictEqual(decide('rmdir /s /q D:\\My Projects\\app\\cache'), 'deny');
 });
@@ -106,9 +104,7 @@ test('recursive PowerShell flags distinguish split paths from explicitly quoted 
 });
 
 test('quoted Windows targets and a command body retain separate quoting contexts', () => {
-  assert.strictEqual(decide('Remove-Item -Recurse -LiteralPath "D:/fixture/a", "D:/fixture/b"'), 'allow');
-  assert.strictEqual(decide('del /s /q "D:\\fixture\\logs\\*.tmp" "D:\\fixture\\cache\\*.tmp"'), 'allow');
-  assert.strictEqual(decide('del /s "D:/fixture/a/*.tmp" "D:/fixture/b/*.tmp"'), 'allow');
+  for (const c of ['Remove-Item -Recurse -LiteralPath "D:/fixture/a", "D:/fixture/b"', 'del /s /q "D:\\fixture\\logs\\*.tmp" "D:\\fixture\\cache\\*.tmp"', 'del /s "D:/fixture/a/*.tmp" "D:/fixture/b/*.tmp"']) assert.strictEqual(decide(c), 'allow', c);
   assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture folder/cache"'), 'deny');
   assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture/cache"'), 'allow');
 });
@@ -480,7 +476,7 @@ test('a cd that may fail keeps the original directory in view after it', () => {
 test('a cd to a directory not known here leaves the directory unknown', () => {
   assertAsk('cd "$DEST" && git restore -- /work/repo', 'git-discard-worktree', '/work');
   assertAsk('cd - && git restore -- /work/repo', 'git-discard-worktree', '/work');
-  for (const cd of ['builtin cd repo', 'cd -P -e repo', 'cd -P -- repo']) assertAsk(cd + ' && git restore -- /work/repo', 'git-discard-worktree', '/work');
+  for (const cd of ['builtin cd repo', 'cd -P -e repo', 'cd -P -- repo', "eval 'cd repo'"]) assertAsk(cd + ' && git restore -- /work/repo', 'git-discard-worktree', '/work');
   for (const opt of ['-C "$DEST"', '-C "/work/$DEST"', '--work-tree="$DEST"']) assertAsk('git ' + opt + ' restore -- /work/repo', 'git-discard-worktree', '/work');
 });
 
