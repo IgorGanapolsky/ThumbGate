@@ -4915,8 +4915,8 @@ function addedPreToolUseCommands(input) {
 // A lone uninstall of the real package, typed in one of a few exact forms, is the person's escape hatch. No env prefix, no
 // wrapper, no path, no scope, no URL or file version spec, no flags beyond a fixed list: the person approves what runs.
 const UNINSTALL_SHAPES = [
-  /^npx(?: -y| --yes)? thumbgate(?:@[\w.-]+)? uninstall$/,
-  /^bunx thumbgate(?:@[\w.-]+)? uninstall$/,
+  /^npx(?: -y| --yes)? thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/,
+  /^bunx thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/,
   /^thumbgate uninstall(?: --dry-run| --yes)?$/,
   /^(?:npm|pnpm|yarn|bun) (?:uninstall|remove|rm|un)(?: -g| --global)? thumbgate$/,
   /^(?:npm|pnpm|yarn|bun) (?:uninstall|remove|rm|un) thumbgate(?: -g| --global)?$/,

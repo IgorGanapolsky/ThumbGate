@@ -25,6 +25,8 @@ const payload = (command, mode = 'default') => ({
 
 const LONE = [
   'npx thumbgate uninstall',
+  'npx thumbgate uninstall --yes',
+  'thumbgate uninstall --yes',
   'npx -y thumbgate@latest uninstall',
   'thumbgate uninstall --dry-run',
   'thumbgate uninstall',
