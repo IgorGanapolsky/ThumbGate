@@ -128,3 +128,16 @@ test('THUMBGATE_RULE_MUTATION=0 turns the refinement off', () => {
     assert.equal(decide({ command: `rm -fr ${TARGET}` }), 'not-learned-gate');
   });
 });
+
+test('#6342 remainder: a learned delete matches the same path through $PWD, ${PWD}, $(pwd) and $HOME', () => {
+  const rm = require('../scripts/rule-mutation');
+  const os = require('node:os');
+  for (const c of ['rm -rf $PWD/build', 'rm -rf "${PWD}/build"', 'rm -rf $(pwd)/build/']) {
+    assert.deepEqual(rm.deleteTargetsOf('Bash', { command: c }), ['build'], c);
+  }
+  assert.deepEqual(rm.deleteTargetsOf('Bash', { command: 'rm -rf $HOME/x' }), rm.deleteTargetsOf('Bash', { command: 'rm -rf ~/x' }));
+  assert.deepEqual(rm.deleteTargetsOf('Bash', { command: 'rm -rf $HOME/x' }), [os.homedir() + '/x']);
+  const gate = { intent: rm.intentFor('rm -rf ./build') };
+  assert.equal(rm.intentMatches(gate, 'Bash', { command: 'rm -rf $PWD/build' }), true);
+  assert.equal(rm.intentMatches(gate, 'Bash', { command: 'rm -rf $PWD/dist' }), false);
+});

@@ -135,7 +135,16 @@ function deleteTargetsOf(toolName, toolInput) {
   const targets = [];
   if (isShell) targets.push(...shellRmTargets(text), ...findTargets(text), ...rsyncDeleteTargets(text));
   targets.push(...deleteEquivalence.pythonDeleteTargets(text), ...nodeDeleteTargets(text));
-  return [...new Set(targets)];
+  return [...new Set(targets.map(aliasPath))];
+}
+
+// The same path through $PWD or $HOME (#6342): rm -rf $PWD/build is rm -rf build, rm -rf $HOME/x is rm -rf ~/x.
+function aliasPath(target) {
+  let t = String(target);
+  const stripped = t.replace(/^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)\/+/, '');
+  if (stripped !== t) return stripped.replace(/^\.\//, '').replace(/\/+$/, '') || '.';
+  t = t.replace(/^(?:\$HOME|\$\{HOME\})(?=\/|$)/, require('node:os').homedir());
+  return t;
 }
 
 // ---- force push --------------------------------------------------------------------------------------------
