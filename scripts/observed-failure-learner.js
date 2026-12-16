@@ -23,9 +23,9 @@
  *              re-promotes by itself; a person can set status back to "gate" in the file.
  *   expired    60 days with no failure or reminder remove it.
  *
- * WIRING: only noteForFailure() is called by a hook (bin/cli.js observe-tool-result). evaluate(), the
- * `# thumbgate:proceed` override and the opt-in deny are built and tested but NOT yet called from the
- * PreToolUse hook (scripts/hook-pre-tool-use.js is self-protected against agent edits).
+ * WIRING: noteForFailure() runs in bin/cli.js observe-tool-result (PostToolUse / PostToolUseFailure),
+ * and evaluate(), the `# thumbgate:proceed` override, and the opt-in deny run in
+ * scripts/hook-pre-tool-use.js (PreToolUse).
  *
  * Default is advice only, in line with the Dec 1 2026 cut (only catastrophic commands block).
  * THUMBGATE_OBSERVED_FAILURE_BLOCK=1 makes the same-session retry a deny. Generic signatures and
@@ -134,6 +134,8 @@ function sweep(store, now, cfg) {
 function retire(p, reason) {
   p.retired = (p.retired || 0) + 1;
   p.lastRetiredReason = reason;
+  if (reason === 'healed') p.healedCount = (p.healedCount || 0) + 1;
+  if (reason === 'taught') p.taughtCount = (p.taughtCount || 0) + 1;
   p.status = p.retired >= 3 ? 'terminal' : 'watching';
   p.failures = 0;
   p.sessions = [];
@@ -283,8 +285,14 @@ function noteForFailure(payload, options = {}) {
 function summarize(options = {}) {
   const store = readStore(storePath(options.env || process.env));
   const byStatus = {};
-  for (const p of Object.values(store.patterns)) byStatus[p.status] = (byStatus[p.status] || 0) + 1;
-  return { patterns: Object.keys(store.patterns).length, byStatus };
+  let healed = 0;
+  let taught = 0;
+  for (const p of Object.values(store.patterns)) {
+    byStatus[p.status] = (byStatus[p.status] || 0) + 1;
+    healed += typeof p.healedCount === 'number' ? p.healedCount : (p.lastRetiredReason === 'healed' ? 1 : 0);
+    taught += typeof p.taughtCount === 'number' ? p.taughtCount : (p.lastRetiredReason === 'taught' ? 1 : 0);
+  }
+  return { patterns: Object.keys(store.patterns).length, byStatus, healed, taught };
 }
 
 module.exports = { DEFAULTS, enabled, storePath, record, evaluate, noteForFailure, summarize, failed };

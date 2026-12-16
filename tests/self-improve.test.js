@@ -184,3 +184,23 @@ test('the dashboard page renders the panel from data.selfImprovement', () => {
   assert.match(html, /id="selfImprovePanel"/);
   assert.match(html, /renderSelfImprovement\(data\.selfImprovement, data\.effect\)/);
 });
+
+test('formatReport surfaces observed-failure gates and healed/taught counts when present', () => {
+  const text = formatReport({
+    mode: 'propose',
+    snapshot: {
+      mode: 'propose',
+      learnedGates: 1,
+      blockGates: 0,
+      warnGates: 1,
+      overrides: 0,
+      repeatMissesPer100: null,
+      observedFailures: { patterns: 3, byStatus: { gate: 1, watching: 2 }, healed: 2, taught: 1 },
+      changes: [],
+    },
+    verdicts: [],
+    applied: [],
+    trend: { change: null },
+  });
+  assert.match(text, /observed failures: 3 tracked \(1 active gate\(s\), 2 watching, 2 healed, 1 taught, 0 demoted\)/);
+});

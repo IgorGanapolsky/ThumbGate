@@ -127,3 +127,51 @@ test('a chain is counted as a whole, never as its last command', () => {
   assert.equal(learner.evaluate(pre('npm run build', 's9'), { env: e }).action, 'none', 'the build never ran, so it is not blamed');
   assert.equal(learner.evaluate(pre('node -e "process.exit(1)" && npm run build', 's9'), { env: e }).action, 'remind');
 });
+
+test('summarize tracks healed and taught retirement counts', () => {
+  const e = env();
+  promote(e);
+  for (let i = 0; i < 3; i += 1) learner.record(ok('npm run build', 'h1'), { env: e });
+  const afterHeal = learner.summarize({ env: e });
+  assert.equal(afterHeal.healed, 1);
+  assert.equal(afterHeal.taught, 0);
+
+  promote(e, ['npm run deploy:dry', 'npm run deploy:dry', 'npm run deploy:dry']);
+  for (let i = 0; i < 5; i += 1) learner.evaluate(pre('npm run deploy:dry', `t${i}`), { env: e });
+  const afterTaught = learner.summarize({ env: e });
+  assert.equal(afterTaught.healed, 1);
+  assert.equal(afterTaught.taught, 1);
+});
+
+test('hook-pre-tool-use wires observed-failure reminders, # thumbgate:proceed, and opt-in deny', () => {
+  const { execFileSync } = require('node:child_process');
+  const hookScript = path.join(__dirname, '..', 'scripts', 'hook-pre-tool-use.js');
+  const e = env();
+  promote(e);
+
+  const runHook = (command, sid, extraEnv = {}) => {
+    const out = execFileSync(process.execPath, [hookScript, '--with-gate-check'], {
+      input: JSON.stringify({ session_id: sid, tool_name: 'Bash', tool_input: { command }, cwd: e.HOME }),
+      env: { ...process.env, ...e, THUMBGATE_FEEDBACK_DIR: path.join(e.HOME, 'fb'), ...extraEnv },
+      encoding: 'utf8',
+    });
+    return JSON.parse(out);
+  };
+
+  const first = runHook('npm run build', 'hook-s1');
+  assert.equal(first.decision, undefined);
+  assert.match(first.hookSpecificOutput?.additionalContext || '', /REMINDER.*failed 3 times across 2 sessions/);
+
+  const retryWarn = runHook('npm run build', 'hook-s1');
+  assert.equal(retryWarn.decision, undefined, 'default remains advice-only');
+  assert.match(retryWarn.hookSpecificOutput?.additionalContext || '', /SAME FAILURE AGAIN/);
+
+  const retryDeny = runHook('npm run build', 'hook-s1', { THUMBGATE_OBSERVED_FAILURE_BLOCK: '1' });
+  assert.equal(retryDeny.decision, 'block');
+  assert.equal(retryDeny.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.match(retryDeny.reason || '', /SAME FAILURE AGAIN/);
+
+  const proceed = runHook('npm run build # thumbgate:proceed', 'hook-s2');
+  assert.equal(proceed.decision, undefined);
+  assert.equal(proceed.hookSpecificOutput, undefined);
+});

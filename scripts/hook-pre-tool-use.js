@@ -768,6 +768,25 @@ function main() {
   const blockReason = maybeBlockOnRisk(lessons);
   if (blockReason) return block(blockReason);
 
+  // Autonomous zero-thumb failure learner: remind on promoted repeated failures, opt-in deny on
+  // same-session retry (THUMBGATE_OBSERVED_FAILURE_BLOCK=1), self-heals on consecutive successes.
+  let observedFailureNote = '';
+  try {
+    const obs = require('./observed-failure-learner').evaluate({
+      tool_name: toolName,
+      tool_input: effectiveInput,
+      session_id: input.session_id || input.sessionId || '',
+    });
+    if (obs && obs.deny) {
+      return block(obs.message || '[GATE:observed-failure] Repeated failing command blocked.');
+    }
+    if (obs && obs.message) {
+      observedFailureNote = obs.message;
+    }
+  } catch (err) {
+    failOpen(err);
+  }
+
   // Consume the reservation once before prompting. Preserve the current page until navigation is allowed.
   let financialAuthorization;
   try {
@@ -788,18 +807,25 @@ function main() {
   financialCheckPending = false;
   const autogate = maybeRegisterPrCommitGate(toolName, effectiveInput);
 
+  const contextParts = [];
   if (lessons.length > 0) {
     // Shared with gate-check and the prompt hook: a lesson another hook already showed this session is not repeated.
     const { text } = require('./context-budget').budgetText(formatInjectableReminder(lessons), { sessionId: input.session_id || input.sessionId || '' });
-    if (text) return allowWithContext(text);
+    if (text) contextParts.push(text);
+  }
+  if (observedFailureNote) {
+    contextParts.push(observedFailureNote);
   }
   if (autogate) {
-    return allowWithContext([
+    contextParts.push([
       '<system-reminder>',
       `ThumbGate auto-registered claim gate "${autogate.gate}" on branch ${autogate.branch}.`,
       'You MUST satisfy this gate (show gh pr view output with 0 unresolved threads) before merging.',
       '</system-reminder>',
     ].join('\n'));
+  }
+  if (contextParts.length > 0) {
+    return allowWithContext(contextParts.join('\n\n'));
   }
 
   return allow();
