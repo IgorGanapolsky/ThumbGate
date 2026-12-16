@@ -373,6 +373,25 @@ test('agent permission checks distinguish runner flags from Gemini options', () 
   assert.strictEqual(decide('codex --sandbox=read-only'), 'allow');
 });
 
+test('unresolved permission settings require review while ordinary agent input does not', () => {
+  for (const setting of ['claude --permission-mode ', 'gemini --approval-mode=', 'codex --sandbox=', 'codex -s ', 'codex -s']) {
+    assertAsk(setting + '"$FIXTURE_MODE"', 'tg-sec-unguarded-agent');
+  }
+  assertAsk('claude --permission-mode "$(printf test; printf fixture)"', 'tg-sec-unguarded-agent');
+  assert.strictEqual(decide('claude --permission-mode default -p "$FIXTURE_TEXT"'), 'allow');
+  assert.strictEqual(decide('codex --sandbox "$(printf read-only)"'), 'allow');
+});
+
+test('AWS input documents are option values and leave the operation visible', () => {
+  for (const format of ['json', 'yaml']) {
+    const prefix = 'aws --cli-input-' + format + ' file://fixture.' + format + ' ec2 ';
+    const result = evaluate(prefix + 'terminate-instances');
+    assert.strictEqual(result.decision, 'deny');
+    assert.ok(result.findings.some(f => f.gate === 'tg-sec-cloud-delete'));
+    assert.strictEqual(decide(prefix + 'describe-instances'), 'allow');
+  }
+});
+
 test('unambiguous global AWS options preserve the service name', () => {
   assert.strictEqual(decide('aws --prof fixture ec2 terminate-instances'), 'deny');
   assert.strictEqual(decide('aws --prof fixture ec2 describe-instances'), 'allow');

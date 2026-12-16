@@ -839,7 +839,12 @@ function checkCommand(n, env) {
         || rest.some((a, i) => (a === '--permission-mode' && rest[i + 1] === 'bypassPermissions') || (a === '--approval-mode' && rest[i + 1] === 'yolo') || ((a === '-s' || a === '--sandbox') && rest[i + 1] === 'danger-full-access'))
         || rest.some((a) => /^(?:--sandbox=|-s=?)danger-full-access$/.test(a))
         || ((agentName === 'gemini' || agentName === 'gemini-cli') && rest.includes('-y'));
+      const unresolved = rest.some((arg, i) => {
+        if (/^(?:--permission-mode|--approval-mode|--sandbox|-s)$/.test(arg)) return rest[i + 1]?.includes(DYN);
+        return /^(?:--(?:permission-mode|approval-mode|sandbox)=|-s)/.test(arg) && arg.includes(DYN);
+      });
       if (bypass) add(ctx, 'ask', 'tg-sec-unguarded-agent', 'This starts another AI agent with its permission checks off, so none of its commands go through a gate. Human approval required.', { tier: 'high' });
+      else if (unresolved) add(ctx, 'ask', 'tg-sec-unguarded-agent', 'ThumbGate cannot determine the agent permission or sandbox setting before launch. Human approval required.', { tier: 'high' });
     }
   }
   if ((winCmd === 'iex' || winCmd === 'invoke-expression') && upstream.length) pipeToInterpreter(upstream, ctx, 'Invoke-Expression');
@@ -1607,7 +1612,7 @@ function checkCloud(ctx, cmd, argv, pos) {
   if (cmd === 'aws') {
     // aws --profile p --region r ec2 terminate-instances ...: global options can come before the service.
     const awsArgs = argv.slice(1);
-    const valued = ['profile', 'region', 'output', 'endpoint-url', 'query', 'color', 'ca-bundle', 'cli-read-timeout', 'cli-connect-timeout', 'cli-binary-format'];
+    const valued = ['profile', 'region', 'output', 'endpoint-url', 'query', 'color', 'ca-bundle', 'cli-read-timeout', 'cli-connect-timeout', 'cli-binary-format', 'cli-input-json', 'cli-input-yaml'];
     const switches = ['debug', 'no-verify-ssl', 'no-paginate', 'version', 'no-sign-request', 'no-cli-pager', 'cli-auto-prompt', 'no-cli-auto-prompt'];
     while (awsArgs.length && /^--/.test(awsArgs[0])) {
       const opt = awsArgs.shift();
