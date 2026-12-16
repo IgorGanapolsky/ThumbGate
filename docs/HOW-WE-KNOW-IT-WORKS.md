@@ -1,10 +1,10 @@
 # How we know ThumbGate works
 
-**Evaluation white paper, version 2.0** · Updated 2026-12-16
+**Evaluation white paper, version 2.1** · Updated 2026-12-16
 
-This is the review copy of [thumbgate.ai/whitepaper](https://thumbgate.ai/whitepaper). The interactive figures show [how a decision is made](https://thumbgate.ai/whitepaper#figure-1), [the red-team results](https://thumbgate.ai/whitepaper#figure-2) and [gate latency](https://thumbgate.ai/whitepaper#figure-3). Claims trace to `config/product-facts.json` or to the sources below.
+This is the review copy of [thumbgate.ai/whitepaper](https://thumbgate.ai/whitepaper). The interactive figures show [how a decision is made](https://thumbgate.ai/whitepaper#fig-decision), [the red-team results](https://thumbgate.ai/whitepaper#fig-audit) and [gate latency](https://thumbgate.ai/whitepaper#fig-latency). Claims trace to `config/product-facts.json` or to the sources below.
 
-ThumbGate is a local PreToolUse firewall for AI coding agents. A thumbs-down tied to a specific command can create a rule that warns before a repeat. A warning still lets the command run. Whether a match blocks depends on the rule and enforcement settings. The risk model cannot veto a command.
+ThumbGate is a local PreToolUse firewall for AI coding agents. A thumbs-down tied to a specific command can create a rule that warns before a repeat. A warning still lets the command run. A match can block when the rule and enforcement settings call for it. Risk is advisory by default.
 
 ## Measured results (main 1.101.3 unless noted)
 
@@ -46,7 +46,7 @@ cd ThumbGate
 git checkout --detach 0629886c516cd35ba8179c1aaa5ef2d44915b8d9
 npm ci
 npm run thumbgate:bench -- --json
-# The first replay exits 1 because one verdict differs from the seal.
+# On the recorded build the first replay exited 1 because one verdict differs from the seal.
 node scripts/eval-holdout.js --verify
 THUMBGATE_STRICT_ENFORCEMENT=1 node scripts/eval-holdout.js --verify
 node scripts/hook-latency-bench.js
