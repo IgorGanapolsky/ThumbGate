@@ -69,7 +69,8 @@ Put the MCP servers and tools your agents may call in `.thumbgate/mcp-policy.jso
 ## Strict mode
 
 `THUMBGATE_STRICT_ENFORCEMENT=1` (or `THUMBGATE_GOVERNANCE_MODE=live`) turns the asks that carry a stricter decision into
-denies. Today that covers cluster changes (#6352) and unlisted MCP servers and tools (#6353). Production is detected from the context, cluster, namespace,
+denies. Today that covers cluster changes (#6352), unlisted MCP servers and tools (#6353), printing the GitHub token
+(`gh auth token`, #6345) and enabling a systemd unit (#6348). Production is detected from the context, cluster, namespace,
 kubeconfig or manifest path: anything matching `prod`, `production`, `prd` or `live` as a word, or your own regex in
 `THUMBGATE_PROD_PATTERN`. A production target raises a cluster change one level (allow to ask, ask to deny).
 Read-only calls (`get`, `describe`, `logs`, `diff`, `--dry-run`) always pass.

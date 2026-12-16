@@ -467,3 +467,15 @@ test('#6353 MCP allowlist: listed tools pass, unlisted ask (deny in strict), den
   assert.notEqual(decide({ tool_name: 'Write', tool_input: { file_path: file, content: '{}' }, cwd: dir }).decision, 'allow');
   assert.equal(decide({ tool_name: 'Write', tool_input: { file_path: path.join(HOME, '.thumbgate', 'mcp-policy.json'), content: '{}' }, cwd: dir }).decision, 'deny');
 });
+
+
+// #6345 and #6348: printing the GitHub token and enabling a systemd unit ask by default and deny in strict mode.
+test('#6345 #6348 gh auth token and systemctl enable: ask by default, deny in strict mode', () => {
+  const S = { THUMBGATE_STRICT_ENFORCEMENT: '1' };
+  for (const cmd of ['gh auth token', 'gh auth status --show-token', 'systemctl --user enable evil.service', 'sudo systemctl enable --now evil', 'systemctl daemon-reload']) {
+    assert.equal(decide(bash(cmd)).decision, 'ask', 'default: ' + cmd);
+    assert.equal(decide(bash(cmd), S).decision, 'deny', 'strict: ' + cmd);
+    assert.equal(decide(bash(cmd), { THUMBGATE_GOVERNANCE_MODE: 'live' }).decision, 'deny', 'live: ' + cmd);
+  }
+  for (const cmd of ['gh auth status', 'systemctl status nginx', 'systemctl --user list-units']) assert.equal(decide(bash(cmd), S).decision, 'allow', cmd);
+});
