@@ -6,6 +6,7 @@ const path = require('path');
 const { resolveFeedbackDir: resolveSharedFeedbackDir } = require('./feedback-paths');
 const { requireLearnedModelsEntitlement } = require('./entitlement');
 const { stratifiedSplit, evaluate, roundReport } = require('./model-eval');
+const { fitRiskGuard, applyRiskGuard } = require('./risk-guard');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const DEFAULT_FEEDBACK_DIR = resolveSharedFeedbackDir();
@@ -456,6 +457,32 @@ function holdoutEvaluation(examples, registry, options = {}) {
   };
 }
 
+/** Action type used for group-held-out splits: rows sharing it never straddle train and test. */
+function actionGroupKey(row) {
+  return JSON.stringify([row && row.context, row && row.domain, row && row.skill, row && row.targetTags]);
+}
+
+/** Fit a probe on trainRows (vocabulary from trainRows only) and score testRows. */
+function probeProbabilities(trainRows, testRows, options = {}) {
+  return fitProbe(trainRows, testRows, options).probabilities;
+}
+
+/** Same as probeProbabilities, but also returns the fitted probe so a guard can keep it. */
+function fitProbe(trainRows, testRows, options = {}) {
+  const registry = buildFeatureRegistry(trainRows, options);
+  const examples = trainRows.map((row) => ({
+    row,
+    label: deriveTargetRisk(row) === 1 ? 1 : -1,
+    features: extractFeatureMap(row, registry),
+  }));
+  const probe = fitBoostedModel(examples, registry, { ...options, patterns: undefined });
+  const probabilities = testRows.map((row) => predictRisk(probe, row).probability);
+  return {
+    probabilities,
+    model: { algorithm: probe.algorithm, baseRate: probe.baseRate, featureRegistry: probe.featureRegistry, learners: probe.learners },
+  };
+}
+
 function trainRiskModel(rows, options = {}) {
   requireLearnedModelsEntitlement({
     ...(options.entitlement || {}),
@@ -495,12 +522,19 @@ function trainRiskModel(rows, options = {}) {
     model.metrics.holdout = holdoutEvaluation(examples, registry, options);
     model.metrics.holdoutNovelContext = holdoutEvaluation(examples, registry, {
       ...options,
-      groupKeyFn: (example) => JSON.stringify([
-        example.row && example.row.context,
-        example.row && example.row.domain,
-        example.row && example.row.skill,
-        example.row && example.row.targetTags,
-      ]),
+      groupKeyFn: (example) => actionGroupKey(example.row),
+    });
+  }
+  if (options.skipGuard !== true && options.skipHoldout !== true) {
+    // Calibration + split-conformal abstention, fitted on whole action types held out from the
+    // fit. If the model cannot beat the base rate there, the guard is untrusted and every
+    // advisory is "ask". See scripts/risk-guard.js and docs/ML-EVALUATION.md.
+    model.guard = fitRiskGuard(rows, {
+      scoreRows: (trainRows, testRows) => fitProbe(trainRows, testRows, options),
+      groupKey: actionGroupKey,
+      labelOf: (row) => deriveTargetRisk(row) === 1,
+      alpha: options.alpha,
+      salt: options.splitSalt ? 'risk-guard:' + options.splitSalt : 'risk-guard',
     });
   }
   return model;
@@ -527,11 +561,21 @@ function predictRisk(model, row) {
   const probability = model.learners && model.learners.length > 0
     ? 1 / (1 + Math.exp(-2 * score))
     : Number(model.baseRate || 0);
-  return {
+  const prediction = {
     score: Math.round(score * 1000) / 1000,
     probability: Math.round(probability * 1000) / 1000,
     label: probability >= 0.5 ? 'high-risk' : 'low-risk',
   };
+  // Advisory only: deterministic rules decide blocks. With a guard, the advisory carries a
+  // calibrated probability and says "ask" when the model is unsure or untrusted.
+  // The guard was calibrated on its own probe's scores, so the advisory scores the probe.
+  let advisory = null;
+  if (model && model.guard) {
+    const guardInput = model.guard.probe ? predictRisk(model.guard.probe, row).probability : prediction.probability;
+    advisory = applyRiskGuard(model.guard, guardInput);
+  }
+  if (advisory) prediction.advisory = advisory;
+  return prediction;
 }
 
 function buildRiskCandidate(params = {}, historyRows = []) {
@@ -641,6 +685,9 @@ module.exports = {
   trainAndPersistRiskModel,
   trainRiskModel,
   getRiskSummary,
+  actionGroupKey,
+  probeProbabilities,
+  fitProbe,
   // Exported for the evaluation harness (scripts/eval-risk-model.js) and its tests: measuring
   // this model requires fitting it on a fold, which requires reaching the fit step directly.
   fitBoostedModel,
