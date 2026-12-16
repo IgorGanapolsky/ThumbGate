@@ -127,7 +127,15 @@ test('API runtime declares its YAML parser as a production dependency', () => {
 test('npm package ships a slim runtime boundary instead of repo/dev surfaces', () => {
   const manifest = npmPackManifest();
   const files = manifest.files;
+  // Keep the existing 849-file budget for everything outside the label command.
+  const labelAssets = [
+    'scripts/action-labels.js',
+    'evals/corpus/cases.jsonl',
+    'evals/corpus/LICENSE',
+    'evals/corpus/README.md',
+  ];
   const requiredRuntimeFiles = [
+    ...labelAssets,
     'src/index.js',
     'src/api/server.js',
     'bin/cli.js',
@@ -614,9 +622,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 837 -> 839 (2026-12-09): scripts/source-fetch-evidence.js and public/learn/agent-answered-without-opening-the-docs.html.
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
     // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
-    // 850 -> 851 (2026-12-16): a shipped file landed on main without a bump. 849 -> 850 (2026-12-15): scripts/authored-rules.js, rules written up front (part 1, tighten-only).
-    manifest.fileCount <= 851,
-    `npm package should stay <= 851 files, got ${manifest.fileCount}`
+    // 849 + label assets -> 850 + label assets (2026-12-16): scripts/authored-rules.js, rules written up front (part 1, tighten-only).
+    manifest.fileCount <= 850 + labelAssets.length,
+    `npm package should stay <= ${850 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1130,8 +1138,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.55 -> 13.66 MB (2026-12-16, #6471): public/whitepaper.html (shipped because every public/*.html is on the files
   //   allowlist) grew from 38,869 to about 97.5 KB with four inline interactive SVG diagrams and their viewer script.
   //   Measured 13,631,008 unpacked with the change; main without it was about 13,572,321, already over the old cap.
-  manifest.unpackedSize <= 13_660_000,
-  `npm package should stay <= 13.66 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.66 -> 13.68 MB (2026-12-16): scripts/action-labels.js (thumbgate label), about 12 KB.
+  // 13.68 -> 13.70 MB (2026-12-16): scripts/authored-rules.js (about 24 KB) and its engine hooks; measured 13,695,501 bytes.
+  manifest.unpackedSize <= 13_700_000,
+  `npm package should stay <= 13.70 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

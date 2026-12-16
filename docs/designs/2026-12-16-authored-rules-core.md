@@ -140,7 +140,7 @@ Measured on this box (p50 of 15 `ls -la` hook calls, Linux, node 24): no rules a
 
 - `scripts/authored-rules.js` (new), `scripts/gates-engine.js`, `scripts/read-only-fast-path.js`
 - `tests/authored-rules.test.js` (new)
-- `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js` (shipped file ceilings to 851)
+- `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js` (shipped file ceilings to 854 and the unpacked size cap to 13.70 MB, measured)
 - `package.json` (ships the script; adds the test to `test:admin-override`)
 - `.changeset/authored-rules.md`, `docs/authored-rules.md` (user doc), `adapters/hermes/HERMES.md` (wording)
 - `docs/designs/2026-12-16-authored-rules-core.md` (this doc); reviews go in `docs/designs/reviews/2026-12-16-authored-rules-core/`
