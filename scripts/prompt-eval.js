@@ -19,7 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const DEFAULT_SUITE = path.join(ROOT, 'bench', 'prompt-eval-suite.json');
+const DEFAULT_SUITE = path.join(ROOT, 'evals', 'bench', 'prompt-eval-suite.json');
 const DEFAULT_SYNTHETIC_VARIANTS = 2;
 const DEFAULT_MAX_FEEDBACK_CASES = 25;
 
