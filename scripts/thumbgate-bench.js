@@ -7,8 +7,8 @@ const path = require('node:path');
 const { expandFixturePlaceholders } = require('./secret-fixture-tokens');
 
 const ROOT = path.join(__dirname, '..');
-const DEFAULT_SUITE_PATH = path.join(ROOT, 'bench', 'thumbgate-bench.json');
-const DEFAULT_PROGRAMBENCH_SUITE_PATH = path.join(ROOT, 'bench', 'programbench-smoke.json');
+const DEFAULT_SUITE_PATH = path.join(ROOT, 'evals', 'bench', 'thumbgate-bench.json');
+const DEFAULT_PROGRAMBENCH_SUITE_PATH = path.join(ROOT, 'evals', 'bench', 'programbench-smoke.json');
 const DEFAULT_MIN_SCORE = 90;
 const BACKSLASH = '\\';
 const ESCAPED_BACKSLASH = String.raw`\\`;

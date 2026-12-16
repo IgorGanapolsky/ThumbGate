@@ -137,7 +137,7 @@ function buildSidecar(report, version, nowIso) {
   return {
     generatedAt: nowIso,
     version,
-    sourcePath: report.sourcePath || 'bench/thumbgate-bench.json',
+    sourcePath: report.sourcePath || 'evals/bench/thumbgate-bench.json',
     passed: report.passed !== false,
     isolatedRuntime: report.isolatedRuntime !== false,
     metrics: normalizeMetrics(metrics),

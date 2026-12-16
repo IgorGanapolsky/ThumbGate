@@ -116,10 +116,10 @@
 
       <section id="measured">
         <h2>How we measured</h2>
-        <p><code>bench/git-at-agent-scale.bench.js</code> builds a throwaway repository in the system temp folder with 2,000 tracked files, one unstaged edit and one staged file. It times each operation with <code>process.hrtime</code> and reports the median and 95th percentile. Then it deletes the repository.</p>
+        <p><code>evals/bench/git-at-agent-scale.bench.js</code> builds a throwaway repository in the system temp folder with 2,000 tracked files, one unstaged edit and one staged file. It times each operation with <code>process.hrtime</code> and reports the median and 95th percentile. Then it deletes the repository.</p>
 <pre><code><span class="c"># from a ThumbGate checkout</span>
-node bench/git-at-agent-scale.bench.js          <span class="c"># table</span>
-node bench/git-at-agent-scale.bench.js --json   <span class="c"># raw numbers + machine info</span></code></pre>
+node evals/bench/git-at-agent-scale.bench.js          <span class="c"># table</span>
+node evals/bench/git-at-agent-scale.bench.js --json   <span class="c"># raw numbers + machine info</span></code></pre>
         <p>The numbers below come from three runs on Dec 1, 2026, on a cloud Linux VM (Intel Xeon at 2.1 GHz, Node 22.23, git 2.43). Your laptop will differ. The ratios matter more than the absolute values.</p>
       </section>
 
@@ -138,7 +138,7 @@ node bench/git-at-agent-scale.bench.js --json   <span class="c"># raw numbers + 
               </tbody>
             </table>
           </div>
-          <figcaption><b>Table 1.</b> Ranges across three runs of <code>bench/git-at-agent-scale.bench.js</code>, Dec 1, 2026. A cache hit is only as fast as it is right; see the limits below. An earlier version of this post compared against "file lock" timings we can no longer reproduce, so they are gone.</figcaption>
+          <figcaption><b>Table 1.</b> Ranges across three runs of <code>evals/bench/git-at-agent-scale.bench.js</code>, Dec 1, 2026. A cache hit is only as fast as it is right; see the limits below. An earlier version of this post compared against "file lock" timings we can no longer reproduce, so they are gone.</figcaption>
         </figure>
         <p>A cache hit is several hundred times faster than asking git, but the first lookup costs the same as asking git. The saving only shows up when the same repository is checked many times within a few seconds, which is exactly what a busy agent session does.</p>
       </section>

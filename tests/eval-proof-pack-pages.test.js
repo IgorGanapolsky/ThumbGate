@@ -132,7 +132,7 @@ describe('generate-eval-scorecard renderer', () => {
           passed: true,
         },
       ],
-      sourcePath: 'bench/thumbgate-bench.json',
+      sourcePath: 'evals/bench/thumbgate-bench.json',
     });
     assert.ok(html.includes('Updated: 2026-07-29'));
     assert.ok(html.includes('100.0%'));
