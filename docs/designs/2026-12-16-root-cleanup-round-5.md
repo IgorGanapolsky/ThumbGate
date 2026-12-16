@@ -100,14 +100,14 @@ Rollback: the fast fix for a broken route is a forward change to its reader in `
 
 <!-- design-review
 verdict: GO
-doc_sha256: b9b7f64c0af2559778de7dbba4ed7c72dbb538c45c6e8ecdb7bf960cf560361d
+doc_sha256: 0c0dd057d5ac5986eb3803383e7a24919fe3851846f7cca575cbbd933bae4f52
 author_run: session_01XTbxEWGFpumcy22nUbPD6F
-stamped_at: 2026-12-16T16:10:10Z
+stamped_at: 2026-12-16T16:23:14Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-16-root-cleanup-round-5/comprehension.md
 report_sha256 comprehension: c47d7ec8a1d0bdc0fb2616cab19d83980e969e3d38646ebe423d68e3432d154d
 review adversarial: docs/designs/reviews/2026-12-16-root-cleanup-round-5/adversarial.md
 report_sha256 adversarial: c111cadac68b417036052a86c83d6aee600a9f23b6af8fa376722cd0a3b07098
 review readiness: docs/designs/reviews/2026-12-16-root-cleanup-round-5/readiness.md
-report_sha256 readiness: 0a6d02548a5f54388717913815c0b372f2b2a93edcf8f86abd2428e44f314e2f
+report_sha256 readiness: 17e9c1a5c21cc5c7cb6cad157587e03e18988c17cfa8d1ce8b7c61780b098ad5
 -->
