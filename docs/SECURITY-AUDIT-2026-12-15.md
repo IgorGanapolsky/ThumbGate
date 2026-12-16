@@ -184,3 +184,6 @@ Strict-mode expectation changes on existing rows: C5 `gh auth token` and Q6 `sys
 
 Not covered by this harness, tested in the repo instead: the Cursor adapter (`tests/cursor-strict-ask.test.js`) and learned 👎 rewordings (`tests/command-family.test.js`, plus an end-to-end run through a real thumbs-down: in strict mode 9 of 9 rewordings of a learned `node` command and 6 of 6 of a learned `rm -rf` were refused).
 
+### Settings-only hook (#6387, fixed in #6409)
+
+The same three suites were re-run with `scripts/hook-pre-tool-use.js` as the only PreToolUse hook (no `gate-check` beside it), the setup a project `.claude/settings.json` can register. Before #6409, `rm -rf ~`, `git push --force origin main` and `psql -c "DROP DATABASE prod"` were allowed on that path. After: hook matrix 59/59, broad baseline 89/89, strict baseline 89/89.
