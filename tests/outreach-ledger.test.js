@@ -521,3 +521,21 @@ test('reservations cover a contact\'s known aliases', async () => {
     assert.match(b.out, /reserved by one/);
   });
 });
+
+test('linked contact: recorded DMs are shown and hashed for an email-only check', async () => {
+  await withGate({}, async ({ env, dir }) => {
+    const f = path.join(dir, 'ledger.json');
+    fs.writeFileSync(f, JSON.stringify({ contacts: [{ name: 'Linked', addresses: ['linked@co.example', 'reddit:linked_person'], messages: [], commitments: [] }], reservations: [] }));
+    const first = await cli(env, ['check', '--to', 'linked@co.example', '--message-hash', sha('m1'), '--agent', 'e1']);
+    // no history yet: allowed
+    assert.strictEqual(first.code, 0, first.out);
+    assert.strictEqual((await cli(env, ['record', '--to', 'reddit:linked_person', '--thread', 'dm-7', '--subject', 'reddit DM', '--sender', 'reddit:igor', '--summary', 'asked about pricing', '--message-hash', sha('dm7')])).code, 0);
+    const mail = await cli(env, ['check', '--to', 'linked@co.example', '--message-hash', sha('m2'), '--agent', 'e1']);
+    assert.strictEqual(mail.code, 4, mail.out);
+    assert.match(mail.out, /asked about pricing/);
+    const h1 = mail.out.match(/--ack-history ([0-9a-f]{64})/)[1];
+    assert.strictEqual((await cli(env, ['check', '--to', 'linked@co.example', '--message-hash', sha('m2'), '--agent', 'e1', '--ack-history', h1])).code, 0);
+    assert.strictEqual((await cli(env, ['record', '--to', 'reddit:linked_person', '--thread', 'dm-8', '--subject', 'reddit DM', '--sender', 'reddit:linked_person', '--summary', 'replied no thanks', '--message-hash', sha('dm8')])).code, 0);
+    assert.strictEqual((await cli(env, ['check', '--to', 'linked@co.example', '--message-hash', sha('m3'), '--agent', 'e1', '--ack-history', h1])).code, 4, 'a new DM voids the old acknowledgement');
+  });
+});

@@ -442,12 +442,16 @@ async function check(seed, ledger, recipients, opts = {}) {
   if (!threads.length && !ledgerPrior.length && !channelPrior) return { code: 0, reason: 'ALLOW (no prior contact in Gmail incl. Trash, none in the ledger)', keys: found.keys };
 
   const ledgerStable = ledgerPrior.flatMap((c) => c.messages.map((m) => ({ c: c.name, date: m.date, direction: m.direction, subject: m.subject, thread: m.thread, summary: m.summary, messageHash: m.messageHash || '' })));
-  const hash = offEmail.length
+  // A linked contact (email plus handle/phone) carries DM/text history in the ledger; fold it into the
+  // acknowledgement even when the current recipient is the email address (Codex P2 on #6440).
+  const linkedOffEmail = found.contacts.some((c) => (c.addresses || []).map(normalizeRecipient).some((k) => k && !isEmailKey(k)));
+  const ledgerInHash = offEmail.length > 0 || linkedOffEmail;
+  const hash = ledgerInHash
     ? textHash(JSON.stringify({ gmail: hashThreads(threads), channel: channelHistory.toLowerCase(), ledger: ledgerStable }))
     : hashThreads(threads);
   const notes = ledgerPrior.flatMap((c) => (c.commitments || []).map((x) => `  COMMITMENT (${c.name}): ${x}`));
   if (String(opts.ackHistory || '').toLowerCase() === hash) return { code: 0, reason: `ALLOW (history acknowledged, ${threads.length} thread(s), hash ${hash})`, keys: found.keys };
-  const ledgerNotes = offEmail.length ? ledgerPrior.flatMap((c) => c.messages.map((m) => `  ledger ${m.date} ${m.direction} to ${c.name}: "${m.subject}" ${m.summary || ''}`)) : [];
+  const ledgerNotes = ledgerInHash ? ledgerPrior.flatMap((c) => c.messages.map((m) => `  ledger ${m.date} ${m.direction} to ${c.name}: "${m.subject}" ${m.summary || ''}`)) : [];
   if (channelPrior) notes.push(`  channel history hash ${channelHistory.toLowerCase()}: prior contact on that channel`);
   const stale = opts.ackHistory ? '\nYour --ack-history does not match: the history changed or the value is not the one this gate printed.' : '';
   const capped = truncatedFor.length ? '\nMore than ' + MAX_THREADS + ' Gmail threads mention ' + truncatedFor.join(', ') + ': showing the newest ' + MAX_THREADS + ' per recipient; the hash covers exactly those.' : '';
