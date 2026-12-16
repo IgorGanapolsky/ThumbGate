@@ -472,6 +472,13 @@ test('a subshell is checked in the directory a cd before it selected', () => {
   assert.strictEqual(decide('(rm -rf ~)'), 'deny');
 });
 
+test('a cd that a conditional may skip keeps the original directory in view', () => {
+  assertAsk('true || cd /tmp; git restore -- /work/repo', 'git-discard-worktree', '/work/repo');
+  assertAsk('false && cd /tmp; git restore -- /work/repo', 'git-discard-worktree', '/work/repo');
+  assertAsk('true || cd /tmp || exit; git restore -- /work/repo', 'git-discard-worktree', '/work/repo');
+  assert.strictEqual(evaluate('true || cd /tmp; git restore -- /work/repo/README.md', '/work/repo').decision, 'allow');
+});
+
 test('pnpm dlx shell mode runs its command body through the shell checks', () => {
   for (const flag of ['-c', '--shell-mode']) {
     assertAsk('pnpm --package=eslint dlx ' + flag + ' "claude --dangerously-skip-permissions"', 'tg-sec-unguarded-agent');

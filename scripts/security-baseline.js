@@ -243,7 +243,7 @@ function parseShell(input, ctx) {
       i = k; continue;
     }
     if (c === '|' && s[i + 1] === '|') { cmd.onFailure = true; endPipeline(); i += 2; continue; }
-    if (c === '&' && s[i + 1] === '&') { endPipeline(); i += 2; continue; }
+    if (c === '&' && s[i + 1] === '&') { cmd.onSuccess = true; endPipeline(); i += 2; continue; }
     if (c === '|') { endCmd(); i += s[i + 1] === '&' ? 2 : 1; continue; }
     if ((c === ';' && !ctx.cmdBody) || c === '&') {
       if (c === '&' && !ctx.cmdBody) cmd.background = true;
@@ -565,6 +565,8 @@ function analyzeShell(command, ctx) {
     analyzeShell(inner, childCtx(ctx));
   }
   let successfulDirs = [];
+  // A pipeline after && or || may never run (true || cd /tmp), so a cd there keeps the old directory possible too.
+  let conditional = false;
   for (const pipeline of parsed.pipelines) {
     const norm = [];
     for (const raw of pipeline) {
@@ -597,7 +599,9 @@ function analyzeShell(command, ctx) {
         const dir = args.length ? args[0] : ctx.home;
         if (args.length <= 1 && dir && dir !== '-' && !dir.includes(DYN)) {
           const target = dir.replace(/^~(?=\/|$)/, () => ctx.home);
-          const changed = (ctx.shellDirs || [ctx.cwd]).map(cwd => resolveDirectory(cwd, target));
+          const before = ctx.shellDirs || [ctx.cwd];
+          const moved = before.map(cwd => resolveDirectory(cwd, target));
+          const changed = conditional ? mergeDirectories(moved, before) : moved;
           // Only a failed cd reaches the right side of ||, in the old directory.
           if (n.raw.onFailure) successfulDirs = mergeDirectories(successfulDirs, changed);
           else ctx.shellDirs = changed;
@@ -609,6 +613,8 @@ function analyzeShell(command, ctx) {
       ctx.shellDirs = exits ? successfulDirs : mergeDirectories(successfulDirs, ctx.shellDirs || [ctx.cwd]);
       successfulDirs = [];
     }
+    const tail = pipeline.at(-1);
+    conditional = Boolean(tail && (tail.onFailure || tail.onSuccess));
   }
 }
 
