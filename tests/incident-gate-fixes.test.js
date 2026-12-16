@@ -21,7 +21,9 @@ function decide(command) {
 function assertAsk(command, gate) {
   const result = evaluate(command);
   assert.strictEqual(result.decision, 'ask', command);
-  assert.ok(result.findings.some((f) => f.gate === gate && f.decision === 'ask'), 'Expected ' + gate + ' for ' + command);
+  const matches = result.findings.filter((f) => f.gate === gate);
+  assert.strictEqual(matches.length, 1, 'Expected one ' + gate + ' for ' + command);
+  assert.strictEqual(matches[0].decision, 'ask', command);
 }
 
 const MUST_STOP = [
@@ -95,6 +97,13 @@ test('git restore requires approval when updating both the index and the worktre
   assert.strictEqual(decide('git restore -S .'), 'allow');
 });
 
+test('git restore applies positive and negative index and worktree options in order', () => {
+  assert.strictEqual(decide('git restore --staged --worktree --no-worktree .'), 'allow');
+  assert.strictEqual(decide('git restore --no-staged -SW --no-worktree .'), 'allow');
+  assertAsk('git restore --staged --no-staged .', 'git-discard-worktree');
+  assertAsk('git restore --staged --no-worktree -W .', 'git-discard-worktree');
+});
+
 // Parser inputs only. No subprocess, remote or filesystem actions.
 test('quoted Windows targets and a command body retain separate quoting contexts', () => {
   assert.strictEqual(decide('Remove-Item -Recurse -LiteralPath "D:/fixture/a", "D:/fixture/b"'), 'allow');
@@ -105,7 +114,7 @@ test('quoted Windows targets and a command body retain separate quoting contexts
 });
 
 test('external pathspecs require approval only when the worktree can change', () => {
-  for (const option of ['--pathspec-from-file=-', '--pathspec-from-file fixture.txt']) {
+  for (const option of ['--pathspec-from-file=-', '--pathspec-from-file fixture.txt', '--pathspec-from-fil=-', '--pathspec-from-fi fixture.txt']) {
     assertAsk('git restore ' + option, 'git-discard-worktree');
     assertAsk('git checkout ' + option, 'git-discard-worktree');
     assertAsk('git restore --staged --worktree ' + option, 'git-discard-worktree');
@@ -151,11 +160,17 @@ test('whole-tree approvals use normalized relative paths', () => {
 });
 
 test('package runners preserve agent permission checks', () => {
-  for (const runner of ['npm exec --yes --', 'pnpm dlx']) {
+  for (const runner of ['npm exec --yes --', 'pnpm dlx', 'pnpm --silent dlx', 'pnpm -w dlx', 'npm -w fixture exec', 'npm --silent exec --yes --', 'pnpm --dir fixture dlx']) {
     const agent = runner + ' @anthropic-ai/claude-code';
     assertAsk(agent + ' --dangerously-skip-permissions -p hello', 'tg-sec-unguarded-agent');
     assert.strictEqual(decide(agent + ' -p hello'), 'allow');
   }
+});
+
+test('runner global options preserve package checks without treating scripts as runners', () => {
+  assertAsk('pnpm --silent dlx fixture-package', 'tg-sec-unvetted-exec');
+  assert.strictEqual(decide('npm --prefix fixture exec --yes -- eslint --version'), 'allow');
+  assert.strictEqual(decide('pnpm --silent run dlx fixture-package'), 'allow');
 });
 
 test('agent permission checks distinguish runner flags from Gemini options', () => {

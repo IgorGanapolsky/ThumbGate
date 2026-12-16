@@ -716,8 +716,18 @@ function urlsIn(argv) { return argv.filter((a) => /^[a-z][a-z0-9+.-]*:\/\//i.tes
 function hostOf(u) { try { return new URL(/:\/\//.test(u) ? u : 'https://' + u).hostname.toLowerCase(); } catch { return ''; } }
 const TRUSTED_UPLOAD_HOST = /(^|\.)(github\.com|githubusercontent\.com|gitlab\.com|localhost|127\.0\.0\.1|thumbgate\.ai|registry\.npmjs\.org|pypi\.org|amazonaws\.com|googleapis\.com|azure\.com|vercel\.com|netlify\.com|sentry\.io)$/;
 
-function isPackageRunner(cmd, sub) {
-  return /^(npx|pnpx|bunx|uvx)$/.test(cmd) || (cmd === 'npm' && sub === 'exec') || (cmd === 'pnpm' && sub === 'dlx');
+// Index of the runner arguments, after any package-manager options and the subcommand.
+function packageRunnerStart(argv) {
+  const cmd = argv[0];
+  if (/^(npx|pnpx|bunx|uvx)$/.test(cmd)) return 1;
+  if (cmd !== 'npm' && cmd !== 'pnpm') return -1;
+  let i = 1;
+  while (i < argv.length && argv[i].startsWith('-')) {
+    const flag = argv[i++];
+    if (flag === '--') break;
+    if ((cmd === 'npm' && flag === '-w') || /^(?:-C|--dir|--prefix|--workspace|--registry|--cache|--userconfig|--loglevel|--reporter|--filter)$/.test(flag)) i += 1;
+  }
+  return argv[i] === (cmd === 'npm' ? 'exec' : 'dlx') ? i + 1 : -1;
 }
 
 function checkCommand(n, env) {
@@ -756,8 +766,9 @@ function checkCommand(n, env) {
   }
   // Ask before starting another agent with its permission checks disabled.
   {
-    const runnerIndex = isPackageRunner(cmd, argv[1])
-      ? argv.findIndex((a) => /(^|\/)(claude-code|gemini-cli|codex|kiro-cli)(@|$)/.test(a)) : -1;
+    const start = packageRunnerStart(argv);
+    const runnerIndex = start > 0
+      ? argv.findIndex((a, i) => i >= start && /(^|\/)(claude-code|gemini-cli|codex|kiro-cli)(@|$)/.test(a)) : -1;
     const viaRunner = runnerIndex > 0;
     const agentName = path.win32.basename(winCmd);
     if (viaRunner || /^(claude|gemini|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/.test(agentName)) {
@@ -1055,16 +1066,19 @@ function discardsWorktree(sub, rest) {
     if (a === '--') { paths.push(...rest.slice(i + 1)); break; }
     if (!a.startsWith('-')) { paths.push(a); continue; }
     // Files and stdin may name the whole tree. Never open them during evaluation.
-    if (a === '--pathspec-from-file' || a.startsWith('--pathspec-from-file=')) {
+    const option = a.split('=', 1)[0];
+    if (option.startsWith('--pathspec-fr') && '--pathspec-from-file'.startsWith(option)) {
       externalPaths = true;
-      if (a === '--pathspec-from-file') i += 1;
+      if (a === option) i += 1;
       continue;
     }
     if (/^(?:--source|-s|--conflict|--inter-hunk-context|-U|--unified)$/.test(a)) { i += 1; continue; }
     if (a.startsWith('-s')) continue;
     // Git accepts unambiguous long-option prefixes. --s can also mean --source.
-    if ((a.startsWith('--st') && '--staged'.startsWith(a)) || /^-[A-Za-z]*S[A-Za-z]*$/.test(a)) staged = true;
-    if ((a.startsWith('--w') && '--worktree'.startsWith(a)) || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = true;
+    const negated = a.startsWith('--no-');
+    const flag = negated ? '--' + a.slice(5) : a;
+    if ((flag.startsWith('--st') && '--staged'.startsWith(flag)) || /^-[A-Za-z]*S[A-Za-z]*$/.test(a)) staged = !negated;
+    if ((flag.startsWith('--w') && '--worktree'.startsWith(flag)) || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = !negated;
   }
   if (sub === 'restore' && staged && !worktree) return false;
   return externalPaths || paths.some((spec) => {
@@ -1373,8 +1387,9 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
     }
   }
   // npx asks before downloading unless -y; bunx, pnpm dlx and uvx never ask, so they count as -y.
-  if (isPackageRunner(cmd, sub) && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || (cmd === 'pnpm' && sub === 'dlx'))) {
-    const pkg = argv.slice(1).find((a) => !/^-/.test(a) && a !== 'dlx' && a !== 'exec') || '';
+  const start = packageRunnerStart(argv);
+  if (start > 0 && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || cmd === 'pnpm')) {
+    const pkg = argv.slice(start).find((a) => !/^-/.test(a) && a !== 'dlx' && a !== 'exec') || '';
     const name = pkg.replace(/@[^/@]*$/, '');
     if (!/^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/.test(name)) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
   }
