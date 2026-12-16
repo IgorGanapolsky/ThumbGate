@@ -144,3 +144,13 @@ test('review: the assignment budget counts assignments, and running out drops fo
     assert.notStrictEqual(decide(cmd), 'allow', String(n));
   }
 });
+
+test('review: an alias that defines an alias takes effect when it is invoked', () => {
+  assert.strictEqual(decide("shopt -s expand_aliases\nalias x='alias foo=rm'\nx\nfoo -rf ~"), 'deny');
+  assert.strictEqual(decide("alias x='alias foo=rm'; x; foo -rf ~"), 'deny');
+  assert.strictEqual(decide("alias x='alias foo=rm'; foo -rf ~"), 'allow');
+});
+
+test('review: single-file rmSync under a system path is not a recursive wipe', () => {
+  assert.strictEqual(decide('node -e \'require("fs").rmSync("/var/lib/myapp/cache.lock")\''), 'allow');
+});
