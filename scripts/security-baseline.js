@@ -257,15 +257,23 @@ function renderPrintf(words) {
   while (args.length && /^-v$/.test(args[0])) args.splice(0, 2);
   if (!args.length) return '';
   const format = args.shift();
+  const spec = /%(%|[-+ #0-9.]*[sbdiqcxXuo])/g;
+  const consumes = (format.match(spec) || []).some((x) => x !== '%%');
   let k = 0;
-  const out = format.replace(/%(%|[-+ #0-9.]*[sbdiqcxXuo])/g, (all, spec) => {
-    if (spec === '%') return '%';
-    const v = k < args.length ? args[k] : '';
-    k += 1;
-    return /b$/.test(spec) ? decodeEscapes(v) : v;
-  });
+  let out = '';
+  let rounds = 0;
+  // Like bash, the format is reused until every argument is consumed: printf %s 'echo ok;' 'rm -rf ~' prints both.
+  do {
+    out += format.replace(spec, (all, sp) => {
+      if (sp === '%') return '%';
+      const v = k < args.length ? args[k] : '';
+      k += 1;
+      return /b$/.test(sp) ? decodeEscapes(v) : v;
+    });
+    rounds += 1;
+  } while (consumes && k < args.length && rounds < 64);
   const rendered = decodeEscapes(out);
-  return k < args.length && !/%/.test(format) ? rendered + args.slice(k).join(' ') : rendered;
+  return !consumes && args.length ? rendered + args.join(' ') : rendered;
 }
 
 function echoOrPrintfText(argv) {
@@ -442,12 +450,57 @@ function analyzeShell(command, ctx) {
 // body is pulled out and checked as a script of its own.
 function functionBodies(text) {
   const out = [];
+  // Definitions are looked for only in executable text: quoted strings and heredoc bodies are blanked first
+  // (same length, so offsets still point into the original), so cat <<'EOF' ... f(){ rm -rf ~; } ... EOF stays text.
+  const live = maskInertText(text);
   const re = /(?:^|[;&|\n(]\s*)(?:function\s+[A-Za-z_][\w.:-]*\s*(?:\(\s*\))?|[A-Za-z_][\w.:-]*\s*\(\s*\))\s*[{(]/g;
   let m; let guard = 0;
-  while ((m = re.exec(text)) && guard++ < 20) {
+  while ((m = re.exec(live)) && guard++ < 20) {
     const open = m.index + m[0].length - 1;
-    const close = findClosing(text, open + 1, text[open], text[open] === '{' ? '}' : ')');
+    const close = findClosing(live, open + 1, live[open], live[open] === '{' ? '}' : ')');
     out.push(close < 0 ? text.slice(open + 1) : text.slice(open + 1, close));
+  }
+  return out;
+}
+
+function maskInertText(text) {
+  const n = text.length;
+  let out = '';
+  let i = 0;
+  const pending = [];
+  while (i < n) {
+    const ch = text[i];
+    if (ch === '\\') { out += text.slice(i, i + 2); i += 2; continue; }
+    if (ch === "'" || ch === '"') {
+      let j = i + 1;
+      while (j < n && text[j] !== ch) j += (ch === '"' && text[j] === '\\') ? 2 : 1;
+      const end = Math.min(n, j + 1);
+      out += ch + text.slice(i + 1, Math.min(j, n)).replace(/[^\n]/g, ' ') + (j < n ? ch : '');
+      i = end;
+      continue;
+    }
+    if (ch === '<' && text[i + 1] === '<' && text[i + 2] !== '<') {
+      const h = /^<<-?[ \t]*(['"]?)([A-Za-z_][\w-]*)\1/.exec(text.slice(i, i + 200));
+      if (h) { pending.push(h[2]); out += h[0]; i += h[0].length; continue; }
+    }
+    if (ch === '\n' && pending.length) {
+      out += '\n';
+      i += 1;
+      while (pending.length && i < n) {
+        const word = pending.shift();
+        while (i < n) {
+          const e = text.indexOf('\n', i);
+          const stop = e < 0 ? n : e;
+          const line = text.slice(i, stop);
+          out += ' '.repeat(stop - i) + (e < 0 ? '' : '\n');
+          i = e < 0 ? n : e + 1;
+          if (line.replace(/^\t+/, '') === word) break;
+        }
+      }
+      continue;
+    }
+    out += ch;
+    i += 1;
   }
   return out;
 }
@@ -455,18 +508,26 @@ function functionBodies(text) {
 // D=~; rm -rf "$D": the parser expands words as it reads them, so constant assignments are folded first.
 // A variable assigned more than once, or from anything dynamic, stays unresolved (and a recursive delete of it asks).
 function prescanAssignments(text, ctx) {
-  const re = /(?:^|[;&|\n(]\s*|\bexport\s+|\blocal\s+|\breadonly\s+|(?<=(?:^|[;&|\n(])\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:\\.|"[^"]*"|'[^']*'|[^\s;&|)\\])*\s+)+))([A-Za-z_][A-Za-z0-9_]*)=((?:\\.|"[^"]*"|'[^']*'|[^\s;&|)\\])*)/g;
+  const VALUE = String.raw`((?:\\.|"[^"]*"|'[^']*'|[^\s;&|)\\])*)`;
+  const head = new RegExp(String.raw`(?:^|[;&|\n(]\s*|\bexport\s+|\blocal\s+|\breadonly\s+)([A-Za-z_][A-Za-z0-9_]*)=` + VALUE, 'g');
+  // A=r B=m: an assignment list is followed forward (sticky), one word at a time, so the scan stays linear.
+  const next = new RegExp(String.raw`[ \t]+([A-Za-z_][A-Za-z0-9_]*)=` + VALUE, 'y');
   const counts = {};
-  let m; let guard = 0;
-  while ((m = re.exec(text)) && guard++ < 100) {
-    const name = m[1];
+  let guard = 0;
+  const take = (name, value) => {
     counts[name] = (counts[name] || 0) + 1;
-    let value = m[2];
-    if (counts[name] > 1) { ctx.vars[name] = DYN; continue; }
+    if (counts[name] > 1) { ctx.vars[name] = DYN; return; }
     const sub = parseShell('x ' + value, { ...ctx, depth: ctx.depth + 1, vars: { ...ctx.vars } });
     const c = sub.pipelines[0] && sub.pipelines[0][0];
     if (c && c.words.length === 2 && !c.dyn[1]) ctx.vars[name] = c.words[1];
     else ctx.vars[name] = DYN;
+  };
+  let m;
+  while ((m = head.exec(text)) && guard++ < 100) {
+    take(m[1], m[2]);
+    next.lastIndex = head.lastIndex;
+    let c;
+    while (guard++ < 100 && (c = next.exec(text))) { take(c[1], c[2]); head.lastIndex = next.lastIndex; }
   }
 }
 
@@ -552,6 +613,9 @@ function checkCommand(n, env) {
       analyzeShell(argv.slice(cIdx + 1).join(' '), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
     } else if (argv.length > 1 && !/^-/.test(argv[1])) {
       analyzeShell(argv.slice(1).join(' '), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    } else if (upstream.length && (argv.slice(1).every((a) => /^[-/]/.test(a)))) {
+      // curl ... | pwsh -   (or pwsh -File -): PowerShell reads the script from stdin.
+      pipeToInterpreter(upstream, ctx, cmd);
     }
   }
   if ((winCmd === 'iex' || winCmd === 'invoke-expression') && upstream.length) pipeToInterpreter(upstream, ctx, 'Invoke-Expression');
@@ -695,6 +759,7 @@ function checkInlineCode(code, ctx) {
     let d;
     let g2 = 0;
     while ((d = literalDelete.exec(c)) && g2++ < 20) {
+      if (/^(rmSync|rmdirSync)/.test(d[0].replace(/^\W+/, '')) && !/recursive\s*:\s*true/.test(c.slice(d.index, d.index + 300))) continue;
       if (catastrophicTarget(d[2], ctx)) { add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code recursively deletes ' + JSON.stringify(d[2]) + ' (home, root, or a system or credential directory).', { tier: 'catastrophic' }); break; }
     }
   }
@@ -1288,7 +1353,8 @@ function evaluateToolCall(toolName, toolInput, ctx) {
   if (isMcp || /^(sql|query|execute_sql|run_sql|db_query)$/i.test(name)) {
     for (const s of fieldValues(input, SQL_FIELDS)) checkSqlText(s, ctx, name);
     for (const c of fieldValues(input, CODE_FIELDS)) checkInlineCode(c, ctx);
-    if (isMcp && !execLike) {
+    if (isMcp) {
+      // Exec-like MCP tools also carry text outside the command fields (input, stdin, env): scan it all.
       const strs = stringsOf(input).join('\n');
       scanSecrets(strs, ctx, 'the ' + name + ' arguments');
     }
