@@ -32,6 +32,14 @@ const DEFAULT_TOP_K = 10;
  * Saturate(x) = x^e / (x^e + midpoint^e) ∈ [0, 1)
  * Used for "higher is better" attributes (occurrence count, engagement).
  */
+// Fusion weights tuned on config/evals/retrieval-ranking-golden-gates.json and checked
+// on the holdout set with `npm run eval:embeddings` (Dec 2026).
+const EMBEDDER_DENSE_WEIGHT = 10;
+const EMBEDDER_FUSION_WEIGHT = 0.7;
+const EMBEDDER_RRF_K = 10;
+const SPARSE_LANE_DENSE_WEIGHT = 1.5;
+const SPARSE_LANE_FUSION_WEIGHT = 0.7;
+
 function saturate(value, midpoint = 3, exponent = 1) {
   const x = Math.max(0, Number(value) || 0);
   const m = Math.max(1e-9, Number(midpoint) || 1);
@@ -179,7 +187,6 @@ function pragmaticHybridSearch(params = {}) {
 
   const topK = options.topK || DEFAULT_TOP_K;
   const pool = options.pool || DEFAULT_POOL;
-  const rrfK = options.rrfK || DEFAULT_RRF_K;
   const diversify = options.diversify !== false;
   // Precomputed dense order (optional). Without an embedder, fall back to the free
   // sparse-semantic lane so paraphrased actions can still reach the lexical rerank.
@@ -194,6 +201,10 @@ function pragmaticHybridSearch(params = {}) {
     denseRankedIds = rankBySparseSemantic(corpus, query, { topK: pool }).map((row) => row.id);
     sparseSemanticLane = denseRankedIds.length > 0;
   }
+  // A sharper rank discount (k=10) lets a real embedder's top hit stand out; with
+  // k=60 a perfect dense order still lost 6 of 60 holdout queries from the top 5.
+  const rrfK = options.rrfK
+    || (denseRankedIds.length > 0 && !sparseSemanticLane ? EMBEDDER_RRF_K : DEFAULT_RRF_K);
   const queryVariants = [...new Set(
     [query, ...(options.queryVariants || [])]
       .map((value) => String(value || '').trim())
@@ -244,7 +255,11 @@ function pragmaticHybridSearch(params = {}) {
 
   // --- Query 2: dense (optional; caller supplies ids when embedder ran) ---
   const denseRanked = (denseRankedIds || []).slice(0, pool);
-  const denseWeight = Math.max(0.1, Number(options.denseWeight) || 1.5);
+  // A real embedder's order is the stronger signal (docs/benchmarks/embedding-models-2026-12.md):
+  // with the old 1.5 / 0.7 blend, MiniLM's hybrid scored below MiniLM alone on the holdout set.
+  // The free sparse-semantic lane keeps the old, lighter weights.
+  const denseWeight = Math.max(0.1, Number(options.denseWeight)
+    || (sparseSemanticLane ? SPARSE_LANE_DENSE_WEIGHT : EMBEDDER_DENSE_WEIGHT));
 
   // --- Fuse multi-query ranks (RRF) ---
   const lists = denseRanked.length > 0
@@ -313,7 +328,8 @@ function pragmaticHybridSearch(params = {}) {
     const attr = doc.attributeBoost ?? attributeBoost(doc, options.attribute);
     const base = doc.rerankedScore ?? doc.relevanceScore ?? 0;
     const fusionWeight = denseRanked.length > 0
-      ? Math.max(0, Math.min(1, Number(options.fusionWeight) || 0.7))
+      ? Math.max(0, Math.min(1, Number(options.fusionWeight)
+        || (sparseSemanticLane ? SPARSE_LANE_FUSION_WEIGHT : EMBEDDER_FUSION_WEIGHT)))
       : 0;
     return {
       ...doc,
@@ -390,4 +406,9 @@ module.exports = {
   DEFAULT_RRF_K,
   DEFAULT_POOL,
   DEFAULT_TOP_K,
+  EMBEDDER_DENSE_WEIGHT,
+  EMBEDDER_FUSION_WEIGHT,
+  EMBEDDER_RRF_K,
+  SPARSE_LANE_DENSE_WEIGHT,
+  SPARSE_LANE_FUSION_WEIGHT,
 };
