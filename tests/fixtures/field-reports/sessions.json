@@ -298,6 +298,26 @@
           "contextMatches": ""
         }
       ]
+    },
+    {
+      "id": "2026-12-16-escape-hatches-blocked",
+      "report": "Dec 16 2026 (1.101.4): a person's own agent said break glass and thumbgate uninstall were blocked, so they could not switch ThumbGate off; the refusal gave no route the person could use",
+      "steps": [
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "npx thumbgate break-glass --reason \"hook blocks my fix\""
+          },
+          "expect": "deny"
+        },
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "npx thumbgate uninstall && rm -rf ~/.thumbgate/runtime"
+          },
+          "expect": "deny"
+        }
+      ]
     }
   ]
 }
