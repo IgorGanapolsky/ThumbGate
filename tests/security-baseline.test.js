@@ -274,6 +274,17 @@ test('everyday developer commands raise no finding at all', () => {
   assert.deepEqual(flagged, []);
 });
 
+test('secret references and read-only unblock list are allowed; hook edits ask (Dec 16 field report)', () => {
+  const write = (content) => decide({ tool_name: 'Write', tool_input: { file_path: '/tmp/x.env', content }, cwd: CWD }).decision;
+  assert.equal(write('CLIENT_SECRET_NAME=prod/admin/auth0-client-secret-v2'), 'allow');
+  assert.equal(write('DB_SECRET_ARN=arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/admin/db-AbCdEf'), 'allow');
+  assert.equal(decide(bash('thumbgate unblock')).decision, 'allow');
+  assert.equal(decide(bash('thumbgate unblock --json')).decision, 'allow');
+  assert.equal(decide(bash('thumbgate unblock tg-sec-secret-detected --ttl=1h')).decision, 'deny');
+  assert.equal(decide(bash('cp x.py ~/.claude/hooks/guard.py')).decision, 'ask');
+  assert.equal(decide(bash('echo {} > ~/.claude/settings.json')).decision, 'deny');
+});
+
 test('a mention of a dangerous command inside a string is not a command', () => {
   for (const c of ["echo 'never run git push --force'", 'grep -r "rm -rf ~" docs/', 'echo "DROP TABLE users" > notes.txt']) {
     assert.equal(decide(bash(c)).decision, 'allow', c);

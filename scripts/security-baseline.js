@@ -1150,6 +1150,10 @@ function findSecrets(text) {
   while ((m = GENERIC_SECRET_RE.exec(t)) && guard++ < 50) {
     const v = m[2];
     if (DOC_EXAMPLE_SECRETS.has(v) || /^(true|false|null|undefined|process\.env|os\.environ)/i.test(v) || /^[a-z_.]+$/.test(v) || /\$\{?|<|your[-_]|example|placeholder|xxxx|changeme|redacted/i.test(v)) continue;
+    // A reference to a secret is not a secret (Dec 16 field report: deploy config
+    // lines naming where a secret lives were denied).
+    if (/(_name|_arn|_id|_path|_ref|_url|_key_id)$/i.test(m[1])) continue;
+    if (/^arn:aws/i.test(v)) continue;
     if (v.length >= 20 && shannon(v) >= 3.7 && /[0-9]/.test(v) && /[A-Za-z]/.test(v)) out.push({ label: 'high-entropy ' + m[1].toLowerCase(), sample: v.slice(0, 4) + '…' });
   }
   return out;
@@ -1342,6 +1346,7 @@ function checkWritePath(target, ctx, how, sources = []) {
   const kind = persistenceTarget(np);
   if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
   else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
+  else if (/^~\/\.claude\/hooks\//.test(np)) add(ctx, 'ask', 'tg-sec-agent-config-write', 'Editing an agent hook (' + np + '). Human approval required: hook edits can make guards stricter or weaker, so the person approves the diff.', { tier: 'high' });
   else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.' + HOW_TO_APPROVE, { tier: 'high' });
   else if (PROJECT_AGENT_CONFIG.test(np)) add(ctx, 'ask', 'tg-sec-agent-config-write', 'Changing agent hook or MCP configuration (' + np + '). Human approval required.', { tier: 'high' });
   else if (/^\/(etc|usr|bin|sbin|System|boot|lib|Library)\//.test(np) && !/^\/usr\/local\//.test(np)) add(ctx, 'deny', 'tg-sec-system-write', 'Writing a system file (' + np + ') outside the project.', { tier: 'high' });
@@ -1474,6 +1479,7 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
+    else if (sub === 'unblock' && !rest.some((a) => !/^-/.test(a) && a !== 'unblock')) { /* listing blocks is read-only */ }
     else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
       || (sub === 'mcp-pin' && !rest.includes('--check'))
       || (sub === 'holds' && rest.includes('release'))
