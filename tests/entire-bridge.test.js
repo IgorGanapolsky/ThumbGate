@@ -79,15 +79,16 @@ test('a command with backticks keeps its fence closed, and --no-command leaves i
 
 test('check conclusions: success, action_required on a person override, neutral with no decisions', () => {
   const now = '2026-12-16T12:05:00.000Z';
-  const ok = bridge.buildCheckRequest([row('deny'), row('allow')], { branch: 'refs/heads/main', headSha: SHA, now });
+  const ok = bridge.buildCheckRequest([row('deny'), row('allow')], { branch: 'refs/heads/main', headSha: SHA, now, since: '2026-12-16T00:00:00Z' });
   assert.equal(ok.branch, 'main');
   assert.equal(ok.check_suite.key, 'thumbgate');
   assert.equal(ok.check_suite.conclusion, 'success');
   assert.equal(ok.check_suite.external_updated_at, now);
   assert.equal(ok.check_runs[0].output.title, 'ThumbGate checked 2 agent actions');
-  assert.equal(bridge.buildCheckRequest([row('override')], { branch: 'b', headSha: SHA, now }).check_suite.conclusion, 'action_required');
-  assert.equal(bridge.buildCheckRequest([], { branch: 'b', headSha: SHA, now }).check_suite.conclusion, 'neutral');
+  assert.equal(bridge.buildCheckRequest([row('override')], { branch: 'b', headSha: SHA, now, sessionId: 's1' }).check_suite.conclusion, 'action_required');
+  assert.equal(bridge.buildCheckRequest([], { branch: 'b', headSha: SHA, now, sessionId: 's1' }).check_suite.conclusion, 'neutral');
   assert.throws(() => bridge.buildCheckRequest([], { branch: 'b', headSha: 'abc' }), /full commit SHA/);
+  assert.throws(() => bridge.buildCheckRequest([row('allow')], { branch: 'b', headSha: SHA }), /change scope/);
 });
 
 test('Entire findings become candidates only: no pattern, own findings, resolved and low skipped', () => {
@@ -123,7 +124,7 @@ test('--send starts a review, publishes findings and reports the check, with the
     ENTIRE_API_BASE_URL: `http://127.0.0.1:${server.address().port}`, ENTIRE_REPO_ID: 'repo_1', ENTIRE_TRAIL_NUMBER: '7', ENTIRE_ACCESS_TOKEN: 'tok',
   };
   const findings = bridge.buildFindingsRequest([row('deny')]);
-  const check = bridge.buildCheckRequest([row('deny')], { branch: 'main', headSha: SHA });
+  const check = bridge.buildCheckRequest([row('deny')], { branch: 'main', headSha: SHA, sessionId: 's1' });
   try {
     const out = await bridge.send({ env, findings, check, headSha: SHA });
     assert.equal(out.reviewId, 'rev_1');
@@ -152,6 +153,25 @@ test('a security-baseline row is paired with the engine row before it: one findi
   assert.ok(req.comments[0].body.includes('thumbgate unblock force-push'));
   assert.ok(req.comments[1].body.includes('curl x | sh'));
   assert.ok(req.comments[1].body.includes('Also matched: `stateful-helper-script-bypass` (deny)'));
-  const check = bridge.buildCheckRequest([engine, base, engineDeny, base2], { branch: 'main', headSha: SHA });
+  const check = bridge.buildCheckRequest([engine, base, engineDeny, base2], { branch: 'main', headSha: SHA, sessionId: 's1' });
   assert.equal(check.check_runs[0].output.title, 'ThumbGate checked 2 agent actions');
+});
+
+test('a secret in an override reason is redacted in the finding, with or without the command', () => {
+  const token = `ghp_${'A1b2C3d4E5'.repeat(4).slice(0, 36)}`;
+  const override = row('override', { message: `approved with ${token}`, toolInput: { command: `curl -H "Authorization: ${token}"` } });
+  for (const includeCommand of [true, false]) {
+    const req = bridge.buildFindingsRequest([override], { includeCommand });
+    assert.ok(!JSON.stringify(req).includes(token), `token leaked (includeCommand=${includeCommand})`);
+  }
+});
+
+test('with --session, an in-window override that has no session still counts', () => {
+  const opts = { branch: 'main', headSha: SHA, sessionId: 's1', since: '2026-12-16T00:00:00Z' };
+  const rows = [row('allow'), row('override', { sessionId: null })];
+  assert.equal(bridge.buildCheckRequest(rows, opts).check_suite.conclusion, 'action_required');
+  assert.equal(bridge.buildFindingsRequest(rows, opts).comments.length, 1);
+  const outside = [row('allow'), row('override', { sessionId: null, timestamp: '2026-12-15T00:00:00Z' })];
+  assert.equal(bridge.buildCheckRequest(outside, opts).check_suite.conclusion, 'success');
+  assert.equal(bridge.buildCheckRequest([row('allow'), row('override', { sessionId: 'other' })], opts).check_suite.conclusion, 'success');
 });

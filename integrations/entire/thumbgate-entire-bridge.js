@@ -15,8 +15,8 @@
  * The plugin system is in early access there, so field names may change.
  *
  * Usage:
- *   node integrations/entire/thumbgate-entire-bridge.js export --branch <b> --head-sha <40-hex> \
- *        [--session <id>] [--since <ISO>] [--until <ISO>] [--file <audit-trail.jsonl>] [--no-command]
+ *   node integrations/entire/thumbgate-entire-bridge.js export --branch <b> --head-sha <40-hex> (--session <id> | --since <ISO>) \
+ *        [--until <ISO>] [--file <audit-trail.jsonl>] [--no-command]
  *   node integrations/entire/thumbgate-entire-bridge.js import --findings <list-findings.json> [--trail <n>]
  *   node integrations/entire/thumbgate-entire-bridge.js export ... --send
  *        (needs ENTIRE_API_BASE_URL, ENTIRE_REPO_ID, ENTIRE_TRAIL_NUMBER, ENTIRE_ACCESS_TOKEN)
@@ -24,6 +24,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { redactSecrets } = require(path.join(__dirname, '..', '..', 'scripts', 'secret-redaction'));
 
 const CLIENT_ID_PREFIX = 'thumbgate:';
 const SUITE_KEY = 'thumbgate';
@@ -76,11 +77,22 @@ function mergeBaselineRows(rows) {
   return out;
 }
 
+/**
+ * Session match. An operator's override receipt is written outside the hook and often has no session id, so with a
+ * session filter an in-window override with no session is kept rather than silently dropped (conservative).
+ */
+function inSession(row, sessionId) {
+  if (!sessionId || row.sessionId === sessionId) return true;
+  return !row.sessionId && verdictOf(row) === 'override';
+}
+
+function inScope(row, filter) {
+  return inSession(row, filter.sessionId) && inWindow(row, filter);
+}
+
 /** Rows worth showing a reviewer: every non-allow decision for the chosen session and time window. */
 function selectRows(rows, filter = {}) {
-  return mergeBaselineRows(rows).filter((row) => REPORTED.has(verdictOf(row))
-    && (!filter.sessionId || row.sessionId === filter.sessionId)
-    && inWindow(row, filter));
+  return mergeBaselineRows(rows).filter((row) => REPORTED.has(verdictOf(row)) && inScope(row, filter));
 }
 
 function commandOf(row) {
@@ -116,7 +128,8 @@ function findingFor(row, { includeCommand = true } = {}) {
   if (command) lines.push('', 'Command (redacted by ThumbGate before it was logged):', fence(command));
   return {
     client_id: clientIdFor(row),
-    body: lines.join('\n').slice(0, MAX_BODY),
+    // Audit messages (an operator's override reason, for one) are stored as written, so redact the whole body.
+    body: redactSecrets(lines.join('\n')).slice(0, MAX_BODY),
     severity: SEVERITY[verdict],
     confidence: 1,
     location: { granularity: 'whole_change' },
@@ -160,7 +173,9 @@ function utcNow(now) {
 function buildCheckRequest(rows, options = {}) {
   if (!options.branch) throw new Error('--branch is required for the check');
   if (!/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(String(options.headSha || ''))) throw new Error('--head-sha must be the full commit SHA');
-  const all = mergeBaselineRows(rows).filter((row) => (!options.sessionId || row.sessionId === options.sessionId) && inWindow(row, options));
+  // Without a scope, old rows would vouch for a commit ThumbGate never saw.
+  if (!options.sessionId && !options.since) throw new Error('the check needs a change scope: --session or --since');
+  const all = mergeBaselineRows(rows).filter((row) => inScope(row, options));
   const counts = countBy(selectRows(all));
   let conclusion = 'success';
   let title = `ThumbGate checked ${all.length} agent actions`;

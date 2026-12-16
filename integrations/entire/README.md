@@ -10,10 +10,10 @@ Entire shows what agents did. ThumbGate decides what they are allowed to do. Thi
 - **A `thumbgate` check.** `success` when ThumbGate ran (anything it blocked did not run), `action_required` when a person loosened a rule during the change, `neutral` when ThumbGate recorded nothing. Entire's Checks gate can require it.
 
 ```sh
-node integrations/entire/thumbgate-entire-bridge.js export --branch main --head-sha <full sha> [--session <id>] [--since <ISO>] [--no-command]
+node integrations/entire/thumbgate-entire-bridge.js export --branch main --head-sha <full sha> (--session <id> | --since <ISO>) [--until <ISO>] [--no-command]
 ```
 
-It is a dry run: it prints the JSON. Add `--send` to start a review, publish the findings and report the check. `--send` needs `ENTIRE_API_BASE_URL`, `ENTIRE_REPO_ID`, `ENTIRE_TRAIL_NUMBER` and `ENTIRE_ACCESS_TOKEN` from an installed Entire plugin with `findings:write` and `checks:write`.
+The check needs a change scope (`--session` or `--since`), so old rows never vouch for a commit ThumbGate did not see. With `--session`, an operator override in the window that has no session is still counted. Every finding body goes through ThumbGate's secret redactor before it leaves. It is a dry run: it prints the JSON. Add `--send` to start a review, publish the findings and report the check. `--send` needs `ENTIRE_API_BASE_URL`, `ENTIRE_REPO_ID`, `ENTIRE_TRAIL_NUMBER` and `ENTIRE_ACCESS_TOKEN` from an installed Entire plugin with `findings:write` and `checks:write`.
 
 ## Entire to ThumbGate
 
