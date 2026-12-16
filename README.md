@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>The guardrail that learns your rules from your thumbs-downs.</b><br>
-  A 👎 with a reason becomes a saved check that runs before the next matching action, in any session. ThumbGate replays each learned check on your past calls, and one that proves it under 2% false fires on 50+ matching calls is promoted to a deny. The decision stays plain code in the PreToolUse hook on your machine, so the same call gets the same answer every time and no model's judgment is involved. Catastrophic commands and secret leaks are denied from the first run. On a Team plan those rules become shared policy with an audit trail.
+  ThumbGate checks an AI coding agent's actions before they run. A 👎 with a reason becomes a saved check, flagged before the next matching action. The Pre-Action Checks engine runs in the PreToolUse hook to evaluate the proposed tool call before execution and catch costly mistakes early. It replays each learned check on your past calls and promotes one to a deny after under 2% false fires on 50+ matching calls. Catastrophic commands and secret leaks are denied from the first run. On a Team plan those rules become shared policy with an audit trail.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
