@@ -13,6 +13,10 @@ process.env.THUMBGATE_PROOF_DIR = tmpProofDir;
 process.env.THUMBGATE_NO_RATE_LIMIT = '1'; // bypass free-tier rate limits during tests
 process.env.THUMBGATE_DISABLE_MCP_FIREWALL = '1';
 process.env.THUMBGATE_MCP_PROFILE = 'default';
+// Claude Code gives its shells CLAUDE_CODE_SESSION_ID; resolveReplyRef would stamp it on every thumb, so an agent thumb
+// here would match the person's thumb from an earlier test as the same event. CI has no session id; keep this file hermetic.
+delete process.env.CLAUDE_CODE_SESSION_ID;
+delete process.env.CLAUDE_SESSION_ID;
 
 const RUNNER_PATH = require.resolve('../scripts/async-job-runner');
 const HARNESS_PATH = require.resolve('../scripts/natural-language-harness');
