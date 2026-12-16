@@ -97,3 +97,28 @@ test('the shipped synthetic corpus loads', () => {
   const corpus = path.join(__dirname, '..', 'evals', 'corpus', 'cases.jsonl');
   assert.ok(labels.syncSyntheticLabels(corpus, ctx).added > 20);
 });
+
+test('override sync is incremental: appended overrides are picked up, old ones are not re-read', () => {
+  const ctx = sandbox(ENTRIES);
+  assert.equal(labels.syncOverrideLabels(ctx).added, 1);
+  fs.appendFileSync(ctx.auditPath, `${JSON.stringify({ id: 'o2', decision: 'override', gateId: 'secret-exfiltration', toolName: 'gate-override' })}\n`);
+  assert.equal(labels.syncOverrideLabels(ctx).added, 1);
+  assert.equal(labels.syncOverrideLabels(ctx).added, 0);
+  assert.equal(labels.labelProgress(ctx).bySource.override, 2);
+});
+
+test('override sync restarts from the top when the audit log is rotated smaller', () => {
+  const ctx = sandbox(ENTRIES);
+  labels.syncOverrideLabels(ctx);
+  fs.writeFileSync(ctx.auditPath, `${JSON.stringify({ id: 'o9', decision: 'override', gateId: 'force-push', toolName: 'gate-override' })}\n`);
+  assert.equal(labels.syncOverrideLabels(ctx).added, 1);
+});
+
+test('override sync ignores a half-written last line until it is complete', () => {
+  const ctx = sandbox(ENTRIES);
+  labels.syncOverrideLabels(ctx);
+  fs.appendFileSync(ctx.auditPath, '{"id":"o3","decision":"over');
+  assert.equal(labels.syncOverrideLabels(ctx).added, 0);
+  fs.appendFileSync(ctx.auditPath, 'ride","gateId":"force-push","toolName":"gate-override"}\n');
+  assert.equal(labels.syncOverrideLabels(ctx).added, 1);
+});

@@ -31,6 +31,8 @@ const { ensureDir } = require('./fs-utils');
 const LEDGER_FILENAME = 'action-labels.jsonl';
 const DEFAULT_TARGET = 1000;
 const SHAPE_MAX = 160;
+const STATE_FILENAME = 'action-labels.state.json';
+const MAX_READ_BYTES = 8 * 1024 * 1024;
 const LABELS = Object.freeze(['correct', 'false-block', 'missed-block', 'should-block', 'should-allow']);
 const SOURCES = Object.freeze(['thumb', 'override', 'synthetic']);
 
@@ -44,6 +46,50 @@ function readLines(filePath) {
     if (!line.trim()) return null;
     try { return JSON.parse(line); } catch { return null; }
   }).filter(Boolean);
+}
+
+/** Last `maxBytes` of a JSONL file as parsed rows. A cut first line is dropped, never half-parsed. */
+function readTailRows(filePath, maxBytes = MAX_READ_BYTES) {
+  if (!fs.existsSync(filePath)) return [];
+  const { size } = fs.statSync(filePath);
+  const start = Math.max(0, size - maxBytes);
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(size - start);
+    fs.readSync(fd, buffer, 0, buffer.length, start);
+    const lines = buffer.toString('utf-8').split('\n');
+    if (start > 0) lines.shift();
+    return lines.map((line) => { try { return line.trim() ? JSON.parse(line) : null; } catch { return null; } }).filter(Boolean);
+  } finally { fs.closeSync(fd); }
+}
+
+/** Rows appended since the last call, at most MAX_READ_BYTES per call. Returns { rows, nextOffset }. */
+function readNewRows(filePath, offset) {
+  if (!fs.existsSync(filePath)) return { rows: [], nextOffset: 0 };
+  const { size } = fs.statSync(filePath);
+  const from = offset > size ? 0 : offset; // the log was rotated or compacted: start over
+  if (from === size) return { rows: [], nextOffset: size };
+  const length = Math.min(size - from, MAX_READ_BYTES);
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(length);
+    fs.readSync(fd, buffer, 0, length, from);
+    const text = buffer.toString('utf-8');
+    const lastNewline = text.lastIndexOf('\n');
+    // No complete line yet: wait for the writer, unless one line alone fills the whole window (skip it).
+    if (lastNewline === -1) return { rows: [], nextOffset: length === MAX_READ_BYTES ? from + length : from };
+    const rows = text.slice(0, lastNewline).split('\n')
+      .map((line) => { try { return line.trim() ? JSON.parse(line) : null; } catch { return null; } }).filter(Boolean);
+    return { rows, nextOffset: from + Buffer.byteLength(text.slice(0, lastNewline + 1)) };
+  } finally { fs.closeSync(fd); }
+}
+
+function statePath(options = {}) {
+  return path.join(resolveFeedbackDir(options), STATE_FILENAME);
+}
+
+function readState(options = {}) {
+  try { return JSON.parse(fs.readFileSync(statePath(options), 'utf-8')); } catch { return {}; }
 }
 
 /** Short, single-line shape of what ran. The audit trail has already redacted secrets. */
@@ -103,11 +149,19 @@ function auditPathFor(options = {}) {
   return path.join(resolveFeedbackDir(options), 'audit-trail.jsonl');
 }
 
-/** Turn every override in the audit trail into a false-block label. Idempotent. */
+/**
+ * Turn every override in the audit trail into a false-block label. Idempotent and incremental:
+ * a checkpoint records how far the audit trail was read, so a dashboard refresh costs one stat()
+ * when nothing was appended and never re-parses the whole history.
+ */
 function syncOverrideLabels(options = {}) {
+  const auditFile = options.auditPath || auditPathFor(options);
+  const state = readState(options);
+  const checkpoint = state.auditPath === auditFile ? Number(state.auditOffset) || 0 : 0;
   const have = new Set(currentLabels(options).filter((row) => row.source === 'override').map((row) => row.auditId));
+  const { rows, nextOffset } = readNewRows(auditFile, checkpoint);
   let added = 0;
-  for (const entry of readLines(options.auditPath || auditPathFor(options))) {
+  for (const entry of rows) {
     if (entry.decision !== 'override' || !entry.id || have.has(entry.id) || !entry.gateId) continue;
     recordActionLabel({
       auditId: entry.id, source: 'override', label: 'false-block', gateId: entry.gateId,
@@ -115,6 +169,12 @@ function syncOverrideLabels(options = {}) {
     }, options);
     have.add(entry.id);
     added += 1;
+  }
+  if (nextOffset !== checkpoint || state.auditPath !== auditFile) {
+    try {
+      ensureDir(path.dirname(statePath(options)));
+      fs.writeFileSync(statePath(options), JSON.stringify({ auditPath: auditFile, auditOffset: nextOffset }));
+    } catch { /* a missing checkpoint only means the next sync re-reads; labels stay idempotent */ }
   }
   return { added };
 }
@@ -141,7 +201,7 @@ function listUnlabeled(options = {}) {
   const labelled = new Set(currentLabels(options).filter((row) => row.source === 'thumb').map((row) => row.auditId));
   const limit = Number(options.limit) > 0 ? Number(options.limit) : 10;
   const out = [];
-  const entries = readLines(options.auditPath || auditPathFor(options));
+  const entries = readTailRows(options.auditPath || auditPathFor(options));
   for (let index = entries.length - 1; index >= 0 && out.length < limit; index -= 1) {
     const entry = entries[index];
     if (!entry.id || labelled.has(entry.id) || !['deny', 'warn'].includes(entry.decision)) continue;
@@ -153,7 +213,7 @@ function listUnlabeled(options = {}) {
 /** One-tap: thumb a decision by its audit id. Looks the decision up so the caller sends only the id. */
 function labelDecision(auditId, thumb, options = {}) {
   if (!['up', 'down'].includes(thumb)) return { ok: false, reason: 'thumb must be up or down' };
-  const entry = readLines(options.auditPath || auditPathFor(options)).find((row) => row.id === auditId);
+  const entry = readTailRows(options.auditPath || auditPathFor(options)).find((row) => row.id === auditId);
   if (!entry) return { ok: false, reason: `no audit decision with id ${auditId}` };
   const label = labelForThumb(entry.decision, thumb);
   if (!label) return { ok: false, reason: `a thumb on a ${entry.decision} carries no signal` };

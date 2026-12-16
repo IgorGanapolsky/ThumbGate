@@ -191,6 +191,7 @@
     "scripts/async-eval-observability.js",
     "scripts/async-job-runner.js",
     "scripts/audit-formats.js",
+    "scripts/action-labels.js",
     "scripts/audit-trail.js",
     "scripts/audit.js",
     "scripts/assurance-report.js",
