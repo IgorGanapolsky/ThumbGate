@@ -74,20 +74,12 @@ CHANNEL_FLOOR=${JSON.stringify(MIN_VERSION)}
 CHANNEL_FAIL=${escapedFail}
 CHANNEL_LOCK=${escapedLock}
 CHANNEL_STAGE=""
-STATE_BACKUP=""
 
 CHANNEL_LOCKED=0
 
 channel_cleanup() {
   [ -z "$CHANNEL_STAGE" ] || rm -rf "$CHANNEL_STAGE"
   CHANNEL_STAGE=""
-  # State files moved aside for the install go back if the install did not happen.
-  if [ -n "\${STATE_BACKUP:-}" ] && [ -d "\${STATE_BACKUP:-}" ]; then
-    mkdir -p "$RUNTIME_DIR" 2>/dev/null || true
-    find "$STATE_BACKUP" -mindepth 1 -maxdepth 1 -exec mv -n {} "$RUNTIME_DIR"/ \\; 2>/dev/null || true
-    rmdir "$STATE_BACKUP" 2>/dev/null || true
-    STATE_BACKUP=""
-  fi
   # Only the hook that took the lock may release it.
   if [ "$CHANNEL_LOCKED" = "1" ]; then rmdir "$CHANNEL_LOCK" 2>/dev/null || true; CHANNEL_LOCKED=0; fi
 }
@@ -120,6 +112,19 @@ channel_wait_for_runtime() {
   [ -x "$RUNTIME_BIN" ]
 }
 
+STATE_ONLY=0
+
+# A hook killed between the two renames of a state-only swap leaves the state in runtime-state-old.<pid> and no runtime
+# dir. Put it back so the state is not lost; the install then proceeds as for a state-only dir.
+recover_state_aside() {
+  [ ! -e "$RUNTIME_DIR" ] || return 0
+  for d in "$(dirname "$RUNTIME_DIR")"/runtime-state-old.*; do
+    [ -d "$d" ] || continue
+    mv "$d" "$RUNTIME_DIR" 2>/dev/null && return 0
+  done
+  return 0
+}
+
 # True when the runtime dir holds only ThumbGate state files: every entry is a regular file, and none is package.json or .git.
 runtime_state_only() {
   [ -d "$RUNTIME_DIR" ] || return 1
@@ -130,6 +135,7 @@ runtime_state_only() {
 }
 
 channel_install() {
+  recover_state_aside
   [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ] || return 1
   command -v curl >/dev/null 2>&1 || return 1
   command -v npm >/dev/null 2>&1 || return 1
@@ -159,13 +165,12 @@ channel_install() {
   if [ -e "$RUNTIME_DIR" ]; then
     if ! rmdir "$RUNTIME_DIR" 2>/dev/null; then
       # ThumbGate keeps its own state files (active-project.json, statusline-context.json, ...) in the runtime dir, so a
-      # machine that never installed the runtime still has a non-empty runtime dir. That is not an install: move those
-      # state files aside, install, and put them back. Anything else (a subdirectory such as node_modules, a package.json,
-      # a .git, a symlink) is left alone as before.
+      # machine that never installed the runtime still has a non-empty runtime dir. That is not an install: remember it,
+      # install, and swap the new runtime in. The state files stay in place until the runtime is ready, so a hook killed
+      # mid-install loses nothing. Anything else (a subdirectory such as node_modules, a package.json, a .git, a symlink)
+      # is left alone as before.
       runtime_state_only || return 1
-      STATE_BACKUP="$(mktemp -d "$PARENT/runtime-state.XXXXXX")" || return 1
-      find "$RUNTIME_DIR" -mindepth 1 -maxdepth 1 -exec mv {} "$STATE_BACKUP"/ \\; || return 1
-      rmdir "$RUNTIME_DIR" 2>/dev/null || return 1
+      STATE_ONLY=1
     fi
   fi
   CHANNEL_STAGE="$(mktemp -d "$PARENT/shim-stage.XXXXXX")" || return 1
@@ -204,12 +209,16 @@ channel_fetch_and_install() {
   channel_native_ok "$PKG" || return 1
   [ -x "$CHANNEL_STAGE/rt/node_modules/.bin/thumbgate" ] || return 1
   # Under the lock, with the target absent: a rename, never a move into an existing directory.
-  [ ! -e "$RUNTIME_DIR" ] || return 1
-  mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || return 1
-  if [ -n "\${STATE_BACKUP:-}" ] && [ -d "\${STATE_BACKUP:-}" ]; then
-    find "$STATE_BACKUP" -mindepth 1 -maxdepth 1 -exec mv -n {} "$RUNTIME_DIR"/ \\; 2>/dev/null || true
-    rmdir "$STATE_BACKUP" 2>/dev/null || true
-    STATE_BACKUP=""
+  if [ "$STATE_ONLY" != "1" ]; then [ ! -e "$RUNTIME_DIR" ] || return 1; fi
+  if [ "$STATE_ONLY" = "1" ]; then
+    # Copy the state files into the staged runtime, then swap directories with renames.
+    find "$RUNTIME_DIR" -mindepth 1 -maxdepth 1 -type f -exec cp -p {} "$CHANNEL_STAGE/rt"/ \\; || return 1
+    OLD="$PARENT/runtime-state-old.$$"
+    mv "$RUNTIME_DIR" "$OLD" || return 1
+    if ! mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR"; then mv "$OLD" "$RUNTIME_DIR"; return 1; fi
+    rm -rf "$OLD"
+  else
+    mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || return 1
   fi
   [ -x "$RUNTIME_BIN" ]
 }
