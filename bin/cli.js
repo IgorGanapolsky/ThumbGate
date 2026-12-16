@@ -300,9 +300,47 @@ async function waitDash(port, timeoutMs = 8000) {
   return false;
 }
 
+// A dashboard server left running from an older install answers /health, so
+// probeDash alone reuses it -- and newer routes (e.g. /override, Dec 15) 404
+// on it while the CLI happily opens them. Compare the running version with
+// this package and restart a stale server instead of reusing it.
+function probeDashVersion(port) {
+  return new Promise((resolve) => {
+    const req = http.get({ hostname: '127.0.0.1', port, path: '/health', timeout: 750 }, (res) => {
+      let data = '';
+      res.on('data', (chunk) => { data += chunk; });
+      res.on('end', () => {
+        try { resolve(JSON.parse(data).version || null); } catch (_) { resolve(null); }
+      });
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+  });
+}
+
 async function ensureDash(port) {
   if (await probeDash(port)) {
-    return { started: false, pid: null };
+    const running = await probeDashVersion(port);
+    let mine = null;
+    try { mine = pkgVersion(); } catch (_) { mine = null; }
+    if (!running || !mine || running === mine) {
+      return { started: false, pid: null };
+    }
+    // Stale ThumbGate server from an older install: stop it so the fresh
+    // server below binds the port with current routes.
+    try {
+      const pids = execSync(`lsof -ti :${port}`, { encoding: 'utf8' })
+        .split('\n').map((s) => s.trim()).filter(Boolean).map(Number)
+        .filter((pid) => pid && pid !== process.pid);
+      pids.forEach((pid) => { try { process.kill(pid, 'SIGTERM'); } catch (_) {} });
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline && await probeDash(port)) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    } catch (_) { /* lsof unavailable (e.g. Windows): fall through, spawn will fail loudly */ }
+    if (await probeDash(port)) {
+      throw new Error(`A stale ThumbGate dashboard (v${running}) is holding port ${port}; this install is v${mine}. Stop it (lsof -ti :${port} | xargs kill) and re-run.`);
+    }
   }
 
   const serverPath = path.join(PKG_ROOT, 'src', 'api', 'server.js');
