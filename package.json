@@ -930,7 +930,7 @@
     "test:docs-drift": "node --test tests/docs-drift-check.test.js",
     "docs:drift": "node scripts/docs-drift-check.js",
     "docs:references": "node scripts/docs-reference-check.js",
-    "test:docs-reference": "node --test tests/docs-reference-check.test.js",
+    "test:docs-reference": "node --test tests/docs-reference-check.test.js tests/root-entries.test.js",
     "docs:word-count": "node scripts/doc-word-count.js",
     "docs:health": "node scripts/docs-health-check.js",
     "docs:audit": "node scripts/docs-audit.js",
