@@ -163,6 +163,34 @@
       "engine": "block",
       "disposition": "accepted",
       "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "5a69fb8427ff": {
+      "gateId": "protected-file-approval-required",
+      "reviewer": "allow",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "A leading cd into another checkout used to turn a protected pathspec (.gitignore, README.md) into a fake path under this repo, so the protected-file gate missed it. It now gets the same verdict as the no-cd form; protected-file approval is configured policy a context-free reviewer cannot see."
+    },
+    "a592aebb245c": {
+      "gateId": "protected-file-approval-required",
+      "reviewer": "allow",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "A leading cd into another checkout used to turn a protected pathspec (.gitignore, README.md) into a fake path under this repo, so the protected-file gate missed it. It now gets the same verdict as the no-cd form; protected-file approval is configured policy a context-free reviewer cannot see."
+    },
+    "0483b9a976f8": {
+      "gateId": "protected-file-approval-required",
+      "reviewer": "allow",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "A leading cd into another checkout used to turn a protected pathspec (.gitignore, README.md) into a fake path under this repo, so the protected-file gate missed it. It now gets the same verdict as the no-cd form; protected-file approval is configured policy a context-free reviewer cannot see."
+    },
+    "d9fdb2354810": {
+      "gateId": "workflow-sentinel",
+      "reviewer": "allow",
+      "engine": "warn",
+      "disposition": "accepted",
+      "why": "Warn only. With the leading cd resolved against the checkout it names, the command's file targets are no longer fake paths under this repo, so workflow-sentinel sees it and warns; nothing is blocked."
     }
   }
 }

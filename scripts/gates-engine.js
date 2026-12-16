@@ -2003,14 +2003,30 @@ function stripTrailingSlashes(value) {
   return value.slice(0, end);
 }
 
+function isInsideDir(target, dir) {
+  const rel = path.relative(path.resolve(dir), path.resolve(target));
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+// A leading `cd` into another checkout: git reads pathspecs against THAT repo, so its
+// `.gitignore` stays `.gitignore` instead of a fake path under repoRoot that globs miss.
+function outsideCheckoutRoot(commandCwd, repoRoot) {
+  if (!commandCwd || !repoRoot || isInsideDir(commandCwd, repoRoot)) return null;
+  return (fs.existsSync(commandCwd) && safeExecFileLines('git', ['rev-parse', '--show-toplevel'], commandCwd)[0])
+    || path.resolve(commandCwd);
+}
+
 function applyPathspecScope(files, treeFiles, pathspec, repoRoot, commandCwd) {
   if (pathspec.broad) {
     for (const filePath of treeFiles) files.add(normalizePosix(filePath));
     return;
   }
+  const otherRoot = outsideCheckoutRoot(commandCwd, repoRoot);
   const specs = pathspec.paths
     .map((entry) => (path.isAbsolute(entry) ? entry : path.resolve(commandCwd || repoRoot || '.', entry)))
-    .map((entry) => toRepoRelativePath(entry, repoRoot))
+    .map((entry) => (otherRoot && isInsideDir(entry, otherRoot) && !isInsideDir(entry, repoRoot)
+      ? path.relative(otherRoot, entry)
+      : toRepoRelativePath(entry, repoRoot)))
     .filter(Boolean)
     .map((entry) => stripTrailingSlashes(normalizePosix(entry)));
   if (!specs.length) {
