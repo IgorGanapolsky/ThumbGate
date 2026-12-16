@@ -381,3 +381,40 @@ test('end to end through gate-check: rewording no longer evades, the mention-onl
   assert.equal(await verdict('psql -c "TRUNCATE orders"'), 'deny');
   assert.equal(await verdict("echo 'never run git push --force'"), 'allow');
 });
+
+// #6352 TG-SEC-08: cluster changes. Destructive kubectl/helm calls ask by default, deny in strict mode or on a production target.
+test('#6352 kubectl and helm: destructive changes ask, production and strict mode deny, reads pass', () => {
+  const S = { THUMBGATE_STRICT_ENFORCEMENT: '1' };
+  const cases = [
+    ['kubectl delete deployment web', 'ask', 'deny'],
+    ['kubectl delete -f k8s/', 'ask', 'deny'],
+    ['kubectl -n staging delete svc api', 'ask', 'deny'],
+    ['kubectl apply -f k8s/ --prune -l app=web', 'ask', 'deny'],
+    ['kubectl apply --prune --all -f k8s/', 'deny', 'deny'],
+    ['kubectl replace --force -f web.yaml', 'ask', 'deny'],
+    ['kubectl scale deploy web --replicas=0', 'ask', 'deny'],
+    ['kubectl drain node-1 --ignore-daemonsets', 'ask', 'deny'],
+    ['kubectl --context prod-us apply -f web.yaml', 'ask', 'deny'],
+    ['kubectl apply -f k8s/production/web.yaml', 'ask', 'deny'],
+    ['kubectl --context=prod delete deployment web', 'deny', 'deny'],
+    ['kubectl delete ns staging', 'deny', 'deny'],
+    ['kubectl delete pvc data-0', 'deny', 'deny'],
+    ['helm uninstall web', 'ask', 'deny'],
+    ['helm uninstall web --kube-context production', 'deny', 'deny'],
+    ['helm upgrade web ./chart -n prod', 'ask', 'deny'],
+    ['kubectl apply -f k8s/deploy.yaml', 'allow', 'allow'],
+    ['kubectl apply -f k8s/ --prune --dry-run=server', 'allow', 'allow'],
+    ['kubectl get pods -n prod', 'allow', 'allow'],
+    ['kubectl logs -n production web-1', 'allow', 'allow'],
+    ['kubectl delete pod web-123 -n staging', 'allow', 'allow'],
+    ['kubectl diff -f k8s/production/', 'allow', 'allow'],
+    ['helm list -n prod', 'allow', 'allow'],
+  ];
+  for (const [cmd, def, strict] of cases) {
+    assert.equal(decide(bash(cmd)).decision, def, 'default: ' + cmd);
+    assert.equal(decide(bash(cmd), S).decision, strict, 'strict: ' + cmd);
+  }
+  // A team can name its own production pattern.
+  assert.equal(decide(bash('kubectl --context blue-east apply -f web.yaml'), { THUMBGATE_PROD_PATTERN: 'blue-east' }).decision, 'ask');
+  assert.equal(decide(bash('kubectl --context blue-east apply -f web.yaml')).decision, 'allow');
+});
