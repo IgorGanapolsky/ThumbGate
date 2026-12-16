@@ -277,3 +277,7 @@ Igor / ThumbGate spends `$0` in outbound cash, forever: never pay, wire money, f
 ## Session protocol: PR & branch hygiene
 
 Evidence-based claims; squash-merge only green non-draft PRs; never edit gates; delete branches only with approval and a SHA log. Full text: [docs/agents/session-protocol.md](docs/agents/session-protocol.md).
+
+<!-- entire-agent:begin -->
+@.entire/agent-guide.md
+<!-- entire-agent:end -->

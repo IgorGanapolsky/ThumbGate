@@ -62,13 +62,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 ## Agent Fan-Out (Igor, 2026-12-04)
 
-- **Rule:** Every outside agent always has an assigned ThumbGate task; any pass that finds one idle assigns it a task directly in that same pass. Claude hands work to outside agents first and keeps only code, PRs and verification (`.claude/skills/agent-fan-out/SKILL.md`, `docs/ops/agent-operations-sop.md`). Never top up an agent's paid credits.
-- **Why:** On 2026-11-28 Claude hit its usage limit while outside agents sat idle; on 2026-12-04 four sat idle behind a single dispatcher.
+Read the [assignment rule](docs/agents/superpowers-and-cost-rules.md).
 
 ## Actions Minutes: Push Less (Igor, 2026-12-11)
 
-- **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size and Docs drift re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 Actions minutes). No PR for a docs-only note; fold it into an open one. Keep gates untouched: push less, check the same.
-- **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????".
+Read the [push policy](docs/agents/superpowers-and-cost-rules.md).
 
 
 ## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
@@ -108,3 +106,7 @@ When compacting, keep: the task goal, branch and last pushed SHA, failing tests 
 
 - **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`. **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
 - **Recent thumbs:** Read RECENT-THUMBS.md first; it lives in private `IgorGanapolsky/ThumbGate-Core`, not in this public tree.
+
+<!-- entire-agent:begin -->
+@.entire/agent-guide.md
+<!-- entire-agent:end -->
