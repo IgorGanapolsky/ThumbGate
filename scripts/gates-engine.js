@@ -766,8 +766,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   }
 
   // Rules the person wrote up front (.thumbgate/rules.json and ~/.thumbgate/rules.json, scripts/authored-rules.js).
-  // Block and ask rules go first and are never posture-downgraded; warn rules go last, so a warn rule (which an agent
-  // may add) can never shadow a built-in block. A malformed rules file adds a fail-closed gate.
+  // Block and ask rules go first and are never downgraded; warn rules go last so they never shadow a built-in block.
   if (!configPath && !tenantDataScope()) {
     AUTHORED_HARD_GATE_IDS.clear();
     let authored;

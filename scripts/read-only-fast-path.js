@@ -188,7 +188,7 @@ function learnedBlockMatches(input, env) {
     const patterns = [];
     for (const dir of feedbackDirsFor(input, env)) {
       for (const g of readGateList(path.join(dir, 'auto-promoted-gates.json'), asList)) {
-        if (g && g.action === 'block') patterns.push(g.pattern);
+        if (g && (g.action === 'block' || g.action === 'approve')) patterns.push(g.pattern);
       }
       for (const c of readGateList(path.join(dir, 'lesson-checks.json'), (d) => (d && Array.isArray(d.checks) ? d.checks : []))) {
         if (c && c.status === 'enabled') patterns.push(c.pattern);

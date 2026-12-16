@@ -241,7 +241,6 @@ function ledgerKey(file) {
   return real(file) || (real(path.dirname(file)) ? path.join(real(path.dirname(file)), path.basename(file)) : null) || (real(path.dirname(path.dirname(file))) ? path.join(real(path.dirname(path.dirname(file))), path.basename(path.dirname(file)), path.basename(file)) : path.resolve(file));
 }
 function writeLedger(env, ledger) { writeJsonAtomic(ledgerPath(env), ledger, 0o600); }
-// Every ledger read-modify-write runs under a cross-process lock, so two hooks cannot drop each other's entries.
 function withLedgerLock(env, fn) { return require('./file-ledger-lock').withFileLedgerLock(ledgerPath(env) + '.lock', fn); }
 function toolsOf(rule) { return Array.isArray(rule.tools) && rule.tools.length ? rule.tools : ['Bash']; }
 function enforcementKey(r) { return JSON.stringify([r.pattern, r.action, r.reason, toolsOf(r), r.description || '']); }
