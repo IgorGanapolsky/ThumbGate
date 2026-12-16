@@ -33,8 +33,9 @@ Not a sandbox, not an OS boundary. Code inside a script the agent runs is not re
 
 ## Retractions (16 Dec 2026)
 
-- **Risk model ROC-AUC 0.887 and "+10 points" over baseline:** invalid. A feature included the current thumb (target leakage). Preliminary causal re-measurement is near 0.61 AUC on the local 495-row corpus. The model only triages; it never decides a block.
-- **"MiniLM embeddings by default":** not true for default installs. `@huggingface/transformers` is not a dependency of the npm package, so retrieval falls back to a deterministic word-hash vector.
+- **Risk model ROC-AUC 0.887 and "+10 points" over baseline:** invalid. A feature included the current thumb (target leakage). Leak-free on 874 rows (16 Dec 2026): ROC-AUC 0.60 on familiar and 0.52 on unseen action types, no lift over the majority baseline. The advisory now goes through a guard that answers "ask" when it cannot beat the base rate. It never decides a block.
+- **"MiniLM embeddings by default":** not true for default installs. `@huggingface/transformers` is not a dependency of the npm package, so retrieval falls back to a deterministic word-hash vector. On `main` the default model is now BGE-small (hit@1 0.490 vs 0.410), but the library is still optional, so fresh installs still fall back.
+- **"Testing is a fixed list":** a mutation fuzzer (16 Dec 2026) got 146 of 1,174 generated rewrites (12.4%) past the hard blocks; the repo-derived false-block baseline denies 65 of 4,641 commands (1.4%). See `/whitepaper` section 4.8.
 - **"Testing is a fixed corpus":** incomplete. Red team and evasion grid exist; a mutation fuzzer is being added.
 
 ## Reproduce
