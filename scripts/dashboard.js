@@ -2472,6 +2472,7 @@ function generateDashboard(feedbackDir, options = {}) {
     health,
     gateAudit,
     gateFlowStats,
+    actionLabels: tenantDataScope() ? null : (() => { try { const labels = require('./action-labels'); labels.syncOverrideLabels({ feedbackDir }); return labels.labelProgress({ feedbackDir }); } catch { return null; } })(),
     diagnostics,
     delegation,
     secretGuard,
