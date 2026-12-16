@@ -211,3 +211,16 @@ test('review: function examples inside a shell comment are not definitions', () 
 test('review: find -exec cannot define aliases for later commands', () => {
   assert.strictEqual(decide('find . -maxdepth 0 -exec alias rm=echo \\; ; rm -rf ~'), 'deny');
 });
+
+test('review: printf output over the size budget is unresolved even after the last argument', () => {
+  const fmt = 'echo ok;' + ' '.repeat(110000) + '%s';
+  assert.notStrictEqual(decide("printf '" + fmt + "' 'echo ok;' 'rm -rf ~' | sh"), 'allow');
+});
+
+test('review: an escaped space before # keeps it inside the word, not a comment', () => {
+  assert.strictEqual(decide('echo foo\\ #; f(){ rm -rf ~; }; f'), 'deny');
+});
+
+test('a command longer than the parser reads is not allowed on its readable prefix', () => {
+  assert.notStrictEqual(decide('echo ' + 'x'.repeat(200001) + '; rm -rf ~'), 'allow');
+});

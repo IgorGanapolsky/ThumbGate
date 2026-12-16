@@ -305,10 +305,10 @@ function renderPrintf(words) {
     }
   } while (consumes && k < args.length && out.length < MAX_LEN);
   // Output too large to check completely: unresolved (null), never a safe-looking prefix.
-  if (consumes && k < args.length) return null;
+  if (out.length > MAX_LEN || (consumes && k < args.length)) return null;
   const rendered = out;
   // A format with no conversions prints itself once; bash ignores the extra arguments.
-  return rendered.slice(0, MAX_LEN);
+  return rendered;
 }
 
 function echoOrPrintfText(argv) {
@@ -468,7 +468,10 @@ function analyzeShell(command, ctx) {
     return;
   }
   if (++ctx.seen > 400) return;
-  const text = String(command || '').slice(0, MAX_LEN);
+  const full = String(command || '');
+  // Past MAX_LEN the tail is not read, so a long padded prefix could hide a command: a person checks it.
+  if (full.length > MAX_LEN) add(ctx, 'ask', 'shell-too-long', 'The command is longer than ThumbGate reads (' + MAX_LEN + ' characters), so a person has to approve it.', { tier: 'high' });
+  const text = full.slice(0, MAX_LEN);
   prescanAssignments(text, ctx);
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
@@ -525,9 +528,10 @@ function maskInertText(text) {
   let out = '';
   let i = 0;
   const pending = [];
+  let escEnd = -1; // index just past a backslash escape: 'foo\\ #' keeps # inside the word
   while (i < n) {
     const ch = text[i];
-    if (ch === '\\') { out += text.slice(i, i + 2); i += 2; continue; }
+    if (ch === '\\') { out += text.slice(i, i + 2); i += 2; escEnd = i; continue; }
     if (ch === "'" || ch === '"') {
       let j = i + 1;
       while (j < n && text[j] !== ch) j += (ch === '"' && text[j] === '\\') ? 2 : 1;
@@ -537,7 +541,7 @@ function maskInertText(text) {
       continue;
     }
     // # at the start of a word begins a comment that runs to the end of the line ($#, ${#x} and a#b are not comments).
-    if (ch === '#' && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
+    if (ch === '#' && i !== escEnd && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
       const e = text.indexOf('\n', i);
       const stop = e < 0 ? n : e;
       out += ' '.repeat(stop - i);
