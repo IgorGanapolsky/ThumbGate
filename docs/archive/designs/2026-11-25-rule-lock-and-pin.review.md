@@ -1,3 +1,6 @@
+> **Implementation status:** Abandoned with its design (2026-11-25-rule-lock-and-pin.md): never built.
+> Archived to docs/archive/designs/ on 2026-12-15 as a record of what was proposed, not a description of shipped behavior.
+
 EGM verdict: NO-GO (open blockers: 1)
 EGM plugin: google/elephant-goldfish-model@d306fb1
 

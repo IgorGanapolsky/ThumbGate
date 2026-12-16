@@ -1,5 +1,31 @@
 # How ThumbGate's learned models are evaluated
 
+> **CORRECTION, 2026-12-16. The "Current results" below are retracted.** The sequence features
+> contained each row's own verdict: `feedback-loop.js` stores `rewardSequence` as
+> `[...history, current]`, and `recentTrend`, `recentNegativeCount` and `actionNegativeRate`
+> were computed from it (495 of 495 stored rows end with their own label). The model scored
+> well by reading the answer, and at inference time, where only history exists, that signal is
+> absent. `risk-scorer.js` now uses `priorRewardSequence` (history before the verdict), and
+> `tests/risk-model-quality.test.js` carries a canary that fails if the verdict leaks again.
+>
+> Leak-free, on the 495 rows on disk (baseline 0.897; `node scripts/eval-risk-model.js --corpus ~/.thumbgate/feedback-sequences.jsonl`):
+>
+> | | before fix | after fix |
+> |---|---|---|
+> | IID ROC-AUC | 0.907 | **0.635** |
+> | IID lift vs baseline | +0.005 | **-0.005** (2/12 folds beat it) |
+> | Novel-context ROC-AUC | 0.894 | **0.601** |
+> | Novel-context lift | -0.020 | **-0.010** (1/12 folds) |
+>
+> The corrected model does not beat the majority baseline on held-out rows, familiar or unseen,
+> so the risk score is not evidence of anything yet. The 1,791-row July corpus is not available
+> to re-measure, so the figures quoted below it were produced with the leak and should be read
+> as historical. Candidate replacements (gradient boosting, text and numeric logistic
+> regression, stacking) were benchmarked on the same grouped splits and none beat the baseline
+> on accuracy once history is causal; a text-only model reaches AUC 0.91 only because feedback
+> prose states the verdict, which does not exist at gate time. The next dataset to try is the
+> gate audit trail (action-level commands with allow/deny decisions), not feedback prose.
+
 Written 2026-07-28, after an audit found the risk model was reporting a single number —
 in-sample accuracy — and nothing else.
 

@@ -1,5 +1,8 @@
 # Change: an owner-only Audience tab: usage, attribution, location, people and bots
 
+> **Implementation status:** Abandoned. The proposal was never built: scripts/owner-audience.js, scripts/owner-geo.js and THUMBGATE_AUDIENCE_SALT have never existed on main.
+> Archived to docs/archive/designs/ on 2026-12-15 as a record of what was proposed, not a description of shipped behavior.
+
 Status: proposed, 2026-11-19. Owner: builder session (Claude Sonnet 5.5) for the ThumbGate lead. Base commit: `5e72d375b` on `main`.
 
 ## Problem

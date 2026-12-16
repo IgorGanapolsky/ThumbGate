@@ -219,3 +219,37 @@ test('evaluate never credits a constant classifier with skill', () => {
   assert.ok(Math.abs(report.lift) < 1e-9, 'constant classifier was credited with lift');
   assert.ok(Math.abs(report.mcc) < 1e-9, 'constant classifier was credited with MCC');
 });
+
+// LABEL-LEAK CANARY (2026-12-16). feedback-loop.js stores rewardSequence as [...history, current],
+// so the last element IS the row's own verdict. On the real 495-row corpus that inflated ROC-AUC
+// from 0.64 to 0.91. Here the ONLY signal is that last element; a model that cannot see it must
+// score near chance on held-out rows. If this fails, the verdict is leaking into the features.
+test('stored rows do not leak their own verdict through rewardSequence', () => {
+  const random = makeRandom(11);
+  const rows = [];
+  for (let index = 0; index < 400; index += 1) {
+    const risky = random() < 0.5;
+    const history = Array.from({ length: 5 }, () => (random() < 0.5 ? 1 : -1));
+    const verdict = risky ? -1 : 1;
+    rows.push({
+      context: `row ${index}`,
+      targetRisk: risky ? 1 : 0,
+      targetReward: verdict,
+      domain: 'general',
+      targetTags: [`t${index}`],
+      features: { rewardSequence: [...history, verdict], recentTrend: verdict, timeGaps: [1], actionPatterns: {} },
+    });
+  }
+  const registry = riskScorer.buildFeatureRegistry(rows);
+  const features = riskScorer.extractFeatureMap(rows[0], registry);
+  const candidate = riskScorer.extractFeatureMap(
+    { ...rows[0], targetReward: undefined, features: { ...rows[0].features, rewardSequence: rows[0].features.rewardSequence.slice(0, -1) } },
+    registry,
+  );
+  assert.strictEqual(features.sequenceLength, candidate.sequenceLength, 'train and serve disagree on history length');
+  assert.strictEqual(features.recentTrend, candidate.recentTrend, 'train and serve disagree on trend');
+
+  const holdout = riskScorer.trainRiskModel(rows, { ...ENTITLEMENT }).metrics.holdout;
+  assert.ok(holdout && holdout.available, 'holdout unavailable');
+  assert.ok(holdout.rocAuc < 0.62, `AUC ${holdout.rocAuc} on a corpus whose only signal is the row's own verdict: label leak`);
+});

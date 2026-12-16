@@ -1,5 +1,8 @@
 # Change: an owner-console action queue, so two agents never repeat the same fix
 
+> **Implementation status:** Abandoned. Nothing in this spec was built: scripts/owner-actions.js has never existed on main.
+> Archived to docs/archive/designs/ on 2026-12-15 as a record of what was proposed, not a description of shipped behavior.
+
 Status: proposed, 2026-11-20. Owner: admin-truth builder session. Base commit: `6769580e1` on `main`.
 
 Nothing in this spec is built. The console stays read-only (`GET` only, `405` for every other method) until this is
