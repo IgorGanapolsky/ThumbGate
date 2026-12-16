@@ -62,7 +62,7 @@
           },
           {
             "type": "command",
-            "command": "node bin/cli.js gate-check"
+            "command": "node bin/cli.js gate-check --defer-financial"
           }
         ]
       },
