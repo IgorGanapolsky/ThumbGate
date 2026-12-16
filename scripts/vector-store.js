@@ -1140,7 +1140,11 @@ async function ensureTableCompatibleWithVector(db, vector) {
       return;
     }
     if (storedDim == null) {
-      return writeStoredIdentity(lanceDir, identity) ? undefined : { compatible: false };
+      // Rows exist but their dimension could not be read: only a matching recorded
+      // identity proves compatibility. Never relabel vectors we could not inspect.
+      if (stored === identity) return undefined;
+      console.warn('[vector-store] Could not read the stored vector dimension; keeping ' + (stored || 'the unrecorded table') + ' and skipping semantic ranking and writes.');
+      return { compatible: false };
     }
     if (storedDim !== dim) {
       console.warn('[vector-store] Embedding dimension changed (' + storedDim + ' -> ' + dim + '); re-embedding stored rows into ' + identity + '.');
