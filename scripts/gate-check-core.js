@@ -35,7 +35,36 @@ function hookRunOptions(env = process.env) {
 // Security baseline (scripts/security-baseline.js, policy pack v1): parsed shell commands and non-shell tool inputs,
 // enforced by default. Runs on every verdict below; an engine deny stands, otherwise a baseline deny/ask wins.
 function withBaseline(output, input, env) {
-  try { return require('./security-baseline').applyBaseline(output, input, { env }); } catch { return output; }
+  let next;
+  try { next = require('./security-baseline').applyBaseline(output, input, { env }); } catch { return output; }
+  if (next !== output) recordBaselineVerdict(next, input);
+  return next;
+}
+
+// The engine writes its audit row (often 'allow') before the baseline runs, so a baseline deny or ask that replaces
+// the engine verdict must write its own row. Without it, audit-export showed e.g. an agent's own "thumbgate unblock"
+// (tg-sec-agent-self-unblock, denied) as decision "allow" with no gate. The row is appended, so the hash chain holds.
+function recordBaselineVerdict(output, input = {}) {
+  try {
+    const hso = (JSON.parse(output) || {}).hookSpecificOutput || {};
+    const decision = hso.permissionDecision;
+    if (decision !== 'deny' && decision !== 'ask') return;
+    const reason = String(hso.permissionDecisionReason || '');
+    const gateId = (reason.match(/\[GATE:([^\]]+)\]/) || [])[1] || null;
+    const sessionId = input.session_id || input.sessionId;
+    const toolInput = input.tool_input || input.toolInput || {};
+    require('./audit-trail').recordAuditEvent({
+      ...(sessionId ? { sessionId: String(sessionId) } : {}),
+      cwd: input.cwd || toolInput.cwd,
+      toolName: input.tool_name || input.toolName || 'unknown',
+      toolInput,
+      decision,
+      gateId,
+      message: reason.replace(/\[GATE:[^\]]+\]\s*/, '').split('\n')[0].slice(0, 500),
+      severity: decision === 'deny' ? 'critical' : 'high',
+      source: 'security-baseline',
+    });
+  } catch { /* audit logging never changes the verdict */ }
 }
 
 // Strict mode (#6343): a high-risk warning (destructive delete, data loss, secret, high-risk action) no longer passes as
