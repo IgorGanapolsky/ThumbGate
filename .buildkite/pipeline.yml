@@ -21,7 +21,9 @@ steps:
       npm ci --onnxruntime-node-install-cuda=skip
       set +e
       echo '=== isolated autoresearch test ==='
-      node --test --test-name-pattern=run_autoresearch tests/mcp-server.test.js 2>&1 | grep -E '^(ok|not ok|# (pass|fail))'
+      node --test --test-name-pattern=run_autoresearch tests/mcp-server.test.js > /tmp/iso.log 2>&1; echo "isolated exit $$?"; grep -E '^(ok|not ok|# (pass|fail))' /tmp/iso.log
+      echo '=== evolution state files ==='
+      find / -name 'evolution-state.json' -not -path '*/node_modules/*' 2>/dev/null | while read f; do echo "$$f"; head -c 400 "$$f"; echo; done
       echo "=== whoami $$(whoami) HOME=$$HOME ==="; ls -la $$HOME/.thumbgate .thumbgate 2>&1 | head -8
       npm test > /tmp/npm-test.log 2>&1
       rc=$$?
