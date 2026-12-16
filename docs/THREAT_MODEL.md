@@ -103,7 +103,9 @@ observes.
 
 ## Admin override (person-only)
 
-When a gate blocks a call, the agent is told: "If the person wants to override, run `thumbgate dashboard --open` and ask them to approve in the browser." The agent may open that page. It may not approve.
+When a gate blocks a call, the agent is told: "If the person wants to override, they can just say "admin override, go ahead" in chat (or run `thumbgate dashboard --open` and approve in the browser). An agent cannot approve it." The agent may open that page. It may not approve.
+
+The person can also say it in plain words in chat: `admin override, go ahead`, `override <gate> for 2h: <reason>` or `unblock it`. Claude Code's UserPromptSubmit hook (the real JSON payload, never raw text or an agent's own output) then records an audited, time-boxed override (default 1 hour, 24 hours at most) for the gate that just blocked, or the named one. Catastrophic commands, secrets and ThumbGate's own protection stay hard blocks, and the grant stores are protected from agent writes.
 
 `dashboard --open` creates a one-time token, keeps only its SHA-256 hash on disk, and passes the URL with the token directly to the browser launcher. The token is not printed to stdout or stderr. The browser trades it once, within 10 minutes, for an HttpOnly, SameSite=Strict cookie. Each action (allow that exact call once for 10 minutes, disable a rule for an hour, disable or remove a learned rule, release holds) also needs the word APPROVE typed in the page and a same-origin loopback request. The older dashboard Unblock panel's write routes need the same cookie. Catastrophic, secret and self-protect gates are never overridden from the page. Every action is audited.
 
