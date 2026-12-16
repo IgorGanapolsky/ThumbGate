@@ -20,7 +20,8 @@ const LOG_LINE = /^\[([^\]]+)\]\s*\[([^\]]+)\]\s*ACTION:\s*(.*?)(?:\s*\|\s*WHO:\
 function parseSharedMemoryLog(text) {
   const entries = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
-    const m = LOG_LINE.exec(raw.trim());
+    // Drive's markdown export escapes brackets and hashes (\[ \] \#); unescape before matching.
+    const m = LOG_LINE.exec(raw.trim().replace(/\\([\[\]#_()<>*])/g, '$1'));
     if (!m) continue;
     const agent = m[2].replace(/,.*$/, '').trim();
     entries.push({
@@ -101,6 +102,17 @@ function whoTouched(graph, name) {
 }
 
 module.exports = { parseSharedMemoryLog, addSharedMemory, loadAndAdd, whoTouched, actionsFor };
+
+// Preflight an agent runs BEFORE acting: who has already touched this person or topic?
+function preflight(graph, name) {
+  const touched = whoTouched(graph, name).concat(actionsFor(graph, name));
+  const seen = new Set();
+  const actions = touched.filter((n) => n && !seen.has(n.id) && seen.add(n.id)).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt }));
+  const person = graph.nodes.get(`person:${String(name).toLowerCase()}`);
+  return { name, doNotContact: Boolean(person && person.doNotContact), priorActions: actions.length, actions };
+}
+
+module.exports.preflight = preflight;
 
 if (require.main === module) {
   const [docPath, ledgerPath, query = ''] = process.argv.slice(2);
