@@ -108,9 +108,9 @@ test('the advisory never says allow or deny: rules decide blocks', () => {
   }
 });
 
-test('gate fails when the guard is trusted on novel folds without novel lift', () => {
+test('gate judges the trusted guarded predictor, not the raw model, on novel folds (review finding)', () => {
   const g = (trusted) => ({ foldsTrusted: trusted, coverage: { mean: 0.92 }, confidentWrongRate: { mean: 0.05 } });
-  const report = (novelLift, trusted) => ({ splits: { iid: { available: true, guard: g(0) }, novel: { available: true, lift: { mean: novelLift }, guard: g(trusted) }, time: { available: true, guard: g(0) } } });
+  const report = (novelLift, trusted) => ({ splits: { iid: { available: true, guard: g(0) }, novel: { available: true, lift: { mean: -0.05 }, guard: { ...g(trusted), trustedLift: { mean: novelLift } } }, time: { available: true, guard: g(0) } } });
   assert.equal(gateFailures(report(-0.01, 0)).length, 0);
   assert.equal(gateFailures(report(0.02, 3)).length, 0);
   assert.equal(gateFailures(report(-0.01, 3)).length, 1);

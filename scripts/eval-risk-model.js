@@ -150,6 +150,8 @@ function summarizeGuard(reports) {
   const pick = (field) => reports.map((r) => Number(r.guard[field])).filter(Number.isFinite);
   return {
     foldsTrusted: reports.filter((r) => r.guard.trusted).length,
+    // Held-out lift of the guarded advisory itself, on the folds where it is trusted.
+    trustedLift: { mean: mean(reports.filter((r) => r.guard.trusted).map((r) => Number(r.guard.calibratedLift)).filter(Number.isFinite)) },
     coverage: { mean: mean(pick('coverage')) },
     askRate: { mean: mean(pick('askRate')) },
     confidentWrongRate: { mean: mean(pick('confidentWrongRate')) },
@@ -173,8 +175,10 @@ function summarizeGuard(reports) {
 function gateFailures(report, alpha = DEFAULT_ALPHA) {
   const failures = [];
   const novel = report.splits.novel;
-  if (novel && novel.available && novel.guard.foldsTrusted > 0 && !(novel.lift.mean > 0)) {
-    failures.push('guard trusted on ' + novel.guard.foldsTrusted + ' novel folds while novel lift is ' + novel.lift.mean.toFixed(4));
+  if (novel && novel.available && novel.guard.foldsTrusted > 0) {
+    // Judge the predictor actually trusted (probe + isotonic), not the raw full-fold model.
+    const lift = novel.guard.trustedLift ? Number(novel.guard.trustedLift.mean) : NaN;
+    if (!(lift > 0)) failures.push('guard trusted on ' + novel.guard.foldsTrusted + ' novel folds while its novel lift is ' + (Number.isFinite(lift) ? lift.toFixed(4) : 'unmeasured'));
   }
   for (const name of ['iid', 'novel', 'time']) {
     const split = report.splits[name];

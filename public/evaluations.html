@@ -122,7 +122,8 @@
   <h2>How good is the model?</h2>
   <div class="panel">
     <p><strong>The rules decide every block.</strong> They are deterministic: the same command gets the same answer, and no learned score can override them. The model only adds an advisory risk score.</p>
-    <p>Measured on 874 real feedback rows (16 Dec 2026), that score does not beat a constant guess: −0.2 points on familiar action types (AUC 0.60), −0.7 on unseen types (AUC 0.52), 0.0 on later traffic (AUC 0.61). We say that plainly because it is true.</p>
+    <p>Measured on 874 real feedback rows (16 Dec 2026), that score does not beat a constant guess: −0.2 points on familiar action types (AUC 0.60), −0.7 on unseen types (AUC 0.52), 0.0 on later traffic (AUC 0.61). We say that plainly because it is true. None of the models we benchmarked (15 rows in the report, counting the constant baseline and the retired version) reliably beats the base rate on unseen action types.</p>
+    <p><strong>About the old 0.886.</strong> An earlier version of this page reported AUC 0.886 on familiar action types (29 Jul 2026). That number is retracted: the input history included the very verdict being predicted, a label leak. Without the leak the same model scores 0.60.</p>
     <p><strong>When it is unsure, it asks.</strong> The score is calibrated on action types it never trained on (calibration error on unseen types 0.066 to 0.036) and wrapped in split-conformal prediction at 90% (measured coverage 0.95 on unseen types). If it cannot beat the base rate on held-out types, it is marked untrusted and answers "ask" instead of a confident guess. On today's data that means it asks every time.</p>
   </div>
 
