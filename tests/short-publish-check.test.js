@@ -44,3 +44,23 @@ test('a late hook and a long video fail', () => {
   assert.ok(problems.some((p) => p.startsWith('hook:')));
   assert.ok(problems.some((p) => p.startsWith('length:')));
 });
+
+test('look-alike CTA hosts do not count', () => {
+  for (const bad of ['https://thumbgate.ai.example.com', 'https://thumbgate.ai@example.com', 'http://thumbgate.ai']) {
+    const { problems } = checkShort({ ...good, description: `ThumbGate ${bad}`, pinnedComment: bad });
+    assert.ok(problems.some((p) => p.startsWith('cta:')), bad);
+  }
+});
+
+test('hookAtSec must be an explicit number from 0 to 1', () => {
+  for (const bad of [null, '', -1, 'abc', undefined]) {
+    const { problems } = checkShort({ ...good, hookAtSec: bad });
+    assert.ok(problems.some((p) => p.startsWith('hook:')), String(bad));
+  }
+  assert.equal(checkShort({ ...good, hookAtSec: 0 }).ok, true);
+});
+
+test('off-brand text in the hook caption or pinned comment is rejected', () => {
+  assert.equal(checkShort({ ...good, hookCaption: 'Try Dayglass for Mac' }).ok, false);
+  assert.equal(checkShort({ ...good, pinnedComment: 'https://thumbgate.ai and Dayglass' }).ok, false);
+});

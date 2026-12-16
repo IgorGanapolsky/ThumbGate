@@ -18,7 +18,20 @@ const fs = require('fs');
 const OFF_BRAND_RE = /\b(?:dayglass|condo|tax[- ]deed|hermes|real estate|yolo|bird dog)\b/i;
 const AGENT_RE = /\b(?:ai|agents?|claude|cursor|codex|copilot|gemini)\b/i;
 const MISTAKE_RE = /(?:rm\s+-rf|drop\s+(?:database|table)|force[- ]push|git\s+push|reset\s+--hard|\.env|ssh|secret|credential|delet|wip(?:e|es)|destroy|leak|steal|exfil|overwr|truncate|curl\s*\|\s*sh|chmod|prod(?:uction)?\b|forgot|same mistake)/i;
-const CTA_RE = /https?:\/\/(?:www\.)?thumbgate\.ai\b/i;
+const CTA_HOSTS = new Set(['thumbgate.ai', 'www.thumbgate.ai']);
+
+// True only when a URL in the text has exactly a ThumbGate hostname (no user-info, no longer host).
+function hasThumbGateLink(text) {
+  const urls = String(text || '').match(/https?:\/\/[^\s<>"')]+/gi) || [];
+  return urls.some((raw) => {
+    try {
+      const url = new URL(raw);
+      return url.protocol === 'https:' && !url.username && !url.password && CTA_HOSTS.has(url.hostname.toLowerCase());
+    } catch (_) {
+      return false;
+    }
+  });
+}
 const MAX_TITLE = 70;
 const MAX_HOOK_SECONDS = 1;
 const MAX_DURATION = 60;
@@ -36,6 +49,7 @@ function checkShort(manifest = {}) {
   const title = String(manifest.title || '').trim();
   const description = String(manifest.description || '');
   const all = `${title}\n${description}`;
+  const viewerText = `${all}\n${manifest.hookCaption || ''}\n${manifest.pinnedComment || ''}`;
 
   if (!title) problems.push('title: missing');
   else {
@@ -45,13 +59,13 @@ function checkShort(manifest = {}) {
     }
   }
   if (!/thumbgate/i.test(all)) problems.push('brand: ThumbGate must appear in the title or description');
-  if (OFF_BRAND_RE.test(all)) problems.push('brand: off-topic term found; the channel is ThumbGate only');
+  if (OFF_BRAND_RE.test(viewerText)) problems.push('brand: off-topic term found; the channel is ThumbGate only');
   if (!present(manifest.hookCaption)) problems.push('hook: hookCaption (on-screen text for the first second) is missing');
-  else if (!(Number(manifest.hookAtSec) <= MAX_HOOK_SECONDS)) problems.push(`hook: hookAtSec must be ${MAX_HOOK_SECONDS} or less`);
+  else if (!(typeof manifest.hookAtSec === 'number' && Number.isFinite(manifest.hookAtSec) && manifest.hookAtSec >= 0 && manifest.hookAtSec <= MAX_HOOK_SECONDS)) problems.push(`hook: hookAtSec must be a number from 0 to ${MAX_HOOK_SECONDS}`);
   if (!present(manifest.captions)) problems.push('captions: burned-in captions or a caption file are required');
   if (!present(manifest.visual)) problems.push('visual: a frame or screenshot of the real output is required');
-  if (!CTA_RE.test(description)) problems.push('cta: the description needs a https://thumbgate.ai link');
-  if (!CTA_RE.test(String(manifest.pinnedComment || ''))) problems.push('cta: the pinned comment needs a https://thumbgate.ai link');
+  if (!hasThumbGateLink(description)) problems.push('cta: the description needs a https://thumbgate.ai link');
+  if (!hasThumbGateLink(manifest.pinnedComment)) problems.push('cta: the pinned comment needs a https://thumbgate.ai link');
   const duration = Number(manifest.durationSec);
   if (!(duration > 0 && duration <= MAX_DURATION)) problems.push(`length: durationSec must be between 1 and ${MAX_DURATION}`);
   if (!present(manifest.phoneWidthScreenshot)) problems.push('phone check: phoneWidthScreenshot (a phone-width capture) is missing');
