@@ -8,7 +8,7 @@ Sources:
 - Synthesis: Rohan Paul (@rohanpaul_ai, Oct 12, 2026).
 - Foundation: Post-training model candidate selection, decisive action screening, and trajectory evaluation.
 
-ThumbGate does **not** run GPU cluster post-training or vendor closed benchmark suites. This is an architectural FORMAT steal of NVIDIA's decisive-step evaluation methodology into ThumbGate's model candidate ranking (`scripts/model-candidates.js`), trajectory analysis (`scripts/trajectory-scorer.js`), and DPO pair export (`scripts/dpo-export.js`).
+ThumbGate does **not** run GPU cluster post-training or vendor closed benchmark suites. This is an architectural FORMAT steal of NVIDIA's decisive-step evaluation methodology into ThumbGate's model candidate ranking (`scripts/model-candidates.js`), trajectory analysis (`scripts/trajectory-scorer.js`), and DPO pair export (`scripts/export-dpo-pairs.js`).
 
 ---
 
