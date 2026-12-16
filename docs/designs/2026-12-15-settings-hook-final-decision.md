@@ -30,3 +30,11 @@ Returning ask early skips later restrictions. Waiting for a retry risks replay. 
 - `.changeset/settings-hook-review.md` explains the release impact.
 - `docs/designs/2026-12-15-settings-hook-final-decision.md` records this plan.
 - `docs/designs/reviews/2026-12-15-settings-hook-final-decision/concepts_brief.md`, `docs/designs/reviews/2026-12-15-settings-hook-final-decision/comprehension.md`, `docs/designs/reviews/2026-12-15-settings-hook-final-decision/adversarial.md` and `docs/designs/reviews/2026-12-15-settings-hook-final-decision/readiness.md` record the assumptions and independent reviews.
+
+## Integration contract and verification
+
+A one-time secret grant permits a previously denied look-alike input for a specific session and call. A purchase reservation independently binds a provider action to a ledger entry. Neither substitutes for the other. Normalize tool aliases and argument keys with `canonicalizeToolCall` from `scripts/harness-tool-names.js` after resolving input. Use that same name and input for economic detection, preview and consumption. Test a supported alias against a reservation bound to its normalized action, then repeat it to verify denial. The canonical retry inside the declarative loop matches equivalent command spellings without running the command.
+
+Paired installation requires the host to run both configured commands and honor either denial before executing the tool. With deferral, gate-check omits both financial checks. The plugin performs preview and consumption. A missing or crashed plugin on a host that ignores hook failures would leave that pair without financial enforcement. Install both commands together or use standalone gate-check without deferral. Treat arbitrary host failure as outside this change. Test both commands against one temporary reservation, including replay. In subprocess tests require a successful exit and valid JSON before interpreting a missing decision as allow.
+
+Run `node scripts/design-review-gate.js verify docs/designs/2026-12-15-settings-hook-final-decision.md`. Check [PR #6435](https://github.com/IgorGanapolsky/ThumbGate/pull/6435) and [Entire Trail 2660](https://entire.com/gh/igorganapolsky/-/trails/2660/changes/ThumbGate/1647) against the resulting commit.
