@@ -4300,11 +4300,12 @@ function hookAutoCapture() {
     } catch { /* describing a thumbs-up never breaks capture */ }
   }
   // The same grade echoed in full on every prompt is noise: the first two per session show the whole block, later ones one line.
+  // A duplicate delivery of one prompt (parallel hook registrations) is not a new grade: it skips the counter and says "already captured".
   try {
     const sessionId = String(promptEnvelope.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
     const hasOffer = Boolean((result.forceGateHint && result.forceGateHint.message)
       || (result.feedbackResult && result.feedbackResult.synthesis && result.feedbackResult.synthesis.blockProposal));
-    if (sessionId && !hasOffer && (signal === 'up' || signal === 'down') && result.feedbackResult && result.feedbackResult.accepted) {
+    if (sessionId && !hasOffer && (signal === 'up' || signal === 'down') && result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
       const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       const file = path.join(resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), `echo-${sessionId}.json`);
       let counts = {};
