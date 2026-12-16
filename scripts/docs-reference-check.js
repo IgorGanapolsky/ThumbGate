@@ -57,7 +57,7 @@ function loadTruth() {
   // THUMBGATE_DOCS_CHECK_CLI points at another copy (for example an unpacked release) when needed.
   const cliFile = process.env.THUMBGATE_DOCS_CHECK_CLI || path.join(ROOT, 'bin', 'cli.js');
   const cliSource = fs.readFileSync(cliFile, 'utf8');
-  for (const m of cliSource.matchAll(/case '([a-z][a-z0-9-]*)'/g)) commands.add(m[1]);
+  for (const m of cliSource.matchAll(/case '([a-z][a-z0-9:-]*)'/g)) commands.add(m[1]);
   return { version: pkg.version, npmScripts: new Set(Object.keys(pkg.scripts || {})), commands };
 }
 
@@ -80,7 +80,7 @@ function checkFile(file, truth) {
     const at = i + 1;
     const add = (kind, detail) => findings.push({ file: rel, line: at, kind, detail });
 
-    for (const m of line.matchAll(/(?:^|[`$>]\s*|npx\s+(?:-y\s+)?)thumbgate(?:@[\w.-]+)?\s+([a-z][a-z0-9-]+)/g)) {
+    for (const m of line.matchAll(/(?:^|[`$>]\s*|npx\s+(?:-y\s+)?)thumbgate(?:@[\w.-]+)?\s+([a-z][a-z0-9:-]*[a-z0-9])/g)) {
       if (!truth.commands.has(m[1])) add('unknown-command', `thumbgate ${m[1]}`);
     }
 

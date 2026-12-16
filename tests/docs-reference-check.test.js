@@ -31,6 +31,10 @@ test('accepts real commands and aliases', () => {
   assert.deepEqual(check('```bash\nnpx thumbgate capture --feedback=up\nthumbgate doctor\n```'), []);
 });
 
+test('accepts colon-delimited commands the CLI dispatches', () => {
+  assert.deepEqual(check('Run `npx thumbgate billing:setup`.'), []);
+});
+
 test('flags an npm script that is not in package.json', () => {
   assert.deepEqual(check('Run `npm run no:such-script`.'), ['unknown-npm-script:npm run no:such-script']);
 });

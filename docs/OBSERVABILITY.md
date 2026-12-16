@@ -37,7 +37,7 @@ Fill in:
 | `plausibleApiKey` + `plausibleSiteId` | `PLAUSIBLE_*` | Plausible query automation |
 | `posthogPersonalApiKey` + `posthogProjectId` | `POSTHOG_*` | PostHog query automation |
 
-Operator key continues to live in `~/.config/thumbgate/operator.json` from `node scripts/billing-setup.js` (a source checkout).
+Operator key continues to live in `~/.config/thumbgate/operator.json` from `npx thumbgate billing:setup`.
 
 ## Activation stage
 
