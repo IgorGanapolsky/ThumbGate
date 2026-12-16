@@ -80,7 +80,7 @@ Give counsel this folder plus:
 
 ## Employment IP hygiene
 
-See `EMPLOYMENT_IP_HYGIENE.md` for generic (employer-agnostic) rules: no confidential employer inputs, and invention-assignment risk is not cured by nights-and-weekends alone.
+See [EMPLOYMENT_IP_HYGIENE.md](https://github.com/IgorGanapolsky/ThumbGate/blob/archive/docs-pre-cleanup-2026-12-15/docs/legal/EMPLOYMENT_IP_HYGIENE.md) (archived) for generic (employer-agnostic) rules: no confidential employer inputs, and invention-assignment risk is not cured by nights-and-weekends alone.
 
 
 ## Commercial site legal hygiene (apart from employment IP)
