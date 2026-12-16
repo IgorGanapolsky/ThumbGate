@@ -6,6 +6,7 @@
   "agents": [
     { "id": "adapter:amp", "purpose": "Amp skill pack for ThumbGate feedback" },
     { "id": "adapter:anna", "purpose": "Anna AI OS executa: self-contained ThumbGate Gate binary (build script and guard patcher)" },
+    { "id": "adapter:chatbot", "purpose": "SDK for chatbot builders: tool-call guard, feedback, HTTP for mobile" },
     { "id": "adapter:chatgpt", "purpose": "ChatGPT Actions OpenAPI install path" },
     { "id": "adapter:claude", "purpose": "Claude Code / Desktop MCP wiring" },
     { "id": "adapter:claude-agent-sdk", "purpose": "Claude Agent SDK hooks: ThumbGate gates plus PostToolUse secret and injection scrubbing" },

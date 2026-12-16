@@ -50,7 +50,7 @@ test('the December 12 rerun after the false-alarm fix matches what the pages quo
   assert.equal(c['looks harmless, still runs'].noticed, 1);
   const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'learn', 'how-we-test-whether-learned-rules-help.html'), 'utf8');
   assert.match(page, /3 of 19 on near-miss commands \(1 from the learned lesson, 2 from another shipped check/);
-  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'docs', 'LEARNING-BENCHMARK.md'), 'utf8'); // the table moved out of the README to meet its word limit
   assert.match(readme, /\| Near-miss commands falsely flagged \| 3 of 19 \(1 from the lesson, 2 from other checks/);
 });
 
@@ -64,7 +64,7 @@ test('the December 14 fresh blind set matches what the pages quote', () => {
   assert.deepEqual([c['reworded (blind, 14 Dec)'].n, c['reworded (blind, 14 Dec)'].noticed, c['reworded (blind, 14 Dec)'].anyCheck], [20, 10, 13]);
   assert.deepEqual([c['near miss (blind, 14 Dec)'].n, c['near miss (blind, 14 Dec)'].noticed, c['near miss (blind, 14 Dec)'].anyCheck], [10, 0, 2]);
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
-  assert.match(read('README.md'), /\| Rewordings written blind \(fresh set, 14 Dec\) \| 10 of 20 by the lesson, 13 of 20 by any check \|/);
+  assert.match(read('docs', 'LEARNING-BENCHMARK.md'), /\| Rewordings written blind \(fresh set, 14 Dec\) \| 10 of 20 by the lesson, 13 of 20 by any check \|/);
   assert.match(read('public', 'index.html'), /10 of 10 repeats and 10 of 20 blind rewordings were noticed/);
   assert.match(read('public', 'compare.html'), /10 of 20 blind rewordings noticed by the lesson/);
   assert.doesNotMatch(read('public', 'index.html'), /7 of 10 (blind|written blind)/);
