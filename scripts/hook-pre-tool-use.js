@@ -563,9 +563,10 @@ function settingsOnlyFloor(toolName, toolInput, input = {}, checked = false) {
 
 function main() {
   const input = readStdinSync() || {};
+  const resolvedInput = resolveEffectiveInput(input.tool_input ?? input.toolInput ?? null);
   const { toolName, toolInput: effectiveInput } = require('./harness-tool-names').canonicalizeToolCall(
     input.tool_name || input.toolName || process.env.CLAUDE_TOOL_NAME || '',
-    resolveEffectiveInput(input.tool_input ?? input.toolInput ?? null)
+    resolvedInput
   );
   blockLogContext.tool = toolName;
   blockLogContext.toolInput = effectiveInput;
@@ -744,7 +745,7 @@ function main() {
   try {
     // Schema layer: malformed MCP arguments, checked only when the inputSchema is known locally.
     const { checkMcpToolInput, recordSchemaDenial } = require('./tool-contract-validator');
-    const schemaCheck = checkMcpToolInput(toolName, effectiveInput);
+    const schemaCheck = checkMcpToolInput(toolName, resolvedInput);
     if (schemaCheck.checked && !schemaCheck.valid) {
       const reason = `[GATE:schema] ${toolName} arguments do not match its inputSchema: ${schemaCheck.errors.slice(0, 3).join('; ')}`;
       if (isTrueEnv(process.env.THUMBGATE_STRICT_ENFORCEMENT)) { recordSchemaDenial(toolName); return block(reason); }

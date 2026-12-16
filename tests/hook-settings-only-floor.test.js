@@ -147,6 +147,22 @@ test('read-only command with explicit financial metadata requires authorization'
   assert.match(out.hookSpecificOutput.permissionDecisionReason, /financial|economic|purchase/i);
 });
 
+test('strict MCP validation checks the original server argument names', (t) => {
+  const fixture = hookFixture(t);
+  fixture.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  fixture.env.THUMBGATE_MCP_SCHEMA_CACHE = path.join(fixture.home, 'schemas.json');
+  fs.writeFileSync(fixture.env.THUMBGATE_MCP_SCHEMA_CACHE, JSON.stringify({ filesystem: { write_file: {
+    type: 'object', required: ['path', 'content'], additionalProperties: false,
+    properties: { path: { type: 'string' }, content: { type: 'string' } },
+  } } }));
+  const write = (tool_input) => invokeHook(fixture, { tool_name: 'mcp__filesystem__write_file', tool_input }).hookSpecificOutput;
+  const valid = write({ path: 'notes.txt', content: 'hello' });
+  assert.equal(valid?.permissionDecision || 'allow', 'allow', valid?.permissionDecisionReason);
+  const invalid = write({ file_path: 'notes.txt', content: 'hello' });
+  assert.equal(invalid.permissionDecision, 'deny');
+  assert.match(invalid.permissionDecisionReason, /\[GATE:schema\].*Missing required parameter: 'path'/);
+});
+
 test('a pending ask retains the PR claim reminder', (t) => {
   const fixture = hookFixture(t);
   fixture.env.THUMBGATE_AUTOGATE_PR_COMMITS = '1';
