@@ -1,10 +1,12 @@
 # Change: create a Stripe Checkout Session only after a confirmed human click, and tag every session with where it came from
 
+> **Implementation status:** Implemented. Evidence checked 2026-12-15: code on main cites it; all 16 repo paths it names exist.
+
 Status: proposed, revised after one goldfish review, 2026-11-18. Owner: plugin-evals session. Base commit: `41b4566d4` on `main`.
 
 ## Problem
 
-Read-only Stripe pull on 18 Nov 2026 (`docs/audit/checkout-leak-2026-11-18.md`, re-pulled with `payment_link` and `after_expiration` fields):
+Read-only Stripe pull on 18 Nov 2026 ([docs/audit/checkout-leak-2026-11-18.md](https://github.com/IgorGanapolsky/ThumbGate/blob/archive/docs-pre-cleanup-2026-12-15/docs/audit/checkout-leak-2026-11-18.md), archived, re-pulled with `payment_link` and `after_expiration` fields):
 
 - 575 live sessions in 30 days, 0 paid by anyone outside the owner. 400 came from the website.
 - 141 of the 400 were created in same-minute bursts.
