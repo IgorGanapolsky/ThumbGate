@@ -4916,6 +4916,20 @@ function addedPreToolUseCommands(input) {
   }
 }
 
+// A lone uninstall of the real package, typed in one of a few exact forms, is the person's escape hatch. No env prefix, no
+// wrapper, no path, no scope, no URL or file version spec, no flags beyond a fixed list: the person approves what runs.
+const UNINSTALL_SHAPES = [
+  /^npx(?: -y| --yes)? thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/,
+  /^bunx thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/,
+  /^thumbgate uninstall(?: --dry-run| --yes)?$/,
+  /^(?:npm|pnpm|yarn|bun) (?:uninstall|remove|rm|un)(?: -g| --global)? thumbgate$/,
+  /^(?:npm|pnpm|yarn|bun) (?:uninstall|remove|rm|un) thumbgate(?: -g| --global)?$/,
+];
+function bashIsLoneUninstall(command) {
+  const text = String(command || '').trim();
+  return text.length <= 120 && UNINSTALL_SHAPES.some((shape) => shape.test(text));
+}
+
 function evaluateSelfProtectHardFloor(input = {}) {
   const toolName = input.tool_name || input.toolName || '';
   const toolInput = input.tool_input || input.toolInput || {};
@@ -4931,6 +4945,22 @@ function evaluateSelfProtectHardFloor(input = {}) {
     ? addedPreToolUseCommands(input)
     : null;
   let howToApprove = '';
+  const bashCommand = String((toolInput || {}).command || '');
+  // The person's own uninstall must always work: put it to them as an approve prompt where they see one. An agent cannot
+  // approve it, and a chained command, a kill or a runtime delete stays denied.
+  if (toolName === 'Bash' && matched.length === 1 && gate.id === 'self-protect-kill' && bashIsLoneUninstall(bashCommand)) {
+    if (ownerSeesPrompt(input) && input.permission_mode !== 'auto') {
+      return {
+        decision: 'ask',
+        gate: gate.id,
+        message: `This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ${bashCommand.trim()}`,
+      };
+    }
+    howToApprove = ' Owner: run it yourself in your own terminal (in Claude Code, type ! before the command), or press Shift+Tab to leave bypass mode and have the agent retry to get one approval prompt.';
+  }
+  if (toolName === 'Bash' && gate.id === 'self-protect-config' && bashRunsGuardedThumbgateCommand(bashCommand)) {
+    howToApprove = ' Owner: type `break glass: <reason>` in this chat (a message from you, not a tool call), or run `npx thumbgate break-glass --reason "<why>"` in your own terminal.';
+  }
   if (added) {
     const shown = added.map((command) => JSON.stringify(command)).join(', ');
     // "ask" is used only where Claude Code will show the owner the prompt; anywhere else it stays a refusal.
