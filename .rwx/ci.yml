@@ -46,6 +46,7 @@ tasks:
 
   - key: test
     use: [npm-install, python-deps]
+    timeout: 60m
     run: |
       git config user.email ci@example.com
       git config user.name ci
