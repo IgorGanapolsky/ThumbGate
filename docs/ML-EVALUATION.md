@@ -42,14 +42,14 @@ Measured on the same 1,791 rows it was trained on. Three things were wrong with 
 1. **No held-out estimate existed.** There was no split, no cross-validation, and no
    `holdout` anywhere in `risk-scorer.js`. Generalization was not poor — it was *unmeasured*.
 2. **It was never compared to the trivial baseline.** The corpus base rate is **0.711**, so
-   answering "high-risk" unconditionally scores 71.1%. The headline 82.0% was an 11-point
+   answering "high-risk" unconditionally scores 71.1%. The headline 82.0% was an 11-point ([source: `scripts/eval-risk-model.js`](../scripts/eval-risk-model.js))
    in-sample lift being read as an 82-point achievement.
 3. **Accuracy is the wrong metric for a 71/29 corpus.** No precision, recall, AUC, MCC, Brier,
    or calibration was recorded.
 
 There was also no test that could fail if quality regressed. The existing suite asserted
 mechanics — the artifact is written, a reloaded model predicts consistently, one synthetic row
-outranks another. **A model that decayed to the 71% baseline would have passed CI green.**
+outranks another. **A model that decayed to the 71% baseline would have passed CI green.** ([source: `scripts/eval-risk-model.js`](../scripts/eval-risk-model.js))
 
 ## What is measured now
 
@@ -163,7 +163,7 @@ adversarial code review of the evaluator itself.
    (`StratifiedGroupKFold` semantics).
 3. **Quota overshoot.** A group was admitted whenever its class was *not yet* at quota, so one
    large group could blow past that quota by hundreds of rows. With a 655-row content group in
-   this corpus, a nominal 25% fold could be swamped by a single category and the base rate would
+   this corpus, a nominal 25% fold could be swamped by a single category and the base rate would ([source: `scripts/eval-risk-model.js`](../scripts/eval-risk-model.js))
    shift underneath the measurement. Groups must now fit entirely within the remaining quota of
    every class they contain. **This one mattered: it moved the novel-context result from
    +0.016 to −0.105.**
