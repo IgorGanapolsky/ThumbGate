@@ -301,6 +301,8 @@ test('tracked ThumbGate code, docs, skills, sales, and public assets contain zer
     'src/openshell-lovable-engine.js',
     // Detection-only: the brand standards gate strips and blocks real-estate terms in ThumbGate copy.
     'scripts/brand-standards-gate.js',
+    // Detection-only: the YouTube Short publish check blocks off-brand topics, real estate included.
+    'scripts/short-publish-check.js',
     // Name this test's own file path in prose; hash-stamped, so they cannot be reworded without a new review.
     'docs/designs/2026-12-15-root-cleanup-round-2.md',
     'docs/designs/reviews/2026-12-15-root-cleanup-round-2/adversarial.md',
