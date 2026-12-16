@@ -436,6 +436,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
 
       <div id="unblockPanel" class="template-summary" hidden>
         <strong>Unblock</strong>
+        <p style="margin:4px 0 8px;color:var(--text-muted);">Changes here need the person session from the admin override page, which <code>thumbgate dashboard --open</code> opens in your browser. <a href="/override" style="color:var(--cyan)">Open the admin override page</a>.</p>
         <p style="margin:4px 0 8px;color:var(--text-muted);">Only catastrophic commands, secrets and attempts to kill the guard block by default, and those never unblock. Anything else that refuses a call can be overridden here for up to 24 hours. Every override is written to the audit log.</p>
         <p id="securityModelNote" style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Security model: these checks run as a hook on your machine, outside the model, and the same command gets the same answer every time. A <em>warn</em> lets the command run unless strict mode is on (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). ThumbGate is not a sandbox and does not prevent prompt injection. <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359" target="_blank" rel="noopener" style="color:var(--cyan)">Known gaps</a> · <a href="/#security" style="color:var(--cyan)">Security model</a></p>
         <input id="unblockReason" type="text" maxlength="200" placeholder="Why (one sentence, required)" style="width:100%;margin-bottom:8px;">

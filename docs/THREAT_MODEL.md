@@ -99,6 +99,14 @@ That is defense-in-depth that catches the obvious bypasses; it is **never** a su
 containment boundary, because a determined agent can still reach execution paths the hook never
 observes.
 
+## Admin override (person-only)
+
+When a gate blocks a call, the agent is told: "If the person wants to override, run `thumbgate dashboard --open` and ask them to approve in the browser." The agent may open that page. It may not approve.
+
+`dashboard --open` creates a one-time token, keeps only its SHA-256 hash on disk, and passes the URL with the token directly to the browser launcher. The token is not printed to stdout or stderr. The browser trades it once, within 10 minutes, for an HttpOnly, SameSite=Strict cookie. Each action (allow that exact call once for 10 minutes, disable a rule for an hour, disable or remove a learned rule, release holds) also needs the word APPROVE typed in the page and a same-origin loopback request. The older dashboard Unblock panel's write routes need the same cookie. Catastrophic, secret and self-protect gates are never overridden from the page. Every action is audited.
+
+**Limit.** This stops an agent that reads its command output or calls the local server directly. It is not a wall against an agent running as your own user that inspects process arguments, reads the browser's cookie store, or drives the browser. That is the same containment limit described above.
+
 ## Reporting a bypass
 
 Found a way around a gate? That is exactly the contribution we want. Open a
