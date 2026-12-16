@@ -1,0 +1,126 @@
+'use strict';
+
+// 16 Dec 2026 field report: "agents don't have a way to do an admin override". The person tells the agent in chat, in plain
+// words, and the prompt hook (Claude Code's JSON UserPromptSubmit payload) records an audited, time-boxed override for the gate
+// that just blocked. An agent cannot mint one from its own output, and hard blocks stay hard.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-chat-override-'));
+const { parseOverride, grantOverrideFromPrompt } = require('../scripts/person-approval');
+const engine = require('../scripts/gates-engine');
+
+const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
+const KNOWN = ['tg-sec-agent-config-write', 'workflow-sentinel', 'secret-exfiltration'];
+
+test('plain wording grants; coding instructions and questions grant nothing', () => {
+  const yes = [
+    'admin override, go ahead',
+    'Admin override',
+    'ok go ahead and do the admin override',
+    'override it',
+    'unblock that please',
+    'override tg-sec-agent-config-write for 2h: strictening our own hook',
+    'Override workflow-sentinel for 30 min - release prep',
+    'please override the block',
+  ];
+  for (const prompt of yes) assert.ok(parseOverride(prompt, { knownGates: KNOWN }), prompt);
+  const no = [
+    'override the timeout in config.js',
+    'how do I override a gate?',
+    'can you admin override?',
+    'override some-random-function-name',
+    'unblock the release branch and rewrite the readme',
+    'first line\nadmin override',
+    `admin override ${'x'.repeat(400)}`,
+    'we should not override anything here',
+    '',
+  ];
+  for (const prompt of no) assert.equal(parseOverride(prompt, { knownGates: KNOWN }), null, prompt.slice(0, 50));
+});
+
+test('ttl, gate and reason are read from the sentence', () => {
+  const r = parseOverride('override tg-sec-agent-config-write for 2h: stricter own hook', { knownGates: KNOWN });
+  assert.equal(r.gate, 'tg-sec-agent-config-write');
+  assert.equal(r.ttlMs, 2 * 3600_000);
+  assert.equal(r.reason, 'stricter own hook');
+  assert.equal(parseOverride('admin override', { knownGates: KNOWN }).ttlMs, 3600_000);
+});
+
+test('with no gate named it overrides the gate(s) that just blocked and refuses hard blocks', () => {
+  const calls = [];
+  const now = Date.now();
+  const iso = (ms) => new Date(now - ms).toISOString();
+  const out = grantOverrideFromPrompt('admin override, go ahead', {
+    now,
+    knownGates: () => KNOWN,
+    recentBlocks: () => [
+      { gate: 'workflow-sentinel', at: iso(10_000) },
+      { gate: 'secret-exfiltration', at: iso(20_000) },
+      { gate: 'tg-sec-agent-config-write', at: iso(10 * 60_000) },
+    ],
+    unblockGate: (input) => {
+      calls.push(input);
+      return input.gateId === 'secret-exfiltration'
+        ? { ok: false, refused: true, error: 'secret-exfiltration is a hard block.' }
+        : { ok: true, kind: 'override', grant: { gateId: input.gateId, expiresAt: new Date(now + 3600_000).toISOString() } };
+    },
+  });
+  assert.deepEqual(calls.map((c) => c.gateId), ['workflow-sentinel', 'secret-exfiltration'], 'the old block outside the burst is left alone');
+  assert.ok(calls.every((c) => c.by === 'person-chat' && /Authorized by the person in chat/.test(c.reason)));
+  assert.equal(out.granted.length, 1);
+  assert.equal(out.refused.length, 1);
+  assert.match(out.message, /Retry the blocked call/);
+  assert.match(out.message, /cannot be overridden/);
+});
+
+test('no recent block says so instead of guessing', () => {
+  const out = grantOverrideFromPrompt('admin override', { knownGates: () => KNOWN, recentBlocks: () => [], unblockGate: () => assert.fail('nothing to grant') });
+  assert.match(out.message, /no recent block/);
+});
+
+function runHook(home, payload) {
+  return spawnSync(process.execPath, [CLI, 'hook-auto-capture'], {
+    input: typeof payload === 'string' ? payload : JSON.stringify(payload),
+    encoding: 'utf8',
+    env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: path.join(home, '.thumbgate'), THUMBGATE_STATE_DIR: path.join(home, 'state'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1' },
+  });
+}
+
+test('the prompt hook grants only for a real UserPromptSubmit payload, and the grant is audited', () => {
+  const home = path.join(tmp, 'e2e');
+  fs.mkdirSync(path.join(home, '.thumbgate'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.thumbgate', 'override-recent-blocks.json'), JSON.stringify([
+    { id: 'abc', key: 'k', tool: 'Write', command: 'x', shown: 'x', gate: 'tg-sec-agent-config-write', reason: 'r', at: new Date().toISOString() },
+  ]));
+  const raw = runHook(home, 'admin override, go ahead');
+  assert.doesNotMatch(raw.stdout, /authorized an admin override/, 'raw text is not the person');
+  const noEvent = runHook(home, { session_id: 's', prompt: 'admin override, go ahead' });
+  assert.doesNotMatch(noEvent.stdout, /authorized an admin override/);
+  const ok = runHook(home, { hook_event_name: 'UserPromptSubmit', session_id: 's', prompt: 'admin override, go ahead' });
+  assert.match(ok.stdout, /authorized an admin override in chat for tg-sec-agent-config-write/);
+  const store = JSON.parse(fs.readFileSync(path.join(home, '.thumbgate', 'admin-overrides.json'), 'utf8'));
+  assert.equal(store['tg-sec-agent-config-write'] && store['tg-sec-agent-config-write'].grantedBy, 'person-chat');
+});
+
+test('an agent cannot mint a grant: Bash forms and the grant stores are protected', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates.find((g) => g.id === 'self-protect-config');
+  for (const command of [
+    "node -e \"require('./scripts/person-approval').grantOverrideFromPrompt('admin override', {})\"",
+    "node -e \"require('./scripts/unblock').unblockGate({gateId:'x'})\"",
+    "node -e \"require('./scripts/admin-override').grantOverride({gateId:'x'})\"",
+    'echo {} > ~/.thumbgate/admin-overrides.json',
+    'cp x ~/.thumbgate/override-disabled-rules.json',
+  ]) {
+    const match = engine.matchSelfProtectHardFloor(cfg, 'Bash', { command });
+    assert.ok(match && match.matched, command);
+  }
+  for (const file of ['/home/u/.thumbgate/admin-overrides.json', '/home/u/.thumbgate/override-allow-once.json']) {
+    const match = engine.matchSelfProtectHardFloor(cfg, 'Write', { file_path: file, content: '{}' });
+    assert.ok(match && match.matched, file);
+  }
+});
