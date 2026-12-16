@@ -521,6 +521,7 @@ test('npm package-admin commands ask, read-only forms stay silent (issue 6526)',
     ['npm access grant read-write org:team thumbgate', 'ask'], ['npm team destroy org:team', 'ask'], ['pnpm deprecate thumbgate "x"', 'ask'],
     ['npm --registry https://registry.npmjs.org deprecate thumbgate "x"', 'ask'], ['cd pkg && npm deprecate thumbgate "x"', 'ask'],
     ['npm --loglevel silent deprecate thumbgate "old"', 'ask'], ['npm --cache /tmp/npm-cache owner add someone thumbgate', 'ask'], ['npm --force unpublish thumbgate@1.0.0', 'ask'],
+    ['npm dist-tag a thumbgate@1.0.0 latest', 'ask'], ['npm dist-tag del thumbgate beta', 'ask'], ['npm owner --json add someone thumbgate', 'ask'], ['npm __proto__; rm -rf /', 'deny'], ['npm constructor add x', 'allow'],
     ['npm dist-tag thumbgate', 'allow'], ['npm dist-tag l thumbgate', 'allow'], ['npm dist-tag sl thumbgate', 'allow'], ['npm owner ls thumbgate', 'allow'], ['npm dist-tag ls thumbgate', 'allow'], ['npm access list packages', 'allow'], ['npm access ls-packages', 'allow'],
     ['npm team ls org', 'allow'], ['npm view thumbgate version', 'allow'], ['npm test', 'allow'], ['npm run deprecate-docs', 'allow'],
   ];
