@@ -175,4 +175,4 @@ To save everyone time:
 - [`docs/COMMERCIAL_TRUTH.md`](./COMMERCIAL_TRUTH.md) — honest commercial state of ThumbGate.
 - [`docs/VERIFICATION_EVIDENCE.md`](./VERIFICATION_EVIDENCE.md) — what claims ThumbGate makes about itself and how each is verified.
 - [`config/mcp-allowlists.json`](../config/mcp-allowlists.json) — MCP profile policy file (default/readonly/locked; gov profile added in Phase 2).
-- [`proof/`](../proof/) — automation, compatibility, and SBOM reports generated per release.
+- `proof/`: automation, compatibility and SBOM reports, generated locally by the `npm run prove:*` scripts (not committed).
