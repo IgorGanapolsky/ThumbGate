@@ -322,3 +322,17 @@ test('git -C a foreign worktree does not count the hook cwd dirty tree (#3522)',
     process.chdir(previous);
   }
 });
+
+test('a leading cd into another checkout names its files relative to that checkout', () => {
+  const repo = makeDirtyRepo(0);
+  const other = makeDirtyRepo(0);
+  for (const target of [other, path.join(os.tmpdir(), 'tg-missing-checkout-xyz')]) {
+    const { files } = extractAffectedFiles('Bash', {
+      command: `cd ${target}\ngit add .gitignore README.md`,
+      cwd: repo,
+    });
+    assert.deepStrictEqual(files.sort(), ['.gitignore', 'README.md']);
+  }
+  const back = extractAffectedFiles('Bash', { command: `cd ${path.dirname(repo)} && git add ${path.basename(repo)}/src/a.js`, cwd: repo });
+  assert.deepStrictEqual(back.files, ['src/a.js']);
+});
