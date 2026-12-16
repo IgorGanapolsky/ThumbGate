@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.101.4
+
+### Patch Changes
+
+- 600e294: `thumbgate dashboard --open` no longer reuses a dashboard server left running by an older install (which answered 404 at `/override`); it starts this build on the next free port. The admin override page uses the dashboard look, with per-hold release and a compact recent-blocks table.
+
 ## 1.101.3
 
 ### Patch Changes
