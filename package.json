@@ -1178,6 +1178,7 @@
     "adk:watch": "node scripts/adk-consolidator.js --watch",
     "pr:manage": "node scripts/pr-manager.js",
     "ship": "node scripts/ship.js",
+    "parallel:indicators": "node scripts/parallel-indicators.js",
     "ship:policy": "node scripts/ship-policy.js",
     "test:ship-pipeline": "node --test tests/ship-policy.test.js tests/ship.test.js tests/pr-receipt.test.js",
     "branch-protection:check": "node scripts/sync-branch-protection.js --check",
