@@ -225,8 +225,23 @@ channel_fetch_and_install() {
     done
     OLD="$PARENT/runtime-state-old.$$"
     mv "$RUNTIME_DIR" "$OLD" || return 1
-    if ! mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR"; then mv "$OLD" "$RUNTIME_DIR"; return 1; fi
-    rm -rf "$OLD"
+    # A state writer (for example the statusline) can recreate the runtime dir between the two renames. Move it aside
+    # too, and use mv -T so the staged runtime never lands inside an existing directory.
+    if [ -e "$RUNTIME_DIR" ]; then mv "$RUNTIME_DIR" "$OLD.recreated" 2>/dev/null || true; fi
+    if ! mv -T "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || [ ! -x "$RUNTIME_BIN" ]; then
+      [ -d "$RUNTIME_DIR/rt" ] && [ ! -e "$OLD.recreated" ] && rm -rf "$RUNTIME_DIR"
+      [ -e "$RUNTIME_DIR" ] || mv "$OLD" "$RUNTIME_DIR"
+      return 1
+    fi
+    # Keep any state written during the swap, then drop the old copies.
+    for ASIDE in "$OLD" "$OLD.recreated"; do
+      [ -d "$ASIDE" ] || continue
+      for STATE_FILE in "$ASIDE"/* "$ASIDE"/.[!.]* "$ASIDE"/..?*; do
+        [ -f "$STATE_FILE" ] || continue
+        cp -p "$STATE_FILE" "$RUNTIME_DIR"/ 2>/dev/null || true
+      done
+    done
+    rm -rf "$OLD" "$OLD.recreated"
   else
     mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || return 1
   fi
