@@ -184,6 +184,15 @@ test.describe('whitepaper diagrams', () => {
     await expect(page.locator('#wp-lightbox')).toBeHidden();
   });
 
+  test('the cookie banner never covers the open viewer, and comes back on close', async ({ page }) => {
+    await page.goto('/whitepaper');
+    await page.evaluate(() => { const b = document.createElement('div'); b.id = 'tg-consent'; b.textContent = 'banner'; b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647'; document.body.appendChild(b); });
+    await page.locator('#fig-architecture').click();
+    await expect(page.locator('#tg-consent')).toBeHidden();
+    await page.locator('#wp-lightbox button[aria-label*="Close" i]').first().click();
+    await expect(page.locator('#tg-consent')).toBeVisible();
+  });
+
   test('print layout shows static diagrams and hides the viewer', async ({ page }) => {
     await page.goto('/whitepaper');
     await page.emulateMedia({ media: 'print' });
