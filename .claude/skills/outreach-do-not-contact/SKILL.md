@@ -71,7 +71,8 @@ gate now reads the history itself, so no agent can skip or invent it:
    `OUTREACH_GMAIL_CLIENT_SECRET` and `OUTREACH_GMAIL_REFRESH_TOKEN`. Without
    them every email check exits 3. Never paste those values into chat or a commit.
 4. After the send is confirmed, run `node scripts/outreach-ledger.js record --to ... --thread ... --subject ... --sender ... --summary ... --message-hash ... [--reservation <token>] [--commitment ...]`
-   (thread, subject, sender, summary and message hash are required). It writes
+   (thread, subject, sender, summary and message hash are required; pass the
+   reservation token from your check, or the reservation stays until it expires). It writes
    the working ledger (`$OUTREACH_LEDGER`, else `/mnt/project-files/outreach/ledger.json`
    where writable, else `~/.thumbgate/outreach-ledger.json`) and releases the
    reservation. Never trash a thread before it is recorded. If you decide not

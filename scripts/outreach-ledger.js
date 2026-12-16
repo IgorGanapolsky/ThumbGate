@@ -226,8 +226,12 @@ function reserve(ledger, keys, { agent = 'unknown', token, now = Date.now(), ttl
   return { token: t, expiresAt };
 }
 
+/** Release only reservations matching the supplied token; without a token, only expired ones go. */
 function releaseReservations(ledger, keys, token, now = Date.now()) {
-  ledger.reservations = liveReservations(ledger, now).filter((r) => !(keys.includes(r.key) && (!token || r.token === token)));
+  ledger.reservations = (ledger.reservations || []).filter((r) => {
+    if (Date.parse(r.expiresAt) <= now) return false;
+    return !(token && keys.includes(r.key) && r.token === token);
+  });
 }
 
 // ---- Gmail history (the gate reads it, the caller cannot assert it) ----
@@ -386,7 +390,7 @@ async function check(seed, ledger, recipients, opts = {}) {
 
   const ledgerPrior = found.contacts.filter((c) => (c.messages || []).length > 0);
   // Only email contacts have Gmail threads; a handle's or phone's thread id is a DM/text thread Gmail never returns.
-  const known = [...new Set(ledgerPrior.filter((c) => (c.addresses || []).some((x) => { const k = normalizeRecipient(x); return k && isEmailKey(k); })).flatMap((c) => (c.messages || []).map((m) => m.thread).filter(Boolean)))];
+  const known = [...new Set(ledgerPrior.filter((c) => (c.domains || []).length > 0 || (c.addresses || []).some((x) => { const k = normalizeRecipient(x); return k && isEmailKey(k); })).flatMap((c) => (c.messages || []).map((m) => m.thread).filter(Boolean)))];
   const seen = new Set(threads.map((t) => t.id));
   const gone = known.filter((id) => !seen.has(id));
   if (gone.length) {
@@ -432,6 +436,18 @@ function record(ledger, entry) {
 }
 
 /** Serialize the whole load/modify/save transaction across agents (mkdir lock). */
+/** True when the owner is on this host and its pid can be probed. */
+function lockOwnerVerified(lock) {
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8'));
+    if (o.host !== os.hostname()) return false;
+    process.kill(o.pid, 0);
+    return true;
+  } catch (e) {
+    return Boolean(e && e.code === 'EPERM');
+  }
+}
+
 function lockOwnerAlive(lock) {
   try {
     const o = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8'));
@@ -458,7 +474,10 @@ async function withLock(fn, file = ledgerPath()) {
       try {
         const age = Date.now() - fs.statSync(lock).mtimeMs;
         // A crashed owner (dead pid on this host) is cleared after 2s; anything older than 2 min is cleared.
-        if (age > 120000 || (age > 2000 && !lockOwnerAlive(lock))) fs.rmSync(lock, { recursive: true, force: true });
+        // Never break a lock whose owner is alive; only a dead owner (after 2s) or an
+        // unverifiable owner older than 15 min is cleared.
+        const alive = lockOwnerAlive(lock);
+        if ((!alive && age > 2000) || (alive && age > 900000 && !lockOwnerVerified(lock))) fs.rmSync(lock, { recursive: true, force: true });
       } catch { /* raced */ }
       if (Date.now() > deadline) throw new Error('ledger busy: could not take lock');
       await new Promise((r) => setTimeout(r, 20 + Math.floor(Math.random() * 30)));
@@ -525,7 +544,7 @@ async function run(o) {
     return withLock(() => {
       const ledger = loadLedger();
       for (const to of recipients) record(ledger, { to, name: recipients.length === 1 ? o.name : undefined, subject: o.subject, thread: o.thread, sender: o.sender, summary: o.summary, commitment: o.commitment, messageHash: o['message-hash'] });
-      releaseReservations(ledger, keys, null);
+      releaseReservations(ledger, keys, o.reservation);
       saveLedger(ledger);
       console.log(`recorded ${recipients.length} in ${ledgerPath()}`);
       return 0;

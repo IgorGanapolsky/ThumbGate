@@ -62,6 +62,7 @@ const gate = async (env, args) => {
   const extra = [];
   if (args[0] === 'check' && !args.includes('--message-hash')) extra.push('--message-hash', MSG_HASH);
   if (args[0] === 'record' && !args.includes('--message-hash')) extra.push('--message-hash', MSG_HASH);
+  if (args[0] === 'record' && !args.includes('--reservation') && tokens.has(to)) extra.push('--reservation', tokens.get(to));
   if (!args.includes('--reservation') && tokens.has(to)) extra.push('--reservation', tokens.get(to));
   const r = await cli(env, [...args, ...extra]);
   const m = r.out.match(/--reservation ([0-9a-f]{16})/);
@@ -248,7 +249,8 @@ test('handles: check and record support reddit/github handles and phones without
     assert.strictEqual(ok.code, 0, ok.out);
     assert.strictEqual((await cli(env, ['check', '--to', 'bare_handle', '--message-hash', sha('a')])).code, 3);
     assert.strictEqual(g.calls.length, 0, 'Gmail is not queried for handles');
-    const rec = await cli(env, ['record', '--to', 'reddit:new_person,github:someone,555-222-3333', '--thread', 'dm-1', '--subject', 'reddit DM', '--sender', 'reddit:igor', '--summary', 'offered help', '--message-hash', sha('a')]);
+    const tok = ok.out.match(/--reservation ([0-9a-f]{16})/)[1];
+    const rec = await cli(env, ['record', '--reservation', tok, '--to', 'reddit:new_person,github:someone,555-222-3333', '--thread', 'dm-1', '--subject', 'reddit DM', '--sender', 'reddit:igor', '--summary', 'offered help', '--message-hash', sha('a')]);
     assert.strictEqual(rec.code, 0, rec.out);
     const ledger = JSON.parse(fs.readFileSync(path.join(dir, 'ledger.json'), 'utf8'));
     assert.deepStrictEqual(ledger.contacts.map((c) => c.addresses[0]).sort(), ['github:someone', 'reddit:blocked_user', 'reddit:new_person', 'tel:+15552223333']);
@@ -329,7 +331,9 @@ test('reservation spans check to record, blocks another sender, and expires when
     assert.strictEqual((await cli(env, ['check', '--to', 'res@x.example', '--message-hash', MSG_HASH, '--agent', 'two'])).code, 3);
     assert.strictEqual((await cli(env, ['release', '--to', 'res@x.example', '--reservation', token])).code, 0);
     assert.strictEqual((await cli(env, ['check', '--to', 'res@x.example', '--message-hash', MSG_HASH, '--agent', 'two'])).code, 0);
-    assert.strictEqual((await cli(env, ['record', '--to', 'res@x.example', '--thread', 't', '--subject', 'S', '--sender', 'me', '--summary', 'x', '--message-hash', MSG_HASH])).code, 0);
+    const two = await cli(env, ['check', '--to', 'res@x.example', '--message-hash', MSG_HASH, '--agent', 'two']);
+    const token2 = two.out.match(/--reservation ([0-9a-f]{16})/)[1];
+    assert.strictEqual((await cli(env, ['record', '--to', 'res@x.example', '--thread', 't', '--subject', 'S', '--sender', 'me', '--summary', 'x', '--message-hash', MSG_HASH, '--reservation', token2])).code, 0);
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'ledger.json'), 'utf8')).reservations, []);
   });
 });
@@ -374,4 +378,53 @@ test('docs: skill holds the procedure with node invocation; AGENTS.md and CLAUDE
     const doc = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     assert.match(doc, /\.claude\/skills\/outreach-do-not-contact\/SKILL\.md/, f);
   }
+});
+
+// ---- Codex P2 review comments on #6440 ----
+
+test('domain-only ledger contact keeps the missing-Gmail-thread protection', async () => {
+  await withGate({}, async ({ env, dir }) => {
+    fs.writeFileSync(path.join(dir, 'ledger.json'), JSON.stringify({ contacts: [{ name: 'Pub', domains: ['pub.example'], messages: [{ thread: 'ghost-domain', date: 'd', direction: 'sent' }] }] }));
+    const r = await cli(env, ['check', '--to', 'ed@pub.example', '--message-hash', MSG_HASH]);
+    assert.strictEqual(r.code, 3, r.out);
+    assert.match(r.out, /ghost-domain/);
+  });
+});
+
+test('lock: a live owner is never broken, however old the lock is', async () => {
+  await withGate({}, async ({ env, dir }) => {
+    const lock = path.join(dir, 'ledger.json.lock');
+    fs.mkdirSync(lock);
+    fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, host: os.hostname() }));
+    const old = new Date(Date.now() - 20 * 60 * 1000);
+    fs.utimesSync(lock, old, old);
+    const r = await cli(env, ['record', '--to', 'busy@x.example', '--thread', 't', '--subject', 'S', '--sender', 'me', '--summary', 'x', '--message-hash', MSG_HASH]);
+    assert.strictEqual(r.code, 3, r.out);
+    assert.match(r.out, /ledger busy/);
+    assert.ok(fs.existsSync(lock), 'live owner lock stays');
+    fs.rmSync(lock, { recursive: true });
+  });
+});
+
+test('record releases only the reservation of the supplied token', async () => {
+  await withGate({}, async ({ env, dir }) => {
+    const f = path.join(dir, 'ledger.json');
+    const a = await cli(env, ['check', '--to', 'tok@x.example', '--message-hash', MSG_HASH, '--agent', 'one']);
+    const tokenA = a.out.match(/--reservation ([0-9a-f]{16})/)[1];
+    // A's reservation expires; B takes a new one.
+    const l = JSON.parse(fs.readFileSync(f, 'utf8'));
+    l.reservations = l.reservations.map((r) => ({ ...r, expiresAt: new Date(Date.now() - 1000).toISOString() }));
+    fs.writeFileSync(f, JSON.stringify(l));
+    const b = await cli(env, ['check', '--to', 'tok@x.example', '--message-hash', sha('b send'), '--agent', 'two']);
+    assert.strictEqual(b.code, 0, b.out);
+    const tokenB = b.out.match(/--reservation ([0-9a-f]{16})/)[1];
+    const rec = ['record', '--to', 'tok@x.example', '--thread', 't', '--subject', 'S', '--sender', 'me', '--summary', 'x', '--message-hash', MSG_HASH];
+    assert.strictEqual((await cli(env, [...rec, '--reservation', tokenA])).code, 0);
+    let after = JSON.parse(fs.readFileSync(f, 'utf8'));
+    assert.deepStrictEqual(after.reservations.map((r) => r.token), [tokenB], 'B keeps its reservation');
+    assert.strictEqual((await cli(env, ['check', '--to', 'tok@x.example', '--message-hash', sha('c'), '--agent', 'three'])).code, 3);
+    assert.strictEqual((await cli(env, [...rec, '--reservation', tokenB])).code, 0);
+    after = JSON.parse(fs.readFileSync(f, 'utf8'));
+    assert.deepStrictEqual(after.reservations, []);
+  });
 });
