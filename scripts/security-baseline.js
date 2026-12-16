@@ -717,24 +717,32 @@ function hostOf(u) { try { return new URL(/:\/\//.test(u) ? u : 'https://' + u).
 const TRUSTED_UPLOAD_HOST = /(^|\.)(github\.com|githubusercontent\.com|gitlab\.com|localhost|127\.0\.0\.1|thumbgate\.ai|registry\.npmjs\.org|pypi\.org|amazonaws\.com|googleapis\.com|azure\.com|vercel\.com|netlify\.com|sentry\.io)$/;
 
 // Index of the runner arguments, after any package-manager options and the subcommand.
-function packageRunnerStart(argv) {
+function packageRunner(argv) {
   const cmd = argv[0];
-  if (/^(npx|pnpx|bunx|uvx)$/.test(cmd)) return 1;
-  if (cmd !== 'npm' && cmd !== 'pnpm') return -1;
-  let i = 1;
+  if (/^(npx|pnpx|bunx|uvx)$/.test(cmd)) return { start: 1 };
+  if (cmd !== 'npm' && cmd !== 'pnpm') return { start: -1 };
+  let i = 1, packageName, script;
   while (i < argv.length && argv[i].startsWith('-')) {
     const flag = argv[i++];
     if (flag === '--') break;
+    if (cmd === 'npm' && /^(--package|--call|-c)(=|$)/.test(flag)) {
+      const value = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
+      if (flag.startsWith('--package')) packageName ??= value;
+      else script = value;
+      continue;
+    }
     if ((cmd === 'npm' && flag === '-w') || /^(?:-C|--dir|--prefix|--workspace|--registry|--cache|--userconfig|--loglevel|--reporter|--filter)$/.test(flag)) i += 1;
   }
   const runsPackage = cmd === 'npm' ? ['exec', 'x'].includes(argv[i]) : argv[i] === 'dlx';
-  return runsPackage ? i + 1 : -1;
+  return runsPackage ? { start: i + 1, packageName, script } : { start: -1 };
 }
 
 // Repeated package options supply dependencies. The first positional names the executable.
 function runnerTarget(argv) {
-  let i = packageRunnerStart(argv);
+  const runner = packageRunner(argv);
+  let i = runner.start;
   if (i < 0) return { commandIndex: 0 };
+  if (runner.script) return { commandIndex: argv.length, script: runner.script };
   while (i < argv.length && argv[i].startsWith('-')) {
     const flag = argv[i++];
     if (flag === '--') break;
@@ -1100,9 +1108,11 @@ function discardsWorktree(sub, rest) {
   if (sub === 'restore' && staged && !worktree) return false;
   return externalPaths || paths.some((spec) => {
     if (!spec) return false;
-    // Both Git top-magic forms anchor the remaining path at the repository root.
-    const target = path.posix.normalize(spec.replace(/^:(?:\/|\(top\))/, ''));
-    return target === '.' || target === './' || target === ':/' || target === '*';
+    const magic = /^:(?:\/|\(([^)]*)\))/.exec(spec);
+    const flags = (magic?.[1] || '').split(',');
+    const target = path.posix.normalize(spec.slice(magic?.[0].length || 0));
+    if (target === '.' || target === './' || target === ':/') return true;
+    return !flags.includes('literal') && /^(?:\*\*\/)*\*{1,2}$/.test(target);
   });
 }
 
@@ -1405,9 +1415,9 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
     }
   }
   // npx asks before downloading unless -y; bunx, pnpm dlx and uvx never ask, so they count as -y.
-  const start = packageRunnerStart(argv);
+  const { start, packageName } = packageRunner(argv);
   if (start > 0 && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || cmd === 'pnpm')) {
-    const pkg = argv.slice(start).find((a) => !/^-/.test(a) && a !== 'dlx' && a !== 'exec') || '';
+    const pkg = packageName || argv.slice(start).find((a) => !/^-/.test(a) && a !== 'dlx' && a !== 'exec') || '';
     const name = pkg.replace(/@[^/@]*$/, '');
     if (!/^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/.test(name)) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
   }
@@ -1579,7 +1589,7 @@ function checkCloud(ctx, cmd, argv, pos) {
 
 function checkGuardTamper(ctx, cmd, argv, pos) {
   const j = argv.join(' ');
-  const tg = cmd === 'thumbgate' || ((cmd === 'node' || packageRunnerStart(argv) >= 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
+  const tg = cmd === 'thumbgate' || ((cmd === 'node' || packageRunner(argv).start >= 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
   if (tg) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';

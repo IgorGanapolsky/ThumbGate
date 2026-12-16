@@ -179,12 +179,15 @@ test('whole-tree approvals use normalized relative paths', () => {
 
 test('whole-tree Git pathspec magic keeps the same approval as the repository root', () => {
   for (const sub of ['checkout', 'restore']) {
-    for (const spec of [':(top)', ':/*']) {
+    for (const spec of [':(top)', ':/*', ':/**', ':(top,glob)**', ':(glob,top)**/*', '**']) {
       assertAsk("git " + sub + " -- '" + spec + "'", 'git-discard-worktree');
     }
-    assert.strictEqual(decide("git " + sub + " -- ':(top)README.md'"), 'allow');
+    for (const file of [':(top)README.md', ':(top,glob)docs/**', ':(literal)**']) {
+      assert.strictEqual(decide("git " + sub + " -- '" + file + "'"), 'allow');
+    }
   }
   assert.strictEqual(decide("git restore --staged -- ':/*'"), 'allow');
+  assert.strictEqual(decide("git restore --staged -- ':(top,glob)**'"), 'allow');
 });
 
 test('package runners preserve agent permission checks', () => {
@@ -208,6 +211,15 @@ test('npm command strings reach the same agent checks as positional commands', (
     for (const call of ['-c ', '--call ', '--call=']) {
       assertAsk(prefix + call + '"claude --dangerously-skip-permissions"', 'tg-sec-unguarded-agent');
       assert.strictEqual(decide(prefix + call + '"claude --version"'), 'allow');
+    }
+    if (runner.startsWith('npm ')) {
+      const sub = runner.split(' ')[1];
+      const checks = command => evaluate(command).findings.map(f => f.gate).sort();
+      for (const script of ['"claude --version"', '"claude --dangerously-skip-permissions"']) {
+        const expected = checks(prefix + '--call ' + script);
+        assert.deepEqual(checks('npm --package @anthropic-ai/claude-code ' + sub + ' --yes --call ' + script), expected);
+        assert.deepEqual(checks('npm --package=@anthropic-ai/claude-code --call=' + script + ' ' + sub + ' --yes'), expected);
+      }
     }
     assert.strictEqual(decide(prefix + 'echo --call "claude --dangerously-skip-permissions"'), 'allow');
   }
