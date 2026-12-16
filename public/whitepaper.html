@@ -893,8 +893,15 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
   }
 
   // Table of contents: collapsed on small screens so the paper starts on the first screen.
+  // Kept in sync with the breakpoint, so widening the window never leaves the contents hidden with no control
+  // to open them (the summary is hidden on desktop). Review of #6471.
   var tocDetails = document.querySelector('.toc details');
-  if (tocDetails && window.matchMedia && window.matchMedia('(max-width: 980px)').matches) tocDetails.removeAttribute('open');
+  if (tocDetails && window.matchMedia) {
+    var tocMq = window.matchMedia('(max-width: 980px)');
+    var syncToc = function () { if (tocMq.matches) tocDetails.removeAttribute('open'); else tocDetails.setAttribute('open', ''); };
+    syncToc();
+    if (tocMq.addEventListener) tocMq.addEventListener('change', syncToc); else if (tocMq.addListener) tocMq.addListener(syncToc);
+  }
 
   // Table of contents: highlight the section in view.
   if ('IntersectionObserver' in window) {

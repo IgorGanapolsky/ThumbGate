@@ -160,6 +160,18 @@ test.describe('whitepaper diagrams', () => {
     await expect(page.locator('#wp-lightbox')).toBeHidden();
   });
 
+  test('contents collapse on narrow screens and come back when the window widens', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
+    await page.goto('/whitepaper');
+    const link = page.locator('.toc a[href="#threat-model"]');
+    await expect(link).toBeHidden();
+    await expect(page.locator('.toc summary')).toBeVisible();
+    await page.setViewportSize({ width: 1300, height: 900 });
+    await expect(link).toBeVisible();
+    await page.setViewportSize({ width: 800, height: 900 });
+    await expect(link).toBeHidden();
+  });
+
   test('print layout shows static diagrams and hides the viewer', async ({ page }) => {
     await page.goto('/whitepaper');
     await page.emulateMedia({ media: 'print' });
