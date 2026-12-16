@@ -2,6 +2,10 @@
 
 > npm package: `thumbgate` | Brand: **ThumbGate**
 
+## Agent coordination (read first, Igor 2026-12-15)
+
+- Read and follow `docs/agents/agent-coordination.md` before outreach, posts, PRs or releases (Shared Memory sections 0-3 and 5, do-not-contact, never block, never overwrite). Resolve your own Entire review findings and finish the work you open.
+
 ## Commands
 
 - `npm test`: full suite. Run the covering test file with `node --test tests/<name>.test.js` first.
