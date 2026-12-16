@@ -100,6 +100,26 @@ test('activesaddler: detectDrift identifies concentrated failure clusters', () =
   assert.ok(drift.recommendation.includes('arm:token-shunt-overflow'));
 });
 
+test('activesaddler: diagnose enforces the strict 5 ms boundary', (t) => {
+  const { performance } = require('node:perf_hooks');
+  const curriculum = new ActiveSaddlerCurriculum();
+  const times = [0, 4.99, 10, 15, 20, 25.01];
+  t.mock.method(performance, 'now', () => times.shift());
+  assert.equal(curriculum.diagnose().passedBudget, true);
+  assert.equal(curriculum.diagnose().passedBudget, false);
+  assert.equal(curriculum.diagnose().passedBudget, false);
+});
+
+test('activesaddler: median diagnostic latency stays below 5 ms with the CLI workload', (t) => {
+  t.mock.method(console, 'log', () => {});
+  // Measure the real diagnosis across fresh curricula so one scheduling pause cannot dominate.
+  const samples = Array.from({ length: 9 }, () => runDoctor({ json: true }));
+  for (const sample of samples) assert.ok(Number.isFinite(sample.performanceBudgetMs));
+  const median = samples.sort((a, b) => a.performanceBudgetMs - b.performanceBudgetMs)[4];
+  assert.equal(median.passedBudget, true, 'median latency was ' + median.performanceBudgetMs + ' ms');
+  assert.ok(median.performanceBudgetMs < 5);
+});
+
 test('activesaddler: CLI runs cleanly with --json and --map-only', () => {
   const mapRun = spawnSync('node', [SCRIPT_PATH, '--map-only'], { encoding: 'utf8' });
   assert.equal(mapRun.status, 0);
@@ -110,9 +130,9 @@ test('activesaddler: CLI runs cleanly with --json and --map-only', () => {
   assert.equal(jsonRun.status, 0);
   const output = JSON.parse(jsonRun.stdout);
   assert.equal(output.status, 'HEALTHY');
-  // Wall-clock budgets are asserted in-process above; a spawned CLI shares the CPU with
-  // concurrent node --test files, so only the reported shape is checked here.
   assert.equal(typeof output.passedBudget, 'boolean');
   assert.ok(Number.isFinite(output.performanceBudgetMs) && output.performanceBudgetMs >= 0);
+  // The CLI rounds to three decimal places after comparing the unrounded time.
+  if (output.performanceBudgetMs !== 5) assert.equal(output.passedBudget, output.performanceBudgetMs < 5);
   assert.ok(output.arms.length >= 5);
 });
