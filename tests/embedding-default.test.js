@@ -882,6 +882,35 @@ describe('LanceDB embedding identity migration', () => {
     }
   });
 
+  it('fails closed when the identity sidecar exists but cannot be read', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-id-unreadable-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      const before = await readTable(dir);
+      // Corrupt sidecar: present, but not parseable.
+      fs.writeFileSync(path.join(dir, 'lancedb', 'embedding-identity.json'), '{not json');
+
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      const write = await vs.upsertFeedback(event('b', 'drop table users'));
+      assert.equal(write.ok, false);
+      assert.deepEqual(await vs.searchSimilar('force push', 5), []);
+      assert.deepEqual(await readTable(dir), before);
+      assert.equal(fs.readFileSync(path.join(dir, 'lancedb', 'embedding-identity.json'), 'utf8'), '{not json');
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('re-embeds stored rows on a dimension change and records the new identity', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-dim-'));
     clearProviderEnv();

@@ -909,13 +909,27 @@ function currentEmbeddingIdentity(vector) {
   return id;
 }
 
-function readStoredIdentity(lanceDir) {
+// 'missing' only when the sidecar does not exist (a legacy table). Any other
+// read or parse failure is 'unreadable', which must never enable legacy adoption.
+function readStoredIdentityState(lanceDir) {
+  let raw;
   try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(lanceDir, IDENTITY_FILE), 'utf8'));
-    return parsed && typeof parsed.identity === 'string' ? parsed.identity : null;
-  } catch {
-    return null;
+    raw = fs.readFileSync(path.join(lanceDir, IDENTITY_FILE), 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return { status: 'missing', identity: null };
+    return { status: 'unreadable', identity: null };
   }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.identity === 'string') return { status: 'ok', identity: parsed.identity };
+  } catch {
+    /* fall through */
+  }
+  return { status: 'unreadable', identity: null };
+}
+
+function readStoredIdentity(lanceDir) {
+  return readStoredIdentityState(lanceDir).identity;
 }
 
 function writeStoredIdentity(lanceDir, identity) {
@@ -1158,7 +1172,12 @@ async function ensureTableCompatibleWithVector(db, vector) {
     }
     const lanceDir = getLanceDir();
     const identity = currentEmbeddingIdentity(vector);
-    const stored = readStoredIdentity(lanceDir);
+    const storedState = readStoredIdentityState(lanceDir);
+    if (storedState.status === 'unreadable') {
+      console.warn('[vector-store] The stored embedding identity could not be read; skipping semantic ranking and writes.');
+      return { compatible: false };
+    }
+    const stored = storedState.identity;
     if (!identity) {
       // Degraded (feature hash) or unknown provider: never rank against or append
       // to a table whose vectors came from a recorded model.
@@ -1266,7 +1285,12 @@ async function upsertFeedback(feedbackEvent) {
     const writtenIdentity = currentEmbeddingIdentity(vector);
     // Record the identity before the first vector lands, so a table never holds
     // vectors whose model is unknown or mislabeled.
-    if (writtenIdentity && (empty || !readStoredIdentity(lanceDir))) {
+    const storedState = readStoredIdentityState(lanceDir);
+    if (!empty && storedState.status === 'unreadable') {
+      identityMismatch = true;
+      return;
+    }
+    if (writtenIdentity && (empty || storedState.status === 'missing')) {
       if (!writeStoredIdentity(lanceDir, writtenIdentity)) {
         identityMismatch = true;
         return;
