@@ -1,2 +1,4 @@
 README.md
 !letta/README.md
+__pycache__/
+*.pyc
