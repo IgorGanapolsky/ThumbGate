@@ -2,6 +2,13 @@
 
 > npm package: `thumbgate` | Brand: **ThumbGate**
 
+## Agent coordination (read first, Igor 2026-12-15)
+- The coordination hub is the Gemini project "ThumbGate AI Agents Coordination" on Google Drive: https://drive.google.com/drive/project/1mZa7ASmyjgHvFJpgtbNuvGEjFUSJqkY
+- Before acting on ThumbGate (outreach, posts, PRs, releases), read sections 0-3 of "ThumbGate Shared Memory (READ FIRST, APPEND AFTER)": https://docs.google.com/document/d/11XiJZO3YHCm24XSuXPgLLjmpKfSbiROIEFzobLXbkBM/edit
+- After acting, append one line to its section 5: `[YYYY-MM-DD h:mm AM/PM ET] [agent] ACTION: what | WHO: person or n/a | RECEIPT: link or id`.
+- Never contact anyone marked do-not-contact, or anyone any agent contacted in the last 7 days.
+- Never wait on or block another agent. Claims, locks and gates are advisory notes. If someone is already on a task, pick other useful work.
+
 ## Commands
 
 - `npm test`: full suite. Run the covering test file with `node --test tests/<name>.test.js` first.

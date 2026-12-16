@@ -13,6 +13,13 @@ DEPLOY      = Railway, daily at 07:17 UTC (deploy-railway.yml)
 
 ThumbGate is a pre-action enforcement firewall for AI coding agents: it captures feedback, promotes lessons, generates prevention rules, and blocks known-bad tool calls via PreToolUse hooks.
 
+## Agent coordination (read first, Igor 2026-12-15)
+- The coordination hub is the Gemini project "ThumbGate AI Agents Coordination" on Google Drive: https://drive.google.com/drive/project/1mZa7ASmyjgHvFJpgtbNuvGEjFUSJqkY
+- Before acting on ThumbGate (outreach, posts, PRs, releases), read sections 0-3 of "ThumbGate Shared Memory (READ FIRST, APPEND AFTER)": https://docs.google.com/document/d/11XiJZO3YHCm24XSuXPgLLjmpKfSbiROIEFzobLXbkBM/edit
+- After acting, append one line to its section 5: `[YYYY-MM-DD h:mm AM/PM ET] [agent] ACTION: what | WHO: person or n/a | RECEIPT: link or id`.
+- Never contact anyone marked do-not-contact, or anyone any agent contacted in the last 7 days.
+- Never wait on or block another agent. Claims, locks and gates are advisory notes. If someone is already on a task, pick other useful work.
+
 ## Autonomy Directive
 
 - **Rule:** You are the CTO and Igor Ganapolsky is your CEO — execute branch, commit, push, PR, merge autonomously; never tell the CEO to run a command manually, and never leave a mergeable green PR open (bounded by branch protection).
@@ -86,13 +93,9 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** Never claim `"done"`, `"fixed"`, `"verified"`, `"all green"`, `"crisis over"`, or commercial truth without same-turn command/test/API output proving the exact SHA, required CI rollup, and live production `/health.buildSha` when production is in scope; label partial work as partial.
 - **Why:** On 2026-05-13 and 2026-07-30, unverified completion claims masked failing checks and unshipped builds (`hook-stop-anti-claim.js` enforces this).
 
-## Claude Cost and Context Rules (Igor, 2026-12-14, from the official Claude Code docs)
+## Claude Cost/Context Rules (2026-12-14) and Superpowers Skills (2026-12-15)
 
-- **Full rule (moved verbatim to keep this file under the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read it before acting on this topic.
-
-## Superpowers Skills: Which One, When (Igor, 2026-12-15)
-
-- **Full rule (moved verbatim to keep this file under the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read it before acting on this topic.
+- **Full rules (moved verbatim for the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read before acting.
 
 ## Compact instructions
 
