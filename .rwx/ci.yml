@@ -49,6 +49,7 @@ tasks:
     run: |
       git config user.email ci@example.com
       git config user.name ci
+      git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       git checkout -B ci-trial
       set +e
       npm test > /tmp/npm-test.log 2>&1
