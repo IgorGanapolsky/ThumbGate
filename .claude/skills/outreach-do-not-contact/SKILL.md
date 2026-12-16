@@ -46,30 +46,43 @@ pulled the accepted piece. Cause: each sender trusted a default Gmail search,
 which hides Trash and other aliases, and handled threads were trashed. The
 gate now reads the history itself, so no agent can skip or invent it:
 
-1. Run `node scripts/outreach-ledger.js check --to <addr[,addr]>` for every
+1. Run `node scripts/outreach-ledger.js check --to <recipient[,recipient]> --message-hash <sha256 of the exact message you will send>` for every
    recipient (to, cc, bcc). It checks the do-not-contact floor
    (`config/outreach-seed.json`, subdomains included), then searches Gmail
    `in:anywhere` (Sent, Trash, Spam, every alias, and the recipient's company
    domain) through the Gmail API and hashes what it found.
-2. Exit 0 allow. 2 do-not-contact: stop, never find another channel. 3 unsure:
-   no Gmail credentials, API error, unparseable address, or a thread the
-   ledger records that Gmail did not return; fix it, do not send. 4 prior
-   contact: read the printed history and commitments, make the message
-   consistent, then re-run with `--ack-history <hash>` using the hash the gate
-   printed. A new message changes the hash, so an old acknowledgement fails.
+   Recipients: email, a channel-qualified handle (`reddit:user`, `github:user`,
+   `x:user`, `bluesky:handle`, `linkedin:slug`) or a phone number
+   (`+1 555 123 4567`). A bare handle fails closed. For handles and phones,
+   Gmail cannot see the history, so also pass `--channel-history <sha256 of
+   the DM/comment/text history you read>`, or `--channel-history none` if empty.
+2. Exit 0 allow (the recipients are reserved for you until record, release or
+   expiry, default 30 min; the output prints the reservation token). 2
+   do-not-contact: stop, never find another channel. 3 unsure: no Gmail
+   credentials, API error, unparseable recipient, missing evidence, reserved by
+   another sender (do other work), or a thread the ledger records that Gmail
+   did not return; fix it, do not send. 4 prior contact (any Gmail thread found
+   counts, even for a contact not in the ledger): read the printed history and
+   commitments, make the message consistent, then re-run with
+   `--ack-history <hash>` using the hash the gate printed. A new message changes
+   the hash, so an old acknowledgement fails. 5 duplicate: this exact message
+   was already sent; never resend it. Only exit 0 permits a send.
 3. Gmail access comes from `OUTREACH_GMAIL_TOKEN`, or `OUTREACH_GMAIL_CLIENT_ID`,
    `OUTREACH_GMAIL_CLIENT_SECRET` and `OUTREACH_GMAIL_REFRESH_TOKEN`. Without
-   them every check exits 3. Never paste those values into chat or a commit.
-4. After the send is confirmed, run `outreach-ledger.js record --to ... --subject
-   ... --thread ... --sender ... --summary ... [--commitment ...]`. It writes the
-   working ledger (`$OUTREACH_LEDGER`, else `/mnt/project-files/outreach/ledger.json`
-   where writable, else `~/.thumbgate/outreach-ledger.json`). Never trash a
-   thread before it is recorded.
+   them every email check exits 3. Never paste those values into chat or a commit.
+4. After the send is confirmed, run `node scripts/outreach-ledger.js record --to ... --thread ... --subject ... --sender ... --summary ... --message-hash ... [--reservation <token>] [--commitment ...]`
+   (thread, subject, sender, summary and message hash are required; pass the
+   reservation token from your check, or the reservation stays until it expires). It writes
+   the working ledger (`$OUTREACH_LEDGER`, else `/mnt/project-files/outreach/ledger.json`
+   where writable, else `~/.thumbgate/outreach-ledger.json`) and releases the
+   reservation. Never trash a thread before it is recorded. If you decide not
+   to send, free it: `node scripts/outreach-ledger.js release --to ... --reservation <token>`.
 5. Promises ("by Monday") and attachments (an essay) are commitments: record
-   them, and never send a second version of a deliverable already sent.
+   them. Never send a duplicate of a message already sent, and never send a
+   second version of a deliverable already sent.
 6. Also check phones and handles against the list and the stop signals above.
    Any match: do not send; record `SKIPPED (do-not-contact: <who>)` in the
-   receipts log.
+   receipts log. Replies to an inbound message still run steps 1-5.
 
 ## 3. Changing the list
 

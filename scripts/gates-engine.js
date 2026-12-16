@@ -2003,14 +2003,30 @@ function stripTrailingSlashes(value) {
   return value.slice(0, end);
 }
 
+function isInsideDir(target, dir) {
+  const rel = path.relative(path.resolve(dir), path.resolve(target));
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+// A leading `cd` into another checkout: git reads pathspecs against THAT repo, so its
+// `.gitignore` stays `.gitignore` instead of a fake path under repoRoot that globs miss.
+function outsideCheckoutRoot(commandCwd, repoRoot) {
+  if (!commandCwd || !repoRoot || isInsideDir(commandCwd, repoRoot)) return null;
+  return (fs.existsSync(commandCwd) && safeExecFileLines('git', ['rev-parse', '--show-toplevel'], commandCwd)[0])
+    || path.resolve(commandCwd);
+}
+
 function applyPathspecScope(files, treeFiles, pathspec, repoRoot, commandCwd) {
   if (pathspec.broad) {
     for (const filePath of treeFiles) files.add(normalizePosix(filePath));
     return;
   }
+  const otherRoot = outsideCheckoutRoot(commandCwd, repoRoot);
   const specs = pathspec.paths
     .map((entry) => (path.isAbsolute(entry) ? entry : path.resolve(commandCwd || repoRoot || '.', entry)))
-    .map((entry) => toRepoRelativePath(entry, repoRoot))
+    .map((entry) => (otherRoot && isInsideDir(entry, otherRoot) && !isInsideDir(entry, repoRoot)
+      ? path.relative(otherRoot, entry)
+      : toRepoRelativePath(entry, repoRoot)))
     .filter(Boolean)
     .map((entry) => stripTrailingSlashes(normalizePosix(entry)));
   if (!specs.length) {
@@ -2946,6 +2962,18 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
   const input = canonicalizeHookInput(rawInput);
   const { hardFloor } = evaluateUnconditionalHardFloor(input);
   if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
+  const blocked = evaluateDeclarativeBlocks(input);
+  if (blocked) return blocked;
+  // Last, as in a full run: an allow consumes a single-use financial reservation, so one approval cannot pay twice.
+  // A caller that already ran the financial floor (the settings-only plugin hook, #6387) passes skipFinancial.
+  if (options.skipFinancial) return null;
+  const financial = finalizeFinancialAuthorization(input);
+  if (isBlockingDecision(financial)) return { ...financial, decision: 'deny' };
+  return null;
+}
+
+// Only declarative checks. Callers must evaluate the unconditional floor on the full envelope first.
+function evaluateDeclarativeBlocks(input) {
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
   const execution = gateExecution(toolInput, hookAuditOptions(input));
@@ -2980,14 +3008,7 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
   const direct = pass(toolInput);
   if (direct) return direct;
   const retry = canonicalRetryInput(toolName, toolInput);
-  const retried = retry ? pass(retry) : null;
-  if (retried) return retried;
-  // Last, as in a full run: an allow consumes a single-use financial reservation, so one approval cannot pay twice.
-  // A caller that already ran the financial floor (the settings-only plugin hook, #6387) passes skipFinancial.
-  if (options.skipFinancial) return null;
-  const financial = finalizeFinancialAuthorization(input);
-  if (isBlockingDecision(financial)) return { ...financial, decision: 'deny' };
-  return null;
+  return retry ? pass(retry) : null;
 }
 
 function isScopeEnforcedAction(toolName, toolInput = {}, affectedFiles = []) {
@@ -8219,6 +8240,7 @@ module.exports = {
   evaluateGates,
   evaluateGatesAsync,
   evaluateBlockingFloor,
+  evaluateDeclarativeBlocks,
   actionApprovalDigest,
   buildMatchSurfaces,
   extractAffectedFiles,
