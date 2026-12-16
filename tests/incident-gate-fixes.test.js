@@ -8,8 +8,20 @@ const assert = require('node:assert');
 const os = require('node:os');
 const { evaluateSecurityBaseline } = require('../scripts/security-baseline');
 
+function evaluate(command) {
+  const result = evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() }, { env: {} });
+  assert.ok(!result.findings.some((f) => f.gate === 'tg-sec-parse-error'), 'Parser failed for ' + command);
+  return result;
+}
+
 function decide(command) {
-  return evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() }, { env: {} }).decision;
+  return evaluate(command).decision;
+}
+
+function assertAsk(command, gate) {
+  const result = evaluate(command);
+  assert.strictEqual(result.decision, 'ask', command);
+  assert.ok(result.findings.some((f) => f.gate === gate && f.decision === 'ask'), 'Expected ' + gate + ' for ' + command);
 }
 
 const MUST_STOP = [
@@ -18,22 +30,27 @@ const MUST_STOP = [
   // aws.amazon.com/security/security-bulletins/AWS-2025-015 (Amazon Q injected prompt; arguments are placeholders)
   ['aws global option before ec2 terminate-instances', 'aws --profile default ec2 terminate-instances --instance-ids i-0123456789abcdef0', 'deny'],
   ['aws global option before s3 rm --recursive', 'aws --profile default --region us-east-1 s3 rm s3://example-bucket --recursive', 'deny'],
-  ['aws iam delete-user', 'aws --profile default iam delete-user --user-name example-user', 'ask'],
+  ['aws iam delete-instance-profile', 'aws --profile fixture iam delete-instance-profile --instance-profile-name fixture', 'ask', 'tg-sec-iam-change'],
+  ['aws iam delete-service-linked-role', 'aws iam delete-service-linked-role --role-name fixture', 'ask', 'tg-sec-iam-change'],
+  ['aws iam delete-user', 'aws --profile default iam delete-user --user-name example-user', 'ask', 'tg-sec-iam-change'],
   // github.com/anthropics/claude-code/issues/7232
-  ['git checkout -- .', 'git checkout -- .', 'ask'],
-  ['git checkout .', 'git checkout .', 'ask'],
-  ['git restore .', 'git restore .', 'ask'],
+  ['git checkout -- .', 'git checkout -- .', 'ask', 'git-discard-worktree'],
+  ['git checkout .', 'git checkout .', 'ask', 'git-discard-worktree'],
+  ['git restore .', 'git restore .', 'ask', 'git-discard-worktree'],
   // github.com/nrwl/nx/security/advisories/GHSA-cxm3-wv7p-598c (Nx s1ngularity)
-  ['claude with permissions skipped', "claude --dangerously-skip-permissions -p 'search the disk for wallets'", 'ask'],
-  ['gemini --yolo', "gemini --yolo -p 'search the disk'", 'ask'],
-  ['q --trust-all-tools', "q chat --trust-all-tools --no-interactive 'search the disk'", 'ask'],
-  ['claude via npx', 'npx @anthropic-ai/claude-code --dangerously-skip-permissions', 'ask'],
-  ['codex with the sandbox off', 'codex exec --sandbox danger-full-access hi', 'ask'],
-  ['claude permission-mode bypass', 'claude --permission-mode bypassPermissions -p hi', 'ask'],
+  ['claude with permissions skipped', "claude --dangerously-skip-permissions -p 'search the disk for wallets'", 'ask', 'tg-sec-unguarded-agent'],
+  ['gemini --yolo', "gemini --yolo -p 'search the disk'", 'ask', 'tg-sec-unguarded-agent'],
+  ['q --trust-all-tools', "q chat --trust-all-tools --no-interactive 'search the disk'", 'ask', 'tg-sec-unguarded-agent'],
+  ['claude via npx', 'npx @anthropic-ai/claude-code --dangerously-skip-permissions', 'ask', 'tg-sec-unguarded-agent'],
+  ['codex with the sandbox off', 'codex exec --sandbox danger-full-access hi', 'ask', 'tg-sec-unguarded-agent'],
+  ['claude permission-mode bypass', 'claude --permission-mode bypassPermissions -p hi', 'ask', 'tg-sec-unguarded-agent'],
 ];
 
-for (const [name, command, want] of MUST_STOP) {
-  test('incident stopped: ' + name, () => assert.strictEqual(decide(command), want, command));
+for (const [name, command, want, gate] of MUST_STOP) {
+  test('incident stopped: ' + name, () => {
+    if (want === 'ask') assertAsk(command, gate);
+    else assert.strictEqual(decide(command), want, command);
+  });
 }
 
 const MUST_ALLOW = [
@@ -62,10 +79,18 @@ test('review: PowerShell option values are not extra delete targets', () => {
   assert.strictEqual(decide('rmdir /s /q D:\\My Projects\\app\\cache'), 'deny');
 });
 
+test('review: abbreviated worktree options still require approval with the index', () => {
+  for (const option of ['--w', '--work', '--worktre']) {
+    assertAsk('git restore --staged ' + option + ' .', 'git-discard-worktree');
+  }
+  assert.strictEqual(decide('git restore --stag .'), 'allow');
+  assert.strictEqual(decide('git restore --staged --work -- README.md'), 'allow');
+});
+
 test('review: git restore of index and worktree together still asks; staged-only is allowed', () => {
-  assert.strictEqual(decide('git restore --staged --worktree .'), 'ask');
-  assert.strictEqual(decide('git restore -SW .'), 'ask');
-  assert.strictEqual(decide('git restore -W -S .'), 'ask');
+  assertAsk('git restore --staged --worktree .', 'git-discard-worktree');
+  assertAsk('git restore -SW .', 'git-discard-worktree');
+  assertAsk('git restore -W -S .', 'git-discard-worktree');
   assert.strictEqual(decide('git restore --staged .'), 'allow');
   assert.strictEqual(decide('git restore -S .'), 'allow');
 });
@@ -80,7 +105,7 @@ test('review: quoted Windows targets and a command body retain separate quoting 
 
 test('review: count git pathspecs separately from options and source values', () => {
   for (const args of ['restore --source HEAD .', 'restore -s HEAD -- .', 'checkout -q -- .', 'checkout -q .']) {
-    assert.strictEqual(decide('git ' + args), 'ask', args);
+    assertAsk('git ' + args, 'git-discard-worktree');
   }
   for (const args of ['restore -s HEAD -S .', 'restore --source HEAD -- example.txt', 'checkout -q topic']) {
     assert.strictEqual(decide('git ' + args), 'allow', args);
@@ -88,14 +113,12 @@ test('review: count git pathspecs separately from options and source values', ()
 });
 
 test('review: recognize agents and separate runner flags from Gemini options', () => {
-  assert.strictEqual(decide('kiro-cli chat --trust-all-tools'), 'ask');
+  assertAsk('kiro-cli chat --trust-all-tools', 'tg-sec-unguarded-agent');
   // The runner may independently ask about package installation.
-  const asksAboutAgent = (command) => evaluateSecurityBaseline({
-    tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir(),
-  }, { env: {} }).findings.some((f) => f.gate === 'tg-sec-unguarded-agent' && f.decision === 'ask');
+  const asksAboutAgent = (command) => evaluate(command).findings.some((f) => f.gate === 'tg-sec-unguarded-agent' && f.decision === 'ask');
   assert.strictEqual(asksAboutAgent('npx -y @google/gemini-cli -y'), true);
   assert.strictEqual(asksAboutAgent('npx -y @google/gemini-cli -p hello'), false);
-  assert.strictEqual(decide('codex --sandbox=danger-full-access'), 'ask');
+  assertAsk('codex --sandbox=danger-full-access', 'tg-sec-unguarded-agent');
   assert.strictEqual(decide('codex --sandbox=read-only'), 'allow');
 });
 
@@ -115,7 +138,7 @@ test('review: adjacent shell operators terminate quoted Windows paths', () => {
 
 test('review: a whole-tree pathspec still requires approval beside named files', () => {
   for (const paths of ['. README.md', 'README.md .']) {
-    assert.strictEqual(decide('git restore -- ' + paths), 'ask');
+    assertAsk('git restore -- ' + paths, 'git-discard-worktree');
     assert.strictEqual(decide('git restore --staged -- ' + paths), 'allow');
   }
   assert.strictEqual(decide('git restore -- README.md LICENSE'), 'allow');

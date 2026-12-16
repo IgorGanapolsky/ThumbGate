@@ -1054,8 +1054,9 @@ function discardsWorktree(sub, rest) {
     if (!a.startsWith('-')) { paths.push(a); continue; }
     if (/^(?:--source|-s|--conflict|--pathspec-from-file|--inter-hunk-context|-U|--unified)$/.test(a)) { i += 1; continue; }
     if (a.startsWith('-s')) continue;
-    if (a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a)) staged = true;
-    if (a === '--worktree' || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = true;
+    // Git accepts unambiguous long-option prefixes. --s can also mean --source.
+    if ((a.startsWith('--st') && '--staged'.startsWith(a)) || /^-[A-Za-z]*S[A-Za-z]*$/.test(a)) staged = true;
+    if ((a.startsWith('--w') && '--worktree'.startsWith(a)) || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = true;
   }
   if (sub === 'restore' && staged && !worktree) return false;
   return paths.some((pathspec) => /^(?:\.|\.\/|:\/|\*)$/.test(pathspec));
@@ -1503,7 +1504,7 @@ function checkCloud(ctx, cmd, argv, pos) {
       if (matches.length === 1 && !switches.some((key) => key.startsWith(name))) awsArgs.shift();
     }
     const j = awsArgs.join(' ');
-    if (/^iam delete-(user|role|group|access-key|login-profile|policy|user-policy|role-policy)\b/.test(j)) add(ctx, 'ask', 'tg-sec-iam-change', 'Deleting IAM users, roles, keys or policies can lock people and services out. Human approval required.', { tier: 'high' });
+    if (/^iam delete-\S+/.test(j)) add(ctx, 'ask', 'tg-sec-iam-change', 'Deleting IAM resources can lock people and services out. Human approval required.', { tier: 'high' });
     if (/^(rds|docdb|neptune|redshift) delete-db-(instance|cluster)|^rds delete-db-cluster|^dynamodb delete-table|^ec2 terminate-instances|^ec2 delete-(volume|snapshot|vpc)|^s3 rb\b|^s3api delete-bucket\b|^eks delete-cluster|^elasticache delete-|^cloudformation delete-stack|^organizations (leave|delete)|^kms schedule-key-deletion|^backup delete-recovery-point|^route53 delete-hosted-zone/.test(j)) deny('tg-sec-cloud-delete', 'aws delete of a database, instance, bucket, stack or key.');
     if (/^s3 rm\b/.test(j) && argv.includes('--recursive')) deny('tg-sec-cloud-delete', 'aws s3 rm --recursive deletes every object under the prefix.');
     if (/^iam (create-access-key|create-login-profile|update-login-profile|attach-(user|role|group)-policy|put-(user|role|group)-policy|create-user|add-user-to-group|update-assume-role-policy|create-policy-version)/.test(j)) add(ctx, 'deny', /policy/.test(j) ? 'iam-policy-change' : 'tg-sec-iam-change', 'Creating IAM credentials or granting IAM permissions (NIST AC-6, MITRE T1098).', { tier: 'high' });
