@@ -3,7 +3,7 @@
 
 /**
  * Enforce the ThumbGate PR size ceiling (<= 1,000 changed lines, excluding
- * package-lock.json and generated artifacts). Large changes must be split into
+ * package-lock.json and generated artifacts; byte-identical file moves count 0). Large changes must be split into
  * reviewable layers via `gh stack` (GitHub Stacked PRs GA, 2026-10-06).
  */
 
@@ -153,8 +153,13 @@ function parseArgs(argv = process.argv.slice(2)) {
   return options;
 }
 
+// Exact renames (100% similarity) show as 0 added / 0 deleted lines: a byte-identical
+// move has nothing to review. A move with any edit falls below 100% and still counts
+// as the whole file deleted plus the whole file added.
+const RENAME_DETECTION_ARG = '--find-renames=100%';
+
 function loadGitNumstat(base, head, execFn = execFileSync) {
-  return execFn('git', ['diff', '--numstat', '--no-renames', `${base}...${head}`], {
+  return execFn('git', ['diff', '--numstat', RENAME_DETECTION_ARG, `${base}...${head}`], {
     encoding: 'utf8',
   });
 }
@@ -187,6 +192,7 @@ if (require.main === module) {
 module.exports = {
   DEFAULT_MAX_LINES,
   EXCLUDED_PATH_PATTERNS,
+  RENAME_DETECTION_ARG,
   evaluatePrSize,
   isExcludedPath,
   loadGitNumstat,

@@ -14,7 +14,7 @@ on:
   pull_request:
     paths:
       - 'tests/journeys/**'
-      - 'playwright.journeys.config.js'
+      - 'tests/journeys/playwright.config.js'
       - 'public/dashboard.html'
       - 'public/lessons.html'
       - 'public/project-switcher.js'

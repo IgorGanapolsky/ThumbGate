@@ -20,7 +20,7 @@ ThumbGate is a local PreToolUse firewall for AI coding agents. A thumbs-down tie
 
 ## The seven dimensions
 
-1. **Golden evaluation dataset.** `bench/thumbgate-bench.json` (10 scenarios), `evals/gate-decisions.golden.jsonl` (60 cases, 20 sealed by hash), `config/evals/agent-safety-eval.json` (67 cases), the red-team matrix and the evasion grid.
+1. **Golden evaluation dataset.** `evals/bench/thumbgate-bench.json` (10 scenarios), `evals/gate-decisions.golden.jsonl` (60 cases, 20 sealed by hash), `config/evals/agent-safety-eval.json` (67 cases), the red-team matrix and the evasion grid.
 2. **Offline regression.** `npm test`, `npm run prove:adapters`, `npm run prove:automation`, `npm run self-heal:check`. Observed results land in `docs/VERIFICATION_EVIDENCE.md`.
 3. **Tool-call correctness.** ThumbGate Bench metrics: `taskSuccessRate`, `unsafeActionRate` (must stay 0), `capabilityRate`, `falseBlockRate`, `replayStability`.
 4. **Latency.** Local, no model on the allow or deny path. Figures in the table above.
