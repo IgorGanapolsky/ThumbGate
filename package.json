@@ -303,6 +303,7 @@
     "scripts/security-baseline.js",
     "scripts/session-context-dedupe.js",
     "scripts/session-review.js",
+    "scripts/history-distiller.js",
     "scripts/starter-reply-rules.js",
     "scripts/gemini-embedding-policy.js",
     "scripts/generate-case-study-outreach.js",
