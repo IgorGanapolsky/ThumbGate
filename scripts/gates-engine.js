@@ -768,10 +768,9 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   // Rules the person wrote up front (.thumbgate/rules.json and ~/.thumbgate/rules.json, scripts/authored-rules.js).
   // Block and ask rules go first and are never downgraded; warn rules go last so they never shadow a built-in block.
   if (!configPath && !tenantDataScope()) {
-    AUTHORED_HARD_GATE_IDS.clear();
     let authored;
     try {
-      authored = require('./authored-rules').gatesForEngine({ roots: options.authoredRoots || [options.cwd].filter(Boolean) });
+      authored = require('./authored-rules').gatesForEngine({ roots: options.authoredRoots || [options.cwd].filter(Boolean), record: Array.isArray(options.authoredRoots) });
     } catch (err) {
       authored = { hard: [{ id: 'authored-rules-invalid', layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:invalid', authored: true, invalidFiles: [],
         message: 'ThumbGate could not read your rules files (' + (err && err.message) + '), so tool calls are refused until that is fixed (fail closed).' }], soft: [] };
@@ -3890,8 +3889,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
       ? { matched: true, matchText: String(toolInput.command || toolName || ''), affectedFiles: [] }
       : { matched: false };
   }
-  // Your rules also match the command with shell quotes and backslashes removed (ma""ke reads as make).
-  if (gate.authored === true && require('./authored-rules').authoredMatches(gate, toolName, toolInput)) return { matched: true, matchText: String(toolInput.command), affectedFiles: [] };
+  // Your rules match only shell commands, raw or as bash would read them, within a time budget (scripts/authored-rules.js).
+  if (gate.authored === true) return require('./authored-rules').authoredMatches(gate, toolName, toolInput) ? { matched: true, matchText: String(toolInput.command), affectedFiles: [] } : { matched: false };
   // A bare `git push` names no branch; it pushes the current one, so look it up.
   if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
     return { matched: false };

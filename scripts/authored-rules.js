@@ -1,26 +1,21 @@
 'use strict';
-// Rules you write first: docs/designs/2026-12-16-authored-rules-core.md. Part 1 is tighten-only: nothing in this
-// module loosens, removes or disables a rule. A weaker or removed rule in the file keeps every version the hook
-// has recorded until part 2 lets a person retire one in the browser.
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+// Rules you write first: docs/designs/2026-12-16-authored-rules-core.md. Part 1 is tighten-only and shell-only: nothing
+// in this module loosens, removes or disables a rule, and a weaker or removed rule keeps every version the hook recorded.
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto'), vm = require('node:vm');
 const VERSION = 1, LEDGER_VERSION = 2, ACTIONS = Object.freeze(['block', 'ask', 'warn']);
 const RANK = Object.freeze({ warn: 1, ask: 2, block: 3 });
 const ENGINE_ACTION = Object.freeze({ block: 'block', ask: 'approve', warn: 'warn' });
-const RULE_KEYS = new Set(['id', 'pattern', 'action', 'reason', 'tools']);
+const RULE_KEYS = new Set(['id', 'pattern', 'action', 'reason']);
 const FILE_KEYS = new Set(['version', 'rules', '$comment']);
 const ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
-const TOOL_RE = /^[\w.:-]{1,80}$/;
-const MAX_RULES = 200, MAX_PATTERN = 400, MAX_REASON = 500, MAX_VERSIONS = 1000;
+const MAX_RULES = 200, MAX_PATTERN = 400, MAX_REASON = 500, MAX_VERSIONS = 1000, MAX_COMMAND = 65536, MATCH_BUDGET_MS = 100;
 const INVALID_GATE_ID = 'authored-rules-invalid', PROTECT_GATE_ID = 'authored-rules-self-protect';
 const home = (env) => env.HOME || env.USERPROFILE || os.homedir();
 const stateDir = (env = process.env) => path.join(home(env), '.thumbgate');
 const globalRulesPath = (env = process.env) => path.join(stateDir(env), 'rules.json');
 const projectRulesPath = (dir) => path.join(dir, '.thumbgate', 'rules.json');
 const auditPath = (env = process.env) => path.join(stateDir(env), 'rules-audit.jsonl');
-/** Two copies of the ledger, so deleting one does not reset it (the next hook call restores it from the other). */
-function ledgerPaths(env = process.env) {
-  return [path.join(stateDir(env), 'authored-rules-ledger.json'), path.join(env.XDG_STATE_HOME || path.join(home(env), '.local', 'state'), 'thumbgate', 'authored-rules-ledger.json')];
-}
+const ledgerPath = (env = process.env) => path.join(stateDir(env), 'authored-rules-ledger.json');
 const lexists = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
 /** Compile like gates-engine compileGatePattern: an optional leading (?i) / (?ims) sets flags. */
 function compilePattern(pattern) {
@@ -83,16 +78,25 @@ function patternProblem(pattern) {
   if (BENIGN_PROBES.every((c) => re.test(c))) return 'pattern matches ordinary commands like "ls" and "git status", so it would match everything';
   return null;
 }
+// Two unbounded quantifiers back to back on atoms that can overlap (\s*\s*, .*\w+, \S+.*) backtrack polynomially.
+const BROAD = String.raw`(?:\\[sSwWdD]|\.|\[\^?(?:\\.|[^\]])*\])`;
+const ADJACENT = new RegExp(BROAD + String.raw`(?:[*+]|\{\d+,\})\??` + BROAD + String.raw`(?:[*+]|\{\d+,\})`);
+function overlapProblem(src) {
+  const m = ADJACENT.exec(src);
+  if (!m) return null;
+  const [a, b] = [/^(\\[sSwWdD]|\.|\[\^?(?:\\.|[^\]])*\])/.exec(m[0])[1], /(\\[sSwWdD]|\.|\[\^?(?:\\.|[^\]])*\])(?:[*+]|\{\d+,\})$/.exec(m[0])[1]];
+  const broad = (x) => x === '.' || /^\\[SWD]$/.test(x) || x.startsWith('[^');
+  return a === b || broad(a) || broad(b) ? 'pattern has two repeats in a row that can match the same text (like \\s*\\s* or .*\\w+), which can hang the hook; merge them' : null;
+}
 function validateRule(rule, where = 'rule') {
   const errors = [];
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return [where + ' must be an object'];
-  for (const k of Object.keys(rule)) if (!RULE_KEYS.has(k)) errors.push(where + ': unknown field "' + k + '"');
+  for (const k of Object.keys(rule)) if (!RULE_KEYS.has(k)) errors.push(where + ': unknown field "' + k + '"' + (k === 'tools' ? ' (rules match shell commands only in this release)' : ''));
   if (typeof rule.id !== 'string' || !ID_RE.test(rule.id)) errors.push(where + ': id must be 2-64 lowercase letters, digits, dots, dashes or underscores');
-  const p = patternProblem(rule.pattern);
+  const p = patternProblem(rule.pattern) || overlapProblem(String(rule.pattern));
   if (p) errors.push(where + ': ' + p);
   if (!ACTIONS.includes(rule.action)) errors.push(where + ': action must be one of ' + ACTIONS.join(', '));
   if (typeof rule.reason !== 'string' || !rule.reason.trim() || rule.reason.length > MAX_REASON) errors.push(where + ': reason must be text of 1-' + MAX_REASON + ' characters (it is shown to the agent)');
-  if (rule.tools !== undefined && (!Array.isArray(rule.tools) || !rule.tools.length || rule.tools.length > 20 || !rule.tools.every((t) => typeof t === 'string' && TOOL_RE.test(t)))) errors.push(where + ': tools must be a non-empty list of tool names like "Bash"');
   return errors;
 }
 function reservedIds() {
@@ -127,49 +131,33 @@ function readScopeFile(file) {
   } catch (err) { return { exists: true, ok: false, rules: [], error: 'cannot be read (' + err.message + ')' }; }
 }
 function writeJsonAtomic(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = file + '.' + process.pid + '.' + crypto.randomBytes(3).toString('hex') + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
-function toolsOf(rule) { return Array.isArray(rule.tools) && rule.tools.length ? [...new Set(rule.tools.map((t) => require('./harness-tool-names').canonicalizeToolCall(t, {}).toolName || t))].sort() : ['Bash']; }
-const versionKey = (r) => JSON.stringify([r.pattern, r.action, r.reason, toolsOf(r)]);
-/** r replaces v only when it is v made stricter: same pattern and reason, same or stronger action, same or more tools. */
-function dominates(r, v) {
-  const tools = new Set(toolsOf(r));
-  return r.pattern === v.pattern && r.reason === v.reason && RANK[r.action] >= RANK[v.action] && toolsOf(v).every((t) => tools.has(t));
-}
-/** Both ledger copies merged (every version either holds). A missing copy is empty; an unreadable or invalid one throws. */
+const versionKey = (r) => JSON.stringify([r.pattern, r.action, r.reason]);
+/** r replaces v only when it is v made stricter: same pattern and reason, same or stronger action. */
+const dominates = (r, v) => r.pattern === v.pattern && r.reason === v.reason && RANK[r.action] >= RANK[v.action];
+/** The ledger: every version the hook recorded. Missing = empty; unreadable or invalid throws (the engine fails closed). */
 function readLedger(env = process.env) {
-  const merged = Object.create(null);
-  const copies = ledgerPaths(env).map((file) => {
-    let raw;
-    try { raw = fs.readFileSync(file, 'utf8'); } catch (err) {
-      if (err && err.code === 'ENOENT') return null;
-      throw new Error('cannot read the rules ledger ' + file + ' (' + ((err && err.code) || 'error') + ')');
-    }
-    let d = null;
-    try { d = JSON.parse(raw); } catch { /* invalid below */ }
-    const ok = d && d.version === LEDGER_VERSION && d.files && typeof d.files === 'object'
-      && Object.values(d.files).every((e) => e && typeof e === 'object' && Object.values(e).every((list) => Array.isArray(list) && list.every((r) => !validateRule(r).length)));
-    if (!ok) throw new Error('the rules ledger ' + file + ' is not valid');
-    return d;
-  });
-  let count = 0;
-  for (const d of copies.filter(Boolean)) {
-    for (const [key, entry] of Object.entries(d.files)) {
-      const into = merged[key] || (merged[key] = Object.create(null));
-      for (const [id, list] of Object.entries(entry)) {
-        const have = into[id] || (into[id] = []);
-        for (const r of list) if (!have.some((v) => versionKey(v) === versionKey(r))) { have.push(r); count += 1; }
-      }
-    }
+  let raw;
+  try { raw = fs.readFileSync(ledgerPath(env), 'utf8'); } catch (err) {
+    if (err && err.code === 'ENOENT') return { files: Object.create(null) };
+    throw new Error('cannot read the rules ledger ' + ledgerPath(env) + ' (' + ((err && err.code) || 'error') + ')');
   }
+  let d = null;
+  try { d = JSON.parse(raw); } catch { /* invalid below */ }
+  const ok = d && d.version === LEDGER_VERSION && d.files && typeof d.files === 'object'
+    && Object.values(d.files).every((e) => e && typeof e === 'object' && Object.values(e).every((list) => Array.isArray(list) && list.every((r) => !validateRule(r).length)));
+  if (!ok) throw new Error('the rules ledger ' + ledgerPath(env) + ' is not valid');
+  const files = Object.create(null);
+  let count = 0;
+  for (const [key, entry] of Object.entries(d.files)) { files[key] = Object.assign(Object.create(null), entry); for (const list of Object.values(entry)) count += list.length; }
   if (count > MAX_VERSIONS) throw new Error('the rules ledger holds more than ' + MAX_VERSIONS + ' rule versions');
-  const text = JSON.stringify(merged);
-  return { files: merged, needsRepair: copies.some(Boolean) && copies.some((d) => !d || JSON.stringify(d.files) !== text) };
+  return { files };
 }
-/** Persist without a lock: write both copies, read back, and merge again if a concurrent hook dropped ours. */
+/** Persist without a lock: write, read back, and merge again if a concurrent hook dropped ours (3 tries). */
 function persistLedger(env, files) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const now = readLedger(env).files;
@@ -177,19 +165,19 @@ function persistLedger(env, files) {
       const into = now[key] || (now[key] = Object.create(null));
       for (const [id, list] of Object.entries(entry)) into[id] = list.concat((into[id] || []).filter((v) => !list.some((r) => versionKey(r) === versionKey(v) || dominates(r, v))));
     }
-    for (const file of ledgerPaths(env)) writeJsonAtomic(file, { version: LEDGER_VERSION, files: now });
+    writeJsonAtomic(ledgerPath(env), { version: LEDGER_VERSION, files: now });
     const back = readLedger(env).files;
     if (Object.entries(files).every(([key, entry]) => Object.entries(entry).every(([id, list]) => list.every((r) => ((back[key] || {})[id] || []).some((v) => versionKey(v) === versionKey(r)))))) return;
   }
 }
 function audit(event, env = process.env) {
   try {
-    fs.mkdirSync(stateDir(env), { recursive: true });
+    fs.mkdirSync(stateDir(env), { recursive: true, mode: 0o700 });
     fs.appendFileSync(auditPath(env), JSON.stringify({ at: new Date().toISOString(), by: 'hook', ...event }) + '\n', { mode: 0o600 });
   } catch { /* best effort, see the design doc */ }
 }
 const realOr = (dir) => { try { return fs.realpathSync(dir); } catch { return dir; } };
-/** Folders whose rules apply: every ancestor of the host-named roots that has a project rules file or ledger entries. */
+/** Project scopes: every ancestor (64 levels, home excluded) of the host-named roots that has a .thumbgate folder or ledger entries. */
 function scopesFor({ roots = [], env = process.env } = {}, ledgerFiles = Object.create(null)) {
   const h = path.resolve(home(env));
   const dirs = [env.THUMBGATE_PROJECT_DIR, env.CLAUDE_PROJECT_DIR, ...roots, process.cwd()].filter((d) => typeof d === 'string' && d.trim());
@@ -210,46 +198,50 @@ function displayPath(file, env) {
   const h = home(env);
   return file.startsWith(h + path.sep) ? '~/' + path.relative(h, file) : file;
 }
-function toGate(rule, s, env) {
+function toGate(rule, s, env, reason) {
   return {
-    id: rule.id, layer: 'Execution', pattern: rule.pattern, toolNames: toolsOf(rule), action: ENGINE_ACTION[rule.action],
+    id: rule.id, layer: 'Execution', pattern: rule.pattern, toolNames: ['Bash'], action: ENGINE_ACTION[rule.action],
     severity: rule.action === 'block' ? 'high' : 'medium', source: 'authored:' + s.scope, authored: true,
-    message: rule.reason.trim() + ' (Your ' + s.scope + ' rule "' + rule.id + '" in ' + displayPath(s.file, env) + '.)',
+    message: reason.trim() + ' (Your ' + s.scope + ' rule "' + rule.id + '" in ' + displayPath(s.file, env) + '.)',
   };
 }
 /**
- * Gates for the hook. hard = block then ask rules (never downgraded, checked first); soft = warn rules (checked after
- * the built-in gates). Each id keeps every version the hook recorded; a stricter file version replaces the one it tightens.
+ * Gates for the hook. hard = block then ask rules (never downgraded, checked first); soft = warn rules (checked after the
+ * built-in gates). Each id keeps every recorded version and always shows its first recorded reason. Only a real hook call
+ * (record: true) writes the ledger and the audit log; other callers (dashboard, receipts) only read.
  */
-function gatesForEngine({ roots = [], env = process.env } = {}) {
+function gatesForEngine({ roots = [], env = process.env, record = false } = {}) {
   const invalid = [];
-  let ledger = { files: Object.create(null), needsRepair: false }, ledgerOk = true;
-  try { ledger = readLedger(env); } catch (err) { ledgerOk = false; invalid.push({ file: null, error: err.message + '. Fix or remove both ledger copies in your own terminal; agents are refused' }); }
+  let ledger = { files: Object.create(null) }, ledgerOk = true;
+  try { ledger = readLedger(env); } catch (err) { ledgerOk = false; invalid.push({ file: null, error: err.message + '. Fix or remove it in your own terminal; agents are refused' }); }
   const scopes = scopesFor({ roots, env }, ledger.files);
   const updates = Object.create(null);
   const versions = [];
+  let anyFile = false;
   for (const s of scopes) {
     const state = readScopeFile(s.file);
+    anyFile = anyFile || state.exists;
     if (!state.ok) invalid.push({ file: s.file, error: state.error });
     const kept = Object.create(null);
     for (const k of s.keys) for (const [id, list] of Object.entries(ledger.files[k] || {})) for (const v of list) if (!(kept[id] || (kept[id] = [])).some((x) => versionKey(x) === versionKey(v))) kept[id].push(v);
     for (const r of state.rules) {
       const list = kept[r.id] || (kept[r.id] = []);
       if (list.some((v) => versionKey(v) === versionKey(r))) continue;
-      const tightened = list.filter((v) => dominates(r, v));
-      kept[r.id] = list.filter((v) => !dominates(r, v)).concat([r]);
+      const at = list.findIndex((v) => dominates(r, v));
+      kept[r.id] = at < 0 ? list.concat([r]) : list.map((v, i) => (i === at ? r : v)).filter((v, i) => i === at || !dominates(r, v));
       (updates[s.keys[0]] || (updates[s.keys[0]] = Object.create(null)))[r.id] = kept[r.id];
-      audit({ change: tightened.length ? 'rule-tightened' : 'rule-recorded', scope: s.scope, file: s.file, id: r.id, rule: r }, env);
+      if (record) audit({ change: at < 0 ? 'rule-recorded' : 'rule-tightened', scope: s.scope, file: s.file, id: r.id, rule: r }, env);
     }
-    for (const list of Object.values(kept)) for (const v of list) versions.push(toGate(v, s, env));
+    for (const list of Object.values(kept)) for (const v of list) versions.push(toGate(v, s, env, list[0].reason));
   }
-  if (ledgerOk && (Object.keys(updates).length || ledger.needsRepair)) {
+  if (record && ledgerOk && Object.keys(updates).length) {
     try { persistLedger(env, updates); } catch (err) { invalid.push({ file: null, error: 'cannot save the rules ledger (' + ((err && err.code) || (err && err.message) || 'error') + ')' }); }
   }
   const hard = [...versions.filter((g) => g.action === 'block'), ...versions.filter((g) => g.action === 'approve')];
   const soft = versions.filter((g) => g.action === 'warn');
-  if (hard.length || soft.length || invalid.length || ledgerPaths(env).some(lexists)) hard.unshift({ id: PROTECT_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:self-protect', authored: true,
-    message: 'Changing ThumbGate rule state (the rules ledger, its audit log, or a .thumbgate folder) from a shell, or creating a symlink there, is refused. Edit rules.json with your editor tool instead; tightening is free.' });
+  if (anyFile || versions.length || invalid.length || lexists(ledgerPath(env))) hard.unshift({ id: PROTECT_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:self-protect', authored: true,
+    home: path.resolve(home(env)), cwd: path.resolve(roots[0] || process.cwd()), locations: [path.resolve(stateDir(env)), ...scopes.filter((s) => s.scope === 'project').map((s) => path.join(s.dir, '.thumbgate'))],
+    message: 'Changing ThumbGate rule state (a .thumbgate folder, the rules ledger or audit log, or a folder that holds one) from a shell is refused. Tightening a rule is done by editing rules.json.' });
   if (invalid.length) {
     hard.unshift({ id: INVALID_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:invalid', authored: true,
       invalidFiles: invalid.filter((i) => i.file).map((i) => path.resolve(i.file)),
@@ -258,18 +250,39 @@ function gatesForEngine({ roots = [], env = process.env } = {}) {
   }
   return { hard, soft };
 }
-/** Read-only fast path (scripts/read-only-fast-path.js): true sends the call to the full check. */
+/** Read-only fast path (scripts/read-only-fast-path.js): true sends the call to the full check (some rule applies here). */
 function fastPathMatches(input = {}, env = process.env) {
-  if (ledgerPaths(env).some(lexists)) return true;
+  let files;
+  try { files = readLedger(env).files; } catch { return true; }
   const roots = [input.cwd, ...(Array.isArray(input.workspace_roots) ? input.workspace_roots : [])].filter((d) => typeof d === 'string');
-  return scopesFor({ roots, env }).some((s) => lexists(s.file));
+  return scopesFor({ roots, env }, files).some((s) => lexists(s.file) || s.keys.some((k) => files[k] && Object.keys(files[k]).length));
 }
-/** Command text as the shell sees it after quotes and backslashes go: ma""ke and m\ake read as make. */
-const normalizeCommand = (cmd) => String(cmd || '').replace(/\\([\s\S])/g, '$1').replace(/["']/g, '');
-/** An authored rule also matches the normalized command (the engine checks the raw text itself). */
+/** Brace expansion as bash does it, capped at 64 words: deploy-pr{o,}d -> deploy-prod deploy-prd. */
+function braces(word, out = []) {
+  const m = out.length < 64 && /^([\s\S]*?)\{([^{}]*,[^{}]*)\}([\s\S]*)$/.exec(word);
+  if (!m) { out.push(word); return out; }
+  for (const alt of m[2].split(',')) braces(m[1] + alt + m[3], out);
+  return out;
+}
+/** Each simple command's argv the way bash would likely run it: a lexical guess (security-baseline's reader plus braces), not bash. */
+function commandArgv(command) {
+  let cmds;
+  try { cmds = require('./security-baseline').simpleCommands(String(command).replace(/\x24"/g, '"')); } catch { cmds = null; }
+  if (!Array.isArray(cmds)) cmds = [String(command).replace(/\\([\s\S])/g, '$1').replace(/["']/g, '').split(/\s+/)];
+  return cmds.map((argv) => argv.flatMap((w) => braces(String(w))));
+}
+let lastCommand = null, lastTexts = [];
+function matchTexts(command) {
+  if (command !== lastCommand) { lastCommand = command; lastTexts = [...new Set([command, ...commandArgv(command).flatMap((a) => [a.join(' '), ...braces(a.join(' '))])])]; }
+  return lastTexts;
+}
+let sandbox = null, script = null;
+/** An authored rule matches a shell command (raw or as bash would read it). Over budget, too long or broken: match (fail closed). */
 function authoredMatches(gate, toolName, toolInput = {}) {
-  if (!gate.pattern || typeof toolInput.command !== 'string' || !(gate.toolNames || ['Bash']).includes(String(toolName))) return false;
-  try { return compilePattern(gate.pattern).test(normalizeCommand(toolInput.command)); } catch { return false; }
+  if (String(toolName) !== 'Bash' || typeof toolInput.command !== 'string' || !gate.pattern) return false;
+  if (toolInput.command.length > MAX_COMMAND) return true;
+  if (!script) { sandbox = vm.createContext({}); script = new vm.Script('texts.some((t) => re.test(t))'); }
+  try { sandbox.re = compilePattern(gate.pattern); sandbox.texts = matchTexts(toolInput.command); return Boolean(script.runInContext(sandbox, { timeout: MATCH_BUDGET_MS })); } catch { return true; }
 }
 /** matchGate for the fail-closed gate: everything matches except reading files and editing a broken rules file. */
 function invalidGateMatches(gate, toolName, toolInput = {}) {
@@ -278,28 +291,46 @@ function invalidGateMatches(gate, toolName, toolInput = {}) {
   const target = toolInput.file_path || toolInput.path || toolInput.notebook_path;
   return !(/^(?:Edit|Write|MultiEdit)$/.test(tool) && target && (gate.invalidFiles || []).includes(path.resolve(String(target))));
 }
-const PROTECTED_NAMES = ['.thumbgate', 'authored-rules-ledger.json', 'rules-audit.jsonl'];
-const MUTATING = /(?:^|[\s;&|(\x60])(?:rm|rmdir|unlink|mv|cp|ln|install|truncate|shred|chmod|chown|chattr|touch|mkdir|tee|dd|rsync|tar|unzip|sed\s+-i\S*|perl\s+-\S*i\S*|find\s[^;&|]*-(?:delete|exec\S*))(?=\s|$)/;
-function globRe(seg) { return new RegExp('^' + seg.replace(/[.+^\x24{}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$'); }
-function touchesState(token) {
-  const t = token.replace(/\/+$/, '');
-  if (/(?:^|\/|~)\.thumbgate(?:\/|$)|state\/thumbgate(?:\/|$)|authored-rules-ledger|rules-audit\.jsonl/.test(t)) return true;
-  return t.split('/').some((seg) => /[*?[]/.test(seg) && PROTECTED_NAMES.some((name) => { try { return globRe(seg).test(name); } catch { return true; } }));
+// Verbs that can remove or move a folder holding the state; the other writers count only on the state paths themselves.
+const MOVERS = new Set(['rm', 'rmdir', 'unlink', 'mv', 'shred', 'chmod', 'chown', 'chattr', 'find']);
+const MUTATING = new Set([...MOVERS, 'cp', 'ln', 'install', 'truncate', 'shred', 'chmod', 'chown', 'chattr', 'touch', 'mkdir', 'tee', 'dd', 'rsync', 'tar', 'unzip', 'sponge']);
+const INTERPRETER = /^(?:python[\d.]*|node(?:js)?|perl|ruby|php|bash|sh|zsh|dash|ksh|deno|bun|osascript)$/;
+const STATE_NAME = /\.thumbgate|authored-rules-ledger|rules-audit\.jsonl/;
+function globPathRe(p) {
+  return new RegExp('^' + p.split('/').map((seg) => (/^[*?[]/.test(seg) ? '(?!\\.)' : '') + seg.replace(/[.+^\x24{}()|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')).join('/') + '$');
 }
-/** matchGate for self-protect: a shell command that mutates ThumbGate rule state, or an editor write to the ledger or audit log. */
+const ancestors = (p) => { const out = [p]; while (path.dirname(out[out.length - 1]) !== out[out.length - 1]) out.push(path.dirname(out[out.length - 1])); return out; };
+/** matchGate for self-protect: a shell command that would change a .thumbgate folder, the ledger, or a folder holding one. */
 function protectMatches(gate, toolName, toolInput = {}) {
   const tool = String(toolName || '');
-  const target = String(toolInput.file_path || toolInput.path || toolInput.notebook_path || '');
-  if (tool !== 'Bash') return Boolean(target) && /^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(tool) && /authored-rules-ledger|rules-audit\.jsonl|state\/thumbgate\//.test(target);
-  const cmd = normalizeCommand(toolInput.command);
-  const tokens = cmd.split(/[\s;&|()<>\x60]+/).filter(Boolean);
-  if (/authored-rules-ledger|rules-audit\.jsonl/.test(cmd) && !/^\s*(?:cat|less|head|tail|jq|wc|ls|stat|grep)\s[^;&|<>\x60\x24]*$/.test(cmd)) return true;
-  const redirected = [...cmd.matchAll(/>{1,2}\|?\s*([^\s;&|<>]+)/g)].map((m) => m[1]);
-  return redirected.some(touchesState) || (MUTATING.test(cmd) && tokens.some(touchesState));
+  if (tool !== 'Bash') return /^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(tool) && /authored-rules-ledger|rules-audit\.jsonl/.test(String(toolInput.file_path || toolInput.path || ''));
+  const command = String(toolInput.command || '');
+  if (command.length > MAX_COMMAND) return true;
+  if (/authored-rules-ledger|rules-audit\.jsonl/.test(command) && !/^\s*(?:cat|less|head|tail|jq|wc|ls|stat|grep)\s[^;&|<>\x60\x24]*$/.test(command)) return true;
+  const locs = (gate.locations || []).flatMap(ancestors);
+  let cwd = gate.cwd || process.cwd();
+  const hits = (w, mover) => {
+    const p = path.resolve(cwd, String(w).replace(/^~(?=\/|$)/, gate.home || os.homedir()));
+    if (/[*?[]/.test(p)) { try { const re = globPathRe(p), inOwn = (l) => globPathRe(p.split('/').slice(0, l.split('/').length).join('/')).test(l);
+      return (gate.locations || []).some(inOwn) || (mover && locs.some((l) => re.test(l))); } catch { return true; } }
+    return (mover && locs.includes(p)) || /(?:^|\/)\.thumbgate(?:\/|$)/.test(p);
+  };
+  const redirects = [...command.matchAll(/>{1,2}\|?\s*([^\s;&|<>]+)/g)].flatMap((m) => commandArgv(': ' + m[1]).flatMap((a) => a.slice(1)));
+  for (const argv of commandArgv(command)) {
+    const verb = path.basename(argv[0] || '');
+    if (verb === 'cd' && argv[1]) { cwd = path.resolve(cwd, argv[1].replace(/^~(?=\/|$)/, gate.home || os.homedir())); continue; }
+    if (INTERPRETER.test(verb) && argv.slice(1).some((a) => /^(?:-[a-zA-Z]*[ce]|--eval)$/.test(a)) && STATE_NAME.test(argv.join(' '))) return true;
+    // find counts only when it deletes or runs something and no -name filter rules out the state names.
+    const names = argv.filter((a, i) => /^-i?name$/.test(argv[i - 1])), safeFind = names.length > 0 && !argv.some((a) => /^-(?:i?path|i?regex|wholename|o|or)$/.test(a))
+      && !names.some((g) => ['.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some((n) => new RegExp('^' + g.replace(/[.+^\x24{}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '\x24', 'i').test(n)));
+    const writes = (MUTATING.has(verb) && verb !== 'find') || (verb === 'find' && !safeFind && argv.some((a) => /^-(?:delete|exec|ok)/.test(a))) || (/^(?:sed|perl)$/.test(verb) && argv.some((a) => /^-[a-zA-Z]*i/.test(a)));
+    if (writes && argv.slice(1).flatMap((a) => [a, a.slice(a.lastIndexOf('=') + 1)]).some((a) => hits(a, MOVERS.has(verb)))) return true;
+  }
+  return redirects.some((a) => hits(a, false));
 }
 module.exports = {
   VERSION, ACTIONS, INVALID_GATE_ID, PROTECT_GATE_ID,
-  stateDir, globalRulesPath, projectRulesPath, ledgerPaths, auditPath,
-  compilePattern, patternProblem, validateRule, validateFile, readScopeFile, readLedger, normalizeCommand,
+  stateDir, globalRulesPath, projectRulesPath, ledgerPath, auditPath,
+  compilePattern, patternProblem, validateRule, validateFile, readScopeFile, readLedger, commandArgv,
   gatesForEngine, fastPathMatches, authoredMatches, invalidGateMatches, protectMatches,
 };

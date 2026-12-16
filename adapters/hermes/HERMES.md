@@ -42,7 +42,7 @@ Merge the corresponding template in `adapters/hermes/` into your agent's configu
 *   For OpenCode: Merge [adapters/hermes/opencode.json](file:///Users/igorganapolsky/workspace/git/igor/ThumbGate/repo/adapters/hermes/opencode.json).
 
 ### 2. Enable Gating Rules
-To activate the new templates, enable them in your local `.thumbgate/rules.json` or run:
+To activate the new templates, run:
 ```bash
 npx thumbgate gate-templates --enable block-unauthorized-multi-channel-posts
 ```

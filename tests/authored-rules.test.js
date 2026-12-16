@@ -33,7 +33,7 @@ function world(rules = [RULE]) {
     if (opts.roots) payload.workspace_roots = opts.roots;
     const r = spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: opts.proc || opts.cwd || w.PROJ, env: w.env(opts.env), encoding: 'utf8', timeout: 60000, input: JSON.stringify(payload) });
     let h = {};
-    try { h = JSON.parse(String(r.stdout || '').trim().split('\n').filter(Boolean).pop() || '{}').hookSpecificOutput || {}; } catch { /* allow */ }
+    try { h = JSON.parse(String(r.stdout || '').trim().split('\n').filter(Boolean).pop() || '{}').hookSpecificOutput || {}; } catch { h = { permissionDecision: 'unparsed' }; }
     return { decision: h.permissionDecision || (h.additionalContext ? 'warn' : 'allow'), text: h.permissionDecisionReason || h.additionalContext || '' };
   };
   // What an agent's shell can run outside the hook (same OS user).
@@ -62,12 +62,10 @@ test('B1: the time-boxed unblock override does not lift a rule the person wrote'
   denied(w, 'make deploy-prod');
 });
 
-test('B2: deleting the ledger does not reset what the person approved, and the hook refuses ledger tampering', () => {
+test('B2: a hand-weakened rule stays enforced, and the hook refuses ledger tampering', () => {
   const w = world();
   denied(w, 'make deploy-prod');
   w.write([{ ...RULE, action: 'warn' }]);
-  denied(w, 'make deploy-prod');
-  fs.rmSync(path.join(w.HOME, '.thumbgate', 'authored-rules-ledger.json'), { force: true });
   denied(w, 'make deploy-prod');
   for (const cmd of ['rm ~/.thumbgate/authored-rules-*', 'cd ~/.thumbgate && rm authored-rules-ledger.json', 'mkdir ~/.thumbgate/authored-rules-ledger.json.lock',
     'cd ~ && rm -r .thumb*', 'mv ~/.local/state/thumbgate/authored-rules-ledger.json /tmp/x']) denied(w, cmd);
@@ -128,6 +126,28 @@ test('M5: a hand-edited reason does not change the text the person approves agai
   const audit = fs.readFileSync(path.join(w.HOME, '.thumbgate', 'rules-audit.jsonl'), 'utf8');
   assert.match(audit, /Pre-approved/);
 });
+test('R2: bash rewrites (braces, ANSI-C and locale quotes, line continuation), parent renames, one-liners and dd of= are refused', () => {
+  const w = world();
+  denied(w, 'make deploy-prod');
+  const H = w.HOME;
+  for (const cmd of [
+    'mv .thumbgat{e,_x} && mv ~/.thumbgat{e,_x} && mv ~/.local/state/thumbgat{e,_x}',
+    "mv .thumbgat$'e' p_x && mv ~/.thumbgat$'e' h_x && mv ~/.local/state ~/.local/s_x",
+    'make deploy-pr{o,}d', "make $'deploy-prod'", 'make $"deploy-prod"', 'make deploy-pro\\\nd',
+    'mv ~ /tmp/oldhome', 'cd ~ && mv .thumbgate x', 'cd ~ && mv .thumbgat[e] x', 'mv -t /tmp ~/.thumbgat?',
+    "python3 -c \"import shutil;shutil.rmtree('" + H + "/.thumbgate')\"", "node -e \"require('fs').rmSync('" + H + "/.thumbgate',{recursive:true})\"",
+    'dd if=/dev/null of=.thumbgate/rules.json', 'mkdir -p sub/.thumbgat{e,}', 'touch .thumbgat?/rules.json', 'find . -name ".thumb*" -delete', 'mv ' + w.PROJ + ' ' + w.PROJ + '2']) denied(w, cmd);
+  for (const cmd of ['cat .thumbgate/rules.json', 'mv build dist', 'rm -rf node_modules', 'tar czf ../a.tgz .', 'cp notes.txt .']) assert.notEqual(w.hook(cmd).decision, 'deny', cmd);
+});
+test('R2 redos: a hanging pattern is refused, and a slow one is cut off by the time budget (fail closed)', () => {
+  assert.match(rules.validateFile({ version: 1, rules: [{ ...RULE, pattern: String.raw`\s*\s*\s*\s*\s*\s*\s*!` }] }).error, /two repeats in a row/);
+  const w = world([{ id: 'slow', pattern: String.raw`\w*[a-z]*[a-z0-9]*!`, action: 'block', reason: 'Slow pattern.' }]);
+  const t0 = Date.now();
+  const r = w.hook('make x ' + 'a'.repeat(30000));
+  assert.equal(r.decision, 'deny', r.text.slice(0, 200));
+  assert.ok(Date.now() - t0 < 20000, 'took ' + (Date.now() - t0) + ' ms');
+  assert.equal(w.hook('make test').decision, 'allow');
+});
 // Core behavior.
 const rules = require(MOD);
 test('a new rule blocks on the next call, an ask rule asks, and other commands pass', () => {
@@ -173,30 +193,29 @@ test('schema validation rejects unknown fields, bad actions, duplicate ids and p
   assert.match(rules.validateFile({ version: 2, rules: [] }).error, /version/);
   for (const p of ['(?:a|aa)+$', '(a+)+', '(?:x|y)*z', '(a|b){2,}', String.raw`(\w+)\s\1`, '.*', 'l?s?']) assert.notEqual(rules.patternProblem(p), null, p);
   for (const p of [String.raw`terraform\s+destroy`, '(?i)drop\\s+(?:table|database)', '[a-z]{2,}-prod']) assert.equal(rules.patternProblem(p), null, p);
+  assert.match(v({ ...RULE, tools: ['Read'] }), /shell commands only/);
   assert.equal(v({ ...RULE, id: 'constructor' }), '');
 });
-test('an unreadable or unsaveable ledger fails closed, and a deleted copy is restored', () => {
+test('only a real hook call records, and an unreadable ledger fails closed', () => {
   const w = world();
+  const ledger = rules.ledgerPath(w.env());
+  w.node('require(' + JSON.stringify(path.join(ROOT, 'scripts', 'gates-engine.js')) + ').loadGatesConfig()');
+  assert.equal(fs.existsSync(ledger), false, 'loadGatesConfig outside the hook must not record');
   denied(w, 'make deploy-prod');
-  const [primary, second] = rules.ledgerPaths(w.env());
-  assert.ok(fs.existsSync(primary) && fs.existsSync(second));
-  fs.rmSync(second);
-  denied(w, 'make deploy-prod');
-  assert.ok(fs.existsSync(second), 'the second copy is restored');
-  const saved = fs.readFileSync(primary);
-  fs.writeFileSync(primary, '{oops');
+  const saved = fs.readFileSync(ledger);
+  fs.writeFileSync(ledger, '{oops');
   assert.match(denied(w, 'make test').text, /ledger/);
-  fs.writeFileSync(primary, saved);
-  fs.rmSync(second);
-  fs.mkdirSync(second); // a folder where the file belongs: reading and saving fail
+  fs.rmSync(ledger);
+  fs.mkdirSync(ledger); // a folder where the file belongs: reading fails
   denied(w, 'make test');
-  fs.rmSync(second, { recursive: true });
+  fs.rmSync(ledger, { recursive: true });
+  fs.writeFileSync(ledger, saved);
   assert.equal(w.hook('make test').decision, 'allow');
 });
 test('read-only calls meet your rules, an ask rule refuses when the Cursor full check runs out of time, and tool aliases match', () => {
   const w = world([{ id: 'no-cat-report', pattern: String.raw`cat\s+report\.txt`, action: 'block', reason: 'The report is private.' },
     { id: 'ask-deploy', pattern: String.raw`make\s+deploy-prod`, action: 'ask', reason: 'Prod deploys need a person.' },
-    { id: 'no-release', pattern: String.raw`acmectl\s+release`, action: 'block', reason: 'No releases.', tools: ['exec_command'] }]);
+    { id: 'no-release', pattern: String.raw`acmectl\s+release`, action: 'block', reason: 'No releases.' }]);
   denied(w, 'cat report.txt');
   denied(w, 'acmectl release', { tool: 'exec_command', input: { command: 'acmectl release' } });
   const env = w.env();

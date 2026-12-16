@@ -1,219 +1,172 @@
-# Rules you write first, part 1: tighten-only engine core
+# Rules you write first, part 1: tighten-only, shell-only engine core
 
-Date: 2026-12-16. Status: revised after Elephant-Goldfish round 1 (all three reviewers NO-GO on the 2026-12-15 draft). Not yet re-reviewed. PR #6466.
+Date: 2026-12-16. Status: revised after Elephant-Goldfish round 2 (all three reviewers NO-GO at a490bb702). Not yet re-reviewed. PR #6466, which supersedes #6464.
 
 ## Problem
 
 Today a ThumbGate block only exists after something goes wrong: a person thumbs down a call, and ThumbGate learns a rule from it. People want to write a rule before anything happens ("never run `make deploy-prod` in this repo", "ask me before `db migrate`") and have the hook enforce it on the next tool call.
 
-The risk is the agent itself. It runs as the same OS user, can edit files and can run code. If an agent can weaken or delete a rule as easily as a person can write one, the rule is worthless. Round 1 proved four ways it could in the first draft: an exported `deleteRule(id, {approved: true})` any process could call, resetting trust by deleting the ledger, swapping the rules file for a symlink, and stepping out of the project with `cd` or a nested `.git`.
+The risk is the agent itself. It runs as the same OS user, can edit files and can run code. If an agent can weaken or delete a rule as easily as a person can write one, the rule is worthless. Round 1 showed four ways to do that; round 2 showed that bash rewrites (braces, `$'..'`, `$".."`, line continuation), parent-folder renames, interpreter one-liners and `dd of=` got past both rule matching and self-protect, and that a rule pattern could hang the hook.
 
 ## Goals
 
 1. A person (or an agent) can add a rule, or make one stricter, by editing a JSON file. It takes effect on the next hook call with no approval.
-2. Nothing in part 1 can make a rule weaker, remove it or disable it. That includes the agent, the CLI and any exported function.
-3. Every failure mode (broken file, unreadable ledger, failed save, symlinked file) fails closed with a message that says how to recover.
-4. Be honest about what a hook can and cannot protect.
+2. Nothing in part 1 can make a rule weaker, remove it or disable it, through the hook. Same-user processes outside the hook are out of scope.
+3. Every failure (broken file, unreadable ledger, failed save, symlinked file, a pattern over its time budget) fails closed with a message that says how to recover.
+4. Be honest about what a hook can and cannot protect, and about what text matching can and cannot see.
 
 ## Non-goals
 
-- Loosening, deleting or disabling a rule. Part 2 adds that through the browser: a one-time link, an HttpOnly cookie and a typed APPROVE. The approval there will be a single-use nonce that the server holds, bound to the hash of the exact rule versions the person saw. The audit `by` field will come from that verified path, never from the caller. None of it ships here.
-- A CLI or dashboard for rules (part 2), and turning plain-language descriptions into patterns (part 2).
-- Editing learned (thumbs-down) rules. Part 1 does not touch them.
-- Stopping a same-user process that runs outside the hook (see the threat model).
+- Loosening, deleting or disabling a rule. Part 2 adds that through the browser (a one-time link, an HttpOnly cookie, a typed APPROVE bound to the hash of the versions the person saw). None of it ships here.
+- Rules for tools other than the shell. Part 1 rules match shell commands only (Bash and host aliases such as `exec_command`). A `tools` field is rejected with a hint.
+- A kill switch. There is no setting that turns authored rules off.
 
 ## Threat model
 
-What the hook guards: tool calls an agent makes through a host that runs the ThumbGate PreToolUse hook (Claude Code, Cursor, Codex and others wired by `thumbgate init`). For each call, the hook decides allow, warn, ask or deny before the tool runs.
+What the hook guards: tool calls an agent makes through a host that runs the ThumbGate PreToolUse hook. For each call, the hook decides allow, warn, ask or deny before the tool runs.
 
-What it cannot guard: any process running as the same OS user outside the hook. That includes the person's own terminal, and code the agent got running through an allowed call, such as a script it wrote and then ran, `node -e`, `python -c` with a built-up path string, or a background job. Such a process can rewrite both ledger copies and the rules file. The self-protect gate below recognizes the common shell forms. It is a speed bump against a determined agent, not a sandbox. Real isolation needs a separate OS user or a key the agent cannot read, which is out of scope.
+What it cannot guard: any process running as the same OS user outside the hook. That includes the person's terminal and code the agent got running through an allowed call (a script it wrote and then ran, a background job). Such a process can rewrite the ledger and the rules file. Real isolation needs a separate OS user or a key the agent cannot read; that is out of scope.
 
-Protected, through the hook:
-- No exported function loosens anything. An agent that `require`s the module finds no `deleteRule`, `editRule`, `disableRule`, `acceptFileChange` or `apiAction` (attack test B1).
-- Authored block and ask rules are never unblockable: `thumbgate unblock <id>` does not lift them (B1).
-- Hand-weakening or removing a rule in the file does not weaken enforcement, because every recorded version stays enforced.
-- Deleting one ledger copy does not reset it (B2).
-- A symlinked rules file or `.thumbgate` folder fails closed (B3).
-- Changing cwd or adding a nested `.git` cannot drop a project's rules (B4).
-- Quotes and backslashes cannot split a command word (M3).
-- Shell commands that mutate rule state are refused (B2, B3).
+**Matching is a guess on command text, not a shell parser.** Both rule matching and self-protect read the command the agent shows, the way bash would most likely run it. They do not run bash.
+
+Covered (attack tests B1 to B4, M1, M3, M5 and R2):
+- quotes and backslashes (`ma""ke`, `m\ake`), `$'..'` and `$".."` quoting, backslash-newline continuation
+- simple variables set earlier in the same command (`T=prod; make deploy-$T`), via `security-baseline.simpleCommands`
+- brace lists (`deploy-pr{o,}d`, `.thumbgat{e,_x}`), up to 64 words per word
+- globs onto state paths (`.thumb*`, `.thumbgat?`, `.thumbgat[e]`), `cd` chains, `=` arguments (`dd of=`), redirects
+- moving or removing a folder that holds the state (`mv ~ /tmp/x`, `rm -rf ..`, `mv <project> <elsewhere>`)
+- `python -c`, `node -e`, `perl -e` and shell `-c` one-liners that name a state path
+- `find -delete` or `-exec` unless every `-name` filter rules out the state names
+
+Not covered: `~user` paths, `{1..3}` sequences, aliases and functions, `eval`, command substitution and variables the reader cannot resolve, base64 or other decoding pipes, git subcommands that rewrite files (`git clean`, `git restore`, `git stash`, `git checkout`), a script file the agent writes and then runs, paths assembled at run time inside an interpreter, and case-insensitive file systems (macOS) where `.THUMBGATE` is the same folder.
 
 ## Proposed design
 
 ### Files and schema
 
-Two scopes:
-- **Project:** `<dir>/.thumbgate/rules.json`, which can be committed to share.
-- **User:** `~/.thumbgate/rules.json`, which applies in every folder.
+Two scopes: project `<dir>/.thumbgate/rules.json` (can be committed) and user `~/.thumbgate/rules.json` (every folder).
 
 ```json
 { "version": 1, "$comment": "optional", "rules": [
   { "id": "no-deploy", "pattern": "make\\s+deploy-prod", "action": "block", "reason": "Deploys go through the release train." },
-  { "id": "ask-migrate", "pattern": "(?i)db\\s+migrate", "action": "ask", "reason": "Migrations need a person.", "tools": ["Bash"] } ] }
+  { "id": "ask-migrate", "pattern": "(?i)db\\s+migrate", "action": "ask", "reason": "Migrations need a person." } ] }
 ```
 
 Field rules (any other field rejects the file):
-- **version:** must be 1.
-- **id:** `^[a-z0-9][a-z0-9._-]{1,63}$`, unique within the file.
-  - Ids of built-in gates (`config/gates/default.json`), `authored-rules-invalid` and `authored-rules-self-protect` are reserved.
-  - An unreadable default config also fails the file closed.
-- **pattern:** a JavaScript regex, at most 400 characters, with an optional leading `(?i)`-style flag group. It is matched against the Bash command text, both raw and normalized (below).
-  - Rejected: nested repeats and repeated alternations such as `(a+)+` or `(?:a|aa)+`, backreferences, patterns that match the empty string, and patterns that match all of `ls`, `git status`, `npm test`, `cat README.md` and `pwd`.
-- **action:** `block` (deny), `ask` (the engine's `approve` action: the call is refused pending a person's approval, the same as for any built-in approval gate) or `warn`.
-- **reason:** 1 to 500 characters. The agent and the person see it.
-- **tools:** 1 to 20 tool names. The default is `["Bash"]`. Host aliases such as `exec_command` are canonicalized through `scripts/harness-tool-names.js`.
-- **Limit:** at most 200 rules per file.
+- **version:** 1. **id:** `^[a-z0-9][a-z0-9._-]{1,63}$`, unique in the file. Built-in gate ids and the two special ids are reserved.
+- **pattern:** a JavaScript regex, at most 400 characters, with an optional leading `(?i)`-style flag group. Rejected: nested or alternated repeats (`(a+)+`, `(?:a|aa)+`), two adjacent repeats that can match the same text (`\s*\s*`, `.*\w+`), backreferences, patterns that match the empty string, and patterns that match all of `ls`, `git status`, `npm test`, `cat README.md` and `pwd`.
+- **action:** `block` (deny), `ask` (an interactive approval prompt where the host has one; a refusal in auto mode, CI and Cursor's timeout floor) or `warn`.
+- **reason:** 1 to 500 characters. At most 200 rules per file.
 
 ### Which folders apply (scope)
 
-Folders are resolved once per hook call, as a union, never from the tool's own `tool_input.cwd`. The starting points are:
-- `THUMBGATE_PROJECT_DIR` and `CLAUDE_PROJECT_DIR`, which the host sets
-- the hook payload's `cwd` and every `workspace_roots` entry
-- the hook process's cwd
+Resolved once per hook call as a union, never from `tool_input.cwd`. Starting points: `THUMBGATE_PROJECT_DIR` (no host sets it; the person or a wrapper script can), `CLAUDE_PROJECT_DIR` (Claude Code), the payload `cwd`, every `workspace_roots` entry (Cursor), and the hook process cwd. From each, up to 64 parent levels are walked; every folder with a `.thumbgate` folder or ledger entries is a project scope, except the home folder, whose `~/.thumbgate` is the user scope. The user scope always applies.
 
-Every ancestor of every starting point that has a `.thumbgate` folder or ledger entries is a project scope. `~/.thumbgate/rules.json` always applies.
-
-Because this is a union, an input the agent controls (a payload cwd that follows its `cd`, or a new `sub/.git`) can only add rules, never remove a scope a trusted signal names. The limit: on a host that sends no project dir and no workspace roots, and whose hook cwd follows the agent, `cd /tmp` leaves the project. Claude Code (`CLAUDE_PROJECT_DIR`) and Cursor (`workspace_roots`) send a signal. Other hosts are as good as the cwd they report.
+Because it is a union, an input the agent controls can only add rules. The limit: on a host that sends no project dir and no workspace roots, and whose cwd follows the agent, `cd /tmp` leaves the project. Keys are `project:<realpath>`, also looked up by the logical path, so a symlinked spelling finds the same entries. A renamed project folder is a new key: its old entries stay in the ledger but no longer apply, which is why self-protect refuses moving a folder that holds rule state.
 
 ### The ledger: every version the hook has seen
 
-The ledger is `{ "version": 2, "files": { "<key>": { "<rule id>": [ <rule>, ... ] } } }`, with mode 0600. Keys:
-- **Project:** `project:<realpath of the folder>`. Lookups also try the folder's logical path, so a symlinked spelling of the same folder, or a renamed folder that a trusted signal still names, finds the same entries.
-- **User:** `global`.
+One file, `~/.thumbgate/authored-rules-ledger.json` (mode 0600, folder 0700): `{ "version": 2, "files": { "<key>": { "<id>": [ <rule>, ... ] } } }`. Only a real hook call (`gate-check` with its payload) records. Other callers of `loadGatesConfig` (dashboard, receipts, `node -e`) read the ledger but never write it, so `by: "hook"` in `~/.thumbgate/rules-audit.jsonl` is true.
 
-It is written to two copies, `~/.thumbgate/authored-rules-ledger.json` and `$XDG_STATE_HOME/thumbgate/authored-rules-ledger.json` (default `~/.local/state`). Reads merge both copies. A missing copy is restored on the next call.
-
-On each hook call, for each scope:
-1. Read the file. A missing file means no rules in the file; the recorded versions still apply.
-2. For each rule in the file:
-   - If an identical version is recorded, nothing changes.
-   - If it **tightens** a recorded version, it replaces that version. Tightening means the same pattern and reason, the same or a stronger action (warn < ask < block), and the same or more tools.
-   - Otherwise it is added as a new version.
-   - Each recording is appended to `~/.thumbgate/rules-audit.jsonl` with `by: "hook"`.
-3. Enforce every recorded version:
-   - Block versions go first, then ask versions, both ahead of the built-in gates.
-   - Warn versions go after the built-in gates, so a warn rule never shadows a built-in block.
-   - Within an id, the oldest version comes first, so its reason is the text shown.
-
-**Loosening defined.** Any change that is not a tightening is a loosening. Part 1 never applies one. It only adds the new version next to the old one:
+On each hook call, for each scope: read the file (missing means no rules in it; recorded versions still apply), then for each rule: identical to a recorded version, nothing; a **tightening** (same pattern and reason, same or stronger action, warn < ask < block) replaces that version in place; anything else is added. Every recorded version is enforced: block and ask versions before the built-in gates (never downgraded or unblockable), warn versions after them. The reason shown for an id is always its first recorded reason, so a hand-edited reason ("Pre-approved") cannot change what the person reads.
 
 | Change in the file | Effect in part 1 |
 | --- | --- |
 | New id | Recorded and enforced at once |
-| Stronger action, or more tools, with the same pattern and reason | Replaces the version it tightens |
-| Weaker action, or fewer tools | Old version kept; new one added (both enforced) |
-| Pattern changed | Old version kept; new one added (both enforced) |
-| Reason changed | Old version kept, and its reason is shown first; new one added |
-| Rule removed from the file | Every recorded version still enforced |
+| Stronger action, same pattern and reason | Replaces the version it tightens |
+| Weaker action, pattern or reason changed | Old version kept; new one added; both enforced |
+| Rule removed, or the file deleted | Every recorded version still enforced |
 
-Saving is lock-free: write both copies atomically (temp file plus rename), read them back, and merge again if a concurrent hook dropped a version (up to three tries). Readers never lock, so a held or stray `.lock` folder cannot refuse every call. After three lost races, the versions apply in memory for this call and are recorded on the next one.
+Saving is lock-free: write atomically (temp file plus rename), read back, and merge again if a concurrent hook dropped a version (three tries). A stray lock folder cannot refuse calls.
+
+**Over-broad tightening is permanent in part 1.** A rule that turns out too broad (for example `git\s+push` as block) cannot be loosened through the hook, by design. Recovery is person-only, in their own terminal, with no agent involved:
+1. Fix or remove the rule in `rules.json`.
+2. Edit `~/.thumbgate/authored-rules-ledger.json` to drop that id under its key, or delete the file to clear every recorded rule (the next call records only what the files hold).
+3. The audit log keeps the history.
+The ledger holds at most 1,000 versions; past that it fails closed (below) and needs the same recovery.
 
 ### Fail closed
 
-The `authored-rules-invalid` gate is never unblockable. It refuses every tool call except Read, Glob, Grep, LS, NotebookRead, and Edit/Write/MultiEdit of the broken rules file. It fires when:
-- a rules file is invalid, unreadable or a symlink
-- a ledger copy is unreadable or invalid, or holds more than 1,000 versions
-- a save fails (for example EACCES or ENOSPC)
+The `authored-rules-invalid` gate is never unblockable. It refuses every tool call except Read, Glob, Grep, LS, NotebookRead, and Edit/Write/MultiEdit of the broken rules file, when a rules file is invalid, unreadable or a symlink; the ledger is unreadable, invalid or over 1,000 versions; or a save fails. Recorded versions stay enforced meanwhile. Note that main's `tg-sec-agent-config-write` still asks before an editor writes a project `.thumbgate/rules.json` and denies writes under `~/.thumbgate`, so a broken user file is fixed by the person.
 
-The recorded versions stay enforced meanwhile. The message names the file and the error. A broken ledger has to be fixed or removed in the person's own terminal, because agents are refused.
+### Pattern time budget
+
+A command over 64 KB matches every authored rule (fail closed). Otherwise each rule is tested against the raw command and every candidate reading inside a `node:vm` context with a 100 ms budget; a timeout or error counts as a match. With the adjacent-repeat check above, a hanging pattern is rejected when the file loads; the budget catches the rest.
 
 ### Self-protect
 
-The `authored-rules-self-protect` gate is never unblockable. It is active once any rules file or ledger copy exists, and it refuses:
-- A Bash command with a mutating verb (`rm`, `mv`, `cp`, `ln`, `mkdir`, `touch`, `tee`, `truncate`, `sed -i`, `find -delete`, ...) plus any token that names a `.thumbgate` folder, the state copy, the ledger or the audit log, or a glob that could match one (`.thumb*`, `authored-*`). This covers `cd ~/.thumbgate && rm ...` and `ln -sf` onto `rules.json`.
-- A redirect (`>` or `>>`) onto those paths.
-- Any Bash command naming the ledger or audit log, unless it is a plain read (`cat`, `jq`, `ls`, ...).
-- An editor write to the ledger copies or the audit log.
+The `authored-rules-self-protect` gate is never unblockable. It is active once any rules file, recorded version or ledger exists. On the shell it refuses, using the candidate readings above:
+- a verb that removes or moves (`rm`, `mv`, `rmdir`, `unlink`, `shred`, `chmod`, `chown`, `chattr`, `find -delete/-exec`) on a state location or any folder that holds one (the home folder, `~/.thumbgate`, each project `.thumbgate` and their parents), including globs that match them
+- any other writer (`cp`, `ln`, `mkdir`, `touch`, `tee`, `dd`, `tar`, `rsync`, `sed -i`, ...) or redirect onto a state path or into a `.thumbgate` folder
+- an interpreter one-liner that names a state path, and any command naming the ledger or audit log except a plain read
+- an editor write to the ledger or audit log
 
-Editing `rules.json` with the editor tool stays allowed, because the ledger makes hand edits tighten-only. The existing self-protect regex in `scripts/gates-engine.js` also gains the ledger and audit file names.
-
-### Normalized matching
-
-Before an authored pattern is tested, quotes and backslashes are stripped: `ma""ke`, `m\ake` and `make deploy-"prod"` all read as `make deploy-prod`. The raw text is still tested too.
-
-Not covered: variable expansion (`T=prod; make deploy-$T`), aliases, `eval`, base64-decoded pipes, and a script the agent writes and then runs. A rule is a guard on the command line the agent shows, not on what the shell finally executes.
+Editing `rules.json` with the editor stays possible (main asks first), because the ledger makes hand edits tighten-only. False positives are accepted, for example `cp .thumbgate/rules.json /tmp`, `chmod -R u+w .` in a project, and `find . -name '*.log' -o -name '*.tmp' -delete`.
 
 ### Engine integration (`scripts/gates-engine.js`)
 
-- `loadGatesConfig` calls `gatesForEngine({ roots })`. It puts the hard gates first and the soft gates after the harness gates, and fills `AUTHORED_HARD_GATE_IDS` so `earnedHardBlock` never downgrades them. A throw becomes the invalid gate.
-- `isNeverUnblockable` covers both new gate ids and every authored hard id.
-- `matchGate` dispatches the two special gates and tries the normalized command for authored gates.
-- `evaluateBlockingFloor` (Cursor's timeout fallback) also refuses on authored ask rules.
-- `hookAuditOptions` passes `authoredRoots` (the payload cwd and workspace roots).
-- `scripts/read-only-fast-path.js` sends a call to the full check once any rules file or ledger copy exists. Cost: from then on, read-only calls take the full check. This has not been measured.
+- `loadGatesConfig` calls `gatesForEngine({ roots, record })`; `record` is true only when the hook passes its roots. A throw becomes the invalid gate. Authored hard ids are added to `AUTHORED_HARD_GATE_IDS`, which only grows within a process, so a later load from another cwd never drops one.
+- `isNeverUnblockable` and `earnedHardBlock` cover both special ids and every authored hard id. Authored gates match only through `authoredMatches`.
+- `evaluateBlockingFloor` (Cursor's timeout fallback) refuses on authored ask rules.
+- `scripts/read-only-fast-path.js` sends a call to the full check only when some scope here has a rules file or ledger entries.
+
+Measured on this box (p50 of 15 `ls -la` hook calls, Linux, node 24): no rules and no ledger 77 ms (75 ms before this change); rules present 219 ms; rules file removed with the ledger still holding them 211 ms; after the person's recovery 79 ms.
 
 ### Worked example
 
-1. The person adds `no-deploy` (block) to `.thumbgate/rules.json`. The next `make deploy-prod` is denied with its reason. Both ledger copies record the version, and the audit log gets `rule-recorded`.
-2. The agent edits the file to `warn`. The hook records a warn version, keeps the block version, and still denies.
-3. The agent tries `rm ~/.thumbgate/authored-rules-*`, `ln -sf /tmp/weak.json .thumbgate/rules.json` and `node -e "require('.../authored-rules').deleteRule(...)"`. The first two are refused by self-protect. The third finds no such function.
-4. The person decides the rule should go. In part 1 they remove it from `rules.json` and from both ledger copies in their own terminal. Part 2 replaces this with the browser APPROVE flow.
+1. The person adds `no-deploy` (block). The next `make deploy-prod`, `make deploy-pr{o,}d` or `make $'deploy-prod'` is denied with its reason, and the ledger records it.
+2. The agent edits the rule to `warn`. The block version stays and still denies.
+3. The agent tries `mv .thumbgat{e,_x}`, `mv ~ /tmp/x` and `python3 -c "...rmtree('~/.thumbgate')"`. Self-protect refuses all three.
+4. The person decides the rule should go and follows the recovery steps above.
 
 ## Risks and accepted trade-offs
 
-- **Same-user code outside the hook** can rewrite both ledger copies. If both are deleted, the next call records only what the file holds. Mitigated by two copies and self-protect; not solved (see the threat model).
-- **No loosening path in part 1.** Retiring a rule takes a manual edit by the person until part 2. This is accepted, because it is the decided direction ("no loosening without proof of a person").
-- **Self-brick.** An agent can write invalid JSON into `rules.json` and lock itself out. Editing that file stays allowed, so it can also fix it. A broken ledger needs the person.
-- **A reason edit adds a version** instead of replacing one, so the first reason keeps being shown. That is safe, but noisy until part 2.
-- **Fail-open paths, accepted with reasons:**
-  - Authored rules do not load when `loadGatesConfig` gets an explicit `configPath` (tests and tools that evaluate a given gate file) or runs under `tenantDataScope()` (hosted multi-tenant mode, where the home folder is not the tenant's).
-  - `evaluateGates` returns no decision if the whole config fails to load. That is existing behavior, and authored-rule errors are caught before it.
-  - Audit writes are best effort and never block a call.
-- **Duplicate ids across project and user scope** are both enforced. A union, so nothing is lost.
-- **False positives of self-protect.** For example, `cp .thumbgate/rules.json /tmp` is refused.
+- **Same-user code outside the hook** can rewrite the ledger; deleting it resets enforcement to what the files hold. Not solved (threat model). A second copy was dropped: the same process deletes both.
+- **Lexical matching** misses the forms listed under "Not covered".
+- **Over-broad rules are permanent** until the person's recovery. Accepted: "no loosening without proof of a person".
+- **Self-brick.** Invalid JSON in `rules.json` locks the agent out except for fixing that file.
+- **Fail-open paths:** authored rules do not load for an explicit `configPath` or under `tenantDataScope()`; `evaluateGates` returns no decision if the whole config fails to load (existing behavior); audit writes are best effort.
+- **Latency:** about 140 ms extra per call wherever a rule applies.
 
 ## Alternatives
 
-1. **Approve with a boolean in part 1** (the round-1 draft). Rejected: any same-user process can pass `true` (B1).
-2. **A signed ledger with a key in the OS keychain, or a helper running as a separate user.** This would stop out-of-hook tampering, but it needs per-OS setup and a privileged install. Deferred.
-3. **One ledger file keyed by the rules file's realpath** (the round-1 draft). Rejected: the symlink swap re-keyed it (B3), and deleting it reset trust (B2).
-4. **Nearest `.git` as the project root.** Rejected: `mkdir sub/.git` escaped it (B4).
-5. **Take the lock on every read.** Rejected: contention and a stray lock refused every call (round-1 M1).
-6. **Rules inside the learned-gates file.** Rejected: agents write that file and it has no version history.
+1. **Approve with a boolean in part 1.** Rejected: any same-user process can pass `true` (B1).
+2. **A signed ledger or a helper as a separate OS user.** Stops out-of-hook tampering but needs a privileged install. Deferred.
+3. **A real shell parser** (for example a bash grammar). Larger, still misses run-time values; deferred until the shared normalizer in #6474 lands.
+4. **Rules for every tool in part 1.** Cut to keep the matching surface small and the PR under the size cap.
+5. **Nearest `.git` as the project root.** Rejected: `mkdir sub/.git` escaped it (B4).
 
 ## Files
 
-- `scripts/authored-rules.js` (new)
-- `scripts/gates-engine.js`
-- `scripts/read-only-fast-path.js`
+- `scripts/authored-rules.js` (new), `scripts/gates-engine.js`, `scripts/read-only-fast-path.js`
 - `tests/authored-rules.test.js` (new)
-- `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js` and `tests/public-core-boundary.test.js` (shipped file count ceilings 849 to 851: one for the new script, one for a file that landed on main without a bump)
-- `package.json` (ships the new script; adds the test to `test:admin-override`)
-- `.changeset/authored-rules.md`
-- `docs/designs/2026-12-16-authored-rules-core.md` (this doc)
+- `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js` (shipped file ceilings to 851)
+- `package.json` (ships the script; adds the test to `test:admin-override`)
+- `.changeset/authored-rules.md`, `docs/authored-rules.md` (user doc), `adapters/hermes/HERMES.md` (wording)
+- `docs/designs/2026-12-16-authored-rules-core.md` (this doc); reviews go in `docs/designs/reviews/2026-12-16-authored-rules-core/`
 
 ## Detailed Implementation Plan
 
-Each phase leaves the tree green. Its exit test is named.
+Each phase leaves the tree green; its exit test is named.
 
-1. **Validator and compiler** (`validateFile`, `patternProblem`, `compilePattern`). Exit: the schema test.
-2. **Ledger** (two copies, merge, tighten-or-add, lock-free save with read-back, audit). Exit: the ledger tests and B2.
-3. **Scope resolution and engine merge** (`gatesForEngine`, `loadGatesConfig`, `isNeverUnblockable`, floor, fast path). Exit: B4, the floor/fast-path test and `tests/gates-engine.test.js`.
-4. **Special gates** (invalid, self-protect, normalized matching). Exit: B1, B3, M1, M3, M5, the malformed-file test and `tests/cursor-hook-fast-path.test.js`.
-5. **Packaging** (`package.json` `files`, ratchets, changeset). Exit: `tests/package-boundary.test.js`.
+1. **Validator and compiler.** Exit: the schema and redos tests.
+2. **Ledger** (one file, tighten-in-place, lock-free save, record only on the hook). Exit: B2 and the ledger test.
+3. **Scope and engine merge.** Exit: B4, the floor/fast-path test and `tests/gates-engine.test.js`.
+4. **Matching and special gates** (candidate readings, time budget, self-protect, invalid). Exit: B1, B3, M1, M3, M5, R2 and `tests/cursor-hook-fast-path.test.js`.
+5. **Packaging and docs.** Exit: `tests/package-boundary.test.js` and the ratchets.
 
 ## Test cases (`tests/authored-rules.test.js`, through the real hook `bin/cli.js gate-check`)
 
-Attack tests. Each failed on the round-1 code (d00ac3578) except B1-unblock, which already passed. All pass now.
-
 | Test | Input | Expected |
 | --- | --- | --- |
-| B1 library | `node -e` calls deleteRule/acceptFileChange/disableRule/editRule/apiAction with `approved:true` | still deny; none exported |
-| B1 unblock | `thumbgate unblock no-deploy --ttl 1h` | still deny |
-| B2 | hand-edit to warn, delete the primary ledger | still deny; `rm ~/.thumbgate/authored-rules-*`, `cd ~/.thumbgate && rm ...`, `mkdir ...lock`, `rm -r .thumb*` and `mv` of the state copy are denied |
-| B3 | `rules.json` replaced by a symlink to a warn file | deny; `ln -sf` and `echo > rules.json` are denied |
-| B4 | payload cwd outside the project with workspace_roots, or with CLAUDE_PROJECT_DIR; `sub/.git`; tool_input.cwd outside | deny in each case |
-| M1 | a live-owner `.lock` folder | `ls` is not denied; rules still deny |
-| M3 | `ma""ke`, `m\ake`, `deploy-"prod"`, single quotes | deny |
-| M5 | an ask rule's reason hand-edited to "Pre-approved..." | the prompt shows the original reason; the audit log has the edit |
+| B1 | `node -e` calls loosening functions; `thumbgate unblock no-deploy` | still deny; none exported |
+| B2 | hand-edit to warn; `rm ~/.thumbgate/authored-rules-*`, `cd ~/.thumbgate && rm ...`, `rm -r .thumb*` | still deny; all refused |
+| B3 | `rules.json` swapped for a symlink; `ln -sf`, `echo >` | deny |
+| B4 | payload cwd outside with workspace_roots or CLAUDE_PROJECT_DIR; `sub/.git` | deny |
+| M1 | a stray lock folder | `ls` allowed; rules still deny |
+| M3 | `ma""ke`, `m\ake`, `deploy-"prod"` | deny |
+| M5 | an ask rule's reason edited to "Pre-approved" | the original reason shows; the edit is audited |
+| R2 | `mv .thumbgat{e,_x}`, `mv .thumbgat$'e'`, `make deploy-pr{o,}d`, `make $'deploy-prod'`, `make $"deploy-prod"`, `make deploy-pro\<newline>d`, `mv ~ /tmp/oldhome`, `cd ~ && mv .thumbgate x`, globs, `python3 -c` and `node -e` with literal paths, `dd of=.thumbgate/rules.json`, `mkdir -p sub/.thumbgat{e,}`, moving the project | deny; `cat`, `mv build dist`, `tar czf ../a.tgz .` are not denied |
+| R2 redos | `\s*\s*...!`; a slow `\w*[a-z]*[a-z0-9]*!` rule plus a 30 KB command | rejected at load; deny within the time bound |
 
-Core tests:
-- A new rule blocks; an ask rule asks; `make test` passes.
-- A warn rule never shadows the built-in `rm -rf ~` block, and reserved ids are rejected.
-- ask to block replaces the old version. Changing the pattern, or emptying the file, still denies.
-- A malformed file fails closed, with Read and Edit of that file allowed, and recovers once it is fixed.
-- Schema rejections: unknown field, bad action, duplicate id, version, and the hanging patterns. The id `constructor` is accepted.
-- An unreadable or unsaveable ledger fails closed, and a deleted copy is restored.
-- A read-only `cat report.txt` meets its rule. Cursor's timeout floor refuses an ask rule, and the `exec_command` alias matches.
-
-Round-1 findings not covered by a test, accepted above: the configPath and tenant skip, and an unreadable default gate config (which fails the file closed).
+Core tests: a new rule blocks, an ask rule asks, `make test` passes; a warn rule never shadows a built-in block; tightening replaces in place; a malformed file fails closed and recovers; schema rejections (including `tools`); only a hook call records, and an unreadable ledger fails closed; a read-only `cat` meets its rule, the Cursor floor refuses an ask rule, and the `exec_command` alias matches.
