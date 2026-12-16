@@ -258,6 +258,10 @@ function main(argv = []) {
   syncOverrideLabels();
   if (flag('sync')) {
     const corpus = path.join(__dirname, '..', 'evals', 'corpus', 'cases.jsonl');
+    if (!fs.existsSync(corpus)) {
+      process.stdout.write('Synthetic corpus is not in this install (it ships with the repo, not the npm package). Run --sync from a ThumbGate checkout.\n');
+      return 0;
+    }
     const added = syncSyntheticLabels(corpus);
     process.stdout.write(`${formatProgress(labelProgress())}; synthetic added ${added.added}\n`);
     return 0;
