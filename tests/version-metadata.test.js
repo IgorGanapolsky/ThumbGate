@@ -27,6 +27,7 @@ const CANONICAL_DEPLOY_ORIGIN = 'https://thumbgate-production.up.railway.app';
 // resolved to 'https://thumbgate.ai', so the constant has been removed. Restore
 // only if the two ever need to diverge.
 const CURRENT_REPOSITORY_URL = 'https://github.com/IgorGanapolsky/ThumbGate';
+const PRIVATE_CORE_REPOSITORY_URL = 'https://github.com/IgorGanapolsky/ThumbGate-Core';
 
 function readJson(relativePath) {
   return JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, relativePath), 'utf8'));
@@ -471,7 +472,9 @@ test('commercial truth sources stay aligned across public and historical docs', 
 test('public repo documents the ThumbGate-Core private boundary', () => {
   const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   const distributionDoc = readText('docs/PLUGIN_DISTRIBUTION.md');
-  assert.match(readme, /ThumbGate-Core \(staging\)[^\n]*private repo[^\n]*pre-release staging/i);
+  // The private repo URL is deliberately not linked from public docs (it 404s for everyone but the owner).
+  assert.match(readme, /ThumbGate-Core[^\n]*private repo/i);
+  assert.doesNotMatch(readme, new RegExp(PRIVATE_CORE_REPOSITORY_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(distributionDoc, /public repo owns the CLI shell/i);
   // MOAT.md reality (2026-05-18): Core is NOT the moat — it holds only the RLHF-cache
   // scripts that can't ship publicly plus pre-release staging. Assert the doc documents
