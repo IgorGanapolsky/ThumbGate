@@ -133,14 +133,17 @@ function resolveProviderFingerprint(options, vector) {
   if (options.embedder) {
     return String(options.embedderId || options.embedder.providerId || 'injected-test');
   }
+  if (vector && typeof vector.embeddingFingerprint === 'string' && vector.embeddingFingerprint) {
+    return vector.embeddingFingerprint;
+  }
   try {
-    const { getLastEmbeddingProfile } = require('./vector-store');
+    const { getLastEmbeddingProfile, embeddingSpaceModelKey } = require('./vector-store');
     const profile = getLastEmbeddingProfile();
     const active = profile && profile.activeProfile;
     return [
       profile && profile.source,
       active && active.id,
-      active && active.model,
+      embeddingSpaceModelKey(active),
       Array.isArray(vector) ? vector.length : 0,
     ].filter(Boolean).join(':') || 'unknown';
   } catch {
