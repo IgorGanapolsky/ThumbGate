@@ -74,12 +74,20 @@ CHANNEL_FLOOR=${JSON.stringify(MIN_VERSION)}
 CHANNEL_FAIL=${escapedFail}
 CHANNEL_LOCK=${escapedLock}
 CHANNEL_STAGE=""
+STATE_BACKUP=""
 
 CHANNEL_LOCKED=0
 
 channel_cleanup() {
   [ -z "$CHANNEL_STAGE" ] || rm -rf "$CHANNEL_STAGE"
   CHANNEL_STAGE=""
+  # State files moved aside for the install go back if the install did not happen.
+  if [ -n "\${STATE_BACKUP:-}" ] && [ -d "\${STATE_BACKUP:-}" ]; then
+    mkdir -p "$RUNTIME_DIR" 2>/dev/null || true
+    find "$STATE_BACKUP" -mindepth 1 -maxdepth 1 -exec mv -n {} "$RUNTIME_DIR"/ \\; 2>/dev/null || true
+    rmdir "$STATE_BACKUP" 2>/dev/null || true
+    STATE_BACKUP=""
+  fi
   # Only the hook that took the lock may release it.
   if [ "$CHANNEL_LOCKED" = "1" ]; then rmdir "$CHANNEL_LOCK" 2>/dev/null || true; CHANNEL_LOCKED=0; fi
 }
@@ -112,6 +120,15 @@ channel_wait_for_runtime() {
   [ -x "$RUNTIME_BIN" ]
 }
 
+# True when the runtime dir holds only ThumbGate state files: every entry is a regular file, and none is package.json or .git.
+runtime_state_only() {
+  [ -d "$RUNTIME_DIR" ] || return 1
+  [ -z "$(find "$RUNTIME_DIR" -mindepth 1 -maxdepth 1 ! -type f -print 2>/dev/null | head -n 1)" ] || return 1
+  [ ! -e "$RUNTIME_DIR/package.json" ] || return 1
+  [ ! -e "$RUNTIME_DIR/.git" ] || return 1
+  return 0
+}
+
 channel_install() {
   [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ] || return 1
   command -v curl >/dev/null 2>&1 || return 1
@@ -139,7 +156,18 @@ channel_install() {
   # Checked under the lock. Never replace a runtime this function did not create: a symlink, a source checkout, an
   # enterprise pin and a directory another install is filling are all left alone. An empty directory is replaced.
   [ ! -L "$RUNTIME_DIR" ] || return 1
-  if [ -e "$RUNTIME_DIR" ]; then rmdir "$RUNTIME_DIR" 2>/dev/null || return 1; fi
+  if [ -e "$RUNTIME_DIR" ]; then
+    if ! rmdir "$RUNTIME_DIR" 2>/dev/null; then
+      # ThumbGate keeps its own state files (active-project.json, statusline-context.json, ...) in the runtime dir, so a
+      # machine that never installed the runtime still has a non-empty runtime dir. That is not an install: move those
+      # state files aside, install, and put them back. Anything else (a subdirectory such as node_modules, a package.json,
+      # a .git, a symlink) is left alone as before.
+      runtime_state_only || return 1
+      STATE_BACKUP="$(mktemp -d "$PARENT/runtime-state.XXXXXX")" || return 1
+      find "$RUNTIME_DIR" -mindepth 1 -maxdepth 1 -exec mv {} "$STATE_BACKUP"/ \\; || return 1
+      rmdir "$RUNTIME_DIR" 2>/dev/null || return 1
+    fi
+  fi
   CHANNEL_STAGE="$(mktemp -d "$PARENT/shim-stage.XXXXXX")" || return 1
   # The pause stamp is written before the attempt and cleared on success, so a hook killed mid-install (an agent
   # timeout) does not retry the same long install on every call.
@@ -178,6 +206,11 @@ channel_fetch_and_install() {
   # Under the lock, with the target absent: a rename, never a move into an existing directory.
   [ ! -e "$RUNTIME_DIR" ] || return 1
   mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || return 1
+  if [ -n "\${STATE_BACKUP:-}" ] && [ -d "\${STATE_BACKUP:-}" ]; then
+    find "$STATE_BACKUP" -mindepth 1 -maxdepth 1 -exec mv -n {} "$RUNTIME_DIR"/ \\; 2>/dev/null || true
+    rmdir "$STATE_BACKUP" 2>/dev/null || true
+    STATE_BACKUP=""
+  fi
   [ -x "$RUNTIME_BIN" ]
 }
 
