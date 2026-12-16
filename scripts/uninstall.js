@@ -61,11 +61,51 @@ function candidateFiles({ home, projectDir }) {
 // Match the complete invocation written by hook-runtime.js. A checkout can have any
 // name, and another tool in a directory called ThumbGate still belongs to the user.
 const SOURCE_CLI = 'node ' + JSON.stringify(path.join(__dirname, '..', 'bin', 'cli.js'));
-const HOOK_COMMANDS = new Set([
-  'gate-check', 'hook-auto-capture', 'session-start', 'cache-update', 'claim-stop-check',
-  'observe-tool-result', 'tool-result-scan', 'skill-shell-gate', 'statusline-render', 'verify-stop',
-  'cursor-gate', 'cursor-prompt', 'cursor-mcp-gate', 'cursor-record', 'cursor-stop', 'cursor-pretool',
-]);
+const { hookSubcommands } = require('./hook-runtime');
+const { CURSOR_LOOP_HOOKS } = require('./auto-wire-hooks');
+const hookNames = new Set([...hookSubcommands, ...CURSOR_LOOP_HOOKS.map((spec) => spec.subcommand)]);
+
+// Another source install can have any directory name. Read its manifest as data
+// only. A different live package always wins over a familiar directory name.
+function ownsSource(root, commands, unconfirmed) {
+  try {
+    const file = path.join(root, 'package.json');
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size > 1024 * 1024) return false;
+    const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return pkg?.name === 'thumbgate' && pkg.bin?.thumbgate === 'bin/cli.js';
+  } catch (err) {
+    // A moved checkout has no manifest. Require either the package name or
+    // distinct generated hooks pointing to that same missing launcher.
+    if (err.code !== 'ENOENT' || fs.existsSync(root)) return false;
+    if (path.basename(root).toLowerCase() === 'thumbgate' || commands.size > 1) return true;
+    unconfirmed.push(root);
+    return false;
+  }
+}
+
+function sourceLaunchers(settings, unconfirmed) {
+  const entries = Object.values(settings.hooks || {}).filter(Array.isArray).flat();
+  const launchers = new Map();
+  for (const command of [...entries, settings.statusLine].flatMap(hookCommands)) {
+    if (typeof command !== 'string') continue;
+    const match = /^(node (".*")) ([\w-]+)( --shell-only)?$/.exec(command);
+    if (!match || !hookNames.has(match[3]) || (match[4] && match[3] !== 'cursor-pretool')) continue;
+    const [, launcher, quoted, name] = match;
+    if (launcher === SOURCE_CLI) continue;
+    let file;
+    try { file = JSON.parse(quoted); } catch { continue; }
+    const root = path.dirname(path.dirname(file));
+    if (!path.isAbsolute(root) || JSON.stringify(path.join(root, 'bin', 'cli.js')) !== quoted) continue;
+    if (!launchers.has(launcher)) launchers.set(launcher, { root, commands: new Set() });
+    launchers.get(launcher).commands.add(name);
+  }
+  const owned = new Set([SOURCE_CLI]);
+  for (const [launcher, { root, commands }] of launchers) {
+    if (ownsSource(root, commands, unconfirmed)) owned.add(launcher);
+  }
+  return owned;
+}
 
 // Historical hooks pinned scripts to a checkout or an npm cache, which may now be gone.
 function isLegacyHook(command) {
@@ -82,18 +122,18 @@ function isLegacyHook(command) {
     file.replace(/\\/g, '/').endsWith('/node_modules/thumbgate/scripts/' + name));
 }
 
-function isHookCommand(command, home) {
+function isHookCommand(command, home, sources) {
   if (typeof command !== 'string') return false;
   if (isLegacyHook(command)) return true;
   const shellOnly = command.endsWith(' --shell-only');
   const text = shellOnly ? command.slice(0, -' --shell-only'.length) : command;
   const split = text.lastIndexOf(' ');
   const subcommand = text.slice(split + 1).replace(/^"([\w-]+)"$/, '$1');
-  if (!HOOK_COMMANDS.has(subcommand) || (shellOnly && subcommand !== 'cursor-pretool')) return false;
+  if (!hookNames.has(subcommand) || (shellOnly && subcommand !== 'cursor-pretool')) return false;
 
   const launcher = text.slice(0, split);
   const shim = path.join(home, '.thumbgate', 'bin', 'thumbgate-hook');
-  if (launcher === SOURCE_CLI || launcher === JSON.stringify(shim) || launcher === shim) return true;
+  if (sources.has(launcher) || launcher === JSON.stringify(shim) || launcher === shim) return true;
   if (/^(?:node )?~\/\.thumbgate\/bin\/thumbgate-hook$/.test(launcher)) return true;
   if (/^(?:npx (?:(?:-y|--yes) )?)?thumbgate(?:@[\w.+-]+)?$/.test(launcher)) return true;
 
@@ -111,9 +151,11 @@ function hookCommands(entry) {
   return [entry.command || '', ...nested].filter(Boolean);
 }
 
-// Returns { next, removed } without mutating the input.
+// Return a new settings object. Report ambiguous hooks without deleting them.
 function stripThumbGate(settings, { home = homeDir() } = {}) {
-  const ours = (command) => isHookCommand(command, home);
+  const unconfirmed = [];
+  const sources = sourceLaunchers(settings, unconfirmed);
+  const ours = (command) => isHookCommand(command, home, sources);
   const next = JSON.parse(JSON.stringify(settings));
   const removed = [];
   if (next.hooks && typeof next.hooks === 'object') {
@@ -152,11 +194,12 @@ function stripThumbGate(settings, { home = homeDir() } = {}) {
     removed.push(`statusLine: ${next.statusLine.command}`);
     delete next.statusLine;
   }
-  return { next, removed };
+  return { next, removed, unconfirmed };
 }
 
 function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd() } = {}) {
   const changes = [];
+  const unconfirmed = [];
   for (const file of candidateFiles({ home, projectDir })) {
     if (!fs.existsSync(file)) continue;
     let settings;
@@ -166,19 +209,23 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
       changes.push({ file, removed: [], error: `not valid JSON, left as is (${error.message})` });
       continue;
     }
-    const { next, removed } = stripThumbGate(settings, { home });
+    const { next, removed, unconfirmed: stale } = stripThumbGate(settings, { home });
+    if (stale.length) unconfirmed.push(file);
     if (!removed.length) continue;
     if (!dryRun) fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
     changes.push({ file, removed });
   }
   const leftovers = [path.join(projectDir, '.thumbgate'), path.join(home, '.thumbgate')].filter((p) => fs.existsSync(p));
-  return { dryRun, changes, leftovers };
+  return { dryRun, changes, leftovers, unconfirmed };
 }
 
 function formatReport(result) {
   const lines = [];
   const verb = result.dryRun ? 'Would remove' : 'Removed';
   if (!result.changes.length) lines.push('No ThumbGate hooks or status line found in Claude Code or Cursor settings.');
+  for (const file of result.unconfirmed || []) {
+    lines.push(`Kept an unverified hook pointing to a missing checkout in ${file}.`);
+  }
   for (const change of result.changes) {
     if (change.error) { lines.push(`${change.file}: ${change.error}`); continue; }
     lines.push(`${verb} from ${change.file}:`);

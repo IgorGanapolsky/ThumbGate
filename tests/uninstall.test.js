@@ -52,8 +52,8 @@ test('source hooks belong to this CLI, even in a checkout with a neutral name', 
     const root = path.join(w.home, 'ci checkout');
     fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
     // Keep this mock checkout independent of the parent directory's module type.
-    fs.writeFileSync(path.join(root, 'package.json'), '{"type":"commonjs"}');
-    for (const name of ['uninstall.js', 'published-cli.js']) {
+    fs.writeFileSync(path.join(root, 'package.json'), '{"type":"commonjs","version":"1.2.3"}');
+    for (const name of ['uninstall.js', 'published-cli.js', 'hook-runtime.js', 'install-shim.js', 'mcp-config.js', 'auto-wire-hooks.js']) {
       fs.copyFileSync(path.join(__dirname, '..', 'scripts', name), path.join(root, 'scripts', name));
     }
     const local = require(path.join(root, 'scripts', 'uninstall.js'));
@@ -82,6 +82,68 @@ test('source hooks belong to this CLI, even in a checkout with a neutral name', 
   } finally {
     w.done();
   }
+});
+
+test('another checkout is recognized by its package, without loading its code', () => {
+  const w = world();
+  try {
+    const hooks = [];
+    for (const [folder, name] of [['another checkout', 'thumbgate'], ['ThumbGate', 'other-tool']]) {
+      const root = path.join(w.home, folder);
+      fs.mkdirSync(path.join(root, 'bin'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name, bin: { [name]: 'bin/cli.js' } }));
+      fs.writeFileSync(path.join(root, 'bin', 'cli.js'), 'throw new Error("must not run")');
+      const cli = 'node ' + JSON.stringify(path.join(root, 'bin', 'cli.js'));
+      hooks.push({ command: cli + ' gate-check' }, { command: cli + ' session-start' });
+    }
+    const { next, removed } = stripThumbGate({ hooks: { Stop: hooks } });
+    assert.equal(removed.length, 2);
+    assert.deepEqual(next.hooks.Stop, hooks.slice(2));
+  } finally {
+    w.done();
+  }
+});
+
+test('a moved checkout leaves a recognizable group, while a lone generic launcher stays', () => {
+  const w = world();
+  try {
+    const launcher = (root) => 'node ' + JSON.stringify(path.join(w.home, root, 'bin', 'cli.js'));
+    const old = launcher('old checkout');
+    const lone = launcher('unrelated');
+    const keep = [{ command: lone + ' gate-check' }, { command: old + ' other' }, { command: old + ' gate-check && echo keep' }];
+    const settings = {
+      hooks: {
+        PreToolUse: [{ hooks: [{ command: old + ' gate-check' }, ...keep] }],
+        SessionStart: [{ command: old + ' session-start' }],
+        Stop: [{ command: launcher('ThumbGate') + ' claim-stop-check' }],
+      },
+      statusLine: { command: old + ' statusline-render' },
+    };
+    const { next, removed } = stripThumbGate(settings);
+    assert.equal(removed.length, 4);
+    const file = path.join(w.home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, JSON.stringify(settings));
+    const report = uninstall({ home: w.home, projectDir: w.project });
+    assert.deepEqual(report.unconfirmed, [file]);
+    assert.match(formatReport(report), /Kept an unverified hook/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), next);
+    assert.deepEqual(next, { hooks: { PreToolUse: [{ hooks: keep }] } });
+    assert.deepEqual(stripThumbGate(next).removed, []);
+  } finally {
+    w.done();
+  }
+});
+
+test('the uninstall matcher covers every registered portable and Cursor subcommand', () => {
+  const { hookSubcommands } = require('../scripts/hook-runtime');
+  const { CURSOR_LOOP_HOOKS } = require('../scripts/auto-wire-hooks');
+  const subcommands = [...hookSubcommands, ...CURSOR_LOOP_HOOKS.map((spec) => spec.subcommand)];
+  assert.ok(subcommands.includes('gate-check'));
+  assert.ok(subcommands.includes('verify-stop'));
+  const commands = subcommands.map((name) => ({ command: 'npx thumbgate ' + name }));
+  const { removed } = stripThumbGate({ hooks: { Stop: commands } });
+  assert.equal(removed.length, commands.length);
 });
 
 test('keeps unrelated status lines and recognizes the shim, pinned package and portable hooks', () => {

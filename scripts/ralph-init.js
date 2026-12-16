@@ -123,7 +123,7 @@ function ralphInit(options = {}) {
   writeIfMissing(path.join(cwd, 'ralph.sh'), RALPH_SH, written, skipped);
   try { fs.chmodSync(path.join(cwd, 'ralph.sh'), 0o755); } catch { /* not fatal */ }
   writeIfMissing(path.join(cwd, '.thumbgate', 'verify.json'), `${JSON.stringify({ command: verifyCommand, timeoutSec: 600, maxRounds: 3 }, null, 2)}\n`, written, skipped);
-  const hookCommand = options.hookCommand || require('./hook-runtime').buildPortableHookCommand('verify-stop');
+  const hookCommand = options.hookCommand || require('./hook-runtime').verifyStopHookCommand();
   const hook = options.wire === false ? { wired: false, reason: 'skipped (--no-wire)' } : wireStopHook(cwd, hookCommand);
   return { cwd, verifyCommand, written, skipped, hook };
 }

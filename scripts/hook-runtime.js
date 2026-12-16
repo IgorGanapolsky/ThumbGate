@@ -10,7 +10,6 @@ const { publishedCliShellCommand } = require('./published-cli');
 const { shimInstalled, shimPath } = require('./install-shim');
 
 const PKG_ROOT = path.join(__dirname, '..');
-const featureSupportCache = new Map();
 
 function packageVersion() {
   const pkg = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8'));
@@ -19,19 +18,6 @@ function packageVersion() {
 
 function shellQuote(value) {
   return JSON.stringify(String(value));
-}
-
-function publishedHookCommandsAvailable(version) {
-  if (!publishedCliAvailable(version)) {
-    return false;
-  }
-  if (featureSupportCache.has(version)) {
-    return featureSupportCache.get(version);
-  }
-
-  const available = true;
-  featureSupportCache.set(version, available);
-  return available;
 }
 
 // A linked git worktree (or anything under .thumbgate-worktrees) is deleted after merge.
@@ -59,136 +45,55 @@ function resolveCliCommand(subcommand) {
   if (shimInstalled()) {
     return `${shellQuote(shimPath())} ${subcommand}`;
   }
-  // Both branches used to return this same command, so the npm registry lookup behind
-  // publishedHookCommandsAvailable() changed nothing and only slowed module load (up to 5 s offline).
   return publishedCliShellCommand(packageVersion(), [subcommand]);
 }
 
 function resolveCodexCliCommand(subcommand) {
-  // Codex hooks live in user-global config. Pinning them to a disposable source
-  // worktree breaks every hook as soon as normal post-merge cleanup removes it.
-  // The stable @latest launcher stays offline at configuration time and survives
-  // cleanup. Checkout-pinned hooks remain available as an explicit dev override.
+  // Global hooks use @latest so worktree cleanup cannot strand them.
   if (isSourceCheckout(PKG_ROOT) && process.env.THUMBGATE_CODEX_USE_SOURCE_RUNTIME === '1') {
     return `node ${shellQuote(path.join(PKG_ROOT, 'bin', 'cli.js'))} ${subcommand}`;
-  }
-  if (isSourceCheckout(PKG_ROOT)) {
-    return publishedCliShellCommand('latest', [subcommand]);
   }
   return publishedCliShellCommand('latest', [subcommand]);
 }
 
-function buildPortableHookCommand(subcommand) {
-  return resolveCliCommand(subcommand);
+// Register the names at load time for uninstall, but choose each launcher at
+// call time. The installer can create the shim after this module loads.
+const names = new Set();
+function hook(name, resolve = resolveCliCommand) {
+  names.add(name);
+  return () => resolve(name);
 }
 
-function buildCodexPortableHookCommand(subcommand) {
-  return resolveCodexCliCommand(subcommand);
-}
-
-function preToolHookCommand() {
-  return buildPortableHookCommand('gate-check');
-}
-
-function userPromptHookCommand() {
-  return buildPortableHookCommand('hook-auto-capture');
-}
-
-function sessionStartHookCommand() {
-  return buildPortableHookCommand('session-start');
-}
-
-function cacheUpdateHookCommand() {
-  return buildPortableHookCommand('cache-update');
-}
-
-function claimStopHookCommand() {
-  return buildPortableHookCommand('claim-stop-check');
-}
-
-function observeToolResultHookCommand() {
-  return buildPortableHookCommand('observe-tool-result');
-}
-
-function toolResultScanHookCommand() {
-  return buildPortableHookCommand('tool-result-scan');
-}
-
-function skillShellHookCommand() {
-  return buildPortableHookCommand('skill-shell-gate');
-}
-
-function statuslineCommand() {
-  return buildPortableHookCommand('statusline-render');
-}
-
-function codexPreToolHookCommand() {
-  return buildCodexPortableHookCommand('gate-check');
-}
-
-function codexUserPromptHookCommand() {
-  return buildCodexPortableHookCommand('hook-auto-capture');
-}
-
-function codexSessionStartHookCommand() {
-  return buildCodexPortableHookCommand('session-start');
-}
-
-function codexCacheUpdateHookCommand() {
-  return buildCodexPortableHookCommand('cache-update');
-}
-
-function codexObserveToolResultHookCommand() {
-  return buildCodexPortableHookCommand('observe-tool-result');
-}
-
-function codexStatuslineCommand() {
-  return buildCodexPortableHookCommand('statusline-render');
-}
-
-// The Cursor shell gate goes through the same portable runtime as every other hook. It used to pin
-// `node <install>/scripts/cursor-shell-gate.js`; with failClosed: true, a cleared npx cache or a deleted worktree then
-// blocked every shell command in every Cursor project. The shim and the pinned npm-exec runtime cannot go missing that way.
-function cursorShellGateHookCommand() {
-  return buildPortableHookCommand('cursor-gate');
-}
-
-/** An older ThumbGate shell-gate entry that points at one install's scripts/cursor-shell-gate.js. */
 function isPinnedCursorShellGateCommand(command) {
   return /cursor-shell-gate\.js/.test(String(command || ''));
 }
 
-/** A Cursor hook that runs one ThumbGate CLI subcommand (cursor-prompt, cursor-mcp-gate, cursor-record, cursor-stop). */
-// Portable like the Claude Code hooks: ~/.cursor/hooks.json is user-wide, so it must not point into an npx cache or
-// a disposable worktree that will be gone tomorrow (beforeMCPExecution is failClosed, so a dead path blocks MCP).
-function cursorCliHookCommand(subcommand) {
-  return buildPortableHookCommand(subcommand);
-}
-
 module.exports = {
-  buildPortableHookCommand,
-  cursorCliHookCommand,
-  buildCodexPortableHookCommand,
-  cacheUpdateHookCommand,
-  claimStopHookCommand,
-  codexObserveToolResultHookCommand,
-  observeToolResultHookCommand,
-  toolResultScanHookCommand,
-  skillShellHookCommand,
-  codexCacheUpdateHookCommand,
-  codexPreToolHookCommand,
-  codexSessionStartHookCommand,
-  codexStatuslineCommand,
-  codexUserPromptHookCommand,
   packageVersion,
-  publishedHookCommandsAvailable,
-  preToolHookCommand,
-  resolveCodexCliCommand,
+  publishedHookCommandsAvailable: publishedCliAvailable,
   resolveCliCommand,
-  sessionStartHookCommand,
-  statuslineCommand,
-  userPromptHookCommand,
-  cursorShellGateHookCommand,
+  resolveCodexCliCommand,
+  buildPortableHookCommand: resolveCliCommand,
+  buildCodexPortableHookCommand: resolveCodexCliCommand,
+  cursorCliHookCommand: resolveCliCommand,
   isPinnedCursorShellGateCommand,
   isDisposableCheckout,
+  preToolHookCommand: hook('gate-check'),
+  userPromptHookCommand: hook('hook-auto-capture'),
+  sessionStartHookCommand: hook('session-start'),
+  cacheUpdateHookCommand: hook('cache-update'),
+  claimStopHookCommand: hook('claim-stop-check'),
+  observeToolResultHookCommand: hook('observe-tool-result'),
+  toolResultScanHookCommand: hook('tool-result-scan'),
+  skillShellHookCommand: hook('skill-shell-gate'),
+  statuslineCommand: hook('statusline-render'),
+  verifyStopHookCommand: hook('verify-stop'),
+  cursorShellGateHookCommand: hook('cursor-gate'),
+  codexPreToolHookCommand: hook('gate-check', resolveCodexCliCommand),
+  codexUserPromptHookCommand: hook('hook-auto-capture', resolveCodexCliCommand),
+  codexSessionStartHookCommand: hook('session-start', resolveCodexCliCommand),
+  codexCacheUpdateHookCommand: hook('cache-update', resolveCodexCliCommand),
+  codexObserveToolResultHookCommand: hook('observe-tool-result', resolveCodexCliCommand),
+  codexStatuslineCommand: hook('statusline-render', resolveCodexCliCommand),
 };
+module.exports.hookSubcommands = Object.freeze([...names]);
