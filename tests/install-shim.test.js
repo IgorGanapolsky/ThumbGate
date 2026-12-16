@@ -191,6 +191,54 @@ describe('install-shim', () => {
     assert.equal(npmCalls(), 0);
   });
 
+  test('a runtime dir holding only ThumbGate state files gets the runtime installed, and the state files are kept', () => {
+    const r = runShim({ pre: (h) => {
+      const rt = path.join(h, '.thumbgate', 'runtime');
+      fs.mkdirSync(rt, { recursive: true });
+      fs.writeFileSync(path.join(rt, 'active-project.json'), '{"projectDir":"/tmp/p"}');
+      fs.writeFileSync(path.join(rt, 'statusline-context.json'), '{"a":1}');
+    } });
+    assert.match(r.stdout, /runtime-ran/, 'state files alone are not an install, so the runtime is installed and run');
+    assert.equal(fs.readFileSync(rt('active-project.json'), 'utf8'), '{"projectDir":"/tmp/p"}', 'active-project state survives');
+    assert.equal(fs.readFileSync(rt('statusline-context.json'), 'utf8'), '{"a":1}', 'statusline state survives');
+    assert.equal(fs.readdirSync(path.join(tmpDir, '.thumbgate')).filter((n) => n.startsWith('runtime-state.')).length, 0, 'no state backup left behind');
+  });
+
+  test('a failed install over a state-only runtime dir puts the state files back', () => {
+    const r = runShim({ version: '0.0.1', pre: (h) => {
+      const rt = path.join(h, '.thumbgate', 'runtime');
+      fs.mkdirSync(rt, { recursive: true });
+      fs.writeFileSync(path.join(rt, 'active-project.json'), '{"projectDir":"/tmp/p"}');
+    } });
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(fs.readFileSync(rt('active-project.json'), 'utf8'), '{"projectDir":"/tmp/p"}', 'state restored after a failed install');
+    assert.equal(fs.existsSync(rt('node_modules')), false);
+  });
+
+  test('a state-only runtime dir keeps its inode and a state file rewritten during the install', () => {
+    const marker = path.join(tmpDir, 'dir-inode');
+    const r = runShim({ pre: (h) => {
+      const rt = path.join(h, '.thumbgate', 'runtime');
+      fs.mkdirSync(rt, { recursive: true });
+      fs.writeFileSync(path.join(rt, 'active-project.json'), '{"projectDir":"/old"}');
+      fs.writeFileSync(marker, String(fs.statSync(rt).ino));
+    } });
+    assert.match(r.stdout, /runtime-ran/);
+    assert.equal(String(fs.statSync(rt()).ino), fs.readFileSync(marker, 'utf8'), 'runtime dir itself is never replaced');
+    assert.equal(fs.readFileSync(rt('active-project.json'), 'utf8'), '{"projectDir":"/old"}');
+  });
+
+  test('a runtime dir with a package.json but no binary is still left alone', () => {
+    const r = runShim({ pre: (h) => {
+      const rt = path.join(h, '.thumbgate', 'runtime');
+      fs.mkdirSync(rt, { recursive: true });
+      fs.writeFileSync(path.join(rt, 'package.json'), '{}');
+    } });
+    assert.match(r.stderr, /install\.sh/);
+    assert.equal(npmCalls(), 0);
+    assert.equal(fs.existsSync(rt('package.json')), true);
+  });
+
   test('a symlinked runtime directory is left alone', () => {
     const target = path.join(tmpDir, 'pinned');
     const r = runShim({ pre: (h) => { fs.mkdirSync(target); fs.mkdirSync(path.join(h, '.thumbgate'), { recursive: true }); fs.symlinkSync(target, path.join(h, '.thumbgate', 'runtime')); } });
