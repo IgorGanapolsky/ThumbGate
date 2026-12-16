@@ -905,6 +905,32 @@ function maskCodeComments(code, interp) {
   return out;
 }
 
+// Index of the ) that closes the call opened at `open`, skipping JavaScript strings, template literals and comments.
+// Returns -1 when the boundary is not certain (template \${...}, a / that may start a regex, unterminated text).
+function jsCallEnd(c, open) {
+  let depth = 0;
+  for (let i = open; i < c.length; i += 1) {
+    const ch = c[i];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      let j = i + 1;
+      while (j < c.length && c[j] !== ch) {
+        if (c[j] === '\\') j += 1;
+        else if (ch === '`' && c[j] === '$' && c[j + 1] === '{') return -1;
+        j += 1;
+      }
+      if (j >= c.length) return -1;
+      i = j;
+      continue;
+    }
+    if (ch === '/' && c[i + 1] === '*') { const e = c.indexOf('*/', i + 2); if (e < 0) return -1; i = e + 1; continue; }
+    if (ch === '/' && c[i + 1] === '/') { const e = c.indexOf('\n', i); if (e < 0) return -1; i = e; continue; }
+    if (ch === '/') return -1;
+    if (ch === '(') depth += 1;
+    else if (ch === ')') { depth -= 1; if (depth === 0) return i; }
+  }
+  return -1;
+}
+
 function checkInlineCode(code, ctx, interp) {
   const c = maskCodeComments(String(code || ''), interp);
   if (/rmtree\s*\(\s*(os\.path\.expanduser\(\s*['"]~['"]\s*\)|['"](\/|~)['"]|Path\.home\(\)|os\.environ\[['"]HOME['"]\]|os\.getenv\(['"]HOME['"]\))/.test(c)
@@ -919,8 +945,9 @@ function checkInlineCode(code, ctx, interp) {
       if (/^(rmSync|rmdirSync)/.test(d[0].replace(/^\W+/, ''))) {
         // Only this call's own arguments: from its opening parenthesis to the matching close.
         const open = c.indexOf('(', d.index);
-        const close = findClosing(c, open + 1, '(', ')');
-        if (!/recursive\s*:\s*true/.test(c.slice(open, close < 0 ? c.length : close))) continue;
+        const close = jsCallEnd(c, open);
+        // An argument list we cannot delimit for sure (template \${}, a regex, unterminated text) counts as recursive.
+        if (close >= 0 && !/recursive\s*:\s*true/.test(c.slice(open, close))) continue;
       }
       if (catastrophicTarget(d[2], ctx)) { add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code recursively deletes ' + JSON.stringify(d[2]) + ' (home, root, or a system or credential directory).', { tier: 'catastrophic' }); break; }
     }

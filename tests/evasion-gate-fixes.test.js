@@ -292,3 +292,9 @@ test('review (CodeRabbit): long blank-line runs do not slow the function search'
   assert.ok(Date.now() - t0 < 1000, 'took ' + (Date.now() - t0) + 'ms');
   assert.strictEqual(decide('echo a\n\n\n  f(){ rm -rf ~; }; f'), 'deny');
 });
+
+test('review: rmSync options are delimited with JavaScript lexing, and unclear bounds count as recursive', () => {
+  assert.strictEqual(decide("node -e 'require(\"fs\").rmSync(\"/etc\", {note: \x60)\x60, recursive:true})'"), 'deny');
+  assert.strictEqual(decide("node -e 'require(\"fs\").rmSync(\"/etc\", /* ) */ {recursive:true})'"), 'deny');
+  assert.strictEqual(decide("node -e 'require(\"fs\").rmSync(\"/var/lib/myapp/cache.lock\")'"), 'allow');
+});
