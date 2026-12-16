@@ -443,7 +443,7 @@ function holdsEnabled(state) {
 }
 
 const HOLD_DOC_URL = 'https://thumbgate.ai/guide#holds';
-const HOLD_EXITS = `Ways out (tell the person): they say "go ahead" or give a thumbs-up; they run \`npx thumbgate holds release\` to clear it now; or \`npx thumbgate holds off\` turns off only this hold and keeps every other gate. ${HOLD_DOC_URL}`;
+const HOLD_EXITS = `Ways out (tell the person): they say "go ahead" or give a thumbs-up; they run \`npx thumbgate holds release\` to clear it now; or \`npx thumbgate holds off\` turns off only this hold and keeps every other gate. ${HOLD_DOC_URL} If the person wants to override, run \`thumbgate dashboard --open\` and ask them to approve in the browser.`;
 
 /** Turn only the thumbs-down hold off or on for this project, and clear what is held when turning it off. */
 function setHoldsEnabled({ feedbackDir, enabled: on, now = Date.now() }) {

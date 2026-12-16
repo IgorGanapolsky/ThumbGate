@@ -9406,6 +9406,82 @@ async function addContext(){
       return;
     }
 
+    // /override -- the person-only admin override page (`thumbgate dashboard --open`). Local only. The browser
+    // trades a one-time token (?t=) for an HttpOnly session cookie; actions need that cookie and a typed APPROVE.
+    if (pathname === '/override' || pathname === '/override/state' || pathname === '/override/action') {
+      const remoteAddr = String(req.socket && req.socket.remoteAddress || '');
+      const localOnly = isLoopbackHost(getRequestHostHeader(req))
+        && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remoteAddr)
+        && !process.env.RAILWAY_ENVIRONMENT;
+      if (!localOnly) { sendJson(res, 404, { error: 'not_found' }); return; }
+      const sessions = require('../../scripts/override-session');
+      const ovr = require('../../scripts/admin-override-dashboard');
+      const cookies = parseCookies(req.headers?.cookie || '');
+      const hasSession = sessions.sessionValid(cookies[sessions.COOKIE]);
+      const pageHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" };
+      if (req.method === 'GET' && pathname === '/override') {
+        const t = parsed.searchParams.get('t');
+        if (t) {
+          const secret = sessions.redeemLaunchToken(t);
+          const project = parsed.searchParams.get('project');
+          const next = '/override' + (project ? '?project=' + encodeURIComponent(project) : '');
+          const headers = { ...pageHeaders, Location: next };
+          if (secret) headers['Set-Cookie'] = `${sessions.COOKIE}=${encodeURIComponent(secret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(sessions.SESSION_TTL_MS / 1000)}`;
+          res.writeHead(303, headers);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(require('../../scripts/override-page').renderOverridePage({ session: hasSession }));
+        return;
+      }
+      if (!hasSession) { sendJson(res, 403, { error: 'Only the person can use the override page. Open it with `thumbgate dashboard --open`.' }); return; }
+      if (req.method === 'GET' && pathname === '/override/state') {
+        const unblock = require('../../scripts/unblock');
+        const status = unblock.unblockStatus({ cwd: process.cwd(), feedbackDir: requestFeedbackDir });
+        const disabled = ovr.activeDisabled();
+        const gates = new Map();
+        for (const g of status.blockedGates || []) gates.set(g.gate, { gate: g.gate, blocked: g.blocked, hard: g.hard || ovr.neverOverridable(g.gate) });
+        for (const id of Object.keys(disabled)) if (!gates.has(id)) gates.set(id, { gate: id, blocked: 0, hard: false });
+        sendJson(res, 200, {
+          holdsOff: status.holdsOff,
+          holds: status.holds || [],
+          recentBlocks: ovr.readRecentBlocks().slice(0, 20).map((b) => ({ id: b.id, shown: b.shown, tool: b.tool, gate: b.gate, at: b.at, overridable: !ovr.neverOverridable(b.gate) })),
+          rules: [...gates.values()].map((g) => ({ ...g, disabled: Boolean(disabled[g.gate]), disabledUntil: disabled[g.gate] ? disabled[g.gate].expiresAt : null })),
+          learned: ovr.listLearnedRules(requestFeedbackDir),
+          allowOnce: ovr.listAllowOnce(),
+        }, pageHeaders);
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/override/action') {
+        const origin = String(req.headers.origin || '');
+        if (origin && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(origin)) { sendJson(res, 403, { error: 'cross-origin request refused' }); return; }
+        if (String(req.headers['sec-fetch-site'] || 'same-origin') !== 'same-origin') { sendJson(res, 403, { error: 'cross-site request refused' }); return; }
+        const body = (await readProjectBody(req)) || {};
+        if (String(body.confirm || '').trim() !== ovr.CONFIRM_WORD) { sendJson(res, 400, { error: 'Type APPROVE in the box to confirm.' }); return; }
+        const action = String(body.action || '');
+        let result;
+        if (action === 'allow-once') result = ovr.grantAllowOnce({ blockId: body.id });
+        else if (action === 'disable-rule') result = ovr.disableRule({ gateId: body.gate });
+        else if (action === 'enable-rule') result = ovr.enableRule({ gateId: body.gate });
+        else if (action === 'disable-learned') result = ovr.editLearnedRule(requestFeedbackDir, body.id, 'disable');
+        else if (action === 'enable-learned') result = ovr.editLearnedRule(requestFeedbackDir, body.id, 'enable');
+        else if (action === 'remove-learned') result = ovr.editLearnedRule(requestFeedbackDir, body.id, 'remove');
+        else if (action === 'release-holds') {
+          const released = require('../../scripts/send-gate').releaseHolds({ feedbackDir: requestFeedbackDir, by: 'person-browser' });
+          result = { ok: true, message: `${released} hold(s) released.` };
+        } else result = { ok: false, error: 'Unknown action.' };
+        if (result.ok && !result.message) {
+          result.message = action === 'allow-once' ? `Allowed once until ${new Date(result.grant.expiresAt).toLocaleTimeString()}. Ask the agent to retry the same command.`
+            : action === 'disable-rule' ? `${body.gate} is disabled until ${new Date(result.disabled.expiresAt).toLocaleTimeString()}.`
+            : 'Done.';
+        }
+        sendJson(res, result.ok ? 200 : (result.refused ? 403 : 400), result);
+        return;
+      }
+      sendJson(res, 405, { error: 'method_not_allowed' });
+      return;
+    }
     if (isGetLikeRequest && (pathname === '/dashboard' || pathname === '/cloud')) {
       try {
         const dashCookies = parseCookies(req.headers?.cookie || '');
@@ -14941,6 +15017,13 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
         if (req.method === 'POST') {
+          // Person-only (admin override, 15 Dec 2026): the browser session from the override page is required, so an
+          // agent cannot curl an override. The person uses /override instead.
+          const unblockCookies = parseCookies(req.headers?.cookie || '');
+          if (!require('../../scripts/override-session').sessionValid(unblockCookies[require('../../scripts/override-session').COOKIE])) {
+            sendJson(res, 403, { error: 'person_only', message: 'Only the person can override. Run `thumbgate dashboard --open` and approve in the browser.' });
+            return;
+          }
           const body = await readProjectBody(req);
           if (pathname === '/v1/unblock/revoke') {
             const result = require('../../scripts/admin-override').revokeOverride(String(body?.gate || ''), 'dashboard');
