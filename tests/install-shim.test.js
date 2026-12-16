@@ -226,6 +226,17 @@ describe('install-shim', () => {
     assert.equal(fs.existsSync(rt('package.json')), true);
   });
 
+  test('state left aside by a hook killed between the swap renames is restored and the runtime installed', () => {
+    const r = runShim({ pre: (h) => {
+      const aside = path.join(h, '.thumbgate', 'runtime-state-old.4242');
+      fs.mkdirSync(aside, { recursive: true });
+      fs.writeFileSync(path.join(aside, 'active-project.json'), '{"projectDir":"/tmp/p"}');
+    } });
+    assert.match(r.stdout, /runtime-ran/);
+    assert.equal(fs.readFileSync(rt('active-project.json'), 'utf8'), '{"projectDir":"/tmp/p"}', 'state recovered');
+    assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'runtime-state-old.4242')), false, 'aside dir consumed');
+  });
+
   test('a symlinked runtime directory is left alone', () => {
     const target = path.join(tmpDir, 'pinned');
     const r = runShim({ pre: (h) => { fs.mkdirSync(target); fs.mkdirSync(path.join(h, '.thumbgate'), { recursive: true }); fs.symlinkSync(target, path.join(h, '.thumbgate', 'runtime')); } });
