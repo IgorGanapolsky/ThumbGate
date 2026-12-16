@@ -162,12 +162,17 @@ function normalizeDoNotContactSet(doNotContact = [], stateDir = null) {
     try {
       const parsed = JSON.parse(fs.readFileSync(dncPath, 'utf8'));
       addCleanedAddresses(entries, Array.isArray(parsed) ? parsed : (parsed?.entries || []));
-    } catch { /* ignore malformed DNC file */ }
+    } catch {
+      // A do-not-contact file that cannot be read must not be read as "nobody is do-not-contact" (trail 2618):
+      // fail closed, so every address matches and nothing is sent until the file is fixed.
+      entries.unreadable = dncPath;
+    }
   }
   return entries;
 }
 
 function matchesDoNotContact(addr, dncSet) {
+  if (addr && dncSet?.unreadable) return true;
   if (!addr || !dncSet?.size) return false;
   const lower = addr.toLowerCase();
   if (dncSet.has(lower)) return true;

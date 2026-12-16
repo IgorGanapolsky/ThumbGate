@@ -46,14 +46,14 @@ const SHARED_LEDGER = '/mnt/project-files/outreach/ledger.json';
 const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'yahoo.com', 'icloud.com', 'proton.me', 'protonmail.com']);
 
 /** Working ledger: env override, else the shared folder where it is writable, else the home dir. */
-function ledgerPath() {
-  if (process.env.OUTREACH_LEDGER) return process.env.OUTREACH_LEDGER;
+function ledgerPath({ env = process.env, shared = SHARED_LEDGER, home = os.homedir() } = {}) {
+  if (env.OUTREACH_LEDGER) return env.OUTREACH_LEDGER;
   try {
-    if (fs.existsSync(SHARED_LEDGER)) return SHARED_LEDGER;
-    const dir = path.dirname(SHARED_LEDGER);
-    if (fs.existsSync(dir)) { fs.accessSync(dir, fs.constants.W_OK); return SHARED_LEDGER; }
+    if (fs.existsSync(shared)) return shared;
+    const dir = path.dirname(shared);
+    if (fs.existsSync(dir)) { fs.accessSync(dir, fs.constants.W_OK); return shared; }
   } catch { /* not usable on this box */ }
-  return path.join(os.homedir(), '.thumbgate', 'outreach-ledger.json');
+  return path.join(home, '.thumbgate', 'outreach-ledger.json');
 }
 
 const CHANNELS = Object.freeze({ reddit: 'reddit', github: 'github', x: 'x', twitter: 'x', bluesky: 'bluesky', bsky: 'bluesky', linkedin: 'linkedin', hn: 'hn', discord: 'discord', skool: 'skool', threads: 'threads', instagram: 'instagram', slack: 'slack', telegram: 'telegram' });
@@ -218,6 +218,16 @@ function liveReservations(ledger, now = Date.now()) {
 }
 
 /** Reserve recipient keys from an allowed check until record, release or expiry. Mutates ledger. */
+/** Recipient keys plus every known alias (addresses on the same ledger contact). */
+function withAliases(ledger, keys) {
+  const out = new Set(keys);
+  for (const c of (ledger && ledger.contacts) || []) {
+    const ck = (c.addresses || []).map(normalizeRecipient).filter(Boolean);
+    if (ck.some((k) => out.has(k))) for (const k of ck) out.add(k);
+  }
+  return [...out];
+}
+
 function reserve(ledger, keys, { agent = 'unknown', token, now = Date.now(), ttlMs = reservationTtlMs() } = {}) {
   const t = token || crypto.randomBytes(8).toString('hex');
   ledger.reservations = liveReservations(ledger, now).filter((r) => !keys.includes(r.key));
@@ -273,9 +283,16 @@ function header(msg, name) {
  * plus, for a company domain, what Igor ever sent anyone there. Inbound mail from a
  * big domain (github.com notifications) is not contact history, so it is not pulled in.
  */
+// A mailbox that is safe inside a Gmail query: no whitespace, parentheses, braces, quotes, colons or other operators.
+// The raw form (with its +tag) is searched only when it passes; otherwise a crafted tag such as "a+x)zz(y@corp.example"
+// could AND the search with a no-match term, return zero threads and turn prior contact into ALLOW (review of #6425).
+const QUERY_SAFE = /^[a-z0-9._%+!#$&'*\/=?^|~-]+@[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
+function querySafe(addr) { return typeof addr === 'string' && QUERY_SAFE.test(addr); }
+
 function historyQuery(addr, raw) {
+  if (!querySafe(addr)) throw new Error('recipient ' + JSON.stringify(String(addr)) + ' is not a plain mailbox; refusing to build a Gmail query from it');
   const domain = addr.split('@')[1];
-  const forms = [...new Set([addr, raw].filter(Boolean))];
+  const forms = [...new Set([addr, raw].filter(querySafe))];
   const who = forms.flatMap((a) => [`to:${a}`, `from:${a}`, `cc:${a}`, `bcc:${a}`]);
   let q = `in:anywhere (${who.join(' OR ')})`;
   if (!FREE_MAIL.has(domain)) q += ` OR in:anywhere (in:sent OR from:me OR in:drafts) (to:${domain} OR cc:${domain} OR bcc:${domain})`;
@@ -304,14 +321,19 @@ async function fetchHistory(addr, token, raw) {
   const q = encodeURIComponent(historyQuery(addr, raw));
   const ids = [];
   let page = '';
+  let truncated = false;
   do {
     const list = await gmailGet(`/gmail/v1/users/me/threads?q=${q}&includeSpamTrash=true&maxResults=100${page}`, token);
-    for (const t of list.threads || []) ids.push(t.id);
+    for (const t of list.threads || []) if (!ids.includes(t.id)) ids.push(t.id);
     page = list.nextPageToken ? `&pageToken=${encodeURIComponent(list.nextPageToken)}` : '';
-    if (new Set(ids).size > MAX_THREADS) throw new Error(`more than ${MAX_THREADS} Gmail threads mention ${addr}; narrow it by hand`);
+    // More than MAX_THREADS: keep the newest MAX_THREADS (Gmail lists newest first) instead of throwing with no way
+    // out. It is prior contact either way, so the gate still blocks until the printed hash is acknowledged, and a new
+    // thread shifts the newest set and changes the hash (review of #6425).
+    if (ids.length > MAX_THREADS) { truncated = true; break; }
   } while (page);
   const threads = [];
-  for (const id of [...new Set(ids)].sort()) {
+  if (truncated) threads.truncated = true;
+  for (const id of ids.slice(0, MAX_THREADS).sort()) {
     const t = await gmailGet(`/gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=full`, token);
     threads.push({
       id,
@@ -367,7 +389,8 @@ async function check(seed, ledger, recipients, opts = {}) {
 
   const now = opts.now || Date.now();
   const agent = opts.agent || 'unknown';
-  const held = liveReservations(ledger, now).find((r) => found.keys.includes(r.key) && !(r.token && r.token === opts.reservation) && !(agent !== 'unknown' && r.agent === agent));
+  const aliasKeys = withAliases(ledger, found.keys);
+  const held = liveReservations(ledger, now).find((r) => aliasKeys.includes(r.key) && !(r.token && r.token === opts.reservation) && !(agent !== 'unknown' && r.agent === agent));
   if (held) return { code: 3, reason: `FAIL CLOSED: ${held.key} is reserved by ${held.agent} until ${held.expiresAt} (a send is in flight). Do other work; it frees on record, release or expiry.` };
 
   // Handles and phones: Gmail cannot see DMs or texts, so the ledger is the history.
@@ -379,9 +402,14 @@ async function check(seed, ledger, recipients, opts = {}) {
   const emailRecipients = recipients.filter((r, i) => isEmailKey(found.keys[i]));
 
   let threads;
+  const truncatedFor = [];
   try {
     const perRecipient = [];
-    for (const r of emailRecipients) perRecipient.push(...await opts.fetchHistory(normalizeAddress(r), rawMailbox(r)));
+    for (const r of emailRecipients) {
+      const got = await opts.fetchHistory(normalizeAddress(r), rawMailbox(r));
+      if (got && got.truncated) truncatedFor.push(normalizeAddress(r));
+      perRecipient.push(...got);
+    }
     const byId = new Map(perRecipient.map((t) => [t.id, t]));
     threads = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   } catch (e) {
@@ -390,7 +418,20 @@ async function check(seed, ledger, recipients, opts = {}) {
 
   const ledgerPrior = found.contacts.filter((c) => (c.messages || []).length > 0);
   // Only email contacts have Gmail threads; a handle's or phone's thread id is a DM/text thread Gmail never returns.
-  const known = [...new Set(ledgerPrior.filter((c) => (c.domains || []).length > 0 || (c.addresses || []).some((x) => { const k = normalizeRecipient(x); return k && isEmailKey(k); })).flatMap((c) => (c.messages || []).map((m) => m.thread).filter(Boolean)))];
+  const known = [...new Set(ledgerPrior.flatMap((c) => {
+    const ck = (c.addresses || []).map(normalizeRecipient).filter(Boolean);
+    const contactIsEmail = (c.domains || []).length > 0 || ck.some(isEmailKey);
+    const contactIsOffEmail = ck.some((k) => !isEmailKey(k));
+    return c.messages.filter((m) => {
+      if (!m.thread) return false;
+      if (m.to) { const k = normalizeRecipient(m.to); return Boolean(k && isEmailKey(k)); }
+      // Legacy records: an email-only (or domain-only) contact's threads are Gmail threads; a handle/phone-only
+      // contact's are not; a linked contact with both keeps Gmail-shaped (hex) thread ids under the check.
+      if (!contactIsEmail) return false;
+      if (!contactIsOffEmail) return true;
+      return /^[0-9a-f]{10,}$/.test(String(m.thread));
+    }).map((m) => m.thread);
+  }))];
   const seen = new Set(threads.map((t) => t.id));
   const gone = known.filter((id) => !seen.has(id));
   if (gone.length) {
@@ -409,9 +450,10 @@ async function check(seed, ledger, recipients, opts = {}) {
   const ledgerNotes = offEmail.length ? ledgerPrior.flatMap((c) => c.messages.map((m) => `  ledger ${m.date} ${m.direction} to ${c.name}: "${m.subject}" ${m.summary || ''}`)) : [];
   if (channelPrior) notes.push(`  channel history hash ${channelHistory.toLowerCase()}: prior contact on that channel`);
   const stale = opts.ackHistory ? '\nYour --ack-history does not match: the history changed or the value is not the one this gate printed.' : '';
+  const capped = truncatedFor.length ? '\nMore than ' + MAX_THREADS + ' Gmail threads mention ' + truncatedFor.join(', ') + ': showing the newest ' + MAX_THREADS + ' per recipient; the hash covers exactly those.' : '';
   return {
     code: 4,
-    reason: `PRIOR CONTACT, ${threads.length} Gmail thread(s). Read them, make the new message consistent (never a second version of something already sent, never a new promise that contradicts an old one), then re-run with --ack-history ${hash}${stale}\n${[...summarize(threads), ...ledgerNotes, ...notes].join('\n')}`,
+    reason: `PRIOR CONTACT, ${threads.length} Gmail thread(s). Read them, make the new message consistent (never a second version of something already sent, never a new promise that contradicts an old one), then re-run with --ack-history ${hash}${stale}${capped}\n${[...summarize(threads), ...ledgerNotes, ...notes].join('\n')}`,
   };
 }
 
@@ -428,9 +470,10 @@ function record(ledger, entry) {
     c = { name: entry.name || addr, addresses: [addr], domains: domain && !FREE_MAIL.has(domain) ? [domain] : [], status: 'contacted', doNotContact: false, messages: [], commitments: [] };
     ledger.contacts.push(c);
   }
-  c.messages = c.messages || [];
-  c.commitments = c.commitments || [];
-  c.messages.push({ date: entry.date || new Date().toISOString(), direction: 'sent', subject: entry.subject, thread: entry.thread, sender: entry.sender, summary: entry.summary, messageHash: String(entry.messageHash || '').toLowerCase() });
+  // A contact written by hand or by an older version may lack these arrays (trail 2586).
+  if (!Array.isArray(c.messages)) c.messages = [];
+  if (!Array.isArray(c.commitments)) c.commitments = [];
+  c.messages.push({ date: entry.date || new Date().toISOString(), direction: 'sent', subject: entry.subject, thread: entry.thread, sender: entry.sender, summary: entry.summary, messageHash: String(entry.messageHash || '').toLowerCase(), to: addr });
   if (entry.commitment) c.commitments.push(entry.commitment);
   return c;
 }
@@ -490,7 +533,8 @@ function parseArgs(argv) {
   const o = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith('--')) o[a.slice(2)] = argv[++i];
+    // A flag with no value (last, or followed by another flag) is true, never the next flag's name.
+    if (a.startsWith('--')) o[a.slice(2)] = (i + 1 < argv.length && !argv[i + 1].startsWith('--')) ? argv[++i] : true;
     else o._.push(a);
   }
   return o;
@@ -502,6 +546,11 @@ const USAGE = 'usage: node scripts/outreach-ledger.js check --to <email|channel:
 
 async function run(o) {
   const cmd = o._[0];
+  const valueless = ['to', 'ack-history', 'subject', 'thread', 'sender', 'summary', 'commitment', 'name', 'message-hash', 'channel-history', 'agent', 'reservation'].filter((k) => o[k] === true);
+  if (valueless.length) {
+    console.error('FAIL CLOSED: --' + valueless.join(', --') + ' needs a value.\n' + USAGE);
+    return 3;
+  }
   const recipients = splitRecipients(o.to);
   const agent = o.agent || process.env.THUMBGATE_SESSION_AGENT || 'unknown';
   let seed;
@@ -529,7 +578,7 @@ async function run(o) {
       });
       let extra = '';
       if (r.code === 0) {
-        const res = reserve(ledger, r.keys, { agent, token: o.reservation });
+        const res = reserve(ledger, withAliases(ledger, r.keys), { agent, token: o.reservation });
         extra = `\nRESERVED until ${res.expiresAt}. After the send: node scripts/outreach-ledger.js record ... --reservation ${res.token}. If you do not send: node scripts/outreach-ledger.js release --to ... --reservation ${res.token}.`;
         saveLedger(ledger);
       }
@@ -540,11 +589,13 @@ async function run(o) {
   if (cmd === 'record') {
     const keys = recipients.map(normalizeRecipient);
     if (!recipients.length || keys.some((k) => !k)) throw new Error('record needs valid --to recipient(s): email, <channel>:<handle> or phone');
+    // The thread id is what lets a later check prove the message exists in Gmail; a record without it is unverifiable.
+    if (!o.thread || !o.subject) throw new Error('record needs --thread (the thread id of the sent message) and --subject');
     if (!HEX64.test(String(o['message-hash'] || '').toLowerCase())) throw new Error('record needs --message-hash <sha256 of the message sent>');
     return withLock(() => {
       const ledger = loadLedger();
       for (const to of recipients) record(ledger, { to, name: recipients.length === 1 ? o.name : undefined, subject: o.subject, thread: o.thread, sender: o.sender, summary: o.summary, commitment: o.commitment, messageHash: o['message-hash'] });
-      releaseReservations(ledger, keys, o.reservation);
+      releaseReservations(ledger, withAliases(ledger, keys), o.reservation);
       saveLedger(ledger);
       console.log(`recorded ${recipients.length} in ${ledgerPath()}`);
       return 0;
@@ -555,7 +606,7 @@ async function run(o) {
     if (!recipients.length || keys.some((k) => !k) || !o.reservation) throw new Error('release needs --to and --reservation');
     return withLock(() => {
       const ledger = loadLedger();
-      releaseReservations(ledger, keys, o.reservation);
+      releaseReservations(ledger, withAliases(ledger, keys), o.reservation);
       saveLedger(ledger);
       console.log(`released ${keys.length}`);
       return 0;
@@ -573,4 +624,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
-module.exports = { seedDoNotContact, rawMailbox, splitRecipients, normalizeAddress, normalizeRecipient, normalizePhone, reserve, releaseReservations, withLock, check, record, findContacts, loadLedger, loadSeed, saveLedger, fetchHistory, historyQuery, hashThreads, ledgerPath, main };
+module.exports = { seedDoNotContact, rawMailbox, querySafe, parseArgs, MAX_THREADS, splitRecipients, normalizeAddress, normalizeRecipient, normalizePhone, reserve, releaseReservations, withLock, check, record, findContacts, loadLedger, loadSeed, saveLedger, fetchHistory, historyQuery, hashThreads, ledgerPath, main };

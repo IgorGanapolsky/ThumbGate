@@ -1271,7 +1271,7 @@ const RANK = { deny: 2, ask: 1 };
 function isStrictMode(env = process.env) {
   return env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(env.THUMBGATE_GOVERNANCE_MODE || '').toLowerCase() === 'live';
 }
-const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated)/;
+const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated|mcp-pin|mcp-allowlist)/;
 
 /** Evaluate one PreToolUse payload. Returns { decision: 'deny'|'ask'|'allow', findings, top }. */
 function evaluateSecurityBaseline(input = {}, options = {}) {
