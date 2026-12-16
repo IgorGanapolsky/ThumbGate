@@ -2942,7 +2942,7 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
  * strict-mode gates), from the same config and harness as a full run. Admin overrides are not consumed here, so a
  * gate that needs one denies. Skips lesson retrieval. Returns a deny result or null.
  */
-function evaluateBlockingFloor(rawInput = {}) {
+function evaluateBlockingFloor(rawInput = {}, options = {}) {
   const input = canonicalizeHookInput(rawInput);
   const { hardFloor } = evaluateUnconditionalHardFloor(input);
   if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
@@ -2983,6 +2983,8 @@ function evaluateBlockingFloor(rawInput = {}) {
   const retried = retry ? pass(retry) : null;
   if (retried) return retried;
   // Last, as in a full run: an allow consumes a single-use financial reservation, so one approval cannot pay twice.
+  // A caller that already ran the financial floor (the settings-only plugin hook, #6387) passes skipFinancial.
+  if (options.skipFinancial) return null;
   const financial = finalizeFinancialAuthorization(input);
   if (isBlockingDecision(financial)) return { ...financial, decision: 'deny' };
   return null;

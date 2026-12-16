@@ -58,7 +58,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/hook-pre-tool-use.js"
+            "command": "node scripts/hook-pre-tool-use.js --with-gate-check"
+          },
+          {
+            "type": "command",
+            "command": "node bin/cli.js gate-check"
           }
         ]
       },
