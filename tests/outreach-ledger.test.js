@@ -155,6 +155,13 @@ test('record writes each recipient to the working ledger, never the seed, and re
     assert.deepStrictEqual(ledger.contacts.map((c) => c.domains[0]).sort(), ['example.com', 'other.example']);
     assert.ok(!fs.existsSync(path.join(dir, 'ledger.json.lock')));
     assert.strictEqual((await cli(env, ['record', '--to', '', '--subject', 'S'])).code, 3);
+    // No --thread: refused (trail 2586).
+    assert.strictEqual((await cli(env, ['record', '--to', 'carol@third.example', '--subject', 'S', '--sender', 'igor@x'])).code, 3);
+    // A ledger contact without messages/commitments arrays is repaired, not a crash.
+    const legacy = { contacts: [{ name: 'Dee', addresses: ['dee@fourth.example'], domains: [] }] };
+    const c = lib.record(legacy, { to: 'dee@fourth.example', subject: 'S', thread: 't9', commitment: 'call Mon' });
+    assert.strictEqual(c.messages.length, 1);
+    assert.deepStrictEqual(c.commitments, ['call Mon']);
   });
 });
 
@@ -167,15 +174,51 @@ test('whsproperty.com (seed) and subdomains are do-not-contact; bcc and raw addr
   assert.deepStrictEqual(lib.seedDoNotContact().includes('whsproperty.com'), true);
 });
 
-test('default ledger path works on a box without /mnt/project-files', () => {
-  const saved = process.env.OUTREACH_LEDGER;
-  delete process.env.OUTREACH_LEDGER;
-  try {
-    const p = lib.ledgerPath();
-    assert.ok(p.endsWith('ledger.json'));
-    assert.ok(p === '/mnt/project-files/outreach/ledger.json' ? fs.existsSync('/mnt/project-files/outreach') : p === path.join(os.homedir(), '.thumbgate', 'outreach-ledger.json'));
-    assert.deepStrictEqual(lib.loadLedger(path.join(os.tmpdir(), 'definitely-missing-ledger.json')), { contacts: [] });
-  } finally { if (saved) process.env.OUTREACH_LEDGER = saved; }
+test('default ledger path: env override, then a writable shared folder, else the home dir (exact paths)', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'outreach-path-'));
+  const home = path.join(tmp, 'home');
+  assert.strictEqual(lib.ledgerPath({ env: { OUTREACH_LEDGER: '/x/l.json' }, shared: path.join(tmp, 'shared', 'ledger.json'), home }), '/x/l.json');
+  // No shared folder on this box: the home dir.
+  assert.strictEqual(lib.ledgerPath({ env: {}, shared: path.join(tmp, 'missing', 'ledger.json'), home }), path.join(home, '.thumbgate', 'outreach-ledger.json'));
+  // A writable shared folder (no ledger yet): the shared ledger.
+  fs.mkdirSync(path.join(tmp, 'shared'));
+  assert.strictEqual(lib.ledgerPath({ env: {}, shared: path.join(tmp, 'shared', 'ledger.json'), home }), path.join(tmp, 'shared', 'ledger.json'));
+  assert.deepStrictEqual(lib.loadLedger(path.join(tmp, 'definitely-missing-ledger.json')), { contacts: [] });
+});
+
+test('review of #6425: a crafted +tag cannot inject Gmail query terms and turn prior contact into ALLOW', async () => {
+  const evil = 'a+x)zzqqnomatch(y@corp.example';
+  assert.strictEqual(lib.querySafe(evil), false);
+  const q = lib.historyQuery('a@corp.example', evil);
+  assert.ok(!q.includes('zzqqnomatch'), q);
+  assert.match(q, /to:a@corp\.example/);
+  await withGate({ 'to:a@corp.example': [{ id: 't1', messages: [msg('m1', { to: 'a@corp.example' })] }] }, async ({ g, env }) => {
+    const r = await cli(env, ['check', '--to', evil]);
+    assert.strictEqual(r.code, 4, r.out);
+    assert.ok(g.calls.every((c) => !String(c.q || '').includes('zzqqnomatch')));
+  });
+  // A normalized mailbox that is not query-safe fails closed instead of being searched.
+  const r2 = await lib.check({ contacts: [] }, { contacts: [] }, ['a{b@corp.example'], { fetchHistory: async (addr, raw) => { lib.historyQuery(addr, raw); return []; } });
+  assert.strictEqual(r2.code, 3, r2.reason);
+});
+
+test('review of #6425: more than 100 threads is capped to the newest 100 and still blocks until acknowledged', async () => {
+  const many = Array.from({ length: 150 }, (_, i) => ({ id: 't' + String(i).padStart(3, '0'), messages: [msg('m' + i, { to: 'big@corp.example' })] }));
+  await withGate({ 'to:big@corp.example': many }, async ({ env }) => {
+    const r = await cli(env, ['check', '--to', 'big@corp.example']);
+    assert.strictEqual(r.code, 4, r.out);
+    assert.match(r.out, /showing the newest 100/);
+    const hash = (r.out.match(/--ack-history ([0-9a-f]{64})/) || [])[1];
+    assert.ok(hash);
+    assert.strictEqual((await cli(env, ['check', '--to', 'big@corp.example', '--ack-history', hash])).code, 0);
+  });
+});
+
+test('review of #6425: a flag with no value fails closed and never swallows the next flag', async () => {
+  assert.deepStrictEqual(lib.parseArgs(['check', '--ack-history', '--to', 'a@b.example']), { _: ['check'], 'ack-history': true, to: 'a@b.example' });
+  const r = await cli({ ...process.env, OUTREACH_GMAIL_TOKEN: '' }, ['check', '--to', 'a@b.example', '--ack-history']);
+  assert.strictEqual(r.code, 3);
+  assert.match(r.out, /--ack-history needs a value/);
 });
 
 test('inbox sentinel honors the seed do-not-contact floor, subdomains included', () => {
@@ -185,6 +228,18 @@ test('inbox sentinel honors the seed do-not-contact floor, subdomains included',
   assert.strictEqual(sentinel.matchesDoNotContact('x@mail.securitist.com', set), true);
   assert.strictEqual(sentinel.matchesDoNotContact('r@whsproperty.com', set), true);
   assert.strictEqual(sentinel.matchesDoNotContact('someone@example.org', set), false);
+});
+
+test('inbox sentinel: an unreadable do-not-contact file fails closed (trail 2618)', () => {
+  const sentinel = require('../scripts/thumbgate-inbox-sentinel');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-dnc-'));
+  fs.writeFileSync(path.join(dir, 'do-not-contact.json'), '{not json');
+  const set = sentinel.normalizeDoNotContactSet([], dir);
+  assert.strictEqual(sentinel.matchesDoNotContact('someone@example.org', set), true);
+  fs.writeFileSync(path.join(dir, 'do-not-contact.json'), JSON.stringify(['x@y.example']));
+  const ok = sentinel.normalizeDoNotContactSet([], dir);
+  assert.strictEqual(sentinel.matchesDoNotContact('someone@example.org', ok), false);
+  assert.strictEqual(sentinel.matchesDoNotContact('x@y.example', ok), true);
 });
 
 test('history exposes decoded multipart bodies, not only snippets', async () => {
