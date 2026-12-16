@@ -109,12 +109,13 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
   // A refusal, a condition or a deferral withholds the authorization, whatever else the sentence names.
   if (OVERRIDE_WITHHELD_RE.test(rest)) return null;
   const known = new Set(knownGates.map((g) => String(g).toLowerCase()));
+  const canonical = new Map(knownGates.map((g) => [String(g).toLowerCase(), String(g)]));
   let gate = null;
   let unknownGate = null;
   for (const hit of rest.matchAll(OVERRIDE_GATE_RE)) {
     const id = hit[1];
     // Security-baseline gates (tg-sec-*) are enforced by security-baseline.js, not the gate config, so they are known by shape.
-    if (known.has(id.toLowerCase()) || /^tg-sec-[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(id)) { gate = id; rest = rest.replace(hit[0], ' '); break; }
+    if (known.has(id.toLowerCase()) || /^tg-sec-[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(id)) { gate = canonical.get(id.toLowerCase()) || id.toLowerCase(); rest = rest.replace(hit[0], ' '); break; }
     if (!unknownGate && /^tg-/i.test(id)) unknownGate = id;
   }
   // A named gate that does not exist is refused, never read as "override whatever just blocked".

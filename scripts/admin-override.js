@@ -323,6 +323,7 @@ function neverOverridable(gate) {
 const id = String(gate || '');
 try { if (require('./gates-engine').isNeverUnblockable(id)) return true; } catch { /* fall through to the name check */ }
 try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
+try { if (require('./security-baseline').isCatastrophicBaselineGate(id)) return true; } catch { /* name check below */ }
 return /secret|exfil|canary|self-protect|self-unblock|guard-tamper/i.test(id);
 }
 function appendHint(parsed) {

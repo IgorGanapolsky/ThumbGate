@@ -171,3 +171,17 @@ test('a child agent session cannot be handed an override phrase', () => {
   const plain = engine.matchSelfProtectHardFloor(cfg, 'Bash', { command: 'claude -p "summarize the README"' });
   assert.ok(!plain || !plain.matched);
 });
+
+test('catastrophic baseline gates are refused, and gate names are stored in their canonical case', () => {
+  const calls = [];
+  const out = grantOverrideFromPrompt('override TG-SEC-ROOT-DELETE for 1h: maintenance', {
+    knownGates: () => KNOWN,
+    recentBlocks: () => [],
+    disableRule: (i) => { calls.push(i.gateId); return require('../scripts/admin-override').dashboard.neverOverridable(i.gateId) ? { ok: false, error: 'hard block' } : { ok: true, disabled: { gateId: i.gateId, expiresAt: new Date().toISOString() } }; },
+  });
+  assert.deepEqual(calls, ['tg-sec-root-delete']);
+  assert.equal(out.granted.length, 0);
+  assert.match(out.message, /cannot be overridden/);
+  assert.equal(parseOverride('override TG-SEC-INFRA-DESTROY for 2h: x', { knownGates: KNOWN }).gate, 'tg-sec-infra-destroy');
+  assert.equal(parseOverride('override Workflow-Sentinel for 2h: x', { knownGates: KNOWN }).gate, 'workflow-sentinel');
+});
