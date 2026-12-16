@@ -65,7 +65,7 @@ When the feedback is a vague thumbs-down, ThumbGate can distill the lesson from 
 - Description: `ThumbGate checks shell commands before they run. Give a command a thumbs-down to flag matching retries. Learned rules warn by default.`
 - Repository URL: `https://github.com/IgorGanapolsky/ThumbGate`
 - Homepage: `https://thumbgate.ai/guide`
-- Revenue pack: `node scripts/cursor-marketplace-revenue-pack.js --write-docs`
+- Listing health: `node scripts/cursor-marketplace-doctor.js`
 - **2026-05-19**: Submitted ThumbGate to Cursor Marketplace via `cursor.com/marketplace/publish`. Asset verified. Awaiting manual review.
 - **2026-06-24**: Local Cursor marketplace metadata aligned to package `1.27.15`; public listing still reports `not_live`.
 - **2026-12-16**: Local bundle version matches package `1.101.3`; public listing still reports `not_live`.
