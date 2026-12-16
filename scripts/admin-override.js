@@ -264,7 +264,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const HINT = 'If the person wants to override, run `thumbgate dashboard --open` and ask them to approve in the browser.';
+const HINT = 'If the person wants to override, they can just say "admin override, go ahead" in chat (or run `thumbgate dashboard --open` and approve in the browser). An agent cannot approve it.';
 const ALLOW_ONCE_TTL_MS = 10 * 60 * 1000;
 const DISABLE_TTL_MS = 60 * 60 * 1000;
 const CONFIRM_WORD = 'APPROVE';
@@ -323,6 +323,7 @@ function neverOverridable(gate) {
 const id = String(gate || '');
 try { if (require('./gates-engine').isNeverUnblockable(id)) return true; } catch { /* fall through to the name check */ }
 try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
+try { if (require('./security-baseline').isCatastrophicBaselineGate(id)) return true; } catch { /* name check below */ }
 return /secret|exfil|canary|self-protect|self-unblock|guard-tamper/i.test(id);
 }
 function appendHint(parsed) {
@@ -344,13 +345,14 @@ const m = /"([^]*?)" \| why:/.exec(line);
 return m ? m[1] : String(command).slice(0, 120);
 } catch { return String(command).slice(0, 120); }
 }
-function recordRecentBlock({ tool, command, gate, reason }, env) {
+function recordRecentBlock({ tool, command, gate, reason, session }, env) {
 const file = files.recent(env);
 const list = readJson(file, []);
 const key = commandKey(tool, command);
-const next = (Array.isArray(list) ? list : []).filter((b) => b && b.key !== key);
+const sess = String(session || '').slice(0, 120);
+const next = (Array.isArray(list) ? list : []).filter((b) => b && !(b.key === key && String(b.session || '') === sess));
 next.push({ id: key.slice(0, 12), key, tool, command: String(command).slice(0, 4000), shown: shownText(command), gate,
-reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString() });
+reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString(), session: String(session || '').slice(0, 120) });
 writeJson(file, next.slice(-RECENT_KEEP));
 }
 function readRecentBlocks(env = process.env) {
@@ -402,15 +404,15 @@ if (!gateId) return false;
 if (!fs.existsSync(files.disabled(env))) return false;
 return Boolean(activeDisabled(env, now)[gateId]);
 }
-function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = process.env } = {}) {
+function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = process.env, source = 'person-browser', reason = '' } = {}) {
 const id = String(gateId || '').trim();
 if (!id || id.includes('*')) return { ok: false, error: 'Name exactly one rule.' };
 if (neverOverridable(id)) return { ok: false, refused: true, error: id + ' is a hard block and is never disabled. Change the command instead.' };
 const ttl = Math.min(Math.max(Number(ttlMs) || DISABLE_TTL_MS, 60 * 1000), 24 * 3600 * 1000);
 const data = activeDisabled(env, now);
-data[id] = { gateId: id, disabledAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString(), by: 'person-browser' };
+data[id] = { gateId: id, disabledAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString(), by: source, ...(reason ? { reason: String(reason).slice(0, 300) } : {}) };
 writeJson(files.disabled(env), data);
-audit({ toolName: 'admin-override-dashboard', decision: 'override', gateId: id, source: 'person-browser', message: 'rule disabled until ' + data[id].expiresAt });
+audit({ toolName: 'admin-override-dashboard', decision: 'override', gateId: id, source, message: 'rule disabled until ' + data[id].expiresAt + (reason ? ': ' + String(reason).slice(0, 200) : '') });
 return { ok: true, disabled: data[id] };
 }
 function enableRule({ gateId, env = process.env } = {}) {
@@ -481,7 +483,7 @@ audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: 'perso
 return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled by the person in the override page for now; logged, not blocked.' } });
 }
 }
-try { recordRecentBlock({ tool, command, gate, reason }, env); } catch { /* listing is best effort */ }
+try { recordRecentBlock({ tool, command, gate, reason, session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
 return JSON.stringify(appendHint(parsed));
 } catch {
 return output; // never change a verdict because the override layer failed

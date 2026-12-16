@@ -73,6 +73,105 @@ function grantBreakGlassFromPrompt(prompt, { breakGlassEmergency, now = Date.now
   };
 }
 
+// Admin override typed in chat, in plain words: "admin override, go ahead", "override tg-sec-config-write for 2h: strict hook",
+// "unblock it". Only the prompt hook calls this, from Claude Code's JSON UserPromptSubmit payload, so only the person can grant it.
+// It is short on purpose: one line, no question, and a bare "override" counts only when nothing else is in the sentence, so a
+// coding instruction such as "override the timeout in config.js" grants nothing.
+const OVERRIDE_MAX_PROMPT = 300;
+const OVERRIDE_FILLER = '(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go ahead(?: and)?|just|now|then|you can|you may|i authorize you to|i approve|approved|do (?:the|an?)|make the|run the|use the)[,.!:;\\s]+)*';
+const OVERRIDE_RE = new RegExp(`^\\s*${OVERRIDE_FILLER}(?:an?\\s+|the\\s+)?(admin(?:istrator)?\\s+)?(?:override|unblock)\\b(.*)$`, 'i');
+const OVERRIDE_TTL_RE = /\bfor\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\b/i;
+const OVERRIDE_GATE_RE = /\b([a-z][a-z0-9]*(?:[-_.][a-z0-9]+)+)\b/gi;
+const OVERRIDE_ACK = new Set(['it', 'that', 'this', 'the', 'block', 'blocked', 'gate', 'gates', 'all', 'please', 'go', 'ahead', 'now', 'and', 'retry', 'then', 'thanks', 'thank', 'you', 'ok', 'okay', 'so', 'on', 'again', 'rule', 'check', 'one', 'of', 'those', 'these']);
+const OVERRIDE_WITHHELD_RE = /\b(?:not|never|no|don'?t|do\s+not|dont|stop|cancel|revoke|wait|later|unless|until|if|only\s+(?:after|if|when)|after\s+i|once\s+i|when\s+i|before\s+i)\b/i;
+const OVERRIDE_DEFAULT_TTL_MS = 60 * 60 * 1000;
+const OVERRIDE_RECENT_MS = 15 * 60 * 1000;
+const OVERRIDE_BURST_MS = 2 * 60 * 1000;
+
+/** @returns {{admin: boolean, gate: string|null, ttlMs: number, reason: string, explicit: boolean}|null} */
+function parseOverride(prompt, { knownGates = [] } = {}) {
+  const text = String(prompt || '').trim();
+  if (!text || text.includes('\n') || text.length > OVERRIDE_MAX_PROMPT || text.includes('?')) return null;
+  const m = OVERRIDE_RE.exec(text);
+  if (!m) return null;
+  let rest = m[2] || '';
+  const admin = Boolean(m[1]);
+  let reason = '';
+  const sep = /\s*(?::|—|–|--|\s-\s)\s*/.exec(rest);
+  if (sep) { reason = rest.slice(sep.index + sep[0].length).trim().slice(0, 200); rest = rest.slice(0, sep.index); }
+  let ttlMs = OVERRIDE_DEFAULT_TTL_MS;
+  const ttl = OVERRIDE_TTL_RE.exec(rest);
+  if (ttl) {
+    const unit = ttl[2].toLowerCase()[0];
+    ttlMs = Math.round(Number(ttl[1]) * (unit === 'm' ? 60_000 : unit === 'd' ? 86_400_000 : 3_600_000));
+    rest = rest.replace(ttl[0], ' ');
+  }
+  // A refusal, a condition or a deferral withholds the authorization, whatever else the sentence names.
+  if (OVERRIDE_WITHHELD_RE.test(rest)) return null;
+  const known = new Set(knownGates.map((g) => String(g).toLowerCase()));
+  const canonical = new Map(knownGates.map((g) => [String(g).toLowerCase(), String(g)]));
+  let gate = null;
+  let unknownGate = null;
+  for (const hit of rest.matchAll(OVERRIDE_GATE_RE)) {
+    const id = hit[1];
+    // Security-baseline gates (tg-sec-*) are enforced by security-baseline.js, not the gate config, so they are known by shape.
+    if (known.has(id.toLowerCase()) || /^tg-sec-[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(id)) { gate = canonical.get(id.toLowerCase()) || id.toLowerCase(); rest = rest.replace(hit[0], ' '); break; }
+    if (!unknownGate && /^tg-/i.test(id)) unknownGate = id;
+  }
+  // A named gate that does not exist is refused, never read as "override whatever just blocked".
+  if (!gate && unknownGate) return { admin, gate: null, unknownGate, ttlMs, reason, explicit: true };
+  const words = rest.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const plain = words.every((w) => OVERRIDE_ACK.has(w));
+  // Accepted: "admin override ..." in any wording, a named known gate, or a bare override with nothing else in it.
+  if (!admin && !gate && !plain) return null;
+  if (admin && !gate && !plain && words.some((w) => !OVERRIDE_ACK.has(w)) && !sep) {
+    // "admin override" followed by unrelated words is a sentence about something else.
+    return null;
+  }
+  return { admin, gate, ttlMs, reason, explicit: Boolean(gate) };
+}
+
+/**
+ * @param {string} prompt
+ * @param {{unblockGate: Function, recentBlocks: Function, knownGates: Function, now?: number}} deps
+ * @returns {{granted: object[], refused: object[], message: string}|null}
+ */
+function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates, sessionId = '', now = Date.now() } = {}) {
+  if (typeof disableRule !== 'function') return null;
+  const parsed = parseOverride(prompt, { knownGates: typeof knownGates === 'function' ? knownGates() : [] });
+  if (!parsed) return null;
+  if (parsed.unknownGate) {
+    return { granted: [], refused: [], message: `ThumbGate: no gate named ${parsed.unknownGate}, so nothing was overridden. Name an existing gate, or say "admin override" right after a block.` };
+  }
+  let gates = [];
+  if (parsed.gate) gates = [parsed.gate];
+  else {
+    // The gate(s) that just blocked: the newest block, plus any other gate that fired within two minutes of it.
+    const recent = (typeof recentBlocks === 'function' ? recentBlocks() : [])
+      // Only blocks from the session that is typing: another session sharing this home must not borrow the approval.
+      .filter((b) => !sessionId || (b && b.session === sessionId))
+      .map((b) => ({ gate: String((b && b.gate) || ''), at: Date.parse(b && b.at) }))
+      .filter((b) => b.gate && Number.isFinite(b.at) && now - b.at <= OVERRIDE_RECENT_MS)
+      .sort((a, b) => b.at - a.at);
+    if (recent.length) gates = [...new Set(recent.filter((b) => recent[0].at - b.at <= OVERRIDE_BURST_MS).map((b) => b.gate))].slice(0, 5);
+  }
+  if (!gates.length) {
+    return { granted: [], refused: [], message: 'ThumbGate: no recent block to override. Name the gate, for example `override <gate> for 1h: <reason>`.' };
+  }
+  const reason = `Authorized by the person in chat${parsed.reason ? `: ${parsed.reason}` : ' (admin override)'}`;
+  const granted = [];
+  const refused = [];
+  for (const gateId of gates) {
+    const r = disableRule({ gateId, reason, source: 'person-chat', ttlMs: parsed.ttlMs, now });
+    if (r && r.ok && r.disabled) granted.push({ gateId, expiresAt: r.disabled.expiresAt });
+    else refused.push({ gateId, error: String((r && r.error) || 'refused').split('\n')[0].slice(0, 200) });
+  }
+  const parts = [];
+  if (granted.length) parts.push(`the person authorized an admin override in chat for ${granted.map((g) => `${g.gateId} until ${String(g.expiresAt || '').slice(11, 16)} UTC`).join(', ')}. Retry the blocked call now; it is audit-logged.`);
+  if (refused.length) parts.push(`${refused.map((g) => g.gateId).join(', ')} cannot be overridden (a hard block: catastrophic commands, secrets, or ThumbGate's own protection). Change the command instead.`);
+  return { granted, refused, message: `ThumbGate: ${parts.join(' ')}` };
+}
+
 // Environment variables an agent runtime sets for the processes it starts. A person's own terminal normally has none.
 const AGENT_ENV_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CURSOR_AGENT', 'GEMINI_CLI'];
 
@@ -93,6 +192,8 @@ module.exports = {
   PERSON_APPROVAL_TTL_MS,
   parseBreakGlass,
   grantBreakGlassFromPrompt,
+  parseOverride,
+  grantOverrideFromPrompt,
   shellCallerLooksLikeAgent,
   AGENT_ENV_MARKERS,
   BREAK_GLASS_CLI_REFUSAL,

@@ -46,6 +46,27 @@ test('the Team confirmation page shows the chosen seats and links Back to pricin
   assert.match(html, /Copy quote for approval/);
 });
 
+test('Pro billing switches retain journey IDs in both directions without copying private fields', () => {
+  const initial = new URL('https://thumbgate.ai/checkout/pro?install_id=cli%2B42&trace_id=a%26b&session_id=demo_A&utm_source=cli&customer_email=buyer%40example.test&confirm=1');
+  const render = url => renderCheckoutIntentPage('', url, { includeHiddenAttribution: true });
+  const switchUrl = html => new URL(html.match(/href="(\/checkout\/pro\?billing_cycle=[^"]+)"/)[1].replaceAll('&amp;', '&'), initial);
+  let page = render(initial);
+  for (const [cycle, action, price] of [['annual', '/go/pro-annual', '$149/year'], ['monthly', '/go/pro-direct', '$19/month']]) {
+    assert.ok(page.includes(`Switch to ${price}`));
+    const url = switchUrl(page);
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      billing_cycle: cycle, install_id: 'cli+42', trace_id: 'a&b', session_id: 'demo_A', utm_source: 'cli',
+    });
+    page = render(url);
+    assert.ok(page.includes(`action="${action}"`));
+    assert.match(page, /name="install_id" value="cli\+42"/);
+    assert.match(page, /name="trace_id" value="a&amp;b"/);
+    assert.match(page, /name="session_id" value="demo_A"/);
+  }
+  assert.equal(switchUrl(renderCheckoutIntentPage('', initial)).search, '?billing_cycle=annual');
+  assert.doesNotMatch(teamPage('plan_id=team'), /Switch to \$/);
+});
+
 test('the Pro confirmation page points Team buyers to the Team page, which has the seat picker', () => {
   const html = teamPage('plan_id=pro');
   assert.match(html, /href="\/checkout\/pro\?plan_id=team&amp;seat_count=2"[^>]*>choose your seats</);
