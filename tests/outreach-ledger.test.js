@@ -230,6 +230,18 @@ test('inbox sentinel honors the seed do-not-contact floor, subdomains included',
   assert.strictEqual(sentinel.matchesDoNotContact('someone@example.org', set), false);
 });
 
+test('inbox sentinel: an unreadable do-not-contact file fails closed (trail 2618)', () => {
+  const sentinel = require('../scripts/thumbgate-inbox-sentinel');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-dnc-'));
+  fs.writeFileSync(path.join(dir, 'do-not-contact.json'), '{not json');
+  const set = sentinel.normalizeDoNotContactSet([], dir);
+  assert.strictEqual(sentinel.matchesDoNotContact('someone@example.org', set), true);
+  fs.writeFileSync(path.join(dir, 'do-not-contact.json'), JSON.stringify(['x@y.example']));
+  const ok = sentinel.normalizeDoNotContactSet([], dir);
+  assert.strictEqual(sentinel.matchesDoNotContact('someone@example.org', ok), false);
+  assert.strictEqual(sentinel.matchesDoNotContact('x@y.example', ok), true);
+});
+
 test('history exposes decoded multipart bodies, not only snippets', async () => {
   const b64 = (t) => Buffer.from(t).toString('base64url');
   const payload = { mimeType: 'multipart/alternative', headers: [], parts: [{ mimeType: 'text/plain', body: { data: b64('Please do not email me again; I promised Friday.') } }, { mimeType: 'text/html', body: { data: b64('<p>html</p>') } }] };
