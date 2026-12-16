@@ -75,6 +75,15 @@ kubeconfig or manifest path: anything matching `prod`, `production`, `prd` or `l
 `THUMBGATE_PROD_PATTERN`. A production target raises a cluster change one level (allow to ask, ask to deny).
 Read-only calls (`get`, `describe`, `logs`, `diff`, `--dry-run`) always pass.
 
+Strict mode also stops high-risk warnings from passing as a plain allow (#6343): a warning that names a destructive delete,
+data loss, a secret or a high-risk action asks the person instead. Everyday commands with no warning are unchanged.
+
+## Cursor
+
+Cursor's `beforeShellExecution`, `beforeMCPExecution` and `preToolUse` hooks run the same baseline as Claude Code (#6343).
+A deny is a deny, an ask is Cursor's `"permission": "ask"` prompt, and a warning is an allow with the warning text.
+Cursor does not enforce ask on `preToolUse` today, so in strict mode an ask there becomes a deny.
+
 ## Opting out
 
 `THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into logged warnings. The catastrophic tier (deleting home
