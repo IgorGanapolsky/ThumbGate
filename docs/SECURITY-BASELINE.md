@@ -36,7 +36,7 @@ through, and that most high-risk gates only warned. The baseline parses the comm
 | Self-unblock (#6342) | an agent running `thumbgate unblock/satisfy/disable/...` or exporting ThumbGate settings | |
 | Non-shell tools (#6341) | the same rules on MCP tools that run commands or SQL, Write/Edit paths and content, Read paths, WebFetch URLs | MCP tools that execute code (allow a server with `THUMBGATE_MCP_EXEC_ALLOW`) |
 
-Routine work stays silent: `chmod +x scripts/build.sh`, `rm -rf node_modules`, `DELETE ... WHERE`, `git push origin feature/x`,
+Routine work stays silent: `chmod +x ./build.sh`, `rm -rf node_modules`, `DELETE ... WHERE`, `git push origin feature/x`,
 `terraform plan` and 150 other everyday commands are in `tests/security-baseline.test.js` as no-finding cases.
 
 ## MCP allowlist (#6353)
