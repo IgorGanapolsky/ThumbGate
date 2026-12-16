@@ -300,11 +300,37 @@ async function waitDash(port, timeoutMs = 8000) {
   return false;
 }
 
+// Version the server on `port` reports, or null when it is not answering or not ThumbGate.
+function dashVersion(port) {
+  return new Promise((resolve) => {
+    const req = http.get({ hostname: '127.0.0.1', port, path: '/health', timeout: 750 }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { if (body.length < 65536) body += c; });
+      res.on('end', () => { try { resolve(String(JSON.parse(body).version || '') || null); } catch { resolve(null); } });
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+  });
+}
+
+// A long-running dashboard server from an older install keeps answering /health but lacks newer routes
+// (e.g. /override, which 404'd after `thumbgate dashboard --open` reused it). Reuse a server only when it
+// runs this build; otherwise start this build on the next free port and report that port.
 async function ensureDash(port) {
   if (await probeDash(port)) {
-    return { started: false, pid: null };
+    const running = await dashVersion(port);
+    if (!running || running === pkgVersion()) return { started: false, pid: null, port };
+    for (let next = port + 1; next <= port + 20; next += 1) {
+      if (!(await probeDash(next))) return startDash(next);
+      if ((await dashVersion(next)) === pkgVersion()) return { started: false, pid: null, port: next };
+    }
+    throw new Error(`Dashboard on :${port} runs ${running}, not ${pkgVersion()}, and no free port was found`);
   }
+  return startDash(port);
+}
 
+async function startDash(port) {
   const serverPath = path.join(PKG_ROOT, 'src', 'api', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
     cwd: PKG_ROOT,
@@ -318,7 +344,7 @@ async function ensureDash(port) {
     throw new Error('Dashboard API timeout');
   }
 
-  return { started: true, pid: child.pid };
+  return { started: true, pid: child.pid, port };
 }
 
 function openBrowser(url, { quiet = false } = {}) {
@@ -4456,13 +4482,18 @@ function dashboard() {
   if (args.open || args.web) {
     const { resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
     const projectDir = resolveProjectDir({ cwd: process.cwd(), env: process.env });
-    const port = process.env.PORT || 3456;
+    let port = process.env.PORT || 3456;
     const { dashboardProjectParam } = require(path.join(PKG_ROOT, 'scripts', 'project-identity'));
-    const url = `http://127.0.0.1:${port}/dashboard?project=${encodeURIComponent(dashboardProjectParam(projectDir))}`;
+    const projectParam = encodeURIComponent(dashboardProjectParam(projectDir));
+    let url = `http://127.0.0.1:${port}/dashboard?project=${projectParam}`;
 
     progress.start(`Starting local dashboard on :${port}…`);
     ensureDash(Number(port))
       .then((server) => {
+        if (server.port && String(server.port) !== String(port)) {
+          port = server.port;
+          url = `http://127.0.0.1:${port}/dashboard?project=${projectParam}`;
+        }
         // Keep the stable stdout contract: scripts/tests parse `API <port> pid <n>`.
         // Progress stays on stderr so humans still see a spinner without breaking parsers.
         if (server.started) {
