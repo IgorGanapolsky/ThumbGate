@@ -518,6 +518,37 @@ const {
   getFinancialControlRuntimeOptions,
 } = require('./financial-control-plane');
 
+function pairedWithGateCheck(argv = process.argv, env = process.env) {
+  if (argv.includes('--with-gate-check')) return true;
+  if (env.THUMBGATE_HOOK_PAIRED === '1') return true;
+  const pluginRoot = env.CLAUDE_PLUGIN_ROOT;
+  if (!pluginRoot) return false;
+  try { return fs.realpathSync(pluginRoot) === fs.realpathSync(path.resolve(__dirname, '..')); } catch { return false; }
+}
+
+/** Declarative block gates, then the security baseline: { decision: 'deny'|'ask', reason } or null. Never throws. */
+function settingsOnlyFloor(toolName, toolInput, input = {}) {
+  const payload = { tool_name: toolName, tool_input: toolInput || {}, ...(input.cwd ? { cwd: input.cwd } : {}), session_id: input.session_id || input.sessionId || '' };
+  try {
+    const hit = require('./gates-engine').evaluateBlockingFloor(payload, { skipFinancial: true });
+    if (hit && hit.decision === 'deny') {
+      const msg = String(hit.message || 'Blocked by a ThumbGate gate.');
+      return { decision: 'deny', reason: /\[GATE:/.test(msg) ? msg : '[GATE:' + (hit.gate || 'thumbgate') + '] ' + msg };
+    }
+  } catch (err) {
+    failOpen(err);
+  }
+  try {
+    const base = require('./security-baseline').evaluateSecurityBaseline(payload, { env: process.env });
+    if (base && base.top && (base.decision === 'deny' || base.decision === 'ask')) {
+      return { decision: base.decision, reason: '[GATE:' + base.top.gate + '] ' + base.top.message + ' (security baseline; policy pack v1)' };
+    }
+  } catch (err) {
+    failOpen(err);
+  }
+  return null;
+}
+
 function main() {
   const input = readStdinSync() || {};
   const toolName = input.tool_name || input.toolName || process.env.CLAUDE_TOOL_NAME || '';
@@ -527,7 +558,17 @@ function main() {
   // Read-only calls are decided by the secret and canary floors alone (scripts/read-only-fast-path.js).
   try {
     const fast = require('./read-only-fast-path').decideReadOnly({ ...input, tool_name: toolName, tool_input: effectiveInput });
-    if (fast !== null) return allow();
+    if (fast !== null) {
+      // Read-only is not harmless on its own (gh auth token, printenv, a keychain read): settings-only, the baseline still runs (#6387).
+      if (!pairedWithGateCheck()) {
+        const verdict = settingsOnlyFloor(toolName, effectiveInput, input);
+        if (verdict && verdict.decision === 'deny') return block(verdict.reason);
+        if (verdict && verdict.decision === 'ask') {
+          return respond({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: verdict.reason } });
+        }
+      }
+      return allow();
+    }
   } catch (err) {
     failOpen(err);
   }
@@ -600,6 +641,18 @@ function main() {
         return block(`financial-control returned an invalid decision; economic action denied: ${err.message}`);
       }
       failOpen(err);
+    }
+  }
+
+  // #6387: registered on its own (a project settings.json with only this hook), this hook was the whole gate, but it ran
+  // only the hard floor, so rm -rf ~, git push --force and DROP DATABASE passed. It now also runs the declarative block
+  // gates (the same blocking floor gate-check and the Cursor fallback use) and the security baseline. When gate-check
+  // runs beside it (the Claude plugin, or --with-gate-check), gate-check decides and this pass is skipped.
+  if (!pairedWithGateCheck()) {
+    const verdict = settingsOnlyFloor(toolName, effectiveInput, input);
+    if (verdict && verdict.decision === 'deny') return block(verdict.reason);
+    if (verdict && verdict.decision === 'ask') {
+      return respond({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: verdict.reason } });
     }
   }
 
@@ -768,6 +821,8 @@ if (isEntryPoint()) {
 // Exported for unit tests. Not part of the hook stdin/stdout contract.
 module.exports = {
   failOpen,
+  pairedWithGateCheck,
+  settingsOnlyFloor,
   readStdinSync,
   isTrueEnv,
   respond,

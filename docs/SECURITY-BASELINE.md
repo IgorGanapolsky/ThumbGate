@@ -89,6 +89,10 @@ Cursor's `beforeShellExecution`, `beforeMCPExecution` and `preToolUse` hooks run
 A deny is a deny, an ask is Cursor's `"permission": "ask"` prompt, and a warning is an allow with the warning text.
 Cursor does not enforce ask on `preToolUse` today, so in strict mode an ask there becomes a deny.
 
+## Settings-only hook (#6387)
+
+Some setups register only `node scripts/hook-pre-tool-use.js` as the PreToolUse hook, with no `gate-check` beside it (this repo's own `.claude/settings.json` did). That hook used to run only the hard floor, so `rm -rf ~`, `git push --force origin main` and `psql -c "DROP DATABASE prod"` were allowed. Now, on its own, it also runs the declarative block gates and this baseline, read-only calls included, and denies or asks the same as `gate-check`. When `gate-check` runs beside it (the Claude plugin's `hooks/hooks.json`, or a settings entry with `--with-gate-check`), the hook skips that pass and `gate-check` decides, so a block is not logged twice.
+
 ## Opting out
 
 `THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into logged warnings. The catastrophic tier (deleting home

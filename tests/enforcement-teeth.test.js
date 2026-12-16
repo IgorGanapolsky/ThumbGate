@@ -155,18 +155,20 @@ test('hook-pre-tool-use fails open on malformed stdin (never deadlocks agent)', 
 // ---------------------------------------------------------------------------
 
 test('hook-pre-tool-use does NOT block when THUMBGATE_HOOKS_ENFORCE is unset (safety default)', () => {
+  // The lesson risk-tag block is off by default. (A push is no longer a fair probe: since #6387 the settings-only hook
+  // also runs the declarative block gates, such as force-push and push-without-thread-check.)
   const res = runHook({
     input: {
       session_id: 'test',
       hook_event_name: 'PreToolUse',
       tool_name: 'Bash',
-      tool_input: { command: 'git push --force origin main' },
+      tool_input: { command: 'npm test' },
     },
     env: { THUMBGATE_HOOKS_ENFORCE: '' },
   });
   assert.equal(res.status, 0);
   const out = res.parsed || {};
-  assert.notEqual(out.decision, 'block');
+  assert.notEqual(out.decision, 'block', JSON.stringify(out).slice(0, 400));
 });
 
 // ---------------------------------------------------------------------------
