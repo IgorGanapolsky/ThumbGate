@@ -716,7 +716,7 @@ function checkCommand(n, env) {
   // ---- redirects: persistence / system files -------------------------------------------------------
   for (const r of n.raw.redirects) if (/>/.test(r.op)) checkWritePath(r.target, ctx, 'redirect');
   if (cmd === 'tee') for (const p of pos) checkWritePath(p, ctx, 'tee');
-  if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, (cmd === 'cp' || cmd === 'install') && argv.some((a) => /^(-[a-zA-Z]*[slLP]|--(symbolic-link|link|dereference))/.test(a)) ? 'ln' : cmd, pos.slice(0, -1));
+  if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, cmd === 'rsync' && argv.some((a) => /^--remove-(source|sent)-files$/.test(a)) ? 'mv' : (cmd === 'cp' || cmd === 'install') && argv.some((a) => /^(-[a-zA-Z]*[slLP]|--(symbolic-link|link|dereference))/.test(a)) ? 'ln' : cmd, pos.slice(0, -1));
 
   // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
   const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
@@ -1476,6 +1476,8 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
+    // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
+    else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
     else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
       || (sub === 'mcp-pin' && !rest.includes('--check'))
       || (sub === 'holds' && rest.includes('release'))
