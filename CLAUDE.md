@@ -60,12 +60,19 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `thumbgate unblock <id> --reason "<why>" --ttl 1h` then retry. A thumbs-down hold is Igor's own objection: wait on that step and finish the rest (he says go ahead or runs `thumbgate holds release`). For a hard block that truly must run (a force-push), tell him the branch, the expected remote SHA and why, and let him run it in his own terminal. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
 - **Why:** Igor, 2026-12-01: "i shouldn't have to tell you every time".
 
-Read the [agent fan-out and Actions minutes rules](docs/agents/superpowers-and-cost-rules.md) before delegating or pushing.
+## Agent Fan-Out (Igor, 2026-12-04)
+
+Read the [assignment rule](docs/agents/superpowers-and-cost-rules.md).
 
 ## Grok Does the Reading (Igor, 2026-12-14)
 
 - **Rule:** Research, PR review, content drafts and daily self-critique go to Grok first: ThumbGate Scout runs scheduled routines on its own tokens (2:00 AM PR review, 4:30 AM research, 11:00 AM content, 3:30 PM self-critique, 9:30 PM CI and issues, plus lead sweeps) and writes each result under `[ROUTINE <name> <date>]` in the Scout chat (https://grok.com/bot/75c72db4-8498-4859-bd56-2b05f31f602e, BrowserOS only). Claude only prompts Grok, spot-checks its claims with a cheap command, and acts on the output (code, PRs, posts). One lean pickup run collects results; do not add per-routine Claude runs. Never upgrade or pay for Grok.
 - **Why:** Igor, 2026-12-14: "make grok spend tokens, don't burn your own tokens if not necessary".
+
+## Actions Minutes: Push Less (Igor, 2026-12-11)
+
+Read the [push policy](docs/agents/superpowers-and-cost-rules.md).
+
 
 ## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
 
