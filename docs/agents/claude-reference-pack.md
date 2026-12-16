@@ -7,6 +7,7 @@
 CLAUDE.md keeps one line pointing here, to stay under its 1,500-word limit (`npm run docs:word-count`).
 
 - **Claw/Hybrid enterprise agents:** See `docs/agents/claude-reference-pack.md#1-claw-style--hybrid-enterprise-agents-adaptersclawclawmd-adaptersperplexityhybridmd` and `adapters/claw/CLAW.md`.
+- **YouTube Shorts:** See `docs/agents/youtube-shorts-rules.md` and `scripts/short-publish-check.js`.
 - **Distribution channels:** See `docs/agents/claude-reference-pack.md#2-distribution-channel-focus-scriptspost-everywherejs` (`scripts/post-everywhere.js`).
 - **Zernio social stack:** See `docs/agents/claude-reference-pack.md#3-social-stack-zernio-canonical-scriptssocial-analyticspoll-alljs` (`scripts/social-analytics/poll-all.js`).
 - **Moat (hosted services vs. public code):** See `MOAT.md` and `docs/agents/claude-reference-pack.md#4-moat--hosted-services-not-closed-source-intelligence-moatmd`.

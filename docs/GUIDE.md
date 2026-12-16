@@ -1,219 +1,121 @@
-# The ThumbGate Progressive Setup Guide
+# ThumbGate setup guide
 
-> Take control of your AI coding agents. Build a completely local, self-improving
-> pre-action firewall — in five phases, each one verified before you move to the next.
+Five phases, each with a check you can run before you move on. Every command below was run against ThumbGate 1.101.3 on 15 Dec 2026. If a check does not match, see [Troubleshooting](#troubleshooting).
 
-This guide follows a simple rule: **never move to the next phase until the current
-one is proven working on your machine.** Every phase ends with a verify step. If the
-output doesn't match, jump to [Troubleshooting](#troubleshooting) — the entries
-listed there are real incidents from this project's history, not hypotheticals.
+**Who this is for:** people running Claude Code, Cursor, Codex, Gemini CLI or another MCP-capable coding agent who want the agent stopped before a destructive command runs, and want a thumbs-down to turn into a rule. Which agents get a real block and which only get advice is in [host-compatibility.md](host-compatibility.md).
 
-**Who this is for:** anyone running Claude Code, Cursor, Codex, Gemini CLI, Amp,
-Cline, OpenCode, or another MCP-capable coding agent, who has watched an agent
-repeat an error it already made last week.
+Everything here runs on your machine. The package is MIT licensed.
 
-**What you'll have at the end:** a local lesson database built from your own
-thumbs-up/thumbs-down feedback, pre-action checks that fire *before* a tool call
-executes, and a dashboard showing what was caught. No cloud required for the
-enforcement path. Everything in this guide uses the MIT-licensed local toolchain.
+## Phase 1 — Install and wire the hooks
 
----
-
-## Phase 1 — Install and prove the hook fires
-
-Everything starts with one command. It auto-detects your agent and wires the
-PreToolUse hook:
+Install the newest GitHub release (the script checks its SHA-256; macOS, Linux and WSL), then wire the hooks from your project folder:
 
 ```bash
-npx thumbgate init
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init
 ```
+
+`init` detects your agent and wires the pre-action hook (for Claude Code, a `PreToolUse` hook). Claude Code users can instead run `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`.
+
+**Which version you get.** This guide writes `npx thumbgate`. If you installed with the script, type `thumbgate` instead, which runs the release the script installed. `npx thumbgate` runs the copy on npm, which on 15 Dec 2026 was still 1.93.0 while npm reviews the publishing account, so some commands here may be missing or behave differently there. `thumbgate --version` tells you which one you have.
 
 **Verify it:**
 
 ```bash
-npx thumbgate doctor
+npx thumbgate status
 ```
 
-`doctor` checks that hooks are registered, the lesson store is writable, and the
-gate engine loads. Do not continue until `doctor` reports healthy. A hook that is
-installed but not firing is the most common silent failure in any agent-firewall
-setup — this is the step that catches it.
+`status` prints whether enforcement is active, which agent it found, and how many gates, lessons and rules are loaded. "Agent: none detected" means `init` found no agent config in this project or your home folder.
 
----
-
-## Phase 2 — Capture your first lesson
-
-ThumbGate learns from feedback, not from model retraining. Capture a lesson the
-moment something goes wrong (or right):
+## Phase 2 — See what the default gates do
 
 ```bash
-# Something failed — tell it what and why
-npx thumbgate capture down "Never run DROP on production tables"
-
-# Something worked — reinforce it
-npx thumbgate capture up "Route deploys through the release script"
+npx thumbgate decision-check
 ```
 
-**Verify it:**
+This runs about 30 sample commands through the default gates without executing anything, and prints ALLOW, WARN or BLOCK for each. On 1.101.3, `rm -rf ~`, `git push --force`, `git reset --hard` and `git clean -fdx` are blocked, and `npm publish` asks for your approval. Run it yourself rather than trusting a table in a doc: it reads the gates you actually have.
+
+**Verify it:** send one hook payload by hand, the way the agent does:
 
 ```bash
-npx thumbgate stats
+echo '{"tool_name":"Bash","tool_input":{"command":"git push --force origin main"},"hook_event_name":"PreToolUse"}' | npx thumbgate gate-check
 ```
 
-You should see your feedback counted. Lessons are stored locally (SQLite + FTS5)
-— nothing leaves your machine in this path.
+The reply is the JSON your agent receives. `"permissionDecision":"deny"` means the command would not run.
 
----
+## Phase 3 — Teach it with a thumbs-down
 
-## Phase 3 — Watch a pre-action check evaluate a risky call
-
-The gate engine evaluates proposed tool calls against known-bad patterns and your
-captured lessons. You can exercise it directly:
+Give a thumbs-down in your agent, or record one from a terminal:
 
 ```bash
-npx thumbgate gate-check
+npx thumbgate capture --feedback=down --context="Never run DROP on production tables"
+npx thumbgate capture --feedback=up --context="Route deploys through the release script"
 ```
 
-Out of the box the defaults are deliberately conservative:
+**Verify it:** `npx thumbgate stats` counts your signals. A capture run by an agent rather than by you is recorded but marked "logged by an agent, not counted as your thumb", so it does not move your stats.
 
-| Verdict | Default behavior |
-|---------|------------------|
-| ⛔ Hard-block | Detected secret leaks; process-termination / environment-override self-disable attempts |
-| ⚠️ Warn + log | `rm -rf`, forced pushes, fetch-and-run, direct guardrail edits |
-| ✅ Allow | Everything else |
+Lessons are stored in `.thumbgate/` inside the project: JSONL logs, a SQLite lesson index (`lessons.sqlite`) and a LanceDB vector index. Nothing leaves your machine on this path.
 
-**Verify it:** run your agent and ask it to do something on the warn list (for
-example, a forced push on a scratch branch of a throwaway repo). You should see the
-warning logged rather than silent execution.
-
----
-
-## Phase 4 — Promote lessons to enforcement
-
-Repeated concrete failures can be promoted from "warn and log" to blocking
-prevention rules. Inspect what has been generated from your feedback:
+## Phase 4 — Turn lessons into rules
 
 ```bash
 npx thumbgate rules
 ```
 
-When you are confident in your rule set, turn warnings into hard denies by setting
-the strict-enforcement environment variable for your agent run:
+**Verify it:** this writes the prevention rules built from your repeated failures to `.thumbgate/prevention-rules.md`. A learned rule warns by default. To check a pattern against your history before you depend on it:
+
+```bash
+npx thumbgate rule-preview --pattern="DROP TABLE" --tool=Bash
+```
+
+Strict mode turns checks that only warn into denials, except a rule learned from a single thumbs-down:
 
 ```bash
 THUMBGATE_STRICT_ENFORCEMENT=1 <your-agent-command>
 ```
 
-(Add the variable to your shell profile to make strict mode permanent.)
+Run in the default mode for a while and read what fires first (`npx thumbgate blocks`, `npx thumbgate gate-audit`). A rule learned from noisy feedback can block legitimate work.
 
-**Verify it:** re-run the Phase 3 exercise with strict mode on. The same risky
-call that previously warned should now be denied before execution.
-
-⚠️ **Adopt strict mode incrementally.** Run in warn-mode for a while first
-and read the log. A rule promoted from noisy feedback can block legitimate work —
-tune the rules before you give them teeth. You can also evaluate your rule set
-against recorded feedback with `npx thumbgate eval`.
-
----
-
-## Phase 5 — Dashboard and MCP for your whole fleet
-
-Start the local HTTP API (this is the browser dashboard host — not MCP stdio):
-
-```bash
-npx thumbgate start-api
-```
-
-Then open the browser dashboard (plain `dashboard` prints a text summary only):
+## Phase 5 — Dashboard and MCP
 
 ```bash
 npx thumbgate dashboard --open
 ```
 
-For MCP-capable agents, register ThumbGate as an MCP **stdio** server with a
-Claude Code `PreToolUse` hook (PascalCase — lowercase `preToolUse` is ignored).
-Prefer `npx thumbgate init` / `npx thumbgate install-mcp`, which write the live
-keys. Manual shape:
+**Verify it:** the browser dashboard shows the lessons and blocks from step 3. Plain `dashboard` prints a text summary; `--open` opens the browser dashboard (it defaults to port 3456). `npx thumbgate start-api` starts the same local HTTP API on its own (port 8787 unless you set `PORT`).
+
+For MCP clients, `npx thumbgate init` or `npx thumbgate install-mcp` writes the server entry for you. `serve` is the MCP stdio server; `start-api` is the HTTP dashboard. They are different things. The manual MCP entry is:
 
 ```json
 {
   "mcpServers": {
-    "thumbgate": {
-      "command": "npx",
-      "args": ["--yes", "--package", "thumbgate@1.35.0", "thumbgate", "serve"]
-    }
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "npx --yes --package thumbgate@1.35.0 thumbgate gate-check"
-          }
-        ]
-      }
-    ]
+    "thumbgate": { "command": "npx", "args": ["--yes", "thumbgate", "serve"] }
   }
 }
 ```
 
-`serve` is the MCP stdio transport for agents. `start-api` is the HTTP dashboard.
-Do not treat them as interchangeable.
-
-**Verify it:** the browser dashboard shows your lessons, gate firings, and stats
-from the live store. If the numbers are zero but Phase 2 showed captured
-feedback, the API is reading a different feedback directory — see
-Troubleshooting.
-
----
-
 ## Troubleshooting
 
-Real incident history from this repo, not hypotheticals:
+**A gate stopped your agent and you need to get on.** `npx thumbgate unblock` shows what is refusing calls and the exact command to clear it. `npx thumbgate unblock <gate> --reason="why" --ttl=1h` turns that one gate into a warning for up to 24 hours, with an audit record. Catastrophic gates cannot be unblocked this way.
 
-**Every hook call fails after moving to a new version.**
-Hook stdout must follow the agent's expected JSON schema exactly. A malformed
-top-level decision payload once broke every hook invocation until it was fixed
-(shipped in 1.35.0, PR #3234). Fix: update to the latest release, then re-run
-`npx thumbgate doctor`.
+**A harmless command gets warned or denied.** Lexical matchers can fire on text that only mentions a risky command, such as a commit message. `npx thumbgate why-blocked` explains the newest block (rule, matched text). Reword the command rather than switching the gate off, and never put a bypass variable into automation.
 
-**"Transport closed" from the MCP server.**
-Older releases had a lock reaper that could terminate a live MCP server process.
-Fixed in 1.28.1 (PR #2929). If you see this on a modern version, check whether two
-processes share one lock directory before blaming the transport.
+**The dashboard shows zeros but you captured feedback.** The dashboard reads the feedback folder of the project it was started in. Start it from the same project folder you ran `capture` in.
 
-**A harmless command gets warned or denied.**
-Lexical matchers can false-positive on innocent text (for example, a commit
-message that merely *mentions* a risky command). Prefer rephrasing the command
-over disabling the gate — and never wire a bypass environment variable into
-automation. Review `npx thumbgate rules` to find and tune the offending pattern.
-
-**The dashboard shows zeros but you captured feedback.**
-The HTTP API must point at the same feedback directory the CLI wrote to.
-Restart `npx thumbgate start-api` from the same working directory you ran
-`npx thumbgate capture` in, then reopen with `npx thumbgate dashboard --open`.
-
----
+**An agent says "Transport closed" from the MCP server.** Update to the latest release (`npx thumbgate update`), then check whether two ThumbGate processes share one lock folder.
 
 ## Quick reference
 
 ```bash
-npx thumbgate init              # wire hooks for your detected agent
-npx thumbgate doctor            # health check — run after any change
-npx thumbgate capture down "what went wrong"
-npx thumbgate capture up  "what worked"
-npx thumbgate stats             # feedback counts
-npx thumbgate rules             # show generated prevention rules
-npx thumbgate gate-check        # exercise the gate engine
-npx thumbgate eval              # evaluate rules against recorded feedback
-npx thumbgate serve             # MCP stdio server for agents
-npx thumbgate start-api         # local HTTP API / dashboard host
-npx thumbgate dashboard --open  # open the browser dashboard
+npx thumbgate init                       # wire hooks for your agent
+npx thumbgate status                     # enforcement, agent, gates, lessons, rules
+npx thumbgate decision-check             # sample commands through the default gates
+npx thumbgate capture --feedback=down --context="what went wrong"
+npx thumbgate stats                      # your thumbs
+npx thumbgate rules                      # write prevention rules
+npx thumbgate unblock                    # what is blocking you and how to clear it
+npx thumbgate dashboard --open           # browser dashboard
+npx thumbgate serve                      # MCP stdio server
 ```
 
----
-
-*Questions or a phase that won't verify? Open an issue:
-[github.com/IgorGanapolsky/ThumbGate/issues](https://github.com/IgorGanapolsky/ThumbGate/issues)*
+Every command and flag: [CLI-REFERENCE.md](CLI-REFERENCE.md). Questions: [github.com/IgorGanapolsky/ThumbGate/issues](https://github.com/IgorGanapolsky/ThumbGate/issues).

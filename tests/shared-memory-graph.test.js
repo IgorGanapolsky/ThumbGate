@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { buildAgenticGraph } = require('../scripts/agentic-graph-rag');
-const { parseSharedMemoryLog, addSharedMemory, whoTouched, actionsFor } = require('../scripts/shared-memory-graph');
+const { parseSharedMemoryLog, addSharedMemory, whoTouched, actionsFor, preflight } = require('../scripts/shared-memory-graph');
 
 const LOG = [
   '[2026-12-15 7:50 PM ET] [Grok Scout] ACTION: GitHub reply | WHO: tarsain | RECEIPT: https://example.com/1',
@@ -34,4 +34,21 @@ test('repeated imports keep attribution and queries traverse relations', () => {
   assert.strictEqual(actionsFor(g, 'instinct')[0].receipt, 'https://example.com/2');
   assert.strictEqual(actionsFor(g, 'chief').length, 1);
   assert.strictEqual(actionsFor(g, 'scout').length, 1);
+});
+
+test('parses the markdown-escaped form Drive exports (regression: real doc parsed to 0 entries)', () => {
+  const drive = '\\[2026-12-15 9:08 PM ET\\] \\[Chief\\] ACTION: relayed rule \\#6415 | WHO: Instinct | RECEIPT: https://example.com/a\\#c1';
+  const e = parseSharedMemoryLog(drive);
+  assert.strictEqual(e.length, 1);
+  assert.strictEqual(e[0].agent, 'Chief');
+  assert.strictEqual(e[0].receipt, 'https://example.com/a#c1');
+});
+
+test('preflight tells an agent who already touched a person and whether they are do-not-contact', () => {
+  const g = buildAgenticGraph({ graphPath: '/nonexistent' });
+  addSharedMemory(g, { logText: LOG, ledger: { contacts: [{ name: 'Instinct', doNotContact: true }] } });
+  const r = preflight(g, 'Instinct');
+  assert.strictEqual(r.priorActions, 1);
+  assert.strictEqual(r.doNotContact, true);
+  assert.strictEqual(preflight(g, 'nobody').priorActions, 0);
 });

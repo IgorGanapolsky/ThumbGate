@@ -532,6 +532,20 @@ function syncVersion(opts) {
     }
   }
 
+  // 13c. public/grok.html — the plugin manifest version shown on the Grok quick start page.
+  // It sat at 1.101.2 after release 1.101.3 and broke tests/grok-quick-start.test.js on main.
+  const grokPath = 'public/grok.html';
+  if (fs.existsSync(path.join(PROJECT_ROOT, grokPath))) {
+    const grokFile = path.join(PROJECT_ROOT, grokPath);
+    const grokContent = fs.readFileSync(grokFile, 'utf-8');
+    const manifestVersion = new RegExp(`(manifest gives version <code>)(${VERSION_PATTERN})(</code>)`);
+    const found = manifestVersion.exec(grokContent);
+    if (found && found[2] !== version) {
+      drifted.push({ file: grokPath, field: 'plugin-manifest-version', current: found[2] });
+      if (!checkOnly) fs.writeFileSync(grokFile, grokContent.replace(manifestVersion, `$1${version}$3`));
+    }
+  }
+
   // 14. public/numbers.html — generated proof snapshot version markers
   const publicNumbersPath = 'public/numbers.html';
   if (fs.existsSync(path.join(PROJECT_ROOT, publicNumbersPath))) {
