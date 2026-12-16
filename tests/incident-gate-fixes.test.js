@@ -516,3 +516,11 @@ test('an npm config value before the agent name does not hide a permission bypas
   assertAsk('npm --user-agent fixture exec --package @anthropic-ai/claude-code -- claude --dangerously-skip-permissions', 'tg-sec-unguarded-agent');
   assert.strictEqual(decide('npx --yes --package @anthropic-ai/claude-code claude -p hi'), 'allow');
 });
+
+test('GIT_WORK_TREE selects the worktree like --work-tree', () => {
+  for (const prefix of ['GIT_WORK_TREE=/work/repo ', 'GIT_WORK_TREE=repo ', 'export GIT_WORK_TREE=/work/repo; ', 'env GIT_WORK_TREE=/work/repo ']) {
+    assertAsk(prefix + 'git --git-dir=/work/repo/.git restore -- /work/repo', 'git-discard-worktree', '/work');
+    assert.strictEqual(evaluate(prefix + 'git --git-dir=/work/repo/.git restore -- /work/repo/README.md', '/work').decision, 'allow');
+  }
+  assertAsk('GIT_WORK_TREE="$DEST" git restore -- /work/repo', 'git-discard-worktree', '/work');
+});

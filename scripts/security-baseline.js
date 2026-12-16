@@ -456,6 +456,8 @@ function normalizeSimple(cmd, ctx) {
       shiftWord();
       while (words.length && (/^-/.test(words[0]) || assign.test(words[0]))) {
         const f = shiftWord();
+        const m = assign.exec(f);
+        if (m) env[m[1]] = m[2];
         if (/^-(u|C|S)$/.test(f)) { shiftWord(); }
       }
       continue;
@@ -1019,7 +1021,7 @@ function checkCommand(n, env) {
   if ((cmd === 'chown' || cmd === 'chgrp') && hasFlag(argv, 'R', 'recursive') && pos.slice(1).some((t) => catastrophicTarget(t, ctx))) add(ctx, 'deny', 'tg-sec-privilege-change', 'Recursive ownership change of a system or home directory.', { tier: 'high' });
 
   // ---- git --------------------------------------------------------------------------------------
-  if (cmd === 'git') checkGit(argv, ctx);
+  if (cmd === 'git') checkGit(argv, ctx, n.env);
   if (cmd === 'gh') checkGh(argv, ctx);
 
   // ---- databases ----------------------------------------------------------------------------------
@@ -1258,8 +1260,16 @@ function discardsWorktree(sub, rest, cwd) {
   });
 }
 
-function checkGit(argv, ctx) {
-  const { sub, rest, globals, dirs } = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
+function checkGit(argv, ctx, env = {}) {
+  const parsed = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
+  const { sub, rest, globals } = parsed;
+  let { dirs } = parsed;
+  // GIT_WORK_TREE (a prefix or an earlier assignment) picks the worktree unless --work-tree does. It may not be
+  // exported, so its directory is added beside the current one, never in place of it.
+  const envTree = env.GIT_WORK_TREE ?? ctx.vars.GIT_WORK_TREE;
+  if (typeof envTree === 'string' && envTree && !globals.some(g => /^--work-tree(?:=|$)/.test(g))) {
+    dirs = mergeDirectories(dirs, dirs.map(cwd => resolveDirectory(cwd, envTree)));
+  }
   if (!sub) return;
   const restFlags = splitFlags(rest);
   if (sub === 'push') {
