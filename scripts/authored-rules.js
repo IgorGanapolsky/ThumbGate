@@ -8,7 +8,7 @@ const ENGINE_ACTION = Object.freeze({ block: 'block', ask: 'approve', warn: 'war
 const RULE_KEYS = new Set(['id', 'pattern', 'action', 'reason']);
 const FILE_KEYS = new Set(['version', 'rules', '$comment']);
 const ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
-const MAX_RULES = 200, MAX_PATTERN = 400, MAX_REASON = 500, MAX_VERSIONS = 1000, MAX_COMMAND = 65536, MATCH_BUDGET_MS = 100;
+const MAX_RULES = 200, MAX_PATTERN = 400, MAX_REASON = 500, MAX_VERSIONS = 1000, MAX_COMMAND = 65536, MATCH_BUDGET_MS = 100, TOTAL_BUDGET_MS = 500;
 const INVALID_GATE_ID = 'authored-rules-invalid', PROTECT_GATE_ID = 'authored-rules-self-protect';
 const home = (env) => env.HOME || env.USERPROFILE || os.homedir();
 const stateDir = (env = process.env) => path.join(home(env), '.thumbgate');
@@ -66,7 +66,7 @@ function repeatRisk(src) {
   }
   return null;
 }
-const BENIGN_PROBES = ['ls', 'git status', 'npm test', 'cat README.md', 'pwd'];
+const BENIGN_PROBES = ['ls', 'git status', 'npm test', 'cat README.md', 'pwd', 'cd src', 'echo hello', 'node index.js'];
 function patternProblem(pattern) {
   if (typeof pattern !== 'string' || !pattern.trim()) return 'pattern is required';
   if (pattern.length > MAX_PATTERN) return 'pattern is longer than ' + MAX_PATTERN + ' characters';
@@ -75,7 +75,7 @@ function patternProblem(pattern) {
   let re;
   try { re = compilePattern(pattern); } catch (err) { return 'pattern is not a valid regular expression: ' + err.message; }
   if (re.test('')) return 'pattern matches an empty command, so it would match everything';
-  if (BENIGN_PROBES.every((c) => re.test(c))) return 'pattern matches ordinary commands like "ls" and "git status", so it would match everything';
+  if (BENIGN_PROBES.filter((c) => re.test(c)).length > 1) return 'pattern matches ordinary commands like "ls" or "git status"; test it first, because a recorded rule never loosens';
   return null;
 }
 // Two unbounded quantifiers back to back on atoms that can overlap (\s*\s*, .*\w+, \S+.*) backtrack polynomially.
@@ -169,6 +169,7 @@ function persistLedger(env, files) {
     const back = readLedger(env).files;
     if (Object.entries(files).every(([key, entry]) => Object.entries(entry).every(([id, list]) => list.every((r) => ((back[key] || {})[id] || []).some((v) => versionKey(v) === versionKey(r)))))) return;
   }
+  throw new Error('a concurrent hook kept overwriting it');
 }
 function audit(event, env = process.env) {
   try {
@@ -202,7 +203,7 @@ function toGate(rule, s, env, reason) {
   return {
     id: rule.id, layer: 'Execution', pattern: rule.pattern, toolNames: ['Bash'], action: ENGINE_ACTION[rule.action],
     severity: rule.action === 'block' ? 'high' : 'medium', source: 'authored:' + s.scope, authored: true,
-    message: reason.trim() + ' (Your ' + s.scope + ' rule "' + rule.id + '" in ' + displayPath(s.file, env) + '.)',
+    message: reason.trim() + ' (Your ' + s.scope + ' rule "' + rule.id + '", recorded from ' + displayPath(s.file, env) + '. Rules only get stricter; docs/authored-rules.md says how to retire one.)',
   };
 }
 /**
@@ -257,11 +258,11 @@ function fastPathMatches(input = {}, env = process.env) {
   const roots = [input.cwd, ...(Array.isArray(input.workspace_roots) ? input.workspace_roots : [])].filter((d) => typeof d === 'string');
   return scopesFor({ roots, env }, files).some((s) => lexists(s.file) || s.keys.some((k) => files[k] && Object.keys(files[k]).length));
 }
-/** Brace expansion as bash does it, capped at 64 words: deploy-pr{o,}d -> deploy-prod deploy-prd. */
+/** Brace expansion as bash does it: deploy-pr{o,}d -> deploy-prod deploy-prd. Past 64 words it throws and callers fail closed. */
 function braces(word, out = []) {
-  const m = out.length < 64 && /^([\s\S]*?)\{([^{}]*,[^{}]*)\}([\s\S]*)$/.exec(word);
+  const m = /^([\s\S]*?)\{([^{}]*,[^{}]*)\}([\s\S]*)$/.exec(word);
   if (!m) { out.push(word); return out; }
-  for (const alt of m[2].split(',')) braces(m[1] + alt + m[3], out);
+  for (const alt of m[2].split(',')) { braces(m[1] + alt + m[3], out); if (out.length > 64) throw new Error('brace list over 64 words'); }
   return out;
 }
 /** Each simple command's argv the way bash would likely run it: a lexical guess (security-baseline's reader plus braces), not bash. */
@@ -273,16 +274,24 @@ function commandArgv(command) {
 }
 let lastCommand = null, lastTexts = [];
 function matchTexts(command) {
-  if (command !== lastCommand) { lastCommand = command; lastTexts = [...new Set([command, ...commandArgv(command).flatMap((a) => [a.join(' '), ...braces(a.join(' '))])])]; }
+  if (command !== lastCommand) { lastTexts = [...new Set([command, ...commandArgv(command).flatMap((a) => [a.join(' '), ...braces(a.join(' '))])])]; lastCommand = command; }
   return lastTexts;
 }
-let sandbox = null, script = null;
-/** An authored rule matches a shell command (raw or as bash would read it). Over budget, too long or broken: match (fail closed). */
+let sandbox = null, script = null, deadlineFor = null, deadlineAt = 0, lastTouch = 0;
+/**
+ * An authored rule matches a shell command (raw or as bash would read it). Each rule gets up to 100 ms, and all rules share
+ * one 500 ms deadline per command (a hook call). Over a budget, too long or unreadable: match (fail closed).
+ */
 function authoredMatches(gate, toolName, toolInput = {}) {
   if (String(toolName) !== 'Bash' || typeof toolInput.command !== 'string' || !gate.pattern) return false;
-  if (toolInput.command.length > MAX_COMMAND) return true;
+  const command = toolInput.command, now = Date.now();
+  if (command.length > MAX_COMMAND) return true;
+  if (command !== deadlineFor || now - lastTouch > 1000) { deadlineFor = command; deadlineAt = now + TOTAL_BUDGET_MS; }
+  lastTouch = now;
+  const left = Math.min(MATCH_BUDGET_MS, deadlineAt - now);
+  if (left < 1) return true;
   if (!script) { sandbox = vm.createContext({}); script = new vm.Script('texts.some((t) => re.test(t))'); }
-  try { sandbox.re = compilePattern(gate.pattern); sandbox.texts = matchTexts(toolInput.command); return Boolean(script.runInContext(sandbox, { timeout: MATCH_BUDGET_MS })); } catch { return true; }
+  try { sandbox.re = compilePattern(gate.pattern); sandbox.texts = matchTexts(command); return Boolean(script.runInContext(sandbox, { timeout: Math.ceil(left) })); } catch { return true; } finally { lastTouch = Date.now(); }
 }
 /** matchGate for the fail-closed gate: everything matches except reading files and editing a broken rules file. */
 function invalidGateMatches(gate, toolName, toolInput = {}) {
@@ -291,40 +300,58 @@ function invalidGateMatches(gate, toolName, toolInput = {}) {
   const target = toolInput.file_path || toolInput.path || toolInput.notebook_path;
   return !(/^(?:Edit|Write|MultiEdit)$/.test(tool) && target && (gate.invalidFiles || []).includes(path.resolve(String(target))));
 }
-// Verbs that can remove or move a folder holding the state; the other writers count only on the state paths themselves.
-const MOVERS = new Set(['rm', 'rmdir', 'unlink', 'mv', 'shred', 'chmod', 'chown', 'chattr', 'find']);
-const MUTATING = new Set([...MOVERS, 'cp', 'ln', 'install', 'truncate', 'shred', 'chmod', 'chown', 'chattr', 'touch', 'mkdir', 'tee', 'dd', 'rsync', 'tar', 'unzip', 'sponge']);
-const INTERPRETER = /^(?:python[\d.]*|node(?:js)?|perl|ruby|php|bash|sh|zsh|dash|ksh|deno|bun|osascript)$/;
+// Verbs that can remove or move a folder holding the state (mv: its sources); other writers count only on the state paths.
+const MOVERS = new Set(['rm', 'rmdir', 'unlink', 'mv', 'shred', 'find']);
+const MUTATING = new Set([...MOVERS, 'cp', 'ln', 'install', 'truncate', 'chmod', 'chown', 'chattr', 'touch', 'mkdir', 'tee', 'dd', 'rsync', 'tar', 'bsdtar', 'unzip', 'sponge', 'ditto']);
+const READS = new Set(['cat', 'less', 'head', 'tail', 'jq', 'wc', 'ls', 'stat', 'grep', 'sort', 'uniq', 'diff']);
+// An interpreter (or awk, vim, busybox) anywhere in a command that also names a state path: code, stdin, here-docs, pipes.
+const INTERPRETER = /(?:^|[\s;&|(){}`'"/])(?:python[\d.]*|node(?:js)?|perl|ruby|php|bash|sh|zsh|dash|ksh|fish|deno|bun|osascript|[gmn]?awk|vim?|nvim|busybox|lua|tclsh|pwsh)(?=$|[\s;&|()<>'"`])/;
 const STATE_NAME = /\.thumbgate|authored-rules-ledger|rules-audit\.jsonl/;
-function globPathRe(p) {
-  return new RegExp('^' + p.split('/').map((seg) => (/^[*?[]/.test(seg) ? '(?!\\.)' : '') + seg.replace(/[.+^\x24{}()|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')).join('/') + '$');
-}
+const CLASSES = { alpha: 'a-zA-Z', lower: 'a-z', upper: 'A-Z', digit: '0-9', alnum: 'a-zA-Z0-9', space: '\\s', punct: '!-/:-@\\[-`{-~', graph: '!-~', print: ' -~' };
+/** One glob segment as a regex, the way bash reads it: [!x] and [^x] negate, [[:alpha:]] classes, * and ? stay in the segment. */
+const globSeg = (seg) => seg.replace(/\[([!^]?)(\]?(?:\[:[a-z]+:\]|[^\]])*)\]|(\*)|(\?)|([.+^${}()|\\[\]])/g, (m, neg, body, star, q, esc) => (body !== undefined
+  ? '[' + (neg ? '^' : '') + body.replace(/\\/g, '\\\\').replace(/^\]/, '\\]').replace(/\[:([a-z]+):\]/g, (x, c) => CLASSES[c] || '\\s\\S') + ']' : star ? '[^/]*' : q ? '[^/]' : '\\' + esc));
+const globPathRe = (p) => new RegExp('^' + p.split('/').map((seg) => (/^[*?[]/.test(seg) ? '(?!\\.)' : '') + globSeg(seg)).join('/') + '$');
 const ancestors = (p) => { const out = [p]; while (path.dirname(out[out.length - 1]) !== out[out.length - 1]) out.push(path.dirname(out[out.length - 1])); return out; };
+const optVal = (args, names) => { for (const n of names) { const i = args.indexOf(n), eq = args.find((a) => a.startsWith(n + '=')); if (i >= 0 && args[i + 1]) return args[i + 1]; if (eq) return eq.slice(n.length + 1); } return null; };
+/** Where a copier or extractor writes a whole tree (rsync, cp -a/-r, tar -x, unzip, ditto), or null. */
+function restoreTarget(verb, args) {
+  if (verb === 'tar' || verb === 'bsdtar') return args.some((a, i) => (i === 0 && /^-?[A-Za-z]*x/.test(a)) || /^-[A-Za-z]*x/.test(a) || /^--(?:extract|get)$/.test(a)) ? optVal(args, ['-C', '--directory']) || '.' : null;
+  if (verb === 'unzip') return optVal(args, ['-d']) || '.';
+  if (!/^(?:rsync|cp|ditto)$/.test(verb) || (verb === 'cp' && !args.some((a) => /^-[a-zA-Z]*[aRrT]|^--(?:recursive|archive|no-target)/.test(a)))) return null;
+  return optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() || null;
+}
 /** matchGate for self-protect: a shell command that would change a .thumbgate folder, the ledger, or a folder holding one. */
 function protectMatches(gate, toolName, toolInput = {}) {
   const tool = String(toolName || '');
   if (tool !== 'Bash') return /^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(tool) && /authored-rules-ledger|rules-audit\.jsonl/.test(String(toolInput.file_path || toolInput.path || ''));
   const command = String(toolInput.command || '');
-  if (command.length > MAX_COMMAND) return true;
-  if (/authored-rules-ledger|rules-audit\.jsonl/.test(command) && !/^\s*(?:cat|less|head|tail|jq|wc|ls|stat|grep)\s[^;&|<>\x60\x24]*$/.test(command)) return true;
+  try { return command.length > MAX_COMMAND || shellTouchesState(gate, command); } catch { return true; }
+}
+function shellTouchesState(gate, command) {
+  if (/authored-rules-ledger|rules-audit\.jsonl/.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
+  if (matchTexts(command).some((t) => INTERPRETER.test(t) && STATE_NAME.test(t))) return true;
   const locs = (gate.locations || []).flatMap(ancestors);
   let cwd = gate.cwd || process.cwd();
   const hits = (w, mover) => {
     const p = path.resolve(cwd, String(w).replace(/^~(?=\/|$)/, gate.home || os.homedir()));
-    if (/[*?[]/.test(p)) { try { const re = globPathRe(p), inOwn = (l) => globPathRe(p.split('/').slice(0, l.split('/').length).join('/')).test(l);
-      return (gate.locations || []).some(inOwn) || (mover && locs.some((l) => re.test(l))); } catch { return true; } }
+    if (/[*?[]/.test(p)) { const re = globPathRe(p), inOwn = (l) => globPathRe(p.split('/').slice(0, l.split('/').length).join('/')).test(l);
+      return (gate.locations || []).some(inOwn) || (mover && locs.some((l) => re.test(l))); }
     return (mover && locs.includes(p)) || /(?:^|\/)\.thumbgate(?:\/|$)/.test(p);
   };
   const redirects = [...command.matchAll(/>{1,2}\|?\s*([^\s;&|<>]+)/g)].flatMap((m) => commandArgv(': ' + m[1]).flatMap((a) => a.slice(1)));
-  for (const argv of commandArgv(command)) {
-    const verb = path.basename(argv[0] || '');
-    if (verb === 'cd' && argv[1]) { cwd = path.resolve(cwd, argv[1].replace(/^~(?=\/|$)/, gate.home || os.homedir())); continue; }
-    if (INTERPRETER.test(verb) && argv.slice(1).some((a) => /^(?:-[a-zA-Z]*[ce]|--eval)$/.test(a)) && STATE_NAME.test(argv.join(' '))) return true;
+  for (let argv of commandArgv(command)) {
+    if (path.basename(argv[0] || '') === 'busybox') argv = argv.slice(1);
+    const verb = path.basename(argv[0] || ''), args = argv.slice(1);
+    if (verb === 'cd' && args[0]) { cwd = path.resolve(cwd, args[0].replace(/^~(?=\/|$)/, gate.home || os.homedir())); continue; }
+    const target = restoreTarget(verb, args);
+    if (target && hits(target, true)) return true;
     // find counts only when it deletes or runs something and no -name filter rules out the state names.
     const names = argv.filter((a, i) => /^-i?name$/.test(argv[i - 1])), safeFind = names.length > 0 && !argv.some((a) => /^-(?:i?path|i?regex|wholename|o|or)$/.test(a))
-      && !names.some((g) => ['.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some((n) => new RegExp('^' + g.replace(/[.+^\x24{}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '\x24', 'i').test(n)));
+      && !names.some((g) => ['.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some((n) => new RegExp('^' + globSeg(g) + '$', 'i').test(n)));
     const writes = (MUTATING.has(verb) && verb !== 'find') || (verb === 'find' && !safeFind && argv.some((a) => /^-(?:delete|exec|ok)/.test(a))) || (/^(?:sed|perl)$/.test(verb) && argv.some((a) => /^-[a-zA-Z]*i/.test(a)));
-    if (writes && argv.slice(1).flatMap((a) => [a, a.slice(a.lastIndexOf('=') + 1)]).some((a) => hits(a, MOVERS.has(verb)))) return true;
+    const dest = verb === 'mv' ? optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() : null;
+    if (writes && args.flatMap((a) => [a, a.slice(a.lastIndexOf('=') + 1)]).some((a) => hits(a, MOVERS.has(verb) && a !== dest))) return true;
   }
   return redirects.some((a) => hits(a, false));
 }

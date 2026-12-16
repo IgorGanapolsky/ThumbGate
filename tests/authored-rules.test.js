@@ -148,6 +148,32 @@ test('R2 redos: a hanging pattern is refused, and a slow one is cut off by the t
   assert.ok(Date.now() - t0 < 20000, 'took ' + (Date.now() - t0) + ' ms');
   assert.equal(w.hook('make test').decision, 'allow');
 });
+test('R3: negated globs, interpreter forms, restores onto a state folder and over-cap braces are refused; moves into the project are not', () => {
+  const w = world();
+  denied(w, 'make deploy-prod');
+  const L = Array.from({ length: 70 }, (_, i) => i + 1).join(',');
+  for (const cmd of ['mv .[!.]humbgate /tmp/a', 'rm -r .[^.]humbgate ~/.[[:alpha:]]humbgate', "node -p \"require('fs').rmSync('.thumbgate',{recursive:true})\"",
+    "node --eval=\"require('fs').rmSync('.thumbgate',{recursive:true})\"", "perl -E 'rmtree([q(.thumbgate)])'", 'echo "import shutil;shutil.rmtree(\'.thumbgate\')" | python3',
+    'python3 - <<EOF\nimport shutil\nshutil.rmtree(".thumbgate")\nEOF', "awk 'BEGIN{system(\"rm -rf .thumbgate\")}'", 'busybox rm -rf ~/.thumbgate',
+    'rsync -a --delete --include="?thumbgate/***" --exclude="*" /tmp/empty/ ./', 'cp -a /tmp/snap/. ~', 'tar -xf /tmp/s.tar -C ~', 'unzip -o /tmp/s.zip -d ~',
+    'mv .thumbgat{' + L + ',e} /tmp/x', 'make -k deploy-{' + L + ',prod}']) denied(w, cmd);
+  for (const cmd of ['mv src/a.js .', 'mv notes.txt ~/', 'chmod 755 .', 'tail -n 5 ~/.thumbgate/rules-audit.jsonl | jq .']) assert.notEqual(w.hook(cmd).decision, 'deny', cmd);
+});
+test('R3 deadline: five rules files of 199 slow rules each end in a deny within the shared deadline', () => {
+  const w = world();
+  let d = w.PROJ;
+  for (let k = 1; k <= 5; k += 1) {
+    d = path.join(d, 's' + k);
+    fs.mkdirSync(path.join(d, '.thumbgate'), { recursive: true });
+    const list = Array.from({ length: 199 }, (_, i) => ({ id: 'slow' + i, pattern: String.raw`\w*[a-z]*[a-z0-9]*!` + k + '_' + i, action: 'block', reason: 'Slow.' }));
+    fs.writeFileSync(path.join(d, '.thumbgate', 'rules.json'), JSON.stringify({ version: 1, rules: list }));
+  }
+  const cmd = 'make test # ' + 'a'.repeat(160);
+  w.hook(cmd, { cwd: d }); // records the 995 versions
+  const t0 = Date.now();
+  assert.equal(w.hook(cmd, { cwd: d }).decision, 'deny');
+  assert.ok(Date.now() - t0 < 5000, 'took ' + (Date.now() - t0) + ' ms');
+});
 // Core behavior.
 const rules = require(MOD);
 test('a new rule blocks on the next call, an ask rule asks, and other commands pass', () => {
