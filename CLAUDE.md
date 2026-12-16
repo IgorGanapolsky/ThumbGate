@@ -66,6 +66,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size and Docs drift re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 Actions minutes). No PR for a docs-only note; fold it into an open one. Keep gates untouched: push less, check the same.
 - **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????".
 
+## Outreach Ledger and Entire Review (Igor, 2026-12-15 and 2026-12-16)
+
+- **Rule:** Before any outbound message run the outreach ledger check and record the send (`.claude/skills/outreach-do-not-contact/SKILL.md`). Entire (code review, Slop, Trails) is our review workspace beside GitHub: resolve every Entire finding before merge, and own your PR until it merges or closes. Details: `docs/agents/entire-review.md`.
+- **Why:** Igor, 2026-12-15 and 12-16: memoryless emails and PRs left open with Entire findings.
+
 ## Current Offers (Igor, 2026-12-11)
 
 - **Rule:** Quote only prices on `https://thumbgate.ai/pricing`. Every diagnostic and sprint is retired (`/diagnostic` answers 410).
