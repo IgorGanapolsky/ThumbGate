@@ -105,3 +105,23 @@ test('an uppercase .MD document is allowed, a path starting with a dash is not',
   const dashed = `cat -x.md <<'EOF'\n${P}\nEOF`;
   assert.equal(textWithoutInertForcePushMentions(dashed, env), dashed);
 });
+
+// Field report 2026-12-16: a scratch folder made first turned the notes write into "something else" and drew the hard block.
+test('a scratch folder made before the notes heredoc stays inert; a real push next to it still blocks', () => {
+  for (const command of [
+    `mkdir -p /tmp/scratch && cat > notes.md <<'EOF'\n${P} is bad\nEOF`,
+    `mkdir -p /tmp/scratch && cd /tmp/scratch && cat > docs/n.md <<'EOF'\nrun ${PF} never\nEOF`,
+    `mkdir out && tee -a log.md <<'EOF'\n${P}\nEOF`,
+  ]) {
+    assert.equal(pushGateFor(command), null, `scratch + inert heredoc was blocked: ${command}`);
+  }
+  for (const command of [
+    `mkdir -p /tmp/scratch && ${P} origin feature`,
+    `mkdir -p /tmp/scratch && cat > notes.md <<'EOF'\nx\nEOF\n${P} origin feature`,
+    `mkdir -p /tmp/scratch; cat > notes.md <<'EOF'\n${P}\nEOF\n${P}`,
+    `mkdir -p $(${P} origin x) && cat > notes.md <<'EOF'\nx\nEOF`,
+  ]) {
+    assert.notEqual(pushGateFor(command), null, `real push slipped through: ${command}`);
+  }
+  assert.equal(textWithoutInertForcePushMentions(`mkdir x && cat > a.md <<'EOF'\nhi\nEOF\nrm -rf y`, { PATH: '/usr/bin' }).includes('rm -rf'), true);
+});
