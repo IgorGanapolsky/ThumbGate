@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Deterministic gates for AI coding agents, taught by your thumbs-down.</b><br>
-  Give a command a 👎 with a reason. ThumbGate remembers it in your project and warns the next time it matches, even in a new session. Built-in rules can stop a force push on day one.
+  ThumbGate checks an AI coding agent's actions before they run. Built-in rules can stop a costly force push on day one. Give a command a 👎 with a reason and ThumbGate warns you the next time it matches in your project.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -24,7 +24,7 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 ## What happens before Git runs?
 
-Your agent rebases a shared branch while a teammate pushes a fix. Claude Code sends the proposed command to ThumbGate’s local `PreToolUse` hook before opening a shell.
+Your agent rebases a shared branch while a teammate pushes a fix. A force push could overwrite that fix. In Claude Code, ThumbGate’s local Pre-Action Checks use the `PreToolUse` hook to evaluate the proposed tool call before execution.
 
 [![With default rules, git status can continue. The local hook blocks git push --force before Git runs.](public/assets/thumbgate-decision.svg)](https://thumbgate.ai/blog/check-before-push)
 
