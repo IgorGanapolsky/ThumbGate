@@ -7,7 +7,7 @@ const path = require('node:path');
 const packageJson = require('../package.json');
 
 const ROOT = path.resolve(__dirname, '..');
-const EVIDENCE_PATH = path.join(ROOT, 'VERIFICATION_EVIDENCE.md');
+const EVIDENCE_PATH = path.join(ROOT, 'docs', 'ARCHITECTURE_EVIDENCE.md');
 const evidence = fs.readFileSync(EVIDENCE_PATH, 'utf8');
 
 const systems = [

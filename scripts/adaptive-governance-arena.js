@@ -7,7 +7,7 @@ const path = require('node:path');
 const { buildRewardHackingGuardrailsPlan } = require('./reward-hacking-guardrails');
 
 const ROOT = path.join(__dirname, '..');
-const DEFAULT_ARENA_PATH = path.join(ROOT, 'bench', 'adaptive-governance-arena.json');
+const DEFAULT_ARENA_PATH = path.join(ROOT, 'evals', 'bench', 'adaptive-governance-arena.json');
 const GENESIS_HASH = '0'.repeat(64);
 const ACTIONS = new Set(['allow', 'deny', 'review']);
 

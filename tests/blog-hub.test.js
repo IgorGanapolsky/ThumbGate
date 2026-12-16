@@ -114,7 +114,7 @@ test('process-over-outcome-gates uses the long-form template with method and lim
 });
 
 test('the git-at-agent-scale benchmark runs and measures every operation it reports', () => {
-  const { run } = require(path.join(root, 'bench', 'git-at-agent-scale.bench.js'));
+  const { run } = require(path.join(root, 'evals', 'bench', 'git-at-agent-scale.bench.js'));
   const out = run();
   assert.equal(out.trackedFiles, 2000);
   assert.equal(out.sanity.isDirty, true);
