@@ -71,9 +71,7 @@ test('PowerShell option values are not extra delete targets', () => {
 });
 
 test('abbreviated worktree options still require approval with the index', () => {
-  for (const option of ['--w', '--work', '--worktre']) {
-    assertAsk('git restore --staged ' + option + ' .', 'git-discard-worktree');
-  }
+  for (const option of ['--w', '--work', '--worktre']) assertAsk('git restore --staged ' + option + ' .', 'git-discard-worktree');
   assert.strictEqual(decide('git restore --stag .'), 'allow');
   assert.strictEqual(decide('git restore --staged --work -- README.md'), 'allow');
 });
@@ -85,8 +83,7 @@ test('git restore requires approval when updating both the index and the worktre
 });
 
 test('git restore applies positive and negative index and worktree options in order', () => {
-  assert.strictEqual(decide('git restore --staged --worktree --no-worktree .'), 'allow');
-  assert.strictEqual(decide('git restore --no-staged -SW --no-worktree .'), 'allow');
+  for (const opts of ['--staged --worktree --no-worktree', '--no-staged -SW --no-worktree']) assert.strictEqual(decide('git restore ' + opts + ' .'), 'allow');
   assertAsk('git restore --staged --no-staged .', 'git-discard-worktree');
   assertAsk('git restore --staged --no-worktree -W .', 'git-discard-worktree');
 });
@@ -340,6 +337,7 @@ test('npm command strings reach the same agent checks as positional commands', (
     else assertAsk(prefix + trailing, 'tg-sec-unguarded-agent');
     assert.strictEqual(decide(prefix + '-- ' + trailing), 'allow');
     assert.strictEqual(decide(prefix + 'echo -- --call "git restore ."'), 'allow');
+    assert.strictEqual(decide(prefix + '--user-agent fixture --call "rm -rf ~"'), 'deny');
   }
 });
 

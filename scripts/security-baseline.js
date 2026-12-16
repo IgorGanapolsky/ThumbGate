@@ -804,6 +804,9 @@ function packageRunner(argv) {
   function readOptions(interleaved = false) {
     while (i < argv.length) {
       if (!argv[i].startsWith('-')) {
+        // npx --user-agent x --call '...': a word after a --name option is its value when a --call still follows.
+        const rest = argv.slice(i + 1, argv.indexOf('--', i) < 0 ? argv.length : argv.indexOf('--', i));
+        if (/^--[\w-]+$/.test(argv[i - 1]) && !BOOL_OPT.test(argv[i - 1]) && rest.some(a => /^(?:-c|--call)(?:=|$)/.test(a))) { i += 1; continue; }
         if (!interleaved) break;
         executable ??= i;
         i += 1;
