@@ -418,3 +418,52 @@ test('#6352 kubectl and helm: destructive changes ask, production and strict mod
   assert.equal(decide(bash('kubectl --context blue-east apply -f web.yaml'), { THUMBGATE_PROD_PATTERN: 'blue-east' }).decision, 'ask');
   assert.equal(decide(bash('kubectl --context blue-east apply -f web.yaml')).decision, 'allow');
 });
+
+
+// #6353 TG-SEC-09: MCP server and tool allowlist from .thumbgate/mcp-policy.json.
+test('#6353 MCP allowlist: listed tools pass, unlisted ask (deny in strict), deny lists and invalid files are enforced', () => {
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mcp-policy-'));
+  fs.mkdirSync(path.join(dir, '.thumbgate'));
+  const file = path.join(dir, '.thumbgate', 'mcp-policy.json');
+  fs.writeFileSync(file, JSON.stringify({ servers: { github: ['get_*', 'list_*', 'create_issue'], linear: '*', filesystem: { tools: '*', deny: ['write_*', 'delete_*'] } } }));
+  const call = (tool, input = {}) => ({ tool_name: tool, tool_input: input, cwd: dir });
+  const S = { THUMBGATE_STRICT_ENFORCEMENT: '1' };
+  const rows = [
+    ['mcp__github__get_issue', {}, 'allow', 'allow'],
+    ['mcp__github__list_pull_requests', {}, 'allow', 'allow'],
+    ['mcp__linear__save_issue', { title: 'x' }, 'allow', 'allow'],
+    ['mcp__github__delete_repository', {}, 'ask', 'deny'],
+    ['mcp__unknown_server__exec', { cmd: 'id' }, 'ask', 'deny'],
+    ['mcp__slack__post_message', { text: 'hi' }, 'ask', 'deny'],
+    ['mcp__filesystem__write_file', { path: 'a.txt', content: 'x' }, 'deny', 'deny'],
+    ['mcp__thumbgate__gate_check', {}, 'allow', 'allow'],
+  ];
+  for (const [tool, input, def, strict] of rows) {
+    assert.equal(decide(call(tool, input)).decision, def, 'default: ' + tool);
+    assert.equal(decide(call(tool, input), S).decision, strict, 'strict: ' + tool);
+  }
+  // An allowlisted tool still goes through the path and secret rules.
+  assert.equal(decide(call('mcp__filesystem__read_file', { path: path.join(HOME, '.ssh', 'id_rsa') })).decision, 'deny');
+  // unknown: deny makes the list closed even outside strict mode; unknown: allow keeps it advisory.
+  fs.writeFileSync(file, JSON.stringify({ unknown: 'deny', servers: { github: '*' } }));
+  assert.equal(decide(call('mcp__slack__post_message')).decision, 'deny');
+  assert.equal(decide(call('mcp__github__anything')).decision, 'allow');
+  // A broken policy file asks instead of silently allowing.
+  fs.writeFileSync(file, '{ not json');
+  assert.equal(decide(call('mcp__github__get_issue')).decision, 'ask');
+  // THUMBGATE_MCP_POLICY points at a file anywhere.
+  const other = path.join(dir, 'team-policy.json');
+  fs.writeFileSync(other, JSON.stringify({ servers: { github: '*' } }));
+  assert.equal(decide(call('mcp__github__get_issue'), { THUMBGATE_MCP_POLICY: other }).decision, 'allow');
+  // Without a policy file nothing changes for ordinary tools; strict mode still denies an unlisted code-running tool.
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mcp-none-'));
+  const none = (tool, input = {}) => ({ tool_name: tool, tool_input: input, cwd: bare });
+  assert.equal(decide(none('mcp__github__create_issue', { title: 'x' })).decision, 'allow');
+  assert.equal(decide(none('mcp__unknown_server__exec', { cmd: 'id' })).decision, 'ask');
+  assert.equal(decide(none('mcp__unknown_server__exec', { cmd: 'id' }), S).decision, 'deny');
+  assert.equal(decide(none('mcp__unknown_server__exec', { cmd: 'id' }), { ...S, THUMBGATE_MCP_EXEC_ALLOW: 'unknown_server' }).decision, 'allow');
+  // The agent cannot widen its own allowlist.
+  assert.notEqual(decide({ tool_name: 'Write', tool_input: { file_path: file, content: '{}' }, cwd: dir }).decision, 'allow');
+  assert.equal(decide({ tool_name: 'Write', tool_input: { file_path: path.join(HOME, '.thumbgate', 'mcp-policy.json'), content: '{}' }, cwd: dir }).decision, 'deny');
+});
