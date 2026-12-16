@@ -28,6 +28,15 @@ test('home, install and pricing all send Team to the same seat picker', () => {
   assert.match(pricing, /searchParams|URLSearchParams\(window\.location\.search\)\.get\('seat_count'\)/);
 });
 
+test('only Pro checkout explains how to keep learned rules active after the local trial', () => {
+  for (const cycle of ['monthly', 'annual']) {
+    const pro = teamPage(`plan_id=pro&billing_cycle=${cycle}`);
+    assert.match(pro, /7-day local Pro trial/);
+    assert.match(pro, /keeps every learned rule active/);
+  }
+  assert.doesNotMatch(teamPage('plan_id=team&seat_count=3'), /7-day local Pro trial/);
+});
+
 test('the Team confirmation page defaults to 2 seats ($48/month), not more', () => {
   const html = teamPage('plan_id=team');
   assert.match(html, /id="team-price">\$48</);
