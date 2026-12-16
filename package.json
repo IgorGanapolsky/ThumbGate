@@ -1115,7 +1115,7 @@
     "test:redteam": "node --test tests/redteam-5-attacks.test.js",
     "test:mcp-writeguard": "node --test tests/mcp-writeguard.test.js",
     "test:lesson-forget": "node --test tests/lesson-forget.test.js",
-    "test:hook-latency-receipt": "node --test tests/hook-latency-receipt.test.js",
+    "test:hook-latency-receipt": "node --test tests/hook-latency-receipt.test.js tests/hook-settings-only-floor.test.js",
     "test:latency-budget": "node --test tests/latency-budget.test.js tests/hook-latency-caches.test.js",
     "test:gate-verdict-diff": "node --test tests/gate-verdict-diff.test.js",
     "bench:hooks": "node scripts/hook-latency-bench.js",
