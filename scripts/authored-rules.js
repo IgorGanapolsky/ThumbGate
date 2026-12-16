@@ -322,12 +322,13 @@ function shellTouchesState(gate, command, toolCwd) {
   const rejectXargs = verb => MUTATING.has(verb) || INTERPRETER.test(verb) || verb === 'sed';
   for (let argv of commandArgv(command, { includeOutputRedirects: true, includeWrapperDirectories: true, rejectXargs })) {
     if (!argv) { dirs = parents.pop(); continue; }
-    if (argv.dir) { parents.push(dirs); dirs = new Set(dirs); argv = ['cd', argv.dir]; }
+    if (argv.dir) { parents.push(dirs); dirs = new Set(dirs); argv = ['cd', '--', argv.dir]; }
     if (path.basename(argv[0] || '') === 'busybox') argv = argv.slice(1);
     const verb = path.basename(argv[0] || ''), args = argv.slice(1);
     if (verb === '>' && args.some(a => hits(a, false))) return true;
-    if (verb === 'cd' && args[0]) for (const dir of [...dirs]) {
-      dirs.add(resolve(dir, args[0])); // A subshell can leave its parent in the previous directory.
+    if (verb === 'cd') {
+      const operand = args.find((arg, i) => args[i - 1] === '--' || !/^-(?:[LPe@]+|-)$/.test(arg)) || '~';
+      for (const dir of [...dirs]) dirs.add(resolve(dir, operand));
       if (dirs.size > 64) return true;
     }
     const target = restoreTarget(verb, args);

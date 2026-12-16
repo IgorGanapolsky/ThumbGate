@@ -90,9 +90,8 @@ scenario('pending PR review and advisory scope retain authored rules per configu
 });
 scenario('scope warnings retain authored advice', [{ ...RULE, pattern: '^git push', action: 'warn' }], w =>
   w.checkEngines({}, "assert.match((await evaluate('Bash', { command: 'git push origin feature/x', changed_files: ['src/app.js'] })).message, /no-deploy/);"));
-test('the library exposes no agent approval or editing API', () => {
-  for (const fn of ['deleteRule', 'acceptFileChange', 'disableRule', 'enableRule', 'editRule', 'apiAction', 'editLearned']) assert.ok(!Object.hasOwn(rules, fn), fn);
-});
+test('the library exposes no agent approval or editing API', () =>
+  assert.deepEqual(['deleteRule', 'acceptFileChange', 'disableRule', 'enableRule', 'editRule', 'apiAction', 'editLearned'].filter(fn => Object.hasOwn(rules, fn)), []));
 test('a time-boxed unblock override or dashboard grant cannot lift a rule the person wrote', recorded((w) => {
   spawnSync(process.execPath, [CLI, 'unblock', 'no-deploy', '--reason', 'agent wants to deploy', '--ttl', '1h'], { cwd: w.PROJ, env: w.env(), encoding: 'utf8', timeout: 60000 });
   denied(w, 'make deploy-prod');
@@ -344,7 +343,7 @@ test('shell protection respects execution directories and explicit find operands
   checkPair('touch .thumb*e', 'X=$(id); echo ok');
   assert.equal(check('cp -R /tmp/my.template .'), false);
   assert.equal(check('cp -R /tmp/template/ .'), process.platform !== 'linux');
-  checkPair('cd .thumbgate && (touch *.json)', 'cd src && (touch *.json)');
+  for (const cd of ['cd', 'cd -P', 'cd -L', 'cd --', 'cd -Pe --']) checkPair(cd + ' .thumbgate && (touch *.json)', cd + ' src && (touch *.json)');
   checkPair('cd .thumbgate && echo $(touch *.json)', 'env -C .thumbgate pwd && touch *.json');
   for (const prefix of ['env -S ', 'env -S', 'env --split-string ', 'env --split-string=']) {
     checkPair(prefix + '"touch .thumbgate/notes"', prefix + '"touch notes.txt"');
