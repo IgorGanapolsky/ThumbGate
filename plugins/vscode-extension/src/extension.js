@@ -123,13 +123,19 @@ async function showStats() {
 }
 
 async function initWorkspace() {
-  const filePath = writeWorkspaceMcpConfig();
+  const root = workspaceRoot();
+  const filePath = writeWorkspaceMcpConfig(workspaceMcpPath(root));
   const relative = vscode.workspace.asRelativePath(filePath);
+  // The MCP entry alone does not initialize project state or ignore local feedback logs.
+  const result = await runThumbgate(['init'], root);
+  if (!result.ok) {
+    vscode.window.showErrorMessage(`ThumbGate initialization failed. Check the CLI and retry Init Workspace. The MCP entry is in ${relative}.`);
+    return;
+  }
   if (isKiro()) {
     vscode.window.showInformationMessage(`Kiro configuration written to ${relative}. Check the ThumbGate connection in the MCP panel. The thumbgate CLI must be on PATH.`);
     return;
   }
-  await runThumbgate(['init']);
   vscode.window.showInformationMessage(`ThumbGate MCP installed in ${relative}. Start it from MCP: List Servers.`);
 }
 
