@@ -614,7 +614,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 837 -> 839 (2026-12-09): scripts/source-fetch-evidence.js and public/learn/agent-answered-without-opening-the-docs.html.
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
     // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
-    // 849 -> 850 (2026-12-15): scripts/authored-rules.js, rules written up front (.thumbgate/rules.json; `thumbgate rules` and the dashboard follow).
+    // 849 -> 850 (2026-12-15): scripts/authored-rules.js, rules written up front (part 1) (`thumbgate rules` and the Rules section of `thumbgate dashboard --open`).
     manifest.fileCount <= 850,
     `npm package should stay <= 850 files, got ${manifest.fileCount}`
   );
@@ -1127,7 +1127,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   6.3 KB of runtime code in already-shipped scripts/command-family.js, warn-budget.js, rule-mutation.js and bin/cli.js;
   //   no new files enter the tarball. CI measured 13,273,688 unpacked, 3,688 over the old cap. Narrow headroom retained.
   // 13.50 -> 13.55 MB (2026-12-15): admin override page code appended to scripts/admin-override.js plus its routes in src/api/server.js (about 30 KB, no new files).
-  // 13.55 -> 13.62 MB (2026-12-15): rules written up front: scripts/authored-rules.js (~31 KB) now, then its CLI (~7 KB) and the Rules section of the override page (~9 KB). Measured 13,600,733 with all three.
+  // 13.55 -> 13.62 MB (2026-12-15, measured 13,600,733): rules written up front: scripts/authored-rules.js (~31 KB), its CLI (~7 KB) and the Rules section of the override page (~9 KB).
   manifest.unpackedSize <= 13_620_000,
   `npm package should stay <= 13.62 MB unpacked, got ${manifest.unpackedSize}`
 );

@@ -2989,7 +2989,9 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
       if (!matchDetails.matched) continue;
       // Same effective gate as a full run (an intent-only match may soften the action).
       const gate = gateForIntentMatch(listedGate, matchDetails);
-      if (!gate || gate.action !== 'block') continue;
+      // A rule the person wrote with action ask refuses here too: its approval only comes from a full check.
+      const authoredAsk = Boolean(gate && gate.authored === true && gate.action === 'approve');
+      if (!gate || (gate.action !== 'block' && !authoredAsk)) continue;
       // An expired task-scope lease denies under its own id, as the full run does.
       const gateId = matchDetails.taskScopeViolation && matchDetails.taskScopeViolation.reasonCode === 'expired_task_scope'
         ? TASK_SCOPE_LEASE_EXPIRED_GATE_ID

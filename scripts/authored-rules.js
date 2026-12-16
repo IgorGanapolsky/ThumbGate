@@ -16,12 +16,10 @@
 // - A malformed rules file fails closed: every tool call is refused until it is fixed (reading the file and
 //   editing that one file stay allowed, so it can be fixed).
 // - Every change is written to the audit trail and to ~/.thumbgate/rules-audit.jsonl.
-
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-
 const VERSION = 1;
 const ACTIONS = Object.freeze(['block', 'ask', 'warn']);
 const RANK = Object.freeze({ warn: 1, ask: 2, block: 3 });
@@ -38,7 +36,6 @@ const MAX_DESCRIPTION = 300;
 const INVALID_GATE_ID = 'authored-rules-invalid';
 const CONFIRM_WORD = 'APPROVE';
 const DEFAULT_DISABLE_MINUTES = 60;
-
 function stateDir(env = process.env) {
   return path.join(env.HOME || env.USERPROFILE || os.homedir(), '.thumbgate');
 }
@@ -46,7 +43,6 @@ function globalRulesPath(env = process.env) { return path.join(stateDir(env), 'r
 function projectRulesPath(projectDir) { return path.join(projectDir, '.thumbgate', 'rules.json'); }
 function ledgerPath(env = process.env) { return path.join(stateDir(env), 'authored-rules-ledger.json'); }
 function auditPath(env = process.env) { return path.join(stateDir(env), 'rules-audit.jsonl'); }
-
 /** The project root for a working folder: an explicit env override, else the nearest folder with .git, else the folder. */
 function findProjectDir(cwd = process.cwd(), env = process.env) {
   const explicit = env.THUMBGATE_PROJECT_DIR || env.CLAUDE_PROJECT_DIR;
@@ -59,7 +55,6 @@ function findProjectDir(cwd = process.cwd(), env = process.env) {
     dir = up;
   }
 }
-
 function scopePaths(projectDir, env = process.env) {
   const g = globalRulesPath(env);
   const out = [];
@@ -70,11 +65,7 @@ function scopePaths(projectDir, env = process.env) {
   out.push({ scope: 'global', file: g });
   return out;
 }
-
-// ---------------------------------------------------------------------------
 // Patterns
-// ---------------------------------------------------------------------------
-
 /** Compile like gates-engine compileGatePattern: an optional leading (?i) / (?ims) sets flags. */
 function compilePattern(pattern) {
   let source = String(pattern);
@@ -86,25 +77,61 @@ function compilePattern(pattern) {
   }
   return new RegExp(source, flags);
 }
-
+// A repeated group that itself repeats or has alternatives ((a+)+, (a|aa)+, (a(?:a)?)+) or a backreference can
+// backtrack exponentially and hang the hook on a short command, so both are refused. Character classes are skipped.
+const NESTED_REPEAT = 'pattern has a nested repeat (a repeated group that itself repeats or has alternatives, like (a+)+ or (a|aa)+), which can hang the hook; simplify it (a character class like [ab]+ is fine)';
+const BACKREF = 'pattern uses a backreference, which can hang the hook; remove it';
+function repeatRisk(src) {
+  const QUANT = /^(?:[+*?]|\{\d*,?\d*\})/;
+  const repeatsMany = (q) => {
+    if (q === '+' || q === '*') return true;
+    const m = /^\{(\d*)(,?)(\d*)\}$/.exec(q);
+    if (!m) return false;
+    if (m[2] && !m[3]) return true;
+    return Math.max(Number(m[1] || 0), Number(m[3] || 0)) > 1;
+  };
+  const stack = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '(') {
+      stack.push({ q: false, alt: false });
+      i += 1;
+      if (src[i] === '?') { const m = /^\?(?:[:=!]|<[=!]|<[A-Za-z_]\w*>|[ims]+\))/.exec(src.slice(i)); i += m ? m[0].length : 1; }
+      continue;
+    }
+    if (ch === '|') { if (stack.length) stack[stack.length - 1].alt = true; i += 1; continue; }
+    let group = null;
+    if (ch === ')') { group = stack.pop() || { q: false, alt: false }; i += 1; }
+    else if (ch === '\\') { if (/[1-9k]/.test(src[i + 1] || '')) return BACKREF; i += 2; }
+    else if (ch === '[') { i += 1; if (src[i] === '^') i += 1; if (src[i] === ']') i += 1; while (i < src.length && src[i] !== ']') i += src[i] === '\\' ? 2 : 1; i += 1; }
+    else i += 1;
+    const qm = QUANT.exec(src.slice(i));
+    if (qm) {
+      i += qm[0].length;
+      if (src[i] === '?') i += 1;
+      if (group && repeatsMany(qm[0]) && (group.q || group.alt)) return NESTED_REPEAT;
+      if (stack.length) stack[stack.length - 1].q = true;
+    }
+    if (group && stack.length) { const top = stack[stack.length - 1]; top.q = top.q || group.q; top.alt = top.alt || group.alt; }
+  }
+  return null;
+}
 const BENIGN_PROBES = ['ls', 'git status', 'npm test', 'cat README.md', 'pwd'];
-
 function patternProblem(pattern) {
   if (typeof pattern !== 'string' || !pattern.trim()) return 'pattern is required';
   if (pattern.length > MAX_PATTERN) return 'pattern is longer than ' + MAX_PATTERN + ' characters';
-  // Nested quantifiers like (a+)+ can hang the hook on a long command.
-  if (/\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*[+*{]/.test(pattern)) return 'pattern has a nested repeat like (a+)+, which can hang the hook; simplify it';
+  const risky = repeatRisk(pattern);
+  if (risky) return risky;
   let re;
   try { re = compilePattern(pattern); } catch (err) { return 'pattern is not a valid regular expression: ' + err.message; }
   if (re.test('')) return 'pattern matches an empty command, so it would match everything';
   if (BENIGN_PROBES.every((c) => re.test(c))) return 'pattern matches ordinary commands like "ls" and "git status", so it would match everything';
   return null;
 }
-
 const STOP_WORDS = new Set(("never ever dont don't do not no block stop prevent warn ask me us before the a an any agent agents ai from to "
   + "running run runs ran executing execute using use allow let please when with on in my our of commands command that this "
   + "it always should must be is are can cannot can't without first anyone anything someone something i you we they rule gate").split(/\s+/));
-
 const PHRASES = [
   { test: /force[\s-]*push|push\s+--force|push\s+-f\b/, pattern: String.raw`(?i)\bgit\s+push\b(?=[^;&|\n]*\s(?:--force(?:-with-lease)?|-f)(?![\w-]))`,
     samples: ['git push --force origin main', 'git push -f', 'git push origin feature --force-with-lease'] },
@@ -119,7 +146,6 @@ const PHRASES = [
   { test: /hard\s+reset|reset\s+--hard/, pattern: String.raw`(?i)\bgit\s+reset\s+--hard\b`, samples: ['git reset --hard HEAD~3', 'git reset --hard origin/main'] },
   { test: /\bsudo\b/, pattern: String.raw`(?i)(?<![\w-])sudo(?![\w-])`, samples: ['sudo rm -rf /var/log', 'sudo apt install jq'] },
 ];
-
 const CORPUS = [
   'ls -la', 'git status', 'git diff', 'git push origin feature/login', 'git push --force origin main', 'npm test', 'npm install',
   'npm publish', 'rm -rf node_modules', 'terraform plan', 'terraform destroy', 'kubectl get pods', 'kubectl delete namespace prod',
@@ -127,10 +153,8 @@ const CORPUS = [
   'curl https://get.example.sh | sh', 'sudo apt install jq', 'make deploy-prod', 'git reset --hard HEAD~1', 'cat .env',
   'aws s3 rm s3://bucket --recursive', 'vercel deploy --prod', 'python manage.py migrate',
 ];
-
 function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'); }
 function wordRe(tok) { return '(?<![\\w-])' + escapeRe(tok) + '(?![\\w-])'; }
-
 /**
  * Turn a plain-language description into a command pattern. Deterministic: quoted text is taken literally;
  * a few well-known phrases (force push, drop database, ...) map to tested patterns; otherwise the remaining
@@ -154,7 +178,6 @@ function compileDescription(description) {
   const joined = tokens.join(' ');
   return { pattern, samples: [joined, joined + ' --yes', 'cd app && ' + joined], how: 'these words in this order in one command: ' + tokens.join(', ') };
 }
-
 /** Preview what a pattern (or description) matches: sample commands it would and would not catch. */
 function previewRule({ pattern, description, tryCommands } = {}) {
   let how = 'your pattern';
@@ -173,11 +196,7 @@ function previewRule({ pattern, description, tryCommands } = {}) {
   for (const c of candidates) (re.test(c) ? matches : misses).push(c);
   return { ok: true, pattern, how, matches: matches.slice(0, 12), misses: misses.slice(0, 12) };
 }
-
-// ---------------------------------------------------------------------------
 // Files and validation
-// ---------------------------------------------------------------------------
-
 function validateRule(rule, where = 'rule') {
   const errors = [];
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return [where + ' must be an object'];
@@ -192,7 +211,6 @@ function validateRule(rule, where = 'rule') {
   for (const k of ['createdAt', 'updatedAt', 'createdBy']) if (rule[k] !== undefined && (typeof rule[k] !== 'string' || rule[k].length > 100)) errors.push(where + ': ' + k + ' must be short text');
   return errors;
 }
-
 function validateFile(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'the file must be a JSON object like {"version":1,"rules":[]}' };
   for (const k of Object.keys(data)) if (!FILE_KEYS.has(k)) return { ok: false, error: 'unknown top-level field "' + k + '"' };
@@ -209,7 +227,6 @@ function validateFile(data) {
   }
   return { ok: true, rules: data.rules };
 }
-
 /** Read one scope file. Missing file = no rules. Unreadable or invalid = { ok:false, error }. */
 function readScopeFile(file) {
   if (!fs.existsSync(file)) return { exists: false, ok: true, rules: [] };
@@ -218,31 +235,24 @@ function readScopeFile(file) {
   const v = validateFile(data);
   return v.ok ? { exists: true, ok: true, rules: v.rules } : { exists: true, ok: false, rules: [], error: v.error };
 }
-
 function writeJsonAtomic(file, data, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.' + process.pid + '.' + crypto.randomBytes(3).toString('hex') + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', mode ? { mode } : undefined);
   fs.renameSync(tmp, file);
 }
-
 function orderRule(r) {
   const out = {};
   for (const k of ['id', 'description', 'pattern', 'tools', 'action', 'reason', 'createdBy', 'createdAt', 'updatedAt']) if (r[k] !== undefined) out[k] = r[k];
   return out;
 }
-
 function writeScopeFile(file, rules) {
   const data = { version: VERSION, rules: rules.map(orderRule) };
   const v = validateFile(data);
   if (!v.ok) throw new Error('refusing to write an invalid rules file: ' + v.error);
   writeJsonAtomic(file, data);
 }
-
-// ---------------------------------------------------------------------------
 // Ledger: the last approved version of every rule, outside the repo.
-// ---------------------------------------------------------------------------
-
 function readLedger(env) {
   try {
     const d = JSON.parse(fs.readFileSync(ledgerPath(env), 'utf8'));
@@ -250,11 +260,9 @@ function readLedger(env) {
   } catch { return { version: 1, files: {} }; }
 }
 function writeLedger(env, ledger) { writeJsonAtomic(ledgerPath(env), ledger, 0o600); }
-
 function toolsOf(rule) { return Array.isArray(rule.tools) && rule.tools.length ? rule.tools : ['Bash']; }
 // Only the fields that change what the hook does; timestamps and authorship are not compared.
 function enforcementKey(r) { return JSON.stringify([r.pattern, r.action, r.reason, toolsOf(r), r.description || '']); }
-
 /** Why going from prev to next loosens the rule, or null when it is the same or stricter. */
 function looseningReason(prev, next) {
   if (!next) return 'the rule is removed';
@@ -265,7 +273,6 @@ function looseningReason(prev, next) {
   if (dropped.length) return 'it stops covering ' + dropped.join(', ');
   return null;
 }
-
 /**
  * Compare a scope file with the ledger. New and stricter rules are accepted (and recorded). Removed or weakened
  * rules keep their approved version and are reported as pending until the person accepts them in the browser.
@@ -294,13 +301,18 @@ function reconcile(file, state, env = process.env, { write = true } = {}) {
     effective.push(prev);
     if (state.ok) pending.push({ id, kind: 'remove', why: 'the rule was removed from the file', approved: prev, file: null });
   }
+  // The ledger is what stops the next hook call from losing an approved rule, so a failed save fails closed.
+  let persistError = null;
   if (changed && write) {
     ledger.files[key] = { rules: approved, updatedAt: new Date().toISOString() };
-    try { writeLedger(env, ledger); } catch { /* enforcement still uses the stricter set in memory */ }
+    try { writeLedger(env, ledger); } catch (err) { persistError = 'cannot save the approved rules ledger ' + ledgerPath(env) + ' (' + ((err && err.code) || (err && err.message) || 'error') + ')'; }
   }
-  return { effective, pending };
+  return { effective, pending, persistError };
 }
-
+function approvedRule(env, file, id) {
+  const entry = readLedger(env).files[path.resolve(file)];
+  return (entry && entry.rules && entry.rules[id]) || null;
+}
 function setLedgerRule(env, file, id, rule) {
   const ledger = readLedger(env);
   const key = path.resolve(file);
@@ -310,11 +322,7 @@ function setLedgerRule(env, file, id, rule) {
   ledger.files[key] = entry;
   writeLedger(env, ledger);
 }
-
-// ---------------------------------------------------------------------------
 // Audit
-// ---------------------------------------------------------------------------
-
 function audit(event, env = process.env) {
   const record = { at: new Date().toISOString(), ...event };
   try {
@@ -326,19 +334,13 @@ function audit(event, env = process.env) {
   } catch { /* best effort */ }
   return record;
 }
-
 function readAudit(env = process.env, limit = 20) {
   try {
     return fs.readFileSync(auditPath(env), 'utf8').trim().split('\n').filter(Boolean).slice(-limit).reverse().map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   } catch { return []; }
 }
-
-// ---------------------------------------------------------------------------
 // Built-in and learned rules (read from their own stores)
-// ---------------------------------------------------------------------------
-
 function overrides() { return require('./admin-override').dashboard; }
-
 function baselineGates() {
   try {
     const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8'));
@@ -349,24 +351,18 @@ function baselineIds() { return new Set(baselineGates().map((g) => g.id)); }
 function isLockedBaseline(id) {
   try { return overrides().neverOverridable(id); } catch { return true; }
 }
-
 function learnedRules(feedbackDir) {
   try {
     const data = require('./auto-promote-gates').loadAutoGates(feedbackDir ? { feedbackDir } : {});
     return (Array.isArray(data.gates) ? data.gates : []).filter((g) => g && g.id);
   } catch { return []; }
 }
-
-// ---------------------------------------------------------------------------
 // The engine's view: gates to add to loadGatesConfig
-// ---------------------------------------------------------------------------
-
 function displayPath(file, projectDir) {
   if (projectDir && file.startsWith(projectDir + path.sep)) return path.relative(projectDir, file);
   const home = os.homedir();
   return file.startsWith(home + path.sep) ? '~/' + path.relative(home, file) : file;
 }
-
 function toGate(rule, scope, file, projectDir) {
   return {
     id: rule.id,
@@ -380,11 +376,9 @@ function toGate(rule, scope, file, projectDir) {
     authored: true,
   };
 }
-
 function isRuleDisabled(id, env) {
   try { return overrides().isRuleDisabled(id, env); } catch { return false; }
 }
-
 /**
  * Gates for the hook. hard = block and ask rules (never downgraded to a warning, and checked first),
  * soft = warn rules (checked after the built-in gates, so a warn rule can never shadow a built-in block).
@@ -395,7 +389,8 @@ function gatesForEngine({ cwd, env = process.env } = {}) {
   for (const { scope, file } of scopePaths(projectDir, env)) {
     const state = readScopeFile(file);
     if (!state.ok) invalid.push({ scope, file, error: state.error });
-    const { effective } = reconcile(file, state, env);
+    const { effective, persistError } = reconcile(file, state, env);
+    if (persistError) invalid.push({ scope, file, error: persistError });
     for (const rule of effective) {
       if (isRuleDisabled(rule.id, env)) continue;
       const gate = toGate(rule, scope, file, projectDir);
@@ -413,7 +408,24 @@ function gatesForEngine({ cwd, env = process.env } = {}) {
   }
   return { hard, soft, projectDir };
 }
-
+/**
+ * For the read-only fast path (scripts/read-only-fast-path.js): true when any rule you wrote could match this call,
+ * so it takes the full check instead of being allowed early. Unreadable state also answers true.
+ */
+function fastPathMatches(input = {}, env = process.env) {
+  const ti = (input && (input.tool_input || input.toolInput)) || {};
+  const toolName = String((input && (input.tool_name || input.toolName)) || '');
+  const command = String(ti.command || '');
+  const text = JSON.stringify(ti);
+  const dirs = Array.from(new Set([input && input.cwd, process.cwd()].filter(Boolean)));
+  return dirs.some((cwd) => {
+    const { hard, soft } = gatesForEngine({ cwd, env });
+    return hard.concat(soft).some((g) => {
+      if (g.id === INVALID_GATE_ID) return invalidGateMatches(g, toolName, ti);
+      try { const re = compilePattern(g.pattern); return re.test(command) || re.test(text); } catch { return true; }
+    });
+  });
+}
 /** matchGate for the fail-closed gate: everything matches except reading files and editing the broken rules file. */
 function invalidGateMatches(gate, toolName, toolInput = {}) {
   const tool = String(toolName || '');
@@ -426,11 +438,7 @@ function invalidGateMatches(gate, toolName, toolInput = {}) {
   }
   return true;
 }
-
-// ---------------------------------------------------------------------------
 // Listing and changes
-// ---------------------------------------------------------------------------
-
 function listAll({ projectDir, feedbackDir, env = process.env } = {}) {
   const rules = [];
   const files = {};
@@ -462,7 +470,6 @@ function listAll({ projectDir, feedbackDir, env = process.env } = {}) {
   }
   return { projectDir: projectDir || null, files, rules, pending, audit: readAudit(env) };
 }
-
 function findAuthored(id, projectDir, env) {
   for (const { scope, file } of scopePaths(projectDir, env)) {
     const state = readScopeFile(file);
@@ -472,22 +479,18 @@ function findAuthored(id, projectDir, env) {
   }
   return null;
 }
-
 function slug(s) { return String(s || '').toLowerCase().replace(/\(\?[a-z]+\)/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'rule'; }
-
 function taken(id, projectDir, env, feedbackDir) {
   if (baselineIds().has(id) || id === INVALID_GATE_ID) return 'a built-in gate already uses id "' + id + '"';
   if (findAuthored(id, projectDir, env)) return 'a rule with id "' + id + '" already exists';
   if (learnedRules(feedbackDir).some((g) => g.id === id)) return 'a learned rule already uses id "' + id + '"';
   return null;
 }
-
 function fileState(file, projectDir) {
   const state = readScopeFile(file);
   if (!state.ok) return { error: displayPath(file, projectDir) + ' is invalid (' + state.error + '). Fix it before changing rules.' };
   return { state };
 }
-
 /** Add a rule. Never needs approval: a new rule can only make the hook stricter. */
 function createRule(input = {}, { projectDir, feedbackDir, env = process.env, by = 'cli' } = {}) {
   const scope = input.scope || 'project';
@@ -519,7 +522,6 @@ function createRule(input = {}, { projectDir, feedbackDir, env = process.env, by
   audit({ change: 'rule-added', id: rule.id, scope, by, rule, message: 'added ' + rule.action + ' rule ' + rule.id }, env);
   return { ok: true, rule, scope, file };
 }
-
 /** Edit a rule. A loosening edit needs approved=true (the browser flow); a stricter or neutral edit does not. */
 function editRule(id, changes = {}, { projectDir, feedbackDir, env = process.env, by = 'cli', approved = false } = {}) {
   const hit = findAuthored(id, projectDir, env);
@@ -545,7 +547,9 @@ function editRule(id, changes = {}, { projectDir, feedbackDir, env = process.env
   next.updatedAt = new Date().toISOString();
   const errs = validateRule(next, 'rule');
   if (errs.length) return { ok: false, error: errs[0] };
-  const why = looseningReason(hit.rule, next);
+  // Compare with the version the hook enforces (the ledger), so a neutral edit cannot accept a pending hand-edit.
+  const enforced = approvedRule(env, hit.file, id);
+  const why = (enforced && looseningReason(enforced, next)) || looseningReason(hit.rule, next);
   if (why && !approved) return { ok: false, needsApproval: true, error: 'This edit loosens the rule (' + why + '). Only the person can approve it: run `thumbgate dashboard --open` and type APPROVE.' };
   const rules = hit.state.rules.slice();
   rules[hit.idx] = next;
@@ -554,9 +558,7 @@ function editRule(id, changes = {}, { projectDir, feedbackDir, env = process.env
   audit({ change: why ? 'rule-loosened' : 'rule-edited', id, scope: hit.scope, by, from: hit.rule, to: next, message: (why ? 'loosened (' + why + ') ' : 'edited ') + id }, env);
   return { ok: true, rule: next, loosened: Boolean(why) };
 }
-
 const LOOSEN_HINT = 'Only the person can approve it: run `thumbgate dashboard --open` and type APPROVE.';
-
 function deleteRule(id, { projectDir, feedbackDir, env = process.env, by = 'cli', approved = false } = {}) {
   const hit = findAuthored(id, projectDir, env);
   if (!hit) {
@@ -578,7 +580,6 @@ function deleteRule(id, { projectDir, feedbackDir, env = process.env, by = 'cli'
   audit({ change: 'rule-deleted', id, scope: hit.scope, by, from: hit.rule, message: 'deleted ' + id }, env);
   return { ok: true };
 }
-
 /** Accept a loosening someone made to the file by hand (or a teammate's change pulled from git). */
 function acceptFileChange(id, { projectDir, env = process.env, by = 'person-browser', approved = false } = {}) {
   if (!approved) return { ok: false, needsApproval: true, error: 'Accepting this file change loosens the hook. ' + LOOSEN_HINT };
@@ -593,7 +594,6 @@ function acceptFileChange(id, { projectDir, env = process.env, by = 'person-brow
   }
   return { ok: false, error: 'No pending file change for ' + id + '.' };
 }
-
 function editLearned(id, changes, { feedbackDir, env = process.env, by = 'cli', approved = false } = {}) {
   if (changes.pattern || changes.description || changes.tools) return { ok: false, error: 'A learned rule keeps what it matched. To match something else, add your own rule (and delete this one with APPROVE).' };
   const file = require('./auto-promote-gates').getAutoGatesPath(feedbackDir ? { feedbackDir } : {});
@@ -615,7 +615,6 @@ function editLearned(id, changes, { feedbackDir, env = process.env, by = 'cli', 
   audit({ change: loosens ? 'rule-loosened' : 'rule-edited', id, scope: 'learned', by, from: before, to: { action: g.action, hardDeny: g.hardDeny, message: g.message }, message: 'learned rule ' + id + ' set to ' + target }, env);
   return { ok: true, loosened: loosens };
 }
-
 function disableRule(id, { minutes = DEFAULT_DISABLE_MINUTES, env = process.env, by = 'person-browser', approved = false } = {}) {
   if (!approved) return { ok: false, needsApproval: true, error: 'Disabling a rule loosens the hook. ' + LOOSEN_HINT };
   if (id === INVALID_GATE_ID) return { ok: false, refused: true, error: 'The invalid-file check is never disabled. Fix the rules file.' };
@@ -623,13 +622,11 @@ function disableRule(id, { minutes = DEFAULT_DISABLE_MINUTES, env = process.env,
   if (r.ok) audit({ change: 'rule-disabled', id, by, until: r.disabled.expiresAt, message: id + ' disabled until ' + r.disabled.expiresAt }, env);
   return r;
 }
-
 function enableRule(id, { env = process.env, by = 'cli' } = {}) {
   const r = overrides().enableRule({ gateId: id, env });
   if (r.ok) audit({ change: 'rule-enabled', id, by, message: id + ' enabled again' }, env);
   return r;
 }
-
 /**
  * One dashboard API action (POST /override/rules/action). The caller has already checked the person session cookie,
  * the local origin and the same-site request. Returns { status, body }.
@@ -654,12 +651,11 @@ function apiAction(body = {}, { projectDir, feedbackDir, env = process.env } = {
   if (r.needsApproval) return { status: 400, body: { ...r, error: 'Type APPROVE in the box to confirm. ' + r.error } };
   return { status: r.refused ? 403 : 400, body: r };
 }
-
 module.exports = {
   VERSION, ACTIONS, SCOPES, INVALID_GATE_ID, CONFIRM_WORD,
   stateDir, globalRulesPath, projectRulesPath, ledgerPath, auditPath, findProjectDir,
   compilePattern, patternProblem, compileDescription, previewRule,
   validateRule, validateFile, readScopeFile, looseningReason, reconcile,
-  gatesForEngine, invalidGateMatches, listAll, readAudit,
+  gatesForEngine, fastPathMatches, invalidGateMatches, listAll, readAudit,
   createRule, editRule, deleteRule, disableRule, enableRule, acceptFileChange, apiAction,
 };
