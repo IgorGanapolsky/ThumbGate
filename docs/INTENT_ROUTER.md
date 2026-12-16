@@ -76,6 +76,6 @@ The resulting reward drives a weighted Thompson update so clean one-shot success
 ## Examples
 
 ```bash
-npm run intents:list
-npm run intents:plan
+node scripts/intent-router.js                      # list intents
+node scripts/intent-router.js --intent=<id>        # plan one intent
 ```

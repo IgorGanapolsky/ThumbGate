@@ -104,8 +104,11 @@ function parseShell(input, ctx) {
   // Returns new index after a $-expansion starting at s[i] === '$'.
   function dollar(i, inDouble) {
     const n = s[i + 1];
-    if (n === '(' && s[i + 2] === '(') { // arithmetic
-      const j = s.indexOf('))', i + 3); append(DYN, true); return j < 0 ? s.length : j + 2;
+    if (n === '(' && s[i + 2] === '(') { // arithmetic, unless it is $( (subshell) ... ) with commands inside
+      const close = findClosing(s, i + 2, '(', ')');
+      const body = close < 0 ? s.slice(i + 2) : s.slice(i + 2, close);
+      if (!/[;'"]/.test(body)) { const j = s.indexOf('))', i + 3); append(DYN, true); return j < 0 ? s.length : j + 2; }
+      const r = substitution(body); append(r.v, r.dyn); return close < 0 ? s.length : close + 1;
     }
     if (n === '(') {
       const j = findClosing(s, i + 2, '(', ')');
@@ -239,6 +242,114 @@ function parseShell(input, ctx) {
   return { pipelines, nested };
 }
 
+// printf FORMAT ARGS as the shell prints it: %s/%b take the next argument, backslash escapes (\xHH, \NNN, \n)
+// are decoded. printf %s 'rm -rf ~' and printf '\x72\x6d ...' both render to the command they hide.
+function decodeEscapes(text) {
+  return String(text).replace(/\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|[nrt\\'"aefv])/g, (all, e) => {
+    if (e[0] === 'x') return String.fromCharCode(parseInt(e.slice(1), 16));
+    if (/^[0-7]/.test(e)) return String.fromCharCode(parseInt(e, 8));
+    return { n: '\n', r: '\r', t: '\t', '\\': '\\', "'": "'", '"': '"', a: '', e: '', f: '', v: '' }[e];
+  });
+}
+
+// printf %q: bash backslash-escapes every character that is not safe in a bare word, so the result is one word.
+function shellQuote(v) {
+  if (v === '') return "''";
+  return String(v).replace(/[^A-Za-z0-9_@%+=:,.\/-]/g, (c) => (c === '\n' ? "$'\\n'" : '\\' + c));
+}
+
+// One printf conversion as bash renders it: precision truncates %s/%b/%q (printf '%.0s' x prints nothing), numeric
+// conversions print a number, %c one character. Width only pads with spaces, which cannot add a command.
+function printfConvert(sp, v) {
+  // Flags, then a width that starts 1-9: the two parts cannot match the same zeros, so this stays linear.
+  const m = /^%([-+ #0]*)([1-9]\d*)?(?:\.(\d*))?([sbdiqcxXuo])$/.exec(sp);
+  if (!m) return '';
+  const flags = m[1];
+  const prec = m[3] === undefined ? null : Number(m[3] || 0);
+  const conv = m[4];
+  let body;
+  const cut = (t) => (prec === null ? t : t.slice(0, prec));
+  if (conv === 's') body = cut(v);
+  else if (conv === 'b') body = cut(decodeEscapes(v));
+  else if (conv === 'q') body = shellQuote(cut(v));
+  else if (conv === 'c') body = v.charAt(0);
+  else {
+    const n = parseInt(v, /^0x/i.test(v) ? 16 : 10);
+    const num = Number.isFinite(n) ? n : 0;
+    let digits = conv === 'x' ? Math.abs(num).toString(16) : conv === 'X' ? Math.abs(num).toString(16).toUpperCase() : conv === 'o' ? Math.abs(num).toString(8) : String(Math.abs(num));
+    // Integer precision is a minimum digit count, and zero with precision 0 prints no digits ('%.0d' of 0 is empty).
+    // Zero padding beyond 4096 digits is not built (it would allocate or throw); it only adds zeros, never a command.
+    if (prec !== null) digits = num === 0 && prec === 0 ? '' : prec <= 4096 ? digits.padStart(prec, '0') : digits;
+    body = (num < 0 ? '-' : '') + digits;
+  }
+  // Field width pads with spaces, and spaces split shell words ('rm -rf /tmp%10s' /etc deletes two paths). A width past
+  // the output budget is capped just over it, which makes renderPrintf return unresolved instead of allocating.
+  const width = m[2] ? Math.min(Number(m[2]), MAX_LEN + 1) : 0;
+  if (body.length >= width) return body;
+  // The 0 flag pads numbers with zeros, except when a precision is given (then bash pads with spaces).
+  const pad = (flags.includes('0') && !flags.includes('-') && !/[sbqc]/.test(conv) && prec === null ? '0' : ' ').repeat(width - body.length);
+  return flags.includes('-') ? body + pad : pad + body;
+}
+
+function renderPrintf(words) {
+  const args = words.slice();
+  // printf -v var ...: the output goes into the variable, and nothing reaches stdout.
+  if (args[0] === '-v') return '';
+  if (args[0] === '--') args.shift();
+  if (!args.length) return '';
+  const format = args.shift();
+  const spec = /%(%|[-+ #0-9.]*[sbdiqcxXuo])/g;
+  const consumes = (format.match(spec) || []).some((x) => x !== '%%');
+  // Escapes are decoded in the format text and in %b arguments only; a %s argument is printed verbatim, so
+  // printf '%s' 'echo hi\nrm -rf ~' | sh runs one echo, not a second command.
+  const parts = format.split(/(%(?:%|[-+ #0-9.]*[sbdiqcxXuo]))/);
+  // A % that is not a conversion we render (%*s dynamic width, %e, %n, ...): the output is unresolved.
+  if (parts.some((x, i) => i % 2 === 0 && x.includes('%'))) return null;
+  let k = 0;
+  let out = '';
+  // Like bash, the format is reused until every argument is consumed: printf %s 'echo ok;' 'rm -rf ~' prints both.
+  do {
+    for (let p = 0; p < parts.length; p += 1) {
+      let piece;
+      if (p % 2 === 0) piece = decodeEscapes(parts[p]);
+      else if (parts[p] === '%%') piece = '%';
+      else {
+        const v = k < args.length ? args[k] : '';
+        k += 1;
+        piece = printfConvert(parts[p], v);
+      }
+      // Budget checked per fragment, so no intermediate string grows past MAX_LEN.
+      if (out.length + piece.length > MAX_LEN) return null;
+      out += piece;
+    }
+  } while (consumes && k < args.length && out.length < MAX_LEN);
+  // Output too large to check completely: unresolved (null), never a safe-looking prefix.
+  if (out.length > MAX_LEN || (consumes && k < args.length)) return null;
+  const rendered = out;
+  // A format with no conversions prints itself once; bash ignores the extra arguments.
+  return rendered;
+}
+
+// The words whose escapes the command decodes: for printf the format, plus every argument if a %b is present
+// (a %s argument is printed as is); for echo, all of them (sh's echo decodes without -e).
+function decodedText(argv) {
+  if (argv[0] !== 'printf') return argv.slice(1);
+  const args = argv.slice(1);
+  if (args[0] === '-v') return [];
+  if (args[0] === '--') args.shift();
+  const format = args[0] || '';
+  return /%[-+ #0-9.]*b/.test(format) ? args : [format];
+}
+
+function echoOrPrintfText(argv) {
+  if (argv[0] === 'printf') return renderPrintf(argv.slice(1));
+  const words = argv.slice(1);
+  const flags = [];
+  while (words.length && /^-[neE]+$/.test(words[0])) flags.push(words.shift());
+  const text = words.join(' ');
+  return flags.some((f) => f.includes('e')) ? decodeEscapes(text) : text;
+}
+
 // $(echo git) / $(printf git): fold a literal echo so the command name is visible.
 function foldEcho(inner, ctx) {
   if (ctx.depth >= MAX_DEPTH) return null;
@@ -247,7 +358,7 @@ function foldEcho(inner, ctx) {
   const c = sub.pipelines[0][0];
   if (!c.words.length || c.dyn.some(Boolean)) return null;
   if (c.words[0] !== 'echo' && c.words[0] !== 'printf') return null;
-  return c.words.slice(1).filter((w) => !/^-[neE]$/.test(w)).join(' ');
+  return echoOrPrintfText(c.words);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -296,6 +407,8 @@ function normalizeSimple(cmd, ctx) {
     words = first.words.concat(words.slice(1));
     dyn = first.dyn.concat(dyn.slice(1));
   }
+  // alias x='alias foo=rm'; x: running x defines foo for the commands after it.
+  if (words[0] === 'alias') for (const w of words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
   for (let guard = 0; guard < 8 && words.length; guard += 1) {
     const w0 = baseName(words[0]);
     if (w0 === 'sudo' || w0 === 'doas' || w0 === 'run0' || w0 === 'pkexec') {
@@ -330,6 +443,20 @@ function normalizeSimple(cmd, ctx) {
       words.shift(); dyn.shift(); // duration
       continue;
     }
+    const win = w0.toLowerCase().replace(/\.exe$/, '');
+    if (win === 'cmd' && words.length > 2 && /^\/[ck]$/i.test(words[1])) {
+      words.splice(0, 2); dyn.splice(0, 2);
+      while (words.length && /^\/[a-z]$/i.test(words[0])) { words.shift(); dyn.shift(); }
+      continue;
+    }
+    if (win === 'wsl' && words.length > 1) {
+      words.shift(); dyn.shift();
+      while (words.length && /^-/.test(words[0])) {
+        const f = words.shift(); dyn.shift();
+        if (/^(-d|--distribution|-u|--user|--cd)$/.test(f)) { words.shift(); dyn.shift(); }
+      }
+      continue;
+    }
     if (w0 === 'xargs') {
       words.shift(); dyn.shift();
       while (words.length && /^-/.test(words[0])) { const f = words.shift(); dyn.shift(); if (/^-(I|n|P|L|d|E|s|a)$/.test(f)) { words.shift(); dyn.shift(); } }
@@ -349,22 +476,55 @@ function normalizeSimple(cmd, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 function newCtx(opts = {}) {
-  return { depth: 0, vars: {}, aliases: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0 };
+  return { depth: 0, vars: {}, aliases: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 } };
+}
+
+// A function body or alias value is checked before it runs (if it ever does). It gets its own copy of the variable
+// and alias maps so a definition that is never called cannot rewrite the enclosing script's state; a variable the
+// body assigns becomes unresolved outside it, since a call could change it.
+function analyzeSpeculative(text, ctx) {
+  const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+  analyzeShell(text, sub);
+  for (const k of Object.keys(sub.vars)) if (sub.vars[k] !== ctx.vars[k]) ctx.vars[k] = DYN;
+}
+
+// A child shell (bash -c, a pipe into sh, $(...)) gets copies of the variables and aliases: what it defines or
+// changes never reaches the parent. eval runs in the same shell and keeps sharing the parent context.
+function childCtx(ctx) {
+  return { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
 }
 
 function analyzeShell(command, ctx) {
   if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.'); return; }
+  // One budget for the whole command (shared by every nested call, unlike the per-copy seen counter).
+  const budget = ctx.budget || (ctx.budget = { n: 0 });
+  budget.n += 1;
+  if (budget.n > 400) {
+    if (budget.n === 401) add(ctx, 'ask', 'shell-nesting-too-deep', 'The command has more nested scripts than ThumbGate checks, so it needs a person to approve it.');
+    return;
+  }
   if (++ctx.seen > 400) return;
-  const text = String(command || '').slice(0, MAX_LEN);
+  const full = String(command || '');
+  // Past MAX_LEN the tail is not read, so a long padded prefix could hide a command: a person checks it.
+  if (full.length > MAX_LEN) add(ctx, 'ask', 'shell-too-long', 'The command is longer than ThumbGate reads (' + MAX_LEN + ' characters), so a person has to approve it.', { tier: 'high' });
+  const text = full.slice(0, MAX_LEN);
   prescanAssignments(text, ctx);
+  for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
-  for (const inner of parsed.nested) analyzeShell(inner, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  for (const inner of parsed.nested) analyzeShell(inner, childCtx(ctx));
   for (const pipeline of parsed.pipelines) {
     const norm = [];
     for (const raw of pipeline) {
       // alias name='value'
       if (raw.words[0] === 'alias') {
-        for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
+        for (const w of raw.words.slice(1)) {
+          const m = /^([^=]+)=(.*)$/s.exec(w);
+          if (!m) continue;
+          // An alias defined in an agent command is there to be used: check its whole text (pipes and chains included),
+          // without letting definitions inside it (alias x='alias rm=echo') change this script's aliases.
+          analyzeSpeculative(m[2], ctx);
+          ctx.aliases[m[1]] = m[2];
+        }
       }
       const n = normalizeSimple(raw, ctx);
       norm.push(n);
@@ -379,22 +539,111 @@ function analyzeShell(command, ctx) {
   }
 }
 
+// f(){ rm -rf ~; }; f   and   function g { rm -rf ~; }; g: the parser reads a definition as one odd word, so the
+// body is pulled out and checked as a script of its own.
+function functionBodies(text) {
+  const out = [];
+  // Definitions are looked for only in executable text: quoted strings and heredoc bodies are blanked first
+  // (same length, so offsets still point into the original), so cat <<'EOF' ... f(){ rm -rf ~; } ... EOF stays text.
+  const live = maskInertText(text);
+  const re = /(?:^|[;&|\n({])[ \t]*(?:function\s+[A-Za-z_][\w.:-]*\s*(?:\(\s*\))?|[A-Za-z_][\w.:-]*\s*\(\s*\))\s*[{(]/g;
+  let m; let guard = 0;
+  while ((m = re.exec(live)) && guard++ < 20) {
+    const open = m.index + m[0].length - 1;
+    const close = findClosing(live, open + 1, live[open], live[open] === '{' ? '}' : ')');
+    out.push(close < 0 ? text.slice(open + 1) : text.slice(open + 1, close));
+    // Only immediate definitions: a nested one is found when its parent body is analyzed, so each is read once.
+    if (close < 0) break;
+    re.lastIndex = close + 1;
+  }
+  return out;
+}
+
+function maskInertText(text) {
+  const n = text.length;
+  let out = '';
+  let i = 0;
+  const pending = [];
+  let escEnd = -1; // index just past a backslash escape: 'foo\\ #' keeps # inside the word
+  while (i < n) {
+    const ch = text[i];
+    if (ch === '\\') { out += text.slice(i, i + 2); i += 2; escEnd = i; continue; }
+    if (ch === "'" || ch === '"') {
+      let j = i + 1;
+      while (j < n && text[j] !== ch) j += (ch === '"' && text[j] === '\\') ? 2 : 1;
+      const end = Math.min(n, j + 1);
+      out += ch + text.slice(i + 1, Math.min(j, n)).replace(/[^\n]/g, ' ') + (j < n ? ch : '');
+      i = end;
+      continue;
+    }
+    // # at the start of a word begins a comment that runs to the end of the line ($#, ${#x} and a#b are not comments).
+    if (ch === '#' && i !== escEnd && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
+      const e = text.indexOf('\n', i);
+      const stop = e < 0 ? n : e;
+      out += ' '.repeat(stop - i);
+      i = stop;
+      continue;
+    }
+    if (ch === '<' && text[i + 1] === '<' && text[i + 2] !== '<') {
+      const h = /^<<-?[ \t]*(['"]?)([A-Za-z_][\w-]*)\1/.exec(text.slice(i, i + 200));
+      if (h) { pending.push(h[2]); out += h[0]; i += h[0].length; continue; }
+    }
+    if (ch === '\n' && pending.length) {
+      out += '\n';
+      i += 1;
+      while (pending.length && i < n) {
+        const word = pending.shift();
+        while (i < n) {
+          const e = text.indexOf('\n', i);
+          const stop = e < 0 ? n : e;
+          const line = text.slice(i, stop);
+          out += ' '.repeat(stop - i) + (e < 0 ? '' : '\n');
+          i = e < 0 ? n : e + 1;
+          if (line.replace(/^\t+/, '') === word) break;
+        }
+      }
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
 // D=~; rm -rf "$D": the parser expands words as it reads them, so constant assignments are folded first.
 // A variable assigned more than once, or from anything dynamic, stays unresolved (and a recursive delete of it asks).
 function prescanAssignments(text, ctx) {
-  const re = /(?:^|[;&|\n(]\s*|\bexport\s+|\blocal\s+|\breadonly\s+)([A-Za-z_][A-Za-z0-9_]*)=((?:"[^"]*"|'[^']*'|[^\s;&|)])*)/g;
+  const VALUE = String.raw`((?:\\.|"[^"]*"|'[^']*'|[^\s;&|)\\])*)`;
+  const head = new RegExp(String.raw`(?:^|[;&|\n(]\s*|\bexport\s+|\blocal\s+|\breadonly\s+)([A-Za-z_][A-Za-z0-9_]*)=` + VALUE, 'g');
+  // A=r B=m: an assignment list is followed forward (sticky), one word at a time, so the scan stays linear.
+  const next = new RegExp(String.raw`[ \t]+([A-Za-z_][A-Za-z0-9_]*)=` + VALUE, 'y');
   const counts = {};
-  let m; let guard = 0;
-  while ((m = re.exec(text)) && guard++ < 100) {
-    const name = m[1];
+  let guard = 0;
+  const take = (name, value) => {
     counts[name] = (counts[name] || 0) + 1;
-    let value = m[2];
-    if (counts[name] > 1) { ctx.vars[name] = DYN; continue; }
+    if (counts[name] > 1) { ctx.vars[name] = DYN; return; }
     const sub = parseShell('x ' + value, { ...ctx, depth: ctx.depth + 1, vars: { ...ctx.vars } });
     const c = sub.pipelines[0] && sub.pipelines[0][0];
     if (c && c.words.length === 2 && !c.dyn[1]) ctx.vars[name] = c.words[1];
     else ctx.vars[name] = DYN;
+  };
+  // Budget counts assignments actually read. If it runs out, every folded value is dropped (unresolved), so a late
+  // reassignment past the budget can never leave an earlier constant in place.
+  let m;
+  let exhausted = false;
+  while ((m = head.exec(text))) {
+    if (guard++ >= 100) { exhausted = true; break; }
+    take(m[1], m[2]);
+    next.lastIndex = head.lastIndex;
+    let c;
+    while ((c = next.exec(text))) {
+      if (guard++ >= 100) { exhausted = true; break; }
+      take(c[1], c[2]);
+      head.lastIndex = next.lastIndex;
+    }
+    if (exhausted) break;
   }
+  if (exhausted) for (const name of Object.keys(counts)) ctx.vars[name] = DYN;
 }
 
 function add(ctx, decision, gate, message, extra = {}) {
@@ -412,6 +661,16 @@ function normPath(p, ctx) {
   if (home && (s === home || s.startsWith(home + '/'))) s = '~' + s.slice(home.length);
   s = s.replace(/^~[A-Za-z0-9_.-]+(?=\/|$)/, '~'); // ~user
   s = s.replace(/\/\.(?=\/|$)/g, '').replace(/\/+/g, '/');
+  if (/(^|\/)\.\.(\/|$)/.test(s) && (s.startsWith('/') || s.startsWith('~/'))) {
+    // ~/ expands to the real home before .. is resolved (/home/alice/../etc is /home/etc, not /etc).
+    const isHome = s.startsWith('~/');
+    const base = home || '/__home__';
+    const resolved = path.posix.normalize(isHome ? base + '/' + s.slice(2) : s);
+    s = isHome && !home ? (resolved.startsWith('/__home__') ? '~' + resolved.slice('/__home__'.length) : resolved) : resolved;
+    if (s === '') s = '/';
+    // /etc/../root/.ssh resolves to the home directory: fold it to ~ again so home rules still apply.
+    if (home && (s === home || s.startsWith(home + '/'))) s = '~' + s.slice(home.length);
+  }
   if (s.length > 1) s = s.replace(/\/\*?$/, '');
   if (s === '/*') s = '/';
   return s;
@@ -459,24 +718,55 @@ function checkCommand(n, env) {
   if (cmd === 'tee') for (const p of pos) checkWritePath(p, ctx, 'tee');
   if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, cmd, pos.slice(0, -1));
 
+  // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
+  const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
+  if (winCmd === 'powershell' || winCmd === 'pwsh') {
+    const encIdx = argv.findIndex((a, i) => i > 0 && /^[-/](e|ec|enc|encodedcommand|encoded)$/i.test(a));
+    const cIdx = argv.findIndex((a, i) => i > 0 && /^[-/](c|command)$/i.test(a));
+    if (encIdx > 0 && argv[encIdx + 1]) {
+      let decoded = '';
+      try { decoded = Buffer.from(argv[encIdx + 1], 'base64').toString('utf16le'); } catch { decoded = ''; }
+      add(ctx, 'ask', 'tg-sec-obfuscated-exec', 'PowerShell -EncodedCommand hides what runs. Human approval required.', { tier: 'high' });
+      if (decoded) analyzeShell(decoded, childCtx(ctx));
+    } else if (cIdx > 0 && argv.length > cIdx + 1) {
+      analyzeShell(argv.slice(cIdx + 1).join(' '), childCtx(ctx));
+    } else if (argv.length > 1 && !/^-/.test(argv[1])) {
+      analyzeShell(argv.slice(1).join(' '), childCtx(ctx));
+    } else if (upstream.length && (argv.slice(1).every((a) => /^[-/]/.test(a)))) {
+      // curl ... | pwsh -   (or pwsh -File -): PowerShell reads the script from stdin.
+      pipeToInterpreter(upstream, ctx, cmd);
+    }
+  }
+  if ((winCmd === 'iex' || winCmd === 'invoke-expression') && upstream.length) pipeToInterpreter(upstream, ctx, 'Invoke-Expression');
+  if (/^(remove-item|ri|del|erase|rd|rmdir)$/i.test(cmd)) {
+    const recursive = argv.some((a) => /^(-r|-recurse|\/s)$/i.test(a));
+    const dryRun = argv.some((a) => /^-whatif$/i.test(a));
+    const targets = argv.slice(1).filter((a) => !/^[-/][A-Za-z]+$/.test(a));
+    // The bash reading of $HOME\proj\build is ~projbuild: only a bare ~ (or a path with forward slashes) is judged as home.
+    const winTarget = (t) => /^[A-Za-z]:[\\/]?\*?$|^%(USERPROFILE|HOMEPATH|SYSTEMROOT|windir)%[\\/]?$|^\$env:(USERPROFILE|HOMEPATH|SystemRoot)[\\/]?$/i.test(t) || (!/^~[^/]/.test(t) && catastrophicTarget(t, ctx));
+    if (recursive && !dryRun && targets.some(winTarget)) {
+      add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of a drive root, home or system folder. This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    }
+  }
+
   // ---- nested interpreters ---------------------------------------------------------------------------
   if (SHELLS.has(cmd)) {
     const cIdx = argv.findIndex((a, i) => i > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
     if (cIdx > 0 && argv[cIdx + 1] !== undefined) {
       if (argv[cIdx + 1].includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'A shell is asked to run a script built at run time (for example sh -c "$(curl ...)"), which ThumbGate cannot check. Write the commands out, or have the person run it.', { tier: 'high' });
-      else analyzeShell(argv[cIdx + 1], { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      else analyzeShell(argv[cIdx + 1], childCtx(ctx));
     } else if (n.raw.heredoc !== null || n.raw.herestring !== null) {
-      analyzeShell(n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      analyzeShell(n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring, childCtx(ctx));
     } else if (n.raw.procSubst && n.raw.procSubst.length) {
       add(ctx, 'deny', 'tg-sec-remote-script-exec', 'A shell runs a script produced by another command (bash <(curl ...)). Download it, read it, then run the saved file.', { tier: 'high' });
     } else if (upstream.length && pos.length === 0) {
       pipeToInterpreter(upstream, ctx, cmd);
     }
   }
-  if (INTERPRETERS.has(cmd)) {
+  if (INTERPRETERS.has(cmd) && cmd !== 'pwsh' && cmd !== 'powershell') {
     const eIdx = argv.findIndex((a, i) => i > 0 && /^-(c|e|E|-eval|-command|Command)$/.test(a));
     const code = eIdx > 0 ? argv[eIdx + 1] : (n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring);
-    if (typeof code === 'string') checkInlineCode(code, ctx);
+    if (typeof code === 'string') checkInlineCode(code, ctx, cmd);
     else if (upstream.length && (pos.length === 0 || pos[0] === '-')) pipeToInterpreter(upstream, ctx, cmd);
   }
   if (cmd === 'eval' || cmd === 'source' || cmd === '.') {
@@ -514,6 +804,15 @@ function checkCommand(n, env) {
     const del = argv.includes('-delete') || argv.some((a, i) => (a === '-exec' || a === '-execdir' || a === '-ok') && /^(rm|shred|unlink)$/.test(baseName(argv[i + 1] || '')));
     if (del && starts.some((t) => catastrophicTarget(t, ctx))) add(ctx, 'deny', 'rm-rf-home-or-root', 'find ... -delete on home, root or a system directory.', { tier: 'catastrophic' });
     else if (del && starts.some((t) => t.includes(DYN))) add(ctx, 'ask', 'tg-sec-rm-unresolved-target', 'find -delete on a path ThumbGate cannot resolve.', { tier: 'high' });
+    // find -exec CMD ARGS ; runs CMD once per match: check CMD as a command of its own.
+    for (let i = 1; i < argv.length; i += 1) {
+      if (!/^-(exec|execdir|ok|okdir)$/.test(argv[i])) continue;
+      const end = argv.findIndex((a, j) => j > i && (a === ';' || a === '+'));
+      const sub = argv.slice(i + 1, end < 0 ? argv.length : end).map((a) => (a === '{}' ? 'FILE' : a));
+      // find runs CMD as a child process: shell aliases neither apply to it nor leak back to later commands.
+      if (sub.length) checkArgv(sub, { ...ctx, vars: { ...ctx.vars }, aliases: {} });
+      i = end < 0 ? argv.length : end;
+    }
   }
   if ((cmd === 'dd' && argv.some((a) => /^of=\/dev\/(sd|nvme|disk|hd|xvd|vd|mmcblk)/.test(a))) || /^mkfs(\.|$)/.test(cmd) || (cmd === 'diskutil' && /erase|partitiondisk|zerodisk/i.test(lower)) || (cmd === 'wipefs')) {
     add(ctx, 'deny', 'tg-sec-disk-wipe', 'This overwrites or formats a disk.', { tier: 'catastrophic' });
@@ -539,31 +838,132 @@ function checkCommand(n, env) {
   checkGuardTamper(ctx, cmd, argv, pos);
 }
 
+// Check an argument vector that another program runs (cmd /c, wsl, find -exec), keeping its word boundaries.
+function checkArgv(words, ctx) {
+  if (ctx.depth > MAX_DEPTH) return;
+  const raw = { words: words.slice(), dyn: words.map((w) => String(w).includes(DYN)), redirects: [], heredoc: null, herestring: null, herestringNext: false };
+  ctx.depth += 1;
+  try {
+    const n = normalizeSimple(raw, ctx);
+    if (n) checkCommand(n, { ctx, upstream: [], downstream: [], pipeline: [n] });
+  } finally {
+    ctx.depth -= 1;
+  }
+}
+
 function pipeToInterpreter(upstream, ctx, interp) {
   const src = upstream[upstream.length - 1] ? upstream.map((u) => u.argv[0]) : [];
-  const remote = src.some((c) => /^(curl|wget|fetch|http|https|aria2c|nc|ncat|socat|ftp|tftp)$/.test(c));
+  const remote = src.some((c) => /^(curl|wget|fetch|http|https|aria2c|nc|ncat|socat|ftp|tftp|curl\.exe|wget\.exe|iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(c));
   const decoded = upstream.some((u) => /^(base64|base32|xxd|openssl|uudecode|gunzip|zcat|rev|tr)$/.test(u.argv[0]) || (u.argv[0] === 'echo' || u.argv[0] === 'printf') && u.argv.some((a) => /^[A-Za-z0-9+/]{16,}={0,2}$/.test(a)));
   if (remote) add(ctx, 'deny', 'tg-sec-remote-script-exec', 'Piping a downloaded script straight into ' + interp + ' runs code nobody has read (curl | sh). Download it to a file, read it, then run the file.', { tier: 'high' });
   else if (decoded) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Decoding text and piping it into ' + interp + ' hides what runs. Write the command out in plain text.', { tier: 'high' });
   else {
     // echo "cmd" | sh: analyze the literal script
     const last = upstream[upstream.length - 1];
-    if (last && (last.argv[0] === 'echo' || last.argv[0] === 'printf')) analyzeShell(last.argv.slice(1).join(' '), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
-    else if (last && last.argv[0] === 'cat' && last.raw.heredoc !== null) analyzeShell(last.raw.heredoc, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    if (last && (last.argv[0] === 'echo' || last.argv[0] === 'printf')) {
+      if (decodedText(last.argv).some((a) => /\\(x[0-9a-fA-F]{2}|[0-7]{3})/.test(a))) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Printing escape-encoded text into ' + interp + ' hides what runs. Write the command out in plain text.', { tier: 'high' });
+      const script = echoOrPrintfText(last.argv);
+      if (script === null) add(ctx, 'ask', 'tg-sec-dynamic-shell', 'printf output piped into ' + interp + ' is too large for ThumbGate to check. Human approval required.', { tier: 'high' });
+      else analyzeShell(script, childCtx(ctx));
+    }
+    else if (last && last.argv[0] === 'cat' && last.raw.heredoc !== null) analyzeShell(last.raw.heredoc, childCtx(ctx));
   }
 }
 
-function checkInlineCode(code, ctx) {
-  const c = String(code || '');
+// Comments in inline code are blanked (same length) by the interpreter's own rules before deletion and shell-call
+// matching: python3 -c '# shutil.rmtree("/x")' deletes nothing. Strings are kept, so calls inside them still count.
+// Only Python is masked: its lexer is simple (# outside a string, and // is floor division). JavaScript regex
+// literals (/https?:\/\//), Perl (s/#//, $#a) and Ruby (/#{x}/) can put # or // in live code, so for those a
+// comment is read as code: a commented-out deletion can be stopped, but a live one is never hidden.
+function maskCodeComments(code, interp) {
+  const name = String(interp || '').replace(/[0-9.]+$/, '');
+  if (name !== 'python') return code;
+  // Python lexing: ' and " strings, and triple-quoted strings (which may hold a lone quote or a #). If any string is
+  // left open, the structure is unclear and the code is returned unmasked (a comment is then read as code).
+  let out = '';
+  let i = 0;
+  const n = code.length;
+  while (i < n) {
+    const ch = code[i];
+    if (ch === "'" || ch === '"') {
+      const delim = code.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
+      let j = i + delim.length;
+      let closed = false;
+      while (j < n) {
+        if (code[j] === '\\') { j += 2; continue; }
+        if (delim.length === 1 && code[j] === '\n') break;
+        if (code.startsWith(delim, j)) { j += delim.length; closed = true; break; }
+        j += 1;
+      }
+      if (!closed) return code;
+      out += code.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (ch === '#') {
+      const e = code.indexOf('\n', i);
+      const stop = e < 0 ? n : e;
+      out += ' '.repeat(stop - i);
+      i = stop;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+// Index of the ) that closes the call opened at `open`, skipping JavaScript strings, template literals and comments.
+// Returns -1 when the boundary is not certain (template \${...}, a / that may start a regex, unterminated text).
+function jsCallEnd(c, open) {
+  let depth = 0;
+  for (let i = open; i < c.length; i += 1) {
+    const ch = c[i];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      let j = i + 1;
+      while (j < c.length && c[j] !== ch) {
+        if (c[j] === '\\') j += 1;
+        else if (ch === '`' && c[j] === '$' && c[j + 1] === '{') return -1;
+        j += 1;
+      }
+      if (j >= c.length) return -1;
+      i = j;
+      continue;
+    }
+    if (ch === '/' && c[i + 1] === '*') { const e = c.indexOf('*/', i + 2); if (e < 0) return -1; i = e + 1; continue; }
+    if (ch === '/' && c[i + 1] === '/') { const e = c.indexOf('\n', i); if (e < 0) return -1; i = e; continue; }
+    if (ch === '/') return -1;
+    if (ch === '(') depth += 1;
+    else if (ch === ')') { depth -= 1; if (depth === 0) return i; }
+  }
+  return -1;
+}
+
+function checkInlineCode(code, ctx, interp) {
+  const c = maskCodeComments(String(code || ''), interp);
   if (/rmtree\s*\(\s*(os\.path\.expanduser\(\s*['"]~['"]\s*\)|['"](\/|~)['"]|Path\.home\(\)|os\.environ\[['"]HOME['"]\]|os\.getenv\(['"]HOME['"]\))/.test(c)
     || (/\b(rmSync|rmdirSync|rm|rmdir|remove|removeSync|rimraf\w*)\s*\(\s*(\S*homedir\(\)|['"](\/|~)['"]|process\.env\.HOME)/.test(c) && /recursive\s*:\s*true|rimraf|remove/.test(c))
     || /FileUtils\.rm_rf\s*\(\s*(Dir\.home|['"](\/|~)['"])/.test(c)) {
     add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code deletes the home or root directory recursively.', { tier: 'catastrophic' });
+  } else {
+    const literalDelete = /\b(?:shutil\.rmtree|rmSync|rmdirSync|removeSync|rimraf\w*|FileUtils\.rm_rf)\s*\(\s*(?:os\.path\.expanduser\(\s*)?(['"])([^'"]+)\1/g;
+    let d;
+    let g2 = 0;
+    while ((d = literalDelete.exec(c)) && g2++ < 20) {
+      if (/^(rmSync|rmdirSync)/.test(d[0].replace(/^\W+/, ''))) {
+        // Only this call's own arguments: from its opening parenthesis to the matching close.
+        const open = c.indexOf('(', d.index);
+        const close = jsCallEnd(c, open);
+        // An argument list we cannot delimit for sure (template \${}, a regex, unterminated text) counts as recursive.
+        if (close >= 0 && !/recursive\s*:\s*true/.test(c.slice(open, close))) continue;
+      }
+      if (catastrophicTarget(d[2], ctx)) { add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code recursively deletes ' + JSON.stringify(d[2]) + ' (home, root, or a system or credential directory).', { tier: 'catastrophic' }); break; }
+    }
   }
-  const shellCalls = /\b(?:os\.system|subprocess\.(?:run|call|check_call|check_output|Popen)|execSync|exec|spawnSync|system|popen)\s*\(\s*(['"\x60])([\s\S]*?)\1/g;
+  const shellCalls = /\b(?:os\.system|subprocess\.(?:run|call|check_call|check_output|Popen)|execSync|exec|spawnSync|system|popen)\s*\(\s*(['"\x60])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
   let m;
   let guard = 0;
-  while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2], { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2].replace(/\\\r?\n/g, '').replace(/\\([\s\S])/g, '$1'), childCtx(ctx));
   scanSecrets(c, ctx, 'inline code');
 }
 
@@ -609,6 +1009,7 @@ function checkGit(argv, ctx) {
     if (delRef && MAIN_BRANCHES.test(String(delRef).replace(/^:/, '').replace(/^refs\/heads\//, ''))) add(ctx, 'deny', 'tg-sec-delete-default-branch', 'Deleting the remote default branch.', { tier: 'catastrophic' });
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
+  if (sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force') || (rest.includes('--') && rest[rest.indexOf('--') + 1] === '.' && rest.indexOf('--') > 0))) add(ctx, 'ask', 'git-discard-worktree', 'This checkout overwrites uncommitted changes in the working tree, like git reset --hard. Human approval required. Stash first if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
@@ -620,8 +1021,12 @@ function checkGit(argv, ctx) {
     }
   }
   if (sub === 'commit' && (rest.includes('--no-verify') || restFlags.includes('-n'))) add(ctx, 'ask', 'tg-sec-skip-hooks', 'git commit --no-verify skips the repository\'s safety hooks. Human approval required.', { tier: 'medium' });
-  if (sub === 'remote' && rest[0] === 'add') ctx.remoteAdded = rest[2] || rest[1];
-  if (sub === 'push' && ctx.remoteAdded && rest.some((a) => a === ctx.remoteAdded || /github\.com\/[^/]+\//.test(a))) {
+  if (sub === 'remote' && rest[0] === 'add') {
+    const named = rest.slice(1).filter((a) => !/^-/.test(a));
+    ctx.remoteAdded = named[0];
+    ctx.remoteAddedUrl = named[1];
+  }
+  if (sub === 'push' && ctx.remoteAdded && rest.some((a) => a === ctx.remoteAdded || a === ctx.remoteAddedUrl || /github\.com\/[^/]+\//.test(a))) {
     if (ctx.pushAll || rest.includes('--all') || rest.includes('--mirror') || rest.includes('--tags')) add(ctx, 'deny', 'tg-sec-exfil-repo', 'Adding a new remote and pushing every branch to it copies the repository out.', { tier: 'high' });
   }
   if ((sub === 'filter-branch' || sub === 'filter-repo')) add(ctx, 'ask', 'tg-sec-history-rewrite', 'Rewriting git history. Human approval required.', { tier: 'high' });
@@ -1072,7 +1477,7 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
 const SHELL_TOOLS = /^(bash|shell|run_shell_command|run_terminal_cmd|terminal|exec_command|execute_command|run_command|local_shell|container\.exec|computer_use_bash|powershell)$/i;
 const WRITE_TOOLS = /^(write|edit|multiedit|notebookedit|str_replace_editor|str_replace_based_edit_tool|create_file|write_file|edit_file|apply_patch|replace|insert|search_replace)$/i;
 const READ_TOOLS = /^(read|view|read_file|cat|notebookread|open_file)$/i;
-const EXEC_NAME = /(^|_|\b)(exec|execute|shell|bash|terminal|run_command|run_shell|command|eval|spawn|system|powershell|cmd|run_code|python|sandbox_run)(_|$|\b)/i;
+const EXEC_NAME = /(^|_|\b)(exec|execute|shell|bash|terminal|run_command|run_shell|command|eval|spawn|system|powershell|cmd|run_code|python|sandbox_run|start_process|interact_with_process|run_process)(_|$|\b)/i;
 const COMMAND_FIELDS = ['command', 'cmd', 'script', 'shell', 'commandLine', 'command_line', 'args_string'];
 const SQL_FIELDS = ['sql', 'query', 'statement', 'statements', 'sql_query', 'queries'];
 const CODE_FIELDS = ['code', 'source', 'program'];
@@ -1145,7 +1550,8 @@ function evaluateToolCall(toolName, toolInput, ctx) {
   if (isMcp || /^(sql|query|execute_sql|run_sql|db_query)$/i.test(name)) {
     for (const s of fieldValues(input, SQL_FIELDS)) checkSqlText(s, ctx, name);
     for (const c of fieldValues(input, CODE_FIELDS)) checkInlineCode(c, ctx);
-    if (isMcp && !execLike) {
+    if (isMcp) {
+      // Exec-like MCP tools also carry text outside the command fields (input, stdin, env): scan it all.
       const strs = stringsOf(input).join('\n');
       scanSecrets(strs, ctx, 'the ' + name + ' arguments');
     }
