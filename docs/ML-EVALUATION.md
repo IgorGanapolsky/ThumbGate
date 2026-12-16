@@ -86,6 +86,11 @@ in-sample accuracy — and nothing else.
 
 ## The defect this fixes
 
+> **Superseded figures.** The percentages in this section (71.1% base rate, 82.0% in-sample) describe
+> the July 2026 1,791-row corpus, which no longer exists, and were measured with the label leak.
+> They explain why the evaluator was built; they are not current. Current numbers are in the table
+> at the top of this page and in `evals/risk-model-report.json`.
+
 `risk-model.json` reported exactly one quality figure:
 
 ```json
@@ -205,6 +210,9 @@ Neither is wrong; they answer different questions. Reporting only the first woul
 error as reporting only in-sample accuracy, one level up.
 
 ## Five leakage bugs found while building this
+
+> The row counts and lifts quoted below (655-row group, +0.016 to −0.105) come from the superseded
+> July 2026 corpus. The fixes still apply; the numbers are historical.
 
 Every one would have inflated the numbers above. Two were caught by the new tests, three by
 adversarial code review of the evaluator itself.
