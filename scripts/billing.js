@@ -4150,8 +4150,10 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...(teamTrial ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
       custom_text: {
         submit: {
-          message: teamTrial
-            ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.`
+          message: checkoutSelection.planId === 'team'
+            ? (teamTrial
+                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.`
+                : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
             : 'Cancel anytime. 7-day no-questions-asked refund on your first payment. Your Pro key appears on the next screen right after payment.',
         },
       },
