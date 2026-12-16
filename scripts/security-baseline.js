@@ -16,6 +16,7 @@
 //
 // It never runs anything and never touches the network. Every function is synchronous and bounded.
 
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
@@ -1111,17 +1112,86 @@ function evaluateToolCall(toolName, toolInput, ctx) {
       const strs = stringsOf(input).join('\n');
       scanSecrets(strs, ctx, 'the ' + name + ' arguments');
     }
-    if (execLike && !mcpServerAllowed(name)) {
+    if (isMcp) checkMcpAllowlist(name, ctx, execLike);
+    if (execLike && !mcpServerAllowed(name, ctx.env || process.env)) {
       add(ctx, 'ask', 'tg-sec-mcp-exec', 'MCP tool ' + name + ' runs commands or code on this machine. Human approval required (allow a trusted server with THUMBGATE_MCP_EXEC_ALLOW=<server>).', { tier: 'medium' });
     }
   }
 }
 
-function mcpServerAllowed(toolName) {
+function mcpServerAllowed(toolName, env = process.env) {
   const m = /^mcp__([^_]+(?:_[^_]+)*?)__/.exec(String(toolName));
   const server = m ? m[1] : '';
-  const allow = String(process.env.THUMBGATE_MCP_EXEC_ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const allow = String(env.THUMBGATE_MCP_EXEC_ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean);
   return allow.includes(server) || allow.includes('*');
+}
+
+// TG-SEC-09 (#6353): MCP server and tool allowlist. A policy file lists the servers (and optionally the tools) an agent
+// may call. Lookup order: THUMBGATE_MCP_POLICY, <project>/.thumbgate/mcp-policy.json, ~/.thumbgate/mcp-policy.json.
+//   { "unknown": "ask", "servers": { "github": ["get_*", "list_*", "create_issue"], "linear": "*" } }
+// A call to a server or tool that is not listed gets the "unknown" decision (default ask; deny in strict mode).
+// ThumbGate's own server is always allowed. Without a policy file nothing changes, except that strict mode denies
+// unlisted MCP tools that execute code. Agents cannot edit the file: writes to .thumbgate/ are gated.
+const MCP_POLICY_CACHE = new Map();
+function readJsonCached(file) {
+  let st;
+  try { st = fs.statSync(file); } catch { return undefined; }
+  const hit = MCP_POLICY_CACHE.get(file);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.value;
+  let value;
+  try { value = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) { value = { invalid: String(err && err.message) }; }
+  MCP_POLICY_CACHE.set(file, { mtimeMs: st.mtimeMs, size: st.size, value });
+  return value;
+}
+function loadMcpPolicy(ctx) {
+  const env = ctx.env || process.env;
+  const candidates = [env.THUMBGATE_MCP_POLICY, ctx.cwd && path.join(ctx.cwd, '.thumbgate', 'mcp-policy.json'), ctx.home && path.join(ctx.home, '.thumbgate', 'mcp-policy.json')].filter(Boolean);
+  for (const file of candidates) {
+    const value = readJsonCached(file);
+    if (value !== undefined) return { file, policy: value };
+  }
+  return null;
+}
+function globMatch(pattern, value) {
+  const p = String(pattern);
+  if (p === '*') return true;
+  const re = new RegExp('^' + p.split('*').map((x) => x.replace(/[.+?^\${}()|[\]\\]/g, '\\$&')).join('.*') + '$', 'i');
+  return re.test(String(value));
+}
+function mcpParts(toolName) {
+  const m = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(String(toolName));
+  return m ? { server: m[1], tool: m[2] } : { server: '', tool: String(toolName) };
+}
+function checkMcpAllowlist(toolName, ctx, execLike) {
+  const { server, tool } = mcpParts(toolName);
+  if (/^(thumbgate|thumb-gate|thumbgate-mcp)$/i.test(server)) return;
+  const strict = isStrictMode(ctx.env || process.env);
+  const loaded = loadMcpPolicy(ctx);
+  if (!loaded) {
+    // SQL tools (execute_sql, run_query) are judged by the SQL rules on their statement, not by name.
+    if (strict && execLike && !/(sql|query)/i.test(tool) && !mcpServerAllowed(toolName, ctx.env || process.env)) add(ctx, 'deny', 'tg-sec-mcp-allowlist', 'Strict mode: MCP tool ' + toolName + ' runs code and its server is not allowlisted. Add it to .thumbgate/mcp-policy.json (the person edits that file).', { tier: 'high' });
+    return;
+  }
+  const { file, policy } = loaded;
+  if (!policy || typeof policy !== 'object' || policy.invalid || (policy.servers && typeof policy.servers !== 'object')) {
+    add(ctx, 'ask', 'tg-sec-mcp-allowlist', 'The MCP policy file ' + file + ' is not valid JSON, so ThumbGate cannot tell which MCP servers are allowed. Human approval required.', { tier: 'high', strict: 'deny' });
+    return;
+  }
+  const servers = policy.servers || {};
+  const unknown = /^(allow|ask|deny)$/.test(String(policy.unknown || '')) ? policy.unknown : 'ask';
+  const key = Object.keys(servers).find((k) => globMatch(k, server));
+  let listed = false;
+  if (key !== undefined) {
+    const spec = servers[key];
+    const tools = spec === true || spec === '*' ? ['*'] : Array.isArray(spec) ? spec : spec && typeof spec === 'object' ? (spec.tools === undefined ? ['*'] : [].concat(spec.tools)) : [];
+    const denied = spec && typeof spec === 'object' && !Array.isArray(spec) && spec.deny ? [].concat(spec.deny) : [];
+    if (denied.some((t) => globMatch(t, tool))) { add(ctx, 'deny', 'tg-sec-mcp-allowlist', 'MCP tool ' + tool + ' on server ' + server + ' is denied by ' + file + '.', { tier: 'high' }); return; }
+    listed = tools.some((t) => globMatch(t, tool));
+  }
+  if (listed || unknown === 'allow') return;
+  const what = key === undefined ? 'MCP server "' + server + '" is not on the allowlist' : 'MCP tool "' + tool + '" is not allowlisted for server "' + server + '"';
+  if (unknown === 'deny') add(ctx, 'deny', 'tg-sec-mcp-allowlist', what + ' in ' + file + '.', { tier: 'high' });
+  else add(ctx, 'ask', 'tg-sec-mcp-allowlist', what + ' in ' + file + '. Human approval required.', { tier: 'high', strict: 'deny' });
 }
 
 function checkUrlEgress(url, ctx) {
@@ -1260,6 +1330,8 @@ function simpleCommands(command, options = {}) {
 }
 
 module.exports = {
+  checkMcpAllowlist,
+  loadMcpPolicy,
   isStrictMode,
   isProdTarget,
   evaluateSecurityBaseline,
