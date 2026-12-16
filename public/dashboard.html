@@ -288,7 +288,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <span id="chipBlockedToday" class="g-chip b"><strong data-chip-count="blocked-today">0</strong> BLOCKED TODAY</span>
     <span id="chipWarnedToday" class="g-chip w"><strong data-chip-count="warned-today">0</strong> WARNED TODAY</span>
     <span id="chipActiveGates" class="g-chip a"><strong data-chip-count="active-gates">0</strong> ACTIVE GATES</span>
-    <span id="chipLabeledActions" class="g-chip a" title="Blocks and warnings labeled right or wrong. Run thumbgate label to add more."><strong data-chip-count="labeled-actions">0</strong>/<span data-chip-count="label-target">1000</span> ACTIONS LABELED</span>
+    <span id="chipLabeledActions" class="g-chip a" hidden title="Blocks and warnings labeled right or wrong. Run thumbgate label to add more."><strong data-chip-count="labeled-actions">0</strong>/<span data-chip-count="label-target">1000</span> ACTIONS LABELED</span>
   </div>
   <p id="feedbackScopeNote" style="margin:0 0 8px;font-size:13px;color:var(--text-muted,#a1a1aa)"></p>
   <div class="stats-grid" id="statsGrid">
@@ -1275,6 +1275,9 @@ function renderGateStatusChips(chips) {
   var labelTarget = Number.isFinite(Number(labels.target)) && Number(labels.target) > 0 ? Math.trunc(Number(labels.target)) : 1000;
   document.querySelectorAll('[data-chip-count="labeled-actions"]').forEach(function(el) { el.textContent = String(labeled); });
   document.querySelectorAll('[data-chip-count="label-target"]').forEach(function(el) { el.textContent = String(labelTarget); });
+  // No progress in this response (project or tenant scope): hide the chip instead of showing 0 as a measured count.
+  var labelChip = document.getElementById('chipLabeledActions');
+  if (labelChip) labelChip.hidden = !(typeof dashboardSnapshot !== 'undefined' && dashboardSnapshot && dashboardSnapshot.actionLabels);
 }
 
 var DEFAULT_FINISH_SETUP_BAR = {
