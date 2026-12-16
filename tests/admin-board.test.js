@@ -60,6 +60,7 @@ let stripeCalls = 0;
 let summaryCalls = 0;
 let failProviders = false;
 let failTrials = false;
+let manyTrials = false;
 let summaryFails = false;
 let stripeKeyMissing = false;
 const listCalls = [];
@@ -101,6 +102,14 @@ const stripe = {
     if (failProviders) throw new Error('provider failure');
     // Team starts as a 14-day Stripe trial: one outside 3-seat Team trial counts; the owner's own trial and a Pro trial do not.
     if (params.status === 'trialing' && failTrials) throw new Error('trial read failure');
+    // 201 trialing subscriptions, the first 200 of them Pro: the read stops after two pages, before the one Team trial.
+    if (params.status === 'trialing' && manyTrials) {
+      const rows = Array.from({ length: 200 }, (_, i) => ({ id: 'sub_p' + i, status: 'trialing', customer: { email: MEMBER }, items: { data: [{ quantity: 1, price: { id: 'price_pro', lookup_key: 'pro_monthly' } }] } }));
+      rows.push({ id: 'sub_tlast', status: 'trialing', customer: { email: MEMBER }, items: { data: [{ quantity: 2, price: { id: 'price_team', lookup_key: 'thumbgate_team_seat_24_monthly' } }] } });
+      const start = params.starting_after ? rows.findIndex((row) => row.id === params.starting_after) + 1 : 0;
+      const limit = params.limit || 100;
+      return { data: rows.slice(start, start + limit), has_more: start + limit < rows.length };
+    }
     if (params.status === 'trialing') return { has_more: false, data: [{ id: 'sub_t1', status: 'trialing', customer: { email: MEMBER }, items: { data: [{ quantity: 3, price: { id: 'price_team', lookup_key: 'thumbgate_team_seat_24_monthly' } }] } }, { id: 'sub_t2', status: 'trialing', customer: { email: OWNER }, items: { data: [{ quantity: 2, price: { id: 'price_team', lookup_key: 'thumbgate_team_seat_24_monthly' } }] } }, { id: 'sub_t3', status: 'trialing', customer: { email: MEMBER }, items: { data: [{ quantity: 1, price: { id: 'price_pro', lookup_key: 'pro_monthly' } }] } }] };
     return { has_more: false, data: [{ id: 'sub_1', customer: { email: MEMBER } }, { id: 'sub_2', customer: { email: OWNER } }] };
   } },
@@ -207,6 +216,18 @@ test('owner: a failed Team trial read leaves the paid-subscription numbers intac
     assert.equal(body.data.activePro, 1, 'active subscriptions still counted');
     assert.equal(body.data.teamTrials, null, 'the trial count is unavailable, not zero');
   } finally { failTrials = false; }
+});
+test('owner: a Team trial count cut short at 200 trialing subscriptions is a lower bound, never a verified zero', async () => {
+  manyTrials = true;
+  try {
+    const money = await ownerJson('/v1/admin/money');
+    assert.equal(money.data.teamTrials, 0, 'the Team trial after the cap was not read');
+    assert.equal(money.data.teamTrialsBasis, 'stripe_trialing_subscriptions_first_200_only');
+    assert.ok(money.data.notes.some((note) => /first 200 trialing subscriptions/.test(note)));
+    const fields = (await ownerJson('/v1/admin/summary')).data.fields;
+    assert.equal(fields['money.team_trials'].status, 'partial', 'a capped zero is not a verified zero');
+    assert.equal(fields['money.team_trial_seats'].status, 'partial');
+  } finally { manyTrials = false; }
 });
 test('?product= (and any other query) never changes the page: the ThumbGate board, never an "Invalid query" error', async () => {
   const plain = await (await request('/admin', { token: ownerToken })).text();
