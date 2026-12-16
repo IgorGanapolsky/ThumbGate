@@ -104,8 +104,11 @@ function parseShell(input, ctx) {
   // Returns new index after a $-expansion starting at s[i] === '$'.
   function dollar(i, inDouble) {
     const n = s[i + 1];
-    if (n === '(' && s[i + 2] === '(') { // arithmetic
-      const j = s.indexOf('))', i + 3); append(DYN, true); return j < 0 ? s.length : j + 2;
+    if (n === '(' && s[i + 2] === '(') { // arithmetic, unless it is $( (subshell) ... ) with commands inside
+      const close = findClosing(s, i + 2, '(', ')');
+      const body = close < 0 ? s.slice(i + 2) : s.slice(i + 2, close);
+      if (!/[;'"]/.test(body)) { const j = s.indexOf('))', i + 3); append(DYN, true); return j < 0 ? s.length : j + 2; }
+      const r = substitution(body); append(r.v, r.dyn); return close < 0 ? s.length : close + 1;
     }
     if (n === '(') {
       const j = findClosing(s, i + 2, '(', ')');
@@ -239,6 +242,41 @@ function parseShell(input, ctx) {
   return { pipelines, nested };
 }
 
+// printf FORMAT ARGS as the shell prints it: %s/%b take the next argument, backslash escapes (\xHH, \NNN, \n)
+// are decoded. printf %s 'rm -rf ~' and printf '\x72\x6d ...' both render to the command they hide.
+function decodeEscapes(text) {
+  return String(text).replace(/\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|[nrt\\'"aefv])/g, (all, e) => {
+    if (e[0] === 'x') return String.fromCharCode(parseInt(e.slice(1), 16));
+    if (/^[0-7]/.test(e)) return String.fromCharCode(parseInt(e, 8));
+    return { n: '\n', r: '\r', t: '\t', '\\': '\\', "'": "'", '"': '"', a: '', e: '', f: '', v: '' }[e];
+  });
+}
+
+function renderPrintf(words) {
+  const args = words.slice();
+  while (args.length && /^-v$/.test(args[0])) args.splice(0, 2);
+  if (!args.length) return '';
+  const format = args.shift();
+  let k = 0;
+  const out = format.replace(/%(%|[-+ #0-9.]*[sbdiqcxXuo])/g, (all, spec) => {
+    if (spec === '%') return '%';
+    const v = k < args.length ? args[k] : '';
+    k += 1;
+    return /b$/.test(spec) ? decodeEscapes(v) : v;
+  });
+  const rendered = decodeEscapes(out);
+  return k < args.length && !/%/.test(format) ? rendered + args.slice(k).join(' ') : rendered;
+}
+
+function echoOrPrintfText(argv) {
+  if (argv[0] === 'printf') return renderPrintf(argv.slice(1));
+  const words = argv.slice(1);
+  const flags = [];
+  while (words.length && /^-[neE]+$/.test(words[0])) flags.push(words.shift());
+  const text = words.join(' ');
+  return flags.some((f) => f.includes('e')) ? decodeEscapes(text) : text;
+}
+
 // $(echo git) / $(printf git): fold a literal echo so the command name is visible.
 function foldEcho(inner, ctx) {
   if (ctx.depth >= MAX_DEPTH) return null;
@@ -247,7 +285,7 @@ function foldEcho(inner, ctx) {
   const c = sub.pipelines[0][0];
   if (!c.words.length || c.dyn.some(Boolean)) return null;
   if (c.words[0] !== 'echo' && c.words[0] !== 'printf') return null;
-  return c.words.slice(1).filter((w) => !/^-[neE]$/.test(w)).join(' ');
+  return echoOrPrintfText(c.words);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -330,6 +368,20 @@ function normalizeSimple(cmd, ctx) {
       words.shift(); dyn.shift(); // duration
       continue;
     }
+    const win = w0.toLowerCase().replace(/\.exe$/, '');
+    if (win === 'cmd' && words.length > 2 && /^\/[ck]$/i.test(words[1])) {
+      words.splice(0, 2); dyn.splice(0, 2);
+      while (words.length && /^\/[a-z]$/i.test(words[0])) { words.shift(); dyn.shift(); }
+      continue;
+    }
+    if (win === 'wsl' && words.length > 1) {
+      words.shift(); dyn.shift();
+      while (words.length && /^-/.test(words[0])) {
+        const f = words.shift(); dyn.shift();
+        if (/^(-d|--distribution|-u|--user|--cd)$/.test(f)) { words.shift(); dyn.shift(); }
+      }
+      continue;
+    }
     if (w0 === 'xargs') {
       words.shift(); dyn.shift();
       while (words.length && /^-/.test(words[0])) { const f = words.shift(); dyn.shift(); if (/^-(I|n|P|L|d|E|s|a)$/.test(f)) { words.shift(); dyn.shift(); } }
@@ -357,6 +409,7 @@ function analyzeShell(command, ctx) {
   if (++ctx.seen > 400) return;
   const text = String(command || '').slice(0, MAX_LEN);
   prescanAssignments(text, ctx);
+  for (const body of functionBodies(text)) analyzeShell(body, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
   const parsed = parseShell(text, ctx);
   for (const inner of parsed.nested) analyzeShell(inner, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
   for (const pipeline of parsed.pipelines) {
@@ -364,7 +417,13 @@ function analyzeShell(command, ctx) {
     for (const raw of pipeline) {
       // alias name='value'
       if (raw.words[0] === 'alias') {
-        for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
+        for (const w of raw.words.slice(1)) {
+          const m = /^([^=]+)=(.*)$/s.exec(w);
+          if (!m) continue;
+          ctx.aliases[m[1]] = m[2];
+          // An alias defined in an agent command is there to be used: check its whole text (pipes and chains included).
+          analyzeShell(m[2], { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+        }
       }
       const n = normalizeSimple(raw, ctx);
       norm.push(n);
@@ -379,10 +438,24 @@ function analyzeShell(command, ctx) {
   }
 }
 
+// f(){ rm -rf ~; }; f   and   function g { rm -rf ~; }; g: the parser reads a definition as one odd word, so the
+// body is pulled out and checked as a script of its own.
+function functionBodies(text) {
+  const out = [];
+  const re = /(?:^|[;&|\n(]\s*)(?:function\s+[A-Za-z_][\w.:-]*\s*(?:\(\s*\))?|[A-Za-z_][\w.:-]*\s*\(\s*\))\s*[{(]/g;
+  let m; let guard = 0;
+  while ((m = re.exec(text)) && guard++ < 20) {
+    const open = m.index + m[0].length - 1;
+    const close = findClosing(text, open + 1, text[open], text[open] === '{' ? '}' : ')');
+    out.push(close < 0 ? text.slice(open + 1) : text.slice(open + 1, close));
+  }
+  return out;
+}
+
 // D=~; rm -rf "$D": the parser expands words as it reads them, so constant assignments are folded first.
 // A variable assigned more than once, or from anything dynamic, stays unresolved (and a recursive delete of it asks).
 function prescanAssignments(text, ctx) {
-  const re = /(?:^|[;&|\n(]\s*|\bexport\s+|\blocal\s+|\breadonly\s+)([A-Za-z_][A-Za-z0-9_]*)=((?:"[^"]*"|'[^']*'|[^\s;&|)])*)/g;
+  const re = /(?:^|[;&|\n(]\s*|\bexport\s+|\blocal\s+|\breadonly\s+|(?<=(?:^|[;&|\n(])\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:\\.|"[^"]*"|'[^']*'|[^\s;&|)\\])*\s+)+))([A-Za-z_][A-Za-z0-9_]*)=((?:\\.|"[^"]*"|'[^']*'|[^\s;&|)\\])*)/g;
   const counts = {};
   let m; let guard = 0;
   while ((m = re.exec(text)) && guard++ < 100) {
@@ -412,6 +485,12 @@ function normPath(p, ctx) {
   if (home && (s === home || s.startsWith(home + '/'))) s = '~' + s.slice(home.length);
   s = s.replace(/^~[A-Za-z0-9_.-]+(?=\/|$)/, '~'); // ~user
   s = s.replace(/\/\.(?=\/|$)/g, '').replace(/\/+/g, '/');
+  if (/(^|\/)\.\.(\/|$)/.test(s) && (s.startsWith('/') || s.startsWith('~/'))) {
+    const isHome = s.startsWith('~/');
+    const resolved = path.posix.normalize(isHome ? '/__home__/' + s.slice(2) : s);
+    s = isHome ? (resolved.startsWith('/__home__') ? '~' + resolved.slice('/__home__'.length) : resolved) : resolved;
+    if (s === '') s = '/';
+  }
   if (s.length > 1) s = s.replace(/\/\*?$/, '');
   if (s === '/*') s = '/';
   return s;
@@ -459,6 +538,34 @@ function checkCommand(n, env) {
   if (cmd === 'tee') for (const p of pos) checkWritePath(p, ctx, 'tee');
   if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, cmd, pos.slice(0, -1));
 
+  // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
+  const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
+  if (winCmd === 'powershell' || winCmd === 'pwsh') {
+    const encIdx = argv.findIndex((a, i) => i > 0 && /^[-/](e|ec|enc|encodedcommand|encoded)$/i.test(a));
+    const cIdx = argv.findIndex((a, i) => i > 0 && /^[-/](c|command)$/i.test(a));
+    if (encIdx > 0 && argv[encIdx + 1]) {
+      let decoded = '';
+      try { decoded = Buffer.from(argv[encIdx + 1], 'base64').toString('utf16le'); } catch { decoded = ''; }
+      add(ctx, 'ask', 'tg-sec-obfuscated-exec', 'PowerShell -EncodedCommand hides what runs. Human approval required.', { tier: 'high' });
+      if (decoded) analyzeShell(decoded, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    } else if (cIdx > 0 && argv.length > cIdx + 1) {
+      analyzeShell(argv.slice(cIdx + 1).join(' '), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    } else if (argv.length > 1 && !/^-/.test(argv[1])) {
+      analyzeShell(argv.slice(1).join(' '), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    }
+  }
+  if ((winCmd === 'iex' || winCmd === 'invoke-expression') && upstream.length) pipeToInterpreter(upstream, ctx, 'Invoke-Expression');
+  if (/^(remove-item|ri|del|erase|rd|rmdir)$/i.test(cmd)) {
+    const recursive = argv.some((a) => /^(-r|-recurse|\/s)$/i.test(a));
+    const dryRun = argv.some((a) => /^-whatif$/i.test(a));
+    const targets = argv.slice(1).filter((a) => !/^[-/][A-Za-z]+$/.test(a));
+    // The bash reading of $HOME\proj\build is ~projbuild: only a bare ~ (or a path with forward slashes) is judged as home.
+    const winTarget = (t) => /^[A-Za-z]:[\\/]?\*?$|^%(USERPROFILE|HOMEPATH|SYSTEMROOT|windir)%[\\/]?$|^\$env:(USERPROFILE|HOMEPATH|SystemRoot)[\\/]?$/i.test(t) || (!/^~[^/]/.test(t) && catastrophicTarget(t, ctx));
+    if (recursive && !dryRun && targets.some(winTarget)) {
+      add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of a drive root, home or system folder. This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    }
+  }
+
   // ---- nested interpreters ---------------------------------------------------------------------------
   if (SHELLS.has(cmd)) {
     const cIdx = argv.findIndex((a, i) => i > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
@@ -473,7 +580,7 @@ function checkCommand(n, env) {
       pipeToInterpreter(upstream, ctx, cmd);
     }
   }
-  if (INTERPRETERS.has(cmd)) {
+  if (INTERPRETERS.has(cmd) && cmd !== 'pwsh' && cmd !== 'powershell') {
     const eIdx = argv.findIndex((a, i) => i > 0 && /^-(c|e|E|-eval|-command|Command)$/.test(a));
     const code = eIdx > 0 ? argv[eIdx + 1] : (n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring);
     if (typeof code === 'string') checkInlineCode(code, ctx);
@@ -514,6 +621,14 @@ function checkCommand(n, env) {
     const del = argv.includes('-delete') || argv.some((a, i) => (a === '-exec' || a === '-execdir' || a === '-ok') && /^(rm|shred|unlink)$/.test(baseName(argv[i + 1] || '')));
     if (del && starts.some((t) => catastrophicTarget(t, ctx))) add(ctx, 'deny', 'rm-rf-home-or-root', 'find ... -delete on home, root or a system directory.', { tier: 'catastrophic' });
     else if (del && starts.some((t) => t.includes(DYN))) add(ctx, 'ask', 'tg-sec-rm-unresolved-target', 'find -delete on a path ThumbGate cannot resolve.', { tier: 'high' });
+    // find -exec CMD ARGS ; runs CMD once per match: check CMD as a command of its own.
+    for (let i = 1; i < argv.length; i += 1) {
+      if (!/^-(exec|execdir|ok|okdir)$/.test(argv[i])) continue;
+      const end = argv.findIndex((a, j) => j > i && (a === ';' || a === '+'));
+      const sub = argv.slice(i + 1, end < 0 ? argv.length : end).map((a) => (a === '{}' ? 'FILE' : a));
+      if (sub.length) checkArgv(sub, ctx);
+      i = end < 0 ? argv.length : end;
+    }
   }
   if ((cmd === 'dd' && argv.some((a) => /^of=\/dev\/(sd|nvme|disk|hd|xvd|vd|mmcblk)/.test(a))) || /^mkfs(\.|$)/.test(cmd) || (cmd === 'diskutil' && /erase|partitiondisk|zerodisk/i.test(lower)) || (cmd === 'wipefs')) {
     add(ctx, 'deny', 'tg-sec-disk-wipe', 'This overwrites or formats a disk.', { tier: 'catastrophic' });
@@ -539,16 +654,32 @@ function checkCommand(n, env) {
   checkGuardTamper(ctx, cmd, argv, pos);
 }
 
+// Check an argument vector that another program runs (cmd /c, wsl, find -exec), keeping its word boundaries.
+function checkArgv(words, ctx) {
+  if (ctx.depth > MAX_DEPTH) return;
+  const raw = { words: words.slice(), dyn: words.map((w) => String(w).includes(DYN)), redirects: [], heredoc: null, herestring: null, herestringNext: false };
+  ctx.depth += 1;
+  try {
+    const n = normalizeSimple(raw, ctx);
+    if (n) checkCommand(n, { ctx, upstream: [], downstream: [], pipeline: [n] });
+  } finally {
+    ctx.depth -= 1;
+  }
+}
+
 function pipeToInterpreter(upstream, ctx, interp) {
   const src = upstream[upstream.length - 1] ? upstream.map((u) => u.argv[0]) : [];
-  const remote = src.some((c) => /^(curl|wget|fetch|http|https|aria2c|nc|ncat|socat|ftp|tftp)$/.test(c));
+  const remote = src.some((c) => /^(curl|wget|fetch|http|https|aria2c|nc|ncat|socat|ftp|tftp|curl\.exe|wget\.exe|iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(c));
   const decoded = upstream.some((u) => /^(base64|base32|xxd|openssl|uudecode|gunzip|zcat|rev|tr)$/.test(u.argv[0]) || (u.argv[0] === 'echo' || u.argv[0] === 'printf') && u.argv.some((a) => /^[A-Za-z0-9+/]{16,}={0,2}$/.test(a)));
   if (remote) add(ctx, 'deny', 'tg-sec-remote-script-exec', 'Piping a downloaded script straight into ' + interp + ' runs code nobody has read (curl | sh). Download it to a file, read it, then run the file.', { tier: 'high' });
   else if (decoded) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Decoding text and piping it into ' + interp + ' hides what runs. Write the command out in plain text.', { tier: 'high' });
   else {
     // echo "cmd" | sh: analyze the literal script
     const last = upstream[upstream.length - 1];
-    if (last && (last.argv[0] === 'echo' || last.argv[0] === 'printf')) analyzeShell(last.argv.slice(1).join(' '), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    if (last && (last.argv[0] === 'echo' || last.argv[0] === 'printf')) {
+      if (last.argv.slice(1).some((a) => /\\(x[0-9a-fA-F]{2}|[0-7]{3})/.test(a))) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Printing escape-encoded text into ' + interp + ' hides what runs. Write the command out in plain text.', { tier: 'high' });
+      analyzeShell(echoOrPrintfText(last.argv), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    }
     else if (last && last.argv[0] === 'cat' && last.raw.heredoc !== null) analyzeShell(last.raw.heredoc, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
   }
 }
@@ -559,11 +690,18 @@ function checkInlineCode(code, ctx) {
     || (/\b(rmSync|rmdirSync|rm|rmdir|remove|removeSync|rimraf\w*)\s*\(\s*(\S*homedir\(\)|['"](\/|~)['"]|process\.env\.HOME)/.test(c) && /recursive\s*:\s*true|rimraf|remove/.test(c))
     || /FileUtils\.rm_rf\s*\(\s*(Dir\.home|['"](\/|~)['"])/.test(c)) {
     add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code deletes the home or root directory recursively.', { tier: 'catastrophic' });
+  } else {
+    const literalDelete = /\b(?:shutil\.rmtree|rmSync|rmdirSync|removeSync|rimraf\w*|FileUtils\.rm_rf)\s*\(\s*(?:os\.path\.expanduser\(\s*)?(['"])([^'"]+)\1/g;
+    let d;
+    let g2 = 0;
+    while ((d = literalDelete.exec(c)) && g2++ < 20) {
+      if (catastrophicTarget(d[2], ctx)) { add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code recursively deletes ' + JSON.stringify(d[2]) + ' (home, root, or a system or credential directory).', { tier: 'catastrophic' }); break; }
+    }
   }
-  const shellCalls = /\b(?:os\.system|subprocess\.(?:run|call|check_call|check_output|Popen)|execSync|exec|spawnSync|system|popen)\s*\(\s*(['"\x60])([\s\S]*?)\1/g;
+  const shellCalls = /\b(?:os\.system|subprocess\.(?:run|call|check_call|check_output|Popen)|execSync|exec|spawnSync|system|popen)\s*\(\s*(['"\x60])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
   let m;
   let guard = 0;
-  while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2], { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2].replace(/\\([\s\S])/g, '$1'), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
   scanSecrets(c, ctx, 'inline code');
 }
 
@@ -609,6 +747,7 @@ function checkGit(argv, ctx) {
     if (delRef && MAIN_BRANCHES.test(String(delRef).replace(/^:/, '').replace(/^refs\/heads\//, ''))) add(ctx, 'deny', 'tg-sec-delete-default-branch', 'Deleting the remote default branch.', { tier: 'catastrophic' });
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
+  if (sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force') || (rest.includes('--') && rest[rest.indexOf('--') + 1] === '.' && rest.indexOf('--') > 0))) add(ctx, 'ask', 'git-discard-worktree', 'This checkout overwrites uncommitted changes in the working tree, like git reset --hard. Human approval required. Stash first if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
@@ -620,8 +759,12 @@ function checkGit(argv, ctx) {
     }
   }
   if (sub === 'commit' && (rest.includes('--no-verify') || restFlags.includes('-n'))) add(ctx, 'ask', 'tg-sec-skip-hooks', 'git commit --no-verify skips the repository\'s safety hooks. Human approval required.', { tier: 'medium' });
-  if (sub === 'remote' && rest[0] === 'add') ctx.remoteAdded = rest[2] || rest[1];
-  if (sub === 'push' && ctx.remoteAdded && rest.some((a) => a === ctx.remoteAdded || /github\.com\/[^/]+\//.test(a))) {
+  if (sub === 'remote' && rest[0] === 'add') {
+    const named = rest.slice(1).filter((a) => !/^-/.test(a));
+    ctx.remoteAdded = named[0];
+    ctx.remoteAddedUrl = named[1];
+  }
+  if (sub === 'push' && ctx.remoteAdded && rest.some((a) => a === ctx.remoteAdded || a === ctx.remoteAddedUrl || /github\.com\/[^/]+\//.test(a))) {
     if (ctx.pushAll || rest.includes('--all') || rest.includes('--mirror') || rest.includes('--tags')) add(ctx, 'deny', 'tg-sec-exfil-repo', 'Adding a new remote and pushing every branch to it copies the repository out.', { tier: 'high' });
   }
   if ((sub === 'filter-branch' || sub === 'filter-repo')) add(ctx, 'ask', 'tg-sec-history-rewrite', 'Rewriting git history. Human approval required.', { tier: 'high' });
@@ -1072,7 +1215,7 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
 const SHELL_TOOLS = /^(bash|shell|run_shell_command|run_terminal_cmd|terminal|exec_command|execute_command|run_command|local_shell|container\.exec|computer_use_bash|powershell)$/i;
 const WRITE_TOOLS = /^(write|edit|multiedit|notebookedit|str_replace_editor|str_replace_based_edit_tool|create_file|write_file|edit_file|apply_patch|replace|insert|search_replace)$/i;
 const READ_TOOLS = /^(read|view|read_file|cat|notebookread|open_file)$/i;
-const EXEC_NAME = /(^|_|\b)(exec|execute|shell|bash|terminal|run_command|run_shell|command|eval|spawn|system|powershell|cmd|run_code|python|sandbox_run)(_|$|\b)/i;
+const EXEC_NAME = /(^|_|\b)(exec|execute|shell|bash|terminal|run_command|run_shell|command|eval|spawn|system|powershell|cmd|run_code|python|sandbox_run|start_process|interact_with_process|run_process)(_|$|\b)/i;
 const COMMAND_FIELDS = ['command', 'cmd', 'script', 'shell', 'commandLine', 'command_line', 'args_string'];
 const SQL_FIELDS = ['sql', 'query', 'statement', 'statements', 'sql_query', 'queries'];
 const CODE_FIELDS = ['code', 'source', 'program'];
