@@ -52,6 +52,9 @@ tasks:
       git config user.name ci
       git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       git checkout -B ci-trial
+      # Tests identify ThumbGate hooks by a path containing 'thumbgate'; RWX mounts the repo at /var/mint-workspace.
+      cp -a "$PWD" /tmp/ThumbGate
+      cd /tmp/ThumbGate
       set +e
       npm test > /tmp/npm-test.log 2>&1
       rc=$?
