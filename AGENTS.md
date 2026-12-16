@@ -15,7 +15,7 @@
 
 ## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
 
-- **Rule:** Before any outbound message to a person or company, run `node scripts/outreach-ledger.js check --to <addr>` and send only on exit 0. It reads Gmail `in:anywhere` itself; on exit 4 read the history, then pass `--ack-history <hash>`. Then `record`. Skill: `outreach-do-not-contact`.
+- **Rule:** Before any outbound message to a person or company, run `node scripts/outreach-ledger.js check --to <addr>`; send only on exit 0 (exit 4: read the history, re-run with `--ack-history <hash>`), then `record`. Skill: `outreach-do-not-contact`.
 - **Why:** 2026-12-15: memoryless agent emails made an editor pull an accepted essay.
 
 ## Session PR Management and System Hygiene
@@ -271,12 +271,12 @@ These sections moved to [docs/agents/agents-reference.md](docs/agents/agents-ref
 
 ## HARD — ZERO OUTBOUND SPEND: THEY PAY US (added 2026-10-22)
 
-Igor / ThumbGate spends `$0` in outbound cash, forever. Do not offer to pay cash, wire money, pay a fixed buyout price out of pocket, or purchase paid tiers/subscriptions from external founders or vendors. Steal the architecture natively at `$0` cost and flip every external conversation so **THEY PAY US**: (1) **`$19/mo` Pro** or **`$24/user/mo` Team** (current prices: `https://thumbgate.ai/pricing`), or (2) **`$0` upfront**, paid strictly out of net cash collected from paying customers the partner brings into our Stripe checkout first. Skill: `.agents/skills/zero-outbound-spend-they-pay-us/SKILL.md`.
+Igor / ThumbGate spends `$0` in outbound cash, forever: never pay, wire money, fund buyouts or buy vendor tiers. Copy the architecture natively and flip every deal so **THEY PAY US**: **`$19/mo` Pro** or **`$24/user/mo` Team** (`https://thumbgate.ai/pricing`), or **`$0` upfront**, paid only from net cash their customers bring through our Stripe checkout. Skill: `.agents/skills/zero-outbound-spend-they-pay-us/SKILL.md`.
 
 
 ## Session protocol: PR & branch hygiene
 
-Evidence-based claims, squash-merge only green non-draft PRs, never edit gates, delete branches only with approval and a SHA log. Full text: [docs/agents/session-protocol.md](docs/agents/session-protocol.md).
+Evidence-based claims; squash-merge only green non-draft PRs; never edit gates; delete branches only with approval and a SHA log. Full text: [docs/agents/session-protocol.md](docs/agents/session-protocol.md).
 
 <!-- entire-agent:begin -->
 Read .entire/agent-guide.md for this repository's workflow, source inspection, and verification guidance.
