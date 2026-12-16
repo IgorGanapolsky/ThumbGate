@@ -38,3 +38,17 @@ A one-time secret grant permits a previously denied look-alike input for a speci
 Paired installation requires the host to run both configured commands and honor either denial before executing the tool. With deferral, gate-check omits both financial checks. The plugin performs preview and consumption. A missing or crashed plugin on a host that ignores hook failures would leave that pair without financial enforcement. Install both commands together or use standalone gate-check without deferral. Treat arbitrary host failure as outside this change. Test both commands against one temporary reservation, including replay. In subprocess tests require a successful exit and valid JSON before interpreting a missing decision as allow.
 
 Run `node scripts/design-review-gate.js verify docs/designs/2026-12-15-settings-hook-final-decision.md`. Check [PR #6435](https://github.com/IgorGanapolsky/ThumbGate/pull/6435) and [Entire Trail 2660](https://entire.com/gh/igorganapolsky/-/trails/2660/changes/ThumbGate/1647) against the resulting commit.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 7f599c2bba78911c7662a801cd1520fa3c98a502aa73c9d579ab0e7ebb41406a
+author_run: codex-pr-6435-20261215
+stamped_at: 2026-12-16T03:52:19Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-15-settings-hook-final-decision/comprehension.md
+report_sha256 comprehension: e3479eca39ae7c1c8086fef8e03b7075fbb71e8bec363dda4deec34e3022c8fb
+review adversarial: docs/designs/reviews/2026-12-15-settings-hook-final-decision/adversarial.md
+report_sha256 adversarial: 6c172e0bf4483e5ef6f8583b47050b59fbdc86a9d99cda912cfe9907bcec495a
+review readiness: docs/designs/reviews/2026-12-15-settings-hook-final-decision/readiness.md
+report_sha256 readiness: 54ba9ad9936f6b73921a66f355239df7a382413fcde06b52f7a98910db5b91b2
+-->

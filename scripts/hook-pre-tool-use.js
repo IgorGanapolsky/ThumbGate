@@ -88,6 +88,7 @@ function respond(output) {
 // Settings-only (#6387): a baseline "ask" waits until every later check has run, so an independent deny still wins;
 // the hook answers ask only where it would otherwise have allowed (review of #6409).
 let pendingAsk = '';
+let financialCheckPending = false;
 function askOutput(additionalContext) {
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: pendingAsk, ...(additionalContext ? { additionalContext } : {}) } };
 }
@@ -534,13 +535,14 @@ function pairedWithGateCheck(argv = process.argv, env = process.env) {
   try { return fs.realpathSync(pluginRoot) === fs.realpathSync(path.resolve(__dirname, '..')); } catch { return false; }
 }
 
-// The hard floor (secrets with their approve-once grant, financial, self-protect) already ran on the full hook envelope
-// before this pass; re-running it on this reduced payload would deny a call the person just approved (review of #6409).
 /** Declarative block gates, then the security baseline: { decision: 'deny'|'ask', reason } or null. Never throws. */
-function settingsOnlyFloor(toolName, toolInput, input = {}) {
+function settingsOnlyFloor(toolName, toolInput, input = {}, checked = false) {
   const payload = { tool_name: toolName, tool_input: toolInput || {}, ...(input.cwd ? { cwd: input.cwd } : {}), session_id: input.session_id || input.sessionId || '' };
   try {
-    const hit = require('./gates-engine').evaluateBlockingFloor(payload, { skipFinancial: true, skipHardFloor: true });
+    const gates = require('./gates-engine');
+    // Rechecking a single-use secret grant on a reduced payload would discard the call identity.
+    const hit = checked ? gates.evaluateDeclarativeBlocks(payload)
+      : gates.evaluateBlockingFloor(payload, { skipFinancial: true });
     if (hit && hit.decision === 'deny') {
       const msg = String(hit.message || 'Blocked by a ThumbGate gate.');
       return { decision: 'deny', reason: /\[GATE:/.test(msg) ? msg : '[GATE:' + (hit.gate || 'thumbgate') + '] ' + msg };
@@ -561,13 +563,18 @@ function settingsOnlyFloor(toolName, toolInput, input = {}) {
 
 function main() {
   const input = readStdinSync() || {};
-  const toolName = input.tool_name || input.toolName || process.env.CLAUDE_TOOL_NAME || '';
-  const effectiveInput = resolveEffectiveInput(input.tool_input ?? input.toolInput ?? null);
+  const { toolName, toolInput: effectiveInput } = require('./harness-tool-names').canonicalizeToolCall(
+    input.tool_name || input.toolName || process.env.CLAUDE_TOOL_NAME || '',
+    resolveEffectiveInput(input.tool_input ?? input.toolInput ?? null)
+  );
   blockLogContext.tool = toolName;
   blockLogContext.toolInput = effectiveInput;
-  // Read-only calls are decided by the secret and canary floors alone (scripts/read-only-fast-path.js).
+  // A read-like call may still carry explicit economic metadata.
+  financialCheckPending = true;
+  const economicAction = detectEconomicAction(toolName, effectiveInput);
+  financialCheckPending = economicAction;
   try {
-    const fast = require('./read-only-fast-path').decideReadOnly({ ...input, tool_name: toolName, tool_input: effectiveInput });
+    const fast = economicAction ? null : require('./read-only-fast-path').decideReadOnly({ ...input, tool_name: toolName, tool_input: effectiveInput });
     if (fast !== null) {
       // Read-only is not harmless on its own (gh auth token, printenv, a keychain read): settings-only, the baseline still runs (#6387).
       if (!pairedWithGateCheck()) {
@@ -580,7 +587,6 @@ function main() {
   } catch (err) {
     failOpen(err);
   }
-  const economicAction = detectEconomicAction(toolName, effectiveInput);
 
   // Legacy model-token spend tracking remains advisory because a stale
   // budget-state.json once blocked every Bash/Edit/Write call, including the
@@ -608,6 +614,7 @@ function main() {
   // The plugin hook and `thumbgate gate-check` share one hard-floor evaluator.
   // Environment bypasses may skip advisory gates, but not secrets, critical
   // security findings, or changes that disable the guardrail itself.
+  let hardFloorChecked = false;
   let hardFloorOutput;
   try {
     hardFloorOutput = runHardFloor(
@@ -627,6 +634,7 @@ function main() {
       },
       getFinancialControlRuntimeOptions()
     );
+    hardFloorChecked = hardFloorOutput === null;
   } catch (error) {
     if (economicAction) {
       return block(`financial-control unavailable; economic action denied: ${error.message}`);
@@ -636,6 +644,7 @@ function main() {
   if (hardFloorOutput) {
     try {
       const parsed = JSON.parse(hardFloorOutput);
+      hardFloorChecked = true;
       const hook = parsed.hookSpecificOutput || {};
       if (hook.permissionDecision === 'deny') {
         if (parsed.continue === false) {
@@ -657,7 +666,7 @@ function main() {
   // gates (the same blocking floor gate-check and the Cursor fallback use) and the security baseline. When gate-check
   // runs beside it (the Claude plugin, or --with-gate-check), gate-check decides and this pass is skipped.
   if (!pairedWithGateCheck()) {
-    const verdict = settingsOnlyFloor(toolName, effectiveInput, input);
+    const verdict = settingsOnlyFloor(toolName, effectiveInput, input, hardFloorChecked);
     if (verdict && verdict.decision === 'deny') return block(verdict.reason);
     if (verdict && verdict.decision === 'ask') pendingAsk = verdict.reason;
   }
@@ -762,11 +771,8 @@ function main() {
   const blockReason = maybeBlockOnRisk(lessons);
   if (blockReason) return block(blockReason);
 
-  // A pending ask stops here: the person has not approved yet, so a purchase reservation must not be consumed (it is
-  // single-use, and a cancelled prompt would burn it). The approved retry reaches this boundary again.
-  if (pendingAsk) return allow();
-  // This is the final allow boundary for the standalone hook. A valid purchase
-  // reservation is consumed only now, after learned-risk checks have passed.
+  // The host may execute immediately after confirmation. Finalize once before ask or allow.
+  // Canceling the prompt can require a fresh reservation, but no confirmed call can reuse it.
   let financialAuthorization;
   try {
     financialAuthorization = finalizeFinancialAuthorization({
@@ -783,6 +789,7 @@ function main() {
     return block(financialAuthorization.message || 'ThumbGate financial control denied this action.');
   }
 
+  financialCheckPending = false;
   const autogate = maybeRegisterPrCommitGate(toolName, effectiveInput);
 
   if (lessons.length > 0) {
@@ -821,7 +828,8 @@ if (isEntryPoint()) {
   try {
     main();
   } catch (err) {
-    // Hook must never deadlock the agent. Fail open.
+    if (financialCheckPending) block('financial-control unavailable; economic action denied');
+    // Keep the advisory fallback only after the financial check.
     failOpen(err);
     allow();
   }
