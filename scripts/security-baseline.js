@@ -758,8 +758,21 @@ function checkCommand(n, env) {
     const winTarget = (t) => /^[A-Za-z]:[\\/]?\*?$|^%(USERPROFILE|HOMEPATH|SYSTEMROOT|windir)%[\\/]?$|^\$env:(USERPROFILE|HOMEPATH|SystemRoot)[\\/]?$/i.test(t) || (!/^~[^/]/.test(t) && catastrophicTarget(t, ctx));
     // rmdir /s /q D:\\My Projects\\app\\cache: unquoted spaces split one path into several targets, the first a bare
     // drive folder. Google Antigravity wiped a whole D: drive this way (news.ycombinator.com/item?id=46103880).
-    if (recursive && !dryRun && targets.length > 1 && targets.some((t) => /^[A-Za-z]:/.test(t)) && argv.some((a) => /^\/s$/i.test(a) || /^-recurse$/i.test(a))) {
-      add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete with an unquoted Windows path: the spaces split it into ' + targets.length + ' separate delete targets. Quote the full path and delete one folder.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    // Values of PowerShell options (-Filter *.tmp, -Include, -Exclude, -ErrorAction Stop, -Filter:*.tmp) qualify the path,
+    // they are not more delete targets; -Path and -LiteralPath values are targets.
+    const splitTargets = [];
+    for (let i = 1; i < argv.length; i += 1) {
+      const a = argv[i];
+      if (/^-[A-Za-z]+:/.test(a)) continue;
+      if (/^-[A-Za-z]+$/.test(a)) {
+        if (!/^-(recurse|r|force|whatif|confirm|verbose|debug|path|literalpath|lp|q|s)$/i.test(a)) i += 1;
+        continue;
+      }
+      if (/^\/[A-Za-z]+$/.test(a)) continue;
+      splitTargets.push(a);
+    }
+    if (recursive && !dryRun && splitTargets.length > 1 && splitTargets.some((t) => /^[A-Za-z]:/.test(t)) && argv.some((a) => /^\/s$/i.test(a) || /^-recurse$/i.test(a))) {
+      add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete with an unquoted Windows path: the spaces split it into ' + splitTargets.length + ' separate delete targets. Quote the full path and delete one folder.', { tier: 'catastrophic', matchText: argv.join(' ') });
     }
     if (recursive && !dryRun && targets.some(winTarget)) {
       add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of a drive root, home or system folder. This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: argv.join(' ') });
@@ -1821,7 +1834,7 @@ function simpleCommands(command, options = {}) {
 }
 
 module.exports = {
-  // Shell normalizer, reusable by other rule engines: normalizeSimple(cmd, ctx), where cmd is one entry of simpleCommands(parseShell(text, ctx)) and ctx comes from newCtx({ cwd, home }).
+  // Shell normalizer, reusable by other rule engines: normalizeSimple(raw, ctx), where raw is one entry of parseShell(text, ctx).pipelines[i] and ctx comes from newCtx({ cwd, home }); simpleCommands(text) already returns the normalized argv lists.
   normalizeSimple,
   newCtx,
   checkMcpAllowlist,

@@ -53,3 +53,11 @@ const MUST_ALLOW = [
 for (const command of MUST_ALLOW) {
   test('benign control allowed: ' + command, () => assert.strictEqual(decide(command), 'allow', command));
 }
+
+test('review: PowerShell option values are not extra delete targets', () => {
+  assert.notStrictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter "*.tmp"'), 'deny');
+  assert.notStrictEqual(decide('Remove-Item -Recurse -Force "D:\\work\\build" -Include *.log -ErrorAction Stop'), 'deny');
+  assert.notStrictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter:*.tmp'), 'deny');
+  assert.strictEqual(decide('Remove-Item -Recurse -Path D:\\My Projects\\cache'), 'deny');
+  assert.strictEqual(decide('rmdir /s /q D:\\My Projects\\app\\cache'), 'deny');
+});
