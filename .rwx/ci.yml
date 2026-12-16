@@ -50,7 +50,13 @@ tasks:
       git config user.email ci@example.com
       git config user.name ci
       git checkout -B ci-trial
-      npm test
+      set +e
+      npm test > /tmp/npm-test.log 2>&1
+      rc=$?
+      echo "=== npm test exit $rc ==="
+      grep -nE '^\s*not ok' /tmp/npm-test.log | head -20
+      grep -nE -A30 '^\s*not ok' /tmp/npm-test.log | head -80
+      exit $rc
     env:
       THUMBGATE_PUBLISH_STATE: unpublished
       THUMBGATE_PUBLISHED_CLI_STATE: unavailable
