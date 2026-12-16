@@ -14,7 +14,7 @@ steps:
       curl -fsSL https://nodejs.org/dist/v20.20.0/node-v20.20.0-linux-x64.tar.xz | tar -xJ -C /tmp
       export PATH=/tmp/node-v20.20.0-linux-x64/bin:$PATH
       node -v
-      (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pip) >/dev/null 2>&1 || true
+      (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pip zip unzip) >/dev/null 2>&1 || true
       pip3 install --break-system-packages -q pytest scikit-learn joblib || pip3 install -q pytest scikit-learn joblib
       git config user.email ci@example.com && git config user.name ci
       git fetch --tags --force origin || true
