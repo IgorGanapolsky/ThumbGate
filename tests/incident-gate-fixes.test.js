@@ -479,3 +479,15 @@ test('pnpm dlx shell mode runs its command body through the shell checks', () =>
   }
   assert.strictEqual(decide('pnpm dlx eslint .'), 'allow');
 });
+
+test('a command substitution is checked in the directory a cd before it selected', () => {
+  assertAsk('cd repo && result=$(git restore -- /work/repo)', 'git-discard-worktree', '/work');
+  assertAsk('cd repo && echo `git restore -- /work/repo`', 'git-discard-worktree', '/work');
+  assert.strictEqual(evaluate('cd repo && result=$(git restore -- /work/repo/README.md)', '/work').decision, 'allow');
+});
+
+test('an npm config value before the agent name does not hide a permission bypass', () => {
+  assertAsk('npx --yes --package @anthropic-ai/claude-code --user-agent fixture claude --dangerously-skip-permissions', 'tg-sec-unguarded-agent');
+  assertAsk('npm exec --user-agent fixture claude -- --dangerously-skip-permissions', 'tg-sec-unguarded-agent');
+  assert.strictEqual(decide('npx --yes --package @anthropic-ai/claude-code claude -p hi'), 'allow');
+});

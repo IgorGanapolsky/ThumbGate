@@ -104,6 +104,8 @@ function parseShell(input, ctx) {
   }
   function substitution(inner) {
     nested.push(inner);
+    // Remember which command runs it, so it is checked in that command's directory (see analyzeShell).
+    (cmd.subs || (cmd.subs = [])).push(inner);
     const folded = foldEcho(inner, ctx);
     return folded === null ? { v: DYN, dyn: true } : { v: folded, dyn: false };
   }
@@ -554,9 +556,9 @@ function analyzeShell(command, ctx) {
   prescanAssignments(text, ctx);
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
-  // A ( subshell ) runs where it stands, after any cd before it, so it is analyzed in order below with the directory
-  // context of that point. Every other nested script (substitutions) is analyzed up front.
-  const inOrder = parsed.pipelines.flat().filter((raw) => typeof raw.subshell === 'string').map((raw) => raw.subshell);
+  // A ( subshell ) or a $(...) substitution runs where its command stands, after any cd before it, so it is analyzed
+  // in order below with the directory context of that point. Any other nested script is analyzed up front.
+  const inOrder = parsed.pipelines.flat().flatMap((raw) => [...(raw.subs || []), ...(typeof raw.subshell === 'string' ? [raw.subshell] : [])]);
   for (const inner of parsed.nested) {
     const k = inOrder.indexOf(inner);
     if (k >= 0) { inOrder.splice(k, 1); continue; }
@@ -566,6 +568,7 @@ function analyzeShell(command, ctx) {
   for (const pipeline of parsed.pipelines) {
     const norm = [];
     for (const raw of pipeline) {
+      for (const inner of raw.subs || []) analyzeShell(inner, childCtx(ctx));
       if (typeof raw.subshell === 'string') analyzeShell(raw.subshell, childCtx(ctx));
       // alias name='value'
       if (raw.words[0] === 'alias') {
@@ -862,9 +865,18 @@ function checkCommand(n, env) {
       if (script.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'The package runner script is built at runtime and cannot be checked.', { tier: 'high' });
       else analyzeShell(script, childCtx(ctx));
     }
-    const agentName = commandIndex ? path.win32.basename(argv[commandIndex] || '').split('@')[0] : path.win32.basename(winCmd);
-    if (/^(claude|claude-code|gemini|gemini-cli|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/.test(agentName)) {
-      const rest = argv.slice(commandIndex + 1);
+    const AGENT_RE = /^(claude|claude-code|gemini|gemini-cli|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/;
+    const baseOf = (arg) => path.win32.basename(arg || '').split('@')[0];
+    // npm and npx take any config as --name value, so the token read as the executable may be a config value
+    // (npx --user-agent x claude ...): for a package runner, the first agent name at or after it is the one that runs.
+    let agentIndex = commandIndex;
+    if (commandIndex && commandIndex < argv.length && !AGENT_RE.test(baseOf(argv[commandIndex]))) {
+      const later = argv.findIndex((arg, j) => j > commandIndex && !arg.startsWith('-') && AGENT_RE.test(baseOf(arg)));
+      if (later > 0) agentIndex = later;
+    }
+    const agentName = agentIndex ? baseOf(argv[agentIndex]) : path.win32.basename(winCmd);
+    if (AGENT_RE.test(agentName)) {
+      const rest = argv.slice(agentIndex + 1);
       const bypass = rest.some((a) => /^--(dangerously-skip-permissions|allow-dangerously-skip-permissions|dangerously-bypass-approvals-and-sandbox|yolo|trust-all-tools|permission-mode=bypassPermissions|approval-mode=yolo)$/.test(a))
         || rest.some((a, i) => (a === '--permission-mode' && rest[i + 1] === 'bypassPermissions') || (a === '--approval-mode' && rest[i + 1] === 'yolo') || ((a === '-s' || a === '--sandbox') && rest[i + 1] === 'danger-full-access'))
         || rest.some((a) => /^(?:--sandbox=|-s=?)danger-full-access$/.test(a))
