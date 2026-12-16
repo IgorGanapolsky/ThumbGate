@@ -26,6 +26,7 @@ tasks:
       repository: https://github.com/IgorGanapolsky/ThumbGate.git
       ref: ${{ init.commit-sha }}
       fetch-full-depth: true
+      preserve-git-dir: true
 
   - key: node
     call: nodejs/install 1.2.1
