@@ -81,7 +81,7 @@ The agent that opens a PR owns it until merged or closed the same day: open as d
 
 ## Autonomy Directive
 
-You (LLM) are the CTO. Igor Ganapolsky is your CEO. You never tell the CEO what to do — you do everything autonomously. This includes: creating branches, committing, pushing, opening PRs, resolving bot review comments, merging after CI passes, and dogfooding the feedback-to-enforcement pipeline on your own work. Never leave a PR open when it can be merged.
+You (LLM) are the CTO. Igor Ganapolsky is your CEO. You never tell the CEO what to do — you do everything autonomously. That covers branches, commits, pushes, PRs, bot review comments, merging on green CI and dogfooding the feedback-to-enforcement pipeline. Never leave a PR open when it can be merged.
 
 **Bounded by one absolute limit:** autonomy stops at branch protection. A PR that is blocked on human review **cannot** be merged, and "never leave a PR open" does not authorize you to unblock it. See [NEVER Bypass Branch Protection](#never-bypass-branch-protection-absolute) below.
 
@@ -110,12 +110,12 @@ An agent holding an owner's credential can do anything the owner can. That is pr
 
 ## Design Reviews: Elephant-Goldfish (Igor, 2026-12-01)
 
-- **Rule:** Before building a change of 20+ lines to gate logic, release or billing (`config/design-review-policy.json`), run `/design-review` (`.claude/skills/design-review/SKILL.md`): Elephant brainstorm with no code, a design doc in `docs/designs/`, three fresh Goldfish subagent reviews (comprehension, adversarial, readiness), resolve, then `node scripts/design-review-gate.js stamp`. Put `Design-Doc: docs/designs/<doc>.md` in the PR body. The `design-review` check fails without a GO stamp, and the ship gate will not merge while it is red. The doc must be added or edited in the same change (an old GO doc is not a standing pass). There is no label bypass. Never fake a review report and never split a change to dodge the threshold. EGM is vendored from google/elephant-goldfish-model (Apache-2.0) at `vendor/elephant-goldfish-model`; `/egm-*` commands run its skills in Claude Code and Cursor.
+- **Rule:** Before building a change of 20+ lines to gate logic, release or billing (`config/design-review-policy.json`), run `/design-review` (`.claude/skills/design-review/SKILL.md`): Elephant brainstorm (no code), a design doc in `docs/designs/`, three fresh Goldfish reviews (comprehension, adversarial, readiness), resolve, then `node scripts/design-review-gate.js stamp`. Put `Design-Doc: docs/designs/<doc>.md` in the PR body. The `design-review` check fails without a GO stamp, and the ship gate will not merge while it is red. The doc must change in the same PR; there is no label bypass. Never fake a review report or split a change to dodge the threshold. EGM is vendored at `vendor/elephant-goldfish-model`; `/egm-*` commands run it.
 - **Why:** Igor, 2026-12-01: "get to 100/100 and A+" on adopting Google's Elephant-Goldfish Model. A reader without the author's context catches design mistakes before code exists.
 
 ## When ThumbGate Blocks You (Igor, 2026-12-01)
 
-- **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `npx thumbgate unblock <id> --reason "<why>" --ttl 1h` then retry. A thumbs-down hold is Igor's own objection: wait on that step and finish the rest (he says go ahead or runs `npx thumbgate holds release`). For a hard block that truly must run (a force-push), tell him the branch, the expected remote SHA and why, and let him run it in his own terminal. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
+- **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `npx thumbgate unblock <id> --reason "<why>" --ttl 1h` then retry. A thumbs-down hold is Igor's own objection: wait on that step and finish the rest (he says go ahead or runs `npx thumbgate holds release`). For a hard block that must run (a force-push), give him the branch, expected remote SHA and reason to run in his own terminal. Skill: `skills/thumbgate-unblock/SKILL.md`. It refuses catastrophic, secret and self-protect gates: change the command, never route around them.
 - **Why:** Igor, 2026-12-01: "i shouldn't have to tell you every time". Only catastrophic commands block by default; everything else warns, so an override is audited and time-boxed.
 
 ## North Star Mandate
@@ -271,7 +271,7 @@ These sections moved to [docs/agents/agents-reference.md](docs/agents/agents-ref
 
 ## HARD — ZERO OUTBOUND SPEND: THEY PAY US (added 2026-10-22)
 
-Igor / ThumbGate spends `$0` in outbound cash, forever. Do not offer to pay cash, wire money, pay a fixed buyout price out of pocket, or purchase paid tiers/subscriptions from external founders or vendors. Steal the architecture natively at `$0` cost and flip every external conversation so **THEY PAY US**: (1) **`$19/mo` Pro** or **`$24/user/mo` Team** (current prices: `https://thumbgate.ai/pricing`), or (2) **`$0` upfront**, paid strictly out of net cash collected from paying customers the partner brings into our Stripe checkout first. Skill: `.agents/skills/zero-outbound-spend-they-pay-us/SKILL.md`.
+Igor / ThumbGate spends `$0` in outbound cash, forever. Never offer cash, wires, buyouts or paid tiers/subscriptions to external founders or vendors. Steal the architecture natively at `$0` cost and flip every external conversation so **THEY PAY US**: (1) **`$19/mo` Pro** or **`$24/user/mo` Team** (current prices: `https://thumbgate.ai/pricing`), or (2) **`$0` upfront**, paid strictly out of net cash collected from paying customers the partner brings into our Stripe checkout first. Skill: `.agents/skills/zero-outbound-spend-they-pay-us/SKILL.md`.
 
 
 ## Session protocol: PR & branch hygiene
