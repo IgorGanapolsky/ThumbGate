@@ -4912,6 +4912,28 @@ function addedPreToolUseCommands(input) {
   }
 }
 
+// A lone uninstall (`thumbgate` + its remove subcommand, or a package manager removing it) is the person's escape hatch.
+// One plain segment only, so a chained or substituted command never qualifies.
+function bashIsLoneUninstall(command) {
+  const text = String(command || '').trim();
+  if (!text || /[\n;&|`$()<>]/.test(text)) return false;
+  const resolved = resolveSegmentCommand(text);
+  if (!resolved) return false;
+  const { exe, args } = resolved;
+  const isTg = (tok) => /^(?:@[\w.-]+\/)?thumbgate(?:@\S*)?$/i.test(String(tok));
+  if (PACKAGE_RUNNERS.has(exe)) {
+    const rest = args.filter((a) => !/^-(?:y|-yes)$/.test(a));
+    return isTg(rest[0]) && String(rest[1] || '').toLowerCase() === 'uninstall' && rest.length === 2;
+  }
+  if (isTg(exe)) return String(args[0] || '').toLowerCase() === 'uninstall' && args.length <= 2;
+  if (['npm', 'pnpm', 'yarn', 'bun'].includes(exe)) {
+    const rest = args.filter((a) => !a.startsWith('-'));
+    return ['uninstall', 'remove', 'rm', 'un'].includes(String(rest[0] || '').toLowerCase())
+      && rest.length === 2 && isTg(rest[1]);
+  }
+  return false;
+}
+
 function evaluateSelfProtectHardFloor(input = {}) {
   const toolName = input.tool_name || input.toolName || '';
   const toolInput = input.tool_input || input.toolInput || {};
@@ -4927,6 +4949,22 @@ function evaluateSelfProtectHardFloor(input = {}) {
     ? addedPreToolUseCommands(input)
     : null;
   let howToApprove = '';
+  const bashCommand = String((toolInput || {}).command || '');
+  // The person's own uninstall must always work: put it to them as an approve prompt where they see one. An agent cannot
+  // approve it, and a chained command, a kill or a runtime delete stays denied.
+  if (toolName === 'Bash' && matched.length === 1 && gate.id === 'self-protect-kill' && bashIsLoneUninstall(bashCommand)) {
+    if (ownerSeesPrompt(input)) {
+      return {
+        decision: 'ask',
+        gate: gate.id,
+        message: `This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ${bashCommand.trim().slice(0, 200)}`,
+      };
+    }
+    howToApprove = ' Owner: run it yourself in your own terminal (in Claude Code, type ! before the command), or press Shift+Tab to leave bypass mode and have the agent retry to get one approval prompt.';
+  }
+  if (toolName === 'Bash' && gate.id === 'self-protect-config' && bashRunsGuardedThumbgateCommand(bashCommand)) {
+    howToApprove = ' Owner: type `break glass: <reason>` in this chat (a message from you, not a tool call), or run `npx thumbgate break-glass --reason "<why>"` in your own terminal.';
+  }
   if (added) {
     const shown = added.map((command) => JSON.stringify(command)).join(', ');
     // "ask" is used only where Claude Code will show the owner the prompt; anywhere else it stays a refusal.
