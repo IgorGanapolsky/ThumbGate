@@ -487,6 +487,16 @@ test('a cd that may fail keeps the original directory in view after it', () => {
   assert.strictEqual(evaluate('cd sub; git restore -- /work/repo/README.md', '/work/repo').decision, 'allow');
 });
 
+test('a cd to a directory not known here leaves the directory unknown', () => {
+  assertAsk('cd "$DEST" && git restore -- /work/repo', 'git-discard-worktree', '/work');
+  assertAsk('cd - && git restore -- /work/repo', 'git-discard-worktree', '/work');
+});
+
+test('a -C after --work-tree does not replace the explicit worktree', () => {
+  assertAsk('git --git-dir=/work/repo/.git --work-tree=/work/repo -C /tmp restore -- /work/repo', 'git-discard-worktree', '/work');
+  assertAsk('git -C /work --work-tree repo restore -- /work/repo', 'git-discard-worktree', '/');
+});
+
 test('pnpm dlx shell mode runs its command body through the shell checks', () => {
   for (const flag of ['-c', '--shell-mode']) {
     assertAsk('pnpm --package=eslint dlx ' + flag + ' "claude --dangerously-skip-permissions"', 'tg-sec-unguarded-agent');
@@ -499,6 +509,13 @@ test('a command substitution is checked in the directory a cd before it selected
   assertAsk('cd repo && result=$(git restore -- /work/repo)', 'git-discard-worktree', '/work');
   assertAsk('cd repo && echo `git restore -- /work/repo`', 'git-discard-worktree', '/work');
   assert.strictEqual(evaluate('cd repo && result=$(git restore -- /work/repo/README.md)', '/work').decision, 'allow');
+});
+
+test('an explicit -- or a plain argument keeps an agent name an argument', () => {
+  for (const command of ['npm exec --offline -- /bin/echo gemini -y', 'npx --yes cowsay claude --dangerously-skip-permissions']) {
+    assert.ok(!evaluate(command).findings.some((f) => f.gate === 'tg-sec-unguarded-agent'), command);
+  }
+  assertAsk('npx --user-agent fixture --registry https://r.example claude --dangerously-skip-permissions', 'tg-sec-unguarded-agent');
 });
 
 test('an npm config value before the agent name does not hide a permission bypass', () => {

@@ -598,10 +598,11 @@ function analyzeShell(command, ctx) {
         const args = n.argv.slice(1);
         if (/^(?:--|-[LP]+)$/.test(args[0])) args.shift();
         const dir = args.length ? args[0] : ctx.home;
-        if (args.length <= 1 && dir && dir !== '-' && !dir.includes(DYN)) {
+        if (args.length <= 1 && dir) {
           const target = dir.replace(/^~(?=\/|$)/, () => ctx.home);
           const before = ctx.shellDirs || [ctx.cwd];
-          const moved = before.map(cwd => resolveDirectory(cwd, target));
+          // cd - or cd "$DEST" goes somewhere not known here: null marks the directory unknown.
+          const moved = dir === '-' || dir.includes(DYN) ? [null] : before.map(cwd => resolveDirectory(cwd, target));
           const changed = conditional ? mergeDirectories(moved, before) : moved;
           // Only a failed cd reaches the right side of ||, in the old directory. Only a cd that worked reaches the
           // right side of &&. After ; (or once the && chain ends) a cd may have failed, so the old directory stays possible.
@@ -880,12 +881,18 @@ function checkCommand(n, env) {
     }
     const AGENT_RE = /^(claude|claude-code|gemini|gemini-cli|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/;
     const baseOf = (arg) => path.win32.basename(arg || '').split('@')[0];
-    // npm and npx take any config as --name value, so the token read as the executable may be a config value
-    // (npx --user-agent x claude ...): for a package runner, the first agent name at or after it is the one that runs.
+    // npm and npx take any config as --name value, so the token read as the executable may be the value of the
+    // option before it (npx --user-agent x claude ...): then the executable is the next token that is not an option.
+    // After an explicit -- (npm exec -- echo gemini) the executable is certain.
     let agentIndex = commandIndex;
-    if (commandIndex && commandIndex < argv.length && !AGENT_RE.test(baseOf(argv[commandIndex]))) {
-      const later = argv.findIndex((arg, j) => j > commandIndex && !arg.startsWith('-') && AGENT_RE.test(baseOf(arg)));
-      if (later > 0) agentIndex = later;
+    const BOOL_OPT = /^--(?:yes|no|offline|prefer-offline|prefer-online|quiet|silent|verbose|ignore-scripts|no-install)$/;
+    while (agentIndex && agentIndex < argv.length && !AGENT_RE.test(baseOf(argv[agentIndex]))
+      && /^--[\w-]+$/.test(argv[agentIndex - 1] || '') && !BOOL_OPT.test(argv[agentIndex - 1])) {
+      let k = agentIndex + 1;
+      while (k < argv.length && argv[k].startsWith('-') && argv[k] !== '--') k += 1;
+      if (argv[k] === '--') k += 1;
+      if (k >= argv.length) break;
+      agentIndex = k;
     }
     const agentName = agentIndex ? baseOf(argv[agentIndex]) : path.win32.basename(winCmd);
     if (AGENT_RE.test(agentName)) {
@@ -1173,13 +1180,16 @@ function resolveDirectory(cwd, dir) {
 
 function gitSub(argv, dirs) {
   let i = 1;
+  let workTree = '';
   while (i < argv.length && /^-/.test(argv[i])) {
     if (argv[i] === '-C' && argv[i + 1]) dirs = dirs.map(cwd => resolveDirectory(cwd, argv[i + 1]));
-    // An explicit worktree is where checkout/restore write, so pathspecs resolve against it like -C.
-    const workTree = argv[i] === '--work-tree' ? argv[i + 1] : (argv[i].startsWith('--work-tree=') ? argv[i].slice(12) : '');
-    if (workTree) dirs = dirs.map(cwd => resolveDirectory(cwd, workTree));
+    if (argv[i] === '--work-tree' && argv[i + 1]) workTree = argv[i + 1];
+    else if (argv[i].startsWith('--work-tree=')) workTree = argv[i].slice(12);
     if (/^-(C|c)$/.test(argv[i]) || /^--(git-dir|work-tree|namespace|exec-path|config-env)$/.test(argv[i])) i += 2; else i += 1;
   }
+  // An explicit worktree is where checkout/restore write, so pathspecs resolve against it. A later -C moves the
+  // process, not that worktree (it only resolves a relative --work-tree).
+  if (workTree) dirs = dirs.map(cwd => resolveDirectory(cwd, workTree));
   return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i), dirs };
 }
 
