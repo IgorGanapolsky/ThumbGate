@@ -1,5 +1,7 @@
 # EmbeddingGemma 2: Multimodal 8K Pre-Action Infrastructure Firewall
 
+> **Status: research proposal, not shipped.** Nothing below describes a released default. On `main` at `7a87f1cbd`, `scripts/local-model-profile.js` sets `DEFAULT_EMBED_MODEL = 'Xenova/all-MiniLM-L6-v2'`, and the compact, balanced and quality profiles all use it. EmbeddingGemma 2 appears there only as an optional profile (`embeddinggemma`), and the adapter is `scripts/embeddinggemma-adapter.js`. The model facts quoted below (release date, sizes, context window) have no source link.
+
 > Stolen from **Google DeepMind EmbeddingGemma 2** (Released October 2026: 740M/270M Modular Architecture, Unified 768d Multimodal Representation, 8K Context Window, Matryoshka Representation Learning [MRL], Apache 2.0).
 >
 > **ThumbGate Mandate:** Replace brittle, single-modality 512-token embeddings with **8K-context, sub-0.5ms MRL-truncated multimodal pre-action interdiction** that costs **$0 in cloud tokens**.
@@ -14,7 +16,7 @@ Traditional AI agent guardrails and vector memories rely on legacy 512-token sen
 2. **Modality Silos:** Visual UI states (e.g. BrowserOS Neo / Playwright DOM snapshots, error modals, cookie banners) cannot be cross-referenced with bash tool calls or code edits.
 3. **The PreToolUse Latency Tax:** Evaluating heavy 1536d or 3072d cloud embeddings takes 150ms–800ms and burns API quota.
 
-By stealing the architecture of **DeepMind EmbeddingGemma 2**, ThumbGate establishes a **unified, local-first multimodal infrastructure firewall**:
+By stealing the architecture of **DeepMind EmbeddingGemma 2**, this proposal describes a **unified, local-first multimodal infrastructure firewall**:
 
 ```
                        Proposed Agent Action / UI State
