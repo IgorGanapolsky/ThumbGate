@@ -1286,8 +1286,10 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
     const ANY_ACTION = [...MUTATING.values()];
     // A long flag without "=" may take the next word as its value (--loglevel silent, --cache /tmp/c, --registry URL),
     // but never swallow the admin verb or a mutating action (npm --force unpublish pkg, npm owner --json add x pkg).
-    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !ANY_ACTION.some((re) => re.test(a))));
-    const verb = (words[0] || '').toLowerCase();
+    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
+    // npm resolves unique prefixes (npm unpub, npm depr, npm ow), so match any 3+ letter prefix of an admin command.
+    const rawVerb = (words[0] || '').toLowerCase();
+    const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team'].find((v) => v.startsWith(rawVerb))) || rawVerb;
     const action = (words[1] || '').toLowerCase();
     const rule = MUTATING.get(verb);
     const admin = /^(deprecate|undeprecate|unpublish)$/.test(verb) || (rule !== undefined && rule.test(action));
