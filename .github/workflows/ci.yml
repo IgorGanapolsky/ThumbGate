@@ -267,6 +267,10 @@ jobs:
 
       - name: Generate LCOV coverage for SonarCloud
         if: steps.ci-scope.outputs.mode == 'full'
+        # c8 merges every raw V8 profile from the ~500-step suite in one
+        # process; Node's default ~2 GB heap ran out (exit 134, run 49741655701).
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           npx c8 report \
             --temp-directory .coverage/raw \
