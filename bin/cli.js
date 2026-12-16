@@ -319,7 +319,8 @@ function portIsFree(port) {
   return new Promise((resolve) => {
     const probe = require('node:net').createServer();
     probe.once('error', () => resolve(false));
-    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+    // The dashboard server binds 0.0.0.0 by default, so probe that address: a listener on any local IPv4 address conflicts.
+    probe.listen(port, '0.0.0.0', () => probe.close(() => resolve(true)));
   });
 }
 
@@ -332,7 +333,9 @@ async function ensureDash(port) {
     if (!running || running === pkgVersion()) return { started: false, pid: null, port };
     for (let next = port + 1; next <= port + 20; next += 1) {
       if ((await dashVersion(next)) === pkgVersion()) return { started: false, pid: null, port: next };
-      if (await portIsFree(next)) return startDash(next);
+      if (await portIsFree(next)) {
+        try { return await startDash(next); } catch { /* lost a race for this port: try the next one */ }
+      }
     }
     throw new Error(`Dashboard on :${port} runs ${running}, not ${pkgVersion()}, and no free port was found`);
   }
