@@ -1125,8 +1125,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   TRUNCATE, quoted run commands), learned rules warning on every repeat, and stale-family re-derivation: about
   //   6.3 KB of runtime code in already-shipped scripts/command-family.js, warn-budget.js, rule-mutation.js and bin/cli.js;
   //   no new files enter the tarball. CI measured 13,273,688 unpacked, 3,688 over the old cap. Narrow headroom retained.
-  manifest.unpackedSize <= 13_500_000,
-  `npm package should stay <= 13.50 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.50 -> 13.55 MB (2026-12-15): admin override page code appended to scripts/admin-override.js plus its routes in src/api/server.js (about 30 KB, no new files).
+  manifest.unpackedSize <= 13_550_000,
+  `npm package should stay <= 13.55 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
