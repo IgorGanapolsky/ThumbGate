@@ -14,8 +14,8 @@
   <text x="72" y="152" class="h">Your coding agent</text>
   <text x="72" y="186" class="s">Claude Code, Cursor,</text>
   <text x="72" y="210" class="s">Grok Build, Codex, Gemini CLI</text>
-  <rect x="72" y="238" width="242" height="38" rx="8" fill="#0d1117" stroke="#2a3340"/>
-  <text x="86" y="263" class="m">git push --force</text>
+  <rect x="72" y="238" width="262" height="38" rx="8" fill="#0d1117" stroke="#2a3340"/>
+  <text x="86" y="263" class="m">migrate --env prod --force</text>
 
   <line x1="342" y1="205" x2="438" y2="205" stroke="#38d7ff" stroke-width="2.5" marker-end="url(#a)"/>
   <text x="352" y="190" class="s">tool call</text>
