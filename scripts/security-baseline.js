@@ -1474,6 +1474,8 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
+    // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
+    else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
     else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
       || (sub === 'mcp-pin' && !rest.includes('--check'))
       || (sub === 'holds' && rest.includes('release'))
