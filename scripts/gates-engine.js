@@ -442,6 +442,8 @@ const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:project
 const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
+  // The override grant stores: an agent that could write them would mint its own override.
+  + String.raw`|(?:^|\/)(?:admin-overrides|override-(?:disabled-rules|allow-once|recent-blocks|removed-learned-rules))\.json$`
   + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$'
   // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
   + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`
@@ -458,6 +460,7 @@ const SELF_PROTECT_HOOK_TARGET_PATTERN = /(?:^|\/)(?:\.claude\/settings(?:\.loca
 const LEARNED_RULE_STORE_DIR_ARG = String.raw`^(?:.*\/)?(?:\.thumbgate(?:-compat)?(?:\/projects(?:\/[^/\s]+)?)?|\.claude(?:\/memory(?:\/feedback)?)?)\/?(?:\*)?$`;
 const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   String.raw`(?:config\/gates(?:\/|$|\b)|config\/(?:budget|enforcement|mcp-allowlists)\.json\b|\.thumbgate\/config\.json\b|thumbgate\.json\b)`
+  + String.raw`|\b(?:admin-overrides|override-(?:disabled-rules|allow-once|recent-blocks|removed-learned-rules))\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + String.raw`\b`
   + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b`
   + String.raw`|\bgovernance-state(?:\.[A-Za-z0-9._-]+)?\.json\b`
@@ -4641,8 +4644,8 @@ function bashSettingsEditKeepsGuard(command) {
 const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt']);
 const AGENT_CLI_EXECUTABLES = new Set(['claude', 'codex', 'gemini', 'cursor-agent']);
 const SCAN_EXTRA_INTERPRETERS = new Set(['bun', 'deno', 'tsx', 'ts-node']);
-const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt)\s*\(/;
-const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]/i;
+const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate)\s*\(/;
+const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]|\b(?:admin(?:istrator)?\s+override|override\s+tg-sec-[\w-]+|(?:override|unblock)\s+(?:it|that|this|the\s+(?:block|gate))\b|unblock\s+[a-z0-9]+(?:-[a-z0-9]+)+)/i;
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx']);
 const WRAPPER_VALUE_FLAGS = {
   sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-R', '-T', '-U']),

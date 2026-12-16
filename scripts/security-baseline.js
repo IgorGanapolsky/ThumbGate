@@ -1820,7 +1820,16 @@ function simpleCommands(command, options = {}) {
   return out;
 }
 
+// Baseline gates whose verdict is catastrophic: a person's chat or browser override never lifts these.
+const CATASTROPHIC_BASELINE_GATES = new Set([
+  'rm-rf-home-or-root', 'tg-sec-guard-tamper', 'tg-sec-disk-wipe', 'force-push', 'tg-sec-delete-default-branch', 'git-reset-hard',
+  'git-clean-force', 'tg-sec-repo-delete', 'db-drop-database-or-schema', 'tg-sec-reverse-shell', 'tg-sec-root-delete',
+  'tg-sec-cluster-delete', 'tg-sec-agent-self-unblock', 'tg-sec-sql-drop-column',
+]);
+function isCatastrophicBaselineGate(id) { return CATASTROPHIC_BASELINE_GATES.has(String(id || '').toLowerCase()); }
+
 module.exports = {
+  isCatastrophicBaselineGate,
   checkMcpAllowlist,
   loadMcpPolicy,
   isStrictMode,
