@@ -22,9 +22,4 @@ steps:
       git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main || true
       npm ci --onnxruntime-node-install-cuda=skip
       set +e
-      npm test > "$$HOME/npm-test.log" 2>&1
-      rc=$$?
-      echo "=== npm test exit $$rc ==="
-      grep -nE '^\s*not ok' "$$HOME/npm-test.log" | head -20
-      grep -nE -A25 '^\s*not ok' "$$HOME/npm-test.log" | head -80
-      exit $$rc
+      node .ci-trial/run-all.js

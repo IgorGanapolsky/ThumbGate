@@ -32,4 +32,4 @@ jobs:
         env:
           THUMBGATE_PUBLISH_STATE: unpublished
           THUMBGATE_PUBLISHED_CLI_STATE: unavailable
-        run: npm test
+        run: node .ci-trial/run-all.js
