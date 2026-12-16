@@ -118,6 +118,7 @@ figure.dg .expand:hover{border-color:var(--cyan);color:var(--cyan)}
 /* lightbox */
 .lb{position:fixed;inset:0;z-index:1000;background:#06080c;display:flex;flex-direction:column}
 .lb[hidden]{display:none}
+html.lb-open #tg-consent{display:none!important}
 .lb-bar{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-bottom:1px solid var(--line)}
 .lb-title{flex:1;font-weight:600;font-size:.95rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb-tools{display:flex;gap:.35rem}
@@ -328,7 +329,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <g class="part" data-part="grants" data-title="Person grants" data-desc="Allow-once (10 minutes by default, 1 hour max) and timed disables (1 hour by default, 24 hours max), created only in the local override page." data-href="#override">
  <rect class="box" x="438" y="272" width="304" height="52" rx="9"/><text class="h" x="454" y="303">Person grants</text><text class="s" x="580" y="303">allow-once · timed disable</text>
 </g>
-<g class="part" data-part="risk" data-title="Advisory risk score" data-desc="Per-tag risk learned from feedback history. Adds context to the agent by default; it can only block when THUMBGATE_HOOKS_ENFORCE=1 is set." data-href="#risk">
+<g class="part" data-part="risk" data-title="Advisory risk score" data-desc="Per-tag thumbs-down rate from your feedback history: a hint, not a validated prediction. Adds context to the agent by default; it can only block when THUMBGATE_HOOKS_ENFORCE=1 is set." data-href="#risk">
  <rect class="box adv" x="438" y="334" width="304" height="46" rx="9"/><text class="h" x="454" y="362">Risk score</text><text class="s" x="560" y="362">advisory by default</text>
 </g>
 <g class="part" data-part="verdict" data-title="Verdict" data-desc="allow, warn (runs with a warning the agent sees), ask (the host asks the person) or deny (stopped before it runs, with a reason the agent sees)." data-href="#decision">
@@ -781,6 +782,7 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
     titleEl.textContent = fig.getAttribute('data-title') || 'Diagram';
     lb.hidden = false;
     document.documentElement.style.overflow = 'hidden';
+    document.documentElement.classList.add('lb-open');
     reset();
     stage.focus();
     if (history && history.replaceState) { try { history.replaceState(null, '', '#' + fig.id); } catch (e) {} }
@@ -789,6 +791,7 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
     if (lb.hidden) return;
     lb.hidden = true;
     document.documentElement.style.overflow = '';
+    document.documentElement.classList.remove('lb-open');
     stage.innerHTML = '';
     svg = null;
     pointers.clear();
