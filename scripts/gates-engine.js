@@ -3901,15 +3901,13 @@ function isProtectedBranchPush(command, cwd) {
 
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
   if (!gateAppliesToProject(gate, gateExecution(toolInput, options).projectKey)) return { matched: false };
-  // A malformed rules file fails closed: every call except reading files and fixing that file (scripts/authored-rules.js).
-  if (gate.authored === true && (gate.id === 'authored-rules-invalid' || gate.id === 'authored-rules-self-protect')) {
+  if (gate.authored === true) {
     const rules = require('./authored-rules');
-    return (gate.id === 'authored-rules-invalid' ? rules.invalidGateMatches : rules.protectMatches)(gate, toolName, toolInput)
-      ? { matched: true, matchText: String(toolInput.command || toolName || ''), affectedFiles: [] }
-      : { matched: false };
+    const matches = gate.id === rules.INVALID_GATE_ID ? rules.invalidGateMatches
+      : gate.id === rules.PROTECT_GATE_ID ? rules.protectMatches : rules.authoredMatches;
+    if (!matches(gate, toolName, toolInput)) return { matched: false };
+    return { matched: true, matchText: String(toolInput.command || toolName || ''), affectedFiles: [] };
   }
-  // Your rules match only shell commands, raw or as bash would read them, within a time budget (scripts/authored-rules.js).
-  if (gate.authored === true) return require('./authored-rules').authoredMatches(gate, toolName, toolInput) ? { matched: true, matchText: String(toolInput.command), affectedFiles: [] } : { matched: false };
   // A bare `git push` names no branch; it pushes the current one, so look it up.
   if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
     return { matched: false };

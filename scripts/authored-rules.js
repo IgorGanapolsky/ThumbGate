@@ -1,6 +1,5 @@
 'use strict';
-// Rules you write first: docs/designs/2026-12-16-authored-rules-core.md. Part 1 is tighten-only and shell-only: nothing
-// in this module loosens, removes or disables a rule, and a weaker or removed rule keeps every version the hook recorded.
+// Recorded shell rules survive weaker edits and removal. See docs/designs/2026-12-16-authored-rules-core.md.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto'), vm = require('node:vm');
 const VERSION = 1, LEDGER_VERSION = 2, ACTIONS = Object.freeze(['block', 'ask', 'warn']);
 const RANK = Object.freeze({ warn: 1, ask: 2, block: 3 });
@@ -21,7 +20,6 @@ function inspect(p) {
 }
 // Discovery must include inaccessible scopes so readScopeFile can report them.
 const mayExist = (p) => { try { return !!inspect(p); } catch { return true; } };
-/** Compile like gates-engine compileGatePattern: an optional leading (?i) / (?ims) sets flags. */
 function compilePattern(pattern) {
   const source = String(pattern);
   const inline = /^\(\?([ims]+)\)/.exec(source);
@@ -32,13 +30,8 @@ const NESTED_REPEAT = 'pattern has a nested repeat (a repeated group that itself
 const BACKREF = 'pattern uses a backreference, which can hang the hook; remove it';
 function repeatRisk(src) {
   const QUANT = /^(?:[+*?]|\{\d*,?\d*\})/;
-  const repeatsMany = (q) => {
-    if (q === '+' || q === '*') return true;
-    const m = /^\{(\d*)(,?)(\d*)\}$/.exec(q);
-    if (!m) return false;
-    if (m[2] && !m[3]) return true;
-    return Math.max(Number(m[1] || 0), Number(m[3] || 0)) > 1;
-  };
+  const repeatsMany = q => q === '*' || q === '+' || q.endsWith(',}')
+    || q.slice(1, -1).split(',').some(bound => Number(bound) > 1);
   const stack = [];
   let i = 0;
   while (i < src.length) {
@@ -83,12 +76,11 @@ function patternProblem(pattern) {
   return null;
 }
 // Two unbounded quantifiers back to back on atoms that can overlap (\s*\s*, .*\w+, \S+.*) backtrack polynomially.
-const BROAD = String.raw`(?:\\[sSwWdD]|\.|\[\^?(?:\\.|[^\]])*\])`;
-const ADJACENT = new RegExp(BROAD + String.raw`(?:[*+]|\{\d+,\})\??` + BROAD + String.raw`(?:[*+]|\{\d+,\})`);
+const BROAD = String.raw`(\\[sSwWdD]|\.|\[\^?(?:\\.|[^\]])*\])(?:[*+]|\{\d+,\})`;
+const ADJACENT = new RegExp(BROAD + String.raw`\??` + BROAD);
 function overlapProblem(src) {
-  const m = ADJACENT.exec(src);
-  if (!m) return null;
-  const [a, b] = [/^(\\[sSwWdD]|\.|\[\^?(?:\\.|[^\]])*\])/.exec(m[0])[1], /(\\[sSwWdD]|\.|\[\^?(?:\\.|[^\]])*\])(?:[*+]|\{\d+,\})$/.exec(m[0])[1]];
+  const [, a, b] = ADJACENT.exec(src) || [];
+  if (!a) return null;
   const broad = (x) => x === '.' || /^\\[SWD]$/.test(x) || x.startsWith('[^');
   return a === b || broad(a) || broad(b) ? 'pattern has two repeats in a row that can match the same text (like \\s*\\s* or .*\\w+), which can hang the hook; merge them' : null;
 }
@@ -123,14 +115,12 @@ function validateFile(data) {
   }
   return { ok: true, rules: data.rules };
 }
-/** Read one scope file. Missing = no rules. A symlink, unreadable or invalid file = { ok:false, error } (fail closed). */
 function readScopeFile(file) {
   try {
     const stat = inspect(file);
     if (!stat) return { exists: false, ok: true, rules: [] };
     if (stat.isSymbolicLink() || fs.lstatSync(path.dirname(file)).isSymbolicLink()) return { exists: true, ok: false, rules: [], error: 'is a symlink; ThumbGate only reads a real rules file there (replace it in your own terminal)' };
-    const v = validateFile(JSON.parse(fs.readFileSync(file, 'utf8')));
-    return v.ok ? { exists: true, ok: true, rules: v.rules } : { exists: true, ok: false, rules: [], error: v.error };
+    return { exists: true, rules: [], ...validateFile(JSON.parse(fs.readFileSync(file, 'utf8'))) };
   } catch (err) { return { exists: true, ok: false, rules: [], error: 'cannot be read (' + err.message + ')' }; }
 }
 function writeJsonAtomic(file, data) {
@@ -139,9 +129,7 @@ function writeJsonAtomic(file, data) {
   fs.renameSync(tmp, file);
 }
 const versionKey = (r) => JSON.stringify([r.pattern, r.action, r.reason]);
-/** r replaces v only when it is v made stricter: same pattern and reason, same or stronger action. */
 const dominates = (r, v) => r.pattern === v.pattern && r.reason === v.reason && RANK[r.action] >= RANK[v.action];
-/** The ledger: every version the hook recorded. Missing = empty; unreadable or invalid throws (the engine fails closed). */
 function readLedger(env = process.env) {
   let raw;
   try { raw = fs.readFileSync(ledgerPath(env), 'utf8'); } catch (err) {
@@ -163,9 +151,8 @@ function withVersion(list, r) {
   if (list.some((v) => versionKey(v) === versionKey(r))) return list;
   const at = list.findIndex((v) => dominates(r, v));
   if (at < 0) return list.concat(r);
-  const updated = list.slice();
-  updated[at] = r;
-  return updated.filter((v, i) => i === at || !dominates(r, v));
+  return list.map((v, i) => i === at ? r : v)
+    .filter((v, i) => i === at || !dominates(r, v));
 }
 /** Serialize only changes. Re-read under the lock so another hook's commit cannot be overwritten. */
 function persistLedger(env, files) {
@@ -197,11 +184,10 @@ const realOr = (dir) => { try { return fs.realpathSync(dir); } catch { return di
 /** Project scopes: every ancestor (64 levels, home excluded) of the host-named roots that has a .thumbgate folder or ledger entries. */
 function scopesFor({ roots = [], env = process.env } = {}, ledgerFiles = Object.create(null)) {
   const h = path.resolve(home(env)), realHome = realOr(h);
-  const dirs = [env.THUMBGATE_PROJECT_DIR, env.CLAUDE_PROJECT_DIR, ...roots, process.cwd()].filter((d) => typeof d === 'string' && d.trim());
+  const dirs = [env.THUMBGATE_PROJECT_DIR, env.CLAUDE_PROJECT_DIR, ...roots, process.cwd()].filter((d) => typeof d === 'string' && d.trim()).map(d => path.resolve(d));
   const out = new Map();
   // A link into a subdirectory has two distinct chains of inherited rules.
-  const starts = dirs.map((d) => path.resolve(d));
-  for (const start of new Set([...starts, ...starts.map(realOr)])) {
+  for (const start of new Set([...dirs, ...dirs.map(realOr)])) {
     for (let d = start, i = 0; i < 64; i += 1) {
       const real = realOr(d);
       const keys = [...new Set(['project:' + real, 'project:' + d])];
@@ -227,11 +213,9 @@ function toGate(rule, s, env, reason) {
 }
 function retainedVersions(keys, files) {
   const kept = Object.create(null);
-  for (const key of keys) {
-    for (const [id, list] of Object.entries(files[key] || {})) {
-      const versions = kept[id] ||= [];
-      for (const v of list) if (!versions.some(x => versionKey(x) === versionKey(v))) versions.push(v);
-    }
+  for (const [id, list] of keys.flatMap(key => Object.entries(files[key] || {}))) {
+    const versions = kept[id] ||= [];
+    for (const v of list) if (!versions.some(x => versionKey(x) === versionKey(v))) versions.push(v);
   }
   return kept;
 }
@@ -250,10 +234,10 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
     if (!state.ok) invalid.push({ file: s.file, error: state.error });
     const kept = retainedVersions(s.keys, ledger.files);
     for (const r of state.rules) {
-      const list = kept[r.id] || (kept[r.id] = []);
+      const list = kept[r.id] || [];
       kept[r.id] = withVersion(list, r);
       if (kept[r.id] === list) continue;
-      (updates[s.keys[0]] || (updates[s.keys[0]] = Object.create(null)))[r.id] = kept[r.id];
+      (updates[s.keys[0]] ??= Object.create(null))[r.id] = kept[r.id];
       if (record) audit({ change: kept[r.id].length > list.length ? 'rule-recorded' : 'rule-tightened', scope: s.scope, file: s.file, id: r.id, rule: r }, env);
     }
     for (const list of Object.values(kept)) for (const v of list) versions.push(toGate(v, s, env, list[0].reason));
@@ -267,7 +251,7 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
   for (const gate of versions) matchBudgets.set(gate, budget);
   const soft = versions.filter((g) => g.action === 'warn');
   if (anyFile || versions.length || invalid.length || mayExist(ledgerPath(env))) hard.unshift({ id: PROTECT_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:self-protect', authored: true,
-    home: path.resolve(home(env)), cwd: path.resolve(roots[0] || process.cwd()), locations: [path.resolve(stateDir(env)), ...scopes.filter((s) => s.scope === 'project').map((s) => path.join(s.dir, '.thumbgate'))],
+    home: path.resolve(home(env)), cwd: path.resolve(roots[0] || process.cwd()), locations: [...new Set(scopes.flatMap(({ dir }) => [dir, realOr(dir)]))].map(dir => path.join(dir, '.thumbgate')),
     message: 'Changing ThumbGate rule state (a .thumbgate folder, the rules ledger or audit log, or a folder that holds one) from a shell is refused. Tightening a rule is done by editing rules.json.' });
   if (invalid.length) {
     hard.unshift({ id: INVALID_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:invalid', authored: true,
