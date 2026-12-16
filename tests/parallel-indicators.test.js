@@ -34,3 +34,10 @@ test('a fix on an unrelated file or outside the window is not rework', () => {
   const rows = weeklyReport(changes, 4, 72);
   assert.equal(rows.reduce((s, r) => s + r.reworked, 0), 0);
 });
+
+test('squash subjects with trailing CI annotations still count as merged changes', () => {
+  const { SQUASH_RE } = require('../scripts/parallel-indicators');
+  assert.ok(SQUASH_RE.test('fix(security): close gaps (#6474) [skip ci]'));
+  assert.ok(SQUASH_RE.test('feat: x (#1)'));
+  assert.ok(!SQUASH_RE.test('chore: no pr number'));
+});

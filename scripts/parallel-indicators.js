@@ -14,6 +14,8 @@
 const { execFileSync } = require('node:child_process');
 
 const REWORK_HOURS = 72;
+// Squash-merge subjects end in "(#N)", optionally followed by CI annotations such as [skip ci].
+const SQUASH_RE = /\(#\d+\)(\s*\[[^\]]*\])*\s*$/;
 const FIX_RE = /^(revert\b|fix\b|\[tg[^\]]*\]\s*fix\b|hotfix\b)/i;
 
 function git(args) {
@@ -37,7 +39,7 @@ function mergedChanges(weeks, ref) {
     const lines = block.split('\n');
     const [sha, ts, ...subj] = lines[0].split('|');
     const subject = subj.join('|');
-    if (!/\(#\d+\)\s*$/.test(subject)) continue;
+    if (!SQUASH_RE.test(subject)) continue;
     changes.push({ sha, ts: Number(ts) * 1000, subject, files: lines.slice(1).filter(Boolean) });
   }
   return changes.sort((a, b) => a.ts - b.ts);
@@ -106,4 +108,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { weeklyReport, weekKey, mergedChanges };
+module.exports = { weeklyReport, weekKey, mergedChanges, SQUASH_RE };

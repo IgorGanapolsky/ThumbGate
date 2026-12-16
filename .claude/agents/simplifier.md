@@ -5,7 +5,7 @@ tools: [Read, Edit, Grep, Glob, Bash]
 model: sonnet
 ---
 
-Simplify only the files in `git diff origin/main...HEAD`.
+Simplify only the files in `git diff origin/main...HEAD` plus any uncommitted edits from `git status --short`.
 
 - Remove dead code, duplicate helpers, needless abstraction and comments that restate the code. Prefer existing helpers in `scripts/` over new ones.
 - Keep behavior identical. Do not change public output, flags, gate logic, hooks, config under `config/`, secrets handling or branch protection.
