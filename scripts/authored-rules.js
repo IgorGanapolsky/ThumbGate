@@ -187,15 +187,11 @@ function scopesFor({ roots = [], env = process.env } = {}, ledgerFiles = Object.
   const dirs = [env.THUMBGATE_PROJECT_DIR, env.CLAUDE_PROJECT_DIR, ...roots, process.cwd()].filter((d) => typeof d === 'string' && d.trim()).map(d => path.resolve(d));
   const out = new Map();
   // A link into a subdirectory has two distinct chains of inherited rules.
-  for (const start of new Set([...dirs, ...dirs.map(realOr)])) {
-    for (let d = start, i = 0; i < 64; i += 1) {
-      const real = realOr(d);
-      const keys = [...new Set(['project:' + real, 'project:' + d])];
-      if (d !== h && real !== realHome && !out.has(keys[0]) && (mayExist(path.join(d, '.thumbgate')) || keys.some((k) => ledgerFiles[k]))) out.set(keys[0], { scope: 'project', dir: d, file: projectRulesPath(d), keys });
-      const up = path.dirname(d);
-      if (up === d) break;
-      d = up;
-    }
+  const starts = [...new Set([...dirs, ...dirs.map(realOr)])];
+  for (const d of new Set(starts.flatMap(start => ancestors(start).slice(0, 64)))) {
+    const real = realOr(d);
+    const keys = [...new Set(['project:' + real, 'project:' + d])];
+    if (d !== h && real !== realHome && !out.has(keys[0]) && (mayExist(path.join(d, '.thumbgate')) || keys.some((k) => ledgerFiles[k]))) out.set(keys[0], { scope: 'project', dir: d, file: projectRulesPath(d), keys });
   }
   out.set('global', { scope: 'global', dir: h, file: globalRulesPath(env), keys: ['global'] });
   return [...out.values()];
@@ -261,7 +257,6 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
   }
   return { hard, soft };
 }
-/** Read-only fast path (scripts/read-only-fast-path.js): true sends the call to the full check (some rule applies here). */
 function fastPathMatches(input = {}, env = process.env) {
   let files;
   try { files = readLedger(env).files; } catch { return true; }
@@ -301,7 +296,6 @@ function authoredMatches(gate, toolName, toolInput = {}) {
   if (!script) { sandbox = vm.createContext({}); script = new vm.Script('texts.some((t) => re.test(t))'); }
   try { sandbox.re = compilePattern(gate.pattern); sandbox.texts = matchTexts(command); return Boolean(script.runInContext(sandbox, { timeout: Math.ceil(left) })); } catch { return true; }
 }
-/** matchGate for the fail-closed gate: everything matches except reading files and editing a broken rules file. */
 function invalidGateMatches(gate, toolName, toolInput = {}) {
   const tool = String(toolName || '');
   if (/^(?:Read|Glob|Grep|LS|NotebookRead)$/.test(tool)) return false;
@@ -337,7 +331,6 @@ function restoreTarget(verb, args) {
 }
 const PROTECTED_RECORD = /authored-rules-ledger|rules-audit\.jsonl/;
 const EDITOR = /^(?:edit|write|multiedit|notebookedit|str_?replace(?:_editor|_based_edit_tool)?|create_file|write_file|edit_file|apply_?patch|apply_diff|replace|insert|search_replace)$/i;
-/** Protect the ledger and audit records, leaving rules.json editable for tightening. */
 function protectMatches(gate, toolName, toolInput = {}) {
   const tool = String(toolName || '');
   if (tool !== 'Bash') {
@@ -364,8 +357,7 @@ function shellTouchesState(gate, command, cwd = gate.cwd || process.cwd()) {
   if (PROTECTED_RECORD.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
   if (matchTexts(command).some((t) => INTERPRETER.test(t) && STATE_NAME.test(t))) return true;
   const locs = (gate.locations || []).flatMap(ancestors);
-  const hits = (w, mover) => {
-    const p = path.resolve(cwd, String(w).replace(/^~(?=\/|$)/, gate.home || os.homedir()));
+  const protectedPath = (p, mover) => {
     if (/[*?[]/.test(p)) {
       const re = globPathRe(p);
       const prefix = dir => p.split('/').slice(0, dir.split('/').length).join('/');
@@ -373,6 +365,12 @@ function shellTouchesState(gate, command, cwd = gate.cwd || process.cwd()) {
       return mover && locs.some(dir => re.test(dir));
     }
     return (mover && locs.includes(p)) || /(?:^|\/)\.thumbgate(?:\/|$)/.test(p);
+  };
+  const hits = (word, mover) => {
+    const p = path.resolve(cwd, word.replace(/^~(?=\/|$)/, gate.home || os.homedir()));
+    if (protectedPath(p, mover)) return true;
+    const prefix = ancestors(p).find(dir => !/[*?[]/.test(dir) && fs.existsSync(dir));
+    return prefix && protectedPath(path.join(fs.realpathSync(prefix), path.relative(prefix, p)), mover);
   };
   const redirects = [...command.matchAll(/>{1,2}\|?\s*([^\s;&|<>]+)/g)].flatMap((m) => commandArgv(': ' + m[1]).flatMap((a) => a.slice(1)));
   for (let argv of commandArgv(command)) {

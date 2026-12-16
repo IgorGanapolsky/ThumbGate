@@ -349,6 +349,8 @@ test('shell protection respects execution directories and explicit find operands
     denied(w, 'touch *.json', { input: { command: 'touch *.json', cwd } });
   }
   assert.equal(check('touch *.json', w.OUT), false);
+  fs.symlinkSync(w.HOME, path.join(w.OUT, 'link'), 'junction');
+  assert.equal(check('touch link/.thumb*', w.OUT), true);
   for (const op of ['!', '-not', '-true ,', '-false -o']) {
     assert.equal(check("find . -type f " + op + " -name '*.tmp' -exec inspect {} +"), true, op);
   }
