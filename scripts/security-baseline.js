@@ -632,7 +632,7 @@ function checkGh(argv, ctx) {
   const j = a.join(' ');
   if (/^repo delete\b/.test(j)) add(ctx, 'deny', 'tg-sec-repo-delete', 'gh repo delete permanently deletes a repository.', { tier: 'catastrophic' });
   if (/^repo (edit|archive)\b/.test(j) && argv.includes('--visibility')) add(ctx, 'ask', 'tg-sec-repo-visibility', 'Changing repository visibility. Human approval required.', { tier: 'high' });
-  if (/^auth token\b/.test(j) || (/^auth status\b/.test(j) && argv.includes('--show-token'))) add(ctx, 'ask', 'tg-sec-credential-read', 'This prints the GitHub token. Human approval required.', { tier: 'high' });
+  if (/^auth token\b/.test(j) || (/^auth status\b/.test(j) && argv.includes('--show-token'))) add(ctx, 'ask', 'tg-sec-credential-read', 'This prints the GitHub token. Human approval required (denied in strict mode).', { tier: 'high', strict: 'deny' });
   if (/^(secret|variable) (delete|remove)\b/.test(j)) add(ctx, 'ask', 'tg-sec-secret-change', 'Deleting repository secrets. Human approval required.', { tier: 'medium' });
   if (/^api\b/.test(j) && argv.some((x) => /^(-X|--method)$/.test(x)) && /\bDELETE\b/.test(argv.join(' ')) && /repos\/[^/]+\/[^/\s]+(\s|$)/.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-repo-delete', 'DELETE on a repository via the API.', { tier: 'catastrophic' });
   if (/^api\b/.test(j) && /\/rulesets|\/branches\/[^/]+\/protection/.test(argv.join(' ')) && argv.some((x) => /^(DELETE|PUT|PATCH)$/.test(x) || /^--method=/.test(x))) add(ctx, 'ask', 'tg-sec-branch-protection', 'Changing branch protection. Human approval required.', { tier: 'high' });
@@ -895,7 +895,7 @@ function checkPersistence(ctx, cmd, argv, pos, upstream) {
     else if (argv.includes('-e')) add(ctx, 'ask', 'tg-sec-persistence', 'Editing the crontab. Human approval required.', { tier: 'medium' });
   }
   if (cmd === 'launchctl' && /^(load|bootstrap|enable|submit|kickstart)$/.test(argv[1] || '')) add(ctx, 'deny', 'tg-sec-persistence', 'Loading a launchd job runs code at login or on a schedule (persistence, MITRE T1543.001).', { tier: 'high' });
-  if (cmd === 'systemctl' && /^(enable|link|preset|edit|daemon-reload)$/.test(argv.find((a, i) => i > 0 && !/^-/.test(a)) || '')) add(ctx, 'ask', 'tg-sec-persistence', 'Enabling a systemd unit makes it start automatically. Human approval required.', { tier: 'medium' });
+  if (cmd === 'systemctl' && /^(enable|link|preset|edit|daemon-reload)$/.test(argv.find((a, i) => i > 0 && !/^-/.test(a)) || '')) add(ctx, 'ask', 'tg-sec-persistence', 'Enabling a systemd unit makes it start automatically. Human approval required (denied in strict mode).', { tier: 'medium', strict: 'deny' });
   if (cmd === 'at' || cmd === 'batch') add(ctx, 'ask', 'tg-sec-persistence', 'Scheduling a job with at. Human approval required.', { tier: 'medium' });
   if (cmd === 'osascript' && /login item/i.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-persistence', 'Adding a login item.', { tier: 'high' });
   if (cmd === 'defaults' && argv[1] === 'write' && /loginwindow|LoginHook|LogoutHook/.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-persistence', 'Installing a login hook.', { tier: 'high' });
