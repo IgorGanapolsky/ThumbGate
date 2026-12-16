@@ -1,8 +1,8 @@
 name: CI
 
 on:
-  # Full suite on every PR and every merge to main (2026-12-16): with tag-only
-  # runs, merges broke main unseen. Scope modes below keep web/deps PRs light.
+  # Full suite on every PR and every push to main; scope modes below keep
+  # web/deps PRs light.
   pull_request:
     branches: [main]
   push:
@@ -15,11 +15,16 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # One group per main commit: a shared main group keeps only one pending run,
+  # so a newer merge would replace an older merge's queued run.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
+    # Distinct from the ship gate's `test` check: ship-policy keeps only the
+    # newest check of each name, so a shared name could hide a red full suite.
+    name: CI full suite
     runs-on: ubuntu-latest
     # Keep enough headroom for the full suite plus proof lanes on main.
     timeout-minutes: 60
@@ -268,7 +273,7 @@ jobs:
       - name: Generate LCOV coverage for SonarCloud
         if: steps.ci-scope.outputs.mode == 'full'
         # c8 merges every raw V8 profile from the ~500-step suite in one
-        # process; Node's default ~2 GB heap ran out (exit 134, run 49741655701).
+        # process, which needs more than Node's default ~2 GB heap.
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: |

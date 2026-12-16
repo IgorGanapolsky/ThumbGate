@@ -1081,7 +1081,8 @@ test('CI workflow runs on PRs and merges to main and cancels stale non-main runs
   assert.match(workflow, /^\s{2}pull_request:\s+branches:\s*\[main\]/m);
   assert.match(workflow, /push:\s+branches:\s*\[main\]\s+tags:\s*\['v\*'\]\s+workflow_dispatch:/);
   assert.doesNotMatch(workflow, /merge_group:/);
-  assert.match(workflow, /group:\s*ci-\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*github\.event\.pull_request\.number \|\| github\.ref\s*\}\}/);
+  assert.match(workflow, /group:\s*ci-\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*github\.event\.pull_request\.number \|\| \(github\.ref == 'refs\/heads\/main' && github\.sha\) \|\| github\.ref\s*\}\}/);
+  assert.match(workflow, /^  test:\n(?:    #.*\n)*    name: CI full suite$/m);
   assert.match(workflow, /cancel-in-progress:\s*\$\{\{\s*github\.ref != 'refs\/heads\/main'\s*\}\}/);
   assert.match(workflow, /name: Check operational integrity[\s\S]*?GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}[\s\S]*?npm run ops:integrity:ci/);
   assert.match(workflow, /name: Check branch protection congruence[\s\S]*?if:\s*github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.user\.login != 'dependabot\[bot\]'[\s\S]*?GH_TOKEN:\s*\$\{\{\s*secrets\.GH_PAT \|\| github\.token\s*\}\}[\s\S]*?npm run branch-protection:check/);
