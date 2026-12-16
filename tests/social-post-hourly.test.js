@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { TRACKABLE_DOMAINS, tagUrlsInText } = require('../scripts/social-analytics/utm');
+const { validateContentForPlatforms } = require('../scripts/social-analytics/platform-limits');
+const { scanForSlop } = require('../scripts/social-quality-gate');
 
 const os = require('node:os');
 const fs = require('node:fs');
@@ -139,32 +142,58 @@ test('pickStatsFallbackAngle returns only evergreen angles with no dynamic zeros
   assert.ok(STATS_FALLBACK_CHAIN.includes(picked));
 });
 
-// Funnel-attribution regression guard (2026-04-21): every daily post that
-// ships a CTA link must route traffic through thumbgate-production so the
-// funnel ledger (scripts/funnel/*) can capture view → install → paid. An
-// earlier variant routed all CTAs at github.com only, producing 0 funnel
-// events across 404 published posts. Do not regress.
-test('every angle with a CTA links to thumbgate-production, not only github', () => {
-  const ctaAngles = ['horror-story', 'tip', 'product-demo'];
-  const landingDomain = 'thumbgate-production.up.railway.app';
-
+test('each angle offers one concrete next step and fits the text platforms after attribution', () => {
+  const routes = {
+    'horror-story': '/host-matrix',
+    educational: '/host-matrix',
+    'product-demo': '/install',
+    'hot-take': '/host-matrix',
+    tip: '/install',
+    stats: '/host-matrix',
+  };
   for (const angle of DAILY_ANGLES) {
-    const content = generatePost(angle);
-    // Every angle known to contain a CTA link must reach the tracked domain.
-    if (ctaAngles.includes(angle)) {
-      assert.ok(
-        content.includes(landingDomain),
-        `angle "${angle}" must include ${landingDomain} for funnel attribution; got:\n${content}`
-      );
+    const content = generatePost(angle, ({ periodDays }) => {
+      assert.equal(angle, 'stats', 'evergreen examples must not depend on activity');
+      assert.equal(periodDays, 1);
+      return { stats: { blockedCount: 3, warnedCount: 1 }, suppressed: false };
+    });
+    assert.deepEqual(scanForSlop(content).findings, []);
+    assert.doesNotMatch(content, /today|most common|physically|hours saved|npx thumbgate|git push --force/i);
+    const links = content.match(/https:\/\/\S+/g) || [];
+    if (angle === 'community') {
+      assert.equal(links.length, 0);
+      assert.match(content, /Which two file paths/);
+    } else {
+      assert.equal(links.length, 1, content);
+      const url = new URL(links[0]);
+      assert.equal(url.origin, 'https://thumbgate.ai');
+      assert.ok(TRACKABLE_DOMAINS.includes(url.hostname));
+      assert.equal(url.pathname, routes[angle]);
+      assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', routes[angle] + '.html')));
     }
-    // No angle should emit a github.com link as the only outbound destination.
-    const hasGithub = content.includes('github.com/IgorGanapolsky/ThumbGate');
-    const hasLanding = content.includes(landingDomain);
-    if (hasGithub) {
-      assert.ok(
-        hasLanding,
-        `angle "${angle}" links to github.com without also linking to the tracked landing page; add a ${landingDomain} CTA:\n${content}`
-      );
+    for (const platform of ['twitter', 'linkedin']) {
+      const tagged = tagUrlsInText(content, { source: platform, medium: 'organic_social', campaign: 'daily' });
+      assert.deepEqual(validateContentForPlatforms(tagged, [{ platform }]).rejected, [], tagged);
     }
+  }
+});
+
+test('the daily draft distinguishes logged denials and warnings without extrapolating time saved', () => {
+  const draft = (stats, suppressed = false) => generatePost('stats', () => ({
+    stats,
+    post: 'Unused summary with extrapolated savings',
+    suppressed,
+  }));
+  const mixed = draft({ blockedCount: 3, warnedCount: 1, topGate: 'private label', hoursSaved: 4 });
+  assert.match(mixed, /3 denials and 1 warning in the last 24 hours/);
+  assert.doesNotMatch(mixed, /private label|saved|savings|mistakes/i);
+  assert.match(draft({ warnedCount: 2 }), /recorded 2 warnings in the last 24 hours/);
+  assert.match(draft({ blockedCount: 1 }), /recorded 1 denial in the last 24 hours/);
+  for (const content of [
+    draft({ blockedCount: 0, warnedCount: 0, activeAgents: 5 }),
+    draft({ blockedCount: 1 }, true),
+    draft({ blockedCount: -1, warnedCount: 'bad' }),
+  ]) {
+    assert.equal(content, generatePost(pickStatsFallbackAngle()));
   }
 });

@@ -7,13 +7,8 @@
  * Generates ONE quality social-post draft per day. This legacy entry point is
  * preview-only: publishing must use direct platform paths with explicit approval.
  *
- * Strategy based on research of top SaaS companies (Linear, Vercel, Supabase,
- * PostHog, Cursor, Raycast, Cal.com):
- * - 1 post/day, not 24. Quality over volume.
- * - Rotate 7 content angles across the week (not 4 recycled hourly).
- * - Content ratio: 30% educational, 25% product demo, 25% community, 20% hot takes.
- * - NO Reddit auto-posting (ban risk). Reddit engagement via reply-monitor only.
- * - NO Dev.to auto-posting (counterproductive at high volume).
+ * Rotate a developer example each day. A local count describes logged decisions
+ * only. Suppress it when the window contains no denials or warnings.
  *
  * Manual/operator-run only. Do not add public scheduled social-post workflows;
  * keep outbound publishing behind explicit human approval and private ops state.
@@ -39,13 +34,13 @@ const TEXT_PLATFORMS = new Set(['linkedin', 'twitter']);
 // 7 angles, one per day of the week (Monday=0 through Sunday=6)
 // Ratio: 2 educational, 2 product, 2 hot-take/community, 1 tip
 const DAILY_ANGLES = [
-  'horror-story',    // Monday: "This AI PR would have broken production"
+  'horror-story',    // Monday: shared branch scenario
   'educational',     // Tuesday: Teach a concept (context engineering, gate patterns)
   'product-demo',    // Wednesday: Specific feature highlight with concrete example
   'hot-take',        // Thursday: Contrarian opinion about AI coding agents
   'community',       // Friday: Highlight a user, contributor, or community discussion
   'tip',             // Saturday: Quick actionable tip
-  'stats',           // Sunday: Weekly build-in-public numbers
+  'stats',           // Sunday: decisions in the last 24 hours
 ];
 
 function getTodayAngle() {
@@ -63,115 +58,75 @@ function getTodayAngle() {
 const STATS_FALLBACK_CHAIN = ['educational', 'hot-take', 'tip'];
 
 function pickStatsFallbackAngle() {
-  // UTCDay-driven rotation so different weeks don't repeat the same fallback.
+  // Keep the fallback deterministic within each UTC day.
   const idx = new Date().getUTCDay() % STATS_FALLBACK_CHAIN.length;
   return STATS_FALLBACK_CHAIN[idx];
 }
 
-function generatePost(angle) {
-  const { post, stats, suppressed } = generateWeeklyStatsPost({ periodDays: 1 });
-  // Primary CTA routes through the production landing page so the funnel
-  // ledger (scripts/funnel/*) can attribute views → installs → paid. Links
-  // should be attributed by the approved direct-platform publisher because
-  // thumbgate-production.up.railway.app is in TRACKABLE_DOMAINS.
-  // Earlier versions pointed at GitHub, which is un-tracked by our funnel and
-  // invisible in revenue attribution — see 2026-04-21 distribution audit.
-  const LANDING = 'https://thumbgate-production.up.railway.app/numbers';
-  const REPO = 'https://github.com/IgorGanapolsky/ThumbGate';
+// The direct platform adapter adds attribution to the first-party destination.
+const SETUP_GUIDE = 'https://thumbgate.ai/install';
+const HOSTS = 'https://thumbgate.ai/host-matrix';
 
+function generatePost(angle, readStats = generateWeeklyStatsPost) {
   switch (angle) {
-    case 'horror-story': {
-      const gate = stats.topGate || 'force-push prevention';
+    case 'horror-story':
       return [
-        `A Claude Code agent tried to force-push to main today.`,
-        '',
-        `The "${gate}" gate caught it before execution. No rollback needed, no incident, no Slack panic.`,
-        '',
-        `Pre-action gates > post-mortem reviews.`,
-        '',
-        `See what ThumbGate has actually blocked this week: ${LANDING}`,
-      ].join('\n');
-    }
+        'Could an agent overwrite your teammate’s fix?',
+        'The default ThumbGate hook in Claude Code blocks a force push before Git runs.',
+        `Check your agent’s support\n${HOSTS}`,
+      ].join('\n\n');
 
     case 'educational':
       return [
-        'Context engineering vs prompt engineering for AI agents:',
-        '',
-        'Prompt engineering: "Please don\'t force-push to main"',
-        'Context engineering: Agent physically cannot force-push because a gate blocks it',
-        '',
-        'One is a suggestion. The other is enforcement.',
-        '',
-        'The agents that work reliably in production use both — but enforcement is what prevents the 2am incidents.',
-      ].join('\n');
+        'Switching agents? Here’s how a force push is handled.',
+        'Claude Code + ThumbGate hook → blocked by default\nMCP alone → advisory, the agent can proceed',
+        `Find your agent\n${HOSTS}`,
+      ].join('\n\n');
 
     case 'product-demo':
       return [
-        'How ThumbGate works in 30 seconds:',
-        '',
-        '1. Agent tries to run a tool call',
-        '2. PreToolUse hook intercepts it',
-        '3. Call is checked against prevention rules',
-        '4. If it matches a known-bad pattern → blocked',
-        '5. Agent tries a different approach',
-        '',
-        'Rules are generated from your thumbs-down feedback. The system learns from your corrections.',
-        '',
-        `Try it: npx thumbgate init`,
-        `See the numbers: ${LANDING}`,
-      ].join('\n');
+        'Testing a rule? Send one JSON proposal at a time to thumbgate gate-check. Git never runs.',
+        'Default results\ngit status → allowed\nForce push → blocked',
+        `Get the CLI\n${SETUP_GUIDE}`,
+      ].join('\n\n');
 
     case 'hot-take':
       return [
-        'Unpopular opinion: CLAUDE.md files are not enough to make AI agents reliable.',
-        '',
-        'Instructions in markdown are suggestions. The agent can ignore them after context compaction, hallucinate past them, or just decide they don\'t apply.',
-        '',
-        'You need enforcement — gates that physically block bad actions before execution.',
-        '',
-        'Memory helps agents remember. Gates make them comply.',
-      ].join('\n');
+        'Can an agent repeat an edit you gave a thumbs-down?',
+        'ThumbGate’s learned rules warn by default. The edit can still run.',
+        `Check your agent’s support\n${HOSTS}`,
+      ].join('\n\n');
 
     case 'community':
       return [
-        `This week's most common agent mistake caught by ThumbGate users:`,
-        '',
-        `Agents trying to commit .env files to public repos.`,
-        '',
-        `It's such a common pattern that we made it a default gate. Works across Claude Code, Cursor, and Codex.`,
-        '',
-        `What's the most dangerous thing your AI agent has tried to do? Genuinely curious.`,
-      ].join('\n');
+        'An agent edits generated HTML. The next build erases the fix.',
+        'A precise rule should flag the generated file and let the template edit through.',
+        'Which two file paths would you use to test that rule? A made-up example works.',
+      ].join('\n\n');
 
     case 'tip':
       return [
-        'Quick tip for Claude Code users:',
-        '',
-        'Add a PreToolUse hook that checks for `git push --force` before every Bash call.',
-        '',
-        'One line of prevention saves hours of rollback.',
-        '',
-        `ThumbGate automates this — generates hooks from your feedback: ${LANDING}`,
-        `Source: ${REPO}`,
-      ].join('\n');
+        'New repo? Run thumbgate doctor.',
+        '“Overall: READY” means no readiness warnings. MCP alone is advisory.',
+        `Check your hook setup\n${SETUP_GUIDE}`,
+      ].join('\n\n');
 
     case 'stats':
-      // Refuse to emit a zero-stats post; fall back to an evergreen angle.
-      if (suppressed) {
-        const fallback = pickStatsFallbackAngle();
-        return generatePost(fallback);
+    default: {
+      const { stats, suppressed } = readStats({ periodDays: 1 });
+      const decisions = [];
+      for (const [count, label] of [[stats?.blockedCount, 'denial'], [stats?.warnedCount, 'warning']]) {
+        if (Number.isSafeInteger(count) && count > 0) {
+          decisions.push(`${count} ${label}${count === 1 ? '' : 's'}`);
+        }
       }
-      return post;
-
-    default:
-      // When the caller requested an unknown angle and stats are empty, do
-      // NOT silently hand back a zero-stats post. Route through the same
-      // fallback chain as the 'stats' angle.
-      if (suppressed) {
-        const fallback = pickStatsFallbackAngle();
-        return generatePost(fallback);
-      }
-      return post;
+      if (suppressed || !decisions.length) return generatePost(pickStatsFallbackAngle());
+      return [
+        'Did the agent stop?',
+        `Our local ThumbGate log recorded ${decisions.join(' and ')} in the last 24 hours. A warning lets it proceed.`,
+        `Check your agent\n${HOSTS}`,
+      ].join('\n\n');
+    }
   }
 }
 

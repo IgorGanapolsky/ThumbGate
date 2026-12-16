@@ -61,13 +61,11 @@ function normalizeRedditPostUrl(value) {
 function buildRedditProjectThreadComment() {
   const releaseUrl = buildLatestReleaseUrl('reddit', 'release_1_28_0_ai_agents_project_thread');
   return [
-    'Disclosure: I maintain ThumbGate.',
+    'An agent edits a generated file. How do you flag that edit while keeping the source template editable?',
     '',
-    '`thumbgate@1.28.0` adds a guided `npx thumbgate quickstart`, opt-in fail-closed approval gates for autonomous runs (`THUMBGATE_AUTONOMOUS=1`), a Hermes `pre_tool_call` adapter, and regression checks before feedback-derived rules can hard-block.',
+    'I maintain ThumbGate. In 1.28.0, a bare thumbs-down records feedback. A candidate rule that also matches a previously allowed template edit stays in warning mode after replay.',
     '',
-    `Release notes and MIT-licensed source: ${releaseUrl}`,
-    '',
-    'I would value technical feedback on the autonomous approval semantics and the Hermes fail-open versus strict-mode tradeoff.',
+    `[Read the ThumbGate 1.28.0 release notes](${releaseUrl})`,
   ].join('\n');
 }
 

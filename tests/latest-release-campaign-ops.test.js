@@ -36,7 +36,9 @@ test('fallback argument parsing and receipt URL normalization are deterministic'
     normalizeRedditPostUrl('/r/ClaudeAI/comments/abc/release/'),
     'https://www.reddit.com/r/ClaudeAI/comments/abc/release/',
   );
-  assert.match(buildRedditProjectThreadComment(), /Disclosure: I maintain ThumbGate/);
+  assert.match(buildRedditProjectThreadComment(), /I maintain ThumbGate/);
+  assert.match(buildRedditProjectThreadComment(), /previously allowed template edit stays in warning mode/);
+  assert.match(buildRedditProjectThreadComment(), /utm_content=release_1_28_0_ai_agents_project_thread/);
   assert.doesNotMatch(buildRedditProjectThreadComment(), /\$|buy\.stripe\.com/);
 });
 

@@ -2,7 +2,7 @@
 'use strict';
 
 const { buildUTMLink } = require('./utm');
-const { THUMBGATE_CAPTION } = require('./instagram-thumbgate-post');
+const { buildInstagramCaption } = require('./instagram-thumbgate-post');
 const { resolveHostedBillingConfig } = require('../hosted-config');
 const {
   buildDiagnosticBuyerUrl,
@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const APP_ORIGIN = resolveHostedBillingConfig({
-  requestOrigin: 'https://thumbgate-production.up.railway.app',
+  requestOrigin: 'https://thumbgate.ai',
 }).appOrigin;
 const DEFAULT_TIMEZONE = 'America/New_York';
 const LAUNCH_CAMPAIGN = 'first_customer_push';
@@ -67,92 +67,51 @@ function describeMediaPlan(paths = []) {
 }
 
 const OPERATOR_LAB_POSTS = {
-  twitter: {
-    source: 'x',
-    content: 'operator_lab_twitter',
-    separator: ' ',
-    lines: [
-      'Free ThumbGate Operator Lab: turn one repeated AI-agent mistake into one prevention rule.',
-    ],
-  },
-  linkedin: {
-    content: 'operator_lab_linkedin',
-    separator: '\n\n',
-    lines: [
-      'I started a free ThumbGate Operator Lab for people running AI coding agents in real repos.',
-      'The format is deliberately practical: bring one repeated Claude Code, Codex, Cursor, Gemini, Amp, OpenCode, or MCP failure, and we turn it into a prevention rule, pre-action gate, or workflow-hardening teardown.',
-      'The best first win is narrow: one mistake, one rule, one blocked repeat.',
-    ],
-  },
-  instagram: {
-    content: 'operator_lab_instagram',
-    separator: '\n',
-    lines: [
-      'Stop repeated AI-agent mistakes.',
-      '',
-      'ThumbGate Operator Lab is open and free: bring one Claude Code, Codex, Cursor, Gemini, Amp, OpenCode, or MCP failure and turn it into a prevention rule.',
-      '',
-    ],
-  },
-  reddit: {
-    content: 'operator_lab_reddit',
-    separator: '\n\n',
-    lines: [
-      'I started a free Skool group for people using AI coding agents in real repos.',
-      'The premise: post one repeated agent mistake, then turn it into a prevention rule or pre-action gate instead of another prompt tweak.',
-      'Useful for Claude Code, Codex, Cursor, Gemini, Amp, OpenCode, and MCP workflows.',
-    ],
-  },
-  youtube: {
-    content: 'operator_lab_youtube',
-    separator: '\n',
-    lines: [
-      'Free ThumbGate Operator Lab: bring one repeated AI-agent mistake and turn it into a prevention rule.',
-      '',
-      'For Claude Code, Codex, Cursor, Gemini, Amp, OpenCode, and MCP operators.',
-      '',
-    ],
-  },
-  tiktok: {
-    content: 'operator_lab_tiktok',
-    separator: '\n\n',
-    trailing: '#AIAgents #ClaudeCode #Cursor #DeveloperTools #ThumbGate',
-    lines: [
-      'Your AI coding agent keeps repeating the same mistake.',
-      'Bring it to the free ThumbGate Operator Lab. One failure becomes one prevention rule.',
-    ],
-  },
+  twitter: 'Agent editing generated files? Pair a generated file with its source. Bring both examples to ThumbGate Operator Lab.',
+  linkedin: 'Your agent edits a generated file. The next build overwrites the fix.\n\nAt ThumbGate Operator Lab, bring two example paths. A rule should flag edits to generated files and leave the source template alone.\n\nJoin the free group',
+  instagram: 'Ever lost an agent’s fix on the next build?\n\nGenerated file → flag the edit\nSource template → allow the edit\n\nBring a redacted example to ThumbGate Operator Lab',
+  reddit: 'An agent fixes a typo in a generated file. One rebuild later, the typo is back.\n\nI run ThumbGate Operator Lab. We use a pair of paths like `generated/page.html` and `src/page.html` to check whether a rule flags the right edit.\n\nBring a stripped-down example to the free group',
+  youtube: 'Agent edits keep disappearing on rebuild? Test a rule against two files. It should flag the generated page and let the template edit through.\n\nJoin ThumbGate Operator Lab',
+  tiktok: 'An agent fixes the generated page. The next build erases the fix.\n\nTest two paths. Flag the output. Allow the source.\n\nJoin ThumbGate Operator Lab',
 };
 
+// The quoted command is input data for gate-check. The shell never invokes Git.
+const REPLAY = `echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check`;
+const EXPECTED = 'With the default rules, look for [GATE:force-push] Force push blocked.';
+
+// Keep the slugs stable for campaign receipts. Each example links to its own next step.
 const CAMPAIGN_POSTS = [
   {
     slug: 'proof_pack',
+    path: '/install',
     posts: {
-      twitter: { content: 'campaign_proof_pack', source: 'x', separator: ' ', lines: ['AI coding agents do not need more hype. They need proof-backed workflow hardening.', 'ThumbGate turns thumbs-down feedback into a prevention rule that blocks the same mistake next session.', 'Proof pack:'] },
-      linkedin: { content: 'campaign_proof_pack', separator: ' ', lines: ['Workflow hardening beats generic AI hype.', 'ThumbGate captures failure signals, promotes them into prevention rules, and blocks the same bad pattern before the next tool call executes.', 'This is about one workflow becoming safe enough to ship, not abstract "agent memory."'] },
-      instagram: { raw: `${THUMBGATE_CAPTION}\n\nProof-backed workflow hardening.\n\n${buildLandingUrl('instagram', 'campaign_proof_pack')}` },
-      tiktok: { raw: 'Your AI agent has amnesia. Give it memory that survives restarts.\n\nThumbGate: proof-backed workflow hardening for coding agents.\n\n#AIAgents #DeveloperTools #ClaudeCode #ThumbGate' },
-      youtube: { content: 'campaign_proof_pack', separator: '\n\n', lines: ['Your AI agent has amnesia. Give it memory that survives restarts.', 'ThumbGate turns thumbs-down feedback into prevention rules that block mistakes permanently.'] },
+      twitter: 'Sharing a branch? Try two JSON inputs with thumbgate gate-check. Expect git status to pass and a force push to be blocked. Get the CLI',
+      linkedin: `Your teammate just merged a fix. Would the default force-push rule protect it?\n\nWith the ThumbGate CLI installed, pass this example as text. Git never runs.\n\n${REPLAY}\n\n${EXPECTED} Replace the command inside the JSON with git status and the check should allow it.\n\nGet the CLI`,
+      instagram: 'Two proposed commands. Neither runs during the check.\n\nDefault results with thumbgate gate-check\ngit status → allowed\nForce push → blocked\n\nGet the ThumbGate CLI',
+      tiktok: 'Can an agent rewrite your branch?\n\nFeed text to thumbgate gate-check. Git stays idle.\ngit status → allowed\nForce push → blocked\n\nGet the CLI',
+      youtube: `Check a proposed push without touching the remote. The ThumbGate CLI reads this JSON as data.\n\n${REPLAY}\n\n${EXPECTED} For a second test, replace the command in the JSON with git status. It should pass.\n\nGet the CLI`,
     },
   },
   {
     slug: 'free_local',
+    path: '/host-matrix',
     posts: {
-      twitter: { content: 'campaign_free_local', source: 'x', separator: ' ', lines: ['The free path is the point.', 'ThumbGate runs local-first, keeps lesson state in .thumbgate, and blocks repeated coding-agent mistakes without a cloud account.'] },
-      linkedin: { content: 'campaign_free_local', separator: ' ', lines: ['Most AI tooling tries to sell a hosted layer first. ThumbGate does not.', 'The free local path gives you feedback capture, prevention rules, and blocking on your machine. Pro adds the personal dashboard and exports when the workflow is already valuable.'] },
-      instagram: { content: 'campaign_free_local', separator: '\n\n', lines: ['Your AI coding agent forgets everything between sessions.', 'ThumbGate keeps the feedback loop local, durable, and enforceable.'] },
-      tiktok: { raw: 'Free and local-first. ThumbGate blocks repeated AI coding mistakes without a cloud account.\n\nnpx thumbgate init\n\n#FreeDeveloperTools #AIAgents #OpenSource' },
-      youtube: { content: 'campaign_free_local', separator: '\n\n', lines: ['ThumbGate runs local-first. No cloud account needed. Feedback capture, prevention rules, and blocking — all on your machine.'] },
+      twitter: 'Does your agent support hooks? ThumbGate can block a force push in Claude Code. MCP-only clients get advice. Check your host',
+      linkedin: 'Moving a repo from Claude Code to another coding agent? Check what happens to your force-push rule.\n\nClaude Code calls the ThumbGate hook locally before a shell command runs. The default rule can deny the push. In an MCP-only client, ThumbGate can give advice and the agent can still proceed.\n\nCheck support for your agent',
+      instagram: 'Switching coding agents? A force push can get two different answers.\n\nClaude Code + ThumbGate hook → blocked\nMCP alone → advisory\n\nFind your agent in the support table',
+      tiktok: 'Will a force push go through?\n\nClaude Code + ThumbGate hook → blocked\nMCP alone → advisory\n\nCheck your agent',
+      youtube: 'Moving from Claude Code to an MCP-only client? The local ThumbGate hook can deny a force push before Git runs. An MCP-only client gets advice and can still proceed.\n\nLook up your agent',
     },
   },
   {
     slug: 'checkout_path',
+    path: '/pricing',
     posts: {
-      twitter: { content: 'campaign_checkout_path', source: 'x', separator: ' ', lines: ['If your agent repeats the same repo mistake every week, the fix is not another prompt.', 'ThumbGate blocks known-bad patterns before the next tool call lands.', 'Free local path, pay-now Pro here:'] },
-      linkedin: { content: 'campaign_checkout_path', separator: ' ', lines: ['Repeated agent mistakes are a systems problem, not a prompt-writing problem.', 'ThumbGate turns explicit feedback into prevention rules and gives individual operators a paid path when they want the dashboard, exports, and check debugger.'] },
-      instagram: { content: 'campaign_checkout_path', separator: '\n\n', lines: ['ThumbGate turns thumbs-down feedback into a prevention rule.', 'Next session, the same mistake gets blocked.'] },
-      tiktok: { raw: 'Stop your AI agent from repeating the same mistake. One thumbs-down = permanent block.\n\nFree to start. Pro when you need the dashboard.\n\n#ThumbGate #AIAgents #DeveloperTools' },
-      youtube: { content: 'campaign_checkout_path', separator: '\n\n', lines: ['Repeated agent mistakes are a systems problem. ThumbGate blocks known-bad patterns before the next tool call executes.', 'Free local path. Pro adds dashboard and exports.'] },
+      twitter: 'Added a fourth learned rule? ThumbGate Free saves it and keeps three active. Pro keeps all four active. Compare plans',
+      linkedin: 'You saved a fourth correction for your coding agent. Will it warn you on the next match?\n\nThumbGate Free keeps the first three learned rules active and saves the fourth as inactive. Pro keeps all four active. Learned rules warn by default, so the command can still run.\n\nCompare learned rule limits',
+      instagram: 'You saved four learned rules in ThumbGate. Which ones can warn you?\n\nFree → first three active\nPro → all four active\n\nCompare plans',
+      tiktok: 'Four corrections saved in ThumbGate. How many can warn you?\n\nFree → three active\nPro → all four active\n\nCompare plans',
+      youtube: 'What happens when you add a fourth learned rule? ThumbGate Free saves it as inactive. Pro keeps it active alongside the first three. Learned rules warn by default.\n\nCompare rule limits',
     },
   },
 ];
@@ -227,8 +186,8 @@ function parseArgs(argv = []) {
   return options;
 }
 
-function buildLandingUrl(platform, content) {
-  return buildUTMLink(`${APP_ORIGIN}/`, {
+function buildLandingUrl(platform, content, pathname = '/') {
+  return buildUTMLink(`${APP_ORIGIN}${pathname}`, {
     source: platform,
     medium: 'organic_social',
     campaign: LAUNCH_CAMPAIGN,
@@ -296,123 +255,55 @@ function buildLatestReleasePost(platform) {
   const key = normalized === 'x' ? 'twitter' : normalized;
   const releaseUrl = buildLatestReleaseUrl(key || 'direct', `release_1_28_0_${key || 'generic'}`);
 
-  if (key === 'linkedin') {
-    return [
-      'Most AI-agent safety demos stop at detection. ThumbGate 1.28.0 focuses on the harder transition: turning operator feedback into enforcement without turning one vague signal into a permanent lockout.',
-      '',
-      'What shipped:',
-      '',
-      '- `npx thumbgate quickstart` for guided first-rule activation',
-      '- `THUMBGATE_AUTONOMOUS=1` so approval gates fail closed in unattended loops',
-      '- five explicit operator commands for guarding, inspecting rules, reviewing blocks, protecting branches, and diagnosing installation',
-      '- an immediate force-gate path for a thumbs-down followed by an explicit "never ..." correction; vague feedback does not silently become a permanent block',
-      '- regression replay before promotion, so an over-broad candidate rule is quarantined to warn instead of hardening',
-      '',
-      'The release also adds a Hermes Agent adapter, stronger self-protection, and package-integrity checks.',
-      '',
-      `Release notes: ${releaseUrl}`,
-      '',
-      'Disclosure: I built ThumbGate. The repository is MIT-licensed.',
-    ].join('\n');
-  }
+  const version = `ThumbGate ${LATEST_RELEASE_VERSION}`;
+  const example = 'Suppose your agent edits a generated file. A rule that catches every edit would also stop fixes to the source template.';
+  const replay = 'During regression replay, a candidate that matches a previously allowed action stays in warning mode.';
+  const next = `Read the ${version} release notes\n${releaseUrl}`;
 
-  if (key === 'threads') {
-    return [
-      'ThumbGate 1.28.0 tightens feedback-to-enforcement: guided quickstart, fail-closed autonomous approvals, explicit commands, and regression replay before a rule can harden.',
-      '',
-      'An explicit "never ..." correction can take the immediate force-gate path. Vague feedback cannot become a silent permanent block.',
-      '',
-      releaseUrl,
-    ].join('\n');
+  switch (key) {
+    case 'linkedin':
+      return [
+        example,
+        'I built a check for that second case. A bare thumbs-down records feedback. Before promoting a candidate rule, ThumbGate replays it against actions you previously allowed.',
+        'If the template edit matches too, the candidate stays in warning mode. You can keep editing the template.',
+        next,
+      ].join('\n\n');
+    case 'reddit':
+      return [
+        'I maintain ThumbGate. How would you test a rule against the work you still want an agent to do?',
+        'Suppose you give a thumbs-down for an edit to `generated/page.html`. You previously allowed an edit to `src/page.html`. A rule matching every HTML file catches both.',
+        'A bare thumbs-down records feedback. ' + replay,
+        next,
+      ].join('\n\n');
+    case 'threads':
+    case 'youtube':
+      return [example, replay, next].join('\n\n');
+    case 'instagram':
+    case 'tiktok':
+      return ['What if a rule catches a good edit too?', 'Generated page → unwanted edit\nSource template → previously allowed edit', 'A candidate matching both stays in warning mode after replay.', next].join('\n\n');
+    default:
+      return `Rule flags an allowed edit? It stays a warning after replay. Read ${version} notes\n${releaseUrl}`;
   }
-
-  if (key === 'bluesky') {
-    return `ThumbGate 1.28.0: guided quickstart, fail-closed autonomous approvals, and regression-tested rule promotion. ${releaseUrl}`;
-  }
-
-  if (key === 'instagram') {
-    return [
-      'ThumbGate 1.28.0',
-      '',
-      'A safer path from feedback to enforcement:',
-      '',
-      '- guided first-rule activation',
-      '- fail-closed approvals for unattended loops',
-      '- explicit guard, rules, blocked, protect, and doctor commands',
-      '- regression replay before a candidate rule can harden',
-      '- an immediate force-gate path for explicit "never ..." corrections',
-      '',
-      'Vague feedback does not silently become a permanent block.',
-      '',
-      releaseUrl,
-      '',
-      '#AIAgents #DeveloperTools #AISafety #ThumbGate',
-    ].join('\n');
-  }
-
-  if (key === 'reddit') {
-    return [
-      'I have been working on the dangerous boundary between agent feedback and enforcement: when should a correction become a hard rule, and how do you avoid locking yourself out because of one vague signal?',
-      '',
-      'ThumbGate 1.28.0 now has a guided `npx thumbgate quickstart` path and five explicit commands for installing a guard, inspecting active rules, reviewing actual blocks, protecting branch operations, and diagnosing the hook wiring.',
-      '',
-      'The behavioral change I care about most is explicitness. A thumbs-down followed by a concrete `never ...` correction can take the immediate force-gate path. It does not auto-block from a bare thumbs-down, and thumbs-up guidance does not silently become a hard rule.',
-      '',
-      'Candidate rules are also replayed against prior allowed actions before promotion. If a rule would catch too much, it is quarantined to warn rather than hardened.',
-      '',
-      `Technical release notes: ${releaseUrl}`,
-      '',
-      'Disclosure: I built ThumbGate. The code is MIT-licensed, and I would value technical criticism of the promotion and lockout tradeoffs.',
-    ].join('\n');
-  }
-
-  if (key === 'youtube') {
-    return [
-      'ThumbGate 1.28.0 makes the path from AI-agent feedback to enforcement more explicit.',
-      '',
-      'Guided quickstart, fail-closed autonomous approvals, five operator commands, and regression replay before a candidate prevention rule can harden.',
-      '',
-      'A concrete "never ..." correction can take the immediate force-gate path. Vague feedback does not silently become a permanent block.',
-      '',
-      releaseUrl,
-    ].join('\n');
-  }
-
-  return `ThumbGate 1.28.0 adds guided activation, fail-closed autonomous approvals, explicit operator commands, and regression-tested rule promotion. ${releaseUrl}`;
 }
 
 function buildPlatformTitle(platform, offer) {
   if (offer !== 'release-1.28.0') return undefined;
   const normalized = String(platform || '').trim().toLowerCase();
   if (normalized === 'reddit') {
-    return 'I built a safer feedback-to-enforcement path for AI coding agents (ThumbGate 1.28.0)';
+    return 'How I check whether an agent rule would block a good edit (ThumbGate 1.28.0)';
   }
   if (normalized === 'youtube') {
-    return 'ThumbGate 1.28.0: safer feedback-to-enforcement';
+    return 'Would this agent rule block a good edit? | ThumbGate 1.28.0';
   }
   return undefined;
-}
-
-function renderTrackedPost(spec, platform, urlBuilder) {
-  if (spec.raw) return spec.raw;
-  const lines = Array.isArray(spec.lines) ? spec.lines : [];
-  const trackedUrl = urlBuilder(platform, spec.content);
-  return [...lines, trackedUrl, spec.trailing].filter((line) => line !== undefined).join(spec.separator || ' ');
 }
 
 function buildOperatorLabPost(platform) {
   const normalized = String(platform || '').trim().toLowerCase();
   const key = normalized === 'x' ? 'twitter' : normalized;
-  const spec = OPERATOR_LAB_POSTS[key];
-  if (spec) {
-    return renderTrackedPost(spec, spec.source || key, buildOperatorLabUrl);
-  }
-  const fallbackKey = normalized || 'direct';
-  return renderTrackedPost({
-    content: `operator_lab_${fallbackKey || 'generic'}`,
-    separator: ' ',
-    lines: ['ThumbGate Operator Lab is a free community for turning repeated AI-agent mistakes into prevention rules and pre-action gates.'],
-  }, fallbackKey, buildOperatorLabUrl);
+  const url = buildOperatorLabUrl(key === 'twitter' ? 'x' : key || 'direct', `operator_lab_${key || 'generic'}`);
+  const copy = OPERATOR_LAB_POSTS[key] || 'Agent edits lost on rebuild? Flag changes to generated files and allow template edits. Join ThumbGate Operator Lab';
+  return `${copy}\n${url}`;
 }
 
 // The $499 diagnostic, the $1500 sprint and the $499 voice-agent diagnostic
@@ -433,31 +324,16 @@ function buildTeamPilotPost(platform, { campaign, medium, contentPrefix }) {
   const key = normalized === 'x' ? 'twitter' : normalized;
   const url = buildTeamPilotUrl(key || 'direct', `${contentPrefix}_${key || 'generic'}`, campaign, medium);
 
-  if (key === 'linkedin') {
+  const intro = 'Your team shares a branch. Can the agent inspect it without rewriting its history?';
+  if (key === 'linkedin' || key === 'reddit' || key === 'youtube') {
     return [
-      'Running Claude Code, Codex, Cursor or MCP agents across a team?',
-      '',
-      'ThumbGate has a 14-day team pilot: one repo, one repeated agent failure, and the accepted result agreed before we start. It is request only. There is no price on the page and no checkout. A person reads every request and replies by email.',
-      '',
-      `Request a team pilot: ${url}`,
-    ].join('\n');
+      intro,
+      'A ThumbGate team pilot starts with one repo and one agent. A sample test uses thumbgate gate-check to read two proposals as text. Expect git status to pass and a force push to be denied. Neither command runs.',
+      'Request a 14-day team pilot. A person replies by email. No checkout.',
+      url,
+    ].join('\n\n');
   }
-
-  if (key === 'instagram') {
-    return [
-      'Stop repeated AI-agent mistakes across your team.',
-      '',
-      '14-day team pilot: one repo, one repeated failure, result agreed first.',
-      'Request only. No checkout.',
-      '',
-      `Request: ${url}`,
-    ].join('\n');
-  }
-
-  return [
-    'ThumbGate 14-day team pilot: one repo, one repeated AI-agent failure, result agreed first. Request only, no checkout.',
-    url,
-  ].join(' ');
+  return `Shared branch? Replay two proposals. Allow git status. Deny a force push. Request a 14-day ThumbGate team pilot\n${url}`;
 }
 
 function buildPaidSprintPost(platform) {
@@ -491,52 +367,48 @@ function buildPlatformPost(platform, offer = 'launch') {
   }
 
   const normalized = String(platform || '').trim().toLowerCase();
-
-  if (normalized === 'twitter' || normalized === 'x') {
-    return [
-      'Claude Code kept repeating the same mistakes across sessions.',
-      'ThumbGate turns thumbs-down feedback into a prevention rule that blocks the same pattern next time.',
-      'Local-first. Free path. Pay-now Pro.',
-      buildLandingUrl('x', 'launch_post_twitter'),
-    ].join(' ');
+  const key = normalized === 'x' ? 'twitter' : normalized;
+  const url = buildLandingUrl(key === 'twitter' ? 'x' : key || 'direct', `launch_post_${key || 'generic'}`, '/install');
+  switch (key) {
+    case 'instagram':
+      return buildInstagramCaption(url);
+    case 'linkedin':
+    case 'youtube':
+      return [
+        'Your teammate just pushed a fix. Would ThumbGate block an agent from overwriting the branch?',
+        'With the CLI installed, send a proposed tool call as JSON. This checks the rule without running Git.',
+        REPLAY,
+        EXPECTED,
+        'For live enforcement, Claude Code needs its PreToolUse hook connected. An MCP-only connection is advisory.',
+        `Open the setup guide\n${url}`,
+      ].join('\n\n');
+    case 'reddit':
+      return [
+        'How do you test a force-push rule without touching a remote?',
+        'I maintain ThumbGate. Here’s a local CLI check. Git never runs because the proposed command is just a string in the JSON.',
+        `    ${REPLAY}`,
+        EXPECTED + ' This tests the rule. You still need a connected PreToolUse hook for enforcement. MCP alone is advisory.',
+        `[Set up the CLI and hook](${url})`,
+      ].join('\n\n');
+    case 'threads':
+    case 'tiktok':
+      return [
+        'Sharing a branch? Test the rule before an agent touches it.',
+        'Send a force push as text to thumbgate gate-check. Git never runs.',
+        EXPECTED,
+        `Get the ThumbGate CLI\n${url}`,
+      ].join('\n\n');
+    default:
+      return `Sharing a branch? Send a proposed force push as JSON to thumbgate gate-check. Expect a block without running Git. Get the ThumbGate CLI\n${url}`;
   }
-
-  if (normalized === 'linkedin') {
-    return [
-      'AI coding agents do not reliably learn from your repo-level pain.',
-      'That is the problem I kept hitting with Claude Code and Cursor: the same broken config, import, or workflow mistake would come back in the next session.',
-      'ThumbGate turns thumbs-down feedback into a prevention rule and blocks the same pattern before the next tool call lands.',
-      'Local-first. Free path. Pro adds the personal dashboard, DPO export, and a check debugger.',
-      buildLandingUrl('linkedin', 'launch_post_linkedin'),
-    ].join(' ');
-  }
-
-  if (normalized === 'instagram') {
-    return `${THUMBGATE_CAPTION}\n\n${buildLandingUrl('instagram', 'launch_post_instagram')}`;
-  }
-
-  if (normalized === 'reddit') {
-    return [
-      'I built ThumbGate after watching Claude Code repeat the same repo mistakes across sessions.',
-      'It turns thumbs-down feedback into a prevention rule so the same pattern gets blocked next time.',
-      'Free local path, no cloud account required.',
-      buildLandingUrl('reddit', 'launch_post_reddit'),
-    ].join(' ');
-  }
-
-  return [
-    'ThumbGate turns AI coding-agent feedback into enforced prevention rules so the same mistake gets blocked in the next session.',
-    'Local-first. Free path. Pro adds the personal dashboard and DPO export.',
-    buildLandingUrl(normalized || 'direct', `launch_post_${normalized || 'generic'}`),
-  ].join(' ');
 }
 
 function buildCampaignEntries() {
-  return CAMPAIGN_POSTS.map(({ slug, posts }) => ({
+  return CAMPAIGN_POSTS.map(({ slug, path: pathname, posts }) => ({
     slug,
-    posts: Object.fromEntries(Object.entries(posts).map(([platform, spec]) => [
+    posts: Object.fromEntries(Object.entries(posts).map(([platform, copy]) => [
       platform,
-      renderTrackedPost(spec, spec.source || platform, buildLandingUrl),
+      `${copy}\n${buildLandingUrl(platform === 'twitter' ? 'x' : platform, `campaign_${slug}`, pathname)}`,
     ])),
   }));
 }

@@ -20,16 +20,12 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 const DEFAULT_OUTPUT = path.join(REPO_ROOT, '.thumbgate', 'instagram-card.png');
 
 const CARD_VARIANTS = [
-  { headline: ['Your AI agent', 'has amnesia.'], sub: ['Give it memory that', 'survives restarts.'] },
-  { headline: ['CLAUDE.md is', 'a wish list.'], sub: ['ThumbGate is', 'enforcement.'] },
-  { headline: ['One thumbs-down.', 'Never again.'], sub: ['Mistakes become', 'prevention rules.'] },
-  { headline: ['33 pre-action', 'gates.'], sub: ['Block before execution.', 'Not after damage.'] },
-  { headline: ['AI agent broke', 'production?'], sub: ['That exact pattern', 'is now blocked forever.'] },
-  { headline: ['Fight AI', 'with AI.'], sub: ['Self-tuning gates.', 'Thompson Sampling.'] },
-  { headline: ['Your agent can\'t', 'disable this.'], sub: ['Self-protection gates.', '4 layers deep.'] },
-  { headline: ['NIST. SOC2.', 'OWASP. CWE.'], sub: ['Compliance tags on', 'every rule.'] },
-  { headline: ['500 actions.', '2.5 hours.'], sub: ['Budget enforcement.', 'No runaway agents.'] },
-  { headline: ['First AI-agent', 'cyberattack confirmed.'], sub: ['PreToolUse hooks', 'block before execution.'] },
+  { headline: ['Shared branch?', 'Test your hook.'], sub: ['Claude Code + ThumbGate', 'Force push → blocked'] },
+  { headline: ['Will Git run?', 'Check the hook.'], sub: ['git status → allowed', 'Force push → blocked'] },
+  { headline: ['Switched agents?', 'Check support.'], sub: ['Claude Code hook → can block', 'MCP alone → advice'] },
+  { headline: ['Got a warning?', 'Read it first.'], sub: ['Learned rules warn by default.', 'The command can still run.'] },
+  { headline: ['Fresh install?', 'Check your setup.'], sub: ['Run thumbgate doctor', 'Look for Overall: READY'] },
+  { headline: ['Saving rule four?', 'Check your plan.'], sub: ['Free → three active learned rules', 'Pro → all four active'] },
 ];
 
 async function generateInstagramCard(outputPath = DEFAULT_OUTPUT, options = {}) {
