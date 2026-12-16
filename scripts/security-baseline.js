@@ -594,7 +594,7 @@ function analyzeShell(command, ctx) {
       const downstream = norm.slice(k + 1).filter(Boolean);
       checkCommand(n, { ctx, upstream, downstream, pipeline: norm });
       // A foreground cd changes the shell directory, never the hook's policy directory.
-      if (norm.length === 1 && n.raw.words[0] === 'cd' && !n.raw.background) {
+      if (norm.length === 1 && n.argv[0] === 'cd' && !n.raw.background) {
         const args = n.argv.slice(1);
         if (/^(?:--|-[LP]+)$/.test(args[0])) args.shift();
         const dir = args.length ? args[0] : ctx.home;
@@ -604,8 +604,7 @@ function analyzeShell(command, ctx) {
           // cd - or cd "$DEST" goes somewhere not known here: null marks the directory unknown.
           const moved = dir === '-' || dir.includes(DYN) ? [null] : before.map(cwd => resolveDirectory(cwd, target));
           const changed = conditional ? mergeDirectories(moved, before) : moved;
-          // Only a failed cd reaches the right side of ||, in the old directory. Only a cd that worked reaches the
-          // right side of &&. After ; (or once the && chain ends) a cd may have failed, so the old directory stays possible.
+          // A cd may fail: only the && chain right after it is sure of the new directory (|| runs in the old one).
           if (n.raw.onFailure) successfulDirs = mergeDirectories(successfulDirs, changed);
           else if (n.raw.onSuccess) { failedDirs = mergeDirectories(failedDirs || [], before); ctx.shellDirs = changed; }
           else ctx.shellDirs = mergeDirectories(changed, before);
@@ -881,9 +880,7 @@ function checkCommand(n, env) {
     }
     const AGENT_RE = /^(claude|claude-code|gemini|gemini-cli|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/;
     const baseOf = (arg) => path.win32.basename(arg || '').split('@')[0];
-    // npm and npx take any config as --name value, so the token read as the executable may be the value of the
-    // option before it (npx --user-agent x claude ...): then the executable is the next token that is not an option.
-    // After an explicit -- (npm exec -- echo gemini) the executable is certain.
+    // npx --user-agent x claude: a token after a --name option may be its value; never past an explicit --.
     let agentIndex = commandIndex;
     const BOOL_OPT = /^--(?:yes|no|offline|prefer-offline|prefer-online|quiet|silent|verbose|ignore-scripts|no-install)$/;
     while (agentIndex && agentIndex < argv.length && !AGENT_RE.test(baseOf(argv[agentIndex]))
@@ -1174,7 +1171,7 @@ function checkChmod(argv, ctx) {
 }
 
 function resolveDirectory(cwd, dir) {
-  if (cwd === null) return path.win32.isAbsolute(dir) ? dir : null;
+  if (cwd === null || dir.includes(DYN)) return path.win32.isAbsolute(dir) ? dir : null;
   return (path.posix.isAbsolute(cwd) ? path.posix : path.win32).resolve(cwd, dir);
 }
 

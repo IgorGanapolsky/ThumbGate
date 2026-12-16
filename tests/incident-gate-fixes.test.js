@@ -490,6 +490,8 @@ test('a cd that may fail keeps the original directory in view after it', () => {
 test('a cd to a directory not known here leaves the directory unknown', () => {
   assertAsk('cd "$DEST" && git restore -- /work/repo', 'git-discard-worktree', '/work');
   assertAsk('cd - && git restore -- /work/repo', 'git-discard-worktree', '/work');
+  assertAsk('builtin cd repo && git restore -- /work/repo', 'git-discard-worktree', '/work');
+  for (const opt of ['-C "$DEST"', '--work-tree="$DEST"']) assertAsk('git ' + opt + ' restore -- /work/repo', 'git-discard-worktree', '/work');
 });
 
 test('a -C after --work-tree does not replace the explicit worktree', () => {
