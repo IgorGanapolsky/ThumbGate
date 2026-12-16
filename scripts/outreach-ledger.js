@@ -16,9 +16,20 @@
  *    `--ack-history <hash>` where the hash is the one the gate printed. Any new
  *    message changes the hash, so an old acknowledgement stops working.
  *  - Anything unsure fails closed (exit 3): no Gmail credentials, API error,
- *    unparseable recipient, ledger thread Gmail does not return.
+ *    unparseable recipient, ledger thread Gmail does not return, recipient
+ *    reserved by another sender.
+ *  - Recipients: email addresses, channel-qualified handles (reddit:user,
+ *    github:user, x:user, bluesky:handle, linkedin:slug, ...) and phone numbers
+ *    (+1 555 123 4567 or tel:+15551234567). Gmail cannot see DMs or texts, so
+ *    handles and phones are judged from the ledger and need the channel history
+ *    hash (--channel-history, "none" if empty).
+ *  - Duplicates: check takes --message-hash (sha256 of the exact message to
+ *    send) and exits 5 when that message was already sent to the contact.
+ *  - An allowed check reserves the recipients until record, release, or expiry,
+ *    so two senders cannot both pass the gate for the same person.
  *
- * Exit codes: 0 allow, 2 do-not-contact, 3 unsure (fail closed), 4 prior contact.
+ * Exit codes: 0 allow, 2 do-not-contact, 3 unsure (fail closed), 4 prior
+ * contact, 5 duplicate.
  *
  * Gmail access (env): OUTREACH_GMAIL_TOKEN (an access token), or
  * OUTREACH_GMAIL_CLIENT_ID + OUTREACH_GMAIL_CLIENT_SECRET + OUTREACH_GMAIL_REFRESH_TOKEN.
@@ -44,6 +55,50 @@ function ledgerPath() {
   } catch { /* not usable on this box */ }
   return path.join(os.homedir(), '.thumbgate', 'outreach-ledger.json');
 }
+
+const CHANNELS = Object.freeze({ reddit: 'reddit', github: 'github', x: 'x', twitter: 'x', bluesky: 'bluesky', bsky: 'bluesky', linkedin: 'linkedin', hn: 'hn', discord: 'discord', skool: 'skool', threads: 'threads', instagram: 'instagram', slack: 'slack', telegram: 'telegram' });
+const HEX64 = /^[0-9a-f]{64}$/;
+const DEFAULT_RESERVATION_TTL_MS = 30 * 60 * 1000;
+
+function reservationTtlMs() {
+  const n = Number(process.env.OUTREACH_RESERVATION_TTL_MS);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_RESERVATION_TTL_MS;
+}
+
+function normalizePhone(raw) {
+  const text = String(raw || '').trim().replace(/^(tel|sms):/i, '');
+  if (!/^\+?[\d\s().-]+$/.test(text)) return null;
+  let digits = text.replace(/\D/g, '');
+  if (!text.startsWith('+') && digits.length === 10) digits = `1${digits}`; // NANP default
+  if (digits.length < 8 || digits.length > 15) return null;
+  return `tel:+${digits}`;
+}
+
+/**
+ * Canonical key for any recipient: an email address, `<channel>:<handle>` or
+ * `tel:+<digits>`. A bare handle with no channel, or an unknown channel, is null (fail closed).
+ */
+function normalizeRecipient(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const m = text.match(/^([a-z]+):(.*)$/i);
+  const schemeForm = Boolean(m) && (!text.includes('@') || /^[a-z]+:@/i.test(text));
+  if (schemeForm) {
+    const scheme = m[1].toLowerCase();
+    if (scheme === 'tel' || scheme === 'sms' || scheme === 'whatsapp') return normalizePhone(m[2]);
+    if (scheme === 'mailto') return normalizeAddress(m[2]);
+    const channel = CHANNELS[scheme];
+    if (!channel) return null;
+    let handle = m[2].trim().toLowerCase().replace(/^@/, '');
+    if (channel === 'reddit') handle = handle.replace(/^\/?u\//, '');
+    if (!/^[a-z0-9][a-z0-9._-]{0,99}$/.test(handle)) return null;
+    return `${channel}:${handle}`;
+  }
+  if (text.includes('@')) return normalizeAddress(text);
+  return normalizePhone(text);
+}
+
+function isEmailKey(key) { return key.includes('@'); }
 
 function normalizeAddress(raw) {
   // Drop quoted display names (with escapes) so text inside them can never be read as the mailbox.
@@ -94,10 +149,26 @@ function readJson(file) {
   return data;
 }
 
+/** Fill in missing arrays so a record after a confirmed send cannot throw; a non-array field fails closed. */
+function shapeLedger(data, file) {
+  for (const c of data.contacts) {
+    if (!c || typeof c !== 'object') throw new Error(`${file} has a non-object contact`);
+    for (const k of ['addresses', 'domains', 'messages', 'commitments']) {
+      if (c[k] === undefined || c[k] === null) c[k] = [];
+      else if (!Array.isArray(c[k])) throw new Error(`${file}: contact ${c.name || '?'} has a non-array ${k}`);
+    }
+  }
+  for (const k of ['reservations']) {
+    if (data[k] === undefined || data[k] === null) data[k] = [];
+    else if (!Array.isArray(data[k])) throw new Error(`${file}: ${k} is not an array`);
+  }
+  return data;
+}
+
 /** Working ledger; a missing file is an empty ledger (Gmail is the source of truth), a corrupt one fails closed. */
 function loadLedger(file = ledgerPath()) {
-  if (!fs.existsSync(file)) return { contacts: [] };
-  return readJson(file);
+  if (!fs.existsSync(file)) return { contacts: [], reservations: [] };
+  return shapeLedger(readJson(file), file);
 }
 
 function loadSeed(file = SEED) { return readJson(file); }
@@ -109,8 +180,9 @@ function seedDoNotContact(file = SEED) {
 
 function saveLedger(data, file = ledgerPath()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(data, null, 2)}\n`);
-  fs.renameSync(`${file}.tmp`, file);
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
+  fs.renameSync(tmp, file);
 }
 
 function domainMatches(listed, domain) {
@@ -119,21 +191,43 @@ function domainMatches(listed, domain) {
   return domain === d || domain.endsWith(`.${d}`);
 }
 
-function matches(contact, addr) {
-  const domain = addr.split('@')[1];
-  const addrs = (contact.addresses || []).map(normalizeAddress).filter(Boolean);
-  if (addrs.includes(addr)) return true;
+function matches(contact, key) {
+  const addrs = (contact.addresses || []).map(normalizeRecipient).filter(Boolean);
+  if (addrs.includes(key)) return true;
+  if (!isEmailKey(key)) return false;
+  const domain = key.split('@')[1];
   return (contact.domains || []).some((d) => domainMatches(d, domain));
 }
 
 function findContacts(contacts, recipients) {
   const out = [];
+  const keys = [];
   for (const r of recipients) {
-    const addr = normalizeAddress(r);
-    if (!addr) return { error: `unparseable recipient: ${r}` };
-    for (const c of contacts) if (matches(c, addr) && !out.includes(c)) out.push(c);
+    const key = normalizeRecipient(r);
+    if (!key) return { error: `unparseable recipient: ${r} (use an email, <channel>:<handle> such as reddit:user, or a phone number)` };
+    keys.push(key);
+    for (const c of contacts) if (matches(c, key) && !out.includes(c)) out.push(c);
   }
-  return { contacts: out };
+  return { contacts: out, keys };
+}
+
+function textHash(text) { return crypto.createHash('sha256').update(String(text)).digest('hex'); }
+
+function liveReservations(ledger, now = Date.now()) {
+  return (ledger.reservations || []).filter((r) => Date.parse(r.expiresAt) > now);
+}
+
+/** Reserve recipient keys from an allowed check until record, release or expiry. Mutates ledger. */
+function reserve(ledger, keys, { agent = 'unknown', token, now = Date.now(), ttlMs = reservationTtlMs() } = {}) {
+  const t = token || crypto.randomBytes(8).toString('hex');
+  ledger.reservations = liveReservations(ledger, now).filter((r) => !keys.includes(r.key));
+  const expiresAt = new Date(now + ttlMs).toISOString();
+  for (const key of keys) ledger.reservations.push({ key, agent, token: t, at: new Date(now).toISOString(), expiresAt });
+  return { token: t, expiresAt };
+}
+
+function releaseReservations(ledger, keys, token, now = Date.now()) {
+  ledger.reservations = liveReservations(ledger, now).filter((r) => !(keys.includes(r.key) && (!token || r.token === token)));
 }
 
 // ---- Gmail history (the gate reads it, the caller cannot assert it) ----
@@ -248,21 +342,42 @@ function summarize(threads) {
 }
 
 /**
- * Decide. opts: {ackHistory: hash string, fetchHistory(addr) -> threads[]} .
+ * Decide. opts: {ackHistory, fetchHistory(addr) -> threads[], messageHash, channelHistory, agent, reservation, now, requireMessageHash} .
  * `history` is only called after the do-not-contact checks pass.
  */
 async function check(seed, ledger, recipients, opts = {}) {
   if (!recipients.length) return { code: 3, reason: 'FAIL CLOSED: no recipients given (--to is empty).' };
+  for (const source of [seed, ledger]) for (const c of source.contacts || []) { c.messages = c.messages || []; c.commitments = c.commitments || []; }
   const all = [...seed.contacts, ...ledger.contacts];
   const found = findContacts(all, recipients);
   if (found.error) return { code: 3, reason: `FAIL CLOSED: ${found.error}` };
   const dnc = found.contacts.find((c) => c.doNotContact);
   if (dnc) return { code: 2, reason: `BLOCKED do-not-contact: ${dnc.name} (${dnc.dncReason || 'no reason recorded'})` };
 
+  const messageHash = String(opts.messageHash || '').toLowerCase();
+  if (opts.requireMessageHash && !HEX64.test(messageHash)) {
+    return { code: 3, reason: 'FAIL CLOSED: pass --message-hash <sha256 of the exact message you will send> so duplicates are caught.' };
+  }
+  const dup = HEX64.test(messageHash) && found.contacts.find((c) => c.messages.some((m) => String(m.messageHash || '').toLowerCase() === messageHash));
+  if (dup) return { code: 5, reason: `BLOCKED duplicate: this exact message was already sent to ${dup.name}. Never resend it.` };
+
+  const now = opts.now || Date.now();
+  const agent = opts.agent || 'unknown';
+  const held = liveReservations(ledger, now).find((r) => found.keys.includes(r.key) && !(r.token && r.token === opts.reservation) && !(agent !== 'unknown' && r.agent === agent));
+  if (held) return { code: 3, reason: `FAIL CLOSED: ${held.key} is reserved by ${held.agent} until ${held.expiresAt} (a send is in flight). Do other work; it frees on record, release or expiry.` };
+
+  // Handles and phones: Gmail cannot see DMs or texts, so the ledger is the history.
+  const offEmail = found.keys.filter((k) => !isEmailKey(k));
+  const channelHistory = String(opts.channelHistory || '').trim();
+  if (offEmail.length && !channelHistory) {
+    return { code: 3, reason: `FAIL CLOSED: ${offEmail.join(', ')} is not email. Read the DM/comment/text history on that channel and pass --channel-history <sha256 of what you read>, or --channel-history none if it is empty.` };
+  }
+  const emailRecipients = recipients.filter((r, i) => isEmailKey(found.keys[i]));
+
   let threads;
   try {
     const perRecipient = [];
-    for (const r of recipients) perRecipient.push(...await opts.fetchHistory(normalizeAddress(r), rawMailbox(r)));
+    for (const r of emailRecipients) perRecipient.push(...await opts.fetchHistory(normalizeAddress(r), rawMailbox(r)));
     const byId = new Map(perRecipient.map((t) => [t.id, t]));
     threads = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   } catch (e) {
@@ -270,53 +385,86 @@ async function check(seed, ledger, recipients, opts = {}) {
   }
 
   const ledgerPrior = found.contacts.filter((c) => (c.messages || []).length > 0);
-  const known = [...new Set(ledgerPrior.flatMap((c) => (c.messages || []).map((m) => m.thread).filter(Boolean)))];
+  // Only email contacts have Gmail threads; a handle's or phone's thread id is a DM/text thread Gmail never returns.
+  const known = [...new Set(ledgerPrior.filter((c) => (c.addresses || []).some((x) => { const k = normalizeRecipient(x); return k && isEmailKey(k); })).flatMap((c) => (c.messages || []).map((m) => m.thread).filter(Boolean)))];
   const seen = new Set(threads.map((t) => t.id));
   const gone = known.filter((id) => !seen.has(id));
   if (gone.length) {
     return { code: 3, reason: `FAIL CLOSED: the ledger records Gmail thread(s) ${gone.join(', ')} that Gmail did not return (deleted, or searched the wrong account). Resolve before sending.` };
   }
 
-  if (!threads.length && !ledgerPrior.length) return { code: 0, reason: 'ALLOW (no prior contact in Gmail incl. Trash, none in the ledger)' };
+  const channelPrior = offEmail.length > 0 && channelHistory.toLowerCase() !== 'none';
+  if (!threads.length && !ledgerPrior.length && !channelPrior) return { code: 0, reason: 'ALLOW (no prior contact in Gmail incl. Trash, none in the ledger)', keys: found.keys };
 
-  const hash = hashThreads(threads);
+  const ledgerStable = ledgerPrior.flatMap((c) => c.messages.map((m) => ({ c: c.name, date: m.date, direction: m.direction, subject: m.subject, thread: m.thread, summary: m.summary, messageHash: m.messageHash || '' })));
+  const hash = offEmail.length
+    ? textHash(JSON.stringify({ gmail: hashThreads(threads), channel: channelHistory.toLowerCase(), ledger: ledgerStable }))
+    : hashThreads(threads);
   const notes = ledgerPrior.flatMap((c) => (c.commitments || []).map((x) => `  COMMITMENT (${c.name}): ${x}`));
-  if (String(opts.ackHistory || '').toLowerCase() === hash) return { code: 0, reason: `ALLOW (history acknowledged, ${threads.length} thread(s), hash ${hash})` };
+  if (String(opts.ackHistory || '').toLowerCase() === hash) return { code: 0, reason: `ALLOW (history acknowledged, ${threads.length} thread(s), hash ${hash})`, keys: found.keys };
+  const ledgerNotes = offEmail.length ? ledgerPrior.flatMap((c) => c.messages.map((m) => `  ledger ${m.date} ${m.direction} to ${c.name}: "${m.subject}" ${m.summary || ''}`)) : [];
+  if (channelPrior) notes.push(`  channel history hash ${channelHistory.toLowerCase()}: prior contact on that channel`);
   const stale = opts.ackHistory ? '\nYour --ack-history does not match: the history changed or the value is not the one this gate printed.' : '';
   return {
     code: 4,
-    reason: `PRIOR CONTACT, ${threads.length} Gmail thread(s). Read them, make the new message consistent (never a second version of something already sent, never a new promise that contradicts an old one), then re-run with --ack-history ${hash}${stale}\n${[...summarize(threads), ...notes].join('\n')}`,
+    reason: `PRIOR CONTACT, ${threads.length} Gmail thread(s). Read them, make the new message consistent (never a second version of something already sent, never a new promise that contradicts an old one), then re-run with --ack-history ${hash}${stale}\n${[...summarize(threads), ...ledgerNotes, ...notes].join('\n')}`,
   };
 }
 
+const RECORD_FIELDS = ['thread', 'subject', 'sender', 'summary'];
+
 function record(ledger, entry) {
-  const addr = normalizeAddress(entry.to);
+  const addr = normalizeRecipient(entry.to);
   if (!addr) throw new Error('record needs a valid --to');
-  let c = ledger.contacts.find((x) => matches(x, addr));
+  const missing = RECORD_FIELDS.filter((f) => !String(entry[f] || '').trim());
+  if (missing.length) throw new Error(`record needs ${missing.map((f) => `--${f}`).join(', ')} (history fields)`);
+  let c = ledger.contacts.find((x) => (x.addresses || []).map(normalizeRecipient).includes(addr));
   if (!c) {
-    const domain = addr.split('@')[1];
-    c = { name: entry.name || addr, addresses: [addr], domains: FREE_MAIL.has(domain) ? [] : [domain], status: 'contacted', doNotContact: false, messages: [], commitments: [] };
+    const domain = isEmailKey(addr) ? addr.split('@')[1] : null;
+    c = { name: entry.name || addr, addresses: [addr], domains: domain && !FREE_MAIL.has(domain) ? [domain] : [], status: 'contacted', doNotContact: false, messages: [], commitments: [] };
     ledger.contacts.push(c);
   }
-  c.messages.push({ date: entry.date || new Date().toISOString(), direction: 'sent', subject: entry.subject || '', thread: entry.thread || '', sender: entry.sender || '', summary: entry.summary || '' });
+  c.messages = c.messages || [];
+  c.commitments = c.commitments || [];
+  c.messages.push({ date: entry.date || new Date().toISOString(), direction: 'sent', subject: entry.subject, thread: entry.thread, sender: entry.sender, summary: entry.summary, messageHash: String(entry.messageHash || '').toLowerCase() });
   if (entry.commitment) c.commitments.push(entry.commitment);
   return c;
 }
 
 /** Serialize the whole load/modify/save transaction across agents (mkdir lock). */
-function withLock(fn, file = ledgerPath()) {
+function lockOwnerAlive(lock) {
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8'));
+    if (o.host !== os.hostname()) return true; // cannot probe another host: trust age only
+    process.kill(o.pid, 0);
+    return true;
+  } catch (e) {
+    return Boolean(e && e.code === 'EPERM');
+  }
+}
+
+/** Serialize the whole load/modify/save transaction across agents (mkdir lock with owner pid/host). */
+async function withLock(fn, file = ledgerPath()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const lock = `${file}.lock`;
-  const deadline = Date.now() + 10000;
+  const deadline = Date.now() + 20000;
   for (;;) {
-    try { fs.mkdirSync(lock); break; } catch (e) {
+    try {
+      fs.mkdirSync(lock);
+      fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, host: os.hostname(), at: new Date().toISOString() }));
+      break;
+    } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > 30000) fs.rmdirSync(lock); } catch { /* raced */ }
+      try {
+        const age = Date.now() - fs.statSync(lock).mtimeMs;
+        // A crashed owner (dead pid on this host) is cleared after 2s; anything older than 2 min is cleared.
+        if (age > 120000 || (age > 2000 && !lockOwnerAlive(lock))) fs.rmSync(lock, { recursive: true, force: true });
+      } catch { /* raced */ }
       if (Date.now() > deadline) throw new Error('ledger busy: could not take lock');
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      await new Promise((r) => setTimeout(r, 20 + Math.floor(Math.random() * 30)));
     }
   }
-  try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* already gone */ } }
+  try { return await fn(); } finally { try { fs.rmSync(lock, { recursive: true, force: true }); } catch { /* already gone */ } }
 }
 
 function parseArgs(argv) {
@@ -329,36 +477,68 @@ function parseArgs(argv) {
   return o;
 }
 
-const USAGE = 'usage: outreach-ledger.js check --to a@b.com[,c@d.com] [--ack-history HASH] | record --to a@b.com[,c@d.com] --subject S --thread ID --sender ADDR --summary TEXT [--commitment TEXT]';
+const USAGE = 'usage: node scripts/outreach-ledger.js check --to <email|channel:handle|phone>[,...] --message-hash SHA256 [--channel-history SHA256|none] [--ack-history HASH] [--agent ID] [--reservation TOKEN]\n'
+  + '       node scripts/outreach-ledger.js record --to <...>[,...] --thread ID --subject S --sender FROM --summary TEXT --message-hash SHA256 [--reservation TOKEN] [--commitment TEXT]\n'
+  + '       node scripts/outreach-ledger.js release --to <...>[,...] --reservation TOKEN   (abandoned send)';
 
 async function run(o) {
   const cmd = o._[0];
   const recipients = splitRecipients(o.to);
+  const agent = o.agent || process.env.THUMBGATE_SESSION_AGENT || 'unknown';
   let seed;
   try { seed = loadSeed(); } catch (e) {
     console.error(`FAIL CLOSED: cannot read ${SEED}: ${e.message}`);
     return 3;
   }
+  shapeLedger(seed, SEED);
   if (cmd === 'check') {
-    let ledger;
-    try { ledger = loadLedger(); } catch (e) {
-      console.error(`FAIL CLOSED: cannot read ledger ${ledgerPath()}: ${e.message}`);
-      return 3;
-    }
-    const r = await check(seed, ledger, recipients, {
-      ackHistory: o['ack-history'],
-      fetchHistory: async (addr, raw) => fetchHistory(addr, await accessToken(), raw),
+    // The whole check (Gmail read, decision, reservation) runs under the ledger lock.
+    return withLock(async () => {
+      let ledger;
+      try { ledger = loadLedger(); } catch (e) {
+        console.error(`FAIL CLOSED: cannot read ledger ${ledgerPath()}: ${e.message}`);
+        return 3;
+      }
+      const r = await check(seed, ledger, recipients, {
+        ackHistory: o['ack-history'],
+        messageHash: o['message-hash'],
+        requireMessageHash: true,
+        channelHistory: o['channel-history'],
+        agent,
+        reservation: o.reservation,
+        fetchHistory: async (addr, raw) => fetchHistory(addr, await accessToken(), raw),
+      });
+      let extra = '';
+      if (r.code === 0) {
+        const res = reserve(ledger, r.keys, { agent, token: o.reservation });
+        extra = `\nRESERVED until ${res.expiresAt}. After the send: node scripts/outreach-ledger.js record ... --reservation ${res.token}. If you do not send: node scripts/outreach-ledger.js release --to ... --reservation ${res.token}.`;
+        saveLedger(ledger);
+      }
+      console.log(r.reason + extra);
+      return r.code;
     });
-    console.log(r.reason);
-    return r.code;
   }
   if (cmd === 'record') {
-    if (!recipients.length || recipients.some((r) => !normalizeAddress(r))) throw new Error('record needs valid --to address(es)');
+    const keys = recipients.map(normalizeRecipient);
+    if (!recipients.length || keys.some((k) => !k)) throw new Error('record needs valid --to recipient(s): email, <channel>:<handle> or phone');
+    if (!HEX64.test(String(o['message-hash'] || '').toLowerCase())) throw new Error('record needs --message-hash <sha256 of the message sent>');
     return withLock(() => {
       const ledger = loadLedger();
-      for (const to of recipients) record(ledger, { to, name: recipients.length === 1 ? o.name : undefined, subject: o.subject, thread: o.thread, sender: o.sender, summary: o.summary, commitment: o.commitment });
+      for (const to of recipients) record(ledger, { to, name: recipients.length === 1 ? o.name : undefined, subject: o.subject, thread: o.thread, sender: o.sender, summary: o.summary, commitment: o.commitment, messageHash: o['message-hash'] });
+      releaseReservations(ledger, keys, null);
       saveLedger(ledger);
       console.log(`recorded ${recipients.length} in ${ledgerPath()}`);
+      return 0;
+    });
+  }
+  if (cmd === 'release') {
+    const keys = recipients.map(normalizeRecipient);
+    if (!recipients.length || keys.some((k) => !k) || !o.reservation) throw new Error('release needs --to and --reservation');
+    return withLock(() => {
+      const ledger = loadLedger();
+      releaseReservations(ledger, keys, o.reservation);
+      saveLedger(ledger);
+      console.log(`released ${keys.length}`);
       return 0;
     });
   }
@@ -374,4 +554,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
-module.exports = { seedDoNotContact, rawMailbox, splitRecipients, normalizeAddress, check, record, findContacts, loadLedger, loadSeed, saveLedger, fetchHistory, historyQuery, hashThreads, ledgerPath, main };
+module.exports = { seedDoNotContact, rawMailbox, splitRecipients, normalizeAddress, normalizeRecipient, normalizePhone, reserve, releaseReservations, withLock, check, record, findContacts, loadLedger, loadSeed, saveLedger, fetchHistory, historyQuery, hashThreads, ledgerPath, main };

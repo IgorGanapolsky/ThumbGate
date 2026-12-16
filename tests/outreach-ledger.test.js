@@ -52,6 +52,23 @@ const cli = async (env, args) => {
   } catch (e) { return { code: e.code, out: `${e.stdout}${e.stderr}` }; }
 };
 
+
+const MSG_HASH = 'b'.repeat(64);
+/** Run the gate, passing the latest reservation token for each recipient so re-checks by the test's own sender work. */
+const tokens = new Map();
+const gate = async (env, args) => {
+  const i = args.indexOf('--to');
+  const to = i >= 0 ? args[i + 1] : '';
+  const extra = [];
+  if (args[0] === 'check' && !args.includes('--message-hash')) extra.push('--message-hash', MSG_HASH);
+  if (args[0] === 'record' && !args.includes('--message-hash')) extra.push('--message-hash', MSG_HASH);
+  if (!args.includes('--reservation') && tokens.has(to)) extra.push('--reservation', tokens.get(to));
+  const r = await cli(env, [...args, ...extra]);
+  const m = r.out.match(/--reservation ([0-9a-f]{16})/);
+  if (m) tokens.set(to, m[1]);
+  return r;
+};
+
 test('normalizeAddress: display names, tags, quoted brackets, comments, ambiguity, gmail variants', () => {
   const n = lib.normalizeAddress;
   assert.strictEqual(n('Ed <Ed+tag@Pub.Example>'), 'ed@pub.example');
@@ -91,14 +108,14 @@ test('fail closed: empty recipients, unparseable recipient, no Gmail credentials
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'outreach-'));
   const env = { ...process.env, OUTREACH_LEDGER: path.join(dir, 'l.json') };
   for (const k of Object.keys(env)) if (k.startsWith('OUTREACH_GMAIL')) delete env[k];
-  const r = await cli(env, ['check', '--to', 'a@b.example']);
+  const r = await gate(env, ['check', '--to', 'a@b.example']);
   assert.strictEqual(r.code, 3);
   assert.match(r.out, /no Gmail credentials/);
 });
 
 test('the gate reads Gmail itself, including Trash, and allows when nothing is found', async () => {
   await withGate({}, async ({ g, env }) => {
-    const r = await cli(env, ['check', '--to', 'new@fresh.example']);
+    const r = await gate(env, ['check', '--to', 'new@fresh.example']);
     assert.strictEqual(r.code, 0, r.out);
     assert.ok(g.calls.some((c) => c.trash === 'true' && /in:anywhere/.test(c.q) && /new@fresh\.example/.test(c.q)));
     assert.ok(g.calls.every((c) => c.path === '/token' || c.auth === 'Bearer tok'));
@@ -108,28 +125,28 @@ test('the gate reads Gmail itself, including Trash, and allows when nothing is f
 test('prior contact: blocks until the exact hash the gate printed is acknowledged; a new message voids it', async () => {
   const threads = { 'ed@pub.example': [{ id: 't1', messages: [msg('m1', { labels: ['TRASH'] })] }] };
   await withGate(threads, async ({ env }) => {
-    const first = await cli(env, ['check', '--to', 'ed@pub.example']);
+    const first = await gate(env, ['check', '--to', 'ed@pub.example']);
     assert.strictEqual(first.code, 4);
     assert.match(first.out, /\[TRASH\]/);
     const hash = first.out.match(/--ack-history ([0-9a-f]{64})/)[1];
-    assert.strictEqual((await cli(env, ['check', '--to', 'ed@pub.example', '--ack-history', 'a'.repeat(64)])).code, 4);
-    assert.strictEqual((await cli(env, ['check', '--to', 'ed@pub.example', '--ack-history', 'made-up'])).code, 4);
-    assert.strictEqual((await cli(env, ['check', '--to', 'ed@pub.example', '--ack-history', hash])).code, 0);
+    assert.strictEqual((await gate(env, ['check', '--to', 'ed@pub.example', '--ack-history', 'a'.repeat(64)])).code, 4);
+    assert.strictEqual((await gate(env, ['check', '--to', 'ed@pub.example', '--ack-history', 'made-up'])).code, 4);
+    assert.strictEqual((await gate(env, ['check', '--to', 'ed@pub.example', '--ack-history', hash])).code, 0);
     threads['ed@pub.example'][0].messages.push(msg('m2', { snippet: 'second one' }));
-    assert.strictEqual((await cli(env, ['check', '--to', 'ed@pub.example', '--ack-history', hash])).code, 4, 'old ack must not cover a new message');
+    assert.strictEqual((await gate(env, ['check', '--to', 'ed@pub.example', '--ack-history', hash])).code, 4, 'old ack must not cover a new message');
   });
 });
 
 test('company domain history counts: another person at the same company is prior contact', async () => {
   await withGate({ 'pub.example': [{ id: 't9', messages: [msg('m9', { to: 'someone@pub.example' })] }] }, async ({ env }) => {
-    assert.strictEqual((await cli(env, ['check', '--to', 'ed@pub.example'])).code, 4);
+    assert.strictEqual((await gate(env, ['check', '--to', 'ed@pub.example'])).code, 4);
   });
 });
 
 test('ledger knows a thread Gmail does not return: fail closed', async () => {
   await withGate({}, async ({ env, dir }) => {
     fs.writeFileSync(path.join(dir, 'ledger.json'), JSON.stringify({ contacts: [{ name: 'Ed', addresses: ['ed@pub.example'], messages: [{ thread: 'ghost', date: 'd', direction: 'sent' }] }] }));
-    const r = await cli(env, ['check', '--to', 'ed@pub.example']);
+    const r = await gate(env, ['check', '--to', 'ed@pub.example']);
     assert.strictEqual(r.code, 3);
     assert.match(r.out, /ghost/);
   });
@@ -139,22 +156,22 @@ test('OAuth refresh credentials work and a corrupt ledger fails closed', async (
   await withGate({}, async ({ g, env, dir }) => {
     const e2 = { ...env, OUTREACH_OAUTH_URL: `${g.base}/token`, OUTREACH_GMAIL_CLIENT_ID: 'i', OUTREACH_GMAIL_CLIENT_SECRET: 's', OUTREACH_GMAIL_REFRESH_TOKEN: 'r' };
     delete e2.OUTREACH_GMAIL_TOKEN;
-    assert.strictEqual((await cli(e2, ['check', '--to', 'new@fresh.example'])).code, 0);
+    assert.strictEqual((await gate(e2, ['check', '--to', 'new@fresh.example'])).code, 0);
     assert.ok(g.calls.some((c) => c.auth === 'Bearer refreshed'));
     fs.writeFileSync(path.join(dir, 'ledger.json'), '{not json');
-    assert.strictEqual((await cli(env, ['check', '--to', 'new@fresh.example'])).code, 3);
+    assert.strictEqual((await gate(env, ['check', '--to', 'new@fresh.example'])).code, 3);
   });
 });
 
 test('record writes each recipient to the working ledger, never the seed, and releases its lock', async () => {
   await withGate({}, async ({ env, dir }) => {
-    const r = await cli(env, ['record', '--to', '"Smith, Alice" <alice@example.com>, bob@other.example', '--subject', 'S', '--thread', 'tX', '--sender', 'igor@x', '--summary', 'sent', '--commitment', 'follow up Fri']);
+    const r = await gate(env, ['record', '--to', '"Smith, Alice" <alice@example.com>, bob@other.example', '--subject', 'S', '--thread', 'tX', '--sender', 'igor@x', '--summary', 'sent', '--commitment', 'follow up Fri']);
     assert.strictEqual(r.code, 0, r.out);
     const ledger = JSON.parse(fs.readFileSync(path.join(dir, 'ledger.json'), 'utf8'));
     assert.deepStrictEqual(ledger.contacts.map((c) => c.addresses[0]).sort(), ['alice@example.com', 'bob@other.example']);
     assert.deepStrictEqual(ledger.contacts.map((c) => c.domains[0]).sort(), ['example.com', 'other.example']);
     assert.ok(!fs.existsSync(path.join(dir, 'ledger.json.lock')));
-    assert.strictEqual((await cli(env, ['record', '--to', '', '--subject', 'S'])).code, 3);
+    assert.strictEqual((await gate(env, ['record', '--to', '', '--subject', 'S'])).code, 3);
   });
 });
 
@@ -174,7 +191,7 @@ test('default ledger path works on a box without /mnt/project-files', () => {
     const p = lib.ledgerPath();
     assert.ok(p.endsWith('ledger.json'));
     assert.ok(p === '/mnt/project-files/outreach/ledger.json' ? fs.existsSync('/mnt/project-files/outreach') : p === path.join(os.homedir(), '.thumbgate', 'outreach-ledger.json'));
-    assert.deepStrictEqual(lib.loadLedger(path.join(os.tmpdir(), 'definitely-missing-ledger.json')), { contacts: [] });
+    assert.deepStrictEqual(lib.loadLedger(path.join(os.tmpdir(), 'definitely-missing-ledger.json')), { contacts: [], reservations: [] });
   } finally { if (saved) process.env.OUTREACH_LEDGER = saved; }
 });
 
@@ -201,4 +218,160 @@ test('history exposes decoded multipart bodies, not only snippets', async () => 
     const t = await lib.fetchHistory('a@b.example', 'tok', 'a@b.example');
     assert.match(t[0].messages[0].body, /do not email me again; I promised Friday/);
   } finally { delete process.env.OUTREACH_GMAIL_BASE; server.close(); }
+});
+
+// ---- Ported #6358 findings, adapted to the verified-Gmail gate (2026-12-15) ----
+
+const sha = (x) => require('node:crypto').createHash('sha256').update(x).digest('hex');
+
+test('handles: channel-qualified handles and phone numbers normalize; bare or unknown handles fail closed', () => {
+  const n = lib.normalizeRecipient;
+  assert.strictEqual(n('reddit:u/Some_User'), 'reddit:some_user');
+  assert.strictEqual(n('Reddit:@Bob'), 'reddit:bob');
+  assert.strictEqual(n('github:@IgorGanapolsky'), 'github:igorganapolsky');
+  assert.strictEqual(n('twitter:jack'), 'x:jack');
+  assert.strictEqual(n('+1 (555) 000-1111'), 'tel:+15550001111');
+  assert.strictEqual(n('5550001111'), 'tel:+15550001111');
+  assert.strictEqual(n('tel:+44 20 7946 0958'), 'tel:+442079460958');
+  assert.strictEqual(n('Ed <Ed+x@Pub.Example>'), 'ed@pub.example');
+  assert.strictEqual(n('bare_handle'), null);
+  assert.strictEqual(n('myspace:tom'), null);
+});
+
+test('handles: check and record support reddit/github handles and phones without calling Gmail', async () => {
+  await withGate({}, async ({ g, env, dir }) => {
+    fs.writeFileSync(path.join(dir, 'ledger.json'), JSON.stringify({ contacts: [{ name: 'Blocked redditor', addresses: ['reddit:blocked_user', '+1 555 000 1111'], doNotContact: true, dncReason: 'said stop' }] }));
+    assert.strictEqual((await cli(env, ['check', '--to', 'reddit:Blocked_User', '--message-hash', sha('a'), '--channel-history', 'none'])).code, 2);
+    assert.strictEqual((await cli(env, ['check', '--to', 'tel:+15550001111', '--message-hash', sha('a'), '--channel-history', 'none'])).code, 2);
+    assert.strictEqual((await cli(env, ['check', '--to', 'reddit:new_person', '--message-hash', sha('a')])).code, 3, 'channel history evidence required');
+    const ok = await cli(env, ['check', '--to', 'reddit:new_person', '--message-hash', sha('a'), '--channel-history', 'none']);
+    assert.strictEqual(ok.code, 0, ok.out);
+    assert.strictEqual((await cli(env, ['check', '--to', 'bare_handle', '--message-hash', sha('a')])).code, 3);
+    assert.strictEqual(g.calls.length, 0, 'Gmail is not queried for handles');
+    const rec = await cli(env, ['record', '--to', 'reddit:new_person,github:someone,555-222-3333', '--thread', 'dm-1', '--subject', 'reddit DM', '--sender', 'reddit:igor', '--summary', 'offered help', '--message-hash', sha('a')]);
+    assert.strictEqual(rec.code, 0, rec.out);
+    const ledger = JSON.parse(fs.readFileSync(path.join(dir, 'ledger.json'), 'utf8'));
+    assert.deepStrictEqual(ledger.contacts.map((c) => c.addresses[0]).sort(), ['github:someone', 'reddit:blocked_user', 'reddit:new_person', 'tel:+15552223333']);
+    const again = await cli(env, ['check', '--to', 'reddit:new_person', '--message-hash', sha('b'), '--channel-history', 'none']);
+    assert.strictEqual(again.code, 4, again.out);
+    const hash = again.out.match(/--ack-history ([0-9a-f]{64})/)[1];
+    assert.strictEqual((await cli(env, ['check', '--to', 'reddit:new_person', '--message-hash', sha('b'), '--channel-history', 'none', '--ack-history', hash])).code, 0);
+    assert.strictEqual((await cli(env, ['check', '--to', 'tel:+15552223333', '--message-hash', sha('b'), '--channel-history', 'none'])).code, 4);
+    assert.strictEqual((await cli(env, ['check', '--to', 'x:fresh_one', '--message-hash', sha('b'), '--channel-history', sha('dm thread text')])).code, 4, 'channel history found is prior contact');
+  });
+});
+
+test('Gmail threads found for a contact not in the ledger are prior contact', async () => {
+  await withGate({ 'fresh@nobody.example': [{ id: 'g1', messages: [msg('m1', { to: 'fresh@nobody.example' })] }] }, async ({ env }) => {
+    const r = await cli(env, ['check', '--to', 'fresh@nobody.example', '--message-hash', MSG_HASH]);
+    assert.strictEqual(r.code, 4, r.out);
+    assert.match(r.out, /thread g1/);
+  });
+});
+
+test('loadLedger initializes missing arrays so record cannot throw after a send; non-array fails closed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'outreach-'));
+  const f = path.join(dir, 'l.json');
+  fs.writeFileSync(f, JSON.stringify({ contacts: [{ name: 'Old', addresses: ['old@x.example'] }] }));
+  const l = lib.loadLedger(f);
+  assert.deepStrictEqual(l.contacts[0].messages, []);
+  assert.deepStrictEqual(l.contacts[0].commitments, []);
+  assert.deepStrictEqual(l.reservations, []);
+  lib.record(l, { to: 'old@x.example', subject: 'S', thread: 't', sender: 'me@y.example', summary: 'x' });
+  assert.strictEqual(l.contacts[0].messages.length, 1);
+  fs.writeFileSync(f, JSON.stringify({ contacts: [{ name: 'Bad', messages: 'oops' }] }));
+  assert.throws(() => lib.loadLedger(f), /non-array messages/);
+});
+
+test('duplicate: the exact message already sent to the contact is blocked (exit 5)', async () => {
+  await withGate({}, async ({ env, dir }) => {
+    const rec = await cli(env, ['record', '--to', 'dup@x.example', '--thread', 't1', '--subject', 'S', '--sender', 'me@y.example', '--summary', 'pitch', '--message-hash', sha('same pitch')]);
+    assert.strictEqual(rec.code, 0, rec.out);
+    fs.writeFileSync(path.join(dir, 'ledger.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(dir, 'ledger.json'), 'utf8')), contacts: JSON.parse(fs.readFileSync(path.join(dir, 'ledger.json'), 'utf8')).contacts.map((c) => ({ ...c, messages: c.messages.map((m) => ({ ...m, thread: '' })) })) }));
+    const dup = await cli(env, ['check', '--to', 'dup@x.example', '--message-hash', sha('same pitch')]);
+    assert.strictEqual(dup.code, 5, dup.out);
+    assert.match(dup.out, /already sent/);
+    assert.strictEqual((await cli(env, ['check', '--to', 'dup@x.example'])).code, 3, 'message hash is required');
+  });
+});
+
+test('record requires --thread and the history fields and --message-hash', async () => {
+  await withGate({}, async ({ env }) => {
+    const base = ['record', '--to', 'r@x.example', '--thread', 't', '--subject', 'S', '--sender', 'me@y.example', '--summary', 'x', '--message-hash', MSG_HASH];
+    for (const flag of ['--thread', '--subject', '--sender', '--summary', '--message-hash']) {
+      const args = [...base];
+      const i = args.indexOf(flag);
+      args.splice(i, 2);
+      const r = await cli(env, args);
+      assert.strictEqual(r.code, 3, flag);
+      assert.match(r.out, new RegExp(flag), flag);
+    }
+    assert.strictEqual((await cli(env, base)).code, 0);
+  });
+});
+
+test('reservation spans check to record, blocks another sender, and expires when abandoned', async () => {
+  const l = { contacts: [], reservations: [] };
+  const now = Date.parse('2026-12-15T12:00:00Z');
+  const res = lib.reserve(l, ['new@x.example'], { agent: 'a1', now, ttlMs: 60000 });
+  const opts = (extra) => ({ fetchHistory: async () => [], messageHash: MSG_HASH, now: now + 1000, ...extra });
+  const other = await lib.check({ contacts: [] }, l, ['new@x.example'], opts({ agent: 'a2' }));
+  assert.strictEqual(other.code, 3);
+  assert.match(other.reason, /reserved by a1/);
+  assert.strictEqual((await lib.check({ contacts: [] }, l, ['new@x.example'], opts({ agent: 'a1' }))).code, 0);
+  assert.strictEqual((await lib.check({ contacts: [] }, l, ['new@x.example'], opts({ agent: 'a2', reservation: res.token }))).code, 0);
+  assert.strictEqual((await lib.check({ contacts: [] }, l, ['new@x.example'], opts({ agent: 'a2', now: now + 61000 }))).code, 0);
+
+  await withGate({}, async ({ env, dir }) => {
+    const a = await cli(env, ['check', '--to', 'res@x.example', '--message-hash', MSG_HASH, '--agent', 'one']);
+    assert.strictEqual(a.code, 0, a.out);
+    const token = a.out.match(/--reservation ([0-9a-f]{16})/)[1];
+    assert.strictEqual((await cli(env, ['check', '--to', 'res@x.example', '--message-hash', MSG_HASH, '--agent', 'two'])).code, 3);
+    assert.strictEqual((await cli(env, ['release', '--to', 'res@x.example', '--reservation', token])).code, 0);
+    assert.strictEqual((await cli(env, ['check', '--to', 'res@x.example', '--message-hash', MSG_HASH, '--agent', 'two'])).code, 0);
+    assert.strictEqual((await cli(env, ['record', '--to', 'res@x.example', '--thread', 't', '--subject', 'S', '--sender', 'me', '--summary', 'x', '--message-hash', MSG_HASH])).code, 0);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'ledger.json'), 'utf8')).reservations, []);
+  });
+});
+
+test('record on a new email contact stores its company domain (kept from #6425); free mail gets none', async () => {
+  const l = { contacts: [] };
+  const c = lib.record(l, { to: 'ann@acme.example', subject: 'S', thread: 't7', sender: 'me', summary: 'x' });
+  assert.deepStrictEqual(c.domains, ['acme.example']);
+  assert.deepStrictEqual(lib.record(l, { to: 'p@gmail.com', subject: 'S', thread: 't8', sender: 'me', summary: 'x' }).domains, []);
+  assert.deepStrictEqual(lib.record(l, { to: 'reddit:someone', subject: 'S', thread: 'd', sender: 'me', summary: 'x' }).domains, []);
+});
+
+test('lock: concurrent records never drop history, and a dead owner lock is recovered', async () => {
+  await withGate({}, async ({ env, dir }) => {
+    const { spawn } = require('node:child_process');
+    const n = 8;
+    const codes = await Promise.all(Array.from({ length: n }, (_, i) => new Promise((resolve) => {
+      const p = spawn('node', [SCRIPT, 'record', '--to', 'p' + i + '@x' + i + '.example', '--thread', 't' + i, '--subject', 'S', '--sender', 'me', '--summary', 'x', '--message-hash', MSG_HASH], { env });
+      p.on('close', resolve);
+    })));
+    assert.deepStrictEqual(codes, Array(n).fill(0));
+    const ledger = JSON.parse(fs.readFileSync(path.join(dir, 'ledger.json'), 'utf8'));
+    assert.strictEqual(ledger.contacts.length, n);
+    assert.ok(!fs.existsSync(path.join(dir, 'ledger.json.lock')));
+
+    const lock = path.join(dir, 'ledger.json.lock');
+    fs.mkdirSync(lock);
+    fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: 2147483000, host: os.hostname() }));
+    const past = new Date(Date.now() - 5000);
+    fs.utimesSync(lock, past, past);
+    const r = await cli(env, ['record', '--to', 'after@x.example', '--thread', 't', '--subject', 'S', '--sender', 'me', '--summary', 'x', '--message-hash', MSG_HASH]);
+    assert.strictEqual(r.code, 0, r.out);
+  });
+});
+
+test('docs: skill holds the procedure with node invocation; AGENTS.md and CLAUDE.md point to it', () => {
+  const skill = fs.readFileSync(path.join(__dirname, '..', '.claude', 'skills', 'outreach-do-not-contact', 'SKILL.md'), 'utf8');
+  assert.match(skill, /node scripts\/outreach-ledger\.js record/);
+  assert.doesNotMatch(skill, /run `outreach-ledger\.js record/);
+  assert.match(skill, /duplicate/i);
+  for (const f of ['AGENTS.md', 'CLAUDE.md']) {
+    const doc = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    assert.match(doc, /\.claude\/skills\/outreach-do-not-contact\/SKILL\.md/, f);
+  }
 });
