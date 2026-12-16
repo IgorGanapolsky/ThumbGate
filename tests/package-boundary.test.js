@@ -614,9 +614,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 837 -> 839 (2026-12-09): scripts/source-fetch-evidence.js and public/learn/agent-answered-without-opening-the-docs.html.
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
     // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
-    // 849 -> 850 (2026-12-15): scripts/authored-rules.js, rules written up front (part 1) (`thumbgate rules` and the Rules section of `thumbgate dashboard --open`).
-    manifest.fileCount <= 850,
-    `npm package should stay <= 850 files, got ${manifest.fileCount}`
+    // 850 -> 851 (2026-12-16): a shipped file landed on main without a bump. 849 -> 850 (2026-12-15): scripts/authored-rules.js, rules written up front (part 1, tighten-only).
+    manifest.fileCount <= 851,
+    `npm package should stay <= 851 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing

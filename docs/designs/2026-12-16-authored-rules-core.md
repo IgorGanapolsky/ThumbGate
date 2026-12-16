@@ -177,7 +177,7 @@ Not covered: variable expansion (`T=prod; make deploy-$T`), aliases, `eval`, bas
 - `scripts/gates-engine.js`
 - `scripts/read-only-fast-path.js`
 - `tests/authored-rules.test.js` (new)
-- `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js` and `tests/public-core-boundary.test.js` (shipped file count 849 to 850)
+- `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js` and `tests/public-core-boundary.test.js` (shipped file count ceilings 849 to 851: one for the new script, one for a file that landed on main without a bump)
 - `package.json` (ships the new script; adds the test to `test:admin-override`)
 - `.changeset/authored-rules.md`
 - `docs/designs/2026-12-16-authored-rules-core.md` (this doc)
