@@ -1,6 +1,6 @@
 # Superpowers skills and Claude cost rules
 
-Moved verbatim out of `CLAUDE.md` and `AGENTS.md` so those files stay under the limits in `tests/doc-word-count.test.js`. The rules are unchanged and still binding.
+Moved verbatim out of `CLAUDE.md` and `AGENTS.md` (the Grok rule below, from #6454, too) so those files stay under the limits in `tests/doc-word-count.test.js`. The rules are unchanged and still binding.
 
 ## Superpowers Skills: Which One, When (Igor, 2026-12-15)
 
@@ -12,3 +12,8 @@ Moved verbatim out of `CLAUDE.md` and `AGENTS.md` so those files stay under the 
 
 - **Rule:** (1) Pick the model and effort at the start and do not switch mid-task: each model has its own prompt cache and a switch re-reads the whole history uncached. (2) Delegate read-heavy search to the `Explore` subagent (Haiku) and EGM reviewers, not the main thread; verbose test or log output goes to a subagent or through `| tail -n 100`. (3) `/clear` between unrelated tasks; `/compact` only at a natural break. (4) Never leave a session idle with a scheduled loop running: each firing resends the full context. (5) A long task keeps a ledger (`task-state-ledger` skill): branch, last verified SHA, next step. (6) Measure before trimming: run `/usage` and `/context` at the start and end of a long session; a cold `Prompt cache (main)` line means `/clear` or resume on purpose, not keep going. (7) Every scheduled or unattended `claude -p` run sets `--max-turns` and `--max-budget-usd`, and `--bare` when it needs no hooks or CLAUDE.md. `scripts/mac-dispatch-loop.js` adds no caps by default, so put them in `MAC_DISPATCH_CLAUDE_ARGS`. (8) Disable MCP servers a task does not use (`/mcp`) and prefer `gh`/CLIs over MCP. `.claude/settings.json` sets `ENABLE_PROMPT_CACHING_1H=1`; the docs say it is ignored while a subscription draws on usage credits, where the cache drops to 5 minutes.
 - **Why:** Igor, 2026-12-14: a usage limit stopped all work for about a day.
+
+## Grok Does the Reading (Igor, 2026-12-14)
+
+- **Rule:** Research, PR review, content drafts and daily self-critique go to Grok first: ThumbGate Scout runs scheduled routines on its own tokens (2:00 AM PR review, 4:30 AM research, 11:00 AM content, 3:30 PM self-critique, 9:30 PM CI and issues, plus lead sweeps) and writes each result under `[ROUTINE <name> <date>]` in the Scout chat (https://grok.com/bot/75c72db4-8498-4859-bd56-2b05f31f602e, BrowserOS only). Claude only prompts Grok, spot-checks its claims with a cheap command, and acts on the output (code, PRs, posts). One lean pickup run collects results; do not add per-routine Claude runs. Never upgrade or pay for Grok.
+- **Why:** Igor, 2026-12-14: "make grok spend tokens, don't burn your own tokens if not necessary".
