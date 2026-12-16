@@ -57,3 +57,8 @@ test('an ARN prefix does not hide a real value in the same line', () => {
   const line = ['arn=', ARN, ' ', T, '=', 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'].join('');
   assert.ok(scannerFindings(line).length > 0);
 });
+
+test('a credential whose name ends in id (an approle secret id) is not exempted as a public identifier', () => {
+  const line = [S + '_id', '=', '"48e2ad7c-9b3f-4f5d-a681-c2d0783eb954"'].join('');
+  assert.ok(findSecrets(line).length > 0);
+});
