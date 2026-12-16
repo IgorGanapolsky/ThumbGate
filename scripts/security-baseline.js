@@ -1751,6 +1751,7 @@ function applyBaseline(engineOutput, input = {}, options = {}) {
   if (!verdict) return engineOutput;
   if (verdict.output) {
     const b = JSON.parse(verdict.output);
+    if (parsed?.authored) b.authored = true;
     if (b.hookSpecificOutput.permissionDecision === 'ask' && hso && hso.permissionDecision === 'ask') return engineOutput;
     if (hso && hso.additionalContext) b.hookSpecificOutput.additionalContext = hso.additionalContext;
     try { require('./block-log').appendBlockLine({ decision: b.hookSpecificOutput.permissionDecision, gate: verdict.result.top.gate, host: options.host || 'claude-code', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason: verdict.result.top.message }, { env: options.env || process.env }); } catch { /* logging never blocks */ }

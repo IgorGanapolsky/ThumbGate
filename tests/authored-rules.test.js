@@ -2,13 +2,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawnSync, execFileSync } = require('node:child_process');
 const CLI = require.resolve('../bin/cli.js');
-const ENGINE = JSON.stringify(require.resolve('../scripts/gates-engine'));
 const rules = require('../scripts/authored-rules');
-const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-rules-'));
+const base = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tg-rules-'));
 test.after(() => fs.rmSync(base, { recursive: true, force: true }));
 const RULE = { id: 'no-deploy', pattern: String.raw`make\s+deploy-prod`, action: 'block', reason: 'Deploys go through the release train.' };
 function world(list = [RULE], record = false) {
@@ -27,13 +25,10 @@ function world(list = [RULE], record = false) {
     const h = JSON.parse(r.stdout.trim().split('\n').pop()).hookSpecificOutput || {};
     return { decision: h.permissionDecision || (h.additionalContext ? 'warn' : 'allow'), text: h.permissionDecisionReason || h.additionalContext || '' };
   };
-  w.node = (body, env) => {
-    const code = `const engine = require(${ENGINE}), assert = require('node:assert/strict');
-      const shell = command => ({ tool_name: 'Bash', tool_input: { command }, cwd: process.cwd() });
-      (async () => { ${body} })();`;
-    const r = spawnSync(process.execPath, ['-e', code], { cwd: w.PROJ, env: w.env(env), encoding: 'utf8', timeout: 60000 });
-    assert.equal(r.status, 0, r.stderr);
-  };
+  w.node = (body, env) => execFileSync(process.execPath, ['-e', `
+    const engine = require(${JSON.stringify(require.resolve('../scripts/gates-engine'))}), assert = require('node:assert/strict');
+    const shell = command => ({ tool_name: 'Bash', tool_input: { command }, cwd: process.cwd() });
+    (async () => { ${body} })();`], { cwd: w.PROJ, env: w.env(env), timeout: 60000 });
   w.checkEngines = (env, checks, setup = '') => w.node(`${setup}
     for (const evaluate of [engine.evaluateGates, engine.evaluateGatesAsync]) {
       const run = (command, approvedGateIds = []) => evaluate('Bash', { command }, undefined, { authoredRoots: [process.cwd()], approvedGateIds });
@@ -48,12 +43,11 @@ const within = (ms, check) => { const start = Date.now(); check(); assert.ok(Dat
 const fresh = (run) => (t) => { const w = world(); return run(w, t, w.env()); };
 const scenario = (name, list, run) => test(name, t => run(world(list), t));
 const recorded = (run) => () => run(world([RULE], true));
-test('pending PR review and advisory task scope respect authored rules without leaking across configurations', () => {
-  const w = world([
+scenario('pending PR review and advisory scope retain authored rules per configuration', [
     { ...RULE, id: 'push-policy', pattern: '^git push', reason: 'Use the release train.' },
-    { ...RULE, id: 'receipt-note', pattern: '^(twilio messages create|make lint)', action: 'warn' },
+    { ...RULE, id: 'receipt-note', pattern: '^(gh pr create|twilio messages create|make lint)', action: 'warn' },
     { ...RULE, id: 'ready-policy', pattern: '^gh pr ready', action: 'ask', reason: 'Confirm readiness.' },
-  ]);
+  ], w => {
   const custom = { ...RULE, id: 'push-policy', pattern: '^make build', toolNames: ['Bash'] };
   fs.writeFileSync(path.join(w.PROJ, 'custom.json'), JSON.stringify({ gates: [custom] }));
   w.checkEngines({ THUMBGATE_STATE_DIR: w.PROJ, THUMBGATE_BROKER_RECEIPT_MODE: 'enforce', THUMBGATE_APPROVAL_GATES: '1' }, `
@@ -69,6 +63,7 @@ test('pending PR review and advisory task scope respect authored rules without l
     const before = await build();
     for (const local of [true, false]) {
       engine.setConstraint('local_only', local);
+      assert.match((await run('gh pr create')).message, /receipt-note/);
       await check('git push origin feature/docs', 'push-policy', 'deny');
       await check('gh pr ready', 'ready-policy', 'approve');
       await check('gh pr ready', local ? 'local-only-remote-side-effect' : pending, 'warn', ['ready-policy']);
@@ -95,6 +90,9 @@ test('a time-boxed unblock override or dashboard grant cannot lift a rule the pe
   w.node(`
     const d = require(${JSON.stringify(require.resolve('../scripts/admin-override'))}).dashboard;
     const input = shell('make deploy-prod');
+    const ask = engine.formatOutput({ decision: 'ask', authored: true, gate: 'ask-stage', message: 'Confirm' });
+    const baseline = require(${JSON.stringify(require.resolve('../scripts/security-baseline'))});
+    assert.equal(JSON.parse(baseline.applyBaseline(ask, shell('rm -rf ~'))).authored, true);
     d.applyPersonOverrides({ decision: 'block', gate: 'ordinary' }, input);
     if (!d.grantAllowOnce({ blockId: d.readRecentBlocks()[0].id }).ok || !d.disableRule({ gateId: 'no-deploy' }).ok) process.exitCode = 1;
     const refusal = JSON.parse(require(${JSON.stringify(require.resolve('../scripts/gate-check-core'))}).timeoutVerdict(input, 100, process.env));
@@ -307,10 +305,9 @@ test('only a real hook call records, and an unreadable ledger fails closed', fre
   fs.writeFileSync(ledger, saved);
   assert.equal(w.hook('make test').decision, 'allow');
 }));
-test('read-only calls meet your rules, an ask rule refuses when the Cursor full check runs out of time, and tool aliases match', () => {
-  const w = world([{ id: 'no-cat-report', pattern: String.raw`cat\s+report\.txt`, action: 'block', reason: 'The report is private.' },
+scenario('read-only calls, Cursor timeout and tool aliases', [{ id: 'no-cat-report', pattern: String.raw`cat\s+report\.txt`, action: 'block', reason: 'The report is private.' },
     { id: 'ask-deploy', pattern: String.raw`make\s+deploy-prod`, action: 'ask', reason: 'Prod deploys need a person.' },
-    { id: 'no-release', pattern: String.raw`acmectl\s+release`, action: 'block', reason: 'No releases.' }]);
+    { id: 'no-release', pattern: String.raw`acmectl\s+release`, action: 'block', reason: 'No releases.' }], w => {
   denied(w, 'cat report.txt');
   denied(w, 'acmectl release', { tool: 'exec_command', input: { command: 'acmectl release' } });
   w.node(`
@@ -350,6 +347,8 @@ test('shell protection respects execution directories and explicit find operands
     denied(w, 'touch *.json', { input: { command: 'touch *.json', cwd } });
   }
   assert.equal(check('touch *.json', w.OUT), false);
+  assert.ok(check('(cd /); touch *.json', locations[0]));
+  assert.ok(check('find . -name home -exec mv {} archive +', path.dirname(w.HOME)));
   fs.symlinkSync(w.HOME, path.join(w.OUT, 'link'), 'junction');
   assert.equal(check('touch link/.thumb*', w.OUT), true);
   for (const op of ['!', '-not', '-true ,', '-false -o']) assert.ok(check(`find . -type f ${op} -name '*.tmp' -exec inspect {} +`), op);

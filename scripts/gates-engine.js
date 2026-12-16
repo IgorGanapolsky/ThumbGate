@@ -773,6 +773,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     }
     mergedConfig.gates.unshift(...authored.hard);
     mergedConfig.authoredSoftGates = authored.soft;
+    mergedConfig.authoredRules = authored.hard.concat(authored.soft);
   }
 
   // Opt-in shared-tree profile: off unless THUMBGATE_SHARED_TREE is 1/true/on.
@@ -2699,6 +2700,10 @@ function evaluateAuthoredRules(gates, toolName, toolInput, execution, setAside, 
     recordStat(gate.id, decision === 'deny' ? 'block' : decision, gate, context);
     auditToFeedback(recordAuditEvent({ ...context, decision, gateId: gate.id, message, severity: gate.severity,
       source: 'gates-engine', autonomousFailClosed: failed }), execution);
+    if (prior && decision === 'warn') {
+      prior.message += ' [' + gate.id + '] ' + message;
+      return null;
+    }
     return { decision, gate: gate.id, message, severity: gate.severity, authored: true,
       reasoning: buildReasoning(gate, toolName, toolInput, { ...details, _execution: execution }),
       ...(ask ? { requiresApproval: true } : {}), ...(failed ? { failedClosed: true } : {}) };
@@ -5301,7 +5306,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   const governanceState = loadGovernanceState();
   registerPrThreadResolutionClaimGate(toolName, toolInput);
   const setAside = [...(options.approvedGateIds || [])];
-  const authored = (prior, rules = config.gates) => evaluateAuthoredRules(rules, toolName, toolInput, execution, setAside, prior);
+  const authored = (prior, rules = prior ? config.authoredRules || [] : config.gates) => evaluateAuthoredRules(rules, toolName, toolInput, execution, setAside, prior);
   const localOnlyRemoteSideEffectGate = evaluateLocalOnlyRemoteSideEffectGate(
     toolName,
     toolInput,
@@ -5671,7 +5676,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   const governanceState = loadGovernanceState();
   registerPrThreadResolutionClaimGate(toolName, toolInput);
   const setAside = [...(options.approvedGateIds || [])];
-  const authored = (prior, rules = config.gates) => evaluateAuthoredRules(rules, toolName, toolInput, execution, setAside, prior);
+  const authored = (prior, rules = prior ? config.authoredRules || [] : config.gates) => evaluateAuthoredRules(rules, toolName, toolInput, execution, setAside, prior);
   const localOnlyRemoteSideEffectGate = evaluateLocalOnlyRemoteSideEffectGate(
     toolName,
     toolInput,
@@ -7178,6 +7183,7 @@ function formatOutput(result, behavioralContext) {
   notifySlackForResult(result);
   if (result && result.decision === 'ask') {
     return JSON.stringify({
+      authored: result.authored,
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'ask',

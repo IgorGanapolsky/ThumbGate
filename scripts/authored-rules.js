@@ -1,5 +1,4 @@
 'use strict';
-// Recorded shell rules survive weaker edits and removal. See docs/designs/2026-12-16-authored-rules-core.md.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto'), vm = require('node:vm');
 const VERSION = 1, LEDGER_VERSION = 2, ACTIONS = Object.freeze(['block', 'ask', 'warn']);
 const RANK = Object.freeze({ warn: 1, ask: 2, block: 3 });
@@ -195,13 +194,11 @@ function scopesFor({ roots = [], env = process.env } = {}, ledgerFiles = Object.
   return [...out.values()];
 }
 const displayPath = (file, env) => file.startsWith(home(env) + path.sep) ? '~/' + path.relative(home(env), file) : file;
-function toGate(rule, s, env, reason) {
-  return {
-    id: rule.id, layer: 'Execution', pattern: rule.pattern, toolNames: ['Bash'], action: ENGINE_ACTION[rule.action],
-    severity: rule.action === 'block' ? 'high' : 'medium', source: 'authored:' + s.scope, authored: true,
-    message: reason.trim() + ' (Your ' + s.scope + ' rule "' + rule.id + '", recorded from ' + displayPath(s.file, env) + '. Rules only get stricter; docs/authored-rules.md says how to retire one.)',
-  };
-}
+const toGate = (rule, s, env, reason) => ({
+  id: rule.id, layer: 'Execution', pattern: rule.pattern, toolNames: ['Bash'], action: ENGINE_ACTION[rule.action],
+  severity: rule.action === 'block' ? 'high' : 'medium', source: 'authored:' + s.scope, authored: true,
+  message: reason.trim() + ' (Your ' + s.scope + ' rule "' + rule.id + '", recorded from ' + displayPath(s.file, env) + '. Rules only get stricter; docs/authored-rules.md says how to retire one.)',
+});
 function retainedVersions(keys, files) {
   const kept = Object.create(null);
   for (const [id, list] of keys.flatMap(key => Object.entries(files[key] || {}))) {
@@ -216,7 +213,7 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
   let ledger = { files: Object.create(null) }, ledgerOk = true, anyFile = false;
   try { ledger = readLedger(env); } catch (err) { ledgerOk = false; invalid.push({ file: null, error: err.message + '. Fix or remove it in your own terminal; agents are refused' }); }
   const scopes = scopesFor({ roots, env }, ledger.files);
-  const updates = Object.create(null), versions = [];
+  const updates = Object.create(null), versions = [], budget = {};
   for (const s of scopes) {
     const state = readScopeFile(s.file);
     anyFile ||= state.exists;
@@ -236,7 +233,6 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
   }
   const hard = [...versions.filter((g) => g.action === 'block'), ...versions.filter((g) => g.action === 'approve')];
   // A hook request loads its own rules. Its gates share time only within this request.
-  const budget = {};
   for (const gate of versions) matchBudgets.set(gate, budget);
   const soft = versions.filter((g) => g.action === 'warn');
   if (anyFile || versions.length || invalid.length || mayExist(ledgerPath(env))) hard.unshift({ id: PROTECT_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:self-protect', authored: true,
@@ -322,9 +318,8 @@ function restoreTarget(verb, args) {
 const PROTECTED_RECORD = /authored-rules-ledger|rules-audit\.jsonl/;
 const EDITOR = /^(?:edit|write|multiedit|notebookedit|str_?replace(?:_editor|_based_edit_tool)?|create_file|write_file|edit_file|apply_?patch|apply_diff|replace|insert|search_replace)$/i;
 function protectMatches(gate, toolName, toolInput = {}) {
-  const tool = String(toolName || '');
-  if (tool !== 'Bash') {
-    if (!EDITOR.test(tool)) return false;
+  if (toolName !== 'Bash') {
+    if (!EDITOR.test(toolName)) return false;
     const fields = ['file_path', 'path', 'filePath', 'filename', 'target_file', 'notebook_path', 'file'];
     const targetsRecord = (name) => typeof name === 'string' && (PROTECTED_RECORD.test(name) ||
       [process.cwd(), gate.cwd, toolInput.cwd].filter(Boolean).some(dir => PROTECTED_RECORD.test(realOr(path.resolve(dir, name.trim())))));
@@ -335,13 +330,12 @@ function protectMatches(gate, toolName, toolInput = {}) {
   }
   const command = String(toolInput.command || '');
   try {
-    if (command.length > MAX_COMMAND || shellTouchesState(gate, command)) return true;
-    if (!toolInput.cwd) return false;
-    const cwd = path.resolve(gate.cwd || process.cwd(), toolInput.cwd);
-    return cwd !== gate.cwd && shellTouchesState(gate, command, cwd);
+    return command.length > MAX_COMMAND || shellTouchesState(gate, command, toolInput.cwd || '.');
   } catch { return true; }
 }
-function shellTouchesState(gate, command, cwd = gate.cwd || process.cwd()) {
+function shellTouchesState(gate, command, toolCwd) {
+  const host = gate.cwd || process.cwd(), dirs = new Set([host, path.resolve(host, toolCwd)]);
+  const resolve = (dir, word) => path.resolve(dir, word.replace(/^~(?=\/|$)/, gate.home || os.homedir()));
   if (PROTECTED_RECORD.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
   if (matchTexts(command).some((t) => INTERPRETER.test(t) && STATE_NAME.test(t))) return true;
   const locs = (gate.locations || []).flatMap(ancestors);
@@ -354,17 +348,20 @@ function shellTouchesState(gate, command, cwd = gate.cwd || process.cwd()) {
     }
     return (mover && locs.includes(p)) || /(?:^|\/)\.thumbgate(?:\/|$)/.test(p);
   };
-  const hits = (word, mover) => {
-    const p = path.resolve(cwd, word.replace(/^~(?=\/|$)/, gate.home || os.homedir()));
+  const hits = (word, mover) => [...dirs].some(dir => {
+    const p = resolve(dir, word);
     if (protectedPath(p, mover)) return true;
     const prefix = ancestors(p).find(dir => !/[*?[]/.test(dir) && fs.existsSync(dir));
     return prefix && protectedPath(path.join(fs.realpathSync(prefix), path.relative(prefix, p)), mover);
-  };
+  });
   for (let argv of commandArgv(command, { includeOutputRedirects: true })) {
     if (path.basename(argv[0] || '') === 'busybox') argv = argv.slice(1);
     const verb = path.basename(argv[0] || ''), args = argv.slice(1);
     if (verb === '>' && args.some(a => hits(a, false))) return true;
-    if (verb === 'cd' && args[0]) { cwd = path.resolve(cwd, args[0].replace(/^~(?=\/|$)/, gate.home || os.homedir())); continue; }
+    if (verb === 'cd' && args[0]) for (const dir of [...dirs]) {
+      dirs.add(resolve(dir, args[0])); // A subshell can leave its parent in the previous directory.
+      if (dirs.size > 64) return true;
+    }
     const target = restoreTarget(verb, args);
     if (target && hits(target, true)) return true;
     // A name filter limits the files find selects. Explicit action arguments are independent.
@@ -382,7 +379,7 @@ function shellTouchesState(gate, command, cwd = gate.cwd || process.cwd()) {
     const action = verb === 'find' ? args.findIndex((a) => /^-(?:delete|exec|ok)/.test(a)) : -1;
     const names = args.slice(0, Math.max(0, action)).filter((a, i) => /^-i?name$/.test(args[i - 1]));
     const safeFind = names.length > 0 && !args.some((a) => /^(?:[!(),]|-(?:not|i?path|i?regex|wholename|o|or))$/.test(a))
-      && !names.some((g) => ['.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some((n) => new RegExp('^' + globSeg(g) + '$', 'i').test(n)));
+      && !names.some((g) => [...locs.map(p => path.basename(p)), '.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some((n) => new RegExp('^' + globSeg(g) + '$', 'i').test(n)));
     const writes = (MUTATING.has(verb) && verb !== 'find') || (action >= 0 && !safeFind) || (/^(?:sed|perl)$/.test(verb) && argv.some((a) => /^-[a-zA-Z]*i/.test(a)));
     const dest = verb === 'mv' ? optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() : null;
     if (writes && args.flatMap((a) => [a, a.slice(a.lastIndexOf('=') + 1)]).some((a) => hits(a, MOVERS.has(verb) && a !== dest))) return true;
