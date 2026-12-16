@@ -141,8 +141,8 @@ function checkPrices(file, text, commerce) {
   // An offer can list several prices ("$19/mo or $149/yr"); every one of them is checked.
   const AMOUNT = '\\$\\d+(?:\\.\\d{2})?\\s*';
   const PERIOD = '(?:\\/|per |a )\\s*(?:mo|month|yr|year)\\b';
-  const SEAT = '(?:\\/|per |a )\\s*(?:user|seat)[^.$]{0,12}?';
-  const JOIN = '\\s*(?:or|and|,|\\/|\\(|;)\\s*';
+  const SEAT = '(?:\\/|per |a )\\s*(?:user|seat)(?:\\s*(?:\\/|per |a )\\s*(?:mo|month|yr|year)\\b)?';
+  const JOIN = '[^.$]{0,20}?'; // "or", ", billed", "(" and similar between the amounts of one offer
   const proRe = new RegExp('\\bPro\\b[^.$]{0,60}?(' + AMOUNT + PERIOD + '(?:' + JOIN + AMOUNT + PERIOD + ')*)', 'g');
   const teamRe = new RegExp('\\bTeam\\b[^.$]{0,60}?(' + AMOUNT + SEAT + '(?:' + JOIN + AMOUNT + SEAT + ')*)', 'g');
   for (const [label, re, allowed] of [['Pro', proRe, commerce.pro], ['Team', teamRe, commerce.team]]) {

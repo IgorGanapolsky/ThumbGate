@@ -72,5 +72,9 @@ test('a real price with the wrong billing period fails', () => {
   if (offer.TEAM_ANNUAL_PRICE_DOLLARS) {
     assert.equal(checkPrices('README.md', 'Team is $' + offer.TEAM_ANNUAL_PRICE_DOLLARS + '/user/mo.', commerce).length, 1);
     assert.deepEqual(checkPrices('README.md', 'Team is $' + offer.TEAM_MONTHLY_PRICE_DOLLARS + '/user/mo or $' + offer.TEAM_ANNUAL_PRICE_DOLLARS + '/user/yr.', commerce), []);
+    const wrongAnnual = checkPrices('README.md', 'Team is $' + offer.TEAM_MONTHLY_PRICE_DOLLARS + '/user/mo or $999/user/yr.', commerce);
+    assert.equal(wrongAnnual.length, 1);
+    assert.match(wrongAnnual[0].detail, /annual price \$999/);
+    assert.equal(checkPrices('README.md', 'Team is $' + offer.TEAM_MONTHLY_PRICE_DOLLARS + '/seat/mo, billed $999/user/yr.', commerce).length, 1);
   }
 });
