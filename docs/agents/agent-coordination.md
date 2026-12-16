@@ -28,3 +28,4 @@ The single source for how ThumbGate agents (Claude, Codex, ChatGPT, Grok bots, G
 - Resolve your own Entire review findings and finish the work you open.
 - Do not merge over red Entire Gates findings; fix them.
 - Follow the [Entire guide](../../.entire/agent-guide.md) for checkout setup, search, review and Slack verification.
+- Run the [mandatory repository checks](session-protocol.md#mandatory-repository-checks) even when there are no open PRs. Reconcile handoffs by issue number or PR and commit. A second agent verifies or takes a separate task while the active owner repairs the existing branch.

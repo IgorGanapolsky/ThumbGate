@@ -9,7 +9,7 @@ This directory is the single source of truth for **Spec-Driven Development (SDD)
 | **Feature Specs (`NNN-feature`)** | `specs/NNN-<slug>/{spec.md,plan.md,tasks.md}` | 6-Block EARS SDD specifications (`Constitution -> Specify -> Plan -> Tasks -> Implement -> Verify`) |
 | **OpenAPI & Wire Contracts** | [`openapi/`](../openapi/) | Machine-readable HTTP/MCP OpenAPI 3.1 schemas and 6-block envelopes |
 | **Provider Conformance Specs** | [`conformance/`](../conformance/) | Deterministic provider-attestation and runtime conformance suites |
-| **PreToolUse Gate Rules** | [`rules/`](../rules/) · [`gate-program.md`](../gate-program.md) | Compiled pre-action safety gates and policy invariants |
+| **PreToolUse Gate Rules** | [Cursor adapter](../adapters/cursor/) · [`gate-program.md`](./gate-program.md) | Compiled pre-action safety gates and policy invariants |
 | **Architecture Decision Records** | [`docs/adr/`](../docs/adr/) | Immutable design decisions written before implementation |
 | **Agent Format Steals Index** | [`docs/agents/README.md`](../docs/agents/README.md) | On-demand honesty doctors and architectural format steals |
 

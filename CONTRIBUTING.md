@@ -16,6 +16,18 @@ This project follows the [Contributor Covenant Code of Conduct](.github/CODE_OF_
    messages.
 7. Reference the relevant issue in your PR description.
 
+## Where files belong
+
+| Material | Location |
+| --- | --- |
+| Product code, host integrations and tools | `src/`, `adapters/`, `scripts/` |
+| Guides and specifications | `docs/`, `specs/`, [gate program](specs/gate-program.md) |
+| Test cases and evaluation scenarios | `tests/`, [evaluations](evals/) |
+| Reviewed campaign material | `marketing/distribution/` |
+| Local reports, screenshots and generated drafts | Ignored `reports/` or temporary storage |
+
+Keep root entry points where their consumers expect them. Before a PR, stage only the intended paths and run `npm run test:public-repo-hygiene`. See the [repository checks](docs/agents/session-protocol.md#mandatory-repository-checks) for moving files and verifying handoffs.
+
 ## Your First Pull Request
 
 - Pick an issue labelled

@@ -122,13 +122,8 @@ Then add this gate to your config and sleep better.
 // Generate output filename with today's date
 const today = new Date();
 const dateStr = today.toISOString().split('T')[0]; // YYYY-MM-DD
-const outputDir = path.join(__dirname, 'output');
+const outputDir = path.join(__dirname, '../../reports/content-engine');
 const outputFile = path.join(outputDir, `linkedin-posts-${dateStr}.md`);
-
-// Create output directory if it doesn't exist
-if (!fs.existsSync(outputDir)) {
-  fs.mkdirSync(outputDir, { recursive: true });
-}
 
 // Generate markdown content
 const markdown = `# LinkedIn Content: ThumbGate Gates (${dateStr})
@@ -147,6 +142,7 @@ if (preview) {
   console.log(markdown);
   console.log(`\n✅ Preview mode (${selected.length} posts)`);
 } else {
+  fs.mkdirSync(outputDir, { recursive: true });
   fs.writeFileSync(outputFile, markdown, 'utf8');
   console.log(`✅ Generated ${selected.length} LinkedIn posts to: ${outputFile}`);
   console.log(`   Severities: ${selected.map(g => g.severity).sort().join(', ')}`);

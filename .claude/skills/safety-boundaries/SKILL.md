@@ -57,7 +57,7 @@ For such PRs:
 
 Merging a green PR that doesn't weaken a safety gate is authorized work (the
 operator's standing rule: merge when CI passes, don't ask). Use the repo's
-merge path (`pr-sweeper` step 4: Trunk via `/trunk merge` or its checkbox),
+merge path (`pr-sweeper` step 4 and the current ship policy),
 including a `mac-dispatch` task when the Mac is the route that normally runs
 it. Don't hand the operator the merge.
 
