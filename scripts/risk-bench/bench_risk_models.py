@@ -167,7 +167,7 @@ def main():
                 pca = None
                 if extra == "emb":
                     from sklearn.decomposition import PCA
-                    pca = PCA(n_components=16, random_state=0).fit(E[fit])
+                    pca = PCA(n_components=max(1, min(16, len(fit) - 1, E.shape[1])), random_state=0).fit(E[fit])
                 for mname in models:
                     if mname == "tabpfn" and fs_name != "struct": continue
                     key = mname + ":" + fs_name
@@ -176,7 +176,7 @@ def main():
                         full = make_model(mname, fi)
                         if extra == "emb":
                             from sklearn.decomposition import PCA
-                            pca_full = PCA(n_components=16, random_state=0).fit(E[tr])
+                            pca_full = PCA(n_components=max(1, min(16, len(tr) - 1, E.shape[1])), random_state=0).fit(E[tr])
                         else:
                             pca_full = None
                         t0 = time.time(); full.fit(mat(tr, pca_full), y[tr])

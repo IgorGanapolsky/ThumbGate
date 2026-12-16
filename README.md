@@ -119,7 +119,7 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 
 ## More
 
-- [Full README](docs/README-DETAILS.md): enforcement, hosts, integrations.
+- [Full README](docs/README-DETAILS.md): enforcement, hosts.
 - Risk score: advisory, never blocks, asks when unsure, no unseen-action lift: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [ready-for-agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
