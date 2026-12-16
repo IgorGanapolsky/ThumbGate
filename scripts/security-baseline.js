@@ -265,21 +265,26 @@ function renderPrintf(words) {
   const format = args.shift();
   const spec = /%(%|[-+ #0-9.]*[sbdiqcxXuo])/g;
   const consumes = (format.match(spec) || []).some((x) => x !== '%%');
+  // Escapes are decoded in the format text and in %b arguments only; a %s argument is printed verbatim, so
+  // printf '%s' 'echo hi\nrm -rf ~' | sh runs one echo, not a second command.
+  const parts = format.split(/(%(?:%|[-+ #0-9.]*[sbdiqcxXuo]))/);
   let k = 0;
   let out = '';
   let rounds = 0;
   // Like bash, the format is reused until every argument is consumed: printf %s 'echo ok;' 'rm -rf ~' prints both.
   do {
-    out += format.replace(spec, (all, sp) => {
-      if (sp === '%') return '%';
+    for (let p = 0; p < parts.length; p += 1) {
+      if (p % 2 === 0) { out += decodeEscapes(parts[p]); continue; }
+      const sp = parts[p];
+      if (sp === '%%') { out += '%'; continue; }
       const v = k < args.length ? args[k] : '';
       k += 1;
-      if (/q$/.test(sp)) return shellQuote(v);
-      return /b$/.test(sp) ? decodeEscapes(v) : v;
-    });
+      if (/q$/.test(sp)) out += shellQuote(v);
+      else out += /b$/.test(sp) ? decodeEscapes(v) : v;
+    }
     rounds += 1;
   } while (consumes && k < args.length && rounds < 64);
-  const rendered = decodeEscapes(out);
+  const rendered = out;
   return !consumes && args.length ? rendered + args.join(' ') : rendered;
 }
 

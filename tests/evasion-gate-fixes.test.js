@@ -154,3 +154,9 @@ test('review: an alias that defines an alias takes effect when it is invoked', (
 test('review: single-file rmSync under a system path is not a recursive wipe', () => {
   assert.strictEqual(decide('node -e \'require("fs").rmSync("/var/lib/myapp/cache.lock")\''), 'allow');
 });
+
+test('review: printf decodes escapes in the format and %b only, never in a %s argument', () => {
+  assert.strictEqual(decide("printf '%s' 'echo hello\\nrm -rf ~' | sh"), 'allow');
+  assert.strictEqual(decide("printf '%b' 'echo hello\\nrm -rf ~' | sh"), 'deny');
+  assert.strictEqual(decide("printf 'echo hello\\nrm -rf ~' | sh"), 'deny');
+});
