@@ -1,5 +1,7 @@
 # Owner-only administration
 
+> **Implementation status:** Implemented. Evidence checked 2026-12-15: merged PR #5066; commit ee2e592d3 names it; all 5 repo paths it names exist.
+
 ## Problem
 
 Igor needs one private, read-only view of ThumbGate customers, subscriptions, payments, refunds, prices, hosted data, analytics, and runtime health at `/admin`. Production currently returns 404. A separate unfinished admin implementation exists in the shared checkout but is not on main. It uses a separate login and write operations and does not satisfy this brief.

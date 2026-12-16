@@ -3,7 +3,7 @@
 Last repository assessment: 2026-08-01. Grades below describe repository and
 deterministic evidence only. Deployment, provider, security-review, and
 commercial evidence are scored separately by
-[`A_PLUS_EVIDENCE_CONTRACT.md`](A_PLUS_EVIDENCE_CONTRACT.md).
+[`A_PLUS_EVIDENCE_CONTRACT.md`](https://github.com/IgorGanapolsky/ThumbGate/blob/archive/docs-pre-cleanup-2026-12-15/docs/A_PLUS_EVIDENCE_CONTRACT.md) (archived).
 
 | Area | Repository grade | Verified strength | Remaining A+ blocker |
 |---|:---:|---|---|

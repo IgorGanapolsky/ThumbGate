@@ -1,5 +1,7 @@
 # Risk tolerance register: pre-committed KRI/KCI pairs per mistake class
 
+> **Implementation status:** Implemented. Evidence checked 2026-12-15: commit 5e5a13d25 names it; code on main cites it; all 4 repo paths it names exist.
+
 Status: revised after adversarial review (Igor, 2 Dec 2026: "take their ideas, improve our system: https://tracker.safer-ai.org/")
 
 ## Problem
