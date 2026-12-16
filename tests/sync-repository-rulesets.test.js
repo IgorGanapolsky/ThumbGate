@@ -775,6 +775,48 @@ test('pr-size check passes under 1000 changed lines, excludes package-lock.json 
   assert.deepEqual(expectedStatusContexts(realPolicy, realMergeQuality), []);
 });
 
+test('pr-size check counts a byte-identical file move as 0 lines and a move with edits as the whole file', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const { evaluatePrSize, loadGitNumstat, parseNumstat } = require('../scripts/pr-size-check');
+
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-size-renames-'));
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'pr-size test');
+    git('config', 'commit.gpgsign', 'false');
+    const big = Array.from({ length: 1500 }, (_, i) => `line ${i}`).join('\n') + '\n';
+    fs.mkdirSync(path.join(repo, 'old'));
+    fs.writeFileSync(path.join(repo, 'old', 'big.yaml'), big);
+    fs.writeFileSync(path.join(repo, 'old', 'edited.txt'), big);
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('checkout', '-q', '-b', 'move');
+    fs.mkdirSync(path.join(repo, 'new'));
+    git('mv', 'old/big.yaml', 'new/big.yaml');
+    git('commit', '-q', '-m', 'pure move');
+
+    const pureMove = evaluatePrSize(parseNumstat(loadGitNumstat('main', 'move', (cmd, args, opts) => execFileSync(cmd, args, { ...opts, cwd: repo }))), { maxLines: 1000 });
+    assert.equal(pureMove.ok, true);
+    assert.equal(pureMove.totalChangedLines, 0);
+
+    git('mv', 'old/edited.txt', 'new/edited.txt');
+    fs.appendFileSync(path.join(repo, 'new', 'edited.txt'), 'one more line\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'move with an edit');
+
+    const editedMove = evaluatePrSize(parseNumstat(loadGitNumstat('main', 'move', (cmd, args, opts) => execFileSync(cmd, args, { ...opts, cwd: repo }))), { maxLines: 1000 });
+    assert.equal(editedMove.ok, false);
+    assert.equal(editedMove.totalChangedLines, 3001);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test('pr-size-check rejects a missing or invalid --max-lines instead of silently using the default', () => {
   const { parseArgs: parsePrSizeArgs } = require('../scripts/pr-size-check');
   assert.equal(parsePrSizeArgs(['--max-lines', '1000']).maxLines, 1000);
