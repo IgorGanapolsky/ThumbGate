@@ -264,7 +264,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const HINT = 'If the person wants to override, run `thumbgate dashboard --open` and ask them to approve in the browser.';
+const HINT = 'If the person wants to override, they can just say "admin override, go ahead" in chat (or run `thumbgate dashboard --open` and approve in the browser). An agent cannot approve it.';
 const ALLOW_ONCE_TTL_MS = 10 * 60 * 1000;
 const DISABLE_TTL_MS = 60 * 60 * 1000;
 const CONFIRM_WORD = 'APPROVE';
@@ -323,6 +323,7 @@ function neverOverridable(gate) {
 const id = String(gate || '');
 try { if (require('./gates-engine').isNeverUnblockable(id)) return true; } catch { /* fall through to the name check */ }
 try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
+try { if (require('./security-baseline').isCatastrophicBaselineGate(id)) return true; } catch { /* name check below */ }
 return /secret|exfil|canary|self-protect|self-unblock|guard-tamper/i.test(id);
 }
 function appendHint(parsed) {
@@ -344,13 +345,14 @@ const m = /"([^]*?)" \| why:/.exec(line);
 return m ? m[1] : String(command).slice(0, 120);
 } catch { return String(command).slice(0, 120); }
 }
-function recordRecentBlock({ tool, command, gate, reason }, env) {
+function recordRecentBlock({ tool, command, gate, reason, session }, env) {
 const file = files.recent(env);
 const list = readJson(file, []);
 const key = commandKey(tool, command);
-const next = (Array.isArray(list) ? list : []).filter((b) => b && b.key !== key);
+const sess = String(session || '').slice(0, 120);
+const next = (Array.isArray(list) ? list : []).filter((b) => b && !(b.key === key && String(b.session || '') === sess));
 next.push({ id: key.slice(0, 12), key, tool, command: String(command).slice(0, 4000), shown: shownText(command), gate,
-reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString() });
+reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString(), session: String(session || '').slice(0, 120) });
 writeJson(file, next.slice(-RECENT_KEEP));
 }
 function readRecentBlocks(env = process.env) {
@@ -402,15 +404,15 @@ if (!gateId) return false;
 if (!fs.existsSync(files.disabled(env))) return false;
 return Boolean(activeDisabled(env, now)[gateId]);
 }
-function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = process.env } = {}) {
+function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = process.env, source = 'person-browser', reason = '' } = {}) {
 const id = String(gateId || '').trim();
 if (!id || id.includes('*')) return { ok: false, error: 'Name exactly one rule.' };
 if (neverOverridable(id)) return { ok: false, refused: true, error: id + ' is a hard block and is never disabled. Change the command instead.' };
 const ttl = Math.min(Math.max(Number(ttlMs) || DISABLE_TTL_MS, 60 * 1000), 24 * 3600 * 1000);
 const data = activeDisabled(env, now);
-data[id] = { gateId: id, disabledAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString(), by: 'person-browser' };
+data[id] = { gateId: id, disabledAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString(), by: source, ...(reason ? { reason: String(reason).slice(0, 300) } : {}) };
 writeJson(files.disabled(env), data);
-audit({ toolName: 'admin-override-dashboard', decision: 'override', gateId: id, source: 'person-browser', message: 'rule disabled until ' + data[id].expiresAt });
+audit({ toolName: 'admin-override-dashboard', decision: 'override', gateId: id, source, message: 'rule disabled until ' + data[id].expiresAt + (reason ? ': ' + String(reason).slice(0, 200) : '') });
 return { ok: true, disabled: data[id] };
 }
 function enableRule({ gateId, env = process.env } = {}) {
@@ -482,7 +484,7 @@ audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: 'perso
 return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled by the person in the override page for now; logged, not blocked.' } });
 }
 }
-try { recordRecentBlock({ tool, command, gate, reason }, env); } catch { /* listing is best effort */ }
+try { recordRecentBlock({ tool, command, gate, reason, session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
 return JSON.stringify(appendHint(parsed));
 } catch {
 return output; // never change a verdict because the override layer failed
@@ -571,22 +573,53 @@ return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>ThumbGate admin override</title>
 <style>
-body{font:15px/1.45 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fafafa}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:24px 0 8px}
-.muted{color:#555}.card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px;margin:8px 0}
-code{background:#f0f0f0;padding:1px 4px;border-radius:4px;word-break:break-all}
-button{padding:4px 10px;margin-left:6px;cursor:pointer}input[type=text]{padding:4px 6px}
-#confirmBox{position:sticky;top:0;background:#fff8d6;border:1px solid #e0c860;border-radius:8px;padding:10px;margin:12px 0}
-#result{min-height:20px;margin:8px 0}
+:root{--bg:#0a0a0b;--bg-raised:#111113;--bg-card:#161618;--border:#222225;--text:#e8e8ec;--text-muted:#8b8b96;--cyan:#22d3ee;--cyan-dim:rgba(34,211,238,0.12);--green:#4ade80;--red:#f87171;--amber:#fbbf24;--font:-apple-system,BlinkMacSystemFont,'Segoe UI','Inter',Roboto,sans-serif;--mono:'SF Mono','Cascadia Code','JetBrains Mono','Fira Code',Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--text);line-height:1.6;-webkit-font-smoothing:antialiased}
+.container{max-width:1060px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;z-index:50;background:rgba(8,11,16,0.88);backdrop-filter:blur(16px);border-bottom:1px solid rgba(39,50,70,0.75);padding:8px 0}
+nav .container{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.logo{font-weight:700;font-size:16px;letter-spacing:-0.02em;color:#f5f7fb;display:inline-flex;align-items:center;gap:10px;min-height:44px}
+.mark{width:26px;height:26px;border-radius:8px;background:var(--cyan-dim);border:1px solid rgba(56,215,255,0.34);display:inline-flex;align-items:center;justify-content:center;color:var(--cyan);font-size:14px}
+.tab{color:#f5f7fb;background:rgba(56,215,255,0.12);border:1px solid rgba(56,215,255,0.34);border-radius:999px;font-size:14px;font-weight:600;padding:6px 14px}
+h1{font-size:26px;letter-spacing:-.02em;margin:32px 0 4px}
+h2{font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em;margin:32px 0 12px}
+.muted{color:var(--text-muted);font-size:13px}
+.card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:16px 20px;margin:8px 0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.hold{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--bg-card);border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:12px;padding:14px 20px;margin:8px 0}
+code,.mono{font-family:var(--mono);font-size:12px}
+.btn{background:var(--cyan);color:var(--bg);padding:8px 16px;border:none;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
+.btn:hover:not(:disabled){opacity:.85}.btn:disabled{opacity:.35;cursor:not-allowed}
+.btn.danger{background:transparent;color:var(--red);border:1px solid rgba(248,113,113,.4)}
+.chip{display:inline-block;font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:var(--text-muted)}
+.chip.hard{color:var(--red);border-color:rgba(248,113,113,.4);background:rgba(248,113,113,.08)}
+.chip.ok{color:var(--green);border-color:rgba(74,222,128,.4)}
+#confirmBox{position:sticky;top:61px;z-index:40;background:var(--bg-raised);border:1px solid rgba(34,211,238,.4);border-radius:12px;padding:14px 20px;margin:20px 0}
+#confirmBox.armed{border-color:rgba(74,222,128,.6);background:rgba(74,222,128,.06)}
+.auth-input{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:9px 14px;color:var(--text);font-family:var(--mono);font-size:13px;width:160px;letter-spacing:.08em}
+.auth-input:focus{outline:none;border-color:var(--cyan)}
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:8px 12px;border-bottom:1px solid var(--border)}
+td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:top;font-size:13px}
+tr:last-child td{border-bottom:none}
+.cmd{font-family:var(--mono);font-size:12px;word-break:break-all;cursor:pointer;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.cmd.open{-webkit-line-clamp:unset}
+#result{min-height:22px;margin:8px 0;font-size:13px;color:var(--green)}
+#result.err{color:var(--red)}
+.tablewrap{overflow-x:auto;padding:4px 8px}
 </style></head><body>
-<h1>ThumbGate admin override</h1>
+<nav><div class="container"><span class="logo"><span class="mark">&#10003;</span>ThumbGate</span><span class="tab">Admin override</span></div></nav>
+<div class="container">
+<h1>Admin override</h1>
 <p class="muted">Only you, the person, can lift a gate here. An agent can open this page, but it cannot approve.</p>
-${locked ? `<div class="card"><strong>This page is locked.</strong> Open it from <code>thumbgate dashboard --open</code>, which hands a one-time link straight to your browser. If this tab was opened from an old link, run <code>thumbgate dashboard --open</code> again.</div>` : `
-<div id="confirmBox">To approve an action, type <strong>APPROVE</strong> here, then click the action:
-<input id="confirm" type="text" autocomplete="off" placeholder="APPROVE" aria-label="Type APPROVE to confirm"></div>
+${locked ? `<div class="card"><strong>This page is locked.</strong> <span class="muted">Open it from <code>thumbgate dashboard --open</code>, which hands a one-time link straight to your browser. If this tab was opened from an old link, run <code>thumbgate dashboard --open</code> again.</span></div>` : `
+<div id="confirmBox"><div class="row"><div><strong>Approval</strong><div class="muted">Type APPROVE to enable the action buttons. Nothing runs without it.</div></div>
+<div><input id="confirm" class="auth-input" type="text" autocomplete="off" placeholder="APPROVE" aria-label="Type APPROVE to confirm"> <span id="armState" class="chip">locked</span></div></div></div>
 <div id="result" role="status" aria-live="polite"></div>
-<h2>Current holds</h2><div id="holds" class="card">Loading...</div>
-<h2>Recent blocks</h2><div id="blocks" class="card">Loading...</div>
+<h2>Current holds</h2><div id="holds">Loading...</div>
+<h2>Recent blocks</h2><div id="blocks" class="card tablewrap">Loading...</div>
 <h2>Rules that fired</h2><div id="rules" class="card">Loading...</div>
 <h2>Learned rules</h2><div id="learned" class="card">Loading...</div>
 <h2>Active allow-once grants and disabled rules</h2><div id="active" class="card">Loading...</div>
@@ -595,16 +628,25 @@ ${locked ? `<div class="card"><strong>This page is locked.</strong> Open it from
 var project = new URLSearchParams(location.search).get('project') || '';
 var q = project ? '?project=' + encodeURIComponent(project) : '';
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function btn(label, action, attrs){return '<button data-action="'+action+'" '+attrs+'>'+label+'</button>';}
+function btn(label, action, attrs, cls){return '<button class="btn '+(cls||'ghost')+'" data-action="'+action+'" '+attrs+(armed()?'':' disabled')+'>'+label+'</button>';}
+function armed(){return document.getElementById('confirm').value.trim()==='APPROVE';}
+function ago(t){var s=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/1000));return s<60?s+'s ago':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':new Date(t).toLocaleDateString();}
+function sync(){var a=armed();document.getElementById('confirmBox').className=a?'armed':'';var st=document.getElementById('armState');st.textContent=a?'armed':'locked';st.className='chip'+(a?' ok':'');document.querySelectorAll('button[data-action]').forEach(function(b){b.disabled=!a;});}
 function load(){
 fetch('/override/state'+q,{credentials:'same-origin'}).then(function(r){return r.json().then(function(b){return {ok:r.ok,b:b};});}).then(function(x){
 if(!x.ok){document.getElementById('result').textContent=x.b.error||'Could not load.';return;}
 var s=x.b;
-document.getElementById('holds').innerHTML = s.holdsOff ? 'Holds are off for this project.' : (s.holds.length ? s.holds.length+' thumbs-down hold(s) active. '+btn('Release holds','release-holds','') : 'No holds.');
-document.getElementById('blocks').innerHTML = s.recentBlocks.length ? s.recentBlocks.map(function(b){
-return '<div style="margin:6px 0"><code>'+esc(b.shown)+'</code><br><span class="muted">'+esc(b.gate)+' at '+esc(new Date(b.at).toLocaleString())+'</span> '
-+(b.overridable ? btn('Allow once (10 min)','allow-once','data-id="'+esc(b.id)+'"') : '<span class="muted">hard block: change the command instead</span>')+'</div>';
-}).join('') : 'No recent blocks recorded.';
+document.getElementById('holds').innerHTML = s.holdsOff ? '<div class="card muted">Holds are off for this project.</div>' : (s.holds.length ?
+s.holds.map(function(h){
+return '<div class="hold"><div><strong>'+esc(h.toolName||h.kind||'Hold')+'</strong> <span class="chip">'+esc(h.kind||'hold')+'</span><div class="muted">'+(h.reason?esc(h.reason)+' &middot; ':'')+'thumbs-down '+esc(ago(h.createdAt))+'</div></div>'
++btn('Release','release-hold','data-id="'+esc(h.id)+'"')+'</div>';
+}).join('')+(s.holds.length>1?'<div style="text-align:right;margin-top:8px">'+btn('Release all '+s.holds.length,'release-holds','')+'</div>':'')
+: '<div class="card muted">No holds.</div>');
+document.getElementById('blocks').innerHTML = s.recentBlocks.length ? '<table><thead><tr><th>Gate</th><th>When</th><th>Command</th><th>Status</th></tr></thead><tbody>'+s.recentBlocks.map(function(b){
+return '<tr><td><code>'+esc(b.gate)+'</code></td><td class="muted" title="'+esc(new Date(b.at).toLocaleString())+'">'+esc(ago(b.at))+'</td>'
++'<td style="width:45%"><div class="cmd" title="Click to expand">'+esc(b.shown)+'</div></td>'
++'<td>'+(b.overridable ? btn('Allow once (10 min)','allow-once','data-id="'+esc(b.id)+'"') : '<span class="chip hard">hard block</span>')+'</td></tr>';
+}).join('')+'</tbody></table>' : '<div class="muted" style="padding:12px">No recent blocks recorded.</div>';
 document.getElementById('rules').innerHTML = s.rules.length ? s.rules.map(function(g){
 return '<div style="margin:6px 0"><code>'+esc(g.gate)+'</code> refused '+Number(g.blocked)+' call(s) '
 +(g.disabled ? '<span class="muted">disabled until '+esc(new Date(g.disabledUntil).toLocaleString())+'</span> '+btn('Enable now','enable-rule','data-gate="'+esc(g.gate)+'"')
@@ -617,23 +659,26 @@ return '<div style="margin:6px 0"><code>'+esc(g.id)+'</code> <span class="muted"
 }).join('') : 'No learned rules in this project.';
 var a=[];
 s.allowOnce.forEach(function(g){a.push('<div>Allow once: <code>'+esc(g.shown)+'</code> until '+esc(new Date(g.expiresAt).toLocaleString())+'</div>');});
-document.getElementById('active').innerHTML = a.length ? a.join('') : 'None.';
+document.getElementById('active').innerHTML = a.length ? a.join('') : '<span class="muted">None.</span>';
+sync();
 });
 }
+document.getElementById('confirm').addEventListener('input',sync);
 document.addEventListener('click',function(ev){
+var c=ev.target.closest('.cmd'); if(c){c.classList.toggle('open');return;}
 var b=ev.target.closest('button[data-action]'); if(!b) return;
 var confirm=document.getElementById('confirm').value.trim();
 var out=document.getElementById('result');
 if(confirm!=='APPROVE'){out.textContent='Type APPROVE in the box first.';return;}
 fetch('/override/action'+q,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({action:b.dataset.action,id:b.dataset.id,gate:b.dataset.gate,confirm:confirm})})
-.then(function(r){return r.json().then(function(j){out.textContent=j.message||j.error||(r.ok?'Done.':'Failed.');});})
+.then(function(r){return r.json().then(function(j){out.className=r.ok?'':'err';out.textContent=j.message||j.error||(r.ok?'Done.':'Failed.');});})
 .then(function(){document.getElementById('confirm').value='';load();});
 });
 load();
 })();
 </script>`}
-</body></html>`;
+</div></body></html>`;
 }
 module.exports = { renderOverridePage };
 return module.exports;
