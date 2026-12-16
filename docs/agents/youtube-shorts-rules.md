@@ -4,7 +4,7 @@ Set 2026-12-16 after a channel audit: 42 videos, 2 subscribers. The one Short th
 
 ## Rules
 
-1. ThumbGate only. No Dayglass, real estate or other products on this channel.
+1. ThumbGate only. No Dayglass or other products on this channel.
 2. Series format "Agent Mistake #N": the mistake in plain words as on-screen text within the first second, real output of the released build (`npx thumbgate decision-check`, nothing executed), a payoff line, a thumbgate.ai card at the end. 20 to 35 seconds.
 3. Every video has a visual of the real output, burned-in captions and a CTA: a `https://thumbgate.ai` link in the description and in a pinned comment.
 4. Check the published Short at phone width before calling it done.

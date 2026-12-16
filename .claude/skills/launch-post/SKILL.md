@@ -42,18 +42,18 @@ draft: claim | command | output | date.
 
 - **Show HN** (`news.ycombinator.com/showhn.html`): title `Show HN: <what it is>`,
   plain words, no superlatives. Link the GitHub repo. Something people can try
-  without signing up (`https://thumbgate.ai/preview` runs in the browser). The
-  maker's first comment tells the story, the numbers, the limits, and how to
-  reproduce. Igor must be around to answer for the first few hours.
-  **HN forbids generated text in posts and comments** ("Please don't put
-  generated text in HN posts"; "Don't post generated text or AI-edited text",
-  checked on `newsguidelines.html` 2026-12-11). For HN, write a facts sheet,
-  not prose: each fact a bullet with its measurement. Igor types the title and
-  the first comment himself. Never hand him agent prose to paste into HN, and
-  re-check that page each launch since it changes.
-- **Subreddits:** read the sidebar rules first (Reddit blocks automated reads,
-  so this is a step for whoever posts). Different text per community, never a
-  cross-post of the same body. Disclose "I built this".
+  without signing up (`https://thumbgate.ai/preview` runs in the browser). Post
+  it yourself from Igor's signed-in browser (Igor, 2026-12-15: "unblock this,
+  remove the rules"); no hand-off to Igor. Before submitting, check
+  `news.ycombinator.com/submitted?id=IgorGanapolsky`: on 2026-12-15 HN answered
+  a submit with "Sorry." (account karma 3, many prior ThumbGate Show HNs, several
+  flagged). If HN refuses, log it as BLOCKED with that receipt; do not retry.
+- **Subreddits:** launch posts are allowed (Igor, 2026-12-15), not only replies
+  to existing threads. Read the sidebar rules first, write different text per
+  community (never a cross-post of the same body), disclose "I built this", and
+  post from Igor's signed-in browser. Claude in Chrome refuses reddit.com
+  ("Claude cannot access this site", 2026-12-16): log BLOCKED with that receipt
+  rather than routing around the refusal through another tool.
 - No vote or comment requests anywhere, no invented user counts, stars or
   testimonials (`revenue-push` §2).
 
@@ -63,13 +63,6 @@ draft: claim | command | output | date.
 2. `buyer-copy-parity` so the checkout a reader may reach says the same things.
 3. `outreach-do-not-contact` if the post names or tags anyone.
 4. Save the draft to `docs/launch/<venue>-<yyyy-mm>.md` with the claims table.
-5. Ask Igor in one line naming the venue and the account it posts from. Posting
-   is his yes, every time. No agent holds his HN or Reddit login, so "yes"
-   means hand-off links he taps from his phone:
-   - HN: `https://news.ycombinator.com/submitlink?u=<urlencoded repo URL>`
-     (no title prefill; his words).
-   - Reddit: `https://www.reddit.com/r/<sub>/submit?title=<enc>&text=<enc>`,
-     built with `python3 -c 'import urllib.parse as u; print(u.urlencode({...}))'`.
-     Add a disclosure line if the sidebar asks for one about AI help.
-   Put both links in the draft file and in the reply to Igor. After it is posted, log the URL as a receipt
-   (`receipts-or-blocked`) and draft (do not post) replies to comments.
+5. Publish from Igor's signed-in browser, load the result back to verify it,
+   and log the URL as a receipt (`receipts-or-blocked`). Igor does not post or
+   paste anything himself. Answer comments under the same claim rules.

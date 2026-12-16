@@ -1,5 +1,7 @@
 # Change: /admin redirects signed-out visitors, refuses non-owners with 403, and shows the money board
 
+> **Implementation status:** Implemented. Evidence checked 2026-12-15: code on main cites it; all 8 repo paths it names exist.
+
 Status: proposed, 2026-11-19. Owner: builder session (Claude). Base commit: `96474dacc` on `origin/main`.
 
 ## Problem
