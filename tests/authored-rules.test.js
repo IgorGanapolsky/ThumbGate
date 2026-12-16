@@ -355,6 +355,21 @@ test('find name filters apply to matches, not explicit action operands', () => {
   const w = world(), m = require(MOD);
   const gate = { cwd: w.PROJ, locations: [path.dirname(w.FILE)] };
   const check = (command) => m.protectMatches(gate, 'Bash', { command });
+  for (const op of ['!', '-not', '-true ,', '-false -o']) {
+    assert.equal(check("find . -type f " + op + " -name '*.tmp' -exec inspect {} +"), true, op);
+  }
   assert.equal(check("find . -name '*.tmp' -exec inspect {} .thumbgate/rules.json +"), true);
   assert.equal(check("find . -name '*.tmp' -exec inspect {} report.txt +"), false);
+});
+
+test('editor protection checks patch targets, while allowing references in ordinary content', () => {
+  const protectedEdit = (tool, input) => rules.protectMatches({}, tool, input);
+  const log = '.thumbgate/rules-audit.jsonl', ledger = '.thumbgate/authored-rules-ledger.json';
+  const header = '*** Begin Patch\n*** Update File: notes.txt\n';
+  assert.equal(protectedEdit('apply_patch', { patch: header + '*** Update File: ' + ledger }), true);
+  assert.equal(protectedEdit('apply_patch', { patchText: '*** Delete File: ' + log }), true);
+  assert.equal(protectedEdit('ApplyPatch', { input: header + '*** Move to: ' + log }), true);
+  assert.equal(protectedEdit('apply_patch', { patch: header + '+' + ledger }), false);
+  assert.equal(protectedEdit('NotebookEdit', { notebook_path: log }), true);
+  assert.equal(protectedEdit('Edit', { file_path: '.thumbgate/rules.json' }), false);
 });

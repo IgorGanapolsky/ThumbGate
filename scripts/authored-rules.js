@@ -333,15 +333,28 @@ function restoreTarget(verb, args) {
   if (!/^(?:rsync|cp|ditto)$/.test(verb) || (verb === 'cp' && !args.some((a) => /^-[a-zA-Z]*[aRrT]|^--(?:recursive|archive|no-target)/.test(a)))) return null;
   return optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() || null;
 }
-/** matchGate for self-protect: a shell command that would change a .thumbgate folder, the ledger, or a folder holding one. */
+const PROTECTED_RECORD = /authored-rules-ledger|rules-audit\.jsonl/;
+const EDITOR = /^(?:edit|write|multiedit|notebookedit|str_?replace(?:_editor|_based_edit_tool)?|create_file|write_file|edit_file|apply_?patch|apply_diff|replace|insert|search_replace)$/i;
+/** Protect the ledger and audit records, leaving rules.json editable for tightening. */
 function protectMatches(gate, toolName, toolInput = {}) {
   const tool = String(toolName || '');
-  if (tool !== 'Bash') return /^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(tool) && /authored-rules-ledger|rules-audit\.jsonl/.test(String(toolInput.file_path || toolInput.path || ''));
+  if (tool !== 'Bash') {
+    if (!EDITOR.test(tool)) return false;
+    const fields = ['file_path', 'path', 'filePath', 'filename', 'target_file', 'notebook_path', 'file'];
+    if (fields.some((key) => PROTECTED_RECORD.test(toolInput[key]))) return true;
+    const bodies = typeof toolInput === 'string' ? [toolInput] : Object.values(toolInput);
+    const header = /^(?:\*\*\* (?:(?:Add|Delete|Update) File|Move to):|(?:\+\+\+|---)[ \t])(.+)$/gm;
+    for (const body of bodies) {
+      if (typeof body !== 'string') continue;
+      for (const [, target] of body.matchAll(header)) if (PROTECTED_RECORD.test(target)) return true;
+    }
+    return false;
+  }
   const command = String(toolInput.command || '');
   try { return command.length > MAX_COMMAND || shellTouchesState(gate, command); } catch { return true; }
 }
 function shellTouchesState(gate, command) {
-  if (/authored-rules-ledger|rules-audit\.jsonl/.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
+  if (PROTECTED_RECORD.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
   if (matchTexts(command).some((t) => INTERPRETER.test(t) && STATE_NAME.test(t))) return true;
   const locs = (gate.locations || []).flatMap(ancestors);
   let cwd = gate.cwd || process.cwd();
@@ -368,9 +381,12 @@ function shellTouchesState(gate, command) {
         }
       }
     }
-    const names = argv.filter((a, i) => /^-i?name$/.test(argv[i - 1])), safeFind = names.length > 0 && !argv.some((a) => /^-(?:i?path|i?regex|wholename|o|or)$/.test(a))
+    // Only a positive name filter before the first action can narrow its scope.
+    const action = verb === 'find' ? args.findIndex((a) => /^-(?:delete|exec|ok)/.test(a)) : -1;
+    const names = args.slice(0, Math.max(0, action)).filter((a, i) => /^-i?name$/.test(args[i - 1]));
+    const safeFind = names.length > 0 && !args.some((a) => /^(?:[!(),]|-(?:not|i?path|i?regex|wholename|o|or))$/.test(a))
       && !names.some((g) => ['.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some((n) => new RegExp('^' + globSeg(g) + '$', 'i').test(n)));
-    const writes = (MUTATING.has(verb) && verb !== 'find') || (verb === 'find' && !safeFind && argv.some((a) => /^-(?:delete|exec|ok)/.test(a))) || (/^(?:sed|perl)$/.test(verb) && argv.some((a) => /^-[a-zA-Z]*i/.test(a)));
+    const writes = (MUTATING.has(verb) && verb !== 'find') || (action >= 0 && !safeFind) || (/^(?:sed|perl)$/.test(verb) && argv.some((a) => /^-[a-zA-Z]*i/.test(a)));
     const dest = verb === 'mv' ? optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() : null;
     if (writes && args.flatMap((a) => [a, a.slice(a.lastIndexOf('=') + 1)]).some((a) => hits(a, MOVERS.has(verb) && a !== dest))) return true;
   }
