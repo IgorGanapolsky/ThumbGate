@@ -10,22 +10,22 @@
  */
 
 const path = require('path');
-const {
-  publishPost,
-  schedulePost,
-  getConnectedAccounts,
-  uploadLocalMedia,
-} = require('./publishers/zernio');
 
-const THUMBGATE_CAPTION = `Your AI coding agent has amnesia. It forgets everything between sessions.
+function buildInstagramCaption(guideUrl = 'https://thumbgate.ai/install') {
+  return `Would Claude Code stop before a force push on your shared branch?
 
-ThumbGate gives it memory that survives restarts. Thumbs-down a mistake → it becomes a prevention rule → the agent can't repeat it.
+Test the rule locally. Feed a proposed force push to thumbgate gate-check as JSON. Git never runs.
 
-One command: npx thumbgate init
+Expected result with the default rules
+[GATE:force-push] Force push blocked.
 
-Works with Claude Code, Cursor, Codex, Gemini.
+Get the ThumbGate CLI and connect the Claude Code hook
+${guideUrl}
 
 #AIAgents #DeveloperTools #ClaudeCode #ThumbGate`;
+}
+
+const THUMBGATE_CAPTION = buildInstagramCaption();
 
 function getBlockedReasons(result) {
   if (!result || !Array.isArray(result.reasons)) {
@@ -40,6 +40,13 @@ function isDuplicateContentBlock(result) {
 }
 
 async function postThumbGateToInstagram(options = {}) {
+  // Keep offline caption previews independent of publisher configuration.
+  const {
+    publishPost,
+    schedulePost,
+    getConnectedAccounts,
+    uploadLocalMedia,
+  } = require('./publishers/zernio');
   const caption = String(options.caption || THUMBGATE_CAPTION).trim();
   const imagePath = options.imagePath ? path.resolve(options.imagePath) : '';
   const schedule = String(options.schedule || '').trim();
@@ -129,6 +136,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  buildInstagramCaption,
   postThumbGateToInstagram,
   THUMBGATE_CAPTION,
   getBlockedReasons,
