@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.101.4
+
+### Patch Changes
+
+- 600e294: `thumbgate dashboard --open` no longer reuses a dashboard server left running by an older install (which answered 404 at `/override`); it starts this build on the next free port. The admin override page uses the dashboard look, with per-hold release and a compact recent-blocks table.
+
+## 1.101.3
+
+### Patch Changes
+
+- 13920e6: Release 1.101.3 to the GitHub tarball channel. The 1.101.2 build on the channel predated `scripts/security-baseline.js` and `scripts/mcp-pin.js`, so a fresh install from the channel let `curl ... | sh` through the installed hook while the package's own gate check denied it. Fresh channel installs now get both scripts. npm was not published for this version.
+
 ## 1.101.2
 
 ### Patch Changes

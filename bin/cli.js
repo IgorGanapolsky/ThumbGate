@@ -300,11 +300,49 @@ async function waitDash(port, timeoutMs = 8000) {
   return false;
 }
 
+// Version the server on `port` reports, or null when it is not answering or not ThumbGate.
+function dashVersion(port) {
+  return new Promise((resolve) => {
+    const req = http.get({ hostname: '127.0.0.1', port, path: '/health', timeout: 750 }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { if (body.length < 65536) body += c; });
+      res.on('end', () => { try { resolve(String(JSON.parse(body).version || '') || null); } catch { resolve(null); } });
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+  });
+}
+
+// True when nothing is bound to the port (any protocol), regardless of what /health would answer.
+function portIsFree(port) {
+  return new Promise((resolve) => {
+    const probe = require('node:net').createServer();
+    probe.once('error', () => resolve(false));
+    // The dashboard server binds 0.0.0.0 by default, so probe that address: a listener on any local IPv4 address conflicts.
+    probe.listen(port, '0.0.0.0', () => probe.close(() => resolve(true)));
+  });
+}
+
+// A long-running dashboard server from an older install keeps answering /health but lacks newer routes
+// (e.g. /override, which 404'd after `thumbgate dashboard --open` reused it). Reuse a server only when it
+// runs this build; otherwise start this build on the next free port and report that port.
 async function ensureDash(port) {
   if (await probeDash(port)) {
-    return { started: false, pid: null };
+    const running = await dashVersion(port);
+    if (!running || running === pkgVersion()) return { started: false, pid: null, port };
+    for (let next = port + 1; next <= port + 20; next += 1) {
+      if ((await dashVersion(next)) === pkgVersion()) return { started: false, pid: null, port: next };
+      if (await portIsFree(next)) {
+        try { return await startDash(next); } catch { /* lost a race for this port: try the next one */ }
+      }
+    }
+    throw new Error(`Dashboard on :${port} runs ${running}, not ${pkgVersion()}, and no free port was found`);
   }
+  return startDash(port);
+}
 
+async function startDash(port) {
   const serverPath = path.join(PKG_ROOT, 'src', 'api', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
     cwd: PKG_ROOT,
@@ -318,7 +356,7 @@ async function ensureDash(port) {
     throw new Error('Dashboard API timeout');
   }
 
-  return { started: true, pid: child.pid };
+  return { started: true, pid: child.pid, port };
 }
 
 function openBrowser(url, { quiet = false } = {}) {
@@ -4090,6 +4128,24 @@ function hookAutoCapture() {
         return;
       }
     } catch { /* break glass never blocks a prompt */ }
+    // "admin override, go ahead" or "override <gate> for 1h: <reason>" typed by the person: an audited, time-boxed override of the
+    // gate that just blocked (or the named one). Hard blocks (catastrophic commands, secrets, ThumbGate's own protection) stay refused.
+    try {
+      const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
+      const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
+        sessionId: promptEnvelope.sessionId || '',
+        disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
+        recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),
+        knownGates: () => {
+          const engine = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
+          return (engine.loadGatesConfig().gates || []).map((g) => g.id);
+        },
+      });
+      if (done) {
+        process.stdout.write(`${done.message}\n`);
+        return;
+      }
+    } catch { /* an override never blocks a prompt */ }
   }
   // "approve S-xxxxxxxx" typed by the person lets one look-alike-secret call through once.
   try {
@@ -4243,6 +4299,24 @@ function hookAutoCapture() {
       }
     } catch { /* describing a thumbs-up never breaks capture */ }
   }
+  // The same grade echoed in full on every prompt is noise: the first two per session show the whole block, later ones one line.
+  try {
+    const sessionId = String(promptEnvelope.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    const hasOffer = Boolean((result.forceGateHint && result.forceGateHint.message)
+      || (result.feedbackResult && result.feedbackResult.synthesis && result.feedbackResult.synthesis.blockProposal));
+    if (sessionId && !hasOffer && (signal === 'up' || signal === 'down') && result.feedbackResult && result.feedbackResult.accepted) {
+      const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      const file = path.join(resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), `echo-${sessionId}.json`);
+      let counts = {};
+      try { counts = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { counts = {}; }
+      counts[signal] = (Number(counts[signal]) || 0) + 1;
+      try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(counts)); } catch { /* the counter is best effort */ }
+      if (counts[signal] > 2) {
+        process.stdout.write(`ThumbGate: ${signal === 'up' ? '👍' : '👎'} recorded (${counts[signal]} this session).\n`);
+        return;
+      }
+    }
+  } catch { /* trimming the echo never blocks a prompt */ }
   process.stdout.write(formatCliOutput(result) + '\n');
 }
 
@@ -4460,13 +4534,18 @@ function dashboard() {
   if (args.open || args.web) {
     const { resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
     const projectDir = resolveProjectDir({ cwd: process.cwd(), env: process.env });
-    const port = process.env.PORT || 3456;
+    let port = process.env.PORT || 3456;
     const { dashboardProjectParam } = require(path.join(PKG_ROOT, 'scripts', 'project-identity'));
-    const url = `http://127.0.0.1:${port}/dashboard?project=${encodeURIComponent(dashboardProjectParam(projectDir))}`;
+    const projectParam = encodeURIComponent(dashboardProjectParam(projectDir));
+    let url = `http://127.0.0.1:${port}/dashboard?project=${projectParam}`;
 
     progress.start(`Starting local dashboard on :${port}…`);
     ensureDash(Number(port))
       .then((server) => {
+        if (server.port && String(server.port) !== String(port)) {
+          port = server.port;
+          url = `http://127.0.0.1:${port}/dashboard?project=${projectParam}`;
+        }
         // Keep the stable stdout contract: scripts/tests parse `API <port> pid <n>`.
         // Progress stays on stderr so humans still see a spinner without breaking parsers.
         if (server.started) {
@@ -4790,6 +4869,7 @@ function help() {
     console.log('  security-central                                  Free Agent Security Central posture report');
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
     console.log('  unblock [gate] [--reason="..."] [--ttl=1h]       See what blocks you; override one non-catastrophic gate');
+    console.log('  uninstall [--dry-run] [--yes]                    Show what goes, ask first (default No), then remove hooks, status line and MCP entry');
     console.log('  rule-preview --pattern="<regex>" [--tool=Bash]   Replay a pattern over your history before you rely on it');
     console.log('  brain [--write]                                 Build the agent-readable context brain (lessons + rules + gates)');
     console.log('  upgrade                                           Your free limits, what Pro adds, and how to get it');
@@ -4860,6 +4940,7 @@ function help() {
   console.log('                            --project: per-repo    (<cwd>/.claude/settings.json)');
   console.log('  break-glass           Short TTL recovery if gates over-fire');
   console.log('  unblock               See what blocks you; override one non-catastrophic gate');
+  console.log('  uninstall             Show what goes, ask first (default No), then remove hooks and status line; --yes skips the question');
   console.log('  cfo                   Hosted billing summary (local fallback JSON)');
   console.log('  billing:setup         Generate operator key + print Railway setup instructions');
   console.log('  repair-github-marketplace  Repair legacy GitHub Marketplace amount mappings');
@@ -6567,8 +6648,8 @@ switch (COMMAND) {
     break;
   }
   case 'uninstall': {
-    const { uninstall, formatReport } = require(path.join(PKG_ROOT, 'scripts', 'uninstall'));
-    console.log(formatReport(uninstall({ dryRun: process.argv.includes('--dry-run'), projectDir: CWD })));
+    const { runUninstall } = require(path.join(PKG_ROOT, 'scripts', 'uninstall'));
+    runUninstall({ argv: process.argv, projectDir: CWD }).then((r) => { process.exitCode = r.code; });
     break;
   }
   case 'satisfy':

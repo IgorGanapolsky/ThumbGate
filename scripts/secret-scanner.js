@@ -373,7 +373,7 @@ function shouldSkipGenericAssignment(patternId, rawMatch, nextChar, before = '')
   const lowered = rawMatch.toLowerCase();
   if (lowered.includes('sk_test_') || lowered.includes('test_token')) return true;
   if (isPlaceholderValue(rawMatch)) return true;
-  if (ARN_RESOURCE_MATCH_RE.test(rawMatch) && ARN_TOKEN_RE.test(before.slice(-200))) return true;
+  if (ARN_RESOURCE_MATCH_RE.test(rawMatch.replace(/["']$/, '')) && ARN_TOKEN_RE.test(before.slice(-200))) return true;
   return isCodePropertyAccessValue(rawMatch, nextChar);
 }
 
