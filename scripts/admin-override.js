@@ -349,7 +349,8 @@ function recordRecentBlock({ tool, command, gate, reason, session }, env) {
 const file = files.recent(env);
 const list = readJson(file, []);
 const key = commandKey(tool, command);
-const next = (Array.isArray(list) ? list : []).filter((b) => b && b.key !== key);
+const sess = String(session || '').slice(0, 120);
+const next = (Array.isArray(list) ? list : []).filter((b) => b && !(b.key === key && String(b.session || '') === sess));
 next.push({ id: key.slice(0, 12), key, tool, command: String(command).slice(0, 4000), shown: shownText(command), gate,
 reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString(), session: String(session || '').slice(0, 120) });
 writeJson(file, next.slice(-RECENT_KEEP));

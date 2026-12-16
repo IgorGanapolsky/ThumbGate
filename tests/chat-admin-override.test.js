@@ -185,3 +185,14 @@ test('catastrophic baseline gates are refused, and gate names are stored in thei
   assert.equal(parseOverride('override TG-SEC-INFRA-DESTROY for 2h: x', { knownGates: KNOWN }).gate, 'tg-sec-infra-destroy');
   assert.equal(parseOverride('override Workflow-Sentinel for 2h: x', { knownGates: KNOWN }).gate, 'workflow-sentinel');
 });
+
+test('two sessions blocked on the same call each keep their own recent block', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-dedupe-'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_STATE_DIR: path.join(home, 'state'), THUMBGATE_FEEDBACK_DIR: path.join(home, '.thumbgate') };
+  const code = `const ao=require(${JSON.stringify(path.join(__dirname, '..', 'scripts', 'admin-override'))});
+    const deny=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:'[GATE:workflow-sentinel] blocked'}});
+    for (const s of ['A','B']) ao.dashboard.applyPersonOverrides(deny,{session_id:s,tool_name:'Bash',tool_input:{command:'echo same'}});
+    console.log(JSON.stringify(ao.dashboard.readRecentBlocks().map(b=>b.session).sort()));`;
+  const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env });
+  assert.equal(r.stdout.trim(), '["A","B"]', r.stderr);
+});
