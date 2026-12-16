@@ -1276,6 +1276,17 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
   }
   if (cmd === 'cargo' && sub === 'install' && argv.some((a) => a === '--git' || /^--git=/.test(a) || a === '--index' || a === '--registry')) add(ctx, 'ask', 'tg-sec-unpinned-source', 'cargo install from a git repo or another registry skips crates.io. Human approval required.', { tier: 'medium' });
   const isNodePm = /^(npm|pnpm|yarn|bun)$/.test(cmd);
+  // Registry-wide package admin (issue #6526): changes what every installer sees, or who may publish. Read-only forms
+  // (ls, list, view) stay silent. Human approval, same as npm publish.
+  if (/^(npm|pnpm)$/.test(cmd)) {
+    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !/^(--registry|--otp|--tag|--scope|--userconfig|--prefix|--workspace|-w)$/.test(all[i - 1] || ''));
+    const verb = (words[0] || '').toLowerCase();
+    const action = (words[1] || '').toLowerCase();
+    const readOnly = /^(ls|list|ll|la|view|info|show|get|is-.*|ls-.*)$/.test(action);
+    const admin = /^(deprecate|undeprecate|unpublish)$/.test(verb)
+      || (/^(owner|author|dist-tags?|access|team)$/.test(verb) && !readOnly && words.length > 1);
+    if (admin) add(ctx, 'ask', 'tg-sec-npm-package-admin', cmd + ' ' + verb + (action ? ' ' + action : '') + ' changes a published package for every installer or who can publish it. Human approval required.', { tier: 'high' });
+  }
   const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
     const pkgs = argv.slice(cmd === 'python' || cmd === 'python3' || (cmd === 'uv' && sub === 'pip') ? 3 : 2).filter((a) => !/^-/.test(a));
