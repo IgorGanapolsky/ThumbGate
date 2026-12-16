@@ -326,6 +326,8 @@ const HARD_DENY_GATE_KEYS = new Set();
 function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
 // Owner extra-gates file hardDeny blocks, rebuilt on every load so a gate set back to advisory stops blocking.
 const EXTRA_HARD_DENY_GATE_IDS = new Set();
+// Block and ask rules the person wrote up front (scripts/authored-rules.js): never downgraded to a warning. Filled by loadGatesConfig.
+const AUTHORED_HARD_GATE_IDS = new Set();
 // A thumbs-down is a note, not a refusal (field report, 4 Dec 2026: a rule from one thumbs-down refused the very fix
 // the person then asked for, twice). Rules learned from thumbs-downs warn and inject their lesson; set
 // THUMBGATE_THUMBS_DOWN_BLOCKS=1 to have a thumbed-down command refused again.
@@ -334,7 +336,8 @@ function thumbsDownBlocks(env = process.env) {
 }
 function earnedHardBlock(id) {
   return PROVEN_LESSON_GATE_IDS.has(id) || (thumbsDownBlocks() && HARD_DENY_GATE_KEYS.has(hardDenyKey(id)))
-    || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id));
+    || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id))
+    || (!tenantDataScope() && AUTHORED_HARD_GATE_IDS.has(id));
 }
 
 // `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
@@ -439,7 +442,7 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
 // (idea borrowed from Shirudo: shields are verified before loading and unauthorized changes
 // are restricted). ThumbGate's own node code writes them directly, not through agent tools.
 const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:projects\/[^/\s'";|]+\/)?|\.claude\/memory\/feedback\/)`;
-const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
+const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl|authored-rules-ledger\.json|rules-audit\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
   + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$'
@@ -762,6 +765,23 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     mergedConfig.gates.push(...extraGates.filter(g => !isHardDeny(g)));
   }
 
+  // Rules the person wrote up front (.thumbgate/rules.json and ~/.thumbgate/rules.json, scripts/authored-rules.js).
+  // Block and ask rules go first and are never posture-downgraded; warn rules go last, so a warn rule (which an agent
+  // may add) can never shadow a built-in block. A malformed rules file adds a fail-closed gate.
+  if (!configPath && !tenantDataScope()) {
+    AUTHORED_HARD_GATE_IDS.clear();
+    let authored;
+    try {
+      authored = require('./authored-rules').gatesForEngine({ cwd: options.cwd || process.cwd() });
+    } catch (err) {
+      authored = { hard: [{ id: 'authored-rules-invalid', layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:invalid', authored: true, invalidFiles: [],
+        message: 'ThumbGate could not read your rules files (' + (err && err.message) + '), so tool calls are refused until that is fixed (fail closed).' }], soft: [] };
+    }
+    for (const g of authored.hard) AUTHORED_HARD_GATE_IDS.add(g.id);
+    mergedConfig.gates.unshift(...authored.hard);
+    mergedConfig.authoredSoftGates = authored.soft;
+  }
+
   // Opt-in shared-tree profile: off unless THUMBGATE_SHARED_TREE is 1/true/on.
   if (!tenantDataScope() && /^(1|true|on|yes)$/i.test(String(process.env.THUMBGATE_SHARED_TREE || '').trim())) {
     const sharedTreePath = path.join(__dirname, '..', 'config', 'gates', 'profiles', 'shared-tree.json');
@@ -785,6 +805,11 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     const harnessGates = (loadOne(resolvedHarness, false) || [])
       .map(g => ({ ...g, layer: g.layer || 'Execution', source: g.source || 'harness' }));
     mergedConfig.gates.push(...harnessGates);
+  }
+
+  if (mergedConfig.authoredSoftGates) {
+    mergedConfig.gates.push(...mergedConfig.authoredSoftGates);
+    delete mergedConfig.authoredSoftGates;
   }
 
   return mergedConfig;
@@ -3857,6 +3882,12 @@ function isProtectedBranchPush(command, cwd) {
 
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
   if (!gateAppliesToProject(gate, gateExecution(toolInput, options).projectKey)) return { matched: false };
+  // A malformed rules file fails closed: every call except reading files and fixing that file (scripts/authored-rules.js).
+  if (gate.id === 'authored-rules-invalid' && gate.authored === true) {
+    return require('./authored-rules').invalidGateMatches(gate, toolName, toolInput)
+      ? { matched: true, matchText: String(toolInput.command || toolName || ''), affectedFiles: [] }
+      : { matched: false };
+  }
   // A bare `git push` names no branch; it pushes the current one, so look it up.
   if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
     return { matched: false };
