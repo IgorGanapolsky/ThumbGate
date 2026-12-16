@@ -4829,6 +4829,7 @@ function help() {
     console.log('  security-central                                  Free Agent Security Central posture report');
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
     console.log('  unblock [gate] [--reason="..."] [--ttl=1h]       See what blocks you; override one non-catastrophic gate');
+    console.log('  uninstall [--dry-run]                            Remove ThumbGate hooks, status line and MCP entry (run in your own terminal)');
     console.log('  rule-preview --pattern="<regex>" [--tool=Bash]   Replay a pattern over your history before you rely on it');
     console.log('  brain [--write]                                 Build the agent-readable context brain (lessons + rules + gates)');
     console.log('  upgrade                                           Your free limits, what Pro adds, and how to get it');
@@ -4899,6 +4900,7 @@ function help() {
   console.log('                            --project: per-repo    (<cwd>/.claude/settings.json)');
   console.log('  break-glass           Short TTL recovery if gates over-fire');
   console.log('  unblock               See what blocks you; override one non-catastrophic gate');
+  console.log('  uninstall             Remove ThumbGate hooks, status line and MCP entry (run in your own terminal)');
   console.log('  cfo                   Hosted billing summary (local fallback JSON)');
   console.log('  billing:setup         Generate operator key + print Railway setup instructions');
   console.log('  repair-github-marketplace  Repair legacy GitHub Marketplace amount mappings');

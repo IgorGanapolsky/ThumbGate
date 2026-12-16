@@ -52,3 +52,17 @@ The approval prompt is Claude Code's own; a user-saved allow rule or "always all
 - `.changeset/person-escape-hatches.md` records the release note.
 - `docs/designs/2026-12-16-person-escape-hatches.md` records this plan.
 - `docs/designs/reviews/2026-12-16-person-escape-hatches/concepts_brief.md`, `docs/designs/reviews/2026-12-16-person-escape-hatches/comprehension.md`, `docs/designs/reviews/2026-12-16-person-escape-hatches/adversarial.md` and `docs/designs/reviews/2026-12-16-person-escape-hatches/readiness.md` record the assumptions and independent reviews.
+
+<!-- design-review
+verdict: GO
+doc_sha256: b97f2a8cd1606ff5614dd926cea32823e21366712ba90743577c64639d4a5829
+author_run: session_01XTbxEZndXPTtFqNhqNyNj1
+stamped_at: 2026-12-16T17:15:33Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-16-person-escape-hatches/comprehension.md
+report_sha256 comprehension: 99b69fe800367f4286249fb4fb24cffe9d74f4f51b2c2049fe55ac7baaf913ca
+review adversarial: docs/designs/reviews/2026-12-16-person-escape-hatches/adversarial.md
+report_sha256 adversarial: 3c74806534fc327483a36f6e5de1568c81ad1d11a5b260cfd2d8e19e6d4c47ee
+review readiness: docs/designs/reviews/2026-12-16-person-escape-hatches/readiness.md
+report_sha256 readiness: 5212b7e61065f79a6d9453bfc81ceb147100d4a3a387d12a0ec2c88d23128ea5
+-->
