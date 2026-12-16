@@ -133,9 +133,33 @@ function deleteTargetsOf(toolName, toolInput) {
   if (!text) return [];
   const isShell = Boolean(toolInput && toolInput.command);
   const targets = [];
-  if (isShell) targets.push(...shellRmTargets(text), ...findTargets(text), ...rsyncDeleteTargets(text));
+  // $PWD and $HOME are expanded only in shell arguments the shell expands: not inside single quotes, and never in
+  // Python or Node string literals, where they are literal directory names.
+  if (isShell) targets.push(...[...shellRmTargets(text), ...findTargets(text), ...rsyncDeleteTargets(text)].map((t) => (shellExpands(text, t) ? aliasPath(t) : t)));
   targets.push(...deleteEquivalence.pythonDeleteTargets(text), ...nodeDeleteTargets(text));
   return [...new Set(targets)];
+}
+
+// True when target appears in the command outside single quotes (so a leading $PWD or $HOME is expanded).
+function shellExpands(text, target) {
+  if (!/^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`|\$HOME|\$\{HOME\})/.test(target)) return false;
+  let inSingle = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "'" ) { inSingle = !inSingle; continue; }
+    if (!inSingle && text.startsWith(target, i)) return true;
+    if (!inSingle && ch === '"' && text.startsWith(target, i + 1)) return true;
+  }
+  return false;
+}
+
+// The same path through $PWD or $HOME (#6342): rm -rf $PWD/build is rm -rf build, rm -rf $HOME/x is rm -rf ~/x.
+function aliasPath(target) {
+  let t = String(target);
+  const stripped = t.replace(/^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)\/+/, '');
+  if (stripped !== t) return stripped.replace(/^\.\//, '').replace(/\/+$/, '') || '.';
+  t = t.replace(/^(?:\$HOME|\$\{HOME\})(?=\/|$)/, require('node:os').homedir());
+  return t;
 }
 
 // ---- force push --------------------------------------------------------------------------------------------
@@ -211,7 +235,8 @@ function intentMatches(gate, toolName, toolInput) {
   if (!intent || !toolInput) return false;
   if (intent.kind === 'delete-path') {
     const attempted = new Set(deleteTargetsOf(toolName, toolInput));
-    return (intent.targets || []).some((t) => attempted.has(t));
+    // A gate stored before #6342's alias fix may hold "$PWD/build": compare it in the same form.
+    return (intent.targets || []).some((t) => attempted.has(t) || attempted.has(aliasPath(t)));
   }
   if (intent.kind === 'force-push') {
     if (!toolInput.command) return false;
