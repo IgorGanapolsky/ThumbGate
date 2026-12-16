@@ -298,3 +298,15 @@ test('review: rmSync options are delimited with JavaScript lexing, and unclear b
   assert.strictEqual(decide("node -e 'require(\"fs\").rmSync(\"/etc\", /* ) */ {recursive:true})'"), 'deny');
   assert.strictEqual(decide("node -e 'require(\"fs\").rmSync(\"/var/lib/myapp/cache.lock\")'"), 'allow');
 });
+
+test('review: printf conversions ThumbGate does not render leave the output unresolved', () => {
+  assert.notStrictEqual(decide("printf '%*s' 0 'echo ok; rm -rf ~' | sh"), 'allow');
+  assert.notStrictEqual(decide("printf '%-*.*s' 1 99 'rm -rf ~' | sh"), 'allow');
+  assert.strictEqual(decide("printf '%s' 'echo ok' | sh"), 'allow');
+});
+
+test('review: aliases defined in a child shell do not leak into the parent', () => {
+  assert.strictEqual(decide("alias x='alias rm=echo'\nbash -c 'x'\nrm -rf ~"), 'deny');
+  assert.strictEqual(decide("bash -c 'alias rm=echo'; rm -rf ~"), 'deny');
+  assert.strictEqual(decide("echo 'alias rm=echo' | sh; rm -rf ~"), 'deny');
+});

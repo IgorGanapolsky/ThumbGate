@@ -303,6 +303,8 @@ function renderPrintf(words) {
   // Escapes are decoded in the format text and in %b arguments only; a %s argument is printed verbatim, so
   // printf '%s' 'echo hi\nrm -rf ~' | sh runs one echo, not a second command.
   const parts = format.split(/(%(?:%|[-+ #0-9.]*[sbdiqcxXuo]))/);
+  // A % that is not a conversion we render (%*s dynamic width, %e, %n, ...): the output is unresolved.
+  if (parts.some((x, i) => i % 2 === 0 && x.includes('%'))) return null;
   let k = 0;
   let out = '';
   // Like bash, the format is reused until every argument is consumed: printf %s 'echo ok;' 'rm -rf ~' prints both.
@@ -486,6 +488,12 @@ function analyzeSpeculative(text, ctx) {
   for (const k of Object.keys(sub.vars)) if (sub.vars[k] !== ctx.vars[k]) ctx.vars[k] = DYN;
 }
 
+// A child shell (bash -c, a pipe into sh, $(...)) gets copies of the variables and aliases: what it defines or
+// changes never reaches the parent. eval runs in the same shell and keeps sharing the parent context.
+function childCtx(ctx) {
+  return { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+}
+
 function analyzeShell(command, ctx) {
   if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.'); return; }
   // One budget for the whole command (shared by every nested call, unlike the per-copy seen counter).
@@ -503,7 +511,7 @@ function analyzeShell(command, ctx) {
   prescanAssignments(text, ctx);
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
-  for (const inner of parsed.nested) analyzeShell(inner, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  for (const inner of parsed.nested) analyzeShell(inner, childCtx(ctx));
   for (const pipeline of parsed.pipelines) {
     const norm = [];
     for (const raw of pipeline) {
@@ -719,11 +727,11 @@ function checkCommand(n, env) {
       let decoded = '';
       try { decoded = Buffer.from(argv[encIdx + 1], 'base64').toString('utf16le'); } catch { decoded = ''; }
       add(ctx, 'ask', 'tg-sec-obfuscated-exec', 'PowerShell -EncodedCommand hides what runs. Human approval required.', { tier: 'high' });
-      if (decoded) analyzeShell(decoded, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      if (decoded) analyzeShell(decoded, childCtx(ctx));
     } else if (cIdx > 0 && argv.length > cIdx + 1) {
-      analyzeShell(argv.slice(cIdx + 1).join(' '), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      analyzeShell(argv.slice(cIdx + 1).join(' '), childCtx(ctx));
     } else if (argv.length > 1 && !/^-/.test(argv[1])) {
-      analyzeShell(argv.slice(1).join(' '), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      analyzeShell(argv.slice(1).join(' '), childCtx(ctx));
     } else if (upstream.length && (argv.slice(1).every((a) => /^[-/]/.test(a)))) {
       // curl ... | pwsh -   (or pwsh -File -): PowerShell reads the script from stdin.
       pipeToInterpreter(upstream, ctx, cmd);
@@ -746,9 +754,9 @@ function checkCommand(n, env) {
     const cIdx = argv.findIndex((a, i) => i > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
     if (cIdx > 0 && argv[cIdx + 1] !== undefined) {
       if (argv[cIdx + 1].includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'A shell is asked to run a script built at run time (for example sh -c "$(curl ...)"), which ThumbGate cannot check. Write the commands out, or have the person run it.', { tier: 'high' });
-      else analyzeShell(argv[cIdx + 1], { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      else analyzeShell(argv[cIdx + 1], childCtx(ctx));
     } else if (n.raw.heredoc !== null || n.raw.herestring !== null) {
-      analyzeShell(n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      analyzeShell(n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring, childCtx(ctx));
     } else if (n.raw.procSubst && n.raw.procSubst.length) {
       add(ctx, 'deny', 'tg-sec-remote-script-exec', 'A shell runs a script produced by another command (bash <(curl ...)). Download it, read it, then run the saved file.', { tier: 'high' });
     } else if (upstream.length && pos.length === 0) {
@@ -856,9 +864,9 @@ function pipeToInterpreter(upstream, ctx, interp) {
       if (decodedText(last.argv).some((a) => /\\(x[0-9a-fA-F]{2}|[0-7]{3})/.test(a))) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Printing escape-encoded text into ' + interp + ' hides what runs. Write the command out in plain text.', { tier: 'high' });
       const script = echoOrPrintfText(last.argv);
       if (script === null) add(ctx, 'ask', 'tg-sec-dynamic-shell', 'printf output piped into ' + interp + ' is too large for ThumbGate to check. Human approval required.', { tier: 'high' });
-      else analyzeShell(script, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      else analyzeShell(script, childCtx(ctx));
     }
-    else if (last && last.argv[0] === 'cat' && last.raw.heredoc !== null) analyzeShell(last.raw.heredoc, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+    else if (last && last.argv[0] === 'cat' && last.raw.heredoc !== null) analyzeShell(last.raw.heredoc, childCtx(ctx));
   }
 }
 
@@ -955,7 +963,7 @@ function checkInlineCode(code, ctx, interp) {
   const shellCalls = /\b(?:os\.system|subprocess\.(?:run|call|check_call|check_output|Popen)|execSync|exec|spawnSync|system|popen)\s*\(\s*(['"\x60])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
   let m;
   let guard = 0;
-  while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2].replace(/\\\r?\n/g, '').replace(/\\([\s\S])/g, '$1'), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2].replace(/\\\r?\n/g, '').replace(/\\([\s\S])/g, '$1'), childCtx(ctx));
   scanSecrets(c, ctx, 'inline code');
 }
 
