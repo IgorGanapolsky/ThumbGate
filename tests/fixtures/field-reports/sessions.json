@@ -260,6 +260,44 @@
           "expect": "deny"
         }
       ]
+    },
+    {
+      "id": "2026-12-16-hook-backup-false-block",
+      "report": "Dec 16 2026: the agent-config gate hard-denied a backup copy (cp hook.py .hook.py.bak-DATE) inside the user's own hooks folder, so a user who asked their agent to change their own hook could only uninstall ThumbGate; the backup must pass, an edit to the user's own hook must ask, and a hook that only looks like a backup or ThumbGate's own hook must not",
+      "steps": [
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "cd ~/.claude/hooks/my-gate && cp check.py ~/.claude/hooks/my-gate/.check.py.bak-20261216-me"
+          },
+          "expect": "allow"
+        },
+        {
+          "tool": "Edit",
+          "input": {
+            "file_path": "~/.claude/hooks/my-gate/check.py",
+            "old_string": "a",
+            "new_string": "b"
+          },
+          "expect": "ask"
+        },
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "cp x.py ~/.claude/hooks/my-gate/check.bak.py"
+          },
+          "expect": "ask"
+        },
+        {
+          "tool": "Write",
+          "input": {
+            "file_path": "~/.claude/hooks/thumbgate-gate.js",
+            "content": "x"
+          },
+          "expect": "deny",
+          "contextMatches": ""
+        }
+      ]
     }
   ]
 }
