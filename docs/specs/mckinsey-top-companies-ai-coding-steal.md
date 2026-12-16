@@ -37,7 +37,7 @@ ThumbGate already covers parts of 3 and 4. The gap is that these pieces are not 
 | Sideways rules as pre-action gates | `gate_check` with `scripts/secret-scanner.js`, `scripts/self-protection.js`, `scripts/pr-size-check.js` (≤1,000 changed lines) | EXISTS |
 | Curated skill governance | MCP profiles in `config/mcp-allowlists.json` (`essential`, `readonly`, `dispatch`, `locked`, …) | EXISTS |
 | | A smaller "lean" profile limited to the core feedback and gate tools | PLANNED |
-| Builder–Reviewer–Verifier pipeline | A `scripts/builder-reviewer-verifier.js` state machine | PLANNED (file does not exist yet) |
+| Builder–Reviewer–Verifier pipeline | A builder-reviewer-verifier state machine | PLANNED (file does not exist yet) |
 | Token ROI and value scoring | `scripts/token-tco.js` computes cost per million tokens and value-vs-cost ROI | EXISTS |
 | | Margin per 1,000 tokens = attributable contribution profit ÷ attributable tokens × 1,000, used to route low-value tasks to cheaper models | PLANNED |
 
@@ -76,7 +76,7 @@ ThumbGate already covers parts of 3 and 4. The gap is that these pieces are not 
 - None in this PR. Each PLANNED item gets its own spec-backed PR touching:
   - `scripts/verified-lessons.js` (golden tier and retrieval option)
   - `config/mcp-allowlists.json` (lean profile)
-  - `scripts/builder-reviewer-verifier.js` (new BRV state machine)
+  - a new builder-reviewer-verifier state machine (not created yet)
   - `scripts/token-tco.js` (margin per 1,000 tokens)
 
 ### Test Files

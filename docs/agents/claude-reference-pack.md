@@ -40,7 +40,7 @@ Active outbound channels (2026-04-20 onward): **Reddit, LinkedIn, Threads, Blues
 
 All social publishing and analytics route through Zernio (`https://zernio.com/api/v1`).
 - **Analytics:** `scripts/social-analytics/poll-all.js` runs `github`, `plausible`, `zernio` by default. Direct pollers (`LEGACY_POLLERS`) require `THUMBGATE_USE_DIRECT_POLLERS=1`.
-- **Visibility:** `npm run social:zernio:status` (`scripts/social-analytics/zernio-status.js`) prints 24h row counts per platform and exits non-zero when zero rows are ingested.
+- **Visibility:** `node scripts/social-analytics/zernio-status.js` prints 24h row counts per platform and exits non-zero when zero rows are ingested.
 - **Reply monitoring:** `scripts/social-reply-monitor.js` (Reddit/LinkedIn) and `scripts/social-reply-monitor-bluesky.js` (Bluesky AT Protocol) queue drafts to `.thumbgate/reply-drafts.jsonl` for human review and never auto-post.
 - **Regression guards:** `tests/zernio-canonical-pollers.test.js` and `tests/zernio-status.test.js`.
 
@@ -59,7 +59,7 @@ From Paper Instruments' Ultramarine 1 Flash — applied at drafting time:
 - **No self-evaluation:** Never produce summaries of what you did, apologies, or meta-commentary.
 - **Agent lean disclosure:** When influenced by another agent's analysis, cite the source agent explicitly.
 
-## 6. Post-Loop Architecture: Outcome Goals & Builder–Reviewer–Verifier (`src/builder-reviewer-verifier-engine.js`)
+## 6. Post-Loop Architecture: Outcome Goals & Builder–Reviewer–Verifier (planned, not built)
 
 1. **Outcome Goals, Not Step-by-Step Instructions:** Define verifiable outcome metrics alongside tools rather than micro-step procedural micromanagement.
 2. **No Spec Decomposition into Micro-Tickets:** Keep compaction threshold >=400k tokens so a single builder implements coherent specs.
@@ -111,7 +111,7 @@ node .claude/scripts/feedback/capture-feedback.js --feedback=down --context="...
 npm run feedback:stats       # show feedback counts
 npm run feedback:summary     # generate summary
 npm run feedback:rules       # regenerate prevention rules
-npm run feedback:export:dpo  # export DPO pairs
+node scripts/export-dpo-pairs.js  # export DPO pairs
 npm run self-heal:check      # check system health
 npm run self-heal:run        # auto-fix known issues
 npm run pr:manage            # review all open PRs

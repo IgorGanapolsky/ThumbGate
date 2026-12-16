@@ -17,10 +17,10 @@ Meko positions itself as "agent-native data infrastructure." However, Meko is fu
 
 | Plane | Meko Analog | ThumbGate Rails | Enforcement Rule |
 | :--- | :--- | :--- | :--- |
-| **datapack** | Multi-tenant isolation container grouping memory, conversation, knowledge bases, and artifacts | `scripts/memory-vs-rag-route.js` (4-field scope: entity, project, process, session), `evals/ai-identity-checklist/registry.json`, `scripts/task-scope-lease.js` | Enforces complete four-field isolation so multi-agent teams cannot leak cross-tenant state. |
+| **datapack** | Multi-tenant isolation container grouping memory, conversation, knowledge bases, and artifacts | `scripts/memory-vs-rag-route.js` (4-field scope: entity, project, process, session), `evals/ai-identity-checklist/registry.json`, `scripts/feedback-scope.js` | Enforces complete four-field isolation so multi-agent teams cannot leak cross-tenant state. |
 | **memory** | Episodic raw conversation context stored in PostgreSQL + pgvector (`memory_add`, `memory_search`) | `feedback-log.jsonl`, `memory-log.jsonl`, `scripts/feedback-schema.js`, `scripts/lesson-retrieval.js` | Captures raw session observations. Never exposed without active `PreToolUse` gating. |
 | **learning** | Compounded cross-agent knowledge promoted from memory (`memory_promote`) | `scripts/feedback-to-memory.js`, `scripts/rubric-engine.js`, `scripts/thompson-sampling.js`, `prevention-rules.md` | Requires rubric score ≥ 0.70 and explicit operator feedback signal before permanent promotion. |
-| **artifact** | Content-addressed SHA-256 file store (`artifact_put`, `artifact_get`) | `scripts/action-receipts.js`, `scripts/verification-evidence.js`, `scripts/operator-artifacts.js` | Files must be content-addressed by SHA-256 for idempotent receipt attestation across agent swarms. |
+| **artifact** | Content-addressed SHA-256 file store (`artifact_put`, `artifact_get`) | `scripts/action-receipts.js`, `scripts/project-evidence.js`, `scripts/operator-artifacts.js` | Files must be content-addressed by SHA-256 for idempotent receipt attestation across agent swarms. |
 | **trace** | Chain-of-thought, reasoning steps, execution plan, token consumption (`track_token_usage`) | `scripts/decision-trace.js`, `scripts/agent-reasoning-traces.js`, `scripts/cli-telemetry.js` | Maintains an auditable decision trail connecting prompt intent to tool execution. |
 
 ## Fail-Closed Boundaries
