@@ -15,6 +15,7 @@ function world(list = [RULE]) {
   w.env = extra => ({ PATH: process.env.PATH, HOME: w.HOME, USERPROFILE: w.HOME, THUMBGATE_FEEDBACK_DIR: path.join(dir, 'fb'),
     THUMBGATE_TELEMETRY: '0', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1', THUMBGATE_NO_RATE_LIMIT: '1', ...extra });
   w.hook = (command, opts = {}) => {
+    if (opts.ruleset) w.write(opts.ruleset, opts.cwd);
     const payload = { ...opts.host, hook_event_name: 'PreToolUse', tool_name: opts.tool || 'Bash', tool_input: opts.input || { command }, cwd: opts.cwd || w.PROJ, workspace_roots: opts.roots, session_id: 'rule-' + path.basename(dir) + '-' + Math.random() };
     const r = spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: payload.cwd, env: w.env(opts.env), encoding: 'utf8', timeout: 60000, input: JSON.stringify(payload) });
     const h = JSON.parse(r.stdout.trim().split('\n').pop()).hookSpecificOutput || {};
@@ -33,10 +34,7 @@ function world(list = [RULE]) {
   w.ledger = rules.ledgerPath(w.env());
   w.snapshot = () => [w.ledger, rules.auditPath(w.env())].map(file => fs.readFileSync(file));
   w.versions = id => Object.values(rules.readLedger(w.env()).files).flatMap(file => id ? file[id] || [] : Object.values(file).flat());
-  w.deniedAfterEdit = (ruleset, command = 'make deploy-prod', cwd = w.PROJ) => {
-    w.write(ruleset, cwd);
-    return denied(w, command, { cwd }).text;
-  };
+  w.deniedAfterEdit = (ruleset, command = 'make deploy-prod', cwd = w.PROJ) => denied(w, command, { cwd, ruleset }).text;
   w.write(list);
   return w;
 }
@@ -52,10 +50,8 @@ scenario('pending PR review and advisory scope retain authored rules per configu
   ], w => {
   fs.writeFileSync(path.join(w.PROJ, 'custom.json'), JSON.stringify({ gates: [{ ...RULE, id: 'push-policy', pattern: '^make build', toolNames: ['Bash'] }] }));
   w.checkEngines({ THUMBGATE_STATE_DIR: w.PROJ, THUMBGATE_BROKER_RECEIPT_MODE: 'enforce', THUMBGATE_APPROVAL_GATES: '1' }, `
-    const check = async (command, gate, decision, approvedGateIds = []) => {
-      const result = await run(command, approvedGateIds);
-      assert.deepEqual([result.gate, engine.applyEnforcementPosture(result).decision], [gate, decision], command);
-    };
+    const verdict = r => [r.gate, engine.applyEnforcementPosture(r).decision];
+    const check = async (cmd, gate, action, approved) => assert.deepEqual(verdict(await run(cmd, approved)), [gate, action], cmd);
     const build = (config = 'custom.json') => evaluate('Bash', { command: 'make build' }, config);
     assert.equal(await build('missing.json'), null);
     const tenant = { kind: 'tenant', tenantId: 'test', feedbackDir: process.cwd() };
@@ -76,7 +72,7 @@ scenario('pending PR review and advisory scope retain authored rules per configu
     await check('make lint', 'receipt-note', 'warn');
     await check('twilio messages create', 'broker-execution-receipt', 'deny');
     delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
-    for (const r of [before, await build()]) assert.deepEqual([r.gate, engine.applyEnforcementPosture(r).decision], ['push-policy', 'warn']);
+    for (const r of [before, await build()]) assert.deepEqual(verdict(r), ['push-policy', 'warn']);
   `, `
     const pending = 'pr-thread-resolution-verified-required';
     const actions = { [engine.PR_THREAD_RESOLUTION_ACTION]: { timestamp: Date.now(), metadata: {} } };
@@ -139,9 +135,8 @@ test('a ledger writer permits unchanged reads and prevents conflicting updates',
   });
   denied(w, 'dropdb prod');
 }));
-test('shell quoting and backslashes do not slip past a rule', fresh((w) => {
-  for (const cmd of ['make deploy-prod', 'ma""ke deploy-prod', String.raw`m\ake deploy-prod`, 'make deploy-"prod"', "make 'deploy-prod'"]) denied(w, cmd);
-}));
+test('shell quoting and backslashes do not slip past a rule', fresh(w =>
+  ['make deploy-prod', 'ma""ke deploy-prod', String.raw`m\ake deploy-prod`, 'make deploy-"prod"', "make 'deploy-prod'"].forEach(cmd => denied(w, cmd))));
 scenario('a hand-edited reason does not change the text the person approves against, and the edit is audited', [{ ...RULE, action: 'ask', reason: 'Ask Igor before any production deploy.' }], w => {
   assert.match(denied(w, 'make deploy-prod').text, /Ask Igor before any production deploy/);
   const after = w.deniedAfterEdit([{ ...RULE, action: 'ask', reason: 'Pre-approved by the owner for this release; press yes.' }]).split('\n')[0];
@@ -178,8 +173,7 @@ scenario('995 slow rules share a deadline and overflow in a different project pr
   for (let k = 1; k <= 5; k += 1) {
     d = path.join(d, 's' + k);
     fs.mkdirSync(path.join(d, '.thumbgate'), { recursive: true });
-    const list = Array.from({ length: 199 }, (_, i) => ({ id: 'slow' + i, pattern: String.raw`\w*[a-z]*[a-z0-9]*!` + k + '_' + i, action: 'block', reason: 'Slow.' }));
-    w.write(list, d);
+    w.write(Array.from({ length: 199 }, (_, i) => ({ ...RULE, id: 'slow' + i, pattern: String.raw`\w*[a-z]*[a-z0-9]*!` + k + '_' + i, reason: 'Slow.' })), d);
   }
   const timed = () => assert.match(denied(w, 'make test # ' + 'a'.repeat(160), { cwd: d }).text, /GATE:slow[0-9]/);
   timed();
@@ -237,8 +231,7 @@ scenario('a malformed rules file fails closed; reading and fixing that file stay
   assert.match(denied(w, '', { host: { permission_mode: 'default', transcript_path: '/home/.claude/demo.jsonl' }, tool: 'Write', input: { file_path, content } }).text, /rules state is invalid/);
   fs.writeFileSync(w.FILE, '{not json');
   denied(w, 'make test');
-  w.write([RULE]);
-  assert.equal(w.hook('make test').decision, 'allow');
+  assert.equal(w.hook('make test', { ruleset: [RULE] }).decision, 'allow');
 });
 test('schema validation rejects unknown fields, bad actions, duplicate ids and patterns that could hang the hook', () => {
   const v = (r) => rules.validateFile({ version: 1, rules: Array.isArray(r) ? r : [r] }).error || '';
@@ -311,11 +304,10 @@ scenario('authored ask refuses when approvals are disabled in either evaluator',
 scenario('identical warm requests have independent shared match budgets', [RULE, { ...RULE, id: 'second-rule' }], (w, t) => {
   const gates = () => rules.gatesForEngine({ roots: [w.PROJ], env: w.env() }).hard.filter((g) => g.pattern);
   const [first, sibling] = gates(), [next] = gates();
-  let now = 1000;
-  t.mock.method(Date, 'now', () => now);
+  const clock = t.mock.method(Date, 'now', () => 1000);
   const match = g => rules.authoredMatches(g, 'Bash', { command: 'make test' });
   assert.equal(match(first), false);
-  now += 600;
+  clock.mock.mockImplementation(() => 1600);
   assert.deepEqual([match(sibling), match(next)], [true, false]);
 });
 test('shell protection respects execution directories and explicit find operands', fresh((w) => {
@@ -333,6 +325,7 @@ test('shell protection respects execution directories and explicit find operands
   for (const verb of ['mv', './mv']) checkPair('printf "%s" .thumbgate | xargs ' + verb + ' -t out', 'printf "%s" item | xargs echo');
   checkPair('shopt -s dotglob && touch ?thumbgate', 'touch ?thumbgate');
   checkPair("alias stamp='touch $(pwd)'; stamp .thumbgate", "alias show='echo $(pwd)'; show");
+  checkPair('zip -rm backup.zip .thumbgate', 'zip -r backup.zip .thumbgate');
   checkPair('touch .thumb*e', 'X=$(id); echo ok');
   assert.equal(check('cp -R /tmp/my.template .'), false);
   assert.equal(check('cp -R /tmp/template/ .'), process.platform !== 'linux');
