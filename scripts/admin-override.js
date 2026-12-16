@@ -400,7 +400,7 @@ return out;
 function isRuleDisabled(gateId, env = process.env, now = Date.now()) {
 if (!gateId) return false;
 if (!fs.existsSync(files.disabled(env))) return false;
-return Object.prototype.hasOwnProperty.call(activeDisabled(env, now), gateId);
+return Boolean(activeDisabled(env, now)[gateId]);
 }
 function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = process.env } = {}) {
 const id = String(gateId || '').trim();

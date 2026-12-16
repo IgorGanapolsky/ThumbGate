@@ -2,4 +2,4 @@
 "thumbgate": minor
 ---
 
-Rules written up front: put rules in `.thumbgate/rules.json` (commit it to share with your team) or `~/.thumbgate/rules.json` before anything goes wrong. Each rule has a command pattern (or a plain-language description compiled to one), an action (block, ask or warn) and a reason the agent sees, and applies on the next hook call. Block and ask rules are never downgraded to a warning; warn rules never hide a built-in block. Hand edits cannot loosen a rule: the last approved version stays in force until the person accepts the change. A malformed rules file fails closed.
+Rules you write first: put block, ask or warn rules in `.thumbgate/rules.json` (or `~/.thumbgate/rules.json` for every folder) and the hook enforces them on the next call. This release is tighten-only: adding a rule or making one stricter is free, and nothing weakens one. A weaker edit, a removed rule, a symlinked file or a deleted ledger copy keeps every version the hook recorded. Broken files fail closed. Design and threat model: `docs/designs/2026-12-16-authored-rules-core.md`.

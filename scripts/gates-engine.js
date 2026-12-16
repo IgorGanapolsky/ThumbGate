@@ -347,7 +347,7 @@ function earnedHardBlock(id) {
 // catastrophic floors that are never demoted (financial-control, outbound-email-send, ...).
 function isNeverUnblockable(gate) {
   const id = String(gate || '');
-  return id === 'authored-rules-invalid' || DEFAULT_HARD_BLOCK_GATE_IDS.has(id)
+  return id === 'authored-rules-invalid' || id === 'authored-rules-self-protect' || AUTHORED_HARD_GATE_IDS.has(id) || DEFAULT_HARD_BLOCK_GATE_IDS.has(id)
     || UNCONDITIONAL_HARD_FLOOR_GATE_IDS.has(id)
     || CATASTROPHIC_DECLARATIVE_GATE_IDS.has(id);
 }
@@ -714,9 +714,8 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     const autoGates = loadOne(autoConfigPath, false).map(cleanLearnedGate).filter((g) => !isGateExpired(g) && !(g && g.disabled === true)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
     const legacyUnscoped = autoGates.filter((g) => g.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
-    // The person's own blocks and ask rules (hardDeny, personHard) come first, so the free-tier cap never drops one (round 3 review, N2).
-    const own = (g) => g && (g.hardDeny === true || g.personHard === true);
-    const ordered = [...autoGates.filter(own), ...autoGates.filter((g) => !own(g))];
+    // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
+    const ordered = [...autoGates.filter((g) => g && g.hardDeny === true), ...autoGates.filter((g) => !(g && g.hardDeny === true))];
     // Rules a team owner shared (origin "team", written by `thumbgate team pull`) are not part of the personal cap.
     const limitedAutoGates = isProTier()
       ? ordered
@@ -772,13 +771,13 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     AUTHORED_HARD_GATE_IDS.clear();
     let authored;
     try {
-      authored = require('./authored-rules').gatesForEngine({ cwd: options.cwd || process.cwd() });
+      authored = require('./authored-rules').gatesForEngine({ roots: options.authoredRoots || [options.cwd].filter(Boolean) });
     } catch (err) {
       authored = { hard: [{ id: 'authored-rules-invalid', layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:invalid', authored: true, invalidFiles: [],
         message: 'ThumbGate could not read your rules files (' + (err && err.message) + '), so tool calls are refused until that is fixed (fail closed).' }], soft: [] };
     }
     for (const g of authored.hard) AUTHORED_HARD_GATE_IDS.add(g.id);
-    mergedConfig.gates.unshift(...authored.hard.filter((g) => !g.personHardMarker));
+    mergedConfig.gates.unshift(...authored.hard);
     mergedConfig.authoredSoftGates = authored.soft;
   }
 
@@ -2990,7 +2989,7 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
       // Same effective gate as a full run (an intent-only match may soften the action).
       const gate = gateForIntentMatch(listedGate, matchDetails);
       // A rule the person wrote with action ask refuses here too: its approval only comes from a full check.
-      const authoredAsk = Boolean(gate && (gate.authored === true || gate.personHard === true) && gate.action === 'approve');
+      const authoredAsk = Boolean(gate && gate.authored === true && gate.action === 'approve');
       if (!gate || (gate.action !== 'block' && !authoredAsk)) continue;
       // An expired task-scope lease denies under its own id, as the full run does.
       const gateId = matchDetails.taskScopeViolation && matchDetails.taskScopeViolation.reasonCode === 'expired_task_scope'
@@ -3885,11 +3884,14 @@ function isProtectedBranchPush(command, cwd) {
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
   if (!gateAppliesToProject(gate, gateExecution(toolInput, options).projectKey)) return { matched: false };
   // A malformed rules file fails closed: every call except reading files and fixing that file (scripts/authored-rules.js).
-  if (gate.id === 'authored-rules-invalid' && gate.authored === true) {
-    return require('./authored-rules').invalidGateMatches(gate, toolName, toolInput)
+  if (gate.authored === true && (gate.id === 'authored-rules-invalid' || gate.id === 'authored-rules-self-protect')) {
+    const rules = require('./authored-rules');
+    return (gate.id === 'authored-rules-invalid' ? rules.invalidGateMatches : rules.protectMatches)(gate, toolName, toolInput)
       ? { matched: true, matchText: String(toolInput.command || toolName || ''), affectedFiles: [] }
       : { matched: false };
   }
+  // Your rules also match the command with shell quotes and backslashes removed (ma""ke reads as make).
+  if (gate.authored === true && require('./authored-rules').authoredMatches(gate, toolName, toolInput)) return { matched: true, matchText: String(toolInput.command), affectedFiles: [] };
   // A bare `git push` names no branch; it pushes the current one, so look it up.
   if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
     return { matched: false };
@@ -6765,10 +6767,8 @@ function hookAuditOptions(input = {}) {
   if (input.thumbgate_host) options.host = String(input.thumbgate_host);
   // permission_mode is a field Claude Code's PreToolUse payload carries; a host that sends it without declaring itself is logged as Claude Code.
   else if (input.permission_mode) options.host = 'claude-code';
-  // The project the hook payload names (Cursor runs plugin hooks from the plugin directory and sends workspace_roots[0]).
-  const payloadCwd = [input.cwd, Array.isArray(input.workspace_roots) ? input.workspace_roots[0] : null, input.tool_input && input.tool_input.cwd]
-    .find((d) => typeof d === 'string' && d.trim());
-  if (payloadCwd) options.cwd = payloadCwd;
+  // Folders whose rules apply (scripts/authored-rules.js): the host's cwd and workspace roots, never the tool's own cwd.
+  options.authoredRoots = [input.cwd, ...(Array.isArray(input.workspace_roots) ? input.workspace_roots : [])].filter((d) => typeof d === 'string' && d.trim());
   return options;
 }
 
