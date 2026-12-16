@@ -236,12 +236,15 @@ function readLedger(env) {
   if (!(d && typeof d === 'object' && d.files && typeof d.files === 'object')) throw new Error('the approved rules ledger ' + ledgerPath(env) + ' is not valid JSON');
   return d;
 }
+function ledgerKey(file) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  return real(file) || (real(path.dirname(file)) ? path.join(real(path.dirname(file)), path.basename(file)) : null) || (real(path.dirname(path.dirname(file))) ? path.join(real(path.dirname(path.dirname(file))), path.basename(path.dirname(file)), path.basename(file)) : path.resolve(file));
+}
 function writeLedger(env, ledger) { writeJsonAtomic(ledgerPath(env), ledger, 0o600); }
 // Every ledger read-modify-write runs under a cross-process lock, so two hooks cannot drop each other's entries.
 function withLedgerLock(env, fn) { return require('./file-ledger-lock').withFileLedgerLock(ledgerPath(env) + '.lock', fn); }
 function toolsOf(rule) { return Array.isArray(rule.tools) && rule.tools.length ? rule.tools : ['Bash']; }
 function enforcementKey(r) { return JSON.stringify([r.pattern, r.action, r.reason, toolsOf(r), r.description || '']); }
-/** Why going from prev to next loosens the rule, or null when it is the same or stricter. */
 function looseningReason(prev, next) {
   if (!next) return 'the rule is removed';
   if (RANK[next.action] < RANK[prev.action]) return 'the action goes from ' + prev.action + ' to ' + next.action;
@@ -264,7 +267,7 @@ function reconcile(file, state, env = process.env, opts = { write: true }) {
 }
 function reconcileLocked(file, state, env = process.env, { write = true } = {}) {
   const ledger = readLedger(env);
-  const key = path.resolve(file);
+  const key = ledgerKey(file);
   const approved = Object.assign(Object.create(null), (ledger.files[key] && ledger.files[key].rules) || {});
   const effective = [];
   const pending = [];
@@ -294,7 +297,7 @@ function reconcileLocked(file, state, env = process.env, { write = true } = {}) 
   return { effective, pending, persistError };
 }
 function approvedRule(env, file, id) {
-  const entry = readLedger(env).files[path.resolve(file)];
+  const entry = readLedger(env).files[ledgerKey(file)];
   return (entry && entry.rules && Object.prototype.hasOwnProperty.call(entry.rules, id) && entry.rules[id]) || null;
 }
 function setLedgerRule(env, file, id, rule) {
@@ -302,7 +305,7 @@ function setLedgerRule(env, file, id, rule) {
 }
 function setLedgerRuleLocked(env, file, id, rule) {
   const ledger = readLedger(env);
-  const key = path.resolve(file);
+  const key = ledgerKey(file);
   const entry = ledger.files[key] || { rules: {} };
   entry.rules = Object.assign(Object.create(null), entry.rules || {});
   if (rule) entry.rules[id] = rule; else delete entry.rules[id];
@@ -468,7 +471,7 @@ function taken(id, projectDir, env, feedbackDir) {
   if (learnedRules(feedbackDir).some((g) => g.id === id)) return 'a learned rule already uses id "' + id + '"';
   const ledger = readLedger(env);
   for (const { file } of scopePaths(projectDir || findProjectDir(process.cwd(), env), env)) {
-    const kept = ledger.files[path.resolve(file)];
+    const kept = ledger.files[ledgerKey(file)];
     if (kept && kept.rules && Object.prototype.hasOwnProperty.call(kept.rules, id)) return 'a rule with id "' + id + '" is still enforced from the approved rules ledger (it was removed from the file by hand and waits for approval)';
   }
   return null;
