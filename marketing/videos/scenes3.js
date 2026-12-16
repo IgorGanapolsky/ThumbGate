@@ -341,6 +341,16 @@ const videos = {
 };
 // flagship: open on the agent's command and the real verdict (no slide first), then show the install
 { const f = videos['flagship-1102'].scenes; f.shift(); const install = f.shift(); f.splice(2, 0, install); }
+
+// Every Short ends on the learning loop (Igor, 16 Dec 2026): real `capture` output from a fresh 1.102.0 run.
+const LOOP = { kind: 'win', min: 8, title: 'thumbgate capture', label: 'THEN IT LEARNS', reset: true,
+  say: 'Then teach it. One thumbs down, and the lesson is saved for the next brief.',
+  cap: 'Teach it once. It comes back.',
+  lines: [{ t: 0.2, k: 'cmd', text: 'thumbgate capture --feedback=down', type: 0.8, wrap: true },
+    { t: 1.4, k: 'bad', text: 'Feedback Captured [DOWN]' }, { t: 1.9, k: 'dim', text: 'Storage : JSONL log + LanceDB vector index' }, { t: 2.5, k: 'warn', text: 'Next task: thumbgate brief shows it' }] };
+for (const n of ['short-env-curl', 'short-hook-payload', 'short-config-diff', 'short-prompt-vs-gate', 'short-32-commands']) {
+  const sc = videos[n].scenes; sc.splice(sc.length - 1, 0, LOOP);
+}
 // every terminal scene starts clean unless it continues the previous one (cont: true)
 for (const v of Object.values(videos)) for (const sc of v.scenes) if (sc.kind === 'win' && !sc.cont && sc.reset === undefined) sc.reset = true;
 module.exports = { videos };
