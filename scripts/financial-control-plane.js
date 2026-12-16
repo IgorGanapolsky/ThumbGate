@@ -836,7 +836,7 @@ function extractExplicitPageUrl(toolInput = {}, metadata = {}) {
   return '';
 }
 
-function readBrowserPageStateMap(options = {}) {
+function readBrowserPageState(options = {}) {
   try {
     const parsed = JSON.parse(fs.readFileSync(getBrowserPageStatePath(options), 'utf8'));
     const pages = objectValue(parsed?.pages);
@@ -846,18 +846,20 @@ function readBrowserPageStateMap(options = {}) {
         map.set(key, value);
       }
     }
-    return map;
+    const pending = Array.isArray(parsed?.pendingEconomicPages) ? parsed.pendingEconomicPages : [];
+    return { pages: map, pending: new Set(pending) };
   } catch {
-    return new Map();
+    return { pages: new Map(), pending: new Set() };
   }
 }
 
-function writeBrowserPageStateMap(map, options = {}) {
+function writeBrowserPageState({ pages: map, pending }, options = {}) {
   const statePath = getBrowserPageStatePath(options);
   const pages = Object.fromEntries(Array.from(map.entries()).slice(-MAX_TRACKED_BROWSER_PAGES));
+  const pendingEconomicPages = [...pending].slice(-MAX_TRACKED_BROWSER_PAGES);
   fs.mkdirSync(path.dirname(statePath), { recursive: true });
   const tempPath = `${statePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  fs.writeFileSync(tempPath, `${JSON.stringify({ pages }, null, 2)}\n`, 'utf8');
+  fs.writeFileSync(tempPath, `${JSON.stringify({ pages, pendingEconomicPages }, null, 2)}\n`, 'utf8');
   fs.renameSync(tempPath, statePath);
 }
 
@@ -881,12 +883,20 @@ function recordBrowserPageNavigation(toolName, toolInput = {}, options = {}) {
     const pageIds = extractBrowserPageIds(input);
     const url = extractExplicitPageUrl(input, objectValue(input.metadata));
     if (pageIds.length === 0 || !url) return false;
-    const map = readBrowserPageStateMap(options);
+    // An ask can be declined or accepted. Preserve the known URL and cover either
+    // outcome until a confirmed navigation replaces it, even across multiple asks.
+    if (options.navigationPending && !containsEconomicUrl(url)) return false;
+    const state = readBrowserPageState(options);
     for (const pageId of pageIds) {
-      map.delete(pageId);
-      map.set(pageId, url);
+      state.pending.delete(pageId);
+      if (options.navigationPending) {
+        state.pending.add(pageId);
+      } else {
+        state.pages.delete(pageId);
+        state.pages.set(pageId, url);
+      }
     }
-    writeBrowserPageStateMap(map, options);
+    writeBrowserPageState(state, options);
     return true;
   } catch {
     return false;
@@ -896,7 +906,7 @@ function recordBrowserPageNavigation(toolName, toolInput = {}, options = {}) {
 function lookupRecordedBrowserPageUrl(pageId, options = {}) {
   const normalizedPageId = normalizeBrowserPageId(pageId);
   if (!normalizedPageId) return '';
-  return readBrowserPageStateMap(options).get(normalizedPageId) || '';
+  return readBrowserPageState(options).pages.get(normalizedPageId) || '';
 }
 
 function hasRecordedEconomicPageUrl(normalizedToolName, toolInput, metadata, options) {
@@ -904,8 +914,8 @@ function hasRecordedEconomicPageUrl(normalizedToolName, toolInput, metadata, opt
   if (extractExplicitPageUrl(toolInput, metadata)) return false;
   const pageIds = extractBrowserPageIds(toolInput);
   if (pageIds.length === 0) return false;
-  const stateMap = readBrowserPageStateMap(options);
-  return pageIds.some((id) => containsEconomicUrl(stateMap.get(id) || ''));
+  const { pages, pending } = readBrowserPageState(options);
+  return pageIds.some((id) => pending.has(id) || containsEconomicUrl(pages.get(id) || ''));
 }
 
 function detectEconomicAction(toolName, toolInput = {}, options = {}) {
