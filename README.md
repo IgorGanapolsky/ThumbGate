@@ -50,7 +50,7 @@ Without the plugin, from your project:
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
-thumbgate doctor   # prints "Overall: READY" when the hooks are wired
+thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
 The script installs the newest GitHub release after checking its SHA-256. Cursor, Codex, Gemini CLI, Grok Build and other agents, with their support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.

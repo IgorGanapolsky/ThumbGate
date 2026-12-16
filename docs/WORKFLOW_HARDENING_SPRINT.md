@@ -53,8 +53,7 @@ Only move forward when the buyer has:
 ## Commercial Motion
 
 - Public paid checkout and scoping entry:
-  - **Diagnostic: $499** — `/diagnostic` (explicit email-backed confirmation before Stripe)
-  - **Sprint: $1,500** — `/go/sprint` (intake and scope confirmation before provider checkout)
+  - The $499 Diagnostic and the $1,500 Setup Sprint are retired (see [COMMERCIAL_TRUTH.md](COMMERCIAL_TRUTH.md)). `/diagnostic` now answers 410.
 - Pro at `$19/mo or $149/yr` remains the solo self-serve side lane per [COMMERCIAL_TRUTH.md](COMMERCIAL_TRUTH.md).
 - Enterprise scope and pricing remain intake-first after the initial workflow is qualified.
 - Use booked pilots, paid orders, or named pilot agreements as commercial proof.
