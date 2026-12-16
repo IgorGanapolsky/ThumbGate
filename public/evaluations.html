@@ -8,7 +8,7 @@
 <title>ThumbGate — How We Evaluate | Held-Out Metrics, Drift Gates, Error Analysis</title>
 <meta name="description" content="ThumbGate's evaluation methodology, published including the numbers that don't flatter us: held-out lift over trivial baselines, dual IID/distribution-shift splits, trace-mined drift benchmarks, and the five evaluator bugs we found and fixed.">
 <meta property="og:title" content="ThumbGate — How We Evaluate">
-<meta property="og:description" content="Evaluation methodology with the unflattering numbers left in: +9.9 points held-out lift on familiar traffic, −10.5 on unseen action types. That asymmetry is why deterministic rules enforce and the model only triages.">
+<meta property="og:description" content="Evaluation methodology with the unflattering numbers left in. A label leak inflated our earlier risk-model figures; corrected, the model does not beat the majority baseline on held-out rows, so deterministic rules enforce and the model only triages.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://thumbgate.ai/evaluations">
 <meta property="og:image" content="https://thumbgate.ai/og.png">
@@ -87,6 +87,7 @@
   <h1>How We Evaluate</h1>
   <p class="subtitle">The methodology behind ThumbGate's enforcement quality — published with the numbers that don't flatter us left in. Every figure on this page is reproducible from the open-source repo with one command.</p>
 
+  <div class="panel" style="border-left:3px solid var(--amber)"><strong>Correction, 16 Dec 2026.</strong> The AUC 0.887 and +9.9-point held-out figures below are retracted: a feature included the current thumb (target leakage). A preliminary causal re-measurement is near 0.61 AUC. The corrected evaluation is being published; see <a href="/whitepaper#retractions" style="color:var(--cyan)">section 12 of the white paper</a>. The risk model only triages and never decides a block.</div>
   <h2>The headline we retired</h2>
   <p>ThumbGate's learned risk model used to report one quality figure: <code>trainingAccuracy: 0.820</code> — measured on the same rows it trained on, against a corpus where answering "risky" unconditionally scores 71.1%. That is an 11-point in-sample lift presented as an 82-point achievement, and it said nothing about generalization at all.</p>
   <p>We replaced it with held-out evaluation under two different splits, and we publish both results — including the one that inverts.</p>
@@ -98,19 +99,19 @@
       <text x="30" y="40" fill="#8b98a5" font-size="11">+12</text>
       <text x="30" y="134" fill="#8b98a5" font-size="11">0</text>
       <text x="30" y="230" fill="#8b98a5" font-size="11">−12</text>
-      <rect x="90"  y="48"  width="120" height="82" fill="#d29922" rx="3"/>
-      <rect x="270" y="55"  width="120" height="75" fill="#3fb950" rx="3"/>
-      <rect x="450" y="130" width="120" height="79" fill="#f85149" rx="3"/>
-      <text x="150" y="40"  fill="#d29922" font-size="13" text-anchor="middle">+10.9</text>
-      <text x="330" y="47"  fill="#3fb950" font-size="13" text-anchor="middle">+9.9</text>
-      <text x="510" y="225" fill="#f85149" font-size="13" text-anchor="middle">−10.5</text>
+      <rect x="90"  y="127" width="120" height="3" fill="#d29922" rx="1"/>
+      <rect x="270" y="130" width="120" height="4" fill="#f85149" rx="1"/>
+      <rect x="450" y="130" width="120" height="8" fill="#f85149" rx="1"/>
+      <text x="150" y="118" fill="#d29922" font-size="13" text-anchor="middle">+0.4</text>
+      <text x="330" y="152" fill="#f85149" font-size="13" text-anchor="middle">−0.5</text>
+      <text x="510" y="156" fill="#f85149" font-size="13" text-anchor="middle">−1.0</text>
       <text x="150" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">in-sample (old headline)</text>
       <text x="330" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">held-out, familiar kinds</text>
       <text x="510" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">held-out, unseen kinds</text>
     </svg>
-    <p class="chart-caption">Accuracy lift over the majority-class baseline, in points. 1,791 production rows, 12 independent group-aware stratified splits, mean across resamples. IID: +9.9 ± 1.7, AUC 0.887, 12/12 folds beat baseline. Novel-context: −10.5 ± 9.0, 1/12 folds, calibration error 0.31 vs 0.06.</p>
+    <p class="chart-caption">Accuracy lift over the majority-class baseline, in points. 495 production rows (baseline 89.7%), 12 independent group-aware stratified splits, mean across resamples, leak-free features. IID: −0.5 ± 1.3, AUC 0.635, 2/12 folds beat baseline. Novel-context: −1.0 ± 1.2, AUC 0.601, 1/12 folds.</p>
   </div>
-  <p>On familiar traffic the model genuinely helps. On action types it has never seen, it is <span class="bad">worse than a constant classifier</span> — and unfamiliar actions are precisely the case a firewall exists for. That asymmetry is why <strong>deterministic rules enforce and the model only triages</strong>. We consider publishing that inversion more valuable than hiding it: it is the reason ThumbGate's blocking behaviour does not degrade with the model.</p>
+  <p><strong>Correction, 2026-12-16.</strong> We previously published +9.9 points (AUC 0.887) on familiar traffic and −10.5 on unseen types. Those figures were inflated: the sequence features contained each row's own verdict. With that leak removed, the model <span class="bad">does not beat a constant classifier</span> on held-out rows, familiar or unseen. The earlier 1,791-row corpus is not available to re-measure, so the old figures are retracted. This is why <strong>deterministic rules enforce and the model only triages</strong>. We consider publishing that inversion more valuable than hiding it: it is the reason ThumbGate's blocking behaviour does not degrade with the model.</p>
 
   <h2>The methodology</h2>
   <table>
