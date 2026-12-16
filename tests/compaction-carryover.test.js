@@ -88,3 +88,124 @@ test('end to end: session-start after compaction re-shows the session’s lesson
   const fresh = run(JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sess-9', cwd: project }));
   assert.doesNotMatch(fresh.stdout, /re-shown because/);
 });
+
+test('SessionStart hook wiring leaves matcher unrestricted so startup, clear, and compact all trigger', () => {
+  const hooksJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'hooks', 'hooks.json'), 'utf8'));
+  const entries = hooksJson.hooks.SessionStart;
+  assert.ok(Array.isArray(entries) && entries.length > 0, 'hooks/hooks.json must wire SessionStart');
+  for (const entry of entries) {
+    if (entry.matcher) {
+      const re = new RegExp(entry.matcher);
+      for (const source of ['startup', 'clear', 'compact']) {
+        assert.ok(re.test(source), `SessionStart matcher "${entry.matcher}" must match "${source}"`);
+      }
+    }
+  }
+
+  const { wireClaudeHooks } = require('../scripts/auto-wire-hooks');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wire-ss-'));
+  try {
+    const settingsPath = path.join(tmp, '.claude', 'settings.local.json');
+    const sharedSettingsPath = path.join(tmp, '.claude', 'settings.json');
+    wireClaudeHooks({ settingsPath, sharedSettingsPath });
+    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    const wired = settings.hooks.SessionStart;
+    assert.ok(Array.isArray(wired) && wired.length > 0);
+    for (const entry of wired) {
+      if (entry.matcher) {
+        const re = new RegExp(entry.matcher);
+        for (const source of ['startup', 'clear', 'compact']) {
+          assert.ok(re.test(source), `wired SessionStart matcher "${entry.matcher}" must match "${source}"`);
+        }
+      }
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('end to end (TG-16): session-start digest re-injects on startup, clear, and compact, and resets budget + dedupe on clear and compact', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-digest-home-'));
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-digest-proj-'));
+  const feedbackDir = path.join(home, 'feedback');
+  const dedupeDir = path.join(home, 'dedupe');
+  fs.mkdirSync(feedbackDir, { recursive: true });
+  fs.writeFileSync(path.join(feedbackDir, 'memory-log.jsonl'), `${LESSONS.map((l) => JSON.stringify({ ...l, signal: 'negative', timestamp: '2026-12-01T00:00:00Z' })).join('\n')}\n`);
+  writeInjections(feedbackDir, [{ sessionId: 'sess-tg16', lessonId: 'l1' }]);
+  fs.writeFileSync(
+    path.join(project, 'gate-program.md'),
+    '# Gate Program\n\n## Patterns to Block (Hard Stop)\n\n1. **Force push to main** — `git push --force` on `main`\n',
+  );
+
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    THUMBGATE_FEEDBACK_DIR: feedbackDir,
+    THUMBGATE_CONTEXT_DEDUPE_DIR: dedupeDir,
+    THUMBGATE_SELF_IMPROVE: '0',
+    THUMBGATE_NO_TELEMETRY: '1',
+    THUMBGATE_TELEMETRY: '0',
+    THUMBGATE_NO_AUTO_UPDATE: '1',
+  };
+  const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+  const contextBudget = require('../scripts/context-budget');
+  const sessionDedupe = require('../scripts/session-context-dedupe');
+
+  const runSource = (source) => {
+    const res = spawnSync(process.execPath, [cli, 'session-start'], {
+      cwd: project,
+      env,
+      input: JSON.stringify({ hook_event_name: 'SessionStart', source, session_id: 'sess-tg16', cwd: project }),
+      encoding: 'utf8',
+      timeout: 60000,
+    });
+    assert.equal(res.status, 0, `${source} failed: ${res.stderr}`);
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.hookSpecificOutput?.hookEventName, 'SessionStart');
+    return parsed.hookSpecificOutput.additionalContext;
+  };
+
+  try {
+    // 1. startup emits the digest
+    const onStartup = runSource('startup');
+    assert.match(onStartup, /<system-reminder>/);
+    assert.match(onStartup, /Active ThumbGate hard-block rules:/);
+    assert.match(onStartup, /git push --force/);
+    assert.doesNotMatch(onStartup, /re-shown because the conversation was compacted/);
+
+    // Seed both context-budget and session-context-dedupe for sess-tg16
+    const lessonLine = 'Never force-push to main; open a PR instead and wait for green CI.';
+    const staticCtx = '[ThumbGate] Recurring failure patterns:\n  - never force push';
+    assert.match(contextBudget.budgetText(lessonLine, { sessionId: 'sess-tg16', env }).text, /force-push/);
+    assert.equal(contextBudget.budgetText(lessonLine, { sessionId: 'sess-tg16', env }).text, '');
+    assert.equal(sessionDedupe.dedupeSessionContext('sess-tg16', staticCtx, { dir: dedupeDir }), staticCtx);
+    assert.equal(sessionDedupe.dedupeSessionContext('sess-tg16', staticCtx, { dir: dedupeDir }), null);
+
+    // 2. clear re-injects the digest AND resets both context-budget and session-context-dedupe
+    const onClear = runSource('clear');
+    assert.match(onClear, /<system-reminder>/);
+    assert.match(onClear, /Active ThumbGate hard-block rules:/);
+    assert.match(onClear, /git push --force/);
+    assert.doesNotMatch(onClear, /re-shown because the conversation was compacted/);
+    assert.match(contextBudget.budgetText(lessonLine, { sessionId: 'sess-tg16', env }).text, /force-push/, 'clear must reset context-budget');
+    assert.equal(sessionDedupe.dedupeSessionContext('sess-tg16', staticCtx, { dir: dedupeDir }), staticCtx, 'clear must reset session-context-dedupe');
+
+    // Re-verify dedupe is active again before compact
+    assert.equal(contextBudget.budgetText(lessonLine, { sessionId: 'sess-tg16', env }).text, '');
+    assert.equal(sessionDedupe.dedupeSessionContext('sess-tg16', staticCtx, { dir: dedupeDir }), null);
+
+    // 3. compact re-injects the digest + prior session lessons AND resets both context-budget and session-context-dedupe
+    const onCompact = runSource('compact');
+    assert.match(onCompact, /<system-reminder>/);
+    assert.match(onCompact, /Active ThumbGate hard-block rules:/);
+    assert.match(onCompact, /git push --force/);
+    assert.match(onCompact, /re-shown because the conversation was compacted/);
+    assert.match(onCompact, /migration dry-run/);
+    assert.match(contextBudget.budgetText(lessonLine, { sessionId: 'sess-tg16', env }).text, /force-push/, 'compact must reset context-budget');
+    assert.equal(sessionDedupe.dedupeSessionContext('sess-tg16', staticCtx, { dir: dedupeDir }), staticCtx, 'compact must reset session-context-dedupe');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
+  }
+});
