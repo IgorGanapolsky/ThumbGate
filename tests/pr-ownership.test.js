@@ -54,6 +54,22 @@ test('needs-igor does not mask CI failures, conflicts or in-progress Entire revi
   assert.ok(row.actions.includes('Confirm draft readiness with owner'));
 });
 
+test('a later ship-gate test cannot hide a failed CI test on the same head', () => {
+  const job = (name, conclusion, startedAt) => ({
+    name: 'test', checkSuite: { workflowRun: { workflow: { name } } },
+    status: 'COMPLETED', conclusion, startedAt,
+  });
+  const ci = job('CI', 'FAILURE', '2026-12-16T05:38:14Z');
+  const ship = job('ship-gate', 'SUCCESS', '2026-12-16T05:38:33Z');
+  const retry = job('CI', 'SUCCESS', '2026-12-16T05:39:00Z');
+  for (const jobs of [[ci, ship], [ship, ci]]) {
+    const row = inspect(pr(gate, ...jobs));
+    assert.deepEqual(row.failing, ['test']);
+    assert.ok(row.actions.includes('Fix CI'));
+    assert.deepEqual(inspect(pr(gate, retry, ...jobs)).failing, []);
+  }
+});
+
 test('missing, skipped or unrelated checks cannot stand in for a successful Entire review', () => {
   for (const item of [pr(), pr({ ...gate, conclusion: 'SKIPPED' }), pr({ ...gate, checkSuite: {} })]) {
     assert.ok(inspect(item).actions.includes('Check Entire review'));

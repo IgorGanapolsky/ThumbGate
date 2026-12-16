@@ -206,6 +206,15 @@ test('summarizeChecks ignores optional and self checks', () => {
   ], policy).state, 'green');
 });
 
+test('same-named statuses and other workflows cannot supersede a pending or failed job', () => {
+  const job = { name: 'test', workflowName: 'CI', startedAt: '2026-12-16T05:38:14Z', status: 'IN_PROGRESS' };
+  const status = { context: 'test', state: 'SUCCESS', startedAt: '2026-12-16T05:38:30Z' };
+  const failed = { ...job, status: 'COMPLETED', conclusion: 'FAILURE' };
+  assert.deepEqual(summarizeChecks([job, status], {}).pending, ['test']);
+  const mixed = summarizeChecks([failed, { ...job, workflowName: 'ship-gate' }, status], {});
+  assert.deepEqual(mixed, { state: 'red', failing: ['test'], pending: [] });
+});
+
 test('summarizeChecks treats an expected check that never reported as pending', () => {
   assert.ok((policy.expectedChecks || []).includes('design-review'));
   const r = summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }], policy);
