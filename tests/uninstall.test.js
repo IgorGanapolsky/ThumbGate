@@ -194,9 +194,16 @@ test('uninstall reverses a real init, and --dry-run changes nothing', () => {
     assert.equal(fs.readFileSync(settingsPath, 'utf8'), before, 'dry run writes nothing');
     assert.match(formatReport(dry), /Would remove/);
 
-    const res = cp.spawnSync(process.execPath, [CLI, 'uninstall'], { cwd: w.project, env: w.env, encoding: 'utf8', timeout: 60000 });
+    const refused = cp.spawnSync(process.execPath, [CLI, 'uninstall'], { cwd: w.project, env: w.env, encoding: 'utf8', timeout: 60000, input: '' });
+    assert.equal(refused.status, 1, 'no terminal and no --yes: refuse');
+    assert.match(refused.stdout, /Would remove/);
+    assert.match(refused.stdout, /Nothing was removed/);
+    assert.equal(fs.readFileSync(settingsPath, 'utf8'), before, 'a refused uninstall writes nothing');
+
+    const res = cp.spawnSync(process.execPath, [CLI, 'uninstall', '--yes'], { cwd: w.project, env: w.env, encoding: 'utf8', timeout: 60000 });
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /Removed from/);
+    assert.match(res.stdout, /Reinstall any time: curl .*install\.sh/);
     assert.match(res.stdout, /Restart Claude Code/);
     const after = fs.readFileSync(settingsPath, 'utf8');
     assert.doesNotMatch(after, /thumbgate|cli\.js/i, after);
@@ -205,6 +212,31 @@ test('uninstall reverses a real init, and --dry-run changes nothing', () => {
 
     const again = uninstall({ home: w.home, projectDir: w.project });
     assert.equal(again.changes.length, 0, 'a second run finds nothing');
+  } finally {
+    w.done();
+  }
+});
+
+test('the question defaults to No; only y removes', async () => {
+  const { runUninstall } = require('../scripts/uninstall');
+  const w = world();
+  try {
+    const file = path.join(w.home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const settings = { hooks: { PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: 'npx thumbgate gate-check' }] }] } };
+    fs.writeFileSync(file, JSON.stringify(settings));
+    const before = fs.readFileSync(file, 'utf8');
+    const sink = { chunks: [], write(t) { this.chunks.push(t); } };
+    const tty = { isTTY: true };
+    for (const answer of ['', 'n', 'maybe']) {
+      const r = await runUninstall({ argv: ['x', 'uninstall'], home: w.home, projectDir: w.project, stdin: tty, stdout: sink, ask: async () => answer });
+      assert.equal(r.removed, false, `answer "${answer}" must not remove`);
+      assert.equal(fs.readFileSync(file, 'utf8'), before);
+    }
+    const yes = await runUninstall({ argv: ['x', 'uninstall'], home: w.home, projectDir: w.project, stdin: tty, stdout: sink, ask: async () => 'y' });
+    assert.equal(yes.removed, true);
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /thumbgate/);
+    assert.match(sink.chunks.join(''), /Reinstall any time/);
   } finally {
     w.done();
   }

@@ -240,9 +240,46 @@ function formatReport(result) {
   return lines.join('\n');
 }
 
-module.exports = { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate };
+const REINSTALL_LINE = 'Reinstall any time: curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init';
+
+/**
+ * The command-line flow: preview first, then ask (default No). `--yes` skips the question for scripts; with no terminal
+ * and no `--yes` it refuses, so nothing removes every hook silently.
+ * @returns {Promise<{code: number, removed: boolean}>}
+ */
+async function runUninstall({ argv = process.argv, home, projectDir = process.cwd(), stdin = process.stdin, stdout = process.stdout, ask } = {}) {
+  const out = (text) => stdout.write(`${text}\n`);
+  const opts = home ? { home, projectDir } : { projectDir };
+  const dryRun = argv.includes('--dry-run');
+  const yes = argv.includes('--yes') || argv.includes('-y');
+  const preview = uninstall({ ...opts, dryRun: true });
+  const nothingToRemove = !preview.changes.some((c) => c.removed && c.removed.length);
+  if (dryRun || nothingToRemove || !yes) out(formatReport(preview));
+  if (dryRun || nothingToRemove) return { code: 0, removed: false };
+  if (!yes) {
+    out('');
+    if (!(stdin && stdin.isTTY) && !ask) {
+      out('Nothing was removed. Run this in your own terminal to confirm, or add --yes to remove without a question.');
+      return { code: 1, removed: false };
+    }
+    const answer = ask ? await ask('Remove ThumbGate hooks? [y/N] ') : await new Promise((resolve) => {
+      const rl = require('readline').createInterface({ input: stdin, output: stdout });
+      rl.question('Remove ThumbGate hooks? [y/N] ', (a) => { rl.close(); resolve(a); });
+    });
+    if (!/^\s*y(es)?\s*$/i.test(String(answer || ''))) {
+      out('Nothing was removed.');
+      return { code: 0, removed: false };
+    }
+  }
+  const result = uninstall({ ...opts });
+  out(formatReport(result));
+  out('');
+  out(REINSTALL_LINE);
+  return { code: 0, removed: true };
+}
+
+module.exports = { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate, runUninstall, REINSTALL_LINE };
 
 if (require.main === module) {
-  const result = uninstall({ dryRun: process.argv.includes('--dry-run') });
-  console.log(formatReport(result));
+  runUninstall().then((r) => { process.exitCode = r.code; });
 }
