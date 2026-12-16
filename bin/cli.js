@@ -4128,6 +4128,24 @@ function hookAutoCapture() {
         return;
       }
     } catch { /* break glass never blocks a prompt */ }
+    // "admin override, go ahead" or "override <gate> for 1h: <reason>" typed by the person: an audited, time-boxed override of the
+    // gate that just blocked (or the named one). Hard blocks (catastrophic commands, secrets, ThumbGate's own protection) stay refused.
+    try {
+      const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
+      const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
+        sessionId: promptEnvelope.sessionId || '',
+        disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
+        recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),
+        knownGates: () => {
+          const engine = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
+          return (engine.loadGatesConfig().gates || []).map((g) => g.id);
+        },
+      });
+      if (done) {
+        process.stdout.write(`${done.message}\n`);
+        return;
+      }
+    } catch { /* an override never blocks a prompt */ }
   }
   // "approve S-xxxxxxxx" typed by the person lets one look-alike-secret call through once.
   try {

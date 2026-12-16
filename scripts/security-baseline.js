@@ -1149,6 +1149,8 @@ function findSecrets(text) {
   let m; let guard = 0;
   while ((m = GENERIC_SECRET_RE.exec(t)) && guard++ < 50) {
     const v = m[2];
+    // A public identifier (OAuth client id, key id name) is a reference, not a credential.
+    if (/(?:^|[_-])(?:client|app|application|project|account|tenant|org|user)[_-]?id$/i.test(m[1]) || /\.apps\.googleusercontent\.com$/i.test(v)) continue;
     if (DOC_EXAMPLE_SECRETS.has(v) || /^(true|false|null|undefined|process\.env|os\.environ)/i.test(v) || /^[a-z_.]+$/.test(v) || /\$\{?|<|your[-_]|example|placeholder|xxxx|changeme|redacted/i.test(v)) continue;
     if (v.length >= 20 && shannon(v) >= 3.7 && /[0-9]/.test(v) && /[A-Za-z]/.test(v)) out.push({ label: 'high-entropy ' + m[1].toLowerCase(), sample: v.slice(0, 4) + '…' });
   }
@@ -1818,7 +1820,16 @@ function simpleCommands(command, options = {}) {
   return out;
 }
 
+// Baseline gates whose verdict is catastrophic: a person's chat or browser override never lifts these.
+const CATASTROPHIC_BASELINE_GATES = new Set([
+  'rm-rf-home-or-root', 'tg-sec-guard-tamper', 'tg-sec-disk-wipe', 'force-push', 'tg-sec-delete-default-branch', 'git-reset-hard',
+  'git-clean-force', 'tg-sec-repo-delete', 'db-drop-database-or-schema', 'tg-sec-reverse-shell', 'tg-sec-root-delete',
+  'tg-sec-cluster-delete', 'tg-sec-agent-self-unblock', 'tg-sec-sql-drop-column',
+]);
+function isCatastrophicBaselineGate(id) { return CATASTROPHIC_BASELINE_GATES.has(String(id || '').toLowerCase()); }
+
 module.exports = {
+  isCatastrophicBaselineGate,
   checkMcpAllowlist,
   loadMcpPolicy,
   isStrictMode,
