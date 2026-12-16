@@ -4281,6 +4281,22 @@ function hookAutoCapture() {
       }
     } catch { /* describing a thumbs-up never breaks capture */ }
   }
+  // The same grade echoed in full on every prompt is noise: the first two per session show the whole block, later ones one line.
+  try {
+    const sessionId = String(promptEnvelope.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    if (sessionId && (signal === 'up' || signal === 'down')) {
+      const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      const file = path.join(resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), `echo-${sessionId}.json`);
+      let counts = {};
+      try { counts = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { counts = {}; }
+      counts[signal] = (Number(counts[signal]) || 0) + 1;
+      try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(counts)); } catch { /* the counter is best effort */ }
+      if (counts[signal] > 2) {
+        process.stdout.write(`ThumbGate: ${signal === 'up' ? '👍' : '👎'} recorded (${counts[signal]} this session).\n`);
+        return;
+      }
+    }
+  } catch { /* trimming the echo never blocks a prompt */ }
   process.stdout.write(formatCliOutput(result) + '\n');
 }
 
