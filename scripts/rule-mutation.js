@@ -133,9 +133,71 @@ function deleteTargetsOf(toolName, toolInput) {
   if (!text) return [];
   const isShell = Boolean(toolInput && toolInput.command);
   const targets = [];
-  if (isShell) targets.push(...shellRmTargets(text), ...findTargets(text), ...rsyncDeleteTargets(text));
+  // $PWD and $HOME are expanded only in shell arguments the shell expands: not inside single quotes, and never in
+  // Python or Node string literals, where they are literal directory names.
+  if (isShell) targets.push(...[...shellRmTargets(text), ...findTargets(text), ...rsyncDeleteTargets(text)].map((t) => (shellExpands(text, t) ? aliasPath(t) : t)));
   targets.push(...deleteEquivalence.pythonDeleteTargets(text), ...nodeDeleteTargets(text));
   return [...new Set(targets)];
+}
+
+// True when target appears in the command outside single quotes (so a leading $PWD or $HOME is expanded).
+const ALIAS_PREFIX = /^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`|\$HOME|\$\{HOME\})/;
+
+// The words of a command that the shell expands: outside single quotes (an apostrophe inside double quotes is just a
+// character), plus the body of sh -c '...', which the inner shell expands. One linear pass per command, cached, so a
+// bulk delete with thousands of targets stays linear (review of #6438).
+let expandCache = { text: null, words: null };
+function expandableWords(text) {
+  const t = String(text || '');
+  if (expandCache.text === t) return expandCache.words;
+  const words = new Set();
+  const add = (w) => {
+    const clean = w.replace(/[;&|)]+$/, '');
+    if (!clean) return;
+    words.add(clean);
+    words.add(clean.replace(/\/+$/, ''));
+  };
+  let word = '';
+  let expandable = true; // the current word has no single-quoted part
+  let inSingle = false;
+  let inDouble = false;
+  let singleStart = -1;
+  for (let i = 0; i < t.length; i += 1) {
+    const ch = t[i];
+    if (inSingle) {
+      if (ch === "'") {
+        inSingle = false;
+        // sh -c '<body>': the inner shell expands the body.
+        if (/\b(?:bash|sh|zsh|dash|ksh)\s+-[a-z]*c[a-z]*\s+$/.test(t.slice(Math.max(0, singleStart - 40), singleStart))) {
+          for (const w of expandableWords(t.slice(singleStart + 1, i))) words.add(w);
+        }
+      } else { word += ch; }
+      continue;
+    }
+    if (ch === "'" && !inDouble) { inSingle = true; singleStart = i; expandable = false; continue; }
+    if (ch === '"') { inDouble = !inDouble; continue; }
+    if (!inDouble && /\s/.test(ch)) { if (word && expandable) add(word); word = ''; expandable = true; continue; }
+    word += ch;
+  }
+  if (word && expandable) add(word);
+  expandCache = { text: t, words };
+  return words;
+}
+
+// True when target appears in the command where the shell expands it (so a leading $PWD or $HOME is expanded).
+function shellExpands(text, target) {
+  if (!ALIAS_PREFIX.test(target)) return false;
+  const words = expandableWords(text);
+  return words.has(target) || words.has(String(target).replace(/\/+$/, ''));
+}
+
+// The same path through $PWD or $HOME (#6342): rm -rf $PWD/build is rm -rf build, rm -rf $HOME/x is rm -rf ~/x.
+function aliasPath(target) {
+  let t = String(target);
+  const stripped = t.replace(/^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)\/+/, '');
+  if (stripped !== t) return stripped.replace(/^\.\//, '').replace(/\/+$/, '') || '.';
+  t = t.replace(/^(?:\$HOME|\$\{HOME\})(?=\/|$)/, require('node:os').homedir());
+  return t;
 }
 
 // ---- force push --------------------------------------------------------------------------------------------
@@ -211,7 +273,12 @@ function intentMatches(gate, toolName, toolInput) {
   if (!intent || !toolInput) return false;
   if (intent.kind === 'delete-path') {
     const attempted = new Set(deleteTargetsOf(toolName, toolInput));
-    return (intent.targets || []).some((t) => attempted.has(t));
+    // A gate stored before #6342's alias fix may hold "$PWD/build": compare it in the same form, but only when the
+    // learned command really expanded it (rm -rf '$PWD/build' names a literal directory). With no learned command
+    // on record, normalize: the stored form came from an unquoted shell argument in every case we can see (review).
+    const learned = learnedCommand(gate);
+    return (intent.targets || []).some((t) => attempted.has(t)
+      || (aliasPath(t) !== t && (!learned || shellExpands(learned, t)) && attempted.has(aliasPath(t))));
   }
   if (intent.kind === 'force-push') {
     if (!toolInput.command) return false;

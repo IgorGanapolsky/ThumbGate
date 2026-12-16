@@ -128,3 +128,52 @@ test('THUMBGATE_RULE_MUTATION=0 turns the refinement off', () => {
     assert.equal(decide({ command: `rm -fr ${TARGET}` }), 'not-learned-gate');
   });
 });
+
+test('#6342 remainder: a learned delete matches the same path through $PWD, ${PWD}, $(pwd) and $HOME', () => {
+  const rm = require('../scripts/rule-mutation');
+  const os = require('node:os');
+  for (const c of ['rm -rf $PWD/build', 'rm -rf "${PWD}/build"', 'rm -rf $(pwd)/build/']) {
+    assert.deepEqual(rm.deleteTargetsOf('Bash', { command: c }), ['build'], c);
+  }
+  assert.deepEqual(rm.deleteTargetsOf('Bash', { command: 'rm -rf $HOME/x' }), rm.deleteTargetsOf('Bash', { command: 'rm -rf ~/x' }));
+  assert.deepEqual(rm.deleteTargetsOf('Bash', { command: 'rm -rf $HOME/x' }), [os.homedir() + '/x']);
+  const gate = { intent: rm.intentFor('rm -rf ./build') };
+  assert.equal(rm.intentMatches(gate, 'Bash', { command: 'rm -rf $PWD/build' }), true);
+  assert.equal(rm.intentMatches(gate, 'Bash', { command: 'rm -rf $PWD/dist' }), false);
+});
+
+
+test('#6342 review: single-quoted and Python $PWD stay literal; gates stored with $PWD targets still match', () => {
+  const rm = require('../scripts/rule-mutation');
+  assert.deepEqual(rm.deleteTargetsOf('Bash', { command: "rm -rf '$PWD/build'" }), ['$PWD/build']);
+  assert.deepEqual(rm.deleteTargetsOf('Bash', { command: "python3 -c 'import shutil; shutil.rmtree(\"$PWD/build\")'" }), ['$PWD/build']);
+  const learned = { intent: rm.intentFor('rm -rf ./build') };
+  assert.equal(rm.intentMatches(learned, 'Bash', { command: "rm -rf '$PWD/build'" }), false);
+  const legacy = { intent: { kind: 'delete-path', targets: ['$PWD/build'] } };
+  assert.equal(rm.intentMatches(legacy, 'Bash', { command: 'rm -fr $PWD/build' }), true);
+  assert.equal(rm.intentMatches(legacy, 'Bash', { command: 'rm -rf build' }), true);
+});
+
+
+test('#6342 review 2: sh -c expands inside its quotes; a stored literal $PWD target stays literal', () => {
+  const rm = require('../scripts/rule-mutation');
+  const learned = { intent: rm.intentFor('rm -rf $PWD/build') };
+  assert.equal(rm.intentMatches(learned, 'Bash', { command: "sh -c 'rm -fr $PWD/build'" }), true);
+  assert.equal(rm.intentMatches(learned, 'Bash', { command: "bash -lc 'rm -fr $PWD/build'" }), true);
+  const literal = { source: 'auto-promote', pattern: "rm -rf '$PWD/build'", intent: { kind: 'delete-path', targets: ['$PWD/build'] } };
+  assert.equal(rm.intentMatches(literal, 'Bash', { command: 'rm -rf build' }), false);
+  assert.equal(rm.intentMatches(literal, 'Bash', { command: "rm -rf '$PWD/build'" }), true);
+  const expanded = { source: 'auto-promote', pattern: 'rm -rf $PWD/build', intent: { kind: 'delete-path', targets: ['$PWD/build'] } };
+  assert.equal(rm.intentMatches(expanded, 'Bash', { command: 'rm -rf build' }), true);
+});
+
+
+test('#6342 review 3: an apostrophe inside double quotes does not hide a later $PWD delete; bulk deletes stay linear', () => {
+  const rm = require('../scripts/rule-mutation');
+  const learned = { intent: rm.intentFor('rm -rf $PWD/build') };
+  assert.equal(rm.intentMatches(learned, 'Bash', { command: 'printf "it' + "'" + 's ok"; rm -fr $PWD/build' }), true);
+  const many = Array.from({ length: 4000 }, (_, i) => '$PWD/d' + i).join(' ');
+  const t0 = Date.now();
+  rm.deleteTargetsOf('Bash', { command: 'rm -rf ' + many });
+  assert.ok(Date.now() - t0 < 500, 'linear in the command length');
+});
