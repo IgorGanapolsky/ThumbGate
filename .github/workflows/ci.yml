@@ -1,9 +1,12 @@
 name: CI
 
 on:
-  # Direct-push policy (Igor, 2026-11-18): no PRs, so test workflows run on a
-  # release tag or by hand only. Pre-push hook runs the fast unit tests.
+  # Full suite on every PR and every merge to main (2026-12-16): with tag-only
+  # runs, merges broke main unseen. Scope modes below keep web/deps PRs light.
+  pull_request:
+    branches: [main]
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -13,7 +16,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Main cancels too: a burst of merges tests only the newest commit.
+  cancel-in-progress: true
 
 jobs:
   test:
