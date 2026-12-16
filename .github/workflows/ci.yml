@@ -1,8 +1,8 @@
 name: CI
 
 on:
-  # Full suite on every PR and every push to main; scope modes below keep
-  # web/deps PRs light.
+  # Full suite on every PR and every push to main, so a failure shows up on
+  # the PR before it can reach main.
   pull_request:
     branches: [main]
   push:
@@ -41,72 +41,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect CI scope
-        id: ci-scope
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-
-          # Modes:
-          #   full — full suite + proofs (main, merge_group, runtime code PRs)
-          #   web  — marketing/public/dashboard-only PRs
-          #   deps — lockfiles, workflow pins, changesets only (biggest Dependabot win)
-          # Merge queue and main always run full CI so required gates stay honest.
-
-          if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            echo "mode=full" >> "$GITHUB_OUTPUT"
-            echo "reason=non-pr-event" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Compare HEAD against the merge base, not the two branch tips.
-          # Two-tip diff includes commits already on main that the PR lacks,
-          # which wrongly forces full CI on stale Dependabot PRs.
-          MERGE_BASE=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          echo "merge_base=$MERGE_BASE"
-          git diff --name-only "${MERGE_BASE}...${HEAD_SHA}" | sed '/^$/d' > /tmp/ci-changed-files.txt
-          echo "Changed files (vs merge base):"
-          sed 's/^/- /' /tmp/ci-changed-files.txt || true
-
-          if [[ ! -s /tmp/ci-changed-files.txt ]]; then
-            echo "mode=full" >> "$GITHUB_OUTPUT"
-            echo "reason=no-changed-files" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Pure dependency / CI-config surface (Dependabot action pins, lockfiles).
-          # Does not include application source — those stay full.
-          if ! grep -Ev '^(\.changeset/.*\.md|package\.json|package-lock\.json|workers/package\.json|workers/package-lock\.json|\.github/workflows/.*|\.github/dependabot\.yml)$' /tmp/ci-changed-files.txt > /tmp/ci-non-deps-files.txt; then
-            echo "mode=deps" >> "$GITHUB_OUTPUT"
-            echo "reason=deps-or-workflow-surface-only" >> "$GITHUB_OUTPUT"
-            echo "Focused deps/workflow CI selected. Merge queue and main pushes still run full CI."
-            exit 0
-          fi
-
-          if grep -Ev '^(\.changeset/.*\.md|public/|config/post-deploy-marketing-pages\.json|scripts/dashboard\.js|scripts/verify-marketing-pages-deployed\.js|tests/(api-server|dashboard|public-landing|landing-page-claims|funnel-invariants|verify-marketing-pages-deployed|public-static-assets)\.test\.js|tests/e2e/)' /tmp/ci-changed-files.txt > /tmp/ci-full-required-files.txt; then
-            echo "mode=full" >> "$GITHUB_OUTPUT"
-            echo "reason=runtime-or-workflow-surface" >> "$GITHUB_OUTPUT"
-            echo "Files requiring full CI:"
-            sed 's/^/- /' /tmp/ci-full-required-files.txt
-            exit 0
-          fi
-
-          echo "mode=web" >> "$GITHUB_OUTPUT"
-          echo "reason=web-revenue-surface-only" >> "$GITHUB_OUTPUT"
-          echo "Focused web/revenue CI selected. Merge queue and main pushes still run full CI."
-
       - name: Setup Python
-        if: steps.ci-scope.outputs.mode == 'full'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Install Python deps
-        if: steps.ci-scope.outputs.mode == 'full'
         # scikit-learn + joblib are required by scripts/eval_gate_classifier.py
         # so tests/eval-gate-classifier.test.js can exercise the actual ML
         # pipeline (train_and_score, joblib.dump, ROC-AUC, classification_report)
@@ -189,7 +129,6 @@ jobs:
       - name: Run budget status gate
         run: npm run budget:status
       - name: Check operational integrity
-        if: steps.ci-scope.outputs.mode == 'full'
         env:
           GH_TOKEN: ${{ github.token }}
         run: npm run ops:integrity:ci
@@ -214,45 +153,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
         run: npm run rulesets:check
 
-      - name: Run focused web/revenue tests
-        if: steps.ci-scope.outputs.mode == 'web'
-        run: |
-          node --test \
-            tests/api-server.test.js \
-            tests/dashboard.test.js \
-            tests/public-landing.test.js \
-            tests/funnel-invariants.test.js \
-            tests/landing-page-claims.test.js \
-            tests/verify-marketing-pages-deployed.test.js \
-            tests/public-static-assets.test.js
-
-      - name: Run focused deps/workflow smoke tests
-        if: steps.ci-scope.outputs.mode == 'deps'
-        # Dependabot / workflow-pin PRs were waiting ~14m on the full suite.
-        # Keep a tight smoke that still exercises packaging + CI contracts.
-        # Full suite still runs on merge_group and main.
-        env:
-          THUMBGATE_PUBLISH_STATE: unpublished
-          THUMBGATE_PUBLISHED_CLI_STATE: unavailable
-        run: |
-          set -euo pipefail
-          node --test \
-            tests/public-core-boundary.test.js \
-            tests/public-bundle-ratchet.test.js \
-            tests/package-boundary.test.js \
-            tests/deployment.test.js \
-            tests/sonarcloud-workflow.test.js \
-            tests/ci-cd-hygiene-audit.test.js
-          MERGE_BASE=$(git merge-base "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")
-          if git diff --name-only "${MERGE_BASE}...${{ github.event.pull_request.head.sha }}" | grep -qE '^workers/'; then
-            npm run test:workers
-          fi
-          if git diff --name-only "${MERGE_BASE}...${{ github.event.pull_request.head.sha }}" | grep -qE '^(package\.json|package-lock\.json)$'; then
-            npm run test:public-package-parity
-          fi
-
       - name: Run tests
-        if: steps.ci-scope.outputs.mode == 'full'
         # Hermetic suite: short-circuit the npm-registry publish probe in
         # scripts/mcp-config.js (isVersionPublished -> `npm view thumbgate@<v`),
         # which several CLI/statusline tests exercise indirectly. Without this,
@@ -271,7 +172,6 @@ jobs:
         run: npm test
 
       - name: Generate LCOV coverage for SonarCloud
-        if: steps.ci-scope.outputs.mode == 'full'
         # c8 merges every raw V8 profile from the ~500-step suite in one
         # process, which needs more than Node's default ~2 GB heap.
         env:
@@ -292,7 +192,6 @@ jobs:
             --exclude='scripts/social-reply-monitor.js'
 
       - name: Upload LCOV coverage for SonarCloud
-        if: steps.ci-scope.outputs.mode == 'full'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-lcov
@@ -301,7 +200,6 @@ jobs:
           if-no-files-found: error
 
       - name: Run gate-eval regression suite
-        if: steps.ci-scope.outputs.mode == 'full'
         # Exits non-zero if any case in config/evals/*.json fails against
         # config/specs/*.json. Any constraint regex change that flips a
         # previously-blocking case to pass (or vice versa) blocks merge
@@ -309,21 +207,19 @@ jobs:
         run: npm run gate-eval:ci
 
       - name: Verify double-blind holdout seal
-        if: steps.ci-scope.outputs.mode == 'full'
         # Fail-closed: the holdout manifest's seal (partition reproducibility,
         # no case swap-in, no raw question leakage) must be intact before any
         # release. Non-zero exit = broken seal = block merge.
         run: npm run eval:holdout:check
 
       - name: Verify holdout verdicts (regression gate)
-        if: steps.ci-scope.outputs.mode == 'full'
         # Non-zero exit = holdout verdicts drifted = block merge until re-freeze.
         run: npm run eval:holdout:verify
 
       - name: Run coverage
-        # Skip on ordinary PRs: coverage re-runs the full suite and doubles wall clock.
-        # Main + merge_group still re-run coverage so the merge gate keeps the signal.
-        if: steps.ci-scope.outputs.mode == 'full' && github.event_name != 'pull_request'
+        # Skip on PRs: coverage only re-runs the same tests (no threshold) and
+        # doubles wall clock. PRs still get LCOV from the "Run tests" profiles.
+        if: github.event_name != 'pull_request'
         # Same hermetic override as "Run tests" — coverage re-runs the suite.
         env:
           THUMBGATE_PUBLISH_STATE: unpublished
@@ -331,39 +227,31 @@ jobs:
         run: npm run test:coverage
 
       - name: Check congruence (branding, tech stack, version across all surfaces)
-        if: steps.ci-scope.outputs.mode == 'full'
         run: npm run test:congruence
 
       - name: Run adapter proof
-        if: steps.ci-scope.outputs.mode == 'full'
         run: npm run prove:adapters
 
       - name: Run automation proof
-        if: steps.ci-scope.outputs.mode == 'full'
         run: npm run prove:automation
 
       - name: Run runtime proof
-        if: steps.ci-scope.outputs.mode == 'full'
         run: npm run prove:runtime
 
       - name: Run evolution proof
-        if: steps.ci-scope.outputs.mode == 'full'
         run: npm run prove:evolution
 
       - name: Run workflow contract proof
-        if: steps.ci-scope.outputs.mode == 'full'
         run: npm run prove:workflow-contract
 
       - name: Run autoresearch proof
-        if: steps.ci-scope.outputs.mode == 'full'
         run: npm run prove:autoresearch
 
       - name: Run Tessl distribution proof
-        if: steps.ci-scope.outputs.mode == 'full'
         run: npm run prove:tessl
 
       - name: Run evaluation regression gates
-        if: always() && steps.ci-scope.outputs.mode == 'full'
+        if: always()
         run: |
           mkdir -p proof
           node scripts/prompt-eval.js --min-score=100 --synthetic --synthetic-variants=1 --baseline=config/evals/prompt-eval-baseline.json --require-no-regressions --suite-output proof/prompt-eval-suite.generated.json --output proof/prompt-eval-report.json --json > /dev/null
@@ -371,8 +259,17 @@ jobs:
           node -e "const fs=require('node:fs'); const report=JSON.parse(fs.readFileSync('proof/prompt-eval-report.json','utf8')); const lines=['## Prompt Evaluation', '- Score: ' + report.score + '%', '- Passed: ' + report.passed + '/' + report.total, '- Failed: ' + report.failed, '- Errors: ' + report.errors, '- Skipped: ' + report.skipped, '- Synthetic cases: ' + (report.syntheticCount || 0)]; if (report.comparison) lines.push('- Regressions: ' + report.comparison.regressions.length); fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');"
           node -e "const fs=require('node:fs'); const report=JSON.parse(fs.readFileSync('proof/agent-outcome-eval-report.json','utf8')); const lines=['## Verified Agent Outcomes', '- Score: ' + report.score + '%', '- Passed: ' + report.passed + '/' + report.total, '- Regressions: ' + report.regressions.length, '- Evidence: ' + report.evidenceStatus]; fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');"
 
-      - name: Sync GitHub About metadata on main
+      - name: Check this commit is still main HEAD
+        id: main-head
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        # Main runs have per-commit groups and can finish out of order; only the
+        # newest main commit may write or check the live GitHub About metadata.
+        run: |
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          echo "latest=$([ "$latest" = "$GITHUB_SHA" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Sync GitHub About metadata on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.main-head.outputs.latest == 'true'
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GH_PAT }}
@@ -381,7 +278,7 @@ jobs:
         run: npm run github:about:sync
 
       - name: Verify live GitHub About congruence on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.main-head.outputs.latest == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           THUMBGATE_GITHUB_ABOUT_VERIFY_ATTEMPTS: 6

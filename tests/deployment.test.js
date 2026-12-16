@@ -1077,7 +1077,7 @@ test('CI workflow runs on PRs and merges to main and cancels stale non-main runs
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 
   assert.match(workflow, /permissions:\s+contents:\s+read\s+pull-requests:\s+read/s);
-  // Full suite on every PR to main, every merge to main, v* tags and by hand (2026-12-16).
+  // Full suite on every PR to main, every merge to main, v* tags and by hand.
   assert.match(workflow, /^\s{2}pull_request:\s+branches:\s*\[main\]/m);
   assert.match(workflow, /push:\s+branches:\s*\[main\]\s+tags:\s*\['v\*'\]\s+workflow_dispatch:/);
   assert.doesNotMatch(workflow, /merge_group:/);
@@ -1106,33 +1106,24 @@ test('CI workflow runs budget status and coverage checks before proof lanes', ()
   assert.match(workflow, /npm run test:coverage/);
 });
 
-test('CI workflow routes web-only PRs through focused revenue tests', () => {
+test('CI workflow runs the full suite on every PR, with no focused scope modes', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 
-  assert.match(workflow, /name:\s*Detect CI scope/);
-  assert.match(workflow, /reason=web-revenue-surface-only/);
-  assert.match(workflow, /public\//);
-  assert.match(workflow, /scripts\/dashboard\\.js/);
-  assert.match(workflow, /tests\/\(api-server\|dashboard\|public-landing\|landing-page-claims\|funnel-invariants\|verify-marketing-pages-deployed\|public-static-assets\)\\\.test\\\.js/);
-  assert.match(workflow, /name:\s*Run focused web\/revenue tests[\s\S]*?if:\s*steps\.ci-scope\.outputs\.mode == 'web'[\s\S]*?tests\/api-server\.test\.js[\s\S]*?tests\/public-landing\.test\.js[\s\S]*?tests\/verify-marketing-pages-deployed\.test\.js/);
-  assert.match(workflow, /name:\s*Run tests[\s\S]*?if:\s*steps\.ci-scope\.outputs\.mode == 'full'[\s\S]*?run:\s*npm test/);
-  assert.match(workflow, /Merge queue and main pushes still run full CI/);
+  // Focused web/deps modes skipped npm test and the regression gates on PRs,
+  // so their failures could first show up on main.
+  assert.doesNotMatch(workflow, /ci-scope|Run focused (web|deps)/);
+  assert.match(workflow, /name:\s*Run tests\n(?:\s*#.*\n)*\s*env:[\s\S]*?run:\s*npm test/);
+  assert.match(workflow, /name:\s*Verify holdout verdicts \(regression gate\)\n(?:\s*#.*\n)*\s*run:\s*npm run eval:holdout:verify/);
+  // Coverage only re-runs the same tests; PRs still get LCOV from "Run tests".
+  assert.match(workflow, /name:\s*Run coverage[\s\S]*?if:\s*github\.event_name != 'pull_request'/);
 });
 
-test('CI workflow routes pure-deps and workflow-only PRs through focused smoke tests', () => {
+test('CI workflow syncs GitHub About only from the newest main commit', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 
-  assert.match(workflow, /reason=deps-or-workflow-surface-only/);
-  assert.match(workflow, /mode=deps/);
-  assert.match(workflow, /package-lock\.json/);
-  assert.match(workflow, /workers\/package-lock\.json/);
-  assert.match(workflow, /\\.github\/workflows\//);
-  assert.match(workflow, /name:\s*Run focused deps\/workflow smoke tests[\s\S]*?if:\s*steps\.ci-scope\.outputs\.mode == 'deps'[\s\S]*?tests\/public-core-boundary\.test\.js[\s\S]*?tests\/deployment\.test\.js/);
-  // Coverage re-runs the full suite; skip it on ordinary PRs to cut wall clock.
-  assert.match(workflow, /name:\s*Run coverage[\s\S]*?if:\s*steps\.ci-scope\.outputs\.mode == 'full' && github\.event_name != 'pull_request'/);
-  assert.match(workflow, /git merge-base/);
-  assert.match(workflow, /merge_base=/);
-  assert.match(workflow, /Changed files \(vs merge base\)/);
+  assert.match(workflow, /id:\s*main-head[\s\S]*?git ls-remote origin refs\/heads\/main[\s\S]*?latest=/);
+  assert.match(workflow, /name: Sync GitHub About metadata on main\n\s*if:[^\n]*steps\.main-head\.outputs\.latest == 'true'/);
+  assert.match(workflow, /name: Verify live GitHub About congruence on main\n\s*if:[^\n]*steps\.main-head\.outputs\.latest == 'true'/);
 });
 
 test('CodeQL workflow supports merge queue and cancels stale non-main runs', () => {
