@@ -1,28 +1,21 @@
 ---
 name: embeddinggemma-multimodal-firewall
-description: "Google DeepMind EmbeddingGemma 2 architectural steal: 8K token context window, unified 768d multimodal representation, Matryoshka Representation Learning (MRL 256d fast-gate), and sub-0.5ms PreToolUse invariant gating on local CPU with zero cloud tokens."
+description: "Local embedding model facts for ThumbGate: the default is Xenova/bge-small-en-v1.5 with MiniLM as fallback, embeddings serve lesson retrieval only, and the measured comparison against EmbeddingGemma 2 and other small models."
 ---
 
-# EmbeddingGemma 2 Multimodal Firewall (DeepMind Steal)
+# Local embeddings (formerly "EmbeddingGemma 2 Multimodal Firewall")
 
-Replaces brittle, single-modality 512-token embeddings with **8K-context, sub-0.5ms MRL-truncated multimodal pre-action interdiction** that costs **$0 in cloud tokens**.
+Facts, checked against the code on 2026-12-16:
 
-## Commands
+1. The default local embedding model is `Xenova/bge-small-en-v1.5` (fp32, CLS pooling), loaded lazily through transformers.js (`scripts/local-model-profile.js`). `Xenova/all-MiniLM-L6-v2` is the low-memory profile and the fallback when the default fails to load.
+2. Embeddings are used to retrieve similar lessons and feedback. Blocking is deterministic and pattern-based.
+3. `scripts/embeddinggemma-adapter.js` does not load EmbeddingGemma 2. It builds a hashed token vector, and it is not part of the PreToolUse hook.
+4. Stored lesson and feedback vectors record the model and dimension that made them and are re-embedded when either changes, so vector spaces never mix.
+
+Measured on ThumbGate's retrieval eval (430 lessons, 210 queries, paired bootstrap 95% CIs): BGE-small hit@1 0.490 against MiniLM 0.410 (+0.081, CI [0.014, 0.148]) and MRR 0.835 against 0.761 (+0.073, CI [0.027, 0.119]), at about 350 MB peak RSS. EmbeddingGemma 2 did not pass the 1 GB and 100 ms bar. Full table: [docs/agents/embeddinggemma-multimodal-firewall.md](../../docs/agents/embeddinggemma-multimodal-firewall.md).
 
 ```bash
-# Run system doctor diagnostic
-npm run embeddinggemma:doctor
-
-# CLI diagnostic (JSON or text)
-npx thumbgate embeddinggemma --json
-
-# Run unit test suite
-node --test tests/embeddinggemma-adapter.test.js
+node scripts/eval-embedding-models.mjs Xenova/bge-small-en-v1.5 fp32 cls - -
+node scripts/eval-embedding-bootstrap.js <resultsDir>
+node --test tests/embedding-default.test.js
 ```
-
-## Architectural Pillars
-
-1. **8K Context Window**: Ingests up to 8,192 tokens (~32KB chars) without chunking, capturing entire multi-file diffs and terminal stack traces.
-2. **Matryoshka Representation Learning (MRL)**: Native 768d truncates to 256d fast-gate with unit L2 re-normalization, cutting dot product compute by 66.7% for `<0.5ms` PreToolUse firewall evaluation.
-3. **Multimodal State Unification**: Maps visual UI DOM/screenshots (BrowserOS Neo / Playwright) and bash commands into the same vector space.
-4. **Fail-Closed RAG Identity Diode**: Blocks cross-model vector distance calculations to prevent embedding pollution.
