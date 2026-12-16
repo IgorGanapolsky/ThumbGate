@@ -597,7 +597,8 @@ function analyzeShell(command, ctx) {
       // A foreground cd changes the shell directory, never the hook's policy directory.
       if (norm.length === 1 && n.argv[0] === 'cd' && !n.raw.background) {
         const args = n.argv.slice(1);
-        if (/^(?:--|-[LP]+)$/.test(args[0])) args.shift();
+        while (/^-[LPe@]+$/.test(args[0])) args.shift();
+        if (args[0] === '--') args.shift();
         const dir = args.length ? args[0] : ctx.home;
         if (args.length <= 1 && dir) {
           const target = dir.replace(/^~(?=\/|$)/, () => ctx.home);
@@ -791,6 +792,7 @@ function urlsIn(argv) { return argv.filter((a) => /^[a-z][a-z0-9+.-]*:\/\//i.tes
 function hostOf(u) { try { return new URL(/:\/\//.test(u) ? u : 'https://' + u).hostname.toLowerCase(); } catch { return ''; } }
 const TRUSTED_UPLOAD_HOST = /(^|\.)(github\.com|githubusercontent\.com|gitlab\.com|localhost|127\.0\.0\.1|thumbgate\.ai|registry\.npmjs\.org|pypi\.org|amazonaws\.com|googleapis\.com|azure\.com|vercel\.com|netlify\.com|sentry\.io)$/;
 
+const BOOL_OPT = /^--(?:yes|no|offline|prefer-offline|prefer-online|quiet|silent|verbose|ignore-scripts|no-install)$/;
 // Parse options the same way on either side of exec/dlx. Package options
 // supply dependencies, while the first positional names the executable.
 function packageRunner(argv) {
@@ -820,7 +822,9 @@ function packageRunner(argv) {
         continue;
       }
       if ((flag === '-w' && cmd !== 'pnpm') || /^(?:--prefix|--workspace|--registry|--cache|--userconfig|--loglevel)$/.test(flag)
-        || (manager && /^(?:-C|--dir|--reporter|--filter)$/.test(flag))) i += 1;
+        || (manager && /^(?:-C|--dir|--reporter|--filter)$/.test(flag))
+        // npm --user-agent x exec: before the subcommand a --name option may take the next word as its value.
+        || (manager && !afterSub && /^--[\w-]+$/.test(flag) && !BOOL_OPT.test(flag) && !/^(?:-|exec$|x$|dlx$)/.test(argv[i] || '-'))) i += 1;
     }
   }
   if (manager) {
@@ -883,7 +887,6 @@ function checkCommand(n, env) {
     const baseOf = (arg) => path.win32.basename(arg || '').split('@')[0];
     // npx --user-agent x claude: a token after a --name option may be its value; never past an explicit --.
     let agentIndex = commandIndex;
-    const BOOL_OPT = /^--(?:yes|no|offline|prefer-offline|prefer-online|quiet|silent|verbose|ignore-scripts|no-install)$/;
     while (agentIndex && agentIndex < argv.length && !AGENT_RE.test(baseOf(argv[agentIndex]))
       && /^--[\w-]+$/.test(argv[agentIndex - 1] || '') && !BOOL_OPT.test(argv[agentIndex - 1])) {
       let k = agentIndex + 1;

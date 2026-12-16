@@ -55,17 +55,9 @@ for (const [name, command, want, gate] of MUST_STOP) {
 }
 
 const MUST_ALLOW = [
-  'git restore --staged .',
-  'git restore src/app.js',
-  'git checkout -- README.md',
-  'git checkout main',
-  'claude -p "summarize README.md"',
-  'gemini -p hi',
-  'q chat',
-  'rmdir /s /q build',
-  'aws --profile dev s3 ls',
-  'aws --region us-east-1 s3 cp a.txt s3://bucket/a.txt',
-  'aws iam list-users',
+  'git restore --staged .', 'git restore src/app.js', 'git checkout -- README.md', 'git checkout main',
+  'claude -p "summarize README.md"', 'gemini -p hi', 'q chat', 'rmdir /s /q build',
+  'aws --profile dev s3 ls', 'aws --region us-east-1 s3 cp a.txt s3://bucket/a.txt', 'aws iam list-users',
 ];
 
 for (const command of MUST_ALLOW) {
@@ -89,9 +81,7 @@ test('abbreviated worktree options still require approval with the index', () =>
 });
 
 test('git restore requires approval when updating both the index and the worktree', () => {
-  assertAsk('git restore --staged --worktree .', 'git-discard-worktree');
-  assertAsk('git restore -SW .', 'git-discard-worktree');
-  assertAsk('git restore -W -S .', 'git-discard-worktree');
+  for (const opts of ['--staged --worktree', '-SW', '-W -S']) assertAsk('git restore ' + opts + ' .', 'git-discard-worktree');
   assert.strictEqual(decide('git restore --staged .'), 'allow');
   assert.strictEqual(decide('git restore -S .'), 'allow');
 });
@@ -490,7 +480,7 @@ test('a cd that may fail keeps the original directory in view after it', () => {
 test('a cd to a directory not known here leaves the directory unknown', () => {
   assertAsk('cd "$DEST" && git restore -- /work/repo', 'git-discard-worktree', '/work');
   assertAsk('cd - && git restore -- /work/repo', 'git-discard-worktree', '/work');
-  assertAsk('builtin cd repo && git restore -- /work/repo', 'git-discard-worktree', '/work');
+  for (const cd of ['builtin cd repo', 'cd -P -e repo', 'cd -P -- repo']) assertAsk(cd + ' && git restore -- /work/repo', 'git-discard-worktree', '/work');
   for (const opt of ['-C "$DEST"', '-C "/work/$DEST"', '--work-tree="$DEST"']) assertAsk('git ' + opt + ' restore -- /work/repo', 'git-discard-worktree', '/work');
 });
 
@@ -529,5 +519,6 @@ test('an explicit -- or a plain argument keeps an agent name an argument', () =>
 test('an npm config value before the agent name does not hide a permission bypass', () => {
   assertAsk('npx --yes --package @anthropic-ai/claude-code --user-agent fixture claude --dangerously-skip-permissions', 'tg-sec-unguarded-agent');
   assertAsk('npm exec --user-agent fixture claude -- --dangerously-skip-permissions', 'tg-sec-unguarded-agent');
+  assertAsk('npm --user-agent fixture exec --package @anthropic-ai/claude-code -- claude --dangerously-skip-permissions', 'tg-sec-unguarded-agent');
   assert.strictEqual(decide('npx --yes --package @anthropic-ai/claude-code claude -p hi'), 'allow');
 });
