@@ -1171,7 +1171,8 @@ function checkChmod(argv, ctx) {
 }
 
 function resolveDirectory(cwd, dir) {
-  if (cwd === null || dir.includes(DYN)) return path.win32.isAbsolute(dir) ? dir : null;
+  if (dir.includes(DYN)) return null;
+  if (cwd === null) return path.win32.isAbsolute(dir) ? dir : null;
   return (path.posix.isAbsolute(cwd) ? path.posix : path.win32).resolve(cwd, dir);
 }
 
