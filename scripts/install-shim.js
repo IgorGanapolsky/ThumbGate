@@ -112,6 +112,17 @@ channel_wait_for_runtime() {
   [ -x "$RUNTIME_BIN" ]
 }
 
+STATE_ONLY=0
+
+# True when the runtime dir holds only ThumbGate state files: every entry is a regular file, and none is package.json or .git.
+runtime_state_only() {
+  [ -d "$RUNTIME_DIR" ] || return 1
+  [ -z "$(find "$RUNTIME_DIR" -mindepth 1 -maxdepth 1 ! -type f -print 2>/dev/null | head -n 1)" ] || return 1
+  [ ! -e "$RUNTIME_DIR/package.json" ] || return 1
+  [ ! -e "$RUNTIME_DIR/.git" ] || return 1
+  return 0
+}
+
 channel_install() {
   [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ] || return 1
   command -v curl >/dev/null 2>&1 || return 1
@@ -139,7 +150,17 @@ channel_install() {
   # Checked under the lock. Never replace a runtime this function did not create: a symlink, a source checkout, an
   # enterprise pin and a directory another install is filling are all left alone. An empty directory is replaced.
   [ ! -L "$RUNTIME_DIR" ] || return 1
-  if [ -e "$RUNTIME_DIR" ]; then rmdir "$RUNTIME_DIR" 2>/dev/null || return 1; fi
+  if [ -e "$RUNTIME_DIR" ]; then
+    if ! rmdir "$RUNTIME_DIR" 2>/dev/null; then
+      # ThumbGate keeps its own state files (active-project.json, statusline-context.json, ...) in the runtime dir, so a
+      # machine that never installed the runtime still has a non-empty runtime dir. That is not an install: remember it,
+      # install, and swap the new runtime in. The state files stay in place until the runtime is ready, so a hook killed
+      # mid-install loses nothing. Anything else (a subdirectory such as node_modules, a package.json, a .git, a symlink)
+      # is left alone as before.
+      runtime_state_only || return 1
+      STATE_ONLY=1
+    fi
+  fi
   CHANNEL_STAGE="$(mktemp -d "$PARENT/shim-stage.XXXXXX")" || return 1
   # The pause stamp is written before the attempt and cleared on success, so a hook killed mid-install (an agent
   # timeout) does not retry the same long install on every call.
@@ -176,8 +197,15 @@ channel_fetch_and_install() {
   channel_native_ok "$PKG" || return 1
   [ -x "$CHANNEL_STAGE/rt/node_modules/.bin/thumbgate" ] || return 1
   # Under the lock, with the target absent: a rename, never a move into an existing directory.
-  [ ! -e "$RUNTIME_DIR" ] || return 1
-  mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || return 1
+  if [ "$STATE_ONLY" != "1" ]; then [ ! -e "$RUNTIME_DIR" ] || return 1; fi
+  if [ "$STATE_ONLY" = "1" ]; then
+    # Move only the installed packages into the existing runtime dir. The directory itself, and every state file in it,
+    # stays where it is, so concurrent state writers and a killed hook cannot lose or roll back state.
+    [ ! -e "$RUNTIME_DIR/node_modules" ] || return 1
+    mv "$CHANNEL_STAGE/rt/node_modules" "$RUNTIME_DIR/node_modules" || return 1
+  else
+    mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || return 1
+  fi
   [ -x "$RUNTIME_BIN" ]
 }
 
