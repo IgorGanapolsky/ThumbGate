@@ -48,10 +48,15 @@ function parseArgs(argv) {
   return args;
 }
 
+const FIXED_TIMESTAMP = '2026-12-01T00:00:00.000Z';
+
 function loadSets(sets = DEFAULT_SETS) {
   return sets.map((set) => {
     const data = JSON.parse(fs.readFileSync(path.join(EVAL_DIR, set.file), 'utf8'));
-    return { ...set, corpus: data.corpus, queries: data.queries };
+    // A fixed timestamp keeps the recency term identical for every lesson; without it
+    // each lesson gets "now" at rank time and ties break differently from run to run.
+    const corpus = data.corpus.map((doc) => ({ timestamp: FIXED_TIMESTAMP, ...doc }));
+    return { ...set, corpus, queries: data.queries };
   });
 }
 
@@ -142,10 +147,14 @@ function evaluate(sets, denseRankings, fusionOptions = {}) {
   const report = {};
   for (const set of sets) {
     const lexicalRows = [];
+    const noModelRows = [];
     const denseRows = [];
     const hybridRows = [];
     for (const queryCase of set.queries) {
+      // Pure word matching (ablation) and the product without a model (word matching
+      // plus the free sparse-semantic lane). Compare model results against noModel.
       lexicalRows.push(scoreRankedIds(rankHybrid(set, queryCase, [], { sparseSemantic: false }), queryCase));
+      noModelRows.push(scoreRankedIds(rankHybrid(set, queryCase, []), queryCase));
       const dense = denseRankings && denseRankings[set.name] && denseRankings[set.name][queryCase.id];
       if (dense) {
         denseRows.push(scoreRankedIds(dense, queryCase));
@@ -154,6 +163,7 @@ function evaluate(sets, denseRankings, fusionOptions = {}) {
     }
     report[set.name] = {
       role: set.role,
+      noModel: aggregate(noModelRows),
       lexical: aggregate(lexicalRows),
       ...(denseRows.length ? { dense: aggregate(denseRows), hybrid: aggregate(hybridRows) } : {}),
     };

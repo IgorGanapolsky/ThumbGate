@@ -42,14 +42,14 @@ Apple M5 Pro, Node 26, `@huggingface/transformers` 4.3.2, q8 weights, one run ea
 
 The hybrid ranker fuses word matching with the model's order. Before this change, a better model barely moved the final result, and even a perfect model order lost lessons:
 
-Linux cloud container, fp32 weights whose sha256 matches the Hub (`all-MiniLM-L6-v2`, `Xenova/bge-small-en-v1.5`). "Words only" is the product without a model (word matching plus the free sparse lane).
+Linux cloud container, fp32 weights whose sha256 matches the Hub (`all-MiniLM-L6-v2`, `Xenova/bge-small-en-v1.5`). "Words only" is the product without a model: word matching plus the free sparse lane (`noModel` in the eval output; `lexical` there is pure word matching, an ablation). The eval pins every lesson's timestamp so runs are repeatable.
 
 | Setup | Holdout first (of 60) | Holdout top 5 | Tuning set first (of 94) | Tuning set top 5 |
 |---|---|---|---|---|
 | Words only (no model) | 23 | 44 | 51 | 74 |
 | MiniLM alone | 26 | 50 | 55 | 80 |
-| MiniLM + words, old merge | 24 | 43 | 48 | 72 |
-| **MiniLM + words, new merge** | **28** | **51** | **59** | **84** |
+| MiniLM + words, old merge | 24 | 43 | 48 | 73 |
+| **MiniLM + words, new merge** | **28** | **52** | **59** | **83** |
 | BGE-small alone (current default) | 25 | 44 | 59 | 73 |
 | BGE-small + words, old merge | 26 | 42 | 52 | 72 |
 | **BGE-small + words, new merge** | **28** | **44** | **56** | **77** |
@@ -58,7 +58,7 @@ Linux cloud container, fp32 weights whose sha256 matches the Hub (`all-MiniLM-L6
 
 On the 20-query smoke set the new merge scores 19/20 first with both models; with BGE-small one query (`para-lease`) drops out of the top 5 because the model's own order misses it and the merge now trusts the model more.
 
-On these gate sets MiniLM + words is at least as good as BGE-small + words (top 5: 51 vs 44 on the holdout). PR #6478's larger 210-query set favoured BGE-small (+8 first hits per 100, CI above zero). The two sets disagree, so the default is left as #6478 set it; the next default change should be judged on both.
+On these gate sets MiniLM + words is at least as good as BGE-small + words (top 5: 52 vs 44 on the holdout). PR #6478's larger 210-query set favoured BGE-small (+8 first hits per 100, CI above zero). The two sets disagree, so the default is left as #6478 set it; the next default change should be judged on both.
 
 Changes in `scripts/pragmatic-hybrid-search.js`, used only when a real embedder supplies the order (the free sparse lane keeps the old weights):
 
