@@ -556,9 +556,10 @@ function analyzeShell(command, ctx) {
   prescanAssignments(text, ctx);
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
-  // A ( subshell ) or a $(...) substitution runs where its command stands, after any cd before it, so it is analyzed
-  // in order below with the directory context of that point. Any other nested script is analyzed up front.
-  const inOrder = parsed.pipelines.flat().flatMap((raw) => [...(raw.subs || []), ...(typeof raw.subshell === 'string' ? [raw.subshell] : [])]);
+  // A ( subshell ), a $(...) or a <(...) substitution runs where its command stands, after any cd before it, so it is
+  // analyzed in order below with the directory context of that point. Any other nested script is analyzed up front.
+  const procBodies = (raw) => (raw.procSubst || []).map(p => p.inner);
+  const inOrder = parsed.pipelines.flat().flatMap((raw) => [...(raw.subs || []), ...procBodies(raw), ...(typeof raw.subshell === 'string' ? [raw.subshell] : [])]);
   for (const inner of parsed.nested) {
     const k = inOrder.indexOf(inner);
     if (k >= 0) { inOrder.splice(k, 1); continue; }
@@ -571,7 +572,7 @@ function analyzeShell(command, ctx) {
   for (const pipeline of parsed.pipelines) {
     const norm = [];
     for (const raw of pipeline) {
-      for (const inner of raw.subs || []) analyzeShell(inner, childCtx(ctx));
+      for (const inner of [...(raw.subs || []), ...procBodies(raw)]) analyzeShell(inner, childCtx(ctx));
       if (typeof raw.subshell === 'string') analyzeShell(raw.subshell, childCtx(ctx));
       // alias name='value'
       if (raw.words[0] === 'alias') {

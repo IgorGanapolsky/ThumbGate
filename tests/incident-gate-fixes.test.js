@@ -513,6 +513,12 @@ test('a command substitution is checked in the directory a cd before it selected
   assert.strictEqual(evaluate('cd repo && result=$(git restore -- /work/repo/README.md)', '/work').decision, 'allow');
 });
 
+test('a process substitution is checked in the directory a cd before it selected', () => {
+  assertAsk('cd repo && cat <(git restore -- /work/repo)', 'git-discard-worktree', '/work');
+  assertAsk('cd repo && tee >(git restore -- /work/repo) < /dev/null', 'git-discard-worktree', '/work');
+  assert.strictEqual(evaluate('cd repo && cat <(git restore -- /work/repo/README.md)', '/work').decision, 'allow');
+});
+
 test('an explicit -- or a plain argument keeps an agent name an argument', () => {
   for (const command of ['npm exec --offline -- /bin/echo gemini -y', 'npx --yes cowsay claude --dangerously-skip-permissions']) {
     assert.ok(!evaluate(command).findings.some((f) => f.gate === 'tg-sec-unguarded-agent'), command);
