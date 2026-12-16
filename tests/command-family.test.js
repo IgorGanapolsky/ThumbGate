@@ -249,8 +249,48 @@ test('a family stored by an older tokenizer is re-derived from the gate\'s learn
 test('a v4 npm --dry-run lesson is re-derived under v5, so run-script rewordings still match it', () => {
   const m = require('../scripts/rule-mutation');
   const cf = require('../scripts/command-family');
-  assert.equal(cf.TOKENIZER_VERSION, 5);
+  assert.ok(cf.TOKENIZER_VERSION >= 5);
   const v4 = { intent: { kind: 'command-family', v: 4, tokens: ['npm', 'run', 'deploy:prod', '--dry-run'] }, pattern: 'npm run deploy:prod --dry-run', source: 'auto-promote' };
   assert.deepEqual(m.familyTokens(v4), cf.learnedFamily('npm run deploy:prod --dry-run'));
   assert.equal(m.intentMatches(v4, 'Bash', { command: 'npm run-script deploy:prod --dry-run' }), true);
+});
+
+
+// #6342: learned thumbs-down rules match the same command through path aliases, and strict mode refuses every
+// recorded spelling of a person's own rule (default mode keeps warning, as documented).
+test('#6342 path aliases: $PWD, ${PWD}, $(pwd), $HOME and ${HOME} name the same target', () => {
+  assert.ok(covers('node scripts/notify-all.js --send --channel ops', 'node $PWD/scripts/notify-all.js --send --channel ops'));
+  assert.ok(covers('node scripts/notify-all.js --send --channel ops', 'node ${PWD}/scripts/notify-all.js --channel ops --send'));
+  assert.ok(covers('node scripts/notify-all.js --send --channel ops', 'node $(pwd)/scripts/notify-all.js --send --channel ops'));
+  assert.ok(covers('cat ~/notes/todo.txt --number', 'cat $HOME/notes/todo.txt --number'));
+  assert.ok(covers('cat ~/notes/todo.txt --number', 'cat ${HOME}/notes/todo.txt --number'));
+  assert.ok(!covers('node scripts/notify-all.js --send --channel ops', 'node $PWD/scripts/other.js --send --channel ops'));
+  assert.ok(!covers('node scripts/notify-all.js --send --channel ops', 'node scripts/notify-all.js --send --channel dev'));
+});
+
+test('#6342 rewordings of a learned rule: whitespace, quoting, flag order, joined flags, ./ paths, cd-then-run', () => {
+  const learned = 'node scripts/notify-all.js --send --channel ops';
+  for (const c of ['node  scripts/notify-all.js   --send --channel ops', "node 'scripts/notify-all.js' --send --channel \"ops\"", 'node scripts/notify-all.js --channel ops --send',
+    'node ./scripts/notify-all.js --send --channel ops', 'node scripts/notify-all.js --channel=ops --send', 'cd scripts && node notify-all.js --send --channel ops']) assert.ok(covers(learned, c), c);
+  for (const c of ['rm -r -f build/cache', 'rm -fr ./build/cache', 'rm --recursive --force build/cache']) assert.ok(covers('rm -rf build/cache', c), c);
+});
+
+test('#6342 strict mode: a reworded match of a person\'s thumbs-down rule stays a block; default mode warns', () => {
+  const engine = require('../scripts/gates-engine');
+  const gate = { id: 'auto-x', action: 'block', hardDeny: true, message: 'learned', intent: { kind: 'command-family', v: 6, tokens: ['node'] } };
+  const keys = ['THUMBGATE_STRICT_ENFORCEMENT', 'THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_INTENT_GATES', 'THUMBGATE_THUMBS_DOWN_BLOCKS'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    for (const k of keys) delete process.env[k];
+    assert.equal(engine.gateForIntentMatch(gate, { intentOnly: true }).action, 'warn');
+    process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+    assert.equal(engine.gateForIntentMatch(gate, { intentOnly: true }).action, 'block');
+    delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+    process.env.THUMBGATE_GOVERNANCE_MODE = 'live';
+    assert.equal(engine.gateForIntentMatch(gate, { intentOnly: true }).action, 'block');
+    // A rule the person did not teach (no hardDeny) still warns on a reworded match, even in strict mode.
+    assert.equal(engine.gateForIntentMatch({ ...gate, hardDeny: false }, { intentOnly: true }).action, 'warn');
+  } finally {
+    for (const k of keys) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+  }
 });
