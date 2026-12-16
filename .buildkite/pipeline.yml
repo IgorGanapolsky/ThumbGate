@@ -20,6 +20,9 @@ steps:
       git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main || true
       npm ci --onnxruntime-node-install-cuda=skip
       set +e
+      echo '=== isolated autoresearch test ==='
+      node --test --test-name-pattern=run_autoresearch tests/mcp-server.test.js 2>&1 | grep -E '^(ok|not ok|# (pass|fail))'
+      echo "=== whoami $$(whoami) HOME=$$HOME ==="; ls -la $$HOME/.thumbgate .thumbgate 2>&1 | head -8
       npm test > /tmp/npm-test.log 2>&1
       rc=$$?
       echo "=== npm test exit $$rc ==="
