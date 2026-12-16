@@ -57,15 +57,20 @@ function readJsonIfPresent(filePath) {
   return config;
 }
 
+function serverList(config, key) {
+  const servers = config[key] === undefined ? {} : config[key];
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) throw new Error('Invalid MCP server list');
+  return servers;
+}
+
 function writeWorkspaceMcpConfig(filePath = workspaceMcpPath()) {
   if (!filePath) {
     throw new Error('Open a workspace folder before installing ThumbGate MCP.');
   }
   const config = readJsonIfPresent(filePath);
   const key = isKiro() ? 'mcpServers' : 'servers';
-  if (!(key in config)) config[key] = {};
-  const servers = config[key];
-  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) throw new Error('Invalid MCP server list');
+  const servers = serverList(config, key);
+  config[key] = servers;
   const entry = thumbgateMcpServerConfig();
   if (SERVER_NAME in servers) {
     const current = servers[SERVER_NAME];
@@ -122,10 +127,22 @@ async function showStats() {
   channel.show(true);
 }
 
+function existingKiroSettings(filePath) {
+  if (!isKiro() || !filePath) return null;
+  // A same-name workspace entry would shadow a user's launcher or opt-out.
+  for (const [file, scope] of [[filePath, 'workspace'], [workspaceMcpPath(os.homedir()), 'user']]) {
+    const servers = serverList(readJsonIfPresent(file), 'mcpServers');
+    if (Object.hasOwn(servers, SERVER_NAME)) return scope;
+  }
+  return null;
+}
+
 async function initWorkspace() {
   const root = workspaceRoot();
-  const filePath = writeWorkspaceMcpConfig(workspaceMcpPath(root));
-  const relative = vscode.workspace.asRelativePath(filePath);
+  const filePath = workspaceMcpPath(root);
+  const existing = existingKiroSettings(filePath);
+  if (!existing) writeWorkspaceMcpConfig(filePath);
+  const relative = existing ? `existing ${existing} settings` : vscode.workspace.asRelativePath(filePath);
   // The MCP entry alone does not initialize project state or ignore local feedback logs.
   const result = await runThumbgate(['init'], root);
   if (!result.ok) {
@@ -133,7 +150,10 @@ async function initWorkspace() {
     return;
   }
   if (isKiro()) {
-    vscode.window.showInformationMessage(`Kiro configuration written to ${relative}. Check the ThumbGate connection in the MCP panel. The thumbgate CLI must be on PATH.`);
+    const message = existing
+      ? `Kiro kept your ${relative}. Check the ThumbGate entry in the MCP panel.`
+      : `Kiro configuration written to ${relative}. Check the ThumbGate connection in the MCP panel. The thumbgate CLI must be on PATH.`;
+    vscode.window.showInformationMessage(message);
     return;
   }
   vscode.window.showInformationMessage(`ThumbGate MCP installed in ${relative}. Start it from MCP: List Servers.`);

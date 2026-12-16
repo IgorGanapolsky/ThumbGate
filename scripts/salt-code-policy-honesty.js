@@ -412,7 +412,9 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
         },
       };
       configText = JSON.stringify(configObj, null, 2);
-      cliCommand = '# Install the CLI from https://thumbgate.ai/guide and verify thumbgate --version before adding to ~/.kiro/settings/mcp.json';
+      cliCommand = mode === 'local'
+        ? '# Install the CLI from https://thumbgate.ai/guide first.\nthumbgate --version\n# Add to ~/.kiro/settings/mcp.json'
+        : '# Add to ~/.kiro/settings/mcp.json';
       break;
     }
     case 'codex': {

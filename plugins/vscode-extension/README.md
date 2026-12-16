@@ -27,7 +27,9 @@ The extension uses VS Code's MCP provider API and can write a `.vscode/mcp.json`
 
 Install **igorganapolsky.thumbgate** from [Open VSX](https://open-vsx.org/extension/igorganapolsky/thumbgate). On macOS and Linux the extension uses the ThumbGate runtime launcher when installed. Otherwise it uses the latest version published to npm. That version can lag behind the extension.
 
-For Kiro’s native MCP panel, [install the CLI](https://thumbgate.ai/guide) and confirm that `thumbgate --version` works in your terminal. **ThumbGate: Init Workspace** writes `.kiro/settings/mcp.json` and runs `thumbgate init` in the same project. This creates the project configuration, adds `.thumbgate/` to `.gitignore` and can configure other detected editors. The extension preserves custom MCP entries. If an existing command differs, review it before retrying. If initialization fails, the MCP entry may already exist.
+For Kiro’s native MCP panel, [install the CLI](https://thumbgate.ai/guide) and confirm that `thumbgate --version` works in your terminal. **ThumbGate: Init Workspace** keeps the existing ThumbGate entry in workspace or user settings, including a disabled entry. Workspace settings take precedence. If neither file has an entry, the extension adds one to `.kiro/settings/mcp.json`.
+
+The command then runs `thumbgate init` in the same project. This creates the project configuration, adds `.thumbgate/` to `.gitignore` and can configure other detected editors. If initialization fails, the MCP entry may already exist.
 
 For a [user-level configuration](https://kiro.dev/docs/mcp/configuration/), put the same entry in `~/.kiro/settings/mcp.json` instead. The portable command below uses the CLI on your PATH. To use the same local launcher as the extension on macOS or Linux, set the command in your personal configuration to the absolute path of the installed `~/.thumbgate/bin/thumbgate-hook`. Keep machine-specific paths out of shared workspace files.
 

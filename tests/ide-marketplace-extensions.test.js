@@ -245,9 +245,42 @@ test('Kiro and compatible editors receive the actual extension version and a run
     fs.writeFileSync(config, custom);
     assert.throws(() => ext.writeWorkspaceMcpConfig(), /already has/);
     assert.equal(fs.readFileSync(config, 'utf8'), custom);
+    // Project initialization must not replace a custom server or run its command.
+    failure = undefined;
+    await init();
+    assert.equal(fs.readFileSync(config, 'utf8'), custom);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls.at(-1), calls[0]);
+    assert.match(notifications.at(-1)[1], /existing workspace/i);
+
+    // A new workspace must not shadow Kiro's user-level launcher or disabled entry.
+    const project = path.join(tmp, 'project');
+    fs.mkdirSync(project);
+    stub.workspace.workspaceFolders[0].uri.fsPath = project;
+    const projectConfig = ext.workspaceMcpPath();
+    for (const disabled of [false, true]) {
+      const personal = JSON.stringify({ mcpServers: { thumbgate: { command: shim, args: ['serve'], disabled } } });
+      fs.writeFileSync(config, personal);
+      await init();
+      assert.equal(fs.existsSync(projectConfig), false);
+      assert.equal(fs.readFileSync(config, 'utf8'), personal);
+      assert.equal(calls.at(-1).cwd, project);
+      assert.match(notifications.at(-1)[1], /user settings/i);
+    }
+    assert.equal(calls.length, 5);
     fs.writeFileSync(config, '{invalid');
     await assert.rejects(init, SyntaxError);
-    assert.equal(calls.length, 2);
+    assert.equal(fs.existsSync(projectConfig), false);
+    fs.mkdirSync(path.dirname(projectConfig), { recursive: true });
+    fs.writeFileSync(projectConfig, custom);
+    await init();
+    assert.match(notifications.at(-1)[1], /existing workspace/i);
+    assert.equal(fs.readFileSync(projectConfig, 'utf8'), custom);
+    fs.writeFileSync(projectConfig, '{"mcpServers":[]}');
+    await assert.rejects(init, /Invalid MCP server list/);
+    stub.workspace.workspaceFolders[0].uri.fsPath = tmp;
+    await assert.rejects(init, SyntaxError);
+    assert.equal(calls.length, 6);
     assert.equal(fs.readFileSync(config, 'utf8'), '{invalid');
     stub.env = { appName: 'Visual Studio Code', uriScheme: 'vscode' };
     assert.equal(ext.workspaceMcpPath(), path.join(tmp, '.vscode', 'mcp.json'));
