@@ -389,6 +389,15 @@ function splitFlags(words) {
   return out;
 }
 
+function cmdNeedsReview(words) {
+  const start = words.findIndex((arg, i) => i > 0 && /^\/[ck]$/i.test(arg));
+  if (start < 0) return false;
+  const body = words.slice(start + 1).join(' ');
+  // CMD expands variables before parsing and does not use single quotes for grouping.
+  return /%[^%\r\n]+%|![^!\r\n]+!/.test(body)
+    || (body.includes("'") && /[&|<>]/.test(body));
+}
+
 /** Strip assignments and wrapper programs. Returns { argv, dyn, env, elevated } or null for assignment-only. */
 function normalizeSimple(cmd, ctx) {
   let words = cmd.words.slice();
@@ -397,7 +406,7 @@ function normalizeSimple(cmd, ctx) {
   const env = {};
   let elevated = false;
   let xargs = false;
-  let cmdExpansion = false;
+  let dynamicCmd = false;
   const assign = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
   while (words.length && assign.test(words[0])) {
     const m = assign.exec(words[0]);
@@ -455,11 +464,7 @@ function normalizeSimple(cmd, ctx) {
       continue;
     }
     const win = w0.toLowerCase().replace(/\.exe$/, '');
-    if (win === 'cmd') {
-      // CMD substitutes variables before parsing its command string. Never evaluate host values here.
-      const start = words.findIndex((arg, i) => i > 0 && /^\/[ck]$/i.test(arg));
-      if (start > 0 && /%[^%\r\n]+%|![^!\r\n]+!/.test(words.slice(start + 1).join(' '))) cmdExpansion = true;
-    }
+    if (win === 'cmd' && cmdNeedsReview(words)) dynamicCmd = true;
     if (win === 'cmd' && words.length > 2 && /^\/[ck]$/i.test(words[1])) {
       // Keep a single command string intact for the bounded nested-shell pass.
       if (words.length === 3 && /\s/.test(words[2])) break;
@@ -486,7 +491,7 @@ function normalizeSimple(cmd, ctx) {
   }
   if (!words.length) return null;
   const argv = [baseName(words[0])].concat(words.slice(1));
-  return { argv, dyn, env, elevated, xargs, cmdExpansion, raw: cmd, quoted: quoted.slice(-argv.length) };
+  return { argv, dyn, env, elevated, xargs, dynamicCmd, raw: cmd, quoted: quoted.slice(-argv.length) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -748,17 +753,18 @@ function runnerTarget(argv) {
   const runner = packageRunner(argv);
   let i = runner.start;
   if (i < 0) return { commandIndex: 0 };
-  if (runner.script) return { commandIndex: argv.length, script: runner.script };
+  // npm accepts the option on either side of exec. Only the last value is effective.
+  let script = runner.script;
   while (i < argv.length && argv[i].startsWith('-')) {
     const flag = argv[i++];
     if (flag === '--') break;
     if ((argv[0] === 'npm' || argv[0] === 'npx') && /^(?:-c|--call)(?:=|$)/.test(flag)) {
-      const script = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i];
-      return { commandIndex: argv.length, script };
+      script = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
+      continue;
     }
     if (/^(?:--package|-p|--workspace|-w|--prefix|--registry|--cache|--userconfig|--loglevel)$/.test(flag)) i += 1;
   }
-  return { commandIndex: i };
+  return script ? { commandIndex: argv.length, script } : { commandIndex: i };
 }
 
 function checkCommand(n, env) {
@@ -777,7 +783,7 @@ function checkCommand(n, env) {
 
   // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
   const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
-  if (n.cmdExpansion) add(ctx, 'ask', 'tg-sec-dynamic-shell', 'CMD expands variables before parsing the command. Human approval required.', { tier: 'high' });
+  if (n.dynamicCmd) add(ctx, 'ask', 'tg-sec-dynamic-shell', 'CMD expansion or quoting makes the command ambiguous. Human approval required.', { tier: 'high' });
   if (winCmd === 'cmd' && /^\/[ck]$/i.test(argv[1]) && argv.length === 3) analyzeShell(argv[2], childCtx(ctx));
   if (winCmd === 'powershell' || winCmd === 'pwsh') {
     const encIdx = argv.findIndex((a, i) => i > 0 && /^[-/](e|ec|enc|encodedcommand|encoded)$/i.test(a));
@@ -1091,11 +1097,13 @@ function discardsWorktree(sub, rest) {
   if (sub !== 'checkout' && sub !== 'restore') return false;
   const paths = [];
   let externalPaths = false;
+  let hasSeparator = false;
   let staged = false;
   let worktree = false;
   for (let i = 0; i < rest.length; i += 1) {
     const a = rest[i];
     if (a === '--') {
+      hasSeparator = true;
       if (sub === 'checkout') paths.length = 0; // A ref before the separator is not a path.
       paths.push(...rest.slice(i + 1));
       break;
@@ -1120,6 +1128,8 @@ function discardsWorktree(sub, rest) {
   // Git starts from the entire tree when there are exclusions but no positive selection.
   const excluded = spec => /^:\/?[!^]/.test(spec) || /^:\(([^)]*)\)/.exec(spec)?.[1].split(',').includes('exclude');
   if (paths.length && paths.every(excluded)) return true;
+  // Without --, the first checkout operand may be a revision. Do not query the repository.
+  if (sub === 'checkout' && !hasSeparator && paths.length > 1 && paths.slice(1).every(excluded)) return true;
   return externalPaths || paths.some((spec) => {
     if (!spec || excluded(spec)) return false;
     const magic = /^:(?:\/|\(([^)]*)\))/.exec(spec);
@@ -1935,7 +1945,7 @@ function simpleCommands(command, options = {}) {
       if (raw.words[0] === 'alias') for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
       const n = normalizeSimple(raw, ctx);
       if (!n) continue;
-      if (n.cmdExpansion) out.push(['cmd', '$?']);
+      if (n.dynamicCmd) out.push(['cmd', '$?']);
       if (/^cmd(?:\.exe)?$/i.test(n.argv[0]) && /^\/[ck]$/i.test(n.argv[1]) && n.argv.length === 3) {
         walk(n.argv[2], depth + 1);
         continue;

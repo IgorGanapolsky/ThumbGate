@@ -134,6 +134,15 @@ test('CMD variables keep the command dynamic for the baseline and other gates', 
   assert.strictEqual(decide(literal), 'allow');
 });
 
+test('CMD quoting ambiguity is preserved for the baseline and other consumers', () => {
+  for (const cmd of ['cmd /c', 'cmd.exe /K', 'cmd /d /c']) {
+    const command = cmd + ` "echo 'one & echo two'"`;
+    assertAsk(command, 'tg-sec-dynamic-shell');
+    assert.ok(simpleCommands(command).some(argv => argv.includes('$?')));
+    assert.strictEqual(decide(cmd + ` "echo 'one two'"`), 'allow');
+  }
+});
+
 test('external pathspecs require approval only when the worktree can change', () => {
   for (const option of ['--pathspec-from-file=-', '--pathspec-from-file fixture.txt', '--pathspec-from-fil=-', '--pathspec-from-fi fixture.txt']) {
     assertAsk('git restore ' + option, 'git-discard-worktree');
@@ -235,6 +244,15 @@ test('npm command strings reach the same agent checks as positional commands', (
   }
 });
 
+test('the final npm call option wins across the subcommand boundary', () => {
+  const review = '"git restore -- ."', ordinary = '"echo fixture"';
+  for (const prefix of ['npm --call ' + ordinary + ' exec', 'npm x -c ' + ordinary, 'npx --call=' + ordinary]) {
+    assertAsk(prefix + ' --call=' + review, 'git-discard-worktree');
+    assert.strictEqual(decide(prefix + ' --call ' + review + ' -c ' + ordinary), 'allow');
+    assert.strictEqual(decide(prefix + ' -- --call ' + review), 'allow');
+  }
+});
+
 test('the executable selects agent flags independently of package order', () => {
   for (const packages of [
     '--package @anthropic-ai/claude-code --package @google/gemini-cli',
@@ -280,6 +298,15 @@ test('exclude-only Git selections affect the whole tree except the omitted files
     }
     assert.strictEqual(decide("git restore --staged -- '" + omit + "'"), 'allow');
   }
+});
+
+test('an implicit checkout revision is not a named file selection', () => {
+  for (const ref of ['HEAD', 'HEAD~1', 'refs/heads/main', 'feature/demo']) {
+    assertAsk("git checkout " + ref + " ':!README.md' ':(exclude)LICENSE'", 'git-discard-worktree');
+    assert.strictEqual(decide("git checkout " + ref + " docs ':!README.md'"), 'allow');
+  }
+  assert.strictEqual(decide("git checkout -- LICENSE ':!README.md'"), 'allow');
+  assert.strictEqual(decide("git restore LICENSE ':!README.md'"), 'allow');
 });
 
 test('a whole-tree pathspec still requires approval beside named files', () => {
