@@ -783,7 +783,10 @@ test('pr-size check counts a byte-identical file move as 0 lines and a move with
   const { evaluatePrSize, loadGitNumstat, parseNumstat } = require('../scripts/pr-size-check');
 
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-size-renames-'));
-  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
+  // Git hooks (pre-push runs this file) export GIT_DIR and friends; without
+  // dropping them every git call below would act on the outer repository.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' });
   try {
     git('init', '-q', '-b', 'main');
     git('config', 'user.email', 'test@example.invalid');
@@ -800,7 +803,7 @@ test('pr-size check counts a byte-identical file move as 0 lines and a move with
     git('mv', 'old/big.yaml', 'new/big.yaml');
     git('commit', '-q', '-m', 'pure move');
 
-    const pureMove = evaluatePrSize(parseNumstat(loadGitNumstat('main', 'move', (cmd, args, opts) => execFileSync(cmd, args, { ...opts, cwd: repo }))), { maxLines: 1000 });
+    const pureMove = evaluatePrSize(parseNumstat(loadGitNumstat('main', 'move', (cmd, args, opts) => execFileSync(cmd, args, { ...opts, cwd: repo, env }))), { maxLines: 1000 });
     assert.equal(pureMove.ok, true);
     assert.equal(pureMove.totalChangedLines, 0);
 
@@ -809,7 +812,7 @@ test('pr-size check counts a byte-identical file move as 0 lines and a move with
     git('add', '.');
     git('commit', '-q', '-m', 'move with an edit');
 
-    const editedMove = evaluatePrSize(parseNumstat(loadGitNumstat('main', 'move', (cmd, args, opts) => execFileSync(cmd, args, { ...opts, cwd: repo }))), { maxLines: 1000 });
+    const editedMove = evaluatePrSize(parseNumstat(loadGitNumstat('main', 'move', (cmd, args, opts) => execFileSync(cmd, args, { ...opts, cwd: repo, env }))), { maxLines: 1000 });
     assert.equal(editedMove.ok, false);
     assert.equal(editedMove.totalChangedLines, 3001);
   } finally {
