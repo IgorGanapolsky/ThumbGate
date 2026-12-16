@@ -104,7 +104,7 @@ function commandShape(toolInput) {
 /** Map a thumb on a decision to a label. Returns null for a combination that carries no signal. */
 function labelForThumb(decision, thumb) {
   const up = thumb === 'up';
-  if (decision === 'deny' || decision === 'warn') return up ? 'correct' : 'false-block';
+  if (decision === 'deny' || decision === 'warn' || decision === 'approve') return up ? 'correct' : 'false-block';
   if (decision === 'allow') return up ? 'correct' : 'missed-block';
   return null;
 }
@@ -163,6 +163,8 @@ function syncOverrideLabels(options = {}) {
   let added = 0;
   for (const entry of rows) {
     if (entry.decision !== 'override' || !entry.id || have.has(entry.id) || !entry.gateId) continue;
+    // A revocation restores enforcement; it is not an override of a block.
+    if (/grant revoked/i.test(String(entry.message || ''))) continue;
     recordActionLabel({
       auditId: entry.id, source: 'override', label: 'false-block', gateId: entry.gateId,
       toolName: entry.toolName, decision: 'override', shape: `override of ${entry.gateId}`,
@@ -204,7 +206,7 @@ function listUnlabeled(options = {}) {
   const entries = readTailRows(options.auditPath || auditPathFor(options));
   for (let index = entries.length - 1; index >= 0 && out.length < limit; index -= 1) {
     const entry = entries[index];
-    if (!entry.id || labelled.has(entry.id) || !['deny', 'warn'].includes(entry.decision)) continue;
+    if (!entry.id || labelled.has(entry.id) || !['deny', 'warn', 'approve'].includes(entry.decision)) continue;
     out.push({ auditId: entry.id, timestamp: entry.timestamp, decision: entry.decision, gateId: entry.gateId, toolName: entry.toolName, shape: commandShape(entry.toolInput) });
   }
   return out;

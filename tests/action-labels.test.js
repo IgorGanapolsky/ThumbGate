@@ -122,3 +122,13 @@ test('override sync ignores a half-written last line until it is complete', () =
   fs.appendFileSync(ctx.auditPath, 'ride","gateId":"force-push","toolName":"gate-override"}\n');
   assert.equal(labels.syncOverrideLabels(ctx).added, 1);
 });
+
+test('approval-required blocks are labelable and revocations are not false blocks', () => {
+  assert.equal(labels.labelForThumb('approve', 'down'), 'false-block');
+  const ctx = sandbox([
+    { id: 'p1', timestamp: '2026-12-16T01:00:00Z', decision: 'approve', gateId: 'protected-file', toolName: 'Edit', toolInput: {} },
+    { id: 'o2', timestamp: '2026-12-16T01:01:00Z', decision: 'override', gateId: 'force-push', toolName: 'gate-override', toolInput: {}, message: 'grant revoked before expiry' },
+  ]);
+  assert.equal(labels.listUnlabeled(ctx).length, 1);
+  assert.equal(labels.syncOverrideLabels(ctx).added, 0);
+});
