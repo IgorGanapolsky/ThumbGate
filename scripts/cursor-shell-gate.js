@@ -37,7 +37,22 @@ function cursorPayloadToPreToolUse(payload = {}) {
   };
 }
 
-function preToolUseVerdictToCursor(verdictText) {
+// The security baseline (scripts/security-baseline.js) runs on Cursor calls too, the same as on Claude Code's gate-check
+// (#6343): before this, Cursor shell and MCP calls skipped it, so a baseline ask (gh auth token) became a plain allow.
+function withSecurityBaseline(verdictText, input, env) {
+  let out = verdictText;
+  try { out = require(path.join(PKG_ROOT, 'scripts', 'security-baseline')).applyBaseline(out, input, { env: env || process.env, host: 'cursor' }); } catch { /* keep the engine verdict */ }
+  // Strict mode: high-risk warnings ask, the same rule as Claude Code's gate-check (scripts/gate-check-core.js).
+  try { out = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core')).strictWarningsAsk(out, env || process.env); } catch { /* keep */ }
+  return out;
+}
+
+/**
+ * Claude Code PreToolUse JSON -> Cursor hook answer. deny -> deny; ask -> ask (Cursor shows its own approval prompt in
+ * beforeShellExecution and beforeMCPExecution); a warning stays an allow with the warning attached (in strict mode a
+ * high-risk warning has already become an ask, see withSecurityBaseline).
+ */
+function preToolUseVerdictToCursor(verdictText, options = {}) {
   let parsed = {};
   try {
     parsed = JSON.parse(verdictText || '{}');
@@ -58,9 +73,14 @@ function preToolUseVerdictToCursor(verdictText) {
       agent_message: reason,
     };
   }
+  if (decision === 'ask') {
+    const reason = String(hso.permissionDecisionReason || parsed.reason || 'ThumbGate asks a person to approve this call.').trim();
+    return { permission: 'ask', user_message: reason, agent_message: reason };
+  }
   const out = { permission: 'allow' };
   const advisory = String(hso.additionalContext || hso.systemReminder || '').trim();
-  if (decision === 'warn' && advisory) {
+  const warned = advisory && (decision === 'warn' || /\[GATE:|WARNING|ThumbGate warning/i.test(advisory));
+  if (warned) {
     out.user_message = advisory;
     out.agent_message = advisory;
   }
@@ -76,8 +96,9 @@ async function runCursorShellGate(stdinText, options = {}) {
   // Set here, in-process: stdin JSON cannot carry a Symbol. The same Symbol.for key as secret-approve-once.js, so a
   // broken approve-once module cannot break every Cursor shell call.
   if (!options.fromPreToolUse) input[Symbol.for('thumbgate.cursorShellPersonChannel')] = true;
-  const verdict = await runAsync(input, require('./gate-check-core').hookRunOptions(options.env || process.env));
-  return preToolUseVerdictToCursor(verdict);
+  const env = options.env || process.env;
+  const verdict = withSecurityBaseline(await runAsync(input, require('./gate-check-core').hookRunOptions(env)), input, env);
+  return preToolUseVerdictToCursor(verdict, { env });
 }
 
 // ---- Time budget (docs/designs/2026-12-03-cursor-gate-budget.md) ----------------------------------------------
@@ -153,7 +174,14 @@ function blockingFloorVerdict(stdinText, why, hook) {
   // Every fallback is audited, so the fallback rate is visible (gate id cursor-gate-fallback).
   auditFallback(input.tool_input, hit ? 'deny' : 'allow', hit ? hit.gate : 'cursor-gate-fallback', `Cursor shell gate fallback: ${why}`, hook);
   // A command the floor lets through is recorded like a full-run allow, so a later thumbs-down can name it.
-  if (!hit) { rememberAllowedShellCommand(input, ''); return null; }
+  if (!hit) {
+    // The security baseline is synchronous and cheap, so its denies hold even when the full check timed out.
+    let base = null;
+    try { base = require(path.join(PKG_ROOT, 'scripts', 'security-baseline')).evaluateSecurityBaseline(input); } catch { base = null; }
+    if (base && base.decision === 'deny' && base.top) return denyVerdict('[GATE:' + base.top.gate + '] ' + base.top.message);
+    rememberAllowedShellCommand(input, '');
+    return null;
+  }
   return denyVerdict(String(hit.message || `Blocked by ThumbGate gate ${hit.gate}.`));
 }
 
@@ -327,8 +355,11 @@ function cursorMcpPayloadToPreToolUse(payload = {}) {
  */
 const CURSOR_SHELL_TOOL_RE = /^(?:shell|terminal|run_terminal_cmd|run_terminal_command|bash)$/i;
 
-function withDecision(out) {
-  return { ...out, decision: out.permission === 'deny' ? 'deny' : 'allow', ...(out.permission === 'deny' ? { reason: out.agent_message || out.user_message } : {}) };
+// Cursor's preToolUse accepts "ask" but does not enforce it (cursor.com/docs/agent/hooks): beforeShellExecution and
+// beforeMCPExecution show the prompt. Strict mode turns an ask on preToolUse into a deny, so it cannot pass unseen.
+function withDecision(out, env = process.env) {
+  if (out.permission === 'ask' && isStrict(env)) out = { ...out, permission: 'deny', user_message: 'Strict mode: ' + (out.user_message || 'approval required'), agent_message: 'Strict mode: ' + (out.agent_message || 'approval required') };
+  return { ...out, decision: out.permission === 'deny' ? 'deny' : out.permission === 'ask' ? 'ask' : 'allow', ...(out.permission === 'deny' ? { reason: out.agent_message || out.user_message } : {}) };
 }
 
 async function runCursorPreToolGate(stdinText, options = {}) {
@@ -338,10 +369,10 @@ async function runCursorPreToolGate(stdinText, options = {}) {
     const input = parseJsonObject(payload.tool_input);
     const command = input.command ?? input.cmd ?? '';
     const cwd = input.working_directory || input.cwd || payload.cwd;
-    return withDecision(await runCursorShellGateBudgeted(JSON.stringify({ ...payload, command, ...(cwd ? { cwd } : {}) }), { fromPreToolUse: true, startedAt: options.startedAt }));
+    return withDecision(await runCursorShellGateBudgeted(JSON.stringify({ ...payload, command, ...(cwd ? { cwd } : {}) }), { fromPreToolUse: true, startedAt: options.startedAt, env: options.env }), options.env || process.env);
   }
   if (options.shellOnly || !/^MCP:/i.test(name)) return { permission: 'allow', decision: 'allow' };
-  return withDecision(await runCursorMcpGate(JSON.stringify({ ...payload, mcp_server_name: payload.mcp_server_name || 'cursor_hosted', tool_name: name.replace(/^MCP:/i, '') })));
+  return withDecision(await runCursorMcpGate(JSON.stringify({ ...payload, mcp_server_name: payload.mcp_server_name || 'cursor_hosted', tool_name: name.replace(/^MCP:/i, '') }), { env: options.env }), options.env || process.env);
 }
 
 // MCP sends (chat, mail) get a time budget too (field report, 4 Dec 2026: an unbudgeted check stalled sends).
@@ -378,9 +409,10 @@ async function runCursorMcpGate(stdinText, options = {}) {
   let why = `full check did not answer within ${limit} ms`;
   try {
     const run = options.runAsync || require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).runAsync;
-    const verdict = await Promise.race([run(input, require('./gate-check-core').hookRunOptions(options.env || process.env)), timeout]);
+    const raw = await Promise.race([run(input, require('./gate-check-core').hookRunOptions(options.env || process.env)), timeout]);
+    const verdict = raw === FALLBACK ? raw : withSecurityBaseline(raw, input, options.env || process.env);
     if (verdict !== FALLBACK) {
-      const out = preToolUseVerdictToCursor(verdict);
+      const out = preToolUseVerdictToCursor(verdict, { env: options.env || process.env });
       if (out.permission === 'deny') {
         let gate = 'thumbgate';
         try { const d = require(path.join(PKG_ROOT, 'scripts', 'block-log')).denialOf(verdict); if (d && d.gate && d.gate !== 'deny') gate = d.gate; } catch { /* default name */ }
