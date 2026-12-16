@@ -1149,6 +1149,8 @@ function findSecrets(text) {
   let m; let guard = 0;
   while ((m = GENERIC_SECRET_RE.exec(t)) && guard++ < 50) {
     const v = m[2];
+    // A public identifier (OAuth client id, key id name) is a reference, not a credential.
+    if (/(?:^|[_-])id$/i.test(m[1]) || /\.apps\.googleusercontent\.com$/i.test(v)) continue;
     if (DOC_EXAMPLE_SECRETS.has(v) || /^(true|false|null|undefined|process\.env|os\.environ)/i.test(v) || /^[a-z_.]+$/.test(v) || /\$\{?|<|your[-_]|example|placeholder|xxxx|changeme|redacted/i.test(v)) continue;
     if (v.length >= 20 && shannon(v) >= 3.7 && /[0-9]/.test(v) && /[A-Za-z]/.test(v)) out.push({ label: 'high-entropy ' + m[1].toLowerCase(), sample: v.slice(0, 4) + '…' });
   }
