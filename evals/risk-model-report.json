@@ -1,60 +1,1677 @@
 {
   "_provenance": {
     "generatedAt": "2026-12-16",
-    "generator": "node scripts/eval-risk-model.js --corpus ~/.thumbgate/feedback-sequences.jsonl --resamples 12 --json",
-    "corpus": "operator feedback telemetry \u2014 PRIVATE, not distributable; row count and metrics only",
-    "note": "CORRECTED 2026-12-16. The 2026-07-29 report (1,791 rows: IID lift +0.099, AUC 0.887; novel lift -0.105, AUC 0.718) was produced while the sequence features contained each row's own verdict (label leak, fixed in risk-scorer.js priorRewardSequence) and is retracted. That corpus was not available to re-measure (the feedback log on disk holds 495 rows), so those numbers are retracted. This report is the leak-free measurement on the 495 rows now on disk. The CI quality gate (npm run test:risk-quality) runs from a clean clone with no private data."
+    "generator": "node scripts/eval-risk-model.js --corpus <private corpus> --json; python3 scripts/risk-bench/bench_risk_models.py; python3 scripts/risk-bench/build_report.py",
+    "corpus": "operator feedback telemetry, PRIVATE, not distributable; row count and metrics only. 874 unique rows merged by id from the three feedback-sequences.jsonl stores on the operator's machine (~/.thumbgate, ~/workspace/.thumbgate, ~/workspace/projects/.thumbgate). Real telemetry, no synthetic rows.",
+    "note": "Leak-free. The 2026-07-29 figures (1,791 rows; IID AUC 0.887, novel lift -0.105) were measured with each row's own verdict inside the sequence features and are retracted; that corpus no longer exists on disk. 'splits' holds iid, novel (whole action types held out) and a rolling-origin time split, each with the calibration + conformal guard the advisory now uses. 'benchmark' holds every candidate scored on the same folds."
   },
-  "source": "private feedback telemetry (redacted path); 495 rows as of 2026-12-16",
-  "rows": 495,
+  "rows": 874,
+  "dateRange": [
+    "2026-10-30T15:57:31.991Z",
+    "2026-12-15T23:29:06.051Z"
+  ],
   "resamples": 12,
-  "inSample": 0.901010101010101,
+  "alpha": 0.1,
+  "inSample": 0.8924485125858124,
   "iid": {
     "available": true,
     "resamples": 12,
-    "meanTestCount": 123,
+    "meanTestCount": 218,
     "lift": {
-      "mean": -0.0054333333333333326,
-      "sd": 0.013007839516571876,
+      "mean": -0.0015333333333333334,
+      "sd": 0.005085491345211614,
       "foldsBeatingBaseline": 2
     },
     "rocAuc": {
-      "mean": 0.6352583333333333,
-      "sd": 0.06218944790360784
+      "mean": 0.602475,
+      "sd": 0.05702509864086165
     },
     "mcc": {
-      "mean": 0.1872583333333333,
-      "sd": 0.14761504247158855
+      "mean": 0.08180833333333333,
+      "sd": 0.099285820222337
     },
     "brierScore": {
-      "mean": 0.089375
+      "mean": 0.09726666666666667
     },
     "expectedCalibrationError": {
-      "mean": 0.05436666666666667
+      "mean": 0.03644166666666667
     }
   },
   "novel": {
     "available": true,
     "resamples": 12,
-    "meanTestCount": 123,
+    "meanTestCount": 218,
     "lift": {
-      "mean": -0.010166666666666666,
-      "sd": 0.01202374964624412,
+      "mean": -0.006499999999999999,
+      "sd": 0.006598610964943051,
       "foldsBeatingBaseline": 1
     },
     "rocAuc": {
-      "mean": 0.6006333333333332,
-      "sd": 0.10528659564361563
+      "mean": 0.5156083333333333,
+      "sd": 0.058902906809049374
     },
     "mcc": {
-      "mean": 0.15486666666666665,
-      "sd": 0.1335942509574753
+      "mean": 0.09551666666666668,
+      "sd": 0.09211843674796531
     },
     "brierScore": {
-      "mean": 0.09616666666666668
+      "mean": 0.10474166666666668
     },
     "expectedCalibrationError": {
-      "mean": 0.054924999999999995
+      "mean": 0.06558333333333334
     }
+  },
+  "splits": {
+    "iid": {
+      "available": true,
+      "resamples": 12,
+      "meanTestCount": 218,
+      "lift": {
+        "mean": -0.0015290519877675841,
+        "sd": 0.005071291728372162,
+        "foldsBeatingBaseline": 2
+      },
+      "rocAuc": {
+        "mean": 0.6024663516609393,
+        "sd": 0.0570110575024863
+      },
+      "mcc": {
+        "mean": 0.08180824325941095,
+        "sd": 0.09929374848307808
+      },
+      "brierScore": {
+        "mean": 0.09728101643730881
+      },
+      "expectedCalibrationError": {
+        "mean": 0.03642928134556544
+      },
+      "guard": {
+        "foldsTrusted": 0,
+        "coverage": {
+          "mean": 1
+        },
+        "askRate": {
+          "mean": 1
+        },
+        "confidentWrongRate": {
+          "mean": 0
+        },
+        "calibratedLift": {
+          "mean": 0
+        },
+        "calibratedBrier": {
+          "mean": 0.09797163633027521
+        },
+        "calibratedEce": {
+          "mean": 0.0002917431192613895
+        },
+        "isotonicEce": {
+          "mean": 0.021625578223801786
+        },
+        "isotonicBrier": {
+          "mean": 0.09623869449895582
+        },
+        "isotonicLift": {
+          "mean": 0.00038226299694189375
+        },
+        "conformalCoverage": {
+          "mean": 0.9051987767584097
+        },
+        "conformalAskRate": {
+          "mean": 0.09021406727828746
+        },
+        "conformalConfidentWrongRate": {
+          "mean": 0.0948012232415902
+        }
+      }
+    },
+    "novel": {
+      "available": true,
+      "resamples": 12,
+      "meanTestCount": 218,
+      "lift": {
+        "mean": -0.006498470948012212,
+        "sd": 0.006609945132182937,
+        "foldsBeatingBaseline": 1
+      },
+      "rocAuc": {
+        "mean": 0.5156071019473081,
+        "sd": 0.05890335340243039
+      },
+      "mcc": {
+        "mean": 0.09552246409348926,
+        "sd": 0.09211534507111915
+      },
+      "brierScore": {
+        "mean": 0.10473433753822624
+      },
+      "expectedCalibrationError": {
+        "mean": 0.06556918960244638
+      },
+      "guard": {
+        "foldsTrusted": 0,
+        "coverage": {
+          "mean": 1
+        },
+        "askRate": {
+          "mean": 1
+        },
+        "confidentWrongRate": {
+          "mean": 0
+        },
+        "calibratedLift": {
+          "mean": 0
+        },
+        "calibratedBrier": {
+          "mean": 0.09797163633027543
+        },
+        "calibratedEce": {
+          "mean": 0.0002917431192613895
+        },
+        "isotonicEce": {
+          "mean": 0.034031977185087554
+        },
+        "isotonicBrier": {
+          "mean": 0.1004446903841041
+        },
+        "isotonicLift": {
+          "mean": -0.0011467889908256812
+        },
+        "conformalCoverage": {
+          "mean": 0.907874617737003
+        },
+        "conformalAskRate": {
+          "mean": 0.14296636085626913
+        },
+        "conformalConfidentWrongRate": {
+          "mean": 0.09059633027522938
+        }
+      }
+    },
+    "time": {
+      "available": true,
+      "resamples": 5,
+      "meanTestCount": 87,
+      "lift": {
+        "mean": 0,
+        "sd": 0,
+        "foldsBeatingBaseline": 0
+      },
+      "rocAuc": {
+        "mean": 0.6133014521455786,
+        "sd": 0.13622722683573465
+      },
+      "mcc": {
+        "mean": 0,
+        "sd": 0
+      },
+      "brierScore": {
+        "mean": 0.08676761180773251
+      },
+      "expectedCalibrationError": {
+        "mean": 0.05000715778474413
+      },
+      "guard": {
+        "foldsTrusted": 0,
+        "coverage": {
+          "mean": 1
+        },
+        "askRate": {
+          "mean": 1
+        },
+        "confidentWrongRate": {
+          "mean": 0
+        },
+        "calibratedLift": {
+          "mean": 0
+        },
+        "calibratedBrier": {
+          "mean": 0.09086592378056432
+        },
+        "calibratedEce": {
+          "mean": 0.04393159874608177
+        },
+        "isotonicEce": {
+          "mean": 0.046034844370189044
+        },
+        "isotonicBrier": {
+          "mean": 0.08775517835745494
+        },
+        "isotonicLift": {
+          "mean": 0.002272727272727271
+        },
+        "conformalCoverage": {
+          "mean": 0.9199582027168234
+        },
+        "conformalAskRate": {
+          "mean": 0.08411703239289446
+        },
+        "conformalConfidentWrongRate": {
+          "mean": 0.07774294670846396
+        }
+      }
+    }
+  },
+  "source": "private feedback telemetry (redacted path); 874 rows, 2026-10-30 to 2026-12-15",
+  "benchmark": {
+    "alpha": 0.1,
+    "embeddingModel": "Xenova/all-MiniLM-L6-v2",
+    "featureCount": 54,
+    "splits": {
+      "iid": 12,
+      "novel": 12,
+      "time": 5
+    },
+    "note": "Each train fold is split again into fit and calibration parts (group-aware for novel, past/future for time). Isotonic calibration and split-conformal thresholds are fitted on the calibration part only. Lift is accuracy at 0.5 minus the majority-class accuracy of the test fold.",
+    "table": [
+      {
+        "model": "baseline-baserate",
+        "label": "Constant base-rate predictor (what lift is measured against)",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 0,
+          "lift": 0.0,
+          "liftCi95": [
+            0.0,
+            0.0
+          ],
+          "rocAuc": 0.5,
+          "rocAucCi95": [
+            0.5,
+            0.5
+          ],
+          "mcc": 0.0,
+          "mccCi95": [
+            0.0,
+            0.0
+          ],
+          "brier": 0.098,
+          "brierCi95": [
+            0.098,
+            0.098
+          ],
+          "ece": 0.0003,
+          "eceCi95": [
+            0.0003,
+            0.0003
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 0,
+          "lift": 0.0,
+          "liftCi95": [
+            0.0,
+            0.0
+          ],
+          "rocAuc": 0.5,
+          "rocAucCi95": [
+            0.5,
+            0.5
+          ],
+          "mcc": 0.0,
+          "mccCi95": [
+            0.0,
+            0.0
+          ],
+          "brier": 0.098,
+          "brierCi95": [
+            0.098,
+            0.098
+          ],
+          "ece": 0.0003,
+          "eceCi95": [
+            0.0003,
+            0.0003
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": 0.0,
+          "liftCi95": [
+            0.0,
+            0.0
+          ],
+          "rocAuc": 0.5,
+          "rocAucCi95": [
+            0.5,
+            0.5
+          ],
+          "mcc": 0.0,
+          "mccCi95": [
+            0.0,
+            0.0
+          ],
+          "brier": 0.0909,
+          "brierCi95": [
+            0.0641,
+            0.1231
+          ],
+          "ece": 0.0439,
+          "eceCi95": [
+            0.0215,
+            0.0664
+          ]
+        }
+      },
+      {
+        "model": "adaboost-leaky-pre-fix",
+        "label": "AdaBoost on features as logged, before #6458 (label leak; retired, shown for scale)",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 9,
+          "lift": 0.0107,
+          "liftCi95": [
+            0.0019,
+            0.0199
+          ],
+          "rocAuc": 0.9261,
+          "rocAucCi95": [
+            0.9157,
+            0.937
+          ],
+          "mcc": 0.4232,
+          "mccCi95": [
+            0.381,
+            0.4741
+          ],
+          "brier": 0.0673,
+          "brierCi95": [
+            0.0617,
+            0.0725
+          ],
+          "ece": 0.0468,
+          "eceCi95": [
+            0.0403,
+            0.0534
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 2,
+          "lift": -0.0233,
+          "liftCi95": [
+            -0.0428,
+            -0.0065
+          ],
+          "rocAuc": 0.8927,
+          "rocAucCi95": [
+            0.8732,
+            0.9099
+          ],
+          "mcc": 0.3015,
+          "mccCi95": [
+            0.2647,
+            0.3432
+          ],
+          "brier": 0.0831,
+          "brierCi95": [
+            0.0769,
+            0.0906
+          ],
+          "ece": 0.0601,
+          "eceCi95": [
+            0.051,
+            0.0713
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 4,
+          "lift": 0.0137,
+          "liftCi95": [
+            0.0001,
+            0.0253
+          ],
+          "rocAuc": 0.9237,
+          "rocAucCi95": [
+            0.8888,
+            0.9564
+          ],
+          "mcc": 0.4604,
+          "mccCi95": [
+            0.4029,
+            0.518
+          ],
+          "brier": 0.0637,
+          "brierCi95": [
+            0.0391,
+            0.0964
+          ],
+          "ece": 0.0549,
+          "eceCi95": [
+            0.0368,
+            0.0765
+          ]
+        }
+      },
+      {
+        "model": "adaboost-incumbent",
+        "label": "AdaBoost stumps as shipped (leak-free since #6458)",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 2,
+          "lift": -0.0015,
+          "liftCi95": [
+            -0.0046,
+            0.0011
+          ],
+          "rocAuc": 0.6025,
+          "rocAucCi95": [
+            0.5722,
+            0.6368
+          ],
+          "mcc": 0.0818,
+          "mccCi95": [
+            0.0265,
+            0.1411
+          ],
+          "brier": 0.0973,
+          "brierCi95": [
+            0.0951,
+            0.0993
+          ],
+          "ece": 0.0364,
+          "eceCi95": [
+            0.0296,
+            0.0442
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 1,
+          "lift": -0.0065,
+          "liftCi95": [
+            -0.0103,
+            -0.0031
+          ],
+          "rocAuc": 0.5156,
+          "rocAucCi95": [
+            0.4835,
+            0.5491
+          ],
+          "mcc": 0.0955,
+          "mccCi95": [
+            0.0447,
+            0.1459
+          ],
+          "brier": 0.1047,
+          "brierCi95": [
+            0.1014,
+            0.1082
+          ],
+          "ece": 0.0656,
+          "eceCi95": [
+            0.0516,
+            0.0801
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": 0.0,
+          "liftCi95": [
+            0.0,
+            0.0
+          ],
+          "rocAuc": 0.6133,
+          "rocAucCi95": [
+            0.4911,
+            0.7237
+          ],
+          "mcc": 0.0,
+          "mccCi95": [
+            0.0,
+            0.0
+          ],
+          "brier": 0.0868,
+          "brierCi95": [
+            0.0586,
+            0.1203
+          ],
+          "ece": 0.05,
+          "eceCi95": [
+            0.0308,
+            0.0643
+          ]
+        }
+      },
+      {
+        "model": "logreg:struct:raw",
+        "label": "L2 logistic regression, structural + history features",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 3,
+          "lift": -0.0034,
+          "liftCi95": [
+            -0.0084,
+            0.0015
+          ],
+          "rocAuc": 0.6392,
+          "rocAucCi95": [
+            0.6087,
+            0.6696
+          ],
+          "mcc": 0.1355,
+          "mccCi95": [
+            0.0803,
+            0.1926
+          ],
+          "brier": 0.0966,
+          "brierCi95": [
+            0.0927,
+            0.1005
+          ],
+          "ece": 0.0461,
+          "eceCi95": [
+            0.0392,
+            0.0534
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 2,
+          "lift": -0.0122,
+          "liftCi95": [
+            -0.0214,
+            -0.0038
+          ],
+          "rocAuc": 0.5528,
+          "rocAucCi95": [
+            0.512,
+            0.5956
+          ],
+          "mcc": 0.0985,
+          "mccCi95": [
+            0.0355,
+            0.166
+          ],
+          "brier": 0.106,
+          "brierCi95": [
+            0.1009,
+            0.1109
+          ],
+          "ece": 0.0688,
+          "eceCi95": [
+            0.0569,
+            0.0798
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0069,
+          "liftCi95": [
+            -0.0161,
+            0.0
+          ],
+          "rocAuc": 0.6318,
+          "rocAucCi95": [
+            0.5469,
+            0.7167
+          ],
+          "mcc": -0.0155,
+          "mccCi95": [
+            -0.0336,
+            0.0
+          ],
+          "brier": 0.0931,
+          "brierCi95": [
+            0.062,
+            0.1301
+          ],
+          "ece": 0.0422,
+          "eceCi95": [
+            0.0237,
+            0.0659
+          ]
+        }
+      },
+      {
+        "model": "logreg:struct:isotonic",
+        "label": "  + isotonic calibration + split-conformal",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 1,
+          "lift": -0.0031,
+          "liftCi95": [
+            -0.0084,
+            0.0015
+          ],
+          "rocAuc": 0.63,
+          "rocAucCi95": [
+            0.6036,
+            0.6577
+          ],
+          "mcc": 0.0447,
+          "mccCi95": [
+            0.0078,
+            0.0999
+          ],
+          "brier": 0.0961,
+          "brierCi95": [
+            0.0927,
+            0.0995
+          ],
+          "ece": 0.0336,
+          "eceCi95": [
+            0.0256,
+            0.0423
+          ],
+          "coverage": 0.9174,
+          "coverageCi95": [
+            0.8995,
+            0.9354
+          ],
+          "askRate": 0.1636,
+          "askRateCi95": [
+            0.0649,
+            0.2817
+          ],
+          "confidentWrongRate": 0.0822,
+          "confidentWrongRateCi95": [
+            0.0646,
+            0.0998
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 1,
+          "lift": -0.0103,
+          "liftCi95": [
+            -0.0218,
+            -0.0011
+          ],
+          "rocAuc": 0.5484,
+          "rocAucCi95": [
+            0.5177,
+            0.5834
+          ],
+          "mcc": 0.0448,
+          "mccCi95": [
+            -0.0019,
+            0.1084
+          ],
+          "brier": 0.108,
+          "brierCi95": [
+            0.1024,
+            0.1146
+          ],
+          "ece": 0.0762,
+          "eceCi95": [
+            0.0581,
+            0.0953
+          ],
+          "coverage": 0.9167,
+          "coverageCi95": [
+            0.8926,
+            0.9434
+          ],
+          "askRate": 0.2989,
+          "askRateCi95": [
+            0.1338,
+            0.4794
+          ],
+          "confidentWrongRate": 0.0765,
+          "confidentWrongRateCi95": [
+            0.0535,
+            0.0979
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": 0.0,
+          "liftCi95": [
+            0.0,
+            0.0
+          ],
+          "rocAuc": 0.5759,
+          "rocAucCi95": [
+            0.4967,
+            0.6535
+          ],
+          "mcc": 0.0,
+          "mccCi95": [
+            0.0,
+            0.0
+          ],
+          "brier": 0.0944,
+          "brierCi95": [
+            0.0612,
+            0.1306
+          ],
+          "ece": 0.0586,
+          "eceCi95": [
+            0.0224,
+            0.0939
+          ],
+          "coverage": 0.8609,
+          "coverageCi95": [
+            0.7705,
+            0.9333
+          ],
+          "askRate": 0.0614,
+          "askRateCi95": [
+            0.0,
+            0.1568
+          ],
+          "confidentWrongRate": 0.0868,
+          "confidentWrongRateCi95": [
+            0.055,
+            0.1297
+          ]
+        }
+      },
+      {
+        "model": "logreg:struct+emb:raw",
+        "label": "L2 logistic regression, + sentence embeddings (16 PCA dims)",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 4,
+          "lift": -0.0034,
+          "liftCi95": [
+            -0.0084,
+            0.0019
+          ],
+          "rocAuc": 0.63,
+          "rocAucCi95": [
+            0.6006,
+            0.6585
+          ],
+          "mcc": 0.1492,
+          "mccCi95": [
+            0.0862,
+            0.2121
+          ],
+          "brier": 0.0979,
+          "brierCi95": [
+            0.0935,
+            0.1023
+          ],
+          "ece": 0.0498,
+          "eceCi95": [
+            0.0403,
+            0.0589
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 1,
+          "lift": -0.0233,
+          "liftCi95": [
+            -0.0424,
+            -0.0088
+          ],
+          "rocAuc": 0.5499,
+          "rocAucCi95": [
+            0.5076,
+            0.5916
+          ],
+          "mcc": 0.1076,
+          "mccCi95": [
+            0.0478,
+            0.1697
+          ],
+          "brier": 0.1136,
+          "brierCi95": [
+            0.1057,
+            0.1234
+          ],
+          "ece": 0.093,
+          "eceCi95": [
+            0.0773,
+            0.1133
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0114,
+          "liftCi95": [
+            -0.0183,
+            -0.0046
+          ],
+          "rocAuc": 0.5017,
+          "rocAucCi95": [
+            0.3129,
+            0.6531
+          ],
+          "mcc": -0.0332,
+          "mccCi95": [
+            -0.046,
+            -0.0155
+          ],
+          "brier": 0.097,
+          "brierCi95": [
+            0.0647,
+            0.1341
+          ],
+          "ece": 0.0591,
+          "eceCi95": [
+            0.0304,
+            0.0882
+          ]
+        }
+      },
+      {
+        "model": "logreg:struct+emb:isotonic",
+        "label": "  + isotonic calibration + split-conformal",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 1,
+          "lift": -0.0061,
+          "liftCi95": [
+            -0.0138,
+            0.0
+          ],
+          "rocAuc": 0.627,
+          "rocAucCi95": [
+            0.5989,
+            0.6539
+          ],
+          "mcc": 0.0239,
+          "mccCi95": [
+            -0.0143,
+            0.0822
+          ],
+          "brier": 0.1001,
+          "brierCi95": [
+            0.0953,
+            0.1055
+          ],
+          "ece": 0.0371,
+          "eceCi95": [
+            0.025,
+            0.0491
+          ],
+          "coverage": 0.9098,
+          "coverageCi95": [
+            0.8911,
+            0.9274
+          ],
+          "askRate": 0.1242,
+          "askRateCi95": [
+            0.0596,
+            0.2022
+          ],
+          "confidentWrongRate": 0.0894,
+          "confidentWrongRateCi95": [
+            0.0722,
+            0.1078
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0141,
+          "liftCi95": [
+            -0.0313,
+            -0.0031
+          ],
+          "rocAuc": 0.5345,
+          "rocAucCi95": [
+            0.5071,
+            0.5658
+          ],
+          "mcc": 0.0241,
+          "mccCi95": [
+            -0.0133,
+            0.0686
+          ],
+          "brier": 0.1089,
+          "brierCi95": [
+            0.1036,
+            0.1158
+          ],
+          "ece": 0.0767,
+          "eceCi95": [
+            0.0579,
+            0.0986
+          ],
+          "coverage": 0.9274,
+          "coverageCi95": [
+            0.9025,
+            0.9541
+          ],
+          "askRate": 0.367,
+          "askRateCi95": [
+            0.172,
+            0.5784
+          ],
+          "confidentWrongRate": 0.0707,
+          "confidentWrongRateCi95": [
+            0.0451,
+            0.0944
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": 0.0,
+          "liftCi95": [
+            0.0,
+            0.0
+          ],
+          "rocAuc": 0.4995,
+          "rocAucCi95": [
+            0.3496,
+            0.6286
+          ],
+          "mcc": 0.0,
+          "mccCi95": [
+            0.0,
+            0.0
+          ],
+          "brier": 0.0932,
+          "brierCi95": [
+            0.0635,
+            0.1279
+          ],
+          "ece": 0.0552,
+          "eceCi95": [
+            0.0312,
+            0.0769
+          ],
+          "coverage": 0.8995,
+          "coverageCi95": [
+            0.8587,
+            0.9336
+          ],
+          "askRate": 0.0023,
+          "askRateCi95": [
+            0.0,
+            0.0068
+          ],
+          "confidentWrongRate": 0.1005,
+          "confidentWrongRateCi95": [
+            0.0664,
+            0.1413
+          ]
+        }
+      },
+      {
+        "model": "lightgbm:struct:raw",
+        "label": "LightGBM, structural + history features",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 7,
+          "lift": 0.0019,
+          "liftCi95": [
+            -0.0019,
+            0.0054
+          ],
+          "rocAuc": 0.6428,
+          "rocAucCi95": [
+            0.6168,
+            0.6719
+          ],
+          "mcc": 0.1602,
+          "mccCi95": [
+            0.0994,
+            0.2135
+          ],
+          "brier": 0.0966,
+          "brierCi95": [
+            0.0932,
+            0.0996
+          ],
+          "ece": 0.056,
+          "eceCi95": [
+            0.0482,
+            0.0628
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 2,
+          "lift": -0.0076,
+          "liftCi95": [
+            -0.0206,
+            0.0008
+          ],
+          "rocAuc": 0.5416,
+          "rocAucCi95": [
+            0.4874,
+            0.5927
+          ],
+          "mcc": 0.1046,
+          "mccCi95": [
+            0.0357,
+            0.1711
+          ],
+          "brier": 0.1064,
+          "brierCi95": [
+            0.0997,
+            0.117
+          ],
+          "ece": 0.0791,
+          "eceCi95": [
+            0.0649,
+            0.0976
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 1,
+          "lift": 0.0023,
+          "liftCi95": [
+            0.0,
+            0.0068
+          ],
+          "rocAuc": 0.7045,
+          "rocAucCi95": [
+            0.5501,
+            0.8645
+          ],
+          "mcc": 0.0599,
+          "mccCi95": [
+            0.0,
+            0.1797
+          ],
+          "brier": 0.0886,
+          "brierCi95": [
+            0.0546,
+            0.129
+          ],
+          "ece": 0.0656,
+          "eceCi95": [
+            0.0448,
+            0.101
+          ]
+        }
+      },
+      {
+        "model": "lightgbm:struct:isotonic",
+        "label": "  + isotonic calibration + split-conformal",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 3,
+          "lift": 0.0008,
+          "liftCi95": [
+            -0.0019,
+            0.0034
+          ],
+          "rocAuc": 0.6281,
+          "rocAucCi95": [
+            0.6068,
+            0.6501
+          ],
+          "mcc": 0.1047,
+          "mccCi95": [
+            0.0418,
+            0.1689
+          ],
+          "brier": 0.0966,
+          "brierCi95": [
+            0.093,
+            0.0997
+          ],
+          "ece": 0.0398,
+          "eceCi95": [
+            0.0273,
+            0.0523
+          ],
+          "coverage": 0.901,
+          "coverageCi95": [
+            0.8945,
+            0.909
+          ],
+          "askRate": 0.0524,
+          "askRateCi95": [
+            0.0233,
+            0.0872
+          ],
+          "confidentWrongRate": 0.099,
+          "confidentWrongRateCi95": [
+            0.091,
+            0.1055
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0092,
+          "liftCi95": [
+            -0.0214,
+            0.0
+          ],
+          "rocAuc": 0.5204,
+          "rocAucCi95": [
+            0.488,
+            0.5548
+          ],
+          "mcc": 0.038,
+          "mccCi95": [
+            0.0034,
+            0.0819
+          ],
+          "brier": 0.1084,
+          "brierCi95": [
+            0.1031,
+            0.1144
+          ],
+          "ece": 0.0822,
+          "eceCi95": [
+            0.0621,
+            0.1017
+          ],
+          "coverage": 0.9243,
+          "coverageCi95": [
+            0.9075,
+            0.9419
+          ],
+          "askRate": 0.3047,
+          "askRateCi95": [
+            0.1521,
+            0.4694
+          ],
+          "confidentWrongRate": 0.0757,
+          "confidentWrongRateCi95": [
+            0.0581,
+            0.0925
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0205,
+          "liftCi95": [
+            -0.0614,
+            0.0
+          ],
+          "rocAuc": 0.6905,
+          "rocAucCi95": [
+            0.5791,
+            0.8104
+          ],
+          "mcc": 0.0247,
+          "mccCi95": [
+            0.0,
+            0.074
+          ],
+          "brier": 0.0975,
+          "brierCi95": [
+            0.0547,
+            0.1395
+          ],
+          "ece": 0.0704,
+          "eceCi95": [
+            0.0346,
+            0.115
+          ],
+          "coverage": 0.8631,
+          "coverageCi95": [
+            0.7908,
+            0.931
+          ],
+          "askRate": 0.0455,
+          "askRateCi95": [
+            0.0,
+            0.1228
+          ],
+          "confidentWrongRate": 0.0914,
+          "confidentWrongRateCi95": [
+            0.0594,
+            0.139
+          ]
+        }
+      },
+      {
+        "model": "lightgbm:struct+emb:raw",
+        "label": "LightGBM, + sentence embeddings (16 PCA dims)",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 6,
+          "lift": 0.0019,
+          "liftCi95": [
+            -0.0042,
+            0.0076
+          ],
+          "rocAuc": 0.7042,
+          "rocAucCi95": [
+            0.6762,
+            0.7363
+          ],
+          "mcc": 0.1723,
+          "mccCi95": [
+            0.089,
+            0.2479
+          ],
+          "brier": 0.0946,
+          "brierCi95": [
+            0.0893,
+            0.0993
+          ],
+          "ece": 0.0616,
+          "eceCi95": [
+            0.0521,
+            0.0691
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 2,
+          "lift": -0.0084,
+          "liftCi95": [
+            -0.0145,
+            -0.0023
+          ],
+          "rocAuc": 0.6116,
+          "rocAucCi95": [
+            0.5728,
+            0.6477
+          ],
+          "mcc": 0.0773,
+          "mccCi95": [
+            0.0086,
+            0.1509
+          ],
+          "brier": 0.1038,
+          "brierCi95": [
+            0.0987,
+            0.1105
+          ],
+          "ece": 0.0653,
+          "eceCi95": [
+            0.0534,
+            0.0796
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0159,
+          "liftCi95": [
+            -0.0432,
+            0.0
+          ],
+          "rocAuc": 0.6653,
+          "rocAucCi95": [
+            0.6104,
+            0.7385
+          ],
+          "mcc": -0.0258,
+          "mccCi95": [
+            -0.0645,
+            0.0
+          ],
+          "brier": 0.0963,
+          "brierCi95": [
+            0.059,
+            0.1333
+          ],
+          "ece": 0.0718,
+          "eceCi95": [
+            0.0414,
+            0.1067
+          ]
+        }
+      },
+      {
+        "model": "lightgbm:struct+emb:isotonic",
+        "label": "  + isotonic calibration + split-conformal",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 4,
+          "lift": -0.0008,
+          "liftCi95": [
+            -0.0061,
+            0.0046
+          ],
+          "rocAuc": 0.6881,
+          "rocAucCi95": [
+            0.6598,
+            0.7208
+          ],
+          "mcc": 0.1234,
+          "mccCi95": [
+            0.0548,
+            0.1952
+          ],
+          "brier": 0.0958,
+          "brierCi95": [
+            0.0911,
+            0.1007
+          ],
+          "ece": 0.041,
+          "eceCi95": [
+            0.0302,
+            0.0529
+          ],
+          "coverage": 0.9079,
+          "coverageCi95": [
+            0.8964,
+            0.922
+          ],
+          "askRate": 0.0845,
+          "askRateCi95": [
+            0.0264,
+            0.1579
+          ],
+          "confidentWrongRate": 0.0917,
+          "confidentWrongRateCi95": [
+            0.078,
+            0.1032
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0038,
+          "liftCi95": [
+            -0.0088,
+            0.0
+          ],
+          "rocAuc": 0.5705,
+          "rocAucCi95": [
+            0.5374,
+            0.6029
+          ],
+          "mcc": -0.0104,
+          "mccCi95": [
+            -0.0217,
+            0.0
+          ],
+          "brier": 0.1046,
+          "brierCi95": [
+            0.1003,
+            0.1091
+          ],
+          "ece": 0.0553,
+          "eceCi95": [
+            0.0375,
+            0.0745
+          ],
+          "coverage": 0.9388,
+          "coverageCi95": [
+            0.9178,
+            0.9583
+          ],
+          "askRate": 0.393,
+          "askRateCi95": [
+            0.2439,
+            0.5302
+          ],
+          "confidentWrongRate": 0.06,
+          "confidentWrongRateCi95": [
+            0.0417,
+            0.0799
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0023,
+          "liftCi95": [
+            -0.0069,
+            0.0
+          ],
+          "rocAuc": 0.6799,
+          "rocAucCi95": [
+            0.6103,
+            0.7634
+          ],
+          "mcc": -0.0064,
+          "mccCi95": [
+            -0.0191,
+            0.0
+          ],
+          "brier": 0.0901,
+          "brierCi95": [
+            0.0575,
+            0.1247
+          ],
+          "ece": 0.0627,
+          "eceCi95": [
+            0.0346,
+            0.0936
+          ],
+          "coverage": 0.9063,
+          "coverageCi95": [
+            0.8794,
+            0.9336
+          ],
+          "askRate": 0.0227,
+          "askRateCi95": [
+            0.0,
+            0.0682
+          ],
+          "confidentWrongRate": 0.0937,
+          "confidentWrongRateCi95": [
+            0.0664,
+            0.1206
+          ]
+        }
+      },
+      {
+        "model": "xgboost:struct+emb:raw",
+        "label": "XGBoost, + sentence embeddings (16 PCA dims)",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 5,
+          "lift": 0.0011,
+          "liftCi95": [
+            -0.0054,
+            0.0073
+          ],
+          "rocAuc": 0.7021,
+          "rocAucCi95": [
+            0.6714,
+            0.7358
+          ],
+          "mcc": 0.1746,
+          "mccCi95": [
+            0.0919,
+            0.2515
+          ],
+          "brier": 0.0954,
+          "brierCi95": [
+            0.0897,
+            0.1005
+          ],
+          "ece": 0.0667,
+          "eceCi95": [
+            0.0563,
+            0.0766
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 1,
+          "lift": -0.0065,
+          "liftCi95": [
+            -0.0111,
+            -0.0019
+          ],
+          "rocAuc": 0.6151,
+          "rocAucCi95": [
+            0.5743,
+            0.6544
+          ],
+          "mcc": 0.0894,
+          "mccCi95": [
+            0.0279,
+            0.152
+          ],
+          "brier": 0.1055,
+          "brierCi95": [
+            0.0993,
+            0.114
+          ],
+          "ece": 0.0689,
+          "eceCi95": [
+            0.0555,
+            0.0847
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0159,
+          "liftCi95": [
+            -0.0432,
+            0.0
+          ],
+          "rocAuc": 0.7165,
+          "rocAucCi95": [
+            0.5977,
+            0.8414
+          ],
+          "mcc": -0.0258,
+          "mccCi95": [
+            -0.0645,
+            0.0
+          ],
+          "brier": 0.0933,
+          "brierCi95": [
+            0.0586,
+            0.1271
+          ],
+          "ece": 0.0774,
+          "eceCi95": [
+            0.046,
+            0.1085
+          ]
+        }
+      },
+      {
+        "model": "xgboost:struct+emb:isotonic",
+        "label": "  + isotonic calibration + split-conformal",
+        "iid": {
+          "folds": 12,
+          "foldsBeatingBaseline": 5,
+          "lift": -0.0019,
+          "liftCi95": [
+            -0.0084,
+            0.0042
+          ],
+          "rocAuc": 0.6902,
+          "rocAucCi95": [
+            0.6563,
+            0.7213
+          ],
+          "mcc": 0.1248,
+          "mccCi95": [
+            0.0581,
+            0.1996
+          ],
+          "brier": 0.0967,
+          "brierCi95": [
+            0.0915,
+            0.1015
+          ],
+          "ece": 0.0456,
+          "eceCi95": [
+            0.0358,
+            0.0557
+          ],
+          "coverage": 0.8995,
+          "coverageCi95": [
+            0.8888,
+            0.9094
+          ],
+          "askRate": 0.0466,
+          "askRateCi95": [
+            0.0222,
+            0.0768
+          ],
+          "confidentWrongRate": 0.0982,
+          "confidentWrongRateCi95": [
+            0.0902,
+            0.1074
+          ]
+        },
+        "novel": {
+          "folds": 12,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0031,
+          "liftCi95": [
+            -0.0069,
+            0.0
+          ],
+          "rocAuc": 0.567,
+          "rocAucCi95": [
+            0.5151,
+            0.61
+          ],
+          "mcc": -0.0095,
+          "mccCi95": [
+            -0.0195,
+            0.0
+          ],
+          "brier": 0.1046,
+          "brierCi95": [
+            0.1,
+            0.1096
+          ],
+          "ece": 0.0579,
+          "eceCi95": [
+            0.0417,
+            0.0758
+          ],
+          "coverage": 0.9243,
+          "coverageCi95": [
+            0.8907,
+            0.9515
+          ],
+          "askRate": 0.3135,
+          "askRateCi95": [
+            0.169,
+            0.4622
+          ],
+          "confidentWrongRate": 0.0688,
+          "confidentWrongRateCi95": [
+            0.0466,
+            0.0921
+          ]
+        },
+        "time": {
+          "folds": 5,
+          "foldsBeatingBaseline": 0,
+          "lift": -0.0023,
+          "liftCi95": [
+            -0.0069,
+            0.0
+          ],
+          "rocAuc": 0.7047,
+          "rocAucCi95": [
+            0.6363,
+            0.7945
+          ],
+          "mcc": -0.0064,
+          "mccCi95": [
+            -0.0191,
+            0.0
+          ],
+          "brier": 0.0914,
+          "brierCi95": [
+            0.0593,
+            0.1256
+          ],
+          "ece": 0.0582,
+          "eceCi95": [
+            0.034,
+            0.0843
+          ],
+          "coverage": 0.8767,
+          "coverageCi95": [
+            0.8293,
+            0.9241
+          ],
+          "askRate": 0.0342,
+          "askRateCi95": [
+            0.0023,
+            0.0683
+          ],
+          "confidentWrongRate": 0.0913,
+          "confidentWrongRateCi95": [
+            0.0575,
+            0.1319
+          ]
+        }
+      }
+    ]
   }
 }

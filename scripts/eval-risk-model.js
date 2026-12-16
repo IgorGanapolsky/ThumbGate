@@ -26,6 +26,8 @@
 
 const fs = require('node:fs');
 const riskScorer = require('./risk-scorer.js');
+const { evaluate } = require('./model-eval.js');
+const { fitRiskGuard, guardReport, DEFAULT_ALPHA } = require('./risk-guard.js');
 
 function mean(values) {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
@@ -101,6 +103,81 @@ function summarize(reports) {
   };
 }
 
+const ENTITLEMENT = { entitlement: { env: {}, silent: true } };
+
+/**
+ * Every split, every fold: the incumbent's raw held-out metrics AND what the calibration +
+ * conformal guard does on the same test rows. Adds a rolling-origin TIME split (train on the
+ * past, test on the next 10%), which neither iid nor novel captures: drift.
+ */
+function foldReports(rows, resamples, alpha = DEFAULT_ALPHA) {
+  const { buildFolds } = require('./risk-bench-export.js');
+  const folds = buildFolds(rows, resamples);
+  const rest = (n, test) => { const t = new Set(test); return Array.from({ length: n }, (_, i) => i).filter((i) => !t.has(i)); };
+  const splits = {
+    iid: folds.iid.map((test) => ({ train: rest(rows.length, test), test })),
+    novel: folds.novel.map((test) => ({ train: rest(rows.length, test), test })),
+    time: folds.time,
+  };
+  const out = {};
+  for (const [name, list] of Object.entries(splits)) {
+    out[name] = list.map((fold, index) => {
+      const trainRows = fold.train.map((i) => rows[i]);
+      const testRows = fold.test.map((i) => rows[i]);
+      const labels = testRows.map((row) => riskScorer.deriveTargetRisk(row));
+      const raw = riskScorer.probeProbabilities(trainRows, testRows, ENTITLEMENT);
+      const rawReport = evaluate(raw.map((probability, i) => ({ probability, label: labels[i] })));
+      const guard = fitRiskGuard(trainRows, {
+        scoreRows: (a, b) => riskScorer.probeProbabilities(a, b, ENTITLEMENT),
+        groupKey: riskScorer.actionGroupKey,
+        labelOf: (row) => riskScorer.deriveTargetRisk(row) === 1,
+        alpha,
+        salt: 'risk-guard:' + name + '-' + index,
+      });
+      return { testCount: testRows.length, ...rawReport, guard: guardReport(guard, raw, labels) };
+    });
+  }
+  return out;
+}
+
+function summarizeGuard(reports) {
+  const pick = (field) => reports.map((r) => Number(r.guard[field])).filter(Number.isFinite);
+  return {
+    foldsTrusted: reports.filter((r) => r.guard.trusted).length,
+    coverage: { mean: mean(pick('coverage')) },
+    askRate: { mean: mean(pick('askRate')) },
+    confidentWrongRate: { mean: mean(pick('confidentWrongRate')) },
+    calibratedLift: { mean: mean(pick('calibratedLift')) },
+    calibratedBrier: { mean: mean(pick('calibratedBrier')) },
+    calibratedEce: { mean: mean(pick('calibratedEce')) },
+    isotonicEce: { mean: mean(pick('isotonicEce')) },
+    isotonicBrier: { mean: mean(pick('isotonicBrier')) },
+    isotonicLift: { mean: mean(pick('isotonicLift')) },
+    conformalCoverage: { mean: mean(pick('conformalCoverage')) },
+    conformalAskRate: { mean: mean(pick('conformalAskRate')) },
+    conformalConfidentWrongRate: { mean: mean(pick('conformalConfidentWrongRate')) },
+  };
+}
+
+/**
+ * Quality gate on the REAL corpus (run locally; the corpus is private so CI cannot). Fails when
+ * the shipped advisory would overclaim: trusted on unseen action types without beating the base
+ * rate there, conformal coverage below target, or confident-wrong advisories above alpha.
+ */
+function gateFailures(report, alpha = DEFAULT_ALPHA) {
+  const failures = [];
+  const novel = report.splits.novel;
+  if (novel.guard.foldsTrusted > 0 && !(novel.lift.mean > 0)) {
+    failures.push('guard trusted on ' + novel.guard.foldsTrusted + ' novel folds while novel lift is ' + novel.lift.mean.toFixed(4));
+  }
+  for (const name of ['iid', 'novel', 'time']) {
+    const g = report.splits[name].guard;
+    if (g.coverage.mean < 1 - alpha - 0.05) failures.push(name + ' conformal coverage ' + g.coverage.mean.toFixed(3) + ' < ' + (1 - alpha - 0.05).toFixed(2));
+    if (g.confidentWrongRate.mean > alpha + 0.05) failures.push(name + ' confident-wrong rate ' + g.confidentWrongRate.mean.toFixed(3) + ' > ' + (alpha + 0.05).toFixed(2));
+  }
+  return failures;
+}
+
 function formatBlock(title, summary) {
   if (!summary.available) return `${title}\n  not measurable on this corpus\n`;
   const sign = summary.lift.mean >= 0 ? '+' : '';
@@ -119,7 +196,16 @@ function formatBlock(title, summary) {
 function main(argv) {
   const resamples = Math.max(2, Number(argv[argv.indexOf('--resamples') + 1]) || 12);
   const corpusFlag = argv.indexOf('--corpus');
-  const { source, rows } = loadCorpus(corpusFlag !== -1 ? argv[corpusFlag + 1] : null);
+  const optional = argv.includes('--corpus-optional');
+  // --corpus-optional is the pre-push mode: use the machine's real history (~/.thumbgate), and
+  // skip quietly where there is none (a fresh clone, CI) instead of failing the push.
+  const home = process.env.HOME || process.env.USERPROFILE || '';
+  const defaultCorpus = optional && home ? require('node:path').join(home, '.thumbgate', 'feedback-sequences.jsonl') : null;
+  const { source, rows } = loadCorpus(corpusFlag !== -1 ? argv[corpusFlag + 1] : defaultCorpus);
+  if (optional && (!rows || rows.length < 40)) {
+    process.stdout.write('eval-risk-model: no private corpus with 40+ rows at ' + source + '; risk gate skipped\n');
+    return 0;
+  }
 
   // NOTE ON WHICH CORPUS YOU GET: resolveFeedbackDir prefers a repo-local .thumbgate/ over the
   // global ~/.thumbgate. Inside a checkout that means the small test fixture, not the machine's
@@ -137,13 +223,33 @@ function main(argv) {
     return 2;
   }
 
-  const collected = resample(rows, {}, resamples);
+  const collected = resample(rows, { skipGuard: true }, resamples);
   const iid = summarize(collected.iid);
   const novel = summarize(collected.novel);
   const inSample = riskScorer.trainRiskModel(rows, { skipHoldout: true }).metrics.trainingAccuracy;
+  const perFold = foldReports(rows, resamples);
+  const splits = {};
+  for (const [name, reports] of Object.entries(perFold)) {
+    splits[name] = { ...summarize(reports), guard: summarizeGuard(reports) };
+  }
+  const times = rows.map((row) => Date.parse(row.timestamp || '')).filter(Number.isFinite).sort((a, b) => a - b);
+  const dateRange = times.length ? [new Date(times[0]).toISOString(), new Date(times[times.length - 1]).toISOString()] : null;
+  const report = { source, rows: rows.length, dateRange, resamples, alpha: DEFAULT_ALPHA, inSample, iid, novel, splits };
+
+  if (argv.includes('--gate')) {
+    const failures = gateFailures(report);
+    if (failures.length) {
+      process.stderr.write('risk-model gate FAILED:\n  ' + failures.join('\n  ') + '\n');
+      return 1;
+    }
+    process.stdout.write('risk-model gate passed: novel lift ' + splits.novel.lift.mean.toFixed(4)
+      + ', guard trusted on ' + splits.novel.guard.foldsTrusted + '/' + splits.novel.resamples + ' novel folds, coverage '
+      + splits.novel.guard.coverage.mean.toFixed(3) + '\n');
+    if (!argv.includes('--json')) return 0;
+  }
 
   if (argv.includes('--json')) {
-    process.stdout.write(`${JSON.stringify({ source, rows: rows.length, resamples, inSample, iid, novel }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return 0;
   }
 
@@ -152,6 +258,16 @@ function main(argv) {
   process.stdout.write(`in-sample accuracy: ${inSample.toFixed(4)}   <- NOT a quality number; kept only for comparison\n\n`);
   process.stdout.write(formatBlock('IID held-out (new rows, familiar kinds of action)', iid));
   process.stdout.write(formatBlock('Novel-context held-out (whole action types unseen in training)', novel));
+  process.stdout.write(formatBlock('Time held-out (rolling origin: train on the past, test on the next 10%)', splits.time));
+  for (const name of ['iid', 'novel', 'time']) {
+    const g = splits[name].guard;
+    process.stdout.write('guard on ' + name + ': trusted ' + g.foldsTrusted + '/' + splits[name].resamples + ' folds, coverage '
+      + g.coverage.mean.toFixed(3) + ' at alpha ' + DEFAULT_ALPHA + ', ask ' + g.askRate.mean.toFixed(3) + ', confident-wrong '
+      + g.confidentWrongRate.mean.toFixed(3) + ', calibrated ECE ' + g.calibratedEce.mean.toFixed(4) + '\n'
+      + '  before the trust check: isotonic ECE ' + g.isotonicEce.mean.toFixed(4) + ', conformal coverage '
+      + g.conformalCoverage.mean.toFixed(3) + ', ask ' + g.conformalAskRate.mean.toFixed(3) + '\n');
+  }
+  process.stdout.write('\n');
 
   if (argv.includes('--compare-caps')) {
     // Answers a specific question that came up during design: boosting picked the same feature
@@ -171,7 +287,7 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { mean, standardDeviation, sampleStandardDeviation, pairedT, summarize, resample, main };
+module.exports = { mean, standardDeviation, sampleStandardDeviation, pairedT, summarize, summarizeGuard, foldReports, gateFailures, resample, main };
 
 if (require.main && require.main.filename === module.filename) {
   process.exit(main(process.argv.slice(2)));
