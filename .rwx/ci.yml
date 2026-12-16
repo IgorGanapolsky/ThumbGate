@@ -1,11 +1,16 @@
 # RWX trial: runs ThumbGate's `npm test` alongside GitHub Actions (which stays
 # the required CI). Used only to compare wall-clock time. Not a required check.
+# Trigger policy (no double CI): GitHub Actions is the primary CI on every
+# push and PR. RWX runs only when started by hand (rwx run .rwx/ci.yml) or
+# when someone adds the rwx-ci label to a PR. It never runs on every push.
 on:
   cli:
     init:
       commit-sha: ${{ event.git.sha }}
   github:
     pull_request:
+      actions: [labeled]
+      if: ${{ event.github.pull_request.label.name == 'rwx-ci' }}
       init:
         commit-sha: ${{ event.git.sha }}
 
