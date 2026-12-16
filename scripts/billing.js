@@ -3932,7 +3932,7 @@ async function createCheckoutSession({ successUrl, cancelUrl, customerEmail, ins
 // Optional fields Stripe can refuse for account-level reasons (branding not set
 // up; Checkout promotional-consent terms not yet accepted in the Dashboard).
 // Dropping one must never block a buyer from reaching checkout.
-const OPTIONAL_CHECKOUT_FIELDS = ['branding_settings', 'consent_collection'];
+const OPTIONAL_CHECKOUT_FIELDS = ['branding_settings', 'consent_collection', 'custom_text'];
 
 async function createSessionDroppingRejectedOptionals(stripe, payload) {
   try {
@@ -4148,7 +4148,13 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     ...(pack ? {} : {
       payment_method_collection: 'always',
       ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...(teamTrial ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
-      ...(teamTrial ? { custom_text: { submit: { message: `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.` } } } : {}),
+      custom_text: {
+        submit: {
+          message: teamTrial
+            ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.`
+            : 'Cancel anytime. 7-day no-questions-asked refund on your first payment. Your Pro key appears on the next screen right after payment.',
+        },
+      },
     }),
     ...(pack ? { customer_creation: 'always' } : {}),
   };

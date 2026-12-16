@@ -2091,6 +2091,14 @@ test('robots and sitemap endpoints publish crawl metadata for the canonical app 
   assert.match(String(llmsFullRes.headers.get('link')), /llm-context\.md>; rel="canonical"/);
   const llmContextRes = await fetch(apiUrl('/llm-context.md'));
   assert.equal(await llmsFullRes.text(), await llmContextRes.text());
+
+  const llmContextRedirect = await fetch(apiUrl('/llm-context'), { redirect: 'manual' });
+  assert.equal(llmContextRedirect.status, 301);
+  assert.equal(llmContextRedirect.headers.get('location'), '/llm-context.md');
+
+  const docsPricingRedirect = await fetch(apiUrl('/docs/pricing?utm_source=test'), { redirect: 'manual' });
+  assert.equal(docsPricingRedirect.status, 301);
+  assert.equal(docsPricingRedirect.headers.get('location'), '/pricing?utm_source=test');
 });
 
 test('provisioning endpoint works', async () => {
