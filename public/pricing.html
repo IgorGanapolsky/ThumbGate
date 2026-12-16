@@ -126,6 +126,12 @@
     h2 { margin:0 0 14px; font-size:clamp(1.7rem,3.2vw,2.5rem); letter-spacing:-.035em; }
     section p { max-width:760px; color:var(--muted); }
     section p a { color:var(--cyan); }
+    .pricing-start { display:flex; flex-wrap:wrap; gap:12px; margin:0 0 12px; }
+    .pricing-start .button { margin:0; }
+    .pricing-start .free-link { background:transparent; color:var(--text) !important; border:1px solid var(--line); box-shadow:none; }
+    .pricing-start .free-link:hover { background:var(--panel); }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:3px solid var(--cyan); outline-offset:3px; }
+    @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
     .stage-picker { max-width:660px; margin:0 0 28px; border:1px solid var(--line); border-radius:14px; background:var(--panel); padding:18px 20px; }
     .stage-picker h2 { margin:0 0 10px; font-size:1.15rem; letter-spacing:-.01em; }
     .stage-options { display:flex; flex-wrap:wrap; gap:8px; }
@@ -181,14 +187,19 @@
         <div class="eyebrow">Claude Code guardrails. Free local gates, optional Pro.</div>
         <h1>Get warned before Claude Code repeats a mistake you already paid for.</h1>
         <p class="audience" id="pricing-audience"><strong>Who it's for:</strong> Claude Code users whose agent has already broken something once. The local CLI is free and stays free.</p>
-        <p class="lede">Free local gates for Claude Code, or self-serve Pro. Choose the plan that fits your workflow.</p>
+        <p class="lede">Free covers built-in checks and your first 3 active learned rules. Pro keeps all learned rules active and adds recall, search and exports.</p>
+        <div class="pricing-start" aria-label="Choose a plan">
+          <a class="button free-link" href="/install" data-cta-id="pricing_hero_free" data-cta-placement="hero">Install free</a>
+          <a class="button button-primary" href="/checkout/pro" data-offer-link data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_hero_pro" data-cta-placement="hero" data-plan-id="pro">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
+        </div>
+        <p class="price-note">Free starts with a 7-day local Pro trial, no card required.</p>
 
         <div class="stage-picker" id="stage-picker">
           <h2>Where are you right now?</h2>
           <div class="stage-options" role="group" aria-label="Pick the one that fits">
             <button type="button" aria-pressed="false" data-stage="exploring">Just looking</button>
             <button type="button" aria-pressed="false" data-stage="broke_once">My agent broke something once</button>
-            <button type="button" aria-pressed="false" data-stage="repeats_mistakes">It keeps repeating the same mistake</button>
+            <button type="button" aria-pressed="false" data-stage="repeats_mistakes">I need more than 3 active rules</button>
             <button type="button" aria-pressed="false" data-stage="team_rollout">Rolling agents out to a team</button>
           </div>
           <div class="stage-answer" data-stage-answer="exploring" hidden>
@@ -200,7 +211,7 @@
             <a class="button" href="/install" data-stage-cta data-cta-id="pricing_stage_broke_once_install">Install free</a>
           </div>
           <div class="stage-answer" data-stage-answer="repeats_mistakes" hidden>
-            <p>That is what Pro is for. Free keeps 3 learned rules active, so a fourth one does not stay active. Pro keeps every rule active and adds recall and lesson search.</p>
+            <p>Free keeps your first 3 learned rules active after the trial. Pro keeps every rule active and adds recall and lesson search.</p>
             <a class="button" href="/checkout/pro" data-offer-link data-stage-cta data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_stage_repeats_pro" data-cta-placement="stage_picker" data-plan-id="pro" data-segment="repeats_mistakes">Get Pro</a>
           </div>
           <div class="stage-answer" data-stage-answer="team_rollout" hidden>
@@ -210,7 +221,7 @@
         </div>
 
         <figure class="gate-demo" id="gate-demo">
-          <video id="gate-demo-video" width="960" height="722" controls autoplay muted loop playsinline preload="auto" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Recording: after three thumbs-downs on rm -rf ../old-notes, a learned rule denies the fourth attempt before it runs. Recorded before 1.59.0; learned rules now warn by default and deny in strict mode.">
+          <video id="gate-demo-video" width="960" height="722" controls playsinline preload="none" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Recording: after three thumbs-downs on rm -rf ../old-notes, a learned rule denies the fourth attempt before it runs. Recorded before 1.59.0; learned rules now warn by default and deny in strict mode.">
             <source src="/media/thumbgate-gate-demo.mp4" type="video/mp4">
           </video>
           <figcaption>Real output, recorded before 1.59.0: a rule learned from three thumbs-downs denies <code>rm -rf ../old-notes</code>. Since 1.59.0 learned rules warn by default; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) makes them deny as shown. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/demo/gate-demo/README.md" target="_blank" rel="noopener">How it was recorded</a>.</figcaption>
@@ -435,6 +446,7 @@
       form.addEventListener('submit', function () {
         const n = seatsOf();
         if (!n || privacySignalOptOut()) return;
+        if (window.tgTrack) window.tgTrack('click_pro_cta', { plan_id: 'team', cta_id: 'pricing_team_seats_checkout' }, true);
         const props = offerProps('pricing_team_seats_checkout', 'team_note', 'team', String(n * 24), 'team_rollout');
         window.plausible('checkout_start', { props: props });
         sendFirstPartyTelemetry('checkout_start', props);
@@ -471,6 +483,11 @@
     sendFirstPartyTelemetry('pricing_page_view', { landingPath: '/pricing', experimentId: 'value_packaging_v1' });
   </script>
 <script src="/tg-analytics.js"></script>
+<script data-tg-posthog>
+if (window.tgPostHog) window.tgPostHog('__POSTHOG_API_KEY__', function (posthog, key, config) {
+  posthog.init(key, { api_host: '/ingest', ui_host: 'https://us.posthog.com', person_profiles: 'identified_only', ...config });
+});
+</script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (typeof tgTrack === 'function') {

@@ -99,10 +99,7 @@ test('the foresight walk-through shows the formatter\'s own output for its histo
   const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'passive-learn.js'), 'utf8');
   assert.match(src, /restore\\s\+\(\?!--staged\)/);
   assert.match(html, /Advisory: it blocks nothing\./);
-  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  const twoOfFive = passive.buildForesight(['s1', 's3', 's4'].map((s) => ({ kind: 'revert', fingerprint: 'revert:src.auth', sessionId: s })),
-    [1, 2, 3, 4, 5].map((i) => ({ sessionId: `s${i}`, at: now - i * DAY })), { now });
-  assert.ok(readme.includes(`  1. ${passive.formatLine(twoOfFive[0])}`), 'the README shows the formatter\'s line');
+  // The README no longer carries a foresight sample (CTO-grade README, #6375); the walk-through is the only copy.
 });
 
 test('the foresight walk-through steps to the reminder and starts over', () => {

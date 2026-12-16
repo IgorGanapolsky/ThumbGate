@@ -94,6 +94,11 @@ test('the CLI shows status, refuses hard blocks with exit 2, and revokes', () =>
   const refused = run('git-reset-hard', '--reason', 'want to throw away local changes');
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /never unblocked/);
+  // #6342: a caller with no terminal (an agent's Bash tool) cannot unblock; the person's own scripted call can.
+  const agentTry = run('stateful-helper-script-bypass', '--reason', 'owner checked the mabl run by hand', '--ttl', '10m');
+  assert.equal(agentTry.status, 2);
+  assert.match(agentTry.stderr, /Only the person can unblock/);
+  env.THUMBGATE_UNBLOCK_AS_PERSON = '1';
   const granted = run('stateful-helper-script-bypass', '--reason', 'owner checked the mabl run by hand', '--ttl', '10m');
   assert.equal(granted.status, 0, granted.stderr);
   assert.match(granted.stdout, /now warns instead of blocking/);
@@ -154,9 +159,10 @@ test('an override clears an approval-required gate under strict mode', async () 
   process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
   try {
     const { unblock } = fresh();
-    assert.equal((await strictVerdict('chmod +x example.sh')).denied, true);
+    // chmod +x on a repo file is routine since #6344 rule 4; chown still needs approval.
+    assert.equal((await strictVerdict('chown deploy example.sh')).denied, true);
     assert.ok(unblock.unblockGate({ gateId: 'permission-change-approval', reason: 'owner requested the permission change' }).ok);
-    assert.equal((await strictVerdict('chmod +x example.sh')).denied, false);
+    assert.equal((await strictVerdict('chown deploy example.sh')).denied, false);
   } finally {
     delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
   }

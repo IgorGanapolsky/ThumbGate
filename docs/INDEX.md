@@ -7,12 +7,13 @@ Start with the root [README](../README.md): install, what a 👍 and a 👎 do, 
 | Doc | When to open it |
 |-----|-----------------|
 | [../README.md](../README.md) | Install, the 👍/👎 table, enforcement defaults, `thumbgate unblock` |
-| [../GUIDE.md](../GUIDE.md) | Phased setup with a verify step at each stage |
+| [GUIDE.md](GUIDE.md) | Phased setup with a verify step at each stage |
 | [../README.md#unblock-a-gate](../README.md#unblock-a-gate) | A gate or hold stopped your agent: see what refused it and clear it |
 | [host-compatibility.md](host-compatibility.md) | Which agents get a real block and which are advisory only |
 | [MCP_AUTONOMOUS_SETUP.md](MCP_AUTONOMOUS_SETUP.md) | MCP stdio and autonomous setup |
 | [../SECURITY.md](../SECURITY.md) | Reporting a vulnerability |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | What ThumbGate does and does not protect against |
+| [SECURITY-AUDIT-2026-12-15.md](SECURITY-AUDIT-2026-12-15.md) | Every case we red-teamed ThumbGate with, first-run result next to the result on main |
 | [../CHANGELOG.md](../CHANGELOG.md) | What changed in each release |
 
 What blocks by default (1.59.0 and later): catastrophic commands (`rm -rf` on home or root, force-push, `git reset --hard`, `git clean -fdx`, `DROP TABLE`, `find / -delete`, cloud and cluster wipes), secret leaks, and attempts to kill or switch off ThumbGate. Everything else, thumbs-down holds and learned rules included, warns and counts its fires. `THUMBGATE_HARD_BLOCK_GATES` or `THUMBGATE_STRICT_ENFORCEMENT=1` turns warnings back into blocks.
@@ -54,7 +55,7 @@ What blocks by default (1.59.0 and later): catastrophic commands (`rm -rf` on ho
 | [diagrams/thumbgate_architecture.png](diagrams/thumbgate_architecture.png) | Stack diagram |
 | [explanation/self-harness-governance.md](explanation/self-harness-governance.md) | Self-harness governance |
 | [adr/](adr/) | Architecture decision records |
-| [../WORKFLOW.md](../WORKFLOW.md) | Agent workflow contract |
+| [WORKFLOW.md](WORKFLOW.md) | Agent workflow contract |
 
 ## Contributing and releases
 

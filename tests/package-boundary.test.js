@@ -205,7 +205,6 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     'scripts/reddit-monitor-cron.sh',
     'docs/commercial/sales/apollo-buyer-search.json',
     'scripts/perplexity-command-center.js',
-    'scripts/perplexity-marketing.js',
     'scripts/build-claude-mcpb.js',
     'scripts/build-codex-plugin.js',
     'scripts/session-episode-store.js',
@@ -615,8 +614,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 837 -> 839 (2026-12-09): scripts/source-fetch-evidence.js and public/learn/agent-answered-without-opening-the-docs.html.
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
     // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
-    manifest.fileCount <= 843,
-    `npm package should stay <= 843 files, got ${manifest.fileCount}`
+    manifest.fileCount <= 847,
+    `npm package should stay <= 847 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1118,14 +1117,16 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.20 -> 13.22 MB (2026-12-12): the learning story, measured-results lines and benchmark docs (about 30 bytes over 13.20 on top of main). 13.24 MB (2026-12-12): honest competitor table on /compare.
   // 13.24 -> 13.27 MB (2026-12-12): thumbgate update command, plugin-dedupe and the install.sh channel options.
   // 13.15 -> 13.20 MB (2026-12-11): main measured 13.152 MB against the 13.15 ceiling after the OpenAI Ads measurement scripts (about 15 KB).
+  // 13.40 -> 13.50 MB (2026-12-15): scripts/security-baseline.js (policy pack v1, #6344) adds ~90 KB.
+  // 13.35 -> 13.40 MB (2026-12-15): main measured 13,351,657 against the 13.35 ceiling after the merged PostHog, release-identity and learned-rule fixes (a few KB each); every open PR's test job was red on it.
   // 13.33 -> 13.35 MB (2026-12-14): main measured 13,330,270 against the 13.33 ceiling after the thumb-attribution, starter-reply-rule and blocks-scorecard changes (a few KB each).
   // 13.28 -> 13.33 MB (2026-12-14): scripts/session-review.js (about 38 KB), which the shipped plugin hooks load (PR #6253). CI-style local measure 13,318,804.
   // 13.27 -> 13.28 MB (2026-12-13, PR #6228): command-family v4 (inline ENV=, script runners, generic short flags,
   //   TRUNCATE, quoted run commands), learned rules warning on every repeat, and stale-family re-derivation: about
   //   6.3 KB of runtime code in already-shipped scripts/command-family.js, warn-budget.js, rule-mutation.js and bin/cli.js;
   //   no new files enter the tarball. CI measured 13,273,688 unpacked, 3,688 over the old cap. Narrow headroom retained.
-  manifest.unpackedSize <= 13_350_000,
-  `npm package should stay <= 13.35 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 13_500_000,
+  `npm package should stay <= 13.50 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

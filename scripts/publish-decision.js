@@ -48,30 +48,18 @@ function decidePublishPlan(options) {
     throw new Error(`Tag v${version} exists but has no resolved SHA.`);
   }
 
-  // Autonomous publish: tag/commit mismatch no longer blocks.
-  // If the version is not on npm, publish from the current commit and retag.
   if (tagExists && !tagMatchesCurrentCommit && !published) {
-    return {
-      mode: 'publish',
-      reason: `Tag v${version} points at ${tagSha}, current is ${currentSha}. Publishing from current and moving the tag.`,
-      createTag: true,
-      publishNpm: true,
-      npmTag,
-      ensureRelease: true,
-      skipPublish: false,
-      tagMatchesCurrentCommit: false,
-      retag: true,
-    };
+    throw new Error('Refusing to move v' + version + ' from ' + tagSha + ' to ' + currentSha + '. Review a new version.');
   }
 
   if (!tagExists && !published) {
     return {
       mode: 'publish',
-      reason: `Version ${version} is new. Create tag v${version}, publish to npm, and create a GitHub Release.`,
+      reason: `Version ${version} is new. Create tag v${version}, stage for owner review.`,
       createTag: true,
       publishNpm: true,
       npmTag,
-      ensureRelease: true,
+      ensureRelease: false,
       skipPublish: false,
       tagMatchesCurrentCommit: false,
     };
@@ -80,11 +68,11 @@ function decidePublishPlan(options) {
   if (tagMatchesCurrentCommit && !published) {
     return {
       mode: 'publish',
-      reason: `Tag v${version} already points at ${currentSha}. Resume npm publish without recreating the tag.`,
+      reason: `Tag v${version} already points at ${currentSha}. Check the reservation before staging.`,
       createTag: false,
       publishNpm: true,
       npmTag,
-      ensureRelease: true,
+      ensureRelease: false,
       skipPublish: false,
       tagMatchesCurrentCommit: true,
     };
@@ -97,7 +85,7 @@ function decidePublishPlan(options) {
       createTag: false,
       publishNpm: false,
       npmTag,
-      ensureRelease: true,
+      ensureRelease: false,
       skipPublish: true,
       tagMatchesCurrentCommit: true,
     };

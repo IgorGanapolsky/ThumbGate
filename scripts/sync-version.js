@@ -619,8 +619,8 @@ function syncVersion(opts) {
     targets.push(vscodeExtensionPath);
   }
 
-  // 18. distribution/agensi/thumbgate-pretool-gate (README.md & SKILL.md)
-  const agensiReadmePath = 'distribution/agensi/thumbgate-pretool-gate/README.md';
+  // 18. marketing/distribution/agensi/thumbgate-pretool-gate (README.md & SKILL.md)
+  const agensiReadmePath = 'marketing/distribution/agensi/thumbgate-pretool-gate/README.md';
   const agensiReadmeFile = path.join(PROJECT_ROOT, agensiReadmePath);
   if (fs.existsSync(agensiReadmeFile)) {
     const content = fs.readFileSync(agensiReadmeFile, 'utf-8');
@@ -634,7 +634,7 @@ function syncVersion(opts) {
     targets.push(agensiReadmePath);
   }
 
-  const agensiSkillPath = 'distribution/agensi/thumbgate-pretool-gate/SKILL.md';
+  const agensiSkillPath = 'marketing/distribution/agensi/thumbgate-pretool-gate/SKILL.md';
   const agensiSkillFile = path.join(PROJECT_ROOT, agensiSkillPath);
   if (fs.existsSync(agensiSkillFile)) {
     const content = fs.readFileSync(agensiSkillFile, 'utf-8');

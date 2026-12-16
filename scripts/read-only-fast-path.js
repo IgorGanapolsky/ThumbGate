@@ -101,6 +101,8 @@ function decideReadOnly(input = {}, env = process.env) {
   if (PROTECTED_TEXT.test(JSON.stringify(toolInput).replace(/['"\\]/g, ''))) return null;
   const canonical = { ...input, tool_name: toolName, tool_input: toolInput };
   if (learnedBlockMatches(canonical, env)) return null;
+  // Anything the security baseline flags (credential stores, /etc/shadow, ...) takes the full check.
+  if (require('./security-baseline').baselineFlags(canonical, { env })) return null;
   const scan = require('./secret-scanner').scanHookInput(canonical);
   if (scan && scan.detected) return null; // the full check decides: the secret floors stay exactly as they were
   // touchedCanary only looks; the full check records the attempt once when it denies it.

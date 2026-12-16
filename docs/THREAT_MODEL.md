@@ -11,6 +11,32 @@ A local-first interception layer between an AI coding agent (Claude Code, Cursor
 CLI, Amp, Cline) and its tool calls. On each call it can **allow / warn / block** based on policy
 plus learned rules, and it captures corrections (👍/👎) and promotes them into prevention rules.
 
+## Default posture and known gaps (main, December 15, 2026, after #6380)
+
+Checked through the real PreToolUse hook (`thumbgate gate-check`) on a clean install of main, default mode, one session per case. Every case, with the first-run result next to it: [SECURITY-AUDIT-2026-12-15.md](SECURITY-AUDIT-2026-12-15.md). The rules: [SECURITY-BASELINE.md](SECURITY-BASELINE.md).
+
+**Design.** The allow, warn, ask or deny decision is made by code that parses and matches the tool call. It does not ask a model and it does not change with the conversation. That is the property CrowdStrike's [OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) recommends ("programmatic enforcement as a separate and dedicated guardrail system") and that NIST's [agent identity design tenets](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) call separation of policy from reasoning and deterministic access decisions.
+
+**Enforced by default.** Deny: destructive git, file, SQL and infrastructure commands in their reworded forms, secrets in commands, files and MCP arguments, credential-store reads, exfiltration, download-and-run, persistence, writes to agent and MCP client configs, privilege and defense-evasion changes, and an agent switching ThumbGate off or running `thumbgate unblock`. Ask: paths it cannot resolve, SQL files, URL and git installs, `npm publish`, `git commit --no-verify`, privileged containers. Warn: production deploys, network egress, learned 👎 rules. Strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) denies the warnings. `THUMBGATE_ENFORCEMENT=warn` downgrades the high and medium rules; the catastrophic tier never downgrades.
+
+**Result of our own audit.** First run on thumbgate 1.93.0: 14 of 59 hook cases got through and 23 of 74 broader cases behaved correctly. After #6380 every attack case in both sets is denied or asked and the harmless controls still run. We wrote the cases and the fixes, so read this as "the known cases are covered".
+
+**Gaps that remain.** Tracked in [#6359](https://github.com/IgorGanapolsky/ThumbGate/issues/6359).
+
+| Gap | Issue |
+|---|---|
+| Strict mode does not escalate every warning; the Cursor adapter drops warnings to an allow | [#6343](https://github.com/IgorGanapolsky/ThumbGate/issues/6343) |
+| Production deploys only warn; no production-target detection | [#6352](https://github.com/IgorGanapolsky/ThumbGate/issues/6352) |
+| No MCP server allowlist or tool-description pinning (rugpull, tool poisoning) | [#6353](https://github.com/IgorGanapolsky/ThumbGate/issues/6353) |
+| Supply-chain checks match known-bad patterns, not every install | [#6351](https://github.com/IgorGanapolsky/ThumbGate/issues/6351) |
+| Code inside a script or program the agent runs is not read (`python3 cleanup.py` is allowed) | by design |
+
+**Known false alarms.** Some routine commands still warn from the workflow checks, for example `rm -rf node_modules` and `git push origin feature/x`, and a plain `echo` that contains a force-push string warns. Strict mode denies several of these.
+
+**What we do not claim.** ThumbGate is not NIST compliant, not NIST certified, and not endorsed or recommended by CrowdStrike. NIST has not published an agentic control overlay yet, so nobody can honestly claim compliance with one. ThumbGate does not prevent prompt injection. It limits what an injected agent can do at the tool-call boundary, for the patterns it knows. Treat it as one layer on top of a containment boundary, below.
+
+Guidance we read while setting the default policy: NIST [design tenets for agent identity management](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems), [SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final), CrowdStrike [OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/), [SANDWORM_MODE](https://www.crowdstrike.com/en-us/blog/denying-the-worm-sandworm-mode-and-ai-toolchain-supply-chain-attacks/) and [agentic tool chain attacks](https://www.crowdstrike.com/en-us/blog/how-agentic-tool-chain-attacks-threaten-ai-agent-security/). "Aligned with" means we read them and built toward them. It does not mean certified.
+
 ## The enforcement boundary (the key distinction)
 
 ThumbGate enforces at the **tool-call boundary** — the call the agent hands to the host. It is a

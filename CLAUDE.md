@@ -90,8 +90,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 ## Claude Cost and Context Rules (Igor, 2026-12-14, from the official Claude Code docs)
 
-- **Rule:** (1) Pick the model and effort at the start and do not switch mid-task: each model has its own prompt cache and a switch re-reads the whole history uncached. (2) Delegate read-heavy search to the `Explore` subagent (Haiku) and EGM reviewers, not the main thread; verbose test or log output goes to a subagent or through `| tail -n 100`. (3) `/clear` between unrelated tasks; `/compact` only at a natural break. (4) Never leave a session idle with a scheduled loop running: each firing resends the full context. (5) A long task keeps a ledger (`task-state-ledger` skill): branch, last verified SHA, next step. (6) Measure before trimming: run `/usage` and `/context` at the start and end of a long session; a cold `Prompt cache (main)` line means `/clear` or resume on purpose, not keep going. (7) Every scheduled or unattended `claude -p` run sets `--max-turns` and `--max-budget-usd`, and `--bare` when it needs no hooks or CLAUDE.md. `scripts/mac-dispatch-loop.js` adds no caps by default, so put them in `MAC_DISPATCH_CLAUDE_ARGS`. (8) Disable MCP servers a task does not use (`/mcp`) and prefer `gh`/CLIs over MCP. `.claude/settings.json` sets `ENABLE_PROMPT_CACHING_1H=1`; the docs say it is ignored while a subscription draws on usage credits, where the cache drops to 5 minutes.
-- **Why:** Igor, 2026-12-14: a usage limit stopped all work for about a day.
+- **Full rule (moved verbatim to keep this file under the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read it before acting on this topic.
+
+## Superpowers Skills: Which One, When (Igor, 2026-12-15)
+
+- **Full rule (moved verbatim to keep this file under the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read it before acting on this topic.
 
 ## Compact instructions
 

@@ -10,8 +10,8 @@ const { spawnSync } = require('node:child_process');
 function runDemo(mode = 'valid', args = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-buyer-demo-'));
   try {
-    for (const dir of ['demo', 'bin', 'scripts']) fs.mkdirSync(path.join(root, dir));
-    fs.copyFileSync(path.resolve(__dirname, '../demo/scale-the-vibe-demo.sh'), path.join(root, 'demo/scale-the-vibe-demo.sh'));
+    for (const dir of ['bin', 'scripts', 'scripts/demo']) fs.mkdirSync(path.join(root, dir));
+    fs.copyFileSync(path.resolve(__dirname, '../scripts/demo/scale-the-vibe-demo.sh'), path.join(root, 'scripts/demo/scale-the-vibe-demo.sh'));
     fs.writeFileSync(path.join(root, 'scripts/gates-engine.js'), '');
     fs.writeFileSync(path.join(root, 'scripts/auto-promote-gates.js'), `
 const fs = require('node:fs');
@@ -62,7 +62,7 @@ if (process.argv[2] === 'serve') {
   process.stdout.write(JSON.stringify(deny ? { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[GATE:fixture]' } } : {}));
 }
 `);
-    return spawnSync('bash', [path.join(root, 'demo/scale-the-vibe-demo.sh'), ...args], {
+    return spawnSync('bash', [path.join(root, 'scripts/demo/scale-the-vibe-demo.sh'), ...args], {
       cwd: root,
       encoding: 'utf8',
       // Cover 10s initialization + 60s reply + 4s cleanup and 46s for CLI/host overhead.

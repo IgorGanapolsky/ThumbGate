@@ -32,7 +32,18 @@ function hookRunOptions(env = process.env) {
   return { lexicalLessons, skipLessons };
 }
 
+// Security baseline (scripts/security-baseline.js, policy pack v1): parsed shell commands and non-shell tool inputs,
+// enforced by default. Runs on every verdict below; an engine deny stands, otherwise a baseline deny/ask wins.
+function withBaseline(output, input, env) {
+  try { return require('./security-baseline').applyBaseline(output, input, { env }); } catch { return output; }
+}
+
 async function evaluateGateCheck(input = {}, options = {}) {
+  const env = options.env || process.env;
+  return withBaseline(await evaluateGateCheckInner(input, options), input, env);
+}
+
+async function evaluateGateCheckInner(input = {}, options = {}) {
   const env = options.env || process.env;
   const gatesEngine = require('./gates-engine');
   const toolName = input.tool_name || input.toolName;
@@ -114,6 +125,10 @@ function hookBudgetMs(env = process.env) {
 }
 
 function timeoutVerdict(input, limit, env, error = null) {
+  return withBaseline(timeoutVerdictInner(input, limit, env, error), input, env || process.env);
+}
+
+function timeoutVerdictInner(input, limit, env, error = null) {
   let gatesEngine = null;
   let floor = null;
   try {

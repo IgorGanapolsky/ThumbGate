@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { cleanLearnedGate } = require('./feedback-sanitizer');
 const { resolveLocalProject, projectForRecord, gateAppliesToProject, validProjectKey } = require('./project-identity');
 const { jqFilterOf, isPlainAssignmentFilter, settingsPathsIn } = require('./shell-text-scan');
 function gateExecution(toolInput = {}, options = {}) {
@@ -707,7 +708,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   const autoConfigPath = getAutoGatesPath(options);
   if (!configPath && fs.existsSync(autoConfigPath)) {
     // A learned rule past its 90-day TTL stops applying now, not only after the next thumbs-down prunes the file.
-    const autoGates = loadOne(autoConfigPath, false).filter((g) => !isGateExpired(g)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
+    const autoGates = loadOne(autoConfigPath, false).map(cleanLearnedGate).filter((g) => !isGateExpired(g)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
     const legacyUnscoped = autoGates.filter((g) => g.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
@@ -2590,6 +2591,25 @@ function isCommandPositionPermissionChange(toolName, toolInput = {}) {
   return false;
 }
 
+// #6344 rule 4: chmod +x scripts/build.sh or chmod 644 README.md on project-relative files is routine, not a permission
+// change that needs a person, even in strict mode. World-writable modes, setuid/setgid, chown/chgrp, recursive changes
+// and absolute or home paths still go to the gate (and the security baseline asks or denies those).
+const ROUTINE_CHMOD_MODE = /^(?:[ugoa]*[+-]x|[ugoa]*\+r|0?(?:644|640|600|755|750|700|444|440|400|555|500))$/;
+function isRoutineRepoChmod(toolName, toolInput = {}) {
+  if (toolName !== 'Bash') return false;
+  let cmds;
+  try { cmds = require('./security-baseline').simpleCommands(String(toolInput.command || '')); } catch { return false; }
+  const chmods = cmds.filter((argv) => argv[0] === 'chmod');
+  if (!chmods.length || cmds.some((argv) => ['chown', 'chgrp', 'setfacl', 'sudo'].includes(argv[0]))) return false;
+  return chmods.every((argv) => {
+    const rest = argv.slice(1);
+    if (rest.some((a) => /^-/.test(a))) return false;
+    const [mode, ...targets] = rest;
+    return ROUTINE_CHMOD_MODE.test(String(mode || '')) && targets.length > 0
+      && targets.every((t) => !/^[/~]/.test(t) && !t.includes('..') && !t.includes('$?'));
+  });
+}
+
 function isThreadResolutionEvidenceAction(toolName, toolInput = {}) {
   if (isGitCommitCommand(toolName, toolInput)) return true;
   if (['recall', 'search_lessons', 'verify_claim', 'satisfy_gate', 'track_action'].includes(bareToolName(toolName))) return true;
@@ -3992,6 +4012,9 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
         if (isSafeLocalCredentialHardeningCommand(toolName, toolInput)) {
           return { matched: false, matchText, affectedFiles };
         }
+        if (isRoutineRepoChmod(toolName, toolInput)) {
+          return { matched: false, matchText, affectedFiles };
+        }
       } else if (gate.id === 'gh-api-pr-create-restricted') {
         if (!isGhApiPrCreateCommand(String(toolInput.command || ''))) {
           return { matched: false, matchText, affectedFiles };
@@ -4335,10 +4358,25 @@ function isInertGitPushText(gate, toolName, toolInput) {
   if ((gate.source && gate.source !== 'harness') || toolName !== 'Bash' || !gate.pattern) return false;
   if (!/^git\\s\+push/.test(String(gate.pattern).replace(/^\(\?[a-z]+\)/, ''))) return false;
   try {
+    if (parsedCommandsAreInertText(String((toolInput && toolInput.command) || ''))) return true;
     return !compileGatePattern(gate).test(textWithoutInertForcePushMentions(String((toolInput && toolInput.command) || '')));
   } catch {
     return false;
   }
+}
+
+// #6337: "echo 'never run git push --force'" or grep -r 'git push --force' docs/ only mention a push. Parsed into
+// simple commands (scripts/security-baseline.js: quotes, eval, sh -c, aliases and $(...) resolved), every program
+// is one that only prints or searches text, so the regex hit is inert. Anything dynamic keeps the regex verdict.
+const INERT_TEXT_PROGRAMS = new Set(['echo', 'printf', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'cat', 'less', 'head', 'tail', 'wc', 'jq', 'true', ':', 'test', '[', 'sort', 'uniq']);
+function parsedCommandsAreInertText(command) {
+  // A redirect or heredoc can write the text into a file that runs later: keep the regex verdict.
+  if (!command || /[<>]/.test(command)) return false;
+  let cmds;
+  try { cmds = require('./security-baseline').simpleCommands(command); } catch { return false; }
+  if (!cmds.length) return false;
+  return cmds.every((argv) => !argv.some((a) => a.includes('$?'))
+    && INERT_TEXT_PROGRAMS.has(argv[0]));
 }
 
 function extractRedirectTargetsFromSegment(segment) {

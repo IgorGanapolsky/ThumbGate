@@ -207,6 +207,10 @@ Permanent (not auto-generated; do not dilute into generic "investigate"). Applie
 - **TRUE/FALSE ledger first** when the CEO asks "are you sure?" or after any overclaim correction.
 - Report partial progress as partial, because a closed-crisis claim hides what is still open. Feedback: `fb_1785435078277_umex12`.
 
+## Superpowers Skills: Which One, When (Igor, 2026-12-15)
+
+- **Full rule (moved verbatim to keep this file under the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read it before acting on this topic.
+
 ## Operational Standards
 
 - Adhere to two-space indentation and single-quote strings.

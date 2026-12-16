@@ -140,9 +140,14 @@ test('every module reachable from bin/cli.js exists in the packed tarball', () =
     assert.ok(files.length > 10, `closure walk looks empty (${files.length} files)`);
     // A require whose target is absent from the source tree too is a guarded
     // optional load (try/catch), not a packaging omission.
+    // Private-core modules are kept out of the public tarball on purpose (tests/public-package-boundary.test.js)
+    // and are only loaded inside try/catch, so a miss for them is not a packaging omission.
+    const OPTIONAL_PRIVATE = new Set(['scripts/history-distiller.js']);
     const omitted = [...new Set(missing)].filter((entry) => {
       const [from, spec] = entry.split(' -> ');
       const srcBase = path.resolve(repoRoot, path.dirname(from), spec);
+      const srcResolved = resolveFile(srcBase);
+      if (srcResolved && OPTIONAL_PRIVATE.has(path.relative(repoRoot, srcResolved).split(path.sep).join('/'))) return false;
       const rootBase = path.resolve(repoRoot, spec);
       return resolveFile(srcBase) || resolveFile(rootBase);
     }).sort();

@@ -26,7 +26,7 @@ test('workflow contract validation passes for tracked repo files', () => {
 });
 
 test('WORKFLOW.md front matter and headings stay complete', () => {
-  const workflowText = readText('WORKFLOW.md');
+  const workflowText = readText('docs/WORKFLOW.md');
   const extracted = extractFrontMatter(workflowText);
 
   assert.equal(extracted.ok, true);
