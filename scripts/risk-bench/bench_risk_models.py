@@ -172,17 +172,30 @@ def main():
                     if mname == "tabpfn" and fs_name != "struct": continue
                     key = mname + ":" + fs_name
                     try:
-                        model = make_model(mname, fi)
-                        t0 = time.time(); model.fit(mat(fit, pca), y[fit])
-                        p_cal = model.predict_proba(mat(cal, pca))[:, 1]; p_te = model.predict_proba(mat(te, pca))[:, 1]
+                        # raw: trained on the WHOLE outer train fold, like the incumbent's probe
+                        full = make_model(mname, fi)
+                        if extra == "emb":
+                            from sklearn.decomposition import PCA
+                            pca_full = PCA(n_components=16, random_state=0).fit(E[tr])
+                        else:
+                            pca_full = None
+                        t0 = time.time(); full.fit(mat(tr, pca_full), y[tr])
+                        p_raw = full.predict_proba(mat(te, pca_full))[:, 1]
                         timing.setdefault(key, []).append(time.time() - t0)
+                        # calibrated variants: fit part only, calibrator on held-out cal part
+                        model = make_model(mname, fi)
+                        model.fit(mat(fit, pca), y[fit])
+                        p_cal = model.predict_proba(mat(cal, pca))[:, 1]; p_te = model.predict_proba(mat(te, pca))[:, 1]
                     except Exception as err:
                         print("skip", key, split, fi, err, file=sys.stderr); continue
-                    raw = evaluate(p_te, yte)
-                    iso = fit_isotonic(p_cal, y[cal]); p_iso = iso.predict(p_te); p_cal_iso = iso.predict(p_cal)
+                    raw = evaluate(p_raw, yte)
+                    # isotonic on one half of the calibration rows, conformal quantile on the other
+                    rng2 = np.random.RandomState(fi + 7); order = rng2.permutation(len(cal)); h = len(cal) // 2
+                    ia, ib = order[:h], order[h:]
+                    iso = fit_isotonic(p_cal[ia], y[cal][ia]); p_iso = iso.predict(p_te); p_cal_iso = iso.predict(p_cal)
                     cal_m = evaluate(p_iso, yte)
                     platt = fit_platt(p_cal, y[cal]); plt_m = evaluate(platt(p_te), yte)
-                    q = conformal_q(p_cal_iso, y[cal], a.alpha); conf = conformal_eval(p_iso, yte, q)
+                    q = conformal_q(p_cal_iso[ib], y[cal][ib], a.alpha); conf = conformal_eval(p_iso, yte, q)
                     # guarded: if the model cannot beat the base rate on the held-out calibration part, fall back
                     cal_lift = evaluate(p_cal_iso, y[cal])["lift"]
                     guarded = cal_m if cal_lift > 0 else evaluate(np.full(len(te), y[fit].mean()), yte)

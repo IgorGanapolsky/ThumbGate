@@ -128,13 +128,15 @@ function foldReports(rows, resamples, alpha = DEFAULT_ALPHA) {
       const raw = riskScorer.probeProbabilities(trainRows, testRows, ENTITLEMENT);
       const rawReport = evaluate(raw.map((probability, i) => ({ probability, label: labels[i] })));
       const guard = fitRiskGuard(trainRows, {
-        scoreRows: (a, b) => riskScorer.probeProbabilities(a, b, ENTITLEMENT),
+        scoreRows: (a, b) => riskScorer.fitProbe(a, b, ENTITLEMENT),
         groupKey: riskScorer.actionGroupKey,
         labelOf: (row) => riskScorer.deriveTargetRisk(row) === 1,
         alpha,
         salt: 'risk-guard:' + name + '-' + index,
       });
-      return { testCount: testRows.length, ...rawReport, guard: guardReport(guard, raw, labels) };
+      // The guard is scored on its own probe's probabilities, exactly as predictRisk does.
+      const guardRaw = guard.probe ? testRows.map((row) => riskScorer.predictRisk(guard.probe, row).probability) : raw;
+      return { testCount: testRows.length, ...rawReport, guard: guardReport(guard, guardRaw, labels) };
     });
   }
   return out;

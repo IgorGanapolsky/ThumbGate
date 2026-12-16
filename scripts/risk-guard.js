@@ -25,9 +25,16 @@ const MIN_CALIBRATION_ROWS = 30;
 /** Pool-adjacent-violators isotonic fit. Returns breakpoints {x, y} sorted by x. */
 function fitIsotonic(scores, labels) {
   const pairs = scores.map((s, i) => [Number(s), Number(labels[i]) ? 1 : 0]).sort((a, b) => a[0] - b[0]);
-  const blocks = [];
+  // Pool tied scores first: rows with the same raw score must get the same calibrated value
+  // (boosted stumps produce many ties), whatever order their labels arrive in.
+  const pooled = [];
   for (const [x, y] of pairs) {
-    blocks.push({ xMin: x, xMax: x, sum: y, n: 1 });
+    const last = pooled[pooled.length - 1];
+    if (last && last.x === x) { last.sum += y; last.n += 1; } else pooled.push({ x, sum: y, n: 1 });
+  }
+  const blocks = [];
+  for (const { x, sum, n } of pooled) {
+    blocks.push({ xMin: x, xMax: x, sum, n });
     while (blocks.length > 1) {
       const last = blocks[blocks.length - 1];
       const prev = blocks[blocks.length - 2];
@@ -93,12 +100,24 @@ function fitRiskGuard(rows, { scoreRows, groupKey, labelOf, alpha = DEFAULT_ALPH
   if (test.length < MIN_CALIBRATION_ROWS || train.length < MIN_CALIBRATION_ROWS) {
     return { version: 1, alpha, trusted: false, reason: 'too-few-rows-to-calibrate', baseRate, calibrationRows: test.length };
   }
-  const raw = scoreRows(train.map((e) => e.row), test.map((e) => e.row));
+  const scored = scoreRows(train.map((e) => e.row), test.map((e) => e.row));
+  const raw = Array.isArray(scored) ? scored : scored.probabilities;
+  const probe = Array.isArray(scored) ? null : scored.model || null;
   const labels = test.map((e) => e.label);
-  const isotonic = fitIsotonic(raw, labels);
-  const calibrated = raw.map((p) => applyIsotonic(isotonic, p));
-  const q = conformalThreshold(calibrated, labels, alpha);
-  const pairs = calibrated.map((probability, i) => ({ probability, label: labels[i] }));
+  // Split-conformal needs the calibrator fixed independently of the rows that estimate the
+  // quantile, so the held-out slice is split again BY GROUP: isotonic on one half, the conformal
+  // threshold and the trust check on the other.
+  const half = stratifiedSplit(test.map((e, i) => ({ ...e, i })), {
+    testFraction: 0.5,
+    keyFn: (example) => JSON.stringify([salt + ':conformal', groupKey(example.row)]),
+  });
+  const isoIdx = half.train.map((e) => e.i);
+  const confIdx = half.test.length ? half.test.map((e) => e.i) : isoIdx;
+  const isotonic = fitIsotonic(isoIdx.map((i) => raw[i]), isoIdx.map((i) => labels[i]));
+  const confLabels = confIdx.map((i) => labels[i]);
+  const calibrated = confIdx.map((i) => applyIsotonic(isotonic, raw[i]));
+  const q = conformalThreshold(calibrated, confLabels, alpha);
+  const pairs = calibrated.map((probability, i) => ({ probability, label: confLabels[i] }));
   const report = evaluate(pairs);
   const fitBase = train.filter((e) => e.label === 1).length / train.length;
   // Beat the constant on unseen groups by more than noise, or say so. Lift is accuracy over the
@@ -106,18 +125,23 @@ function fitRiskGuard(rows, { scoreRows, groupKey, labelOf, alpha = DEFAULT_ALPH
   // on a signal-free corpus (measured: 7/12 folds on the Dec 2026 corpus), so require a one-sided
   // 95% margin: lift > 1.645 * sqrt(b(1-b)/n), b the majority rate of the calibration slice.
   const majority = Math.max(report.baseRate, 1 - report.baseRate);
-  const margin = 1.645 * Math.sqrt((majority * (1 - majority)) / Math.max(1, test.length));
+  const margin = 1.645 * Math.sqrt((majority * (1 - majority)) / Math.max(1, confIdx.length));
   const trusted = report.lift > margin;
   return {
     version: 1,
     alpha,
-    q: Math.round(q * 1e6) / 1e6,
+    q,
     isotonic,
     baseRate: Math.round(baseRate * 1e4) / 1e4,
     fitBaseRate: Math.round(fitBase * 1e4) / 1e4,
     trusted,
     reason: trusted ? 'beats-base-rate-on-held-out-action-types' : 'does-not-beat-base-rate-on-held-out-action-types',
     calibrationRows: test.length,
+    isotonicRows: isoIdx.length,
+    conformalRows: confIdx.length,
+    // The exact predictor the calibration describes. Advisories score this probe, not the
+    // full-data model, so the isotonic map and threshold are applied to the scores they were fit on.
+    probe,
     heldOutGroups: {
       lift: Math.round(report.lift * 1e4) / 1e4,
       requiredLift: Math.round(margin * 1e4) / 1e4,
@@ -136,8 +160,10 @@ function applyRiskGuard(guard, rawProbability) {
   if (!guard.trusted || !guard.isotonic) {
     return { calibratedProbability: Number(guard.baseRate || 0), decision: 'ask', set: [0, 1], trusted: false, reason: guard.reason };
   }
-  const calibratedProbability = Math.round(applyIsotonic(guard.isotonic, rawProbability) * 1000) / 1000;
-  const set = conformalSet(calibratedProbability, guard.q);
+  const exact = applyIsotonic(guard.isotonic, rawProbability);
+  // Set membership on the unrounded value; round only for display.
+  const set = conformalSet(exact, guard.q);
+  const calibratedProbability = Math.round(exact * 1000) / 1000;
   const decision = set.length === 1 ? (set[0] === 1 ? 'high-risk' : 'low-risk') : 'ask';
   return { calibratedProbability, decision, set, trusted: true, reason: decision === 'ask' ? 'conformal-set-not-a-single-class' : 'conformal-single-class' };
 }

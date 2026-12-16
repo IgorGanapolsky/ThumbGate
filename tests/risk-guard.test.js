@@ -150,3 +150,26 @@ test('v2 features strip a stored row\'s own verdict but keep a candidate\'s hist
   const flipped = featureMap({ ...stored, targetReward: 1, features: { rewardSequence: [1, 1, 1] } });
   assert.equal(featureMap(stored)['hist:negatives'], flipped['hist:negatives'], 'own verdict must not move the features');
 });
+
+test('isotonic pools tied scores whatever the label order (review finding)', () => {
+  for (const labels of [[0, 1], [1, 0]]) {
+    const table = guardLib.fitIsotonic([0.5, 0.5], labels);
+    assert.equal(guardLib.applyIsotonic(table, 0.5), 0.5);
+  }
+});
+
+test('conformal membership uses the unrounded calibrated value (review finding)', () => {
+  const plateau = 42 / 45;
+  const guard = { trusted: true, isotonic: { x: [0, 1], y: [plateau, plateau] }, q: 1 - plateau, baseRate: 0.9 };
+  assert.ok(guardLib.applyRiskGuard(guard, 0.7).set.includes(1));
+});
+
+test('the guard keeps the probe it was calibrated on, and advisories score that probe (review finding)', () => {
+  const model = riskScorer.trainRiskModel(fixture({ planted: true }), ENTITLEMENT);
+  assert.ok(model.guard.probe && Array.isArray(model.guard.probe.learners), 'probe stored with the guard');
+  assert.ok(model.guard.conformalRows > 0 && model.guard.isotonicRows > 0, 'isotonic and conformal rows are disjoint halves');
+  const row = fixture({ planted: true, seed: 4, count: 1 })[0];
+  const probeP = riskScorer.predictRisk(model.guard.probe, row).probability;
+  assert.deepEqual(riskScorer.predictRisk(model, row).advisory, guardLib.applyRiskGuard(model.guard, probeP));
+});
+

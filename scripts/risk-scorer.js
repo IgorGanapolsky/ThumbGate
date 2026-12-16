@@ -464,6 +464,11 @@ function actionGroupKey(row) {
 
 /** Fit a probe on trainRows (vocabulary from trainRows only) and score testRows. */
 function probeProbabilities(trainRows, testRows, options = {}) {
+  return fitProbe(trainRows, testRows, options).probabilities;
+}
+
+/** Same as probeProbabilities, but also returns the fitted probe so a guard can keep it. */
+function fitProbe(trainRows, testRows, options = {}) {
   const registry = buildFeatureRegistry(trainRows, options);
   const examples = trainRows.map((row) => ({
     row,
@@ -471,7 +476,11 @@ function probeProbabilities(trainRows, testRows, options = {}) {
     features: extractFeatureMap(row, registry),
   }));
   const probe = fitBoostedModel(examples, registry, { ...options, patterns: undefined });
-  return testRows.map((row) => predictRisk(probe, row).probability);
+  const probabilities = testRows.map((row) => predictRisk(probe, row).probability);
+  return {
+    probabilities,
+    model: { algorithm: probe.algorithm, baseRate: probe.baseRate, featureRegistry: probe.featureRegistry, learners: probe.learners },
+  };
 }
 
 function trainRiskModel(rows, options = {}) {
@@ -521,7 +530,7 @@ function trainRiskModel(rows, options = {}) {
     // fit. If the model cannot beat the base rate there, the guard is untrusted and every
     // advisory is "ask". See scripts/risk-guard.js and docs/ML-EVALUATION.md.
     model.guard = fitRiskGuard(rows, {
-      scoreRows: (trainRows, testRows) => probeProbabilities(trainRows, testRows, options),
+      scoreRows: (trainRows, testRows) => fitProbe(trainRows, testRows, options),
       groupKey: actionGroupKey,
       labelOf: (row) => deriveTargetRisk(row) === 1,
       alpha: options.alpha,
@@ -559,7 +568,12 @@ function predictRisk(model, row) {
   };
   // Advisory only: deterministic rules decide blocks. With a guard, the advisory carries a
   // calibrated probability and says "ask" when the model is unsure or untrusted.
-  const advisory = model && model.guard ? applyRiskGuard(model.guard, prediction.probability) : null;
+  // The guard was calibrated on its own probe's scores, so the advisory scores the probe.
+  let advisory = null;
+  if (model && model.guard) {
+    const guardInput = model.guard.probe ? predictRisk(model.guard.probe, row).probability : prediction.probability;
+    advisory = applyRiskGuard(model.guard, guardInput);
+  }
   if (advisory) prediction.advisory = advisory;
   return prediction;
 }
@@ -673,6 +687,7 @@ module.exports = {
   getRiskSummary,
   actionGroupKey,
   probeProbabilities,
+  fitProbe,
   // Exported for the evaluation harness (scripts/eval-risk-model.js) and its tests: measuring
   // this model requires fitting it on a fold, which requires reaching the fit step directly.
   fitBoostedModel,

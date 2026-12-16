@@ -5,58 +5,70 @@
 > `feedback-sequences.jsonl` stores on the operator's machine. No synthetic rows. Leak-free
 > features (#6458). Splits: 12 IID resamples, 12 **novel** resamples (whole action types held out),
 > and 5 rolling-origin **time** folds (train on the past, test on the next 10%). Lift = accuracy
-> minus the majority-class accuracy, in points. Source: `evals/risk-model-report.json`.
+> minus the majority-class accuracy, in points (folds that beat the baseline in brackets). Every
+> model is trained on the same outer train fold and scored on the same test rows. Source:
+> `evals/risk-model-report.json`.
 >
 > **The learned model does not beat a constant on unseen action types. Nothing we tried does.**
 >
-> | model (same folds) | IID lift / AUC | novel lift / AUC / ECE | time lift / AUC |
+> | model (same folds) | IID lift / AUC | novel lift / AUC [95% CI] / ECE [95% CI] | time lift / AUC |
 > |---|---|---|---|
 > | constant base rate | 0.0 / 0.500 | 0.0 / 0.500 / 0.000 | 0.0 / 0.500 |
 > | AdaBoost before #6458 (label leak, retired) | +1.1 (9/12) / 0.926 | -2.3 (2/12) / 0.893 / 0.060 | +1.4 (4/5) / 0.924 |
 > | **AdaBoost as shipped** | -0.2 (2/12) / 0.603 | **-0.7 (1/12) / 0.516 [0.483, 0.549] / 0.066 [0.052, 0.080]** | 0.0 (0/5) / 0.613 |
-> | logistic regression, structural features | -0.3 (3/12) / 0.639 | -1.2 (2/12) / 0.553 / 0.069 | -0.7 (0/5) / 0.632 |
-> | logistic regression + sentence embeddings | -0.3 (4/12) / 0.630 | -2.3 (1/12) / 0.550 / 0.093 | -1.1 (0/5) / 0.502 |
-> | LightGBM, structural features | +0.2 (7/12) / 0.643 | -0.8 (2/12) / 0.542 / 0.079 | +0.2 (1/5) / 0.705 |
-> | LightGBM + sentence embeddings | +0.2 (6/12) / 0.704 | -0.8 (2/12) / 0.612 / 0.065 | -1.6 (0/5) / 0.665 |
-> | XGBoost + sentence embeddings | +0.1 (5/12) / 0.702 | -0.7 (1/12) / 0.615 [0.574, 0.654] / 0.069 [0.056, 0.085] | -1.6 (0/5) / 0.717 |
+> | logistic regression, structural features | -0.2 (5/12) / 0.651 | -1.3 (1/12) / 0.544 [0.504, 0.591] / 0.066 [0.050, 0.081] | -0.9 (0/5) / 0.623 |
+> | logistic regression + sentence embeddings | -0.3 (4/12) / 0.633 | -1.6 (0/12) / 0.534 [0.498, 0.574] / 0.080 [0.066, 0.093] | -0.7 (0/5) / 0.547 |
+> | LightGBM, structural features | +0.7 (8/12) / 0.693 | -0.8 (3/12) / 0.562 [0.513, 0.614] / 0.070 [0.060, 0.081] | +0.9 (3/5) / 0.693 |
+> | LightGBM + sentence embeddings | +0.6 (6/12) / 0.733 | -1.0 (0/12) / 0.584 [0.532, 0.631] / 0.074 [0.065, 0.085] | 0.0 (1/5) / 0.742 |
+> | XGBoost + sentence embeddings | +0.7 (9/12) / 0.738 | -1.1 (1/12) / 0.606 [0.568, 0.643] / 0.067 [0.061, 0.074] | +0.2 (1/5) / 0.741 |
+> | same, + isotonic calibration | -0.6 (2/12) / 0.671 | -0.8 (0/12) / 0.590 [0.556, 0.623] / 0.064 [0.046, 0.085] | -0.2 (0/5) / 0.651 |
+> | TabPFN v2 (reference, time split only) | n/a | n/a | 0.0 (0/5) / 0.591 [0.501, 0.687] |
 >
 > Brackets are percentile-bootstrap 95% intervals over folds (2000 resamples). Folds share rows,
-> so they describe resplit variability, not exact sampling error. Every interval, for every model
-> and split, is in the report. The AdaBoost leak row uses its own IID folds (the IID split key is
-> the feature vector, which the fix changed); its novel and time folds are identical to the rest.
+> so they describe resplit variability, not exact sampling error. Brier scores and every interval,
+> for every model and split, are in the report. The AdaBoost leak row uses its own IID folds (the
+> IID split key is the feature vector, which the fix changed). Its novel and time folds are the
+> same as the rest.
 >
 > Structural features are verb, flags, target path class, destructive, network egress, secrets
-> path, VCS write, publish, financial, privilege (`scripts/risk-features.js`). Embeddings are the
-> product's own `vector-store.js#embed` (all-MiniLM-L6-v2 on this run), 16 PCA dims fitted on the
-> fit part only. TabPFN v2 (Prior Labs License, Apache 2.0 plus attribution, so commercial use is
-> allowed; TabPFN 2.5 and later weights are non-commercial) is a reference only, because a
-> Python/torch runtime cannot ship inside a Node hook. On this CPU it needs minutes per fold, so it
-> was run on the time split only; the result, if present, is in the `benchmark` block of the report.
-> Gradient boosting and embeddings lift IID and time AUC to about 0.70, but no candidate beats the
-> constant on the novel split in most folds, so **no new model shipped**. The shipping rule was:
-> lift > 0 on most novel folds and lower ECE, without hurting IID.
+> path, VCS write, publish, financial and privilege (`scripts/risk-features.js`). Embeddings are the
+> product's own `vector-store.js#embed` (all-MiniLM-L6-v2 on this run), reduced to 16 PCA dims
+> fitted on training rows only. TabPFN v2 is licensed under the Prior Labs License (Apache 2.0
+> plus attribution), so commercial use is allowed. TabPFN 2.5 and later weights are
+> non-commercial. TabPFN is a reference only, because a Python/torch runtime cannot ship inside
+> a Node hook. On this CPU it needs minutes per fold, so it ran on the time split only, with its
+> raw model fitted on the fit part of each fold.
+>
+> Gradient boosting with embeddings lifts IID and time AUC to about 0.74 and beats the baseline
+> on most IID folds. That is a real, if small, gain on familiar action types. But no candidate
+> beats the constant on the novel split in most folds, and none has lift above zero there, so
+> **no new model shipped**. The shipping rule was lift > 0 on most novel folds and lower ECE,
+> without hurting IID.
 >
 > **What shipped instead: the score now says when it does not know** (`scripts/risk-guard.js`).
-> Isotonic calibration and split-conformal sets (alpha 0.1) are fitted on action types held out
-> from the fit. A trust check requires beating the base rate on those held-out types by a
-> one-sided 95% margin. Untrusted, every advisory is `ask` with the base rate, never a
-> confident low-risk or high-risk call. Measured on the incumbent:
+> The guard holds out whole action types from the fit. On one half of them it fits isotonic
+> calibration. On the other half it sets the split-conformal threshold (alpha 0.1) and runs a
+> trust check: the score must beat the base rate by a one-sided 95% margin. The guard keeps the
+> exact probe it was calibrated on, and advisories score that probe. If the trust check fails,
+> every advisory is `ask` with the base rate, never a confident low-risk or high-risk call.
+> Measured on the incumbent:
 >
-> | split | ECE raw / isotonic | conformal coverage at 0.90 | ask rate (before trust check) | guard trusted |
-> |---|---|---|---|---|
-> | IID | 0.036 / 0.022 | 0.905 | 0.090 | 0 of 12 folds |
-> | novel | 0.066 / **0.034** | 0.908 | 0.143 | 0 of 12 folds |
-> | time | 0.050 / 0.046 | 0.920 | 0.084 | 0 of 5 folds |
+> | split | ECE raw / isotonic | conformal coverage at 0.90 | ask rate (before trust check) | confident-wrong | guard trusted |
+> |---|---|---|---|---|---|
+> | IID | 0.036 / 0.028 | 0.958 | 0.516 | 0.042 | 0 of 12 folds |
+> | novel | 0.066 / **0.036** | 0.949 | 0.576 | 0.051 | 0 of 12 folds |
+> | time | 0.050 / 0.042 | 0.945 | 0.246 | 0.055 | 0 of 5 folds |
 >
 > So on today's data the advisory says `ask` every time, which is the honest answer.
-> Inference: about 12 microseconds per call in Node, no network, no Python. Deterministic rules
-> still decide every block; the score never did and does not now. `npm run eval:risk:gate`
-> (also in `.githooks/pre-push`) fails if the guard is ever trusted on novel folds without
-> novel lift, or if conformal coverage or the confident-wrong rate misses its target.
+> Inference takes about 12 microseconds per call in Node, with no network and no Python.
+> Deterministic rules still decide every block; the score never did and does not now.
+> `npm run eval:risk:gate` (also in `.githooks/pre-push`) fails if the guard is ever trusted on
+> novel folds without novel lift, or if conformal coverage or the confident-wrong rate misses
+> its target.
 >
 > Why no model wins: the label is "this feedback event was a thumbs-down or not accepted", the
 > base rate is 89%, and the rows describe feedback, not the action at gate time. Text models
-> look better than they are because feedback prose states the verdict (it literally says "thumbs
+> look better than they are, because feedback prose states the verdict (it literally says "thumbs
 > down" or "thumbs up"). The next dataset is the gate audit trail: action-level commands with their
 > allow and deny decisions.
 >
@@ -277,7 +289,7 @@ the private corpus; it skips where no corpus exists.
   unproven behaviour change into a live PreToolUse firewall is not justified by a
   non-significant gain.
   Update 2026-12-16: isotonic calibration is now applied to the advisory score only
-  (`scripts/risk-guard.js`), where it halves novel-split ECE (0.066 to 0.034). It still does
+  (`scripts/risk-guard.js`), where it cuts novel-split ECE from 0.066 to 0.036. It still does
   not touch enforcement.
 - **`feedback-model.json` is absent on at least one machine**, so the Thompson-sampling
   reliability model has no posterior there.
