@@ -1476,6 +1476,11 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
     // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
     else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
+    // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
+    // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
+    else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
+      add(ctx, 'ask', 'tg-sec-agent-self-unblock', 'This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ' + j, { tier: 'catastrophic' });
+    }
     else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
       || (sub === 'mcp-pin' && !rest.includes('--check'))
       || (sub === 'holds' && rest.includes('release'))
@@ -1709,6 +1714,7 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
   const ctx = newCtx({ cwd: input.cwd || options.cwd, home: env.HOME || options.home });
   ctx.env = env;
+  ctx.rawCommand = typeof toolInput.command === 'string' ? toolInput.command : '';
   try {
     evaluateToolCall(toolName, toolInput, ctx);
   } catch (err) {
