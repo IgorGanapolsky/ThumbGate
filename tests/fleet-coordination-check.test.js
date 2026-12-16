@@ -36,7 +36,7 @@ function sandbox({ leaseRc = 0, claimOwner = null } = {}) {
   // PATH without gh/herdr so the sweep stays offline.
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
-  for (const tool of ['node', 'bash', 'grep', 'sed', 'find', 'basename', 'dirname', 'head', 'tr', 'cut', 'wc', 'date', 'git', 'cat', 'hostname', 'mkdir', 'rm', 'mktemp']) {
+  for (const tool of ['node', 'bash', 'grep', 'sed', 'find', 'basename', 'dirname', 'head', 'tr', 'cut', 'wc', 'date', 'git', 'cat', 'hostname', 'mkdir', 'rm', 'mktemp', 'od']) {
     const found = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
     if (found) fs.symlinkSync(found, path.join(bin, tool));
   }
@@ -113,4 +113,13 @@ test('linked worktree: a foreign vault claim is advisory, no repeated isolation'
   assert.doesNotMatch(res.stdout, /ISOLATE/);
   // The main checkout itself still isolates on the same claim.
   assert.match(run(box, 'me-1').stdout, /ISOLATE/);
+});
+
+test('unset id: suggested session ids are unique per run (pid + time + random)', () => {
+  const box = sandbox();
+  const id = () => run(box, null).stdout.match(/export THUMBGATE_SESSION_AGENT="([^"]+)"/)[1];
+  const a = id();
+  const b = id();
+  assert.notEqual(a, b);
+  assert.match(a, /-\d+-\d+-[0-9a-f]{12}$/);
 });

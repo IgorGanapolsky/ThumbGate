@@ -34,7 +34,7 @@ isolate() {
 # shared checkout is unsafe to write: isolate instead of stopping the agent.
 if [ -z "${THUMBGATE_SESSION_AGENT:-}" ]; then
   isolate "THUMBGATE_SESSION_AGENT unset, so this checkout's lease owner cannot be verified"
-  SESSION_AGENT="unset-$"
+  SESSION_AGENT="unset-$$-$RANDOM"
 else
   SESSION_AGENT="$THUMBGATE_SESSION_AGENT"
 fi
@@ -188,7 +188,8 @@ if [ "$ISOLATE" -eq 1 ]; then
   echo "  Do not edit or commit in $REPO_ROOT; another agent's work may be there."
   echo "  Work in your own worktree and branch instead:"
   if [ -z "${THUMBGATE_SESSION_AGENT:-}" ]; then
-    echo "    export THUMBGATE_SESSION_AGENT=\"$(hostname -s 2>/dev/null || echo agent)-$-$(date +%s)\"   # unique, keep it for this session"
+    NEW_ID="$(hostname -s 2>/dev/null || echo agent)-$$-$(date +%s)-$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
+    echo "    export THUMBGATE_SESSION_AGENT=\"$NEW_ID\"   # unique (pid + time + random), keep it for this session"
   fi
   echo "    git -C \"$REPO_ROOT\" fetch origin main && git -C \"$REPO_ROOT\" worktree add -b \"$WT_BRANCH\" \"$WT_PATH\" origin/main"
   echo "    cd \"$WT_PATH\" && node scripts/session-lease.js claim"
