@@ -72,6 +72,8 @@ describe('whitepaper page', () => {
     assert.match(text, /all-MiniLM-L6-v2/);
     assert.match(text, /word-hash vector/);
     assert.match(text, /Preliminary, not shipped/);
+    assert.match(text, /not a validated prediction/);
+    assert.match(text, /0\.60 on familiar action types and 0\.52 on novel ones/);
     assert.match(text, /Not a sandbox/);
   });
 
