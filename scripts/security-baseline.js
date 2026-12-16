@@ -1780,6 +1780,9 @@ function simpleCommands(command, options = {}) {
     const p = parseShell(text, { ...ctx, depth });
     for (const inner of p.nested) walk(inner, depth + 1);
     for (const pl of p.pipelines) for (const raw of pl) {
+      if (options.includeOutputRedirects) for (const { op, target } of raw.redirects) {
+        if (op.includes('>')) out.push(['>', target]);
+      }
       if (raw.words[0] === 'alias') for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
       const n = normalizeSimple(raw, ctx);
       if (!n) continue;

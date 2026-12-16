@@ -216,8 +216,7 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
   let ledger = { files: Object.create(null) }, ledgerOk = true, anyFile = false;
   try { ledger = readLedger(env); } catch (err) { ledgerOk = false; invalid.push({ file: null, error: err.message + '. Fix or remove it in your own terminal; agents are refused' }); }
   const scopes = scopesFor({ roots, env }, ledger.files);
-  const updates = Object.create(null);
-  const versions = [];
+  const updates = Object.create(null), versions = [];
   for (const s of scopes) {
     const state = readScopeFile(s.file);
     anyFile ||= state.exists;
@@ -251,11 +250,11 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
   }
   return { hard, soft };
 }
+const hostRoots = input => [input.cwd, ...(Array.isArray(input.workspace_roots) ? input.workspace_roots : [])].filter(d => typeof d === 'string' && d.trim());
 function fastPathMatches(input = {}, env = process.env) {
   let files;
   try { files = readLedger(env).files; } catch { return true; }
-  const roots = [input.cwd, ...(Array.isArray(input.workspace_roots) ? input.workspace_roots : [])].filter((d) => typeof d === 'string');
-  return scopesFor({ roots, env }, files).some((s) => mayExist(s.file) || s.keys.some((k) => files[k] && Object.keys(files[k]).length));
+  return scopesFor({ roots: hostRoots(input), env }, files).some((s) => mayExist(s.file) || s.keys.some((k) => files[k] && Object.keys(files[k]).length));
 }
 /** Brace expansion as bash does it: deploy-pr{o,}d -> deploy-prod deploy-prd. Past 64 words it throws and callers fail closed. */
 function braces(word, out = []) {
@@ -264,11 +263,8 @@ function braces(word, out = []) {
   for (const alt of m[2].split(',')) { braces(m[1] + alt + m[3], out); if (out.length > 64) throw new Error('brace list over 64 words'); }
   return out;
 }
-/** Each simple command's argv the way bash would likely run it: a lexical guess (security-baseline's reader plus braces), not bash. */
-function commandArgv(command) {
-  let cmds;
-  try { cmds = require('./security-baseline').simpleCommands(String(command).replace(/\x24"/g, '"')); } catch { cmds = null; }
-  if (!Array.isArray(cmds)) cmds = [String(command).replace(/\\([\s\S])/g, '$1').replace(/["']/g, '').split(/\s+/)];
+function commandArgv(command, options) {
+  const cmds = require('./security-baseline').simpleCommands(String(command).replace(/\x24"/g, '"'), options);
   return cmds.map((argv) => argv.flatMap((w) => braces(String(w))));
 }
 let lastCommand = null, lastTexts = [];
@@ -364,10 +360,10 @@ function shellTouchesState(gate, command, cwd = gate.cwd || process.cwd()) {
     const prefix = ancestors(p).find(dir => !/[*?[]/.test(dir) && fs.existsSync(dir));
     return prefix && protectedPath(path.join(fs.realpathSync(prefix), path.relative(prefix, p)), mover);
   };
-  const redirects = [...command.matchAll(/>{1,2}\|?\s*([^\s;&|<>]+)/g)].flatMap((m) => commandArgv(': ' + m[1]).flatMap((a) => a.slice(1)));
-  for (let argv of commandArgv(command)) {
+  for (let argv of commandArgv(command, { includeOutputRedirects: true })) {
     if (path.basename(argv[0] || '') === 'busybox') argv = argv.slice(1);
     const verb = path.basename(argv[0] || ''), args = argv.slice(1);
+    if (verb === '>' && args.some(a => hits(a, false))) return true;
     if (verb === 'cd' && args[0]) { cwd = path.resolve(cwd, args[0].replace(/^~(?=\/|$)/, gate.home || os.homedir())); continue; }
     const target = restoreTarget(verb, args);
     if (target && hits(target, true)) return true;
@@ -391,11 +387,11 @@ function shellTouchesState(gate, command, cwd = gate.cwd || process.cwd()) {
     const dest = verb === 'mv' ? optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() : null;
     if (writes && args.flatMap((a) => [a, a.slice(a.lastIndexOf('=') + 1)]).some((a) => hits(a, MOVERS.has(verb) && a !== dest))) return true;
   }
-  return redirects.some((a) => hits(a, false));
+  return false;
 }
 module.exports = {
   VERSION, ACTIONS, INVALID_GATE_ID, PROTECT_GATE_ID,
   stateDir, globalRulesPath, projectRulesPath, ledgerPath, auditPath,
   compilePattern, patternProblem, validateRule, validateFile, readScopeFile, readLedger, commandArgv,
-  gatesForEngine, fastPathMatches, authoredMatches, invalidGateMatches, protectMatches,
+  hostRoots, gatesForEngine, fastPathMatches, authoredMatches, invalidGateMatches, protectMatches,
 };

@@ -6799,8 +6799,7 @@ function hookAuditOptions(input = {}) {
   if (input.thumbgate_host) options.host = String(input.thumbgate_host);
   // permission_mode is a field Claude Code's PreToolUse payload carries; a host that sends it without declaring itself is logged as Claude Code.
   else if (input.permission_mode) options.host = 'claude-code';
-  // Folders whose rules apply (scripts/authored-rules.js): the host's cwd and workspace roots, never the tool's own cwd.
-  options.authoredRoots = [input.cwd, ...(Array.isArray(input.workspace_roots) ? input.workspace_roots : [])].filter((d) => typeof d === 'string' && d.trim());
+  options.authoredRoots = require('./authored-rules').hostRoots(input);
   return options;
 }
 

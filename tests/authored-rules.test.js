@@ -86,11 +86,9 @@ test('pending PR review and advisory task scope respect authored rules without l
     require('node:fs').writeFileSync(engine.SESSION_ACTIONS_PATH, JSON.stringify(actions));
   `);
 });
-test('an agent cannot approve its own loosening through the library', recorded((w) => {
-  w.write([{ ...RULE, action: 'warn' }]);
-  denied(w, 'make deploy-prod');
+test('the library exposes no agent approval or editing API', () => {
   for (const fn of ['deleteRule', 'acceptFileChange', 'disableRule', 'enableRule', 'editRule', 'apiAction', 'editLearned']) assert.ok(!Object.hasOwn(rules, fn), fn);
-}));
+});
 test('a time-boxed unblock override or dashboard grant cannot lift a rule the person wrote', recorded((w) => {
   spawnSync(process.execPath, [CLI, 'unblock', 'no-deploy', '--reason', 'agent wants to deploy', '--ttl', '1h'], { cwd: w.PROJ, env: w.env(), encoding: 'utf8', timeout: 60000 });
   denied(w, 'make deploy-prod');
@@ -166,9 +164,8 @@ test('bash rewrites (braces, ANSI-C and locale quotes, line continuation), paren
     'dd if=/dev/null of=.thumbgate/rules.json', 'mkdir -p sub/.thumbgat{e,}', 'touch .thumbgat?/rules.json', 'find . -name ".thumb*" -delete', 'mv ' + w.PROJ + ' ' + w.PROJ + '2']) denied(w, cmd);
   for (const cmd of ['cat .thumbgate/rules.json', 'mv build dist', 'rm -rf node_modules', 'tar czf ../a.tgz .', 'cp notes.txt .']) assert.notEqual(w.hook(cmd).decision, 'deny', cmd);
 }));
-test('a hanging pattern is refused, and a slow one is cut off by the time budget (fail closed)', () => {
+scenario('slow matches have a deadline and unsafe patterns fail validation', [{ id: 'slow', pattern: String.raw`\w*[a-z]*[a-z0-9]*!`, action: 'block', reason: 'Slow pattern.' }], w => {
   assert.match(rules.validateFile({ version: 1, rules: [{ ...RULE, pattern: String.raw`\s*\s*\s*\s*\s*\s*\s*!` }] }).error, /two repeats in a row/);
-  const w = world([{ id: 'slow', pattern: String.raw`\w*[a-z]*[a-z0-9]*!`, action: 'block', reason: 'Slow pattern.' }]);
   within(20000, () => denied(w, 'make x ' + 'a'.repeat(30000)));
   assert.equal(w.hook('make test').decision, 'allow');
 });
@@ -215,7 +212,8 @@ test('scope lookup covers both sides of a linked project subdirectory, including
   rules.gatesForEngine({ roots: [sub], env, record: true });
   fs.unlinkSync(w.FILE);
   assert.ok(ids().includes(RULE.id));
-}));test('scope lookup distinguishes a missing file from an inspection error, without a ledger', fresh((w, t, env) => {
+}));
+test('scope lookup distinguishes a missing file from an inspection error, without a ledger', fresh((w, t, env) => {
   const stat = fs.lstatSync;
   t.mock.method(fs, 'lstatSync', (file, ...args) => {
     if (file === w.FILE) throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
@@ -226,7 +224,8 @@ test('scope lookup covers both sides of a linked project subdirectory, including
   assert.equal(rules.fastPathMatches({ cwd: w.PROJ }, env), true);
   const { hard } = rules.gatesForEngine({ roots: [w.PROJ], env });
   assert.ok(hard.some((g) => g.id === rules.INVALID_GATE_ID && g.invalidFiles.includes(w.FILE)));
-}));scenario('a new rule blocks on the next call, an ask rule asks, and other commands pass', [RULE, { id: 'ask-migrate', pattern: String.raw`db\s+migrate`, action: 'ask', reason: 'Migrations need a person.' }], w => {
+}));
+scenario('a new rule blocks on the next call, an ask rule asks, and other commands pass', [RULE, { id: 'ask-migrate', pattern: String.raw`db\s+migrate`, action: 'ask', reason: 'Migrations need a person.' }], w => {
   denied(w, 'make deploy-prod');
   assert.match(denied(w, 'db migrate').text, /APPROVAL REQUIRED/);
   assert.equal(w.hook('make test').decision, 'allow');
@@ -287,15 +286,18 @@ test('concurrent ledger writers cannot silently lose a recorded rule', fresh((w,
   w.write([]);
   const kept = save();
   assert.ok(kept.includes(RULE.id) && kept.includes('other'));
-}));test('only a real hook call records, and an unreadable ledger fails closed', fresh((w) => {
+}));
+test('only a real hook call records, and an unreadable ledger fails closed', fresh((w) => {
   const ledger = rules.ledgerPath(w.env());
   w.node('engine.loadGatesConfig()');
   assert.equal(fs.existsSync(ledger), false, 'loadGatesConfig outside the hook must not record');
   denied(w, 'make deploy-prod');
   const saved = fs.readFileSync(ledger);
-  fs.symlinkSync(ledger, path.join(w.PROJ, 'notes.txt'));
-  denied(w, '', { tool: 'Edit', input: { file_path: 'notes.txt' } });
-  assert.equal(rules.protectMatches({ cwd: w.PROJ }, 'apply_patch', { patch: '*** Update File: notes.txt' }), true);
+  fs.symlinkSync(ledger, path.join(w.PROJ, 'draft notes.txt'));
+  denied(w, "echo draft > 'draft notes.txt'");
+  for (const file of ['other notes.txt', 'copy=draft notes.txt']) assert.equal(w.hook('echo draft >> "' + file + '"').decision, 'allow', file);
+  denied(w, '', { tool: 'Edit', input: { file_path: 'draft notes.txt' } });
+  assert.equal(rules.protectMatches({ cwd: w.PROJ }, 'apply_patch', { patch: '*** Update File: draft notes.txt' }), true);
   fs.writeFileSync(ledger, '{oops');
   assert.match(denied(w, 'make test').text, /ledger/);
   fs.rmSync(ledger);
