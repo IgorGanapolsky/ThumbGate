@@ -159,6 +159,9 @@ def main():
             # majority / base-rate predictor (what "lift" is measured against)
             add("baseline-baserate", split, evaluate(np.full(len(te), y[tr].mean()), yte))
             fit, cal = inner_split(tr, split, rows, seed=fi)
+            fit = np.asarray(fit, dtype=int); cal = np.asarray(cal, dtype=int)
+            # an inner fit with < 2 rows or one class cannot train calibrated variants; raw still runs
+            fit_ok = len(fit) >= 2 and len(set(y[fit].tolist())) >= 2 and len(cal) > 0
             print("fold", split, fi, file=sys.stderr, flush=True)
             for fs_name, extra in feature_sets.items():
                 def mat(idx, pca=None):
@@ -167,7 +170,7 @@ def main():
                         return np.hstack([base, pca.transform(E[idx])])
                     return base
                 pca = None
-                if extra == "emb":
+                if extra == "emb" and fit_ok:
                     from sklearn.decomposition import PCA
                     pca = PCA(n_components=max(1, min(16, len(fit) - 1, E.shape[1])), random_state=0).fit(E[fit])
                 for mname in models:
@@ -189,6 +192,7 @@ def main():
                     raw = evaluate(p_raw, yte)
                     try:
                         # calibrated variants: fit part only, calibrator on held-out cal part
+                        if not fit_ok: raise ValueError("inner fit unavailable (empty or single-class)")
                         model = make_model(mname, fi)
                         model.fit(mat(fit, pca), y[fit])
                         p_cal = model.predict_proba(mat(cal, pca))[:, 1]; p_te = model.predict_proba(mat(te, pca))[:, 1]

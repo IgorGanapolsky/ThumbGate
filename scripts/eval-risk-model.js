@@ -254,7 +254,7 @@ function main(argv) {
       process.stderr.write('risk-model gate FAILED:\n  ' + failures.join('\n  ') + '\n');
       return 1;
     }
-    process.stdout.write(splits.novel.available
+    (argv.includes('--json') ? process.stderr : process.stdout).write(splits.novel.available
       ? 'risk-model gate passed: novel lift ' + splits.novel.lift.mean.toFixed(4)
         + ', guard trusted on ' + splits.novel.guard.foldsTrusted + '/' + splits.novel.resamples + ' novel folds, coverage '
         + splits.novel.guard.coverage.mean.toFixed(3) + '\n'
