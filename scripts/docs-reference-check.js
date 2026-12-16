@@ -69,6 +69,8 @@ function loadTruth() {
     const m = line.startsWith(indent) && line.match(/^\s*case '([a-z][a-z0-9:-]*)':/);
     if (m && line.slice(indent.length).startsWith('case ')) commands.add(m[1]);
   }
+  // Commands dispatched before the switch, for example `if (COMMAND === 'daemon' || COMMAND === 'serve-daemon')`.
+  for (const m of cliSource.matchAll(/\bCOMMAND === '([a-z][a-z0-9:-]*)'/g)) commands.add(m[1]);
   return { version: pkg.version, npmScripts: new Set(Object.keys(pkg.scripts || {})), commands };
 }
 

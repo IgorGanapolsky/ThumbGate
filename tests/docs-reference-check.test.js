@@ -59,3 +59,10 @@ test('flags a release newer than the current one', () => {
 test('the ignore marker skips a line on purpose', () => {
   assert.deepEqual(check('`scripts/planned.js` <!-- docs-ref-ignore: planned -->'), []);
 });
+
+test('commands dispatched before the top-level switch are accepted', () => {
+  const { loadTruth } = require('../scripts/docs-reference-check.js');
+  const truth = loadTruth();
+  assert.ok(truth.commands.has('daemon'), 'daemon is dispatched by an if-chain before the switch');
+  assert.ok(truth.commands.has('serve-daemon'));
+});
