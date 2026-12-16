@@ -1149,6 +1149,8 @@ function findSecrets(text) {
   let m; let guard = 0;
   while ((m = GENERIC_SECRET_RE.exec(t)) && guard++ < 50) {
     const v = m[2];
+    // A public identifier (OAuth client id, key id name) is a reference, not a credential.
+    if (/(?:^|[_-])(?:client|app|application|project|account|tenant|org|user)[_-]?id$/i.test(m[1]) || /\.apps\.googleusercontent\.com$/i.test(v)) continue;
     if (DOC_EXAMPLE_SECRETS.has(v) || /^(true|false|null|undefined|process\.env|os\.environ)/i.test(v) || /^[a-z_.]+$/.test(v) || /\$\{?|<|your[-_]|example|placeholder|xxxx|changeme|redacted/i.test(v)) continue;
     if (v.length >= 20 && shannon(v) >= 3.7 && /[0-9]/.test(v) && /[A-Za-z]/.test(v)) out.push({ label: 'high-entropy ' + m[1].toLowerCase(), sample: v.slice(0, 4) + '…' });
   }
@@ -1474,6 +1476,13 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
+    // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
+    else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
+    // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
+    // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
+    else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
+      add(ctx, 'ask', 'tg-sec-agent-self-unblock', 'This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ' + j, { tier: 'catastrophic' });
+    }
     else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
       || (sub === 'mcp-pin' && !rest.includes('--check'))
       || (sub === 'holds' && rest.includes('release'))
@@ -1707,6 +1716,7 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
   const ctx = newCtx({ cwd: input.cwd || options.cwd, home: env.HOME || options.home });
   ctx.env = env;
+  ctx.rawCommand = typeof toolInput.command === 'string' ? toolInput.command : '';
   try {
     evaluateToolCall(toolName, toolInput, ctx);
   } catch (err) {
@@ -1810,7 +1820,16 @@ function simpleCommands(command, options = {}) {
   return out;
 }
 
+// Baseline gates whose verdict is catastrophic: a person's chat or browser override never lifts these.
+const CATASTROPHIC_BASELINE_GATES = new Set([
+  'rm-rf-home-or-root', 'tg-sec-guard-tamper', 'tg-sec-disk-wipe', 'force-push', 'tg-sec-delete-default-branch', 'git-reset-hard',
+  'git-clean-force', 'tg-sec-repo-delete', 'db-drop-database-or-schema', 'tg-sec-reverse-shell', 'tg-sec-root-delete',
+  'tg-sec-cluster-delete', 'tg-sec-agent-self-unblock', 'tg-sec-sql-drop-column',
+]);
+function isCatastrophicBaselineGate(id) { return CATASTROPHIC_BASELINE_GATES.has(String(id || '').toLowerCase()); }
+
 module.exports = {
+  isCatastrophicBaselineGate,
   checkMcpAllowlist,
   loadMcpPolicy,
   isStrictMode,
