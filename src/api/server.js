@@ -3452,6 +3452,20 @@ function renderTeamSeatControls(team) {
 </script>`;
 }
 
+function renderProCycleSwitch(planView, parsed, includeAttribution) {
+  const toAnnual = planView.directAction !== '/go/pro-annual';
+  const params = new URLSearchParams({ billing_cycle: toAnnual ? 'annual' : 'monthly' });
+  if (includeAttribution && parsed?.searchParams) {
+    for (const key of ['install_id', 'trace_id', 'acquisition_id', 'visitor_id', 'session_id', 'visitor_session_id', ...LANDING_UTM_KEYS]) {
+      const value = normalizeHiddenAttributionValue(parsed.searchParams.get(key));
+      if (value) params.set(key, value);
+    }
+  }
+  const offer = getCommercialOfferModule();
+  const price = toAnnual ? `$${offer.PRO_ANNUAL_PRICE_DOLLARS}/year` : `$${offer.PRO_MONTHLY_PRICE_DOLLARS}/month`;
+  return `<p class="choice-note"><a href="/checkout/pro?${escapeHtmlAttribute(params.toString())}" style="display:inline;color:#22d3ee">Switch to ${price}</a></p>`;
+}
+
 function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = {}) {
   const plausibleDomain = escapeHtmlAttribute(resolvePlausibleDataDomain({ host: 'thumbgate.ai' }));
   const noticeCode = String(options.gateNotice || parsed?.searchParams?.get('gate_notice') || '');
@@ -3505,7 +3519,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
 <div class="price">${planView.team
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
   : `${planView.price}<small>${planView.unit}</small>`}</div>
-${planView.team ? renderTeamSeatControls(planView.team) : ''}
+${planView.team ? renderTeamSeatControls(planView.team) : renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}
 <p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
