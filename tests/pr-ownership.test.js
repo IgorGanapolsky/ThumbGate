@@ -100,6 +100,18 @@ test('incomplete nested data or a changed head is flagged, absent checks are pen
   assert.ok(inspect(item).incomplete);
 });
 
+test('a populated rollup from a different commit supplies no results for the head', () => {
+  const item = pr(gate, { name: 'test', status: 'COMPLETED', conclusion: 'FAILURE' });
+  item.headRefOid = 'def';
+  const row = inspect(item);
+  assert.equal(row.incomplete, true);
+  assert.equal(row.entire, 'MISSING');
+  assert.equal(row.trail, null);
+  assert.equal(row.trailUrl, null);
+  assert.deepEqual(row.failing, []);
+  assert.deepEqual(row.pending, []);
+});
+
 test('census fetches the full queue and refuses failed, repeated or partial pages', () => {
   const page = (number, more) => ({ data: { repository: { pullRequests: {
     nodes: [{ ...pr(gate), number }], pageInfo: { hasNextPage: more, endCursor: 'after1' },

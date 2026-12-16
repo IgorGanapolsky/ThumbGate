@@ -215,6 +215,15 @@ test('same-named statuses and other workflows cannot supersede a pending or fail
   assert.deepEqual(mixed, { state: 'red', failing: ['test'], pending: [] });
 });
 
+test('app slug and record kind each distinguish results without workflow names', () => {
+  const fail = { name: 'test', status: 'COMPLETED', conclusion: 'FAILURE' };
+  const app = slug => ({ app: { slug } });
+  const other = { ...fail, checkSuite: app('other'), conclusion: 'SUCCESS' };
+  const status = { context: 'test', state: 'SUCCESS' };
+  assert.deepEqual(summarizeChecks([{ ...fail, checkSuite: app('ci') }, other], {}).failing, ['test']);
+  assert.deepEqual(summarizeChecks([fail, status], {}).failing, ['test']);
+});
+
 test('summarizeChecks treats an expected check that never reported as pending', () => {
   assert.ok((policy.expectedChecks || []).includes('design-review'));
   const r = summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }], policy);

@@ -40,17 +40,18 @@ function trailNumber(url, repo) {
 
 function inspect(pr, now = Date.now(), policy = loadPolicy(), repo = DEFAULT_REPO) {
   const commit = pr.commits.nodes[0]?.commit;
-  const contexts = commit?.statusCheckRollup?.contexts;
+  const current = Boolean(pr.headRefOid && commit?.oid === pr.headRefOid);
+  const contexts = current ? commit.statusCheckRollup?.contexts : null;
   const labels = new Set(pr.labels.nodes.map(l => l.name));
   const hold = labels.has(policy.labels.hold) || labels.has(policy.labels.ownerReview);
   const owner = declaredOwner(pr.body);
-  const incomplete = commit?.oid !== pr.headRefOid || [contexts, pr.labels, pr.reviewThreads]
+  const incomplete = !current || [contexts, pr.labels, pr.reviewThreads]
     .some(list => list?.pageInfo.hasNextPage);
   const checks = (contexts?.nodes ?? []).map(c => ({
     ...c, workflowName: c.checkSuite?.workflowRun?.workflow?.name,
     startedAt: c.startedAt || c.createdAt,
   }));
-  const { failing, pending } = summarizeChecks(checks, policy);
+  const { failing, pending } = current ? summarizeChecks(checks, policy) : { failing: [], pending: [] };
   const gate = checks.filter(c => c.name === 'Entire Gates' && c.checkSuite?.app?.slug === 'entire')
     .sort((a, b) => (Date.parse(b.startedAt) || 0) - (Date.parse(a.startedAt) || 0))[0];
   const entire = !gate ? 'MISSING' : gate.status === 'COMPLETED' ? gate.conclusion : gate.status;
