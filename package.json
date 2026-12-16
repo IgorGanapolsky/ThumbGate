@@ -1476,6 +1476,7 @@
     "test:observability-env": "node --test tests/observability-env.test.js",
     "test:retrieval-window": "node --test tests/lesson-retrieval-recency-window.test.js tests/streamed-memory-scan.test.js",
     "eval:risk": "node scripts/eval-risk-model.js",
+    "bench:risk:embed": "node scripts/risk-bench-embed.js",
     "test:action-labels": "node --test tests/action-labels.test.js",
     "test:risk-quality": "node --test tests/risk-model-quality.test.js tests/model-eval.test.js tests/risk-guard.test.js",
     "eval:risk:gate": "node scripts/eval-risk-model.js --gate --corpus-optional",
