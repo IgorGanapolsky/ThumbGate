@@ -136,3 +136,11 @@ test('end to end: a lone uninstall asks, everything else stays denied', () => {
   assert.equal(bg.permissionDecision, 'deny');
   assert.match(bg.permissionDecisionReason, /break glass: <reason>/);
 });
+
+test('baseline: warn mode never turns a quoted uninstall into a free pass, the exact lone command still asks', () => {
+  const { evaluateSecurityBaseline } = require('../scripts/security-baseline');
+  const env = { ...process.env, THUMBGATE_ENFORCEMENT: 'warn' };
+  const call = (command) => evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command } }, { env });
+  assert.equal(call('thumbgate "uninstall"').decision, 'deny');
+  assert.equal(call('thumbgate uninstall').decision, 'ask');
+});
