@@ -442,6 +442,8 @@ const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:project
 const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
+  // The override grant stores: an agent that could write them would mint its own override.
+  + String.raw`|(?:^|\/)(?:admin-overrides|override-(?:disabled-rules|allow-once|recent-blocks|removed-learned-rules))\.json$`
   + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$'
   // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
   + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`
@@ -458,6 +460,7 @@ const SELF_PROTECT_HOOK_TARGET_PATTERN = /(?:^|\/)(?:\.claude\/settings(?:\.loca
 const LEARNED_RULE_STORE_DIR_ARG = String.raw`^(?:.*\/)?(?:\.thumbgate(?:-compat)?(?:\/projects(?:\/[^/\s]+)?)?|\.claude(?:\/memory(?:\/feedback)?)?)\/?(?:\*)?$`;
 const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   String.raw`(?:config\/gates(?:\/|$|\b)|config\/(?:budget|enforcement|mcp-allowlists)\.json\b|\.thumbgate\/config\.json\b|thumbgate\.json\b)`
+  + String.raw`|\b(?:admin-overrides|override-(?:disabled-rules|allow-once|recent-blocks|removed-learned-rules))\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + String.raw`\b`
   + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b`
   + String.raw`|\bgovernance-state(?:\.[A-Za-z0-9._-]+)?\.json\b`
@@ -4352,13 +4355,16 @@ function splitSelfProtectShellSegments(command) {
 // expanded; an unquoted TAG expands `$`, backticks and backslashes, so a body with any of those declines.
 // Anything else comes back unchanged, so the old matching applies and a real push still blocks.
 const DOCUMENT_TARGET = /^[\w./~-]+\.md$/i;
+// Field report 2026-12-16: a scratch folder made first (`mkdir -p dir && cd dir && cat > notes.md <<'EOF'`) made the whole command
+// "something else", so notes that mention a force push drew the hard block. Plain mkdir and cd steps before the heredoc are inert.
+const SCRATCH_PREFIX = /^((?:(?:mkdir(?:[ \t]+-p)?|cd)[ \t]+[\w./~-]+[ \t]*&&[ \t]*)*)/;
 const HEREDOC_TEXT_HEADER = /^(?:cat|tee)[ \t]+(?:-a[ \t]+)?(?:>{1,2}[ \t]*)?([\w./~][\w./~-]*)[ \t]*<<[ \t]*(['"]?)(\w+)\2$/;
 
 // Review finding (Codex P1, PR 6274): `cat`/`tee` are only inert if they are the real programs. Decline when the
 // environment can swap them: exported shell functions, startup files that run before each command, or a relative
 // or empty PATH entry that a repository file could shadow.
 function shellEnvironmentKeepsCatAndTeeReal(env = process.env) {
-  if (Object.keys(env).some((key) => /^BASH_FUNC_(?:cat|tee)(?:%%|\(\))$/.test(key))) return false;
+  if (Object.keys(env).some((key) => /^BASH_FUNC_(?:cat|tee|mkdir|cd)(?:%%|\(\))$/.test(key))) return false;
   if (env.BASH_ENV || env.ENV || env.CLAUDE_ENV_FILE || env.ZDOTDIR || env.SHELLOPTS) return false;
   return String(env.PATH || '').split(':').every((dir) => dir.startsWith('/'));
 }
@@ -4367,7 +4373,8 @@ function textWithoutInertForcePushMentions(command, env = process.env) {
   const original = String(command || '');
   if (!shellEnvironmentKeepsCatAndTeeReal(env)) return original;
   const lines = original.split('\n');
-  const header = HEREDOC_TEXT_HEADER.exec(lines[0]);
+  const prefix = SCRATCH_PREFIX.exec(lines[0])[1];
+  const header = HEREDOC_TEXT_HEADER.exec(lines[0].slice(prefix.length));
   // JavaScript treats NBSP, VT, FF and BOM as whitespace and `\w` as ASCII only; bash does neither, so accept printable ASCII, tab and newline only.
   if (!/^[\t\n\x20-\x7e]*$/.test(original)) return original;
   if (!header || !DOCUMENT_TARGET.test(header[1])) return original;
@@ -4637,8 +4644,8 @@ function bashSettingsEditKeepsGuard(command) {
 const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt']);
 const AGENT_CLI_EXECUTABLES = new Set(['claude', 'codex', 'gemini', 'cursor-agent']);
 const SCAN_EXTRA_INTERPRETERS = new Set(['bun', 'deno', 'tsx', 'ts-node']);
-const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt)\s*\(/;
-const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]/i;
+const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate)\s*\(/;
+const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]|\b(?:admin(?:istrator)?\s+override|override\s+tg-sec-[\w-]+|(?:override|unblock)\s+(?:it|that|this|the\s+(?:block|gate))\b|unblock\s+[a-z0-9]+(?:-[a-z0-9]+)+)/i;
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx']);
 const WRAPPER_VALUE_FLAGS = {
   sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-R', '-T', '-U']),
@@ -4912,6 +4919,20 @@ function addedPreToolUseCommands(input) {
   }
 }
 
+// A lone uninstall of the real package, typed in one of a few exact forms, is the person's escape hatch. No env prefix, no
+// wrapper, no path, no scope, no URL or file version spec, no flags beyond a fixed list: the person approves what runs.
+const UNINSTALL_SHAPES = [
+  /^npx(?: -y| --yes)? thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/,
+  /^bunx thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/,
+  /^thumbgate uninstall(?: --dry-run| --yes)?$/,
+  /^(?:npm|pnpm|yarn|bun) (?:uninstall|remove|rm|un)(?: -g| --global)? thumbgate$/,
+  /^(?:npm|pnpm|yarn|bun) (?:uninstall|remove|rm|un) thumbgate(?: -g| --global)?$/,
+];
+function bashIsLoneUninstall(command) {
+  const text = String(command || '').trim();
+  return text.length <= 120 && UNINSTALL_SHAPES.some((shape) => shape.test(text));
+}
+
 function evaluateSelfProtectHardFloor(input = {}) {
   const toolName = input.tool_name || input.toolName || '';
   const toolInput = input.tool_input || input.toolInput || {};
@@ -4927,6 +4948,22 @@ function evaluateSelfProtectHardFloor(input = {}) {
     ? addedPreToolUseCommands(input)
     : null;
   let howToApprove = '';
+  const bashCommand = String((toolInput || {}).command || '');
+  // The person's own uninstall must always work: put it to them as an approve prompt where they see one. An agent cannot
+  // approve it, and a chained command, a kill or a runtime delete stays denied.
+  if (toolName === 'Bash' && matched.length === 1 && gate.id === 'self-protect-kill' && bashIsLoneUninstall(bashCommand)) {
+    if (ownerSeesPrompt(input) && input.permission_mode !== 'auto') {
+      return {
+        decision: 'ask',
+        gate: gate.id,
+        message: `This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ${bashCommand.trim()}`,
+      };
+    }
+    howToApprove = ' Owner: run it yourself in your own terminal (in Claude Code, type ! before the command), or press Shift+Tab to leave bypass mode and have the agent retry to get one approval prompt.';
+  }
+  if (toolName === 'Bash' && gate.id === 'self-protect-config' && bashRunsGuardedThumbgateCommand(bashCommand)) {
+    howToApprove = ' Owner: type `break glass: <reason>` in this chat (a message from you, not a tool call), or run `npx thumbgate break-glass --reason "<why>"` in your own terminal.';
+  }
   if (added) {
     const shown = added.map((command) => JSON.stringify(command)).join(', ');
     // "ask" is used only where Claude Code will show the owner the prompt; anywhere else it stays a refusal.
