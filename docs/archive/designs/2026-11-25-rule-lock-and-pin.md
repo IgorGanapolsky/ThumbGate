@@ -1,5 +1,8 @@
 # Rule lock and pin (proposal, not built)
 
+> **Implementation status:** Abandoned. The proposal was never built: there is no rules.lock.json, no scripts/rule-lock.js and no THUMBGATE_RULE_LOCK on main. Pinned checks that do exist ship as thumbgate brief pin.
+> Archived to docs/archive/designs/ on 2026-12-15 as a record of what was proposed, not a description of shipped behavior.
+
 Status: PROPOSAL for the lead's reply. No code is written. Base commit: a9b7a1c2d (origin/main, 25 Nov 2026).
 Idea source: Anthropic, "Turn artifacts into Mac and Windows apps" (24 Nov 2026): a permission covers only the exact
 version of an app, so any update asks again, and code loaded from another site can change without a new request.

@@ -1,3 +1,6 @@
+> **Implementation status:** Abandoned with its design (2026-11-19-owner-audience-tab.md): never built.
+> Archived to docs/archive/designs/ on 2026-12-15 as a record of what was proposed, not a description of shipped behavior.
+
 EGM verdict: GO (open blockers: 0)
 EGM plugin: google/elephant-goldfish-model@d306fb1
 

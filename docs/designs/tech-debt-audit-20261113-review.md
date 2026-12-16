@@ -1,5 +1,7 @@
 # Goldfish review of tech-debt-audit-20261113.md (2026-11-13)
 
+> **Implementation status:** Superseded with the audit it reviews (tech-debt-audit-20261113.md).
+
 Two fresh-context reviewers (Sonnet, medium effort, read-only, no conversation): `egm-codebase-details` (accuracy) and
 `egm-implementation-readiness`. Both were told: critique first, strongest counter-argument, agree only after checking.
 The lead (builder) answered each finding in the plan revision. Disposition column: FIXED = plan text changed, KEPT =
