@@ -8,7 +8,19 @@ const { resolveFeedbackDir: resolveSharedFeedbackDir } = require('./feedback-pat
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const DEFAULT_FEEDBACK_DIR = resolveSharedFeedbackDir();
-const DEFAULT_EMBED_MODEL = 'Xenova/all-MiniLM-L6-v2';
+// Default local embedding model. BGE-small-en-v1.5 (fp32, CLS pooling) beat
+// MiniLM-L6-v2 on ThumbGate's 210-query lesson-retrieval eval with paired
+// bootstrap 95% CIs above zero for hit@1 and MRR, at about 350 MB peak RSS
+// (docs/agents/embeddinggemma-multimodal-firewall.md). MiniLM stays as the
+// low-memory profile and as the fallback when BGE fails to download or load.
+const DEFAULT_EMBED_MODEL = 'Xenova/bge-small-en-v1.5';
+const FALLBACK_EMBED_MODEL = 'Xenova/all-MiniLM-L6-v2';
+
+// Per-model pooling. BGE models are trained with CLS pooling; MiniLM and most
+// sentence-transformers models use mean pooling.
+function resolveEmbeddingPooling(model) {
+  return /(^|\/)bge-/i.test(String(model || '')) ? 'cls' : 'mean';
+}
 
 // ---------------------------------------------------------------------------
 // Model Role Router (OpenDev workload-specialized model routing)
@@ -61,34 +73,36 @@ const VALID_MODEL_ROLES = Object.keys(MODEL_ROLES);
 const EMBEDDING_PROFILES = {
   compact: {
     id: 'compact',
-    model: DEFAULT_EMBED_MODEL,
+    model: FALLBACK_EMBED_MODEL,
+    dtype: 'fp32',
     quantized: true,
     maxChars: 1024,
-    rationale: 'Conservative fit for low-memory or CI environments.',
+    rationale: 'Low-memory or CI machines: MiniLM-L6-v2 (about 290 MB peak RSS in the 2026-12-15 eval).',
   },
   balanced: {
     id: 'balanced',
     model: DEFAULT_EMBED_MODEL,
+    dtype: 'fp32',
     quantized: true,
     maxChars: 2048,
-    rationale: 'Default local profile for reliable quantized embedding.',
+    rationale: 'Default local profile: BGE-small-en-v1.5 fp32 (about 350 MB peak RSS in the 2026-12-15 eval).',
   },
   quality: {
     id: 'quality',
     model: DEFAULT_EMBED_MODEL,
+    dtype: 'fp32',
     quantized: false,
     maxChars: 4096,
-    rationale: 'Higher-quality local embedding when memory headroom is available.',
+    rationale: 'Same model as balanced with a longer input budget when memory headroom is available.',
   },
   embeddinggemma: {
     id: 'embeddinggemma',
-    model: 'google/embeddinggemma-2-270m',
+    model: 'onnx-community/embeddinggemma-2-ONNX',
+    dtype: 'q4',
     quantized: true,
-    maxChars: 32768, // 8K token context window (~4 chars/token)
+    maxChars: 32768,
     dimensions: 768,
-    matryoshkaDim: 256,
-    modality: 'multimodal',
-    rationale: 'Google DeepMind EmbeddingGemma 2: 740M/270M modular architecture, 8K context, native 768d with MRL 256d for sub-0.5ms PreToolUse evaluation.',
+    rationale: 'Opt-in EmbeddingGemma 2 text embedding (q4). On the 2026-12-15 eval it used about 1 GB peak RSS and 57-250 ms per query, and did not clearly beat BGE-small.',
   },
 };
 
@@ -307,7 +321,7 @@ function detectHardware(env = process.env) {
 }
 
 function pickAutoProfile(hardware) {
-  if (hardware.ci || hardware.ramGb < 8 || hardware.cpuCount <= 4) {
+  if (hardware.ci || hardware.ramGb < 8) {
     return EMBEDDING_PROFILES.compact;
   }
   if (hardware.ramGb >= 24 && hardware.cpuCount >= 8 && !hardware.ci) {
@@ -337,10 +351,19 @@ function resolveEmbeddingProfile(env = process.env) {
     profile.model = String(env.THUMBGATE_EMBED_MODEL).trim();
   }
   profile.quantized = parseBoolean(env.THUMBGATE_EMBED_QUANTIZED, profile.quantized);
+  if (env.THUMBGATE_EMBED_DTYPE) {
+    profile.dtype = String(env.THUMBGATE_EMBED_DTYPE).trim();
+  } else if (!profile.dtype) {
+    profile.dtype = 'fp32';
+  }
+  profile.pooling = env.THUMBGATE_EMBED_POOLING
+    ? String(env.THUMBGATE_EMBED_POOLING).trim().toLowerCase()
+    : resolveEmbeddingPooling(profile.model);
   profile.maxChars = Math.max(256, Math.floor(parseNumber(env.THUMBGATE_EMBED_MAX_CHARS, profile.maxChars)));
 
-  const fallback = cloneProfile(EMBEDDING_PROFILES.balanced);
+  const fallback = cloneProfile(EMBEDDING_PROFILES.compact);
   fallback.id = 'fallback';
+  fallback.pooling = resolveEmbeddingPooling(fallback.model);
 
   return {
     source,
@@ -417,6 +440,8 @@ function writeModelFitReport(feedbackDir, options = {}) {
 
 module.exports = {
   DEFAULT_EMBED_MODEL,
+  FALLBACK_EMBED_MODEL,
+  resolveEmbeddingPooling,
   DEFAULT_FEEDBACK_DIR,
   EMBEDDING_PROFILES,
   GLM_MODEL_ROLES,

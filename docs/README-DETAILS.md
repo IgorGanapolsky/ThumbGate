@@ -523,6 +523,7 @@ Free tier: **2 feedback captures/day** and **up to 3 active auto-promoted preven
 | **Interfaces** | MCP stdio, HTTP API, CLI |
 | **Storage** | SQLite + FTS5, LanceDB vectors, JSONL logs |
 | **Intelligence** | MemAlign dual recall, Thompson Sampling, local embeddings |
+| **Embeddings** | Local by default: Xenova/bge-small-en-v1.5 (fp32), with Xenova/all-MiniLM-L6-v2 as the low-memory fallback. On ThumbGate's 210-query retrieval eval BGE beat MiniLM on hit@1 (0.490 vs 0.410) and MRR (0.835 vs 0.761) with 95% CIs above zero; EmbeddingGemma 2 did not pass the 1 GB / 100 ms bar ([benchmark](agents/embeddinggemma-multimodal-firewall.md)). Bring your own Gemini/OpenAI-compatible embeddings if you want. |
 | **Billing / host** | Stripe, Railway |
 | **Execution** | Railway, Cloudflare Workers, Docker Sandboxes |
 | **Governance** | Workflow Sentinel, control plane, Docker Sandboxes |

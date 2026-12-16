@@ -145,7 +145,8 @@ function truncateForEmbedding(text, maxChars) {
 }
 
 async function loadPipelineForProfile(profile) {
-  const cacheKey = `${profile.model}::${profile.quantized}`;
+  const dtype = profile.dtype || 'fp32';
+  const cacheKey = `${profile.model}::${dtype}`;
   if (_pipelineCache.has(cacheKey)) {
     return _pipelineCache.get(cacheKey);
   }
@@ -155,9 +156,8 @@ async function loadPipelineForProfile(profile) {
   }
 
   const pipeline = _pipelineLoader || (await import('@huggingface/transformers')).pipeline;
-  const pipe = await pipeline('feature-extraction', profile.model, {
-    quantized: profile.quantized,
-  });
+  // transformers.js v3+ picks weights by dtype; the old quantized flag is ignored.
+  const pipe = await pipeline('feature-extraction', profile.model, { dtype });
   _pipelineCache.set(cacheKey, pipe);
   return pipe;
 }
@@ -381,6 +381,11 @@ async function getEmbeddingPipeline() {
     return { pipe, profile: _lastEmbeddingProfile };
   } catch (primaryError) {
     const fallback = resolved.fallbackProfile;
+    if (fallback.model !== resolved.selectedProfile.model) {
+      console.warn(
+        `[vector-store] Embedding model ${resolved.selectedProfile.model} failed to load (${primaryError.message}); falling back to ${fallback.model}.`,
+      );
+    }
     const pipe = await loadPipelineForProfile(fallback);
     _lastEmbeddingProfile = {
       ...report,
@@ -663,7 +668,7 @@ async function embed(text, options = {}) {
     try {
       const { pipe, profile } = await getEmbeddingPipeline();
       const output = await pipe(truncateForEmbedding(text, profile.activeProfile.maxChars), {
-        pooling: 'mean',
+        pooling: profile.activeProfile.pooling || 'mean',
         normalize: true,
       });
       return finalizeEmbedding(Array.from(output.data), options); // Float32Array -> plain number[] for LanceDB Arrow serialization
@@ -701,6 +706,99 @@ async function embed(text, options = {}) {
 }
 
 
+const IDENTITY_FILE = 'embedding-identity.json';
+
+/**
+ * Identity of the embedding space that produced `vector`, in the same format the
+ * lesson embedding cache uses: source:profile:model:dimension. Null when unknown
+ * or degraded (feature hashing), so callers never pin a degraded space.
+ */
+function currentEmbeddingIdentity(vector) {
+  const profile = _lastEmbeddingProfile;
+  const active = profile && profile.activeProfile;
+  if (!profile || !active) return null;
+  const id = [profile.source, active.id, active.model, Array.isArray(vector) ? vector.length : 0]
+    .filter(Boolean)
+    .join(':');
+  if (!id || /(?:built-in|feature-hash)/i.test(id)) return null;
+  return id;
+}
+
+function readStoredIdentity(lanceDir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(lanceDir, IDENTITY_FILE), 'utf8'));
+    return parsed && typeof parsed.identity === 'string' ? parsed.identity : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredIdentity(lanceDir, identity) {
+  try {
+    const target = path.join(lanceDir, IDENTITY_FILE);
+    const tmp = `${target}.${process.pid}.tmp`;
+    const parts = String(identity).split(':');
+    const dimension = Number(parts[parts.length - 1]) || null;
+    const model = parts.length >= 2 ? parts[parts.length - 2] : null;
+    fs.writeFileSync(tmp, `${JSON.stringify({ identity, model, dimension, updatedAt: new Date().toISOString() })}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, target);
+  } catch {
+    /* sidecar is best-effort */
+  }
+}
+
+function toPlainVector(value) {
+  if (Array.isArray(value)) return value.map(Number);
+  if (value && typeof value.toArray === 'function') return Array.from(value.toArray(), Number);
+  if (value && typeof value[Symbol.iterator] === 'function') return Array.from(value, Number);
+  return null;
+}
+
+/**
+ * Re-embed every stored row's text with the active embedder when the stored
+ * vector space belongs to a different model (same dimension included). Rows are
+ * only replaced when every row re-embeds into the active identity, so a table is
+ * never left half in one space and half in another.
+ */
+async function reembedTableForIdentity(db, table, identity, dim, lanceDir) {
+  if (typeof table.query !== 'function') return false;
+  const rows = await table.query().toArray();
+  const rebuilt = [];
+  for (const row of rows) {
+    const text = String(row.text || row.context || '');
+    const vector = await embed(text, {
+      kind: 'document',
+      task: 'code retrieval',
+      title: row.id || 'thumbgate feedback',
+    });
+    const rowIdentity = currentEmbeddingIdentity(vector);
+    if (!Array.isArray(vector) || vector.length !== dim || rowIdentity !== identity) {
+      console.warn(
+        `[vector-store] Re-embed for identity change stopped: row ${row.id} came back as ${rowIdentity || 'unknown'} (expected ${identity}); keeping the stored table and skipping semantic ranking.`,
+      );
+      return false;
+    }
+    const clean = {};
+    for (const [key, value] of Object.entries(row)) {
+      if (key.startsWith('_')) continue;
+      clean[key] = key === 'vector' ? vector : value;
+    }
+    clean.vector = vector;
+    rebuilt.push(clean);
+  }
+  if (typeof db.dropTable === 'function') {
+    await db.dropTable(TABLE_NAME);
+  } else {
+    return false;
+  }
+  if (rebuilt.length > 0) {
+    await db.createTable(TABLE_NAME, rebuilt);
+  }
+  writeStoredIdentity(lanceDir, identity);
+  console.warn(`[vector-store] Re-embedded ${rebuilt.length} stored feedback rows into ${identity}.`);
+  return true;
+}
+
 async function ensureTableCompatibleWithVector(db, vector) {
   const dim = Array.isArray(vector) ? vector.length : 0;
   if (!dim) return;
@@ -717,8 +815,9 @@ async function ensureTableCompatibleWithVector(db, vector) {
     if (typeof table.query === 'function') {
       try {
         const rows = await table.query().limit(1).toArray();
-        if (rows && rows[0] && Array.isArray(rows[0].vector)) {
-          storedDim = rows[0].vector.length;
+        const probe = rows && rows[0] ? toPlainVector(rows[0].vector) : null;
+        if (probe && probe.length) {
+          storedDim = probe.length;
         }
       } catch {
         /* fall through to schema path */
@@ -737,6 +836,7 @@ async function ensureTableCompatibleWithVector(db, vector) {
         /* ignore */
       }
     }
+    const lanceDir = getLanceDir();
     if (storedDim != null && storedDim !== dim) {
       console.warn(
         `[vector-store] Embedding dimension changed (${storedDim} -> ${dim}); dropping ${TABLE_NAME} for full reindex.`,
@@ -747,6 +847,34 @@ async function ensureTableCompatibleWithVector(db, vector) {
         // Best-effort wipe when drop is unavailable.
         await table.delete('true');
       }
+      const dropped = currentEmbeddingIdentity(vector);
+      if (dropped) writeStoredIdentity(lanceDir, dropped);
+      return { compatible: true };
+    }
+    // Same dimension, different model: never cosine across vector spaces.
+    const identity = currentEmbeddingIdentity(vector);
+    if (identity && storedDim != null) {
+      const stored = readStoredIdentity(lanceDir);
+      if (stored && stored !== identity) {
+        console.warn(`[vector-store] Embedding identity changed (${stored} -> ${identity}); re-embedding stored rows.`);
+        const ok = await reembedTableForIdentity(db, table, identity, dim, lanceDir);
+        return { compatible: ok };
+      }
+      if (!stored) {
+        // Legacy table written before identities were recorded. Until 2026-12-16
+        // the transformers default was MiniLM fp32, so adopt only that space;
+        // any other active model (including the BGE default) re-embeds the rows.
+        const legacyDefault = /Xenova\/all-MiniLM-L6-v2:384$/;
+        if (legacyDefault.test(identity)) {
+          writeStoredIdentity(lanceDir, identity);
+        } else {
+          console.warn(`[vector-store] Stored vectors have no recorded embedding identity and the active model is ${identity}; re-embedding stored rows.`);
+          const ok = await reembedTableForIdentity(db, table, identity, dim, lanceDir);
+          return { compatible: ok };
+        }
+      }
+    } else if (identity && storedDim == null) {
+      writeStoredIdentity(lanceDir, identity);
     }
   } catch (err) {
     console.warn(`[vector-store] dimension compatibility check failed: ${err && err.message ? err.message : err}`);
@@ -792,11 +920,18 @@ async function upsertFeedback(feedbackEvent) {
   // lock timeouts on WSL, disk-full edge cases). `feedbackEvent.id` already
   // acts as a stable row identity — re-running this step with the same
   // event produces the same row, so retries are safe.
+  let identityMismatch = false;
   await runStep('vector-store.upsertFeedback', {
     retries: 2,
     logger: (msg) => console.warn(msg),
   }, async () => {
-    await ensureTableCompatibleWithVector(db, vector);
+    const compat = await ensureTableCompatibleWithVector(db, vector);
+    if (compat && compat.compatible === false) {
+      // Stored rows are in a different vector space and could not be re-embedded.
+      // Skip this write rather than append a vector from another model.
+      identityMismatch = true;
+      return;
+    }
     const tableNames = await db.tableNames();
     if (tableNames.includes(TABLE_NAME)) {
       const table = await db.openTable(TABLE_NAME);
@@ -806,6 +941,11 @@ async function upsertFeedback(feedbackEvent) {
     }
   });
 
+  if (identityMismatch) {
+    return { ok: false, store: resolveVectorBackend(), id: feedbackEvent.id, skipped: 'embedding_identity_mismatch' };
+  }
+  const writtenIdentity = currentEmbeddingIdentity(vector);
+  if (writtenIdentity && !readStoredIdentity(lanceDir)) writeStoredIdentity(lanceDir, writtenIdentity);
   return { ok: true, store: resolveVectorBackend(), id: feedbackEvent.id };
 }
 
@@ -823,7 +963,8 @@ async function searchSimilar(queryText, limit = 5) {
     kind: 'query',
     task: 'code retrieval',
   });
-  await ensureTableCompatibleWithVector(db, vector);
+  const compat = await ensureTableCompatibleWithVector(db, vector);
+  if (compat && compat.compatible === false) return [];
   const tableNamesAfter = await db.tableNames();
   if (!tableNamesAfter.includes(TABLE_NAME)) return [];
   const table = await db.openTable(TABLE_NAME);
@@ -889,4 +1030,5 @@ module.exports = {
   getVectorStoreEngine,
   setVectorStoreEngine,
   finalizeEmbedding,
+  currentEmbeddingIdentity,
 };
