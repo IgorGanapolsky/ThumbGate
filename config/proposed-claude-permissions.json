@@ -1,0 +1,27 @@
+{
+  "_comment": "PROPOSED, not active. Merge `permissions.allow` into .claude/settings.json only on the operator's word. Read-only and test commands; PreToolUse ThumbGate gates still run on every call. Existing deny rules stay.",
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git branch:*)",
+      "Bash(git worktree list:*)",
+      "Bash(git fetch:*)",
+      "Bash(node --test:*)",
+      "Bash(npm test:*)",
+      "Bash(npm run test:*)",
+      "Bash(npm run lint:*)",
+      "Bash(npm run prove:*)",
+      "Bash(npm run self-heal:check:*)",
+      "Bash(npm run feedback:stats:*)",
+      "Bash(node scripts/parallel-indicators.js:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh api -X GET:*)"
+    ]
+  }
+}

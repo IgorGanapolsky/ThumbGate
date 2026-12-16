@@ -12,7 +12,7 @@ Igor chose on 2026-11-24: `/ship` is the default way agents land work on `main`;
 
 Labels: `routine` and `needs-igor` are set by the gate and recomputed every run. `igor-review` (Igor) always requires Igor; the gate never removes it. `do-not-merge` (Igor) holds a PR. `automerge` lets a branch without a routine prefix through the prefix rule. Igor approving the head commit of a bot-authored PR overrides path and size rules, never a secret finding.
 
-Cost: ThumbGate is a public repo, so GitHub-hosted Actions minutes are free. The gate runs `npm ci` plus the fast guards and the tests matching the changed files, one file at a time, with a 20 minute cap. The full `ci.yml` suite still runs only on `v*` tags or by hand.
+Cost: ThumbGate is a public repo, so GitHub-hosted Actions minutes are free. The gate runs `npm ci` plus the fast guards and the tests matching the changed files, one file at a time, with a 20 minute cap. Since 2026-12-16 the full `ci.yml` suite also runs on every PR to `main` and every merge to `main` (stale PR runs cancel; main runs never do), because tag-only runs let merges break `main` unseen.
 
 Copy-only PRs: a PR whose every file is page copy, docs, `.changeset` notes or tests (`copyOnly.paths` in `config/ship-policy.json`, legal pages excluded) is held to the larger copy-only size limits (4,000 lines, 200 files) instead of 1,000 lines and 40 files, so a page sweep merges on green without Igor. Every other rule still applies.
 
@@ -20,7 +20,7 @@ Known gaps vs. real Claude Ship: the steward that edits code is an agent session
 
 ## Direct-push settings (moved from CLAUDE.md, 2026-12-04)
 
-The `pull_request` and required-status-check rules are off in both classic protection and the `main governance` ruleset. `required_linear_history`, `deletion` and `non_fast_forward` stay on with zero `bypass_actors`; `npm run rulesets:check` and `npm run branch-protection:check` flag either removed rule coming back as drift. `.githooks/pre-push` runs the fast unit tests one file at a time under `nice -n 15`. `ci.yml`, `e2e.yml`, `sonarcloud.yml`, `changeset-check.yml` and `claude-code-review.yml` run on a `v*` tag or `workflow_dispatch` only (`codeql.yml` also keeps its weekly schedule); deploy, publish, rollback, Stripe and scheduled workflows are unchanged. Legacy PR flow (only if Trunk is used again): `npm run pr:manage` and `/trunk merge`, never raw `gh pr merge --auto`.
+The `pull_request` and required-status-check rules are off in both classic protection and the `main governance` ruleset. `required_linear_history`, `deletion` and `non_fast_forward` stay on with zero `bypass_actors`; `npm run rulesets:check` and `npm run branch-protection:check` flag either removed rule coming back as drift. `.githooks/pre-push` runs the fast unit tests one file at a time under `nice -n 15`. `e2e.yml`, `sonarcloud.yml`, `changeset-check.yml` and `claude-code-review.yml` run on a `v*` tag or `workflow_dispatch` only (`codeql.yml` also keeps its weekly schedule); deploy, publish, rollback, Stripe and scheduled workflows are unchanged. Legacy PR flow (only if Trunk is used again): `npm run pr:manage` and `/trunk merge`, never raw `gh pr merge --auto`.
 
 ## Netlify PR previews (2026-12-04)
 

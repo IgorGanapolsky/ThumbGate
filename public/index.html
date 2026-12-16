@@ -87,9 +87,10 @@
       --max: 1120px;
     }
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; overflow-x: clip; }
     body {
       margin: 0;
+      overflow-x: clip;
       color: var(--text);
       background:
         radial-gradient(circle at 72% 4%, rgba(56, 215, 255, 0.13), transparent 32rem),
@@ -496,7 +497,8 @@
       .nav-links > a:not(.nav-buy):not(.nav-enterprise) { display: none; }
       .nav-links { gap: 10px; }
       .hero-grid, .proof-grid, #offers .offer-stack { grid-template-columns: 1fr; }
-      .compare { display: block; overflow-x: auto; }
+      .compare-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .compare caption { max-width: calc(100vw - 32px); text-align: left; }
       .loop, .deliverables { grid-template-columns: 1fr; }
       .loop-step:not(:last-child)::after { content: "↓"; top: auto; right: 50%; bottom: -28px; transform: translateX(50%); }
     }
@@ -505,7 +507,7 @@
       .nav-inner { min-height: 62px; }
       .nav-buy, .nav-enterprise { padding: 0 10px; font-size: 12px; min-height: 38px; }
       .hero { padding-top: 62px; }
-      h1 { font-size: 46px; }
+      h1 { font-size: clamp(30px, 7.5vw, 40px); }
       .checkout-card, .pro-card { padding: 22px 18px; }
     }
 
@@ -718,6 +720,8 @@
       #install pre.cc-cmd { flex-direction: column; align-items: stretch; font-size: 13px; }
       #install .copy-cmd { align-self: stretch; }
     }
+    .compare-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .compare { width: 100%; border-collapse: collapse; }
     .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--muted); }
     .compare th { color: var(--text); font-weight: 800; }
     .hero-video { margin: 0 0 16px; max-width: 650px; } .hero-video video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 10px; background: #0b1017; display: block; }
@@ -1121,6 +1125,7 @@
         <div class="section-kicker">Coverage</div>
         <h2 class="section-title">What it catches, and what it misses.</h2>
         <span id="proof" aria-hidden="true"></span>
+        <div class="compare-wrap">
 <!-- product-facts:capability-table-home:start -->
 <table class="compare">
 <caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-11. The page footer shows the current release.</caption>
@@ -1137,6 +1142,7 @@
 </tbody>
 </table>
 <!-- product-facts:capability-table-home:end -->
+        </div>
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
         <details class="install-fold coverage-notes"><summary>Which agents it enforces in, the four terms, the Stop hook and rule states</summary>
 <!-- product-facts:runtimes-note:start -->
