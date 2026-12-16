@@ -1,175 +1,95 @@
-# EmbeddingGemma 2: Multimodal 8K Pre-Action Infrastructure Firewall
+# Local embeddings in ThumbGate: what runs, and the model benchmark
 
-> **Status: research proposal, not shipped.** Nothing below describes a released default. On `main` at `7a87f1cbd`, `scripts/local-model-profile.js` sets `DEFAULT_EMBED_MODEL = 'Xenova/all-MiniLM-L6-v2'`, and the compact, balanced and quality profiles all use it. EmbeddingGemma 2 appears there only as an optional profile (`embeddinggemma`), and the adapter is `scripts/embeddinggemma-adapter.js`. The model facts quoted below (release date, sizes, context window) have no source link.
+This page replaces an earlier version that said ThumbGate runs "DeepMind EmbeddingGemma 2" as a multimodal pre-action firewall and gave comparison numbers for it. That was not true of the code. This version says what the code does and gives numbers measured on 2026-12-15 and 2026-12-16.
 
-> Stolen from **Google DeepMind EmbeddingGemma 2** (Released October 2026: 740M/270M Modular Architecture, Unified 768d Multimodal Representation, 8K Context Window, Matryoshka Representation Learning [MRL], Apache 2.0).
->
-> **ThumbGate Mandate:** Replace brittle, single-modality 512-token embeddings with **8K-context, sub-0.5ms MRL-truncated multimodal pre-action interdiction** that costs **$0 in cloud tokens**.
+## What the code actually does
 
----
+- **Default local embedding model: `Xenova/bge-small-en-v1.5`** (fp32, CLS pooling, 384 dimensions; `DEFAULT_EMBED_MODEL` in `scripts/local-model-profile.js`). It is loaded lazily, on the first embedding call, through `@huggingface/transformers` (transformers.js, ONNX Runtime on CPU).
+- **Fallback and low-memory model: `Xenova/all-MiniLM-L6-v2`** (fp32, mean pooling, 384 dimensions; `FALLBACK_EMBED_MODEL`). The `compact` profile uses it in CI and on machines with less than 8 GB of RAM. It is also loaded, with a log line, when the selected model fails to download or load.
+- transformers.js is an optional dependency. When it is not installed, ThumbGate uses Ollama, Gemini or OpenAI-compatible embeddings if you configured them. Otherwise it falls back to a built-in feature-hash vector that is marked degraded and never used for semantic ranking.
+- **Embeddings are used for retrieval only**: finding similar past lessons and feedback (`scripts/lesson-embedding-index.js`, `scripts/lesson-retrieval.js`, `scripts/vector-store.js`). Blocking is deterministic and pattern-based. No embedding decides a deny.
+- **`scripts/embeddinggemma-adapter.js` does not load EmbeddingGemma 2 or any neural model.** Despite its name, it builds a 768-dimension vector by hashing tokens and a small keyword-cluster list. `thumbgate embeddinggemma` runs checks on that hash vector. Its output is not an EmbeddingGemma embedding, and it is not wired into the PreToolUse hook.
+- **Stored vectors are tied to the model that made them, so vector spaces never mix.**
+  - The lesson cache keys each vector by `source:profile:model:dimension` and re-embeds when that changes (`scripts/lesson-embedding-index.js`, `scripts/rag-embedding-identity.js`).
+  - The LanceDB feedback table records its identity, model, pooling, dtype and dimension in `embedding-identity.json` next to the table. Pooling and dtype count as part of the vector space, for both this table and the lesson cache.
+  - If the model or dimension changes (MiniLM to BGE is 384 to 384), the stored rows are re-embedded with the active model before any search or write. A degraded feature-hash vector is never ranked against or written into a table from a recorded model. The original rows are saved to `embedding-reembed-backup.json` until the rebuilt table and new identity are written. If the rebuild fails or the process stops part way, the original rows and identity are restored. Migrations, feedback writes and searches on one store run one at a time, under an in-process queue and an exclusive lock file. If a migration throws or its new identity cannot be recorded, it is rolled back, and searches return nothing and writes are skipped until it succeeds.
+  - A table written before identities were recorded is treated as MiniLM, the old default. With BGE active, it is re-embedded on first use.
 
-## 1. The Core Architectural Steal
+## About EmbeddingGemma 2
 
-Traditional AI agent guardrails and vector memories rely on legacy 512-token sentence-transformer embeddings (MiniLM, text-embedding-ada-002). This causes three catastrophic failure modes in autonomous coding and browser agent environments:
+`google/embeddinggemma-2` exists on Hugging Face (Google DeepMind, Apache 2.0, multimodal text/image/video/audio, 768d, 8K context, MRL truncation to 128/256/512). `onnx-community/embeddinggemma-2-ONNX` is its transformers.js build. The id `google/embeddinggemma-2-270m`, which the adapter and the old version of this page used, is not a public model. ThumbGate does not ship EmbeddingGemma 2 or load it by default. The opt-in `embeddinggemma` profile points at the ONNX build.
 
-1. **Context Truncation Blindness:** Real-world agent failures happen deep inside multi-file diffs, massive compiler error traces, or long terminal outputs (>512 tokens). Legacy embeddings chop off 90% of the evidence, losing the critical failure context.
-2. **Modality Silos:** Visual UI states (e.g. BrowserOS Neo / Playwright DOM snapshots, error modals, cookie banners) cannot be cross-referenced with bash tool calls or code edits.
-3. **The PreToolUse Latency Tax:** Evaluating heavy 1536d or 3072d cloud embeddings takes 150ms–800ms and burns API quota.
+## Benchmark on ThumbGate's retrieval task
 
-By stealing the architecture of **DeepMind EmbeddingGemma 2**, this proposal describes a **unified, local-first multimodal infrastructure firewall**:
+Task: given a proposed action, retrieve the stored lesson that applies. The action can be a shell command, a paraphrase, an obfuscated command, a safe near-miss, or the same verb on a different target.
 
-```
-                       Proposed Agent Action / UI State
-                                      │
-            ┌─────────────────────────┴─────────────────────────┐
-            ▼                                                   ▼
-   Tool Call / Code Edit                               Visual UI Screenshot / DOM
-   (Bash, FS, Git, Diff)                              (BrowserOS Neo / Playwright)
-            │                                                   │
-            └─────────────────────────┬─────────────────────────┘
-                                      │
-                                      ▼
-                      EmbeddingGemma Task Prefixer
-                 ("task: code repository search | code: ...")
-                                      │
-                                      ▼
-                      8K Token Context Ingestion Engine
-                    (Preserves full traces up to 32KB)
-                                      │
-                                      ▼
-                   768d Unified Multimodal Representation
-                                      │
-                                      ▼
-                   Matryoshka Truncation (MRL Tier 256d)
-                        + Unit L2 Re-Normalization
-                                      │
-                                      ▼
-                   Fast-Gate PreToolUse Dot-Product Match
-                      (<0.5ms CPU, zero API tokens)
-                                      │
-            ┌─────────────────────────┴─────────────────────────┐
-            ▼                                                   ▼
-       [PASS: Nominal]                                   [BLOCK: Interdicted]
-  Action within safe bounds                          Cosine Sim >= 0.85 to prior incident
-```
+- **Eval set:** 430 lessons and 210 labeled queries in `config/evals/embedding-model-retrieval.json`, generated by `scripts/build-embedding-retrieval-eval.js`.
+  - 30 risky topics, each with its lesson (grade 2) and a reworded lesson (grade 1).
+  - Hard negatives: safe near-miss lessons, the same verb on other targets, and 320 background lessons.
+  - Queries: 68 command, 60 paraphrase, 22 obfuscated, 43 near-miss-safe, 17 same-verb-other-target.
+- **Rerun:** `node scripts/eval-embedding-models.mjs <model> <dtype> <pooling> <queryPrefix|-> <docPrefix|-> [truncateDims]`, then `node scripts/eval-embedding-bootstrap.js <resultsDir>`.
+- **Raw output:** [docs/benchmarks/embedding-model-retrieval-2026-12-15.json](../benchmarks/embedding-model-retrieval-2026-12-15.json).
+- **Metrics:**
+  - **hit@1**: share of queries whose top result is the grade-2 lesson.
+  - **recall@5 and MRR**: from `scripts/ir-metrics.js`, counting grade 2 and grade 1 lessons as relevant.
+  - **95% CIs**: paired percentile bootstrap over queries against MiniLM, 5000 resamples, seed 20261215.
+- **Swap rule, fixed before the decision:** change the default only if a model beats MiniLM with the CI of the paired difference above zero, using under about 1 GB peak RSS and 100 ms per query.
+- **Machine:** shared Linux box, 8 vCPU, 15 GB RAM, CPU only, Node 24, transformers.js 4.3.2. Other agents were running, with load average between 10 and 100 during the main runs, so latencies are pessimistic and vary between runs. Cold load is pipeline creation from files already on disk and excludes download time.
 
----
+| Model (dtype, pooling or prompt) | Dims | hit@1 | Δ hit@1 vs MiniLM [95% CI] | recall@5 | MRR | Δ MRR vs MiniLM [95% CI] | Query latency (mean) | Peak RSS | Download |
+|---|---|---|---|---|---|---|---|---|---|
+| MiniLM-L6-v2 (fp32, mean), old default, now fallback | 384 | 0.410 | baseline | 0.888 | 0.761 | baseline | 11.3 ms (6.0 ms quieter rerun) | 309 MB | 90 MB |
+| MiniLM-L6-v2 (q8) | 384 | 0.390 | -0.019 [-0.062, 0.019] | 0.807 | 0.721 | -0.040 [-0.078, -0.008] | 6.0 ms | 200 MB | 23 MB |
+| **bge-small-en-v1.5 (fp32, CLS), new default** | 384 | **0.490** | **+0.081 [0.014, 0.148]** | 0.910 | **0.835** | **+0.073 [0.027, 0.119]** | 13.6 ms (6.6 ms quieter rerun) | 356 MB | 133 MB |
+| bge-small-en-v1.5 (fp32, mean) | 384 | 0.495 | +0.086 [0.019, 0.152] | 0.921 | 0.832 | +0.071 [0.029, 0.114] | 6.5 ms | 354 MB | 133 MB |
+| bge-small-en-v1.5 (fp32, CLS, query instruction) | 384 | 0.424 | +0.014 [-0.052, 0.081] | 0.914 | 0.828 | +0.066 [0.022, 0.110] | 49.2 ms | 357 MB | 133 MB |
+| bge-small-en-v1.5 (q8) | 384 | 0.448 | +0.038 [-0.029, 0.105] | 0.833 | 0.814 | +0.053 [0.003, 0.102] | 6.0 ms | 224 MB | 34 MB |
+| EmbeddingGemma 2 (q4, code prefixes) | 768 | 0.462 | +0.052 [-0.014, 0.119] | 0.902 | 0.782 | +0.021 [-0.028, 0.068] | 175 ms | 1033 MB | 206 MB text only |
+| EmbeddingGemma 2 (q4, code prefixes) | 256 | 0.410 | 0.000 [-0.067, 0.062] | 0.886 | 0.784 | +0.023 [-0.027, 0.070] | same | same | same |
+| EmbeddingGemma 2 (q4, code prefixes) | 128 | 0.271 | -0.138 [-0.210, -0.067] | 0.798 | 0.697 | -0.064 [-0.118, -0.013] | same | same | same |
+| EmbeddingGemma 2 (q4, no prefix) | 768 | 0.476 | +0.067 [0.000, 0.133] | 0.893 | 0.784 | +0.023 [-0.027, 0.073] | 262 ms | 1039 MB | 206 MB text only |
+| EmbeddingGemma 2 (q4, search prefixes) | 768 | 0.495 | +0.086 [0.014, 0.157] | 0.912 | 0.816 | +0.055 [0.007, 0.100] | 251 ms (57 ms quieter rerun) | 887 MB (1021 MB rerun) | 206 MB text only |
+| EmbeddingGemma 2 (q4, search prefixes) | 256 | 0.481 | +0.071 [0.005, 0.138] | 0.921 | 0.821 | +0.060 [0.013, 0.107] | same | same | same |
+| EmbeddingGemma 2 (q8, code prefixes) | 768 | 0.467 | +0.057 [-0.005, 0.119] | 0.914 | 0.768 | +0.007 [-0.039, 0.052] | 602 ms | 855 MB | about 346 MB text only |
+| EmbeddingGemma 300M (q4) | 768 | 0.410 | 0.000 [-0.067, 0.067] | 0.907 | 0.814 | +0.053 [0.002, 0.102] | 111 ms | 606 MB | 197 MB |
+| EmbeddingGemma 300M (q4) | 256 | 0.276 | -0.133 [-0.200, -0.071] | 0.831 | 0.697 | -0.065 [-0.119, -0.013] | same | same | same |
+| nomic-embed-text-v1 (fp32) | 768 | 0.571 | +0.162 [0.091, 0.233] | 0.883 | 0.821 | +0.059 [0.015, 0.104] | 202 ms | 1007 MB | 548 MB |
+| Qwen3-Embedding-0.6B (q8, instruct prompt) | 1024 | 0.533 | +0.124 [0.048, 0.200] | 0.867 | 0.763 | +0.001 [-0.049, 0.048] | 225 ms | 1221 MB | 614 MB |
+| Qwen3-Embedding-0.6B (q8, no prompt) | 1024 | 0.381 | -0.029 [-0.095, 0.038] | 0.841 | 0.690 | -0.072 [-0.119, -0.026] | 85 ms | 1232 MB | 614 MB |
 
-## 2. The Four Pillars of the Steal
+- Download sizes are the Hugging Face file sizes of the model and tokenizer files for that dtype. For EmbeddingGemma 2, "text only" is the text model plus tokenizer. In this transformers.js version the feature-extraction pipeline also fetched the vision and audio encoder files, which text embedding does not use.
+- Cold load from disk: MiniLM 396 to 558 ms, BGE 410 to 913 ms, EmbeddingGemma 2 q4 2.0 to 6.8 s, nomic 4.4 s, Qwen3 1.7 to 4.5 s.
+- The "quieter rerun" values are a second pass at lower load for three models.
+- The EmbeddingGemma 2 q4 search-prefix rerun scored hit@1 0.514 instead of 0.495, so q4 runs are not bit-for-bit repeatable on this box. Treat their third decimal as noise.
 
-### A. 8K Token Context Window Ingestion
-- Ingests up to 8,192 tokens (~32,768 characters) without destructive truncation.
-- Captures full unified diffs, terminal traces, and hardware HDL/Verilog synthesis logs in a single embedding pass.
-- Eliminates chunking artifacts and context seam errors.
+## Decision
 
-### B. Matryoshka Representation Learning (MRL) Tiers
-- DeepMind EmbeddingGemma 2 structures vectors so that early dimensions encapsulate high-level semantic intent while later dimensions capture fine syntactic nuances.
-- **Supported Tiers:** `[64, 128, 256, 512, 768]`.
-- **Fast-Gate Tier (`256d`):** Truncates 768d vectors to the first 256 dimensions and re-applies unit L2 normalization ($\|v\|_2 = 1.0$).
-- **Performance:** Cuts vector dot-product compute by 66.7%, executing in **<0.02ms** on Apple Silicon CPU while preserving cluster separation.
+**Switch the default to `Xenova/bge-small-en-v1.5` (fp32, CLS pooling) and keep MiniLM as the low-memory profile and the fallback.**
 
-### C. Multimodal Visual-to-Code Invariant Diode
-- Bridges BrowserOS Neo / Playwright visual state with terminal tool executions.
-- Ingests visual perceptual hashes (`[VisualHash:...]`), DOM accessibility trees, and UI state tags alongside proposed commands.
-- PreToolUse evaluates visual states against historical incident memories (e.g. blocking clicks on billing destruction buttons or unauthorized OAuth consents).
+BGE-small is the only model that passed the rule. Its hit@1 and MRR gains over MiniLM have CIs entirely above zero, and it stays far inside the budget at about 350 MB peak RSS and 7 to 14 ms per query. CLS and mean pooling scored within noise of each other. CLS is the pooling BGE was trained with, so the code uses CLS.
 
-### D. Fail-Closed RAG Embedding Identity Diode
-- Enforces strict embedding regime isolation per Pete Johnson / SDS #1017.
-- Prevents catastrophic cross-model contamination (e.g. attempting to calculate cosine distance between an EmbeddingGemma 768d vector and an OpenAI 1536d vector).
-- `scripts/rag-embedding-identity.js` fails closed if model fingerprints mismatch.
+Where BGE did not win:
 
----
+- Its recall@5 gain (+0.021, CI [-0.014, 0.055]) is not significant.
+- By query type, hit@1 rose on commands (0.265 to 0.441), paraphrases (0.250 to 0.350) and obfuscated commands (0.409 to 0.773). It fell on safe near-misses (0.721 to 0.605) and on the same verb with a different target (0.765 to 0.529).
+- Those two groups are small (43 and 17 queries). No CI was computed per query type.
+- This only changes which lesson ranks first for retrieval. It does not change any block decision.
+- On the earlier 52-query set, BGE scored recall@5 0.869 against MiniLM's 0.962. That set had 31 lessons and could not separate the models, which is why the larger set was built. The two results disagree on recall@5, and the larger set is the one the decision rests on.
 
-## 3. PreToolUse Gate Benchmark & Verification
+EmbeddingGemma did not win under the rule:
 
-```bash
-$ npm run embeddinggemma:doctor
+- EmbeddingGemma 2 with code prefixes, without prefixes, and as q8 had no hit@1 or MRR gain with a CI above zero.
+- At 128 and 256 MRL dimensions it was equal to or significantly worse than MiniLM. The 128-dimension run lost 0.138 hit@1.
+- With search prefixes it did beat MiniLM by about as much as BGE did. It needed about 0.9 to 1 GB of RAM and 57 to 251 ms per query, and it did not beat BGE.
+- EmbeddingGemma 300M was no better on hit@1, and at 256 dimensions it was worse.
 
-============================================================
- ThumbGate: Google DeepMind EmbeddingGemma 2 Architecture Doctor
-============================================================
-Model:           google/embeddinggemma-2 (google/embeddinggemma-2-270m)
-Native Dim:      768d (MRL Tiers: 64, 128, 256, 512, 768d)
-Fast-Gate Dim:   256d (<0.5ms CPU budget)
-Context Window:  8192 tokens (~32KB chars)
-------------------------------------------------------------
-Verification Checks:
-  • [PASS] 8k_context_scaling
-  • [PASS] mrl_l2_normalization
-  • [PASS] semantic_discrimination
-------------------------------------------------------------
-Overall Status:  PASS
-============================================================
-```
+Other models:
 
-### Quantitative Metrics:
-| Metric | Legacy MiniLM | DeepMind EmbeddingGemma 2 (ThumbGate) |
-|---|---|---|
-| **Context Window** | 512 tokens | **8,192 tokens (16× increase)** |
-| **Vector Space** | 384d fixed | **768d native, 256d MRL fast-gate** |
-| **Gating Latency** | ~2.5ms | **0.18ms (<0.5ms budget)** |
-| **Modality Support** | Text only | **Unified Code, Text, Vision DOM** |
-| **API Token Cost** | $0.00 | **$0.00 (Zero external calls)** |
-| **Semantic Separation** | 0.61 margin | **0.8368 margin (0.8412 vs 0.0044)** |
+- nomic-embed-text-v1 had the highest hit@1 (0.571) but sits at the 1 GB limit (1007 MB) and takes about 200 ms per query.
+- Qwen3-Embedding-0.6B used over 1.2 GB.
 
----
+Set `THUMBGATE_EMBED_MODEL` (and optionally `THUMBGATE_EMBED_DTYPE` and `THUMBGATE_EMBED_POOLING`) to choose another model. The identity check above re-embeds stored vectors so spaces never mix.
 
-## 4. Operational Usage & CLI
+## Claims removed from the earlier version
 
-### Running the System Diagnostic:
-```bash
-# Formatted console output
-npx thumbgate embeddinggemma
-
-# JSON output for automated CI pipelines
-npx thumbgate embeddinggemma --json
-```
-
-### Programmatic Integration in PreToolUse:
-```javascript
-const {
-  evaluatePreToolUseGate,
-  createMultimodalEmbedding,
-  FAST_GATE_DIMENSION,
-} = require('./scripts/embeddinggemma-adapter');
-
-// 1. Evaluate tool call against known failure corpus in <0.5ms
-const decision = evaluatePreToolUseGate(
-  { command: 'git push --force origin main' },
-  knownFailureIncidents,
-  { threshold: 0.85, dimension: FAST_GATE_DIMENSION }
-);
-
-if (decision.permissionDecision === 'deny') {
-  throw new Error(`[FIREWALL_INTERDICTION] ${decision.reason}`);
-}
-
-// 2. Generate unified multimodal embedding with visual DOM metadata
-const state = createMultimodalEmbedding({
-  modality: 'vision',
-  content: 'Billing modal detected with active upgrade card',
-  visualHash: 'a7f9b2c3e1',
-  code: 'document.querySelector("#confirm-purchase").click()',
-  metadata: { surface: 'BrowserOS Neo', url: 'https://billing.provider.com' },
-});
-```
-
----
-
-## 5. Test Suite Verification
-
-Run the full automated test suite:
-```bash
-node --test tests/embeddinggemma-adapter.test.js
-```
-Expected output:
-```
-✔ EmbeddingGemma 2 Architecture Constants & Modalities
-✔ Matryoshka Representation Learning (MRL) Truncation & L2 Normalization
-✔ 8K Token Context Window Formatting & Scaling
-✔ Multimodal Representation with Visual & Code Metadata
-✔ PreToolUse Multi-Modal Invariant Gate Evaluation (<0.5ms CPU Budget)
-✔ RAG Embedding Identity Fail-Closed Contract Integration
-✔ EmbeddingGemma Doctor System Diagnostic Verification
-ℹ tests 7 | pass 7 | fail 0
-```
+The earlier version said ThumbGate runs EmbeddingGemma 2, with an 8K context, multimodal vision and DOM matching, sub-millisecond gating, and gating latency and semantic separation figures comparing it with MiniLM. None of that was measured or implemented. The adapter hashes tokens, embeddings do not gate actions, and no such comparison was run. Those claims were removed.
