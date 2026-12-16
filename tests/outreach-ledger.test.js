@@ -577,3 +577,26 @@ test('lock: age alone cannot establish that a remote owner is dead', async (t) =
   await assert.rejects(lib.withLock(() => assert.fail('foreign lock was taken'), file), /ledger busy/);
   assert.ok(fs.existsSync(lock));
 });
+
+test('overlapping contacts share duplicate checks, commitments and acknowledgements across aliases', async () => {
+  const prior = { name: 'Editor', addresses: ['x:editor'], commitments: ['Follow up in March'], messages: [
+    { thread: 'dm-1', summary: 'First introduction', messageHash: MSG_HASH },
+  ] };
+  // Reverse order forces more than one pass through the address links.
+  const seed = { contacts: [{ addresses: ['reddit:editor', 'sms:5550001234'] }] };
+  const ledger = { contacts: [prior, { addresses: ['+1 555 000 1234', 'twitter:editor'] }] };
+  const check = (messageHash, ackHistory) => lib.check(seed, ledger, ['reddit:editor'], { channelHistory: 'none', messageHash, ackHistory });
+  assert.strictEqual((await check(MSG_HASH)).code, 5);
+  const next = await check(sha('follow up'));
+  assert.strictEqual(next.code, 4);
+  assert.match(next.reason, /First introduction/);
+  assert.match(next.reason, /Follow up in March/);
+  const ack = next.reason.match(/--ack-history ([0-9a-f]{64})/)[1];
+  const allowed = await check(sha('follow up'), ack);
+  assert.strictEqual(allowed.code, 0);
+  assert.deepStrictEqual(allowed.keys, ['reddit:editor']);
+  prior.messages.push({ thread: 'dm-2', summary: 'Later reply' });
+  assert.strictEqual((await check(sha('follow up'), ack)).code, 4);
+  const other = await lib.check(seed, ledger, ['reddit:other'], { channelHistory: 'none', messageHash: MSG_HASH });
+  assert.strictEqual(other.code, 0);
+});

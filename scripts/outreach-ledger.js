@@ -382,14 +382,17 @@ async function check(seed, ledger, recipients, opts = {}) {
   const found = findContacts(all, recipients);
   if (found.error) return { code: 3, reason: `FAIL CLOSED: ${found.error}` };
   const aliasKeys = withAliases({ contacts: all }, found.keys);
-  const dnc = all.find((c) => c.doNotContact && aliasKeys.some((key) => matches(c, key)));
+  // Keep the delivery targets unchanged, but check the whole linked history even
+  // when older messages live on a separate contact record under another alias.
+  const linkedContacts = all.filter((c) => aliasKeys.some((key) => matches(c, key)));
+  const dnc = linkedContacts.find((c) => c.doNotContact);
   if (dnc) return { code: 2, reason: `BLOCKED do-not-contact: ${dnc.name} (${dnc.dncReason || 'no reason recorded'})` };
 
   const messageHash = String(opts.messageHash || '').toLowerCase();
   if (opts.requireMessageHash && !HEX64.test(messageHash)) {
     return { code: 3, reason: 'FAIL CLOSED: pass --message-hash <sha256 of the exact message you will send> so duplicates are caught.' };
   }
-  const dup = HEX64.test(messageHash) && found.contacts.find((c) => c.messages.some((m) => String(m.messageHash || '').toLowerCase() === messageHash));
+  const dup = HEX64.test(messageHash) && linkedContacts.find((c) => c.messages.some((m) => String(m.messageHash || '').toLowerCase() === messageHash));
   if (dup) return { code: 5, reason: `BLOCKED duplicate: this exact message was already sent to ${dup.name}. Never resend it.` };
 
   const now = opts.now || Date.now();
@@ -420,7 +423,7 @@ async function check(seed, ledger, recipients, opts = {}) {
     return { code: 3, reason: `FAIL CLOSED: could not read Gmail history (${e.message}). Nothing may be sent without it.` };
   }
 
-  const ledgerPrior = found.contacts.filter((c) => (c.messages || []).length > 0);
+  const ledgerPrior = linkedContacts.filter((c) => (c.messages || []).length > 0);
   // Only email contacts have Gmail threads; a handle's or phone's thread id is a DM/text thread Gmail never returns.
   const known = [...new Set(ledgerPrior.flatMap((c) => {
     const ck = (c.addresses || []).map(normalizeRecipient).filter(Boolean);
@@ -448,7 +451,7 @@ async function check(seed, ledger, recipients, opts = {}) {
   const ledgerStable = ledgerPrior.flatMap((c) => c.messages.map((m) => ({ c: c.name, date: m.date, direction: m.direction, subject: m.subject, thread: m.thread, summary: m.summary, messageHash: m.messageHash || '' })));
   // A linked contact (email plus handle/phone) carries DM/text history in the ledger; fold it into the
   // acknowledgement even when the current recipient is the email address (Codex P2 on #6440).
-  const linkedOffEmail = found.contacts.some((c) => (c.addresses || []).map(normalizeRecipient).some((k) => k && !isEmailKey(k)));
+  const linkedOffEmail = linkedContacts.some((c) => (c.addresses || []).map(normalizeRecipient).some((k) => k && !isEmailKey(k)));
   const ledgerInHash = offEmail.length > 0 || linkedOffEmail;
   const hash = ledgerInHash
     ? textHash(JSON.stringify({ gmail: hashThreads(threads), channel: channelHistory.toLowerCase(), ledger: ledgerStable }))
