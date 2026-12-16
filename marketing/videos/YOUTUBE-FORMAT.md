@@ -19,3 +19,11 @@ Mistake #3 is already live; do not delete it (unlist only if Igor asks). For 4 t
 ## Where the new assets live
 - Renderer and storyboards: marketing/videos/{render2.js,scenes3.js,tts_piper.py} in IgorGanapolsky/ThumbGate (free Piper voice en_US-ryan-high from huggingface.co/rhasspy/piper-voices, Playwright frames, ffmpeg).
 - Rendered mp4s and descriptions: /mnt/project-files/youtube-redesign/v3/.
+
+## Standing rules for every Short (Igor, 16 Dec 2026, after a 28/100 review)
+1. Real terminal output on screen within 5 seconds. No slide-only Shorts. If the description says "real output from a fresh install", the video must show it.
+2. The hook is a concrete tension (a command and its verdict), never a definition or a "what this is not" line.
+3. Burned-in captions stay out of the bottom 20 percent and the right-hand button column (render2.js tall padding handles it).
+4. Caveats ("not an OS sandbox", vendor references) go in the description. At most one short line on screen.
+5. One CTA, shown once. The URL appears only on the button.
+6. Voice: see VOICE.md (Kokoro am_michael at 0.88, about 145 words per minute).

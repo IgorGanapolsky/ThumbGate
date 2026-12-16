@@ -1,34 +1,30 @@
 WEBVTT
 
 1
-00:00:00.250 --> 00:00:06.549
-The agent asks to run git reset --hard.
-
-2
-00:00:06.849 --> 00:00:15.549
-Install, then thumbgate init.
-
-3
-00:00:15.849 --> 00:00:21.549
+00:00:00.250 --> 00:00:05.950
 The agent decides to throw away five commits.
 
-4
-00:00:21.849 --> 00:00:30.549
+2
+00:00:06.250 --> 00:00:14.950
 ThumbGate denies it before it runs.
 
-5
-00:00:30.849 --> 00:00:42.549
+3
+00:00:15.250 --> 00:00:25.206
+Install, then thumbgate init.
+
+4
+00:00:25.506 --> 00:00:37.206
 32 sample commands, nothing executed.
 
-6
-00:00:42.849 --> 00:00:52.549
+5
+00:00:37.506 --> 00:00:48.062
 A thumbs-down becomes a saved lesson.
 
-7
-00:00:52.849 --> 00:01:03.549
+6
+00:00:48.362 --> 00:00:59.494
 Lessons you teach it warn. Dangerous defaults block.
 
-8
-00:01:03.849 --> 00:01:08.921
+7
+00:00:59.794 --> 00:01:07.182
 Free to start. No account.
 

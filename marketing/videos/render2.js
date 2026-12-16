@@ -17,6 +17,7 @@ const v = videos[name];
 if (!v) { console.error('videos:', Object.keys(videos).join(', ')); process.exit(1); }
 const FPS = Number(process.env.FPS || 30);
 const PIPER = process.env.PIPER_MODEL || '';
+const KOKORO = process.env.KOKORO_VOICE || ''; // e.g. am_michael:0.88 (preferred since 2026-12-16)
 const THEME = v.theme || {};
 const SIZE = fmt === 'tall' ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
 const U = fmt === 'tall' ? 13 : 14;
@@ -34,7 +35,7 @@ const scenes = v.scenes.map((s, i) => {
   const txt = path.join(audioDir, `s${i}.txt`);
   if (!fs.existsSync(mp3) || !fs.existsSync(txt) || fs.readFileSync(txt, 'utf8') !== s.say) {
     for (let a = 1; ; a++) {
-      try { execFileSync('python3', PIPER ? [path.join(__dirname, 'tts_piper.py'), PIPER, s.say, mp3] : [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe' }); break; }
+      try { execFileSync('python3', KOKORO ? [path.join(__dirname, 'tts_kokoro.py'), KOKORO, s.say, mp3] : PIPER ? [path.join(__dirname, 'tts_piper.py'), PIPER, s.say, mp3] : [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe' }); break; }
       catch (e) { if (a >= 5) throw e; execFileSync('sleep', [String(a * 3)]); }
     }
     fs.writeFileSync(txt, s.say);
@@ -52,7 +53,7 @@ const html = `<!doctype html><meta charset="utf-8"><style>
 *{box-sizing:border-box;margin:0}
 body{width:${SIZE.width}px;height:${SIZE.height}px;background:radial-gradient(120% 90% at 20% 0%,#12232f 0%,var(--bg) 60%);color:#f2f6fa;font-family:Inter,system-ui,sans-serif;overflow:hidden;position:relative}
 #w{position:absolute;inset:0;display:flex;flex-direction:column;padding:calc(var(--u)*3.4) calc(var(--u)*4.4) calc(var(--u)*3);gap:calc(var(--u)*2)}
-.tall #w{padding:calc(var(--u)*8) calc(var(--u)*4.4) calc(var(--u)*7)}
+.tall #w{padding:calc(var(--u)*7) calc(var(--u)*8.5) calc(var(--u)*30) calc(var(--u)*4.4)}
 .top{display:flex;justify-content:space-between;align-items:center;min-height:calc(var(--u)*3.4)}
 .chip{font-weight:800;letter-spacing:.14em;font-size:calc(var(--u)*1.3);padding:calc(var(--u)*.7) calc(var(--u)*1.6);border-radius:99px;border:2px solid var(--cyan);color:var(--cyan)}
 .tone-bad .chip{border-color:var(--bad);color:var(--bad)}.tone-warn .chip{border-color:var(--warn);color:var(--warn)}

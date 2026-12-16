@@ -1,22 +1,14 @@
 WEBVTT
 
 1
-00:00:00.250 --> 00:00:04.433
-Everything the hook sees.
+00:00:00.250 --> 00:00:09.054
+Tool name and command. That is all.
 
 2
-00:00:04.733 --> 00:00:10.433
-In: tool name and command.
+00:00:09.354 --> 00:00:18.710
+Deny, plus a reason.
 
 3
-00:00:10.733 --> 00:00:18.433
-Out: permissionDecision deny, plus a reason.
-
-4
-00:00:18.733 --> 00:00:24.433
-A pattern match, not a second opinion.
-
-5
-00:00:24.733 --> 00:00:29.831
+00:00:19.010 --> 00:00:26.398
 Free to start. No account.
 
