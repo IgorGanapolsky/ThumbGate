@@ -1,0 +1,337 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * Outreach gate. Every sending path runs `check` before any outbound message to
+ * a person or company and `record` after. The gate decides from evidence it
+ * collects itself, never from flags an agent asserts:
+ *
+ *  - do-not-contact floor: config/outreach-seed.json (in the repo, always on)
+ *    plus the working ledger. Domains match their subdomains.
+ *  - Gmail history: the gate looks up every thread that mentions the recipient
+ *    or its domain (`in:anywhere`, so Trash, Spam, Sent and every alias) through
+ *    the Gmail API and computes a hash of what it found. An agent cannot skip a
+ *    trashed thread or invent a thread id.
+ *  - Prior contact blocks (exit 4) until the caller re-runs with
+ *    `--ack-history <hash>` where the hash is the one the gate printed. Any new
+ *    message changes the hash, so an old acknowledgement stops working.
+ *  - Anything unsure fails closed (exit 3): no Gmail credentials, API error,
+ *    unparseable recipient, ledger thread Gmail does not return.
+ *
+ * Exit codes: 0 allow, 2 do-not-contact, 3 unsure (fail closed), 4 prior contact.
+ *
+ * Gmail access (env): OUTREACH_GMAIL_TOKEN (an access token), or
+ * OUTREACH_GMAIL_CLIENT_ID + OUTREACH_GMAIL_CLIENT_SECRET + OUTREACH_GMAIL_REFRESH_TOKEN.
+ * Tests point OUTREACH_GMAIL_BASE / OUTREACH_OAUTH_URL at a local server.
+ */
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const SEED = path.join(__dirname, '..', 'config', 'outreach-seed.json');
+const SHARED_LEDGER = '/mnt/project-files/outreach/ledger.json';
+const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'yahoo.com', 'icloud.com', 'proton.me', 'protonmail.com']);
+
+/** Working ledger: env override, else the shared folder where it is writable, else the home dir. */
+function ledgerPath() {
+  if (process.env.OUTREACH_LEDGER) return process.env.OUTREACH_LEDGER;
+  try {
+    if (fs.existsSync(SHARED_LEDGER)) return SHARED_LEDGER;
+    const dir = path.dirname(SHARED_LEDGER);
+    if (fs.existsSync(dir)) { fs.accessSync(dir, fs.constants.W_OK); return SHARED_LEDGER; }
+  } catch { /* not usable on this box */ }
+  return path.join(os.homedir(), '.thumbgate', 'outreach-ledger.json');
+}
+
+function normalizeAddress(raw) {
+  // Drop quoted display names (with escapes) so text inside them can never be read as the mailbox.
+  const text = String(raw || '').replace(/"(?:\\.|[^"\\])*"/g, ' ');
+  const brackets = text.match(/<[^>]*>/g) || [];
+  if (brackets.length > 1) return null; // ambiguous: fail closed
+  const addr = (brackets.length ? brackets[0].slice(1, -1) : text).trim().toLowerCase();
+  const at = addr.lastIndexOf('@');
+  if (at < 1) return null;
+  const local = addr.slice(0, at).split('+')[0];
+  const domain = addr.slice(at + 1);
+  // Strict mailbox only: comments, spaces or stray punctuation fail closed instead of matching a different contact.
+  if (!/^[^\s@<>()[\]",;:\\]+$/.test(local) || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(domain)) return null;
+  // Gmail ignores dots and treats googlemail.com as gmail.com; apply only to those domains.
+  if (domain === 'gmail.com' || domain === 'googlemail.com') return `${local.replace(/\./g, '')}@gmail.com`;
+  return `${local}@${domain}`;
+}
+
+// Split on commas that sit outside quoted names and angle brackets.
+function splitRecipients(value) {
+  const out = [];
+  let cur = '';
+  let quoted = false;
+  let angle = false;
+  let escaped = false;
+  for (const ch of String(value || '')) {
+    if (escaped) { escaped = false; cur += ch; continue; }
+    if (quoted && ch === '\\') { escaped = true; cur += ch; continue; }
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === '<') angle = true;
+    else if (!quoted && ch === '>') angle = false;
+    if (ch === ',' && !quoted && !angle) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
+function readJson(file) {
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!data || !Array.isArray(data.contacts)) throw new Error(`${file} has no contacts array`);
+  return data;
+}
+
+/** Working ledger; a missing file is an empty ledger (Gmail is the source of truth), a corrupt one fails closed. */
+function loadLedger(file = ledgerPath()) {
+  if (!fs.existsSync(file)) return { contacts: [] };
+  return readJson(file);
+}
+
+function loadSeed(file = SEED) { return readJson(file); }
+
+function saveLedger(data, file = ledgerPath()) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(data, null, 2)}\n`);
+  fs.renameSync(`${file}.tmp`, file);
+}
+
+function domainMatches(listed, domain) {
+  const d = String(listed || '').toLowerCase();
+  if (!d || FREE_MAIL.has(d)) return false;
+  return domain === d || domain.endsWith(`.${d}`);
+}
+
+function matches(contact, addr) {
+  const domain = addr.split('@')[1];
+  const addrs = (contact.addresses || []).map(normalizeAddress).filter(Boolean);
+  if (addrs.includes(addr)) return true;
+  return (contact.domains || []).some((d) => domainMatches(d, domain));
+}
+
+function findContacts(contacts, recipients) {
+  const out = [];
+  for (const r of recipients) {
+    const addr = normalizeAddress(r);
+    if (!addr) return { error: `unparseable recipient: ${r}` };
+    for (const c of contacts) if (matches(c, addr) && !out.includes(c)) out.push(c);
+  }
+  return { contacts: out };
+}
+
+// ---- Gmail history (the gate reads it, the caller cannot assert it) ----
+
+function gmailBase() { return (process.env.OUTREACH_GMAIL_BASE || 'https://gmail.googleapis.com').replace(/\/$/, ''); }
+
+async function accessToken() {
+  if (process.env.OUTREACH_GMAIL_TOKEN) return process.env.OUTREACH_GMAIL_TOKEN;
+  const id = process.env.OUTREACH_GMAIL_CLIENT_ID;
+  const secret = process.env.OUTREACH_GMAIL_CLIENT_SECRET;
+  const refresh = process.env.OUTREACH_GMAIL_REFRESH_TOKEN;
+  if (!id || !secret || !refresh) {
+    throw new Error('no Gmail credentials: set OUTREACH_GMAIL_TOKEN, or OUTREACH_GMAIL_CLIENT_ID + OUTREACH_GMAIL_CLIENT_SECRET + OUTREACH_GMAIL_REFRESH_TOKEN');
+  }
+  const res = await fetch(process.env.OUTREACH_OAUTH_URL || 'https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: id, client_secret: secret, refresh_token: refresh, grant_type: 'refresh_token' }),
+  });
+  if (!res.ok) throw new Error(`Gmail token refresh failed: HTTP ${res.status}`);
+  const body = await res.json();
+  if (!body.access_token) throw new Error('Gmail token refresh returned no access_token');
+  return body.access_token;
+}
+
+async function gmailGet(pathAndQuery, token) {
+  const res = await fetch(`${gmailBase()}${pathAndQuery}`, { headers: { authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`Gmail API ${pathAndQuery.split('?')[0]} failed: HTTP ${res.status}`);
+  return res.json();
+}
+
+function header(msg, name) {
+  const h = ((msg.payload || {}).headers || []).find((x) => String(x.name).toLowerCase() === name);
+  return h ? String(h.value) : '';
+}
+
+/** Gmail search for everything that mentions this recipient or, for a company domain, anyone there. */
+function historyQuery(addr) {
+  const domain = addr.split('@')[1];
+  const who = [`to:${addr}`, `from:${addr}`, `cc:${addr}`, `bcc:${addr}`];
+  if (!FREE_MAIL.has(domain)) who.push(`to:${domain}`, `from:${domain}`, `cc:${domain}`);
+  return `in:anywhere (${who.join(' OR ')})`;
+}
+
+/** Every Gmail thread (Trash and Spam included) that mentions one recipient, read in full. */
+async function fetchHistory(addr, token) {
+  const q = encodeURIComponent(historyQuery(addr));
+  const ids = [];
+  let page = '';
+  do {
+    const list = await gmailGet(`/gmail/v1/users/me/threads?q=${q}&includeSpamTrash=true&maxResults=100${page}`, token);
+    for (const t of list.threads || []) ids.push(t.id);
+    page = list.nextPageToken ? `&pageToken=${encodeURIComponent(list.nextPageToken)}` : '';
+  } while (page);
+  const threads = [];
+  for (const id of [...new Set(ids)].sort()) {
+    const t = await gmailGet(`/gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=full`, token);
+    threads.push({
+      id,
+      messages: (t.messages || []).map((m) => ({
+        id: m.id,
+        date: m.internalDate || '',
+        labels: [...(m.labelIds || [])].sort(),
+        from: header(m, 'from'),
+        to: header(m, 'to'),
+        cc: header(m, 'cc'),
+        subject: header(m, 'subject'),
+        snippet: m.snippet || '',
+      })),
+    });
+  }
+  return threads;
+}
+
+function hashThreads(threads) {
+  return crypto.createHash('sha256').update(JSON.stringify(threads)).digest('hex');
+}
+
+function summarize(threads) {
+  return threads.flatMap((t) => t.messages.map((m) => {
+    const when = m.date ? new Date(Number(m.date)).toISOString().slice(0, 10) : '?';
+    const trash = m.labels.includes('TRASH') ? ' [TRASH]' : '';
+    return `  thread ${t.id} ${when} from ${m.from} to ${m.to}${trash}: "${m.subject}" ${m.snippet}`.slice(0, 400);
+  }));
+}
+
+/**
+ * Decide. opts: {ackHistory: hash string, fetchHistory(addr) -> threads[]} .
+ * `history` is only called after the do-not-contact checks pass.
+ */
+async function check(seed, ledger, recipients, opts = {}) {
+  if (!recipients.length) return { code: 3, reason: 'FAIL CLOSED: no recipients given (--to is empty).' };
+  const all = [...seed.contacts, ...ledger.contacts];
+  const found = findContacts(all, recipients);
+  if (found.error) return { code: 3, reason: `FAIL CLOSED: ${found.error}` };
+  const dnc = found.contacts.find((c) => c.doNotContact);
+  if (dnc) return { code: 2, reason: `BLOCKED do-not-contact: ${dnc.name} (${dnc.dncReason || 'no reason recorded'})` };
+
+  let threads;
+  try {
+    const perRecipient = [];
+    for (const r of recipients) perRecipient.push(...await opts.fetchHistory(normalizeAddress(r)));
+    const byId = new Map(perRecipient.map((t) => [t.id, t]));
+    threads = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+  } catch (e) {
+    return { code: 3, reason: `FAIL CLOSED: could not read Gmail history (${e.message}). Nothing may be sent without it.` };
+  }
+
+  const ledgerPrior = found.contacts.filter((c) => (c.messages || []).length > 0);
+  const known = [...new Set(ledgerPrior.flatMap((c) => (c.messages || []).map((m) => m.thread).filter(Boolean)))];
+  const seen = new Set(threads.map((t) => t.id));
+  const gone = known.filter((id) => !seen.has(id));
+  if (gone.length) {
+    return { code: 3, reason: `FAIL CLOSED: the ledger records Gmail thread(s) ${gone.join(', ')} that Gmail did not return (deleted, or searched the wrong account). Resolve before sending.` };
+  }
+
+  if (!threads.length && !ledgerPrior.length) return { code: 0, reason: 'ALLOW (no prior contact in Gmail incl. Trash, none in the ledger)' };
+
+  const hash = hashThreads(threads);
+  const notes = ledgerPrior.flatMap((c) => (c.commitments || []).map((x) => `  COMMITMENT (${c.name}): ${x}`));
+  if (String(opts.ackHistory || '').toLowerCase() === hash) return { code: 0, reason: `ALLOW (history acknowledged, ${threads.length} thread(s), hash ${hash})` };
+  const stale = opts.ackHistory && opts.ackHistory !== true ? '\nYour --ack-history does not match: the history changed or the value is not the one this gate printed.' : '';
+  return {
+    code: 4,
+    reason: `PRIOR CONTACT, ${threads.length} Gmail thread(s). Read them, make the new message consistent (never a second version of something already sent, never a new promise that contradicts an old one), then re-run with --ack-history ${hash}${stale}\n${[...summarize(threads), ...notes].join('\n')}`,
+  };
+}
+
+function record(ledger, entry) {
+  const addr = normalizeAddress(entry.to);
+  if (!addr) throw new Error('record needs a valid --to');
+  let c = ledger.contacts.find((x) => matches(x, addr));
+  if (!c) {
+    c = { name: entry.name || addr, addresses: [addr], domains: [], status: 'contacted', doNotContact: false, messages: [], commitments: [] };
+    ledger.contacts.push(c);
+  }
+  c.messages.push({ date: entry.date || new Date().toISOString(), direction: 'sent', subject: entry.subject || '', thread: entry.thread || '', sender: entry.sender || '', summary: entry.summary || '' });
+  if (entry.commitment) c.commitments.push(entry.commitment);
+  return c;
+}
+
+/** Serialize the whole load/modify/save transaction across agents (mkdir lock). */
+function withLock(fn, file = ledgerPath()) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + 10000;
+  for (;;) {
+    try { fs.mkdirSync(lock); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 30000) fs.rmdirSync(lock); } catch { /* raced */ }
+      if (Date.now() > deadline) throw new Error('ledger busy: could not take lock');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* already gone */ } }
+}
+
+function parseArgs(argv) {
+  const o = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) o[a.slice(2)] = argv[++i];
+    else o._.push(a);
+  }
+  return o;
+}
+
+const USAGE = 'usage: outreach-ledger.js check --to a@b.com[,c@d.com] [--ack-history HASH] | record --to a@b.com[,c@d.com] --subject S --thread ID --sender ADDR --summary TEXT [--commitment TEXT]';
+
+async function run(o) {
+  const cmd = o._[0];
+  const recipients = splitRecipients(o.to);
+  let seed;
+  try { seed = loadSeed(); } catch (e) {
+    console.error(`FAIL CLOSED: cannot read ${SEED}: ${e.message}`);
+    return 3;
+  }
+  if (cmd === 'check') {
+    let ledger;
+    try { ledger = loadLedger(); } catch (e) {
+      console.error(`FAIL CLOSED: cannot read ledger ${ledgerPath()}: ${e.message}`);
+      return 3;
+    }
+    const r = await check(seed, ledger, recipients, {
+      ackHistory: o['ack-history'],
+      fetchHistory: async (addr) => fetchHistory(addr, await accessToken()),
+    });
+    console.log(r.reason);
+    return r.code;
+  }
+  if (cmd === 'record') {
+    if (!recipients.length || recipients.some((r) => !normalizeAddress(r))) throw new Error('record needs valid --to address(es)');
+    return withLock(() => {
+      const ledger = loadLedger();
+      for (const to of recipients) record(ledger, { to, name: recipients.length === 1 ? o.name : undefined, subject: o.subject, thread: o.thread, sender: o.sender, summary: o.summary, commitment: o.commitment });
+      saveLedger(ledger);
+      console.log(`recorded ${recipients.length} in ${ledgerPath()}`);
+      return 0;
+    });
+  }
+  console.error(USAGE);
+  return 3;
+}
+
+async function main(argv) {
+  try { return await run(parseArgs(argv)); } catch (e) {
+    console.error(`FAIL CLOSED: ${e.message}`);
+    return 3;
+  }
+}
+
+if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
+module.exports = { splitRecipients, normalizeAddress, check, record, findContacts, loadLedger, loadSeed, saveLedger, fetchHistory, historyQuery, hashThreads, ledgerPath, main };
