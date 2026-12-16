@@ -218,3 +218,11 @@ test('#6342 review 7 (#6451): Python code in double quotes sees the shell-expand
   assert.equal(rm.intentMatches(gate("rm -rf '$PWD/build'"), 'Bash', { command: "sh -c 'rm -fr \\$PWD/build'" }), true);
   assert.equal(rm.intentMatches(gate('rm -rf build'), 'Bash', { command: "sh -c 'rm -fr \\$PWD/build'" }), false);
 });
+
+test('#6342 review 8 (#6451): a Python heredoc delete is still found next to a python -c delete', () => {
+  const rm = require('../scripts/rule-mutation');
+  const gate = { id: 'auto-x', action: 'block', source: 'auto-promote', intent: rm.intentFor("python3 -c \"import shutil; shutil.rmtree('/tmp/second')\""), pattern: "python3 -c \"import shutil; shutil.rmtree('/tmp/second')\"" };
+  const cmd = "python3 -c \"import shutil; shutil.rmtree('/tmp/first')\"; python3 <<'PY'\nimport shutil\nshutil.rmtree('/tmp/second')\nPY";
+  assert.deepEqual(rm.deleteTargetsOf('Bash', { command: cmd }).sort(), ['/tmp/first', '/tmp/second']);
+  assert.equal(rm.intentMatches(gate, 'Bash', { command: cmd }), true);
+});

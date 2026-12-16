@@ -143,8 +143,10 @@ function deleteTargetsOf(toolName, toolInput) {
   }
   if (isShell) {
     const embedded = pythonTargetsOf(String(toolInput.command), markLiteralExpansions(String(toolInput.command)));
-    if (embedded.length) targets.push(...embedded);
-    else targets.push(...deleteEquivalence.pythonDeleteTargets(text));
+    targets.push(...embedded);
+    // Python sources pythonTargetsOf does not read (heredocs, scripts) keep the plain extraction; only $PWD/$HOME
+    // targets are left to pythonTargetsOf, which knows whether the shell expanded them (review of #6451).
+    targets.push(...deleteEquivalence.pythonDeleteTargets(text).filter((t) => !embedded.length || !/^[$`]/.test(t)));
   } else {
     targets.push(...deleteEquivalence.pythonDeleteTargets(text));
   }
