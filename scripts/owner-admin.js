@@ -771,7 +771,19 @@ async function collectMoney(deps, signal) {
         return !(email && ownerEmails.some((owner) => email === String(owner).toLowerCase()));
       });
       const customers = new Set(external.map((row) => id(row.customer) || String(row.customer?.email || row.id).toLowerCase()));
-      return { count: external.length, customers, complete: result.complete, ...monthlyRecurring(external) };
+      // Team starts with a 14-day Stripe trial, so a new Team buyer is `trialing`, not `active`, until day 14. Count those
+      // Team trials (and their seats) on their own line; they are never revenue and never a paying customer. A Pro trial is
+      // not a Team trial, and a failed trial read leaves the active-subscription numbers above untouched.
+      const teamPriceId = billing.CONFIG && billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY;
+      const isTeamItem = (item) => Boolean(item?.price) && ((teamPriceId && item.price.id === teamPriceId) || item.price.lookup_key === 'thumbgate_team_seat_24_monthly');
+      let trials = null;
+      try {
+        const trialing = await listIt((params, options) => stripe().subscriptions.list(params, options), { status: 'trialing', expand: ['data.customer'] },
+          (row) => row.status === 'trialing' && (row.items?.data || []).some(isTeamItem) && !ownerEmails.some((owner) => String(row.customer?.email || '').toLowerCase() === String(owner).toLowerCase()), 2);
+        const seats = trialing.rows.reduce((sum, row) => sum + (row.items?.data || []).filter(isTeamItem).reduce((n, item) => n + (Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1), 0), 0);
+        trials = { count: trialing.rows.length, seats, complete: trialing.complete };
+      } catch { trials = null; }
+      return { count: external.length, customers, complete: result.complete, trials, ...monthlyRecurring(external) };
     });
     return [paidResult, proResult];
   })();
@@ -915,6 +927,11 @@ async function collectMoney(deps, signal) {
     mrr: proRun.value ? proRun.value.mrr : null,
     mrrBasis: proRun.value ? (proRun.value.complete && !proRun.value.unpriced ? 'stripe_active_subscription_list_prices' : 'stripe_active_subscription_list_prices_partial') : 'unavailable',
     cancellingAtPeriodEnd: proRun.value ? proRun.value.cancelling : null,
+    // Team trials (14 days, card on file, charged on day 14): shown apart from revenue and paying customers.
+    teamTrials: proRun.value && proRun.value.trials ? proRun.value.trials.count : null,
+    teamTrialSeats: proRun.value && proRun.value.trials ? proRun.value.trials.seats : null,
+    // The trial read stops after 200 trialing subscriptions; past that the Team counts are a lower bound.
+    teamTrialsBasis: proRun.value && proRun.value.trials ? (proRun.value.trials.complete ? 'stripe_trialing_subscriptions' : 'stripe_trialing_subscriptions_first_200_only') : 'unavailable',
     // Churn: subscriptions cancelled in 30 days against those plus the ones still active.
     recurring30d: recurringRun.ok ? {
       renewalRevenue: recurringRun.value.renewals,
@@ -963,9 +980,11 @@ async function collectMoney(deps, signal) {
     data.notes.push(`Showing the last good ${staleLabel[key]} from ${minutes} minute${minutes === 1 ? '' : 's'} ago, because Stripe did not answer this time.`);
   }
   if (sessions && sessions.complete === false) data.notes.push('The 30-day checkout list was cut short at 4,000 sessions, so the 30-day counts are a lower bound.');
+  if (data.teamTrialsBasis === 'stripe_trialing_subscriptions_first_200_only') data.notes.push('Only the first 200 trialing subscriptions were read, so the Team trial and seat counts are a lower bound.');
   const warnings = [];
   if (Object.keys(staleBlocks).length) warnings.push('showing_last_good_stripe_numbers');
   if (sessions && sessions.complete === false) warnings.push('checkout_list_partial');
+  if (data.teamTrialsBasis === 'stripe_trialing_subscriptions_first_200_only') warnings.push('team_trial_list_partial');
   if (!paidRun.ok) warnings.push('paid_checkout_list_unavailable');
   if (!sessionRun.ok) warnings.push('checkout_list_unavailable');
   if (!proRun.ok) warnings.push('subscription_list_unavailable');
@@ -1160,9 +1179,12 @@ async function collectSummary(deps, signal) {
 
   if (money) {
     add('money.paying_customers', 'Paying customers', money.payingCustomers, { ...stripeOpts('paid', why.payingCustomers), partial: money.payingCustomersBasis === 'stripe_paid_and_active_partial' });
-    add('money.active_pro', 'Active Pro subscriptions', money.activePro, { ...stripeOpts('subscriptions', why.activePro), partial: money.activeProBasis === 'stripe_active_subscriptions_first_100_only' });
+    add('money.active_pro', 'Active paid subscriptions (Pro and Team)', money.activePro, { ...stripeOpts('subscriptions', why.activePro), partial: money.activeProBasis === 'stripe_active_subscriptions_first_100_only' });
     // collectMoney reads completed Checkout Sessions only, so this is first-charge revenue; renewal invoices never appear in it.
     add('money.mrr', 'Monthly recurring revenue at list price, by currency (active Stripe subscriptions)', money.mrr, { ...stripeOpts('subscriptions', why.mrr), partial: money.mrrBasis === 'stripe_active_subscription_list_prices_partial' });
+    const trialOpts = { ...stripeOpts('subscriptions', why.activePro), partial: money.teamTrialsBasis === 'stripe_trialing_subscriptions_first_200_only' };
+    add('money.team_trials', 'Team trials in progress (not revenue until the day-14 charge)', money.teamTrials, trialOpts);
+    add('money.team_trial_seats', 'Seats in Team trials', money.teamTrialSeats, trialOpts);
     add('money.cancelling_at_period_end', 'Active subscriptions set to cancel at period end', money.cancellingAtPeriodEnd, stripeOpts('subscriptions', why.mrr));
     add('money.revenue_30d', 'One-time checkout revenue, past 30 days, by currency (completed Checkout Sessions after refunds)', money.revenueLast30Days, stripeOpts('paid', why.revenue));
     const recurring = money.recurring30d;
