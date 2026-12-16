@@ -280,7 +280,7 @@ function looseningReason(prev, next) {
 function reconcile(file, state, env = process.env, { write = true } = {}) {
   const ledger = readLedger(env);
   const key = path.resolve(file);
-  const approved = { ...((ledger.files[key] && ledger.files[key].rules) || {}) };
+  const approved = Object.assign(Object.create(null), (ledger.files[key] && ledger.files[key].rules) || {});
   const effective = [];
   const pending = [];
   let changed = false;
@@ -311,12 +311,13 @@ function reconcile(file, state, env = process.env, { write = true } = {}) {
 }
 function approvedRule(env, file, id) {
   const entry = readLedger(env).files[path.resolve(file)];
-  return (entry && entry.rules && entry.rules[id]) || null;
+  return (entry && entry.rules && Object.prototype.hasOwnProperty.call(entry.rules, id) && entry.rules[id]) || null;
 }
 function setLedgerRule(env, file, id, rule) {
   const ledger = readLedger(env);
   const key = path.resolve(file);
   const entry = ledger.files[key] || { rules: {} };
+  entry.rules = Object.assign(Object.create(null), entry.rules || {});
   if (rule) entry.rules[id] = rule; else delete entry.rules[id];
   entry.updatedAt = new Date().toISOString();
   ledger.files[key] = entry;
@@ -484,6 +485,12 @@ function taken(id, projectDir, env, feedbackDir) {
   if (baselineIds().has(id) || id === INVALID_GATE_ID) return 'a built-in gate already uses id "' + id + '"';
   if (findAuthored(id, projectDir, env)) return 'a rule with id "' + id + '" already exists';
   if (learnedRules(feedbackDir).some((g) => g.id === id)) return 'a learned rule already uses id "' + id + '"';
+  // An id the ledger still enforces after a hand removal stays taken: reusing it could replace the approved rule without approval.
+  const ledger = readLedger(env);
+  for (const { file } of scopePaths(projectDir || findProjectDir(process.cwd(), env), env)) {
+    const kept = ledger.files[path.resolve(file)];
+    if (kept && kept.rules && Object.prototype.hasOwnProperty.call(kept.rules, id)) return 'a rule with id "' + id + '" is still enforced from the approved rules ledger (it was removed from the file by hand and waits for approval)';
+  }
   return null;
 }
 function fileState(file, projectDir) {

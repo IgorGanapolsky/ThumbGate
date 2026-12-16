@@ -6765,6 +6765,10 @@ function hookAuditOptions(input = {}) {
   if (input.thumbgate_host) options.host = String(input.thumbgate_host);
   // permission_mode is a field Claude Code's PreToolUse payload carries; a host that sends it without declaring itself is logged as Claude Code.
   else if (input.permission_mode) options.host = 'claude-code';
+  // The project the hook payload names (Cursor runs plugin hooks from the plugin directory and sends workspace_roots[0]).
+  const payloadCwd = [input.cwd, Array.isArray(input.workspace_roots) ? input.workspace_roots[0] : null, input.tool_input && input.tool_input.cwd]
+    .find((d) => typeof d === 'string' && d.trim());
+  if (payloadCwd) options.cwd = payloadCwd;
   return options;
 }
 

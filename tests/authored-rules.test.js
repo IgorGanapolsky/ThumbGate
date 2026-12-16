@@ -211,3 +211,42 @@ test('patterns that could hang the hook are refused; ordinary ones and every phr
     assert.equal(rules.patternProblem(c.pattern), null, d);
   }
 });
+
+test('a rule id that is an Object.prototype name is just a new rule', () => {
+  const data = JSON.parse(fs.readFileSync(RULES_FILE, 'utf8'));
+  data.rules.push({ id: 'constructor', pattern: 'mytool\\s+zap', action: 'block', reason: 'No zapping.' });
+  fs.writeFileSync(RULES_FILE, JSON.stringify(data, null, 2));
+  assert.equal(hook('make test').decision, 'allow');
+  assert.equal(hook('mytool zap it').decision, 'deny');
+  data.rules = data.rules.filter((r) => r.id !== 'constructor');
+  fs.writeFileSync(RULES_FILE, JSON.stringify(data, null, 2));
+  assert.equal(rules.acceptFileChange('constructor', { ...at, approved: true, by: 'test' }).ok, true);
+  assert.equal(hook('mytool zap it').decision, 'allow');
+});
+
+test('an id the ledger still enforces after a hand removal cannot be reused to weaken it', () => {
+  assert.equal(rules.createRule({ id: 'reuse-check', pattern: 'mytool\\s+nuke', action: 'block', reason: 'No nukes.' }, at).ok, true);
+  const data = JSON.parse(fs.readFileSync(RULES_FILE, 'utf8'));
+  data.rules = data.rules.filter((r) => r.id !== 'reuse-check');
+  fs.writeFileSync(RULES_FILE, JSON.stringify(data, null, 2));
+  assert.equal(hook('mytool nuke it').decision, 'deny');
+  const again = rules.createRule({ id: 'reuse-check', pattern: 'mytool\\s+nuke', action: 'warn', reason: 'Just warn.' }, at);
+  assert.equal(again.ok, false);
+  assert.equal(hook('mytool nuke it').decision, 'deny');
+  assert.equal(rules.deleteRule('reuse-check', { ...at, approved: true, by: 'test' }).ok, true);
+  assert.equal(hook('mytool nuke it').decision, 'allow');
+});
+
+test('the hook finds project rules from the project the payload names, even when it runs elsewhere', () => {
+  assert.equal(rules.createRule({ id: 'cwd-check', pattern: 'acmectl\\s+release', action: 'block', reason: 'Releases go through CI.' }, at).ok, true);
+  const run = (payload) => {
+    const env = childEnv();
+    const r = spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: HOME, env, encoding: 'utf8', input: JSON.stringify(payload), timeout: 60000 });
+    return /"permissionDecision":\s*"deny"/.test(r.stdout) ? 'deny' : 'allow';
+  };
+  sid += 1;
+  assert.equal(run({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'acmectl release' }, session_id: 'cwd-a' + sid, cwd: PROJ }), 'deny');
+  sid += 1;
+  assert.equal(run({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'acmectl release' }, session_id: 'cwd-b' + sid, workspace_roots: [PROJ] }), 'deny');
+  assert.equal(rules.deleteRule('cwd-check', { ...at, approved: true, by: 'test' }).ok, true);
+});
