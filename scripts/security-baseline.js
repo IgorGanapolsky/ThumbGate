@@ -1329,7 +1329,10 @@ function checkWritePath(target, ctx, how, sources = []) {
   // one over the real file is still caught as a write to the real path. Denying
   // the backup itself blocks legitimate hook maintenance (Dec 16 field report:
   // cp claim-gate.py .claim-gate.py.bak-... denied, agent could not even back up).
-  else if (/(\.(bak|orig|old|save|backup|swp)([-.][^/]*)?|~)$/.test(np)) { /* backup copy: allow */ }
+  else if (/(\.(bak|orig|old|save|backup|swp)([-.][^/]*)?|~)$/.test(np)
+    && (AGENT_CONFIG.test(np.replace(/(\.(bak|orig|old|save|backup|swp)([-.][^/]*)?|~)$/, '')) || PROJECT_AGENT_CONFIG.test(np))
+    && !(how === 'mv' && sources.some((src) => { const sp = normPath(src, ctx); return sp && (AGENT_CONFIG.test(sp) || persistenceTarget(sp)); }))) { /* backup copy in agent config dir: allow (mv of a protected source still denies below) */ }
+  else if (how === 'mv' && sources.some((src) => { const sp = normPath(src, ctx); return sp && (AGENT_CONFIG.test(sp) || persistenceTarget(sp)); })) add(ctx, 'deny', 'tg-sec-agent-config-write', 'Moving agent configuration (' + sources.join(', ') + ') away disables it just like deleting it. The person edits it.', { tier: 'high' });
   else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.', { tier: 'high' });
   else if (PROJECT_AGENT_CONFIG.test(np)) add(ctx, 'ask', 'tg-sec-agent-config-write', 'Changing agent hook or MCP configuration (' + np + '). Human approval required.', { tier: 'high' });
   else if (/^\/(etc|usr|bin|sbin|System|boot|lib|Library)\//.test(np) && !/^\/usr\/local\//.test(np)) add(ctx, 'deny', 'tg-sec-system-write', 'Writing a system file (' + np + ') outside the project.', { tier: 'high' });

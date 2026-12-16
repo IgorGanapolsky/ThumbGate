@@ -279,6 +279,8 @@ test('inert backup copies in agent config dirs are allowed; real config writes s
   assert.equal(decide(bash('cp ~/.claude/settings.json ~/.claude/settings.json.bak')).decision, 'allow');
   assert.equal(decide(bash('cp x.py ~/.claude/hooks/psn-claim-gate/claim-gate.py')).decision, 'deny');
   assert.equal(decide(bash('mv ~/.claude/hooks/x.py.bak ~/.claude/hooks/x.py')).decision, 'deny');
+  assert.equal(decide(bash('cp x /etc/passwd.bak')).decision, 'deny');
+  assert.equal(decide(bash('mv ~/.claude/settings.json ~/.claude/settings.json.bak')).decision, 'deny');
 });
 
 test('a mention of a dangerous command inside a string is not a command', () => {
