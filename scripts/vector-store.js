@@ -1203,6 +1203,8 @@ async function ensureTableCompatibleWithVector(db, vector) {
     }
   } catch (err) {
     console.warn(`[vector-store] dimension compatibility check failed: ${err && err.message ? err.message : err}`);
+    // Compatibility could not be established: skip ranking and writes.
+    return { compatible: false };
   }
 }
 

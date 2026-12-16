@@ -824,6 +824,64 @@ describe('LanceDB embedding identity migration', () => {
     }
   });
 
+  it('fails closed when reading table compatibility metadata throws', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-meta-throw-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      const oldIdentity = readIdentity(dir);
+
+      delete process.env.THUMBGATE_EMBED_MODEL;
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      const lancedb = await import('@lancedb/lancedb');
+      let failCount = true;
+      vs.setLanceLoaderForTests(async () => ({
+        connect: async (uri) => {
+          const db = await lancedb.connect(uri);
+          return new Proxy(db, {
+            get(target, prop) {
+              if (prop === 'openTable') {
+                return async (...args) => {
+                  const table = await target.openTable(...args);
+                  return new Proxy(table, {
+                    get(t, p) {
+                      if (p === 'countRows') {
+                        return async () => {
+                          if (failCount) { failCount = false; throw new Error('transient read failure'); }
+                          return t.countRows();
+                        };
+                      }
+                      const v = t[p];
+                      return typeof v === 'function' ? v.bind(t) : v;
+                    },
+                  });
+                };
+              }
+              const v = target[prop];
+              return typeof v === 'function' ? v.bind(target) : v;
+            },
+          });
+        },
+      }));
+      const write = await vs.upsertFeedback(event('b', 'drop table users'));
+      assert.equal(failCount, false, 'countRows failure was injected');
+      assert.equal(write.ok, false);
+      assert.equal(readIdentity(dir), oldIdentity);
+      assert.deepEqual((await readTable(dir)).map((r) => r.id), ['a']);
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('re-embeds stored rows on a dimension change and records the new identity', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-dim-'));
     clearProviderEnv();
