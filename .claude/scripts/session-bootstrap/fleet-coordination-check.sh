@@ -40,6 +40,16 @@ else
 fi
 SAFE_AGENT="$(printf '%s' "$SESSION_AGENT" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-40)"
 
+# A linked worktree (git-dir differs from the common dir) is already an
+# independent checkout: task claims there are advisory, so isolation always has
+# a terminating condition (Codex P2 on #6415).
+GIT_DIR_ABS="$(cd "$REPO_ROOT" && git rev-parse --absolute-git-dir 2>/dev/null || true)"
+GIT_COMMON_ABS="$(cd "$REPO_ROOT" && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" 2>/dev/null && pwd -P || true)"
+IN_LINKED_WORKTREE=0
+if [ -n "$GIT_DIR_ABS" ] && [ -n "$GIT_COMMON_ABS" ] && [ "$(cd "$GIT_DIR_ABS" && pwd -P)" != "$GIT_COMMON_ABS" ]; then
+  IN_LINKED_WORKTREE=1
+fi
+
 echo "=== Fleet Coordination Check (session: ${SESSION_AGENT}) ==="
 
 # 1) Checkout lease via canonical checker (exit 1 = foreign live lease).
@@ -85,7 +95,11 @@ if [ -d "$VAULT/Agent-Jobs/running" ]; then
       fi
     done <<< "$CLAIMS"
     if [ "$LIVE_CLAIM" -eq 1 ]; then
-      isolate "a live vault claim by another agent covers ThumbGate"
+      if [ "$IN_LINKED_WORKTREE" -eq 1 ]; then
+        echo "  live claim is advisory here: this is your own worktree, keep working (do not edit files the claim names)"
+      else
+        isolate "a live vault claim by another agent covers ThumbGate"
+      fi
     fi
   else
     echo "  none"
@@ -173,8 +187,12 @@ if [ "$ISOLATE" -eq 1 ]; then
   printf '%s' "$ISOLATE_REASONS"
   echo "  Do not edit or commit in $REPO_ROOT; another agent's work may be there."
   echo "  Work in your own worktree and branch instead:"
+  if [ -z "${THUMBGATE_SESSION_AGENT:-}" ]; then
+    echo "    export THUMBGATE_SESSION_AGENT=\"$(hostname -s 2>/dev/null || echo agent)-$-$(date +%s)\"   # unique, keep it for this session"
+  fi
   echo "    git -C \"$REPO_ROOT\" fetch origin main && git -C \"$REPO_ROOT\" worktree add -b \"$WT_BRANCH\" \"$WT_PATH\" origin/main"
-  echo "    cd \"$WT_PATH\""
+  echo "    cd \"$WT_PATH\" && node scripts/session-lease.js claim"
+  echo "  The next sweep in that worktree is clear: it has its own lease, and task claims are advisory there."
 fi
 
 echo "=== Coordination sweep complete ==="

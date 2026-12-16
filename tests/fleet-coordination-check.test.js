@@ -36,7 +36,7 @@ function sandbox({ leaseRc = 0, claimOwner = null } = {}) {
   // PATH without gh/herdr so the sweep stays offline.
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
-  for (const tool of ['node', 'bash', 'grep', 'sed', 'find', 'basename', 'dirname', 'head', 'tr', 'cut', 'wc', 'date', 'git', 'cat']) {
+  for (const tool of ['node', 'bash', 'grep', 'sed', 'find', 'basename', 'dirname', 'head', 'tr', 'cut', 'wc', 'date', 'git', 'cat', 'hostname', 'mkdir', 'rm', 'mktemp']) {
     const found = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
     if (found) fs.symlinkSync(found, path.join(bin, tool));
   }
@@ -87,4 +87,30 @@ test('own vault claim does not isolate', () => {
   const res = run(box, 'me-1');
   assert.equal(res.status, 0);
   assert.doesNotMatch(res.stdout, /ISOLATE/);
+});
+
+test('unset id: isolation tells the agent to export a persistent session id', () => {
+  const box = sandbox();
+  const res = run(box, null);
+  assert.match(res.stdout, /export THUMBGATE_SESSION_AGENT="/);
+  assert.match(res.stdout, /node scripts\/session-lease.js claim/);
+});
+
+test('linked worktree: a foreign vault claim is advisory, no repeated isolation', () => {
+  const box = sandbox({ claimOwner: 'codex-7' });
+  const git = (args, cwd) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.example', ...args], { cwd, encoding: 'utf8' });
+  git(['init', '-q', '-b', 'main'], box.repo);
+  git(['add', '-A'], box.repo);
+  git(['commit', '-q', '-m', 'init'], box.repo);
+  const wt = path.join(box.dir, 'wt');
+  const add = git(['worktree', 'add', '-q', '-b', 'agent/me', wt], box.repo);
+  assert.equal(add.status, 0, add.stderr);
+  const res = spawnSync(path.join(box.bin, 'bash'), [path.join(wt, '.claude', 'scripts', 'session-bootstrap', 'fleet-coordination-check.sh')], {
+    env: { PATH: box.bin, HOME: box.home, AI_AGENT_SYNC_VAULT: box.vault, THUMBGATE_SESSION_AGENT: 'me-1' }, encoding: 'utf8',
+  });
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.match(res.stdout, /advisory here: this is your own worktree/);
+  assert.doesNotMatch(res.stdout, /ISOLATE/);
+  // The main checkout itself still isolates on the same claim.
+  assert.match(run(box, 'me-1').stdout, /ISOLATE/);
 });
