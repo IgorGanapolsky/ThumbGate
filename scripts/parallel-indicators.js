@@ -32,8 +32,9 @@ function parseArgs(argv) {
   return out;
 }
 
-function mergedChanges(weeks, ref) {
-  const raw = git(['log', ref, `--since=${weeks * 7 + 7}.days`, '--first-parent', '--name-only', '--format=@@%H|%ct|%s']);
+function mergedChanges(weeks, ref, reworkHours = REWORK_HOURS) {
+  const lookbackDays = Math.ceil(weeks * 7 + reworkHours / 24) + 1;
+  const raw = git(['log', ref, `--since=${lookbackDays}.days`, '--first-parent', '--name-only', '--format=@@%H|%ct|%s']);
   const changes = [];
   for (const block of raw.split('@@').slice(1)) {
     const lines = block.split('\n');
@@ -89,7 +90,7 @@ function concurrentStreams(weeks) {
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const ref = (() => { try { git(['rev-parse', '--verify', 'origin/main']); return 'origin/main'; } catch { return 'HEAD'; } })();
-  const weekly = weeklyReport(mergedChanges(args.weeks, ref), args.weeks, args.reworkHours);
+  const weekly = weeklyReport(mergedChanges(args.weeks, ref, args.reworkHours), args.weeks, args.reworkHours);
   const leading = concurrentStreams(args.weeks);
   const total = weekly.reduce((s, r) => s + r.merged, 0);
   const reworked = weekly.reduce((s, r) => s + r.reworked, 0);
