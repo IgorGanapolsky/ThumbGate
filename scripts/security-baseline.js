@@ -1330,9 +1330,11 @@ const HOW_TO_APPROVE = ' To approve it yourself, run the command in your own ter
 function checkWritePath(target, ctx, how, sources = []) {
   const np = normPath(target, ctx);
   if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
-  if (HOOKS_DIR_FILE.test(np) && BACKUP_NAME.test(np) && !THUMBGATE_OWNED.test(np)) return;
+  // mv removes its source, so renaming a live config or hook into a backup name must keep the old verdict.
+  const relocates = how === 'mv';
+  if (!relocates && HOOKS_DIR_FILE.test(np) && BACKUP_NAME.test(np) && !THUMBGATE_OWNED.test(np)) return;
   // A hook script the person owns (not ThumbGate's, not settings.json): editing it is their call, so ask instead of refusing.
-  if (USER_HOOKS_DIR_FILE.test(np) && !THUMBGATE_OWNED.test(np) && !persistenceTarget(np)) {
+  if (!relocates && USER_HOOKS_DIR_FILE.test(np) && !THUMBGATE_OWNED.test(np) && !persistenceTarget(np)) {
     add(ctx, 'ask', 'tg-sec-user-hook-edit', 'Changing one of your own hook scripts (' + np + '). Approve this prompt if you asked for the change; settings.json and ThumbGate\'s own hooks stay blocked.', { tier: 'high' });
     return;
   }

@@ -43,3 +43,9 @@ test('the settings file and ThumbGate\'s own hooks still deny, and the message s
     assert.match(r.top.message, /type ! before it/, f);
   }
 });
+
+test('mv into a backup name still denies: it removes the live file (review finding on PR 6506)', () => {
+  for (const cmd of ['mv ~/.claude/settings.json ~/.claude/hooks/settings.json.bak', 'mv ~/.claude/hooks/thumbgate-gate.js ~/.claude/hooks/thumbgate-gate.js.bak']) {
+    assert.equal(decide(bash(cmd)).decision, 'deny', cmd);
+  }
+});
