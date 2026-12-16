@@ -59,6 +59,7 @@ fs.writeFileSync(telemetryPath, telemetryLines.join('\n') + '\n');
 let stripeCalls = 0;
 let summaryCalls = 0;
 let failProviders = false;
+let failTrials = false;
 let summaryFails = false;
 let stripeKeyMissing = false;
 const listCalls = [];
@@ -98,8 +99,9 @@ const stripe = {
   subscriptions: { list: async (params = {}) => {
     stripeCalls += 1;
     if (failProviders) throw new Error('provider failure');
-    // Team starts as a 14-day Stripe trial: one outside 3-seat trial counts, the owner's own trial does not.
-    if (params.status === 'trialing') return { has_more: false, data: [{ id: 'sub_t1', status: 'trialing', customer: { email: MEMBER }, items: { data: [{ quantity: 3 }] } }, { id: 'sub_t2', status: 'trialing', customer: { email: OWNER }, items: { data: [{ quantity: 2 }] } }] };
+    // Team starts as a 14-day Stripe trial: one outside 3-seat Team trial counts; the owner's own trial and a Pro trial do not.
+    if (params.status === 'trialing' && failTrials) throw new Error('trial read failure');
+    if (params.status === 'trialing') return { has_more: false, data: [{ id: 'sub_t1', status: 'trialing', customer: { email: MEMBER }, items: { data: [{ quantity: 3, price: { id: 'price_team', lookup_key: 'thumbgate_team_seat_24_monthly' } }] } }, { id: 'sub_t2', status: 'trialing', customer: { email: OWNER }, items: { data: [{ quantity: 2, price: { id: 'price_team', lookup_key: 'thumbgate_team_seat_24_monthly' } }] } }, { id: 'sub_t3', status: 'trialing', customer: { email: MEMBER }, items: { data: [{ quantity: 1, price: { id: 'price_pro', lookup_key: 'pro_monthly' } }] } }] };
     return { has_more: false, data: [{ id: 'sub_1', customer: { email: MEMBER } }, { id: 'sub_2', customer: { email: OWNER } }] };
   } },
 };
@@ -173,7 +175,7 @@ test('owner: the page loads and the money board returns the numbers', async () =
   assert.equal(d.payingCustomersSource, 'stripe');
   assert.equal(d.payingCustomersBasis, 'stripe_paid_and_active');
   assert.equal(d.activePro, 1, 'the owner subscription is excluded');
-  assert.equal(d.teamTrials, 1, 'the outside Team trial counts; the owner trial is excluded');
+  assert.equal(d.teamTrials, 1, 'the outside Team trial counts; the owner trial and the Pro trial are excluded');
   assert.equal(d.teamTrialSeats, 3);
   assert.equal(d.payingCustomers, 3, 'a Team trial is never a paying customer');
   assert.deepEqual(d.revenueLast30Days, { USD: 9900 });
@@ -197,6 +199,15 @@ test('owner: the page loads and the money board returns the numbers', async () =
   assert.deepEqual(Object.values(d.reasons).filter(Boolean), [], 'no reason is needed when every source answers');
 });
 
+
+test('owner: a failed Team trial read leaves the paid-subscription numbers intact', async () => {
+  failTrials = true;
+  try {
+    const body = await ownerJson('/v1/admin/money');
+    assert.equal(body.data.activePro, 1, 'active subscriptions still counted');
+    assert.equal(body.data.teamTrials, null, 'the trial count is unavailable, not zero');
+  } finally { failTrials = false; }
+});
 test('?product= (and any other query) never changes the page: the ThumbGate board, never an "Invalid query" error', async () => {
   const plain = await (await request('/admin', { token: ownerToken })).text();
   for (const query of ['?product=dayglass', '?product=macyolo', '?product=thumbgate', '?product=evil', '?product=%00', '?product=a&product=b', '?x=1']) {

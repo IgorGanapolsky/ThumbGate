@@ -772,11 +772,17 @@ async function collectMoney(deps, signal) {
       });
       const customers = new Set(external.map((row) => id(row.customer) || String(row.customer?.email || row.id).toLowerCase()));
       // Team starts with a 14-day Stripe trial, so a new Team buyer is `trialing`, not `active`, until day 14. Count those
-      // trials (and their seats) on their own line; they are never revenue and never a paying customer.
-      const trialing = await listIt((params, options) => stripe().subscriptions.list(params, options), { status: 'trialing', expand: ['data.customer'] },
-        (row) => row.status === 'trialing' && !ownerEmails.some((owner) => String(row.customer?.email || '').toLowerCase() === String(owner).toLowerCase()), 2);
-      const trialSeats = trialing.rows.reduce((sum, row) => sum + (row.items?.data || []).reduce((n, item) => n + (Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1), 0), 0);
-      const trials = { count: trialing.rows.length, seats: trialSeats, complete: trialing.complete };
+      // Team trials (and their seats) on their own line; they are never revenue and never a paying customer. A Pro trial is
+      // not a Team trial, and a failed trial read leaves the active-subscription numbers above untouched.
+      const teamPriceId = billing.CONFIG && billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY;
+      const isTeamItem = (item) => Boolean(item?.price) && ((teamPriceId && item.price.id === teamPriceId) || item.price.lookup_key === 'thumbgate_team_seat_24_monthly');
+      let trials = null;
+      try {
+        const trialing = await listIt((params, options) => stripe().subscriptions.list(params, options), { status: 'trialing', expand: ['data.customer'] },
+          (row) => row.status === 'trialing' && (row.items?.data || []).some(isTeamItem) && !ownerEmails.some((owner) => String(row.customer?.email || '').toLowerCase() === String(owner).toLowerCase()), 2);
+        const seats = trialing.rows.reduce((sum, row) => sum + (row.items?.data || []).filter(isTeamItem).reduce((n, item) => n + (Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1), 0), 0);
+        trials = { count: trialing.rows.length, seats, complete: trialing.complete };
+      } catch { trials = null; }
       return { count: external.length, customers, complete: result.complete, trials, ...monthlyRecurring(external) };
     });
     return [paidResult, proResult];
