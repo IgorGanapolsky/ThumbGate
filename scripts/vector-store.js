@@ -708,6 +708,63 @@ async function embed(text, options = {}) {
 
 const IDENTITY_FILE = 'embedding-identity.json';
 const REEMBED_BACKUP_FILE = 'embedding-reembed-backup.json';
+const STORE_LOCK_FILE = 'embedding-store.lock';
+const STORE_LOCK_WAIT_MS = 30000;
+const STORE_LOCK_STALE_MS = 5 * 60 * 1000;
+const _storeLocks = new Map();
+
+async function acquireStoreFileLock(lockPath) {
+  const deadline = Date.now() + STORE_LOCK_WAIT_MS;
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  for (;;) {
+    try {
+      fs.writeFileSync(lockPath, String(process.pid), { flag: 'wx', mode: 0o600 });
+      return true;
+    } catch (err) {
+      if (!err || err.code !== 'EEXIST') throw err;
+      try {
+        if (Date.now() - fs.statSync(lockPath).mtimeMs > STORE_LOCK_STALE_MS) {
+          fs.rmSync(lockPath, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() > deadline) return false;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+}
+
+/**
+ * Serialize work on one vector store: re-embed migrations, feedback writes and
+ * searches. An in-process queue orders callers in this process, and an exclusive
+ * lock file orders processes, so a migration snapshot can never overwrite a
+ * write that landed after it was taken.
+ */
+async function withStoreLock(lanceDir, fn) {
+  const previous = _storeLocks.get(lanceDir) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  const chained = previous.then(() => current);
+  _storeLocks.set(lanceDir, chained);
+  await previous;
+  const lockPath = path.join(lanceDir, STORE_LOCK_FILE);
+  let held = false;
+  try {
+    held = await acquireStoreFileLock(lockPath);
+    if (!held) {
+      const err = new Error('vector store ' + lanceDir + ' is locked by another process');
+      err.code = 'VECTOR_STORE_LOCKED';
+      throw err;
+    }
+    return await fn();
+  } finally {
+    if (held) fs.rmSync(lockPath, { force: true });
+    release();
+    if (_storeLocks.get(lanceDir) === chained) _storeLocks.delete(lanceDir);
+  }
+}
 
 /**
  * Model segment of an embedding identity. For local transformers.js profiles the
@@ -909,6 +966,20 @@ async function reembedTableForIdentity(db, table, identity, dim, lanceDir) {
   return true;
 }
 
+async function reembedOrFailClosed(db, table, identity, dim, lanceDir) {
+  try {
+    return await reembedTableForIdentity(db, table, identity, dim, lanceDir);
+  } catch (err) {
+    console.warn('[vector-store] Re-embed for identity change failed (' + (err && err.message ? err.message : err) + '); keeping the stored table and skipping semantic ranking and writes.');
+    try {
+      await recoverInterruptedReembed(db, lanceDir);
+    } catch {
+      /* recovery is retried on the next call */
+    }
+    return false;
+  }
+}
+
 async function ensureTableCompatibleWithVector(db, vector) {
   const dim = Array.isArray(vector) ? vector.length : 0;
   if (!dim) return;
@@ -973,8 +1044,7 @@ async function ensureTableCompatibleWithVector(db, vector) {
       const stored = readStoredIdentity(lanceDir);
       if (stored && stored !== identity) {
         console.warn(`[vector-store] Embedding identity changed (${stored} -> ${identity}); re-embedding stored rows.`);
-        const ok = await reembedTableForIdentity(db, table, identity, dim, lanceDir);
-        return { compatible: ok };
+        return { compatible: await reembedOrFailClosed(db, table, identity, dim, lanceDir) };
       }
       if (!stored) {
         // Legacy table written before identities were recorded. Until 2026-12-16
@@ -1040,7 +1110,7 @@ async function upsertFeedback(feedbackEvent) {
   await runStep('vector-store.upsertFeedback', {
     retries: 2,
     logger: (msg) => console.warn(msg),
-  }, async () => {
+  }, async () => withStoreLock(lanceDir, async () => {
     const compat = await ensureTableCompatibleWithVector(db, vector);
     if (compat && compat.compatible === false) {
       // Stored rows are in a different vector space and could not be re-embedded.
@@ -1055,13 +1125,13 @@ async function upsertFeedback(feedbackEvent) {
     } else {
       await db.createTable(TABLE_NAME, [record]);
     }
-  });
+    const writtenIdentity = currentEmbeddingIdentity(vector);
+    if (writtenIdentity && !readStoredIdentity(lanceDir)) writeStoredIdentity(lanceDir, writtenIdentity);
+  }));
 
   if (identityMismatch) {
     return { ok: false, store: resolveVectorBackend(), id: feedbackEvent.id, skipped: 'embedding_identity_mismatch' };
   }
-  const writtenIdentity = currentEmbeddingIdentity(vector);
-  if (writtenIdentity && !readStoredIdentity(lanceDir)) writeStoredIdentity(lanceDir, writtenIdentity);
   return { ok: true, store: resolveVectorBackend(), id: feedbackEvent.id };
 }
 
@@ -1072,26 +1142,30 @@ async function searchSimilar(queryText, limit = 5) {
   const { connect } = await getLanceDB();
   const db = await connect(lanceDir);
 
-  try {
-    await recoverInterruptedReembed(db, lanceDir);
-  } catch (err) {
-    console.warn('[vector-store] Could not recover an interrupted re-embed (' + (err && err.message ? err.message : err) + '); skipping semantic ranking.');
-    return [];
-  }
-  const tableNames = await db.tableNames();
-  if (!tableNames.includes(TABLE_NAME)) return [];
+  const hasTable = async () => (await db.tableNames()).includes(TABLE_NAME);
+  const hasBackup = () => fs.existsSync(path.join(lanceDir, REEMBED_BACKUP_FILE));
+  if (!(await hasTable()) && !hasBackup()) return [];
 
   const vector = await embed(queryText, {
     kind: 'query',
     task: 'code retrieval',
   });
-  const compat = await ensureTableCompatibleWithVector(db, vector);
-  if (compat && compat.compatible === false) return [];
-  const tableNamesAfter = await db.tableNames();
-  if (!tableNamesAfter.includes(TABLE_NAME)) return [];
-  const table = await db.openTable(TABLE_NAME);
-  const results = await table.search(vector).limit(limit).toArray();
-  return results;
+  try {
+    return await withStoreLock(lanceDir, async () => {
+      // ensureTableCompatibleWithVector first finishes or rolls back an interrupted re-embed.
+      const compat = await ensureTableCompatibleWithVector(db, vector);
+      if (compat && compat.compatible === false) return [];
+      if (!(await hasTable())) return [];
+      const table = await db.openTable(TABLE_NAME);
+      return table.search(vector).limit(limit).toArray();
+    });
+  } catch (err) {
+    if (err && err.code === 'VECTOR_STORE_LOCKED') {
+      console.warn('[vector-store] ' + err.message + '; skipping semantic ranking.');
+      return [];
+    }
+    throw err;
+  }
 }
 
 function getEmbeddingConfig() {

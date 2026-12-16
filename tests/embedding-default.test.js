@@ -78,7 +78,7 @@ function freshVectorStore(dir) {
   return require('../scripts/vector-store');
 }
 
-function fakeLoader(calls, { failModels = [], options = [], pooling = [] } = {}) {
+function fakeLoader(calls, { failModels = [], options = [], pooling = [], delayMs = 0 } = {}) {
   return async (_task, model, opts) => {
     calls.push(model);
     options.push({ model, ...opts });
@@ -87,6 +87,7 @@ function fakeLoader(calls, { failModels = [], options = [], pooling = [] } = {})
     const seed = [...model].reduce((a, c) => a + c.charCodeAt(0), 0);
     return async (text, callOpts = {}) => {
       pooling.push({ model, pooling: callOpts.pooling });
+      if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
       const t = [...String(text)].reduce((a, c) => a + c.charCodeAt(0), 0);
       return { data: Float32Array.from({ length: dim }, (_, i) => Math.sin(i * 0.37 + seed + t * 0.01)) };
     };
@@ -450,6 +451,71 @@ describe('LanceDB embedding identity migration', () => {
       after[0].vector.forEach((v, i) => assert.ok(Math.abs(v - before[0].vector[i]) < 1e-5));
       assert.equal(readIdentity(dir), oldIdentity);
       assert.equal(fs.existsSync(path.join(dir, 'lancedb', 'embedding-reembed-backup.json')), false);
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not lose a feedback write that overlaps a migration triggered by a search', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-race-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      process.env.THUMBGATE_VECTOR_BACKEND = 'hotdata';
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('old', 'git push --force origin main'));
+
+      delete process.env.THUMBGATE_EMBED_MODEL;
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([], { delayMs: 25 }));
+      const [, write] = await Promise.all([
+        vs.searchSimilar('force push', 5),
+        vs.upsertFeedback(event('new', 'drop table users')),
+      ]);
+      assert.equal(write.ok, true);
+      const snapshot = path.join(dir, 'hotdata', 'thumbgate_memories.hotdata.jsonl');
+      const ids = fs.readFileSync(snapshot, 'utf8').trim().split('\n').map((l) => JSON.parse(l).id).sort();
+      assert.deepEqual(ids, ['new', 'old']);
+      assert.equal(fs.existsSync(path.join(dir, 'hotdata', 'embedding-store.lock')), false);
+    } finally {
+      console.warn = originalWarn;
+      delete process.env.THUMBGATE_VECTOR_BACKEND;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed when the migration throws before replacing the table', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-throw-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      const oldIdentity = readIdentity(dir);
+
+      // Make the backup write fail: a directory sits where the temp file goes.
+      fs.mkdirSync(path.join(dir, 'lancedb', 'embedding-reembed-backup.json.' + process.pid + '.tmp'));
+      delete process.env.THUMBGATE_EMBED_MODEL;
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      const write = await vs.upsertFeedback(event('b', 'drop table users'));
+      assert.equal(write.ok, false);
+      assert.equal(write.skipped, 'embedding_identity_mismatch');
+      assert.deepEqual(await vs.searchSimilar('force push', 5), []);
+      const rows = await readTable(dir);
+      assert.deepEqual(rows.map((r) => r.id), ['a']);
+      assert.equal(readIdentity(dir), oldIdentity);
     } finally {
       console.warn = originalWarn;
       clearProviderEnv();
