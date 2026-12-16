@@ -256,8 +256,8 @@
   <ol class="steps">
     <li><strong>The agent does something you do not want.</strong> For example it runs a command you told it not to.</li>
     <li><strong>You type 👎 and a reason in the session.</strong> The prompt hook captures it and ties it to the command that drew it.</li>
-    <li><strong>A rule is made.</strong> A 👎 typed right after a command makes a learned rule that denies that command next time, with your reason. A rule that would have blocked your past safe calls stays a warning instead. A 👎 from the CLI with only a sentence saves a lesson the agent sees before a matching action; the third matching 👎 turns it into a check.</li>
-    <li><strong>The next matching call is checked first.</strong> The <code>PreToolUse</code> hook asks the gate, the rule matches, and your reason is shown to the agent. Warn lets it run; deny stops it.</li>
+    <li><strong>A rule is made.</strong> A learned match warns by default. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to block eligible matches. A rule that would have blocked your past safe calls can still stay a warning. A 👎 from the CLI with only a sentence saves a lesson the agent sees before a matching action; the third matching 👎 turns it into a check.</li>
+    <li><strong>The next matching call is checked first.</strong> The <code>PreToolUse</code> hook checks the command before it runs. Warn lets it run; deny stops it.</li>
     <li><strong>You stay in control.</strong> <code>thumbgate unblock &lt;gate-id&gt; --reason "…" --ttl 1h</code> lifts a deny for an hour. A 👍 saves a success lesson and counts in your stats; it never loosens a check.</li>
   </ol>
 
