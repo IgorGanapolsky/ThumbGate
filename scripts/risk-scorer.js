@@ -119,8 +119,28 @@ function deriveActionNegativeRate(actionPatterns) {
   return average(rates);
 }
 
+/**
+ * Reward history that was knowable BEFORE this row's own verdict.
+ *
+ * feedback-loop.js writes `rewardSequence` as [...recentEntries, currentEntry], so for a stored
+ * training row the LAST element is the row's own thumb (true for 495 of 495 rows on the real
+ * corpus, checked 2026-12-16). Features derived from it (trend, negative count) therefore
+ * contained the label: the model scored AUC 0.89 by reading the answer, and at inference time,
+ * where buildRiskCandidate supplies history only, that signal does not exist. Stored rows are
+ * detected by `targetReward`, which candidates never carry.
+ */
+function priorRewardSequence(row) {
+  const sequence = toArray(row.features && row.features.rewardSequence);
+  const hasStoredVerdict = row.targetReward !== undefined && row.targetReward !== null;
+  if (hasStoredVerdict && sequence.length > 0 && Number(sequence[sequence.length - 1]) === Number(row.targetReward)) {
+    return sequence.slice(0, -1);
+  }
+  return sequence;
+}
+
 function extractFeatureMap(row, registry) {
-  const rewardSequence = toArray(row.features && row.features.rewardSequence);
+  const rewardSequence = priorRewardSequence(row);
+  const isStoredRow = row.targetReward !== undefined && row.targetReward !== null;
   const timeGaps = toArray(row.features && row.features.timeGaps);
   const currentTags = toArray(row.targetTags || row.tags).map((tag) => String(tag).trim().toLowerCase());
   const currentSkill = String(row.skill || '').trim().toLowerCase();
@@ -135,7 +155,7 @@ function extractFeatureMap(row, registry) {
   const weightedScore = Number(rubric.weightedScore);
 
   const features = {
-    recentTrend: Number(row.features && row.features.recentTrend || 0),
+    recentTrend: rewardSequence.length > 0 ? average(rewardSequence.slice(-5)) : 0,
     sequenceLength: rewardSequence.length,
     recentNegativeCount: countNegatives(rewardSequence),
     recentPositiveCount: countPositives(rewardSequence),
@@ -149,7 +169,9 @@ function extractFeatureMap(row, registry) {
     failingCriteriaCount: failingCriteria.length,
     failingGuardrailsCount: failingGuardrails.length,
     judgeDisagreementCount: judgeDisagreements.length,
-    actionNegativeRate: deriveActionNegativeRate(row.features && row.features.actionPatterns),
+    // actionPatterns of a stored row include the row's own action, and candidates carry {}. Zero for
+    // stored rows keeps train and serve identical until the writer records pre-verdict patterns.
+    actionNegativeRate: isStoredRow ? 0 : deriveActionNegativeRate(row.features && row.features.actionPatterns),
     containsRiskWord: RISK_WORD_RE.test(context) ? 1 : 0,
     containsVerificationWord: VERIFY_WORD_RE.test(context) ? 1 : 0,
     containsSafetyWord: SAFETY_WORD_RE.test(context) ? 1 : 0,
