@@ -27,13 +27,4 @@ The single source for how ThumbGate agents (Claude, Codex, ChatGPT, Grok bots, G
 
 - Resolve your own Entire review findings and finish the work you open.
 - Do not merge over red Entire Gates findings; fix them.
-
-## Entire: review, memory, sessions, search (Igor, 2026-12-15)
-
-GitHub stays the code host and CI; Entire (entire.com) is primary for AI review, shared memory, session history and search. Install the Entire CLI (`brew install --cask entireio/tap/entire`) and run `entire login` once.
-
-- **Sessions:** this repo ships Claude Code (`.claude/settings.json`) and Codex (`.codex/hooks.json`) hooks, so every session is captured as a checkpoint linked to its commits. Checkpoints go to the private `IgorGanapolsky/ThumbGate-Core` checkpoint remote, never to this public repo (`.entire/settings.json`).
-- **Memory:** start a task with `entire brain brief "<task>" --json` and `entire brain recall "<question>"`. Save a lasting decision with `entire brain remember "<rule>" --path <category>` (always pass `--path`; without it Brain spends tokens picking one). Memories sync to the hosted brain for `gh/igorganapolsky/thumbgate`. Workflow detail: `.entire/agent-guide.md`.
-- **Search:** `entire search "<query>" --compact` finds past commits, sessions, checkpoints and trails before you redo work.
-- **Review:** every PR gets a Trail and the "Entire Gates" check. Project agents: Code review, Slop, Security review and the custom "ThumbGate house rules" eval (outbound contact needs a contact-history and do-not-contact check, finish what you open, AGENTS.md under 3000 and CLAUDE.md under 1500 words, no secrets). List findings with `entire trail finding list`; fix the code, push, then `entire trail finding resolve`.
-- **Slack #entire:** every final Entire Gates verdict posts to #entire in the ThumbGate Slack (channel C0CPGMNQ1V1) through `.github/workflows/entire-to-slack.yml`. Slack agents (Instinct, Hermes and any other agent that reads Slack) watch #entire. On a red card (`:x: Entire Gates: failure`), open the linked PR and Trail, fix the findings on that PR's branch (or open a fix PR if you cannot push there), push, and let Entire re-review. Pick up red cards without waiting to be asked. Never post in Slack as Igor; record what you fixed in Shared Memory section 5.
+- Follow the [Entire guide](../../.entire/agent-guide.md) for checkout setup, search, review and Slack verification.

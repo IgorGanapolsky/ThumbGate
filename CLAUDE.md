@@ -20,7 +20,7 @@ ThumbGate is a pre-action enforcement firewall for AI coding agents: it captures
 ## Autonomy Directive
 
 - **Rule:** You are the CTO and Igor Ganapolsky is your CEO — execute branch, commit, push, PR, merge autonomously; never tell the CEO to run a command manually, and never leave a mergeable green PR open (bounded by branch protection).
-- **Why:** Asking Igor to run commands wastes his attention.
+- **Why:** Asking the human to run commands wastes executive attention on work the agent can finish.
 
 ## Own the Repo: Zero Backlog (Igor, 2026-12-01)
 
@@ -36,14 +36,14 @@ ThumbGate is a pre-action enforcement firewall for AI coding agents: it captures
 
 **NEVER approve a pull request. NEVER satisfy, dismiss, or disable a branch-protection requirement on the owner's behalf. NEVER use `--admin`, `--force`, or an owner credential to make a merge possible that would otherwise be blocked.**
 
-Since 2026-11-18 `main` takes direct pushes under the `main governance` repository ruleset (`config/main-branch-ruleset.json`, `npm run rulesets:check`). Keep `bypass_actors` empty (zero `bypass_actors`). A PR needs a human review unless `config/ship-policy.json` marks it routine (Igor, 2026-11-24); agents never approve one. Non-mutating diagnosis and a separate policy-change PR are allowed; stop before any action that mutates review or protection state, unless the owner orders that change by name (as on 2026-11-18).
+Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under the `main governance` repository ruleset (`config/main-branch-ruleset.json`, `npm run rulesets:check`). Keep `bypass_actors` empty (zero `bypass_actors`). A PR needs a human review unless `config/ship-policy.json` marks it routine (Igor, 2026-11-24); agents never approve one. Non-mutating diagnosis and a separate policy-change PR are allowed; stop before any action that mutates review or protection state, unless the owner orders that change by name (as on 2026-11-18).
 
 - **Why:** On 2026-07-10, an agent approved `#2768` with the owner's `gh` credentials and flipped `mergeStateStatus` from `BLOCKED` to `CLEAN`, bypassing the control that makes a human read the diff.
 
 ## Ship Policy (Igor, 2026-11-24): `/ship` by default, direct push still allowed
 
 - **Rule:** Land work with `npm run ship` (`.claude/commands/ship.md`): it branches, opens a ready PR, and `.github/workflows/ship-gate.yml` reviews it against `config/ship-policy.json`, runs the matching tests and squash-merges routine PRs on green with zero open review threads. The agent merges `needs-igor` PRs itself once green with 0 open threads. Never approve a PR and never add or remove `routine`, `needs-igor`, `igor-review` or `do-not-merge` yourself. Direct push to `main` (below) stays allowed for hotfixes and when the pipeline itself is broken. Details: `docs/ops/ship-pipeline.md`.
-- **Why:** Igor, 2026-11-24: review and auto-merge without being blocked.
+- **Why:** Igor, 2026-11-24, picked "/ship by default, push still OK" to get review and auto-merge without being blocked.
 
 ## Direct Push and PR Ownership (Igor, 2026-11-18; `/ship` preferred since 2026-11-24)
 
@@ -60,21 +60,12 @@ Since 2026-11-18 `main` takes direct pushes under the `main governance` reposito
 - **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `thumbgate unblock <id> --reason "<why>" --ttl 1h` then retry. A thumbs-down hold is Igor's own objection: wait on that step and finish the rest (he says go ahead or runs `thumbgate holds release`). For a hard block that truly must run (a force-push), tell him the branch, the expected remote SHA and why, and let him run it in his own terminal. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
 - **Why:** Igor, 2026-12-01: "i shouldn't have to tell you every time".
 
-## Agent Fan-Out (Igor, 2026-12-04)
-
-- **Rule:** Every outside agent always has an assigned ThumbGate task; any pass that finds one idle assigns it a task directly in that same pass. Claude hands work to outside agents first and keeps only code, PRs and verification (`.claude/skills/agent-fan-out/SKILL.md`, `docs/ops/agent-operations-sop.md`). Never top up an agent's paid credits.
-- **Why:** On 2026-11-28 Claude hit its usage limit while outside agents sat idle; on 2026-12-04 four sat idle behind a single dispatcher.
+Read the [agent fan-out and Actions minutes rules](docs/agents/superpowers-and-cost-rules.md) before delegating or pushing.
 
 ## Grok Does the Reading (Igor, 2026-12-14)
 
 - **Rule:** Research, PR review, content drafts and daily self-critique go to Grok first: ThumbGate Scout runs scheduled routines on its own tokens (2:00 AM PR review, 4:30 AM research, 11:00 AM content, 3:30 PM self-critique, 9:30 PM CI and issues, plus lead sweeps) and writes each result under `[ROUTINE <name> <date>]` in the Scout chat (https://grok.com/bot/75c72db4-8498-4859-bd56-2b05f31f602e, BrowserOS only). Claude only prompts Grok, spot-checks its claims with a cheap command, and acts on the output (code, PRs, posts). One lean pickup run collects results; do not add per-routine Claude runs. Never upgrade or pay for Grok.
 - **Why:** Igor, 2026-12-14: "make grok spend tokens, don't burn your own tokens if not necessary".
-
-## Actions Minutes: Push Less (Igor, 2026-12-11)
-
-- **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size and Docs drift re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 Actions minutes). No PR for a docs-only note; fold it into an open one. Keep gates untouched: push less, check the same.
-- **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????".
-
 
 ## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
 
@@ -111,10 +102,9 @@ When compacting, keep: the task goal, branch and last pushed SHA, failing tests 
 
 ## Reference Pointers (Load on Demand)
 
-- **Everything else** (Claw, distribution, moat, Graphify, lessons): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`. **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
+- **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`. **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
 - **Recent thumbs:** Read RECENT-THUMBS.md first; it lives in private `IgorGanapolsky/ThumbGate-Core`, not in this public tree.
 
 <!-- entire-agent:begin -->
-Read .entire/agent-guide.md for this repository's workflow, source inspection, and verification guidance.
 @.entire/agent-guide.md
 <!-- entire-agent:end -->
