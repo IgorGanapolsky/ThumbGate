@@ -21,8 +21,8 @@ steps:
       npm ci --onnxruntime-node-install-cuda=skip
       set +e
       npm test > /tmp/npm-test.log 2>&1
-      rc=$?
-      echo "=== npm test exit $rc ==="
+      rc=$$?
+      echo "=== npm test exit $$rc ==="
       grep -nE '^\s*not ok' /tmp/npm-test.log | head -20
       grep -nE -A25 '^\s*not ok' /tmp/npm-test.log | head -80
-      exit $rc
+      exit $$rc
