@@ -115,11 +115,17 @@ test('external pathspecs require approval only when the worktree can change', ()
 });
 
 test('checkout asks once when flags and paths protect the same worktree', () => {
-  for (const args of ['-- .', '-q -- .', 'HEAD -- .', '-f -- .', '--force main']) {
+  for (const args of ['-- .', '-q -- .', 'HEAD -- .', '-f -- .', '--force main', '-f -- README.md']) {
     const result = evaluate('git checkout ' + args);
     assert.strictEqual(result.decision, 'ask', args);
     assert.strictEqual(result.findings.filter(f => f.gate === 'git-discard-worktree').length, 1, args);
   }
+});
+
+test('independent worktree operations retain their own approval findings', () => {
+  const result = evaluate('git checkout -q -- . && git restore .');
+  assert.strictEqual(result.decision, 'ask');
+  assert.strictEqual(result.findings.filter(f => f.gate === 'git-discard-worktree').length, 2);
 });
 
 test('git restore and checkout distinguish pathspecs from option values', () => {
@@ -128,6 +134,19 @@ test('git restore and checkout distinguish pathspecs from option values', () => 
   }
   for (const args of ['restore -s HEAD -S .', 'restore --source HEAD -- example.txt', 'checkout -q topic']) {
     assert.strictEqual(decide('git ' + args), 'allow', args);
+  }
+});
+
+test('native Windows agent paths use the same approval decision as command names', () => {
+  const agent = 'cmd /c "C:\\Users\\fixture\\.local\\bin\\claude.exe"';
+  assertAsk(agent + ' --dangerously-skip-permissions', 'tg-sec-unguarded-agent');
+  assert.strictEqual(decide(agent + ' --version'), 'allow');
+});
+
+test('whole-tree approvals use normalized relative paths', () => {
+  for (const sub of ['checkout', 'restore']) {
+    assertAsk('git ' + sub + ' -- ./.', 'git-discard-worktree');
+    assert.strictEqual(decide('git ' + sub + ' -- ./README.md'), 'allow');
   }
 });
 

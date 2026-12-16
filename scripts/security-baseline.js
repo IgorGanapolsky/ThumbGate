@@ -759,12 +759,13 @@ function checkCommand(n, env) {
     const runnerIndex = isPackageRunner(cmd, argv[1])
       ? argv.findIndex((a) => /(^|\/)(claude-code|gemini-cli|codex|kiro-cli)(@|$)/.test(a)) : -1;
     const viaRunner = runnerIndex > 0;
-    if (viaRunner || /^(claude|gemini|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/.test(winCmd)) {
+    const agentName = path.win32.basename(winCmd);
+    if (viaRunner || /^(claude|gemini|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/.test(agentName)) {
       const rest = argv.slice(1);
       const bypass = rest.some((a) => /^--(dangerously-skip-permissions|allow-dangerously-skip-permissions|dangerously-bypass-approvals-and-sandbox|yolo|trust-all-tools|permission-mode=bypassPermissions|approval-mode=yolo)$/.test(a))
         || rest.some((a, i) => (a === '--permission-mode' && rest[i + 1] === 'bypassPermissions') || (a === '--approval-mode' && rest[i + 1] === 'yolo') || ((a === '-s' || a === '--sandbox') && rest[i + 1] === 'danger-full-access'))
         || rest.some((a) => /^(?:--sandbox=|-s=?)danger-full-access$/.test(a))
-        || (winCmd === 'gemini' && rest.includes('-y'))
+        || (agentName === 'gemini' && rest.includes('-y'))
         || (viaRunner && /(^|\/)gemini-cli(@|$)/.test(argv[runnerIndex]) && argv.includes('-y', runnerIndex + 1));
       if (bypass) add(ctx, 'ask', 'tg-sec-unguarded-agent', 'This starts another AI agent with its permission checks off, so none of its commands go through a gate. Human approval required.', { tier: 'high' });
     }
@@ -1066,7 +1067,11 @@ function discardsWorktree(sub, rest) {
     if ((a.startsWith('--w') && '--worktree'.startsWith(a)) || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = true;
   }
   if (sub === 'restore' && staged && !worktree) return false;
-  return externalPaths || paths.some((pathspec) => /^(?:\.|\.\/|:\/|\*)$/.test(pathspec));
+  return externalPaths || paths.some((spec) => {
+    if (!spec) return false;
+    const target = path.posix.normalize(spec);
+    return target === '.' || target === './' || target === ':/' || target === '*';
+  });
 }
 
 function checkGit(argv, ctx) {
@@ -1086,7 +1091,7 @@ function checkGit(argv, ctx) {
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
   const forceCheckout = sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force'));
-  if (forceCheckout || discardsWorktree(sub, rest)) add(ctx, 'ask', 'git-discard-worktree', 'This can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
+  if (forceCheckout || discardsWorktree(sub, rest)) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
