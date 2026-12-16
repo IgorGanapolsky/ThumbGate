@@ -24,6 +24,7 @@
     "!config/risk-taxonomy.json",
     "!config/ship-policy.json",
     "!scripts/pr-receipt.js",
+    "!scripts/docs-reference-check.js",
     "!.claude/commands/ship.md",
     "!config/performance-budgets.json",
     "!public/assets/brand/github-social-preview.png",
