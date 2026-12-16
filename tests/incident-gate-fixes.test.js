@@ -1,7 +1,6 @@
 'use strict';
 
-// Public AI-agent incidents replayed through the security floor (evals/safety/incidents.json has the sources).
-// Each command here ran or would have run in a reported incident and was not stopped before this change.
+// Incident regressions and ordinary controls for the security floor. See docs/designs/2026-12-16-incident-gate-fixes.md.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -132,6 +131,22 @@ test('CMD variables keep the command dynamic for the baseline and other gates', 
   const literal = 'cmd /c "echo 100% complete"';
   assert.deepEqual(simpleCommands(literal), [['echo', '100%', 'complete']]);
   assert.strictEqual(decide(literal), 'allow');
+});
+
+test('CMD retains commands after a literal hash while shell comments still end a line', () => {
+  const body = 'echo first # & echo second';
+  const echoes = cmd => simpleCommands(cmd).filter(argv => argv[0] === 'echo').length;
+  assert.strictEqual(echoes(body), 1);
+  assert.strictEqual(echoes('cmd /c "' + body + '"'), 2);
+  assertAsk('cmd /c "' + body + '"', 'tg-sec-dynamic-shell');
+});
+
+test('worktree restores of an ancestor require approval and named files remain narrow', () => {
+  for (const sub of ['restore', 'checkout']) {
+    for (const dir of ['..', '../', '../../', './nested/../..']) assertAsk('git ' + sub + ' -- ' + dir, 'git-discard-worktree');
+    assert.strictEqual(decide('git ' + sub + ' -- ../notes.txt'), 'allow');
+  }
+  assert.strictEqual(decide('git restore --staged -- ..'), 'allow');
 });
 
 test('CMD quoting ambiguity is preserved for the baseline and other consumers', () => {

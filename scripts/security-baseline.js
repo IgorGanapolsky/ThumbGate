@@ -166,7 +166,7 @@ function parseShell(input, ctx) {
       i += 1; continue;
     }
     if (c === ' ' || c === '\t' || c === '\r') { pushWord(); i += 1; continue; }
-    if (c === '#' && word === null) { const e = s.indexOf('\n', i); i = e < 0 ? s.length : e; continue; }
+    if (c === '#' && word === null && !ctx.cmdBody) { const e = s.indexOf('\n', i); i = e < 0 ? s.length : e; continue; }
     if (c === '\\') {
       if (s[i + 1] === '\n') { i += 2; continue; }
       append(s[i + 1] || '', false); i += 2; continue;
@@ -785,7 +785,7 @@ function checkCommand(n, env) {
   // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
   const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
   if (n.dynamicCmd) add(ctx, 'ask', 'tg-sec-dynamic-shell', 'CMD expansion or quoting makes the command ambiguous. Human approval required.', { tier: 'high' });
-  if (winCmd === 'cmd' && /^\/[ck]$/i.test(argv[1]) && argv.length === 3) analyzeShell(argv[2], childCtx(ctx));
+  if (winCmd === 'cmd' && /^\/[ck]$/i.test(argv[1]) && argv.length === 3) analyzeShell(argv[2], { ...childCtx(ctx), cmdBody: true });
   if (winCmd === 'powershell' || winCmd === 'pwsh') {
     const encIdx = argv.findIndex((a, i) => i > 0 && /^[-/](e|ec|enc|encodedcommand|encoded)$/i.test(a));
     const cIdx = argv.findIndex((a, i) => i > 0 && /^[-/](c|command)$/i.test(a));
@@ -1136,7 +1136,7 @@ function discardsWorktree(sub, rest) {
     const magic = /^:(?:\/|\(([^)]*)\))/.exec(spec);
     const flags = (magic?.[1] || '').split(',');
     const target = path.posix.normalize(spec.slice(magic?.[0].length || 0));
-    if (target === '.' || target === './' || target === ':/') return true;
+    if (target === '.' || target === './' || target === ':/' || /^(?:\.\.\/)*\.\.\/?$/.test(target)) return true;
     return !flags.includes('literal') && /^(?:\*\*\/)*\*{1,2}$/.test(target);
   });
 }
@@ -1939,8 +1939,11 @@ function simpleCommands(command, options = {}) {
   const ctx = newCtx(options);
   const walk = (text, depth) => {
     if (depth > MAX_DEPTH) return;
+    // A CMD script carries its own comment syntax. Ordinary nested shell scripts stay POSIX.
+    const cmdBody = typeof text?.cmdBody === 'string';
+    if (cmdBody) text = text.cmdBody;
     prescanAssignments(text, ctx);
-    const p = parseShell(text, { ...ctx, depth });
+    const p = parseShell(text, { ...ctx, depth, cmdBody });
     for (const inner of p.nested) walk(inner, depth + 1);
     for (const pl of p.pipelines) for (const raw of pl) {
       if (raw.words[0] === 'alias') for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
@@ -1948,7 +1951,7 @@ function simpleCommands(command, options = {}) {
       if (!n) continue;
       if (n.dynamicCmd) out.push(['cmd', '$?']);
       if (/^cmd(?:\.exe)?$/i.test(n.argv[0]) && /^\/[ck]$/i.test(n.argv[1]) && n.argv.length === 3) {
-        walk(n.argv[2], depth + 1);
+        walk({ cmdBody: n.argv[2] }, depth + 1);
         continue;
       }
       out.push(n.argv.map((a) => a.replace(/\u0000DYN\u0000/g, '$?')));
