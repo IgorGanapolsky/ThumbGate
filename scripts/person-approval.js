@@ -126,8 +126,8 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
  * @param {{unblockGate: Function, recentBlocks: Function, knownGates: Function, now?: number}} deps
  * @returns {{granted: object[], refused: object[], message: string}|null}
  */
-function grantOverrideFromPrompt(prompt, { unblockGate, recentBlocks, knownGates, now = Date.now() } = {}) {
-  if (typeof unblockGate !== 'function') return null;
+function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates, now = Date.now() } = {}) {
+  if (typeof disableRule !== 'function') return null;
   const parsed = parseOverride(prompt, { knownGates: typeof knownGates === 'function' ? knownGates() : [] });
   if (!parsed) return null;
   let gates = [];
@@ -147,8 +147,8 @@ function grantOverrideFromPrompt(prompt, { unblockGate, recentBlocks, knownGates
   const granted = [];
   const refused = [];
   for (const gateId of gates) {
-    const r = unblockGate({ gateId, reason, by: 'person-chat', ttl: `${Math.max(1, Math.round(parsed.ttlMs / 60_000))}m` });
-    if (r && r.ok && r.kind === 'override') granted.push({ gateId, expiresAt: r.grant && r.grant.expiresAt });
+    const r = disableRule({ gateId, reason, source: 'person-chat', ttlMs: parsed.ttlMs, now });
+    if (r && r.ok && r.disabled) granted.push({ gateId, expiresAt: r.disabled.expiresAt });
     else refused.push({ gateId, error: String((r && r.error) || 'refused').split('\n')[0].slice(0, 200) });
   }
   const parts = [];

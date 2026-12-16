@@ -402,15 +402,15 @@ if (!gateId) return false;
 if (!fs.existsSync(files.disabled(env))) return false;
 return Boolean(activeDisabled(env, now)[gateId]);
 }
-function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = process.env } = {}) {
+function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = process.env, source = 'person-browser', reason = '' } = {}) {
 const id = String(gateId || '').trim();
 if (!id || id.includes('*')) return { ok: false, error: 'Name exactly one rule.' };
 if (neverOverridable(id)) return { ok: false, refused: true, error: id + ' is a hard block and is never disabled. Change the command instead.' };
 const ttl = Math.min(Math.max(Number(ttlMs) || DISABLE_TTL_MS, 60 * 1000), 24 * 3600 * 1000);
 const data = activeDisabled(env, now);
-data[id] = { gateId: id, disabledAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString(), by: 'person-browser' };
+data[id] = { gateId: id, disabledAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString(), by: source, ...(reason ? { reason: String(reason).slice(0, 300) } : {}) };
 writeJson(files.disabled(env), data);
-audit({ toolName: 'admin-override-dashboard', decision: 'override', gateId: id, source: 'person-browser', message: 'rule disabled until ' + data[id].expiresAt });
+audit({ toolName: 'admin-override-dashboard', decision: 'override', gateId: id, source, message: 'rule disabled until ' + data[id].expiresAt + (reason ? ': ' + String(reason).slice(0, 200) : '') });
 return { ok: true, disabled: data[id] };
 }
 function enableRule({ gateId, env = process.env } = {}) {

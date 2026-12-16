@@ -4133,7 +4133,7 @@ function hookAutoCapture() {
     try {
       const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
       const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
-        unblockGate: (input) => require(path.join(PKG_ROOT, 'scripts', 'unblock')).unblockGate({ ...input, cwd: CWD }),
+        disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
         recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),
         knownGates: () => {
           const engine = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));

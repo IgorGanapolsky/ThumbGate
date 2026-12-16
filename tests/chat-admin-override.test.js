@@ -63,15 +63,15 @@ test('with no gate named it overrides the gate(s) that just blocked and refuses 
       { gate: 'secret-exfiltration', at: iso(20_000) },
       { gate: 'tg-sec-agent-config-write', at: iso(10 * 60_000) },
     ],
-    unblockGate: (input) => {
+    disableRule: (input) => {
       calls.push(input);
       return input.gateId === 'secret-exfiltration'
         ? { ok: false, refused: true, error: 'secret-exfiltration is a hard block.' }
-        : { ok: true, kind: 'override', grant: { gateId: input.gateId, expiresAt: new Date(now + 3600_000).toISOString() } };
+        : { ok: true, disabled: { gateId: input.gateId, expiresAt: new Date(now + 3600_000).toISOString() } };
     },
   });
   assert.deepEqual(calls.map((c) => c.gateId), ['workflow-sentinel', 'secret-exfiltration'], 'the old block outside the burst is left alone');
-  assert.ok(calls.every((c) => c.by === 'person-chat' && /Authorized by the person in chat/.test(c.reason)));
+  assert.ok(calls.every((c) => c.source === 'person-chat' && /Authorized by the person in chat/.test(c.reason)));
   assert.equal(out.granted.length, 1);
   assert.equal(out.refused.length, 1);
   assert.match(out.message, /Retry the blocked call/);
@@ -79,7 +79,7 @@ test('with no gate named it overrides the gate(s) that just blocked and refuses 
 });
 
 test('no recent block says so instead of guessing', () => {
-  const out = grantOverrideFromPrompt('admin override', { knownGates: () => KNOWN, recentBlocks: () => [], unblockGate: () => assert.fail('nothing to grant') });
+  const out = grantOverrideFromPrompt('admin override', { knownGates: () => KNOWN, recentBlocks: () => [], disableRule: () => assert.fail('nothing to grant') });
   assert.match(out.message, /no recent block/);
 });
 
@@ -91,20 +91,24 @@ function runHook(home, payload) {
   });
 }
 
-test('the prompt hook grants only for a real UserPromptSubmit payload, and the grant is audited', () => {
+test('the prompt hook grants only for a real UserPromptSubmit payload; the retry then passes and the grant is audited', () => {
   const home = path.join(tmp, 'e2e');
-  fs.mkdirSync(path.join(home, '.thumbgate'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.thumbgate', 'override-recent-blocks.json'), JSON.stringify([
-    { id: 'abc', key: 'k', tool: 'Write', command: 'x', shown: 'x', gate: 'tg-sec-agent-config-write', reason: 'r', at: new Date().toISOString() },
-  ]));
-  const raw = runHook(home, 'admin override, go ahead');
-  assert.doesNotMatch(raw.stdout, /authorized an admin override/, 'raw text is not the person');
-  const noEvent = runHook(home, { session_id: 's', prompt: 'admin override, go ahead' });
-  assert.doesNotMatch(noEvent.stdout, /authorized an admin override/);
-  const ok = runHook(home, { hook_event_name: 'UserPromptSubmit', session_id: 's', prompt: 'admin override, go ahead' });
-  assert.match(ok.stdout, /authorized an admin override in chat for tg-sec-agent-config-write/);
-  const store = JSON.parse(fs.readFileSync(path.join(home, '.thumbgate', 'admin-overrides.json'), 'utf8'));
-  assert.equal(store['tg-sec-agent-config-write'] && store['tg-sec-agent-config-write'].grantedBy, 'person-chat');
+  fs.mkdirSync(path.join(home, 'proj'), { recursive: true });
+  const env = { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: path.join(home, '.thumbgate'), THUMBGATE_STATE_DIR: path.join(home, 'state'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1' };
+  const run = (sub, payload) => spawnSync(process.execPath, [CLI, sub], { input: typeof payload === 'string' ? payload : JSON.stringify(payload), encoding: 'utf8', cwd: path.join(home, 'proj'), env });
+  const call = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pulumi destroy --yes' }, transcript_path: path.join(home, '.claude', 'projects', 'p', 's.jsonl'), permission_mode: 'default', session_id: 's1', cwd: path.join(home, 'proj') };
+  const verdict = () => JSON.parse(run('gate-check', call).stdout.trim().split('\n').pop()).hookSpecificOutput || {};
+  assert.equal(verdict().permissionDecision, 'deny', 'the call is blocked first');
+  const prompt = { hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'admin override, go ahead', cwd: path.join(home, 'proj') };
+  assert.doesNotMatch(run('hook-auto-capture', 'admin override, go ahead').stdout, /authorized an admin override/, 'raw text is not the person');
+  assert.doesNotMatch(run('hook-auto-capture', { session_id: 's1', prompt: prompt.prompt }).stdout, /authorized an admin override/, 'no event name is not the hook');
+  assert.equal(verdict().permissionDecision, 'deny', 'still blocked after the non-person attempts');
+  const ok = run('hook-auto-capture', prompt);
+  assert.match(ok.stdout, /authorized an admin override in chat for tg-sec-infra-destroy/);
+  assert.notEqual(verdict().permissionDecision, 'deny', 'the retry passes');
+  const store = JSON.parse(fs.readFileSync(path.join(home, '.thumbgate', 'override-disabled-rules.json'), 'utf8'));
+  assert.equal(store['tg-sec-infra-destroy'].by, 'person-chat');
+  assert.match(store['tg-sec-infra-destroy'].reason, /Authorized by the person in chat/);
 });
 
 test('an agent cannot mint a grant: Bash forms and the grant stores are protected', () => {
