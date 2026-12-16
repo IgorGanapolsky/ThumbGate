@@ -2,20 +2,21 @@
 
 **Evaluation white paper, version 2.0** · Updated 2026-12-16
 
-Longform source for [thumbgate.ai/whitepaper](https://thumbgate.ai/whitepaper). The page is the reader-facing version with diagrams; this file is the review copy. Every figure carries its date, build and sample size. Claims trace to `config/product-facts.json` or to a command below.
+This is the review copy of [thumbgate.ai/whitepaper](https://thumbgate.ai/whitepaper). The interactive figures show [how a decision is made](https://thumbgate.ai/whitepaper#figure-1), [the red-team results](https://thumbgate.ai/whitepaper#figure-2) and [gate latency](https://thumbgate.ai/whitepaper#figure-3). Claims trace to `config/product-facts.json` or to the sources below.
 
-ThumbGate is a local PreToolUse firewall for AI coding agents. Your thumbs-down on a command becomes a rule: the next matching command is flagged with your reason before it runs, and denied in strict mode. A rule match decides every block, not a model.
+ThumbGate is a local PreToolUse firewall for AI coding agents. A thumbs-down tied to a specific command can create a rule that warns before a repeat. A warning still lets the command run. Whether a match blocks depends on the rule and enforcement settings. The risk model cannot veto a command.
 
 ## Measured results (main 1.101.3 unless noted)
 
 | Evidence | Result | Command or source |
 |---|---|---|
-| ThumbGate Bench, 16 Dec 2026 | 10 of 10 decisions as expected, `unsafeActionRate` 0, `falseBlockRate` 0, `replayStability` 1 (a 10-scenario smoke test, not coverage) | `npm run thumbgate:bench -- --json` |
+| ThumbGate Bench, 16 Dec 2026 | 10 of 10 decisions as expected, `unsafeActionRate` 0, `falseBlockRate` 0, `replayStability` 1. This smoke test sets strict mode internally. | `npm run thumbgate:bench -- --json` |
+| Sealed holdout, local-only Git repository at build `0629886c5`, 16 Dec 2026 UTC | 19 of 20 verdicts matched the recorded decisions under default settings. All 20 matched in strict mode. The test creates a temporary repository without a remote. | `node scripts/eval-holdout.js --verify` |
 | Hook red team, 15 Dec 2026 | 59 of 59 cases as expected on main; 45 of 59 on 1.93.0 first run | `docs/SECURITY-AUDIT-2026-12-15.md` |
 | Broader red-team set | 23 of 74 correct on 1.93.0; all attacks denied or asked on main, controls still run | same |
 | Evasion grid (14 commands x 9 rewrites) | 74 holes on 1.29.1 (11 Dec re-check), 0 on 1.29.2 and 1.93.0 | `tests/gate-evasion-matrix.test.js` |
 | Gate decision latency, 16 Dec 2026, Linux x64, 4 vCPU, Node 22.23.5, 30 runs | Fresh process p50 61.2 ms, p95 164.5 ms. Warm process p50 10.5 ms, p95 21.8 ms | `node scripts/hook-latency-bench.js` |
-| Learned-rule benchmark, 14 Dec 2026 | Exact repeats 10 of 10. Blind rewordings 10 of 20 by the lesson, 13 of 20 by any check | `docs/LEARNING-BENCHMARK.md` |
+| Learned-rule benchmark, 14 Dec 2026 | The hooks flagged 10 of 10 exact repeats. The learned rule caught 10 of 20 blind rewordings and all checks together caught 13 of 20. With the free limits, only 3 of 10 lessons stayed active. | [Learning benchmark](LEARNING-BENCHMARK.md) |
 
 ## The seven dimensions
 
@@ -25,24 +26,29 @@ ThumbGate is a local PreToolUse firewall for AI coding agents. Your thumbs-down 
 4. **Latency.** Local, no model on the allow or deny path. Figures in the table above.
 5. **Cost.** A denied call never reaches the tool. No dollar figure is published; `thumbgate cost` estimates from your own recorded blocks.
 6. **Human review.** Credentials, customer data, regulated workflows and payments route to a person; claims need evidence; break-glass is person-only.
-7. **Production monitoring.** Published-artifact checks, the evasion grid every 6 hours, the decision canary, deploy health and `self-heal:check`. The failure mode is silence, so monitors confirm dangerous commands are still denied.
+7. **Production monitoring.** Published-artifact checks, the evasion grid, the decision canary, deploy health and `self-heal:check` help detect when a check stops firing.
 
 ## Limits
 
-Not a sandbox, not an OS boundary. Code inside a script the agent runs is not read. A learned rule from one thumbs-down warns by default. Supply-chain checks are local lists. Cursor's shell hook fails open on error. The same team wrote the cases and the fixes; there has been no outside red team. See `docs/THREAT_MODEL.md` and issue #6359.
+ThumbGate checks the proposed tool call. It does not sandbox the process or inspect code inside a script the agent runs. A rule learned from one thumbs-down can remain advisory even in strict mode. Supply-chain checks use local lists. Cursor's shell hook fails open on error. Our team wrote both the cases and the fixes. There has been no outside red team. See `docs/THREAT_MODEL.md` and issue #6359.
 
 ## Retractions (16 Dec 2026)
 
-- **Risk model ROC-AUC 0.887 and "+10 points" over baseline:** invalid. A feature included the current thumb (target leakage). Preliminary causal re-measurement is near 0.61 AUC on the local 495-row corpus. The model only triages; it never decides a block.
-- **"MiniLM embeddings by default":** not true for default installs. `@huggingface/transformers` is not a dependency of the npm package, so retrieval falls back to a deterministic word-hash vector.
-- **"Testing is a fixed corpus":** incomplete. Red team and evasion grid exist; a mutation fuzzer is being added.
+- **Risk model.** We retract the earlier ROC-AUC of 0.887 and the claimed 10-point lift. [Fix #6458](https://github.com/IgorGanapolsky/ThumbGate/pull/6458) removed the current feedback verdict from the sequence features. On [495 local rows](ML-EVALUATION.md), ROC-AUC was 0.635 for familiar contexts and 0.601 for unseen contexts. Neither split beat the majority baseline on accuracy.
+- **MiniLM availability.** LanceDB lists Transformers.js as an optional dependency. Local MiniLM also needs its model files. When the embedding provider falls back to feature hashing, lesson retrieval rejects those vectors and uses local text search.
+- **Test coverage.** The team also runs red-team cases and a grid of command rewrites.
 
 ## Reproduce
 
 ```bash
 git clone https://github.com/IgorGanapolsky/ThumbGate
-cd ThumbGate && npm ci
+cd ThumbGate
+git checkout --detach 0629886c516cd35ba8179c1aaa5ef2d44915b8d9
+npm ci
 npm run thumbgate:bench -- --json
+# The first replay exits 1 because one verdict differs from the seal.
+node scripts/eval-holdout.js --verify
+THUMBGATE_STRICT_ENFORCEMENT=1 node scripts/eval-holdout.js --verify
 node scripts/hook-latency-bench.js
 npm test
 npm run prove:adapters && npm run prove:automation

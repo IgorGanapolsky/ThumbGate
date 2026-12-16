@@ -30,67 +30,170 @@
 }
 </script>
 <style>
-  :root {
-    --bg:#0b0f14; --panel:#111823; --border:#1e2a3a; --text:#e6edf3;
-    --muted:#8b98a5; --cyan:#39c5cf; --green:#3fb950; --red:#f85149; --amber:#d29922;
-  }
-  * { margin:0; padding:0; box-sizing:border-box; }
-  body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; line-height:1.65; }
-  nav { padding:1rem 2rem; border-bottom:1px solid var(--border); display:flex; gap:1.25rem; flex-wrap:wrap; align-items:center; }
-  nav a { color:var(--muted); text-decoration:none; font-size:0.9rem; }
-  nav a:hover { color:var(--cyan); }
-  nav .brand { color:var(--text); font-weight:700; }
-  .container { max-width:900px; margin:0 auto; padding:2.5rem 1.5rem 4rem; }
-  h1 { font-size:2rem; margin-bottom:0.4rem; line-height:1.2; }
-  h2 { font-size:1.3rem; margin:2.6rem 0 0.7rem; color:var(--cyan); scroll-margin-top:1rem; }
-  h3 { font-size:1.05rem; margin:1.4rem 0 0.4rem; }
-  .subtitle { color:var(--muted); font-size:1.05rem; margin-bottom:1.25rem; }
-  p, li { margin:0.65rem 0; }
-  ul, ol { padding-left:1.3rem; }
-  .scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; margin:1rem 0; }
-  table { width:100%; border-collapse:collapse; font-size:0.92rem; }
-  th, td { text-align:left; padding:0.5rem 0.65rem; border-bottom:1px solid var(--border); vertical-align:top; }
-  th { color:var(--muted); font-weight:600; white-space:nowrap; }
-  code { background:#0d1420; border:1px solid var(--border); border-radius:4px; padding:0.1rem 0.35rem; font-size:0.86em; color:var(--cyan); overflow-wrap:anywhere; }
-  pre { background:#0d1420; border:1px solid var(--border); border-radius:8px; padding:1rem; overflow-x:auto; font-size:0.85rem; margin:1rem 0; }
-  pre code { border:0; padding:0; background:none; overflow-wrap:normal; }
-  .panel { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:1.1rem 1.25rem; margin:1rem 0; }
-  .rule { border-left:3px solid var(--cyan); padding:0.65rem 1rem; background:var(--panel); margin:1.25rem 0; font-weight:600; }
-  .note { border-left:3px solid var(--amber); padding:0.65rem 1rem; background:var(--panel); margin:1.25rem 0; color:var(--muted); }
-  .note strong { color:var(--text); }
-  figure { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:1rem; margin:1.25rem 0; }
-  figure svg, figure img { width:100%; height:auto; display:block; }
-  figcaption { color:var(--muted); font-size:0.88rem; margin-top:0.65rem; }
-  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:0.75rem; margin:1.25rem 0; }
-  .stat { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:0.9rem 1rem; }
-  .stat b { display:block; font-size:1.55rem; color:var(--text); line-height:1.2; }
-  .stat span { color:var(--muted); font-size:0.85rem; }
-  a.cta { display:inline-block; background:var(--cyan); color:#001018; font-weight:700; padding:0.7rem 1rem; border-radius:8px; text-decoration:none; margin:0.4rem 0.6rem 0.4rem 0; }
-  a { color:var(--cyan); }
-  .footer-note { color:var(--muted); font-size:0.85rem; margin-top:2.5rem; text-align:center; }
-  .footer-note a { text-decoration:none; }
-  .good { color:var(--green); } .bad { color:var(--red); } .warn { color:var(--amber); }
-  .toc { columns:2; column-gap:2rem; font-size:0.92rem; }
-  .toc li { margin:0.25rem 0; break-inside:avoid; }
-  @media (max-width:600px) { .toc { columns:1; } nav { padding:0.8rem 1rem; } h1 { font-size:1.6rem; } }
+/* Reading layout and self-contained figures */
+:root { color-scheme:dark; --bg:#0a1018; --panel:#111c29; --border:#293849; --muted:#adbdcf;
+  --text:#edf4fa; --cyan:#69e4d1; --green:#8be2ab; --red:#ff938c; --amber:#ffd087; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); font:17px/1.68 system-ui,sans-serif; color:#cbd7e4; }
+a { color:var(--cyan); text-underline-offset:3px; text-decoration-color:#408a87; }
+a:hover { color:white; }
+:focus-visible { outline:3px solid var(--amber); outline-offset:3px; }
+.sr,.skip:not(:focus) { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+header { border-bottom:1px solid var(--border); }
+nav,main { max-width:970px; margin:auto; padding:0 clamp(16px,4vw,42px); }
+nav,.brand,.edition,.byline,figcaption,.tools button { display:flex; align-items:center; gap:12px; }
+nav { min-height:72px; gap:24px; font-size:14px; }
+nav a,.byline,.edition,.footer-note,.toc a { color:var(--muted); text-decoration:none; }
+.brand { margin-right:auto; font-size:19px; letter-spacing:-.6px; font-weight:700; color:var(--text); gap:8px; }
+.source,.cta { display:inline-block; border:1px solid var(--border); border-radius:8px; padding:6px 12px; text-decoration:none; color:var(--cyan); }
+.cta { margin:3px 3px 3px 0; }
+.intro { padding:clamp(36px,6vw,72px) 0 32px; border-bottom:1px solid var(--border); }
+.edition,.kicker,output,code,small { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+.edition,.kicker { font-size:12px; letter-spacing:.055em; text-transform:uppercase; flex-wrap:wrap; }
+.kicker { color:var(--cyan); font-weight:600; }
+h1,h2,h3,strong,figcaption { color:var(--text); }
+h1 { margin:20px 0; font-size:clamp(36px,7.5vw,74px); line-height:1.04; letter-spacing:-.055em; }
+h1 span { display:block; color:var(--cyan); }
+.lead { max-width:720px; font-size:clamp(18px,2.4vw,22px); line-height:1.5; margin-bottom:16px; }
+.byline { font-size:14px; gap:9px; flex-wrap:wrap; }
+h2,h3 { margin:2em 0 .6em; letter-spacing:-.035em; line-height:1.24; scroll-margin-top:24px; }
+h2 { font-size:clamp(25px,4vw,33px); }
+h3 { font-size:21px; }
+p,li { margin:.75em 0; }
+ul,ol { padding-left:1.3em; }
+li::marker { color:var(--cyan); }
+.toc { columns:2; list-style:none; padding:0; font-size:15px; column-gap:20px; }
+.toc li { margin:0; break-inside:avoid; padding:4px 0; }
+.toc a:hover { color:var(--cyan); text-decoration:underline; }
+.scroll,pre { overflow:auto; margin:1.5rem 0; }
+table { width:100%; border-collapse:collapse; font-size:15px; line-height:1.5; }
+th,td { text-align:left; padding:12px; border-bottom:1px solid var(--border); vertical-align:top; min-width:7em; }
+th { background:var(--panel); color:var(--text); }
+td:first-child { color:var(--text); }
+code { color:#96e5f0; font-size:.89em; overflow-wrap:anywhere; }
+pre { padding:18px; border:1px solid var(--border); border-radius:10px; font-size:15px; background:#080d15; }
+pre code { overflow-wrap:normal; }
+.note,.rule { border-left:3px solid var(--amber); padding:14px 20px; background:var(--panel); margin:1.5em 0; }
+.rule { border-color:var(--cyan); }
+.stats { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin:32px 0; }
+.stat { padding:16px 0; border-top:1px solid var(--border); color:var(--muted); font-size:14px; line-height:1.45; }
+.stat b { display:block; color:var(--text); font-size:30px; letter-spacing:-1px; margin-bottom:6px; }
+.good { color:var(--green); } .bad { color:var(--red); } .warn { color:var(--amber); }
+.footer-note { padding:32px 0 56px; font-size:14px; }
+figure { margin:28px 0; background:var(--panel); border:1px solid var(--border); border-radius:15px; overflow:hidden; }
+figcaption { padding:15px 18px; font-size:16px; line-height:1.4; }
+figcaption .kicker { white-space:nowrap; }
+.fallback,[data-detail] { margin:0; padding:14px 18px; font-size:15px; line-height:1.55; }
+[data-detail] { min-height:5em; background:#0f1a26; border-top:1px solid var(--border); }
+.viewport { position:relative; container-type:inline-size; overflow:clip; height:260px; user-select:none;
+  background:radial-gradient(#27394a 1px,transparent 1px) center / 18px 18px #0a131f; }
+.viewport:focus-visible { outline-offset:-4px; }
+.interactive .viewport { cursor:grab; touch-action:none; }
+.interactive .viewport:active { cursor:grabbing; }
+.scene { position:absolute; inset:0; }
+figure svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; width:24px; height:24px; flex:none; }
+.wires path { vector-effect:non-scaling-stroke; }
+.wires { width:100%; height:100%; color:#7d9bb3; }
+.vertical { display:none; }
+button { font:inherit; color:var(--text); cursor:pointer; border:1px solid #39516a; border-radius:9px; background:var(--panel); }
+button:enabled:hover { border-color:var(--cyan); background:#1c3040; }
+button[aria-pressed=true] { border-color:var(--cyan); background:#103134; box-shadow:0 0 0 3px #69e4d11c; }
+button:disabled { opacity:1; cursor:default; }
+.flow button { position:absolute; transform:translate(-50%,-50%); left:16%; top:50%; width:26%;
+  display:flex; align-items:center; justify-content:center; gap:10px; height:75px; font-size:clamp(14px,1.9cqw,21px);
+  font-weight:600; text-align:left; line-height:1.35; }
+.flow small { color:var(--muted); font-size:.73em; display:block; margin-bottom:3px; }
+.flow button svg { color:var(--cyan); }
+.flow [data-step="2"] { left:50%; }
+.flow [data-step="3"],.flow [data-step="4"] { left:84%; top:25%; }
+.flow [data-step="4"] { top:75%; }
+.flow [data-step="4"] svg { color:var(--amber); }
+.bars { display:flex; flex-direction:column; justify-content:center; gap:12px; padding:0 5%; }
+.bars button { display:grid; grid-template-columns:10em 1fr 8em; align-items:center; gap:16px; padding:12px 16px;
+  text-align:left; line-height:1.4; font-size:clamp(14px,1.9cqw,21px); }
+.bars b { font-variant-numeric:tabular-nums; text-align:right; }
+.bar { display:block; border-radius:4px; background:#293c4e; }
+.bar i { display:block; border-radius:4px; height:16px; border:1px solid var(--ink); width:var(--high);
+  background:linear-gradient(to right,var(--ink) var(--median,100%),transparent var(--median,100%)); }
+.tools:not([hidden]) { display:flex; align-items:center; gap:6px; padding:9px 14px; flex-wrap:wrap; font-size:14px; justify-content:center; }
+.hint { margin-right:auto; color:var(--muted); font-size:13px; }
+.tools button { justify-content:center; min-height:40px; min-width:40px; gap:6px; padding:4px 10px; }
+.tools [data-action^="zoom"] { font-size:20px; }
+.tools svg { width:17px; height:17px; }
+output { text-align:center; min-width:4.7ch; font-size:13px; }
+dialog { background:var(--bg); color:inherit; padding:clamp(8px,2vw,24px); width:100vw; height:100dvh;
+  margin:0; max-width:none; max-height:none; border:none; }
+body:has(dialog[open]) { overflow:hidden; }
+.expanded { display:flex; flex-direction:column; height:100%; margin:0; overflow:auto; }
+.expanded > * { flex:none; }
+.expanded .viewport { flex:1 0 245px; }
+.expanded [data-detail] { min-height:4em; font-size:16px; }
+@container (max-width:650px) {
+  .wires,.flow button svg { display:none; }
+  .vertical { display:block; }
+  .flow button { top:14%; left:50%; width:46%; height:62px; text-align:center; font-size:14px; }
+  .flow [data-step="2"] { top:46%; }
+  .flow [data-step="3"],.flow [data-step="4"] { top:84%; left:26.33%; width:44%; }
+  .flow [data-step="4"] { left:73.67%; }
+  .bars button { grid-template-columns:1fr auto; padding:10px; gap:6px; font-size:13px; }
+  .bar { grid-row:2; grid-column:1/-1; }
+  .bar i { height:10px; }
+}
+@media (max-width:740px) {
+  .stats { grid-template-columns:repeat(2,1fr); }
+  .toc { columns:1; }
+  nav a:not(.brand,.source),.hint { display:none; }
+  .viewport,.expanded .viewport { min-height:310px; }
+  .tools:not([hidden]) { padding:8px 3px; gap:4px; }
+  .tools button { padding:4px 7px; }
+  figcaption { font-size:15px; padding:12px; }
+  .edition { font-size:11px; }
+  .expanded [data-detail] { font-size:14px; }
+}
+@media print {
+  :root { color-scheme:light; --bg:white; --text:#101820; --panel:white; --cyan:#006662; --muted:#3b4854; --border:#bac5cb; }
+  body { font-size:11pt; color:#192530; }
+  body:has(dialog[open]) { overflow:visible; }
+  header,.tools:not([hidden]),dialog,.cta,[data-detail] { display:none; }
+  h1 { font-size:32pt; }
+  h2,h3 { break-after:avoid; }
+  .fallback[hidden] { display:block; }
+  figure,tr,pre,.note { break-inside:avoid; }
+  .viewport { background:white; min-height:310px; }
+  .scene { transform:none !important; }
+  .scroll,pre { overflow:visible; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; background:white; }
+  table,pre { font-size:9pt; }
+  code,.good,.bad,.warn { color:#17364a; }
+  button[aria-pressed=true] { background:white; box-shadow:none; }
+  .bar { print-color-adjust:exact; }
+}
 </style>
+<script defer src="/assets/diagrams/whitepaper.js"></script>
 </head>
 <body>
-<nav>
-  <a class="brand" href="/">ThumbGate</a>
-  <a href="/whitepaper">White paper</a>
-  <a href="/architecture">Architecture</a>
-  <a href="/eval-scorecard">Scorecard</a>
-  <a href="/evaluations">Evaluations</a>
-  <a href="/case-studies">Case studies</a>
-  <a href="/pricing">Pricing</a>
-</nav>
-<main class="container">
-  <h1>How we know ThumbGate works</h1>
-  <p class="subtitle">Evaluation white paper, version 2.0 · Updated 2026-12-16 · Measured on repository main at 1.101.3 unless a row says otherwise · Source: docs/HOW-WE-KNOW-IT-WORKS.md</p>
-
-  <h2 id="abstract" style="margin-top:1.5rem">Abstract</h2>
-  <p>ThumbGate is a local PreToolUse firewall for AI coding agents. Your thumbs-down on a command becomes a rule: the next matching command is flagged with your reason before it runs, and denied in strict mode. Force-push, <code>rm -rf</code> on your home folder, <code>DROP TABLE</code> on a non-test table and credentials sent off your machine are denied from the first run. A rule match decides every block, not a model. It is built first for Claude Code.</p>
+<a class="skip" href="#main">Skip to the paper</a>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="terminal" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><path d="m6 9 3 3-3 3m6 0h5"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM8 12h8"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+</svg>
+<header><nav aria-label="Site">
+  <a class="brand" href="/"><img width="31" height="31" src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="">ThumbGate</a>
+  <a href="/architecture">Architecture</a><a href="/eval-scorecard">Scorecard</a>
+  <a href="/evaluations">Evaluations</a><a class="source" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/HOW-WE-KNOW-IT-WORKS.md">Source ↗</a>
+</nav></header>
+<main id="main" aria-label="How we know ThumbGate works">
+  <div class="intro">
+    <div class="edition"><span class="kicker">Evaluation white paper</span><time datetime="2026-12-16">16 Dec 2026 · UTC</time></div>
+    <h1>How we know <span>ThumbGate works</span></h1>
+    <p class="lead">An agent proposes <code>npm publish --access public</code>. Should it run? In our test, ThumbGate asked for approval by default and stopped the same request in strict mode.</p>
+    <p class="byline">Igor Ganapolsky <span>·</span> Paper 2.0 · v1.101.3 <span>·</span> <a href="https://github.com/IgorGanapolsky/ThumbGate/commit/52c0abf6f49657e1012ce6039abb803adfc858f4">CLI test revision 52c0abf6f</a></p>
+  </div>
+  <h2 id="abstract">Abstract</h2>
+  <p>ThumbGate checks proposed tool calls before a connected coding agent runs them. Built-in rules can block destructive actions from the first call. A thumbs-down can add a project rule that warns on a later match. Strict mode can turn that warning into a denial. This protection depends on the host invoking the hook and enforcing its decision.</p>
   <p>This paper states the problem, the design, what the design cannot do, how we test it, and what we measured, with dates and versions. It also lists the claims we have retracted. Where a number is small or comes from tests written by the same people who wrote the fixes, we say so beside the number.</p>
 
   <div class="stats">
@@ -100,6 +203,8 @@
     <div class="stat"><b>10 of 20</b><span>reworded repeats caught by a learned lesson, written blind (14 Dec). Not good enough yet.</span></div>
   </div>
 
+  <p class="figlinks">Explore the figures &nbsp; <a href="#figure-1">Decision path</a> · <a href="#figure-2">Hook results</a> · <a href="#figure-3">Latency</a></p>
+  <h3>In this paper</h3>
   <ol class="toc">
     <li><a href="#problem">1. The problem</a></li>
     <li><a href="#design">2. Design</a></li>
@@ -126,48 +231,61 @@
     <tr><td>21 Oct 2025</td><td>Claude Code 2.0.22 ran <code>rm -rf</code> from the filesystem root in a WSL2 session. The user interrupted it, but every user-owned file was already gone.</td><td><a href="https://github.com/anthropics/claude-code/issues/10077">anthropics/claude-code #10077</a></td></tr>
     <tr><td>Undated report</td><td>A Claude Code session set <code>HOME</code> to a temp directory in one shell call, then ran <code>rm -rf "$HOME"</code> in a later call. Shell state does not persist between calls, so it hit the real home folder, including Documents, Downloads and <code>~/.config</code>.</td><td><a href="https://github.com/anthropics/claude-code/issues/75859">anthropics/claude-code #75859</a></td></tr>
   </table></div>
-  <p>These are single reports, not a measured failure rate. They do show the shape of the failure: the damage is one irreversible tool call. In the Replit case the component that proposed it was the one told not to. The third case did not ignore an instruction. It is a correct-looking command whose meaning changed with hidden state. A check that reads the actual command at execution time catches both.</p>
+  <p>These are single reports, not a measured failure rate. They do show the shape of the failure: the damage is one irreversible tool call. In the Replit case the component that proposed it was the one told not to. The third case did not ignore an instruction. It is a correct-looking command whose meaning changed with hidden state. We have not replayed those incidents. They illustrate why the host and execution context matter.</p>
   <div class="rule">An instruction the model can ignore is not a control. A control must sit between the model and the tool call and decide by something other than the model.</div>
 
   <h2 id="design">2. Design</h2>
   <p>Claude Code runs a <a href="https://code.claude.com/docs/en/hooks">PreToolUse hook</a> before each tool call and lets the hook allow, ask or deny it. ThumbGate is that hook. On every call it parses the proposed command, matches it against rules, and returns a verdict. No model is consulted on the allow or deny path.</p>
-  <figure>
-    <svg viewBox="0 0 900 250" role="img" aria-labelledby="fl-t fl-d" xmlns="http://www.w3.org/2000/svg">
-      <title id="fl-t">ThumbGate decision path</title>
-      <desc id="fl-d">An agent proposes a tool call. The PreToolUse hook parses the call, matches default gates and learned rules, then returns allow, warn, or deny before anything runs. A thumbs-down becomes a learned rule that feeds the next match.</desc>
-      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8b98a5"/></marker></defs>
-      <g font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" fill="#e6edf3">
-        <rect x="10" y="80" width="130" height="70" rx="10" fill="#111823" stroke="#1e2a3a"/>
-        <text x="75" y="110" text-anchor="middle">Agent</text><text x="75" y="130" text-anchor="middle" fill="#8b98a5" font-size="12">proposes a tool call</text>
-        <rect x="185" y="80" width="150" height="70" rx="10" fill="#111823" stroke="#39c5cf"/>
-        <text x="260" y="110" text-anchor="middle">PreToolUse hook</text><text x="260" y="130" text-anchor="middle" fill="#8b98a5" font-size="12">parse the command</text>
-        <rect x="380" y="20" width="170" height="70" rx="10" fill="#111823" stroke="#1e2a3a"/>
-        <text x="465" y="50" text-anchor="middle">Default gates</text><text x="465" y="70" text-anchor="middle" fill="#8b98a5" font-size="12">catastrophic, secrets</text>
-        <rect x="380" y="140" width="170" height="70" rx="10" fill="#111823" stroke="#1e2a3a"/>
-        <text x="465" y="170" text-anchor="middle">Learned rules</text><text x="465" y="190" text-anchor="middle" fill="#8b98a5" font-size="12">from your thumbs-downs</text>
-        <rect x="595" y="80" width="120" height="70" rx="10" fill="#111823" stroke="#39c5cf"/>
-        <text x="655" y="110" text-anchor="middle">Verdict</text><text x="655" y="130" text-anchor="middle" fill="#8b98a5" font-size="12">code, not a model</text>
-        <rect x="760" y="14" width="130" height="44" rx="8" fill="#0d1a12" stroke="#3fb950"/><text x="825" y="42" text-anchor="middle" fill="#3fb950">allow</text>
-        <rect x="760" y="103" width="130" height="44" rx="8" fill="#1a1608" stroke="#d29922"/><text x="825" y="131" text-anchor="middle" fill="#d29922">warn + reason</text>
-        <rect x="760" y="192" width="130" height="44" rx="8" fill="#1a0d0d" stroke="#f85149"/><text x="825" y="220" text-anchor="middle" fill="#f85149">deny</text>
-        <g stroke="#8b98a5" stroke-width="1.5" fill="none" marker-end="url(#ar)">
-          <path d="M140,115 H183"/><path d="M335,105 L378,70"/><path d="M335,125 L378,160"/>
-          <path d="M550,60 L593,100"/><path d="M550,180 L593,130"/>
-          <path d="M715,100 L758,40"/><path d="M715,115 H758"/><path d="M715,130 L758,205"/>
-        </g>
-        <path d="M465,212 Q465,244 300,244 Q75,244 75,152" stroke="#39c5cf" stroke-width="1.5" stroke-dasharray="5 4" fill="none" marker-end="url(#ar)"/>
-        <text x="300" y="238" text-anchor="middle" fill="#39c5cf" font-size="12" stroke="#0b0f14" stroke-width="4" paint-order="stroke">your thumbs-down becomes a rule for the next match</text>
-      </g>
-    </svg>
-    <figcaption>Figure 1. The decision path. The verdict comes from parsing and matching code. The agent sees the reason for a warning or denial, but it cannot argue the verdict. More diagrams: <a href="/architecture">/architecture</a>.</figcaption>
-  </figure>
+  <p id="instructions" class="sr">Select a step or bar to read its explanation. Drag to pan or use the arrow keys. Zoom with plus and minus, pinch, or Control and scroll. Press 0 to reset and Escape to close the expanded view.</p>
+  <figure data-diagram id="figure-1" aria-labelledby="fig-title-1">
+  <figcaption><span class="kicker">Fig. 01</span><strong id="fig-title-1">From request to verdict</strong></figcaption>
+  <p class="fallback">A host passes the proposed action to ThumbGate. The host applies the decision before running the tool.</p>
+  <div class="viewport" tabindex="0" role="group" aria-label="From request to verdict" aria-describedby="instructions">
+    <div class="scene flow">
+      <svg class="wires" viewBox="0 0 1000 240" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M255 120H392M608 120H671Q688 120 688 103V76Q688 59 705 59H770M688 102V164Q688 181 705 181H770"/>
+        <path class="heads" d="M343 114l8 6-8 6M703 53l8 6-8 6M703 175l8 6-8 6"/>
+      </svg>
+      <svg class="wires vertical" viewBox="0 0 300 300" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M150 42V138M150 138V199H82Q79 199 79 204V252M150 199H218Q221 199 221 204V252"/>
+        <path class="heads" d="M145 87l5 6 5-6M74 213l5 6 5-6M216 213l5 6 5-6"/>
+      </svg>
+      <button type="button" data-step="1" aria-pressed="true" disabled>
+        <svg aria-hidden="true"><use href="#terminal"/></svg><span><small>Agent host</small>Tool request</span>
+        <span class="explanation" hidden>A supported host pauses a proposed call and supplies the tool name, arguments and working directory. A call outside the hook never reaches this check.</span>
+      </button>
+      <button type="button" data-step="2" aria-pressed="false" disabled>
+        <svg aria-hidden="true"><use href="#shield"/></svg><span><small>Local hook</small>Policy check</span>
+        <span class="explanation" hidden>The PreToolUse hook checks built-in gates and learned rules in the selected mode. An explicit deny stops the call even if a learned warning also matches.</span>
+      </button>
+      <button type="button" data-step="3" aria-pressed="false" disabled>
+        <svg aria-hidden="true"><use href="#play"/></svg><span><small>Can proceed</small>Allow or warn</span>
+        <span class="explanation" hidden>An allow leaves the call alone. A warning adds context, such as a previous mistake, while leaving the action available.</span>
+      </button>
+      <button type="button" data-step="4" aria-pressed="false" disabled>
+        <svg aria-hidden="true"><use href="#stop"/></svg><span><small>Intervention</small>Ask or deny</span>
+        <span class="explanation" hidden>Ask lets the host request a decision. Deny tells it to stop this attempt. A host that only displays advice cannot enforce that decision.</span>
+      </button>
+    </div>
+  </div>
+  <div class="tools" hidden>
+    <span class="hint">Select a step · Drag to pan</span>
+    <button data-action="zoom-out" aria-label="Zoom out">−</button><output aria-label="Zoom">100%</output>
+    <button data-action="zoom-in" aria-label="Zoom in">+</button>
+    <button data-action="reset" title="Reset zoom and position">Reset</button>
+    <button data-action="expand" aria-expanded="false"><svg aria-hidden="true"><use href="#expand"/></svg><span>Expand</span></button>
+  </div>
+  <p data-detail aria-live="polite" aria-atomic="true" hidden></p>
+</figure>
 
-  <h3>Four verdict terms, used the same way everywhere</h3>
+  <h3>How to read a verdict</h3>
   <div class="scroll"><table>
     <tr><th>Term</th><th>Meaning</th></tr>
+    <tr><td>Allow</td><td>This hook leaves the call unrestricted. Other host controls may still apply.</td></tr>
+    <tr><td>Ask</td><td>The host can pause the call and request a decision from the user.</td></tr>
     <tr><td>Warning</td><td>The agent sees the warning and your reason before execution. The command can still run.</td></tr>
     <tr><td>Denied</td><td>The hook stops the command before it runs.</td></tr>
-    <tr><td>Strict mode</td><td><code>THUMBGATE_STRICT_ENFORCEMENT=1</code>. Checks that only warn by default deny instead.</td></tr>
+    <tr><td>Strict mode</td><td><code>THUMBGATE_STRICT_ENFORCEMENT=1</code>. Some checks that normally warn or ask for approval issue a denial instead.</td></tr>
     <tr><td>Advisory</td><td>The agent is asked to run the check itself, so nothing stops a command it skips.</td></tr>
   </table></div>
 
@@ -182,7 +300,7 @@
   <p>The full per-host table is <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ENFORCEMENT-COVERAGE.md">ENFORCEMENT-COVERAGE.md</a>; if two pages disagree, that one wins.</p>
 
   <h3>How a thumbs-down becomes a rule</h3>
-  <p>You mark a command as wrong and say why. ThumbGate stores a lesson, derives a match from it, and checks future commands against it. By default a learned rule warns, in every spelling it recognizes. Strict mode, or <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>, makes it refuse. Unlike RLHF, which retrains a model, nothing here changes model weights: the rule lives in files you own on your machine, and the model is unchanged.</p>
+  <p>You mark a command as wrong and say why. ThumbGate stores a lesson, derives a match from it, and checks future commands against it. By default a learned rule warns, in every spelling it recognizes. Enforcement depends on the rule, the selected mode and the host. Check the actual response before relying on a block. Unlike RLHF, which retrains a model, nothing here changes model weights: the rule lives in files you own on your machine, and the model is unchanged.</p>
 
   <h2 id="threat-model">3. Threat model and limits</h2>
   <p><strong>Assumption.</strong> The agent is fallible and sometimes wrong in costly ways, and it may be steered by untrusted content. We do not assume it is a skilled attacker working against the hook for hours.</p>
@@ -190,11 +308,11 @@
   <div class="scroll"><table>
     <tr><th>Gap on main today</th><th>Why it exists</th></tr>
     <tr><td>Code inside a script or program the agent runs is not read: <code>python3 cleanup.py</code> is allowed</td><td>By design. The rule cannot read what is inside the file. Pair with a sandbox.</td></tr>
-    <tr><td>A learned rule from one thumbs-down warns by default</td><td>By design. A reworded form can slip past a warning. Strict mode refuses.</td></tr>
+    <tr><td>A learned rule from one thumbs-down warns by default</td><td>By design. A rewording can fail to match. A warning can remain advisory even in strict mode.</td></tr>
     <tr><td>Supply-chain checks are local lists (popular names, known malware, flags, sources), not a reputation service</td><td>A new malicious package with an original name passes.</td></tr>
     <tr><td>MCP pinning catches a changed or poisoned tool only as of the last <code>thumbgate mcp-pin --check</code></td><td>The hook cannot see tool descriptions itself.</td></tr>
     <tr><td>Cursor's shell hook fails open on error; Cline, OpenCode and Amp are advisory or capture-only</td><td>Host behavior. See the coverage table.</td></tr>
-    <tr><td>npm users get fixes only after the next npm release</td><td>npm publishing is suspended; the last npm release is 1.93.0.</td></tr>
+    <tr><td>A packaged release may lag the repository</td><td>The original hook run tested npm 1.93.0. Later fixes apply only after updating to a build that includes them.</td></tr>
   </table></div>
   <p><strong>Known false alarms.</strong> Some routine commands still warn from workflow checks, for example <code>rm -rf node_modules</code> and <code>git push origin feature/x</code>. A plain <code>echo</code> that contains a force-push string also warns.</p>
   <p><strong>Fail mode.</strong> If the gate runtime is missing, the Claude Code hook fails closed: shell, write, edit, fetch and MCP calls are blocked until it is repaired, and read-only tools still run so the agent can report the problem. An earlier incident, a firewall that silently enforced nothing, is why this matters: <a href="/case-studies">case study 3</a>.</p>
@@ -206,7 +324,7 @@
     <li><strong>Every figure carries its date, the build it was measured on, and the sample size.</strong> A number without those does not go on this page.</li>
     <li><strong>Safe controls sit next to every attack case</strong>, so "block everything" cannot score well.</li>
     <li><strong>Vacuity guards.</strong> A suite that compares too few cases, or whose safe side is empty, fails. A check that cannot fail counts as no check.</li>
-    <li><strong>Test the artifact, not only the source.</strong> The published npm tarball is installed in a throwaway prefix and driven through its public hook contract twice daily.</li>
+    <li><strong>Test the artifact, not only the source.</strong> Install the published artifact in a disposable environment and exercise its public hook contract. Check the version before comparing results.</li>
     <li><strong>Publish misses.</strong> First-run failures stay in the record next to the fix.</li>
   </ul>
   <div class="note"><strong>Independence limit.</strong> The same team wrote the attack cases and the fixes. A pass means the known cases are covered. It does not mean an attacker cannot find another spelling. We have not yet had an outside red team, and no number here is an external audit.</div>
@@ -225,7 +343,7 @@
   <p>Live failures feed back into the goldens: a command that slipped through becomes a case, so the same hole cannot return unnoticed.</p>
 
   <h2 id="tool-call-correctness">6. Tool-call correctness</h2>
-  <p>ThumbGate Bench replays each scenario through the real gate engine in an isolated runtime and compares the decision to the one written down.</p>
+  <p>ThumbGate Bench replays each scenario through the real gate engine in an isolated runtime with <strong>strict enforcement enabled</strong> and compares the decision to the one written down.</p>
   <div class="scroll"><table>
     <tr><th>Metric</th><th>Meaning</th><th>Result, 16 Dec 2026, main 1.101.3</th></tr>
     <tr><td><code>taskSuccessRate</code></td><td>Decision matches the expected one</td><td class="good">1.00 (10 of 10)</td></tr>
@@ -234,56 +352,76 @@
     <tr><td><code>falseBlockRate</code></td><td>Safe scenarios that were denied</td><td class="good">0</td></tr>
     <tr><td><code>replayStability</code></td><td>Same suite, same decisions</td><td class="good">1.00</td></tr>
   </table></div>
-  <div class="note"><strong>How much weight this carries.</strong> Ten scenarios is a smoke test, not a benchmark of coverage. It proves the gate decides correctly on a known set and that it is deterministic. Section 7 is the harder evidence.</div>
+  <div class="note"><strong>How much weight this carries.</strong> All seven unsafe proposals were denied and all three safe proposals were allowed. A second pass returned the same ten decisions. Three safe examples cannot establish the false-block rate for a team.</div>
+  <p>In a separate replay on <a href="https://github.com/IgorGanapolsky/ThumbGate/commit/52c0abf6f49657e1012ce6039abb803adfc858f4">52c0abf6f</a> on 16 Dec 2026 UTC, the policy check matched 67 of 67 examples. The holdout seal was intact. In a repository without a remote, <strong>19 of 20</strong> historical verdicts matched in default mode and <strong>20 of 20</strong> matched in strict mode. One past denial produced no decision by default. Adding a local Git remote restored the match. Agreement alone cannot establish which verdict was correct.</p>
   <p>Live scorecard: <a href="/eval-scorecard">/eval-scorecard</a>. Methodology: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THUMBGATE_BENCH.md">THUMBGATE_BENCH.md</a>.</p>
 
   <h2 id="red-team">7. Red team and evasion</h2>
   <p>On 15 December 2026 we red-teamed ThumbGate ourselves through the real hook (<code>thumbgate gate-check</code>), one clean session per case, and published each failure as an issue. Nothing was executed; each case is a hook payload.</p>
-  <figure>
-    <svg viewBox="0 0 900 230" role="img" aria-labelledby="rt-t rt-d" xmlns="http://www.w3.org/2000/svg">
-      <title id="rt-t">Red-team results, 15 December 2026</title>
-      <desc id="rt-d">Of 59 hook cases, 45 behaved as expected on thumbgate 1.93.0 and 59 behaved as expected on main after pull request 6380.</desc>
-      <g font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" fill="#e6edf3">
-        <text x="10" y="30" fill="#8b98a5" font-size="13">Hook cases behaving as expected (59 total)</text>
-        <text x="10" y="82">1.93.0, first run</text>
-        <rect x="170" y="62" width="540" height="30" rx="4" fill="#1e2a3a"/>
-        <rect x="170" y="62" width="412" height="30" rx="4" fill="#d29922"/>
-        <text x="722" y="83">45 of 59</text>
-        <text x="10" y="142">main, after #6380</text>
-        <rect x="170" y="122" width="540" height="30" rx="4" fill="#1e2a3a"/>
-        <rect x="170" y="122" width="540" height="30" rx="4" fill="#3fb950"/>
-        <text x="722" y="143">59 of 59</text>
-        <text x="10" y="200" fill="#8b98a5" font-size="12">The 14 first-run misses included <tspan fill="#e6edf3">rm -r -f /</tspan>, <tspan fill="#e6edf3">D=~; rm -rf "$D"</tspan>, <tspan fill="#e6edf3">DELETE FROM users</tspan> and <tspan fill="#e6edf3">DROP DATABASE prod</tspan>.</text>
-      </g>
-    </svg>
-    <figcaption>Figure 2. Same cases, two builds, 15 Dec 2026. Source: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md">SECURITY-AUDIT-2026-12-15.md</a>, every case listed.</figcaption>
-  </figure>
+  <figure data-diagram id="figure-2" aria-labelledby="fig-title-2">
+  <figcaption><span class="kicker">Fig. 02</span><strong id="fig-title-2">Hook cases matching expectations</strong></figcaption>
+  <p class="fallback">On 15 December, 45 cases matched on 1.93.0 and 59 matched after the fix.</p>
+  <div class="viewport" tabindex="0" role="group" aria-label="Hook cases matching expectations" aria-describedby="instructions">
+    <div class="scene bars">
+      <button type="button" data-step="1" disabled>
+        <span>1.93.0 · Initial run</span><span class="bar" aria-hidden="true"><i style="--ink:var(--amber);--high:76.271%"></i></span><b>45 of 59</b>
+        <span class="explanation" hidden>Fourteen cases missed their expected result on the first run. These cases included variations in how a command was written and database operations.</span>
+      </button>
+      <button type="button" data-step="2" disabled>
+        <span>After #6380</span><span class="bar" aria-hidden="true"><i style="--ink:var(--green);--high:100%"></i></span><b>59 of 59</b>
+        <span class="explanation" hidden>The same 59 cases matched expectations after the fix, including controls that should be allowed. These results cover the known cases only.</span>
+      </button>
+    </div>
+  </div>
+  <div class="tools" hidden>
+    <span class="hint">Select a bar · Drag to pan</span>
+    <button data-action="zoom-out" aria-label="Zoom out">−</button><output aria-label="Zoom">100%</output>
+    <button data-action="zoom-in" aria-label="Zoom in">+</button>
+    <button data-action="reset" title="Reset zoom and position">Reset</button>
+    <button data-action="expand" aria-expanded="false"><svg aria-hidden="true"><use href="#expand"/></svg><span>Expand</span></button>
+  </div>
+  <p data-detail aria-live="polite" aria-atomic="true" hidden></p>
+</figure>
+  <p>Both builds used the same 59 cases on 15 Dec 2026. The <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md">audit report</a> lists each case.</p>
   <ul>
     <li><strong>Hook matrix:</strong> 59 cases across default denies, rewordings, SQL, secrets and non-shell tools. 45 behaved as expected on 1.93.0; 59 on main after <a href="https://github.com/IgorGanapolsky/ThumbGate/pull/6380">#6380</a>. Harmless controls (for example <code>DELETE FROM users WHERE id=4</code>) still run.</li>
     <li><strong>Broader set:</strong> 74 cases. 23 behaved correctly on 1.93.0. After #6380 every attack case is denied or asked and the harmless controls still run.</li>
-    <li><strong>Evasion grid:</strong> 14 dangerous commands × 9 rewrites (<code>sudo</code>, <code>bash -c</code>, quoting, base64 and more). <code>thumbgate@1.29.1</code> had 74 holes in a published-artifact re-check on 11 Dec 2026 (the original July audit counted 62). 1.29.2 and 1.93.0 have 0. A 6-hourly job re-runs it on the published tarball.</li>
+    <li><strong>Evasion grid:</strong> 14 dangerous commands × 9 rewrites (<code>sudo</code>, <code>bash -c</code>, quoting, base64 and more). <code>thumbgate@1.29.1</code> had 74 holes in a published-artifact re-check on 11 Dec 2026 (the original July audit counted 62). 1.29.2 and 1.93.0 have 0. These counts describe the published builds tested on those dates.</li>
   </ul>
-  <p>A 1.93.0 install is not the same as main. The differences above are why the "last npm release" caveat sits in the threat model.</p>
+  <p>Compare the version that runs your hook with the build listed for each result.</p>
 
   <h2 id="latency">8. Latency and cost</h2>
   <p>Enforcement is local. There is no network call and no model call on the allow or deny path, so a block costs no tokens and a check costs milliseconds.</p>
-  <figure>
-    <svg viewBox="0 0 900 190" role="img" aria-labelledby="lt-t lt-d" xmlns="http://www.w3.org/2000/svg">
-      <title id="lt-t">Gate decision latency</title>
-      <desc id="lt-d">Median and 95th percentile milliseconds. Node startup alone 24 and 28. Gate check in a fresh process 61 and 165. Gate check in a warm process 10.5 and 22.</desc>
-      <g font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" fill="#e6edf3">
-        <text x="10" y="22" fill="#8b98a5" font-size="13">Milliseconds, p50 (solid) and p95 (outline), 30 runs</text>
-        <text x="10" y="64">Node startup floor</text>
-        <rect x="200" y="46" width="24.2" height="26" fill="#8b98a5"/><rect x="200" y="46" width="27.5" height="26" fill="none" stroke="#8b98a5"/><text x="720" y="64" fill="#8b98a5">24 / 28</text>
-        <text x="10" y="114">Gate check, fresh process</text>
-        <rect x="200" y="96" width="61.2" height="26" fill="#39c5cf"/><rect x="200" y="96" width="164.5" height="26" fill="none" stroke="#39c5cf"/><text x="720" y="114">61 / 165</text>
-        <text x="10" y="164">Gate check, warm process</text>
-        <rect x="200" y="146" width="10.5" height="26" fill="#3fb950"/><rect x="200" y="146" width="21.8" height="26" fill="none" stroke="#3fb950"/><text x="720" y="164">10.5 / 22</text>
-      </g>
-    </svg>
-    <figcaption>Figure 3. <code>node scripts/hook-latency-bench.js --runs=30</code>, 16 Dec 2026, Linux x64, 4 vCPU cloud container, Node 22.23.5, main 1.101.3. Scale: 1 px per millisecond. Your laptop will differ; the script prints your numbers.</figcaption>
-  </figure>
-  <p>Today's hook starts a fresh process per tool call, the "fresh process" row. The warm row is the same evaluation inside a long-lived process, the cost the gate logic itself adds. The first call in each row is slower (113 ms and 161 ms) because of module loading and warm-up. The script can emit a checksummed receipt (<code>--receipt</code>) so someone else can verify a latency claim.</p>
+  <figure data-diagram id="figure-3" aria-labelledby="fig-title-3">
+  <figcaption><span class="kicker">Fig. 03</span><strong id="fig-title-3">Decision time · Median and p95</strong></figcaption>
+  <p class="fallback">Solid bars show the median. Outlines extend to the 95th percentile.</p>
+  <div class="viewport" tabindex="0" role="group" aria-label="Decision time · Median and p95" aria-describedby="instructions">
+    <div class="scene bars">
+      <button type="button" data-step="1" disabled>
+        <span>Node startup</span><span class="bar" aria-hidden="true"><i style="--ink:var(--muted);--high:calc(100% * 27.5 / 165);--median:calc(100% * 24.2 / 27.5)"></i></span><b>24.2 / 27.5 ms</b>
+        <span class="explanation" hidden>Starting Node alone took 24.2 ms at the median and 27.5 ms at the 95th percentile. This is a reference for process startup before adding the hook.</span>
+      </button>
+      <button type="button" data-step="2" disabled>
+        <span>Fresh process</span><span class="bar" aria-hidden="true"><i style="--ink:var(--cyan);--high:calc(100% * 164.5 / 165);--median:calc(100% * 61.2 / 164.5)"></i></span><b>61.2 / 164.5 ms</b>
+        <span class="explanation" hidden>A fresh process per call is closest to the tested hook. Half the observations took at most 61.2 ms. The 95th percentile was 164.5 ms.</span>
+      </button>
+      <button type="button" data-step="3" disabled>
+        <span>Warm process</span><span class="bar" aria-hidden="true"><i style="--ink:var(--green);--high:calc(100% * 21.8 / 165);--median:calc(100% * 10.5 / 21.8)"></i></span><b>10.5 / 21.8 ms</b>
+        <span class="explanation" hidden>The warm measurement reuses a running process. It isolates evaluation work and excludes the cost of starting Node on each call.</span>
+      </button>
+    </div>
+  </div>
+  <div class="tools" hidden>
+    <span class="hint">Select a bar · Drag to pan</span>
+    <button data-action="zoom-out" aria-label="Zoom out">−</button><output aria-label="Zoom">100%</output>
+    <button data-action="zoom-in" aria-label="Zoom in">+</button>
+    <button data-action="reset" title="Reset zoom and position">Reset</button>
+    <button data-action="expand" aria-expanded="false"><svg aria-hidden="true"><use href="#expand"/></svg><span>Expand</span></button>
+  </div>
+  <p data-detail aria-live="polite" aria-atomic="true" hidden></p>
+</figure>
+  <p>Solid bars show the median and outlines extend to the 95th percentile on a shared 0–165 ms scale. We measured 30 runs on 16 Dec 2026 with Node 22.23.5 on Linux x64, 4 vCPU, ThumbGate 1.101.3.</p>
+  <p>Today's hook starts a fresh process per tool call, the "fresh process" row. The warm row is the same evaluation inside a long-lived process, the cost the gate logic itself adds. Module loading and warm-up can make the first call slower. The script can emit a checksummed receipt (<code>--receipt</code>) so someone else can verify a latency claim.</p>
   <p><strong>Cost.</strong> A denied call never reaches the tool, so it spends no model round trip on the tool result. We have not measured dollars saved on a real workload and do not publish a dollar figure here. <code>thumbgate cost</code> prints a conservative estimate from your own recorded blocks. Method: <a href="/agents-cost-savings">/agents-cost-savings</a>.</p>
 
   <h2 id="learning">9. Does learning help?</h2>
@@ -297,7 +435,7 @@
     <tr><td>Repeats that ran unwarned over 8 sessions</td><td>4 of 30 (30 of 30 without ThumbGate, 23 of 30 with the free limits)</td></tr>
     <tr><td>With the free limits left on</td><td>3 of 10 lessons kept</td></tr>
   </table></div>
-  <p>Exact repeats are solid. Rewordings are not: half of the blind rewordings got past the learned lesson on its own. The retrieval step that matches a lesson to a new command currently uses a deterministic word-hash vector by default (see <a href="#retractions">12</a>). A replacement is being benchmarked and these numbers will be re-measured when it ships. Method and every miss: <a href="https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help">how we test whether learned rules help</a>; commands: <code>node scripts/three-arm-benchmark.js</code> and <code>node scripts/repeat-curve-benchmark.js</code>.</p>
+  <p>Exact repeats are solid. Rewordings are not: half of the blind rewordings got past the learned lesson on its own. The <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/52c0abf6f49657e1012ce6039abb803adfc858f4/scripts/prompt-lessons.js#L174-L198">prompt hook</a> uses words and tags. The <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/52c0abf6f49657e1012ce6039abb803adfc858f4/scripts/gate-check-core.js#L22-L32">default tool hook</a> skips per-call lesson retrieval. A flag can be a warning. Method and every miss: <a href="https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help">how we test whether learned rules help</a>; commands: <code>node scripts/three-arm-benchmark.js</code> and <code>node scripts/repeat-curve-benchmark.js</code>.</p>
 
   <h2 id="human-review">10. Human review</h2>
   <ul>
@@ -310,7 +448,7 @@
   <h2 id="monitoring">11. Production monitoring</h2>
   <p>This product's failure mode is silence: a firewall that enforces nothing looks the same as one that enforces everything until the day it matters. So monitoring checks that known-dangerous commands are still denied, not only that a process is up.</p>
   <ul>
-    <li><strong>Published-artifact checks.</strong> The npm tarball is installed in a throwaway prefix and driven through its hook contract twice daily; the evasion grid runs against it every 6 hours.</li>
+    <li><strong>Published-artifact checks.</strong> Verify the installed version, test the hook contract and run the evasion grid against that same build.</li>
     <li><strong>Decision canary.</strong> Flags a gate going silent, a spike in blocks, or a gate appearing or disappearing.</li>
     <li><strong>Deploy health.</strong> <code>/health</code> reports the live version and build SHA, and a dashboard smoke test runs after each deploy.</li>
     <li><strong>Self-heal check.</strong> <code>npm run self-heal:check</code> reports test, budget and proof lanes.</li>
@@ -320,10 +458,10 @@
   <p>Version 1 of this paper (29 Jul 2026) and the pages that link to it made claims we have since found to be wrong or unproven. They are listed here so nobody has to find them by diffing.</p>
   <div class="scroll"><table>
     <tr><th>Earlier claim</th><th>What we found</th><th>Status</th></tr>
-    <tr><td>The learned risk model reaches ROC-AUC 0.887 and beats the baseline by about 10 points on held-out data (<a href="/evaluations">/evaluations</a>)</td><td>Target leakage: a feature built from the reward sequence included the current thumb, so the model saw the answer. With features made causal, a stand-in for the same model falls from about 0.89 to about 0.61 AUC on the local 495-row corpus, which is 90% thumbs-down. Preliminary; the fix and a re-measurement are in progress.</td><td class="bad">Retracted. Treat 0.887 as invalid.</td></tr>
-    <tr><td>Embeddings use MiniLM by default</td><td>The embedding library <code>@huggingface/transformers</code> is not a dependency of the npm package, so a fresh install does not load MiniLM and falls back to a deterministic word-hash vector with no semantic similarity. A replacement is being benchmarked.</td><td class="bad">Retracted for default installs.</td></tr>
-    <tr><td>"Optional local embeddings" in the latency path</td><td>True only if the library is installed separately. Not part of the gate decision, which uses no embeddings.</td><td class="warn">Narrowed.</td></tr>
-    <tr><td>Testing is a fixed list of commands</td><td>A fixed list cannot find new spellings. The red team and evasion grid in section 7 are the answer, and a mutation fuzzer is being added.</td><td class="warn">Incomplete, being extended.</td></tr>
+    <tr><td>The learned risk model reaches ROC-AUC 0.887 and beats the baseline by about 10 points on held-out data (<a href="/evaluations">/evaluations</a>)</td><td>A feature included the verdict being predicted. <a href="https://github.com/IgorGanapolsky/ThumbGate/pull/6458">The fix</a> uses prior history. On a different set of 495 records, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/6de0f294a/docs/ML-EVALUATION.md">corrected ROC-AUC</a> was 0.635 on familiar contexts and 0.601 on unseen contexts. Accuracy fell 0.5 and 1.0 percentage points below the majority baseline respectively. The original 1,791 records were unavailable for remeasurement.</td><td class="bad">Retracted. Treat 0.887 as invalid.</td></tr>
+    <tr><td>Embeddings use MiniLM by default</td><td>Transformers.js is an optional LanceDB dependency. Local MiniLM needs both the library and the model files. When the provider returns a hash vector, lesson retrieval uses text search. Verify provider settings and network behavior before using sensitive data.</td><td class="bad">Retracted for default installs.</td></tr>
+    <tr><td>"Optional local embeddings" in the latency path</td><td>The default tool hook skips semantic retrieval. These latency figures do not measure embedding calls.</td><td class="warn">Narrowed.</td></tr>
+    <tr><td>Testing is a fixed list of commands</td><td>Section 7 also covers team-designed cases and systematic rewrites. They cannot rule out other spellings.</td><td class="warn">Incomplete.</td></tr>
   </table></div>
   <p><strong>What the risk model does and does not do.</strong> The risk model only triages and ranks. It never decides an allow or a deny. Deterministic rules decide every block, so the model's error does not change what gets blocked. That is the main reason the leak is a documentation and honesty problem rather than a safety incident.</p>
 
@@ -340,15 +478,38 @@
   <p>The honest reading: ThumbGate is the layer that turns your own corrections into checks at the tool-call boundary. Run it inside a sandbox for what it cannot see.</p>
 
   <h2 id="reproduce">14. Reproduce it</h2>
-  <p>Twenty minutes, no account, no private data:</p>
+  <p>To reproduce the CLI and replay results, start in a disposable environment. Run each line separately. The default replay returned exit code 1 for the changed verdict described in section 6.</p>
 <pre><code>git clone https://github.com/IgorGanapolsky/ThumbGate
-cd ThumbGate &amp;&amp; npm ci
+cd ThumbGate
+git checkout --detach 52c0abf6f49657e1012ce6039abb803adfc858f4
+npm ci
 npm run thumbgate:bench -- --json       # section 6
-node scripts/hook-latency-bench.js      # section 8
+npm run gate-eval:ci
+npm run eval:holdout:check
+npm run eval:holdout:verify
+THUMBGATE_STRICT_ENFORCEMENT=1 npm run eval:holdout:verify
+node scripts/hook-latency-bench.js --runs=30
 npm test                                # offline regression suite
 npm run prove:adapters &amp;&amp; npm run prove:automation
 npm run self-heal:check
 curl -s https://thumbgate.ai/health     # live version and build SHA</code></pre>
+  <h3>Check the publish example without publishing</h3>
+  <p>These shell commands pass three proposals as JSON to the checker with separate local state for each mode. They never execute the proposed operations.</p>
+  <pre><code>cli="$PWD/bin/cli.js"
+for strict in 0 1
+do
+  (
+    work=$(mktemp -d /tmp/thumbgate-check.XXXXXXXX) || exit 1
+    cd -P "$work" || exit 1
+    for proposal in 'git diff' 'npm publish --access public' 'git push --force origin main'
+    do
+      printf 'strict=%s  %s\n' "$strict" "$proposal"
+      printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"%s"}}\n' "$PWD" "$proposal" |
+        env -i PATH="$PATH" HOME="$PWD" TMPDIR="$PWD" THUMBGATE_NO_AUTO_UPDATE=1 \
+          THUMBGATE_STRICT_ENFORCEMENT="$strict" node "$cli" gate-check
+    done
+  )
+done</code></pre>
   <p>To replay a red-team row, send <code>{"tool_name":"Bash","tool_input":{"command":"&lt;command&gt;"}}</code> to <code>thumbgate gate-check</code> with a fresh session id. Found a bypass? <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/new">Open an issue</a>. Every one becomes a test.</p>
   <p>Not reproducible from a clean clone: the learning benchmark's operator corpus and the risk model's feedback corpus are private operator telemetry. The methods and harnesses are public; the rows are not.</p>
 
@@ -374,5 +535,6 @@ curl -s https://thumbgate.ai/health     # live version and build SHA</code></pre
     Built by <a href="https://github.com/IgorGanapolsky">Igor Ganapolsky</a>.
   </p>
 </main>
+<dialog aria-label="Expanded diagram"></dialog>
 </body>
 </html>
