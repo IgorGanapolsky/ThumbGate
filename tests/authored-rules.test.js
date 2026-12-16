@@ -348,6 +348,10 @@ test('shell protection respects execution directories and explicit find operands
   }
   assert.equal(check('touch *.json', w.OUT), false);
   assert.ok(check('(cd /); touch *.json', locations[0]));
+  for (const wrapper of ['env -C ', 'env --chdir=', 'env --chdir ', 'sudo -D ', 'sudo --chdir=']) {
+    assert.ok(check(wrapper + '.thumbgate touch *.json'), wrapper);
+    assert.equal(check(wrapper + w.OUT + ' touch *.json'), false, wrapper);
+  }
   assert.ok(check('find . -name home -exec mv {} archive +', path.dirname(w.HOME)));
   fs.symlinkSync(w.HOME, path.join(w.OUT, 'link'), 'junction');
   assert.equal(check('touch link/.thumb*', w.OUT), true);

@@ -18,8 +18,7 @@ const inspect = file => fs.lstatSync(file, { throwIfNoEntry: false });
 // Discovery must include inaccessible scopes so readScopeFile can report them.
 const mayExist = (p) => { try { return !!inspect(p); } catch { return true; } };
 function compilePattern(pattern) {
-  const source = String(pattern);
-  const inline = /^\(\?([ims]+)\)/.exec(source);
+  const source = String(pattern), inline = /^\(\?([ims]+)\)/.exec(source);
   return inline ? new RegExp(source.slice(inline[0].length), [...new Set(inline[1])].join('')) : new RegExp(source);
 }
 const NESTED_REPEAT = 'pattern has a nested repeat (a repeated group that itself repeats or has alternatives, like (a+)+ or (a|aa)+), which can hang the hook; simplify it (a character class like [ab]+ is fine)';
@@ -55,8 +54,7 @@ function repeatRisk(src) {
   }
   return null;
 }
-const BENIGN_PROBES = ['ls', 'git status', 'npm test', 'cat README.md', 'pwd', 'cd src', 'echo hello', 'node index.js'];
-const validation = vm.createContext({ commands: BENIGN_PROBES });
+const validation = vm.createContext({ commands: ['ls', 'git status', 'npm test', 'cat README.md', 'pwd', 'cd src', 'echo hello', 'node index.js'] });
 const probe = new vm.Script("re.test('') ? 'empty' : commands.filter(c => re.test(c)).length");
 function patternProblem(pattern) {
   if (typeof pattern !== 'string' || !pattern.trim()) return 'pattern is required';
@@ -91,17 +89,15 @@ function validateRule(rule, where = 'rule') {
   if (typeof rule.reason !== 'string' || !rule.reason.trim() || rule.reason.length > MAX_REASON) errors.push(where + ': reason must be text of 1-' + MAX_REASON + ' characters (it is shown to the agent)');
   return errors;
 }
-function reservedIds() {
-  const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8'));
-  return new Set([INVALID_GATE_ID, PROTECT_GATE_ID, ...(data.gates || []).filter((g) => g && g.id).map((g) => g.id)]);
-}
 function validateFile(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'the file must be a JSON object like {"version":1,"rules":[]}' };
   for (const k of Object.keys(data)) if (!FILE_KEYS.has(k)) return { ok: false, error: 'unknown top-level field "' + k + '"' };
   if (data.version !== VERSION) return { ok: false, error: '"version" must be ' + VERSION };
   if (!Array.isArray(data.rules)) return { ok: false, error: '"rules" must be a list' };
   if (data.rules.length > MAX_RULES) return { ok: false, error: 'more than ' + MAX_RULES + ' rules' };
-  const seen = new Set(), reserved = reservedIds();
+  const defaults = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8'));
+  const reserved = new Set([INVALID_GATE_ID, PROTECT_GATE_ID, ...(defaults.gates || []).map(g => g?.id)]);
+  const seen = new Set();
   for (const [i, r] of data.rules.entries()) {
     const errs = validateRule(r, 'rules[' + i + ']' + (r && typeof r.id === 'string' ? ' (' + r.id + ')' : ''));
     if (errs.length) return { ok: false, error: errs[0] };
@@ -199,14 +195,6 @@ const toGate = (rule, s, env, reason) => ({
   severity: rule.action === 'block' ? 'high' : 'medium', source: 'authored:' + s.scope, authored: true,
   message: reason.trim() + ' (Your ' + s.scope + ' rule "' + rule.id + '", recorded from ' + displayPath(s.file, env) + '. Rules only get stricter; docs/authored-rules.md says how to retire one.)',
 });
-function retainedVersions(keys, files) {
-  const kept = Object.create(null);
-  for (const [id, list] of keys.flatMap(key => Object.entries(files[key] || {}))) {
-    const versions = kept[id] ||= [];
-    for (const v of list) if (!versions.some(x => versionKey(x) === versionKey(v))) versions.push(v);
-  }
-  return kept;
-}
 /** Only hook calls record versions. Dashboard and receipt readers leave state unchanged. */
 function gatesForEngine({ roots = [], env = process.env, record = false } = {}) {
   const invalid = [];
@@ -218,7 +206,11 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
     const state = readScopeFile(s.file);
     anyFile ||= state.exists;
     if (!state.ok) invalid.push({ file: s.file, error: state.error });
-    const kept = retainedVersions(s.keys, ledger.files);
+    const kept = Object.create(null);
+    for (const [id, list] of s.keys.flatMap(key => Object.entries(ledger.files[key] || {}))) {
+      const history = kept[id] ||= [];
+      for (const v of list) if (!history.some(x => versionKey(x) === versionKey(v))) history.push(v);
+    }
     for (const r of state.rules) {
       const list = kept[r.id] || [];
       kept[r.id] = withVersion(list, r);
@@ -232,19 +224,15 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
     try { persistLedger(env, updates); } catch (err) { invalid.push({ file: null, error: 'cannot save the rules ledger (' + ((err && err.code) || (err && err.message) || 'error') + ')' }); }
   }
   const hard = [...versions.filter((g) => g.action === 'block'), ...versions.filter((g) => g.action === 'approve')];
-  // A hook request loads its own rules. Its gates share time only within this request.
   for (const gate of versions) matchBudgets.set(gate, budget);
-  const soft = versions.filter((g) => g.action === 'warn');
   if (anyFile || versions.length || invalid.length || mayExist(ledgerPath(env))) hard.unshift({ id: PROTECT_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:self-protect', authored: true,
     home: path.resolve(home(env)), cwd: path.resolve(roots[0] || process.cwd()), locations: [...new Set(scopes.flatMap(({ dir }) => [dir, realOr(dir)]))].map(dir => path.join(dir, '.thumbgate')),
     message: 'Changing ThumbGate rule state (a .thumbgate folder, the rules ledger or audit log, or a folder that holds one) from a shell is refused. Tightening a rule is done by editing rules.json.' });
-  if (invalid.length) {
-    hard.unshift({ id: INVALID_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:invalid', authored: true,
+  if (invalid.length) hard.unshift({ id: INVALID_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:invalid', authored: true,
       invalidFiles: invalid.filter((i) => i.file).map((i) => path.resolve(i.file)),
       message: 'ThumbGate rules state is invalid, so tool calls are refused until it is fixed (fail closed): '
         + invalid.map((i) => (i.file ? displayPath(i.file, env) + ' ' : '') + i.error).join('; ') + '. Reading files and editing a broken rules.json are allowed.' });
-  }
-  return { hard, soft };
+  return { hard, soft: versions.filter(g => g.action === 'warn') };
 }
 const hostRoots = input => [input.cwd, ...(Array.isArray(input.workspace_roots) ? input.workspace_roots : [])].filter(d => typeof d === 'string' && d.trim());
 function fastPathMatches(input = {}, env = process.env) {
@@ -282,8 +270,7 @@ function authoredMatches(gate, toolName, toolInput = {}) {
   if (!script) { sandbox = vm.createContext({}); script = new vm.Script('texts.some((t) => re.test(t))'); }
   try { sandbox.re = compilePattern(gate.pattern); sandbox.texts = matchTexts(command); return Boolean(script.runInContext(sandbox, { timeout: Math.ceil(left) })); } catch { return true; }
 }
-function invalidGateMatches(gate, toolName, toolInput = {}) {
-  const tool = String(toolName || '');
+function invalidGateMatches(gate, tool, toolInput = {}) {
   if (require('./read-only-fast-path').READ_ONLY_TOOLS.has(tool)) return false;
   const target = toolInput.file_path || toolInput.path || toolInput.notebook_path;
   return !(/^(?:Edit|Write|MultiEdit)$/.test(tool) && target && (gate.invalidFiles || []).includes(path.resolve(String(target))));
@@ -354,7 +341,7 @@ function shellTouchesState(gate, command, toolCwd) {
     const prefix = ancestors(p).find(dir => !/[*?[]/.test(dir) && fs.existsSync(dir));
     return prefix && protectedPath(path.join(fs.realpathSync(prefix), path.relative(prefix, p)), mover);
   });
-  for (let argv of commandArgv(command, { includeOutputRedirects: true })) {
+  for (let argv of commandArgv(command, { includeOutputRedirects: true, includeWrapperDirectories: true })) {
     if (path.basename(argv[0] || '') === 'busybox') argv = argv.slice(1);
     const verb = path.basename(argv[0] || ''), args = argv.slice(1);
     if (verb === '>' && args.some(a => hits(a, false))) return true;

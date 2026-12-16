@@ -415,6 +415,7 @@ function normalizeSimple(cmd, ctx) {
       elevated = true; words.shift(); dyn.shift();
       while (words.length && /^-/.test(words[0])) {
         const f = words.shift(); dyn.shift();
+        ctx.wrapperDirectory?.(f, words[0], '-D');
         if (/^-[ugCDhpRrT]$/.test(f) || /^--(user|group|chdir|prompt|host)$/.test(f)) { words.shift(); dyn.shift(); }
         if (f === '-i' || f === '-s' || f === '--login' || f === '--shell') { ctx.sudoShell = true; }
       }
@@ -425,7 +426,8 @@ function normalizeSimple(cmd, ctx) {
       words.shift(); dyn.shift();
       while (words.length && (/^-/.test(words[0]) || assign.test(words[0]))) {
         const f = words.shift(); dyn.shift();
-        if (/^-(u|C|S)$/.test(f)) { words.shift(); dyn.shift(); }
+        ctx.wrapperDirectory?.(f, words[0], '-C');
+        if (/^(?:-[uCS]|--chdir)$/.test(f)) { words.shift(); dyn.shift(); }
       }
       continue;
     }
@@ -1775,6 +1777,11 @@ function baselineFlags(input = {}, options = {}) {
 function simpleCommands(command, options = {}) {
   const out = [];
   const ctx = newCtx(options);
+  if (options.includeWrapperDirectories) ctx.wrapperDirectory = (flag, value, short) => {
+    const dir = flag === short || flag === '--chdir' ? value
+      : flag.startsWith(short) ? flag.slice(2) : flag.startsWith('--chdir=') ? flag.slice(8) : null;
+    if (dir) out.push(['cd', dir]);
+  };
   const walk = (text, depth) => {
     if (depth > MAX_DEPTH) return;
     prescanAssignments(text, ctx);
