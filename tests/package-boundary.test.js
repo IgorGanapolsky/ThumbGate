@@ -1143,7 +1143,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   allowlist) grew from 38,869 to about 97.5 KB with four inline interactive SVG diagrams and their viewer script.
   //   Measured 13,631,008 unpacked with the change; main without it was about 13,572,321, already over the old cap.
   // 13.66 -> 13.68 MB (2026-12-16): scripts/action-labels.js (thumbgate label), about 12 KB.
-  // 13.68 -> 13.70 MB (2026-12-16): scripts/authored-rules.js (about 24 KB) and its engine hooks; measured 13,698,445 bytes.
+  // 13.68 -> 13.70 MB (2026-12-16): scripts/security-baseline.js shell-evasion hardening (#6474), about 11 KB.
+  // #6466 adds scripts/authored-rules.js (about 24 KB) and its engine hooks. The 13.70 MB cap still applies.
   manifest.unpackedSize <= 13_700_000,
   `npm package should stay <= 13.70 MB unpacked, got ${manifest.unpackedSize}`
 );

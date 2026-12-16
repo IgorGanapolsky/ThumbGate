@@ -16,7 +16,11 @@ const globalRulesPath = (env = process.env) => path.join(stateDir(env), 'rules.j
 const projectRulesPath = (dir) => path.join(dir, '.thumbgate', 'rules.json');
 const auditPath = (env = process.env) => path.join(stateDir(env), 'rules-audit.jsonl');
 const ledgerPath = (env = process.env) => path.join(stateDir(env), 'authored-rules-ledger.json');
-const lexists = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
+function inspect(p) {
+  try { return fs.lstatSync(p); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+}
+// Discovery must include inaccessible scopes so readScopeFile can report them.
+const mayExist = (p) => { try { return !!inspect(p); } catch { return true; } };
 /** Compile like gates-engine compileGatePattern: an optional leading (?i) / (?ims) sets flags. */
 function compilePattern(pattern) {
   let source = String(pattern);
@@ -123,9 +127,10 @@ function validateFile(data) {
 }
 /** Read one scope file. Missing = no rules. A symlink, unreadable or invalid file = { ok:false, error } (fail closed). */
 function readScopeFile(file) {
-  if (!lexists(file)) return { exists: false, ok: true, rules: [] };
-  if (fs.lstatSync(file).isSymbolicLink() || fs.lstatSync(path.dirname(file)).isSymbolicLink()) return { exists: true, ok: false, rules: [], error: 'is a symlink; ThumbGate only reads a real rules file there (replace it in your own terminal)' };
   try {
+    const stat = inspect(file);
+    if (!stat) return { exists: false, ok: true, rules: [] };
+    if (stat.isSymbolicLink() || fs.lstatSync(path.dirname(file)).isSymbolicLink()) return { exists: true, ok: false, rules: [], error: 'is a symlink; ThumbGate only reads a real rules file there (replace it in your own terminal)' };
     const v = validateFile(JSON.parse(fs.readFileSync(file, 'utf8')));
     return v.ok ? { exists: true, ok: true, rules: v.rules } : { exists: true, ok: false, rules: [], error: v.error };
   } catch (err) { return { exists: true, ok: false, rules: [], error: 'cannot be read (' + err.message + ')' }; }
@@ -180,13 +185,16 @@ function audit(event, env = process.env) {
 const realOr = (dir) => { try { return fs.realpathSync(dir); } catch { return dir; } };
 /** Project scopes: every ancestor (64 levels, home excluded) of the host-named roots that has a .thumbgate folder or ledger entries. */
 function scopesFor({ roots = [], env = process.env } = {}, ledgerFiles = Object.create(null)) {
-  const h = path.resolve(home(env));
+  const h = path.resolve(home(env)), realHome = realOr(h);
   const dirs = [env.THUMBGATE_PROJECT_DIR, env.CLAUDE_PROJECT_DIR, ...roots, process.cwd()].filter((d) => typeof d === 'string' && d.trim());
   const out = new Map();
-  for (const start of dirs) {
-    for (let d = path.resolve(start), i = 0; i < 64; i += 1) {
-      const keys = [...new Set(['project:' + realOr(d), 'project:' + d])];
-      if (d !== h && !out.has(keys[0]) && (lexists(path.join(d, '.thumbgate')) || keys.some((k) => ledgerFiles[k]))) out.set(keys[0], { scope: 'project', dir: d, file: projectRulesPath(d), keys });
+  // A link into a subdirectory has two distinct chains of inherited rules.
+  const starts = dirs.map((d) => path.resolve(d));
+  for (const start of new Set([...starts, ...starts.map(realOr)])) {
+    for (let d = start, i = 0; i < 64; i += 1) {
+      const real = realOr(d);
+      const keys = [...new Set(['project:' + real, 'project:' + d])];
+      if (d !== h && real !== realHome && !out.has(keys[0]) && (mayExist(path.join(d, '.thumbgate')) || keys.some((k) => ledgerFiles[k]))) out.set(keys[0], { scope: 'project', dir: d, file: projectRulesPath(d), keys });
       const up = path.dirname(d);
       if (up === d) break;
       d = up;
@@ -239,8 +247,11 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
     try { persistLedger(env, updates); } catch (err) { invalid.push({ file: null, error: 'cannot save the rules ledger (' + ((err && err.code) || (err && err.message) || 'error') + ')' }); }
   }
   const hard = [...versions.filter((g) => g.action === 'block'), ...versions.filter((g) => g.action === 'approve')];
+  // A hook request loads its own rules. Its gates share time only within this request.
+  const budget = {};
+  for (const gate of versions) matchBudgets.set(gate, budget);
   const soft = versions.filter((g) => g.action === 'warn');
-  if (anyFile || versions.length || invalid.length || lexists(ledgerPath(env))) hard.unshift({ id: PROTECT_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:self-protect', authored: true,
+  if (anyFile || versions.length || invalid.length || mayExist(ledgerPath(env))) hard.unshift({ id: PROTECT_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:self-protect', authored: true,
     home: path.resolve(home(env)), cwd: path.resolve(roots[0] || process.cwd()), locations: [path.resolve(stateDir(env)), ...scopes.filter((s) => s.scope === 'project').map((s) => path.join(s.dir, '.thumbgate'))],
     message: 'Changing ThumbGate rule state (a .thumbgate folder, the rules ledger or audit log, or a folder that holds one) from a shell is refused. Tightening a rule is done by editing rules.json.' });
   if (invalid.length) {
@@ -256,7 +267,7 @@ function fastPathMatches(input = {}, env = process.env) {
   let files;
   try { files = readLedger(env).files; } catch { return true; }
   const roots = [input.cwd, ...(Array.isArray(input.workspace_roots) ? input.workspace_roots : [])].filter((d) => typeof d === 'string');
-  return scopesFor({ roots, env }, files).some((s) => lexists(s.file) || s.keys.some((k) => files[k] && Object.keys(files[k]).length));
+  return scopesFor({ roots, env }, files).some((s) => mayExist(s.file) || s.keys.some((k) => files[k] && Object.keys(files[k]).length));
 }
 /** Brace expansion as bash does it: deploy-pr{o,}d -> deploy-prod deploy-prd. Past 64 words it throws and callers fail closed. */
 function braces(word, out = []) {
@@ -277,7 +288,8 @@ function matchTexts(command) {
   if (command !== lastCommand) { lastTexts = [...new Set([command, ...commandArgv(command).flatMap((a) => [a.join(' '), ...braces(a.join(' '))])])]; lastCommand = command; }
   return lastTexts;
 }
-let sandbox = null, script = null, deadlineFor = null, deadlineAt = 0, lastTouch = 0;
+const matchBudgets = new WeakMap();
+let sandbox = null, script = null;
 /**
  * An authored rule matches a shell command (raw or as bash would read it). Each rule gets up to 100 ms, and all rules share
  * one 500 ms deadline per command (a hook call). Over a budget, too long or unreadable: match (fail closed).
@@ -286,12 +298,12 @@ function authoredMatches(gate, toolName, toolInput = {}) {
   if (String(toolName) !== 'Bash' || typeof toolInput.command !== 'string' || !gate.pattern) return false;
   const command = toolInput.command, now = Date.now();
   if (command.length > MAX_COMMAND) return true;
-  if (command !== deadlineFor || now - lastTouch > 1000) { deadlineFor = command; deadlineAt = now + TOTAL_BUDGET_MS; }
-  lastTouch = now;
-  const left = Math.min(MATCH_BUDGET_MS, deadlineAt - now);
+  const budget = matchBudgets.get(gate) || {};
+  budget.deadlineAt ??= now + TOTAL_BUDGET_MS;
+  const left = Math.min(MATCH_BUDGET_MS, budget.deadlineAt - now);
   if (left < 1) return true;
   if (!script) { sandbox = vm.createContext({}); script = new vm.Script('texts.some((t) => re.test(t))'); }
-  try { sandbox.re = compilePattern(gate.pattern); sandbox.texts = matchTexts(command); return Boolean(script.runInContext(sandbox, { timeout: Math.ceil(left) })); } catch { return true; } finally { lastTouch = Date.now(); }
+  try { sandbox.re = compilePattern(gate.pattern); sandbox.texts = matchTexts(command); return Boolean(script.runInContext(sandbox, { timeout: Math.ceil(left) })); } catch { return true; }
 }
 /** matchGate for the fail-closed gate: everything matches except reading files and editing a broken rules file. */
 function invalidGateMatches(gate, toolName, toolInput = {}) {
@@ -346,7 +358,16 @@ function shellTouchesState(gate, command) {
     if (verb === 'cd' && args[0]) { cwd = path.resolve(cwd, args[0].replace(/^~(?=\/|$)/, gate.home || os.homedir())); continue; }
     const target = restoreTarget(verb, args);
     if (target && hits(target, true)) return true;
-    // find counts only when it deletes or runs something and no -name filter rules out the state names.
+    // A name filter limits the files find selects. Explicit action arguments are independent.
+    if (verb === 'find') {
+      for (let i = 0; i < args.length; i += 1) {
+        if (!/^-(?:exec|ok)(?:dir)?$/.test(args[i])) continue;
+        for (i += 1; i < args.length && args[i] !== ';' && args[i] !== '+'; i += 1) {
+          const a = args[i];
+          if (a !== '{}' && (hits(a, false) || hits(a.slice(a.lastIndexOf('=') + 1), false))) return true;
+        }
+      }
+    }
     const names = argv.filter((a, i) => /^-i?name$/.test(argv[i - 1])), safeFind = names.length > 0 && !argv.some((a) => /^-(?:i?path|i?regex|wholename|o|or)$/.test(a))
       && !names.some((g) => ['.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some((n) => new RegExp('^' + globSeg(g) + '$', 'i').test(n)));
     const writes = (MUTATING.has(verb) && verb !== 'find') || (verb === 'find' && !safeFind && argv.some((a) => /^-(?:delete|exec|ok)/.test(a))) || (/^(?:sed|perl)$/.test(verb) && argv.some((a) => /^-[a-zA-Z]*i/.test(a)));

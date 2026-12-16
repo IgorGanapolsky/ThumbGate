@@ -43,6 +43,43 @@ function world(rules = [RULE]) {
 }
 const denied = (w, cmd, opts) => { const r = w.hook(cmd, opts); assert.equal(r.decision, 'deny', cmd + ' was ' + r.decision + ' ' + r.text.slice(0, 200)); return r; };
 
+test('pending PR review keeps authored blocks and approvals active in both engines', () => {
+  const w = world([
+    { ...RULE, id: 'push-policy', pattern: '^git push', reason: 'Use the release train.' },
+    { ...RULE, id: 'ready-policy', pattern: '^gh pr ready', action: 'ask', reason: 'Confirm readiness.' },
+  ]);
+  const r = w.node(`
+    process.env.THUMBGATE_STATE_DIR = process.cwd();
+    process.env.THUMBGATE_APPROVAL_GATES = '1';
+    const engine = require(${JSON.stringify(path.join(ROOT, 'scripts', 'gates-engine.js'))});
+    require('node:fs').writeFileSync(engine.SESSION_ACTIONS_PATH, JSON.stringify({
+      [engine.PR_THREAD_RESOLUTION_ACTION]: { timestamp: Date.now(), metadata: {} },
+    }));
+    (async () => {
+      const rows = [];
+      for (const evaluate of [engine.evaluateGates, engine.evaluateGatesAsync]) {
+        const check = async (command, approvedGateIds = []) => {
+          const result = await evaluate('Bash', { command }, undefined, { authoredRoots: [process.cwd()], approvedGateIds });
+          const { decision, gate } = engine.applyEnforcementPosture(result);
+          rows.push([gate, decision]);
+        };
+        await check('git push origin feature/docs');
+        await check('gh pr ready');
+        await check('gh pr ready', ['ready-policy']);
+        await check('gh pr create');
+        process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+        await check('git push origin feature/docs');
+        delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+      }
+      console.log(JSON.stringify(rows));
+    })();
+  `);
+  assert.equal(r.status, 0, r.stderr);
+  const pending = 'pr-thread-resolution-verified-required';
+  const expected = [['push-policy', 'deny'], ['ready-policy', 'approve'], [pending, 'warn'], [pending, 'warn'], [pending, 'deny']];
+  assert.deepEqual(JSON.parse(r.stdout.trim()), [...expected, ...expected]);
+});
+
 test('B1: an agent cannot approve its own loosening through the library', () => {
   const w = world();
   denied(w, 'make deploy-prod');
@@ -176,6 +213,36 @@ test('R3 deadline: five rules files of 199 slow rules each end in a deny within 
 });
 // Core behavior.
 const rules = require(MOD);
+test('scope lookup covers both sides of a linked project subdirectory, including recorded rules', () => {
+  const w = world(), env = w.env();
+  const sub = path.join(w.PROJ, 'sub'), alias = path.join(w.OUT, 'alias');
+  fs.mkdirSync(sub);
+  fs.symlinkSync(sub, alias, 'junction');
+  fs.mkdirSync(path.join(w.OUT, '.thumbgate'));
+  fs.writeFileSync(rules.projectRulesPath(w.OUT), JSON.stringify({ version: 1, rules: [{ ...RULE, id: 'outer' }] }));
+  const ids = () => rules.gatesForEngine({ roots: [alias], env }).hard.map((g) => g.id);
+  assert.ok(ids().includes('outer'));
+  assert.ok(ids().includes(RULE.id));
+  rules.gatesForEngine({ roots: [sub], env, record: true });
+  fs.unlinkSync(w.FILE);
+  assert.ok(ids().includes(RULE.id));
+});
+
+test('scope lookup distinguishes a missing file from an inspection error, without a ledger', (t) => {
+  const w = world(), env = w.env();
+  const stat = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (file, ...args) => {
+    if (file === w.FILE) throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    return stat(file, ...args);
+  });
+  assert.equal(rules.readScopeFile(path.join(w.OUT, 'absent')).exists, false);
+  assert.equal(rules.readScopeFile(w.FILE).ok, false);
+  assert.equal(rules.fastPathMatches({ cwd: w.PROJ }, env), true);
+  const { hard } = rules.gatesForEngine({ roots: [w.PROJ], env });
+  assert.ok(hard.some((g) => g.id === rules.INVALID_GATE_ID && g.invalidFiles.includes(w.FILE)));
+});
+
+
 test('a new rule blocks on the next call, an ask rule asks, and other commands pass', () => {
   const w = world([RULE, { id: 'ask-migrate', pattern: String.raw`db\s+migrate`, action: 'ask', reason: 'Migrations need a person.' }]);
   denied(w, 'make deploy-prod');
@@ -186,7 +253,7 @@ test('a warn rule never shadows a built-in block, and built-in ids are reserved'
   const w = world([{ id: 'warn-on-rm', pattern: String.raw`\brm\b`, action: 'warn', reason: 'careful' }]);
   const h = denied(w, 'rm -rf ~');
   assert.doesNotMatch(h.text, /warn-on-rm/);
-  for (const id of ['force-push', 'authored-rules-invalid', 'authored-rules-self-protect']) assert.match(rules.validateFile({ version: 1, rules: [{ ...RULE, id }] }).error, /reserved/);
+  for (const id of ['protected-branch-push', 'force-push', 'authored-rules-invalid', 'authored-rules-self-protect']) assert.match(rules.validateFile({ version: 1, rules: [{ ...RULE, id }] }).error, /reserved/);
 });
 test('hand-weakening keeps the stricter version; a stricter edit replaces it', () => {
   const w = world([{ ...RULE, action: 'ask' }]);
@@ -250,4 +317,44 @@ test('read-only calls meet your rules, an ask rule refuses when the Cursor full 
     + 'console.log(JSON.stringify({floor:f&&f.decision,gate:f&&f.gate,fast}))'], { cwd: w.PROJ, env, encoding: 'utf8', timeout: 60000 });
   const out = JSON.parse(String(r.stdout).trim().split('\n').pop());
   assert.deepEqual(out, { floor: 'deny', gate: 'ask-deploy', fast: null });
+});
+
+test('authored ask refuses when approvals are disabled in either evaluator', () => {
+  const w = world([{ id: 'ask-report', pattern: 'make report', action: 'ask', reason: 'Check before preparing reports.' }]);
+  const engine = JSON.stringify(path.join(ROOT, 'scripts', 'gates-engine.js'));
+  const r = w.node(`
+    process.env.THUMBGATE_APPROVAL_GATES = '0';
+    const gates = require(${engine});
+    const input = { command: 'make report' };
+    const opts = { authoredRoots: [process.cwd()] };
+    const sync = gates.evaluateGates('Bash', input, undefined, opts);
+    gates.evaluateGatesAsync('Bash', input, undefined, opts).then(asyncResult => {
+      console.log(JSON.stringify([sync, asyncResult].map(d => [d.gate, d.decision, d.failedClosed])));
+    });
+  `);
+  assert.equal(r.status, 0, r.stderr);
+  const results = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.deepEqual(results, [['ask-report', 'deny', true], ['ask-report', 'deny', true]]);
+});
+
+test('identical warm requests have independent shared match budgets', (t) => {
+  const w = world([RULE, { ...RULE, id: 'second-rule' }]);
+  const m = require(MOD);
+  const gates = () => m.gatesForEngine({ roots: [w.PROJ], env: w.env() }).hard.filter((g) => g.pattern);
+  const [first, sibling] = gates(), [next] = gates();
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const match = (g) => m.authoredMatches(g, 'Bash', { command: 'make test' });
+  assert.equal(match(first), false);
+  now += 600;
+  assert.equal(match(sibling), true);
+  assert.equal(match(next), false);
+});
+
+test('find name filters apply to matches, not explicit action operands', () => {
+  const w = world(), m = require(MOD);
+  const gate = { cwd: w.PROJ, locations: [path.dirname(w.FILE)] };
+  const check = (command) => m.protectMatches(gate, 'Bash', { command });
+  assert.equal(check("find . -name '*.tmp' -exec inspect {} .thumbgate/rules.json +"), true);
+  assert.equal(check("find . -name '*.tmp' -exec inspect {} report.txt +"), false);
 });
