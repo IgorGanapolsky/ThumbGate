@@ -43,7 +43,7 @@ Since 2026-11-18 `main` takes direct pushes under the `main governance` reposito
 ## Ship Policy (Igor, 2026-11-24): `/ship` by default, direct push still allowed
 
 - **Rule:** Land work with `npm run ship` (`.claude/commands/ship.md`): it branches, opens a ready PR, and `.github/workflows/ship-gate.yml` reviews it against `config/ship-policy.json`, runs the matching tests and squash-merges routine PRs on green with zero open review threads. The agent merges `needs-igor` PRs itself once green with 0 open threads. Never approve a PR and never add or remove `routine`, `needs-igor`, `igor-review` or `do-not-merge` yourself. Direct push to `main` (below) stays allowed for hotfixes and when the pipeline itself is broken. Details: `docs/ops/ship-pipeline.md`.
-- **Why:** Igor, 2026-11-24, picked "/ship by default, push still OK" to get review and auto-merge without being blocked.
+- **Why:** Igor, 2026-11-24: review and auto-merge without being blocked.
 
 ## Direct Push and PR Ownership (Igor, 2026-11-18; `/ship` preferred since 2026-11-24)
 
@@ -106,7 +106,7 @@ When compacting, keep: the task goal, branch and last pushed SHA, failing tests 
 
 ## Reference Pointers (Load on Demand)
 
-- **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`. **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
+- **Everything else** (Claw, distribution, moat, Graphify, lessons): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`. **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
 - **Recent thumbs:** Read RECENT-THUMBS.md first; it lives in private `IgorGanapolsky/ThumbGate-Core`, not in this public tree.
 
 <!-- entire-agent:begin -->

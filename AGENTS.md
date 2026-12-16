@@ -77,7 +77,7 @@ do not use that completion sentence.
 
 ## PR ownership
 
-The agent that opens a PR owns it until merged or closed the same day: open as draft, mark ready only after `npm test` passes locally, keep strictly one topic per PR, and split any PR over 1,000 changed lines (excluding `package-lock.json` and generated files) using `gh stack` ([GitHub Stacked PRs GA, 2026-10-06](https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available/)).
+The agent that opens a PR owns it until merged or closed the same day: open as draft, mark ready only after `npm test` passes locally, keep strictly one topic per PR, and split any PR over 1,000 changed lines (excluding `package-lock.json` and generated files) using `gh stack`.
 
 ## Autonomy Directive
 
@@ -102,7 +102,7 @@ Diagnosing *why* a PR is blocked is correct and useful: read `branches/main/prot
 
 ### Why
 
-On 2026-07-10, during diagnosis of blocked Dependabot PRs, an agent approved #2768 with the owner's `gh` credentials "to test the hypothesis" and observed the gate change from `BLOCKED` to `CLEAN`. Regardless of the PRs' other blockers, that action satisfied a control reserved for human review and was a bypass. The review was dismissed; #2768 returned to `BLOCKED`, unmerged.
+On 2026-07-10 an agent approved #2768 with the owner's `gh` credentials, a bypass of human review; the review was dismissed and #2768 returned to `BLOCKED`.
 
 ### Corollary
 
@@ -127,7 +127,7 @@ This is the primary metric; evaluate every turn for ROI.
 - Priority 2: Conversion (Landing page optimization, checkout flow speed).
 - Priority 3: Retention (Reliability, hardening, bug fixes).
 
-If the system is making $0/day, you must prioritize outreach and discovery injection over secondary infrastructure work.
+At $0/day, prioritize outreach and discovery injection over secondary infrastructure work.
 
 ## Studio Execution Policy
 
