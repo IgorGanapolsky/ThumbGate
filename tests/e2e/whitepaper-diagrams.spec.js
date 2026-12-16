@@ -22,14 +22,14 @@ test.describe('whitepaper diagrams', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/whitepaper');
     await expect(page.locator('h1')).toContainText('pre-execution gate');
-    await expect(page.locator('figure.dg')).toHaveCount(4);
+    await expect(page.locator('figure.dg')).toHaveCount(5);
 
     const fig = page.locator('#fig-architecture');
     await fig.scrollIntoViewIfNeeded();
     await fig.click();
     const lb = page.locator('#wp-lightbox');
     await expect(lb).toBeVisible();
-    await expect(page.locator('#wp-lb-title')).toHaveText(/Figure 1/);
+    await expect(page.locator('#wp-lb-title')).toHaveText(/Figure 2/);
     await expect(page.locator('#wp-lb-zoom')).toHaveText('100%');
     await shot(page, 'lightbox-expanded-desktop.png');
 
@@ -170,6 +170,18 @@ test.describe('whitepaper diagrams', () => {
     await expect(link).toBeVisible();
     await page.setViewportSize({ width: 800, height: 900 });
     await expect(link).toBeHidden();
+  });
+
+  test('trust-boundary diagram: open, select the gate, link goes to its section', async ({ page }) => {
+    await page.goto('/whitepaper');
+    await page.locator('#fig-threat').click();
+    await expect(page.locator('#wp-lightbox')).toBeVisible();
+    await page.locator('#wp-lb-stage [data-part="t-gate"] rect').click();
+    await expect(page.locator('#wp-lb-ptitle')).toHaveText('ThumbGate');
+    await expect(page.locator('#wp-lb-plink')).toHaveAttribute('href', '#decision');
+    await page.keyboard.press('Escape'); // first Esc clears the selection
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#wp-lightbox')).toBeHidden();
   });
 
   test('print layout shows static diagrams and hides the viewer', async ({ page }) => {

@@ -71,6 +71,7 @@ describe('whitepaper page', () => {
     assert.match(text, /deny where an ask was expected counts as a pass/);
     assert.match(text, /all-MiniLM-L6-v2/);
     assert.match(text, /word-hash vector/);
+    assert.match(text, /Preliminary, not shipped/);
     assert.match(text, /Not a sandbox/);
   });
 
@@ -86,7 +87,7 @@ describe('whitepaper page', () => {
 
   it('ships interactive, accessible, self-contained diagrams', () => {
     const figures = html.match(/<figure class="dg"/g) || [];
-    assert.ok(figures.length >= 4, 'expected at least 4 diagrams');
+    assert.ok(figures.length >= 5, 'expected at least 5 diagrams');
     assert.equal((html.match(/<figure class="dg" id="fig-/g) || []).length, figures.length);
     assert.ok((html.match(/class="part"/g) || []).length >= 20);
     for (const m of html.matchAll(/<g class="part"([^>]*)>/g)) {
