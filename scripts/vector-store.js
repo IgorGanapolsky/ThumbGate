@@ -4,6 +4,8 @@ const { tenantDataScope } = require('./feedback-scope');
 
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
 const { ensureDir } = require('./fs-utils');
 const {
   resolveEmbeddingProfile,
@@ -82,8 +84,32 @@ function applyMatryoshkaDimensionality(vector, targetDim) {
   return l2NormalizeVector(vector.slice(0, Math.floor(dim)));
 }
 
+function embeddingFingerprintFor(profile, length) {
+  const active = profile && profile.activeProfile;
+  if (!profile || !active) return null;
+  return [profile.source, active.id, embeddingSpaceModelKey(active), length || 0].filter(Boolean).join(':') || null;
+}
+
+/**
+ * Every embedding carries the fingerprint of the provider that produced it as a
+ * non-enumerable property, captured right when the vector is produced, so
+ * identity checks never depend on global state another call may have changed.
+ */
 function finalizeEmbedding(vector, options = {}) {
-  return applyMatryoshkaDimensionality(vector, resolveOutputDimensionality(options));
+  const out = applyMatryoshkaDimensionality(vector, resolveOutputDimensionality(options));
+  if (Array.isArray(out)) {
+    try {
+      Object.defineProperty(out, 'embeddingFingerprint', {
+        value: embeddingFingerprintFor(_lastEmbeddingProfile, out.length),
+        enumerable: false,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      /* frozen arrays keep the global fallback */
+    }
+  }
+  return out;
 }
 
 
@@ -145,7 +171,8 @@ function truncateForEmbedding(text, maxChars) {
 }
 
 async function loadPipelineForProfile(profile) {
-  const cacheKey = `${profile.model}::${profile.quantized}`;
+  const dtype = profile.dtype || 'fp32';
+  const cacheKey = `${profile.model}::${dtype}`;
   if (_pipelineCache.has(cacheKey)) {
     return _pipelineCache.get(cacheKey);
   }
@@ -155,9 +182,8 @@ async function loadPipelineForProfile(profile) {
   }
 
   const pipeline = _pipelineLoader || (await import('@huggingface/transformers')).pipeline;
-  const pipe = await pipeline('feature-extraction', profile.model, {
-    quantized: profile.quantized,
-  });
+  // transformers.js v3+ picks weights by dtype; the old quantized flag is ignored.
+  const pipe = await pipeline('feature-extraction', profile.model, { dtype });
   _pipelineCache.set(cacheKey, pipe);
   return pipe;
 }
@@ -381,6 +407,11 @@ async function getEmbeddingPipeline() {
     return { pipe, profile: _lastEmbeddingProfile };
   } catch (primaryError) {
     const fallback = resolved.fallbackProfile;
+    if (fallback.model !== resolved.selectedProfile.model) {
+      console.warn(
+        `[vector-store] Embedding model ${resolved.selectedProfile.model} failed to load (${primaryError.message}); falling back to ${fallback.model}.`,
+      );
+    }
     const pipe = await loadPipelineForProfile(fallback);
     _lastEmbeddingProfile = {
       ...report,
@@ -663,9 +694,11 @@ async function embed(text, options = {}) {
     try {
       const { pipe, profile } = await getEmbeddingPipeline();
       const output = await pipe(truncateForEmbedding(text, profile.activeProfile.maxChars), {
-        pooling: 'mean',
+        pooling: profile.activeProfile.pooling || 'mean',
         normalize: true,
       });
+      // Another call may have replaced the global profile while this one awaited.
+      _lastEmbeddingProfile = profile;
       return finalizeEmbedding(Array.from(output.data), options); // Float32Array -> plain number[] for LanceDB Arrow serialization
     } catch (transformerError) {
       console.warn(`Transformers.js embedding fallback: ${transformerError.message}`);
@@ -701,9 +734,408 @@ async function embed(text, options = {}) {
 }
 
 
+const IDENTITY_FILE = 'embedding-identity.json';
+const REEMBED_BACKUP_FILE = 'embedding-reembed-backup.json';
+const STORE_LOCK_FILE = 'embedding-store.lock';
+const STORE_LOCK_WAIT_MS = 30000;
+const STORE_LOCK_HEARTBEAT_MS = 10 * 1000;
+const STORE_LOCK_STALE_MS = 60 * 1000;
+const _storeLocks = new Map();
+
+function readStoreLockOwner(lockPath) {
+  try {
+    return JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function storeLockOwnerAlive(owner) {
+  if (!owner || !Number(owner.pid)) return false;
+  // A lock from another host can only be judged by its heartbeat.
+  if (owner.host && owner.host !== os.hostname()) return false;
+  try {
+    process.kill(Number(owner.pid), 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === 'EPERM');
+  }
+}
+
+/**
+ * Take the store lock file. The owner refreshes its mtime every
+ * STORE_LOCK_HEARTBEAT_MS; a lock is reclaimed only when its heartbeat is older
+ * than STORE_LOCK_STALE_MS and its owner process is gone (or on another host).
+ * Returns the owner token, or null when the lock stays busy past the wait.
+ */
+async function acquireStoreFileLock(lockPath, waitMs = STORE_LOCK_WAIT_MS) {
+  const deadline = Date.now() + waitMs;
+  const token = crypto.randomUUID();
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  for (;;) {
+    if (!fs.existsSync(lockPath + '.reclaim')) {
+      try {
+        fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), token }), { flag: 'wx', mode: 0o600 });
+        return token;
+      } catch (err) {
+        if (!err || err.code !== 'EEXIST') throw err;
+      }
+    }
+    // Only one waiter at a time may judge and remove a stale lock. The guard is a
+    // directory created atomically; while it is held, nobody else reclaims or
+    // creates the lock, so a live replacement can never be moved aside.
+    const guard = lockPath + '.reclaim';
+    let guarding = false;
+    try {
+      try {
+        fs.mkdirSync(guard);
+        guarding = true;
+      } catch (err) {
+        if (!err || err.code !== 'EEXIST') throw err;
+        try {
+          const guardAge = Date.now() - fs.statSync(guard).mtimeMs;
+          if (guardAge > STORE_LOCK_STALE_MS) fs.rmSync(guard, { recursive: true, force: true });
+        } catch {
+          /* guard changed */
+        }
+      }
+      if (guarding) {
+        let exists = true;
+        let owner = null;
+        let age = 0;
+        try {
+          owner = readStoreLockOwner(lockPath);
+          age = Date.now() - fs.statSync(lockPath).mtimeMs;
+        } catch {
+          exists = false;
+        }
+        if (!exists) {
+          // Nobody holds the lock: create it ourselves while the guard is held.
+          fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), token }), { flag: 'wx', mode: 0o600 });
+          return token;
+        }
+        if (age > STORE_LOCK_STALE_MS && !storeLockOwnerAlive(owner)) {
+          fs.rmSync(lockPath, { force: true });
+          fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), token }), { flag: 'wx', mode: 0o600 });
+          return token;
+        }
+      }
+    } catch {
+      /* lock changed under us; retry */
+    } finally {
+      if (guarding) fs.rmSync(guard, { recursive: true, force: true });
+    }
+    if (Date.now() > deadline) return null;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/**
+ * Serialize work on one vector store: re-embed migrations, feedback writes and
+ * searches. An in-process queue orders callers in this process, and an exclusive
+ * lock file orders processes, so a migration snapshot can never overwrite a
+ * write that landed after it was taken.
+ */
+async function withStoreLock(lanceDir, fn) {
+  const previous = _storeLocks.get(lanceDir) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  const chained = previous.then(() => current);
+  _storeLocks.set(lanceDir, chained);
+  await previous;
+  const lockPath = path.join(lanceDir, STORE_LOCK_FILE);
+  let held = null;
+  let heartbeat = null;
+  try {
+    held = await acquireStoreFileLock(lockPath);
+    if (held) {
+      const token = held;
+      heartbeat = setInterval(() => {
+        try {
+          const owner = readStoreLockOwner(lockPath);
+          if (owner && owner.token === token) {
+            const now = new Date();
+            fs.utimesSync(lockPath, now, now);
+          }
+        } catch {
+          /* next beat retries */
+        }
+      }, STORE_LOCK_HEARTBEAT_MS);
+      if (typeof heartbeat.unref === 'function') heartbeat.unref();
+    }
+    if (!held) {
+      const err = new Error('vector store ' + lanceDir + ' is locked by another process');
+      err.code = 'VECTOR_STORE_LOCKED';
+      throw err;
+    }
+    return await fn();
+  } finally {
+    try {
+      if (heartbeat) clearInterval(heartbeat);
+      if (held) {
+        const owner = readStoreLockOwner(lockPath);
+        if (owner && owner.token === held) fs.rmSync(lockPath, { force: true });
+      }
+    } catch (err) {
+      console.warn('[vector-store] Could not remove the store lock file (' + (err && err.message ? err.message : err) + '); it is reclaimed once its owner exits.');
+    } finally {
+      release();
+      if (_storeLocks.get(lanceDir) === chained) _storeLocks.delete(lanceDir);
+    }
+  }
+}
+
+/**
+ * Model segment of an embedding identity. For local transformers.js profiles the
+ * pooling and dtype change the vector space too, so they are part of the key
+ * (for example "Xenova/bge-small-en-v1.5#cls@fp32").
+ */
+function embeddingSpaceModelKey(active) {
+  if (!active || !active.model) return null;
+  if (!active.pooling) return active.model;
+  return active.model + '#' + active.pooling + '@' + (active.dtype || 'fp32');
+}
+
+/**
+ * Identity of the embedding space that produced `vector`, in the same format the
+ * lesson embedding cache uses: source:profile:model:dimension. Null when unknown
+ * or degraded (feature hashing), so callers never pin a degraded space.
+ */
+function currentEmbeddingIdentity(vector) {
+  const id = vector && typeof vector.embeddingFingerprint === 'string'
+    ? vector.embeddingFingerprint
+    : embeddingFingerprintFor(_lastEmbeddingProfile, Array.isArray(vector) ? vector.length : 0);
+  if (!id || /(?:built-in|feature-hash)/i.test(id)) return null;
+  return id;
+}
+
+// 'missing' only when the sidecar does not exist (a legacy table). Any other
+// read or parse failure is 'unreadable', which must never enable legacy adoption.
+function readStoredIdentityState(lanceDir) {
+  let raw;
+  try {
+    raw = fs.readFileSync(path.join(lanceDir, IDENTITY_FILE), 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return { status: 'missing', identity: null };
+    return { status: 'unreadable', identity: null };
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.identity === 'string') return { status: 'ok', identity: parsed.identity };
+  } catch {
+    /* fall through */
+  }
+  return { status: 'unreadable', identity: null };
+}
+
+function readStoredIdentity(lanceDir) {
+  return readStoredIdentityState(lanceDir).identity;
+}
+
+function writeStoredIdentity(lanceDir, identity) {
+  try {
+    const target = path.join(lanceDir, IDENTITY_FILE);
+    const tmp = `${target}.${process.pid}.tmp`;
+    const parts = String(identity).split(':');
+    const dimension = Number(parts[parts.length - 1]) || null;
+    const space = parts.length >= 2 ? parts[parts.length - 2] : '';
+    const match = /^(.*?)(?:#([^@]+)@(.+))?$/.exec(space) || [];
+    const record = {
+      identity,
+      model: match[1] || null,
+      dimension,
+      pooling: match[2] || null,
+      dtype: match[3] || null,
+      updatedAt: new Date().toISOString(),
+    };
+    fs.mkdirSync(lanceDir, { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(record) + '\n', { mode: 0o600 });
+    fs.renameSync(tmp, target);
+    return true;
+  } catch (err) {
+    console.warn('[vector-store] Could not record the embedding identity (' + (err && err.message ? err.message : err) + ').');
+    return false;
+  }
+}
+
+function removeStoredIdentity(lanceDir) {
+  try {
+    fs.rmSync(path.join(lanceDir, IDENTITY_FILE), { force: true });
+  } catch {
+    /* best-effort */
+  }
+}
+
+function toJsonSafeRow(row) {
+  const out = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (key.startsWith('_')) continue;
+    if (key === 'vector') {
+      out.vector = toPlainVector(value);
+    } else if (typeof value === 'bigint') {
+      out[key] = Number(value);
+    } else if (value && typeof value === 'object' && typeof value.toJSON === 'function') {
+      out[key] = value.toJSON();
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+async function readAllRows(table) {
+  let count = null;
+  if (typeof table.countRows === 'function') {
+    count = Number(await table.countRows());
+    if (count === 0) return [];
+  }
+  let query = table.query();
+  // Some backends (Hotdata) cap an unbounded query at 10 rows; ask for all of them.
+  if (count && typeof query.limit === 'function') query = query.limit(count);
+  const rows = await query.toArray();
+  if (count != null && rows.length < count) {
+    throw new Error('read ' + rows.length + ' of ' + count + ' stored rows');
+  }
+  return rows;
+}
+
+function writeReembedBackup(lanceDir, rows, previousIdentity, targetIdentity) {
+  fs.mkdirSync(lanceDir, { recursive: true });
+  const target = path.join(lanceDir, REEMBED_BACKUP_FILE);
+  const tmp = target + '.' + process.pid + '.tmp';
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try {
+    fs.writeSync(fd, JSON.stringify({
+      previousIdentity: previousIdentity || null,
+      targetIdentity: targetIdentity || null,
+      rows: rows.map(toJsonSafeRow),
+    }));
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmp, target);
+}
+
+/**
+ * Finish or roll back a re-embed that was interrupted. The migration counts as
+ * committed only when the new identity was recorded and the rebuilt table holds
+ * every row; anything else restores the original rows and identity from the
+ * backup, so the stored identity always describes the stored vectors.
+ */
+async function recoverInterruptedReembed(db, lanceDir) {
+  const backupPath = path.join(lanceDir, REEMBED_BACKUP_FILE);
+  if (!fs.existsSync(backupPath)) return;
+  const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+  const rows = Array.isArray(backup.rows) ? backup.rows : [];
+  const names = await db.tableNames();
+  let current = 0;
+  if (names.includes(TABLE_NAME)) {
+    const table = await db.openTable(TABLE_NAME);
+    current = typeof table.countRows === 'function' ? Number(await table.countRows()) : rows.length;
+  }
+  const committed = Boolean(backup.targetIdentity)
+    && readStoredIdentity(lanceDir) === backup.targetIdentity
+    && current >= rows.length;
+  if (!committed) {
+    if (names.includes(TABLE_NAME)) {
+      if (typeof db.dropTable !== 'function') throw new Error('cannot roll back an interrupted re-embed without dropTable');
+      await db.dropTable(TABLE_NAME);
+    }
+    if (rows.length) await db.createTable(TABLE_NAME, rows);
+    if (backup.previousIdentity) writeStoredIdentity(lanceDir, backup.previousIdentity);
+    else removeStoredIdentity(lanceDir);
+    console.warn('[vector-store] Restored ' + rows.length + ' feedback rows from an interrupted re-embed.');
+  }
+  fs.rmSync(backupPath, { force: true });
+}
+
+function toPlainVector(value) {
+  if (Array.isArray(value)) return value.map(Number);
+  if (value && typeof value.toArray === 'function') return Array.from(value.toArray(), Number);
+  if (value && typeof value[Symbol.iterator] === 'function') return Array.from(value, Number);
+  return null;
+}
+
+/**
+ * Re-embed every stored row's text with the active embedder when the stored
+ * vector space belongs to a different model (same dimension included). Rows are
+ * only replaced when every row re-embeds into the active identity, so a table is
+ * never left half in one space and half in another.
+ */
+async function reembedTableForIdentity(db, table, identity, dim, lanceDir) {
+  if (!identity || typeof table.query !== 'function' || typeof db.dropTable !== 'function') return false;
+  const rows = await readAllRows(table);
+  const rebuilt = [];
+  for (const row of rows) {
+    const text = String(row.text || row.context || '');
+    const vector = await embed(text, {
+      kind: 'document',
+      task: 'code retrieval',
+      title: row.id || 'thumbgate feedback',
+    });
+    const rowIdentity = currentEmbeddingIdentity(vector);
+    if (!Array.isArray(vector) || vector.length !== dim || rowIdentity !== identity) {
+      console.warn(
+        `[vector-store] Re-embed for identity change stopped: row ${row.id} came back as ${rowIdentity || 'unknown'} (expected ${identity}); keeping the stored table and skipping semantic ranking.`,
+      );
+      return false;
+    }
+    const clean = {};
+    for (const [key, value] of Object.entries(row)) {
+      if (key.startsWith('_')) continue;
+      clean[key] = key === 'vector' ? vector : value;
+    }
+    clean.vector = vector;
+    rebuilt.push(clean);
+  }
+  // Keep the original rows on disk until the rebuilt table and new identity are
+  // written; recoverInterruptedReembed restores them after a crash.
+  const previousIdentity = readStoredIdentity(lanceDir);
+  writeReembedBackup(lanceDir, rows, previousIdentity, identity);
+  await db.dropTable(TABLE_NAME);
+  try {
+    if (rebuilt.length > 0) {
+      await db.createTable(TABLE_NAME, rebuilt);
+    }
+  } catch (err) {
+    console.warn('[vector-store] Re-embed could not write the rebuilt table (' + (err && err.message ? err.message : err) + '); restoring the original rows.');
+    await recoverInterruptedReembed(db, lanceDir);
+    return false;
+  }
+  if (!writeStoredIdentity(lanceDir, identity)) {
+    // The rebuilt vectors cannot be labeled; roll back to the original rows and identity.
+    await recoverInterruptedReembed(db, lanceDir);
+    return false;
+  }
+  fs.rmSync(path.join(lanceDir, REEMBED_BACKUP_FILE), { force: true });
+  console.warn(`[vector-store] Re-embedded ${rebuilt.length} stored feedback rows into ${identity}.`);
+  return true;
+}
+
+async function reembedOrFailClosed(db, table, identity, dim, lanceDir) {
+  try {
+    return await reembedTableForIdentity(db, table, identity, dim, lanceDir);
+  } catch (err) {
+    console.warn('[vector-store] Re-embed for identity change failed (' + (err && err.message ? err.message : err) + '); keeping the stored table and skipping semantic ranking and writes.');
+    try {
+      await recoverInterruptedReembed(db, lanceDir);
+    } catch {
+      /* recovery is retried on the next call */
+    }
+    return false;
+  }
+}
+
 async function ensureTableCompatibleWithVector(db, vector) {
   const dim = Array.isArray(vector) ? vector.length : 0;
   if (!dim) return;
+  try {
+    await recoverInterruptedReembed(db, getLanceDir());
+  } catch (err) {
+    console.warn('[vector-store] Could not recover an interrupted re-embed (' + (err && err.message ? err.message : err) + '); skipping semantic ranking.');
+    return { compatible: false };
+  }
   const tableNames = await db.tableNames();
   if (!tableNames.includes(TABLE_NAME)) return;
   try {
@@ -717,8 +1149,9 @@ async function ensureTableCompatibleWithVector(db, vector) {
     if (typeof table.query === 'function') {
       try {
         const rows = await table.query().limit(1).toArray();
-        if (rows && rows[0] && Array.isArray(rows[0].vector)) {
-          storedDim = rows[0].vector.length;
+        const probe = rows && rows[0] ? toPlainVector(rows[0].vector) : null;
+        if (probe && probe.length) {
+          storedDim = probe.length;
         }
       } catch {
         /* fall through to schema path */
@@ -737,19 +1170,60 @@ async function ensureTableCompatibleWithVector(db, vector) {
         /* ignore */
       }
     }
-    if (storedDim != null && storedDim !== dim) {
-      console.warn(
-        `[vector-store] Embedding dimension changed (${storedDim} -> ${dim}); dropping ${TABLE_NAME} for full reindex.`,
-      );
-      if (typeof db.dropTable === 'function') {
-        await db.dropTable(TABLE_NAME);
-      } else if (typeof table.delete === 'function') {
-        // Best-effort wipe when drop is unavailable.
-        await table.delete('true');
+    const lanceDir = getLanceDir();
+    const identity = currentEmbeddingIdentity(vector);
+    const storedState = readStoredIdentityState(lanceDir);
+    if (storedState.status === 'unreadable') {
+      console.warn('[vector-store] The stored embedding identity could not be read; skipping semantic ranking and writes.');
+      return { compatible: false };
+    }
+    const stored = storedState.identity;
+    if (!identity) {
+      // Degraded (feature hash) or unknown provider: never rank against or append
+      // to a table whose vectors came from a recorded model.
+      if (stored && storedDim != null) {
+        console.warn('[vector-store] Active embedding is degraded or unidentified; stored vectors are ' + stored + '. Skipping semantic ranking and writes.');
+        return { compatible: false };
+      }
+      if (storedDim != null && storedDim !== dim) {
+        console.warn('[vector-store] Embedding dimension changed (' + storedDim + ' -> ' + dim + ') for an unrecorded table; dropping ' + TABLE_NAME + '.');
+        if (typeof db.dropTable === 'function') await db.dropTable(TABLE_NAME);
+        else if (typeof table.delete === 'function') await table.delete('true');
+      }
+      return;
+    }
+    if (storedDim == null) {
+      // Rows exist but their dimension could not be read: only a matching recorded
+      // identity proves compatibility. Never relabel vectors we could not inspect.
+      if (stored === identity) return undefined;
+      console.warn('[vector-store] Could not read the stored vector dimension; keeping ' + (stored || 'the unrecorded table') + ' and skipping semantic ranking and writes.');
+      return { compatible: false };
+    }
+    if (storedDim !== dim) {
+      console.warn('[vector-store] Embedding dimension changed (' + storedDim + ' -> ' + dim + '); re-embedding stored rows into ' + identity + '.');
+      return { compatible: await reembedOrFailClosed(db, table, identity, dim, lanceDir) };
+    }
+    // Same dimension, different model: never cosine across vector spaces.
+    if (stored && stored !== identity) {
+      console.warn('[vector-store] Embedding identity changed (' + stored + ' -> ' + identity + '); re-embedding stored rows.');
+      return { compatible: await reembedOrFailClosed(db, table, identity, dim, lanceDir) };
+    }
+    if (!stored) {
+      // Legacy table written before identities were recorded. Until 2026-12-16
+      // the transformers default was MiniLM fp32, so adopt only that space;
+      // any other active model (including the BGE default) re-embeds the rows.
+      const legacyDefault = /Xenova\/all-MiniLM-L6-v2#mean@fp32:384$/;
+      if (legacyDefault.test(identity)) {
+        if (!writeStoredIdentity(lanceDir, identity)) return { compatible: false };
+      } else {
+        console.warn('[vector-store] Stored vectors have no recorded embedding identity and the active model is ' + identity + '; re-embedding stored rows.');
+        return { compatible: await reembedOrFailClosed(db, table, identity, dim, lanceDir) };
       }
     }
   } catch (err) {
     console.warn(`[vector-store] dimension compatibility check failed: ${err && err.message ? err.message : err}`);
+    // Compatibility could not be established: skip ranking and writes.
+    return { compatible: false };
   }
 }
 
@@ -792,20 +1266,48 @@ async function upsertFeedback(feedbackEvent) {
   // lock timeouts on WSL, disk-full edge cases). `feedbackEvent.id` already
   // acts as a stable row identity — re-running this step with the same
   // event produces the same row, so retries are safe.
+  let identityMismatch = false;
   await runStep('vector-store.upsertFeedback', {
     retries: 2,
     logger: (msg) => console.warn(msg),
-  }, async () => {
-    await ensureTableCompatibleWithVector(db, vector);
+  }, async () => withStoreLock(lanceDir, async () => {
+    const compat = await ensureTableCompatibleWithVector(db, vector);
+    if (compat && compat.compatible === false) {
+      // Stored rows are in a different vector space and could not be re-embedded.
+      // Skip this write rather than append a vector from another model.
+      identityMismatch = true;
+      return;
+    }
     const tableNames = await db.tableNames();
-    if (tableNames.includes(TABLE_NAME)) {
-      const table = await db.openTable(TABLE_NAME);
+    const exists = tableNames.includes(TABLE_NAME);
+    const table = exists ? await db.openTable(TABLE_NAME) : null;
+    const empty = !exists || (typeof table.countRows === 'function' && Number(await table.countRows()) === 0);
+    const writtenIdentity = currentEmbeddingIdentity(vector);
+    // Record the identity before the first vector lands, so a table never holds
+    // vectors whose model is unknown or mislabeled.
+    const storedState = readStoredIdentityState(lanceDir);
+    if (!empty && storedState.status === 'unreadable') {
+      identityMismatch = true;
+      return;
+    }
+    if (writtenIdentity && (empty || storedState.status === 'missing')) {
+      if (!writeStoredIdentity(lanceDir, writtenIdentity)) {
+        identityMismatch = true;
+        return;
+      }
+    } else if (!writtenIdentity && empty) {
+      removeStoredIdentity(lanceDir);
+    }
+    if (exists) {
       await table.add([record]);
     } else {
       await db.createTable(TABLE_NAME, [record]);
     }
-  });
+  }));
 
+  if (identityMismatch) {
+    return { ok: false, store: resolveVectorBackend(), id: feedbackEvent.id, skipped: 'embedding_identity_mismatch' };
+  }
   return { ok: true, store: resolveVectorBackend(), id: feedbackEvent.id };
 }
 
@@ -816,19 +1318,30 @@ async function searchSimilar(queryText, limit = 5) {
   const { connect } = await getLanceDB();
   const db = await connect(lanceDir);
 
-  const tableNames = await db.tableNames();
-  if (!tableNames.includes(TABLE_NAME)) return [];
+  const hasTable = async () => (await db.tableNames()).includes(TABLE_NAME);
+  const hasBackup = () => fs.existsSync(path.join(lanceDir, REEMBED_BACKUP_FILE));
+  if (!(await hasTable()) && !hasBackup()) return [];
 
   const vector = await embed(queryText, {
     kind: 'query',
     task: 'code retrieval',
   });
-  await ensureTableCompatibleWithVector(db, vector);
-  const tableNamesAfter = await db.tableNames();
-  if (!tableNamesAfter.includes(TABLE_NAME)) return [];
-  const table = await db.openTable(TABLE_NAME);
-  const results = await table.search(vector).limit(limit).toArray();
-  return results;
+  try {
+    return await withStoreLock(lanceDir, async () => {
+      // ensureTableCompatibleWithVector first finishes or rolls back an interrupted re-embed.
+      const compat = await ensureTableCompatibleWithVector(db, vector);
+      if (compat && compat.compatible === false) return [];
+      if (!(await hasTable())) return [];
+      const table = await db.openTable(TABLE_NAME);
+      return table.search(vector).limit(limit).toArray();
+    });
+  } catch (err) {
+    if (err && err.code === 'VECTOR_STORE_LOCKED') {
+      console.warn('[vector-store] ' + err.message + '; skipping semantic ranking.');
+      return [];
+    }
+    throw err;
+  }
 }
 
 function getEmbeddingConfig() {
@@ -864,6 +1377,8 @@ function setOpenAICompatibleEmbedderForTests(loader) {
 }
 
 module.exports = {
+  embeddingSpaceModelKey,
+  __storeLockForTests: { acquire: acquireStoreFileLock },
   upsertFeedback,
   searchSimilar,
   embed,
@@ -889,4 +1404,5 @@ module.exports = {
   getVectorStoreEngine,
   setVectorStoreEngine,
   finalizeEmbedding,
+  currentEmbeddingIdentity,
 };
