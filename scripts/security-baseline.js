@@ -308,12 +308,17 @@ function renderPrintf(words) {
   // Like bash, the format is reused until every argument is consumed: printf %s 'echo ok;' 'rm -rf ~' prints both.
   do {
     for (let p = 0; p < parts.length; p += 1) {
-      if (p % 2 === 0) { out += decodeEscapes(parts[p]); continue; }
-      const sp = parts[p];
-      if (sp === '%%') { out += '%'; continue; }
-      const v = k < args.length ? args[k] : '';
-      k += 1;
-      out += printfConvert(sp, v);
+      let piece;
+      if (p % 2 === 0) piece = decodeEscapes(parts[p]);
+      else if (parts[p] === '%%') piece = '%';
+      else {
+        const v = k < args.length ? args[k] : '';
+        k += 1;
+        piece = printfConvert(parts[p], v);
+      }
+      // Budget checked per fragment, so no intermediate string grows past MAX_LEN.
+      if (out.length + piece.length > MAX_LEN) return null;
+      out += piece;
     }
   } while (consumes && k < args.length && out.length < MAX_LEN);
   // Output too large to check completely: unresolved (null), never a safe-looking prefix.
@@ -321,6 +326,17 @@ function renderPrintf(words) {
   const rendered = out;
   // A format with no conversions prints itself once; bash ignores the extra arguments.
   return rendered;
+}
+
+// The words whose escapes the command decodes: for printf the format, plus every argument if a %b is present
+// (a %s argument is printed as is); for echo, all of them (sh's echo decodes without -e).
+function decodedText(argv) {
+  if (argv[0] !== 'printf') return argv.slice(1);
+  const args = argv.slice(1);
+  if (args[0] === '-v') return [];
+  if (args[0] === '--') args.shift();
+  const format = args[0] || '';
+  return /%[-+ #0-9.]*b/.test(format) ? args : [format];
 }
 
 function echoOrPrintfText(argv) {
@@ -522,7 +538,7 @@ function functionBodies(text) {
   // Definitions are looked for only in executable text: quoted strings and heredoc bodies are blanked first
   // (same length, so offsets still point into the original), so cat <<'EOF' ... f(){ rm -rf ~; } ... EOF stays text.
   const live = maskInertText(text);
-  const re = /(?:^\s*|[;&|\n({]\s*)(?:function\s+[A-Za-z_][\w.:-]*\s*(?:\(\s*\))?|[A-Za-z_][\w.:-]*\s*\(\s*\))\s*[{(]/g;
+  const re = /(?:^|[;&|\n({])[ \t]*(?:function\s+[A-Za-z_][\w.:-]*\s*(?:\(\s*\))?|[A-Za-z_][\w.:-]*\s*\(\s*\))\s*[{(]/g;
   let m; let guard = 0;
   while ((m = re.exec(live)) && guard++ < 20) {
     const open = m.index + m[0].length - 1;
@@ -785,8 +801,8 @@ function checkCommand(n, env) {
       if (!/^-(exec|execdir|ok|okdir)$/.test(argv[i])) continue;
       const end = argv.findIndex((a, j) => j > i && (a === ';' || a === '+'));
       const sub = argv.slice(i + 1, end < 0 ? argv.length : end).map((a) => (a === '{}' ? 'FILE' : a));
-      // find runs CMD as a child process: it cannot define aliases or variables for the commands after find.
-      if (sub.length) checkArgv(sub, { ...ctx, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } });
+      // find runs CMD as a child process: shell aliases neither apply to it nor leak back to later commands.
+      if (sub.length) checkArgv(sub, { ...ctx, vars: { ...ctx.vars }, aliases: {} });
       i = end < 0 ? argv.length : end;
     }
   }
@@ -837,7 +853,7 @@ function pipeToInterpreter(upstream, ctx, interp) {
     // echo "cmd" | sh: analyze the literal script
     const last = upstream[upstream.length - 1];
     if (last && (last.argv[0] === 'echo' || last.argv[0] === 'printf')) {
-      if (last.argv.slice(1).some((a) => /\\(x[0-9a-fA-F]{2}|[0-7]{3})/.test(a))) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Printing escape-encoded text into ' + interp + ' hides what runs. Write the command out in plain text.', { tier: 'high' });
+      if (decodedText(last.argv).some((a) => /\\(x[0-9a-fA-F]{2}|[0-7]{3})/.test(a))) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Printing escape-encoded text into ' + interp + ' hides what runs. Write the command out in plain text.', { tier: 'high' });
       const script = echoOrPrintfText(last.argv);
       if (script === null) add(ctx, 'ask', 'tg-sec-dynamic-shell', 'printf output piped into ' + interp + ' is too large for ThumbGate to check. Human approval required.', { tier: 'high' });
       else analyzeShell(script, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
@@ -900,7 +916,12 @@ function checkInlineCode(code, ctx, interp) {
     let d;
     let g2 = 0;
     while ((d = literalDelete.exec(c)) && g2++ < 20) {
-      if (/^(rmSync|rmdirSync)/.test(d[0].replace(/^\W+/, '')) && !/recursive\s*:\s*true/.test(c.slice(d.index, d.index + 300))) continue;
+      if (/^(rmSync|rmdirSync)/.test(d[0].replace(/^\W+/, ''))) {
+        // Only this call's own arguments: from its opening parenthesis to the matching close.
+        const open = c.indexOf('(', d.index);
+        const close = findClosing(c, open + 1, '(', ')');
+        if (!/recursive\s*:\s*true/.test(c.slice(open, close < 0 ? c.length : close))) continue;
+      }
       if (catastrophicTarget(d[2], ctx)) { add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code recursively deletes ' + JSON.stringify(d[2]) + ' (home, root, or a system or credential directory).', { tier: 'catastrophic' }); break; }
     }
   }

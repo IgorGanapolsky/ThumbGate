@@ -121,7 +121,9 @@ test('review: nested function bodies are read once each, deep nesting asks inste
   let nest = 'echo hi';
   for (let i = 0; i < 30; i += 1) nest = 'f' + i + '(){ ' + nest + '; }';
   const t0 = Date.now();
-  assert.notStrictEqual(decide(nest), 'deny');
+  const deep = evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command: nest }, cwd: os.tmpdir() }, { env: {} });
+  assert.strictEqual(deep.decision, 'ask');
+  assert.ok(deep.findings.some((f) => f.gate === 'shell-nesting-too-deep'), JSON.stringify(deep.findings.map((f) => f.gate)));
   assert.ok(Date.now() - t0 < 1000, 'took ' + (Date.now() - t0) + 'ms');
   assert.strictEqual(decide('f(){ g(){ rm -rf ~; }; g; }; f'), 'deny');
 });
@@ -179,7 +181,7 @@ test('review: a backslash-newline inside an inline string literal is a continuat
 
 test('review: a path that resolves into home after .. still gets home protection', () => {
   const home = os.homedir();
-  assert.strictEqual(decide('rm -rf /etc/..' + home + '/.ssh'), 'deny');
+  assert.strictEqual(decide('rm -rf "/etc/..' + home + '/.ssh"'), 'deny');
 });
 
 test('review: a huge printf precision cannot end the check early', () => {
@@ -228,9 +230,9 @@ test('a command longer than the parser reads is not allowed on its readable pref
 test('review: .. under a multi-level home resolves against the real home path', () => {
   const h = os.homedir();
   // On a home like /home/box, $HOME/../etc/cache is /home/etc/cache, not /etc/cache.
-  if (h.split('/').filter(Boolean).length >= 2) assert.notStrictEqual(decide('rm -rf ' + h + '/../etc/cache'), 'deny');
+  if (h.split('/').filter(Boolean).length >= 2) assert.notStrictEqual(decide('rm -rf "' + h + '/../etc/cache"'), 'deny');
   assert.strictEqual(decide('rm -rf ~/x/../.ssh'), 'deny');
-  assert.strictEqual(decide('rm -rf ' + h + '/x/../.ssh'), 'deny');
+  assert.strictEqual(decide('rm -rf "' + h + '/x/../.ssh"'), 'deny');
 });
 
 test('review: a malformed printf conversion with many zeros stays fast', () => {
@@ -262,4 +264,31 @@ test('review: integer precision turns off zero padding', () => {
 test('review: Python triple-quoted strings are lexed before comments are masked', () => {
   assert.strictEqual(decide('python3 -c \'s = \"\"\" \" #\"\"\"; import os; os.system("rm -rf ~")\''), 'deny');
   assert.strictEqual(decide('python3 -c \'s = "unclosed #; import os; os.system("rm -rf ~")\''), 'deny');
+});
+
+test('review (CodeRabbit): find -exec runs the real binary, not a parent alias', () => {
+  assert.strictEqual(decide('alias ls=rm; find . -maxdepth 0 -exec ls -rf ~ \\;'), 'allow');
+});
+
+test('review (CodeRabbit): escapes printed verbatim by printf %s are not obfuscation', () => {
+  assert.strictEqual(decide("printf '%s' '# documents \\x41' | sh"), 'allow');
+  assert.strictEqual(decide("printf '%b' '\\x72\\x6d -rf ~' | sh"), 'deny');
+});
+
+test('review (CodeRabbit): rmSync recursion is read from that call only', () => {
+  assert.strictEqual(decide('node -e \'require("fs").rmSync("/var/lib/myapp/cache.lock"); console.log({recursive: true})\''), 'allow');
+  assert.strictEqual(decide('node -e \'require("fs").rmSync("/etc", {recursive: true})\''), 'deny');
+});
+
+test('review (CodeRabbit): many wide printf conversions stop at the budget', () => {
+  const t0 = Date.now();
+  assert.notStrictEqual(decide("printf '" + '%200000s'.repeat(50) + "' x | sh"), 'allow');
+  assert.ok(Date.now() - t0 < 2000);
+});
+
+test('review (CodeRabbit): long blank-line runs do not slow the function search', () => {
+  const t0 = Date.now();
+  decide('echo a' + '\n'.repeat(16000) + 'echo b');
+  assert.ok(Date.now() - t0 < 1000, 'took ' + (Date.now() - t0) + 'ms');
+  assert.strictEqual(decide('echo a\n\n\n  f(){ rm -rf ~; }; f'), 'deny');
 });
