@@ -4122,6 +4122,9 @@ function gateForIntentMatch(gate, matchDetails) {
   if (require('./rule-mutation').intentEnforced()) return gate;
   // The person turned on refusing thumbed-down commands: the same command written another way (command family) is refused too.
   if (gate.hardDeny === true && thumbsDownBlocks() && gate.intent && gate.intent.kind === 'command-family') return gate;
+  // Strict mode (#6342): a person's own thumbs-down rule is refused in every spelling it recorded (flag order, quoting,
+  // joined flags, ./ and $PWD paths, cd-then-run), not only the literal text.
+  if (gate.hardDeny === true && (process.env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(process.env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live')) return gate;
   const { hardDeny, ...rest } = gate;
   return {
     ...rest,

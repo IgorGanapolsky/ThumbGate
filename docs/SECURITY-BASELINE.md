@@ -75,6 +75,11 @@ kubeconfig or manifest path: anything matching `prod`, `production`, `prd` or `l
 `THUMBGATE_PROD_PATTERN`. A production target raises a cluster change one level (allow to ask, ask to deny).
 Read-only calls (`get`, `describe`, `logs`, `diff`, `--dry-run`) always pass.
 
+Learned 👎 rules (#6342 follow-up, #6403) match the command's tokens, not its text: extra spaces, quoting, flag order,
+`--flag=value`, joined short flags (`-rf` = `-r -f` = `--recursive --force`), `./`, `$PWD/` and `$HOME/` paths, `cd dir && ...`
+and `bash -c` wrappers all match. By default a learned rule warns; in strict mode a reworded match of your own 👎 is
+refused like the original (`THUMBGATE_THUMBS_DOWN_BLOCKS=1` refuses them without strict mode).
+
 Strict mode also stops high-risk warnings from passing as a plain allow (#6343): a warning that names a destructive delete,
 data loss, a secret or a high-risk action asks the person instead. Everyday commands with no warning are unchanged.
 
