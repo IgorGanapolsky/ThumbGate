@@ -22,6 +22,13 @@ steps:
       set +e
       echo '=== isolated autoresearch test ==='
       node --test --test-name-pattern=run_autoresearch tests/mcp-server.test.js > /tmp/iso.log 2>&1; echo "isolated exit $$?"; grep -E '^(ok|not ok|# (pass|fail))' /tmp/iso.log
+      echo '=== autoresearch payload ==='
+      cat > /tmp/ar.js <<'JS'
+      const { handleRequest } = require(process.cwd() + '/adapters/mcp/server-stdio');
+      const m = 'console.log("tests 1"); console.log("pass 1"); console.log("fail 0");';
+      handleRequest({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'run_autoresearch', arguments: { iterations: 1, targetName: 'half_life_days', nextValue: 8, testCommand: JSON.stringify(process.execPath) + ' -e ' + JSON.stringify(m), holdoutCommands: [], timeoutMs: 30000 } } }).then((r) => { console.log(String(r.content[0].text).slice(0, 1500)); process.exit(0); });
+      JS
+      node /tmp/ar.js 2>&1 | head -40
       echo '=== evolution state files ==='
       find / -name 'evolution-state.json' -not -path '*/node_modules/*' 2>/dev/null | while read f; do echo "$$f"; head -c 400 "$$f"; echo; done
       echo "=== whoami $$(whoami) HOME=$$HOME ==="; ls -la $$HOME/.thumbgate .thumbgate 2>&1 | head -8
