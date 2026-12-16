@@ -258,3 +258,8 @@ test('review: comments in inline code are not deletions', () => {
 test('review: integer precision turns off zero padding', () => {
   assert.strictEqual(decide("printf 'rm -rf /etc%01.0d' '' | sh"), 'deny');
 });
+
+test('review: Python triple-quoted strings are lexed before comments are masked', () => {
+  assert.strictEqual(decide('python3 -c \'s = \"\"\" \" #\"\"\"; import os; os.system("rm -rf ~")\''), 'deny');
+  assert.strictEqual(decide('python3 -c \'s = "unclosed #; import os; os.system("rm -rf ~")\''), 'deny');
+});

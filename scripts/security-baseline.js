@@ -853,31 +853,38 @@ function pipeToInterpreter(upstream, ctx, interp) {
 // comment is read as code: a commented-out deletion can be stopped, but a live one is never hidden.
 function maskCodeComments(code, interp) {
   const name = String(interp || '').replace(/[0-9.]+$/, '');
-  const hash = name === 'python';
-  const slash = false;
-  if (!hash && !slash) return code;
+  if (name !== 'python') return code;
+  // Python lexing: ' and " strings, and triple-quoted strings (which may hold a lone quote or a #). If any string is
+  // left open, the structure is unclear and the code is returned unmasked (a comment is then read as code).
   let out = '';
   let i = 0;
-  let q = null;
   const n = code.length;
   while (i < n) {
     const ch = code[i];
-    if (q) {
-      if (ch === '\\') { out += code.slice(i, i + 2); i += 2; continue; }
-      if (ch === q) q = null;
-      out += ch; i += 1; continue;
+    if (ch === "'" || ch === '"') {
+      const delim = code.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
+      let j = i + delim.length;
+      let closed = false;
+      while (j < n) {
+        if (code[j] === '\\') { j += 2; continue; }
+        if (delim.length === 1 && code[j] === '\n') break;
+        if (code.startsWith(delim, j)) { j += delim.length; closed = true; break; }
+        j += 1;
+      }
+      if (!closed) return code;
+      out += code.slice(i, j);
+      i = j;
+      continue;
     }
-    if (ch === "'" || ch === '"' || (slash && ch === '\x60')) { q = ch; out += ch; i += 1; continue; }
-    const line = (hash && ch === '#') || (slash && ch === '/' && code[i + 1] === '/');
-    const block = slash && ch === '/' && code[i + 1] === '*';
-    if (line || block) {
-      const e = line ? code.indexOf('\n', i) : code.indexOf('*/', i + 2);
-      const stop = e < 0 ? n : (line ? e : e + 2);
-      out += code.slice(i, stop).replace(/[^\n]/g, ' ');
+    if (ch === '#') {
+      const e = code.indexOf('\n', i);
+      const stop = e < 0 ? n : e;
+      out += ' '.repeat(stop - i);
       i = stop;
       continue;
     }
-    out += ch; i += 1;
+    out += ch;
+    i += 1;
   }
   return out;
 }
