@@ -190,6 +190,17 @@ test('absolute worktree paths use the evaluation directory and its ancestors', (
   }
 });
 
+test('absolute worktree paths follow repeated Git -C options in order', () => {
+  for (const option of ['-C /work/repo', '-C repo -C src']) {
+    const prefix = 'git ' + option;
+    assertAsk(prefix + ' restore -- /work/repo', 'git-discard-worktree', '/work');
+    assertAsk(prefix + ' checkout -- /work/repo', 'git-discard-worktree', '/work');
+    assert.strictEqual(evaluate(prefix + ' restore -- /work/repo/README.md', '/work').decision, 'allow');
+    assert.strictEqual(evaluate(prefix + ' restore --staged -- /work/repo', '/work').decision, 'allow');
+  }
+  assertAsk('git -C repo -C src restore -- /work/repo/src', 'git-discard-worktree', '/work');
+});
+
 test('CMD quoting ambiguity is preserved for the baseline and other consumers', () => {
   for (const cmd of ['cmd /c', 'cmd.exe /K', 'cmd /d /c']) {
     const command = cmd + ` "echo 'one & echo two'"`;
@@ -309,7 +320,11 @@ test('npm command strings reach the same agent checks as positional commands', (
         assert.deepEqual(checks('npm --package=@anthropic-ai/claude-code --call=' + script + ' ' + sub + ' --yes'), expected);
       }
     }
-    assert.strictEqual(decide(prefix + 'echo --call "claude --dangerously-skip-permissions"'), 'allow');
+    const trailing = 'echo --call "claude --dangerously-skip-permissions"';
+    if (runner === 'npx') assert.strictEqual(decide(prefix + trailing), 'allow');
+    else assertAsk(prefix + trailing, 'tg-sec-unguarded-agent');
+    assert.strictEqual(decide(prefix + '-- ' + trailing), 'allow');
+    assert.strictEqual(decide(prefix + 'echo -- --call "git restore ."'), 'allow');
   }
 });
 
@@ -348,6 +363,13 @@ test('agent permission checks distinguish runner flags from Gemini options', () 
 test('unambiguous global AWS options preserve the service name', () => {
   assert.strictEqual(decide('aws --prof fixture ec2 terminate-instances'), 'deny');
   assert.strictEqual(decide('aws --prof fixture ec2 describe-instances'), 'allow');
+});
+
+test('explicit AWS pagination values stay separate from service names', () => {
+  for (const option of ['--page-size 10', '--max-items 5', '--starting-token fixture']) {
+    assert.strictEqual(decide('aws ' + option + ' ec2 terminate-instances'), 'deny');
+    assert.strictEqual(decide('aws ' + option + ' ec2 describe-instances'), 'allow');
+  }
 });
 
 test('adjacent shell operators terminate quoted Windows paths', () => {

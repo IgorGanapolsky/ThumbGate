@@ -743,9 +743,15 @@ function packageRunner(argv) {
   const manager = cmd === 'npm' || cmd === 'pnpm';
   if (!manager && !/^(npx|pnpx|bunx|uvx)$/.test(cmd)) return { commandIndex: 0 };
   const packages = [];
-  let i = 1, script;
-  function readOptions() {
-    while (i < argv.length && argv[i].startsWith('-')) {
+  let i = 1, script, executable;
+  function readOptions(interleaved = false) {
+    while (i < argv.length) {
+      if (!argv[i].startsWith('-')) {
+        if (!interleaved) break;
+        executable ??= i;
+        i += 1;
+        continue;
+      }
       const flag = argv[i++];
       if (flag === '--') break;
       const call = (cmd === 'npm' || cmd === 'npx') && /^(?:-c|--call)(?:=|$)/.test(flag);
@@ -766,8 +772,9 @@ function packageRunner(argv) {
     if (!runsPackage) return { commandIndex: 0 };
     i += 1;
   }
-  readOptions();
-  return { commandIndex: script ? argv.length : i, packages, script };
+  // npm exec accepts options after the executable until --. npx stops at the executable.
+  readOptions(cmd === 'npm');
+  return { commandIndex: script ? argv.length : (executable ?? i), packages, script };
 }
 
 function checkCommand(n, env) {
@@ -1087,12 +1094,16 @@ function checkChmod(argv, ctx) {
   if (targets.some((t) => /sudoers|\/etc\/(passwd|shadow)/.test(t))) add(ctx, 'deny', 'tg-sec-privilege-change', 'Changing permissions on system authentication files.', { tier: 'high' });
 }
 
-function gitSub(argv) {
+function gitSub(argv, cwd) {
   let i = 1;
   while (i < argv.length && /^-/.test(argv[i])) {
+    if (argv[i] === '-C' && argv[i + 1]) {
+      const pathsApi = path.posix.isAbsolute(cwd) ? path.posix : path.win32;
+      cwd = pathsApi.resolve(cwd, argv[i + 1]);
+    }
     if (/^-(C|c)$/.test(argv[i]) || /^--(git-dir|work-tree|namespace|exec-path|config-env)$/.test(argv[i])) i += 2; else i += 1;
   }
-  return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i) };
+  return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i), cwd };
 }
 
 const MAIN_BRANCHES = /^(main|master|trunk|prod|production|release|develop)$/;
@@ -1150,7 +1161,7 @@ function discardsWorktree(sub, rest, cwd) {
 }
 
 function checkGit(argv, ctx) {
-  const { sub, rest, globals } = gitSub(argv);
+  const { sub, rest, globals, cwd } = gitSub(argv, ctx.cwd);
   if (!sub) return;
   const restFlags = splitFlags(rest);
   if (sub === 'push') {
@@ -1166,7 +1177,7 @@ function checkGit(argv, ctx) {
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
   const forceCheckout = sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force'));
-  if (forceCheckout || discardsWorktree(sub, rest, ctx.cwd)) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
+  if (forceCheckout || discardsWorktree(sub, rest, cwd)) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
@@ -1588,6 +1599,7 @@ function checkCloud(ctx, cmd, argv, pos) {
     while (awsArgs.length && /^--/.test(awsArgs[0])) {
       const opt = awsArgs.shift();
       if (opt.includes('=')) continue;
+      if (/^--(?:page-size|max-items|starting-token)$/.test(opt)) { awsArgs.shift(); continue; }
       const name = opt.slice(2);
       const matches = valued.filter((key) => key.startsWith(name));
       if (matches.length === 1 && !switches.some((key) => key.startsWith(name))) awsArgs.shift();
