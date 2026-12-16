@@ -135,7 +135,13 @@ runtime_state_only() {
 }
 
 channel_install() {
-  recover_state_aside
+  # Recover only while holding the install lock, so a live installer aside directory is never moved back under it.
+  if [ ! -e "$RUNTIME_DIR" ] && ls "$(dirname "$RUNTIME_DIR")"/runtime-state-old.* >/dev/null 2>&1; then
+    if mkdir "$CHANNEL_LOCK" 2>/dev/null; then
+      recover_state_aside
+      rmdir "$CHANNEL_LOCK" 2>/dev/null || true
+    fi
+  fi
   [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ] || return 1
   command -v curl >/dev/null 2>&1 || return 1
   command -v npm >/dev/null 2>&1 || return 1
@@ -159,6 +165,7 @@ channel_install() {
   find "$PARENT" -maxdepth 1 -name 'shim-stage.*' -mmin +60 -exec rm -rf {} + 2>/dev/null || true
   # Another hook finished between our fast-path check and the lock: use its runtime.
   [ ! -x "$RUNTIME_BIN" ] || return 0
+  recover_state_aside
   # Checked under the lock. Never replace a runtime this function did not create: a symlink, a source checkout, an
   # enterprise pin and a directory another install is filling are all left alone. An empty directory is replaced.
   [ ! -L "$RUNTIME_DIR" ] || return 1
@@ -212,7 +219,10 @@ channel_fetch_and_install() {
   if [ "$STATE_ONLY" != "1" ]; then [ ! -e "$RUNTIME_DIR" ] || return 1; fi
   if [ "$STATE_ONLY" = "1" ]; then
     # Copy the state files into the staged runtime, then swap directories with renames.
-    find "$RUNTIME_DIR" -mindepth 1 -maxdepth 1 -type f -exec cp -p {} "$CHANNEL_STAGE/rt"/ \\; || return 1
+    for STATE_FILE in "$RUNTIME_DIR"/* "$RUNTIME_DIR"/.[!.]* "$RUNTIME_DIR"/..?*; do
+      [ -f "$STATE_FILE" ] || continue
+      cp -p "$STATE_FILE" "$CHANNEL_STAGE/rt"/ || return 1
+    done
     OLD="$PARENT/runtime-state-old.$$"
     mv "$RUNTIME_DIR" "$OLD" || return 1
     if ! mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR"; then mv "$OLD" "$RUNTIME_DIR"; return 1; fi
