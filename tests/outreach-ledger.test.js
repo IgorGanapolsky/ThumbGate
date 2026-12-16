@@ -539,3 +539,41 @@ test('linked contact: recorded DMs are shown and hashed for an email-only check'
     assert.strictEqual((await cli(env, ['check', '--to', 'linked@co.example', '--message-hash', sha('m3'), '--agent', 'e1', '--ack-history', h1])).code, 4, 'a new DM voids the old acknowledgement');
   });
 });
+
+test('do-not-contact covers linked aliases in the seed and ledger before any history lookup', async () => {
+  const seed = { contacts: [{ name: 'Publisher', domains: ['pub.example'], doNotContact: true }] };
+  const ledger = { contacts: [
+    { addresses: ['ed+tag@news.pub.example', 'reddit:editor'] },
+    { addresses: ['reddit:editor', '+1 555 000 1234'] },
+    { addresses: ['x:other'], doNotContact: true },
+    { addresses: ['twitter:other', 'other@co.example'] },
+  ] };
+  let calls = 0;
+  const opts = { messageHash: MSG_HASH, channelHistory: 'none', fetchHistory: async () => { calls++; return []; } };
+  for (const to of ['reddit:u/Editor', 'sms:5550001234', 'other@co.example']) {
+    assert.strictEqual((await lib.check(seed, ledger, [to], opts)).code, 2, to);
+  }
+  assert.strictEqual(calls, 0);
+  assert.strictEqual((await lib.check(seed, ledger, ['reddit:unrelated'], opts)).code, 0);
+});
+
+test('lock: cleanup leaves a replacement owner alone', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'outreach-')), 'ledger.json');
+  const owner = path.join(file + '.lock', 'owner.json');
+  const replacement = JSON.stringify({ pid: process.pid, host: 'another-host' });
+  await lib.withLock(() => fs.writeFileSync(owner, replacement), file);
+  assert.strictEqual(fs.readFileSync(owner, 'utf8'), replacement);
+});
+
+test('lock: age alone cannot establish that a remote owner is dead', async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'outreach-')), 'ledger.json');
+  const lock = file + '.lock';
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: 5, host: 'another-host' }));
+  const old = new Date(Date.now() - 20 * 60 * 1000);
+  fs.utimesSync(lock, old, old);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now += 30000);
+  await assert.rejects(lib.withLock(() => assert.fail('foreign lock was taken'), file), /ledger busy/);
+  assert.ok(fs.existsSync(lock));
+});

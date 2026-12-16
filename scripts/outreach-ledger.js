@@ -217,17 +217,21 @@ function liveReservations(ledger, now = Date.now()) {
   return (ledger.reservations || []).filter((r) => Date.parse(r.expiresAt) > now);
 }
 
-/** Reserve recipient keys from an allowed check until record, release or expiry. Mutates ledger. */
-/** Recipient keys plus every known alias (addresses on the same ledger contact). */
+/** Follow explicit address links in either direction, even when contacts overlap out of order. */
 function withAliases(ledger, keys) {
   const out = new Set(keys);
-  for (const c of (ledger && ledger.contacts) || []) {
-    const ck = (c.addresses || []).map(normalizeRecipient).filter(Boolean);
-    if (ck.some((k) => out.has(k))) for (const k of ck) out.add(k);
-  }
+  const groups = (ledger.contacts || []).map((c) => (c.addresses || []).map(normalizeRecipient).filter(Boolean));
+  let size;
+  do {
+    size = out.size;
+    for (const group of groups) {
+      if (group.some((key) => out.has(key))) for (const key of group) out.add(key);
+    }
+  } while (out.size !== size);
   return [...out];
 }
 
+/** Reserve recipient keys from an allowed check until record, release or expiry. Mutates ledger. */
 function reserve(ledger, keys, { agent = 'unknown', token, now = Date.now(), ttlMs = reservationTtlMs() } = {}) {
   const t = token || crypto.randomBytes(8).toString('hex');
   ledger.reservations = liveReservations(ledger, now).filter((r) => !keys.includes(r.key));
@@ -377,7 +381,8 @@ async function check(seed, ledger, recipients, opts = {}) {
   const all = [...seed.contacts, ...ledger.contacts];
   const found = findContacts(all, recipients);
   if (found.error) return { code: 3, reason: `FAIL CLOSED: ${found.error}` };
-  const dnc = found.contacts.find((c) => c.doNotContact);
+  const aliasKeys = withAliases({ contacts: all }, found.keys);
+  const dnc = all.find((c) => c.doNotContact && aliasKeys.some((key) => matches(c, key)));
   if (dnc) return { code: 2, reason: `BLOCKED do-not-contact: ${dnc.name} (${dnc.dncReason || 'no reason recorded'})` };
 
   const messageHash = String(opts.messageHash || '').toLowerCase();
@@ -389,7 +394,6 @@ async function check(seed, ledger, recipients, opts = {}) {
 
   const now = opts.now || Date.now();
   const agent = opts.agent || 'unknown';
-  const aliasKeys = withAliases(ledger, found.keys);
   const held = liveReservations(ledger, now).find((r) => aliasKeys.includes(r.key) && !(r.token && r.token === opts.reservation) && !(agent !== 'unknown' && r.agent === agent));
   if (held) return { code: 3, reason: `FAIL CLOSED: ${held.key} is reserved by ${held.agent} until ${held.expiresAt} (a send is in flight). Do other work; it frees on record, release or expiry.` };
 
@@ -482,23 +486,10 @@ function record(ledger, entry) {
   return c;
 }
 
-/** Serialize the whole load/modify/save transaction across agents (mkdir lock). */
-/** True when the owner is on this host and its pid can be probed. */
-function lockOwnerVerified(lock) {
-  try {
-    const o = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8'));
-    if (o.host !== os.hostname()) return false;
-    process.kill(o.pid, 0);
-    return true;
-  } catch (e) {
-    return Boolean(e && e.code === 'EPERM');
-  }
-}
-
 function lockOwnerAlive(lock) {
   try {
     const o = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8'));
-    if (o.host !== os.hostname()) return true; // cannot probe another host: trust age only
+    if (o.host !== os.hostname()) return true; // another host cannot prove this PID is dead
     process.kill(o.pid, 0);
     return true;
   } catch (e) {
@@ -510,27 +501,30 @@ function lockOwnerAlive(lock) {
 async function withLock(fn, file = ledgerPath()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const lock = `${file}.lock`;
+  const ownerFile = path.join(lock, 'owner.json');
+  const id = crypto.randomUUID();
   const deadline = Date.now() + 20000;
   for (;;) {
     try {
       fs.mkdirSync(lock);
-      fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, host: os.hostname(), at: new Date().toISOString() }));
+      fs.writeFileSync(ownerFile, JSON.stringify({ id, pid: process.pid, host: os.hostname(), at: new Date().toISOString() }));
       break;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
       try {
         const age = Date.now() - fs.statSync(lock).mtimeMs;
-        // A crashed owner (dead pid on this host) is cleared after 2s; anything older than 2 min is cleared.
-        // Never break a lock whose owner is alive; only a dead owner (after 2s) or an
-        // unverifiable owner older than 15 min is cleared.
-        const alive = lockOwnerAlive(lock);
-        if ((!alive && age > 2000) || (alive && age > 900000 && !lockOwnerVerified(lock))) fs.rmSync(lock, { recursive: true, force: true });
+        // Recover a dead local owner or abandoned mkdir. Age alone cannot disprove a remote owner.
+        if (age > 2000 && !lockOwnerAlive(lock)) fs.rmSync(lock, { recursive: true, force: true });
       } catch { /* raced */ }
       if (Date.now() > deadline) throw new Error('ledger busy: could not take lock');
       await new Promise((r) => setTimeout(r, 20 + Math.floor(Math.random() * 30)));
     }
   }
-  try { return await fn(); } finally { try { fs.rmSync(lock, { recursive: true, force: true }); } catch { /* already gone */ } }
+  try { return await fn(); } finally {
+    try {
+      if (JSON.parse(fs.readFileSync(ownerFile, 'utf8')).id === id) fs.rmSync(lock, { recursive: true });
+    } catch { /* no longer ours */ }
+  }
 }
 
 function parseArgs(argv) {
