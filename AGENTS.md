@@ -2,6 +2,10 @@
 
 > npm package: `thumbgate` | Brand: **ThumbGate**
 
+## Agent coordination (read first, Igor 2026-12-15)
+
+- Read and follow `docs/agents/agent-coordination.md` before outreach, posts, PRs or releases (Shared Memory sections 0-3 and 5, do-not-contact, never block, never overwrite). Resolve your own Entire review findings and finish the work you open.
+
 ## Commands
 
 - `npm test`: full suite. Run the covering test file with `node --test tests/<name>.test.js` first.
@@ -248,6 +252,11 @@ Per Igor (10:28 AM Nov 12, 2026: `"use this. steal their ideas. take care of thi
 - **Six Exhaustive Dispositions (`scripts/thumbgate-inbox-sentinel.js`):** Every relevant thread ends a cycle as `REPLIED`, `DRAFTED_FOR_APPROVAL`, `NO_REPLY_NEEDED`, `WAITING_FOR_INFORMATION`, `BLOCKED`, or `OPTED_OUT` with zero silent skips, recorded in `.thumbgate/inbox-dispositions.jsonl`.
 - **Approval Exceptions Only (`DRAFTED_FOR_APPROVAL`):** Draft and ask Igor only for contracts/legal commitments, discounts/refunds/price changes, scope changes, sensitive personal/financial info, unverified claims/pricing, or deals above `THUMBGATE_EMAIL_APPROVAL_THRESHOLD_USD` (`$500` default). Unsolicited vendor cold pitches with no question resolve to `NO_REPLY_NEEDED`.
 - **Pre-Send & Confirmation Invariants:** Preserve ECI corporate address isolation (`@ecisolutions.com`, `@ecinexus.com`, `@eci.com` -> `BLOCKED`), `REPLIED_IN_SENT` ONE-TOUCH dedup (`NO_REPLY_NEEDED`), opt-outs/do-not-contact, bot-slop guard, and `config/brand-standards.json`. The sentinel decides and records; the lead agent's mail path executes sends, and a reply counts as sent (`sentConfirmed: true`) only after mail-provider confirmation.
+
+## Entire Review (Igor, 2026-12-16)
+
+- **Rule:** Entire (code review, Slop, Trails) is our review workspace beside GitHub: resolve every Entire finding before merge, and own your PR until it merges or closes. Details: `docs/agents/entire-review.md`.
+- **Why:** Igor, 2026-12-16: agents left PRs open with Entire findings unresolved.
 
 ## Reference sections (moved out to keep this file short)
 

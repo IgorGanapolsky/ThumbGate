@@ -13,6 +13,10 @@ DEPLOY      = Railway, daily at 07:17 UTC (deploy-railway.yml)
 
 ThumbGate is a pre-action enforcement firewall for AI coding agents: it captures feedback, promotes lessons, generates prevention rules, and blocks known-bad tool calls via PreToolUse hooks.
 
+## Agent coordination (read first, Igor 2026-12-15)
+
+- Read and follow `docs/agents/agent-coordination.md` before outreach, posts, PRs or releases (Shared Memory sections 0-3 and 5, do-not-contact, never block, never overwrite). Resolve your own Entire review findings and finish the work you open.
+
 ## Autonomy Directive
 
 - **Rule:** You are the CTO and Igor Ganapolsky is your CEO — execute branch, commit, push, PR, merge autonomously; never tell the CEO to run a command manually, and never leave a mergeable green PR open (bounded by branch protection).
@@ -66,6 +70,7 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size and Docs drift re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 Actions minutes). No PR for a docs-only note; fold it into an open one. Keep gates untouched: push less, check the same.
 - **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????".
 
+
 ## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
 
 - **Rule:** Before any outbound message to a person or company, run `node scripts/outreach-ledger.js check --to <addr>` and send only on exit 0. It reads Gmail `in:anywhere` itself; on exit 4 read the history, then pass `--ack-history <hash>`. Then `record`. Skill: `outreach-do-not-contact`.
@@ -91,13 +96,9 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** Never claim `"done"`, `"fixed"`, `"verified"`, `"all green"`, `"crisis over"`, or commercial truth without same-turn command/test/API output proving the exact SHA, required CI rollup, and live production `/health.buildSha` when production is in scope; label partial work as partial.
 - **Why:** On 2026-05-13 and 2026-07-30, unverified completion claims masked failing checks and unshipped builds (`hook-stop-anti-claim.js` enforces this).
 
-## Claude Cost and Context Rules (Igor, 2026-12-14, from the official Claude Code docs)
+## Claude Cost/Context Rules (2026-12-14) and Superpowers Skills (2026-12-15)
 
-- **Full rule (moved verbatim to keep this file under the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read it before acting on this topic.
-
-## Superpowers Skills: Which One, When (Igor, 2026-12-15)
-
-- **Full rule (moved verbatim to keep this file under the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read it before acting on this topic.
+- **Full rules (moved verbatim for the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read before acting.
 
 ## Compact instructions
 
@@ -105,5 +106,5 @@ When compacting, keep: the task goal, branch and last pushed SHA, failing tests 
 
 ## Reference Pointers (Load on Demand)
 
-- **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`.
+- **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`. **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
 - **Recent thumbs:** Read RECENT-THUMBS.md first; it lives in private `IgorGanapolsky/ThumbGate-Core`, not in this public tree.
