@@ -25,7 +25,7 @@ When you interact with our paid tiers, cloud platform (`thumbgate.app`), or supp
 
 | Data Category | Specific Elements | Purpose of Processing | Legal Basis / Retention |
 | :--- | :--- | :--- | :--- |
-| **Account & Identity Data** | Name, email address, company name, password hash | Account creation, authentication, administrative communication | Contract performance. Retained for account lifetime. |
+| **Account & Identity Data** | Email address and the API key issued to you (there are no account passwords) | Account creation, authentication, administrative communication | Contract performance. Retained for account lifetime. |
 | **Billing & Transaction Data** | Billing address, payment token, Stripe Customer ID, invoice history | Processing payments, tax compliance, fraud prevention | Legal obligation & Contract. Retained for 7 years (tax laws). |
 | **Device & Pairing Data** | Device UUIDs, OS version, push notification tokens, IP addresses | Cryptographic pairing between mobile apps, local CLIs, and cloud runners | Legitimate interest & Contract. Retained while device is paired. |
 | **Cloud Runner Metadata & Logs** | Lease status, execution timestamp, task success/failure status, system error logs | Operating cloud runners, preventing double-execution, system debugging | Contract performance. Operational logs purged after **30 days**. |
@@ -56,7 +56,6 @@ ThumbGate engages third-party vendors ("Subprocessors") to perform infrastructur
 | :--- | :--- | :--- | :--- |
 | **Stripe, Inc.** | Payment processing and subscription management | United States | PCI-DSS Level 1 Certified, DPA with SCCs |
 | **Railway Corporation** | API & Cloud Runner Container Hosting | United States (GCP/AWS) | SOC 2 Type II Certified, Encrypted Storage |
-| **Supabase Inc.** | Managed PostgreSQL database for account metadata | United States (AWS) | SOC 2 Type II Certified, AES-256 Encryption |
 | **PostHog, Inc. / Plausible** | Anonymous web telemetry (marketing surfaces only) | EU / US | Privacy-first, zero-PDI tracking |
 | **Google Cloud Platform (GCP)** | Secondary cloud backup & serverless orchestration | United States | ISO 27001, SOC 2 Type II Certified |
 
@@ -94,4 +93,4 @@ Upon thirty (30) days advance written notice, Customer may request copies of Thu
 For privacy inquiries, DPA execution requests, or data subject access requests (DSARs):  
 **Data Protection Officer & Privacy Operations**  
 Email: `privacy@thumbgate.ai`  
-Web: `https://thumbgate.ai/docs/legal`
+Web: https://github.com/IgorGanapolsky/ThumbGate/tree/main/docs/legal

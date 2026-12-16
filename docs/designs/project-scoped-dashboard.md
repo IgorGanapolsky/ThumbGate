@@ -1,5 +1,7 @@
 # Project-scoped dashboard
 
+> **Implementation status:** Implemented. Evidence checked 2026-12-15: merged PR #5065, #5066, #5074.
+
 ## Problem
 
 ThumbGate users need one account containing many projects. Each project must own its feedback, lessons, gate decisions, tool/agent activity and exports. The current package-name/basename scope in [project-scope.js](../../scripts/project-scope.js) can collide; the dashboard aggregates histories. A selection must never broaden account access.
@@ -81,7 +83,7 @@ Review state uses `{version:2, byProject:{all: snapshot, [projectKey]:snapshot}}
 
 Add a shared public/project-switcher.js used by [dashboard](../../public/dashboard.html) and [Lessons](../../public/lessons.html). Accessible select label, All projects option and project cards with counts/last activity. URL `?project=<key>` is authoritative; links between Dashboard/Lessons and detail/back navigation preserve it. Explicitly append the filter to data requests and exports, including refresh and SSE; do not monkeypatch global fetch. Switching reloads the page to prevent stale async response contamination. Use textContent, not untrusted HTML. Preserve other agents' UI changes.
 
-The brief's [hosted dashboard engine](/Users/iganapolsky/workspace/ThumbGate/scripts/hosted-customer-dashboard-engine.js) exists only as unrelated uncommitted work in the shared checkout, absent on main. Do not copy or modify that agent's implementation. Provide a compatible committed adapter using the authenticated account directory and same project read model only if that path is required after coordination; never invent authentication from token suffixes.
+The brief's hosted dashboard engine (`scripts/hosted-customer-dashboard-engine.js`, never committed) exists only as unrelated uncommitted work in the shared checkout, absent on main. Do not copy or modify that agent's implementation. Provide a compatible committed adapter using the authenticated account directory and same project read model only if that path is required after coordination; never invent authentication from token suffixes.
 
 ### Migration and validation
 
@@ -106,7 +108,7 @@ Existing capture and identity: [scripts/project-scope.js](../../scripts/project-
 
 Persistence and enforcement: [scripts/lesson-db.js](../../scripts/lesson-db.js), [scripts/audit-trail.js](../../scripts/audit-trail.js), [scripts/gates-engine.js](../../scripts/gates-engine.js), [scripts/auto-promote-gates.js](../../scripts/auto-promote-gates.js), [scripts/telemetry-analytics.js](../../scripts/telemetry-analytics.js), [src/hermes-sync-plane.js](../../src/hermes-sync-plane.js).
 
-Read paths: [src/api/server.js](../../src/api/server.js), [scripts/dashboard.js](../../scripts/dashboard.js), [scripts/lesson-search.js](../../scripts/lesson-search.js), [scripts/thumbgate-search.js](../../scripts/thumbgate-search.js), [scripts/export-dpo-pairs.js](../../scripts/export-dpo-pairs.js), [scripts/agent-action-inventory.js](../../scripts/agent-action-inventory.js), [scripts/hosted-customer-dashboard-engine.js](/Users/iganapolsky/workspace/ThumbGate/scripts/hosted-customer-dashboard-engine.js) (shared-only source, ownership caveat above).
+Read paths: [src/api/server.js](../../src/api/server.js), [scripts/dashboard.js](../../scripts/dashboard.js), [scripts/lesson-search.js](../../scripts/lesson-search.js), [scripts/thumbgate-search.js](../../scripts/thumbgate-search.js), [scripts/export-dpo-pairs.js](../../scripts/export-dpo-pairs.js), [scripts/agent-action-inventory.js](../../scripts/agent-action-inventory.js), scripts/hosted-customer-dashboard-engine.js (`scripts/hosted-customer-dashboard-engine.js`, never committed) (shared-only source, ownership caveat above).
 
 UI: [public/dashboard.html](../../public/dashboard.html), [public/lessons.html](../../public/lessons.html), new public/project-switcher.js. New implementation: scripts/project-identity.js, scripts/project-catalog.js, scripts/migrate-project-scope.js. New tests: tests/project-identity.test.js, tests/project-migration.test.js, tests/project-dashboard-api.test.js, tests/project-gates.test.js and headless Playwright test. Review report: docs/reviews/egm-project-scoped-dashboard-2026-11-13.md. Scoped changeset required by repository hooks.
 
