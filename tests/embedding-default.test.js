@@ -654,6 +654,62 @@ describe('LanceDB embedding identity migration', () => {
     }
   });
 
+  it('fails closed when the first identity cannot be recorded, so no unlabeled table is created', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-firstid-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      fs.mkdirSync(path.join(dir, 'lancedb', 'embedding-identity.json.' + process.pid + '.tmp'), { recursive: true });
+      const vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      const write = await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      assert.equal(write.ok, false);
+      assert.deepEqual(await readTable(dir), []);
+      assert.equal(readIdentity(dir), null);
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('never reclaims the store lock from a live owner, and reclaims it from a dead one', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-lock-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      const vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      const lockPath = path.join(dir, 'lancedb', 'embedding-store.lock');
+      const old = new Date(Date.now() - 10 * 60 * 1000);
+
+      // A live owner (this process, other token) with an old heartbeat keeps the lock.
+      fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), token: 'live-owner' }));
+      fs.utimesSync(lockPath, old, old);
+      const lock = vs.__storeLockForTests;
+      const token = await lock.acquire(lockPath, 200);
+      assert.equal(token, null, 'live owner keeps its lock');
+      assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).token, 'live-owner');
+
+      // A dead owner's stale lock is reclaimed.
+      fs.writeFileSync(lockPath, JSON.stringify({ pid: 2 ** 22 + 12345, host: os.hostname(), token: 'dead-owner' }));
+      fs.utimesSync(lockPath, old, old);
+      const reclaimed = await lock.acquire(lockPath, 2000);
+      assert.ok(reclaimed);
+      assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).token, reclaimed);
+      fs.rmSync(lockPath, { force: true });
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('re-embeds stored rows on a dimension change and records the new identity', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-dim-'));
     clearProviderEnv();

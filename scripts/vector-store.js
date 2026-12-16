@@ -4,6 +4,8 @@ const { tenantDataScope } = require('./feedback-scope');
 
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
 const { ensureDir } = require('./fs-utils');
 const {
   resolveEmbeddingProfile,
@@ -736,29 +738,66 @@ const IDENTITY_FILE = 'embedding-identity.json';
 const REEMBED_BACKUP_FILE = 'embedding-reembed-backup.json';
 const STORE_LOCK_FILE = 'embedding-store.lock';
 const STORE_LOCK_WAIT_MS = 30000;
-const STORE_LOCK_STALE_MS = 5 * 60 * 1000;
+const STORE_LOCK_HEARTBEAT_MS = 10 * 1000;
+const STORE_LOCK_STALE_MS = 60 * 1000;
 const _storeLocks = new Map();
 
-async function acquireStoreFileLock(lockPath) {
-  const deadline = Date.now() + STORE_LOCK_WAIT_MS;
+function readStoreLockOwner(lockPath) {
+  try {
+    return JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function storeLockOwnerAlive(owner) {
+  if (!owner || !Number(owner.pid)) return false;
+  // A lock from another host can only be judged by its heartbeat.
+  if (owner.host && owner.host !== os.hostname()) return false;
+  try {
+    process.kill(Number(owner.pid), 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === 'EPERM');
+  }
+}
+
+/**
+ * Take the store lock file. The owner refreshes its mtime every
+ * STORE_LOCK_HEARTBEAT_MS; a lock is reclaimed only when its heartbeat is older
+ * than STORE_LOCK_STALE_MS and its owner process is gone (or on another host).
+ * Returns the owner token, or null when the lock stays busy past the wait.
+ */
+async function acquireStoreFileLock(lockPath, waitMs = STORE_LOCK_WAIT_MS) {
+  const deadline = Date.now() + waitMs;
+  const token = crypto.randomUUID();
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
   for (;;) {
     try {
-      fs.writeFileSync(lockPath, String(process.pid), { flag: 'wx', mode: 0o600 });
-      return true;
+      fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, host: os.hostname(), token }), { flag: 'wx', mode: 0o600 });
+      return token;
     } catch (err) {
       if (!err || err.code !== 'EEXIST') throw err;
-      try {
-        if (Date.now() - fs.statSync(lockPath).mtimeMs > STORE_LOCK_STALE_MS) {
-          fs.rmSync(lockPath, { force: true });
-          continue;
+    }
+    try {
+      const owner = readStoreLockOwner(lockPath);
+      const age = Date.now() - fs.statSync(lockPath).mtimeMs;
+      if (age > STORE_LOCK_STALE_MS && !storeLockOwnerAlive(owner)) {
+        // Move the stale lock aside, then make sure it was the one we judged stale.
+        const aside = lockPath + '.' + token + '.stale';
+        fs.renameSync(lockPath, aside);
+        const moved = readStoreLockOwner(aside);
+        if (moved && owner && moved.token !== owner.token) {
+          try { fs.linkSync(aside, lockPath); } catch { /* the lock was retaken meanwhile */ }
         }
-      } catch {
+        fs.rmSync(aside, { force: true });
         continue;
       }
-      if (Date.now() > deadline) return false;
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    } catch {
+      /* lock changed under us; retry */
     }
+    if (Date.now() > deadline) return null;
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
 
@@ -776,9 +815,25 @@ async function withStoreLock(lanceDir, fn) {
   _storeLocks.set(lanceDir, chained);
   await previous;
   const lockPath = path.join(lanceDir, STORE_LOCK_FILE);
-  let held = false;
+  let held = null;
+  let heartbeat = null;
   try {
     held = await acquireStoreFileLock(lockPath);
+    if (held) {
+      const token = held;
+      heartbeat = setInterval(() => {
+        try {
+          const owner = readStoreLockOwner(lockPath);
+          if (owner && owner.token === token) {
+            const now = new Date();
+            fs.utimesSync(lockPath, now, now);
+          }
+        } catch {
+          /* next beat retries */
+        }
+      }, STORE_LOCK_HEARTBEAT_MS);
+      if (typeof heartbeat.unref === 'function') heartbeat.unref();
+    }
     if (!held) {
       const err = new Error('vector store ' + lanceDir + ' is locked by another process');
       err.code = 'VECTOR_STORE_LOCKED';
@@ -786,7 +841,11 @@ async function withStoreLock(lanceDir, fn) {
     }
     return await fn();
   } finally {
-    if (held) fs.rmSync(lockPath, { force: true });
+    if (heartbeat) clearInterval(heartbeat);
+    if (held) {
+      const owner = readStoreLockOwner(lockPath);
+      if (owner && owner.token === held) fs.rmSync(lockPath, { force: true });
+    }
     release();
     if (_storeLocks.get(lanceDir) === chained) _storeLocks.delete(lanceDir);
   }
@@ -1081,8 +1140,7 @@ async function ensureTableCompatibleWithVector(db, vector) {
       return;
     }
     if (storedDim == null) {
-      writeStoredIdentity(lanceDir, identity);
-      return;
+      return writeStoredIdentity(lanceDir, identity) ? undefined : { compatible: false };
     }
     if (storedDim !== dim) {
       console.warn('[vector-store] Embedding dimension changed (' + storedDim + ' -> ' + dim + '); re-embedding stored rows into ' + identity + '.');
@@ -1162,14 +1220,25 @@ async function upsertFeedback(feedbackEvent) {
       return;
     }
     const tableNames = await db.tableNames();
-    if (tableNames.includes(TABLE_NAME)) {
-      const table = await db.openTable(TABLE_NAME);
+    const exists = tableNames.includes(TABLE_NAME);
+    const table = exists ? await db.openTable(TABLE_NAME) : null;
+    const empty = !exists || (typeof table.countRows === 'function' && Number(await table.countRows()) === 0);
+    const writtenIdentity = currentEmbeddingIdentity(vector);
+    // Record the identity before the first vector lands, so a table never holds
+    // vectors whose model is unknown or mislabeled.
+    if (writtenIdentity && (empty || !readStoredIdentity(lanceDir))) {
+      if (!writeStoredIdentity(lanceDir, writtenIdentity)) {
+        identityMismatch = true;
+        return;
+      }
+    } else if (!writtenIdentity && empty) {
+      removeStoredIdentity(lanceDir);
+    }
+    if (exists) {
       await table.add([record]);
     } else {
       await db.createTable(TABLE_NAME, [record]);
     }
-    const writtenIdentity = currentEmbeddingIdentity(vector);
-    if (writtenIdentity && !readStoredIdentity(lanceDir)) writeStoredIdentity(lanceDir, writtenIdentity);
   }));
 
   if (identityMismatch) {
@@ -1245,6 +1314,7 @@ function setOpenAICompatibleEmbedderForTests(loader) {
 
 module.exports = {
   embeddingSpaceModelKey,
+  __storeLockForTests: { acquire: acquireStoreFileLock },
   upsertFeedback,
   searchSimilar,
   embed,
