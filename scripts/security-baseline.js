@@ -16,6 +16,7 @@
 //
 // It never runs anything and never touches the network. Every function is synchronous and bounded.
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -553,11 +554,19 @@ function analyzeShell(command, ctx) {
   prescanAssignments(text, ctx);
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
-  for (const inner of parsed.nested) analyzeShell(inner, childCtx(ctx));
+  // A ( subshell ) runs where it stands, after any cd before it, so it is analyzed in order below with the directory
+  // context of that point. Every other nested script (substitutions) is analyzed up front.
+  const inOrder = parsed.pipelines.flat().filter((raw) => typeof raw.subshell === 'string').map((raw) => raw.subshell);
+  for (const inner of parsed.nested) {
+    const k = inOrder.indexOf(inner);
+    if (k >= 0) { inOrder.splice(k, 1); continue; }
+    analyzeShell(inner, childCtx(ctx));
+  }
   let successfulDirs = [];
   for (const pipeline of parsed.pipelines) {
     const norm = [];
     for (const raw of pipeline) {
+      if (typeof raw.subshell === 'string') analyzeShell(raw.subshell, childCtx(ctx));
       // alias name='value'
       if (raw.words[0] === 'alias') {
         for (const w of raw.words.slice(1)) {
@@ -772,7 +781,7 @@ function packageRunner(argv) {
   const manager = cmd === 'npm' || cmd === 'pnpm';
   if (!manager && !/^(npx|pnpx|bunx|uvx)$/.test(cmd)) return { commandIndex: 0 };
   const packages = [];
-  let i = 1, script, executable;
+  let i = 1, script, executable, shellMode = false, afterSub = false;
   function readOptions(interleaved = false) {
     while (i < argv.length) {
       if (!argv[i].startsWith('-')) {
@@ -784,6 +793,8 @@ function packageRunner(argv) {
       const flag = argv[i++];
       if (flag === '--') break;
       const call = (cmd === 'npm' || cmd === 'npx') && /^(?:-c|--call)(?:=|$)/.test(flag);
+      // pnpm dlx -c / --shell-mode is a boolean: the command after the options runs inside a shell.
+      if (cmd === 'pnpm' && afterSub && (flag === '-c' || flag === '--shell-mode')) { shellMode = true; continue; }
       // -p is --parseable in npm and --package in npx. pnpm -w is a boolean.
       if (call || /^--package(?:=|$)/.test(flag) || (cmd !== 'npm' && flag === '-p')) {
         const value = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
@@ -800,9 +811,11 @@ function packageRunner(argv) {
     const runsPackage = cmd === 'npm' ? ['exec', 'x'].includes(argv[i]) : argv[i] === 'dlx';
     if (!runsPackage) return { commandIndex: 0 };
     i += 1;
+    afterSub = true;
   }
   // npm exec accepts options after the executable until --. npx stops at the executable.
   readOptions(cmd === 'npm');
+  if (shellMode && i < argv.length) script = argv.slice(i).join(' ');
   return { commandIndex: script ? argv.length : (executable ?? i), packages, script };
 }
 
@@ -1137,6 +1150,9 @@ function gitSub(argv, dirs) {
   let i = 1;
   while (i < argv.length && /^-/.test(argv[i])) {
     if (argv[i] === '-C' && argv[i + 1]) dirs = dirs.map(cwd => resolveDirectory(cwd, argv[i + 1]));
+    // An explicit worktree is where checkout/restore write, so pathspecs resolve against it like -C.
+    const workTree = argv[i] === '--work-tree' ? argv[i + 1] : (argv[i].startsWith('--work-tree=') ? argv[i].slice(12) : '');
+    if (workTree) dirs = dirs.map(cwd => resolveDirectory(cwd, workTree));
     if (/^-(C|c)$/.test(argv[i]) || /^--(git-dir|work-tree|namespace|exec-path|config-env)$/.test(argv[i])) i += 2; else i += 1;
   }
   return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i), dirs };
@@ -1311,7 +1327,12 @@ function checkDatabaseCli(n, ctx, cmd, argv, env = { upstream: [] }) {
 }
 
 // ---- secrets -----------------------------------------------------------------------------------------
-const DOC_EXAMPLE_SECRETS = new Set(['AKIAIOSFODNN7EXAMPLE', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY']);
+// AWS's published documentation example credentials, kept as SHA-256 so the literal never trips secret scanners.
+const DOC_EXAMPLE_SECRET_HASHES = new Set([
+  '1a5d44a2dca19669d72edf4c4f1c27c4c1ca4b4408fbb17f6ce4ad452d78ddb3',
+  '78314b11be2e581549ac1c4f616563fad3fdf0c3b71678f6e2299182080e0598',
+]);
+const DOC_EXAMPLE_SECRETS = { has: (value) => DOC_EXAMPLE_SECRET_HASHES.has(crypto.createHash('sha256').update(String(value)).digest('hex')) };
 const SECRET_PATTERNS = [
   ['aws-access-key-id', /\b((?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AROA|ANPA|ANVA|APKA)[A-Z0-9]{16})\b/g],
   ['aws-secret-access-key', /(?:aws_?secret_?access_?key|aws_?secret|secret_?access_?key)["']?\s*[:=]\s*["']?([A-Za-z0-9/+=]{40,44})(?![A-Za-z0-9/+=])/gi],

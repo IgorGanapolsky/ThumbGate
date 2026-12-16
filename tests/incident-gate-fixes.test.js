@@ -455,3 +455,27 @@ test('a whole-tree pathspec still requires approval beside named files', () => {
   }
   assert.strictEqual(decide('git restore -- README.md LICENSE'), 'allow');
 });
+
+test('an explicit Git worktree resolves absolute pathspecs like -C', () => {
+  for (const option of ['--git-dir=/work/repo/.git --work-tree=/work/repo', '--work-tree /work/repo']) {
+    assertAsk('git ' + option + ' restore -- /work/repo', 'git-discard-worktree', '/work');
+    assertAsk('git ' + option + ' restore .', 'git-discard-worktree', '/work');
+    assert.strictEqual(evaluate('git ' + option + ' restore -- /work/repo/README.md', '/work').decision, 'allow');
+    assert.strictEqual(evaluate('git ' + option + ' restore --staged .', '/work').decision, 'allow');
+  }
+});
+
+test('a subshell is checked in the directory a cd before it selected', () => {
+  assertAsk('cd repo && (git restore -- /work/repo)', 'git-discard-worktree', '/work');
+  assertAsk('(cd repo && git restore -- /work/repo) | cat', 'git-discard-worktree', '/work');
+  assert.strictEqual(evaluate('cd repo && (git restore -- /work/repo/README.md)', '/work').decision, 'allow');
+  assert.strictEqual(decide('(rm -rf ~)'), 'deny');
+});
+
+test('pnpm dlx shell mode runs its command body through the shell checks', () => {
+  for (const flag of ['-c', '--shell-mode']) {
+    assertAsk('pnpm --package=eslint dlx ' + flag + ' "claude --dangerously-skip-permissions"', 'tg-sec-unguarded-agent');
+    assert.strictEqual(decide('pnpm --package=eslint dlx ' + flag + ' "rm -rf ~"'), 'deny');
+  }
+  assert.strictEqual(decide('pnpm dlx eslint .'), 'allow');
+});
