@@ -45,6 +45,77 @@ test('keeps other hooks and settings, drops only ThumbGate entries', () => {
   assert.equal(settings.statusLine.command, 'npx thumbgate statusline-render', 'input is not mutated');
 });
 
+test('source hooks belong to this CLI, even in a checkout with a neutral name', () => {
+  // Simulate the RWX checkout path independently of the host checkout's name.
+  const w = world();
+  try {
+    const root = path.join(w.home, 'ci checkout');
+    fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    for (const name of ['uninstall.js', 'published-cli.js']) {
+      fs.copyFileSync(path.join(__dirname, '..', 'scripts', name), path.join(root, 'scripts', name));
+    }
+    const local = require(path.join(root, 'scripts', 'uninstall.js'));
+    const cli = 'node ' + JSON.stringify(path.join(root, 'bin', 'cli.js'));
+    const foreign = [
+      { command: 'node "/somewhere/else/bin/cli.js" gate-check' },
+      { command: 'node "/projects/ThumbGate/bin/linter.js" gate-check' },
+      { command: 'echo npx thumbgate gate-check' },
+      { command: 'npx thumbgate-helper gate-check' },
+      { command: cli + ' gate-check && my-linter' },
+      { command: cli + ' other' },
+    ];
+    const settings = {
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash', hooks: [{ command: cli + ' gate-check' }, ...foreign] }],
+        Stop: [{ hooks: [{ command: cli + ' verify-stop' }] }],
+        beforeShellExecution: [{ command: 'node ' + JSON.stringify(path.join(root, 'scripts', 'cursor-shell-gate.js')) }],
+        preToolUse: [{ command: cli + ' cursor-pretool --shell-only' }],
+      },
+      statusLine: { command: cli + ' statusline-render' },
+    };
+    const { next, removed } = local.stripThumbGate(settings);
+    assert.equal(removed.length, 5);
+    assert.deepEqual(next, { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: foreign }] } });
+    assert.deepEqual(local.stripThumbGate(next).removed, []);
+  } finally {
+    w.done();
+  }
+});
+
+test('keeps unrelated status lines and recognizes the shim, pinned package and portable hooks', () => {
+  const { publishedCliShellCommand } = require('../scripts/published-cli');
+  const shim = path.join(os.homedir(), '.thumbgate', 'bin', 'thumbgate-hook');
+  const statusLine = { command: 'node "/projects/ThumbGate/bin/status.js" statusline-render' };
+  const hooks = [
+    { command: 'node "/old/cache/node_modules/thumbgate/scripts/cursor-shell-gate.js"' },
+    { command: publishedCliShellCommand('1.2.3', ['cursor-stop'], { prefixDir: path.join(os.homedir(), '.thumbgate', 'runtime') }) },
+    { command: JSON.stringify(shim) + ' cursor-gate' },
+    { command: 'npx --yes thumbgate@1.2.3 cursor-record' },
+    { command: publishedCliShellCommand('1.2.3', ['cursor-pretool']) + ' --shell-only' },
+  ];
+  const { next, removed } = stripThumbGate({ hooks: { beforeShellExecution: hooks }, statusLine });
+  assert.equal(removed.length, 5);
+  assert.deepEqual(next, { statusLine });
+});
+
+test('removes pinned legacy hooks only for the known interpreter and package', () => {
+  const cursor = JSON.stringify('C:\\cache\\node_modules\\thumbgate\\scripts\\cursor-shell-gate.js');
+  const unrelated = [
+    { command: 'bash ' + cursor },
+    { command: 'node "/other/scripts/cursor-shell-gate.js"' },
+    { command: 'node ' + cursor + ' && echo "keep"' },
+  ];
+  const hooks = [
+    { command: 'node ' + cursor },
+    { command: 'bash "/cache/node_modules/thumbgate/scripts/hook-auto-capture.sh"' },
+    { command: 'bash scripts/thumbgate_session_start.sh' },
+    ...unrelated,
+  ];
+  const { next, removed } = stripThumbGate({ hooks: { Stop: hooks } });
+  assert.equal(removed.length, 3);
+  assert.deepEqual(next.hooks.Stop, unrelated);
+});
+
 test('uninstall reverses a real init, and --dry-run changes nothing', () => {
   const w = world();
   try {

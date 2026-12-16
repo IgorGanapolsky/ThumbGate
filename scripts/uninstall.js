@@ -4,7 +4,7 @@
 /**
  * `npx thumbgate uninstall`: take ThumbGate out of Claude Code (and Cursor) without touching anything else.
  *
- * Removes every hook entry whose command mentions thumbgate, a ThumbGate status line and the ThumbGate MCP server from
+ * Removes ThumbGate hook commands, a ThumbGate status line and the ThumbGate MCP server from
  *   ~/.claude/settings.json, ~/.claude/settings.local.json, <project>/.claude/settings.json,
  *   <project>/.claude/settings.local.json, <project>/.cursor/hooks.json, ~/.cursor/hooks.json, <project>/.mcp.json and Cursor's mcp.json.
  * Other hooks, other settings and your lessons are kept. `.thumbgate/` is listed so you can delete it yourself.
@@ -18,6 +18,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { publishedCliShellCommand } = require('./published-cli');
 
 const MENTIONS_THUMBGATE = /thumbgate/i;
 
@@ -57,6 +58,53 @@ function candidateFiles({ home, projectDir }) {
   ].filter((file, i, all) => all.indexOf(file) === i);
 }
 
+// Match the complete invocation written by hook-runtime.js. A checkout can have any
+// name, and another tool in a directory called ThumbGate still belongs to the user.
+const SOURCE_CLI = 'node ' + JSON.stringify(path.join(__dirname, '..', 'bin', 'cli.js'));
+const HOOK_COMMANDS = new Set([
+  'gate-check', 'hook-auto-capture', 'session-start', 'cache-update', 'claim-stop-check',
+  'observe-tool-result', 'tool-result-scan', 'skill-shell-gate', 'statusline-render', 'verify-stop',
+  'cursor-gate', 'cursor-prompt', 'cursor-mcp-gate', 'cursor-record', 'cursor-stop', 'cursor-pretool',
+]);
+
+// Historical hooks pinned scripts to a checkout or an npm cache, which may now be gone.
+function isLegacyHook(command) {
+  if (command === 'bash scripts/thumbgate_session_start.sh') return true;
+  const match = /^(node|bash) (".*")$/.exec(command);
+  if (!match) return false;
+  let file;
+  try { file = JSON.parse(match[2]); } catch { return false; }
+  const name = file.split(/[\\/]/).pop();
+  const known = match[1] === 'node'
+    ? ['cursor-shell-gate.js', 'hook-stop-anti-claim.js']
+    : ['generate-pretool-hook.sh', 'hook-auto-capture.sh', 'thumbgate_session_start.sh'];
+  return known.includes(name) && (file === path.join(__dirname, name) ||
+    file.replace(/\\/g, '/').endsWith('/node_modules/thumbgate/scripts/' + name));
+}
+
+function isHookCommand(command, home) {
+  if (typeof command !== 'string') return false;
+  if (isLegacyHook(command)) return true;
+  const shellOnly = command.endsWith(' --shell-only');
+  const text = shellOnly ? command.slice(0, -' --shell-only'.length) : command;
+  const split = text.lastIndexOf(' ');
+  const subcommand = text.slice(split + 1).replace(/^"([\w-]+)"$/, '$1');
+  if (!HOOK_COMMANDS.has(subcommand) || (shellOnly && subcommand !== 'cursor-pretool')) return false;
+
+  const launcher = text.slice(0, split);
+  const shim = path.join(home, '.thumbgate', 'bin', 'thumbgate-hook');
+  if (launcher === SOURCE_CLI || launcher === JSON.stringify(shim) || launcher === shim) return true;
+  if (/^(?:node )?~\/\.thumbgate\/bin\/thumbgate-hook$/.test(launcher)) return true;
+  if (/^(?:npx (?:(?:-y|--yes) )?)?thumbgate(?:@[\w.+-]+)?$/.test(launcher)) return true;
+
+  // Verify both sides of the generated npm fallback, including its pinned version.
+  const version = launcher.match(/"thumbgate@([\w.+-]+)" "--" "thumbgate"$/);
+  if (!version) return false;
+  const prefixDir = path.join(home, '.thumbgate', 'runtime');
+  return text === publishedCliShellCommand(version[1], [subcommand]) ||
+    text === publishedCliShellCommand(version[1], [subcommand], { prefixDir });
+}
+
 function hookCommands(entry) {
   if (!entry || typeof entry !== 'object') return [];
   const nested = Array.isArray(entry.hooks) ? entry.hooks.map((h) => (h && h.command) || '') : [];
@@ -64,7 +112,8 @@ function hookCommands(entry) {
 }
 
 // Returns { next, removed } without mutating the input.
-function stripThumbGate(settings) {
+function stripThumbGate(settings, { home = homeDir() } = {}) {
+  const ours = (command) => isHookCommand(command, home);
   const next = JSON.parse(JSON.stringify(settings));
   const removed = [];
   if (next.hooks && typeof next.hooks === 'object') {
@@ -73,17 +122,17 @@ function stripThumbGate(settings) {
       const kept = [];
       for (const entry of entries) {
         const commands = hookCommands(entry);
-        if (commands.some((cmd) => MENTIONS_THUMBGATE.test(cmd))) {
-          if (Array.isArray(entry.hooks) && entry.hooks.some((h) => !MENTIONS_THUMBGATE.test((h && h.command) || ''))) {
-            // A matcher group shared with someone else's hook: keep the group, drop only ours.
-            const ours = entry.hooks.filter((h) => MENTIONS_THUMBGATE.test((h && h.command) || ''));
-            kept.push({ ...entry, hooks: entry.hooks.filter((h) => !MENTIONS_THUMBGATE.test((h && h.command) || '')) });
-            for (const h of ours) removed.push(`${event}: ${h.command}`);
-          } else {
-            for (const cmd of commands) removed.push(`${event}: ${cmd}`);
-          }
-        } else {
+        const matched = commands.filter(ours);
+        if (!matched.length) {
           kept.push(entry);
+          continue;
+        }
+        for (const cmd of matched) removed.push(`${event}: ${cmd}`);
+        if (Array.isArray(entry.hooks)) {
+          // A shared matcher survives with its other commands intact.
+          entry.hooks = entry.hooks.filter((hook) => !ours(hook && hook.command));
+          if (ours(entry.command)) delete entry.command;
+          if (entry.hooks.length || entry.command) kept.push(entry);
         }
       }
       if (kept.length) next.hooks[event] = kept;
@@ -99,7 +148,7 @@ function stripThumbGate(settings) {
       }
     }
   }
-  if (next.statusLine && MENTIONS_THUMBGATE.test(String(next.statusLine.command || ''))) {
+  if (next.statusLine && ours(next.statusLine.command)) {
     removed.push(`statusLine: ${next.statusLine.command}`);
     delete next.statusLine;
   }
@@ -117,7 +166,7 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
       changes.push({ file, removed: [], error: `not valid JSON, left as is (${error.message})` });
       continue;
     }
-    const { next, removed } = stripThumbGate(settings);
+    const { next, removed } = stripThumbGate(settings, { home });
     if (!removed.length) continue;
     if (!dryRun) fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
     changes.push({ file, removed });
