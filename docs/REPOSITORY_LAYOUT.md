@@ -80,7 +80,8 @@ Each coding agent looks for its own folder or file at the project root, so these
 | `src` | Runtime source, including the hosted API |
 | `bin` | The `thumbgate` CLI |
 | `scripts` | Gate engine, tooling and release scripts |
-| `config` | Gates, policies, OpenAPI spec and conformance vectors |
+| `config` | Gates, policies and the OpenAPI spec |
+| `conformance` | Provider-attestation test vectors, kept here because `docs/specs/provider-execution-attestation-v1.md` publishes their URL as permanent |
 | `adapters` | One folder per agent host, plus the Python and Slack integrations |
 | `plugins` | IDE and marketplace plugins |
 | `skills` | Agent skills shipped with the package |

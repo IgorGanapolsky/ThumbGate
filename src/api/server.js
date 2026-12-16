@@ -11104,7 +11104,7 @@ async function addContext(){
       // Hermes Mobile founding beta landing (mac-yolo-safeguards/hermes-mobile/docs/beta-page).
       try {
         const html = fs.readFileSync(
-          path.resolve(__dirname, 'static/leash-beta.html'),
+          path.resolve(__dirname, '../static/leash-beta.html'),
           'utf8'
         );
         if (isHeadRequest) {

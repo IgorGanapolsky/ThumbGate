@@ -4,97 +4,95 @@ Status: proposed, 2026-12-16. Follows `docs/designs/2026-12-15-root-cleanup-roun
 
 ## Problem
 
-The owner looks at the repository root on GitHub and sees too many entries. After rounds 3 and 4 the root has 72 tracked entries. Four of the remaining folders are not read at the root by any outside tool. They stay only because the release path or the ship policy names their paths:
+The repository root on GitHub shows 72 tracked entries after rounds 3 and 4, and nothing explains why the remaining ones are there, so even deliberate entries read as clutter. Three root folders have no outside reader. They stay only because the release path or the ship policy names their paths:
 
 | Root entry | What pins it today |
 | --- | --- |
-| `specs/` (5 files) | `config/ship-policy.json` `evidence.contractPaths` (`specs/**`) |
-| `conformance/` (1 file) | `config/ship-policy.json` (`conformance/**`), `package.json` `files`, `scripts/provider-attestation-conformance.js` |
-| `openapi/` (1 file) | `Dockerfile` (`COPY openapi/`), `config/ship-policy.json` (`openapi/**`), `package.json` `files`, `bin/cli.js`, `src/api/server.js`, `scripts/build-claude-mcpb.js`, `scripts/deploy-scope.sh`, `scripts/prove-adapters.js` |
-| `assets/` (1 file, `assets/static/leash-beta.html`) | `Dockerfile` (`COPY assets/`), `src/api/server.js` (`/leash-beta` route) |
+| `specs/` (5 files) | `config/ship-policy.json` `evidence.contractPaths` glob `specs/**` |
+| `openapi/` (1 file) | `Dockerfile` (`COPY openapi/ ./openapi/`), `config/ship-policy.json` `evidence.contractPaths` glob `openapi/**`, `package.json` `files` entry `openapi/`, and readers in `bin/cli.js`, `src/api/server.js`, `scripts/build-claude-mcpb.js`, `scripts/deploy-scope.sh`, `scripts/prove-adapters.js` |
+| `assets/` (1 file, `assets/static/leash-beta.html`) | `Dockerfile` (`COPY assets/ ./assets/`) and the `/leash-beta` route in `src/api/server.js` |
 
-`config/ship-policy.json` is a zero-threshold design-review path and `Dockerfile` is in the release area of `config/design-review-policy.json`, so this round needs a reviewed design.
+`evidence.contractPaths` is the only ship-policy key that names these folders. A PR touching a contract path is labeled a contract change in the ship-gate comment; with `evidence.mode` set to `observe` (today's value) that label is informational and holds nothing, and only `enforce` would hold a contract change that lacks integration-test evidence (`scripts/ship-policy.js` `evidenceFor`).
 
-A second problem: nothing at the root explains why the remaining entries are there, so even the deliberate ones read as clutter.
+Any edit to `config/ship-policy.json`, however small, needs a reviewed design (it is a zero-threshold path in `config/design-review-policy.json`), and `Dockerfile` is in that policy's release area, so this round needs this document.
+
+Other root entries were considered and stay: everything an outside tool, host or registry reads at the root (agent folders, `Dockerfile`, registry files, `REVIEW.md`, `SKILL.md`, `gate-program.md`, `action.yml`, `opencode.json`, the full list in `tests/root-entries.test.js` `ALLOWED`), plus `conformance/`, `marketing/`, `vercel.json` and `netlify.toml` for the reasons under Alternatives.
 
 ## Goals and non-goals
 
 Goals:
 
-- Move the four folders without changing any runtime behavior: the same HTTP routes answer, the same npm files ship, the same Docker image contents exist at new paths, the same ship-gate evidence classification applies at the new paths.
-- Add `docs/REPOSITORY_LAYOUT.md`, a table of every remaining root entry and what reads it, linked from `README.md`, and make `tests/root-entries.test.js` fail when the page and the allow list disagree.
+- Move the three folders so the same HTTP routes answer with the same bodies, the npm package keeps the same 853 files with the same contents, and the Docker image holds the same files at the new paths.
+- Add `docs/REPOSITORY_LAYOUT.md`: tables of every remaining root entry and what reads it, linked from `README.md`, with a test that fails when the page and the allow list disagree.
 
 Non-goals:
 
-- Moving entries that a tool, host or registry reads at the root (agent folders, `Dockerfile`, `server.json`, registry files, `REVIEW.md`, `SKILL.md`, `gate-program.md`, `action.yml`, `opencode.json` and the rest of `tests/root-entries.test.js` `ALLOWED`).
-- Changing ship-policy behavior. The `evidence.mode` stays `observe`; only three path globs change.
+- Moving entries an outside tool, host or registry reads at the root.
+- Changing ship-policy behavior. `evidence.mode` stays `observe`; three path globs change to follow the files.
+- Keeping deep file paths inside the published npm package stable (see Risks).
 
 ## Plan
 
-1. `specs/` moves into the existing `docs/specs/`. No file names collide (`docs/specs` holds `TEMPLATE.md` and three flat `.md` specs; `specs/` holds `README.md` and four numbered folders). `docs/specs/README.md` gets its relative links one level deeper and its stale `rules/` link pointed at `config/gates/`. `tests/spec-template.test.js` validates every top-level `.md` in `docs/specs` against the spec template, so the moved index `README.md` joins its `LEGACY_SPECS` exemption set with a comment.
-2. `conformance/` moves to `config/conformance/`. `config/` is already a whole-folder entry in `package.json` `files`, so the explicit `conformance/provider-attestation/` entry is removed and the vectors still ship. The verifier's default path and its test follow.
-3. `openapi/` moves to `config/openapi/`. The `Dockerfile` line `COPY openapi/ ./openapi/` is removed because `COPY config/ ./config/` already carries it. The `openapi/` `files` entry is removed for the same reason. Every reader (`bin/cli.js`, `src/api/server.js` `/openapi.json` and `/openapi.yaml`, `scripts/prove-adapters.js`, `tests/openapi-parity.test.js`) reads `config/openapi/openapi.yaml`. `scripts/build-claude-mcpb.js` drops `openapi` from `RUNTIME_COPY_PATHS` because `config` is already copied. `scripts/deploy-scope.sh` drops the `openapi/` alternative because `config/` already matches.
-4. `assets/static/leash-beta.html` moves to `src/api/static/leash-beta.html`, next to the server that serves it. The `/leash-beta` route reads `path.resolve(__dirname, 'static/leash-beta.html')`. The `Dockerfile` line `COPY assets/ ./assets/` is removed because `COPY src/ ./src/` carries it. `src/` is a whole-folder npm entry, so a new negation `!src/api/static/` placed after `src/` keeps the page out of the npm package (it was never in it).
-5. `config/ship-policy.json` `evidence.contractPaths` changes `openapi/**`, `specs/**` and `conformance/**` to `config/openapi/**`, `docs/specs/**` and `config/conformance/**`, so a PR that edits those files is still classified as a contract change.
-6. `docs/REPOSITORY_LAYOUT.md` lists every `ALLOWED` entry in tables grouped by what reads it. `README.md` links it from the "More" list (the README stays under its 1,500-word ceiling by trimming two phrases). A new test in `tests/root-entries.test.js` parses the first table column and fails on any entry missing from the page or listed but not allowed.
+1. **`specs/` into `docs/specs/`.** No names collide: `docs/specs/` holds `TEMPLATE.md` and three flat specs; `specs/` holds `README.md` and four numbered folders (`001-...`, `002-...`, `004-...`, `005-...`). `docs/specs/README.md` gets its relative links one level deeper and its dead `rules/` link pointed at `config/gates/`. `tests/spec-template.test.js` checks every top-level `.md` in `docs/specs/` against the five-heading template, so the moved index `README.md` joins that test's `LEGACY_SPECS` exemption set with a comment. The numbered specs sit in subfolders, which that test does not read, so they are checked against nothing, as before.
+2. **`openapi/` into `config/openapi/`.** The `Dockerfile` drops `COPY openapi/ ./openapi/` because `COPY config/ ./config/` carries the file. `package.json` `files` drops `openapi/` because the existing whole-folder `config/` entry ships it. Every reader moves to `config/openapi/openapi.yaml`: `bin/cli.js` (the ChatGPT setup hint), `src/api/server.js` (`/openapi.json`, `/openapi.yaml`), `scripts/prove-adapters.js`, `tests/openapi-parity.test.js`. `scripts/build-claude-mcpb.js` drops `openapi` from `RUNTIME_COPY_PATHS` because it already copies `config`. `scripts/deploy-scope.sh` drops `openapi/` from `DEPLOYABLE_PATTERN` (the regex that decides whether a change needs a deploy) because `config/` already matches.
+3. **`assets/static/leash-beta.html` into `src/static/leash-beta.html`.** The `/leash-beta` route reads `path.resolve(__dirname, '../static/leash-beta.html')`. The `Dockerfile` drops `COPY assets/ ./assets/` because `COPY src/ ./src/` carries it. `src/static/` sits outside the `src/api/**` contract glob, so a copy edit to the page is not labeled a contract change. `src/` is a whole-folder npm entry, so `!src/static/` goes directly after `src/` in `files` (tested: placed before `src/`, it did not exclude the page) and the page stays out of the npm package, as it was.
+4. **Ship-policy globs follow the files.** `evidence.contractPaths` changes `openapi/**` to `config/openapi/**`, and `specs/**` to `docs/specs/README.md` plus `docs/specs/0*/**`. The narrow pair matches exactly the five moved files, so `TEMPLATE.md` and the three older flat specs in `docs/specs/` do not become contract paths. (The policy's glob matcher supports `*`, `**` and `?`, not character classes.)
+5. **npm `files` negation for the moved index.** npm adds the `README.md` of every folder it ships anything from (`docs/README.md` and `docs/integrations/grafana/README.md` ship this way today). `docs/specs/provider-execution-attestation-v1.md` ships, so without a guard `docs/specs/README.md` would join the package and make it 854 files. `!docs/specs/README.md` keeps it out; `npm pack --dry-run` confirms 853.
+6. **Layout page.** `docs/REPOSITORY_LAYOUT.md` groups the allowed entries into five tables (agents and editors; git, CI and bots; hosting; package, legal and registries; source folders). Each row's first cell holds one or more backticked entry names exactly as they appear in `ALLOWED` (no trailing slash). A new test in `tests/root-entries.test.js` collects the backticked names from the first cell of every table row and fails on any allowed entry the page misses or any listed name that is not allowed. `README.md` links the page from its "More" list; to stay under the 1,500-word ceiling that `tests/doc-word-count.test.js` enforces, the same list shortens "the ready-for-agent intake template" to "the agent intake template" and "Do **not** use `npm start` for MCP; it starts the HTTP API." to "`npm start` starts the HTTP API, not MCP."
 
-Expected result: the root goes from 72 to 68 entries, and the npm package still has 853 files.
+Expected result: the root goes from 72 to 69 entries; `npm pack` stays at 853 files.
 
 ## Alternatives
 
-- **Move `marketing/` into `docs/marketing/`.** Rejected after a trial: `docs/marketing/` is an internal-orchestration path that `tests/no-internal-orchestration-leaks.test.js` forbids tracking (it is gitignored for generated sales packs). `marketing/` holds public distribution files that thumbgate.ai links to, so it stays and is documented.
-- **Put `openapi/` under `docs/`.** Rejected: the hosted API serves the file, and `docs/` is neither copied into the Docker image nor shipped in npm. `config/` is both.
-- **Put the leash page under `public/`.** Rejected: everything in `public/` is served by path, which would add a second URL for the page. `src/api/static/` keeps the single `/leash-beta` route.
-- **Keep the paths and add only the layout page.** Rejected: the owner asked for the root to reach its real floor; these four have no outside reader.
-- **Delete `vercel.json` or `netlify.toml`.** Rejected: `vercel.json` turns Vercel's automatic git deploys off, and Netlify reads `netlify.toml` at the root for previews. Both are documented instead.
+- **Also move `conformance/` to `config/conformance/`.** Rejected in review: `docs/specs/provider-execution-attestation-v1.md` lists the vectors' raw GitHub URL under "Permanent public links" for outside providers, and a raw URL cannot redirect. `conformance/` stays and the layout page says why.
+- **Make `adapters/chatgpt/openapi.yaml` the only OpenAPI copy and delete `openapi/`.** Deferred: the two copies are parity-tested and the server and CLI already fall back to the adapter copy, so this would remove the folder too, but it changes which file is canonical for the GPT Actions import. That is a product decision for its own change; this round only moves the file.
+- **Move `marketing/` into `docs/marketing/`.** Rejected after a trial: `tests/no-internal-orchestration-leaks.test.js` forbids tracked files in `docs/marketing/` (gitignored for generated sales packs), and `marketing/` holds public distribution files that thumbgate.ai links to.
+- **Put `openapi/` under `docs/`.** Rejected: the hosted API serves the file, and `docs/` is neither copied into the Docker image nor shipped whole in npm. `config/` is both.
+- **Put the leash page under `public/` or `src/api/static/`.** Rejected: `public/` serves every file by path, which adds a second URL for the page; `src/api/**` is a contract glob, which would label copy edits as contract changes.
+- **Keep the paths and add only the layout page.** Rejected: these three folders have no outside reader, so keeping them leaves the root above its floor for no technical reason.
+- **Delete `vercel.json` or `netlify.toml`.** Rejected: `vercel.json` turns Vercel's automatic git deploys off, and Netlify reads `netlify.toml` at the root for pull-request previews.
 
 ## Files
 
-Every file this change edits, by path:
+Protected files this change edits: `Dockerfile`, `config/ship-policy.json`.
 
-- `Dockerfile`
-- `config/ship-policy.json`
-- `package.json`
-- `README.md`
-- `bin/cli.js`
-- `src/api/server.js`
-- `scripts/build-claude-mcpb.js`
-- `scripts/deploy-scope.sh`
-- `scripts/prove-adapters.js`
-- `scripts/provider-attestation-conformance.js`
-- `scripts/rrsi-doctor.js` (guidance strings `specs/NNN...` become `docs/specs/NNN...`)
-- `docs/REPOSITORY_LAYOUT.md` (new)
-- `docs/specs/README.md` (moved from `specs/README.md`, links updated)
-- `docs/specs/provider-execution-attestation-v1.md`
-- `docs/agents/README.md`
-- `docs/agents/agents-reference.md`
-- `tests/root-entries.test.js`
-- `tests/spec-template.test.js`
-- `tests/provider-attestation-conformance.test.js`
-- `tests/openapi-parity.test.js`
-- `tests/deployment.test.js`
-- `tests/api-server.test.js`
-- `tests/no-real-estate-outbound.test.js`
-- `.changeset/root-cleanup-round-5.md` (new)
-- Renames with no content change: `specs/001-pretooluse-firewall/spec.md`, `specs/002-dream-mode-and-cuda-gates/spec.md`, `specs/004-infoq-interception-gap/README.md`, `specs/005-youtube-faceless/README.md` into `docs/specs/`; `conformance/provider-attestation/vectors.json` to `config/conformance/provider-attestation/vectors.json`; `openapi/openapi.yaml` to `config/openapi/openapi.yaml`; `assets/static/leash-beta.html` to `src/api/static/leash-beta.html`.
+Every other edited file, with its change:
+
+- `package.json`: drop `openapi/` from `files`; add `!docs/specs/README.md` and `!src/static/` (after `src/`).
+- `README.md`: link the layout page; the two shortened phrases above.
+- `bin/cli.js`, `src/api/server.js`, `scripts/prove-adapters.js`: read `config/openapi/openapi.yaml`; `src/api/server.js` also reads `../static/leash-beta.html`.
+- `scripts/build-claude-mcpb.js`: drop `openapi` from `RUNTIME_COPY_PATHS`.
+- `scripts/deploy-scope.sh`: drop `openapi/` from `DEPLOYABLE_PATTERN`.
+- `scripts/rrsi-doctor.js`: two guidance strings say `docs/specs/NNN...` instead of `specs/NNN...` (visible in that doctor's output).
+- `docs/REPOSITORY_LAYOUT.md` (new).
+- `docs/specs/README.md` (moved from `specs/README.md`; links one level deeper, `rules/` link to `config/gates/`, OpenAPI link to `config/openapi/`).
+- `docs/agents/README.md`, `docs/agents/agents-reference.md`: links to the moved specs and OpenAPI folder.
+- `tests/root-entries.test.js`: drop `assets`, `openapi`, `specs` from `ALLOWED`; add the layout-page test.
+- `tests/spec-template.test.js`: exempt the moved index.
+- `tests/openapi-parity.test.js`, `tests/api-server.test.js`, `tests/deployment.test.js`: new paths; the Docker test asserts `COPY config/ ./config/` and that `config/openapi/openapi.yaml` exists.
+- The outbound content scan test in `tests/`: its scan list drops the removed `assets` folder.
+- `.changeset/root-cleanup-round-5.md` (new).
+- Renames with no content change: the four numbered `specs/` folders into `docs/specs/`; `openapi/openapi.yaml` to `config/openapi/openapi.yaml`; `assets/static/leash-beta.html` to `src/static/leash-beta.html`.
 
 ## Detailed Implementation Plan
 
-1. `git mv` the folders as in the Plan. Remove the emptied `specs/`, `conformance/`, `openapi/` and `assets/`.
-2. Edit each file in Files. In `package.json`, delete the `conformance/provider-attestation/` and `openapi/` entries, add `!docs/specs/README.md` next to the other negations and `!src/api/static/` directly after `src/` (npm applies a negation only after the entry it narrows).
-3. In `tests/deployment.test.js`, the test "runtime Docker image copies the canonical OpenAPI spec" asserts `COPY config/ ./config/` and that `config/openapi/openapi.yaml` exists, instead of the removed `COPY openapi/` line.
-4. Remove `assets`, `conformance`, `openapi` and `specs` from `ALLOWED` in `tests/root-entries.test.js`, and add the layout-page test.
-5. Verify, and paste the output into the PR:
-   - `node --test tests/root-entries.test.js tests/spec-template.test.js tests/provider-attestation-conformance.test.js tests/openapi-parity.test.js tests/ship-policy.test.js tests/no-real-estate-outbound.test.js tests/deployment.test.js tests/rrsi-doctor.test.js tests/doc-word-count.test.js`
-   - `node --test --test-name-pattern="leash|openapi|OpenAPI" tests/api-server.test.js` (the `/leash-beta`, `/openapi.json` and `/openapi.yaml` routes)
-   - `npm run docs:references`, `npm run docs:drift`, `node scripts/sync-version.js --check`
-   - `npm pack --dry-run --json` entry count is 853 on both `origin/main` and the branch, with `config/openapi/openapi.yaml` and `config/conformance/provider-attestation/vectors.json` present and no `src/api/static/` or `docs/specs/README.md`.
-   - Remove a row from `docs/REPOSITORY_LAYOUT.md` and confirm the new test fails naming it, then restore.
-6. Ship through the normal PR with `Design-Doc: docs/designs/2026-12-16-root-cleanup-round-5.md` in the body.
+1. `git mv` the folders as in the Plan; remove the emptied `specs/`, `openapi/` and `assets/`.
+2. Make each edit listed in Files.
+3. Verify and paste the output into the PR:
+   - `node --test tests/root-entries.test.js tests/spec-template.test.js tests/provider-attestation-conformance.test.js tests/openapi-parity.test.js tests/ship-policy.test.js tests/doc-word-count.test.js tests/deployment.test.js tests/rrsi-doctor.test.js`, plus the outbound content scan test.
+   - `node --test --test-name-pattern="leash|openapi|OpenAPI" tests/api-server.test.js` for `/leash-beta`, `/openapi.json` and `/openapi.yaml`.
+   - `npm run docs:references`, `npm run docs:drift`, `node scripts/sync-version.js --check`.
+   - `npm pack --dry-run --json`: 853 entries, `config/openapi/openapi.yaml` present, no `openapi/openapi.yaml`, no `docs/specs/README.md`, no `src/static/`.
+   - Delete one row from `docs/REPOSITORY_LAYOUT.md`, confirm the new test fails naming that entry, restore.
+4. Open the PR with `Design-Doc: docs/designs/2026-12-16-root-cleanup-round-5.md` in the body.
+5. After the daily Railway deploy (`.github/workflows/deploy-railway.yml`, 07:17 UTC) ships the merge, the agent that merged checks `curl -s https://thumbgate.ai/openapi.yaml | head -1` and `curl -sI https://thumbgate.ai/leash-beta`.
+
+Rollback: `git revert` of the merge commit restores every path. A release published in between keeps `config/openapi/openapi.yaml` in that version's tarball.
 
 ## Risks
 
-- **Docker image misses the spec or the leash page.** Both now ride inside folders the `Dockerfile` already copies (`config/`, `src/`). The deployment test checks the `config/` copy and the file's presence; the API route tests read the files from their new paths. After the next daily deploy, `curl -s https://thumbgate.ai/openapi.yaml | head -1` and `curl -sI https://thumbgate.ai/leash-beta` confirm it live.
-- **Ship-gate evidence classification drifts.** The gate reads the policy from the base branch, so this PR itself is judged by the old globs; after merge, the new globs match the new paths. `tests/ship-policy.test.js` builds its own fixtures and passes unchanged.
-- **External links to the old GitHub paths** (`blob/main/openapi/openapi.yaml`, `blob/main/specs/...`) break. No page on thumbgate.ai links them (checked with `git grep`); the public URL `thumbgate.ai/openapi.yaml` is unchanged.
-- **The Claude desktop extension bundle loses the spec.** `scripts/build-claude-mcpb.js` copies `config`, which now contains `openapi/`, so the bundle keeps it.
+- **Deep paths inside the npm package change.** `package.json` has no `exports` map, so a consumer could have read `thumbgate/openapi/openapi.yaml`; after this change the file is at `thumbgate/config/openapi/openapi.yaml`. The file count and contents are the same. No code in this repository reads the old package path, the public URL `https://thumbgate.ai/openapi.yaml` is unchanged, and the changeset names the move so release notes show it.
+- **Docker image misses a file.** Both moved runtime files ride in folders the `Dockerfile` already copies (`config/`, `src/`). The deployment test checks the `config/` copy and the spec file's presence; the route tests read the files from their new paths. The server falls back to `adapters/chatgpt/openapi.yaml` if the `config/` copy were missing, and the two copies are parity-tested, so a missing file would still serve the same contract.
+- **The desktop extension bundle gains the leash page.** `scripts/build-claude-mcpb.js` copies all of `src`, so the bundle now contains `src/static/leash-beta.html` (about 10 KB of HTML that no extension code reads). Accepted.
+- **Ship-gate labels.** The gate reads the policy from the base branch, so this PR is judged by the old globs; after merge the new globs cover the moved files. `tests/ship-policy.test.js` builds its own fixtures and passes unchanged.
+- **Links to old GitHub paths** (`blob/main/openapi/...`, `blob/main/specs/...`). `git grep` over `public/` (the thumbgate.ai source) and `docs/` finds none.

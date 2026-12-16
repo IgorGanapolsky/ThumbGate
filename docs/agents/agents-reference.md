@@ -4,7 +4,7 @@ Moved from AGENTS.md on 2026-12-08 (word-count cap 3,000). Same rules, same auth
 
 ## Spec-Driven Development (`/specs`) & Format Steals Index
 
-- **Unified Specifications (`docs/specs`):** All feature specifications follow the 6-block EARS standard in [`docs/specs/README.md`](../specs/README.md) (`docs/specs/NNN-feature/spec.md`), paired with Architecture Decision Records in [`docs/adr/`](../adr/), OpenAPI contracts in [`config/openapi/`](../../config/openapi/), and conformance suites in [`config/conformance/`](../../config/conformance/).
+- **Unified Specifications (`docs/specs`):** All feature specifications follow the 6-block EARS standard in [`docs/specs/README.md`](../specs/README.md) (`docs/specs/NNN-feature/spec.md`), paired with Architecture Decision Records in [`docs/adr/`](../adr/), OpenAPI contracts in [`config/openapi/`](../../config/openapi/), and conformance suites in [`conformance/`](../../conformance/).
 - **Board Loop (Issues + PRs):** Run `npx thumbgate board-loop --apply --json` to classify open PRs, update `BEHIND` green Dependabot branches, and hand terminal-green PRs to the `/ship` gate. Never approve a PR.
 - **On-Demand Format Steals & Honesty Doctors:** Detailed CLI references for all 25+ architectural format steals live in [`docs/agents/README.md`](./README.md) and `.agents/skills/*/SKILL.md` so `AGENTS.md` stays strictly within the `<= 3,000`-word adherence ceiling.
 ## Claw-Style Enterprise Agents (High-ROI Opportunity)

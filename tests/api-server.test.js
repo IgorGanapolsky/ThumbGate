@@ -5585,7 +5585,7 @@ test('/leash-beta serves the Hermes founding beta landing page', async () => {
 });
 
 test('/leash-beta returns 500 problem-json when static asset is missing', async () => {
-  const assetPath = path.resolve(__dirname, '..', 'src', 'api', 'static', 'leash-beta.html');
+  const assetPath = path.resolve(__dirname, '..', 'src', 'static', 'leash-beta.html');
   const backupPath = `${assetPath}.swap-${process.pid}`;
   fs.renameSync(assetPath, backupPath);
   try {

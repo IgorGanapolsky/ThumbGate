@@ -39,7 +39,7 @@ const ALLOWED = {
   'gate-program.md': 'session-start hard-block list, read from the project root (scripts/meta-agent-loop.js)',
   // Source and product folders.
   adapters: 'host adapters', bin: 'CLI', commands: 'Claude plugin commands (default plugin path)',
-  config: 'config', deploy: 'deploy kits; netlify.toml base', docs: 'docs', evals: 'evals',
+  config: 'config', conformance: 'vectors at a URL the attestation spec calls permanent', deploy: 'deploy kits; netlify.toml base', docs: 'docs', evals: 'evals',
   hooks: 'Claude plugin hooks (default plugin path)', infra: 'Railway service root (dashboard setting)',
   marketing: 'public distribution files linked from thumbgate.ai; docs/marketing is gitignored',
   plugins: 'IDE and agent plugins', public: 'site', scripts: 'scripts', skills: 'skills', src: 'source',

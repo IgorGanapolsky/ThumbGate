@@ -44,8 +44,9 @@
     "mode": "observe",
     "contractPaths": [
       "config/openapi/**",
-      "docs/specs/**",
-      "config/conformance/**",
+      "docs/specs/README.md",
+      "docs/specs/0*/**",
+      "conformance/**",
       "server.json",
       "config/gates/**",
       "adapters/**/*.js",
