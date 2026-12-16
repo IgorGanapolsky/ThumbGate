@@ -263,7 +263,8 @@ function shellQuote(v) {
 function printfConvert(sp, v) {
   const m = /^%[-+ #0]*(\d*)(?:\.(\d*))?([sbdiqcxXuo])$/.exec(sp);
   if (!m) return '';
-  const prec = m[2] === undefined ? null : Number(m[2] || 0);
+  // Bounded: a huge precision ('%.99999999d') must not allocate (or throw) and end the check early.
+  const prec = m[2] === undefined ? null : Math.min(Number(m[2] || 0), 4096);
   const conv = m[3];
   const cut = (t) => (prec === null ? t : t.slice(0, prec));
   if (conv === 's') return cut(v);
@@ -302,9 +303,10 @@ function renderPrintf(words) {
       out += printfConvert(sp, v);
     }
     rounds += 1;
-  } while (consumes && k < args.length && rounds < 64);
+  } while (consumes && k < args.length && rounds < 64 && out.length < MAX_LEN);
   const rendered = out;
-  return !consumes && args.length ? rendered + args.join(' ') : rendered;
+  // A format with no conversions prints itself once; bash ignores the extra arguments.
+  return rendered.slice(0, MAX_LEN);
 }
 
 function echoOrPrintfText(argv) {

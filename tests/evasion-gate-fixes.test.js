@@ -181,3 +181,11 @@ test('review: a path that resolves into home after .. still gets home protection
   const home = os.homedir();
   assert.strictEqual(decide('rm -rf /etc/..' + home + '/.ssh'), 'deny');
 });
+
+test('review: a huge printf precision cannot end the check early', () => {
+  assert.strictEqual(decide("printf '%.999999999999999999999d' 1 | sh; rm -rf ~"), 'deny');
+});
+
+test('review: a format with no conversions ignores extra arguments', () => {
+  assert.strictEqual(decide("printf 'rm -rf /etc' ignored | sh"), 'deny');
+});
