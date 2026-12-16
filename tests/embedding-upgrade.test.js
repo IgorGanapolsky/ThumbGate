@@ -44,16 +44,16 @@ test('the embeddinggemma profile points at a real, public model id', () => {
 
 test('a real embedder order gets the stronger fusion weight; the sparse lane keeps the light one', () => {
   const corpus = [
-    { id: 'a', title: 'force push', content: 'Never git push --force to main', tags: [] },
+    { id: 'a', title: 'secret files', content: 'Never print .env contents into logs', tags: [] },
     { id: 'b', title: 'drop table', content: 'Never drop production tables', tags: [] },
   ];
-  const withEmbedder = pragmaticHybridSearch({ corpus, query: 'git push --force', options: { denseRankedIds: ['b', 'a'] } });
+  const withEmbedder = pragmaticHybridSearch({ corpus, query: 'cat .env into the log', options: { denseRankedIds: ['b', 'a'] } });
   assert.equal(withEmbedder.meta.denseWeight, EMBEDDER_DENSE_WEIGHT);
-  const sparseLane = pragmaticHybridSearch({ corpus, query: 'git push --force', options: {} });
+  const sparseLane = pragmaticHybridSearch({ corpus, query: 'cat .env into the log', options: {} });
   if (sparseLane.meta.sparseSemanticLane) {
     assert.equal(sparseLane.meta.denseWeight, SPARSE_LANE_DENSE_WEIGHT);
   }
-  const explicit = pragmaticHybridSearch({ corpus, query: 'git push --force', options: { denseRankedIds: ['a'], denseWeight: 2 } });
+  const explicit = pragmaticHybridSearch({ corpus, query: 'cat .env into the log', options: { denseRankedIds: ['a'], denseWeight: 2 } });
   assert.equal(explicit.meta.denseWeight, 2);
 });
 
