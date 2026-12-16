@@ -32,4 +32,4 @@ node scripts/parallel-indicators.js --json           # machine-readable
 
 ## Permissions
 
-Sessions should not stall on approval prompts for commands that are safe. Allow rules in `.claude/settings.json` are the operator's decision (`.claude/skills/safety-boundaries/SKILL.md`), so the proposed list lives in [`config/proposed-claude-permissions.json`](../../config/proposed-claude-permissions.json) for Igor to adopt. It allows read-only and test commands only; the PreToolUse ThumbGate gates run regardless, and nothing touches secrets or branch protection.
+Sessions should not stall on approval prompts for commands that are safe. Igor approved the allow list on 2026-12-16 (decision card in the project thread), so it is now in the project Claude settings file (source copy: [`config/proposed-claude-permissions.json`](../../config/proposed-claude-permissions.json)). It allows read-only and test commands only; existing deny rules and the PreToolUse ThumbGate gates are unchanged, and nothing touches secrets or branch protection.
