@@ -61,3 +61,11 @@ test('review: PowerShell option values are not extra delete targets', () => {
   assert.strictEqual(decide('Remove-Item -Recurse -Path D:\\My Projects\\cache'), 'deny');
   assert.strictEqual(decide('rmdir /s /q D:\\My Projects\\app\\cache'), 'deny');
 });
+
+test('review: git restore of index and worktree together still asks; staged-only is allowed', () => {
+  assert.strictEqual(decide('git restore --staged --worktree .'), 'ask');
+  assert.strictEqual(decide('git restore -SW .'), 'ask');
+  assert.strictEqual(decide('git restore -W -S .'), 'ask');
+  assert.strictEqual(decide('git restore --staged .'), 'allow');
+  assert.strictEqual(decide('git restore -S .'), 'allow');
+});

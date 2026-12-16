@@ -1023,6 +1023,13 @@ function gitSub(argv) {
 }
 
 const MAIN_BRANCHES = /^(main|master|trunk|prod|production|release|develop)$/;
+// git restore touches the working tree unless it is staged-only: -S/--staged without -W/--worktree.
+function restTouchesWorktree(rest) {
+  const staged = rest.some((a) => a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a));
+  const worktree = rest.some((a) => a === '--worktree' || /^-[A-Za-z]*W[A-Za-z]*$/.test(a));
+  return !staged || worktree;
+}
+
 function checkGit(argv, ctx) {
   const { sub, rest, globals } = gitSub(argv);
   if (!sub) return;
@@ -1042,7 +1049,7 @@ function checkGit(argv, ctx) {
   if (sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force') || (rest.includes('--') && rest[rest.indexOf('--') + 1] === '.' && rest.indexOf('--') > 0))) add(ctx, 'ask', 'git-discard-worktree', 'This checkout overwrites uncommitted changes in the working tree, like git reset --hard. Human approval required. Stash first if the work matters.', { tier: 'high' });
   // git checkout -- .  /  git checkout .  /  git restore .  : throws away every unstaged change (anthropics/claude-code#7232).
   const discardAll = rest.filter((a) => a !== '--').length === 1 && /^(\.|\.\/|:\/|\*)$/.test(rest.filter((a) => a !== '--')[0]);
-  if ((sub === 'checkout' && discardAll) || (sub === 'restore' && !restFlags.includes('-S') && !rest.includes('--staged') && rest.filter((a) => !/^-/.test(a)).length === 1 && /^(\.|\.\/|:\/|\*)$/.test(rest.filter((a) => !/^-/.test(a))[0]))) add(ctx, 'ask', 'git-discard-worktree', 'This discards every uncommitted change in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
+  if ((sub === 'checkout' && discardAll) || (sub === 'restore' && restTouchesWorktree(rest) && rest.filter((a) => !/^-/.test(a)).length === 1 && /^(\.|\.\/|:\/|\*)$/.test(rest.filter((a) => !/^-/.test(a))[0]))) add(ctx, 'ask', 'git-discard-worktree', 'This discards every uncommitted change in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
