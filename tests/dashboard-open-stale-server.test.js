@@ -40,10 +40,17 @@ test('dashboard --open skips a stale server and serves /override from this build
   let child = null;
   let spawnedPort = null;
   try {
-    const out = cp.spawnSync(process.execPath, [CLI, 'dashboard', '--open'], {
-      encoding: 'utf8',
-      timeout: 60000,
-      env: { ...process.env, PORT: String(port), HOME: home, USERPROFILE: home, THUMBGATE_DASHBOARD_NO_OPEN: '1', THUMBGATE_FEEDBACK_DIR: path.join(home, '.thumbgate') },
+    // Async on purpose: the fake stale server lives on this event loop and must answer the CLI's /health probe.
+    const out = await new Promise((resolve) => {
+      const proc = cp.spawn(process.execPath, [CLI, 'dashboard', '--open'], {
+        env: { ...process.env, PORT: String(port), HOME: home, USERPROFILE: home, THUMBGATE_DASHBOARD_NO_OPEN: '1', THUMBGATE_FEEDBACK_DIR: path.join(home, '.thumbgate') },
+      });
+      let stdout = '';
+      let stderr = '';
+      proc.stdout.on('data', (c) => { stdout += c; });
+      proc.stderr.on('data', (c) => { stderr += c; });
+      const timer = setTimeout(() => proc.kill(), 60000);
+      proc.on('close', () => { clearTimeout(timer); resolve({ stdout, stderr }); });
     });
     const m = /^API (\d+) pid (\d+)/m.exec(out.stdout);
     assert.ok(m, `expected "API <port> pid <n>" on stdout, got: ${out.stdout}\n${out.stderr}`);

@@ -314,6 +314,15 @@ function dashVersion(port) {
   });
 }
 
+// True when nothing is bound to the port (any protocol), regardless of what /health would answer.
+function portIsFree(port) {
+  return new Promise((resolve) => {
+    const probe = require('node:net').createServer();
+    probe.once('error', () => resolve(false));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+  });
+}
+
 // A long-running dashboard server from an older install keeps answering /health but lacks newer routes
 // (e.g. /override, which 404'd after `thumbgate dashboard --open` reused it). Reuse a server only when it
 // runs this build; otherwise start this build on the next free port and report that port.
@@ -322,8 +331,8 @@ async function ensureDash(port) {
     const running = await dashVersion(port);
     if (!running || running === pkgVersion()) return { started: false, pid: null, port };
     for (let next = port + 1; next <= port + 20; next += 1) {
-      if (!(await probeDash(next))) return startDash(next);
       if ((await dashVersion(next)) === pkgVersion()) return { started: false, pid: null, port: next };
+      if (await portIsFree(next)) return startDash(next);
     }
     throw new Error(`Dashboard on :${port} runs ${running}, not ${pkgVersion()}, and no free port was found`);
   }
