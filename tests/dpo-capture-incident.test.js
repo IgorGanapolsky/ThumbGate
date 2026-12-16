@@ -121,6 +121,10 @@ function runCliCapture(feedbackDir, transcripts, sessionId) {
     THUMBGATE_FEEDBACK_DIR: feedbackDir,
     THUMBGATE_TRANSCRIPTS_DIR: transcripts,
     CLAUDE_CODE_SESSION_ID: sessionId,
+    // Own HOME per test: the free-tier capture count lives in
+    // $HOME/.thumbgate/usage-limits.json, and earlier captures in the full
+    // suite would otherwise use up today's limit and fail this capture.
+    HOME: path.dirname(feedbackDir),
     THUMBGATE_NO_NUDGE: '1',
     THUMBGATE_NO_TELEMETRY: '1',
     THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1',
