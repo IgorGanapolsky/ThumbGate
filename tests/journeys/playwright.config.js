@@ -7,13 +7,17 @@
 // THUMBGATE_CLI=<path to an installed package's bin/cli.js> runs the local journey against that build
 // (the daily workflow points it at the latest npm release). THUMBGATE_LIVE_URL overrides https://thumbgate.ai.
 // The suite runs on Flashwright (see docs/agents/browser-testing.md), same API as Playwright.
+const path = require('node:path');
 const { defineConfig, devices } = require('@playwright/test');
+
+// Lives in tests/journeys/; results still go to <repo>/journey-results/ (the daily workflow uploads that folder).
+const RESULTS = path.join(__dirname, '..', '..', 'journey-results');
 
 const isCI = !!process.env.CI;
 const executablePath = process.env.PW_CHROMIUM_PATH || undefined;
 
 module.exports = defineConfig({
-  testDir: './tests/journeys',
+  testDir: __dirname,
   testMatch: /\.journey\.spec\.js$/,
   fullyParallel: false,
   forbidOnly: isCI,
@@ -21,9 +25,9 @@ module.exports = defineConfig({
   workers: 1,
   timeout: 90_000,
   reporter: isCI
-    ? [['list'], ['github'], ['json', { outputFile: 'journey-results/results.json' }]]
+    ? [['list'], ['github'], ['json', { outputFile: path.join(RESULTS, 'results.json') }]]
     : [['list']],
-  outputDir: 'journey-results/artifacts',
+  outputDir: path.join(RESULTS, 'artifacts'),
   expect: { timeout: 15_000 },
   use: {
     isolation: 'strict',

@@ -79,7 +79,7 @@ const PLANE_RAILS = Object.freeze({
     rails: [
       'scripts/action-receipts.js',
       'scripts/operator-artifacts.js',
-      'VERIFICATION_EVIDENCE.md',
+      'docs/ARCHITECTURE_EVIDENCE.md',
     ],
     when: 'Guarantees that files referenced by agents are tamper-proof and verifiable by hash.',
   },
