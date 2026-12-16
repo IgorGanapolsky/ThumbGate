@@ -397,6 +397,7 @@ function normalizeSimple(cmd, ctx) {
   const env = {};
   let elevated = false;
   let xargs = false;
+  let cmdExpansion = false;
   const assign = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
   while (words.length && assign.test(words[0])) {
     const m = assign.exec(words[0]);
@@ -454,6 +455,11 @@ function normalizeSimple(cmd, ctx) {
       continue;
     }
     const win = w0.toLowerCase().replace(/\.exe$/, '');
+    if (win === 'cmd') {
+      // CMD substitutes variables before parsing its command string. Never evaluate host values here.
+      const start = words.findIndex((arg, i) => i > 0 && /^\/[ck]$/i.test(arg));
+      if (start > 0 && /%[^%\r\n]+%|![^!\r\n]+!/.test(words.slice(start + 1).join(' '))) cmdExpansion = true;
+    }
     if (win === 'cmd' && words.length > 2 && /^\/[ck]$/i.test(words[1])) {
       // Keep a single command string intact for the bounded nested-shell pass.
       if (words.length === 3 && /\s/.test(words[2])) break;
@@ -480,7 +486,7 @@ function normalizeSimple(cmd, ctx) {
   }
   if (!words.length) return null;
   const argv = [baseName(words[0])].concat(words.slice(1));
-  return { argv, dyn, env, elevated, xargs, raw: cmd, quoted: quoted.slice(-argv.length) };
+  return { argv, dyn, env, elevated, xargs, cmdExpansion, raw: cmd, quoted: quoted.slice(-argv.length) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -771,6 +777,7 @@ function checkCommand(n, env) {
 
   // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
   const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
+  if (n.cmdExpansion) add(ctx, 'ask', 'tg-sec-dynamic-shell', 'CMD expands variables before parsing the command. Human approval required.', { tier: 'high' });
   if (winCmd === 'cmd' && /^\/[ck]$/i.test(argv[1]) && argv.length === 3) analyzeShell(argv[2], childCtx(ctx));
   if (winCmd === 'powershell' || winCmd === 'pwsh') {
     const encIdx = argv.findIndex((a, i) => i > 0 && /^[-/](e|ec|enc|encodedcommand|encoded)$/i.test(a));
@@ -1921,6 +1928,7 @@ function simpleCommands(command, options = {}) {
       if (raw.words[0] === 'alias') for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
       const n = normalizeSimple(raw, ctx);
       if (!n) continue;
+      if (n.cmdExpansion) out.push(['cmd', '$?']);
       if (/^cmd(?:\.exe)?$/i.test(n.argv[0]) && /^\/[ck]$/i.test(n.argv[1]) && n.argv.length === 3) {
         walk(n.argv[2], depth + 1);
         continue;

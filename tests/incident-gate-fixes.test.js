@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const os = require('node:os');
-const { evaluateSecurityBaseline } = require('../scripts/security-baseline');
+const { evaluateSecurityBaseline, simpleCommands } = require('../scripts/security-baseline');
 
 function evaluate(command) {
   const result = evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() }, { env: {} });
@@ -122,6 +122,16 @@ test('quoted Windows targets and a command body retain separate quoting contexts
   assert.strictEqual(decide('del /s "D:/fixture/a/*.tmp" "D:/fixture/b/*.tmp"'), 'allow');
   assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture folder/cache"'), 'deny');
   assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture/cache"'), 'allow');
+});
+
+test('CMD variables keep the command dynamic for the baseline and other gates', () => {
+  for (const command of ['cmd /c "echo %FIXTURE%"', 'cmd.exe /K echo %FIXTURE%', 'cmd /V:ON /C "echo !FIXTURE!"']) {
+    assertAsk(command, 'tg-sec-dynamic-shell');
+    assert.ok(simpleCommands(command).some(argv => argv.includes('$?')));
+  }
+  const literal = 'cmd /c "echo 100% complete"';
+  assert.deepEqual(simpleCommands(literal), [['echo', '100%', 'complete']]);
+  assert.strictEqual(decide(literal), 'allow');
 });
 
 test('external pathspecs require approval only when the worktree can change', () => {
