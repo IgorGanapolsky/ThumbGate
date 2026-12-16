@@ -1279,12 +1279,14 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
   // Registry-wide package admin (issue #6526): changes what every installer sees, or who may publish. Read-only forms
   // (ls, list, view) stay silent. Human approval, same as npm publish.
   if (/^(npm|pnpm)$/.test(cmd)) {
-    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !/^(--registry|--otp|--tag|--scope|--userconfig|--prefix|--workspace|-w)$/.test(all[i - 1] || ''));
+    const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team)$/i;
+    // A long flag without "=" takes the next word as its value (--loglevel silent, --cache /tmp/c, --registry URL),
+    // unless that word is itself the admin verb (npm --force unpublish pkg).
+    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a)));
     const verb = (words[0] || '').toLowerCase();
     const action = (words[1] || '').toLowerCase();
-    const readOnly = /^(ls|list|ll|la|view|info|show|get|is-.*|ls-.*)$/.test(action);
-    const admin = /^(deprecate|undeprecate|unpublish)$/.test(verb)
-      || (/^(owner|author|dist-tags?|access|team)$/.test(verb) && !readOnly && words.length > 1);
+    const MUTATING = { owner: /^(add|rm|remove)$/, author: /^(add|rm|remove)$/, 'dist-tag': /^(add|rm|remove|set)$/, 'dist-tags': /^(add|rm|remove|set)$/, access: /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/, team: /^(create|destroy|add|rm)$/ };
+    const admin = /^(deprecate|undeprecate|unpublish)$/.test(verb) || (MUTATING[verb] && MUTATING[verb].test(action));
     if (admin) add(ctx, 'ask', 'tg-sec-npm-package-admin', cmd + ' ' + verb + (action ? ' ' + action : '') + ' changes a published package for every installer or who can publish it. Human approval required.', { tier: 'high' });
   }
   const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
