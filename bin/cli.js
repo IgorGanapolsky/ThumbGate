@@ -321,9 +321,9 @@ async function ensureDash(port) {
   return { started: true, pid: child.pid };
 }
 
-function openBrowser(url) {
+function openBrowser(url, { quiet = false } = {}) {
   if (process.env.THUMBGATE_DASHBOARD_NO_OPEN === '1') {
-    console.log(`Ready: ${url}`);
+    if (!quiet) console.log(`Ready: ${url}`);
     return Promise.resolve();
   }
   const [command, args] = ({ darwin: ['open', [url]], win32: ['cmd', ['/c', 'start', '', url]] }[process.platform] || ['xdg-open', [url]]);
@@ -4466,10 +4466,25 @@ function dashboard() {
           progress.update('Local API already running…');
         }
         progress.update('Opening browser…');
-        return openBrowser(url);
+        // Admin override (15 Dec 2026): the browser gets the person-only override page with a one-time token.
+        // The token goes only to the browser launcher, never to stdout/stderr, so an agent that ran this
+        // command cannot approve its own override. The printed URL stays the dashboard, as before.
+        let token = null;
+        try { token = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).session.issueLaunchToken(); } catch (_) { token = null; }
+        if (!token) return openBrowser(url);
+        // Keep the stdout contract of THUMBGATE_DASHBOARD_NO_OPEN=1 (`Ready: <dashboard url>`), without the token.
+        if (process.env.THUMBGATE_DASHBOARD_NO_OPEN === '1') console.log(`Ready: ${url}`);
+        const overrideUrl = url.replace('/dashboard?', '/override?') + '&t=' + encodeURIComponent(token);
+        return openBrowser(overrideUrl, { quiet: true }).catch(() => {
+          // No browser launcher. Only a person at their own terminal is shown the link.
+          const person = !require(path.join(PKG_ROOT, 'scripts', 'person-approval')).shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout);
+          if (person) console.error(`Open this link in your browser: ${overrideUrl}`);
+          else console.error('Could not open a browser. Ask the person to run `thumbgate dashboard --open` in their own terminal.');
+        });
       })
       .then(() => {
         progress.succeed(`Dashboard open: ${url}`);
+        console.error('Admin override page opened in the browser. Only the person can approve there (type APPROVE).');
         process.exit(0);
       })
       .catch((err) => {

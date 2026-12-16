@@ -55,9 +55,15 @@ function strictWarningsAsk(output, env) {
   return JSON.stringify(parsed);
 }
 
+// Admin override page (15 Dec 2026): a deny the person allowed once, or whose rule the person disabled, is let
+// through; any other deny tells the agent how the person can override (scripts/admin-override-dashboard.js).
+function withPersonOverrides(output, input, env) {
+  try { return require('./admin-override').dashboard.applyPersonOverrides(output, input, env || process.env); } catch { return output; }
+}
+
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
-  return strictWarningsAsk(withBaseline(await evaluateGateCheckInner(input, options), input, env), env);
+  return withPersonOverrides(strictWarningsAsk(withBaseline(await evaluateGateCheckInner(input, options), input, env), env), input, env);
 }
 
 async function evaluateGateCheckInner(input = {}, options = {}) {
@@ -142,7 +148,7 @@ function hookBudgetMs(env = process.env) {
 }
 
 function timeoutVerdict(input, limit, env, error = null) {
-  return withBaseline(timeoutVerdictInner(input, limit, env, error), input, env || process.env);
+  return withPersonOverrides(withBaseline(timeoutVerdictInner(input, limit, env, error), input, env || process.env), input, env || process.env);
 }
 
 function timeoutVerdictInner(input, limit, env, error = null) {

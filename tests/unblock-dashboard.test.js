@@ -22,7 +22,17 @@ let handle;
 test.before(async () => { handle = await startServer({ port: 0, host: '127.0.0.1' }); });
 test.after(async () => { if (handle) await new Promise((r) => handle.server.close(r)); });
 
-function call(method, route, { body, host } = {}) {
+// Since the admin override change, the POST routes need the person session from the override page.
+let personCookie = null;
+async function getPersonCookie() {
+  if (personCookie) return personCookie;
+  const token = require('../scripts/admin-override').session.issueLaunchToken();
+  const r = await call('GET', `/override?t=${encodeURIComponent(token)}`);
+  personCookie = String(r.headers['set-cookie'] || '').split(';')[0];
+  return personCookie;
+}
+
+function call(method, route, { body, host, cookie } = {}) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : null;
     const req = http.request({
@@ -35,11 +45,12 @@ function call(method, route, { body, host } = {}) {
         'Content-Type': 'application/json',
         Host: host || `localhost:${handle.port}`,
         ...(data ? { 'Content-Length': Buffer.byteLength(data) } : {}),
+        ...(cookie ? { Cookie: cookie } : {}),
       },
     }, (res) => {
       let raw = '';
       res.on('data', (c) => { raw += c; });
-      res.on('end', () => { try { resolve({ status: res.statusCode, body: JSON.parse(raw) }); } catch { resolve({ status: res.statusCode, body: raw }); } });
+      res.on('end', () => { try { resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(raw) }); } catch { resolve({ status: res.statusCode, headers: res.headers, body: raw }); } });
     });
     req.on('error', reject);
     if (data) req.write(data);
@@ -60,12 +71,15 @@ test('a non-loopback Host never reaches the unblock routes', async () => {
 });
 
 test('dashboard refuses a hard block and grants, then revokes, an ordinary override', async () => {
-  const hard = await call('POST', '/v1/unblock', { body: { gate: 'force-push', reason: 'trying to force push main' } });
+  const cookie = await getPersonCookie();
+  const agentTry = await call('POST', '/v1/unblock', { body: { gate: 'stateful-helper-script-bypass', reason: 'agent tries to approve itself' } });
+  assert.equal(agentTry.status, 403, 'no person session, no override');
+  const hard = await call('POST', '/v1/unblock', { cookie, body: { gate: 'force-push', reason: 'trying to force push main' } });
   assert.equal(hard.status, 403);
-  const ok = await call('POST', '/v1/unblock', { body: { gate: 'stateful-helper-script-bypass', reason: 'owner checked the run by hand', ttl: '1h' } });
+  const ok = await call('POST', '/v1/unblock', { cookie, body: { gate: 'stateful-helper-script-bypass', reason: 'owner checked the run by hand', ttl: '1h' } });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.ok(ok.body.status.overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
-  const revoked = await call('POST', '/v1/unblock/revoke', { body: { gate: 'stateful-helper-script-bypass' } });
+  const revoked = await call('POST', '/v1/unblock/revoke', { cookie, body: { gate: 'stateful-helper-script-bypass' } });
   assert.equal(revoked.status, 200);
   const after = await call('GET', '/v1/unblock');
   assert.ok(!after.body.overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
@@ -90,7 +104,7 @@ test('holds come from the project the dashboard selected, not the server folder'
   const before = await call('GET', route);
   assert.equal(before.status, 200, JSON.stringify(before.body));
   assert.equal(before.body.holds.length, 1, 'project B hold is listed');
-  const released = await call('POST', route, { body: { gate: 'holds' } });
+  const released = await call('POST', route, { cookie: await getPersonCookie(), body: { gate: 'holds' } });
   assert.equal(released.status, 200, JSON.stringify(released.body));
   assert.equal(released.body.released, 1);
   assert.equal(released.body.status.holds.length, 0);

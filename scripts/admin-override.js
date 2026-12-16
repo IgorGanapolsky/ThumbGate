@@ -256,3 +256,387 @@ module.exports = {
   DEFAULT_TTL_MS,
   SELF_PROTECT_PREFIXES,
 };
+
+const dashboardPage = (() => {
+const module = { exports: {} };
+'use strict';
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const HINT = 'If the person wants to override, run `thumbgate dashboard --open` and ask them to approve in the browser.';
+const ALLOW_ONCE_TTL_MS = 10 * 60 * 1000;
+const DISABLE_TTL_MS = 60 * 60 * 1000;
+const CONFIRM_WORD = 'APPROVE';
+const RECENT_KEEP = 50;
+function stateDir(env = process.env) {
+return path.join(env.HOME || env.USERPROFILE || os.homedir(), '.thumbgate');
+}
+const files = {
+recent: (env) => path.join(stateDir(env), 'override-recent-blocks.json'),
+once: (env) => path.join(stateDir(env), 'override-allow-once.json'),
+disabled: (env) => path.join(stateDir(env), 'override-disabled-rules.json'),
+removed: (env) => path.join(stateDir(env), 'override-removed-learned-rules.json'),
+};
+function readJson(file, fallback) {
+try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+function writeJson(file, data) {
+fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+const tmp = file + '.' + process.pid + '.tmp';
+fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
+fs.renameSync(tmp, file);
+}
+function sha256(text) {
+return crypto.createHash('sha256').update(String(text)).digest('hex');
+}
+function audit(event) {
+try { require('./audit-trail').recordAuditEvent(event); } catch { /* audit is best effort */ }
+}
+function parseOutput(output) {
+try { const p = typeof output === 'string' ? JSON.parse(output) : output; return p && typeof p === 'object' ? p : null; } catch { return null; }
+}
+function isDeny(parsed) {
+if (!parsed) return false;
+const hso = parsed.hookSpecificOutput || {};
+return parsed.decision === 'block' || hso.permissionDecision === 'deny' || parsed.permission === 'deny';
+}
+function reasonOf(parsed) {
+const hso = (parsed && parsed.hookSpecificOutput) || {};
+return String(hso.permissionDecisionReason || parsed.reason || parsed.agent_message || '');
+}
+function gateOf(parsed, reason) {
+const hso = (parsed && parsed.hookSpecificOutput) || {};
+return (parsed && (parsed.gate || hso.gate || hso.gateId)) || (/\[GATE:([\w:.-]+)\]/.exec(reason) || [])[1]
+|| (/^([a-z][\w-]{2,40}):\s/.exec(reason) || [])[1] || 'deny';
+}
+function callOf(input = {}) {
+const toolInput = input.tool_input || input.toolInput || {};
+const text = typeof toolInput === 'string' ? toolInput
+: (toolInput.command || toolInput.cmd || toolInput.file_path || toolInput.path || toolInput.url || JSON.stringify(toolInput));
+return { tool: String(input.tool_name || input.toolName || ''), command: String(text == null ? '' : text) };
+}
+function commandKey(tool, command) {
+return sha256(String(tool || '') + '\u0000' + String(command || ''));
+}
+function neverOverridable(gate) {
+const id = String(gate || '');
+try { if (require('./gates-engine').isNeverUnblockable(id)) return true; } catch { /* fall through to the name check */ }
+try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
+return /secret|exfil|canary|self-protect|self-unblock|guard-tamper/i.test(id);
+}
+function appendHint(parsed) {
+const hso = parsed.hookSpecificOutput;
+if (hso && typeof hso.permissionDecisionReason === 'string') {
+if (!hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + HINT;
+} else if (hso && hso.permissionDecision === 'deny') {
+hso.permissionDecisionReason = HINT;
+}
+if (typeof parsed.reason === 'string' && !parsed.reason.includes(HINT)) {
+parsed.reason = parsed.reason.trimEnd() + '\n' + HINT;
+}
+return parsed;
+}
+function shownText(command) {
+try {
+const line = require('./block-log').formatLine({ what: command });
+const m = /"([^]*?)" \| why:/.exec(line);
+return m ? m[1] : String(command).slice(0, 120);
+} catch { return String(command).slice(0, 120); }
+}
+function recordRecentBlock({ tool, command, gate, reason }, env) {
+const file = files.recent(env);
+const list = readJson(file, []);
+const key = commandKey(tool, command);
+const next = (Array.isArray(list) ? list : []).filter((b) => b && b.key !== key);
+next.push({ id: key.slice(0, 12), key, tool, command: String(command).slice(0, 4000), shown: shownText(command), gate,
+reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString() });
+writeJson(file, next.slice(-RECENT_KEEP));
+}
+function readRecentBlocks(env = process.env) {
+const list = readJson(files.recent(env), []);
+return (Array.isArray(list) ? list : []).slice().reverse();
+}
+function readOnce(env) {
+const list = readJson(files.once(env), []);
+return Array.isArray(list) ? list : [];
+}
+function grantAllowOnce({ blockId, ttlMs = ALLOW_ONCE_TTL_MS, now = Date.now(), env = process.env } = {}) {
+const block = readRecentBlocks(env).find((b) => b.id === String(blockId || ''));
+if (!block) return { ok: false, error: 'That blocked call is no longer listed. Retry it, then reload this page.' };
+if (neverOverridable(block.gate)) return { ok: false, refused: true, error: block.gate + ' is a hard block (catastrophic commands, secrets, killing the guard). It is never overridden. Change the command instead.' };
+const ttl = Math.min(Math.max(Number(ttlMs) || ALLOW_ONCE_TTL_MS, 1000), 60 * 60 * 1000);
+const grant = { id: crypto.randomBytes(6).toString('hex'), key: block.key, tool: block.tool, shown: block.shown, gate: block.gate,
+grantedAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString() };
+const live = readOnce(env).filter((g) => g && !g.usedAt && Date.parse(g.expiresAt) > now && g.key !== block.key);
+live.push(grant);
+writeJson(files.once(env), live);
+audit({ toolName: 'admin-override-dashboard', decision: 'override', gateId: block.gate, source: 'person-browser', message: 'allow once granted for one exact ' + (block.tool || 'tool') + ' call, expires ' + grant.expiresAt });
+return { ok: true, grant };
+}
+function consumeAllowOnce({ tool, command, now = Date.now(), env = process.env }) {
+const file = files.once(env);
+if (!fs.existsSync(file)) return null;
+const key = commandKey(tool, command);
+const list = readOnce(env);
+const hit = list.find((g) => g && g.key === key && !g.usedAt && Date.parse(g.expiresAt) > now);
+if (!hit) return null;
+hit.usedAt = new Date(now).toISOString();
+writeJson(file, list);
+return hit;
+}
+function listAllowOnce(env = process.env, now = Date.now()) {
+return readOnce(env).filter((g) => g && !g.usedAt && Date.parse(g.expiresAt) > now);
+}
+function readDisabled(env) {
+const data = readJson(files.disabled(env), {});
+return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+}
+function activeDisabled(env = process.env, now = Date.now()) {
+const out = {};
+for (const [id, d] of Object.entries(readDisabled(env))) if (d && Date.parse(d.expiresAt) > now) out[id] = d;
+return out;
+}
+function isRuleDisabled(gateId, env = process.env, now = Date.now()) {
+if (!gateId) return false;
+if (!fs.existsSync(files.disabled(env))) return false;
+return Boolean(activeDisabled(env, now)[gateId]);
+}
+function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = process.env } = {}) {
+const id = String(gateId || '').trim();
+if (!id || id.includes('*')) return { ok: false, error: 'Name exactly one rule.' };
+if (neverOverridable(id)) return { ok: false, refused: true, error: id + ' is a hard block and is never disabled. Change the command instead.' };
+const ttl = Math.min(Math.max(Number(ttlMs) || DISABLE_TTL_MS, 60 * 1000), 24 * 3600 * 1000);
+const data = activeDisabled(env, now);
+data[id] = { gateId: id, disabledAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString(), by: 'person-browser' };
+writeJson(files.disabled(env), data);
+audit({ toolName: 'admin-override-dashboard', decision: 'override', gateId: id, source: 'person-browser', message: 'rule disabled until ' + data[id].expiresAt });
+return { ok: true, disabled: data[id] };
+}
+function enableRule({ gateId, env = process.env } = {}) {
+const data = readDisabled(env);
+if (!data[gateId]) return { ok: false, error: 'That rule is not disabled.' };
+delete data[gateId];
+writeJson(files.disabled(env), data);
+audit({ toolName: 'admin-override-dashboard', decision: 'override-ended', gateId, source: 'person-browser', message: 'rule enabled again' });
+return { ok: true };
+}
+function learnedStorePath(feedbackDir) {
+return require('./auto-promote-gates').getAutoGatesPath(feedbackDir ? { feedbackDir } : {});
+}
+function listLearnedRules(feedbackDir) {
+try {
+const data = require('./auto-promote-gates').loadAutoGates(feedbackDir ? { feedbackDir } : {});
+return (Array.isArray(data.gates) ? data.gates : []).filter(Boolean).map((g) => ({
+id: g.id, action: g.action || '', pattern: String(g.pattern || g.context || '').slice(0, 160), disabled: g.disabled === true, hardDeny: g.hardDeny === true,
+}));
+} catch { return []; }
+}
+function editLearnedRule(feedbackDir, ruleId, mode, env = process.env) {
+const id = String(ruleId || '').trim();
+if (!id) return { ok: false, error: 'Name the learned rule.' };
+const file = learnedStorePath(feedbackDir);
+let data;
+try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { ok: false, error: 'No learned rules in this project.' }; }
+const gates = Array.isArray(data.gates) ? data.gates : [];
+const idx = gates.findIndex((g) => g && g.id === id);
+if (idx < 0) return { ok: false, error: 'No learned rule with id ' + id + '.' };
+if (mode === 'remove') {
+const [removed] = gates.splice(idx, 1);
+const prev = readJson(files.removed(env), []);
+const tomb = Array.isArray(prev) ? prev : [];
+tomb.push({ removedAt: new Date().toISOString(), by: 'person-browser', gate: removed });
+writeJson(files.removed(env), tomb);
+} else if (mode === 'disable') {
+gates[idx].disabled = true;
+gates[idx].disabledAt = new Date().toISOString();
+} else if (mode === 'enable') {
+delete gates[idx].disabled;
+delete gates[idx].disabledAt;
+} else {
+return { ok: false, error: 'Unknown learned-rule action.' };
+}
+data.gates = gates;
+const tmp = file + '.' + process.pid + '.tmp';
+fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
+fs.renameSync(tmp, file);
+audit({ toolName: 'admin-override-dashboard', decision: mode === 'enable' ? 'override-ended' : 'override', gateId: id, source: 'person-browser', message: 'learned rule ' + mode + ' by the person in the browser' });
+return { ok: true };
+}
+function applyPersonOverrides(output, input = {}, env = process.env) {
+try {
+const parsed = parseOutput(output);
+if (!isDeny(parsed)) return output;
+const { tool, command } = callOf(input);
+const reason = reasonOf(parsed);
+const gate = gateOf(parsed, reason);
+if (!neverOverridable(gate)) {
+const once = consumeAllowOnce({ tool, command, env });
+if (once) {
+audit({ toolName: tool || 'tool', decision: 'allow', gateId: gate, source: 'person-browser', message: 'allow once (approved by the person in the override page) used for ' + gate });
+return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', additionalContext: 'ThumbGate: the person allowed this exact call once in the override page (' + gate + ').' } });
+}
+if (isRuleDisabled(gate, env)) {
+audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: 'person-browser', message: gate + ' is disabled by the person in the override page; not blocked' });
+return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled by the person in the override page for now; logged, not blocked.' } });
+}
+}
+try { recordRecentBlock({ tool, command, gate, reason }, env); } catch { /* listing is best effort */ }
+return JSON.stringify(appendHint(parsed));
+} catch {
+return output; // never change a verdict because the override layer failed
+}
+}
+module.exports = {
+HINT, ALLOW_ONCE_TTL_MS, DISABLE_TTL_MS, CONFIRM_WORD,
+applyPersonOverrides, grantAllowOnce, consumeAllowOnce, listAllowOnce, readRecentBlocks,
+disableRule, enableRule, activeDisabled, isRuleDisabled,
+listLearnedRules, editLearnedRule, neverOverridable, commandKey, stateDir,
+};
+return module.exports;
+})();
+const dashboardSession = (() => {
+const module = { exports: {} };
+const { stateDir } = dashboardPage;
+'use strict';
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const TOKEN_TTL_MS = 10 * 60 * 1000;
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const COOKIE = 'tg_override_session';
+const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const storePath = (env = process.env) => path.join(stateDir(env), 'override-sessions.json');
+function read(env) {
+try {
+const d = JSON.parse(fs.readFileSync(storePath(env), 'utf8'));
+return { tokens: Array.isArray(d.tokens) ? d.tokens : [], sessions: Array.isArray(d.sessions) ? d.sessions : [] };
+} catch { return { tokens: [], sessions: [] }; }
+}
+function write(env, d) {
+const file = storePath(env);
+fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+const tmp = file + '.' + process.pid + '.tmp';
+fs.writeFileSync(tmp, JSON.stringify(d, null, 2) + '\n', { mode: 0o600 });
+fs.renameSync(tmp, file);
+}
+function prune(d, now) {
+d.tokens = d.tokens.filter((t) => t && !t.usedAt && Date.parse(t.expiresAt) > now);
+d.sessions = d.sessions.filter((s) => s && Date.parse(s.expiresAt) > now);
+return d;
+}
+function issueLaunchToken({ env = process.env, now = Date.now() } = {}) {
+const token = crypto.randomBytes(32).toString('base64url');
+const d = prune(read(env), now);
+d.tokens.push({ hash: hash(token), createdAt: new Date(now).toISOString(), expiresAt: new Date(now + TOKEN_TTL_MS).toISOString() });
+write(env, d);
+return token;
+}
+function redeemLaunchToken(token, { env = process.env, now = Date.now() } = {}) {
+if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{40,64}$/.test(token)) return null;
+const d = read(env);
+const h = hash(token);
+const hit = d.tokens.find((t) => t && t.hash === h && !t.usedAt && Date.parse(t.expiresAt) > now);
+if (!hit) return null;
+hit.usedAt = new Date(now).toISOString();
+const secret = crypto.randomBytes(32).toString('base64url');
+d.sessions.push({ hash: hash(secret), createdAt: new Date(now).toISOString(), expiresAt: new Date(now + SESSION_TTL_MS).toISOString() });
+prune(d, now);
+d.tokens.push(hit);
+write(env, d);
+return secret;
+}
+function sessionValid(secret, { env = process.env, now = Date.now() } = {}) {
+if (typeof secret !== 'string' || !secret) return false;
+const h = hash(secret);
+return read(env).sessions.some((s) => s && s.hash === h && Date.parse(s.expiresAt) > now);
+}
+function cookieValue(cookieHeader, name = COOKIE) {
+for (const part of String(cookieHeader || '').split(';')) {
+const i = part.indexOf('=');
+if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+}
+return '';
+}
+module.exports = { issueLaunchToken, redeemLaunchToken, sessionValid, cookieValue, storePath, COOKIE, TOKEN_TTL_MS, SESSION_TTL_MS };
+return module.exports;
+})();
+const dashboardHtml = (() => {
+const module = { exports: {} };
+'use strict';
+function renderOverridePage({ session }) {
+const locked = !session;
+return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>ThumbGate admin override</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fafafa}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:24px 0 8px}
+.muted{color:#555}.card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px;margin:8px 0}
+code{background:#f0f0f0;padding:1px 4px;border-radius:4px;word-break:break-all}
+button{padding:4px 10px;margin-left:6px;cursor:pointer}input[type=text]{padding:4px 6px}
+#confirmBox{position:sticky;top:0;background:#fff8d6;border:1px solid #e0c860;border-radius:8px;padding:10px;margin:12px 0}
+#result{min-height:20px;margin:8px 0}
+</style></head><body>
+<h1>ThumbGate admin override</h1>
+<p class="muted">Only you, the person, can lift a gate here. An agent can open this page, but it cannot approve.</p>
+${locked ? `<div class="card"><strong>This page is locked.</strong> Open it from <code>thumbgate dashboard --open</code>, which hands a one-time link straight to your browser. If this tab was opened from an old link, run <code>thumbgate dashboard --open</code> again.</div>` : `
+<div id="confirmBox">To approve an action, type <strong>APPROVE</strong> here, then click the action:
+<input id="confirm" type="text" autocomplete="off" placeholder="APPROVE" aria-label="Type APPROVE to confirm"></div>
+<div id="result" role="status" aria-live="polite"></div>
+<h2>Current holds</h2><div id="holds" class="card">Loading...</div>
+<h2>Recent blocks</h2><div id="blocks" class="card">Loading...</div>
+<h2>Rules that fired</h2><div id="rules" class="card">Loading...</div>
+<h2>Learned rules</h2><div id="learned" class="card">Loading...</div>
+<h2>Active allow-once grants and disabled rules</h2><div id="active" class="card">Loading...</div>
+<script>
+(function(){
+var project = new URLSearchParams(location.search).get('project') || '';
+var q = project ? '?project=' + encodeURIComponent(project) : '';
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function btn(label, action, attrs){return '<button data-action="'+action+'" '+attrs+'>'+label+'</button>';}
+function load(){
+fetch('/override/state'+q,{credentials:'same-origin'}).then(function(r){return r.json().then(function(b){return {ok:r.ok,b:b};});}).then(function(x){
+if(!x.ok){document.getElementById('result').textContent=x.b.error||'Could not load.';return;}
+var s=x.b;
+document.getElementById('holds').innerHTML = s.holdsOff ? 'Holds are off for this project.' : (s.holds.length ? s.holds.length+' thumbs-down hold(s) active. '+btn('Release holds','release-holds','') : 'No holds.');
+document.getElementById('blocks').innerHTML = s.recentBlocks.length ? s.recentBlocks.map(function(b){
+return '<div style="margin:6px 0"><code>'+esc(b.shown)+'</code><br><span class="muted">'+esc(b.gate)+' at '+esc(new Date(b.at).toLocaleString())+'</span> '
++(b.overridable ? btn('Allow once (10 min)','allow-once','data-id="'+esc(b.id)+'"') : '<span class="muted">hard block: change the command instead</span>')+'</div>';
+}).join('') : 'No recent blocks recorded.';
+document.getElementById('rules').innerHTML = s.rules.length ? s.rules.map(function(g){
+return '<div style="margin:6px 0"><code>'+esc(g.gate)+'</code> refused '+Number(g.blocked)+' call(s) '
++(g.disabled ? '<span class="muted">disabled until '+esc(new Date(g.disabledUntil).toLocaleString())+'</span> '+btn('Enable now','enable-rule','data-gate="'+esc(g.gate)+'"')
+: g.hard ? '<span class="muted">hard block</span>' : btn('Disable for 1 hour','disable-rule','data-gate="'+esc(g.gate)+'"'))+'</div>';
+}).join('') : 'No rules have refused calls yet.';
+document.getElementById('learned').innerHTML = s.learned.length ? s.learned.map(function(g){
+return '<div style="margin:6px 0"><code>'+esc(g.id)+'</code> <span class="muted">'+esc(g.action)+' '+esc(g.pattern)+'</span> '
++(g.disabled ? btn('Enable','enable-learned','data-id="'+esc(g.id)+'"') : btn('Disable','disable-learned','data-id="'+esc(g.id)+'"'))
++btn('Remove','remove-learned','data-id="'+esc(g.id)+'"')+'</div>';
+}).join('') : 'No learned rules in this project.';
+var a=[];
+s.allowOnce.forEach(function(g){a.push('<div>Allow once: <code>'+esc(g.shown)+'</code> until '+esc(new Date(g.expiresAt).toLocaleString())+'</div>');});
+document.getElementById('active').innerHTML = a.length ? a.join('') : 'None.';
+});
+}
+document.addEventListener('click',function(ev){
+var b=ev.target.closest('button[data-action]'); if(!b) return;
+var confirm=document.getElementById('confirm').value.trim();
+var out=document.getElementById('result');
+if(confirm!=='APPROVE'){out.textContent='Type APPROVE in the box first.';return;}
+fetch('/override/action'+q,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({action:b.dataset.action,id:b.dataset.id,gate:b.dataset.gate,confirm:confirm})})
+.then(function(r){return r.json().then(function(j){out.textContent=j.message||j.error||(r.ok?'Done.':'Failed.');});})
+.then(function(){document.getElementById('confirm').value='';load();});
+});
+load();
+})();
+</script>`}
+</body></html>`;
+}
+module.exports = { renderOverridePage };
+return module.exports;
+})();
+module.exports.dashboard = dashboardPage;
+module.exports.session = dashboardSession;
+module.exports.page = dashboardHtml;
