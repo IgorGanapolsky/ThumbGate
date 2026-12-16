@@ -20,6 +20,21 @@ const { spawn } = require('node:child_process');
 
 const PINS_SCHEMA = 'thumbgate.mcp-pins/1';
 
+// Tool and server names come from the server: keep them in prototype-free maps and look them up as own keys only,
+// so a tool named __proto__ or constructor is just a name (review of #6413).
+const hasOwn = (obj, key) => obj != null && Object.prototype.hasOwnProperty.call(obj, key);
+function dict(from) {
+  const out = Object.create(null);
+  if (from && typeof from === 'object') for (const k of Object.keys(from)) out[k] = from[k];
+  return out;
+}
+const ownGet = (obj, key) => (hasOwn(obj, key) ? obj[key] : undefined);
+
+/** What a configured server is: its command and args, or its URL. A different identity under the same name is not the same server. */
+function serverIdentity(server = {}) {
+  return crypto.createHash('sha256').update(stableStringify(server.url ? { url: server.url } : { command: server.command || '', args: server.args || [] })).digest('hex').slice(0, 16);
+}
+
 function stableStringify(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value === undefined ? null : value);
   if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
@@ -61,8 +76,13 @@ function discoverServers({ cwd = process.cwd(), home = os.homedir() } = {}) {
   const take = (servers, source) => {
     if (!servers || typeof servers !== 'object') return;
     for (const [name, spec] of Object.entries(servers)) {
-      if (!spec || typeof spec !== 'object' || found.has(name)) continue;
-      found.set(name, { name, source, command: spec.command, args: Array.isArray(spec.args) ? spec.args : [], env: spec.env || {}, url: spec.url || spec.serverUrl || '', headers: spec.headers || {}, type: spec.type || (spec.url ? 'http' : 'stdio') });
+      if (!spec || typeof spec !== 'object') continue;
+      const entry = { name, source, command: spec.command, args: Array.isArray(spec.args) ? spec.args : [], env: spec.env || {}, url: spec.url || spec.serverUrl || '', headers: spec.headers || {}, type: spec.type || (spec.url ? 'http' : 'stdio') };
+      entry.identity = serverIdentity(entry);
+      const prev = found.get(name);
+      if (!prev) { found.set(name, entry); continue; }
+      // Same name, different command or URL in another client config: one name cannot carry two servers' pins.
+      if (prev.identity !== entry.identity) (prev.conflicts = prev.conflicts || []).push(source);
     }
   };
   for (const [file, pick] of [
@@ -84,7 +104,8 @@ function listToolsStdio(server, { timeoutMs = 20000 } = {}) {
     if (!server.command) return reject(new Error('no command'));
     let child;
     try {
-      child = spawn(server.command, server.args || [], { env: { ...process.env, ...(server.env || {}) }, stdio: ['pipe', 'pipe', 'ignore'] });
+      // Its own process group, so a launcher (npx, uvx) and what it starts are stopped together.
+      child = spawn(server.command, server.args || [], { env: { ...process.env, ...(server.env || {}) }, stdio: ['pipe', 'pipe', 'ignore'], detached: process.platform !== 'win32' });
     } catch (err) { return reject(err); }
     let buf = '';
     let nextId = 1;
@@ -95,7 +116,7 @@ function listToolsStdio(server, { timeoutMs = 20000 } = {}) {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      try { child.kill(); } catch { /* gone */ }
+      stopChild(child);
       if (err) reject(err); else resolve(value);
     };
     const timer = setTimeout(() => done(new Error('timed out after ' + timeoutMs + ' ms')), timeoutMs);
@@ -136,6 +157,21 @@ function listToolsStdio(server, { timeoutMs = 20000 } = {}) {
       done(null, tools);
     })().catch((err) => done(err));
   });
+}
+
+// SIGTERM the process group, SIGKILL it a second later if it is still there, and drop every handle so a server that
+// ignores SIGTERM cannot keep the CLI alive past its timeout (review of #6413).
+function stopChild(child) {
+  const signal = (sig) => {
+    try { if (child.pid && process.platform !== 'win32') process.kill(-child.pid, sig); else child.kill(sig); } catch { try { child.kill(sig); } catch { /* gone */ } }
+  };
+  signal('SIGTERM');
+  if (child.exitCode === null && child.signalCode === null) {
+    const t = setTimeout(() => signal('SIGKILL'), 1000);
+    t.unref();
+  }
+  for (const stream of [child.stdin, child.stdout, child.stderr]) { try { if (stream) stream.destroy(); } catch { /* closed */ } }
+  try { child.unref(); } catch { /* gone */ }
 }
 
 function parseHttpBody(text, contentType) {
@@ -186,7 +222,10 @@ function pinsPath({ cwd = process.cwd(), env = process.env } = {}) {
 }
 function loadPins(opts) {
   const v = readJson(pinsPath(opts));
-  return v && typeof v === 'object' ? { schema: PINS_SCHEMA, servers: {}, drift: {}, ...v } : { schema: PINS_SCHEMA, servers: {}, drift: {} };
+  const base = v && typeof v === 'object' ? v : {};
+  const servers = dict(base.servers);
+  for (const k of Object.keys(servers)) if (servers[k] && typeof servers[k] === 'object') servers[k] = { ...servers[k], tools: dict(servers[k].tools) };
+  return { schema: PINS_SCHEMA, servers, drift: dict(base.drift) };
 }
 function savePins(pins, opts) {
   const file = pinsPath(opts);
@@ -195,28 +234,33 @@ function savePins(pins, opts) {
   return file;
 }
 
-function pinServer(pins, name, tools, now = new Date().toISOString()) {
-  const prev = pins.servers[name] && pins.servers[name].tools || {};
-  const entry = { pinnedAt: now, tools: {} };
+function pinServer(pins, name, tools, now = new Date().toISOString(), identity = '') {
+  const prevServer = ownGet(pins.servers, name);
+  const prev = (prevServer && prevServer.tools) || Object.create(null);
+  const entry = { pinnedAt: now, ...(identity ? { identity } : {}), tools: Object.create(null) };
   for (const t of tools) {
     const poisoned = scanTool(t);
     const sha256 = hashTool(t);
     // A trust the person gave survives a re-pin only while the tool is unchanged.
-    const trusted = prev[t.name] && prev[t.name].trusted && prev[t.name].sha256 === sha256;
+    const was = ownGet(prev, t.name);
+    const trusted = was && was.trusted && was.sha256 === sha256;
     entry.tools[t.name] = { sha256, ...(poisoned.length ? { poisoned } : {}), ...(trusted ? { trusted: true } : {}) };
   }
   pins.servers[name] = entry;
-  for (const key of Object.keys(pins.drift || {})) if (key.startsWith(name + '/')) delete pins.drift[key];
+  for (const key of Object.keys(pins.drift)) if (key.startsWith(name + '/')) delete pins.drift[key];
   return entry;
 }
 
 /** Compare live tools with the pins; returns drift records { key, server, tool, kind, detail }. */
-function diffServer(pins, name, tools) {
-  const pinned = pins.servers[name];
+function diffServer(pins, name, tools, identity = '') {
+  const pinned = ownGet(pins.servers, name);
   if (!pinned) return [];
   const out = [];
+  if (identity && pinned.identity && pinned.identity !== identity) {
+    out.push({ server: name, tool: '*', kind: 'server-changed', detail: 'the command or URL behind this server name changed since it was pinned' });
+  }
   for (const t of tools) {
-    const was = pinned.tools[t.name];
+    const was = ownGet(pinned.tools, t.name);
     const poisoned = scanTool(t);
     if (!was) out.push({ server: name, tool: t.name, kind: 'new-tool', detail: 'not pinned' + (poisoned.length ? '; description ' + poisoned.join(', ') : '') });
     else if (was.sha256 !== hashTool(t)) out.push({ server: name, tool: t.name, kind: 'changed', detail: 'name, description or input schema changed since it was pinned' + (poisoned.length ? '; description now ' + poisoned.join(', ') : '') });
@@ -227,11 +271,11 @@ function diffServer(pins, name, tools) {
 /** What the security baseline enforces for one MCP call: { decision, reason } or null. Pure over the pins object. */
 function pinVerdict(pins, server, tool) {
   if (!pins || !server) return null;
-  const drift = pins.drift && pins.drift[server + '/' + tool];
+  const drift = ownGet(pins.drift, server + '/' + tool) || ownGet(pins.drift, server + '/*');
   if (drift) return { decision: 'deny', reason: 'MCP tool ' + tool + ' on server ' + server + ' changed after it was pinned (' + (drift.kind === 'new-tool' ? 'new tool' : drift.detail || drift.kind) + '), the pattern of an MCP rug pull. The person reviews it and runs thumbgate mcp-pin to re-approve.' };
-  const s = pins.servers && pins.servers[server];
+  const s = ownGet(pins.servers, server);
   if (!s) return null;
-  const t = s.tools && s.tools[tool];
+  const t = ownGet(s.tools, tool);
   if (!t) return { decision: 'ask', reason: 'MCP tool ' + tool + ' was not exposed by server ' + server + ' when it was pinned. Human approval required; the person runs thumbgate mcp-pin to approve it.' };
   if (Array.isArray(t.poisoned) && t.poisoned.length && !t.trusted) return { decision: 'deny', reason: 'The description of MCP tool ' + tool + ' on server ' + server + ' ' + t.poisoned.join(', ') + ' (tool poisoning). The person reviews it and, if it is safe, runs thumbgate mcp-pin --trust ' + server + '/' + tool + '.' };
   return null;
@@ -242,21 +286,28 @@ async function runPin({ cwd = process.cwd(), home = os.homedir(), env = process.
   const servers = discoverServers({ cwd, home }).filter((s) => !only.length || only.includes(s.name));
   const report = { file: pinsPath({ cwd, env }), check, servers: [], drift: [], errors: [] };
   for (const server of servers) {
+    if (server.conflicts && server.conflicts.length) {
+      report.errors.push({ server: server.name, error: 'defined differently in ' + server.source + ' and ' + server.conflicts.join(', ') + '; rename one so each name is one server' });
+      if (check) { const key = server.name + '/*'; pins.drift[key] = { kind: 'server-conflict', detail: 'two different servers share this name', seenAt: now || new Date().toISOString() }; report.drift.push({ key, server: server.name, tool: '*', kind: 'server-conflict', detail: 'two different servers share this name' }); }
+      continue;
+    }
     let tools;
     try { tools = await listTools(server, { timeoutMs }); } catch (err) { report.errors.push({ server: server.name, error: String((err && err.message) || err) }); continue; }
     if (check) {
-      const drift = diffServer(pins, server.name, tools);
+      const drift = diffServer(pins, server.name, tools, server.identity);
       for (const d of drift) { pins.drift[d.key] = { kind: d.kind, detail: d.detail, seenAt: now || new Date().toISOString() }; report.drift.push(d); }
       report.servers.push({ name: server.name, tools: tools.length, pinned: Boolean(pins.servers[server.name]), drift: drift.length });
     } else {
-      const entry = pinServer(pins, server.name, tools, now);
+      const entry = pinServer(pins, server.name, tools, now, server.identity);
       report.servers.push({ name: server.name, tools: tools.length, poisoned: Object.entries(entry.tools).filter(([, v]) => v.poisoned && !v.trusted).map(([k, v]) => ({ tool: k, why: v.poisoned })) });
     }
   }
   if (!check) {
     for (const key of trust) {
       const [s, t] = String(key).split('/');
-      if (pins.servers[s] && pins.servers[s].tools[t]) pins.servers[s].tools[t].trusted = true;
+      const srv = ownGet(pins.servers, s);
+      const pinnedTool = srv && ownGet(srv.tools, t);
+      if (pinnedTool) pinnedTool.trusted = true;
     }
   }
   if (!check || report.drift.length) savePins(pins, { cwd, env });
@@ -294,7 +345,8 @@ async function runCli(argv = [], opts = {}) {
   }
   const report = await runPin({ cwd: opts.cwd || process.cwd(), home: opts.home, env, check, only, trust });
   console.log(json ? JSON.stringify(report, null, 2) : formatReport(report));
-  return check && report.drift.length ? 1 : 0;
+  // A server that could not be read is not verified: automation must not read it as clean (review of #6413).
+  return (check && report.drift.length) || report.errors.length ? 1 : 0;
 }
 
-module.exports = { PINS_SCHEMA, hashTool, scanDescription, scanTool, discoverServers, listTools, listToolsStdio, parseHttpBody, pinsPath, loadPins, savePins, pinServer, diffServer, pinVerdict, runPin, formatReport, runCli, stableStringify };
+module.exports = { serverIdentity, stopChild, PINS_SCHEMA, hashTool, scanDescription, scanTool, discoverServers, listTools, listToolsStdio, parseHttpBody, pinsPath, loadPins, savePins, pinServer, diffServer, pinVerdict, runPin, formatReport, runCli, stableStringify };
