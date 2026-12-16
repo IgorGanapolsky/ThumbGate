@@ -1144,6 +1144,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.66 -> 13.68 MB (2026-12-16): scripts/action-labels.js (thumbgate label), about 12 KB.
   // 13.68 -> 13.70 MB (2026-12-16): scripts/security-baseline.js shell-evasion hardening (#6474), about 11 KB.
   // 13.70 -> 13.71 MB (2026-12-16): incident gate fixes in scripts/security-baseline.js (agent bypass flags, aws iam, git discard).
+  // npm pack --dry-run --json --ignore-scripts measured 13,702,891 bytes unpacked.
   manifest.unpackedSize <= 13_710_000,
   `npm package should stay <= 13.71 MB unpacked, got ${manifest.unpackedSize}`
 );

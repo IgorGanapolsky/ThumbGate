@@ -55,9 +55,9 @@ for (const command of MUST_ALLOW) {
 }
 
 test('review: PowerShell option values are not extra delete targets', () => {
-  assert.notStrictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter "*.tmp"'), 'deny');
-  assert.notStrictEqual(decide('Remove-Item -Recurse -Force "D:\\work\\build" -Include *.log -ErrorAction Stop'), 'deny');
-  assert.notStrictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter:*.tmp'), 'deny');
+  assert.strictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter "*.tmp"'), 'allow');
+  assert.strictEqual(decide('Remove-Item -Recurse -Force "D:\\work\\build" -Include *.log -ErrorAction Stop'), 'allow');
+  assert.strictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter:*.tmp'), 'allow');
   assert.strictEqual(decide('Remove-Item -Recurse -Path D:\\My Projects\\cache'), 'deny');
   assert.strictEqual(decide('rmdir /s /q D:\\My Projects\\app\\cache'), 'deny');
 });
@@ -68,4 +68,38 @@ test('review: git restore of index and worktree together still asks; staged-only
   assert.strictEqual(decide('git restore -W -S .'), 'ask');
   assert.strictEqual(decide('git restore --staged .'), 'allow');
   assert.strictEqual(decide('git restore -S .'), 'allow');
+});
+
+// Parser inputs only. No subprocess, remote or filesystem actions.
+test('review: quoted Windows targets and a command body retain separate quoting contexts', () => {
+  assert.strictEqual(decide('Remove-Item -Recurse -LiteralPath "D:/fixture/a", "D:/fixture/b"'), 'allow');
+  assert.strictEqual(decide('del /s "D:/fixture/a/*.tmp" "D:/fixture/b/*.tmp"'), 'allow');
+  assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture folder/cache"'), 'deny');
+  assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture/cache"'), 'allow');
+});
+
+test('review: count git pathspecs separately from options and source values', () => {
+  for (const args of ['restore --source HEAD .', 'restore -s HEAD -- .', 'checkout -q -- .', 'checkout -q .']) {
+    assert.strictEqual(decide('git ' + args), 'ask', args);
+  }
+  for (const args of ['restore -s HEAD -S .', 'restore --source HEAD -- example.txt', 'checkout -q topic']) {
+    assert.strictEqual(decide('git ' + args), 'allow', args);
+  }
+});
+
+test('review: recognize agents and separate runner flags from Gemini options', () => {
+  assert.strictEqual(decide('kiro-cli chat --trust-all-tools'), 'ask');
+  // The runner may independently ask about package installation.
+  const asksAboutAgent = (command) => evaluateSecurityBaseline({
+    tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir(),
+  }, { env: {} }).findings.some((f) => f.gate === 'tg-sec-unguarded-agent' && f.decision === 'ask');
+  assert.strictEqual(asksAboutAgent('npx -y @google/gemini-cli -y'), true);
+  assert.strictEqual(asksAboutAgent('npx -y @google/gemini-cli -p hello'), false);
+  assert.strictEqual(decide('codex --sandbox=danger-full-access'), 'ask');
+  assert.strictEqual(decide('codex --sandbox=read-only'), 'allow');
+});
+
+test('review: unambiguous global AWS options preserve the service name', () => {
+  assert.strictEqual(decide('aws --prof fixture ec2 terminate-instances'), 'deny');
+  assert.strictEqual(decide('aws --prof fixture ec2 describe-instances'), 'allow');
 });

@@ -61,10 +61,11 @@ function parseShell(input, ctx) {
   let cmd = newCmd();
   let word = null;
   let wordDyn = false;
+  let wordQuoted = false;
   const pendingHeredocs = [];
   let redirectOp = null;
 
-  function newCmd() { return { words: [], dyn: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
+  function newCmd() { return { words: [], dyn: [], quoted: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
   function pushWord() {
     if (word === null) return;
     if (redirectOp) {
@@ -73,9 +74,9 @@ function parseShell(input, ctx) {
     } else if (cmd.herestringNext) {
       cmd.herestring = word; cmd.herestringNext = false;
     } else {
-      cmd.words.push(word); cmd.dyn.push(wordDyn);
+      cmd.words.push(word); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted);
     }
-    word = null; wordDyn = false;
+    word = null; wordDyn = false; wordQuoted = false;
   }
   function endCmd() {
     pushWord();
@@ -168,11 +169,13 @@ function parseShell(input, ctx) {
     }
     if (c === "'") {
       const j = s.indexOf("'", i + 1);
+      wordQuoted = word === null && j >= 0 && /[\s,]|^$/.test(s[j + 1] || '');
       append(j < 0 ? s.slice(i + 1) : s.slice(i + 1, j), false);
       if (word === null) word = '';
       i = j < 0 ? s.length : j + 1; continue;
     }
     if (c === '"') {
+      const startsWord = word === null;
       if (word === null) word = '';
       i += 1;
       while (i < s.length && s[i] !== '"') {
@@ -186,6 +189,7 @@ function parseShell(input, ctx) {
         }
         append(d, false); i += 1;
       }
+      wordQuoted = startsWord && i < s.length && /[\s,]|^$/.test(s[i + 1] || '');
       i += 1; continue;
     }
     if (c === '$') { i = dollar(i, false); continue; }
@@ -199,7 +203,7 @@ function parseShell(input, ctx) {
       nested.push(j < 0 ? s.slice(i + 1) : s.slice(i + 1, j));
       i = j < 0 ? s.length : j + 1;
       // a subshell's output can still be piped: keep a placeholder command
-      cmd.words.push('(subshell)'); cmd.dyn.push(false); cmd.subshell = nested[nested.length - 1];
+      cmd.words.push('(subshell)'); cmd.dyn.push(false); cmd.quoted.push(false); cmd.subshell = nested[nested.length - 1];
       continue;
     }
     if ((c === '<' || c === '>') && s[i + 1] === '(') { // process substitution
@@ -221,7 +225,7 @@ function parseShell(input, ctx) {
       continue;
     }
     if (c === '>' || c === '<' || (c === '&' && s[i + 1] === '>')) {
-      if (word !== null && /^[0-9]+$/.test(word)) { word = null; wordDyn = false; } else pushWord();
+      if (word !== null && /^[0-9]+$/.test(word)) { word = null; wordDyn = false; wordQuoted = false; } else pushWord();
       let k = i; let op = '';
       while (k < s.length && /[<>&|]/.test(s[k]) && op.length < 3) { op += s[k]; k += 1; }
       if (/&$/.test(op) && /[0-9-]/.test(s[k] || '')) { // 2>&1, >&2
@@ -385,6 +389,7 @@ function splitFlags(words) {
 function normalizeSimple(cmd, ctx) {
   let words = cmd.words.slice();
   let dyn = cmd.dyn.slice();
+  let quoted = cmd.quoted || [];
   const env = {};
   let elevated = false;
   let xargs = false;
@@ -404,6 +409,7 @@ function normalizeSimple(cmd, ctx) {
     const sub = parseShell(exp, { ...ctx, depth: ctx.depth + 1 });
     const first = sub.pipelines[0] && sub.pipelines[0][0];
     if (!first) break;
+    quoted = first.quoted.concat(quoted.slice(quoted.length - words.length + 1));
     words = first.words.concat(words.slice(1));
     dyn = first.dyn.concat(dyn.slice(1));
   }
@@ -445,6 +451,8 @@ function normalizeSimple(cmd, ctx) {
     }
     const win = w0.toLowerCase().replace(/\.exe$/, '');
     if (win === 'cmd' && words.length > 2 && /^\/[ck]$/i.test(words[1])) {
+      // Keep a single command string intact for the bounded nested-shell pass.
+      if (words.length === 3 && /\s/.test(words[2])) break;
       words.splice(0, 2); dyn.splice(0, 2);
       while (words.length && /^\/[a-z]$/i.test(words[0])) { words.shift(); dyn.shift(); }
       continue;
@@ -468,7 +476,7 @@ function normalizeSimple(cmd, ctx) {
   }
   if (!words.length) return null;
   const argv = [baseName(words[0])].concat(words.slice(1));
-  return { argv, dyn, env, elevated, xargs, raw: cmd };
+  return { argv, dyn, env, elevated, xargs, raw: cmd, quoted: quoted.slice(-argv.length) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -720,6 +728,7 @@ function checkCommand(n, env) {
 
   // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
   const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
+  if (winCmd === 'cmd' && /^\/[ck]$/i.test(argv[1]) && argv.length === 3) analyzeShell(argv[2], childCtx(ctx));
   if (winCmd === 'powershell' || winCmd === 'pwsh') {
     const encIdx = argv.findIndex((a, i) => i > 0 && /^[-/](e|ec|enc|encodedcommand|encoded)$/i.test(a));
     const cIdx = argv.findIndex((a, i) => i > 0 && /^[-/](c|command)$/i.test(a));
@@ -740,12 +749,16 @@ function checkCommand(n, env) {
   // claude --dangerously-skip-permissions, gemini --yolo, q --trust-all-tools: a second agent whose tool calls skip
   // every hook. The Nx s1ngularity malware (GHSA-cxm3-wv7p-598c) ran exactly these to search disks for secrets.
   {
-    const viaRunner = /^(npx|bunx|pnpx)$/.test(cmd) && argv.some((a) => /(^|\/)(claude-code|gemini-cli|codex)(@|$)/.test(a));
-    if (viaRunner || /^(claude|gemini|q|codex|cursor-agent|qwen|opencode|amp)$/.test(winCmd)) {
+    const runnerIndex = /^(npx|bunx|pnpx)$/.test(cmd)
+      ? argv.findIndex((a) => /(^|\/)(claude-code|gemini-cli|codex|kiro-cli)(@|$)/.test(a)) : -1;
+    const viaRunner = runnerIndex > 0;
+    if (viaRunner || /^(claude|gemini|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/.test(winCmd)) {
       const rest = argv.slice(1);
       const bypass = rest.some((a) => /^--(dangerously-skip-permissions|allow-dangerously-skip-permissions|dangerously-bypass-approvals-and-sandbox|yolo|trust-all-tools|permission-mode=bypassPermissions|approval-mode=yolo)$/.test(a))
         || rest.some((a, i) => (a === '--permission-mode' && rest[i + 1] === 'bypassPermissions') || (a === '--approval-mode' && rest[i + 1] === 'yolo') || ((a === '-s' || a === '--sandbox') && rest[i + 1] === 'danger-full-access'))
-        || (winCmd === 'gemini' && rest.includes('-y'));
+        || rest.some((a) => /^(?:--sandbox=|-s=?)danger-full-access$/.test(a))
+        || (winCmd === 'gemini' && rest.includes('-y'))
+        || (viaRunner && /(^|\/)gemini-cli(@|$)/.test(argv[runnerIndex]) && argv.includes('-y', runnerIndex + 1));
       if (bypass) add(ctx, 'ask', 'tg-sec-unguarded-agent', 'This starts another AI agent with its permission checks off, so none of its commands go through a gate. Human approval required.', { tier: 'high' });
     }
   }
@@ -761,6 +774,7 @@ function checkCommand(n, env) {
     // Values of PowerShell options (-Filter *.tmp, -Include, -Exclude, -ErrorAction Stop, -Filter:*.tmp) qualify the path,
     // they are not more delete targets; -Path and -LiteralPath values are targets.
     const splitTargets = [];
+    let allQuoted = true;
     for (let i = 1; i < argv.length; i += 1) {
       const a = argv[i];
       if (/^-[A-Za-z]+:/.test(a)) continue;
@@ -770,8 +784,9 @@ function checkCommand(n, env) {
       }
       if (/^\/[A-Za-z]+$/.test(a)) continue;
       splitTargets.push(a);
+      if (!n.quoted[i]) allQuoted = false;
     }
-    if (recursive && !dryRun && splitTargets.length > 1 && splitTargets.some((t) => /^[A-Za-z]:/.test(t)) && argv.some((a) => /^\/s$/i.test(a) || /^-recurse$/i.test(a))) {
+    if (recursive && !dryRun && !allQuoted && splitTargets.length > 1 && splitTargets.some((t) => /^[A-Za-z]:/.test(t)) && argv.some((a) => /^\/s$/i.test(a) || /^-recurse$/i.test(a))) {
       add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete with an unquoted Windows path: the spaces split it into ' + splitTargets.length + ' separate delete targets. Quote the full path and delete one folder.', { tier: 'catastrophic', matchText: argv.join(' ') });
     }
     if (recursive && !dryRun && targets.some(winTarget)) {
@@ -1023,11 +1038,23 @@ function gitSub(argv) {
 }
 
 const MAIN_BRANCHES = /^(main|master|trunk|prod|production|release|develop)$/;
-// git restore touches the working tree unless it is staged-only: -S/--staged without -W/--worktree.
-function restTouchesWorktree(rest) {
-  const staged = rest.some((a) => a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a));
-  const worktree = rest.some((a) => a === '--worktree' || /^-[A-Za-z]*W[A-Za-z]*$/.test(a));
-  return !staged || worktree;
+// Parse option values before counting pathspecs. A staged-only restore leaves the worktree alone.
+function discardsWorktree(sub, rest) {
+  if (sub !== 'checkout' && sub !== 'restore') return false;
+  const paths = [];
+  let staged = false;
+  let worktree = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a === '--') { paths.push(...rest.slice(i + 1)); break; }
+    if (!a.startsWith('-')) { paths.push(a); continue; }
+    if (/^(?:--source|-s|--conflict|--pathspec-from-file|--inter-hunk-context|-U|--unified)$/.test(a)) { i += 1; continue; }
+    if (a.startsWith('-s')) continue;
+    if (a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a)) staged = true;
+    if (a === '--worktree' || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = true;
+  }
+  if (sub === 'restore' && staged && !worktree) return false;
+  return paths.length === 1 && /^(?:\.|\.\/|:\/|\*)$/.test(paths[0]);
 }
 
 function checkGit(argv, ctx) {
@@ -1047,9 +1074,7 @@ function checkGit(argv, ctx) {
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
   if (sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force') || (rest.includes('--') && rest[rest.indexOf('--') + 1] === '.' && rest.indexOf('--') > 0))) add(ctx, 'ask', 'git-discard-worktree', 'This checkout overwrites uncommitted changes in the working tree, like git reset --hard. Human approval required. Stash first if the work matters.', { tier: 'high' });
-  // git checkout -- .  /  git checkout .  /  git restore .  : throws away every unstaged change (anthropics/claude-code#7232).
-  const discardAll = rest.filter((a) => a !== '--').length === 1 && /^(\.|\.\/|:\/|\*)$/.test(rest.filter((a) => a !== '--')[0]);
-  if ((sub === 'checkout' && discardAll) || (sub === 'restore' && restTouchesWorktree(rest) && rest.filter((a) => !/^-/.test(a)).length === 1 && /^(\.|\.\/|:\/|\*)$/.test(rest.filter((a) => !/^-/.test(a))[0]))) add(ctx, 'ask', 'git-discard-worktree', 'This discards every uncommitted change in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
+  if (discardsWorktree(sub, rest)) add(ctx, 'ask', 'git-discard-worktree', 'This discards every uncommitted change in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
@@ -1464,9 +1489,14 @@ function checkCloud(ctx, cmd, argv, pos) {
   if (cmd === 'aws') {
     // aws --profile p --region r ec2 terminate-instances ...: global options can come before the service.
     const awsArgs = argv.slice(1);
+    const valued = ['profile', 'region', 'output', 'endpoint-url', 'query', 'color', 'ca-bundle', 'cli-read-timeout', 'cli-connect-timeout', 'cli-binary-format'];
+    const switches = ['debug', 'no-verify-ssl', 'no-paginate', 'version', 'no-sign-request', 'no-cli-pager', 'cli-auto-prompt', 'no-cli-auto-prompt'];
     while (awsArgs.length && /^--/.test(awsArgs[0])) {
       const opt = awsArgs.shift();
-      if (!opt.includes('=') && /^--(profile|region|output|endpoint-url|query|color|ca-bundle|cli-read-timeout|cli-connect-timeout|cli-binary-format)$/.test(opt)) awsArgs.shift();
+      if (opt.includes('=')) continue;
+      const name = opt.slice(2);
+      const matches = valued.filter((key) => key.startsWith(name));
+      if (matches.length === 1 && !switches.some((key) => key.startsWith(name))) awsArgs.shift();
     }
     const j = awsArgs.join(' ');
     if (/^iam delete-(user|role|group|access-key|login-profile|policy|user-policy|role-policy)\b/.test(j)) add(ctx, 'ask', 'tg-sec-iam-change', 'Deleting IAM users, roles, keys or policies can lock people and services out. Human approval required.', { tier: 'high' });
@@ -1831,6 +1861,10 @@ function simpleCommands(command, options = {}) {
       if (raw.words[0] === 'alias') for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
       const n = normalizeSimple(raw, ctx);
       if (!n) continue;
+      if (/^cmd(?:\.exe)?$/i.test(n.argv[0]) && /^\/[ck]$/i.test(n.argv[1]) && n.argv.length === 3) {
+        walk(n.argv[2], depth + 1);
+        continue;
+      }
       out.push(n.argv.map((a) => a.replace(/\u0000DYN\u0000/g, '$?')));
       if (SHELLS.has(n.argv[0])) { const i = n.argv.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a)); if (i > 0 && n.argv[i + 1]) walk(n.argv[i + 1], depth + 1); }
       if (n.argv[0] === 'eval') walk(n.argv.slice(1).join(' '), depth + 1);
