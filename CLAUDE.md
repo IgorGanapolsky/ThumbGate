@@ -62,23 +62,16 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 ## Agent Fan-Out (Igor, 2026-12-04)
 
-- **Rule:** Every outside agent always has an assigned ThumbGate task; any pass that finds one idle assigns it a task directly in that same pass. Claude hands work to outside agents first and keeps only code, PRs and verification (`.claude/skills/agent-fan-out/SKILL.md`, `docs/ops/agent-operations-sop.md`). Never top up an agent's paid credits.
-- **Why:** On 2026-11-28 Claude hit its usage limit while outside agents sat idle; on 2026-12-04 four sat idle behind a single dispatcher.
-
-## Grok Does the Reading (Igor, 2026-12-14)
-
-- **Rule:** Research, PR review, content drafts and daily self-critique go to Grok first: ThumbGate Scout runs scheduled routines on its own tokens (2:00 AM PR review, 4:30 AM research, 11:00 AM content, 3:30 PM self-critique, 9:30 PM CI and issues, plus lead sweeps) and writes each result under `[ROUTINE <name> <date>]` in the Scout chat (https://grok.com/bot/75c72db4-8498-4859-bd56-2b05f31f602e, BrowserOS only). Claude only prompts Grok, spot-checks its claims with a cheap command, and acts on the output (code, PRs, posts). One lean pickup run collects results; do not add per-routine Claude runs. Never upgrade or pay for Grok.
-- **Why:** Igor, 2026-12-14: "make grok spend tokens, don't burn your own tokens if not necessary".
+Read the [assignment rule](docs/agents/superpowers-and-cost-rules.md).
 
 ## Actions Minutes: Push Less (Igor, 2026-12-11)
 
-- **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size and Docs drift re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 Actions minutes). No PR for a docs-only note; fold it into an open one. Keep gates untouched: push less, check the same.
-- **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????".
+Read the [push policy](docs/agents/superpowers-and-cost-rules.md).
 
 
 ## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
 
-- **Rule:** Before any outbound message to a person or company, run `node scripts/outreach-ledger.js check --to <addr>` and send only on exit 0. It reads Gmail `in:anywhere` itself; on exit 4 read the history, then pass `--ack-history <hash>`. Then `record`. Skill: `outreach-do-not-contact`.
+- **Rule:** Before any outbound message (email, DM, comment, text), follow `.claude/skills/outreach-do-not-contact/SKILL.md`: `node scripts/outreach-ledger.js check ...` (only exit 0 sends), then `node scripts/outreach-ledger.js record ...`.
 - **Why:** 2026-12-15: memoryless agent emails made an editor pull an accepted essay.
 
 ## Current Offers (Igor, 2026-12-11)
@@ -101,7 +94,7 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** Never claim `"done"`, `"fixed"`, `"verified"`, `"all green"`, `"crisis over"`, or commercial truth without same-turn command/test/API output proving the exact SHA, required CI rollup, and live production `/health.buildSha` when production is in scope; label partial work as partial.
 - **Why:** On 2026-05-13 and 2026-07-30, unverified completion claims masked failing checks and unshipped builds (`hook-stop-anti-claim.js` enforces this).
 
-## Claude Cost/Context Rules (2026-12-14) and Superpowers Skills (2026-12-15)
+## Cost/Context Rules, Grok First (2026-12-14), Superpowers Skills (2026-12-15)
 
 - **Full rules (moved verbatim for the word limit):** `docs/agents/superpowers-and-cost-rules.md`. Read before acting.
 
@@ -113,3 +106,7 @@ When compacting, keep: the task goal, branch and last pushed SHA, failing tests 
 
 - **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`. **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
 - **Recent thumbs:** Read RECENT-THUMBS.md first; it lives in private `IgorGanapolsky/ThumbGate-Core`, not in this public tree.
+
+<!-- entire-agent:begin -->
+@.entire/agent-guide.md
+<!-- entire-agent:end -->
