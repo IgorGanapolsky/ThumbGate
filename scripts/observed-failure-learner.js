@@ -76,8 +76,8 @@ function readStore(file) {
       if (!hasTotals) {
         // Seed monotonic lifetime totals once from all legacy patterns before any TTL/LRU sweep.
         for (const p of Object.values(data.patterns)) {
-          healed += typeof p.healedCount === 'number' ? p.healedCount : (p.lastRetiredReason === 'healed' ? 1 : 0);
-          taught += typeof p.taughtCount === 'number' ? p.taughtCount : (p.lastRetiredReason === 'taught' ? 1 : 0);
+          healed += Number.isFinite(p.healedCount) ? p.healedCount : (p.lastRetiredReason === 'healed' ? 1 : 0);
+          taught += Number.isFinite(p.taughtCount) ? p.taughtCount : (p.lastRetiredReason === 'taught' ? 1 : 0);
         }
       }
       return {
@@ -106,8 +106,9 @@ function commandOf(payload = {}) {
 
 function sanitizeErrorText(text) {
   return String(text || '')
-    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    .replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ' ')
     .replace(/[<>]/g, '')
+    .replace(/"/g, "'")
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 160);
@@ -186,6 +187,7 @@ function retire(p, reason, store = null) {
   p.reminders = 0;
   p.remindedSessions = [];
   p.recurredAfterGate = 0;
+  p.overrides = 0;
   p.successStreak = 0;
   p.pendingPreReminderSession = null;
 }
@@ -273,7 +275,7 @@ function reminderText(p, repeat) {
   const head = repeat
     ? `[ThumbGate] SAME FAILURE AGAIN: you were already reminded about this command in this session.`
     : '[ThumbGate] REMINDER: this command has failed before.';
-  const cleanKey = sanitizeErrorText(p.key).slice(0, 100);
+  const cleanKey = sanitizeErrorText(redactSecrets(p.key)).slice(0, 100);
   const cleanErr = sanitizeErrorText(redactSecrets(p.lastError));
   const err = cleanErr ? ` Last error (untrusted output): "${cleanErr}"` : '';
   return `${head} "${cleanKey}" failed ${p.failures} times across ${sessions} session${sessions === 1 ? '' : 's'}.${err}`
@@ -394,6 +396,7 @@ function noteForFailure(payload, options = {}) {
   try {
     const p = record(payload, options);
     if (!p || p.status !== 'gate' || failed(payload) !== true) return '';
+    if (PROCEED_MARK.test(commandOf(payload))) return '';
     const cfg = { ...DEFAULTS, ...(options.config || {}) };
     const sid = sessionOf(payload);
     const env = options.env || process.env;
@@ -431,8 +434,8 @@ function summarize(options = {}) {
     if (isExpired(p, now, cfg)) continue;
     activePatterns += 1;
     byStatus[p.status] = (byStatus[p.status] || 0) + 1;
-    patternHealed += typeof p.healedCount === 'number' ? p.healedCount : (p.lastRetiredReason === 'healed' ? 1 : 0);
-    patternTaught += typeof p.taughtCount === 'number' ? p.taughtCount : (p.lastRetiredReason === 'taught' ? 1 : 0);
+    patternHealed += Number.isFinite(p.healedCount) ? p.healedCount : (p.lastRetiredReason === 'healed' ? 1 : 0);
+    patternTaught += Number.isFinite(p.taughtCount) ? p.taughtCount : (p.lastRetiredReason === 'taught' ? 1 : 0);
   }
   const healed = Math.max(Number(store.totals && store.totals.healed) || 0, patternHealed);
   const taught = Math.max(Number(store.totals && store.totals.taught) || 0, patternTaught);
