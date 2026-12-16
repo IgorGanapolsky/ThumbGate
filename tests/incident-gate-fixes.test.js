@@ -137,6 +137,11 @@ test('CMD variables keep the command dynamic for the baseline and other gates', 
 test('CMD quoting ambiguity is preserved for the baseline and other consumers', () => {
   for (const cmd of ['cmd /c', 'cmd.exe /K', 'cmd /d /c']) {
     const command = cmd + ` "echo 'one & echo two'"`;
+    for (const suffix of ['# & echo two', '& echo two']) {
+      const line = cmd + ` "echo one ${suffix}"`;
+      assertAsk(line, 'tg-sec-dynamic-shell');
+      assert.ok(simpleCommands(line).some(argv => argv.includes('$?')));
+    }
     assertAsk(command, 'tg-sec-dynamic-shell');
     assert.ok(simpleCommands(command).some(argv => argv.includes('$?')));
     assert.strictEqual(decide(cmd + ` "echo 'one two'"`), 'allow');
@@ -210,7 +215,7 @@ test('whole-tree Git pathspec magic keeps the same approval as the repository ro
 });
 
 test('package runners preserve agent permission checks', () => {
-  for (const runner of ['npm exec --yes --', 'npm x --yes --', 'pnpm dlx', 'pnpm --silent dlx', 'pnpm -w dlx', 'npm -w fixture exec', 'npm --silent exec --yes --', 'pnpm --dir fixture dlx']) {
+  for (const runner of ['npm exec -p', 'npm x -p', 'npx -p fixture', 'npm exec --yes --', 'npm x --yes --', 'pnpm dlx', 'pnpm --silent dlx', 'pnpm -w dlx', 'npm -w fixture exec', 'npm --silent exec --yes --', 'pnpm --dir fixture dlx']) {
     const agent = runner + ' @anthropic-ai/claude-code';
     assertAsk(agent + ' --dangerously-skip-permissions -p hello', 'tg-sec-unguarded-agent');
     assert.strictEqual(decide(agent + ' -p hello'), 'allow');

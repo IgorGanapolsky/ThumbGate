@@ -393,9 +393,9 @@ function cmdNeedsReview(words) {
   const start = words.findIndex((arg, i) => i > 0 && /^\/[ck]$/i.test(arg));
   if (start < 0) return false;
   const body = words.slice(start + 1).join(' ');
-  // CMD expands variables before parsing and does not use single quotes for grouping.
+  // The nested parser follows POSIX quoting and comments. Require review for compound CMD input.
   return /%[^%\r\n]+%|![^!\r\n]+!/.test(body)
-    || (body.includes("'") && /[&|<>]/.test(body));
+    || /[&|<>]/.test(body);
 }
 
 /** Strip assignments and wrapper programs. Returns { argv, dyn, env, elevated } or null for assignment-only. */
@@ -762,6 +762,7 @@ function runnerTarget(argv) {
       script = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
       continue;
     }
+    if (flag === '-p' && argv[0] === 'npm') continue; // --parseable in npm, --package in npx
     if (/^(?:--package|-p|--workspace|-w|--prefix|--registry|--cache|--userconfig|--loglevel)$/.test(flag)) i += 1;
   }
   return script ? { commandIndex: argv.length, script } : { commandIndex: i };
