@@ -33,8 +33,8 @@ describe('public/evaluations.html', () => {
     const html = fs.readFileSync(PAGE, 'utf-8');
     assert.ok(html.includes('rel="canonical"') && html.includes('thumbgate.ai/evaluations'),
       'canonical must point at the live route');
-    assert.ok(html.includes('−10.5') || html.includes('-10.5'),
-      'the unflattering novel-context number is the point of the page; it must not be edited out');
+    assert.ok(html.includes('−1.0') && html.includes('Correction, 2026-12-16'),
+      'the unflattering corrected numbers and the retraction are the point of the page; they must not be edited out');
     assert.ok(html.includes('majority-class baseline'),
       'lift must stay anchored to the baseline it beats');
   });
