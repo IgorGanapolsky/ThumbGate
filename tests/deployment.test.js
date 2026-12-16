@@ -1114,8 +1114,8 @@ test('CI workflow runs the full suite on every PR, with no focused scope modes',
   assert.doesNotMatch(workflow, /ci-scope|Run focused (web|deps)/);
   assert.match(workflow, /name:\s*Run tests\n(?:\s*#.*\n)*\s*env:[\s\S]*?run:\s*npm test/);
   assert.match(workflow, /name:\s*Verify holdout verdicts \(regression gate\)\n(?:\s*#.*\n)*\s*run:\s*npm run eval:holdout:verify/);
-  // Coverage only re-runs the same tests; PRs still get LCOV from "Run tests".
-  assert.match(workflow, /name:\s*Run coverage[\s\S]*?if:\s*github\.event_name != 'pull_request'/);
+  // Coverage runs on PRs too.
+  assert.match(workflow, /name:\s*Run coverage\n(?:\s*#.*\n)*\s*env:/);
 });
 
 test('CI workflow syncs GitHub About only from the newest main commit', () => {

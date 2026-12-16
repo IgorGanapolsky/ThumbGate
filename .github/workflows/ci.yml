@@ -26,8 +26,8 @@ jobs:
     # newest check of each name, so a shared name could hide a red full suite.
     name: CI full suite
     runs-on: ubuntu-latest
-    # Keep enough headroom for the full suite plus proof lanes on main.
-    timeout-minutes: 60
+    # Headroom for the full suite, the coverage re-run and the proof lanes.
+    timeout-minutes: 90
     env:
       STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
       STRIPE_PRICE_ID: ${{ secrets.STRIPE_PRICE_ID }}
@@ -217,9 +217,7 @@ jobs:
         run: npm run eval:holdout:verify
 
       - name: Run coverage
-        # Skip on PRs: coverage only re-runs the same tests (no threshold) and
-        # doubles wall clock. PRs still get LCOV from the "Run tests" profiles.
-        if: github.event_name != 'pull_request'
+        # Runs on PRs too, so nothing reaches main untested by any lane.
         # Same hermetic override as "Run tests" — coverage re-runs the suite.
         env:
           THUMBGATE_PUBLISH_STATE: unpublished
