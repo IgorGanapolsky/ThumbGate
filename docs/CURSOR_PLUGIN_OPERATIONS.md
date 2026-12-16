@@ -22,8 +22,8 @@
 
 ## Release workflow
 
-1. Merge the version bump to `main`; `publish-npm.yml` auto-publishes unpublished versions and creates the matching `vX.Y.Z` GitHub Release.
-2. Verify the latest package is available with `npm view thumbgate version`.
+1. Merge the version bump to `main`; a GitHub Release is cut for it. The npm `latest` tag is held at an older version (1.93.0 on 15 Dec 2026), so `npx thumbgate@latest` and `npm view thumbgate version` report that held version, not the newest GitHub release.
+2. Verify the newest release with `gh release view --repo IgorGanapolsky/ThumbGate`, and compare it with `npm view thumbgate version`.
 3. Bump plugin manifests when plugin copy, assets, or packaging changed.
 4. Refresh the public Marketplace submission or Team Marketplace repo when metadata changed.
 5. Refresh Cursor Directory copy separately when the positioning changes.
@@ -36,7 +36,7 @@
 - Keep `DPO` and `Thompson Sampling` in the body or tags, not the first sentence.
 - Keep proof near the pitch by linking [VERIFICATION_EVIDENCE.md](./VERIFICATION_EVIDENCE.md).
 - In manual forms, use the display name for `Name` and keep the slug for package/config paths only.
-- **Marketplace-listing claims must reflect review status.** The Cursor Marketplace submission was filed 2026-05-19 and is still pending Cursor's manual review. As of 2026-06-24, `npm run cursor:marketplace:doctor:json` reports `publicStatus: not_live`; the public listing URL `https://cursor.com/marketplace/thumbgate` returns Cursor's app shell with the page title `Marketplace Plugin Not Found | Cursor Plugins`, so HTTP 200 alone is not proof of publication. Until Cursor confirms approval, public copy must say "Cursor Marketplace listing pending Cursor's review" or "Cursor support — Marketplace listing pending approval." The runtime install (`npx thumbgate init --agent cursor`) works today regardless of Marketplace status and is safe to promote as the install path. Re-flip the wording once Cursor approves the listing.
+- **Marketplace-listing claims must reflect review status.** The Cursor Marketplace submission was filed 2026-05-19. On 16 Dec 2026, `npm run cursor:marketplace:doctor:json` still reports `publicStatus: not_live`.
 
 ## Publication Doctor
 
@@ -68,3 +68,4 @@ When the feedback is a vague thumbs-down, ThumbGate can distill the lesson from 
 - Listing health: `node scripts/cursor-marketplace-doctor.js`
 - **2026-05-19**: Submitted ThumbGate to Cursor Marketplace via `cursor.com/marketplace/publish`. Asset verified. Awaiting manual review.
 - **2026-06-24**: Local Cursor marketplace metadata aligned to package `1.27.15`; public listing still reports `not_live`.
+- **2026-12-16**: Local bundle version matches package `1.101.3`; public listing still reports `not_live`.
