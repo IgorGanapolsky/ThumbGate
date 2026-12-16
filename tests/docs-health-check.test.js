@@ -14,8 +14,8 @@ const offer = require('../scripts/commercial-offer');
 const facts = require('../scripts/product-facts');
 
 const commerce = {
-  pro: new Set([offer.PRO_MONTHLY_PRICE_DOLLARS, offer.PRO_ANNUAL_PRICE_DOLLARS].map(String)),
-  team: new Set([offer.TEAM_MONTHLY_PRICE_DOLLARS, offer.TEAM_ANNUAL_PRICE_DOLLARS].filter(Boolean).map(String)),
+  pro: { mo: String(offer.PRO_MONTHLY_PRICE_DOLLARS), yr: String(offer.PRO_ANNUAL_PRICE_DOLLARS) },
+  team: { mo: String(offer.TEAM_MONTHLY_PRICE_DOLLARS), yr: offer.TEAM_ANNUAL_PRICE_DOLLARS ? String(offer.TEAM_ANNUAL_PRICE_DOLLARS) : null },
   freeRules: String(facts.commerce().freeRules),
 };
 
@@ -64,4 +64,13 @@ test('banned wording fails anywhere', () => {
     assert.equal(checkWording('docs/a.md', phrase, [], false).length, 1, phrase);
   }
   assert.deepEqual(checkWording('docs/a.md', 'ThumbGate checks tool calls.', [], false), []);
+});
+
+test('a real price with the wrong billing period fails', () => {
+  const swapped = 'Pro is $' + offer.PRO_ANNUAL_PRICE_DOLLARS + '/mo or $' + offer.PRO_MONTHLY_PRICE_DOLLARS + '/yr.';
+  assert.equal(checkPrices('README.md', swapped, commerce).length, 2);
+  if (offer.TEAM_ANNUAL_PRICE_DOLLARS) {
+    assert.equal(checkPrices('README.md', 'Team is $' + offer.TEAM_ANNUAL_PRICE_DOLLARS + '/user/mo.', commerce).length, 1);
+    assert.deepEqual(checkPrices('README.md', 'Team is $' + offer.TEAM_MONTHLY_PRICE_DOLLARS + '/user/mo or $' + offer.TEAM_ANNUAL_PRICE_DOLLARS + '/user/yr.', commerce), []);
+  }
 });

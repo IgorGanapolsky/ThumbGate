@@ -128,8 +128,8 @@ function loadCommerce(root) {
   const offer = require(path.join(root, 'scripts', 'commercial-offer.js'));
   const c = facts.commerce();
   return {
-    pro: new Set([offer.PRO_MONTHLY_PRICE_DOLLARS, offer.PRO_ANNUAL_PRICE_DOLLARS].map(String)),
-    team: new Set([offer.TEAM_MONTHLY_PRICE_DOLLARS, offer.TEAM_ANNUAL_PRICE_DOLLARS].filter(Boolean).map(String)),
+    pro: { mo: String(offer.PRO_MONTHLY_PRICE_DOLLARS), yr: String(offer.PRO_ANNUAL_PRICE_DOLLARS) },
+    team: { mo: String(offer.TEAM_MONTHLY_PRICE_DOLLARS), yr: offer.TEAM_ANNUAL_PRICE_DOLLARS ? String(offer.TEAM_ANNUAL_PRICE_DOLLARS) : null },
     freeRules: String(c.freeRules),
     banned: (facts.loadFacts().bannedClaims || []).map((b) => ({ re: new RegExp(b.pattern, 'i'), why: b.why })),
   };
@@ -147,9 +147,12 @@ function checkPrices(file, text, commerce) {
   const teamRe = new RegExp('\\bTeam\\b[^.$]{0,60}?(' + AMOUNT + SEAT + '(?:' + JOIN + AMOUNT + SEAT + ')*)', 'g');
   for (const [label, re, allowed] of [['Pro', proRe, commerce.pro], ['Team', teamRe, commerce.team]]) {
     for (const m of flat.matchAll(re)) {
-      for (const a of m[1].matchAll(/\$(\d+(?:\.\d{2})?)/g)) {
+      // each amount is checked against the price for its own billing period
+      for (const a of m[1].matchAll(/\$(\d+(?:\.\d{2})?)([^$]*)/g)) {
         const v = a[1].replace(/\.00$/, '');
-        if (!allowed.has(v)) problems.push({ file, check: 'price', detail: label + ' price $' + v + ' does not match $' + [...allowed].join(' / $') + ': "' + m[0].slice(0, 90) + '"' });
+        const period = /\b(?:yr|year|annual(?:ly)?)\b/i.test(a[2]) ? 'yr' : 'mo';
+        const want = allowed[period];
+        if (v !== want) problems.push({ file, check: 'price', detail: label + ' ' + (period === 'yr' ? 'annual' : 'monthly') + ' price $' + v + ' does not match $' + want + ': "' + m[0].slice(0, 90) + '"' });
       }
     }
   }
