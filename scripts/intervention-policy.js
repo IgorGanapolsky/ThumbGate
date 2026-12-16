@@ -257,6 +257,8 @@ function deriveLabelFromFeedback(entry) {
 }
 
 function deriveLabelFromAudit(entry) {
+  // A baseline denial can still be superseded by a person.
+  if (entry.source === 'security-baseline') return null;
   const decision = normalizeText(entry.decision);
   if (decision === 'allow') return 'allow';
   if (decision === 'deny') return 'deny';
