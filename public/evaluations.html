@@ -87,6 +87,7 @@
   <h1>How We Evaluate</h1>
   <p class="subtitle">The methodology behind ThumbGate's enforcement quality — published with the numbers that don't flatter us left in. Every figure on this page is reproducible from the open-source repo with one command.</p>
 
+  <div class="panel" style="border-left:3px solid var(--amber)"><strong>Correction, 16 Dec 2026.</strong> The AUC 0.887 and +9.9-point held-out figures below are retracted: a feature included the current thumb (target leakage). A preliminary causal re-measurement is near 0.61 AUC. The corrected evaluation is being published; see <a href="/whitepaper#retractions" style="color:var(--cyan)">section 12 of the white paper</a>. The risk model only triages and never decides a block.</div>
   <h2>The headline we retired</h2>
   <p>ThumbGate's learned risk model used to report one quality figure: <code>trainingAccuracy: 0.820</code> — measured on the same rows it trained on, against a corpus where answering "risky" unconditionally scores 71.1%. That is an 11-point in-sample lift presented as an 82-point achievement, and it said nothing about generalization at all.</p>
   <p>We replaced it with held-out evaluation under two different splits, and we publish both results — including the one that inverts.</p>
