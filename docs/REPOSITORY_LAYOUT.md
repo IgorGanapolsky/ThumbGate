@@ -1,6 +1,6 @@
 # Repository layout
 
-Every file and folder at the root of this repository is there because a tool, host, registry or the npm package reads it at that path. Everything else lives in a folder. `tests/root-entries.test.js` fails CI when a new root entry appears without a reason, and it checks that this page lists every allowed entry.
+Every file and folder at the root of this repository is there because a tool, host, registry or the npm package reads it at that path, or because it is a top-level source area (`src`, `scripts`, `tests`, `docs` and the like). Everything else lives in a folder. `tests/root-entries.test.js` fails CI when a new root entry appears without a reason, and it checks that this page lists every allowed entry.
 
 ## Agent and editor folders
 
