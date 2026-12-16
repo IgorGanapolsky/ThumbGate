@@ -19,7 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '..', '..');
 const { GitFastCache } = require(path.join(ROOT, 'src', 'git-fast-cache'));
 const { routeSessionWorktree } = require(path.join(ROOT, 'src', 'rendezvous-router'));
 const { evaluateHashAnchoredEdit, computeChunkHash } = require(path.join(ROOT, 'src', 'hash-anchored-edit'));

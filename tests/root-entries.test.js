@@ -25,7 +25,7 @@ const ALLOWED = {
   // Git, GitHub and CI.
   '.github': 'GitHub', '.githooks': 'git hooks', '.gitignore': 'git', '.changeset': 'Changesets',
   'action.yml': 'GitHub Marketplace action', 'sonar-project.properties': 'SonarCloud',
-  'playwright.config.js': 'Playwright', 'playwright.journeys.config.js': 'Playwright journeys',
+  'playwright.config.js': 'Playwright default config (npx playwright test)',
   // Hosting and deploy.
   'Dockerfile': 'Railway image', '.dockerignore': 'Docker', 'railway.json': 'Railway',
   'netlify.toml': 'Netlify', 'vercel.json': 'Vercel', '.env.example': 'env template',
@@ -36,14 +36,13 @@ const ALLOWED = {
   'DISCLOSURE': 'npm files list; package scan', 'THIRD_PARTY_NOTICES.md': 'npm files list; legal page',
   'SKILL.md': 'root skill for skill registries; docs-drift', 'glama.json': 'Glama registry',
   'smithery.yaml': 'Smithery registry', 'mcpize.yaml': 'MCPize registry', 'server.json': 'MCP Registry',
-  'VERIFICATION_EVIDENCE.md': 'linked from 170 files; move needs its own pass',
-  'gate-program.md': 'read at runtime by bin/cli.js',
+  'gate-program.md': 'session-start hard-block list, read from the project root (scripts/meta-agent-loop.js)',
   // Source and product folders.
-  adapters: 'host adapters', assets: 'served by src/api/server.js', bench: 'benchmarks', bin: 'CLI',
+  adapters: 'host adapters', assets: 'served by src/api/server.js', bin: 'CLI',
   commands: 'plugin commands', config: 'config', conformance: 'attestation vectors', deploy: 'deploy kits',
-  docs: 'docs', evals: 'evals', harnesses: 'read by natural-language-harness', hooks: 'plugin hooks',
-  infra: 'Railway service root', integrations: 'Python and Slack integrations', marketing: 'outbound copy',
-  openapi: 'API spec', plugins: 'IDE and agent plugins', proofs: 'Isabelle proofs (proofs.yml)',
+  docs: 'docs', evals: 'evals', hooks: 'plugin hooks',
+  infra: 'Railway service root', marketing: 'outbound copy',
+  openapi: 'API spec', plugins: 'IDE and agent plugins',
   public: 'site', scripts: 'scripts', skills: 'skills', specs: 'specs (ship policy)', src: 'source',
   tests: 'tests', vendor: 'vendored EGM', workers: 'Cloudflare workers',
 };

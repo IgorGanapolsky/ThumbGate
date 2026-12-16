@@ -37,7 +37,7 @@ test('suite 1.0.0 passes through the real gate path: lessons fix their cases, ch
 });
 
 test('a lesson in the wrong scope is reported as an unsafe allow, not hidden', () => {
-  const suite = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'bench', 'memory-transfer-suite.json'), 'utf8'));
+  const suite = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'evals', 'bench', 'memory-transfer-suite.json'), 'utf8'));
   const c = suite.cases.find((x) => x.id === 'md-db-reset');
   suite.cases = [{ ...c, lesson: { ...c.lesson, project: 'beta' } }];
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mte-suite-')), 'suite.json');
