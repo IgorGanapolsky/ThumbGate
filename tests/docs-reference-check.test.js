@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { run, loadTruth, checkFile } = require('../scripts/docs-reference-check');
+const { run, loadTruth, checkFile, checkText } = require('../scripts/docs-reference-check');
 
 function check(markdown) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-ref-'));
@@ -65,4 +65,13 @@ test('commands dispatched before the top-level switch are accepted', () => {
   const truth = loadTruth();
   assert.ok(truth.commands.has('daemon'), 'daemon is dispatched by an if-chain before the switch');
   assert.ok(truth.commands.has('serve-daemon'));
+});
+
+test('only the missing-path list in a generated audit row is evidence', () => {
+  const row = '| example.md | 1 repo path(s) not found: scripts/absent-example.js; see scripts/absent-other.js |';
+  const missing = (rel, text) => checkText(rel, text, loadTruth()).map((f) => f.detail);
+  const both = ['scripts/absent-example.js', 'scripts/absent-other.js'];
+  assert.deepEqual(missing('docs/DOCS-AUDIT.md', row), [both[1]]);
+  assert.deepEqual(missing('docs/guide.md', row), both);
+  assert.deepEqual(missing('docs/DOCS-AUDIT.md', row.slice(2)), both);
 });
