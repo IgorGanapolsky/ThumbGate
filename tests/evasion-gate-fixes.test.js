@@ -197,3 +197,17 @@ test('review: a large %s precision does not truncate the checked script', () => 
 test('review: printf -v writes a variable, not stdout', () => {
   assert.strictEqual(decide("printf -v x '%s' 'rm -rf ~' | sh"), 'allow');
 });
+
+test('review: printf keeps reusing its format past 64 arguments', () => {
+  const args = Array.from({ length: 64 }, () => "'echo ok;'").join(' ');
+  assert.strictEqual(decide('printf %s ' + args + " 'rm -rf ~' | sh"), 'deny');
+});
+
+test('review: function examples inside a shell comment are not definitions', () => {
+  assert.strictEqual(decide('# Examples: safe(){ echo ok; }; unsafe(){ rm -rf ~; }\necho ok'), 'allow');
+  assert.strictEqual(decide('echo $# ; f(){ rm -rf ~; }; f'), 'deny');
+});
+
+test('review: find -exec cannot define aliases for later commands', () => {
+  assert.strictEqual(decide('find . -maxdepth 0 -exec alias rm=echo \\; ; rm -rf ~'), 'deny');
+});

@@ -293,7 +293,6 @@ function renderPrintf(words) {
   const parts = format.split(/(%(?:%|[-+ #0-9.]*[sbdiqcxXuo]))/);
   let k = 0;
   let out = '';
-  let rounds = 0;
   // Like bash, the format is reused until every argument is consumed: printf %s 'echo ok;' 'rm -rf ~' prints both.
   do {
     for (let p = 0; p < parts.length; p += 1) {
@@ -304,8 +303,9 @@ function renderPrintf(words) {
       k += 1;
       out += printfConvert(sp, v);
     }
-    rounds += 1;
-  } while (consumes && k < args.length && rounds < 64 && out.length < MAX_LEN);
+  } while (consumes && k < args.length && out.length < MAX_LEN);
+  // Output too large to check completely: unresolved (null), never a safe-looking prefix.
+  if (consumes && k < args.length) return null;
   const rendered = out;
   // A format with no conversions prints itself once; bash ignores the extra arguments.
   return rendered.slice(0, MAX_LEN);
@@ -536,6 +536,14 @@ function maskInertText(text) {
       i = end;
       continue;
     }
+    // # at the start of a word begins a comment that runs to the end of the line ($#, ${#x} and a#b are not comments).
+    if (ch === '#' && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
+      const e = text.indexOf('\n', i);
+      const stop = e < 0 ? n : e;
+      out += ' '.repeat(stop - i);
+      i = stop;
+      continue;
+    }
     if (ch === '<' && text[i + 1] === '<' && text[i + 2] !== '<') {
       const h = /^<<-?[ \t]*(['"]?)([A-Za-z_][\w-]*)\1/.exec(text.slice(i, i + 200));
       if (h) { pending.push(h[2]); out += h[0]; i += h[0].length; continue; }
@@ -759,7 +767,8 @@ function checkCommand(n, env) {
       if (!/^-(exec|execdir|ok|okdir)$/.test(argv[i])) continue;
       const end = argv.findIndex((a, j) => j > i && (a === ';' || a === '+'));
       const sub = argv.slice(i + 1, end < 0 ? argv.length : end).map((a) => (a === '{}' ? 'FILE' : a));
-      if (sub.length) checkArgv(sub, ctx);
+      // find runs CMD as a child process: it cannot define aliases or variables for the commands after find.
+      if (sub.length) checkArgv(sub, { ...ctx, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } });
       i = end < 0 ? argv.length : end;
     }
   }
@@ -811,7 +820,9 @@ function pipeToInterpreter(upstream, ctx, interp) {
     const last = upstream[upstream.length - 1];
     if (last && (last.argv[0] === 'echo' || last.argv[0] === 'printf')) {
       if (last.argv.slice(1).some((a) => /\\(x[0-9a-fA-F]{2}|[0-7]{3})/.test(a))) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Printing escape-encoded text into ' + interp + ' hides what runs. Write the command out in plain text.', { tier: 'high' });
-      analyzeShell(echoOrPrintfText(last.argv), { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      const script = echoOrPrintfText(last.argv);
+      if (script === null) add(ctx, 'ask', 'tg-sec-dynamic-shell', 'printf output piped into ' + interp + ' is too large for ThumbGate to check. Human approval required.', { tier: 'high' });
+      else analyzeShell(script, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
     }
     else if (last && last.argv[0] === 'cat' && last.raw.heredoc !== null) analyzeShell(last.raw.heredoc, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
   }
