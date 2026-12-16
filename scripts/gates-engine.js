@@ -310,7 +310,7 @@ function isDefaultOverridableBlock(gate) {
 
 function isDefaultHardBlock(result) {
   if (!result) return false;
-  if (isDefaultOverridableBlock(result.gate)) return true;
+  if (result.authored === true || isDefaultOverridableBlock(result.gate)) return true;
   // Secret detection: a literal database password pasted into the command is a leaked secret. One read from
   // an environment variable ($PGPASS, -p"$MYSQL_PWD") is not pasted, so it warns.
   if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
@@ -326,8 +326,6 @@ const HARD_DENY_GATE_KEYS = new Set();
 function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
 // Owner extra-gates file hardDeny blocks, rebuilt on every load so a gate set back to advisory stops blocking.
 const EXTRA_HARD_DENY_GATE_IDS = new Set();
-// Block and ask rules the person wrote up front (scripts/authored-rules.js): never downgraded to a warning. Filled by loadGatesConfig.
-const AUTHORED_HARD_GATE_IDS = new Set();
 // A thumbs-down is a note, not a refusal (field report, 4 Dec 2026: a rule from one thumbs-down refused the very fix
 // the person then asked for, twice). Rules learned from thumbs-downs warn and inject their lesson; set
 // THUMBGATE_THUMBS_DOWN_BLOCKS=1 to have a thumbed-down command refused again.
@@ -336,8 +334,7 @@ function thumbsDownBlocks(env = process.env) {
 }
 function earnedHardBlock(id) {
   return PROVEN_LESSON_GATE_IDS.has(id) || (thumbsDownBlocks() && HARD_DENY_GATE_KEYS.has(hardDenyKey(id)))
-    || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id))
-    || (!tenantDataScope() && AUTHORED_HARD_GATE_IDS.has(id));
+    || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id));
 }
 
 // `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
@@ -347,7 +344,7 @@ function earnedHardBlock(id) {
 // catastrophic floors that are never demoted (financial-control, outbound-email-send, ...).
 function isNeverUnblockable(gate) {
   const id = String(gate || '');
-  return id === 'authored-rules-invalid' || id === 'authored-rules-self-protect' || AUTHORED_HARD_GATE_IDS.has(id) || DEFAULT_HARD_BLOCK_GATE_IDS.has(id)
+  return id === 'authored-rules-invalid' || id === 'authored-rules-self-protect' || DEFAULT_HARD_BLOCK_GATE_IDS.has(id)
     || UNCONDITIONAL_HARD_FLOOR_GATE_IDS.has(id)
     || CATASTROPHIC_DECLARATIVE_GATE_IDS.has(id);
 }
@@ -775,7 +772,6 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
       authored = { hard: [{ id: 'authored-rules-invalid', layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:invalid', authored: true, invalidFiles: [],
         message: 'ThumbGate could not read your rules files (' + (err && err.message) + '), so tool calls are refused until that is fixed (fail closed).' }], soft: [] };
     }
-    for (const g of authored.hard) AUTHORED_HARD_GATE_IDS.add(g.id);
     mergedConfig.gates.unshift(...authored.hard);
     mergedConfig.authoredSoftGates = authored.soft;
   }
@@ -2687,12 +2683,34 @@ function isPrThreadCheckpointCommand(toolName, toolInput = {}) {
   return PR_THREAD_CHECKPOINT_RE.test(raw) || PR_THREAD_CHECKPOINT_RE.test(canonicalizeCommandForGates(raw));
 }
 
-// A pending review that will only warn must still run the person's hard rules.
-// Use the ordinary loop so approvals, rechecks and auditing keep their usual semantics.
-function gatesBeforePendingReview(gates, pending) {
-  if (!pending) return gates;
-  if (gateBlocks(pending.gate)) return [];
-  return gates.filter(gate => gate.authored === true && (gate.action === 'block' || gate.action === 'approve'));
+// Authored blocks and asks lead this configuration. Keep their authority on the
+// result itself, even if another project loads a gate with the same id.
+function evaluateAuthoredPriority(config, toolName, toolInput, execution, setAside, prior) {
+  if (prior && gateBlocks(prior.gate)) return null;
+  for (const gate of config.gates) {
+    if (!gate.authored || gate.action === 'warn') break;
+    const details = matchGate(gate, toolName, toolInput, execution);
+    if (!details.matched) continue;
+    const ask = gate.action === 'approve';
+    const accepted = setAside.indexOf(gate.id);
+    if (ask && accepted >= 0) { setAside.splice(accepted, 1); continue; }
+    const disabled = process.env.THUMBGATE_APPROVAL_GATES === '0';
+    const failed = ask && (disabled || isAutonomousRun());
+    const decision = ask && !failed ? 'approve' : 'deny';
+    let message = buildGateMessage(gate, details);
+    if (failed) {
+      const cause = disabled ? 'authored rule requires approval but approvals are disabled' : 'autonomous run — no approver present';
+      message = `[${cause}, failing closed] ${message}`;
+    }
+    const context = { ...execution, toolName, toolInput };
+    recordStat(gate.id, decision === 'deny' ? 'block' : 'approve', gate, context);
+    auditToFeedback(recordAuditEvent({ ...context, decision, gateId: gate.id, message, severity: gate.severity,
+      source: 'gates-engine', autonomousFailClosed: failed }), execution);
+    return { decision, gate: gate.id, message, severity: gate.severity, authored: true,
+      reasoning: buildReasoning(gate, toolName, toolInput, { ...details, _execution: execution }),
+      ...(ask ? { requiresApproval: true } : {}), ...(failed ? { failedClosed: true } : {}) };
+  }
+  return null;
 }
 
 function evaluatePendingPrThreadResolutionGate(toolName, toolInput = {}, options = {}) {
@@ -3002,7 +3020,7 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
       const gateId = matchDetails.taskScopeViolation && matchDetails.taskScopeViolation.reasonCode === 'expired_task_scope'
         ? TASK_SCOPE_LEASE_EXPIRED_GATE_ID
         : gate.id;
-      if (!CATASTROPHIC_DECLARATIVE_GATE_IDS.has(gateId) && !gateBlocks(gateId)) continue;
+      if (!gate.authored && !CATASTROPHIC_DECLARATIVE_GATE_IDS.has(gateId) && !gateBlocks(gateId)) continue;
       if (gate.when && !checkWhenClause(gate.when, constraints)) continue;
       if (gate.unless && gateUnlessSatisfied(gate, execution)) continue;
       return { decision: 'deny', gate: gateId, message: buildGateMessage(gate, matchDetails), severity: gate.severity };
@@ -5291,6 +5309,8 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   const constraints = loadConstraints();
   const governanceState = loadGovernanceState();
   registerPrThreadResolutionClaimGate(toolName, toolInput);
+  const setAside = [...(options.approvedGateIds || [])];
+  const authored = prior => evaluateAuthoredPriority(config, toolName, toolInput, execution, setAside, prior);
   const localOnlyRemoteSideEffectGate = evaluateLocalOnlyRemoteSideEffectGate(
     toolName,
     toolInput,
@@ -5298,15 +5318,15 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     constraints,
   );
   if (localOnlyRemoteSideEffectGate) {
-    return recordStructuralGateBlock(toolName, toolInput, localOnlyRemoteSideEffectGate, execution);
+    return authored(localOnlyRemoteSideEffectGate) || recordStructuralGateBlock(toolName, toolInput, localOnlyRemoteSideEffectGate, execution);
   }
   const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput);
   if (statefulHelperBypassGate) {
-    return recordStructuralGateBlock(toolName, toolInput, statefulHelperBypassGate, execution);
+    return authored(statefulHelperBypassGate) || recordStructuralGateBlock(toolName, toolInput, statefulHelperBypassGate, execution);
   }
   const stealthMemoryInjectionGate = evaluateStealthMemoryInjection(toolName, toolInput);
   if (stealthMemoryInjectionGate) {
-    return recordStructuralGateBlock(toolName, toolInput, stealthMemoryInjectionGate, execution);
+    return authored(stealthMemoryInjectionGate) || recordStructuralGateBlock(toolName, toolInput, stealthMemoryInjectionGate, execution);
   }
   if (isBreakGlassSettingsRecoveryAction(toolName, toolInput, execution)) {
     recordAuditEvent({ ...execution,
@@ -5323,6 +5343,8 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
 
   const agentIdentityLifecycleGate = evaluateAgentIdentityLifecycleGate(toolName, toolInput);
   if (agentIdentityLifecycleGate) {
+    const priority = authored(agentIdentityLifecycleGate);
+    if (priority) return priority;
     recordStat(agentIdentityLifecycleGate.gate, 'block', null, { ...execution, toolName, toolInput });
     const identityAuditRecord = recordAuditEvent({ ...execution,
       toolName,
@@ -5345,12 +5367,24 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   }
 
   const pendingThreadResolutionGate = evaluatePendingPrThreadResolutionGate(toolName, toolInput, execution);
-  const gatesToEvaluate = gatesBeforePendingReview(config.gates, pendingThreadResolutionGate);
-  if (pendingThreadResolutionGate && !gatesToEvaluate.length) {
-    return recordStructuralGateBlock(toolName, toolInput, pendingThreadResolutionGate, execution);
+  const priority = authored(pendingThreadResolutionGate);
+  if (priority) return priority;
+  if (pendingThreadResolutionGate) {
+    recordStat(pendingThreadResolutionGate.gate, 'block', null, { ...execution, toolName, toolInput });
+    const auditRecord = recordAuditEvent({ ...execution,
+      toolName,
+      toolInput,
+      decision: 'deny',
+      gateId: pendingThreadResolutionGate.gate,
+      message: pendingThreadResolutionGate.message,
+      severity: pendingThreadResolutionGate.severity,
+      source: 'gates-engine',
+    });
+    auditToFeedback(auditRecord, execution);
+    return pendingThreadResolutionGate;
   }
 
-  const boostedRiskGuard = pendingThreadResolutionGate ? null : evaluateBoostedRiskTagGuard(toolName, toolInput);
+  const boostedRiskGuard = evaluateBoostedRiskTagGuard(toolName, toolInput);
   if (boostedRiskGuard) {
     recordStat(boostedRiskGuard.gate, 'block', null, { ...execution, toolName, toolInput });
     const auditRecord = recordAuditEvent({ ...execution,
@@ -5366,7 +5400,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     return boostedRiskGuard;
   }
 
-  const catastrophicDeclarativeGate = pendingThreadResolutionGate ? null : evaluateCatastrophicDeclarativeGate(
+  const catastrophicDeclarativeGate = evaluateCatastrophicDeclarativeGate(
     config,
     constraints,
     toolName,
@@ -5380,7 +5414,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   // Tier 1b: Planning and Trajectory (v1.26.0 - CodeRabbit Pattern).
   // Keep runtime enforcement explicit so advisory planning checks do not mask
   // higher-priority deny/approve gates in established workflows.
-  if (!pendingThreadResolutionGate && isRuntimePlanGateEnabled()) {
+  if (isRuntimePlanGateEnabled()) {
     const planGate = evaluatePlanGate(toolName, toolInput);
     if (planGate) {
       recordStat(planGate.gate, planGate.decision === 'deny' ? 'block' : 'warn', null, { ...execution, toolName, toolInput });
@@ -5399,8 +5433,8 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   const skipMetrics = METRIC_SKIP_TOOLS.includes(toolName);
 
   const sharedAffectedAsync = extractAffectedFiles(toolName, toolInput);
-  const setAside = [...(options.approvedGateIds || [])];
-  for (const listedGate of gatesToEvaluate) {
+  for (const listedGate of config.gates) {
+    if (listedGate.authored && listedGate.action !== 'warn') continue;
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
     const matchDetails = matchGate(listedGate, toolName, toolInput, { ...execution, affected: sharedAffectedAsync, governanceState, constraints });
     if (!matchDetails.matched) continue;
@@ -5502,10 +5536,11 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
 
     if (gate.action === 'approve') {
       const approvalEnabled = process.env.THUMBGATE_APPROVAL_GATES !== '0';
-      if (approvalEnabled || gate.authored === true) {
-        if (!approvalEnabled || isAutonomousRun()) {
-          const cause = approvalEnabled ? 'autonomous run — no approver present' : 'authored rule requires approval but approvals are disabled';
-          const failClosedMessage = `[${cause}, failing closed] ${message}`;
+      if (approvalEnabled) {
+        if (isAutonomousRun()) {
+          // Autonomous run: no human to approve. Fail CLOSED so the actions that
+          // most need sign-off cannot slip through unattended.
+          const failClosedMessage = `[autonomous run — no approver present, failing closed] ${message}`;
           recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
           const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
           auditToFeedback(failClosedAudit, execution);
@@ -5540,9 +5575,6 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
       auditToFeedback(auditRecord, execution);
       return result;
     }
-  }
-  if (pendingThreadResolutionGate) {
-    return recordStructuralGateBlock(toolName, toolInput, pendingThreadResolutionGate, execution);
   }
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
@@ -5645,6 +5677,8 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   const constraints = loadConstraints();
   const governanceState = loadGovernanceState();
   registerPrThreadResolutionClaimGate(toolName, toolInput);
+  const setAside = [...(options.approvedGateIds || [])];
+  const authored = prior => evaluateAuthoredPriority(config, toolName, toolInput, execution, setAside, prior);
   const localOnlyRemoteSideEffectGate = evaluateLocalOnlyRemoteSideEffectGate(
     toolName,
     toolInput,
@@ -5652,15 +5686,15 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     constraints,
   );
   if (localOnlyRemoteSideEffectGate) {
-    return recordStructuralGateBlock(toolName, toolInput, localOnlyRemoteSideEffectGate, execution);
+    return authored(localOnlyRemoteSideEffectGate) || recordStructuralGateBlock(toolName, toolInput, localOnlyRemoteSideEffectGate, execution);
   }
   const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput);
   if (statefulHelperBypassGate) {
-    return recordStructuralGateBlock(toolName, toolInput, statefulHelperBypassGate, execution);
+    return authored(statefulHelperBypassGate) || recordStructuralGateBlock(toolName, toolInput, statefulHelperBypassGate, execution);
   }
   const stealthMemoryInjectionGate = evaluateStealthMemoryInjection(toolName, toolInput);
   if (stealthMemoryInjectionGate) {
-    return recordStructuralGateBlock(toolName, toolInput, stealthMemoryInjectionGate, execution);
+    return authored(stealthMemoryInjectionGate) || recordStructuralGateBlock(toolName, toolInput, stealthMemoryInjectionGate, execution);
   }
   if (isBreakGlassSettingsRecoveryAction(toolName, toolInput, execution)) {
     recordAuditEvent({ ...execution,
@@ -5677,6 +5711,8 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
 
   const agentIdentityLifecycleGate = evaluateAgentIdentityLifecycleGate(toolName, toolInput);
   if (agentIdentityLifecycleGate) {
+    const priority = authored(agentIdentityLifecycleGate);
+    if (priority) return priority;
     recordStat(agentIdentityLifecycleGate.gate, 'block', null, { ...execution, toolName, toolInput });
     const identityAuditRecord = recordAuditEvent({ ...execution,
       toolName,
@@ -5699,12 +5735,24 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   }
 
   const pendingThreadResolutionGate = evaluatePendingPrThreadResolutionGate(toolName, toolInput, execution);
-  const gatesToEvaluate = gatesBeforePendingReview(config.gates, pendingThreadResolutionGate);
-  if (pendingThreadResolutionGate && !gatesToEvaluate.length) {
-    return recordStructuralGateBlock(toolName, toolInput, pendingThreadResolutionGate, execution);
+  const priority = authored(pendingThreadResolutionGate);
+  if (priority) return priority;
+  if (pendingThreadResolutionGate) {
+    recordStat(pendingThreadResolutionGate.gate, 'block', null, { ...execution, toolName, toolInput });
+    const auditRecord = recordAuditEvent({ ...execution,
+      toolName,
+      toolInput,
+      decision: 'deny',
+      gateId: pendingThreadResolutionGate.gate,
+      message: pendingThreadResolutionGate.message,
+      severity: pendingThreadResolutionGate.severity,
+      source: 'gates-engine',
+    });
+    auditToFeedback(auditRecord, execution);
+    return pendingThreadResolutionGate;
   }
 
-  const boostedRiskGuard = pendingThreadResolutionGate || process.env.THUMBGATE_SANDBOX_EVAL === '1' ? null : evaluateBoostedRiskTagGuard(toolName, toolInput);
+  const boostedRiskGuard = process.env.THUMBGATE_SANDBOX_EVAL === '1' ? null : evaluateBoostedRiskTagGuard(toolName, toolInput);
   if (boostedRiskGuard) {
     recordStat(boostedRiskGuard.gate, 'block', null, { ...execution, toolName, toolInput });
     const auditRecord = recordAuditEvent({ ...execution,
@@ -5720,7 +5768,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     return boostedRiskGuard;
   }
 
-  const catastrophicDeclarativeGate = pendingThreadResolutionGate ? null : evaluateCatastrophicDeclarativeGate(
+  const catastrophicDeclarativeGate = evaluateCatastrophicDeclarativeGate(
     config,
     constraints,
     toolName,
@@ -5734,7 +5782,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   // Tier 1b: Planning and Trajectory (v1.26.0 - CodeRabbit Pattern).
   // Keep runtime enforcement explicit so advisory planning checks do not mask
   // higher-priority deny/approve gates in established workflows.
-  if (!pendingThreadResolutionGate && isRuntimePlanGateEnabled()) {
+  if (isRuntimePlanGateEnabled()) {
     const planGate = evaluatePlanGate(toolName, toolInput);
     if (planGate) {
       recordStat(planGate.gate, planGate.decision === 'deny' ? 'block' : 'warn', null, { ...execution, toolName, toolInput });
@@ -5748,8 +5796,8 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
   }
   const sharedAffected = extractAffectedFiles(toolName, toolInput);
-  const setAside = [...(options.approvedGateIds || [])];
-  for (const listedGate of gatesToEvaluate) {
+  for (const listedGate of config.gates) {
+    if (listedGate.authored && listedGate.action !== 'warn') continue;
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
     const matchDetails = matchGate(listedGate, toolName, toolInput, { ...execution, affected: sharedAffected, governanceState, constraints });
     if (!matchDetails.matched) continue;
@@ -5828,10 +5876,11 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
 
     if (gate.action === 'approve') {
       const approvalEnabled = process.env.THUMBGATE_APPROVAL_GATES !== '0';
-      if (approvalEnabled || gate.authored === true) {
-        if (!approvalEnabled || isAutonomousRun()) {
-          const cause = approvalEnabled ? 'autonomous run — no approver present' : 'authored rule requires approval but approvals are disabled';
-          const failClosedMessage = `[${cause}, failing closed] ${message}`;
+      if (approvalEnabled) {
+        if (isAutonomousRun()) {
+          // Autonomous run: no human to approve. Fail CLOSED so the actions that
+          // most need sign-off cannot slip through unattended.
+          const failClosedMessage = `[autonomous run — no approver present, failing closed] ${message}`;
           recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
           const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
           auditToFeedback(failClosedAudit, execution);
@@ -5865,9 +5914,6 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
       auditToFeedback(auditRecord, execution);
       return result;
     }
-  }
-  if (pendingThreadResolutionGate) {
-    return recordStructuralGateBlock(toolName, toolInput, pendingThreadResolutionGate, execution);
   }
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return null;
 
@@ -7115,12 +7161,12 @@ function satisfyPathOf(id) {
 // Human-granted ones (pr_create_allowed, pr_merge_allowed, egress_approved, break-glass) keep their old hint.
 const AGENT_SATISFIABLE = new Set(['outbound_send_evidence', 'pr_threads_checked']);
 
-function approveHint(gate) {
+function approveHint(gate, authored = false) {
   const id = String(gate || '');
   if (!id) return '';
   const condition = satisfyPathOf(id);
   if (condition && AGENT_SATISFIABLE.has(condition)) return `\nSatisfy: save the proof to a file, run npx thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
-  let refused = isNeverUnblockable(id);
+  let refused = authored || isNeverUnblockable(id);
   if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
   if (refused) return `\nNo override for ${id}: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.`;
   return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
@@ -7130,7 +7176,7 @@ function approveHint(gate) {
 function holdJsonLine(result) {
   try {
     const holdRecord = require('./hold-record');
-    return holdRecord.holdLine(holdRecord.holdFromDeny(result, approveHint(result.gate).trim()));
+    return holdRecord.holdLine(holdRecord.holdFromDeny(result, approveHint(result.gate, result.authored).trim()));
   } catch { return ''; }
 }
 
@@ -7167,13 +7213,13 @@ function formatOutput(result, behavioralContext) {
       hookEventName: 'PreToolUse',
       ...reminder,
       permissionDecision: 'deny',
-      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}${reasoningSuffix}${reminderSuffix}${proCta}${holdJsonLine(result)}`,
+      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${approveHint(result.gate, result.authored)}${reasoningSuffix}${reminderSuffix}${proCta}${holdJsonLine(result)}`,
     };
     const payload = { hookSpecificOutput };
     if (result.personMessage) payload.systemMessage = result.personMessage; // shown to the person, not the model
     if (result.endTurn) {
       payload.continue = false;
-      payload.stopReason = `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}`;
+      payload.stopReason = `[GATE:${result.gate}] ${result.message}${approveHint(result.gate, result.authored)}`;
       hookSpecificOutput.continue = false;
     }
     return JSON.stringify(payload);

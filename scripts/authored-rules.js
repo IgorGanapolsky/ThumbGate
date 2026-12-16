@@ -23,14 +23,10 @@ function inspect(p) {
 const mayExist = (p) => { try { return !!inspect(p); } catch { return true; } };
 /** Compile like gates-engine compileGatePattern: an optional leading (?i) / (?ims) sets flags. */
 function compilePattern(pattern) {
-  let source = String(pattern);
-  let flags = '';
-  const inline = /^\(\?([a-z]+)\)/.exec(source);
-  if (inline && /^[ims]+$/.test(inline[1])) {
-    flags = Array.from(new Set(inline[1].split(''))).join('');
-    source = source.slice(inline[0].length);
-  }
-  return new RegExp(source, flags);
+  const source = String(pattern);
+  const inline = /^\(\?([ims]+)\)/.exec(source);
+  if (!inline) return new RegExp(source);
+  return new RegExp(source.slice(inline[0].length), [...new Set(inline[1])].join(''));
 }
 const NESTED_REPEAT = 'pattern has a nested repeat (a repeated group that itself repeats or has alternatives, like (a+)+ or (a|aa)+), which can hang the hook; simplify it (a character class like [ab]+ is fine)';
 const BACKREF = 'pattern uses a backreference, which can hang the hook; remove it';
@@ -136,7 +132,6 @@ function readScopeFile(file) {
   } catch (err) { return { exists: true, ok: false, rules: [], error: 'cannot be read (' + err.message + ')' }; }
 }
 function writeJsonAtomic(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = file + '.' + process.pid + '.' + crypto.randomBytes(3).toString('hex') + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
   fs.renameSync(tmp, file);
@@ -162,19 +157,33 @@ function readLedger(env = process.env) {
   if (count > MAX_VERSIONS) throw new Error('the rules ledger holds more than ' + MAX_VERSIONS + ' rule versions');
   return { files };
 }
-/** Persist without a lock: write, read back, and merge again if a concurrent hook dropped ours (3 tries). */
+function withVersion(list, r) {
+  if (list.some((v) => versionKey(v) === versionKey(r))) return list;
+  const at = list.findIndex((v) => dominates(r, v));
+  if (at < 0) return list.concat(r);
+  const updated = list.slice();
+  updated[at] = r;
+  return updated.filter((v, i) => i === at || !dominates(r, v));
+}
+/** Serialize only changes. Re-read under the lock so another hook's commit cannot be overwritten. */
 function persistLedger(env, files) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  const file = ledgerPath(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const save = () => {
     const now = readLedger(env).files;
     for (const [key, entry] of Object.entries(files)) {
       const into = now[key] || (now[key] = Object.create(null));
-      for (const [id, list] of Object.entries(entry)) into[id] = list.concat((into[id] || []).filter((v) => !list.some((r) => versionKey(r) === versionKey(v) || dominates(r, v))));
+      for (const [id, list] of Object.entries(entry)) into[id] = list.reduce(withVersion, into[id] || []);
     }
-    writeJsonAtomic(ledgerPath(env), { version: LEDGER_VERSION, files: now });
-    const back = readLedger(env).files;
-    if (Object.entries(files).every(([key, entry]) => Object.entries(entry).every(([id, list]) => list.every((r) => ((back[key] || {})[id] || []).some((v) => versionKey(v) === versionKey(r)))))) return;
+    writeJsonAtomic(file, { version: LEDGER_VERSION, files: now });
+    readLedger(env);
+  };
+  for (let attempt = 0; ; attempt += 1) {
+    try { return require('./file-ledger-lock').withFileLedgerLock(file + '.write.lock', save); } catch (err) {
+      if (err.code !== 'THUMBGATE_LEDGER_BUSY' || attempt >= 2) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
   }
-  throw new Error('a concurrent hook kept overwriting it');
 }
 function audit(event, env = process.env) {
   try {
@@ -214,6 +223,16 @@ function toGate(rule, s, env, reason) {
     message: reason.trim() + ' (Your ' + s.scope + ' rule "' + rule.id + '", recorded from ' + displayPath(s.file, env) + '. Rules only get stricter; docs/authored-rules.md says how to retire one.)',
   };
 }
+function retainedVersions(keys, files) {
+  const kept = Object.create(null);
+  for (const key of keys) {
+    for (const [id, list] of Object.entries(files[key] || {})) {
+      const versions = kept[id] ||= [];
+      for (const v of list) if (!versions.some(x => versionKey(x) === versionKey(v))) versions.push(v);
+    }
+  }
+  return kept;
+}
 /**
  * Gates for the hook. hard = block then ask rules (never downgraded, checked first); soft = warn rules (checked after the
  * built-in gates). Each id keeps every recorded version and always shows its first recorded reason. Only a real hook call
@@ -231,15 +250,13 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
     const state = readScopeFile(s.file);
     anyFile = anyFile || state.exists;
     if (!state.ok) invalid.push({ file: s.file, error: state.error });
-    const kept = Object.create(null);
-    for (const k of s.keys) for (const [id, list] of Object.entries(ledger.files[k] || {})) for (const v of list) if (!(kept[id] || (kept[id] = [])).some((x) => versionKey(x) === versionKey(v))) kept[id].push(v);
+    const kept = retainedVersions(s.keys, ledger.files);
     for (const r of state.rules) {
       const list = kept[r.id] || (kept[r.id] = []);
-      if (list.some((v) => versionKey(v) === versionKey(r))) continue;
-      const at = list.findIndex((v) => dominates(r, v));
-      kept[r.id] = at < 0 ? list.concat([r]) : list.map((v, i) => (i === at ? r : v)).filter((v, i) => i === at || !dominates(r, v));
+      kept[r.id] = withVersion(list, r);
+      if (kept[r.id] === list) continue;
       (updates[s.keys[0]] || (updates[s.keys[0]] = Object.create(null)))[r.id] = kept[r.id];
-      if (record) audit({ change: at < 0 ? 'rule-recorded' : 'rule-tightened', scope: s.scope, file: s.file, id: r.id, rule: r }, env);
+      if (record) audit({ change: kept[r.id].length > list.length ? 'rule-recorded' : 'rule-tightened', scope: s.scope, file: s.file, id: r.id, rule: r }, env);
     }
     for (const list of Object.values(kept)) for (const v of list) versions.push(toGate(v, s, env, list[0].reason));
   }
@@ -321,8 +338,14 @@ const INTERPRETER = /(?:^|[\s;&|(){}`'"/])(?:python[\d.]*|node(?:js)?|perl|ruby|
 const STATE_NAME = /\.thumbgate|authored-rules-ledger|rules-audit\.jsonl/;
 const CLASSES = { alpha: 'a-zA-Z', lower: 'a-z', upper: 'A-Z', digit: '0-9', alnum: 'a-zA-Z0-9', space: '\\s', punct: '!-/:-@\\[-`{-~', graph: '!-~', print: ' -~' };
 /** One glob segment as a regex, the way bash reads it: [!x] and [^x] negate, [[:alpha:]] classes, * and ? stay in the segment. */
-const globSeg = (seg) => seg.replace(/\[([!^]?)(\]?(?:\[:[a-z]+:\]|[^\]])*)\]|(\*)|(\?)|([.+^${}()|\\[\]])/g, (m, neg, body, star, q, esc) => (body !== undefined
-  ? '[' + (neg ? '^' : '') + body.replace(/\\/g, '\\\\').replace(/^\]/, '\\]').replace(/\[:([a-z]+):\]/g, (x, c) => CLASSES[c] || '\\s\\S') + ']' : star ? '[^/]*' : q ? '[^/]' : '\\' + esc));
+const globSeg = (seg) => seg.replace(/\[([!^]?)(\]?(?:\[:[a-z]+:\]|[^\]])*)\]|(\*)|(\?)|([.+^${}()|\\[\]])/g, globToken);
+function globToken(match, neg, body, star, q, esc) {
+  if (star) return '[^/]*';
+  if (q) return '[^/]';
+  if (esc) return '\\' + esc;
+  const chars = body.replace(/\\/g, '\\\\').replace(/^\]/, '\\]').replace(/\[:([a-z]+):\]/g, (x, c) => CLASSES[c] || '\\s\\S');
+  return '[' + (neg ? '^' : '') + chars + ']';
+}
 const globPathRe = (p) => new RegExp('^' + p.split('/').map((seg) => (/^[*?[]/.test(seg) ? '(?!\\.)' : '') + globSeg(seg)).join('/') + '$');
 const ancestors = (p) => { const out = [p]; while (path.dirname(out[out.length - 1]) !== out[out.length - 1]) out.push(path.dirname(out[out.length - 1])); return out; };
 const optVal = (args, names) => { for (const n of names) { const i = args.indexOf(n), eq = args.find((a) => a.startsWith(n + '=')); if (i >= 0 && args[i + 1]) return args[i + 1]; if (eq) return eq.slice(n.length + 1); } return null; };
@@ -351,17 +374,25 @@ function protectMatches(gate, toolName, toolInput = {}) {
     return false;
   }
   const command = String(toolInput.command || '');
-  try { return command.length > MAX_COMMAND || shellTouchesState(gate, command); } catch { return true; }
+  try {
+    if (command.length > MAX_COMMAND || shellTouchesState(gate, command)) return true;
+    if (!toolInput.cwd) return false;
+    const cwd = path.resolve(gate.cwd || process.cwd(), toolInput.cwd);
+    return cwd !== gate.cwd && shellTouchesState(gate, command, cwd);
+  } catch { return true; }
 }
-function shellTouchesState(gate, command) {
+function shellTouchesState(gate, command, cwd = gate.cwd || process.cwd()) {
   if (PROTECTED_RECORD.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
   if (matchTexts(command).some((t) => INTERPRETER.test(t) && STATE_NAME.test(t))) return true;
   const locs = (gate.locations || []).flatMap(ancestors);
-  let cwd = gate.cwd || process.cwd();
   const hits = (w, mover) => {
     const p = path.resolve(cwd, String(w).replace(/^~(?=\/|$)/, gate.home || os.homedir()));
-    if (/[*?[]/.test(p)) { const re = globPathRe(p), inOwn = (l) => globPathRe(p.split('/').slice(0, l.split('/').length).join('/')).test(l);
-      return (gate.locations || []).some(inOwn) || (mover && locs.some((l) => re.test(l))); }
+    if (/[*?[]/.test(p)) {
+      const re = globPathRe(p);
+      const prefix = dir => p.split('/').slice(0, dir.split('/').length).join('/');
+      if ((gate.locations || []).some(dir => globPathRe(prefix(dir)).test(dir))) return true;
+      return mover && locs.some(dir => re.test(dir));
+    }
     return (mover && locs.includes(p)) || /(?:^|\/)\.thumbgate(?:\/|$)/.test(p);
   };
   const redirects = [...command.matchAll(/>{1,2}\|?\s*([^\s;&|<>]+)/g)].flatMap((m) => commandArgv(': ' + m[1]).flatMap((a) => a.slice(1)));
