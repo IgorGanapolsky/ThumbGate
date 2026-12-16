@@ -5,7 +5,7 @@ description: >
   every non-contributor issue resolved, and zero open Dependabot and
   code-scanning alerts. Use on the hourly schedule, at session start, or when
   Igor says "handle the repo", "clean up", or sends a screenshot of open PRs,
-  issues or security alerts. Never waits on Igor.
+  issues, security alerts or the repository root. Never waits on Igor.
 ---
 
 # Repo Zero Backlog
@@ -44,6 +44,15 @@ Follow [PR sweeper](../pr-sweeper/SKILL.md). Keep one owner and one canonical PR
 - `[Agent]` Mac tasks: do them through the Mac route (`mac-dispatch` skill) or
   close them once verified done. Never touch `~/workspace/projects`.
 - Anything else: fix it, or close it with the reason and evidence.
+
+## 2b. Repository root
+
+- `node --test tests/root-entries.test.js` must pass. It lists every allowed
+  root entry with the reason it must sit there, and it runs in `npm test`.
+- A new root file or folder: move it under `docs/`, `marketing/`, `adapters/`,
+  `scripts/` or `tests/` in a PR the same hour, updating every reference.
+  Add it to `ALLOWED` only when a tool, host or registry reads it at the root.
+- Igor, 2026-12-16: "repo is in complete disarray, disorganized stray files".
 
 ## 3. Security alerts
 
