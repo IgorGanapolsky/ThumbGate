@@ -125,6 +125,10 @@ function foldReports(rows, resamples, alpha = DEFAULT_ALPHA) {
       const trainRows = fold.train.map((i) => rows[i]);
       const testRows = fold.test.map((i) => rows[i]);
       const labels = testRows.map((row) => riskScorer.deriveTargetRisk(row));
+      // Unavailable, not failed: an empty or single-class fold measures nothing, so it is
+      // dropped here (as resample() drops unavailable holdouts) instead of scoring coverage 0.
+      if (testRows.length === 0 || trainRows.length < 6 || new Set(labels).size < 2
+        || new Set(trainRows.map((row) => riskScorer.deriveTargetRisk(row))).size < 2) return null;
       const raw = riskScorer.probeProbabilities(trainRows, testRows, ENTITLEMENT);
       const rawReport = evaluate(raw.map((probability, i) => ({ probability, label: labels[i] })));
       const guard = fitRiskGuard(trainRows, {
@@ -137,7 +141,7 @@ function foldReports(rows, resamples, alpha = DEFAULT_ALPHA) {
       // The guard is scored on its own probe's probabilities, exactly as predictRisk does.
       const guardRaw = guard.probe ? testRows.map((row) => riskScorer.predictRisk(guard.probe, row).probability) : raw;
       return { testCount: testRows.length, ...rawReport, guard: guardReport(guard, guardRaw, labels) };
-    });
+    }).filter(Boolean);
   }
   return out;
 }
@@ -169,11 +173,13 @@ function summarizeGuard(reports) {
 function gateFailures(report, alpha = DEFAULT_ALPHA) {
   const failures = [];
   const novel = report.splits.novel;
-  if (novel.guard.foldsTrusted > 0 && !(novel.lift.mean > 0)) {
+  if (novel && novel.available && novel.guard.foldsTrusted > 0 && !(novel.lift.mean > 0)) {
     failures.push('guard trusted on ' + novel.guard.foldsTrusted + ' novel folds while novel lift is ' + novel.lift.mean.toFixed(4));
   }
   for (const name of ['iid', 'novel', 'time']) {
-    const g = report.splits[name].guard;
+    const split = report.splits[name];
+    if (!split || !split.available) continue; // nothing measured is not a coverage failure
+    const g = split.guard;
     if (g.coverage.mean < 1 - alpha - 0.05) failures.push(name + ' conformal coverage ' + g.coverage.mean.toFixed(3) + ' < ' + (1 - alpha - 0.05).toFixed(2));
     if (g.confidentWrongRate.mean > alpha + 0.05) failures.push(name + ' confident-wrong rate ' + g.confidentWrongRate.mean.toFixed(3) + ' > ' + (alpha + 0.05).toFixed(2));
   }
@@ -232,7 +238,7 @@ function main(argv) {
   const perFold = foldReports(rows, resamples);
   const splits = {};
   for (const [name, reports] of Object.entries(perFold)) {
-    splits[name] = { ...summarize(reports), guard: summarizeGuard(reports) };
+    splits[name] = reports.length ? { ...summarize(reports), guard: summarizeGuard(reports) } : { available: false };
   }
   const times = rows.map((row) => Date.parse(row.timestamp || '')).filter(Number.isFinite).sort((a, b) => a - b);
   const dateRange = times.length ? [new Date(times[0]).toISOString(), new Date(times[times.length - 1]).toISOString()] : null;
@@ -244,9 +250,11 @@ function main(argv) {
       process.stderr.write('risk-model gate FAILED:\n  ' + failures.join('\n  ') + '\n');
       return 1;
     }
-    process.stdout.write('risk-model gate passed: novel lift ' + splits.novel.lift.mean.toFixed(4)
-      + ', guard trusted on ' + splits.novel.guard.foldsTrusted + '/' + splits.novel.resamples + ' novel folds, coverage '
-      + splits.novel.guard.coverage.mean.toFixed(3) + '\n');
+    process.stdout.write(splits.novel.available
+      ? 'risk-model gate passed: novel lift ' + splits.novel.lift.mean.toFixed(4)
+        + ', guard trusted on ' + splits.novel.guard.foldsTrusted + '/' + splits.novel.resamples + ' novel folds, coverage '
+        + splits.novel.guard.coverage.mean.toFixed(3) + '\n'
+      : 'risk-model gate passed: no measurable novel folds on this corpus (nothing to gate)\n');
     if (!argv.includes('--json')) return 0;
   }
 
@@ -262,6 +270,7 @@ function main(argv) {
   process.stdout.write(formatBlock('Novel-context held-out (whole action types unseen in training)', novel));
   process.stdout.write(formatBlock('Time held-out (rolling origin: train on the past, test on the next 10%)', splits.time));
   for (const name of ['iid', 'novel', 'time']) {
+    if (!splits[name].available) continue;
     const g = splits[name].guard;
     process.stdout.write('guard on ' + name + ': trusted ' + g.foldsTrusted + '/' + splits[name].resamples + ' folds, coverage '
       + g.coverage.mean.toFixed(3) + ' at alpha ' + DEFAULT_ALPHA + ', ask ' + g.askRate.mean.toFixed(3) + ', confident-wrong '

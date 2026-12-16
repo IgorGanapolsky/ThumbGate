@@ -189,6 +189,10 @@ def main():
                     except Exception as err:
                         print("skip", key, split, fi, err, file=sys.stderr); continue
                     raw = evaluate(p_raw, yte)
+                    if len(set(y[cal].tolist())) < 2:
+                        # single-class calibration slice: calibrated variants are undefined here
+                        add(key + ":raw", split, raw); print("calibration slice single-class", key, split, fi, file=sys.stderr)
+                        continue
                     # isotonic on one half of the calibration rows, conformal quantile on the other
                     rng2 = np.random.RandomState(fi + 7); order = rng2.permutation(len(cal)); h = len(cal) // 2
                     ia, ib = order[:h], order[h:]

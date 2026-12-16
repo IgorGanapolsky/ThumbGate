@@ -110,7 +110,7 @@ test('the advisory never says allow or deny: rules decide blocks', () => {
 
 test('gate fails when the guard is trusted on novel folds without novel lift', () => {
   const g = (trusted) => ({ foldsTrusted: trusted, coverage: { mean: 0.92 }, confidentWrongRate: { mean: 0.05 } });
-  const report = (novelLift, trusted) => ({ splits: { iid: { guard: g(0) }, novel: { lift: { mean: novelLift }, guard: g(trusted) }, time: { guard: g(0) } } });
+  const report = (novelLift, trusted) => ({ splits: { iid: { available: true, guard: g(0) }, novel: { available: true, lift: { mean: novelLift }, guard: g(trusted) }, time: { available: true, guard: g(0) } } });
   assert.equal(gateFailures(report(-0.01, 0)).length, 0);
   assert.equal(gateFailures(report(0.02, 3)).length, 0);
   assert.equal(gateFailures(report(-0.01, 3)).length, 1);
@@ -171,5 +171,15 @@ test('the guard keeps the probe it was calibrated on, and advisories score that 
   const row = fixture({ planted: true, seed: 4, count: 1 })[0];
   const probeP = riskScorer.predictRisk(model.guard.probe, row).probability;
   assert.deepEqual(riskScorer.predictRisk(model, row).advisory, guardLib.applyRiskGuard(model.guard, probeP));
+});
+
+
+test('gate treats unmeasurable folds as unavailable, not as failed coverage (review finding)', () => {
+  const { foldReports } = require('../scripts/eval-risk-model.js');
+  const rows = fixture({ planted: false, count: 40 }).map((row) => ({ ...row, targetRisk: 1 }));
+  const reports = foldReports(rows, 3);
+  for (const name of ['iid', 'novel', 'time']) assert.equal(reports[name].length, 0, name);
+  const unavailable = { splits: { iid: { available: false }, novel: { available: false }, time: { available: false } } };
+  assert.deepEqual(gateFailures(unavailable), []);
 });
 
