@@ -272,6 +272,16 @@ test('adjacent shell operators terminate quoted Windows paths', () => {
   }
 });
 
+test('exclude-only Git selections affect the whole tree except the omitted files', () => {
+  for (const omit of [':(exclude)README.md', ':(top,exclude)README.md', ':!README.md', ':^README.md']) {
+    for (const op of ['restore', 'checkout', 'checkout HEAD']) {
+      assertAsk("git " + op + " -- '" + omit + "'", 'git-discard-worktree');
+      assert.strictEqual(decide("git " + op + " -- LICENSE '" + omit + "'"), 'allow');
+    }
+    assert.strictEqual(decide("git restore --staged -- '" + omit + "'"), 'allow');
+  }
+});
+
 test('a whole-tree pathspec still requires approval beside named files', () => {
   for (const paths of ['. README.md', 'README.md .']) {
     assertAsk('git restore -- ' + paths, 'git-discard-worktree');

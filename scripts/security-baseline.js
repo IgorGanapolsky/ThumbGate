@@ -1095,7 +1095,11 @@ function discardsWorktree(sub, rest) {
   let worktree = false;
   for (let i = 0; i < rest.length; i += 1) {
     const a = rest[i];
-    if (a === '--') { paths.push(...rest.slice(i + 1)); break; }
+    if (a === '--') {
+      if (sub === 'checkout') paths.length = 0; // A ref before the separator is not a path.
+      paths.push(...rest.slice(i + 1));
+      break;
+    }
     if (!a.startsWith('-')) { paths.push(a); continue; }
     // Files and stdin may name the whole tree. Never open them during evaluation.
     const option = a.split('=', 1)[0];
@@ -1113,8 +1117,11 @@ function discardsWorktree(sub, rest) {
     if ((flag.startsWith('--w') && '--worktree'.startsWith(flag)) || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = !negated;
   }
   if (sub === 'restore' && staged && !worktree) return false;
+  // Git starts from the entire tree when there are exclusions but no positive selection.
+  const excluded = spec => /^:\/?[!^]/.test(spec) || /^:\(([^)]*)\)/.exec(spec)?.[1].split(',').includes('exclude');
+  if (paths.length && paths.every(excluded)) return true;
   return externalPaths || paths.some((spec) => {
-    if (!spec) return false;
+    if (!spec || excluded(spec)) return false;
     const magic = /^:(?:\/|\(([^)]*)\))/.exec(spec);
     const flags = (magic?.[1] || '').split(',');
     const target = path.posix.normalize(spec.slice(magic?.[0].length || 0));
