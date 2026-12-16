@@ -386,7 +386,7 @@ body:has(dialog[open]) { overflow:hidden; }
   <ul>
     <li><strong>Hook matrix:</strong> 59 cases across default denies, rewordings, SQL, secrets and non-shell tools. 45 behaved as expected on 1.93.0; 59 on main after <a href="https://github.com/IgorGanapolsky/ThumbGate/pull/6380">#6380</a>. Harmless controls (for example <code>DELETE FROM users WHERE id=4</code>) still run.</li>
     <li><strong>Broader set:</strong> 74 cases. 23 behaved correctly on 1.93.0. After #6380 every attack case is denied or asked and the harmless controls still run.</li>
-    <li><strong>Evasion grid:</strong> 14 dangerous commands × 9 rewrites (<code>sudo</code>, <code>bash -c</code>, quoting, base64 and more). <code>thumbgate@1.29.1</code> had 74 holes in a published-artifact re-check on 11 Dec 2026 (the original July audit counted 62). 1.29.2 and 1.93.0 have 0. These counts describe the published builds tested on those dates.</li>
+    <li><strong>Evasion grid:</strong> 14 dangerous commands × 9 rewrites (<code>sudo</code>, <code>bash -c</code>, quoting, base64 and more). Version <code>1.29.1</code> had 74 holes in a published-artifact re-check on 11 Dec 2026 (the original July audit counted 62). 1.29.2 and 1.93.0 have 0. These counts describe the published builds tested on those dates.</li>
   </ul>
   <p>Compare the version that runs your hook with the build listed for each result.</p>
 
