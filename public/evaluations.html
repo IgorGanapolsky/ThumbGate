@@ -94,24 +94,38 @@
 
   <h2>The result, honestly</h2>
   <div class="panel">
-    <svg viewBox="0 0 640 260" role="img" aria-label="Bar chart: accuracy lift over the majority baseline. In-sample plus 10.9 points, held-out IID plus 9.9 points, held-out novel-context minus 10.5 points.">
+    <svg viewBox="0 0 640 260" role="img" aria-label="Bar chart: accuracy lift over the majority baseline, 874 rows. In-sample plus 0.2 points, held-out familiar kinds minus 0.2 points, held-out unseen kinds minus 0.7 points, next 10 percent in time 0.0 points.">
       <line x1="60" y1="130" x2="620" y2="130" stroke="#1e2a3a" stroke-width="1"/>
       <text x="30" y="40" fill="#8b98a5" font-size="11">+12</text>
       <text x="30" y="134" fill="#8b98a5" font-size="11">0</text>
       <text x="30" y="230" fill="#8b98a5" font-size="11">−12</text>
-      <rect x="90"  y="127" width="120" height="3" fill="#d29922" rx="1"/>
-      <rect x="270" y="130" width="120" height="4" fill="#f85149" rx="1"/>
-      <rect x="450" y="130" width="120" height="8" fill="#f85149" rx="1"/>
-      <text x="150" y="118" fill="#d29922" font-size="13" text-anchor="middle">+0.4</text>
-      <text x="330" y="152" fill="#f85149" font-size="13" text-anchor="middle">−0.5</text>
-      <text x="510" y="156" fill="#f85149" font-size="13" text-anchor="middle">−1.0</text>
-      <text x="150" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">in-sample (old headline)</text>
-      <text x="330" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">held-out, familiar kinds</text>
-      <text x="510" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">held-out, unseen kinds</text>
+      <rect x="80"  y="128" width="110" height="2" fill="#d29922" rx="1"/>
+      <rect x="215" y="130" width="110" height="2" fill="#f85149" rx="1"/>
+      <rect x="350" y="130" width="110" height="6" fill="#f85149" rx="1"/>
+      <rect x="485" y="129" width="110" height="1" fill="#8b98a5" rx="1"/>
+      <text x="135" y="118" fill="#d29922" font-size="13" text-anchor="middle">+0.2</text>
+      <text x="270" y="152" fill="#f85149" font-size="13" text-anchor="middle">−0.2</text>
+      <text x="405" y="156" fill="#f85149" font-size="13" text-anchor="middle">−0.7</text>
+      <text x="540" y="118" fill="#8b98a5" font-size="13" text-anchor="middle">0.0</text>
+      <text x="135" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">in-sample</text>
+      <text x="270" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">held-out, familiar kinds</text>
+      <text x="405" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">held-out, unseen kinds</text>
+      <text x="540" y="250" fill="#8b98a5" font-size="11" text-anchor="middle">next 10% in time</text>
     </svg>
-    <p class="chart-caption">Accuracy lift over the majority-class baseline, in points. 495 production rows (baseline 89.7%), 12 independent group-aware stratified splits, mean across resamples, leak-free features. IID: −0.5 ± 1.3, AUC 0.635, 2/12 folds beat baseline. Novel-context: −1.0 ± 1.2, AUC 0.601, 1/12 folds.</p>
+    <p class="chart-caption">Accuracy lift over the majority-class baseline, in points. Measured 2026-12-16 on 874 real feedback rows (30 Oct to 15 Dec 2026, baseline 89.0%), leak-free features. IID: −0.2, AUC 0.603, 2/12 folds beat baseline. Novel-context (whole action types held out): −0.7, AUC 0.516, 1/12 folds. Time (train on the past, test on the next 10%, 5 folds): 0.0, AUC 0.613, 0/5 folds. First leak-free measurement on 495 rows: IID −0.5, novel −1.0.</p>
   </div>
-  <p><strong>Correction, 2026-12-16.</strong> We previously published +9.9 points (AUC 0.887) on familiar traffic and −10.5 on unseen types. Those figures were inflated: the sequence features contained each row's own verdict. With that leak removed, the model <span class="bad">does not beat a constant classifier</span> on held-out rows, familiar or unseen. The earlier 1,791-row corpus is not available to re-measure, so the old figures are retracted. This is why <strong>deterministic rules enforce and the model only triages</strong>. We consider publishing that inversion more valuable than hiding it: it is the reason ThumbGate's blocking behaviour does not degrade with the model.</p>
+  <p><strong>Correction, 2026-12-16.</strong> We previously published +9.9 points (AUC 0.887) on familiar traffic and −10.5 on unseen types. Those figures were inflated: the sequence features contained each row's own verdict. With that leak removed, the model <span class="bad">does not beat a constant classifier</span> on held-out rows, familiar, unseen or later in time. The earlier 1,791-row corpus is not available to re-measure, so the old figures are retracted. This is why <strong>deterministic rules enforce and the model only triages</strong>. We consider publishing that inversion more valuable than hiding it: it is the reason ThumbGate's blocking behaviour does not degrade with the model.</p>
+
+  <h2>Could a better model fix it?</h2>
+  <p>We benchmarked replacements on the same folds: regularized logistic regression, LightGBM and XGBoost, structural command features (verb, flags, target path, destructive, network egress, secrets paths), sentence embeddings of the action, and TabPFN v2 as an offline reference. Gradient boosting with embeddings reaches AUC 0.73 on familiar kinds and 0.62 on unseen kinds, and edges past the baseline on familiar kinds, but <span class="bad">none beats the constant baseline on unseen action types</span> in most folds, so none shipped. Every number, including the losers, is in <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/evals/risk-model-report.json">evals/risk-model-report.json</a>.</p>
+
+  <h2>How good is the model?</h2>
+  <div class="panel">
+    <p><strong>The rules decide every block.</strong> They are deterministic: the same command gets the same answer, and no learned score can override them. The model only adds an advisory risk score.</p>
+    <p>Measured on 874 real feedback rows (16 Dec 2026), that score does not beat a constant guess: −0.2 points on familiar action types (AUC 0.60), −0.7 on unseen types (AUC 0.52), 0.0 on later traffic (AUC 0.61). We say that plainly because it is true. None of the models we benchmarked (15 rows in the report, counting the constant baseline and the retired version) reliably beats the base rate on unseen action types.</p>
+    <p><strong>About the old 0.886.</strong> An earlier version of this page reported AUC 0.886 on familiar action types (29 Jul 2026). That number is retracted: the input history included the very verdict being predicted, a label leak. Without the leak the same model scores 0.60.</p>
+    <p><strong>When it is unsure, it asks.</strong> The score is calibrated on action types it never trained on (calibration error on unseen types 0.066 to 0.036) and wrapped in split-conformal prediction at 90% (measured coverage 0.95 on unseen types). If it cannot beat the base rate on held-out types, it is marked untrusted and answers "ask" instead of a confident guess. On today's data that means it asks every time.</p>
+  </div>
 
   <h2>The methodology</h2>
   <table>
