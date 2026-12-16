@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>The guardrail that learns your rules from your thumbs-downs.</b><br>
-  ThumbGate checks an AI coding agent's actions before they run. A 👎 with a reason becomes a saved check, flagged before the next matching action. The Pre-Action Checks engine runs in the PreToolUse hook to evaluate the proposed tool call before execution and catch costly mistakes early. It replays checks on your past calls and denies one only if under 2% of its matches were calls you let through (50+ calls scanned). Catastrophic commands and secret leaks are denied at once. On a Team plan those rules become shared policy with an audit trail.
+  ThumbGate checks an AI coding agent's actions before they run. A 👎 with a reason becomes a saved check. The Pre-Action Checks engine runs in the PreToolUse hook to evaluate the proposed tool call before execution, catching costly mistakes early. A check becomes a deny after repeated thumbs-downs, or once a replay of 50+ past calls shows under 2% of matches were calls you let through. Catastrophic commands and secret leaks are denied at once. On a Team plan, rules you push with `thumbgate team push` become shared policy with an audit trail.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -123,7 +123,7 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 - Risk score: advisory, never blocks, asks when unsure, no unseen-action lift: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
-- MCP clients (Glama and others) start the stdio server with `npx -y thumbgate serve`. Do **not** use `npm start` for MCP.
+- MCP clients (Glama and others) run `npx -y thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License
