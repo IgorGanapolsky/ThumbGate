@@ -209,7 +209,8 @@ function resolveProjectDir(options = {}) {
     env.THUMBGATE_PROJECT_DIR,
     env.CLAUDE_PROJECT_DIR,
     isTransientExecution && stored && stored.projectDir,
-    env.INIT_CWD,
+    // npm sets INIT_CWD to the folder npm ran in; an injected cwd still wins over it (see above).
+    options.cwd ? null : env.INIT_CWD,
     ...cwdCandidates,
     !isTransientExecution && stored && stored.projectDir,
   ]);
