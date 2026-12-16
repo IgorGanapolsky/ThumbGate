@@ -38,7 +38,7 @@ price: $499 one-time
 proof: repository verification evidence and workflow-specific artifacts produced by the diagnostic
 risk_reducer: submit the workflow first when fit is unclear; refund a paid order that cannot be reduced to one supported gate
 boundaries: no multi-system implementation, legal/compliance certification, savings guarantee, incident-prevention guarantee, or uncontracted hosted-team capability
-next_step: /diagnostic or /go/diagnostic after fit is clear
+next_step: the $499 diagnostic is retired (/diagnostic answers 410); see COMMERCIAL_TRUTH.md
 ```
 
 ## Offer 2: Setup Sprint (internal catalog; hidden during the single-offer experiment)
@@ -190,7 +190,7 @@ The accepted scope must also name the exact offer, catalog value or documented `
 
 Organic direct outreach and direct ThumbGate checkout are the current zero-spend paths. Any marketplace, lead database, community, or partner path that requires listing fees, credits, a subscription, seller commission, revenue share, or another future financial obligation is discarded. If downstream terms cannot be verified, its status is `hold_unverified_cost` and it cannot receive checkout traffic.
 
-Every active buyer-facing link must land on `thumbgate.ai` first. Pro routes through `/go/pro` and the email-backed intent form; the diagnostic routes through `/diagnostic`; the sprint routes through `/go/sprint` for scope-first intake. Raw provider Payment Links are server-side plumbing only. The Aiventyx campaign remains `hold_unverified_cost`, and retired kit catalogs remain archived rather than being distributed as alternate offers.
+Every active buyer-facing link must land on `thumbgate.ai` first. Pro routes through `/go/pro` and the email-backed intent form; the $499 diagnostic and the sprint are retired (`/diagnostic` answers 410). Raw provider Payment Links are server-side plumbing only. The Aiventyx campaign remains `hold_unverified_cost`, and retired kit catalogs remain archived rather than being distributed as alternate offers.
 
 ## Live verification
 
