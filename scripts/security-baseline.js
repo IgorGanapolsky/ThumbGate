@@ -252,6 +252,12 @@ function decodeEscapes(text) {
   });
 }
 
+// printf %q: bash backslash-escapes every character that is not safe in a bare word, so the result is one word.
+function shellQuote(v) {
+  if (v === '') return "''";
+  return String(v).replace(/[^A-Za-z0-9_@%+=:,.\/-]/g, (c) => (c === '\n' ? "$'\\n'" : '\\' + c));
+}
+
 function renderPrintf(words) {
   const args = words.slice();
   while (args.length && /^-v$/.test(args[0])) args.splice(0, 2);
@@ -268,6 +274,7 @@ function renderPrintf(words) {
       if (sp === '%') return '%';
       const v = k < args.length ? args[k] : '';
       k += 1;
+      if (/q$/.test(sp)) return shellQuote(v);
       return /b$/.test(sp) ? decodeEscapes(v) : v;
     });
     rounds += 1;
@@ -409,15 +416,31 @@ function normalizeSimple(cmd, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 function newCtx(opts = {}) {
-  return { depth: 0, vars: {}, aliases: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0 };
+  return { depth: 0, vars: {}, aliases: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 } };
+}
+
+// A function body or alias value is checked before it runs (if it ever does). It gets its own copy of the variable
+// and alias maps so a definition that is never called cannot rewrite the enclosing script's state; a variable the
+// body assigns becomes unresolved outside it, since a call could change it.
+function analyzeSpeculative(text, ctx) {
+  const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+  analyzeShell(text, sub);
+  for (const k of Object.keys(sub.vars)) if (sub.vars[k] !== ctx.vars[k]) ctx.vars[k] = DYN;
 }
 
 function analyzeShell(command, ctx) {
   if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.'); return; }
+  // One budget for the whole command (shared by every nested call, unlike the per-copy seen counter).
+  const budget = ctx.budget || (ctx.budget = { n: 0 });
+  budget.n += 1;
+  if (budget.n > 400) {
+    if (budget.n === 401) add(ctx, 'ask', 'shell-nesting-too-deep', 'The command has more nested scripts than ThumbGate checks, so it needs a person to approve it.');
+    return;
+  }
   if (++ctx.seen > 400) return;
   const text = String(command || '').slice(0, MAX_LEN);
   prescanAssignments(text, ctx);
-  for (const body of functionBodies(text)) analyzeShell(body, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+  for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
   for (const inner of parsed.nested) analyzeShell(inner, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
   for (const pipeline of parsed.pipelines) {
@@ -428,9 +451,10 @@ function analyzeShell(command, ctx) {
         for (const w of raw.words.slice(1)) {
           const m = /^([^=]+)=(.*)$/s.exec(w);
           if (!m) continue;
+          // An alias defined in an agent command is there to be used: check its whole text (pipes and chains included),
+          // without letting definitions inside it (alias x='alias rm=echo') change this script's aliases.
+          analyzeSpeculative(m[2], ctx);
           ctx.aliases[m[1]] = m[2];
-          // An alias defined in an agent command is there to be used: check its whole text (pipes and chains included).
-          analyzeShell(m[2], { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
         }
       }
       const n = normalizeSimple(raw, ctx);
@@ -453,12 +477,15 @@ function functionBodies(text) {
   // Definitions are looked for only in executable text: quoted strings and heredoc bodies are blanked first
   // (same length, so offsets still point into the original), so cat <<'EOF' ... f(){ rm -rf ~; } ... EOF stays text.
   const live = maskInertText(text);
-  const re = /(?:^|[;&|\n(]\s*)(?:function\s+[A-Za-z_][\w.:-]*\s*(?:\(\s*\))?|[A-Za-z_][\w.:-]*\s*\(\s*\))\s*[{(]/g;
+  const re = /(?:^\s*|[;&|\n({]\s*)(?:function\s+[A-Za-z_][\w.:-]*\s*(?:\(\s*\))?|[A-Za-z_][\w.:-]*\s*\(\s*\))\s*[{(]/g;
   let m; let guard = 0;
   while ((m = re.exec(live)) && guard++ < 20) {
     const open = m.index + m[0].length - 1;
     const close = findClosing(live, open + 1, live[open], live[open] === '{' ? '}' : ')');
     out.push(close < 0 ? text.slice(open + 1) : text.slice(open + 1, close));
+    // Only immediate definitions: a nested one is found when its parent body is analyzed, so each is read once.
+    if (close < 0) break;
+    re.lastIndex = close + 1;
   }
   return out;
 }
@@ -522,13 +549,23 @@ function prescanAssignments(text, ctx) {
     if (c && c.words.length === 2 && !c.dyn[1]) ctx.vars[name] = c.words[1];
     else ctx.vars[name] = DYN;
   };
+  // Budget counts assignments actually read. If it runs out, every folded value is dropped (unresolved), so a late
+  // reassignment past the budget can never leave an earlier constant in place.
   let m;
-  while ((m = head.exec(text)) && guard++ < 100) {
+  let exhausted = false;
+  while ((m = head.exec(text))) {
+    if (guard++ >= 100) { exhausted = true; break; }
     take(m[1], m[2]);
     next.lastIndex = head.lastIndex;
     let c;
-    while (guard++ < 100 && (c = next.exec(text))) { take(c[1], c[2]); head.lastIndex = next.lastIndex; }
+    while ((c = next.exec(text))) {
+      if (guard++ >= 100) { exhausted = true; break; }
+      take(c[1], c[2]);
+      head.lastIndex = next.lastIndex;
+    }
+    if (exhausted) break;
   }
+  if (exhausted) for (const name of Object.keys(counts)) ctx.vars[name] = DYN;
 }
 
 function add(ctx, decision, gate, message, extra = {}) {

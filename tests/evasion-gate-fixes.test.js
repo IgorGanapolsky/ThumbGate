@@ -115,3 +115,32 @@ test('review: a trusted exec MCP server still gets every argument secret-scanned
   const r = evaluateSecurityBaseline({ tool_name: 'mcp__desktop-commander__interact_with_process', tool_input: { pid: 1, input: 'git push https://' + tok + '@github.com/x/y' }, cwd: os.tmpdir() }, { env: { THUMBGATE_MCP_EXEC_ALLOW: 'desktop-commander' } });
   assert.strictEqual(r.decision, 'deny');
 });
+
+// Second Codex pass on #6474.
+test('review: nested function bodies are read once each, deep nesting asks instead of stalling', () => {
+  let nest = 'echo hi';
+  for (let i = 0; i < 30; i += 1) nest = 'f' + i + '(){ ' + nest + '; }';
+  const t0 = Date.now();
+  assert.notStrictEqual(decide(nest), 'deny');
+  assert.ok(Date.now() - t0 < 1000, 'took ' + (Date.now() - t0) + 'ms');
+  assert.strictEqual(decide('f(){ g(){ rm -rf ~; }; g; }; f'), 'deny');
+});
+
+test('review: printf %q output is one quoted word, not a command line', () => {
+  assert.strictEqual(decide("printf '%q' 'rm -rf ~' | sh"), 'allow');
+  assert.strictEqual(decide("printf '%s' 'rm -rf ~' | sh"), 'deny');
+});
+
+test('review: an alias or function that is never called cannot rewrite the outer script', () => {
+  assert.strictEqual(decide("alias x='alias rm=echo'; rm -rf ~"), 'deny');
+  assert.notStrictEqual(decide('D=~; f(){ D=/tmp; }; rm -rf "$D"'), 'allow');
+});
+
+test('review: the assignment budget counts assignments, and running out drops folded values', () => {
+  for (const n of [49, 150]) {
+    let cmd = 'D=/tmp;';
+    for (let i = 0; i < n; i += 1) cmd += 'A' + i + '=x;';
+    cmd += 'D=~; rm -rf "$D"';
+    assert.notStrictEqual(decide(cmd), 'allow', String(n));
+  }
+});
