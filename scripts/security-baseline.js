@@ -716,7 +716,7 @@ function checkCommand(n, env) {
   // ---- redirects: persistence / system files -------------------------------------------------------
   for (const r of n.raw.redirects) if (/>/.test(r.op)) checkWritePath(r.target, ctx, 'redirect');
   if (cmd === 'tee') for (const p of pos) checkWritePath(p, ctx, 'tee');
-  if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, (cmd === 'cp' || cmd === 'install') && argv.some((a) => /^(-[a-zA-Z]*[slLP]|--(symbolic-link|link|dereference))/.test(a)) ? 'ln' : cmd, pos.slice(0, -1));
+  if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, cmd === 'rsync' && argv.some((a) => /^--remove-(source|sent)-files$/.test(a)) ? 'mv' : (cmd === 'cp' || cmd === 'install') && argv.some((a) => /^(-[a-zA-Z]*[slLP]|--(symbolic-link|link|dereference))/.test(a)) ? 'ln' : cmd, pos.slice(0, -1));
 
   // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
   const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
