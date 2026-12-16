@@ -274,6 +274,10 @@ test('schema validation rejects unknown fields, bad actions, duplicate ids and p
   assert.match(v({ ...RULE, tools: ['Read'] }), /shell commands only/);
   assert.equal(v({ ...RULE, id: 'constructor' }), '');
 });
+test('validation fails closed when the command probes time out', (t) => {
+  t.mock.method(require('node:vm').Script.prototype, 'runInContext', () => { throw new Error('timeout'); });
+  assert.match(rules.patternProblem(RULE.pattern), /validation budget/);
+});
 test('concurrent ledger writers cannot silently lose a recorded rule', (t) => {
   const w = world(), env = w.env(), rename = fs.renameSync;
   const save = () => rules.gatesForEngine({ roots: [w.PROJ], env, record: true }).hard.map((g) => g.id);
@@ -339,12 +343,11 @@ test('authored ask refuses when approvals are disabled in either evaluator', () 
 });
 test('identical warm requests have independent shared match budgets', (t) => {
   const w = world([RULE, { ...RULE, id: 'second-rule' }]);
-  const m = require(MOD);
-  const gates = () => m.gatesForEngine({ roots: [w.PROJ], env: w.env() }).hard.filter((g) => g.pattern);
+  const gates = () => rules.gatesForEngine({ roots: [w.PROJ], env: w.env() }).hard.filter((g) => g.pattern);
   const [first, sibling] = gates(), [next] = gates();
   let now = 1000;
   t.mock.method(Date, 'now', () => now);
-  const match = (g) => m.authoredMatches(g, 'Bash', { command: 'make test' });
+  const match = (g) => rules.authoredMatches(g, 'Bash', { command: 'make test' });
   assert.equal(match(first), false);
   now += 600;
   assert.equal(match(sibling), true);

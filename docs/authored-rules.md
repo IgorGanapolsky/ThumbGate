@@ -1,8 +1,6 @@
 # Rules you write first
 
-Write a rule before anything goes wrong, and the ThumbGate hook enforces it on the agent's next shell command.
-
-Put rules in `.thumbgate/rules.json` in a project (commit it to share), or in `~/.thumbgate/rules.json` for every folder:
+Set a rule before the first incident. ThumbGate checks it on the agent’s next shell command. Save this JSON in `.thumbgate/rules.json` in the project or `~/.thumbgate/rules.json` for all projects. Commit a project file to share it.
 
 ```json
 { "version": 1, "rules": [
@@ -10,20 +8,12 @@ Put rules in `.thumbgate/rules.json` in a project (commit it to share), or in `~
   { "id": "ask-migrate", "pattern": "(?i)db\\s+migrate", "action": "ask", "reason": "Migrations need a person." } ] }
 ```
 
-- **pattern** is a JavaScript regex matched against shell commands only (Bash and aliases such as `exec_command`), as written and as bash would likely read them (quotes, `$'..'`, braces, line continuations).
-- **action** is `block`, `ask` or `warn`. `ask` shows a real prompt only in Claude Code; other hosts, auto mode and CI refuse the call.
-- **Where rules apply:** the user file everywhere, plus every folder with a `.thumbgate` folder found up to 64 levels above the host's project folder (`CLAUDE_PROJECT_DIR`, Cursor's workspace roots, `THUMBGATE_PROJECT_DIR` if you set it), the hook's cwd and the process cwd.
-- A file that does not validate stops every tool call except reading files and fixing that file. The agent is asked before editing a project rules file and refused under `~/.thumbgate`, so you fix a broken user file yourself.
-- Cost: about 140 ms on every tool call wherever a rule applies, none elsewhere.
+- **Pattern.** A JavaScript regular expression checks shell commands, including Bash aliases such as `exec_command`. ThumbGate checks literal text and common shell forms including quotes, braces and line continuations. Validation and matching have time limits.
+- **Action.** Choose `block`, `ask` or `warn`. Only Claude Code can prompt for approval. Other hosts, auto mode and CI deny an `ask` command.
+- **Scope.** The hook checks the user file and walks up to 64 levels from host project and workspace roots, `CLAUDE_PROJECT_DIR`, `THUMBGATE_PROJECT_DIR` and the hook and process working directories. Invalid files stop tool calls except for reads and repairs allowed by editor permissions.
 
-**Test your pattern first; mistakes stick.** Adding a rule or making it stricter (warn, then ask, then block) takes effect at once. Any other edit, including a typo fix or a new reason, adds a version next to the old one, and both stay enforced. A removed rule or a deleted file weakens nothing. The ledger holds at most 1,000 versions (reason edits count); past that every call is refused until you clean it up. Shell commands that change a `.thumbgate` folder, the ledger or a folder that holds them are refused. The validator rejects a pattern that matches two of a few everyday commands (`ls`, `git status`, `npm test`, ...), but try it with `node -e` against the commands you mean before you save it.
+**Test a pattern before saving it.** Check examples you want to match and ordinary commands you want to allow. ThumbGate rejects patterns that match two or more of its everyday examples. Strengthening an action from warn to ask or block takes effect immediately. Other changes, even a new reason, add versions. Removing a file leaves recorded rules in force. Exceeding 1,000 versions blocks calls until you repair the ledger.
 
-**To retire a rule**, in your own terminal (not through an agent): remove it from `rules.json`, then remove its versions from `~/.thumbgate/authored-rules-ledger.json`, which looks like `{"version":2,"files":{"project:<real path>"|"global":{"<id>":[...]}}}`:
+**Retire a rule outside the agent.** Pause agent sessions. Remove the rule from its source file, then back up `~/.thumbgate/authored-rules-ledger.json`. In the version 2 ledger, open `files`, select `global` or the matching `project:<real path>` and remove only the intended ID and its versions. Preserve the rest of the JSON. Removing the ledger clears recorded rules in every scope.
 
-```bash
-node -e 'const f=require("os").homedir()+"/.thumbgate/authored-rules-ledger.json",l=require(f);for(const k in l.files)delete l.files[k][process.argv[1]];require("fs").writeFileSync(f,JSON.stringify(l))' no-deploy
-```
-
-Deleting the ledger file clears every recorded rule. A browser approval flow for this is planned.
-
-**Limits.** Matching is a guess on command text, not a shell parser. It does not see aliases, `eval`, values computed at run time, or scripts the agent writes and runs. Programs running as you outside the hook can change these files. Details: `docs/designs/2026-12-16-authored-rules-core.md`.
+**Limits.** The hook checks command text. It cannot reliably predict shell aliases, runtime values or scripts, and same-user processes outside the hook can change local files. See the [design and measurements](designs/2026-12-16-authored-rules-core.md).

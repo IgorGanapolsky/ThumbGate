@@ -67,15 +67,19 @@ function repeatRisk(src) {
   return null;
 }
 const BENIGN_PROBES = ['ls', 'git status', 'npm test', 'cat README.md', 'pwd', 'cd src', 'echo hello', 'node index.js'];
+const validation = vm.createContext({ commands: BENIGN_PROBES });
+const probe = new vm.Script("re.test('') ? 'empty' : commands.filter(c => re.test(c)).length");
 function patternProblem(pattern) {
   if (typeof pattern !== 'string' || !pattern.trim()) return 'pattern is required';
   if (pattern.length > MAX_PATTERN) return 'pattern is longer than ' + MAX_PATTERN + ' characters';
   const risky = repeatRisk(pattern);
   if (risky) return risky;
-  let re;
-  try { re = compilePattern(pattern); } catch (err) { return 'pattern is not a valid regular expression: ' + err.message; }
-  if (re.test('')) return 'pattern matches an empty command, so it would match everything';
-  if (BENIGN_PROBES.filter((c) => re.test(c)).length > 1) return 'pattern matches ordinary commands like "ls" or "git status"; test it first, because a recorded rule never loosens';
+  try { validation.re = compilePattern(pattern); } catch (err) { return 'pattern is not a valid regular expression: ' + err.message; }
+  try {
+    const result = probe.runInContext(validation, { timeout: MATCH_BUDGET_MS });
+    if (result === 'empty') return 'pattern matches an empty command, so it would match everything';
+    if (result > 1) return 'pattern matches ordinary commands like "ls" or "git status". Test it before recording it.';
+  } catch { return 'pattern could not be checked within the validation budget'; }
   return null;
 }
 // Two unbounded quantifiers back to back on atoms that can overlap (\s*\s*, .*\w+, \S+.*) backtrack polynomially.
