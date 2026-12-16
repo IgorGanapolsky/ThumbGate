@@ -10,12 +10,14 @@
 
 **Gaps that remain.** Tracked in [#6359](https://github.com/IgorGanapolsky/ThumbGate/issues/6359).
 
+**Closed the evening of December 15:** cluster changes ask or deny by policy with production-target detection ([#6394](https://github.com/IgorGanapolsky/ThumbGate/pull/6394)), an MCP server and tool allowlist ([#6395](https://github.com/IgorGanapolsky/ThumbGate/pull/6395)), strict-mode denies for `gh auth token` and `systemctl enable` ([#6396](https://github.com/IgorGanapolsky/ThumbGate/pull/6396)), the security baseline on Cursor with Cursor's ask prompt and strict-mode asks on high-risk warnings ([#6399](https://github.com/IgorGanapolsky/ThumbGate/pull/6399)), wider supply-chain checks ([#6400](https://github.com/IgorGanapolsky/ThumbGate/pull/6400)) and learned 👎 rules refused in every spelling in strict mode ([#6404](https://github.com/IgorGanapolsky/ThumbGate/pull/6404)). Details: [docs/SECURITY-BASELINE.md](SECURITY-BASELINE.md).
+
 | Gap on main today | Issue |
 |---|---|
-| Strict mode does not escalate every warning, and the Cursor adapter drops warnings to an allow | [#6343](https://github.com/IgorGanapolsky/ThumbGate/issues/6343) |
-| Production deploys only warn, and there is no production-target detection | [#6352](https://github.com/IgorGanapolsky/ThumbGate/issues/6352) |
-| No MCP server allowlist or tool-description pinning | [#6353](https://github.com/IgorGanapolsky/ThumbGate/issues/6353) |
-| Supply-chain checks are a list of known-bad patterns, not a full install gate | [#6351](https://github.com/IgorGanapolsky/ThumbGate/issues/6351) |
+| Tool-description and schema pinning for MCP servers (rug pull, tool poisoning); the allowlist itself shipped in #6395 | [#6405](https://github.com/IgorGanapolsky/ThumbGate/issues/6405) |
+| Supply-chain checks are local rules (bundled popular-name and known-malware lists, flags, sources), not a reputation service: a new malicious package with an original name passes | by design |
+| By default a learned 👎 rule warns, in every spelling; strict mode or `THUMBGATE_THUMBS_DOWN_BLOCKS=1` refuses it | by design |
+| npm users get these fixes only after the next npm release | npm publishing is suspended |
 | Code inside a script or program the agent runs is not read | by design |
 
 Rules and the guidance they were built toward: [docs/SECURITY-BASELINE.md](SECURITY-BASELINE.md). Threat model: [docs/THREAT_MODEL.md](THREAT_MODEL.md). Report a bypass: [open an issue](https://github.com/IgorGanapolsky/ThumbGate/issues/new). This section is updated whenever a fix merges.
