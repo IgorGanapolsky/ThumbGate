@@ -8,14 +8,16 @@ const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { videos } = require('./scenes2.js');
+const { videos } = { videos: { ...require('./scenes2.js').videos, ...require('./scenes3.js').videos } };
 
 const [name, fmt = 'wide', outDir = path.join(__dirname, 'out')] = process.argv.slice(2);
 const posterOnly = process.argv.includes('--poster-only');
 const atArg = process.argv.find((a) => a.startsWith('--at='));
 const v = videos[name];
 if (!v) { console.error('videos:', Object.keys(videos).join(', ')); process.exit(1); }
-const FPS = 30;
+const FPS = Number(process.env.FPS || 30);
+const PIPER = process.env.PIPER_MODEL || '';
+const THEME = v.theme || {};
 const SIZE = fmt === 'tall' ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
 const U = fmt === 'tall' ? 13 : 14;
 fs.mkdirSync(outDir, { recursive: true });
@@ -32,7 +34,7 @@ const scenes = v.scenes.map((s, i) => {
   const txt = path.join(audioDir, `s${i}.txt`);
   if (!fs.existsSync(mp3) || !fs.existsSync(txt) || fs.readFileSync(txt, 'utf8') !== s.say) {
     for (let a = 1; ; a++) {
-      try { execFileSync('python3', [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe' }); break; }
+      try { execFileSync('python3', PIPER ? [path.join(__dirname, 'tts_piper.py'), PIPER, s.say, mp3] : [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe' }); break; }
       catch (e) { if (a >= 5) throw e; execFileSync('sleep', [String(a * 3)]); }
     }
     fs.writeFileSync(txt, s.say);
@@ -46,7 +48,7 @@ const total = acc;
 const THUMB = 'M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z';
 
 const html = `<!doctype html><meta charset="utf-8"><style>
-:root{--u:${U}px;--bg:#080b10;--green:#56e39f;--cyan:#38d7ff;--bad:#ff6b6b;--warn:#ffc857;--mut:#9aa7b8}
+:root{--u:${U}px;--bg:${THEME.bg||'#080b10'};--green:${THEME.accent||'#56e39f'};--cyan:${THEME.accent2||'#38d7ff'};--bad:#ff6b6b;--warn:#ffc857;--mut:#9aa7b8}
 *{box-sizing:border-box;margin:0}
 body{width:${SIZE.width}px;height:${SIZE.height}px;background:radial-gradient(120% 90% at 20% 0%,#12232f 0%,var(--bg) 60%);color:#f2f6fa;font-family:Inter,system-ui,sans-serif;overflow:hidden;position:relative}
 #w{position:absolute;inset:0;display:flex;flex-direction:column;padding:calc(var(--u)*3.4) calc(var(--u)*4.4) calc(var(--u)*3);gap:calc(var(--u)*2)}
@@ -58,7 +60,7 @@ body{width:${SIZE.width}px;height:${SIZE.height}px;background:radial-gradient(12
 .brand svg{width:calc(var(--u)*2.2);height:calc(var(--u)*2.2);fill:var(--green)}
 .main{flex:1;display:flex;flex-direction:column;justify-content:center;min-height:0;gap:calc(var(--u)*2)}
 .big{font-weight:800;line-height:1.08;letter-spacing:-.02em;font-size:calc(var(--u)*6.4)}.tall .big{font-size:calc(var(--u)*7)}
-.big em{font-style:normal;color:var(--green)}.tone-bad .big em{color:var(--bad)}
+.big em{white-space:nowrap;font-style:normal;color:var(--green)}.tone-bad .big em{color:var(--bad)}
 .sub{font-size:calc(var(--u)*3);color:#cdd8e4;margin-top:calc(var(--u)*1.6);font-weight:500}
 .win{background:#0b1118;border:2px solid #1f2d3a;border-radius:calc(var(--u)*1.4);box-shadow:0 24px 70px #000a;overflow:hidden;position:relative}
 .bar{display:flex;align-items:center;gap:calc(var(--u)*.7);padding:calc(var(--u)*1.1) calc(var(--u)*1.6);background:#101922;border-bottom:2px solid #1f2d3a;font-size:calc(var(--u)*1.35);color:var(--mut);font-family:'JetBrains Mono',monospace}
@@ -72,7 +74,7 @@ body{width:${SIZE.width}px;height:${SIZE.height}px;background:radial-gradient(12
 .k-agent::before{content:'● ';color:#d9a27e}.k-agent{color:#e8edf2}
 .k-tool::before{content:'● ';color:var(--green)}.k-tool{color:#fff;font-weight:600}
 .k-deny{border:3px solid var(--bad);border-radius:calc(var(--u)*.8);padding:calc(var(--u)*1);color:#ffb3b3;background:#2a1215}
-.k-ok{color:var(--green)}.k-bad{color:var(--bad)}.k-warn{color:var(--warn)}.k-dim{color:var(--mut)}.k-note{color:var(--mut);font-family:Inter,sans-serif;font-size:.78em}
+.k-add{color:#56e39f;background:#10281c}.k-del{color:#ff8f8f;background:#2a1215}.k-add,.k-del{padding:0 .4em;border-radius:6px}.k-add::before{content:'+ '}.k-del::before{content:'- '}.kick{font-weight:800;letter-spacing:.16em;color:var(--cyan);font-size:calc(var(--u)*2);margin-bottom:calc(var(--u)*1.4)}.vs{display:flex;gap:calc(var(--u)*1.6);flex-direction:${fmt==='tall'?'column':'row'}}.vs .win{flex:1}.vs .body{min-height:calc(var(--u)*14);font-size:calc(var(--u)*${fmt==='tall'?2.2:2.2})}.k-ok{color:var(--green)}.k-bad{color:var(--bad)}.k-warn{color:var(--warn)}.k-dim{color:var(--mut)}.k-note{color:var(--mut);font-family:Inter,sans-serif;font-size:.78em}
 .caret{display:inline-block;width:.55em;height:1em;background:var(--green);vertical-align:-.12em}
 .stamp{position:absolute;right:calc(var(--u)*2);bottom:calc(var(--u)*2);font-weight:900;font-size:calc(var(--u)*4);letter-spacing:.08em;padding:calc(var(--u)*.6) calc(var(--u)*1.8);border:calc(var(--u)*.5) solid;border-radius:calc(var(--u)*1);background:#080b10ee;font-family:Inter,sans-serif;display:flex;align-items:center;gap:calc(var(--u)*1)}
 .stamp.bad{color:var(--bad)}.stamp.warn{color:var(--warn)}.stamp svg{width:calc(var(--u)*4);height:calc(var(--u)*4);fill:currentColor}
@@ -94,8 +96,9 @@ function build(i){cur=i;const s=S[i];
  lines=acc.concat(s.lines||[]);
  w.className='tone-'+(s.tone||'');
  let main='';
- if(s.kind==='hook')main='<div><div class="big">'+hl(s.head)+'</div>'+(s.sub?'<div class="sub">'+s.sub+'</div>':'')+'</div>';
+ if(s.kind==='hook')main='<div>'+(s.kicker?'<div class="kick">'+s.kicker+'</div>':'')+'<div class="big">'+hl(s.head)+'</div>'+(s.sub?'<div class="sub">'+s.sub+'</div>':'')+'</div>';
  else if(s.kind==='cta')main='<div><div class="big">'+hl(s.head)+'</div><div class="btn">'+s.button+'</div><div class="sub">'+s.small+'</div></div>';
+ else if(s.kind==='vs'){const pane=p=>'<div class="win"><div class="bar"><i></i><i></i><i></i><span>'+esc(p.title)+'</span></div><div class="body">'+p.lines.map(l=>'<div class="ln k-'+l.k+'">'+esc(l.text)+'</div>').join('')+'</div></div>';main='<div class="vs">'+pane(s.left)+pane(s.right)+'</div>'}
  else main='<div class="win"><div class="bar"><i></i><i></i><i></i><span>'+esc(s.title)+'</span></div><div class="body" id="lines"></div>'+(s.stamp?'<div class="stamp '+s.stamp.tone+'" id="stamp"></div>':'')+'</div>';
  w.innerHTML='<div class="top"><div class="chip" style="'+(s.label?'':'visibility:hidden')+'">'+(s.label||'x')+'</div><div class="brand"><svg viewBox="0 0 24 24"><path d="'+T+'"/></svg>ThumbGate</div></div><div class="main">'+main+'</div>'+(s.note?'<div class="note">'+s.note+'</div>':'')+'<div class="cap">'+esc(s.cap)+'</div>';
 }

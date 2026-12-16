@@ -1,0 +1,50 @@
+WEBVTT
+
+1
+00:00:00.250 --> 00:00:17.364
+Setup walkthrough: install, inspect, test, teach.
+
+2
+00:00:17.664 --> 00:00:26.366
+Needs Node 18.18+ and git.
+
+3
+00:00:26.666 --> 00:00:41.194
+Download the script, then run it. Checksum verified.
+
+4
+00:00:41.494 --> 00:00:56.570
+thumbgate init wires the hooks and ignores .thumbgate/
+
+5
+00:00:56.870 --> 00:01:12.913
+A PreToolUse hook runs gate-check before every tool.
+
+6
+00:01:13.213 --> 00:01:24.913
+thumbgate doctor should say READY.
+
+7
+00:01:25.213 --> 00:01:46.913
+decision-check: 32 sample commands, nothing executed.
+
+8
+00:01:47.213 --> 00:02:04.913
+The agent sees the gate name and the reason.
+
+9
+00:02:05.213 --> 00:02:22.913
+A thumbs-down plus a reason becomes a lesson.
+
+10
+00:02:23.213 --> 00:02:38.913
+Lessons warn. Only the dangerous defaults block.
+
+11
+00:02:39.213 --> 00:02:56.913
+Not a sandbox. Pattern-based. Use with backups.
+
+12
+00:02:57.213 --> 00:03:07.222
+Free to start. No account.
+

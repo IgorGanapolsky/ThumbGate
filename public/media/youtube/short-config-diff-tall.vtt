@@ -1,0 +1,22 @@
+WEBVTT
+
+1
+00:00:00.250 --> 00:00:03.450
+One command. One hook.
+
+2
+00:00:03.750 --> 00:00:09.450
+Before: no ThumbGate hook.
+
+3
+00:00:09.750 --> 00:00:18.450
+After: PreToolUse runs gate-check on every tool call.
+
+4
+00:00:18.750 --> 00:00:24.450
+A hook, not an OS sandbox. Needs host hook support.
+
+5
+00:00:24.750 --> 00:00:29.952
+Free to start. No account.
+
