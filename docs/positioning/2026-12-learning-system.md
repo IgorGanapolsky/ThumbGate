@@ -10,7 +10,7 @@ Individual developers and small teams who use Claude Code every day and keep cor
 
 ## Proof points (verified on a fresh install of 1.102.0 from install.sh, Dec 16 2026)
 - One `thumbgate capture --feedback=down` with a reason, then the next matching command returned a PreToolUse warning that quoted the reason, in a new process. A repeated action was also auto-promoted to a gate.
-- `rule-preview` and `gate-audit` replay a rule over past calls before it is trusted. A learned check that passes the 30-day replay (under 2% false fires over 50+ matching calls) is promoted from Warning to Denied.
+- `rule-preview` and `gate-audit` replay a rule over past calls before it is trusted. A learned check that passes the 30-day replay (under 2% of its matches were calls you let through, backtested over 50+ of your calls) is promoted from Warning to Denied.
 - `effect`, `stats` and `recap` show what the rules blocked and which blocks you overrode; `lesson-consolidate` and `lesson-health` find duplicate and stale lessons.
 
 ## What we stop leading with
