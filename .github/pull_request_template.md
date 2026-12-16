@@ -1,3 +1,6 @@
+Agent-Owner:
+<!-- Use a short agent alias. Keep responsibility through CI, Entire review, merge verification or documented closure. -->
+
 ## Linear
 
 - `Closes AGENT-123` if this PR finishes a Linear issue, `Part of AGENT-123` if it only advances one. Delete this section when no issue exists. Linear links the PR and moves the issue when the key is in the title, branch or body; do not file a new issue just to get a key.

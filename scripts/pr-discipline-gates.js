@@ -14,7 +14,7 @@ const { execFileSync } = require('node:child_process');
 
 const DEFAULTS = Object.freeze({ maxFiles: 40, maxLines: 1000, titleSimilarity: 0.8, fileOverlapRatio: 0.5, maxStopBlocks: 3 });
 
-const PR_CREATE_TOOLS = new Set(['mcp__github__create_pull_request']);
+const PR_CREATE_TOOLS = new Set(['mcp__github__create_pull_request', 'mcp__codex_apps__github_create_pull_request']);
 const SIZE_EXCLUDED = [/(^|\/)package-lock\.json$/, /(^|\/)pnpm-lock\.yaml$/, /(^|\/)yarn\.lock$/, /^dist\//, /\.snap$/, /\.map$/, /\.min\.(js|css)$/];
 const OVERLAP_IGNORED = [/^\.changeset\//, /(^|\/)CHANGELOG\.md$/, /(^|\/)package(-lock)?\.json$/];
 
@@ -154,10 +154,11 @@ function localChangedFiles(base, cwd, git = gitOutput) {
 }
 
 // `npm run ship` (scripts/ship.js) opens the PR with gh internally, so it counts as a create.
-const SHIP_WRAPPER = /\b(?:npm\s+run\s+ship|node\s+(?:\S*\/)?scripts\/ship\.js)\b/;
+// Use the first invocation so a later mention in a title or body cannot change the output format.
+const PR_CREATE_COMMAND = /\b(?:gh\s+pr\s+create|(?<ship>npm\s+run\s+ship|node\s+(?:\S*\/)?scripts\/ship\.js))(?=$|[\s;&|])/;
 
 function parseGhPrCreate(command) {
-  if (!/\bgh\s+pr\s+create\b/.test(String(command || '')) && !SHIP_WRAPPER.test(String(command || ''))) return null;
+  if (!PR_CREATE_COMMAND.test(command)) return null;
   const pick = (flag, short) => {
     const m = String(command).match(new RegExp(`(?:--${flag}(?:=|\\s+)|\\s-${short}\\s+)(?:"([^"]*)"|'([^']*)'|(\\S+))`));
     return m ? (m[1] ?? m[2] ?? m[3]) : null;
@@ -168,7 +169,8 @@ function parseGhPrCreate(command) {
 
 function prFromToolInput(toolName, input = {}, payload = {}) {
   if (PR_CREATE_TOOLS.has(toolName)) {
-    return { owner: input.owner, repo: input.repo, head: input.head, base: input.base, title: input.title };
+    const [owner, repo] = input.repository_full_name?.split('/') ?? [input.owner, input.repo];
+    return { owner, repo, head: input.head ?? input.head_branch, base: input.base ?? input.base_branch, title: input.title };
   }
   if (toolName === 'Bash') {
     const parsed = parseGhPrCreate(input.command);
@@ -229,9 +231,22 @@ function extractPrUrls(response) {
 
 function recordOpenedPrs(payload, options = {}) {
   const toolName = payload.tool_name || '';
-  const isCreate = PR_CREATE_TOOLS.has(toolName) || (toolName === 'Bash' && parseGhPrCreate(payload.tool_input && payload.tool_input.command));
-  if (!isCreate) return [];
-  const prs = extractPrUrls(payload.tool_response);
+  const command = payload.tool_input?.command;
+  let response = payload.tool_response;
+  if (PR_CREATE_TOOLS.has(toolName)) {
+    if (response?.isError) return [];
+    const pr = response?.structuredContent ?? response;
+    // The body can link other PRs that belong to another session.
+    response = pr?.display_url || pr?.html_url || pr?.url || pr;
+  } else if (toolName === 'Bash') {
+    const create = PR_CREATE_COMMAND.exec(command);
+    if (!create) return [];
+    if (create.groups.ship) {
+      const stdout = String(response?.stdout ?? response?.output ?? response);
+      response = stdout.match(/^(?:\[ship\]|ship:) (?:opened|updated) https:\/\/github\.com\/\S+/gim);
+    }
+  } else return [];
+  const prs = extractPrUrls(response);
   if (prs.length === 0) return [];
   updateEntry(ledgerPath(options), payload.session_id || 'unknown', (entry) => {
     for (const pr of prs) {
@@ -246,14 +261,16 @@ async function prProblems(pr, gh) {
   const data = await gh(`/repos/${pr.owner}/${pr.repo}/pulls/${pr.number}`);
   if (data.state !== 'open' || data.merged) return [];
   const labels = (data.labels || []).map((l) => l.name);
-  if (labels.includes('needs-igor') || labels.includes('do-not-merge')) return []; // waiting on the owner, not on the agent
+  // The gate assigns needs-igor automatically. Only explicit owner holds pause follow-up.
+  if (labels.includes('igor-review') || labels.includes('do-not-merge')) return [];
   const problems = [];
   if (labels.includes('needs-fix')) problems.push('labelled needs-fix');
-  if (labels.includes('needs-rebase')) problems.push('labelled needs-rebase');
+  const clean = data.mergeable === true && data.mergeable_state === 'clean';
+  if (labels.includes('needs-rebase') && !clean) problems.push('labelled needs-rebase');
   if (data.mergeable_state === 'dirty') problems.push('has merge conflicts with its base (needs rebase)');
   const sha = data.head && data.head.sha;
   if (sha) {
-    const runs = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/check-runs?per_page=100`);
+    const runs = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/check-runs?per_page=100`).catch(() => ({}));
     const failed = (runs.check_runs || []).filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required'].includes(r.conclusion));
     if (failed.length > 0) problems.push(`red checks: ${failed.map((r) => r.name).slice(0, 5).join(', ')}`);
     const status = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/status`).catch(() => ({}));

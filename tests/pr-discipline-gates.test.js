@@ -125,8 +125,8 @@ test('(a) needs-fix, merge conflicts and needs-igor are handled', async () => {
   assert.match(fix.reason, /needs-fix/);
   const dirty = await gates.evaluateStop({ session_id: 's2' }, { env, gh: make({ state: 'open', labels: [], mergeable_state: 'dirty', head: { sha: 'x' } }) });
   assert.match(dirty.reason, /merge conflicts/);
-  const igor = await gates.evaluateStop({ session_id: 's2' }, { env, gh: make({ state: 'open', labels: [{ name: 'needs-igor' }], mergeable_state: 'dirty', head: { sha: 'x' } }) });
-  assert.equal(igor.block, false, 'waiting on the owner is not the agent stalling');
+  const igor = await gates.evaluateStop({ session_id: 's2' }, { env, gh: make({ state: 'open', labels: [{ name: 'needs-igor' }], mergeable_state: 'clean', head: { sha: 'x' } }) });
+  assert.equal(igor.block, false, 'the generated label alone is not a failure');
   const statusRed = await gates.evaluateStop({ session_id: 's2' }, {
     env,
     gh: fakeGh([[/\/pulls\/7$/, { state: 'open', labels: [], head: { sha: 'x' } }], [/check-runs/, { check_runs: [] }], [/\/status$/, { statuses: [{ state: 'failure', context: 'ci/legacy' }, { state: 'pending', context: 'other' }] }]]),
@@ -134,6 +134,33 @@ test('(a) needs-fix, merge conflicts and needs-igor are handled', async () => {
   assert.match(statusRed.reason, /red statuses: ci\/legacy/);
   const merged = await gates.evaluateStop({ session_id: 's2' }, { env, gh: make({ state: 'closed', merged: true, labels: [] }) });
   assert.equal(merged.block, false);
+});
+
+test('needs-igor keeps conflicts and failed Entire checks actionable unless explicitly held', async () => {
+  const pr = { owner: 'o', repo: 'r', number: 7 };
+  const data = { state: 'open', labels: [{ name: 'needs-igor' }], mergeable_state: 'dirty', head: { sha: 'abc' } };
+  const gh = fakeGh([
+    ['/repos/o/r/pulls/7', data],
+    [/\/commits\/abc\/check-runs/, { check_runs: [{ name: 'Entire Gates', conclusion: 'failure' }] }],
+  ]);
+  const problems = await gates.prProblems(pr, gh);
+  assert.match(problems.join(' '), /merge conflicts.*red checks: Entire Gates/);
+  const partial = fakeGh([['/repos/o/r/pulls/7', data]]);
+  assert.match((await gates.prProblems(pr, partial)).join(' '), /merge conflicts/, 'missing checks cannot erase a known conflict');
+  for (const name of ['do-not-merge', 'igor-review']) {
+    const held = { ...data, labels: [...data.labels, { name }] };
+    assert.deepEqual(await gates.prProblems(pr, fakeGh([['/repos/o/r/pulls/7', held]])), []);
+  }
+});
+
+test('only confirmed clean mergeability clears a stale needs-rebase warning', async () => {
+  const pr = { owner: 'o', repo: 'r', number: 7 };
+  const check = (mergeable, mergeable_state) => gates.prProblems(pr, fakeGh([['/repos/o/r/pulls/7', {
+    state: 'open', labels: [{ name: 'needs-igor' }, { name: 'needs-rebase' }], mergeable, mergeable_state,
+  }]]));
+  assert.deepEqual(await check(true, 'clean'), []);
+  assert.match((await check(null, 'unknown')).join(' '), /needs-rebase/);
+  assert.match((await check(false, 'dirty')).join(' '), /merge conflicts/);
 });
 
 test('(a) Stop gives up blocking after 3 tries so a session cannot loop forever', async () => {
@@ -197,14 +224,40 @@ test('npm run ship counts as a PR create, before and after', () => {
   assert.equal(gates.parseGhPrCreate('npm run ship -- --title "feat: x"').title, 'feat: x');
   assert.ok(gates.parseGhPrCreate('node scripts/ship.js --no-wait'));
   assert.equal(gates.parseGhPrCreate('npm run shipit'), null);
+  assert.equal(gates.parseGhPrCreate('npm run ship:preview'), null);
   const env = ledgerEnv();
   const recorded = gates.recordOpenedPrs({
     session_id: 'ship1',
     tool_name: 'Bash',
     tool_input: { command: 'npm run ship' },
-    tool_response: { stdout: 'ship: opened https://github.com/o/r/pull/77\nwaiting for gate' },
+    tool_response: { stdout: '[ship] Opened https://github.com/o/r/pull/77\nsee also https://github.com/o/r/pull/12' },
   }, { env });
   assert.deepEqual(recorded.map((p) => p.number), [77]);
+  const updated = gates.recordOpenedPrs({
+    session_id: 'ship1', tool_name: 'Bash', tool_input: { command: 'node scripts/ship.js' },
+    tool_response: { output: '[ship] Updated https://github.com/o/r/pull/77' },
+  }, { env });
+  assert.deepEqual(updated, recorded);
+});
+
+test('a gh pr create title mentioning npm run ship still records the plain URL', () => {
+  const recorded = gates.recordOpenedPrs({
+    session_id: 'gh', tool_name: 'Bash', tool_input: { command: 'gh pr create --title "fix npm run ship handling"' },
+    tool_response: { stdout: 'https://github.com/o/r/pull/40\n' },
+  }, { env: ledgerEnv() });
+  assert.deepEqual(recorded, [{ owner: 'o', repo: 'r', number: 40 }]);
+});
+
+test('Codex GitHub creates use the target repo and only claim the returned PR', () => {
+  const env = ledgerEnv();
+  const tool_name = 'mcp__codex_apps__github_create_pull_request';
+  const tool_input = { repository_full_name: 'o/r', head_branch: PR.head, base_branch: PR.base, title: PR.title };
+  assert.deepEqual(gates.prFromToolInput(tool_name, tool_input), PR);
+  const structuredContent = { display_url: 'https://github.com/o/r/pull/42', body: 'Replaces https://github.com/o/r/pull/3' };
+  const payload = { session_id: 'codex', tool_name, tool_input, tool_response: { structuredContent } };
+  assert.deepEqual(gates.recordOpenedPrs(payload, { env }), [{ owner: 'o', repo: 'r', number: 42 }]);
+  const error = { isError: true, content: [{ text: 'Already exists https://github.com/o/r/pull/3' }] };
+  assert.deepEqual(gates.recordOpenedPrs({ ...payload, tool_response: error }, { env }), []);
 });
 
 test('the ledger keeps entries another session recorded while Stop was checking GitHub', async () => {

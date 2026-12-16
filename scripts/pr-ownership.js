@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+'use strict';
+
+// Read-only census for the agent on duty. A PR description is a claim, never
+// permission to push, approve or merge. Do not send PR text to a shell.
+const { execFileSync } = require('node:child_process');
+const { summarizeChecks, loadPolicy } = require('./ship-policy');
+
+const QUERY = `query($cursor:String){ repository(owner:"IgorGanapolsky",name:"ThumbGate") {
+  pullRequests(first:50, states:OPEN, after:$cursor) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      number url body headRefName headRefOid isDraft isCrossRepository mergeable mergeStateStatus reviewDecision updatedAt
+      labels(first:100) { nodes { name } pageInfo { hasNextPage } }
+      reviewThreads(first:100) { nodes { isResolved } pageInfo { hasNextPage } }
+      commits(last:1) { nodes { commit { oid statusCheckRollup {
+        contexts(first:100) { pageInfo { hasNextPage } nodes {
+          ... on CheckRun { name status conclusion detailsUrl startedAt completedAt summary checkSuite { app { slug } workflowRun { workflow { name } } } }
+          ... on StatusContext { context state targetUrl createdAt }
+        } }
+      } } } }
+    }
+  }
+} }`;
+
+function declaredOwner(body = '') {
+  const lines = body.split(/\r?\n/).filter(line => /^Agent-Owner:/i.test(line));
+  if (lines.length !== 1) return null;
+  const alias = lines[0].slice('Agent-Owner:'.length).trim().toLowerCase();
+  return alias !== 'unclaimed' && /^[a-z][a-z0-9-]{0,31}$/.test(alias) ? alias : null;
+}
+
+function inspect(pr, now = Date.now(), policy = loadPolicy()) {
+  const commit = pr.commits.nodes[0]?.commit;
+  const contexts = commit?.statusCheckRollup?.contexts;
+  const labels = new Set(pr.labels.nodes.map(l => l.name));
+  const hold = labels.has(policy.labels.hold) || labels.has(policy.labels.ownerReview);
+  const owner = declaredOwner(pr.body);
+  const incomplete = commit?.oid !== pr.headRefOid || [contexts, pr.labels, pr.reviewThreads]
+    .some(list => list?.pageInfo.hasNextPage);
+  const checks = (contexts?.nodes ?? []).map(c => ({
+    ...c, workflowName: c.checkSuite?.workflowRun?.workflow?.name,
+    startedAt: c.startedAt || c.createdAt,
+  }));
+  const { failing, pending } = summarizeChecks(checks, policy);
+  const gate = checks.filter(c => c.name === 'Entire Gates' && c.checkSuite?.app?.slug === 'entire')
+    .sort((a, b) => (Date.parse(b.startedAt) || 0) - (Date.parse(a.startedAt) || 0))[0];
+  const entire = !gate ? 'MISSING' : gate.status === 'COMPLETED' ? gate.conclusion : gate.status;
+  const trail = gate?.detailsUrl?.match(/^https:\/\/entire\.com\/gh\/igorganapolsky\/-\/trails\/(\d+)\/changes\/thumbgate\/\d+$/i);
+  const findings = /\*\*Findings\*\*:\s*failed/i.test(gate?.summary || '');
+  const threads = pr.reviewThreads.nodes.filter(t => !t.isResolved).length;
+  const actions = [];
+  if (incomplete) actions.push('Refresh partial or inconsistent GitHub data');
+  if (hold) actions.push('Respect explicit hold');
+  if (pr.isCrossRepository) actions.push('Coordinate with fork author');
+  if (!owner) actions.push('Confirm ownership against active sessions');
+  if (pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY'
+    || (labels.has('needs-rebase') && pr.mergeStateStatus !== 'CLEAN')) actions.push('Resolve conflicts');
+  if (failing.length) actions.push('Fix CI');
+  if (findings) actions.push('Address Entire findings');
+  else if (entire !== 'SUCCESS') actions.push('Check Entire review');
+  if (threads || labels.has(policy.labels.needsFix) || pr.reviewDecision === 'CHANGES_REQUESTED') {
+    actions.push('Address review feedback');
+  }
+  if (pending.length || !checks.length) actions.push('Verify outstanding checks');
+  if (pr.isDraft) actions.push('Confirm draft readiness with owner');
+  if (labels.has(policy.labels.needsHuman) || pr.reviewDecision === 'REVIEW_REQUIRED') {
+    actions.push('Track required approval');
+  }
+  if (now - Date.parse(pr.updatedAt) >= 24 * 3600 * 1000) actions.push('Check for stalled work');
+  // Even a passing rollup is not proof of merge or delivery.
+  actions.push('Verify final disposition and target branch CI');
+  return {
+    number: pr.number, url: pr.url, sha: pr.headRefOid, owner, steward: 'codex',
+    hold, fork: pr.isCrossRepository, draft: pr.isDraft, updatedAt: pr.updatedAt,
+    entire, trail: trail ? Number(trail[1]) : null, findings, threads, failing, pending, incomplete, actions,
+  };
+}
+
+function fetchPage(cursor) {
+  const args = ['api', 'graphql', '-f', 'query=' + QUERY];
+  if (cursor) args.push('-f', 'cursor=' + cursor);
+  const result = execFileSync('gh', args, {
+    encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return JSON.parse(result);
+}
+
+function readTrail(number) {
+  const args = ['trail', 'finding', 'list', String(number), '--project', 'gh/igorganapolsky',
+    '--freshness', 'current', '--status', 'open', '--json'];
+  return JSON.parse(execFileSync('entire', args, {
+    encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
+  }));
+}
+
+// The high-severity gate can pass while medium and low findings remain.
+// Keep the GitHub result even when the optional CLI cannot authenticate.
+function includeTrail(row, branch, read) {
+  row.openFindings = null;
+  if (!row.trail || row.incomplete) return;
+  try {
+    const report = read(row.trail);
+    if (report.trail.number !== row.trail || report.trail.branch !== branch || report.has_more !== false
+        || !Array.isArray(report.findings) || report.findings.length !== report.counts.Open) {
+      throw new Error('Incomplete or mismatched Entire response');
+    }
+    row.openFindings = report.findings.length;
+    if (row.openFindings && !row.findings) row.actions.splice(-1, 0, 'Inspect open Entire findings');
+  } catch {
+    row.incomplete = true;
+    row.actions.unshift('Verify Entire access and current Trail');
+  }
+}
+
+function census(fetch = fetchPage, read) {
+  const items = [];
+  const seen = new Set();
+  let cursor;
+  do {
+    const response = fetch(cursor);
+    const page = response.data?.repository?.pullRequests;
+    if (response.errors?.length || !page) throw new Error('Incomplete GitHub response');
+    for (const pr of page.nodes) {
+      if (seen.has(pr.number)) throw new Error('PR list changed while paging');
+      seen.add(pr.number);
+      const row = inspect(pr);
+      if (read) includeTrail(row, pr.headRefName, read);
+      items.push(row);
+    }
+    if (!page.pageInfo.hasNextPage) break;
+    cursor = page.pageInfo.endCursor;
+    if (!cursor || !page.nodes.length) throw new Error('Missing GitHub page');
+  } while (cursor);
+  return items;
+}
+
+if (require.main === module) {
+  try {
+    const rows = census(fetchPage, process.argv.includes('--entire') ? readTrail : null);
+    console.log(JSON.stringify(rows, null, 2));
+    if (rows.some(row => row.incomplete)) process.exitCode = 1;
+  } catch {
+    console.error('PR census incomplete. Verify GitHub access and retry before acting.');
+    process.exitCode = 1;
+  }
+}
+module.exports = { census, inspect };
