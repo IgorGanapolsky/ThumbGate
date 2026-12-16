@@ -62,6 +62,13 @@ function normalizeAddress(raw) {
   return `${local}@${domain}`;
 }
 
+/** The mailbox as written (lowercased, display name stripped) before any +tag or Gmail-dot canonicalization. */
+function rawMailbox(raw) {
+  const text = String(raw || '').replace(/"(?:\\.|[^"\\])*"/g, ' ');
+  const b = text.match(/<([^>]*)>/);
+  return (b ? b[1] : text).trim().toLowerCase();
+}
+
 // Split on commas that sit outside quoted names and angle brackets.
 function splitRecipients(value) {
   const out = [];
@@ -94,6 +101,11 @@ function loadLedger(file = ledgerPath()) {
 }
 
 function loadSeed(file = SEED) { return readJson(file); }
+
+/** Addresses and domains of every seeded do-not-contact entry, for other senders (the inbox sentinel). */
+function seedDoNotContact(file = SEED) {
+  return loadSeed(file).contacts.filter((c) => c.doNotContact).flatMap((c) => [...(c.addresses || []), ...(c.domains || [])]);
+}
 
 function saveLedger(data, file = ledgerPath()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -158,27 +170,36 @@ function header(msg, name) {
   return h ? String(h.value) : '';
 }
 
-/** Gmail search for everything that mentions this recipient or, for a company domain, anyone there. */
-function historyQuery(addr) {
+/**
+ * Gmail search: anything that mentions the recipient (as normalized and as written),
+ * plus, for a company domain, what Igor ever sent anyone there. Inbound mail from a
+ * big domain (github.com notifications) is not contact history, so it is not pulled in.
+ */
+function historyQuery(addr, raw) {
   const domain = addr.split('@')[1];
-  const who = [`to:${addr}`, `from:${addr}`, `cc:${addr}`, `bcc:${addr}`];
-  if (!FREE_MAIL.has(domain)) who.push(`to:${domain}`, `from:${domain}`, `cc:${domain}`);
-  return `in:anywhere (${who.join(' OR ')})`;
+  const forms = [...new Set([addr, raw].filter(Boolean))];
+  const who = forms.flatMap((a) => [`to:${a}`, `from:${a}`, `cc:${a}`, `bcc:${a}`]);
+  let q = `in:anywhere (${who.join(' OR ')})`;
+  if (!FREE_MAIL.has(domain)) q += ` OR in:anywhere (in:sent OR from:me OR in:drafts) (to:${domain} OR cc:${domain} OR bcc:${domain})`;
+  return q;
 }
 
+const MAX_THREADS = 100;
+
 /** Every Gmail thread (Trash and Spam included) that mentions one recipient, read in full. */
-async function fetchHistory(addr, token) {
-  const q = encodeURIComponent(historyQuery(addr));
+async function fetchHistory(addr, token, raw) {
+  const q = encodeURIComponent(historyQuery(addr, raw));
   const ids = [];
   let page = '';
   do {
     const list = await gmailGet(`/gmail/v1/users/me/threads?q=${q}&includeSpamTrash=true&maxResults=100${page}`, token);
     for (const t of list.threads || []) ids.push(t.id);
     page = list.nextPageToken ? `&pageToken=${encodeURIComponent(list.nextPageToken)}` : '';
+    if (new Set(ids).size > MAX_THREADS) throw new Error(`more than ${MAX_THREADS} Gmail threads mention ${addr}; narrow it by hand`);
   } while (page);
   const threads = [];
   for (const id of [...new Set(ids)].sort()) {
-    const t = await gmailGet(`/gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=full`, token);
+    const t = await gmailGet(`/gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject`, token);
     threads.push({
       id,
       messages: (t.messages || []).map((m) => ({
@@ -196,8 +217,10 @@ async function fetchHistory(addr, token) {
   return threads;
 }
 
+/** Hash only fields that change when a message is added, never read state or labels. */
 function hashThreads(threads) {
-  return crypto.createHash('sha256').update(JSON.stringify(threads)).digest('hex');
+  const stable = threads.map((t) => ({ id: t.id, messages: t.messages.map((m) => ({ id: m.id, date: m.date, from: m.from, to: m.to, cc: m.cc, subject: m.subject })) }));
+  return crypto.createHash('sha256').update(JSON.stringify(stable)).digest('hex');
 }
 
 function summarize(threads) {
@@ -223,7 +246,7 @@ async function check(seed, ledger, recipients, opts = {}) {
   let threads;
   try {
     const perRecipient = [];
-    for (const r of recipients) perRecipient.push(...await opts.fetchHistory(normalizeAddress(r)));
+    for (const r of recipients) perRecipient.push(...await opts.fetchHistory(normalizeAddress(r), rawMailbox(r)));
     const byId = new Map(perRecipient.map((t) => [t.id, t]));
     threads = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   } catch (e) {
@@ -243,7 +266,7 @@ async function check(seed, ledger, recipients, opts = {}) {
   const hash = hashThreads(threads);
   const notes = ledgerPrior.flatMap((c) => (c.commitments || []).map((x) => `  COMMITMENT (${c.name}): ${x}`));
   if (String(opts.ackHistory || '').toLowerCase() === hash) return { code: 0, reason: `ALLOW (history acknowledged, ${threads.length} thread(s), hash ${hash})` };
-  const stale = opts.ackHistory && opts.ackHistory !== true ? '\nYour --ack-history does not match: the history changed or the value is not the one this gate printed.' : '';
+  const stale = opts.ackHistory ? '\nYour --ack-history does not match: the history changed or the value is not the one this gate printed.' : '';
   return {
     code: 4,
     reason: `PRIOR CONTACT, ${threads.length} Gmail thread(s). Read them, make the new message consistent (never a second version of something already sent, never a new promise that contradicts an old one), then re-run with --ack-history ${hash}${stale}\n${[...summarize(threads), ...notes].join('\n')}`,
@@ -255,7 +278,8 @@ function record(ledger, entry) {
   if (!addr) throw new Error('record needs a valid --to');
   let c = ledger.contacts.find((x) => matches(x, addr));
   if (!c) {
-    c = { name: entry.name || addr, addresses: [addr], domains: [], status: 'contacted', doNotContact: false, messages: [], commitments: [] };
+    const domain = addr.split('@')[1];
+    c = { name: entry.name || addr, addresses: [addr], domains: FREE_MAIL.has(domain) ? [] : [domain], status: 'contacted', doNotContact: false, messages: [], commitments: [] };
     ledger.contacts.push(c);
   }
   c.messages.push({ date: entry.date || new Date().toISOString(), direction: 'sent', subject: entry.subject || '', thread: entry.thread || '', sender: entry.sender || '', summary: entry.summary || '' });
@@ -307,7 +331,7 @@ async function run(o) {
     }
     const r = await check(seed, ledger, recipients, {
       ackHistory: o['ack-history'],
-      fetchHistory: async (addr) => fetchHistory(addr, await accessToken()),
+      fetchHistory: async (addr, raw) => fetchHistory(addr, await accessToken(), raw),
     });
     console.log(r.reason);
     return r.code;
@@ -334,4 +358,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
-module.exports = { splitRecipients, normalizeAddress, check, record, findContacts, loadLedger, loadSeed, saveLedger, fetchHistory, historyQuery, hashThreads, ledgerPath, main };
+module.exports = { seedDoNotContact, rawMailbox, splitRecipients, normalizeAddress, check, record, findContacts, loadLedger, loadSeed, saveLedger, fetchHistory, historyQuery, hashThreads, ledgerPath, main };

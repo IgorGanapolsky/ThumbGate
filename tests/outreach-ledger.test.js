@@ -148,13 +148,23 @@ test('OAuth refresh credentials work and a corrupt ledger fails closed', async (
 
 test('record writes each recipient to the working ledger, never the seed, and releases its lock', async () => {
   await withGate({}, async ({ env, dir }) => {
-    const r = await cli(env, ['record', '--to', '"Smith, Alice" <alice@example.com>, bob@example.com', '--subject', 'S', '--thread', 'tX', '--sender', 'igor@x', '--summary', 'sent', '--commitment', 'follow up Fri']);
+    const r = await cli(env, ['record', '--to', '"Smith, Alice" <alice@example.com>, bob@other.example', '--subject', 'S', '--thread', 'tX', '--sender', 'igor@x', '--summary', 'sent', '--commitment', 'follow up Fri']);
     assert.strictEqual(r.code, 0, r.out);
     const ledger = JSON.parse(fs.readFileSync(path.join(dir, 'ledger.json'), 'utf8'));
-    assert.deepStrictEqual(ledger.contacts.map((c) => c.addresses[0]).sort(), ['alice@example.com', 'bob@example.com']);
+    assert.deepStrictEqual(ledger.contacts.map((c) => c.addresses[0]).sort(), ['alice@example.com', 'bob@other.example']);
+    assert.deepStrictEqual(ledger.contacts.map((c) => c.domains[0]).sort(), ['example.com', 'other.example']);
     assert.ok(!fs.existsSync(path.join(dir, 'ledger.json.lock')));
     assert.strictEqual((await cli(env, ['record', '--to', '', '--subject', 'S'])).code, 3);
   });
+});
+
+test('whsproperty.com (seed) and subdomains are do-not-contact; bcc and raw address are searched', async () => {
+  const seed = lib.loadSeed();
+  assert.strictEqual((await lib.check(seed, { contacts: [] }, ['x@mail.whsproperty.com'], { fetchHistory: async () => [] })).code, 2);
+  const q = lib.historyQuery('a@corp.example', 'a+tag@corp.example');
+  assert.match(q, /bcc:corp\.example/);
+  assert.match(q, /to:a\+tag@corp\.example/);
+  assert.deepStrictEqual(lib.seedDoNotContact().includes('whsproperty.com'), true);
 });
 
 test('default ledger path works on a box without /mnt/project-files', () => {
@@ -162,7 +172,17 @@ test('default ledger path works on a box without /mnt/project-files', () => {
   delete process.env.OUTREACH_LEDGER;
   try {
     const p = lib.ledgerPath();
-    assert.ok(p === '/mnt/project-files/outreach/ledger.json' || p === path.join(os.homedir(), '.thumbgate', 'outreach-ledger.json'));
+    assert.ok(p.endsWith('ledger.json'));
+    assert.ok(p === '/mnt/project-files/outreach/ledger.json' ? fs.existsSync('/mnt/project-files/outreach') : p === path.join(os.homedir(), '.thumbgate', 'outreach-ledger.json'));
     assert.deepStrictEqual(lib.loadLedger(path.join(os.tmpdir(), 'definitely-missing-ledger.json')), { contacts: [] });
   } finally { if (saved) process.env.OUTREACH_LEDGER = saved; }
+});
+
+test('inbox sentinel honors the seed do-not-contact floor, subdomains included', () => {
+  const sentinel = require('../scripts/thumbgate-inbox-sentinel');
+  const set = sentinel.normalizeDoNotContactSet([]);
+  assert.strictEqual(sentinel.matchesDoNotContact('byron@securitist.com', set), true);
+  assert.strictEqual(sentinel.matchesDoNotContact('x@mail.securitist.com', set), true);
+  assert.strictEqual(sentinel.matchesDoNotContact('r@whsproperty.com', set), true);
+  assert.strictEqual(sentinel.matchesDoNotContact('someone@example.org', set), false);
 });

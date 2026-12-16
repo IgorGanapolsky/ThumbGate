@@ -17,6 +17,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { evaluateBrandStandards } = require('./brand-standards-gate');
+const { seedDoNotContact } = require('./outreach-ledger');
 
 const DISPOSITIONS = Object.freeze(['REPLIED', 'DRAFTED_FOR_APPROVAL', 'NO_REPLY_NEEDED', 'WAITING_FOR_INFORMATION', 'BLOCKED', 'OPTED_OUT']);
 
@@ -154,6 +155,8 @@ function addCleanedAddresses(entries, list) {
 function normalizeDoNotContactSet(doNotContact = [], stateDir = null) {
   const entries = new Set();
   addCleanedAddresses(entries, Array.isArray(doNotContact) ? doNotContact : [...doNotContact]);
+  // The repo-wide floor (config/outreach-seed.json) always applies, same as scripts/outreach-ledger.js.
+  for (const item of seedDoNotContact()) entries.add(String(item).toLowerCase());
   const dncPath = stateDir ? path.join(stateDir, 'do-not-contact.json') : null;
   if (dncPath && fs.existsSync(dncPath)) {
     try {
@@ -171,7 +174,12 @@ function matchesDoNotContact(addr, dncSet) {
   const atIdx = lower.lastIndexOf('@');
   if (atIdx === -1) return false;
   const domain = lower.slice(atIdx + 1);
-  return dncSet.has(domain) || dncSet.has(`@${domain}`);
+  const labels = domain.split('.');
+  for (let i = 0; i < labels.length - 1; i++) {
+    const parent = labels.slice(i).join('.');
+    if (dncSet.has(parent) || dncSet.has(`@${parent}`)) return true;
+  }
+  return false;
 }
 
 const scopedThreadKey = (threadKey, recipient) => (threadKey && recipient ? `${threadKey}::${extractEmailAddress(recipient)}` : null);
@@ -700,6 +708,6 @@ module.exports = {
   DISPOSITIONS, VENDOR_COLD_PITCH_NO_QUESTION_DISPOSITION, DEFAULT_APPROVAL_THRESHOLD_USD,
   appendDispositionLedgerJsonl, assertNoCorporateLeak, buildCycleReport, classifyThreads,
   evaluatePreSendCheck, extractEmailAddress, extractUsdAmounts, fetchAppleMailGoogleMessages,
-  hasEmailDomain, normalizeSubject, parseApprovalThresholdUsd, readDispositionLedgerJsonl,
+  hasEmailDomain, matchesDoNotContact, normalizeDoNotContactSet, normalizeSubject, parseApprovalThresholdUsd, readDispositionLedgerJsonl,
   recordProviderSendConfirmation, resolveRuntimeDir, writeLedgerSnapshot,
 };
