@@ -63,8 +63,7 @@ Five new templates in `config/gate-templates.json` under the
 | `gate-vlt-package-publishing` | critical | block | `vlt publish`/`npm publish` without provenance, unsigned, or typosquatting scope |
 | `block-vlt-private-registry-bypass` | critical | block | `.npmrc`/env/`vlt config` redirects to non-allowlisted registry hosts |
 
-**Enable**: Add these to your `config/gates/default.json` or use
-`npx thumbgate gate-templates` to install from the template catalog.
+**Enable**: the definitions live in the template catalog, `config/gate-templates.json`. Copy the ones you want into `config/gates/default.json`. There is no CLI command that installs templates.
 
 ## Model Candidates
 
@@ -105,9 +104,7 @@ See `adapters/vlt/config.toml`, `adapters/vlt/opencode.json`, and
 
 ### Step 2: Enable vlt Gate Templates
 
-```bash
-npx thumbgate gate-templates | grep "JavaScript Package Registry Governance"
-```
+Copy the "JavaScript Package Registry Governance" entries from `config/gate-templates.json` into `config/gates/default.json`.
 
 ### Step 3: Capture Feedback from vlt Agent Sessions
 
