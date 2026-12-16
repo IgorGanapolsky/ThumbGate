@@ -91,6 +91,29 @@ const videos = {
     ],
   },
 
+  'short-teach-once': {
+    title: 'I corrected my AI agent once. Here is where that lesson comes back.',
+    theme: { accent: '#7CFFB2', accent2: '#7CFFB2', bg: '#06140d' },
+    scenes: [
+      { kind: 'win', min: 8, title: 'thumbgate capture', label: 'ONE THUMBS-DOWN',
+        say: 'My agent ran npm install and rewrote my lockfile. I told ThumbGate once. Thumbs down, use npm c i.',
+        cap: 'Thumbs down, once.',
+        lines: [{ t: 0.2, k: 'cmd', text: 'thumbgate capture --feedback=down --what-to-change="use npm ci"', type: 1.0, wrap: true },
+          { t: 1.8, k: 'bad', text: 'Feedback Captured [DOWN]' }, { t: 2.3, k: 'dim', text: 'Memory ID : mem_1797457926463_ec858m' }, { t: 2.8, k: 'dim', text: 'Storage   : JSONL log + LanceDB vector index' }] },
+      { kind: 'win', min: 9, title: 'thumbgate brief', label: 'NEXT TASK, IT COMES BACK', reset: true,
+        say: 'Next task, install dependencies. Before the agent acts, the lesson is in its brief. Avoid npm install. Use npm c i.',
+        cap: 'The lesson is in the brief.',
+        lines: [{ t: 0.2, k: 'cmd', text: 'thumbgate brief "install dependencies with npm"', type: 1.0, wrap: true },
+          { t: 1.8, k: 'dim', text: '## Lessons that fit this task' }, { t: 2.4, k: 'warn', text: '- Avoid: installed deps with npm install,' }, { t: 2.9, k: 'warn', text: '  changed package-lock' }, { t: 3.4, k: 'add', text: '  How to avoid: use npm ci' }] },
+      { kind: 'win', min: 9, title: 'thumbgate effect', label: 'NO CLAIM WITHOUT DATA', reset: true,
+        say: 'Does it help? ThumbGate will not say yet. It needs ten tagged thumbs down before it reports a lift. Try it, and read your own numbers.',
+        cap: 'It says so when there is not enough data.',
+        lines: [{ t: 0.2, k: 'cmd', text: 'thumbgate effect', type: 0.6 },
+          { t: 1.2, k: 'dim', text: 'Lessons retrieved: 0' }, { t: 1.7, k: 'dim', text: 'Same mistake came back after a lesson: 0' }, { t: 2.3, k: 'warn', text: 'Lesson lift: not enough data yet', wrap: true }, { t: 2.9, k: 'dim', text: '(needs 10 tagged thumbs-downs with a lesson)', wrap: true }] },
+      CTA('Teach it once. Read the numbers.'),
+    ],
+  },
+
   'short-hook-payload': {
     title: 'The exact JSON a PreToolUse hook gets, and the answer ThumbGate sends back',
     theme: { accent: '#ffc857', accent2: '#ffc857', bg: '#140f05' },
