@@ -169,3 +169,70 @@ test('README and distribution docs promote IDE marketplaces without claiming pub
   assert.match(publishWorkflow, /ovsx publish/);
   assert.match(publishWorkflow, /@vscode\/vsce(@[\d.]+)? publish/);
 });
+
+test('Kiro and compatible editors receive the actual extension version and a runnable MCP command', () => {
+  const manifest = readJson('plugins/vscode-extension/package.json');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-kiro-'));
+  const extensionPath = require.resolve('../plugins/vscode-extension/src/extension.js');
+  const Module = require('node:module');
+  const originalLoad = Module._load;
+  let provider;
+  const stub = {
+    env: { appName: 'Kiro', uriScheme: 'kiro' },
+    workspace: { workspaceFolders: [{ uri: { fsPath: tmp } }] },
+    commands: { registerCommand() {} },
+    lm: { registerMcpServerDefinitionProvider(id, p) { assert.equal(id, 'thumbgate'); provider = p; } },
+    McpStdioServerDefinition: class {
+      constructor(label, command, args, env, version) {
+        Object.assign(this, { label, command, args, env, version });
+      }
+    },
+  };
+  try {
+    Module._load = function (request, parent, isMain) {
+      if (request === 'vscode') return stub;
+      if (request === 'node:os' && parent.filename === extensionPath) return { homedir: () => tmp };
+      return originalLoad.call(this, request, parent, isMain);
+    };
+    delete require.cache[extensionPath];
+    const ext = require(extensionPath);
+    ext.activate({ subscriptions: [] });
+    const definition = () => provider.provideMcpServerDefinitions()[0];
+    assert.equal(definition().label, 'ThumbGate');
+    assert.equal(definition().version, manifest.version);
+    assert.equal(definition().command, 'npx');
+    assert.deepEqual(definition().args, ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve']);
+    const shim = path.join(tmp, '.thumbgate', 'bin', 'thumbgate-hook');
+    fs.mkdirSync(path.dirname(shim), { recursive: true });
+    fs.writeFileSync(shim, '', { mode: 0o700 });
+    if (process.platform !== 'win32') {
+      assert.equal(definition().command, shim);
+      assert.deepEqual(definition().args, ['serve']);
+    }
+    const config = path.join(tmp, '.kiro', 'settings', 'mcp.json');
+    assert.equal(ext.workspaceMcpPath(), config);
+    fs.mkdirSync(path.dirname(config), { recursive: true });
+    const other = { command: 'existing' };
+    fs.writeFileSync(config, JSON.stringify({ mcpServers: { other } }));
+    ext.writeWorkspaceMcpConfig();
+    assert.deepEqual(JSON.parse(fs.readFileSync(config, 'utf8')), {
+      mcpServers: { other, thumbgate: { command: 'thumbgate', args: ['serve'] } },
+    });
+    assert.equal(ext.writeWorkspaceMcpConfig(), config);
+    const custom = JSON.stringify({ mcpServers: { thumbgate: other } });
+    fs.writeFileSync(config, custom);
+    assert.throws(() => ext.writeWorkspaceMcpConfig(), /already has/);
+    assert.equal(fs.readFileSync(config, 'utf8'), custom);
+    fs.writeFileSync(config, '{invalid');
+    assert.throws(() => ext.writeWorkspaceMcpConfig());
+    assert.equal(fs.readFileSync(config, 'utf8'), '{invalid');
+    stub.env = { appName: 'Visual Studio Code', uriScheme: 'vscode' };
+    assert.equal(ext.workspaceMcpPath(), path.join(tmp, '.vscode', 'mcp.json'));
+    assert.equal(definition().command, 'npx');
+    assert.equal(definition().version, manifest.version);
+  } finally {
+    Module._load = originalLoad;
+    delete require.cache[extensionPath];
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

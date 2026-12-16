@@ -23,7 +23,21 @@ The extension uses VS Code's MCP provider API and can write a `.vscode/mcp.json`
 - `ThumbGate: Open Dashboard`
 - `ThumbGate: Upgrade to Pro`
 
-## Manual MCP Fallback
+## Kiro
+
+Install **igorganapolsky.thumbgate** from [Open VSX](https://open-vsx.org/extension/igorganapolsky/thumbgate). On macOS and Linux the extension uses the ThumbGate runtime launcher when installed. Otherwise it uses the latest version published to npm. That version can lag behind the extension.
+
+For Kiro’s native MCP panel, [install the CLI](https://thumbgate.ai/guide) and confirm that `thumbgate --version` works in your terminal. Choose **ThumbGate: Init Workspace** to create `.kiro/settings/mcp.json`. For a [user-level configuration](https://kiro.dev/docs/mcp/configuration/), put the same entry in `~/.kiro/settings/mcp.json` instead.
+
+```json
+{
+  "mcpServers": {
+    "thumbgate": { "command": "thumbgate", "args": ["serve"] }
+  }
+}
+```
+
+## Manual MCP Fallback for VS Code
 
 If your editor does not load the extension MCP provider, run `ThumbGate: Init Workspace` and inspect `.vscode/mcp.json`:
 

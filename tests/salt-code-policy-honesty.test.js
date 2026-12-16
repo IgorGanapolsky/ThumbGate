@@ -372,3 +372,14 @@ test('salt-code-policy-honesty: CLI supports --eval-prompt, --onboarding, --deep
   assert.ok(parsedOnboarding.vibeStats);
   assert.equal(parsedOnboarding.vibeStats.syntacticallyCorrectPct, 99.9);
 });
+
+test('Kiro setup uses the user MCP file and the installed runtime in both onboarding guides', () => {
+  const config = generateAgentOnboardingConfig('kiro');
+  assert.equal(config.configFile, '~/.kiro/settings/mcp.json');
+  assert.equal(config.cliCommand, '# Add to ' + config.configFile);
+  assert.deepEqual(JSON.parse(config.configText).mcpServers.thumbgate, { command: 'thumbgate', args: ['serve'] });
+  const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/onboarding.html'), 'utf8');
+  const section = page.split("id: 'kiro',")[1].split("id: 'codex',")[0];
+  assert.ok(section.includes(config.configFile));
+  assert.match(section, /command: "thumbgate", args: \["serve"\]/);
+});

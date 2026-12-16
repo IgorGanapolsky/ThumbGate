@@ -4,29 +4,41 @@ const fs = require('node:fs');
 const path = require('node:path');
 const cp = require('node:child_process');
 const vscode = require('vscode');
+const os = require('node:os');
+const { version } = require('../package.json');
 
 const SERVER_NAME = 'thumbgate';
 const DASHBOARD_URL = 'https://thumbgate.ai/dashboard?utm_source=vscode&utm_medium=extension&utm_campaign=dashboard';
 const PRO_URL = 'https://thumbgate.ai/checkout/pro?utm_source=vscode&utm_medium=extension&utm_campaign=pro_follow_on&plan_id=pro';
 const GUIDE_URL = 'https://thumbgate.ai/guide?utm_source=vscode&utm_medium=extension&utm_campaign=setup';
 
+function isKiro() {
+  return vscode.env?.uriScheme === 'kiro' || /^kiro\b/i.test(vscode.env?.appName || '');
+}
+
+function thumbgateCommand(args) {
+  // Kiro can use the same verified runtime and background updater as the hooks.
+  if (isKiro() && process.platform !== 'win32') {
+    const shim = path.join(os.homedir(), '.thumbgate', 'bin', 'thumbgate-hook');
+    try {
+      fs.accessSync(shim, fs.constants.X_OK);
+      if (fs.statSync(shim).isFile()) return { command: shim, args };
+    } catch { /* No local runtime installed. */ }
+  }
+  return { command: 'npx', args: ['--yes', '--package', 'thumbgate@latest', 'thumbgate', ...args] };
+}
+
 function thumbgateMcpServerConfig() {
-  return {
-    command: 'npx',
-    args: ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve'],
-  };
+  // Shared workspace files must stay portable across machines.
+  return isKiro() ? { command: 'thumbgate', args: ['serve'] } : thumbgateCommand(['serve']);
 }
 
 function vscodeMcpServerDefinition() {
   if (typeof vscode.McpStdioServerDefinition !== 'function') {
     return null;
   }
-  return new vscode.McpStdioServerDefinition({
-    label: 'ThumbGate',
-    command: 'npx',
-    args: ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve'],
-    version: '1.16.22',
-  });
+  const { command, args } = thumbgateCommand(['serve']);
+  return new vscode.McpStdioServerDefinition('ThumbGate', command, args, {}, version);
 }
 
 function workspaceRoot() {
@@ -35,16 +47,14 @@ function workspaceRoot() {
 
 function workspaceMcpPath(root = workspaceRoot()) {
   if (!root) return '';
-  return path.join(root, '.vscode', 'mcp.json');
+  return isKiro() ? path.join(root, '.kiro', 'settings', 'mcp.json') : path.join(root, '.vscode', 'mcp.json');
 }
 
 function readJsonIfPresent(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return {};
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return {};
-  }
+  const config = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid MCP configuration');
+  return config;
 }
 
 function writeWorkspaceMcpConfig(filePath = workspaceMcpPath()) {
@@ -52,8 +62,17 @@ function writeWorkspaceMcpConfig(filePath = workspaceMcpPath()) {
     throw new Error('Open a workspace folder before installing ThumbGate MCP.');
   }
   const config = readJsonIfPresent(filePath);
-  config.servers = config.servers || {};
-  config.servers[SERVER_NAME] = thumbgateMcpServerConfig();
+  const key = isKiro() ? 'mcpServers' : 'servers';
+  if (!(key in config)) config[key] = {};
+  const servers = config[key];
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) throw new Error('Invalid MCP server list');
+  const entry = thumbgateMcpServerConfig();
+  if (SERVER_NAME in servers) {
+    const current = servers[SERVER_NAME];
+    if (current?.command === entry.command && JSON.stringify(current.args) === JSON.stringify(entry.args)) return filePath;
+    throw new Error('ThumbGate already has an MCP entry. Review it before replacing it.');
+  }
+  servers[SERVER_NAME] = entry;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
   return filePath;
@@ -61,7 +80,8 @@ function writeWorkspaceMcpConfig(filePath = workspaceMcpPath()) {
 
 function runThumbgate(args, cwd = workspaceRoot()) {
   return new Promise((resolve) => {
-    cp.execFile('npx', ['--yes', '--package', 'thumbgate@latest', 'thumbgate', ...args], {
+    const runtime = thumbgateCommand(args);
+    cp.execFile(runtime.command, runtime.args, {
       cwd: cwd || process.cwd(),
       timeout: 60000,
       windowsHide: true,
@@ -104,8 +124,12 @@ async function showStats() {
 
 async function initWorkspace() {
   const filePath = writeWorkspaceMcpConfig();
-  await runThumbgate(['init']);
   const relative = vscode.workspace.asRelativePath(filePath);
+  if (isKiro()) {
+    vscode.window.showInformationMessage(`Kiro configuration written to ${relative}. Check the ThumbGate connection in the MCP panel. The thumbgate CLI must be on PATH.`);
+    return;
+  }
+  await runThumbgate(['init']);
   vscode.window.showInformationMessage(`ThumbGate MCP installed in ${relative}. Start it from MCP: List Servers.`);
 }
 

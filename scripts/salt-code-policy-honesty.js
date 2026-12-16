@@ -230,8 +230,8 @@ const SUPPORTED_AGENTS = Object.freeze({
     category: 'ide',
     eyebrow: 'AWS · agentic IDE',
     transport: 'stdio',
-    configFile: 'kiro/mcp_settings.json',
-    docsUrl: 'https://kiro.dev/docs/mcp',
+    configFile: '~/.kiro/settings/mcp.json',
+    docsUrl: 'https://kiro.dev/docs/mcp/configuration/',
   },
   codex: {
     id: 'codex',
@@ -407,12 +407,12 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
       const configObj = {
         mcpServers: {
           thumbgate: mode === 'local'
-            ? { command: 'npx', args: ['-y', 'thumbgate', 'mcp'] }
+            ? { command: 'thumbgate', args: ['serve'] }
             : { type: 'http', url: serverUrl, headers: { Authorization: `Bearer ${token}` } },
         },
       };
       configText = JSON.stringify(configObj, null, 2);
-      cliCommand = '# Add to kiro/mcp_settings.json';
+      cliCommand = '# Add to ~/.kiro/settings/mcp.json';
       break;
     }
     case 'codex': {

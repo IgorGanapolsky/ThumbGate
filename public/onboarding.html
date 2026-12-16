@@ -512,9 +512,9 @@ const AGENTS = [
     category: 'IDE',
     eyebrow: 'AWS Kiro Autonomous Agent',
     supportsDeeplink: false,
-    file: 'kiro/mcp_settings.json',
-    config: JSON.stringify({ mcpServers: { thumbgate: { command: "thumbgate", args: ["mcp"] } } }, null, 2),
-    cli: '# Add to kiro/mcp_settings.json'
+    file: '~/.kiro/settings/mcp.json',
+    config: JSON.stringify({ mcpServers: { thumbgate: { command: "thumbgate", args: ["serve"] } } }, null, 2),
+    cli: '# Add to ~/.kiro/settings/mcp.json'
   },
   {
     id: 'codex',
