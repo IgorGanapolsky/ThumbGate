@@ -97,3 +97,17 @@ Rollback: the fast fix for a broken route is a forward change to its reader in `
 - **The desktop extension bundle and review zip gain the leash page.** `scripts/build-claude-mcpb.js` copies all of `src` (`RUNTIME_COPY_PATHS` and `REVIEW_PACKET_COPY_PATHS`), so both now contain `src/static/leash-beta.html` (about 10 KB of HTML that no extension code reads). Accepted.
 - **Ship-gate labels.** The gate reads the policy from the base branch, so this PR is judged by the old globs; after merge the new globs cover the moved files. `tests/ship-policy.test.js` builds its own fixtures and passes unchanged. Leash-page edits now match `codePaths` `src/**`, so the gate warns when such an edit has no test change (a warning, not a hold).
 - **Links to old GitHub paths** (`blob/main/openapi/...`, `blob/main/specs/...`). `git grep` over `public/` (the thumbgate.ai source) and `docs/` finds none.
+
+<!-- design-review
+verdict: GO
+doc_sha256: b9b7f64c0af2559778de7dbba4ed7c72dbb538c45c6e8ecdb7bf960cf560361d
+author_run: session_01XTbxEWGFpumcy22nUbPD6F
+stamped_at: 2026-12-16T16:10:10Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-16-root-cleanup-round-5/comprehension.md
+report_sha256 comprehension: c47d7ec8a1d0bdc0fb2616cab19d83980e969e3d38646ebe423d68e3432d154d
+review adversarial: docs/designs/reviews/2026-12-16-root-cleanup-round-5/adversarial.md
+report_sha256 adversarial: c111cadac68b417036052a86c83d6aee600a9f23b6af8fa376722cd0a3b07098
+review readiness: docs/designs/reviews/2026-12-16-root-cleanup-round-5/readiness.md
+report_sha256 readiness: 0a6d02548a5f54388717913815c0b372f2b2a93edcf8f86abd2428e44f314e2f
+-->
