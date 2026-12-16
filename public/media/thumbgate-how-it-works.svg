@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="t d">
+  <title id="t">How ThumbGate checks an agent's tool call</title>
+  <desc id="d">Your coding agent proposes a tool call. The ThumbGate hook on your machine checks it against saved rules and answers allow, warn or deny. A thumbs-down with a reason becomes a new saved rule that the next check uses.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#38d7ff"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#56e39f"/></marker>
+  </defs>
+  <style>text{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;fill:#e8eef6}.s{font-size:17px;fill:#9fb0c3}.h{font-size:24px;font-weight:700}.k{font-size:15px;fill:#9fb0c3;letter-spacing:.06em}.m{font-family:ui-monospace,Menlo,monospace;font-size:16px;fill:#cfe3ff}</style>
+  <rect width="1200" height="560" rx="18" fill="#080b10"/>
+  <rect x="24" y="24" width="1152" height="512" rx="14" fill="none" stroke="#2a3340" stroke-dasharray="6 6"/>
+  <text x="48" y="60" class="k">YOUR MACHINE</text>
+
+  <rect x="48" y="110" width="290" height="190" rx="14" fill="#11161d" stroke="#2a3340"/>
+  <text x="72" y="152" class="h">Your coding agent</text>
+  <text x="72" y="186" class="s">Claude Code, Cursor,</text>
+  <text x="72" y="210" class="s">Grok Build, Codex, Gemini CLI</text>
+  <rect x="72" y="238" width="242" height="38" rx="8" fill="#0d1117" stroke="#2a3340"/>
+  <text x="86" y="263" class="m">git push --force</text>
+
+  <line x1="342" y1="205" x2="438" y2="205" stroke="#38d7ff" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="352" y="190" class="s">tool call</text>
+
+  <rect x="442" y="90" width="330" height="230" rx="14" fill="#0d1a17" stroke="#56e39f" stroke-width="2"/>
+  <text x="466" y="132" class="h">ThumbGate hook</text>
+  <text x="466" y="162" class="s">PreToolUse, plain code,</text>
+  <text x="466" y="186" class="s">no model in the decision</text>
+  <rect x="466" y="212" width="282" height="86" rx="10" fill="#0a1210" stroke="#1f4a3a"/>
+  <text x="482" y="240" class="s">Default gates + your saved rules</text>
+  <text x="482" y="270" class="m">same call, same answer</text>
+
+  <line x1="776" y1="150" x2="868" y2="120" stroke="#56e39f" stroke-width="2.5" marker-end="url(#g)"/>
+  <line x1="776" y1="205" x2="868" y2="205" stroke="#56e39f" stroke-width="2.5" marker-end="url(#g)"/>
+  <line x1="776" y1="260" x2="868" y2="290" stroke="#56e39f" stroke-width="2.5" marker-end="url(#g)"/>
+  <rect x="872" y="86" width="256" height="64" rx="10" fill="#11161d" stroke="#2a3340"/>
+  <text x="892" y="124" class="h" style="fill:#56e39f">Allow</text><text x="990" y="124" class="s">it runs</text>
+  <rect x="872" y="172" width="256" height="64" rx="10" fill="#11161d" stroke="#2a3340"/>
+  <text x="892" y="210" class="h" style="fill:#ffd166">Warn</text><text x="990" y="210" class="s">flagged, can run</text>
+  <rect x="872" y="258" width="256" height="64" rx="10" fill="#11161d" stroke="#2a3340"/>
+  <text x="892" y="296" class="h" style="fill:#ff6b6b">Deny</text><text x="990" y="296" class="s">stopped first</text>
+
+  <path d="M1000 330 C1000 410 700 430 614 430" fill="none" stroke="#38d7ff" stroke-width="2.5" stroke-dasharray="8 6" marker-end="url(#a)"/>
+  <rect x="190" y="380" width="420" height="110" rx="14" fill="#11161d" stroke="#38d7ff" stroke-width="2"/>
+  <text x="214" y="420" class="h">You: thumbs-down + reason</text>
+  <text x="214" y="452" class="s">Saved as a rule in .thumbgate/ on your disk.</text>
+  <text x="214" y="476" class="s">Checked before the next match, in any session.</text>
+  <path d="M190 435 C120 435 120 330 190 322 L440 270" fill="none" stroke="#38d7ff" stroke-width="2.5" stroke-dasharray="8 6" marker-end="url(#a)"/>
+  <text x="640" y="525" class="s" style="font-size:15px">Not a sandbox. It checks the tool calls it knows how to recognise.</text>
+</svg>
