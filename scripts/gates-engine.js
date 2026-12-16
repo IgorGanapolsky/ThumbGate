@@ -326,6 +326,9 @@ const HARD_DENY_GATE_KEYS = new Set();
 function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
 // Owner extra-gates file hardDeny blocks, rebuilt on every load so a gate set back to advisory stops blocking.
 const EXTRA_HARD_DENY_GATE_IDS = new Set();
+// Rules the person wrote with action "block" (scripts/user-rules.js, custom-gates.json). Replaced whenever user
+// rules are loaded; a load that skips them (explicit configPath, tenant scope) leaves it as it is.
+let USER_BLOCK_GATE_KEYS = new Set();
 // A thumbs-down is a note, not a refusal (field report, 4 Dec 2026: a rule from one thumbs-down refused the very fix
 // the person then asked for, twice). Rules learned from thumbs-downs warn and inject their lesson; set
 // THUMBGATE_THUMBS_DOWN_BLOCKS=1 to have a thumbed-down command refused again.
@@ -334,7 +337,8 @@ function thumbsDownBlocks(env = process.env) {
 }
 function earnedHardBlock(id) {
   return PROVEN_LESSON_GATE_IDS.has(id) || (thumbsDownBlocks() && HARD_DENY_GATE_KEYS.has(hardDenyKey(id)))
-    || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id));
+    || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id))
+    || USER_BLOCK_GATE_KEYS.has(hardDenyKey(id));
 }
 
 // `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
@@ -439,7 +443,7 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
 // (idea borrowed from Shirudo: shields are verified before loading and unauthorized changes
 // are restricted). ThumbGate's own node code writes them directly, not through agent tools.
 const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:projects\/[^/\s'";|]+\/)?|\.claude\/memory\/feedback\/)`;
-const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
+const LEARNED_RULE_STORE_FILE = String.raw`(?:custom-gates(?:-removed)?\.json(?:\.lock|\.\d+\.tmp)?|auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
   + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$'
@@ -743,6 +747,25 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         }
       }
     } catch { /* lesson checks are optional */ }
+  }
+
+  // Rules the person wrote ahead of time (scripts/user-rules.js, <feedbackDir>/custom-gates.json). A block goes to
+  // the front so a built-in warn gate cannot shadow it; a warn goes last. They never use up the free-tier room above.
+  if (!configPath && !tenantDataScope()) {
+    try {
+      const userRules = require('./user-rules').gatesFromRules({ feedbackDir: path.dirname(autoConfigPath) });
+      const taken = new Set(mergedConfig.gates.map((g) => g && g.id));
+      const blockKeys = new Set();
+      const front = [];
+      const back = [];
+      for (const gate of userRules.gates) {
+        if (taken.has(gate.id)) { process.stderr.write(`[thumbgate] custom rule ${gate.id} shares an id with another gate and is skipped.\n`); continue; }
+        if (gate.action === 'block') { front.push(gate); blockKeys.add(hardDenyKey(gate.id)); } else back.push(gate);
+      }
+      USER_BLOCK_GATE_KEYS = blockKeys;
+      mergedConfig.gates.unshift(...front);
+      mergedConfig.gates.push(...back);
+    } catch { /* custom rules are optional */ }
   }
 
   // Opt-in owner gates (for example config/gates/profiles/private-owner.json): additive, absent on a fresh install.
@@ -2178,7 +2201,12 @@ function compileGatePattern(gate) {
   }
 }
 
-function patternMatchesCommand(regex, matchText) {
+function patternMatchesCommand(regex, matchText, gate) {
+  // A rule the person wrote tests only the head and tail of a long text (scripts/user-rules.js), which bounds its cost.
+  if (gate && gate.userRule) {
+    const { windowText } = require('./user-rules');
+    return gateMatchCandidates(matchText).some((candidate) => windowText(candidate).some((part) => regex.test(part)));
+  }
   return gateMatchCandidates(matchText).some((candidate) => regex.test(candidate));
 }
 
@@ -4032,7 +4060,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
         // matching, every pattern gate against them is permanently inert.
         const surfaces = matchSurfaces.length > 0 ? matchSurfaces : [matchText];
         // A learned delete command also matches the same delete written as a Python call (scripts/delete-equivalence.js).
-        const anySurfaceMatch = surfaces.some((surface) => patternMatchesCommand(regex, surface))
+        const anySurfaceMatch = surfaces.some((surface) => patternMatchesCommand(regex, surface, gate))
           || require('./delete-equivalence').isReworkedLearnedDelete(gate, toolName, toolInput);
         // The same action spelled another way, recorded on the gate by scripts/rule-mutation.js when it was learned.
         if (!anySurfaceMatch && gate.intent && require('./rule-mutation').intentMatches(gate, toolName, toolInput)) {
@@ -4809,7 +4837,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
     try {
       if (isInertGitPushText(gate, toolName, toolInput)) return null;
       const regex = compileGatePattern(gate);
-      if (!patternMatchesCommand(regex, matchText)) return null;
+      if (!patternMatchesCommand(regex, matchText, gate)) return null;
     } catch {
       return null;
     }

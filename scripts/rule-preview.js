@@ -44,7 +44,7 @@ function previewRule({ pattern, tool, field, days = 30, entries, now = Date.now(
   const since = Number.isFinite(Number(days)) && Number(days) > 0 ? now - Number(days) * DAY_MS : 0;
   const result = { ok: true, pattern, tool: tool || null, days: Number(days) || null, scanned: 0, matched: 0, alreadyAllowed: 0, alreadyRefused: 0, incomplete: 0, examples: [] };
   for (const entry of rows) {
-    if (!entry || entry.decision === 'override') continue;
+    if (!entry || entry.decision === 'override' || entry.decision === 'rule-change') continue;
     if (tool && String(entry.toolName).toLowerCase() !== String(tool).toLowerCase()) continue;
     const at = Date.parse(entry.timestamp);
     if (since && Number.isFinite(at) && at < since) continue;

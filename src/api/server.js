@@ -9406,6 +9406,16 @@ async function addContext(){
       return;
     }
 
+    // The rules page writes only into the store of the project this dashboard serves (scripts/user-rules.js).
+    function customRulesProject(selected) {
+      const sel = String(selected || '');
+      let storeKey = 'all';
+      try { storeKey = require('../../scripts/project-identity').dashboardProjectParam(require('../../scripts/feedback-paths').resolveProjectDir({ cwd: process.cwd(), env: process.env })); } catch { /* unknown */ }
+      if (!sel || sel === 'all' || sel === 'unassigned') return { ok: false, selected: sel, storeKey, reason: 'Pick one project first: this page is showing all projects or a folder with no project identity, and a rule belongs to one project.' };
+      if (sel !== storeKey) return { ok: false, selected: sel, storeKey, reason: `This store belongs to project ${storeKey}, not ${sel}. Open the dashboard from that project's folder.` };
+      return { ok: true, selected: sel, storeKey };
+    }
+
     // /override -- the person-only admin override page (`thumbgate dashboard --open`). Local only. The browser
     // trades a one-time token (?t=) for an HttpOnly session cookie; actions need that cookie and a typed APPROVE.
     if (pathname === '/override' || pathname === '/override/state' || pathname === '/override/action') {
@@ -9449,6 +9459,7 @@ async function addContext(){
           recentBlocks: ovr.readRecentBlocks().slice(0, 20).map((b) => ({ id: b.id, shown: b.shown, tool: b.tool, gate: b.gate, at: b.at, overridable: !ovr.neverOverridable(b.gate) })),
           rules: [...gates.values()].map((g) => ({ ...g, disabled: Boolean(disabled[g.gate]), disabledUntil: disabled[g.gate] ? disabled[g.gate].expiresAt : null })),
           learned: ovr.listLearnedRules(requestFeedbackDir),
+          custom: (() => { const mine = require('../../scripts/user-rules').list({ feedbackDir: requestFeedbackDir }); return { rules: mine.rules, error: mine.error, ...customRulesProject(parsed.searchParams.get('project')) }; })(),
           allowOnce: ovr.listAllowOnce(),
         }, pageHeaders);
         return;
@@ -9467,7 +9478,24 @@ async function addContext(){
         else if (action === 'disable-learned') result = ovr.editLearnedRule(requestFeedbackDir, body.id, 'disable');
         else if (action === 'enable-learned') result = ovr.editLearnedRule(requestFeedbackDir, body.id, 'enable');
         else if (action === 'remove-learned') result = ovr.editLearnedRule(requestFeedbackDir, body.id, 'remove');
-        else if (action === 'release-holds') {
+        else if (/-custom$/.test(action)) {
+          // Rules the person writes ahead of time (scripts/user-rules.js). Only for the project this store belongs to.
+          const where = customRulesProject(parsed.searchParams.get('project'));
+          const mine = require('../../scripts/user-rules');
+          const opts = { actor: 'person-browser', feedbackDir: requestFeedbackDir, projectKey: where.selected };
+          const fields = { name: body.name, pattern: body.pattern, action: body.ruleAction, message: body.message, toolNames: body.toolNames };
+          if (action === 'preview-custom') result = mine.preview({ pattern: body.pattern, tool: Array.isArray(body.toolNames) ? body.toolNames[0] : undefined });
+          else if (!where.ok) result = { ok: false, refused: true, error: where.reason };
+          else if (action === 'create-custom') result = mine.create(fields, opts);
+          else if (action === 'update-custom') result = mine.update(body.id, fields, opts);
+          else if (action === 'delete-custom') result = mine.remove(body.id, opts);
+          else if (action === 'disable-custom') result = mine.setDisabled(body.id, true, opts);
+          else if (action === 'enable-custom') result = mine.setDisabled(body.id, false, opts);
+          else result = { ok: false, error: 'Unknown rule action.' };
+          if (result.ok && !result.message) result.message = action === 'preview-custom'
+            ? `Would have matched ${result.matched} of ${result.scanned} past calls; you had allowed ${result.alreadyAllowed}${result.incomplete ? ` (${result.incomplete} rows were cut or redacted, so this is approximate)` : ''}.`
+            : 'Saved. The agent sees it on its next command.';
+        } else if (action === 'release-holds') {
           const released = require('../../scripts/send-gate').releaseHolds({ feedbackDir: requestFeedbackDir, by: 'person-browser' });
           result = { ok: true, message: `${released} hold(s) released.` };
         } else result = { ok: false, error: 'Unknown action.' };

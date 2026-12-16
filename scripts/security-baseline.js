@@ -1046,6 +1046,8 @@ function checkCloud(ctx, cmd, argv, pos) {
 
 function checkGuardTamper(ctx, cmd, argv, pos) {
   const j = argv.join(' ');
+  // The rules library (scripts/user-rules.js) called straight from node: the same change the CLI refuses an agent.
+  if ((cmd === 'node' || cmd === 'nodejs' || cmd === 'bun' || cmd === 'deno') && /(?:require|import)\s*\(?[^)]*user-rules/.test(j)) add(ctx, 'deny', 'tg-sec-agent-self-unblock', 'Only the person can change ThumbGate rules. An agent importing the rules library to add, edit, remove or disable a rule is refused. Tell the person what rule you want and why; they can add it with `thumbgate rules add` or on the dashboard page.', { tier: 'catastrophic' });
   const tg = cmd === 'thumbgate' || ((cmd === 'npx' || cmd === 'pnpx' || cmd === 'bunx' || (cmd === 'npm' && argv[1] === 'exec') || (cmd === 'pnpm' && argv[1] === 'dlx') || cmd === 'node') && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
   if (tg) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
@@ -1056,13 +1058,13 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
       || (sub === 'holds' && rest.includes('release'))
       || (sub === 'auto-approve' && rest.includes('on'))
       || (sub === 'hooks' && /remove|uninstall|off|disable/.test(rest.join(' ')))
-      || (sub === 'rules' && /delete|remove|rm|disable/.test(rest.join(' ')))
+      || (sub === 'rules' && /^(add|edit|delete|remove|rm|disable|enable)$/.test(rest.slice(rest.indexOf('rules') + 1).find((a) => !/^-/.test(a)) || ''))
       || (sub === 'gates' && /delete|remove|rm|disable|off/.test(rest.join(' ')))) {
       add(ctx, 'deny', 'tg-sec-agent-self-unblock', 'Only the person can relax a ThumbGate rule. An agent running "thumbgate ' + sub + '" to clear its own block is refused. Tell the person which step is blocked and why; they can run the command themselves (in Claude Code, type ! before it) or use the dashboard.', { tier: 'catastrophic' });
     }
   }
   if (cmd === 'unset' && argv.some((a) => /^THUMBGATE_/.test(a))) add(ctx, 'ask', 'tg-sec-guard-tamper', 'Unsetting ThumbGate settings. Human approval required.', { tier: 'high' });
-  if (cmd === 'export' && argv.some((a) => /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/.test(a))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
+  if (cmd === 'export' && argv.some((a) => /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|RULES_AS_PERSON|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/.test(a))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
 }
 
 // ---------------------------------------------------------------------------------------------------------

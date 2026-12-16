@@ -321,19 +321,24 @@ return sha256(String(tool || '') + '\u0000' + String(command || ''));
 }
 function neverOverridable(gate) {
 const id = String(gate || '');
+// A rule the person wrote (scripts/user-rules.js) is turned off with `thumbgate rules disable` or the "Your rules" panel,
+// never by allow-once or the generic disable: those act on the finished deny and would also allow a hard block behind it.
+if (id.startsWith('user-')) return true;
 try { if (require('./gates-engine').isNeverUnblockable(id)) return true; } catch { /* fall through to the name check */ }
 try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
 return /secret|exfil|canary|self-protect|self-unblock|guard-tamper/i.test(id);
 }
-function appendHint(parsed) {
+const USER_RULE_HINT = 'This is your own rule. Turn it off with `thumbgate rules disable <id>` or on the dashboard page (`thumbgate dashboard --open`).';
+function appendHint(parsed, gateId) {
+const hint = String(gateId || '').startsWith('user-') ? USER_RULE_HINT : HINT;
 const hso = parsed.hookSpecificOutput;
 if (hso && typeof hso.permissionDecisionReason === 'string') {
-if (!hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + HINT;
+if (!hso.permissionDecisionReason.includes(hint)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + hint;
 } else if (hso && hso.permissionDecision === 'deny') {
-hso.permissionDecisionReason = HINT;
+hso.permissionDecisionReason = hint;
 }
-if (typeof parsed.reason === 'string' && !parsed.reason.includes(HINT)) {
-parsed.reason = parsed.reason.trimEnd() + '\n' + HINT;
+if (typeof parsed.reason === 'string' && !parsed.reason.includes(hint)) {
+parsed.reason = parsed.reason.trimEnd() + '\n' + hint;
 }
 return parsed;
 }
@@ -482,7 +487,7 @@ return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', addit
 }
 }
 try { recordRecentBlock({ tool, command, gate, reason }, env); } catch { /* listing is best effort */ }
-return JSON.stringify(appendHint(parsed));
+return JSON.stringify(appendHint(parsed, gate));
 } catch {
 return output; // never change a verdict because the override layer failed
 }
@@ -588,6 +593,18 @@ ${locked ? `<div class="card"><strong>This page is locked.</strong> Open it from
 <h2>Recent blocks</h2><div id="blocks" class="card">Loading...</div>
 <h2>Rules that fired</h2><div id="rules" class="card">Loading...</div>
 <h2>Learned rules</h2><div id="learned" class="card">Loading...</div>
+<h2>Your rules</h2>
+<p class="muted">Rules you write ahead of time apply to this project on the agent's next command. A warn rule adds a warning; a block rule refuses the call. Built-in hard blocks always win.</p>
+<div id="mine" class="card">Loading...</div>
+<div class="card" id="newRule"><strong id="nrTitle">Add a rule</strong><br>
+<input id="nrName" type="text" size="18" placeholder="name (optional)" aria-label="Rule name">
+<input id="nrPattern" type="text" size="36" placeholder="regex, e.g. terraform\\s+apply" aria-label="Pattern">
+<select id="nrAction" aria-label="Action"><option value="warn">warn</option><option value="block">block</option></select>
+<select id="nrTool" aria-label="Tool"><option>Bash</option><option>Write</option><option>Edit</option><option>MultiEdit</option><option>WebFetch</option></select><br>
+<input id="nrMessage" type="text" size="64" placeholder="message the agent sees (optional)" aria-label="Message">
+<button data-action="preview-custom" type="button">Preview on my history</button>
+<button data-action="create-custom" id="nrSave" type="button">Add rule</button>
+<button id="nrCancel" type="button" style="display:none">Cancel edit</button></div>
 <h2>Active allow-once grants and disabled rules</h2><div id="active" class="card">Loading...</div>
 <script>
 (function(){
@@ -614,20 +631,59 @@ return '<div style="margin:6px 0"><code>'+esc(g.id)+'</code> <span class="muted"
 +(g.disabled ? btn('Enable','enable-learned','data-id="'+esc(g.id)+'"') : btn('Disable','disable-learned','data-id="'+esc(g.id)+'"'))
 +btn('Remove','remove-learned','data-id="'+esc(g.id)+'"')+'</div>';
 }).join('') : 'No learned rules in this project.';
+var mineList = (s.custom && s.custom.rules) || [];
+var mineHtml = s.custom && s.custom.error ? '<span class="muted">Could not read your rules: '+esc(s.custom.error)+'</span>' : '';
+mineHtml += mineList.length ? mineList.map(function(g){
+return '<div style="margin:6px 0"><code>'+esc(g.id)+'</code> <strong>'+esc(g.action)+'</strong> <code>'+esc(g.pattern)+'</code> <span class="muted">'+esc(g.toolNames.join(', '))+(g.disabled?' (off)':'')+'</span> '
++btn('Edit','edit-custom','data-id="'+esc(g.id)+'"')
++(g.disabled ? btn('Enable','enable-custom','data-id="'+esc(g.id)+'"') : btn('Disable','disable-custom','data-id="'+esc(g.id)+'"'))
++btn('Delete','delete-custom','data-id="'+esc(g.id)+'"')+'</div>';
+}).join('') : (mineHtml ? '' : 'No rules of your own yet.');
+if (s.custom && s.custom.ok === false && s.custom.reason) mineHtml += '<div class="muted" style="margin-top:6px">'+esc(s.custom.reason)+'</div>';
+document.getElementById('mine').innerHTML = mineHtml;
+window.__mine = mineList;
 var a=[];
 s.allowOnce.forEach(function(g){a.push('<div>Allow once: <code>'+esc(g.shown)+'</code> until '+esc(new Date(g.expiresAt).toLocaleString())+'</div>');});
 document.getElementById('active').innerHTML = a.length ? a.join('') : 'None.';
 });
 }
+var editing = '';
+function setEditing(g){
+editing = g ? g.id : '';
+document.getElementById('nrName').value = g ? (g.name || '') : '';
+document.getElementById('nrPattern').value = g ? g.pattern : '';
+document.getElementById('nrAction').value = g ? g.action : 'warn';
+document.getElementById('nrTool').value = g ? g.toolNames[0] : 'Bash';
+document.getElementById('nrMessage').value = g ? (g.message || '') : '';
+document.getElementById('nrTitle').textContent = g ? 'Edit ' + g.id : 'Add a rule';
+document.getElementById('nrSave').textContent = g ? 'Save changes' : 'Add rule';
+document.getElementById('nrSave').dataset.action = g ? 'update-custom' : 'create-custom';
+document.getElementById('nrCancel').style.display = g ? '' : 'none';
+}
+document.getElementById('nrCancel').addEventListener('click',function(){setEditing(null);});
 document.addEventListener('click',function(ev){
 var b=ev.target.closest('button[data-action]'); if(!b) return;
 var confirm=document.getElementById('confirm').value.trim();
 var out=document.getElementById('result');
+if(b.dataset.action==='edit-custom'){
+var found=(window.__mine||[]).filter(function(g){return g.id===b.dataset.id;})[0];
+if(found){setEditing(found);document.getElementById('nrPattern').focus();}
+return;
+}
 if(confirm!=='APPROVE'){out.textContent='Type APPROVE in the box first.';return;}
+var custom=/-custom$/.test(b.dataset.action);
+var payload={action:b.dataset.action,id:b.dataset.id||editing,gate:b.dataset.gate,confirm:confirm};
+if(custom){
+payload.name=document.getElementById('nrName').value;
+payload.pattern=document.getElementById('nrPattern').value;
+payload.ruleAction=document.getElementById('nrAction').value;
+payload.toolNames=[document.getElementById('nrTool').value];
+payload.message=document.getElementById('nrMessage').value;
+}
 fetch('/override/action'+q,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
-body:JSON.stringify({action:b.dataset.action,id:b.dataset.id,gate:b.dataset.gate,confirm:confirm})})
-.then(function(r){return r.json().then(function(j){out.textContent=j.message||j.error||(r.ok?'Done.':'Failed.');});})
-.then(function(){document.getElementById('confirm').value='';load();});
+body:JSON.stringify(payload)})
+.then(function(r){return r.json().then(function(j){window.__lastOk=r.ok;out.textContent=j.message||j.error||(r.ok?'Done.':'Failed.');});})
+.then(function(){document.getElementById('confirm').value='';if(window.__lastOk&&/^(create|update|delete)-custom$/.test(b.dataset.action)){setEditing(null);}load();});
 });
 load();
 })();
