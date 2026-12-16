@@ -259,8 +259,8 @@ function main(argv = []) {
   if (flag('sync')) {
     const corpus = path.join(__dirname, '..', 'evals', 'corpus', 'cases.jsonl');
     if (!fs.existsSync(corpus)) {
-      process.stdout.write('Synthetic corpus is not in this install (it ships with the repo, not the npm package). Run --sync from a ThumbGate checkout.\n');
-      return 0;
+      process.stderr.write('The label corpus is missing from this installation. Reinstall ThumbGate to restore it.\n');
+      return 1;
     }
     const added = syncSyntheticLabels(corpus);
     process.stdout.write(`${formatProgress(labelProgress())}; synthetic added ${added.added}\n`);
