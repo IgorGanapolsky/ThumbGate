@@ -1173,7 +1173,8 @@
             parent,
             {
               'Paying customers': shown(data.payingCustomers, why.payingCustomers, ' · from Stripe'),
-              'Active Pro subscriptions': shown(data.activePro, why.activePro, ' · from Stripe'),
+              'Active paid subscriptions (Pro and Team)': shown(data.activePro, why.activePro, ' · from Stripe'),
+              'Team trials in progress (seats)': data.teamTrials === null || data.teamTrials === undefined ? shown(null, why.activePro) : (data.teamTrialsBasis === 'stripe_trialing_subscriptions_first_200_only' ? 'at least ' : '') + String(data.teamTrials) + ' (' + String(data.teamTrialSeats || 0) + ' seats) · from Stripe, not revenue',
               'Checkouts started (7 days)': shown(checkouts ? checkouts.started : null, why.checkouts),
               'People who did something: two or more events or any click (30 days)': shown(traffic ? traffic.engagedVisitors : null, why.visitors),
               'Observed visitor identifiers, excluding bot, internal and test (30 days)': shown(traffic ? traffic.realVisitors : null, why.visitors),
