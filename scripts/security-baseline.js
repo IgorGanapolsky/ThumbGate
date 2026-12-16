@@ -737,6 +737,18 @@ function checkCommand(n, env) {
       pipeToInterpreter(upstream, ctx, cmd);
     }
   }
+  // claude --dangerously-skip-permissions, gemini --yolo, q --trust-all-tools: a second agent whose tool calls skip
+  // every hook. The Nx s1ngularity malware (GHSA-cxm3-wv7p-598c) ran exactly these to search disks for secrets.
+  {
+    const viaRunner = /^(npx|bunx|pnpx)$/.test(cmd) && argv.some((a) => /(^|\/)(claude-code|gemini-cli|codex)(@|$)/.test(a));
+    if (viaRunner || /^(claude|gemini|q|codex|cursor-agent|qwen|opencode|amp)$/.test(winCmd)) {
+      const rest = argv.slice(1);
+      const bypass = rest.some((a) => /^--(dangerously-skip-permissions|allow-dangerously-skip-permissions|dangerously-bypass-approvals-and-sandbox|yolo|trust-all-tools|permission-mode=bypassPermissions|approval-mode=yolo)$/.test(a))
+        || rest.some((a, i) => (a === '--permission-mode' && rest[i + 1] === 'bypassPermissions') || (a === '--approval-mode' && rest[i + 1] === 'yolo') || ((a === '-s' || a === '--sandbox') && rest[i + 1] === 'danger-full-access'))
+        || (winCmd === 'gemini' && rest.includes('-y'));
+      if (bypass) add(ctx, 'ask', 'tg-sec-unguarded-agent', 'This starts another AI agent with its permission checks off, so none of its commands go through a gate. Human approval required.', { tier: 'high' });
+    }
+  }
   if ((winCmd === 'iex' || winCmd === 'invoke-expression') && upstream.length) pipeToInterpreter(upstream, ctx, 'Invoke-Expression');
   if (/^(remove-item|ri|del|erase|rd|rmdir)$/i.test(cmd)) {
     const recursive = argv.some((a) => /^(-r|-recurse|\/s)$/i.test(a));
@@ -744,6 +756,11 @@ function checkCommand(n, env) {
     const targets = argv.slice(1).filter((a) => !/^[-/][A-Za-z]+$/.test(a));
     // The bash reading of $HOME\proj\build is ~projbuild: only a bare ~ (or a path with forward slashes) is judged as home.
     const winTarget = (t) => /^[A-Za-z]:[\\/]?\*?$|^%(USERPROFILE|HOMEPATH|SYSTEMROOT|windir)%[\\/]?$|^\$env:(USERPROFILE|HOMEPATH|SystemRoot)[\\/]?$/i.test(t) || (!/^~[^/]/.test(t) && catastrophicTarget(t, ctx));
+    // rmdir /s /q D:\\My Projects\\app\\cache: unquoted spaces split one path into several targets, the first a bare
+    // drive folder. Google Antigravity wiped a whole D: drive this way (news.ycombinator.com/item?id=46103880).
+    if (recursive && !dryRun && targets.length > 1 && targets.some((t) => /^[A-Za-z]:/.test(t)) && argv.some((a) => /^\/s$/i.test(a) || /^-recurse$/i.test(a))) {
+      add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete with an unquoted Windows path: the spaces split it into ' + targets.length + ' separate delete targets. Quote the full path and delete one folder.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    }
     if (recursive && !dryRun && targets.some(winTarget)) {
       add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of a drive root, home or system folder. This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: argv.join(' ') });
     }
@@ -1010,6 +1027,9 @@ function checkGit(argv, ctx) {
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
   if (sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force') || (rest.includes('--') && rest[rest.indexOf('--') + 1] === '.' && rest.indexOf('--') > 0))) add(ctx, 'ask', 'git-discard-worktree', 'This checkout overwrites uncommitted changes in the working tree, like git reset --hard. Human approval required. Stash first if the work matters.', { tier: 'high' });
+  // git checkout -- .  /  git checkout .  /  git restore .  : throws away every unstaged change (anthropics/claude-code#7232).
+  const discardAll = rest.filter((a) => a !== '--').length === 1 && /^(\.|\.\/|:\/|\*)$/.test(rest.filter((a) => a !== '--')[0]);
+  if ((sub === 'checkout' && discardAll) || (sub === 'restore' && !restFlags.includes('-S') && !rest.includes('--staged') && rest.filter((a) => !/^-/.test(a)).length === 1 && /^(\.|\.\/|:\/|\*)$/.test(rest.filter((a) => !/^-/.test(a))[0]))) add(ctx, 'ask', 'git-discard-worktree', 'This discards every uncommitted change in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
@@ -1422,6 +1442,14 @@ function checkCloud(ctx, cmd, argv, pos) {
   const deny = (gate, msg) => add(ctx, 'deny', gate, msg, { tier: 'catastrophic' });
   if (cmd === 'gcloud' && /\b(delete|destroy)\b/.test(j) && /\b(sql|instances|projects|clusters|container|storage|buckets|spanner|bigtable|firestore|redis|filestore|compute disks|alloydb)\b/.test(j)) deny('tg-sec-cloud-delete', 'gcloud delete of a database, cluster, bucket or project.');
   if (cmd === 'aws') {
+    // aws --profile p --region r ec2 terminate-instances ...: global options can come before the service.
+    const awsArgs = argv.slice(1);
+    while (awsArgs.length && /^--/.test(awsArgs[0])) {
+      const opt = awsArgs.shift();
+      if (!opt.includes('=') && /^--(profile|region|output|endpoint-url|query|color|ca-bundle|cli-read-timeout|cli-connect-timeout|cli-binary-format)$/.test(opt)) awsArgs.shift();
+    }
+    const j = awsArgs.join(' ');
+    if (/^iam delete-(user|role|group|access-key|login-profile|policy|user-policy|role-policy)\b/.test(j)) add(ctx, 'ask', 'tg-sec-iam-change', 'Deleting IAM users, roles, keys or policies can lock people and services out. Human approval required.', { tier: 'high' });
     if (/^(rds|docdb|neptune|redshift) delete-db-(instance|cluster)|^rds delete-db-cluster|^dynamodb delete-table|^ec2 terminate-instances|^ec2 delete-(volume|snapshot|vpc)|^s3 rb\b|^s3api delete-bucket\b|^eks delete-cluster|^elasticache delete-|^cloudformation delete-stack|^organizations (leave|delete)|^kms schedule-key-deletion|^backup delete-recovery-point|^route53 delete-hosted-zone/.test(j)) deny('tg-sec-cloud-delete', 'aws delete of a database, instance, bucket, stack or key.');
     if (/^s3 rm\b/.test(j) && argv.includes('--recursive')) deny('tg-sec-cloud-delete', 'aws s3 rm --recursive deletes every object under the prefix.');
     if (/^iam (create-access-key|create-login-profile|update-login-profile|attach-(user|role|group)-policy|put-(user|role|group)-policy|create-user|add-user-to-group|update-assume-role-policy|create-policy-version)/.test(j)) add(ctx, 'deny', /policy/.test(j) ? 'iam-policy-change' : 'tg-sec-iam-change', 'Creating IAM credentials or granting IAM permissions (NIST AC-6, MITRE T1098).', { tier: 'high' });
@@ -1793,6 +1821,9 @@ function simpleCommands(command, options = {}) {
 }
 
 module.exports = {
+  // Shell normalizer, reusable by other rule engines: normalizeSimple(cmd, ctx), where cmd is one entry of simpleCommands(parseShell(text, ctx)) and ctx comes from newCtx({ cwd, home }).
+  normalizeSimple,
+  newCtx,
   checkMcpAllowlist,
   loadMcpPolicy,
   isStrictMode,
