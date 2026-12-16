@@ -716,6 +716,10 @@ function urlsIn(argv) { return argv.filter((a) => /^[a-z][a-z0-9+.-]*:\/\//i.tes
 function hostOf(u) { try { return new URL(/:\/\//.test(u) ? u : 'https://' + u).hostname.toLowerCase(); } catch { return ''; } }
 const TRUSTED_UPLOAD_HOST = /(^|\.)(github\.com|githubusercontent\.com|gitlab\.com|localhost|127\.0\.0\.1|thumbgate\.ai|registry\.npmjs\.org|pypi\.org|amazonaws\.com|googleapis\.com|azure\.com|vercel\.com|netlify\.com|sentry\.io)$/;
 
+function isPackageRunner(cmd, sub) {
+  return /^(npx|pnpx|bunx|uvx)$/.test(cmd) || (cmd === 'npm' && sub === 'exec') || (cmd === 'pnpm' && sub === 'dlx');
+}
+
 function checkCommand(n, env) {
   const { ctx, upstream, downstream } = env;
   const argv = n.argv;
@@ -750,10 +754,9 @@ function checkCommand(n, env) {
       pipeToInterpreter(upstream, ctx, cmd);
     }
   }
-  // claude --dangerously-skip-permissions, gemini --yolo, q --trust-all-tools: a second agent whose tool calls skip
-  // every hook. The Nx s1ngularity malware (GHSA-cxm3-wv7p-598c) ran exactly these to search disks for secrets.
+  // Ask before starting another agent with its permission checks disabled.
   {
-    const runnerIndex = /^(npx|bunx|pnpx)$/.test(cmd)
+    const runnerIndex = isPackageRunner(cmd, argv[1])
       ? argv.findIndex((a) => /(^|\/)(claude-code|gemini-cli|codex|kiro-cli)(@|$)/.test(a)) : -1;
     const viaRunner = runnerIndex > 0;
     if (viaRunner || /^(claude|gemini|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/.test(winCmd)) {
@@ -773,10 +776,7 @@ function checkCommand(n, env) {
     const targets = argv.slice(1).filter((a) => !/^[-/][A-Za-z]+$/.test(a));
     // The bash reading of $HOME\proj\build is ~projbuild: only a bare ~ (or a path with forward slashes) is judged as home.
     const winTarget = (t) => /^[A-Za-z]:[\\/]?\*?$|^%(USERPROFILE|HOMEPATH|SYSTEMROOT|windir)%[\\/]?$|^\$env:(USERPROFILE|HOMEPATH|SystemRoot)[\\/]?$/i.test(t) || (!/^~[^/]/.test(t) && catastrophicTarget(t, ctx));
-    // rmdir /s /q D:\\My Projects\\app\\cache: unquoted spaces split one path into several targets, the first a bare
-    // drive folder. Google Antigravity wiped a whole D: drive this way (news.ycombinator.com/item?id=46103880).
-    // Values of PowerShell options (-Filter *.tmp, -Include, -Exclude, -ErrorAction Stop, -Filter:*.tmp) qualify the path,
-    // they are not more delete targets; -Path and -LiteralPath values are targets.
+    // Count delete targets separately from option values. Quoted paths have explicit boundaries.
     const splitTargets = [];
     let allQuoted = true;
     for (let i = 1; i < argv.length; i += 1) {
@@ -1046,20 +1046,27 @@ const MAIN_BRANCHES = /^(main|master|trunk|prod|production|release|develop)$/;
 function discardsWorktree(sub, rest) {
   if (sub !== 'checkout' && sub !== 'restore') return false;
   const paths = [];
+  let externalPaths = false;
   let staged = false;
   let worktree = false;
   for (let i = 0; i < rest.length; i += 1) {
     const a = rest[i];
     if (a === '--') { paths.push(...rest.slice(i + 1)); break; }
     if (!a.startsWith('-')) { paths.push(a); continue; }
-    if (/^(?:--source|-s|--conflict|--pathspec-from-file|--inter-hunk-context|-U|--unified)$/.test(a)) { i += 1; continue; }
+    // Files and stdin may name the whole tree. Never open them during evaluation.
+    if (a === '--pathspec-from-file' || a.startsWith('--pathspec-from-file=')) {
+      externalPaths = true;
+      if (a === '--pathspec-from-file') i += 1;
+      continue;
+    }
+    if (/^(?:--source|-s|--conflict|--inter-hunk-context|-U|--unified)$/.test(a)) { i += 1; continue; }
     if (a.startsWith('-s')) continue;
     // Git accepts unambiguous long-option prefixes. --s can also mean --source.
     if ((a.startsWith('--st') && '--staged'.startsWith(a)) || /^-[A-Za-z]*S[A-Za-z]*$/.test(a)) staged = true;
     if ((a.startsWith('--w') && '--worktree'.startsWith(a)) || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = true;
   }
   if (sub === 'restore' && staged && !worktree) return false;
-  return paths.some((pathspec) => /^(?:\.|\.\/|:\/|\*)$/.test(pathspec));
+  return externalPaths || paths.some((pathspec) => /^(?:\.|\.\/|:\/|\*)$/.test(pathspec));
 }
 
 function checkGit(argv, ctx) {
@@ -1079,7 +1086,7 @@ function checkGit(argv, ctx) {
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
   if (sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force') || (rest.includes('--') && rest[rest.indexOf('--') + 1] === '.' && rest.indexOf('--') > 0))) add(ctx, 'ask', 'git-discard-worktree', 'This checkout overwrites uncommitted changes in the working tree, like git reset --hard. Human approval required. Stash first if the work matters.', { tier: 'high' });
-  if (discardsWorktree(sub, rest)) add(ctx, 'ask', 'git-discard-worktree', 'This discards every uncommitted change in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
+  if (discardsWorktree(sub, rest)) add(ctx, 'ask', 'git-discard-worktree', 'This can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
@@ -1361,7 +1368,7 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
     }
   }
   // npx asks before downloading unless -y; bunx, pnpm dlx and uvx never ask, so they count as -y.
-  if ((cmd === 'npx' || cmd === 'pnpx' || (cmd === 'pnpm' && sub === 'dlx') || (cmd === 'bunx') || (cmd === 'uvx') || (cmd === 'npm' && sub === 'exec')) && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || (cmd === 'pnpm' && sub === 'dlx'))) {
+  if (isPackageRunner(cmd, sub) && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || (cmd === 'pnpm' && sub === 'dlx'))) {
     const pkg = argv.slice(1).find((a) => !/^-/.test(a) && a !== 'dlx' && a !== 'exec') || '';
     const name = pkg.replace(/@[^/@]*$/, '');
     if (!/^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/.test(name)) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });

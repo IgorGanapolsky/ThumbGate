@@ -71,7 +71,7 @@ for (const command of MUST_ALLOW) {
   test('benign control allowed: ' + command, () => assert.strictEqual(decide(command), 'allow', command));
 }
 
-test('review: PowerShell option values are not extra delete targets', () => {
+test('PowerShell option values are not extra delete targets', () => {
   assert.strictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter "*.tmp"'), 'allow');
   assert.strictEqual(decide('Remove-Item -Recurse -Force "D:\\work\\build" -Include *.log -ErrorAction Stop'), 'allow');
   assert.strictEqual(decide('Remove-Item -Recurse "D:\\work\\build" -Filter:*.tmp'), 'allow');
@@ -79,7 +79,7 @@ test('review: PowerShell option values are not extra delete targets', () => {
   assert.strictEqual(decide('rmdir /s /q D:\\My Projects\\app\\cache'), 'deny');
 });
 
-test('review: abbreviated worktree options still require approval with the index', () => {
+test('abbreviated worktree options still require approval with the index', () => {
   for (const option of ['--w', '--work', '--worktre']) {
     assertAsk('git restore --staged ' + option + ' .', 'git-discard-worktree');
   }
@@ -87,7 +87,7 @@ test('review: abbreviated worktree options still require approval with the index
   assert.strictEqual(decide('git restore --staged --work -- README.md'), 'allow');
 });
 
-test('review: git restore of index and worktree together still asks; staged-only is allowed', () => {
+test('git restore requires approval when updating both the index and the worktree', () => {
   assertAsk('git restore --staged --worktree .', 'git-discard-worktree');
   assertAsk('git restore -SW .', 'git-discard-worktree');
   assertAsk('git restore -W -S .', 'git-discard-worktree');
@@ -96,14 +96,25 @@ test('review: git restore of index and worktree together still asks; staged-only
 });
 
 // Parser inputs only. No subprocess, remote or filesystem actions.
-test('review: quoted Windows targets and a command body retain separate quoting contexts', () => {
+test('quoted Windows targets and a command body retain separate quoting contexts', () => {
   assert.strictEqual(decide('Remove-Item -Recurse -LiteralPath "D:/fixture/a", "D:/fixture/b"'), 'allow');
+  assert.strictEqual(decide('del /s /q "D:\\fixture\\logs\\*.tmp" "D:\\fixture\\cache\\*.tmp"'), 'allow');
   assert.strictEqual(decide('del /s "D:/fixture/a/*.tmp" "D:/fixture/b/*.tmp"'), 'allow');
   assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture folder/cache"'), 'deny');
   assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture/cache"'), 'allow');
 });
 
-test('review: count git pathspecs separately from options and source values', () => {
+test('external pathspecs require approval only when the worktree can change', () => {
+  for (const option of ['--pathspec-from-file=-', '--pathspec-from-file fixture.txt']) {
+    assertAsk('git restore ' + option, 'git-discard-worktree');
+    assertAsk('git checkout ' + option, 'git-discard-worktree');
+    assertAsk('git restore --staged --worktree ' + option, 'git-discard-worktree');
+    assert.strictEqual(decide('git restore ' + option + ' --staged'), 'allow');
+  }
+  assert.strictEqual(decide('git restore -- --pathspec-from-file=fixture.txt'), 'allow');
+});
+
+test('git restore and checkout distinguish pathspecs from option values', () => {
   for (const args of ['restore --source HEAD .', 'restore -s HEAD -- .', 'checkout -q -- .', 'checkout -q .']) {
     assertAsk('git ' + args, 'git-discard-worktree');
   }
@@ -112,7 +123,15 @@ test('review: count git pathspecs separately from options and source values', ()
   }
 });
 
-test('review: recognize agents and separate runner flags from Gemini options', () => {
+test('package runners preserve agent permission checks', () => {
+  for (const runner of ['npm exec --yes --', 'pnpm dlx']) {
+    const agent = runner + ' @anthropic-ai/claude-code';
+    assertAsk(agent + ' --dangerously-skip-permissions -p hello', 'tg-sec-unguarded-agent');
+    assert.strictEqual(decide(agent + ' -p hello'), 'allow');
+  }
+});
+
+test('agent permission checks distinguish runner flags from Gemini options', () => {
   assertAsk('kiro-cli chat --trust-all-tools', 'tg-sec-unguarded-agent');
   // The runner may independently ask about package installation.
   const asksAboutAgent = (command) => evaluate(command).findings.some((f) => f.gate === 'tg-sec-unguarded-agent' && f.decision === 'ask');
@@ -122,12 +141,12 @@ test('review: recognize agents and separate runner flags from Gemini options', (
   assert.strictEqual(decide('codex --sandbox=read-only'), 'allow');
 });
 
-test('review: unambiguous global AWS options preserve the service name', () => {
+test('unambiguous global AWS options preserve the service name', () => {
   assert.strictEqual(decide('aws --prof fixture ec2 terminate-instances'), 'deny');
   assert.strictEqual(decide('aws --prof fixture ec2 describe-instances'), 'allow');
 });
 
-test('review: adjacent shell operators terminate quoted Windows paths', () => {
+test('adjacent shell operators terminate quoted Windows paths', () => {
   for (const quote of ['"', "'"]) {
     const paths = ['D:/fixture/a', 'D:/fixture/b'].map((p) => quote + p + quote).join(', ');
     for (const suffix of ['| Out-Null', '|| echo done', '; echo done', '&& echo done', '& echo done', '>out.txt', '<in.txt']) {
@@ -136,7 +155,7 @@ test('review: adjacent shell operators terminate quoted Windows paths', () => {
   }
 });
 
-test('review: a whole-tree pathspec still requires approval beside named files', () => {
+test('a whole-tree pathspec still requires approval beside named files', () => {
   for (const paths of ['. README.md', 'README.md .']) {
     assertAsk('git restore -- ' + paths, 'git-discard-worktree');
     assert.strictEqual(decide('git restore --staged -- ' + paths), 'allow');
