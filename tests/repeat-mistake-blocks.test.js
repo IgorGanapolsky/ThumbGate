@@ -111,7 +111,8 @@ function captureSandbox(t) {
     HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1',
     THUMBGATE_TRANSCRIPTS_DIR: path.join(home, 'transcripts'), THUMBGATE_AGGREGATE_ROOTS: feedbackDir, PWD: work,
   });
-  for (const key of Object.keys(process.env)) if (/^THUMBGATE_(STRICT|GOVERNANCE|HARD_BLOCK)/.test(key) || ['INIT_CWD', 'CLAUDE_PROJECT_DIR'].includes(key)) delete process.env[key];
+  // CI passes a real THUMBGATE_API_KEY secret, which makes the run Pro and lifts the free-tier gate limit this file tests.
+  for (const key of Object.keys(process.env)) if (/^THUMBGATE_(STRICT|GOVERNANCE|HARD_BLOCK|API_KEY|LICENSE|PRO_MODE)/.test(key) || ['INIT_CWD', 'CLAUDE_PROJECT_DIR'].includes(key)) delete process.env[key];
   process.chdir(work);
   return { feedbackDir, work };
 }
