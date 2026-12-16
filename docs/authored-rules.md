@@ -9,7 +9,7 @@ Set a rule before the first incident. ThumbGate checks it on the agent’s next 
 ```
 
 - **Pattern.** A JavaScript regular expression checks shell commands, including Bash aliases such as `exec_command`. ThumbGate checks literal text and common shell forms including quotes, braces and line continuations. Validation and matching have time limits.
-- **Action.** Choose `block`, `ask` or `warn`. Only Claude Code can prompt for approval. Other hosts, auto mode and CI deny an `ask` command.
+- **Action.** Choose `block`, `ask` or `warn`. Only Claude Code can prompt for approval. Other hosts, auto mode and CI deny an `ask` command. A dashboard exception cannot lift an authored refusal. A `warn` rule leaves mandatory checks in force.
 - **Scope.** The hook checks the user file and walks up to 64 levels from host project and workspace roots, `CLAUDE_PROJECT_DIR`, `THUMBGATE_PROJECT_DIR` and the hook and process working directories. Invalid files stop tool calls except for reads and repairs allowed by editor permissions.
 
 **Test a pattern before saving it.** Check examples you want to match and ordinary commands you want to allow. ThumbGate rejects patterns that match two or more of its everyday examples. Strengthening an action from warn to ask or block takes effect immediately. Other changes, even a new reason, add versions. Removing a file leaves recorded rules in force. Exceeding 1,000 versions blocks calls until you repair the ledger.

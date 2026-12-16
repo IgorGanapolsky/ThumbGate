@@ -113,10 +113,8 @@ function validateFile(data) {
   if (data.version !== VERSION) return { ok: false, error: '"version" must be ' + VERSION };
   if (!Array.isArray(data.rules)) return { ok: false, error: '"rules" must be a list' };
   if (data.rules.length > MAX_RULES) return { ok: false, error: 'more than ' + MAX_RULES + ' rules' };
-  const seen = new Set();
-  const reserved = reservedIds();
-  for (let i = 0; i < data.rules.length; i += 1) {
-    const r = data.rules[i];
+  const seen = new Set(), reserved = reservedIds();
+  for (const [i, r] of data.rules.entries()) {
     const errs = validateRule(r, 'rules[' + i + ']' + (r && typeof r.id === 'string' ? ' (' + r.id + ')' : ''));
     if (errs.length) return { ok: false, error: errs[0] };
     if (seen.has(r.id)) return { ok: false, error: 'rule id "' + r.id + '" appears twice' };
@@ -237,11 +235,7 @@ function retainedVersions(keys, files) {
   }
   return kept;
 }
-/**
- * Gates for the hook. hard = block then ask rules (never downgraded, checked first); soft = warn rules (checked after the
- * built-in gates). Each id keeps every recorded version and always shows its first recorded reason. Only a real hook call
- * (record: true) writes the ledger and the audit log; other callers (dashboard, receipts) only read.
- */
+/** Only hook calls record versions. Dashboard and receipt readers leave state unchanged. */
 function gatesForEngine({ roots = [], env = process.env, record = false } = {}) {
   const invalid = [];
   let ledger = { files: Object.create(null) }, ledgerOk = true;
@@ -311,10 +305,7 @@ function matchTexts(command) {
 }
 const matchBudgets = new WeakMap();
 let sandbox = null, script = null;
-/**
- * An authored rule matches a shell command (raw or as bash would read it). Each rule gets up to 100 ms, and all rules share
- * one 500 ms deadline per command (a hook call). Over a budget, too long or unreadable: match (fail closed).
- */
+/** One deadline per hook call. Treat timeouts, oversized commands and read errors as matches. */
 function authoredMatches(gate, toolName, toolInput = {}) {
   if (String(toolName) !== 'Bash' || typeof toolInput.command !== 'string' || !gate.pattern) return false;
   const command = toolInput.command, now = Date.now();
@@ -410,9 +401,10 @@ function shellTouchesState(gate, command, cwd = gate.cwd || process.cwd()) {
     if (verb === 'find') {
       for (let i = 0; i < args.length; i += 1) {
         if (!/^-(?:exec|ok)(?:dir)?$/.test(args[i])) continue;
+        const moves = MOVERS.has(path.basename(args[i + 1] || ''));
         for (i += 1; i < args.length && args[i] !== ';' && args[i] !== '+'; i += 1) {
           const a = args[i];
-          if (a !== '{}' && (hits(a, false) || hits(a.slice(a.lastIndexOf('=') + 1), false))) return true;
+          if (a !== '{}' && (hits(a, moves) || hits(a.slice(a.lastIndexOf('=') + 1), moves))) return true;
         }
       }
     }

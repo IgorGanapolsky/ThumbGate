@@ -150,6 +150,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     'scripts/file-ledger-lock.js',
     'scripts/financial-control-plane.js',
     'scripts/gates-engine.js',
+    'scripts/authored-rules.js',
     'scripts/grafana-revenue-evidence.js',
     'scripts/hf-papers.js',
     'scripts/self-healing-check.js',
@@ -230,6 +231,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     'scripts/workflow-sprint-intake.js',
     // Repository-only GitHub preview; no npm runtime or hosted page references it.
     'public/assets/brand/github-social-preview.png',
+    'public/assets/brand/thumbgate-mark-inline-v3.png',
   ];
 
   // File-count ceiling bumped 220 → 225 (2026-04-19) after main picked up
@@ -626,9 +628,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 837 -> 839 (2026-12-09): scripts/source-fetch-evidence.js and public/learn/agent-answered-without-opening-the-docs.html.
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
     // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
-    // 849 + label assets -> 850 + label assets (2026-12-16): scripts/authored-rules.js, rules written up front (part 1, tighten-only).
-    manifest.fileCount <= 850 + labelAssets.length,
-    `npm package should stay <= ${850 + labelAssets.length} files, got ${manifest.fileCount}`
+    manifest.fileCount <= 849 + labelAssets.length,
+    `npm package should stay <= ${849 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1144,7 +1145,6 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   Measured 13,631,008 unpacked with the change; main without it was about 13,572,321, already over the old cap.
   // 13.66 -> 13.68 MB (2026-12-16): scripts/action-labels.js (thumbgate label), about 12 KB.
   // 13.68 -> 13.70 MB (2026-12-16): scripts/security-baseline.js shell-evasion hardening (#6474), about 11 KB.
-  // #6466 adds scripts/authored-rules.js (about 24 KB) and its engine hooks. The 13.70 MB cap still applies.
   manifest.unpackedSize <= 13_700_000,
   `npm package should stay <= 13.70 MB unpacked, got ${manifest.unpackedSize}`
 );

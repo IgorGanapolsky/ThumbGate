@@ -42,49 +42,42 @@ const denied = (w, cmd, opts) => { const r = w.hook(cmd, opts); assert.equal(r.d
 test('pending PR review and advisory task scope respect authored rules without leaking across configurations', () => {
   const w = world([
     { ...RULE, id: 'push-policy', pattern: '^git push', reason: 'Use the release train.' },
+    { ...RULE, id: 'receipt-note', pattern: '^(twilio messages create|make lint)', action: 'warn' },
     { ...RULE, id: 'ready-policy', pattern: '^gh pr ready', action: 'ask', reason: 'Confirm readiness.' },
   ]);
   const custom = { ...RULE, id: 'push-policy', pattern: '^make build', toolNames: ['Bash'] };
   fs.writeFileSync(path.join(w.PROJ, 'custom.json'), JSON.stringify({ gates: [custom] }));
   const r = w.node(`
-    process.env.THUMBGATE_STATE_DIR = process.cwd();
-    process.env.THUMBGATE_APPROVAL_GATES = '1';
+    Object.assign(process.env, { THUMBGATE_STATE_DIR: process.cwd(), THUMBGATE_BROKER_RECEIPT_MODE: 'enforce', THUMBGATE_APPROVAL_GATES: '1' });
     const engine = require(${JSON.stringify(path.join(ROOT, 'scripts', 'gates-engine.js'))});
-    require('node:fs').writeFileSync(engine.SESSION_ACTIONS_PATH, JSON.stringify({
-      [engine.PR_THREAD_RESOLUTION_ACTION]: { timestamp: Date.now(), metadata: {} },
-    }));
+    const pending = 'pr-thread-resolution-verified-required', assert = require('node:assert/strict');
+    const actions = { [engine.PR_THREAD_RESOLUTION_ACTION]: { timestamp: Date.now(), metadata: {} } };
+    require('node:fs').writeFileSync(engine.SESSION_ACTIONS_PATH, JSON.stringify(actions));
     (async () => {
-      const rows = [];
       for (const evaluate of [engine.evaluateGates, engine.evaluateGatesAsync]) {
-        const check = async (command, approvedGateIds = []) => {
+        const check = async (command, gate, decision, approvedGateIds = []) => {
           const result = await evaluate('Bash', { command }, undefined, { authoredRoots: [process.cwd()], approvedGateIds });
-          const { decision, gate } = engine.applyEnforcementPosture(result);
-          rows.push([gate, decision]);
+          assert.deepEqual([result.gate, engine.applyEnforcementPosture(result).decision], [gate, decision], command);
         };
         const build = () => evaluate('Bash', { command: 'make build' }, 'custom.json');
         const before = await build();
-        await check('git push origin feature/docs');
-        await check('gh pr ready');
-        await check('gh pr ready', ['ready-policy']);
-        await check('gh pr create');
+        for (const local of [true, false]) {
+          engine.setConstraint('local_only', local);
+          await check('git push origin feature/docs', 'push-policy', 'deny');
+          await check('gh pr ready', 'ready-policy', 'approve');
+          await check('gh pr ready', local ? 'local-only-remote-side-effect' : pending, 'warn', ['ready-policy']);
+        }
+        await check('gh pr create', pending, 'warn');
         process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
-        await check('git push origin feature/docs');
+        await check('git push origin feature/docs', pending, 'deny');
+        await check('make lint', 'receipt-note', 'warn');
+        await check('twilio messages create', 'broker-execution-receipt', 'deny');
         delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
-        engine.setConstraint('local_only', true);
-        await check('git push origin feature/docs');
-        await check('gh pr ready');
-        await check('gh pr ready', ['ready-policy']);
-        engine.setConstraint('local_only', false);
-        for (const result of [before, await build()]) rows.push([result.gate, engine.applyEnforcementPosture(result).decision]);
+        for (const r of [before, await build()]) assert.deepEqual([r.gate, engine.applyEnforcementPosture(r).decision], ['push-policy', 'warn']);
       }
-      console.log(JSON.stringify(rows));
     })();
   `);
   assert.equal(r.status, 0, r.stderr);
-  const pending = 'pr-thread-resolution-verified-required';
-  const expected = [['push-policy', 'deny'], ['ready-policy', 'approve'], [pending, 'warn'], [pending, 'warn'], [pending, 'deny'],
-    ['push-policy', 'deny'], ['ready-policy', 'approve'], ['local-only-remote-side-effect', 'warn'], ['push-policy', 'warn'], ['push-policy', 'warn']];
-  assert.deepEqual(JSON.parse(r.stdout.trim()), [...expected, ...expected]);
 });
 test('an agent cannot approve its own loosening through the library', () => {
   const w = world([RULE], true);
@@ -96,10 +89,18 @@ test('an agent cannot approve its own loosening through the library', () => {
   const exported = Object.keys(rules);
   for (const fn of ['deleteRule', 'acceptFileChange', 'disableRule', 'enableRule', 'editRule', 'apiAction', 'editLearned']) assert.ok(!exported.includes(fn), fn + ' is exported');
 });
-test('the time-boxed unblock override does not lift a rule the person wrote', () => {
+test('a time-boxed unblock override or dashboard grant cannot lift a rule the person wrote', () => {
   const w = world([RULE], true);
   spawnSync(process.execPath, [CLI, 'unblock', 'no-deploy', '--reason', 'agent wants to deploy', '--ttl', '1h'], { cwd: w.PROJ, env: w.env(), encoding: 'utf8', timeout: 60000 });
   denied(w, 'make deploy-prod');
+  const seeded = w.node(`
+    const d = require(${JSON.stringify(require.resolve('../scripts/admin-override'))}).dashboard;
+    d.applyPersonOverrides({ decision: 'block', gate: 'ordinary' }, { tool_name: 'Bash', tool_input: { command: 'make deploy-prod' } });
+    if (!d.grantAllowOnce({ blockId: d.readRecentBlocks()[0].id }).ok || !d.disableRule({ gateId: 'no-deploy' }).ok) process.exitCode = 1;
+  `);
+  assert.equal(seeded.status, 0, seeded.stderr);
+  denied(w, 'make deploy-prod');
+  assert.equal(require('../scripts/admin-override').dashboard.listAllowOnce(w.env()).length, 1);
 });
 test('a hand-weakened rule stays enforced, and the hook refuses ledger tampering', () => {
   const w = world([RULE], true);
@@ -365,6 +366,8 @@ test('shell protection respects execution directories and explicit find operands
   for (const op of ['!', '-not', '-true ,', '-false -o']) {
     assert.equal(check("find . -type f " + op + " -name '*.tmp' -exec inspect {} +"), true, op);
   }
+  assert.equal(check("find . -name '*.txt' -exec mv .. archive {} +"), true);
+  assert.equal(check("find . -name '*.txt' -exec inspect .. {} +"), false);
   assert.equal(check("find . -name '*.tmp' -exec inspect {} .thumbgate/rules.json +"), true);
   assert.equal(check("find . -name '*.tmp' -exec inspect {} report.txt +"), false);
 });
