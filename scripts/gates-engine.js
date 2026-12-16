@@ -714,8 +714,9 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     const autoGates = loadOne(autoConfigPath, false).map(cleanLearnedGate).filter((g) => !isGateExpired(g) && !(g && g.disabled === true)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
     const legacyUnscoped = autoGates.filter((g) => g.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
-    // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
-    const ordered = [...autoGates.filter((g) => g && g.hardDeny === true), ...autoGates.filter((g) => !(g && g.hardDeny === true))];
+    // The person's own blocks and ask rules (hardDeny, personHard) come first, so the free-tier cap never drops one (round 3 review, N2).
+    const own = (g) => g && (g.hardDeny === true || g.personHard === true);
+    const ordered = [...autoGates.filter(own), ...autoGates.filter((g) => !own(g))];
     // Rules a team owner shared (origin "team", written by `thumbgate team pull`) are not part of the personal cap.
     const limitedAutoGates = isProTier()
       ? ordered

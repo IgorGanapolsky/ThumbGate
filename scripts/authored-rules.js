@@ -242,7 +242,7 @@ function ledgerKey(file) {
 }
 function writeLedger(env, ledger) { writeJsonAtomic(ledgerPath(env), ledger, 0o600); }
 function withLedgerLock(env, fn) { return require('./file-ledger-lock').withFileLedgerLock(ledgerPath(env) + '.lock', fn); }
-function toolsOf(rule) { return Array.isArray(rule.tools) && rule.tools.length ? rule.tools : ['Bash']; }
+function toolsOf(rule) { return Array.isArray(rule.tools) && rule.tools.length ? [...new Set(rule.tools.map((t) => require('./harness-tool-names').canonicalizeToolCall(t, {}).toolName || t))] : ['Bash']; }
 function enforcementKey(r) { return JSON.stringify([r.pattern, r.action, r.reason, toolsOf(r), r.description || '']); }
 function looseningReason(prev, next) {
   if (!next) return 'the rule is removed';
@@ -595,9 +595,8 @@ function editLearned(id, changes, { feedbackDir, env = process.env, by = 'cli', 
   const loosens = RANK[target] < RANK[current];
   if (loosens && !approved) return { ok: false, needsApproval: true, error: 'This edit loosens the learned rule (' + current + ' to ' + target + '). ' + LOOSEN_HINT };
   const before = { action: g.action, hardDeny: g.hardDeny, message: g.message };
-  g.action = ENGINE_ACTION[target];
-  if (target === 'block') g.hardDeny = true; else delete g.hardDeny;
-  if (target === 'block' || target === 'ask') g.personHard = true; else delete g.personHard;
+  if (changes.action) { g.action = ENGINE_ACTION[target]; if (target === 'block') g.hardDeny = true; else delete g.hardDeny; }
+  if (changes.action) { if (target === 'block' || target === 'ask') g.personHard = true; else delete g.personHard; }
   if (changes.reason) g.message = String(changes.reason).slice(0, MAX_REASON);
   writeJsonAtomic(file, data);
   audit({ change: loosens ? 'rule-loosened' : 'rule-edited', id, scope: 'learned', by, from: before, to: { action: g.action, hardDeny: g.hardDeny, message: g.message }, message: 'learned rule ' + id + ' set to ' + target }, env);

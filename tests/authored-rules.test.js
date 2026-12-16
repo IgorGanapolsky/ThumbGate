@@ -206,7 +206,6 @@ test('patterns that could hang the hook are refused; ordinary ones and every phr
     assert.equal(rules.patternProblem(c.pattern), null, d);
   }
 });
-
 test('a rule id that is an Object.prototype name is just a new rule', () => {
   const data = JSON.parse(fs.readFileSync(RULES_FILE, 'utf8'));
   data.rules.push({ id: 'constructor', pattern: 'mytool\\s+zap', action: 'block', reason: 'No zapping.' });
@@ -218,7 +217,6 @@ test('a rule id that is an Object.prototype name is just a new rule', () => {
   assert.equal(rules.acceptFileChange('constructor', { ...at, approved: true, by: 'test' }).ok, true);
   assert.equal(hook('mytool zap it').decision, 'allow');
 });
-
 test('an id the ledger still enforces after a hand removal cannot be reused to weaken it', () => {
   assert.equal(rules.createRule({ id: 'reuse-check', pattern: 'mytool\\s+nuke', action: 'block', reason: 'No nukes.' }, at).ok, true);
   const data = JSON.parse(fs.readFileSync(RULES_FILE, 'utf8'));
@@ -231,7 +229,6 @@ test('an id the ledger still enforces after a hand removal cannot be reused to w
   assert.equal(rules.deleteRule('reuse-check', { ...at, approved: true, by: 'test' }).ok, true);
   assert.equal(hook('mytool nuke it').decision, 'allow');
 });
-
 test('the hook finds project rules from the project the payload names, even when it runs elsewhere', () => {
   assert.equal(rules.createRule({ id: 'cwd-check', pattern: 'acmectl\\s+release', action: 'block', reason: 'Releases go through CI.' }, at).ok, true);
   const run = (payload) => {
@@ -245,7 +242,6 @@ test('the hook finds project rules from the project the payload names, even when
   assert.equal(run({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'acmectl release' }, session_id: 'cwd-b' + sid, workspace_roots: [PROJ] }), 'deny');
   assert.equal(rules.deleteRule('cwd-check', { ...at, approved: true, by: 'test' }).ok, true);
 });
-
 test('an unreadable approved ledger fails closed instead of resetting approvals', () => {
   const ledger = rules.ledgerPath();
   const saved = fs.readFileSync(ledger);
@@ -256,7 +252,6 @@ test('an unreadable approved ledger fails closed instead of resetting approvals'
   } finally { fs.writeFileSync(ledger, saved); }
   assert.equal(hook('make test').decision, 'allow');
 });
-
 test('a rules file cannot reuse a built-in gate id', () => {
   const good = fs.readFileSync(RULES_FILE, 'utf8');
   try {
@@ -270,7 +265,6 @@ test('a rules file cannot reuse a built-in gate id', () => {
   } finally { fs.writeFileSync(RULES_FILE, good); }
   assert.equal(hook('make test').decision, 'allow');
 });
-
 test('editing a learned rule to block makes the hook refuse it', () => {
   const file = path.join(process.env.THUMBGATE_FEEDBACK_DIR, 'auto-promoted-gates.json');
   const had = fs.existsSync(file) ? fs.readFileSync(file) : null;
