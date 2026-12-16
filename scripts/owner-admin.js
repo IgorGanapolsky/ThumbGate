@@ -771,7 +771,13 @@ async function collectMoney(deps, signal) {
         return !(email && ownerEmails.some((owner) => email === String(owner).toLowerCase()));
       });
       const customers = new Set(external.map((row) => id(row.customer) || String(row.customer?.email || row.id).toLowerCase()));
-      return { count: external.length, customers, complete: result.complete, ...monthlyRecurring(external) };
+      // Team starts with a 14-day Stripe trial, so a new Team buyer is `trialing`, not `active`, until day 14. Count those
+      // trials (and their seats) on their own line; they are never revenue and never a paying customer.
+      const trialing = await listIt((params, options) => stripe().subscriptions.list(params, options), { status: 'trialing', expand: ['data.customer'] },
+        (row) => row.status === 'trialing' && !ownerEmails.some((owner) => String(row.customer?.email || '').toLowerCase() === String(owner).toLowerCase()), 2);
+      const trialSeats = trialing.rows.reduce((sum, row) => sum + (row.items?.data || []).reduce((n, item) => n + (Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1), 0), 0);
+      const trials = { count: trialing.rows.length, seats: trialSeats, complete: trialing.complete };
+      return { count: external.length, customers, complete: result.complete, trials, ...monthlyRecurring(external) };
     });
     return [paidResult, proResult];
   })();
@@ -915,6 +921,9 @@ async function collectMoney(deps, signal) {
     mrr: proRun.value ? proRun.value.mrr : null,
     mrrBasis: proRun.value ? (proRun.value.complete && !proRun.value.unpriced ? 'stripe_active_subscription_list_prices' : 'stripe_active_subscription_list_prices_partial') : 'unavailable',
     cancellingAtPeriodEnd: proRun.value ? proRun.value.cancelling : null,
+    // Team trials (14 days, card on file, charged on day 14): shown apart from revenue and paying customers.
+    teamTrials: proRun.value && proRun.value.trials ? proRun.value.trials.count : null,
+    teamTrialSeats: proRun.value && proRun.value.trials ? proRun.value.trials.seats : null,
     // Churn: subscriptions cancelled in 30 days against those plus the ones still active.
     recurring30d: recurringRun.ok ? {
       renewalRevenue: recurringRun.value.renewals,
@@ -1160,9 +1169,11 @@ async function collectSummary(deps, signal) {
 
   if (money) {
     add('money.paying_customers', 'Paying customers', money.payingCustomers, { ...stripeOpts('paid', why.payingCustomers), partial: money.payingCustomersBasis === 'stripe_paid_and_active_partial' });
-    add('money.active_pro', 'Active Pro subscriptions', money.activePro, { ...stripeOpts('subscriptions', why.activePro), partial: money.activeProBasis === 'stripe_active_subscriptions_first_100_only' });
+    add('money.active_pro', 'Active paid subscriptions (Pro and Team)', money.activePro, { ...stripeOpts('subscriptions', why.activePro), partial: money.activeProBasis === 'stripe_active_subscriptions_first_100_only' });
     // collectMoney reads completed Checkout Sessions only, so this is first-charge revenue; renewal invoices never appear in it.
     add('money.mrr', 'Monthly recurring revenue at list price, by currency (active Stripe subscriptions)', money.mrr, { ...stripeOpts('subscriptions', why.mrr), partial: money.mrrBasis === 'stripe_active_subscription_list_prices_partial' });
+    add('money.team_trials', 'Team trials in progress (not revenue until the day-14 charge)', money.teamTrials, stripeOpts('subscriptions', why.activePro));
+    add('money.team_trial_seats', 'Seats in Team trials', money.teamTrialSeats, stripeOpts('subscriptions', why.activePro));
     add('money.cancelling_at_period_end', 'Active subscriptions set to cancel at period end', money.cancellingAtPeriodEnd, stripeOpts('subscriptions', why.mrr));
     add('money.revenue_30d', 'One-time checkout revenue, past 30 days, by currency (completed Checkout Sessions after refunds)', money.revenueLast30Days, stripeOpts('paid', why.revenue));
     const recurring = money.recurring30d;

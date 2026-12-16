@@ -95,7 +95,13 @@ const stripe = {
     { id: 'in_2', billing_reason: 'subscription_cycle', customer_email: OWNER, amount_paid: 1900, currency: 'usd' },
     { id: 'in_3', billing_reason: 'subscription_create', customer_email: MEMBER, amount_paid: 1900, currency: 'usd' },
   ] }; } },
-  subscriptions: { list: async () => { stripeCalls += 1; if (failProviders) throw new Error('provider failure'); return { has_more: false, data: [{ id: 'sub_1', customer: { email: MEMBER } }, { id: 'sub_2', customer: { email: OWNER } }] }; } },
+  subscriptions: { list: async (params = {}) => {
+    stripeCalls += 1;
+    if (failProviders) throw new Error('provider failure');
+    // Team starts as a 14-day Stripe trial: one outside 3-seat trial counts, the owner's own trial does not.
+    if (params.status === 'trialing') return { has_more: false, data: [{ id: 'sub_t1', status: 'trialing', customer: { email: MEMBER }, items: { data: [{ quantity: 3 }] } }, { id: 'sub_t2', status: 'trialing', customer: { email: OWNER }, items: { data: [{ quantity: 2 }] } }] };
+    return { has_more: false, data: [{ id: 'sub_1', customer: { email: MEMBER } }, { id: 'sub_2', customer: { email: OWNER } }] };
+  } },
 };
 const summary = {
   revenue: { external: { paidOrders: 2, bookedRevenueByCurrency: { USD: 9900 } } },
@@ -167,6 +173,9 @@ test('owner: the page loads and the money board returns the numbers', async () =
   assert.equal(d.payingCustomersSource, 'stripe');
   assert.equal(d.payingCustomersBasis, 'stripe_paid_and_active');
   assert.equal(d.activePro, 1, 'the owner subscription is excluded');
+  assert.equal(d.teamTrials, 1, 'the outside Team trial counts; the owner trial is excluded');
+  assert.equal(d.teamTrialSeats, 3);
+  assert.equal(d.payingCustomers, 3, 'a Team trial is never a paying customer');
   assert.deepEqual(d.revenueLast30Days, { USD: 9900 });
   assert.equal(d.checkouts7d.started, 5);
   assert.equal(d.checkouts7d.human, 2);
