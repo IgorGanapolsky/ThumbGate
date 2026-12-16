@@ -22,6 +22,23 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
 </p>
 
+## What is ThumbGate?
+
+- **Stop the repeat mistake.** A 👎 with a reason becomes a saved rule. The next matching command is flagged before it runs, in any session.
+- **The decision is code, not a guess.** The check is plain code in the PreToolUse hook on your machine. The same call gets the same answer every time.
+- **Your rules stay yours.** Rules and logs are files in `.thumbgate/` that you can read, version or delete. Free, MIT, no account.
+
+<p align="center">
+  <img src="docs/media/thumbgate-how-it-works.svg" alt="Your coding agent proposes a tool call. The ThumbGate hook on your machine checks it against default gates and your saved rules, then allows, warns or denies. A thumbs-down with a reason becomes a new saved rule." width="100%" />
+</p>
+
+## What can you do with ThumbGate?
+
+- **Stop the same correction twice.** [Replay real hook results](https://thumbgate.ai/learn/learning-replay).
+- **Keep destructive commands off the table.** Force-push and `rm -rf ~` are denied by default. [When Claude Code force-pushed to main](https://thumbgate.ai/learn/claude-code-force-pushed-to-main).
+- **Make "deployed" mean deployed.** A deploy claim with no health check after it is sent back once. [How the Stop hook works](https://thumbgate.ai/learn/proof-before-claim-deploy-gate).
+- **Check your own commands first.** [Paste them into the browser preview](https://thumbgate.ai/#try); nothing you paste is sent.
+
 ## Why a hook and not a prompt
 
 A prompt rule is a request to the model. A hook is code the model cannot talk past.
