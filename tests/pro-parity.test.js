@@ -11,12 +11,12 @@ const DISTRIBUTION_DOC_PATH = path.join(PKG_ROOT, 'docs', 'PLUGIN_DISTRIBUTION.m
 const PRO_WORKFLOW_PATH = path.join(PKG_ROOT, '.github', 'workflows', 'publish-npm-pro.yml');
 const EMBEDDED_PRO_DIR = path.join(PKG_ROOT, 'pro');
 const SONAR_PROJECT_PATH = path.join(PKG_ROOT, 'sonar-project.properties');
-const PRIVATE_CORE_REPO_URL = 'https://github.com/IgorGanapolsky/ThumbGate-Core';
 
-test('public repo points operators to the separate ThumbGate-Core repo', () => {
+test('public docs explain the private staging repo without sending readers to a private URL', () => {
   const readme = fs.readFileSync(README_PATH, 'utf8') + '\n' + fs.readFileSync(path.join(PKG_ROOT, 'docs', 'README-DETAILS.md'), 'utf8');
   const distributionDoc = fs.readFileSync(DISTRIBUTION_DOC_PATH, 'utf8');
-  assert.match(readme, new RegExp(PRIVATE_CORE_REPO_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(readme, /ThumbGate-Core \(staging\)[^\n]*not needed to run ThumbGate/i);
+  assert.doesNotMatch(readme + '\n' + distributionDoc, /github\.com\/IgorGanapolsky\/ThumbGate-Core\b/i);
   assert.match(distributionDoc, /private `ThumbGate-Core` repo/i);
 });
 

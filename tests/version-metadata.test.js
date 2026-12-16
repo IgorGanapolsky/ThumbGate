@@ -27,7 +27,6 @@ const CANONICAL_DEPLOY_ORIGIN = 'https://thumbgate-production.up.railway.app';
 // resolved to 'https://thumbgate.ai', so the constant has been removed. Restore
 // only if the two ever need to diverge.
 const CURRENT_REPOSITORY_URL = 'https://github.com/IgorGanapolsky/ThumbGate';
-const PRIVATE_CORE_REPOSITORY_URL = 'https://github.com/IgorGanapolsky/ThumbGate-Core';
 
 function readJson(relativePath) {
   return JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, relativePath), 'utf8'));
@@ -217,7 +216,8 @@ test('public docs render the current package version', () => {
   assert.match(distributionDoc, new RegExp(getCodexPluginLatestDownloadUrl(PROJECT_ROOT).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(distributionDoc, /build:claude-review-zip/);
   assert.match(distributionDoc, new RegExp(getClaudePluginReviewLatestDownloadUrl(PROJECT_ROOT).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.match(claudeDesktopPacket, /Anthropic Local MCP Server Submission Guide/i);
+  assert.match(claudeDesktopPacket, /Anthropic Software Directory Policy: https:\/\/support\.claude\.com\/en\/articles\/\d+-anthropic-software-directory-policy/i);
+  assert.match(claudeDesktopPacket, /MCPB manifest specification: https:\/\/github\.com\/modelcontextprotocol\/mcpb\/blob\/main\/MANIFEST\.md/i);
   assert.match(claudeDesktopPacket, /Build the MCPB/i);
   assert.match(claudeDesktopPacket, /privacy_policies/i);
   assert.match(claudeDesktopPacket, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/i);
@@ -471,7 +471,7 @@ test('commercial truth sources stay aligned across public and historical docs', 
 test('public repo documents the ThumbGate-Core private boundary', () => {
   const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   const distributionDoc = readText('docs/PLUGIN_DISTRIBUTION.md');
-  assert.match(readme, new RegExp(PRIVATE_CORE_REPOSITORY_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(readme, /ThumbGate-Core \(staging\)[^\n]*private repo[^\n]*pre-release staging/i);
   assert.match(distributionDoc, /public repo owns the CLI shell/i);
   // MOAT.md reality (2026-05-18): Core is NOT the moat — it holds only the RLHF-cache
   // scripts that can't ship publicly plus pre-release staging. Assert the doc documents
