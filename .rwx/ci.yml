@@ -45,7 +45,12 @@ tasks:
 
   - key: test
     use: [npm-install, python-deps]
-    run: npm test
+    run: |
+      git config user.email ci@example.com
+      git config user.name ci
+      git fetch --tags --force origin || true
+      git checkout -B ci-trial
+      npm test
     env:
       THUMBGATE_PUBLISH_STATE: unpublished
       THUMBGATE_PUBLISHED_CLI_STATE: unavailable
