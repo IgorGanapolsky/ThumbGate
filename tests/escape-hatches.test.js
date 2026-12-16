@@ -72,6 +72,26 @@ test('an uninstall the person cannot be asked about, or one that is chained, sta
   }
 });
 
+test('every exact form the kill rule guards asks; the length cap and autonomous runs deny', () => {
+  for (const command of ['thumbgate uninstall --yes', 'npx --yes thumbgate@1.101.4 uninstall', 'yarn remove thumbgate', 'bun rm thumbgate -g', 'pnpm un --global thumbgate']) {
+    assert.equal(evaluateSelfProtectHardFloor(payload(command)).decision, 'ask', command);
+  }
+  // 120 characters is the cap: a command of exactly 120 fits, one more does not.
+  const at = (n) => `npx thumbgate@${'a'.repeat(n)} uninstall`;
+  assert.equal(at(120 - 'npx thumbgate@ uninstall'.length).length, 120);
+  assert.equal(evaluateSelfProtectHardFloor(payload(at(120 - 'npx thumbgate@ uninstall'.length))).decision, 'ask');
+  assert.equal(evaluateSelfProtectHardFloor(payload(at(121 - 'npx thumbgate@ uninstall'.length))).decision, 'deny');
+  process.env.THUMBGATE_AUTONOMOUS = '1';
+  try {
+    assert.equal(evaluateSelfProtectHardFloor(payload('npx thumbgate uninstall')).decision, 'deny');
+  } finally {
+    delete process.env.THUMBGATE_AUTONOMOUS;
+  }
+  // A missing permission_mode is not a prompting mode.
+  const { permission_mode: _drop, ...noMode } = payload('npx thumbgate uninstall');
+  assert.equal(evaluateSelfProtectHardFloor(noMode).decision, 'deny');
+});
+
 test('auto mode, plugin hooks and non-Claude-Code callers never get the prompt', () => {
   assert.equal(evaluateSelfProtectHardFloor(payload('npx thumbgate uninstall', 'auto')).decision, 'deny');
   assert.equal(evaluateSelfProtectHardFloor({ ...payload('npx thumbgate uninstall'), thumbgate_plugin_hook: true }).decision, 'deny');
