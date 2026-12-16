@@ -588,7 +588,73 @@ describe('LanceDB embedding identity migration', () => {
     }
   });
 
-  it('drops and rebuilds on a dimension change and records the new identity', async () => {
+  it('rolls back and fails closed when the new identity cannot be recorded', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-idfail-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      const before = await readTable(dir);
+      const oldIdentity = readIdentity(dir);
+
+      // Make the identity sidecar write fail: a directory sits where its temp file goes.
+      const blocker = path.join(dir, 'lancedb', 'embedding-identity.json.' + process.pid + '.tmp');
+      fs.mkdirSync(blocker);
+      delete process.env.THUMBGATE_EMBED_MODEL;
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      const write = await vs.upsertFeedback(event('b', 'drop table users'));
+      assert.equal(write.ok, false);
+      assert.equal(write.skipped, 'embedding_identity_mismatch');
+      const rows = await readTable(dir);
+      assert.deepEqual(rows.map((r) => r.id), ['a']);
+      rows[0].vector.forEach((v, i) => assert.ok(Math.abs(v - before[0].vector[i]) < 1e-5, 'original vector kept'));
+      assert.equal(readIdentity(dir), oldIdentity);
+      assert.equal(fs.existsSync(path.join(dir, 'lancedb', 'embedding-reembed-backup.json')), false);
+
+      // Once the sidecar can be written again, the migration completes.
+      fs.rmSync(blocker, { recursive: true, force: true });
+      await vs.searchSimilar('force push', 5);
+      assert.match(readIdentity(dir), /bge-small-en-v1.5#cls@fp32:384$/);
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not mix a degraded feature-hash vector into a table from a recorded model', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-degraded-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      const identity = readIdentity(dir);
+
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(async () => { throw new Error('offline'); });
+      const write = await vs.upsertFeedback(event('b', 'drop table users'));
+      assert.equal(write.ok, false);
+      assert.deepEqual(await vs.searchSimilar('force push', 5), []);
+      assert.deepEqual((await readTable(dir)).map((r) => r.id), ['a']);
+      assert.equal(readIdentity(dir), identity);
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('re-embeds stored rows on a dimension change and records the new identity', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-dim-'));
     clearProviderEnv();
     const originalWarn = console.warn;
@@ -604,6 +670,7 @@ describe('LanceDB embedding identity migration', () => {
       await vs.upsertFeedback(event('c', 'kubectl delete ns production'));
       const rows = await readTable(dir);
       assert.ok(rows.every((r) => r.vector.length === 768));
+      assert.deepEqual(rows.map((r) => r.id).sort(), ['a', 'c'], 'old rows are re-embedded, not dropped');
       assert.match(readIdentity(dir), /embeddinggemma-2-ONNX#mean@fp32:768$/);
       const hits = await vs.searchSimilar('delete namespace', 5);
       assert.ok(hits.every((h) => Array.from(h.vector).length === 768));

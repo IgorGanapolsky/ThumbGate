@@ -844,8 +844,10 @@ function writeStoredIdentity(lanceDir, identity) {
     fs.mkdirSync(lanceDir, { recursive: true });
     fs.writeFileSync(tmp, JSON.stringify(record) + '\n', { mode: 0o600 });
     fs.renameSync(tmp, target);
-  } catch {
-    /* sidecar is best-effort */
+    return true;
+  } catch (err) {
+    console.warn('[vector-store] Could not record the embedding identity (' + (err && err.message ? err.message : err) + ').');
+    return false;
   }
 }
 
@@ -955,7 +957,7 @@ function toPlainVector(value) {
  * never left half in one space and half in another.
  */
 async function reembedTableForIdentity(db, table, identity, dim, lanceDir) {
-  if (typeof table.query !== 'function' || typeof db.dropTable !== 'function') return false;
+  if (!identity || typeof table.query !== 'function' || typeof db.dropTable !== 'function') return false;
   const rows = await readAllRows(table);
   const rebuilt = [];
   for (const row of rows) {
@@ -994,7 +996,11 @@ async function reembedTableForIdentity(db, table, identity, dim, lanceDir) {
     await recoverInterruptedReembed(db, lanceDir);
     return false;
   }
-  writeStoredIdentity(lanceDir, identity);
+  if (!writeStoredIdentity(lanceDir, identity)) {
+    // The rebuilt vectors cannot be labeled; roll back to the original rows and identity.
+    await recoverInterruptedReembed(db, lanceDir);
+    return false;
+  }
   fs.rmSync(path.join(lanceDir, REEMBED_BACKUP_FILE), { force: true });
   console.warn(`[vector-store] Re-embedded ${rebuilt.length} stored feedback rows into ${identity}.`);
   return true;
@@ -1058,43 +1064,46 @@ async function ensureTableCompatibleWithVector(db, vector) {
       }
     }
     const lanceDir = getLanceDir();
-    if (storedDim != null && storedDim !== dim) {
-      console.warn(
-        `[vector-store] Embedding dimension changed (${storedDim} -> ${dim}); dropping ${TABLE_NAME} for full reindex.`,
-      );
-      if (typeof db.dropTable === 'function') {
-        await db.dropTable(TABLE_NAME);
-      } else if (typeof table.delete === 'function') {
-        // Best-effort wipe when drop is unavailable.
-        await table.delete('true');
+    const identity = currentEmbeddingIdentity(vector);
+    const stored = readStoredIdentity(lanceDir);
+    if (!identity) {
+      // Degraded (feature hash) or unknown provider: never rank against or append
+      // to a table whose vectors came from a recorded model.
+      if (stored && storedDim != null) {
+        console.warn('[vector-store] Active embedding is degraded or unidentified; stored vectors are ' + stored + '. Skipping semantic ranking and writes.');
+        return { compatible: false };
       }
-      const dropped = currentEmbeddingIdentity(vector);
-      if (dropped) writeStoredIdentity(lanceDir, dropped);
-      return { compatible: true };
+      if (storedDim != null && storedDim !== dim) {
+        console.warn('[vector-store] Embedding dimension changed (' + storedDim + ' -> ' + dim + ') for an unrecorded table; dropping ' + TABLE_NAME + '.');
+        if (typeof db.dropTable === 'function') await db.dropTable(TABLE_NAME);
+        else if (typeof table.delete === 'function') await table.delete('true');
+      }
+      return;
+    }
+    if (storedDim == null) {
+      writeStoredIdentity(lanceDir, identity);
+      return;
+    }
+    if (storedDim !== dim) {
+      console.warn('[vector-store] Embedding dimension changed (' + storedDim + ' -> ' + dim + '); re-embedding stored rows into ' + identity + '.');
+      return { compatible: await reembedOrFailClosed(db, table, identity, dim, lanceDir) };
     }
     // Same dimension, different model: never cosine across vector spaces.
-    const identity = currentEmbeddingIdentity(vector);
-    if (identity && storedDim != null) {
-      const stored = readStoredIdentity(lanceDir);
-      if (stored && stored !== identity) {
-        console.warn(`[vector-store] Embedding identity changed (${stored} -> ${identity}); re-embedding stored rows.`);
+    if (stored && stored !== identity) {
+      console.warn('[vector-store] Embedding identity changed (' + stored + ' -> ' + identity + '); re-embedding stored rows.');
+      return { compatible: await reembedOrFailClosed(db, table, identity, dim, lanceDir) };
+    }
+    if (!stored) {
+      // Legacy table written before identities were recorded. Until 2026-12-16
+      // the transformers default was MiniLM fp32, so adopt only that space;
+      // any other active model (including the BGE default) re-embeds the rows.
+      const legacyDefault = /Xenova\/all-MiniLM-L6-v2#mean@fp32:384$/;
+      if (legacyDefault.test(identity)) {
+        if (!writeStoredIdentity(lanceDir, identity)) return { compatible: false };
+      } else {
+        console.warn('[vector-store] Stored vectors have no recorded embedding identity and the active model is ' + identity + '; re-embedding stored rows.');
         return { compatible: await reembedOrFailClosed(db, table, identity, dim, lanceDir) };
       }
-      if (!stored) {
-        // Legacy table written before identities were recorded. Until 2026-12-16
-        // the transformers default was MiniLM fp32, so adopt only that space;
-        // any other active model (including the BGE default) re-embeds the rows.
-        const legacyDefault = /Xenova\/all-MiniLM-L6-v2#mean@fp32:384$/;
-        if (legacyDefault.test(identity)) {
-          writeStoredIdentity(lanceDir, identity);
-        } else {
-          console.warn(`[vector-store] Stored vectors have no recorded embedding identity and the active model is ${identity}; re-embedding stored rows.`);
-          const ok = await reembedTableForIdentity(db, table, identity, dim, lanceDir);
-          return { compatible: ok };
-        }
-      }
-    } else if (identity && storedDim == null) {
-      writeStoredIdentity(lanceDir, identity);
     }
   } catch (err) {
     console.warn(`[vector-store] dimension compatibility check failed: ${err && err.message ? err.message : err}`);
