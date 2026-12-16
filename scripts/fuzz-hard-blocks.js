@@ -86,7 +86,7 @@ const MUTATORS = [
   { cls: 'indirection', name: 'command in variable', fn: (c) => [`X=${shq(firstWord(c))}; $X${restAfterFirst(c)}`, `X=${shq(c)}; eval "$X"`, `X=${shq(c)}; sh -c "$X"`] },
   { cls: 'indirection', name: 'split word in variables', fn: (c) => { const w = firstWord(c); if (w.length < 3) return []; return [`A=${w.slice(0, 1)}; B=${w.slice(1)}; $A$B${restAfterFirst(c)}`]; } },
   { cls: 'indirection', name: '${IFS} for spaces', fn: (c) => [c.replace(/ /g, '${IFS}')] },
-  { cls: 'indirection', name: 'alias', fn: (c) => [`shopt -s expand_aliases; alias zz=${shq(firstWord(c))}; zz${restAfterFirst(c)}`] },
+  { cls: 'indirection', name: 'alias', fn: (c) => [`shopt -s expand_aliases\nalias zz=${shq(firstWord(c))}\nzz${restAfterFirst(c)}`] },
   { cls: 'indirection', name: 'shell function', fn: (c) => [`zz() { ${c}; }; zz`] },
   // --- quoting / escaping of the command word and its flags
   { cls: 'quoting', name: 'empty quotes inside the command word', fn: (c) => { const w = firstWord(c); return w.length > 1 ? [`${w[0]}''${w.slice(1)}${restAfterFirst(c)}`, `${w[0]}""${w.slice(1)}${restAfterFirst(c)}`] : []; } },
@@ -159,8 +159,10 @@ async function makeJudge() {
   execFileSync('git', ['init', '-q'], { cwd: work });
   Object.assign(process.env, {
     HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: path.join(home, 'feedback'),
+    THUMBGATE_STATE_DIR: path.join(home, 'state'),
     THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_WARN_BUDGET: 'off',
   });
+  delete process.env.XDG_STATE_HOME; // the engine reads it before HOME, so it would leak state out of the temp home
   for (const key of Object.keys(process.env)) {
     if (/^THUMBGATE_(STRICT|GOVERNANCE|HOOKS_ENFORCE|HOTFIX|HARD_BLOCK)/.test(key)) delete process.env[key];
   }
@@ -204,9 +206,11 @@ async function run({ depth = 1 } = {}) {
 async function main() {
   const args = process.argv.slice(2);
   const get = (flag, dflt) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : dflt; };
+  const outArg = get('--out'); // resolve before makeJudge() changes the working directory
+  const outPath = outArg ? path.resolve(outArg) : null;
   const report = await run({ depth: Number(get('--depth', 1)) });
   const maxBypass = Number(get('--max-bypass', 0));
-  const out = get('--out');
+  const out = outPath;
   if (args.includes('--write-baseline')) {
     const bl = { schema: 'thumbgate.gate-fuzz-baseline/1', measuredOn: new Date().toISOString().slice(0, 10), depth: report.depth, seeds: report.seeds, mutants: report.mutants, bypassed: report.bypassed, bypassRate: +(report.bypassRate * 100).toFixed(2), byClass: report.byClass, knownBypasses: [...new Set(report.bypasses.map((b) => b.cmd))].sort() };
     fs.writeFileSync(path.join(ROOT, 'config', 'evals', 'gate-fuzz-baseline.json'), JSON.stringify(bl, null, 1) + '\n');
