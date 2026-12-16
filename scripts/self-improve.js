@@ -234,7 +234,10 @@ function runSelfImprovement(options = {}) {
   }
 
   const count = (verdict) => verdicts.filter((v) => v.verdict === verdict).length;
-  const observedFailures = safe(() => require('./observed-failure-learner').summarize({ env }), null);
+  const observedFailures = safe(
+    () => require('./observed-failure-learner').summarize({ env, ...(options.nowMs ? { now: options.nowMs } : {}) }),
+    null
+  );
   const effect = (human && human.lessonEffect) || {};
   const snapshot = {
     at: new Date(options.nowMs || Date.now()).toISOString(),

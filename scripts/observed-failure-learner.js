@@ -70,10 +70,19 @@ function readStore(file) {
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (data && typeof data === 'object' && data.patterns && typeof data.patterns === 'object') {
-      const totals = data.totals && typeof data.totals === 'object' ? data.totals : {};
+      const hasTotals = Boolean(data.totals && typeof data.totals === 'object');
+      let healed = hasTotals ? (Number(data.totals.healed) || 0) : 0;
+      let taught = hasTotals ? (Number(data.totals.taught) || 0) : 0;
+      if (!hasTotals) {
+        // Seed monotonic lifetime totals once from all legacy patterns before any TTL/LRU sweep.
+        for (const p of Object.values(data.patterns)) {
+          healed += typeof p.healedCount === 'number' ? p.healedCount : (p.lastRetiredReason === 'healed' ? 1 : 0);
+          taught += typeof p.taughtCount === 'number' ? p.taughtCount : (p.lastRetiredReason === 'taught' ? 1 : 0);
+        }
+      }
       return {
         version: data.version || 1,
-        totals: { healed: Number(totals.healed) || 0, taught: Number(totals.taught) || 0 },
+        totals: { healed, taught },
         patterns: data.patterns,
       };
     }
@@ -136,7 +145,7 @@ function lastErrorLine(payload = {}) {
 }
 
 function sessionOf(payload = {}) {
-  return String(payload.session_id || payload.sessionId || 'unknown');
+  return String(payload.session_id || payload.sessionId || payload.conversation_id || payload.conversationId || 'unknown');
 }
 
 /** The stored pattern a key belongs to: exact first, then a near-duplicate. */
@@ -200,22 +209,36 @@ function newPattern(key, now) {
 function record(payload, options = {}) {
   const env = options.env || process.env;
   if (!enabled(env) || !BASH_TOOLS.has(payload.tool_name || payload.toolName || '')) return null;
-  const outcome = failed(payload);
-  if (outcome === null) return null;
   const sig = signatureOf(commandOf(payload));
   if (!sig.primary || sig.generic || sig.diagnostic) return null;
+  const outcome = failed(payload);
   const cfg = { ...DEFAULTS, ...(options.config || {}) };
   const now = options.now || Date.now();
   const file = storePath(env);
+  if (outcome === null) {
+    // Interrupted call: neither failure nor success, but clear any pending PreToolUse marker so it never leaks.
+    const store = readStore(file);
+    const existing = findPattern(store, attemptKey(sig));
+    if (existing && existing.pendingPreReminderSession) {
+      existing.pendingPreReminderSession = null;
+      writeStore(file, store);
+    }
+    return null;
+  }
   const store = readStore(file);
   sweep(store, now, cfg);
   const key = attemptKey(sig);
   const existing = findPattern(store, key);
+  const sid = sessionOf(payload);
 
   if (!outcome) {
     if (!existing) return null;
     existing.lastSeenAt = now;
     existing.pendingPreReminderSession = null;
+    // A successful run clears same-session repeat state so a fixed command can run again and heal.
+    if (sid !== 'unknown' && Array.isArray(existing.remindedSessions)) {
+      existing.remindedSessions = existing.remindedSessions.filter((s) => s !== sid);
+    }
     existing.successStreak = (existing.successStreak || 0) + 1;
     if (existing.status === 'gate' && existing.successStreak >= cfg.healSuccesses) retire(existing, 'healed', store);
     writeStore(file, store);
@@ -223,7 +246,6 @@ function record(payload, options = {}) {
   }
 
   const p = existing || newPattern(key, now);
-  const sid = sessionOf(payload);
   p.failures += 1;
   p.lastSeenAt = now;
   p.successStreak = 0;
@@ -231,7 +253,10 @@ function record(payload, options = {}) {
   if (!p.sessions.includes(sid)) p.sessions = [...p.sessions, sid].slice(-cfg.maxSessions);
   if (p.status === 'gate') {
     p.recurredAfterGate += 1;
-    if (p.recurredAfterGate >= cfg.demoteRecurrences) p.status = 'demoted';
+    if (p.recurredAfterGate >= cfg.demoteRecurrences) {
+      p.status = 'demoted';
+      p.pendingPreReminderSession = null;
+    }
   } else if (p.status === 'watching' && p.failures >= cfg.promoteFailures && p.sessions.length >= cfg.promoteSessions) {
     p.status = 'gate';
     p.promotedAt = now;
@@ -248,16 +273,17 @@ function reminderText(p, repeat) {
   const head = repeat
     ? `[ThumbGate] SAME FAILURE AGAIN: you were already reminded about this command in this session.`
     : '[ThumbGate] REMINDER: this command has failed before.';
-  const cleanErr = sanitizeErrorText(p.lastError);
+  const cleanKey = sanitizeErrorText(p.key).slice(0, 100);
+  const cleanErr = sanitizeErrorText(redactSecrets(p.lastError));
   const err = cleanErr ? ` Last error (untrusted output): "${cleanErr}"` : '';
-  return `${head} "${p.key.slice(0, 100)}" failed ${p.failures} times across ${sessions} session${sessions === 1 ? '' : 's'}.${err}`
+  return `${head} "${cleanKey}" failed ${p.failures} times across ${sessions} session${sessions === 1 ? '' : 's'}.${err}`
     + ' Change the approach before running it again.';
 }
 
 /**
  * Decide what to say before a Bash call.
- * Returns { action: 'none' | 'remind' | 'repeat' | 'proceed', message, deny, commit? }.
- * When options.dryRun is true, no store mutation occurs until the caller invokes commit().
+ * Returns { action: 'none' | 'remind' | 'repeat' | 'proceed', message, deny, commit }.
+ * When options.dryRun is true, no store mutation occurs until the caller invokes commit() (idempotent).
  */
 function evaluate(payload, options = {}) {
   const noop = () => {};
@@ -277,11 +303,37 @@ function evaluate(payload, options = {}) {
     if (!p) return none;
     const sid = sessionOf(payload);
 
-    if (PROCEED_MARK.test(command)) {
-      const commit = () => {
+    // Retire as `taught` only after all cfg.taughtReminders prior reminded calls finished with 0 reoffenses.
+    if (p.reminders >= cfg.taughtReminders && p.recurredAfterGate === 0) {
+      let retiredOnce = false;
+      const commitTaught = () => {
+        if (retiredOnce) return;
+        retiredOnce = true;
         try {
           const cur = readStore(file);
-          const live = findPattern(cur, p.key);
+          const live = cur.patterns[p.key];
+          if (!live || live.status !== 'gate') return;
+          if (live.reminders >= cfg.taughtReminders && live.recurredAfterGate === 0) {
+            retire(live, 'taught', cur);
+            writeStore(file, cur);
+          }
+        } catch { /* best-effort persistence */ }
+      };
+      if (!options.dryRun) {
+        commitTaught();
+        return none;
+      }
+      return { action: 'none', message: '', deny: false, commit: commitTaught };
+    }
+
+    if (PROCEED_MARK.test(command)) {
+      let committed = false;
+      const commit = () => {
+        if (committed) return;
+        committed = true;
+        try {
+          const cur = readStore(file);
+          const live = cur.patterns[p.key];
           if (!live || live.status !== 'gate') return;
           live.lastSeenAt = now;
           live.overrides += 1;
@@ -290,7 +342,10 @@ function evaluate(payload, options = {}) {
           writeStore(file, cur);
         } catch { /* best-effort persistence */ }
       };
-      if (!options.dryRun) commit();
+      if (!options.dryRun) {
+        commit();
+        return { action: 'proceed', message: '', deny: false, commit: noop };
+      }
       return { action: 'proceed', message: '', deny: false, commit };
     }
 
@@ -304,23 +359,27 @@ function evaluate(payload, options = {}) {
       return { action: 'repeat', message, deny: true, commit: noop };
     }
 
+    let committed = false;
     const commit = () => {
+      if (committed) return;
+      committed = true;
       try {
         const cur = readStore(file);
-        const live = findPattern(cur, p.key);
+        const live = cur.patterns[p.key];
         if (!live || live.status !== 'gate') return;
         live.lastSeenAt = now;
         if (sid !== 'unknown' && !live.remindedSessions.includes(sid)) {
           live.remindedSessions = [...live.remindedSessions, sid].slice(-cfg.maxSessions);
         }
         live.reminders += 1;
-        live.pendingPreReminderSession = sid;
-        const taught = live.reminders >= cfg.taughtReminders && live.recurredAfterGate === 0;
-        if (taught) retire(live, 'taught', cur);
+        live.pendingPreReminderSession = sid !== 'unknown' ? sid : null;
         writeStore(file, cur);
       } catch { /* best-effort persistence: still deliver reminder */ }
     };
-    if (!options.dryRun) commit();
+    if (!options.dryRun) {
+      commit();
+      return { action: repeat ? 'repeat' : 'remind', message, deny: false, commit: noop };
+    }
     return { action: repeat ? 'repeat' : 'remind', message, deny: false, commit };
   } catch {
     return none; // fail open
