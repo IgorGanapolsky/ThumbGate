@@ -47,6 +47,12 @@ Prints every surface above in one pass (read-only). SessionStart hook already
 runs it; if you did not see its output this session, run it before the first
 mutation.
 
+It never stops you (always exit 0). An `ISOLATE` note means another live
+session owns this checkout, a live vault claim covers ThumbGate, or
+`THUMBGATE_SESSION_AGENT` is unset: do not edit this checkout, run the printed
+`git worktree add` command and keep working there. Full rules:
+`docs/agents/agent-coordination.md`.
+
 ## Write-back rules (your own file only)
 
 - Vault state: `Agent-State/<agent>.md` may be shared by every instance of that

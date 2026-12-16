@@ -3,24 +3,42 @@
 # fleet-coordination-check.sh — mandatory session-start coordination sweep.
 #
 # Runs ONCE per session start (wired into .claude/settings.json SessionStart).
-# Surfaces which OTHER agents own what, so we never mutate shared state under
-# a live claim. Read-only: prints findings; NEVER mutates vault/Linear/GitHub.
+# Surfaces which OTHER agents own what, so we never overwrite another agent's
+# work. Read-only: prints findings; NEVER mutates vault/Linear/GitHub.
 #
-# Exit codes: 0 = all clear / degraded surfaces recorded (continue),
-#             2 = HARD blocker (another live agent holds THIS checkout's lease
-#                 or an active vault claim covers THIS repo right now).
+# Never blocks an agent (Igor, 2026-12-15). When another live agent holds THIS
+# checkout's lease, a live vault claim covers ThumbGate, or
+# THUMBGATE_SESSION_AGENT is unset, it prints an ISOLATE note with the exact
+# `git worktree add` command: do not edit or commit in this checkout, work in
+# your own worktree and branch instead. Checkout overwrite protection stays
+# real: scripts/session-lease.js guard (and git-at-scale) still refuse mutating
+# git commands in a checkout whose live lease belongs to another session.
+# Full rules: docs/agents/agent-coordination.md.
+#
+# Exit code: always 0 (continue). Isolation is signalled on stdout.
 # ---------------------------------------------------------------------------
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 VAULT="${AI_AGENT_SYNC_VAULT:-$HOME/Documents/AI-Agent-Sync}"
 
-# Fail closed: shared hostname-unknown identity would skip foreign leases.
+ISOLATE=0
+ISOLATE_REASONS=""
+isolate() {
+  ISOLATE=1
+  ISOLATE_REASONS="${ISOLATE_REASONS}  - $1
+"
+}
+
+# Without a unique id, foreign leases cannot be told apart from ours, so the
+# shared checkout is unsafe to write: isolate instead of stopping the agent.
 if [ -z "${THUMBGATE_SESSION_AGENT:-}" ]; then
-  echo "BLOCKER: THUMBGATE_SESSION_AGENT unset. Export a unique session id before mutating shared state."
-  exit 2
+  isolate "THUMBGATE_SESSION_AGENT unset, so this checkout's lease owner cannot be verified"
+  SESSION_AGENT="unset-$"
+else
+  SESSION_AGENT="$THUMBGATE_SESSION_AGENT"
 fi
-SESSION_AGENT="$THUMBGATE_SESSION_AGENT"
+SAFE_AGENT="$(printf '%s' "$SESSION_AGENT" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-40)"
 
 echo "=== Fleet Coordination Check (session: ${SESSION_AGENT}) ==="
 
@@ -30,11 +48,11 @@ if [ -f "$REPO_ROOT/scripts/session-lease.js" ]; then
   CHECK_OUT="$(cd "$REPO_ROOT" && THUMBGATE_SESSION_AGENT="$SESSION_AGENT" node scripts/session-lease.js check 2>&1)"
   CHECK_RC=$?
   if [ "$CHECK_RC" -eq 1 ]; then
-    echo "BLOCKER: $CHECK_OUT"
-    echo "Use a separate worktree (git worktree add) instead of mutating this checkout."
-    exit 2
+    echo "lease: $CHECK_OUT"
+    isolate "another live session holds this checkout's lease"
+  else
+    echo "lease: $CHECK_OUT (rc=$CHECK_RC) OK"
   fi
-  echo "lease: $CHECK_OUT (rc=$CHECK_RC) OK"
 elif [ -f "$REPO_ROOT/.git/thumbgate-session-lease.json" ]; then
   # Fallback: pass path as argv data (never interpolate into JS source).
   LEASE_PATH="$REPO_ROOT/.git/thumbgate-session-lease.json"
@@ -67,8 +85,7 @@ if [ -d "$VAULT/Agent-Jobs/running" ]; then
       fi
     done <<< "$CLAIMS"
     if [ "$LIVE_CLAIM" -eq 1 ]; then
-      echo "BLOCKER: live vault claim covers ThumbGate. Hand off or wait; do not dual-edit."
-      exit 2
+      isolate "a live vault claim by another agent covers ThumbGate"
     fi
   else
     echo "  none"
@@ -147,6 +164,17 @@ if command -v gh >/dev/null 2>&1; then
   else
     echo "  gh pr list failed (auth or network)"
   fi
+fi
+
+if [ "$ISOLATE" -eq 1 ]; then
+  WT_PATH="$(dirname "$REPO_ROOT")/ThumbGate-wt-${SAFE_AGENT}-$(date +%Y%m%d%H%M%S)"
+  WT_BRANCH="agent/${SAFE_AGENT}-$(date +%Y%m%d%H%M%S)"
+  echo "--- ISOLATE (not a stop: keep working) ---"
+  printf '%s' "$ISOLATE_REASONS"
+  echo "  Do not edit or commit in $REPO_ROOT; another agent's work may be there."
+  echo "  Work in your own worktree and branch instead:"
+  echo "    git -C \"$REPO_ROOT\" fetch origin main && git -C \"$REPO_ROOT\" worktree add -b \"$WT_BRANCH\" \"$WT_PATH\" origin/main"
+  echo "    cd \"$WT_PATH\""
 fi
 
 echo "=== Coordination sweep complete ==="
