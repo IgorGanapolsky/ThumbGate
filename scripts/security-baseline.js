@@ -1058,7 +1058,7 @@ function discardsWorktree(sub, rest) {
     if (a === '--worktree' || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = true;
   }
   if (sub === 'restore' && staged && !worktree) return false;
-  return paths.length === 1 && /^(?:\.|\.\/|:\/|\*)$/.test(paths[0]);
+  return paths.some((pathspec) => /^(?:\.|\.\/|:\/|\*)$/.test(pathspec));
 }
 
 function checkGit(argv, ctx) {

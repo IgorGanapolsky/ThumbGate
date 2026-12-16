@@ -112,3 +112,11 @@ test('review: adjacent shell operators terminate quoted Windows paths', () => {
     }
   }
 });
+
+test('review: a whole-tree pathspec still requires approval beside named files', () => {
+  for (const paths of ['. README.md', 'README.md .']) {
+    assert.strictEqual(decide('git restore -- ' + paths), 'ask');
+    assert.strictEqual(decide('git restore --staged -- ' + paths), 'allow');
+  }
+  assert.strictEqual(decide('git restore -- README.md LICENSE'), 'allow');
+});
