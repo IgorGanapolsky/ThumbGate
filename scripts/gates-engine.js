@@ -7260,10 +7260,16 @@ function buildRecentCorrectiveActionsContext(options = {}) {
 
   let feedbackDir;
   try {
-    feedbackDir = resolveFeedbackDir({});
+    feedbackDir = resolveFeedbackDir({ cwd: options.cwd });
   } catch {
     return null;
   }
+
+  let targetProjectKey = options.projectKey || null;
+  if (!targetProjectKey && options.cwd) {
+    try { targetProjectKey = require('./project-identity').resolveLocalProject(options.cwd).projectKey; } catch { /* best-effort */ }
+  }
+  const matchesProject = targetProjectKey ? require('./project-identity').matchesProject : null;
 
   const memoryLogPath = path.join(feedbackDir, 'memory-log.jsonl');
   if (!fs.existsSync(memoryLogPath)) return null;
@@ -7288,6 +7294,7 @@ function buildRecentCorrectiveActionsContext(options = {}) {
       if (entry.category !== 'error' && entry.category !== 'learning') continue;
       const ts = entry.timestamp ? Date.parse(entry.timestamp) : NaN;
       if (!Number.isFinite(ts) || ts < cutoff) continue;
+      if (matchesProject && !matchesProject(entry, targetProjectKey)) continue;
       if (!fitsAction(`${entry.title || ''} ${entry.content || ''}`, { ...options, tags: entry.tags })) continue;
       recent.push(entry);
     } catch {
@@ -7612,7 +7619,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
     advisories.push(demoted);
   }
   
-  const recentContext = buildRecentCorrectiveActionsContext({ toolName, toolInput });
+  const recentContext = buildRecentCorrectiveActionsContext({ toolName, toolInput, cwd: lessonCwd });
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
   const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext);
   return formatOutput(mergeAdvisories(posturedResult, advisories), combinedContext);
@@ -7658,7 +7665,8 @@ function runCore(rawInput, runOptions = {}) {
   const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
-  const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult) });
+  const lessonCwd = input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;
+  const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { cwd: lessonCwd, sessionId: lessonSessionId(input, posturedResult) });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));
@@ -7675,7 +7683,7 @@ function runCore(rawInput, runOptions = {}) {
     advisories.push(demoted);
   }
   
-  const recentContext = buildRecentCorrectiveActionsContext({ toolName, toolInput });
+  const recentContext = buildRecentCorrectiveActionsContext({ toolName, toolInput, cwd: lessonCwd });
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
   const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext);
   return formatOutput(mergeAdvisories(posturedResult, advisories), combinedContext);
