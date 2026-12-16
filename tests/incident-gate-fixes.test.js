@@ -214,6 +214,22 @@ test('absolute worktree paths follow cd within the same shell', () => {
   }
 });
 
+test('a guarded cd keeps the successful directory after the fallback', () => {
+  const cwd = '/work';
+  assertAsk('cd repo || exit; git restore -- /work/repo', 'git-discard-worktree', cwd);
+  assertAsk('cd repo || exit 1\ngit -C src checkout -- /work/repo/src', 'git-discard-worktree', cwd);
+  assert.strictEqual(evaluate('cd repo || exit; git -C src restore -- /work/src', cwd).decision, 'allow');
+  assertAsk('cd repo || git -C src restore -- /work/src', 'git-discard-worktree', cwd);
+  assert.strictEqual(evaluate('cd repo || git restore -- /work/repo', cwd).decision, 'allow');
+  assert.strictEqual(evaluate('cd repo || exit; git restore -- /work/repo/file', cwd).decision, 'allow');
+  assert.strictEqual(evaluate('cd repo || exit; git restore --staged -- /work/repo', cwd).decision, 'allow');
+  for (const dir of ['repo', 'other']) {
+    assertAsk('cd repo || cd other; git restore -- /work/' + dir, 'git-discard-worktree', cwd);
+  }
+  assert.strictEqual(evaluate('cd repo || cd other; git restore -- /work/unrelated', cwd).decision, 'allow');
+  assert.strictEqual(evaluate('sh -c "cd repo || exit"; git restore -- /work/repo', cwd).decision, 'allow');
+});
+
 test('CMD quoting ambiguity is preserved for the baseline and other consumers', () => {
   for (const cmd of ['cmd /c', 'cmd.exe /K', 'cmd /d /c']) {
     const command = cmd + ` "echo 'one & echo two'"`;

@@ -529,6 +529,13 @@ function childCtx(ctx) {
   return { ...ctx, cmdBody: false, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
 }
 
+// Bound the possible directories across repeated conditionals. An unknown
+// directory makes an absolute worktree selection require review.
+function mergeDirectories(left, right) {
+  const dirs = new Set([...left, ...right]);
+  return dirs.size > 16 || dirs.has(null) ? [null] : [...dirs];
+}
+
 function analyzeShell(command, ctx) {
   if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.'); return; }
   // One budget for the whole command (shared by every nested call, unlike the per-copy seen counter).
@@ -547,6 +554,7 @@ function analyzeShell(command, ctx) {
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
   for (const inner of parsed.nested) analyzeShell(inner, childCtx(ctx));
+  let successfulDirs = [];
   for (const pipeline of parsed.pipelines) {
     const norm = [];
     for (const raw of pipeline) {
@@ -571,14 +579,23 @@ function analyzeShell(command, ctx) {
       const downstream = norm.slice(k + 1).filter(Boolean);
       checkCommand(n, { ctx, upstream, downstream, pipeline: norm });
       // A foreground cd changes the shell directory, never the hook's policy directory.
-      if (norm.length === 1 && n.raw.words[0] === 'cd' && !n.raw.background && !n.raw.onFailure) {
+      if (norm.length === 1 && n.raw.words[0] === 'cd' && !n.raw.background) {
         const args = n.argv.slice(1);
         if (/^(?:--|-[LP]+)$/.test(args[0])) args.shift();
         const dir = args.length ? args[0] : ctx.home;
         if (args.length <= 1 && dir && dir !== '-' && !dir.includes(DYN)) {
-          ctx.shellCwd = resolveDirectory(ctx.shellCwd || ctx.cwd, dir.replace(/^~(?=\/|$)/, () => ctx.home));
+          const target = dir.replace(/^~(?=\/|$)/, () => ctx.home);
+          const changed = (ctx.shellDirs || [ctx.cwd]).map(cwd => resolveDirectory(cwd, target));
+          // Only a failed cd reaches the right side of ||, in the old directory.
+          if (n.raw.onFailure) successfulDirs = mergeDirectories(successfulDirs, changed);
+          else ctx.shellDirs = changed;
         }
       }
+    }
+    if (successfulDirs.length && !pipeline.at(-1).onFailure) {
+      const exits = pipeline.length === 1 && !pipeline[0].background && /^(exit|return)$/.test(pipeline[0].words[0]);
+      ctx.shellDirs = exits ? successfulDirs : mergeDirectories(successfulDirs, ctx.shellDirs || [ctx.cwd]);
+      successfulDirs = [];
     }
   }
 }
@@ -1112,16 +1129,17 @@ function checkChmod(argv, ctx) {
 }
 
 function resolveDirectory(cwd, dir) {
+  if (cwd === null) return path.win32.isAbsolute(dir) ? dir : null;
   return (path.posix.isAbsolute(cwd) ? path.posix : path.win32).resolve(cwd, dir);
 }
 
-function gitSub(argv, cwd) {
+function gitSub(argv, dirs) {
   let i = 1;
   while (i < argv.length && /^-/.test(argv[i])) {
-    if (argv[i] === '-C' && argv[i + 1]) cwd = resolveDirectory(cwd, argv[i + 1]);
+    if (argv[i] === '-C' && argv[i + 1]) dirs = dirs.map(cwd => resolveDirectory(cwd, argv[i + 1]));
     if (/^-(C|c)$/.test(argv[i]) || /^--(git-dir|work-tree|namespace|exec-path|config-env)$/.test(argv[i])) i += 2; else i += 1;
   }
-  return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i), cwd };
+  return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i), dirs };
 }
 
 const MAIN_BRANCHES = /^(main|master|trunk|prod|production|release|develop)$/;
@@ -1168,8 +1186,9 @@ function discardsWorktree(sub, rest, cwd) {
     const magic = /^:(?:\/|\(([^)]*)\))/.exec(spec);
     const flags = (magic?.[1] || '').split(',');
     // Compare absolute operands with Git's effective directory without reading the repository.
-    const pathsApi = path.posix.isAbsolute(cwd) ? path.posix : path.win32;
     const operand = spec.slice(magic?.[0].length || 0);
+    if (cwd === null && path.win32.isAbsolute(operand)) return true;
+    const pathsApi = cwd === null || path.posix.isAbsolute(cwd) ? path.posix : path.win32;
     const target = pathsApi.isAbsolute(operand)
       ? pathsApi.relative(cwd, operand).split(pathsApi.sep).join('/') || '.'
       : path.posix.normalize(operand);
@@ -1179,7 +1198,7 @@ function discardsWorktree(sub, rest, cwd) {
 }
 
 function checkGit(argv, ctx) {
-  const { sub, rest, globals, cwd } = gitSub(argv, ctx.shellCwd || ctx.cwd);
+  const { sub, rest, globals, dirs } = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
   if (!sub) return;
   const restFlags = splitFlags(rest);
   if (sub === 'push') {
@@ -1195,7 +1214,7 @@ function checkGit(argv, ctx) {
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
   const forceCheckout = sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force'));
-  if (forceCheckout || discardsWorktree(sub, rest, cwd)) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
+  if (forceCheckout || dirs.some(cwd => discardsWorktree(sub, rest, cwd))) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
