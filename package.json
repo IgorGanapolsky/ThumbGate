@@ -456,6 +456,7 @@
     "scripts/session-search.js",
     "scripts/raw-log.js",
     "scripts/self-improve.js",
+    "scripts/evolution-loop.js",
     "scripts/passive-learn.js",
     "scripts/passive-learn-eval.js",
     "scripts/proof-scorecard.js",
