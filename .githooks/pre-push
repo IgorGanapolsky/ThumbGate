@@ -16,6 +16,13 @@ case "$CURRENT" in
   dependabot/*|wip/*|spike/*) exit 0 ;;
 esac
 
+# 0. Risk-model quality gate. CI is mostly off in this repo, so the gate runs here. The synthetic
+#    suite always runs; the real-corpus gate (novel split, conformal coverage) runs when this
+#    machine has ~/.thumbgate/feedback-sequences.jsonl and skips otherwise.
+echo -e "${YELLOW}pre-push:${NC} risk-model quality gate (synthetic + novel split on local corpus)..."
+npm run --silent test:risk-quality > /tmp/thumbgate-risk-quality.log 2>&1 || { echo -e "${RED}✗ risk-model quality tests failed${NC}"; tail -30 /tmp/thumbgate-risk-quality.log; exit 1; }
+node scripts/eval-risk-model.js --gate --corpus-optional || { echo -e "${RED}✗ risk-model gate failed on the local corpus${NC}"; exit 1; }
+
 # 1. npm pack --dry-run — catches missing HTML / script files BEFORE CI catches them
 echo -e "${YELLOW}pre-push:${NC} npm pack dry-run to detect missing files..."
 PACK_OUT=$(npm pack --dry-run --silent 2>&1)
@@ -62,7 +69,7 @@ if (errors.length) {
 # Igor 2026-11-18: no PRs, so this hook is the gate before main).
 # Don't run everything (too slow for pre-push); run the regression guards.
 # Money attack matrix is mandatory: never-spend class must fail the push, not CI later.
-FAST_TESTS="tests/public-package-parity.test.js tests/test-suite-parity.test.js tests/landing-page-claims.test.js tests/financial-spend-attack-matrix.test.js tests/never-bypass-branch-protection.test.js tests/sync-repository-rulesets.test.js tests/sync-branch-protection.test.js"
+FAST_TESTS="tests/public-package-parity.test.js tests/test-suite-parity.test.js tests/landing-page-claims.test.js tests/financial-spend-attack-matrix.test.js tests/never-bypass-branch-protection.test.js tests/sync-repository-rulesets.test.js tests/sync-branch-protection.test.js tests/docs-health-check.test.js"
 echo -e "${YELLOW}pre-push:${NC} running fast unit tests one file at a time (nice -n 15)..."
 for t in $FAST_TESTS; do
   [ -f "$t" ] || continue
