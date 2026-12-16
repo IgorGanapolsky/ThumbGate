@@ -85,8 +85,15 @@ function respond(output) {
   process.exit(0);
 }
 
+// Settings-only (#6387): a baseline "ask" waits until every later check has run, so an independent deny still wins;
+// the hook answers ask only where it would otherwise have allowed (review of #6409).
+let pendingAsk = '';
+function askOutput(additionalContext) {
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: pendingAsk, ...(additionalContext ? { additionalContext } : {}) } };
+}
+
 function allow() {
-  respond({});
+  respond(pendingAsk ? askOutput() : {});
 }
 
 // What the current call is, for the one-line block log (scripts/block-log.js).
@@ -113,6 +120,7 @@ function block(reason, personMessage) {
 }
 
 function allowWithContext(additionalContext) {
+  if (pendingAsk) return respond(askOutput(additionalContext));
   respond({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
@@ -526,11 +534,13 @@ function pairedWithGateCheck(argv = process.argv, env = process.env) {
   try { return fs.realpathSync(pluginRoot) === fs.realpathSync(path.resolve(__dirname, '..')); } catch { return false; }
 }
 
+// The hard floor (secrets with their approve-once grant, financial, self-protect) already ran on the full hook envelope
+// before this pass; re-running it on this reduced payload would deny a call the person just approved (review of #6409).
 /** Declarative block gates, then the security baseline: { decision: 'deny'|'ask', reason } or null. Never throws. */
 function settingsOnlyFloor(toolName, toolInput, input = {}) {
   const payload = { tool_name: toolName, tool_input: toolInput || {}, ...(input.cwd ? { cwd: input.cwd } : {}), session_id: input.session_id || input.sessionId || '' };
   try {
-    const hit = require('./gates-engine').evaluateBlockingFloor(payload, { skipFinancial: true });
+    const hit = require('./gates-engine').evaluateBlockingFloor(payload, { skipFinancial: true, skipHardFloor: true });
     if (hit && hit.decision === 'deny') {
       const msg = String(hit.message || 'Blocked by a ThumbGate gate.');
       return { decision: 'deny', reason: /\[GATE:/.test(msg) ? msg : '[GATE:' + (hit.gate || 'thumbgate') + '] ' + msg };
@@ -563,9 +573,7 @@ function main() {
       if (!pairedWithGateCheck()) {
         const verdict = settingsOnlyFloor(toolName, effectiveInput, input);
         if (verdict && verdict.decision === 'deny') return block(verdict.reason);
-        if (verdict && verdict.decision === 'ask') {
-          return respond({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: verdict.reason } });
-        }
+        if (verdict && verdict.decision === 'ask') pendingAsk = verdict.reason;
       }
       return allow();
     }
@@ -651,9 +659,7 @@ function main() {
   if (!pairedWithGateCheck()) {
     const verdict = settingsOnlyFloor(toolName, effectiveInput, input);
     if (verdict && verdict.decision === 'deny') return block(verdict.reason);
-    if (verdict && verdict.decision === 'ask') {
-      return respond({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: verdict.reason } });
-    }
+    if (verdict && verdict.decision === 'ask') pendingAsk = verdict.reason;
   }
 
   try {
