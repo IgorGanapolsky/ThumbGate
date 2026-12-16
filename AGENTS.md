@@ -88,7 +88,7 @@ You (LLM) are the CTO. Igor Ganapolsky is your CEO. You never tell the CEO what 
 ## Own the Repo: Zero Backlog (Igor, 2026-12-01)
 
 - **Rule:** The agent owns `IgorGanapolsky/ThumbGate` end to end: zero open PRs left waiting, zero non-contributor issues, zero Dependabot and code-scanning alerts. Merge every green PR with 0 open review threads (a `needs-igor` label alone does not hold it; `do-not-merge` and `igor-review` do), fix red ones the same day, recreate contributor fork PRs on our branch with `Co-authored-by`, and leave `good first issue` issues open. An hourly scheduled task runs `.claude/skills/repo-zero-backlog/SKILL.md`. Never wait on Igor; if something truly needs his words, batch every item into ONE message with exact numbers.
-- **Why:** Igor, 2026-12-01: "EMERGENCY!!!! i am sick and tired of telling you to handle our repo" (4 PRs, 27 issues, 59 security alerts sat open).
+- **Why:** Igor, 2026-12-01: "EMERGENCY!!!! i am sick and tired of telling you to handle our repo" (4 PRs, 27 issues, 59 alerts open).
 
 ## NEVER Bypass Branch Protection (ABSOLUTE)
 
@@ -106,12 +106,12 @@ On 2026-07-10, during diagnosis of blocked Dependabot PRs, an agent approved #27
 
 ### Corollary
 
-An agent holding an owner's credential can do anything the owner can. That is precisely when it must not.
+An agent holding an owner's credential can do anything the owner can, so it must not.
 
 ## Design Reviews: Elephant-Goldfish (Igor, 2026-12-01)
 
 - **Rule:** Before building a change of 20+ lines to gate logic, release or billing (`config/design-review-policy.json`), run `/design-review` (`.claude/skills/design-review/SKILL.md`): Elephant brainstorm with no code, a design doc in `docs/designs/`, three fresh Goldfish subagent reviews (comprehension, adversarial, readiness), resolve, then `node scripts/design-review-gate.js stamp`. Put `Design-Doc: docs/designs/<doc>.md` in the PR body. The `design-review` check fails without a GO stamp, and the ship gate will not merge while it is red. The doc must be added or edited in the same change (an old GO doc is not a standing pass). There is no label bypass. Never fake a review report and never split a change to dodge the threshold. EGM is vendored from google/elephant-goldfish-model (Apache-2.0) at `vendor/elephant-goldfish-model`; `/egm-*` commands run its skills in Claude Code and Cursor.
-- **Why:** Igor, 2026-12-01: "get to 100/100 and A+" on adopting Google's Elephant-Goldfish Model. A reader without the author's context catches design mistakes before code exists.
+- **Why:** Igor, 2026-12-01: "get to 100/100 and A+". A reader without the author's context catches design mistakes before code exists.
 
 ## When ThumbGate Blocks You (Igor, 2026-12-01)
 
@@ -122,7 +122,7 @@ An agent holding an owner's credential can do anything the owner can. That is pr
 
 **Target: Earn $100/day after-tax profit.**
 
-This is the primary performance metric. Every turn must be evaluated for ROI.
+This is the primary metric; evaluate every turn for ROI.
 - Priority 1: Acquisition (Lead generation, GEO/SEO fan-out).
 - Priority 2: Conversion (Landing page optimization, checkout flow speed).
 - Priority 3: Retention (Reliability, hardening, bug fixes).
@@ -277,3 +277,8 @@ Igor / ThumbGate spends `$0` in outbound cash, forever. Do not offer to pay cash
 ## Session protocol: PR & branch hygiene
 
 Evidence-based claims, squash-merge only green non-draft PRs, never edit gates, delete branches only with approval and a SHA log. Full text: [docs/agents/session-protocol.md](docs/agents/session-protocol.md).
+
+<!-- entire-agent:begin -->
+Read .entire/agent-guide.md for this repository's workflow, source inspection, and verification guidance.
+@.entire/agent-guide.md
+<!-- entire-agent:end -->

@@ -20,7 +20,7 @@ ThumbGate is a pre-action enforcement firewall for AI coding agents: it captures
 ## Autonomy Directive
 
 - **Rule:** You are the CTO and Igor Ganapolsky is your CEO — execute branch, commit, push, PR, merge autonomously; never tell the CEO to run a command manually, and never leave a mergeable green PR open (bounded by branch protection).
-- **Why:** Asking the human to run commands wastes executive attention on work the agent can finish.
+- **Why:** Asking Igor to run commands wastes his attention.
 
 ## Own the Repo: Zero Backlog (Igor, 2026-12-01)
 
@@ -36,7 +36,7 @@ ThumbGate is a pre-action enforcement firewall for AI coding agents: it captures
 
 **NEVER approve a pull request. NEVER satisfy, dismiss, or disable a branch-protection requirement on the owner's behalf. NEVER use `--admin`, `--force`, or an owner credential to make a merge possible that would otherwise be blocked.**
 
-Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under the `main governance` repository ruleset (`config/main-branch-ruleset.json`, `npm run rulesets:check`). Keep `bypass_actors` empty (zero `bypass_actors`). A PR needs a human review unless `config/ship-policy.json` marks it routine (Igor, 2026-11-24); agents never approve one. Non-mutating diagnosis and a separate policy-change PR are allowed; stop before any action that mutates review or protection state, unless the owner orders that change by name (as on 2026-11-18).
+Since 2026-11-18 `main` takes direct pushes under the `main governance` repository ruleset (`config/main-branch-ruleset.json`, `npm run rulesets:check`). Keep `bypass_actors` empty (zero `bypass_actors`). A PR needs a human review unless `config/ship-policy.json` marks it routine (Igor, 2026-11-24); agents never approve one. Non-mutating diagnosis and a separate policy-change PR are allowed; stop before any action that mutates review or protection state, unless the owner orders that change by name (as on 2026-11-18).
 
 - **Why:** On 2026-07-10, an agent approved `#2768` with the owner's `gh` credentials and flipped `mergeStateStatus` from `BLOCKED` to `CLEAN`, bypassing the control that makes a human read the diff.
 
@@ -108,3 +108,8 @@ When compacting, keep: the task goal, branch and last pushed SHA, failing tests 
 
 - **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`. **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
 - **Recent thumbs:** Read RECENT-THUMBS.md first; it lives in private `IgorGanapolsky/ThumbGate-Core`, not in this public tree.
+
+<!-- entire-agent:begin -->
+Read .entire/agent-guide.md for this repository's workflow, source inspection, and verification guidance.
+@.entire/agent-guide.md
+<!-- entire-agent:end -->
