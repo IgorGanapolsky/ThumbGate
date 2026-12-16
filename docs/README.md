@@ -51,6 +51,7 @@ These pages passed the scripted checks in the 15 Dec 2026 audit (links, commands
 | Rules for coding agents in this repo | [AGENTS.md](../AGENTS.md), [WORKFLOW.md](WORKFLOW.md) |
 | Technical notes on internals | [PRINCIPLES.md](PRINCIPLES.md), [CONTEXTFS.md](CONTEXTFS.md), [RAG_PIPELINE.md](RAG_PIPELINE.md), [PRAGMATIC_HYBRID_RETRIEVAL.md](PRAGMATIC_HYBRID_RETRIEVAL.md), [INTENT_ROUTER.md](INTENT_ROUTER.md), [RISK_AWARE_MODEL_ROUTING.md](RISK_AWARE_MODEL_ROUTING.md), [OBSERVABILITY.md](OBSERVABILITY.md), [PRODUCTION_P0_OBSERVABILITY.md](PRODUCTION_P0_OBSERVABILITY.md), [SEVEN_LAYER_HARNESS.md](SEVEN_LAYER_HARNESS.md), [UNIVERSAL_CLAIM_EVALUATOR.md](UNIVERSAL_CLAIM_EVALUATOR.md), [UL.md](UL.md), [bayes-optimal-gate.md](bayes-optimal-gate.md), [assurance-report.md](assurance-report.md), [desktop-app-boundary.md](desktop-app-boundary.md), [SESSION-REVIEW.md](SESSION-REVIEW.md), [ML-EVALUATION.md](ML-EVALUATION.md) |
 | Agent capability notes and technical articles | [agents/](agents/), [articles/](articles/) |
+| Docs audit (a grade for each file) and the docs health check | [DOCS-AUDIT.md](DOCS-AUDIT.md), `npm run docs:health` |
 
 ## Design archive
 

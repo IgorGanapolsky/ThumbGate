@@ -35,7 +35,34 @@ function hookRunOptions(env = process.env) {
 // Security baseline (scripts/security-baseline.js, policy pack v1): parsed shell commands and non-shell tool inputs,
 // enforced by default. Runs on every verdict below; an engine deny stands, otherwise a baseline deny/ask wins.
 function withBaseline(output, input, env) {
-  try { return require('./security-baseline').applyBaseline(output, input, { env }); } catch { return output; }
+  let next;
+  try { next = require('./security-baseline').applyBaseline(output, input, { env }); } catch { return output; }
+  if (next !== output) recordBaselineVerdict(output, next, input);
+  return next;
+}
+
+// The engine may already have logged an allow. Append the baseline decision as a
+// separate stage, before browser overrides, without copying commands or reasons.
+function recordBaselineVerdict(previous, output, input = {}) {
+  try {
+    const hso = JSON.parse(output)?.hookSpecificOutput;
+    const decision = hso?.permissionDecision;
+    if (decision !== 'deny' && decision !== 'ask') return;
+    // Warning enrichment may change the JSON while preserving an existing ask.
+    if (previous && JSON.parse(previous)?.hookSpecificOutput?.permissionDecision === decision) return;
+    const reason = String(hso.permissionDecisionReason || '');
+    const gateId = reason.match(/^\[GATE:([\w:.-]{1,128})\]/)?.[1] || null;
+    const sessionId = input.session_id || input.sessionId || input.conversation_id;
+    require('./audit-trail').recordAuditEvent({
+      ...(sessionId ? { sessionId: String(sessionId) } : {}),
+      cwd: input.cwd || input.tool_input?.cwd || input.toolInput?.cwd,
+      toolName: input.tool_name || input.toolName || 'unknown',
+      decision,
+      gateId,
+      message: 'Security baseline decision before person overrides.',
+      source: 'security-baseline',
+    });
+  } catch { /* audit logging never changes the verdict */ }
 }
 
 // Strict mode (#6343): a high-risk warning (destructive delete, data loss, secret, high-risk action) no longer passes as
@@ -203,4 +230,4 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
 }
 
 module.exports = {
-  strictWarningsAsk, hookRunOptions, evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };
+  withBaseline, strictWarningsAsk, hookRunOptions, evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };
