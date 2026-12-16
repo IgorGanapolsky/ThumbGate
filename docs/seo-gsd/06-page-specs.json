@@ -881,9 +881,9 @@
         "heading": "The ThumbGate angle",
         "bullets": [
           "Thumbs up saves what worked as a lesson. It does not loosen or remove a check.",
-          "Thumbs down becomes a prevention rule.",
+          "A learned match warns by default. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to block eligible matches.",
           "Pre-action gates catch the repeated mistake before the next command executes.",
-          "The same flow works across Cursor, Codex, Gemini, Amp, and OpenCode."
+          "Full pre-action checks depend on the host and tool. MCP-only integrations are advisory; the agent has to call the check."
         ]
       },
       {
@@ -896,7 +896,7 @@
     "faq": [
       {
         "question": "Does this only work with Claude Code?",
-        "answer": "No. Claude Code is a strong entry point, but the same thumbs-up/down feedback loop and pre-action checks work across other MCP-compatible coding agents too."
+        "answer": "Full pre-action checks depend on the host and tool. MCP-only integrations are advisory; the agent has to call the check."
       },
       {
         "question": "Why mention thumbs up as well as thumbs down?",

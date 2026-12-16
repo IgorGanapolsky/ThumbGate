@@ -2323,7 +2323,7 @@ const PAGE_BLUEPRINTS = [
     takeaways: [
       'Claude Code users usually feel the pain as repeated mistakes across sessions.',
       'ThumbGate captures the thumbs-up/down signal and turns it into memory, rules, and gates.',
-      'Give a command a thumbs-down and the next time Claude Code tries it, it is Denied, with your reason (if that rule would also have blocked commands you allowed before, it warns instead).',
+      'A learned match warns by default. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to block eligible matches.',
     ],
     sections: [
       {
@@ -2336,22 +2336,22 @@ const PAGE_BLUEPRINTS = [
         heading: 'The ThumbGate angle',
         bullets: [
           'Thumbs up saves what worked as a lesson. It does not loosen or remove a check.',
-          'Thumbs down becomes a prevention rule.',
-          'Pre-action gates stop the repeated mistake before the next command executes.',
+          'A learned match warns by default. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to block eligible matches.',
+          'A pre-action gate checks matching commands before they execute. A warn result does not stop execution.',
           'Claude Code and Cursor shell commands are tested end to end. Codex and Gemini CLI are wired but not yet tested end to end; MCP-only clients such as Amp and OpenCode are Advisory.',
         ],
       },
       {
         heading: 'Memory versus a check',
         paragraphs: [
-          'CLAUDE.md and memory are context the model reads, and it can still run the command. ThumbGate checks the command in the PreToolUse hook before it runs, so a thumbs-down holds even when the model forgets.',
+          'CLAUDE.md and memory are context for the model. ThumbGate checks a matching command in the PreToolUse hook even when the model forgets. Only a deny stops execution.',
         ],
       },
     ],
     faq: [
       {
         question: 'Does this only work with Claude Code?',
-        answer: 'No. Shell commands in Cursor are Denied the same way. Codex and Gemini CLI are wired but not yet tested end to end, and in MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check.',
+        answer: 'Full pre-action checks depend on the host and tool. MCP-only integrations are advisory; the agent has to call the check.',
       },
       {
         question: 'Why mention thumbs up as well as thumbs down?',

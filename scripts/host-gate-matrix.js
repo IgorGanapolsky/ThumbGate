@@ -94,7 +94,9 @@ function runHost(host, w, command, sessionId = 'matrix-session') {
   }
   if (host === 'cursor') {
     const input = JSON.stringify({ command, cwd: w.project, conversation_id: sessionId, hook_event_name: 'beforeShellExecution' });
-    const res = cp.spawnSync('bash', [path.join(CURSOR_PLUGIN, 'scripts', 'gate-check.sh')], { cwd: w.project, env: { ...w.env, THUMBGATE_CLI: `${process.execPath} ${CLI}` }, input, encoding: 'utf8', timeout: 90000 });
+    // The matrix measures enforcement, not latency: the widest time budgets, so a slow CI runner's cold start is not
+    // read as the gate failing open (tests/cursor-gate-budget.test.js covers the budget itself).
+    const res = cp.spawnSync('bash', [path.join(CURSOR_PLUGIN, 'scripts', 'gate-check.sh')], { cwd: w.project, env: { ...w.env, THUMBGATE_CLI: `${process.execPath} ${CLI}`, THUMBGATE_CURSOR_GATE_BUDGET_MS: '6500', THUMBGATE_HOOK_BUDGET_SECONDS: '60' }, input, encoding: 'utf8', timeout: 90000 });
     const out = lastJson(res.stdout);
     return { denied: out.permission === 'deny' && res.status === 2, gate: (String(out.user_message || '').match(/\[GATE:([a-z0-9-]+)\]/i) || [])[1] || '', detail: `exit ${res.status}, permission ${out.permission || 'none'}` };
   }

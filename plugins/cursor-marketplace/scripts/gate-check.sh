@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pre-action gate check: runs before EVERY shell command Cursor executes (no keyword matcher in hooks.json, because a
 # matcher skipped aws s3 rm, terraform destroy and kubectl delete). Delegates to the published ThumbGate Cursor adapter,
-# which turns Cursor's {"command": ...} into a gate-check call and answers {"permission": "allow" | "deny"}.
+# which turns Cursor's {"command": ...} into a gate-check call and answers {"permission": "allow" | "deny" | "ask"} (ask: Cursor asks the person, #6343).
 #
 # Time budget (field report, 7 Dec 2026): when ThumbGate does not answer in THUMBGATE_HOOK_BUDGET_SECONDS (default 4),
 # or fails, this script does NOT block the command. A small catastrophic-command floor runs in plain bash (rm -rf on
@@ -35,7 +35,7 @@ catastrophic() {
   return 1
 }
 
-if tg_run cursor-gate && printf '%s' "$TG_RESULT" | grep -Eq '"permission":[[:space:]]*"(allow|deny)"'; then
+if tg_run cursor-gate && printf '%s' "$TG_RESULT" | grep -Eq '"permission":[[:space:]]*"(allow|deny|ask)"'; then
   echo "$TG_RESULT"
   if printf '%s' "$TG_RESULT" | grep -q '"permission":[[:space:]]*"deny"'; then exit 2; fi
   exit 0
