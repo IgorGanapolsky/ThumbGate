@@ -6917,7 +6917,10 @@ function demotedFloor(result, input) {
 }
 
 function evaluateUnconditionalHardFloor(rawInput = {}, options = {}) {
-  return evaluateUnconditionalHardFloorRaw(rawInput, options);
+  const result = evaluateUnconditionalHardFloorRaw(rawInput, options);
+  const floor = result.hardFloor;
+  if (floor?.decision === 'deny' && !floor.authored && authoredFloor(rawInput)) floor.authored = true;
+  return result;
 }
 
 function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {

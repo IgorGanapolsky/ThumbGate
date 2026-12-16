@@ -3,9 +3,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const VERSION = 1, LEDGER_VERSION = 2, ACTIONS = Object.freeze(['block', 'ask', 'warn']);
 const RANK = Object.freeze({ warn: 1, ask: 2, block: 3 });
 const ENGINE_ACTION = Object.freeze({ block: 'block', ask: 'approve', warn: 'warn' });
-const RULE_KEYS = new Set(['id', 'pattern', 'action', 'reason']);
-const FILE_KEYS = new Set(['version', 'rules', '$comment']);
-const ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
+const RULE_KEYS = new Set(['id', 'pattern', 'action', 'reason']), FILE_KEYS = new Set(['version', 'rules', '$comment']);
 const MAX_RULES = 200, MAX_PATTERN = 400, MAX_REASON = 500, MAX_VERSIONS = 1000, MAX_COMMAND = 65536, MATCH_BUDGET_MS = 100, TOTAL_BUDGET_MS = 500;
 const INVALID_GATE_ID = 'authored-rules-invalid', PROTECT_GATE_ID = 'authored-rules-self-protect';
 const home = (env) => env.HOME || env.USERPROFILE || os.homedir();
@@ -68,7 +66,7 @@ function validateRule(rule, where = 'rule') {
   const errors = [];
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return [where + ' must be an object'];
   for (const k of Object.keys(rule)) if (!RULE_KEYS.has(k)) errors.push(where + ': unknown field "' + k + '"' + (k === 'tools' ? ' (rules match shell commands only in this release)' : ''));
-  if (typeof rule.id !== 'string' || !ID_RE.test(rule.id)) errors.push(where + ': id must be 2-64 lowercase letters, digits, dots, dashes or underscores');
+  if (typeof rule.id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,63}$/.test(rule.id)) errors.push(where + ': id must be 2-64 lowercase letters, digits, dots, dashes or underscores');
   const p = patternProblem(rule.pattern) || overlapProblem(String(rule.pattern));
   if (p) errors.push(where + ': ' + p);
   if (!ACTIONS.includes(rule.action)) errors.push(where + ': action must be one of ' + ACTIONS.join(', '));
@@ -182,15 +180,15 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
     const kept = Object.create(null);
     for (const key of s.keys) mergeHistory(kept, ledger.files[key]);
     for (const r of state.rules) {
-      const list = kept[r.id] || [];
-      kept[r.id] = withVersion(list, r);
-      if (kept[r.id] === list) continue;
-      (updates[s.keys[0]] ??= Object.create(null))[r.id] = kept[r.id];
-      if (record) events.push({ key: s.keys[0], change: kept[r.id].length > list.length ? 'rule-recorded' : 'rule-tightened', scope: s.scope, file: s.file, id: r.id, rule: r });
+      const list = kept[r.id] || [], next = withVersion(list, r);
+      if (next === list) continue;
+      kept[r.id] = next;
+      (updates[s.keys[0]] ??= Object.create(null))[r.id] = next;
+      if (record) events.push({ key: s.keys[0], change: next.length > list.length ? 'rule-recorded' : 'rule-tightened', scope: s.scope, file: s.file, id: r.id, rule: r });
     }
     for (const list of Object.values(kept)) for (const v of list) versions.push(toGate(v, s, env, list[0].reason));
   }
-  if (record && ledgerOk && Object.keys(updates).length) {
+  if (ledgerOk && events.length) {
     try { persistLedger(env, updates, events); } catch (err) { invalid.push({ file: null, error: 'cannot save the rules ledger (' + ((err && err.code) || (err && err.message) || 'error') + ')' }); }
   }
   const hard = [...versions.filter((g) => g.action === 'block'), ...versions.filter((g) => g.action === 'approve')];
@@ -229,9 +227,8 @@ const matcher = new vm.Script('texts.some((t) => re.test(t))');
 /** One deadline per hook call. Treat timeouts, oversized commands and read errors as matches. */
 function authoredMatches(gate, toolName, toolInput = {}) {
   if (String(toolName) !== 'Bash' || typeof toolInput.command !== 'string' || !gate.pattern) return false;
-  const command = toolInput.command, now = Date.now();
+  const command = toolInput.command, now = Date.now(), budget = matchBudgets.get(gate) || {};
   if (command.length > MAX_COMMAND) return true;
-  const budget = matchBudgets.get(gate) || {};
   budget.deadlineAt ??= now + TOTAL_BUDGET_MS;
   const left = Math.min(MATCH_BUDGET_MS, budget.deadlineAt - now);
   if (left < 1) return true;
@@ -251,12 +248,12 @@ const MUTATING = new Set([...MOVERS, 'cp', 'ln', 'install', 'truncate', 'chmod',
 const READS = new Set(['cat', 'less', 'head', 'tail', 'jq', 'wc', 'ls', 'stat', 'grep', 'sort', 'uniq', 'diff']);
 // An interpreter (or awk, vim, busybox) anywhere in a command that also names a state path: code, stdin, here-docs, pipes.
 const INTERPRETER = /(?:^|[\s;&|(){}`'"/])(?:python[\d.]*|node(?:js)?|perl|ruby|php|bash|sh|zsh|dash|ksh|fish|deno|bun|osascript|[gmn]?awk|vim?|nvim|busybox|lua|tclsh|pwsh)(?=$|[\s;&|()<>'"`])/;
-const STATE_NAME = /\.thumbgate|authored-rules-ledger|rules-audit\.jsonl/;
+const PROTECTED_RECORD = /authored-rules-ledger|rules-audit\.jsonl/;
 const CLASSES = { alpha: 'a-zA-Z', lower: 'a-z', upper: 'A-Z', digit: '0-9', alnum: 'a-zA-Z0-9', space: '\\s', punct: '!-/:-@\\[-`{-~', graph: '!-~', print: ' -~' };
 /** Track matching prefix lengths. A star extends the shortest match to every longer prefix without backtracking. */
-function globSeg(seg, name, flags = '') {
+function globSeg(seg, name, flags = '', dotglob = false) {
   if (!flags && !/[*?[]/.test(seg)) return seg === name;
-  if (!flags && name.startsWith('.') && /^[*?[]/.test(seg)) return false;
+  if (!flags && !dotglob && name.startsWith('.') && /^[*?[]/.test(seg)) return false;
   const matched = [true, ...Array(name.length).fill(false)];
   for (const [token, neg, body] of seg.matchAll(/\[([!^]?)(\]?(?:\[:[a-z]+:\]|[^\]])*)\]|\*+|[\s\S]/g)) {
     if (token[0] === '*') { matched.fill(true, matched.indexOf(true)); continue; }
@@ -281,7 +278,6 @@ function restoreTarget(verb, args) {
     && (process.platform === 'linux' || !args[1].endsWith('/'))) return path.basename(args[1]);
   return optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() || null;
 }
-const PROTECTED_RECORD = /authored-rules-ledger|rules-audit\.jsonl/;
 const EDITOR = /^(?:edit|write|multiedit|notebookedit|str_?replace(?:_editor|_based_edit_tool)?|create_file|write_file|edit_file|apply_?patch|apply_diff|replace|insert|search_replace)$/i;
 function protectMatches(gate, toolName, toolInput = {}) {
   if (toolName !== 'Bash') {
@@ -302,13 +298,13 @@ function shellTouchesState(gate, command, toolCwd) {
   let dirs = new Set([host, path.resolve(host, toolCwd)]);
   const resolve = (dir, word) => path.resolve(dir, word.replace(/^~(?=\/|$)/, gate.home || os.homedir()));
   if (PROTECTED_RECORD.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
-  if (matchTexts(command).some((t) => INTERPRETER.test(t) && STATE_NAME.test(t))) return true;
-  const locs = (gate.locations || []).flatMap(ancestors);
+  if (matchTexts(command).some((t) => INTERPRETER.test(t) && (t.includes('.thumbgate') || PROTECTED_RECORD.test(t)))) return true;
+  const locs = (gate.locations || []).flatMap(ancestors), dotglob = command.includes('dotglob');
   const protectedPath = (p, mover) => {
     if (/[*?[]/.test(p)) {
       const pattern = p.split('/');
       const matches = (parts, prefix) => (prefix || parts.length === pattern.length)
-        && parts.every((name, i) => i < pattern.length && globSeg(pattern[i], name));
+        && parts.every((name, i) => i < pattern.length && globSeg(pattern[i], name, '', dotglob));
       return gate.locations?.some(dir => matches(dir.split('/'), true)) || (mover && locs.some(dir => matches(dir.split('/'))));
     }
     return (mover && locs.includes(p)) || /(?:^|\/)\.thumbgate(?:\/|$)/.test(p);
@@ -319,7 +315,7 @@ function shellTouchesState(gate, command, toolCwd) {
     const prefix = ancestors(p).find(dir => !/[*?[]/.test(dir) && fs.existsSync(dir));
     return prefix && protectedPath(path.join(fs.realpathSync(prefix), path.relative(prefix, p)), mover);
   });
-  const rejectXargs = verb => MUTATING.has(verb) || INTERPRETER.test(verb) || verb === 'sed';
+  const rejectXargs = verb => !verb || verb.includes('/') || MUTATING.has(verb) || INTERPRETER.test(verb) || verb === 'sed';
   for (let argv of commandArgv(command, { includeOutputRedirects: true, includeWrapperDirectories: true, rejectXargs })) {
     if (!argv) { dirs = parents.pop(); continue; }
     if (argv.dir) { parents.push(dirs); dirs = new Set(dirs); argv = ['cd', '--', argv.dir]; }
@@ -354,8 +350,7 @@ function shellTouchesState(gate, command, toolCwd) {
   return false;
 }
 module.exports = {
-  VERSION, ACTIONS, INVALID_GATE_ID, PROTECT_GATE_ID,
-  stateDir, globalRulesPath, projectRulesPath, ledgerPath, auditPath,
+  VERSION, ACTIONS, INVALID_GATE_ID, PROTECT_GATE_ID, stateDir, globalRulesPath, projectRulesPath, ledgerPath, auditPath,
   compilePattern, patternProblem, validateRule, validateFile, readScopeFile, readLedger, commandArgv,
   hostRoots, gatesForEngine, fastPathMatches, authoredMatches, invalidGateMatches, protectMatches,
 };

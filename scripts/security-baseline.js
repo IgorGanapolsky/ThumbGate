@@ -403,7 +403,8 @@ function normalizeSimple(cmd, ctx) {
   // alias expansion (alias defined earlier in the same command)
   for (let guard = 0; guard < 4 && Object.prototype.hasOwnProperty.call(ctx.aliases, words[0]); guard += 1) {
     const exp = ctx.aliases[words[0]];
-    const sub = parseShell(exp, { ...ctx, depth: ctx.depth + 1 });
+    const sub = parseShell(exp, { ...ctx, wrapperDirectory: null, depth: ctx.depth + 1 });
+    for (const inner of sub.nested) ctx.visitNested?.(inner);
     const first = sub.pipelines[0] && sub.pipelines[0][0];
     if (!first) break;
     words = first.words.concat(words.slice(1));
@@ -427,6 +428,8 @@ function normalizeSimple(cmd, ctx) {
     if (w0 === 'env') {
       words.shift(); dyn.shift();
       while (words.length && (/^-/.test(words[0]) || assign.test(words[0]))) {
+        if (ctx.expandEnv) words[0] = words[0].replace(/^--[a-z-]+(?==|$)/, key =>
+          ['--chdir', '--split-string'].find(option => option.startsWith(key)) || key);
         const f = words.shift(); dyn.shift();
         ctx.wrapperDirectory?.(f, words[0], '-C');
         const split = ctx.expandEnv && /^(?:-[iv0]*S|--split-string(?:=|$))/.exec(f);
@@ -1804,7 +1807,7 @@ function simpleCommands(command, options = {}) {
         if (op.includes('>')) out.push(['>', target]);
       if (raw.words[0] === 'alias') for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
       const start = out.length;
-      const n = normalizeSimple(raw, ctx);
+      const n = normalizeSimple(raw, { ...ctx, visitNested: inner => walk(inner, depth + 1) });
       if (!n && out.length > start) out.length = start;
       if (!n) continue;
       if (n.xargs && options.rejectXargs?.(n.argv[0])) throw new Error('unresolved input to mutating xargs');
