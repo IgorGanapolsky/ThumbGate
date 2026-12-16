@@ -4637,7 +4637,7 @@ function bashSettingsEditKeepsGuard(command) {
 const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt']);
 const AGENT_CLI_EXECUTABLES = new Set(['claude', 'codex', 'gemini', 'cursor-agent']);
 const SCAN_EXTRA_INTERPRETERS = new Set(['bun', 'deno', 'tsx', 'ts-node']);
-const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt)\s*\(/;
+const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantUnblockFromPrompt|grantFromPrompt)\s*\(/;
 const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]/i;
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx']);
 const WRAPPER_VALUE_FLAGS = {

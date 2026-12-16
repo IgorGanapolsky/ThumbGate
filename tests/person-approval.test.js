@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { parseApproval, grantFromPrompt } = require('../scripts/person-approval');
+const { parseApproval, grantFromPrompt, parseUnblock, grantUnblockFromPrompt } = require('../scripts/person-approval');
 
 test('only a path-shaped "approve …" from the person grants anything', () => {
   assert.deepEqual(parseApproval('approve .claude/settings.json').pathGlobs, ['.claude/settings.json']);
@@ -64,4 +64,80 @@ test('the protected-file gate refuses the edit before "approve AGENTS.md" and al
   const after = gate();
   assert.equal(JSON.parse(after.stdout), null, after.stderr);
   assert.equal(fs.existsSync(path.join(home, 'state')) || fs.existsSync(path.join(home, '.thumbgate')), true);
+});
+
+test('parseUnblock only accepts one-line human gate unblocks with a real reason (or holds)', () => {
+  assert.deepEqual(parseUnblock('unblock custom-lint-gate: false positive on generated fixture'), {
+    gateId: 'custom-lint-gate',
+    reason: 'false positive on generated fixture',
+  });
+  assert.deepEqual(parseUnblock('thumbgate unblock team-tr_1234567890abcdef for 2h: approved staging rollout test'), {
+    gateId: 'team-tr_1234567890abcdef',
+    ttl: '2h',
+    reason: 'approved staging rollout test',
+  });
+  assert.deepEqual(parseUnblock('unblock holds'), { gateId: 'holds', reason: '' });
+  for (const bad of [
+    'unblock * : everything',
+    'unblock custom-lint-gate: too short',
+    'please unblock custom-lint-gate: embedded sentence',
+    'unblock custom-lint-gate: first line\nsecond line',
+    'unblock secret-path: trying to bypass file pin',
+  ]) {
+    assert.equal(parseUnblock(bad), null, bad);
+  }
+});
+
+test('end to end: UserPromptSubmit "unblock <gate>: <reason>" grants an audited override and refuses hard blocks', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'unblock-chat-home-'));
+  const project = path.join(home, 'repo');
+  fs.mkdirSync(project, { recursive: true });
+  const env = {
+    ...process.env,
+    HOME: home,
+    THUMBGATE_FEEDBACK_DIR: path.join(home, 'fb'),
+    THUMBGATE_NO_TELEMETRY: '1',
+    THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1',
+  };
+  delete env.CLAUDE_USER_PROMPT; delete env.THUMBGATE_USER_PROMPT; delete env.USER_PROMPT; delete env.CODEX_USER_PROMPT;
+  try {
+    const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+    const ok = spawnSync(process.execPath, [cli, 'hook-auto-capture'], {
+      cwd: project,
+      env,
+      encoding: 'utf8',
+      timeout: 60000,
+      input: JSON.stringify({
+        prompt: 'unblock custom-deploy-gate for 30m: verified staging migration is safe',
+        session_id: 's1',
+        cwd: project,
+        hook_event_name: 'UserPromptSubmit',
+      }),
+    });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /the person unblocked custom-deploy-gate.*in chat/);
+
+    const store = JSON.parse(fs.readFileSync(path.join(home, 'fb', 'admin-overrides.json'), 'utf8'));
+    assert.equal(store['custom-deploy-gate'].grantedBy, 'person');
+    assert.match(store['custom-deploy-gate'].reason, /verified staging migration is safe/);
+
+    // Hard blocks (force-push / secrets / self-protect) remain refused even from chat.
+    const refused = spawnSync(process.execPath, [cli, 'hook-auto-capture'], {
+      cwd: project,
+      env,
+      encoding: 'utf8',
+      timeout: 60000,
+      input: JSON.stringify({
+        prompt: 'unblock force-push: trying to lift catastrophic hard block',
+        session_id: 's1',
+        cwd: project,
+        hook_event_name: 'UserPromptSubmit',
+      }),
+    });
+    assert.equal(refused.status, 0, refused.stderr);
+    assert.match(refused.stdout, /could not unblock force-push/);
+    assert.equal(grantUnblockFromPrompt('just checking status', { unblockGate: () => { throw new Error('must not run'); } }), null);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

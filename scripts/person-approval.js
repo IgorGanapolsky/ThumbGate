@@ -73,6 +73,62 @@ function grantBreakGlassFromPrompt(prompt, { breakGlassEmergency, now = Date.now
   };
 }
 
+// Gate unblock typed in chat: `unblock <gate-id>: <reason>` or `unblock <gate-id> for 2h: <reason>` or `unblock holds`.
+// Accepted only as one short line on UserPromptSubmit, so a pasted log never opens a gate and an agent cannot call it.
+const UNBLOCK_HOLD_RE = /^\s*(?:thumbgate\s+)?unblock\s+(holds?|thumbs-down(?:-hold)?|send-hold)(?:\s*(?::|\u2014|\u2013|--|\s-\s)\s*(.*))?$/i;
+const UNBLOCK_GATE_RE = /^\s*(?:thumbgate\s+)?unblock\s+([a-z0-9][a-z0-9._-]{1,80})(?:\s+for\s+(\d+(?:\.\d+)?\s*(?:m|min|h|hr|d)))?\s*(?::|\u2014|\u2013|--|\s-\s)\s*([^\s:\u2014\u2013-].*)$/i;
+const UNBLOCK_MIN_REASON = 12;
+
+/** @returns {{gateId: string, reason: string, ttl?: string}|null} */
+function parseUnblock(prompt) {
+  const text = String(prompt || '').trim();
+  if (!text || text.includes('\n') || text.length > BREAK_GLASS_MAX_PROMPT) return null;
+  const holdMatch = UNBLOCK_HOLD_RE.exec(text);
+  if (holdMatch) {
+    return { gateId: holdMatch[1].toLowerCase(), reason: (holdMatch[2] || '').trim().slice(0, 200) };
+  }
+  const m = UNBLOCK_GATE_RE.exec(text);
+  if (!m) return null;
+  const gateId = m[1].trim();
+  if (!gateId || gateId.includes('*') || gateId.toLowerCase() === 'secret-path') return null;
+  const ttl = m[2] ? m[2].replace(/\s+/g, '') : undefined;
+  const reason = m[3].trim().slice(0, 200);
+  if (reason.length < UNBLOCK_MIN_REASON) return null;
+  return { gateId, reason, ...(ttl ? { ttl } : {}) };
+}
+
+function grantUnblockFromPrompt(prompt, { unblockGate, cwd = process.cwd() } = {}) {
+  const parsed = parseUnblock(prompt);
+  if (!parsed || typeof unblockGate !== 'function') return null;
+  const result = unblockGate({
+    gateId: parsed.gateId,
+    reason: parsed.reason ? `Unblocked by the person in chat: ${parsed.reason}` : 'Released by the person in chat',
+    by: 'person',
+    ttl: parsed.ttl,
+    cwd,
+  });
+  if (!result || !result.ok) {
+    return {
+      ok: false,
+      refused: Boolean(result && result.refused),
+      message: `ThumbGate: could not unblock ${parsed.gateId}: ${(result && result.error) || 'refused'}`,
+    };
+  }
+  if (result.kind === 'holds') {
+    return {
+      ok: true,
+      result,
+      message: `ThumbGate: the person released ${result.released || 0} thumbs-down hold(s) in chat. Go ahead.`,
+    };
+  }
+  const until = result.grant && result.grant.expiresAt ? ` until ${String(result.grant.expiresAt).slice(11, 16)} UTC` : '';
+  return {
+    ok: true,
+    result,
+    message: `ThumbGate: the person unblocked ${parsed.gateId}${until} in chat. Retry the blocked step now.`,
+  };
+}
+
 // Environment variables an agent runtime sets for the processes it starts. A person's own terminal normally has none.
 const AGENT_ENV_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CURSOR_AGENT', 'GEMINI_CLI'];
 
@@ -93,6 +149,8 @@ module.exports = {
   PERSON_APPROVAL_TTL_MS,
   parseBreakGlass,
   grantBreakGlassFromPrompt,
+  parseUnblock,
+  grantUnblockFromPrompt,
   shellCallerLooksLikeAgent,
   AGENT_ENV_MARKERS,
   BREAK_GLASS_CLI_REFUSAL,

@@ -4128,6 +4128,19 @@ function hookAutoCapture() {
         return;
       }
     } catch { /* break glass never blocks a prompt */ }
+    // "unblock <gate-id>: <reason>" typed by the person in chat (UserPromptSubmit only) grants a time-boxed override
+    // without requiring a browser hop or ! shell prefix. Catastrophic, secret and self-protect hard blocks stay refused.
+    try {
+      const { grantUnblockFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
+      const unblocked = grantUnblockFromPrompt(promptEnvelope.prompt, {
+        unblockGate: (input) => require(path.join(PKG_ROOT, 'scripts', 'unblock')).unblockGate(input),
+        cwd: promptEnvelope.projectDir || CWD,
+      });
+      if (unblocked) {
+        process.stdout.write(`${unblocked.message}\n`);
+        return;
+      }
+    } catch { /* an unblock prompt never blocks a prompt */ }
   }
   // "approve S-xxxxxxxx" typed by the person lets one look-alike-secret call through once.
   try {
