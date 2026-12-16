@@ -523,6 +523,71 @@ describe('LanceDB embedding identity migration', () => {
     }
   });
 
+  it('binds the embedding identity to each vector, not to the last embedding call', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-bound-'));
+    clearProviderEnv();
+    try {
+      useBigMachine();
+      const vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      const mini = await vs.embed('git push --force origin main');
+      delete process.env.THUMBGATE_EMBED_MODEL;
+      const bge = await vs.embed('git push --force origin main');
+      assert.match(vs.currentEmbeddingIdentity(mini), /all-MiniLM-L6-v2#mean@fp32:384$/);
+      assert.match(vs.currentEmbeddingIdentity(bge), /bge-small-en-v1.5#cls@fp32:384$/);
+      assert.equal(Object.keys(mini).length, 384, 'fingerprint is not an enumerable field');
+      const { resolveProviderFingerprint } = require('../scripts/lesson-embedding-index');
+      assert.equal(resolveProviderFingerprint({}, mini), mini.embeddingFingerprint);
+    } finally {
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rolls back a re-embed that wrote the rebuilt table but not the new identity', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-uncommitted-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      const before = await readTable(dir);
+      const oldIdentity = readIdentity(dir);
+
+      // Crash state: backup written, table rebuilt with other vectors, identity not yet updated.
+      const lancedb = await import('@lancedb/lancedb');
+      const db = await lancedb.connect(path.join(dir, 'lancedb'));
+      const table = await db.openTable('thumbgate_memories');
+      const rows = (await table.query().toArray()).map((r) => ({ ...r, vector: Array.from(r.vector, Number) }));
+      fs.writeFileSync(path.join(dir, 'lancedb', 'embedding-reembed-backup.json'), JSON.stringify({
+        previousIdentity: oldIdentity,
+        targetIdentity: oldIdentity.replace(/[^:]+:384$/, 'Xenova/bge-small-en-v1.5#cls@fp32:384'),
+        rows,
+      }));
+      await db.dropTable('thumbgate_memories');
+      await db.createTable('thumbgate_memories', rows.map((r) => ({ ...r, vector: r.vector.map((v) => -v) })));
+
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      const write = await vs.upsertFeedback(event('b', 'drop table users'));
+      assert.equal(write.ok, true);
+      const after = await readTable(dir);
+      const a = after.find((r) => r.id === 'a');
+      a.vector.forEach((v, i) => assert.ok(Math.abs(v - before[0].vector[i]) < 1e-5, 'original MiniLM vector restored'));
+      assert.equal(readIdentity(dir), oldIdentity);
+      assert.equal(fs.existsSync(path.join(dir, 'lancedb', 'embedding-reembed-backup.json')), false);
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('drops and rebuilds on a dimension change and records the new identity', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-dim-'));
     clearProviderEnv();

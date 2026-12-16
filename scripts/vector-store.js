@@ -82,8 +82,32 @@ function applyMatryoshkaDimensionality(vector, targetDim) {
   return l2NormalizeVector(vector.slice(0, Math.floor(dim)));
 }
 
+function embeddingFingerprintFor(profile, length) {
+  const active = profile && profile.activeProfile;
+  if (!profile || !active) return null;
+  return [profile.source, active.id, embeddingSpaceModelKey(active), length || 0].filter(Boolean).join(':') || null;
+}
+
+/**
+ * Every embedding carries the fingerprint of the provider that produced it as a
+ * non-enumerable property, captured right when the vector is produced, so
+ * identity checks never depend on global state another call may have changed.
+ */
 function finalizeEmbedding(vector, options = {}) {
-  return applyMatryoshkaDimensionality(vector, resolveOutputDimensionality(options));
+  const out = applyMatryoshkaDimensionality(vector, resolveOutputDimensionality(options));
+  if (Array.isArray(out)) {
+    try {
+      Object.defineProperty(out, 'embeddingFingerprint', {
+        value: embeddingFingerprintFor(_lastEmbeddingProfile, out.length),
+        enumerable: false,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      /* frozen arrays keep the global fallback */
+    }
+  }
+  return out;
 }
 
 
@@ -671,6 +695,8 @@ async function embed(text, options = {}) {
         pooling: profile.activeProfile.pooling || 'mean',
         normalize: true,
       });
+      // Another call may have replaced the global profile while this one awaited.
+      _lastEmbeddingProfile = profile;
       return finalizeEmbedding(Array.from(output.data), options); // Float32Array -> plain number[] for LanceDB Arrow serialization
     } catch (transformerError) {
       console.warn(`Transformers.js embedding fallback: ${transformerError.message}`);
@@ -783,12 +809,9 @@ function embeddingSpaceModelKey(active) {
  * or degraded (feature hashing), so callers never pin a degraded space.
  */
 function currentEmbeddingIdentity(vector) {
-  const profile = _lastEmbeddingProfile;
-  const active = profile && profile.activeProfile;
-  if (!profile || !active) return null;
-  const id = [profile.source, active.id, embeddingSpaceModelKey(active), Array.isArray(vector) ? vector.length : 0]
-    .filter(Boolean)
-    .join(':');
+  const id = vector && typeof vector.embeddingFingerprint === 'string'
+    ? vector.embeddingFingerprint
+    : embeddingFingerprintFor(_lastEmbeddingProfile, Array.isArray(vector) ? vector.length : 0);
   if (!id || /(?:built-in|feature-hash)/i.test(id)) return null;
   return id;
 }
@@ -867,13 +890,17 @@ async function readAllRows(table) {
   return rows;
 }
 
-function writeReembedBackup(lanceDir, rows, previousIdentity) {
+function writeReembedBackup(lanceDir, rows, previousIdentity, targetIdentity) {
   fs.mkdirSync(lanceDir, { recursive: true });
   const target = path.join(lanceDir, REEMBED_BACKUP_FILE);
   const tmp = target + '.' + process.pid + '.tmp';
   const fd = fs.openSync(tmp, 'w', 0o600);
   try {
-    fs.writeSync(fd, JSON.stringify({ previousIdentity: previousIdentity || null, rows: rows.map(toJsonSafeRow) }));
+    fs.writeSync(fd, JSON.stringify({
+      previousIdentity: previousIdentity || null,
+      targetIdentity: targetIdentity || null,
+      rows: rows.map(toJsonSafeRow),
+    }));
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
@@ -882,9 +909,10 @@ function writeReembedBackup(lanceDir, rows, previousIdentity) {
 }
 
 /**
- * Finish or roll back a re-embed that was interrupted between dropping the old
- * table and recording the new identity. The backup holds the original rows, so
- * a missing or short table is restored from it.
+ * Finish or roll back a re-embed that was interrupted. The migration counts as
+ * committed only when the new identity was recorded and the rebuilt table holds
+ * every row; anything else restores the original rows and identity from the
+ * backup, so the stored identity always describes the stored vectors.
  */
 async function recoverInterruptedReembed(db, lanceDir) {
   const backupPath = path.join(lanceDir, REEMBED_BACKUP_FILE);
@@ -897,8 +925,14 @@ async function recoverInterruptedReembed(db, lanceDir) {
     const table = await db.openTable(TABLE_NAME);
     current = typeof table.countRows === 'function' ? Number(await table.countRows()) : rows.length;
   }
-  if (current < rows.length) {
-    if (names.includes(TABLE_NAME) && typeof db.dropTable === 'function') await db.dropTable(TABLE_NAME);
+  const committed = Boolean(backup.targetIdentity)
+    && readStoredIdentity(lanceDir) === backup.targetIdentity
+    && current >= rows.length;
+  if (!committed) {
+    if (names.includes(TABLE_NAME)) {
+      if (typeof db.dropTable !== 'function') throw new Error('cannot roll back an interrupted re-embed without dropTable');
+      await db.dropTable(TABLE_NAME);
+    }
     if (rows.length) await db.createTable(TABLE_NAME, rows);
     if (backup.previousIdentity) writeStoredIdentity(lanceDir, backup.previousIdentity);
     else removeStoredIdentity(lanceDir);
@@ -949,7 +983,7 @@ async function reembedTableForIdentity(db, table, identity, dim, lanceDir) {
   // Keep the original rows on disk until the rebuilt table and new identity are
   // written; recoverInterruptedReembed restores them after a crash.
   const previousIdentity = readStoredIdentity(lanceDir);
-  writeReembedBackup(lanceDir, rows, previousIdentity);
+  writeReembedBackup(lanceDir, rows, previousIdentity, identity);
   await db.dropTable(TABLE_NAME);
   try {
     if (rebuilt.length > 0) {

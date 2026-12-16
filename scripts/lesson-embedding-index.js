@@ -133,6 +133,9 @@ function resolveProviderFingerprint(options, vector) {
   if (options.embedder) {
     return String(options.embedderId || options.embedder.providerId || 'injected-test');
   }
+  if (vector && typeof vector.embeddingFingerprint === 'string' && vector.embeddingFingerprint) {
+    return vector.embeddingFingerprint;
+  }
   try {
     const { getLastEmbeddingProfile, embeddingSpaceModelKey } = require('./vector-store');
     const profile = getLastEmbeddingProfile();
