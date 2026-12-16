@@ -118,6 +118,7 @@ figure.dg .expand:hover{border-color:var(--cyan);color:var(--cyan)}
 /* lightbox */
 .lb{position:fixed;inset:0;z-index:1000;background:#06080c;display:flex;flex-direction:column}
 .lb[hidden]{display:none}
+html.lb-open #tg-consent{display:none!important}
 .lb-bar{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-bottom:1px solid var(--line)}
 .lb-title{flex:1;font-weight:600;font-size:.95rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb-tools{display:flex;gap:.35rem}
@@ -328,7 +329,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <g class="part" data-part="grants" data-title="Person grants" data-desc="Allow-once (10 minutes by default, 1 hour max) and timed disables (1 hour by default, 24 hours max), created only in the local override page." data-href="#override">
  <rect class="box" x="438" y="272" width="304" height="52" rx="9"/><text class="h" x="454" y="303">Person grants</text><text class="s" x="580" y="303">allow-once · timed disable</text>
 </g>
-<g class="part" data-part="risk" data-title="Advisory risk score" data-desc="Per-tag risk learned from feedback history. Adds context to the agent by default; it can only block when THUMBGATE_HOOKS_ENFORCE=1 is set." data-href="#risk">
+<g class="part" data-part="risk" data-title="Advisory risk score" data-desc="Per-tag thumbs-down rate from your feedback history: a hint, not a validated prediction. Adds context to the agent by default; it can only block when THUMBGATE_HOOKS_ENFORCE=1 is set." data-href="#risk">
  <rect class="box adv" x="438" y="334" width="304" height="46" rx="9"/><text class="h" x="454" y="362">Risk score</text><text class="s" x="560" y="362">advisory by default</text>
 </g>
 <g class="part" data-part="verdict" data-title="Verdict" data-desc="allow, warn (runs with a warning the agent sees), ask (the host asks the person) or deny (stopped before it runs, with a reason the agent sees)." data-href="#decision">
@@ -433,7 +434,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <p>Thumbs are reactive: a rule exists only after something went wrong once. The next step, being built now and <strong>not in release 1.101.3</strong>, lets a person create, edit, disable and delete rules in the same local dashboard before any mistake: a pattern, an action (deny, ask or warn) and a scope. Tightening a rule is immediate. Loosening or removing one goes through the same person-only flow as the override page: local cookie session and a typed <code>APPROVE</code>. The security baseline stays outside what this editor can change. We will document it here when it ships, with its tests.</p>
 
 <h3 id="risk">3.7 Advisory risk score</h3>
-<p>ThumbGate also learns per-tag risk rates from your feedback history and attaches the high ones to the agent's context ("deploy (62% risk)"). By default this is advice only. It can block only if you opt in with <code>THUMBGATE_HOOKS_ENFORCE=1</code> (a learned-models feature), in which case a high-risk tag on a matching lesson can deny. We keep it advisory because the model behind it does not beat a majority baseline; see section <a href="#eval-risk">4.7</a>.</p>
+<p>ThumbGate also counts, per tag, how often your past feedback on that kind of action was a thumbs-down, and attaches the high ones to the agent's context ("deploy (62% risk)"). That figure is a historical rate from your own feedback, not a validated prediction that the next call is dangerous. By default it is advice only, and the rules decide every block. It can block only if you opt in with <code>THUMBGATE_HOOKS_ENFORCE=1</code> (a learned-models feature), in which case a high-risk tag on a matching lesson can deny. We keep it advisory because the model behind it does not beat a majority baseline; see section <a href="#eval-risk">4.7</a>.</p>
 
 <h3 id="data">3.8 Data and telemetry</h3>
 <p>Lessons and rules stay in <code>.thumbgate/</code> in your repository. Telemetry is off by default. If you run <code>thumbgate telemetry on</code>, the CLI sends anonymous usage events: a random install id, ThumbGate, Node and OS versions, the event name and which built-in check fired. A rule learned from your thumbs-downs is reported only as "learned", never its words. <code>THUMBGATE_NO_TELEMETRY=1</code> or <code>DO_NOT_TRACK=1</code> always keeps it off. The one exception: if you type an answer to the one-time Pro question, that answer is sent once. Releases before 1.62.0 could send words from a learned rule's command; update to stop that.</p>
@@ -541,6 +542,10 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <div class="callout bad">
 <p><strong>The model does not beat always predicting the majority class.</strong> The July figures (1,791 rows) were produced while three sequence features contained each row's own verdict, so the model saw the answer; they are retracted, and that corpus was not available to re-measure. On the 495 leak-free rows, which are about 90% thumbs-down, the model is no better than the majority baseline on either split. Gradient boosting, logistic regression and stacking did no better on the same splits. That is why the score is advisory by default and the rules make every default decision. A replacement will ship only if it beats the baseline on unseen action types.</p>
 </div>
+<!-- UPDATE-WITH-NEW-RESULTS: risk-model (CHI-33 benchmark) -->
+<div class="callout warn">
+<p><strong>Preliminary, from a model benchmark not yet merged.</strong> A leak-free re-run scores the incumbent at ROC-AUC 0.60 on familiar action types and 0.52 on novel ones, which is close to chance. None of the 15 configurations tested (logistic regression, LightGBM, XGBoost and TabPFN v2, each with and without embedding features or isotonic calibration) reliably beat the base rate on novel actions. The work in progress pairs the score with a conformal guard that answers "ask the person" when the model is unsure rather than guessing. Until that lands and is measured, treat the risk score as a hint, not a detector.</p>
+</div>
 </section>
 
 <section id="limitations" aria-labelledby="lim-h">
@@ -597,7 +602,7 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
 <ol>
 <li><strong>Rules written ahead of time</strong> in the local dashboard, with person-only loosening (section <a href="#proactive">3.6</a>).</li>
 <li><strong>Evaluation you can rerun and we cannot tune against:</strong> the full suites on every push; an automatic evasion suite that rewrites each dangerous command (base64, <code>sh -c</code>, one-liners in other languages, aliases, path tricks, chaining, PowerShell) and reports the catch rate per technique; replays of publicly documented incidents; false blocks per 1,000 real developer commands; a sealed hold-out set; fixing the scorer so a deny no longer passes where an ask was expected; and a <code>thumbgate bench</code> command so anyone can reproduce the numbers.</li>
-<li><strong>A risk model that generalizes</strong>: features from command structure and embeddings, stronger small-data models, calibration and an "ask when unsure" mode. Ships only if it beats the baseline on unseen action types.</li>
+<li><strong>A risk model that generalizes</strong>: 15 configurations tried so far, none reliably better than the base rate on novel actions. Next: features from command structure and an "ask when unsure" conformal guard. It stays advisory unless it beats the baseline on unseen action types.</li>
 <li><strong>Real local embeddings by default</strong>, with the model chosen by measured retrieval accuracy, then a re-run of the learning benchmark.</li>
 <li><strong>End-to-end tests for Codex, Gemini CLI and Grok Build</strong> with each host's real payload.</li>
 <li><strong>Lower cold-start latency</strong> for hosts that spawn a process per hook.</li>
@@ -777,6 +782,7 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
     titleEl.textContent = fig.getAttribute('data-title') || 'Diagram';
     lb.hidden = false;
     document.documentElement.style.overflow = 'hidden';
+    document.documentElement.classList.add('lb-open');
     reset();
     stage.focus();
     if (history && history.replaceState) { try { history.replaceState(null, '', '#' + fig.id); } catch (e) {} }
@@ -785,6 +791,7 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
     if (lb.hidden) return;
     lb.hidden = true;
     document.documentElement.style.overflow = '';
+    document.documentElement.classList.remove('lb-open');
     stage.innerHTML = '';
     svg = null;
     pointers.clear();
