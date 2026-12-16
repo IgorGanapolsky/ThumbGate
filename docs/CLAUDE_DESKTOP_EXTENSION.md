@@ -23,8 +23,6 @@ For this repo, that means:
 
 ## Official references
 
-- Anthropic Local MCP Server Submission Guide: https://support.claude.com/en/articles/12922832-local-mcp-server-submission-guide
-- Anthropic Building Desktop Extensions with MCPB: https://support.claude.com/en/articles/12922929-building-desktop-extensions-with-mcpb
 - Anthropic Software Directory Terms: https://support.claude.com/en/articles/13145338-anthropic-software-directory-terms
 - Anthropic Software Directory Policy: https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy
 - Anthropic Cowork plugin customization tutorial: https://claude.com/resources/tutorials/how-to-customize-plugins-in-cowork
@@ -123,8 +121,7 @@ The Claude extension README includes three examples:
 Every buyer-facing or directory-facing claim should point back to:
 
 - [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md)
-- [../proof/compatibility/report.json](../proof/compatibility/report.json)
-- [../proof/automation/report.json](../proof/automation/report.json)
+- the compatibility and automation reports, generated locally by `npm run prove:adapters` and `npm run prove:automation` (not committed)
 
 ## History-aware feedback distillation
 

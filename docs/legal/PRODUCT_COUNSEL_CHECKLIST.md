@@ -87,7 +87,7 @@ We recommend a unified **Master Services Agreement (MSA)** with three modular sc
 | Data Surface | Data Collected / Processed | Storage Location | Privacy Boundary & Retention |
 | :--- | :--- | :--- | :--- |
 | **Local CLI / MCP Engine** | Code context, execution receipts, local lesson store | Local disk (`~/.thumbgate/`, `.claude/`) | **100% Local-First**. Zero workspace telemetry or code sent to ThumbGate servers. |
-| **Account & Billing** | Name, email, company, Stripe customer ID, payment status | Stripe, Supabase / Auth Store | Processed strictly for account maintenance and billing. Retention: Life of account + 7 years (tax). |
+| **Account & Billing** | Name, email, company, Stripe customer ID, payment status | Stripe, hosted key store (`scripts/billing.js`) | Processed strictly for account maintenance and billing. Retention: Life of account + 7 years (tax). |
 | **Hosted App (`thumbgate.app`)**| Device IDs, push tokens, lease metadata, operational logs | Encrypted Cloud Database (PostgreSQL / Redis) | Operational metadata only. Logs auto-purged after 30 days. |
 | **Feedback & Lessons** | Human quality signals (`thumbs_up`, `thumbs_down`, reasons) | Local disk / Optional opted-in telemetry | Local by default. Opt-in aggregated stats contain no customer code. |
 

@@ -12,7 +12,7 @@ The more work you hand to agents, the less of it you can read. What a person can
 - **Output you can verify, judgment you keep.** As agents do more of the typing, the scarce part is a person who decides what is acceptable and can show that the decision held. Your 👍 and 👎 are that judgment, and `thumbgate effect --receipts` is the evidence: each correction and whether the same mistake came back.
 - **Your feedback is data you own.** Pro exports your 👍 and 👎 as DPO preference pairs (`thumbgate export-dpo`) for your own fine-tuning or evaluation.
 
-What it is not: ThumbGate does not retrain your model, and it does not analyze the sentiment of your text. It counts your explicit thumbs. Positioning notes: [docs/positioning/2026-12-agent-feedback-loop.md](../docs/positioning/2026-12-agent-feedback-loop.md).
+What it is not: ThumbGate does not retrain your model, and it does not analyze the sentiment of your text. It counts your explicit thumbs.
 
 ### Release gates around a non-deterministic agent
 
@@ -138,7 +138,7 @@ Install once with the script above, then run the commands below, for example `th
 | **Amp** | `thumbgate init --agent amp` | 📝 Feedback capture |
 | **GitHub Actions** | `uses: IgorGanapolsky/ThumbGate@v1` | 🩺 Marketplace Action — doctor / AI inventory in CI |
 
-Per-agent guides: [Claude/Codex bridge](../plugins/claude-codex-bridge/README.md) · [Codex profile](../plugins/codex-profile/README.md) · [Cursor](../docs/CURSOR_PLUGIN_OPERATIONS.md) · [MCP setup](../docs/MCP_AUTONOMOUS_SETUP.md)
+Per-agent guides: [Claude/Codex bridge](../plugins/claude-codex-bridge/README.md) · [Codex profile](../plugins/codex-profile/README.md) · [Cursor](../docs/CURSOR_PLUGIN_OPERATIONS.md)
 
 ### Install scope: machine-wide vs per-project
 
@@ -401,7 +401,7 @@ Details and limits: [adapters/claude-agent-sdk/README.md](../adapters/claude-age
 | **JetBrains** | [plugins/jetbrains-plugin/README.md](../plugins/jetbrains-plugin/README.md) · JetBrains Marketplace path for the same runtime |
 | ChatGPT App / GPT Action | [thumbgate.ai/chatgpt-app](https://thumbgate.ai/chatgpt-app) |
 | **Slack alerts** | Set `THUMBGATE_SLACK_WEBHOOK_URL` to a Slack incoming webhook (`https://hooks.slack.com/...`, free on every Slack plan). Each block or approval hold posts the gate, tool and project to your channel, at most once per gate per 10 minutes, never the tool input. `THUMBGATE_SLACK_ALERT_WARN=1` adds warnings. `THUMBGATE_SLACK_FEEDBACK_BUTTONS=1` adds 👍/👎 buttons under each alert (needs your Slack app's Interactivity URL pointed at `deploy/netlify/functions/slack-feedback.mjs`). |
-| ThumbGate-Core (staging) | https://github.com/IgorGanapolsky/ThumbGate-Core (private) — pre-release staging + a few internal cache scripts; **not** the product moat |
+| ThumbGate-Core (staging) | A private repo for pre-release staging and a few internal cache scripts. Not public, and not needed to run ThumbGate. |
 
 <!-- host-gate-matrix:start -->
 ## Gate coverage by host
@@ -533,7 +533,6 @@ Every Changeset is tied to the exact `main` merge commit and generates Verificat
 ## Cloud & model infrastructure
 
 - **Local Pre-Action Checks & MCP Runtime**: Sub-`0.5ms` local `PreToolUse` enforcement (`thumbgate init`) across Claude Code, Cursor, Codex, and Gemini CLI; `TencentDB Agent Memory` record normalization into blocking SQL safety candidates is covered in `tests/memory-provider-enforcement-bridge.test.js`, and outer-harness context-budget checks inspired by Tencent Hunyuan `Hy-Memory-30B-A3B` research are validated in `scripts/rrsi-doctor.js`.
-- **Companion Benchmark & Technical Case Study**: External evaluation of [Tencent Cloud](https://www.tencentcloud.com/) Lighthouse / CVM (`SA5` / `SA9` AMD Turin-Dense `3.4 GHz` all-core turbo in `ap-hongkong` & `ap-singapore`) and the `Hy-Memory-30B-A3B` surgical state-patching pattern is published in our companion `hermes-eval` benchmark repository (`docs/TENCENT-CLOUD-SA9-HUNYUAN-CASE-STUDY.md` and `scripts/tencent_sa9_hunyuan_benchmark.py`).
 
 ## Docs
 
