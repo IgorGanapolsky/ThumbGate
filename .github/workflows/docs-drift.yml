@@ -20,6 +20,10 @@ on:
       - '.well-known/**'
       - 'scripts/gates-engine.js'
       - 'scripts/docs-drift-check.js'
+      - 'scripts/docs-reference-check.js'
+      - 'scripts/cli-schema.js'
+      - 'bin/cli.js'
+      - 'package.json'
       - '.github/workflows/docs-drift.yml'
   schedule:
     - cron: '17 11 * * *' # 6:17 AM ET, after the hourly production deploy at :21 has settled overnight
@@ -46,6 +50,8 @@ jobs:
           node-version: '20'
       - name: Check docs against gate code, hosts and versions
         run: node scripts/docs-drift-check.js
+      - name: Check every command, script, file and link named in docs/ exists
+        run: node scripts/docs-reference-check.js
 
   live:
     if: github.event_name != 'pull_request'
