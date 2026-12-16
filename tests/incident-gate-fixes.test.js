@@ -103,3 +103,12 @@ test('review: unambiguous global AWS options preserve the service name', () => {
   assert.strictEqual(decide('aws --prof fixture ec2 terminate-instances'), 'deny');
   assert.strictEqual(decide('aws --prof fixture ec2 describe-instances'), 'allow');
 });
+
+test('review: adjacent shell operators terminate quoted Windows paths', () => {
+  for (const quote of ['"', "'"]) {
+    const paths = ['D:/fixture/a', 'D:/fixture/b'].map((p) => quote + p + quote).join(', ');
+    for (const suffix of ['| Out-Null', '|| echo done', '; echo done', '&& echo done', '& echo done', '>out.txt', '<in.txt']) {
+      assert.strictEqual(decide('Remove-Item -Recurse -LiteralPath ' + paths + suffix), 'allow', quote + suffix);
+    }
+  }
+});

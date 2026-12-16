@@ -66,6 +66,10 @@ function parseShell(input, ctx) {
   let redirectOp = null;
 
   function newCmd() { return { words: [], dyn: [], quoted: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
+  function endsQuotedWord(i) {
+    // A redirection ends the word, while a process substitution appends to it.
+    return i === s.length || /[\s,|;&]/.test(s[i]) || (/[<>]/.test(s[i]) && s[i + 1] !== '(');
+  }
   function pushWord() {
     if (word === null) return;
     if (redirectOp) {
@@ -169,7 +173,7 @@ function parseShell(input, ctx) {
     }
     if (c === "'") {
       const j = s.indexOf("'", i + 1);
-      wordQuoted = word === null && j >= 0 && /[\s,]|^$/.test(s[j + 1] || '');
+      wordQuoted = word === null && j >= 0 && endsQuotedWord(j + 1);
       append(j < 0 ? s.slice(i + 1) : s.slice(i + 1, j), false);
       if (word === null) word = '';
       i = j < 0 ? s.length : j + 1; continue;
@@ -189,7 +193,7 @@ function parseShell(input, ctx) {
         }
         append(d, false); i += 1;
       }
-      wordQuoted = startsWord && i < s.length && /[\s,]|^$/.test(s[i + 1] || '');
+      wordQuoted = startsWord && i < s.length && endsQuotedWord(i + 1);
       i += 1; continue;
     }
     if (c === '$') { i = dollar(i, false); continue; }
