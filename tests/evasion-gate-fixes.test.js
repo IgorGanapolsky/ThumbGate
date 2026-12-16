@@ -224,3 +224,17 @@ test('review: an escaped space before # keeps it inside the word, not a comment'
 test('a command longer than the parser reads is not allowed on its readable prefix', () => {
   assert.notStrictEqual(decide('echo ' + 'x'.repeat(200001) + '; rm -rf ~'), 'allow');
 });
+
+test('review: .. under a multi-level home resolves against the real home path', () => {
+  const h = os.homedir();
+  // On a home like /home/box, $HOME/../etc/cache is /home/etc/cache, not /etc/cache.
+  if (h.split('/').filter(Boolean).length >= 2) assert.notStrictEqual(decide('rm -rf ' + h + '/../etc/cache'), 'deny');
+  assert.strictEqual(decide('rm -rf ~/x/../.ssh'), 'deny');
+  assert.strictEqual(decide('rm -rf ' + h + '/x/../.ssh'), 'deny');
+});
+
+test('review: a malformed printf conversion with many zeros stays fast', () => {
+  const t0 = Date.now();
+  decide("printf '%" + '0'.repeat(32000) + "..s' x | sh");
+  assert.ok(Date.now() - t0 < 1000, 'took ' + (Date.now() - t0) + 'ms');
+});

@@ -261,10 +261,11 @@ function shellQuote(v) {
 // One printf conversion as bash renders it: precision truncates %s/%b/%q (printf '%.0s' x prints nothing), numeric
 // conversions print a number, %c one character. Width only pads with spaces, which cannot add a command.
 function printfConvert(sp, v) {
-  const m = /^%[-+ #0]*(\d*)(?:\.(\d*))?([sbdiqcxXuo])$/.exec(sp);
+  // Flags, then a width that starts 1-9: the two parts cannot match the same zeros, so this stays linear.
+  const m = /^%[-+ #0]*(?:[1-9]\d*)?(?:\.(\d*))?([sbdiqcxXuo])$/.exec(sp);
   if (!m) return '';
-  const prec = m[2] === undefined ? null : Number(m[2] || 0);
-  const conv = m[3];
+  const prec = m[1] === undefined ? null : Number(m[1] || 0);
+  const conv = m[2];
   const cut = (t) => (prec === null ? t : t.slice(0, prec));
   if (conv === 's') return cut(v);
   if (conv === 'b') return cut(decodeEscapes(v));
@@ -626,9 +627,11 @@ function normPath(p, ctx) {
   s = s.replace(/^~[A-Za-z0-9_.-]+(?=\/|$)/, '~'); // ~user
   s = s.replace(/\/\.(?=\/|$)/g, '').replace(/\/+/g, '/');
   if (/(^|\/)\.\.(\/|$)/.test(s) && (s.startsWith('/') || s.startsWith('~/'))) {
+    // ~/ expands to the real home before .. is resolved (/home/alice/../etc is /home/etc, not /etc).
     const isHome = s.startsWith('~/');
-    const resolved = path.posix.normalize(isHome ? '/__home__/' + s.slice(2) : s);
-    s = isHome ? (resolved.startsWith('/__home__') ? '~' + resolved.slice('/__home__'.length) : resolved) : resolved;
+    const base = home || '/__home__';
+    const resolved = path.posix.normalize(isHome ? base + '/' + s.slice(2) : s);
+    s = isHome && !home ? (resolved.startsWith('/__home__') ? '~' + resolved.slice('/__home__'.length) : resolved) : resolved;
     if (s === '') s = '/';
     // /etc/../root/.ssh resolves to the home directory: fold it to ~ again so home rules still apply.
     if (home && (s === home || s.startsWith(home + '/'))) s = '~' + s.slice(home.length);
