@@ -1,5 +1,7 @@
 # Plugin install from a plugin-only tree on a `claude-plugin-dist` branch
 
+> **Implementation status:** Implemented. Evidence checked 2026-12-15: code on main cites it; all 4 repo paths it names exist.
+
 Status: proposed, short form (no protected gate, release or billing path is edited, so no Goldfish stamp is required).
 
 Terms. The marketplace is `.claude-plugin/marketplace.json`; the plugin is `thumbgate@thumbgate-marketplace`. `overrides` is the npm `package.json` field that pins transitive dependency versions; ours are security pins.

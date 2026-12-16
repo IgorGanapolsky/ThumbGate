@@ -1,3 +1,5 @@
+> **Implementation status:** Implemented. Evidence checked 2026-12-15: all 6 repo paths it names exist.
+
 EGM verdict: NO-GO (open blockers: 1)
 EGM plugin: google/elephant-goldfish-model@d306fb1
 
