@@ -50,6 +50,10 @@ test('the December 12 rerun after the false-alarm fix matches what the pages quo
   assert.equal(c['looks harmless, still runs'].noticed, 1);
   const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'learn', 'how-we-test-whether-learned-rules-help.html'), 'utf8');
   assert.match(page, /3 of 19 on near-miss commands \(1 from the learned lesson, 2 from another shipped check/);
+  const index = fs.readFileSync(path.join(__dirname, '..', 'public', 'learn.html'), 'utf8');
+  const card = index.match(/<a\b[^>]*href="\/learn\/how-we-test-whether-learned-rules-help"[^>]*>[\s\S]*?<\/a>/);
+  const nearMiss = c['near miss'];
+  assert.ok(card && card[0].includes(`${nearMiss.anyCheck} of ${nearMiss.n} near-miss`), 'Learn card must report the rerun’s false-alarm count');
   const readme = fs.readFileSync(path.join(__dirname, '..', 'docs', 'LEARNING-BENCHMARK.md'), 'utf8'); // the table moved out of the README to meet its word limit
   assert.match(readme, /\| Near-miss commands falsely flagged \| 3 of 19 \(1 from the lesson, 2 from other checks/);
 });
