@@ -768,7 +768,7 @@
     "embeddinggemma:doctor": "node scripts/embeddinggemma-adapter.js",
     "test:embeddinggemma": "node --test tests/embeddinggemma-adapter.test.js",
     "test:canary": "node --test tests/gate-decision-canary.test.js",
-    "test:security-baseline": "node --test tests/security-baseline.test.js",
+    "test:security-baseline": "node --test tests/security-baseline.test.js tests/gate-check-baseline-audit.test.js",
     "test:outreach-ledger": "node --test tests/outreach-ledger.test.js",
     "test:short-publish-check": "node --test tests/short-publish-check.test.js",
     "short:check": "node scripts/short-publish-check.js",
