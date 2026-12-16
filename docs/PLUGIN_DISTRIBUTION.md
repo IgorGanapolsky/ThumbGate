@@ -174,7 +174,7 @@ Promotion and release operations are tracked in [CURSOR_PLUGIN_OPERATIONS.md](CU
 ## Sales-ready evidence checklist
 
 1. `npm test` output is green.
-2. `npm run prove:adapters` produces [proof/compatibility/report.md](../proof/compatibility/report.md) and [proof/compatibility/report.json](../proof/compatibility/report.json).
+2. `npm run prove:adapters` writes `proof/compatibility/report.md` and `report.json` locally (they are not committed).
 3. Release-relevant PRs carry a `.changeset/*.md` record and the release operator can run `npm run changeset:version` before publish.
 4. README links to evidence + platform adapter files.
 5. GitHub About text calls out cross-agent ThumbGate loop + DPO export.

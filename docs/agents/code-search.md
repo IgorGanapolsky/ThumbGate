@@ -60,7 +60,7 @@ not install `@zvec/zvec-grep` into this repo; map the FORMAT onto rails we alrea
 | Route | When | ThumbGate rail |
 |-------|------|----------------|
 | `--rg` | Exact symbol / path / regex | `rg` / Grep / Glob |
-| `--fts` | Lexical / BM25 vocabulary | `filesystem-search`, `thumbgate search`, lesson BM25F |
+| `--fts` | Lexical / BM25 vocabulary | `filesystem-search`, `thumbgate lessons`, lesson BM25F |
 | `--vector` | Paraphrase / intent | LanceDB lesson vectors (local); remote embed needs `THUMBGATE_ALLOW_REMOTE_EMBED=1` |
 | `--hybrid` (default) | Agent natural-language | `pragmatic-hybrid-search` + `reciprocalRankFusion` |
 | `--graph` | Architecture / causality | Graphify `query` / `path` / `explain` |

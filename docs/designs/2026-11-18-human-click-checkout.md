@@ -1,5 +1,7 @@
 # Change: create a Stripe Checkout Session only after a confirmed human click, and tag every session with where it came from
 
+> **Implementation status:** Implemented. Evidence checked 2026-12-15: code on main cites it; all 16 repo paths it names exist.
+
 Status: proposed, revised after one goldfish review, 2026-11-18. Owner: plugin-evals session. Base commit: `41b4566d4` on `main`.
 
 ## Problem
