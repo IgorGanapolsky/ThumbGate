@@ -647,3 +647,28 @@ test('scanBashCommand and scanFile do not false-positive on code property access
   const literalSecretRes = scanText('const apiKey = "super_secret_token_value_123456";');
   assert.equal(literalSecretRes.detected, true, 'quoted literal secret assignment must still be detected');
 });
+
+test('generic_assignment skips secret-store reference paths (SSM/Secrets Manager) while still catching real credentials', () => {
+  const safeRefs = [
+    'secret: /stage/psn/db-credentials',
+    'client_secret: /prod/admin/auth0-client-secret',
+    'client_secret = prod/admin/auth0-client-secret-v2',
+    'password: /aws/reference/secretsmanager/prod/nexus-db',
+    'secret: ssm:///stage/admin/db-secret',
+  ];
+  for (const line of safeRefs) {
+    const res = scanText(line);
+    assert.equal(res.detected, false, `secret store reference should not trigger generic_assignment: ${line} (got ${JSON.stringify(res.findings)})`);
+  }
+
+  const realSecrets = [
+    'client_secret: /prod/AbCdEf1234567890XyZaBc',
+    'client_secret = aB3dE5fG7hI9jK1lM3nO5pQ7/rS9tU1==',
+    'secret: /a/0123456789abcdef0123456789abcdef',
+    'api_key: super_secret_live_value_987654321',
+  ];
+  for (const line of realSecrets) {
+    const res = scanText(line);
+    assert.equal(res.detected, true, `real secret value must still trigger detection: ${line}`);
+  }
+});
