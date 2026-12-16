@@ -347,7 +347,7 @@ function earnedHardBlock(id) {
 // catastrophic floors that are never demoted (financial-control, outbound-email-send, ...).
 function isNeverUnblockable(gate) {
   const id = String(gate || '');
-  return DEFAULT_HARD_BLOCK_GATE_IDS.has(id)
+  return id === 'authored-rules-invalid' || DEFAULT_HARD_BLOCK_GATE_IDS.has(id)
     || UNCONDITIONAL_HARD_FLOOR_GATE_IDS.has(id)
     || CATASTROPHIC_DECLARATIVE_GATE_IDS.has(id);
 }

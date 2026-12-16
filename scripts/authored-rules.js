@@ -1,10 +1,6 @@
 'use strict';
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const VERSION = 1;
-const ACTIONS = Object.freeze(['block', 'ask', 'warn']);
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+const VERSION = 1, ACTIONS = Object.freeze(['block', 'ask', 'warn']);
 const RANK = Object.freeze({ warn: 1, ask: 2, block: 3 });
 const ENGINE_ACTION = Object.freeze({ block: 'block', ask: 'approve', warn: 'warn' });
 const SCOPES = Object.freeze(['project', 'global']);
@@ -12,10 +8,7 @@ const RULE_KEYS = new Set(['id', 'pattern', 'description', 'action', 'reason', '
 const FILE_KEYS = new Set(['version', 'rules', '$comment']);
 const ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const TOOL_RE = /^[\w.:-]{1,80}$/;
-const MAX_RULES = 200;
-const MAX_PATTERN = 400;
-const MAX_REASON = 500;
-const MAX_DESCRIPTION = 300;
+const MAX_RULES = 200, MAX_PATTERN = 400, MAX_REASON = 500, MAX_DESCRIPTION = 300;
 const INVALID_GATE_ID = 'authored-rules-invalid';
 const CONFIRM_WORD = 'APPROVE';
 const DEFAULT_DISABLE_MINUTES = 60;
@@ -244,6 +237,8 @@ function readLedger(env) {
   return d;
 }
 function writeLedger(env, ledger) { writeJsonAtomic(ledgerPath(env), ledger, 0o600); }
+// Every ledger read-modify-write runs under a cross-process lock, so two hooks cannot drop each other's entries.
+function withLedgerLock(env, fn) { return require('./file-ledger-lock').withFileLedgerLock(ledgerPath(env) + '.lock', fn); }
 function toolsOf(rule) { return Array.isArray(rule.tools) && rule.tools.length ? rule.tools : ['Bash']; }
 function enforcementKey(r) { return JSON.stringify([r.pattern, r.action, r.reason, toolsOf(r), r.description || '']); }
 /** Why going from prev to next loosens the rule, or null when it is the same or stricter. */
@@ -260,7 +255,14 @@ function looseningReason(prev, next) {
  * Compare a scope file with the ledger. New and stricter rules are accepted (and recorded). Removed or weakened
  * rules keep their approved version and are reported as pending until the person accepts them in the browser.
  */
-function reconcile(file, state, env = process.env, { write = true } = {}) {
+function reconcile(file, state, env = process.env, opts = { write: true }) {
+  try { return withLedgerLock(env, () => reconcileLocked(file, state, env, opts)); } catch (err) {
+    const r = reconcileLocked(file, state, env, { write: false });
+    r.persistError = 'cannot lock the approved rules ledger (' + ((err && err.message) || 'error') + ')';
+    return r;
+  }
+}
+function reconcileLocked(file, state, env = process.env, { write = true } = {}) {
   const ledger = readLedger(env);
   const key = path.resolve(file);
   const approved = Object.assign(Object.create(null), (ledger.files[key] && ledger.files[key].rules) || {});
@@ -296,6 +298,9 @@ function approvedRule(env, file, id) {
   return (entry && entry.rules && Object.prototype.hasOwnProperty.call(entry.rules, id) && entry.rules[id]) || null;
 }
 function setLedgerRule(env, file, id, rule) {
+  return withLedgerLock(env, () => setLedgerRuleLocked(env, file, id, rule));
+}
+function setLedgerRuleLocked(env, file, id, rule) {
   const ledger = readLedger(env);
   const key = path.resolve(file);
   const entry = ledger.files[key] || { rules: {} };
@@ -396,16 +401,12 @@ function gatesForEngine({ cwd, env = process.env } = {}) {
  */
 function fastPathMatches(input = {}, env = process.env) {
   const ti = (input && (input.tool_input || input.toolInput)) || {};
-  const toolName = String((input && (input.tool_name || input.toolName)) || '');
-  const command = String(ti.command || '');
-  const text = JSON.stringify(ti);
-  const dirs = Array.from(new Set([input && input.cwd, process.cwd()].filter(Boolean)));
+  const roots = input && Array.isArray(input.workspace_roots) ? input.workspace_roots : [];
+  const dirs = Array.from(new Set([input && input.cwd, roots[0], ti.cwd, process.cwd()].filter((d) => typeof d === 'string' && d)));
   return dirs.some((cwd) => {
-    const { hard, soft } = gatesForEngine({ cwd, env });
-    return hard.concat(soft).some((g) => {
-      if (g.id === INVALID_GATE_ID) return invalidGateMatches(g, toolName, ti);
-      try { const re = compilePattern(g.pattern); return re.test(command) || re.test(text); } catch { return true; }
-    });
+    const projectDir = findProjectDir(cwd, env);
+    if (scopePaths(projectDir, env).some(({ file }) => fs.existsSync(file))) return true;
+    try { return Object.keys(readLedger(env).files).length > 0; } catch { return true; }
   });
 }
 /** matchGate for the fail-closed gate: everything matches except reading files and editing the broken rules file. */
