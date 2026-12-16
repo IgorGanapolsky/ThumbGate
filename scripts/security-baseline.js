@@ -1085,8 +1085,8 @@ function checkGit(argv, ctx) {
     if (delRef && MAIN_BRANCHES.test(String(delRef).replace(/^:/, '').replace(/^refs\/heads\//, ''))) add(ctx, 'deny', 'tg-sec-delete-default-branch', 'Deleting the remote default branch.', { tier: 'catastrophic' });
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
-  if (sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force') || (rest.includes('--') && rest[rest.indexOf('--') + 1] === '.' && rest.indexOf('--') > 0))) add(ctx, 'ask', 'git-discard-worktree', 'This checkout overwrites uncommitted changes in the working tree, like git reset --hard. Human approval required. Stash first if the work matters.', { tier: 'high' });
-  if (discardsWorktree(sub, rest)) add(ctx, 'ask', 'git-discard-worktree', 'This can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
+  const forceCheckout = sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force'));
+  if (forceCheckout || discardsWorktree(sub, rest)) add(ctx, 'ask', 'git-discard-worktree', 'This can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });

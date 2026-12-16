@@ -114,6 +114,14 @@ test('external pathspecs require approval only when the worktree can change', ()
   assert.strictEqual(decide('git restore -- --pathspec-from-file=fixture.txt'), 'allow');
 });
 
+test('checkout asks once when flags and paths protect the same worktree', () => {
+  for (const args of ['-- .', '-q -- .', 'HEAD -- .', '-f -- .', '--force main']) {
+    const result = evaluate('git checkout ' + args);
+    assert.strictEqual(result.decision, 'ask', args);
+    assert.strictEqual(result.findings.filter(f => f.gate === 'git-discard-worktree').length, 1, args);
+  }
+});
+
 test('git restore and checkout distinguish pathspecs from option values', () => {
   for (const args of ['restore --source HEAD .', 'restore -s HEAD -- .', 'checkout -q -- .', 'checkout -q .']) {
     assertAsk('git ' + args, 'git-discard-worktree');
