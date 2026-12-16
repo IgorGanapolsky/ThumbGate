@@ -531,7 +531,7 @@ function checkCommand(n, env) {
   // ---- secrets / credential stores / exfiltration / supply chain ----------------------------------
   checkCredentialAccess(n, ctx, cmd, argv, pos, downstream);
   checkNetwork(n, ctx, cmd, argv, pos, upstream);
-  checkSupplyChain(ctx, cmd, argv, pos);
+  checkSupplyChain(ctx, cmd, argv, pos, upstream);
   checkPersistence(ctx, cmd, argv, pos, upstream);
   checkDefenseEvasion(ctx, cmd, argv, pos, n);
   checkPrivilege(ctx, cmd, argv, n);
@@ -814,7 +814,10 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
   }
 }
 
-const POPULAR_PACKAGES = ['react', 'lodash', 'express', 'axios', 'chalk', 'commander', 'typescript', 'webpack', 'eslint', 'prettier', 'jest', 'vitest', 'next', 'vue', 'moment', 'dayjs', 'request', 'debug', 'uuid', 'dotenv', 'yargs', 'inquirer', 'mocha', 'chai', 'zod', 'prisma', 'openai', 'requests', 'numpy', 'pandas', 'django', 'flask', 'boto3', 'urllib3', 'setuptools', 'colorama', 'cryptography', 'pyyaml', 'tensorflow', 'torch', 'electron', 'puppeteer', 'playwright', 'nodemon', 'socket.io', 'mongoose', 'redux', 'bcrypt', 'jsonwebtoken', 'cross-env', 'rimraf', 'semver', 'glob', 'minimist', 'tailwindcss', 'vite', 'esbuild', 'babel-core', 'core-js', 'ws', 'body-parser', 'cors', 'helmet'];
+// Names of packages that were published as malware and removed (npm "hacktask" typosquats, Aug 2017; PyPI typosquats
+// reported by SK-CSIRT, Sep 2017, and later colourama, jeIlyfish, python3-dateutil). Re-registering one is a known trick.
+const KNOWN_MALICIOUS_PACKAGES = ['crossenv', 'cross-env.js', 'babelcli', 'd3.js', 'fabric-js', 'ffmepg', 'gruntcli', 'http-proxy.js', 'jquery.js', 'mongose', 'mssql.js', 'mssql-node', 'mysqljs', 'node-fabric', 'node-opencv', 'node-opensl', 'node-openssl', 'node-sqlite', 'node-tkinter', 'nodecaffe', 'nodefabric', 'nodeffmpeg', 'nodemailer-js', 'nodemailer.js', 'nodemssql', 'noderequest', 'nodesass', 'nodesqlite', 'opencv.js', 'openssl.js', 'proxy.js', 'shadowsock', 'sqlite.js', 'sqliter', 'acqusition', 'apidev-coop', 'django-server', 'setup-tools', 'urlib3', 'colourama', 'jeilyfish', 'python3-dateutil'];
+const POPULAR_PACKAGES = ['react-dom', 'react-router', 'react-router-dom', 'node-fetch', 'cross-env', 'python-dateutil', 'beautifulsoup4', 'scikit-learn', 'matplotlib', 'scipy', 'pillow', 'pytest', 'black', 'httpx', 'pydantic', 'fastapi', 'uvicorn', 'sqlalchemy', 'psycopg2', 'jinja2', 'click', 'tqdm', 'rich', 'langchain', 'anthropic', 'transformers', 'jquery', 'underscore', 'async', 'bluebird', 'classnames', 'prop-types', 'styled-components', 'graphql', 'apollo-server', 'nestjs', 'koa', 'fastify', 'hono', 'sharp', 'nodemailer', 'passport', 'mysql', 'mysql2', 'pg', 'sqlite3', 'redis', 'ioredis', 'mongodb', 'sequelize', 'typeorm', 'knex', 'yaml', 'js-yaml', 'ajv', 'joi', 'yup', 'date-fns', 'luxon', 'ramda', 'immer', 'rxjs', 'zustand', 'swr', 'svelte', 'angular', 'nuxt', 'gatsby', 'parcel', 'rollup', 'turbo', 'nx', 'lerna', 'husky', 'lint-staged', 'ts-node', 'tsx', 'execa', 'ora', 'fs-extra', 'mkdirp', 'shelljs', 'colors', 'qs', 'form-data', 'got', 'superagent', 'jsdom', 'cheerio', 'marked', 'highlight.js', 'lodash-es', 'react', 'lodash', 'express', 'axios', 'chalk', 'commander', 'typescript', 'webpack', 'eslint', 'prettier', 'jest', 'vitest', 'next', 'vue', 'moment', 'dayjs', 'request', 'debug', 'uuid', 'dotenv', 'yargs', 'inquirer', 'mocha', 'chai', 'zod', 'prisma', 'openai', 'requests', 'numpy', 'pandas', 'django', 'flask', 'boto3', 'urllib3', 'setuptools', 'colorama', 'cryptography', 'pyyaml', 'tensorflow', 'torch', 'electron', 'puppeteer', 'playwright', 'nodemon', 'socket.io', 'mongoose', 'redux', 'bcrypt', 'jsonwebtoken', 'cross-env', 'rimraf', 'semver', 'glob', 'minimist', 'tailwindcss', 'vite', 'esbuild', 'babel-core', 'core-js', 'ws', 'body-parser', 'cors', 'helmet'];
 function editDistance(a, b) {
   if (Math.abs(a.length - b.length) > 2) return 3;
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
@@ -825,15 +828,46 @@ function editDistance(a, b) {
   }
   return d[a.length][b.length];
 }
-function typosquatOf(name) {
-  const base = String(name).replace(/@[^/]*$/, '').replace(/^@[^/]+\//, '').toLowerCase();
+function typosquatOf(name, ecosystem) {
+  let base = String(name).replace(/@[^/]*$/, '').replace(/^@[^/]+\//, '').toLowerCase();
+  // pip treats -, _ and . as the same character (PEP 503), so scikit_learn is scikit-learn, not a typosquat.
+  if (ecosystem === 'pypi') { base = base.replace(/(==|>=|<=|~=|!=|\[).*$/, '').replace(/[-_.]+/g, '-'); if (POPULAR_PACKAGES.includes(base)) return null; }
   if (!base || POPULAR_PACKAGES.includes(base)) return null;
-  for (const p of POPULAR_PACKAGES) if (p.length >= 4 && editDistance(base, p) === 1) return p;
+  const squash = (x) => x.replace(/[-_.]/g, '');
+  for (const p of POPULAR_PACKAGES) {
+    if (p.length >= 4 && editDistance(base, p) === 1) return p;
+    if (squash(base) === squash(p)) return p; // cross_env, nodefetch, react.dom
+    if (p.length >= 9 && base.length >= 9 && editDistance(base, p) === 2) return p;
+  }
   return null;
 }
 
-function checkSupplyChain(ctx, cmd, argv, pos) {
+function knownMalicious(name) {
+  const n = String(name).replace(/(==|>=|<=|~=|!=|@).*$/, '').toLowerCase();
+  return KNOWN_MALICIOUS_PACKAGES.includes(n) ? n : null;
+}
+
+function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
   const sub = argv[1];
+  // PowerShell download-and-run: iwr ... | iex, iex (irm ...), (New-Object Net.WebClient).DownloadString(...) | iex.
+  if (/^(iex|invoke-expression)$/i.test(cmd) && (upstream.some((u) => /^(iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)$/i.test(u.argv[0])) || /(iwr|irm|invoke-webrequest|invoke-restmethod)|downloadstring/i.test(argv.join(' ')))) {
+    add(ctx, 'deny', 'tg-sec-remote-script-exec', 'Piping a downloaded script into Invoke-Expression runs code nobody has read. Download it to a file, read it, then run the file.', { tier: 'high' });
+  }
+  // Lockfile bypass: installs that ignore or skip the lockfile can pull versions nobody reviewed.
+  if (/^(npm|pnpm|yarn|bun)$/.test(cmd) && /^(install|i|add|ci|update|up|upgrade)?$/.test(sub && !/^-/.test(sub) ? sub : '') && argv.some((a) => /^(--no-package-lock|--package-lock=false|--no-lockfile|--frozen-lockfile=false|--no-frozen-lockfile|--pure-lockfile=false|--no-shrinkwrap|--lockfile=false)$/.test(a))) {
+    add(ctx, 'ask', 'tg-sec-lockfile-bypass', cmd + ' with ' + argv.find((a) => /lock|shrinkwrap/.test(a)) + ' skips the lockfile, so versions nobody reviewed can install. Human approval required.', { tier: 'medium' });
+  }
+  if (/^(npm|pnpm|yarn)$/.test(cmd) && sub === 'config' && /^set$/.test(argv[2] || '') && /^(ignore-scripts|package-lock|lockfile|strict-ssl)$/.test(argv[3] || '') && /^(false|0)$/.test(argv[4] || '')) {
+    add(ctx, 'ask', 'tg-sec-lockfile-bypass', cmd + ' config set ' + argv[3] + ' ' + argv[4] + ' weakens install safety for every future install. Human approval required.', { tier: 'medium' });
+  }
+  // Ruby and Rust installs from somewhere other than the registry.
+  if (cmd === 'gem' && /^install$/.test(sub || '')) {
+    const i = argv.findIndex((a) => a === '--source' || a === '-s' || a === '--clear-sources');
+    const src = i > 0 ? argv[i + 1] || '' : '';
+    if (/^http:\/\//.test(src)) add(ctx, 'deny', 'tg-sec-untrusted-registry', 'Installing a gem from a plain-HTTP source (' + src + ').', { tier: 'high' });
+    else if (i > 0 && !/rubygems\.org/.test(src)) add(ctx, 'ask', 'tg-sec-untrusted-registry', 'Installing a gem from a non-default source. Human approval required.', { tier: 'medium' });
+  }
+  if (cmd === 'cargo' && sub === 'install' && argv.some((a) => a === '--git' || /^--git=/.test(a) || a === '--index' || a === '--registry')) add(ctx, 'ask', 'tg-sec-unpinned-source', 'cargo install from a git repo or another registry skips crates.io. Human approval required.', { tier: 'medium' });
   const isNodePm = /^(npm|pnpm|yarn|bun)$/.test(cmd);
   const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
@@ -847,13 +881,15 @@ function checkSupplyChain(ctx, cmd, argv, pos) {
     }
     for (const p of pkgs) {
       if (/^(https?:|git\+|git:|github:|file:|\.{0,2}\/.*\.(tgz|tar\.gz|whl))/.test(p) || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(p) && isNodePm) add(ctx, 'ask', 'tg-sec-unpinned-source', 'Installing a package straight from a URL or git repo (' + p + ') skips registry checks. Human approval required.', { tier: 'medium' });
-      else { const t = typosquatOf(p); if (t) add(ctx, 'ask', 'tg-sec-typosquat', 'Package "' + p + '" is one letter off "' + t + '" (possible typosquat). Human approval required.', { tier: 'medium' }); }
+      else if (knownMalicious(p)) add(ctx, 'deny', 'tg-sec-known-malicious-package', 'Package "' + p + '" was published as malware and pulled from the registry; a new upload under that name is a known trick.', { tier: 'high' });
+      else { const t = typosquatOf(p, isNodePm ? 'npm' : 'pypi'); if (t) add(ctx, 'ask', 'tg-sec-typosquat', 'Package "' + p + '" is one letter off "' + t + '" (possible typosquat). Human approval required.', { tier: 'medium' }); }
     }
   }
-  if ((cmd === 'npx' || cmd === 'pnpx' || (cmd === 'pnpm' && sub === 'dlx') || (cmd === 'bunx') || (cmd === 'uvx') || (cmd === 'npm' && sub === 'exec')) && argv.some((a) => a === '-y' || a === '--yes')) {
+  // npx asks before downloading unless -y; bunx, pnpm dlx and uvx never ask, so they count as -y.
+  if ((cmd === 'npx' || cmd === 'pnpx' || (cmd === 'pnpm' && sub === 'dlx') || (cmd === 'bunx') || (cmd === 'uvx') || (cmd === 'npm' && sub === 'exec')) && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || (cmd === 'pnpm' && sub === 'dlx'))) {
     const pkg = argv.slice(1).find((a) => !/^-/.test(a) && a !== 'dlx' && a !== 'exec') || '';
     const name = pkg.replace(/@[^/@]*$/, '');
-    if (!/^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/.test(name)) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
+    if (!/^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/.test(name)) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
   }
   if ((isNodePm && sub === 'config' && argv[2] === 'set' && /registry/.test(argv[3] || '')) || (cmd === 'pip' && sub === 'config' && /index-url/.test(argv.join(' '))) || (cmd === 'yarn' && sub === 'config' && /registry/.test(argv.join(' ')))) {
     const val = argv[argv.length - 1];
