@@ -274,6 +274,13 @@ test('everyday developer commands raise no finding at all', () => {
   assert.deepEqual(flagged, []);
 });
 
+test('inert backup copies in agent config dirs are allowed; real config writes still deny (Dec 16 field report)', () => {
+  assert.equal(decide(bash('cp claim-gate.py ~/.claude/hooks/psn-claim-gate/.claim-gate.py.bak-20261216-mike')).decision, 'allow');
+  assert.equal(decide(bash('cp ~/.claude/settings.json ~/.claude/settings.json.bak')).decision, 'allow');
+  assert.equal(decide(bash('cp x.py ~/.claude/hooks/psn-claim-gate/claim-gate.py')).decision, 'deny');
+  assert.equal(decide(bash('mv ~/.claude/hooks/x.py.bak ~/.claude/hooks/x.py')).decision, 'deny');
+});
+
 test('a mention of a dangerous command inside a string is not a command', () => {
   for (const c of ["echo 'never run git push --force'", 'grep -r "rm -rf ~" docs/', 'echo "DROP TABLE users" > notes.txt']) {
     assert.equal(decide(bash(c)).decision, 'allow', c);

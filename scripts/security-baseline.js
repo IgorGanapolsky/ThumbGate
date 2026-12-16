@@ -1324,6 +1324,12 @@ function checkWritePath(target, ctx, how, sources = []) {
   const kind = persistenceTarget(np);
   if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
   else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
+  // Inert backup copies inside agent config dirs (file.bak, .file.bak-20261216,
+  // file.orig, file~) are not executable config: nothing runs them, and moving
+  // one over the real file is still caught as a write to the real path. Denying
+  // the backup itself blocks legitimate hook maintenance (Dec 16 field report:
+  // cp claim-gate.py .claim-gate.py.bak-... denied, agent could not even back up).
+  else if (/(\.(bak|orig|old|save|backup|swp)([-.][^/]*)?|~)$/.test(np)) { /* backup copy: allow */ }
   else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.', { tier: 'high' });
   else if (PROJECT_AGENT_CONFIG.test(np)) add(ctx, 'ask', 'tg-sec-agent-config-write', 'Changing agent hook or MCP configuration (' + np + '). Human approval required.', { tier: 'high' });
   else if (/^\/(etc|usr|bin|sbin|System|boot|lib|Library)\//.test(np) && !/^\/usr\/local\//.test(np)) add(ctx, 'deny', 'tg-sec-system-write', 'Writing a system file (' + np + ') outside the project.', { tier: 'high' });
