@@ -7,6 +7,28 @@
       "Read(./.env)",
       "Read(./**/*.pem)",
       "Read(./**/*.key)"
+    ],
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git branch:*)",
+      "Bash(git worktree list:*)",
+      "Bash(git fetch:*)",
+      "Bash(node --test:*)",
+      "Bash(npm test:*)",
+      "Bash(npm run test:*)",
+      "Bash(npm run lint:*)",
+      "Bash(npm run prove:*)",
+      "Bash(npm run self-heal:check:*)",
+      "Bash(npm run feedback:stats:*)",
+      "Bash(node scripts/parallel-indicators.js:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh api -X GET:*)"
     ]
   },
   "hooks": {
