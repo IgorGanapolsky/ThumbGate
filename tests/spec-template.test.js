@@ -19,6 +19,8 @@ const REQUIRED_HEADINGS = [
 // Legacy specifications present prior to standard template enforcement
 const LEGACY_SPECS = new Set([
   'provider-execution-attestation-v1.md',
+  // The index of this folder (moved from the root specs/ on 2026-12-16), not a spec.
+  'README.md',
 ]);
 
 function extractHeadings(markdownContent) {

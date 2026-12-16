@@ -2091,6 +2091,20 @@ test('robots and sitemap endpoints publish crawl metadata for the canonical app 
   assert.match(String(llmsFullRes.headers.get('link')), /llm-context\.md>; rel="canonical"/);
   const llmContextRes = await fetch(apiUrl('/llm-context.md'));
   assert.equal(await llmsFullRes.text(), await llmContextRes.text());
+
+  for (const method of ['GET', 'HEAD']) {
+    for (const p of ['/llm-context', '/llm-context/']) {
+      const r = await fetch(apiUrl(p), { method, redirect: 'manual' });
+      assert.equal(r.status, 301, `${method} ${p}`);
+      assert.equal(r.headers.get('location'), '/llm-context.md', `${method} ${p} location`);
+      assert.equal(r.headers.get('x-robots-tag'), 'all', `${method} ${p} robots`);
+    }
+    for (const p of ['/docs/pricing?utm_source=test', '/docs/pricing/?utm_source=test']) {
+      const r = await fetch(apiUrl(p), { method, redirect: 'manual' });
+      assert.equal(r.status, 301, `${method} ${p}`);
+      assert.equal(r.headers.get('location'), '/pricing?utm_source=test', `${method} ${p} location`);
+    }
+  }
 });
 
 test('provisioning endpoint works', async () => {
@@ -5585,7 +5599,7 @@ test('/leash-beta serves the Hermes founding beta landing page', async () => {
 });
 
 test('/leash-beta returns 500 problem-json when static asset is missing', async () => {
-  const assetPath = path.resolve(__dirname, '..', 'assets', 'static', 'leash-beta.html');
+  const assetPath = path.resolve(__dirname, '..', 'src', 'static', 'leash-beta.html');
   const backupPath = `${assetPath}.swap-${process.pid}`;
   fs.renameSync(assetPath, backupPath);
   try {
