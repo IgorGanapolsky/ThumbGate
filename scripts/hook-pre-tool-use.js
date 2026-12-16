@@ -85,8 +85,7 @@ function respond(output) {
   process.exit(0);
 }
 
-// Settings-only (#6387): a baseline "ask" waits until every later check has run, so an independent deny still wins;
-// the hook answers ask only where it would otherwise have allowed (review of #6409).
+// Defer a baseline ask until later checks run so an independent denial still wins.
 let pendingAsk = '';
 let financialCheckPending = false;
 function askOutput(additionalContext) {
@@ -577,7 +576,7 @@ function main() {
   try {
     const fast = economicAction ? null : require('./read-only-fast-path').decideReadOnly({ ...input, tool_name: toolName, tool_input: effectiveInput });
     if (fast !== null) {
-      // Read-only is not harmless on its own (gh auth token, printenv, a keychain read): settings-only, the baseline still runs (#6387).
+      // Read-only is not harmless on its own (gh auth token, printenv, a keychain read): settings-only, the baseline still runs.
       if (!pairedWithGateCheck()) {
         const verdict = settingsOnlyFloor(toolName, effectiveInput, input);
         if (verdict && verdict.decision === 'deny') return block(verdict.reason);
@@ -662,10 +661,7 @@ function main() {
     }
   }
 
-  // #6387: registered on its own (a project settings.json with only this hook), this hook was the whole gate, but it ran
-  // only the hard floor, so rm -rf ~, git push --force and DROP DATABASE passed. It now also runs the declarative block
-  // gates (the same blocking floor gate-check and the Cursor fallback use) and the security baseline. When gate-check
-  // runs beside it (the Claude plugin, or --with-gate-check), gate-check decides and this pass is skipped.
+  // In standalone settings this hook also owns the declarative gates and baseline.
   if (!pairedWithGateCheck()) {
     const verdict = settingsOnlyFloor(toolName, effectiveInput, input, hardFloorChecked);
     if (verdict && verdict.decision === 'deny') return block(verdict.reason);
@@ -772,14 +768,13 @@ function main() {
   const blockReason = maybeBlockOnRisk(lessons);
   if (blockReason) return block(blockReason);
 
-  // The host may execute immediately after confirmation. Finalize once before ask or allow.
-  // Canceling the prompt can require a fresh reservation, but no confirmed call can reuse it.
+  // Consume the reservation once before prompting. Preserve the current page until navigation is allowed.
   let financialAuthorization;
   try {
     financialAuthorization = finalizeFinancialAuthorization({
       tool_name: toolName,
       tool_input: effectiveInput,
-    });
+    }, { navigationPending: Boolean(pendingAsk) });
   } catch (error) {
     if (economicAction) {
       return block(`financial-control authorization failed; economic action denied: ${error.message}`);
