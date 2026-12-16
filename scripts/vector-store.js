@@ -707,6 +707,18 @@ async function embed(text, options = {}) {
 
 
 const IDENTITY_FILE = 'embedding-identity.json';
+const REEMBED_BACKUP_FILE = 'embedding-reembed-backup.json';
+
+/**
+ * Model segment of an embedding identity. For local transformers.js profiles the
+ * pooling and dtype change the vector space too, so they are part of the key
+ * (for example "Xenova/bge-small-en-v1.5#cls@fp32").
+ */
+function embeddingSpaceModelKey(active) {
+  if (!active || !active.model) return null;
+  if (!active.pooling) return active.model;
+  return active.model + '#' + active.pooling + '@' + (active.dtype || 'fp32');
+}
 
 /**
  * Identity of the embedding space that produced `vector`, in the same format the
@@ -717,7 +729,7 @@ function currentEmbeddingIdentity(vector) {
   const profile = _lastEmbeddingProfile;
   const active = profile && profile.activeProfile;
   if (!profile || !active) return null;
-  const id = [profile.source, active.id, active.model, Array.isArray(vector) ? vector.length : 0]
+  const id = [profile.source, active.id, embeddingSpaceModelKey(active), Array.isArray(vector) ? vector.length : 0]
     .filter(Boolean)
     .join(':');
   if (!id || /(?:built-in|feature-hash)/i.test(id)) return null;
@@ -739,12 +751,103 @@ function writeStoredIdentity(lanceDir, identity) {
     const tmp = `${target}.${process.pid}.tmp`;
     const parts = String(identity).split(':');
     const dimension = Number(parts[parts.length - 1]) || null;
-    const model = parts.length >= 2 ? parts[parts.length - 2] : null;
-    fs.writeFileSync(tmp, `${JSON.stringify({ identity, model, dimension, updatedAt: new Date().toISOString() })}\n`, { mode: 0o600 });
+    const space = parts.length >= 2 ? parts[parts.length - 2] : '';
+    const match = /^(.*?)(?:#([^@]+)@(.+))?$/.exec(space) || [];
+    const record = {
+      identity,
+      model: match[1] || null,
+      dimension,
+      pooling: match[2] || null,
+      dtype: match[3] || null,
+      updatedAt: new Date().toISOString(),
+    };
+    fs.mkdirSync(lanceDir, { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(record) + '\n', { mode: 0o600 });
     fs.renameSync(tmp, target);
   } catch {
     /* sidecar is best-effort */
   }
+}
+
+function removeStoredIdentity(lanceDir) {
+  try {
+    fs.rmSync(path.join(lanceDir, IDENTITY_FILE), { force: true });
+  } catch {
+    /* best-effort */
+  }
+}
+
+function toJsonSafeRow(row) {
+  const out = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (key.startsWith('_')) continue;
+    if (key === 'vector') {
+      out.vector = toPlainVector(value);
+    } else if (typeof value === 'bigint') {
+      out[key] = Number(value);
+    } else if (value && typeof value === 'object' && typeof value.toJSON === 'function') {
+      out[key] = value.toJSON();
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+async function readAllRows(table) {
+  let count = null;
+  if (typeof table.countRows === 'function') {
+    count = Number(await table.countRows());
+    if (count === 0) return [];
+  }
+  let query = table.query();
+  // Some backends (Hotdata) cap an unbounded query at 10 rows; ask for all of them.
+  if (count && typeof query.limit === 'function') query = query.limit(count);
+  const rows = await query.toArray();
+  if (count != null && rows.length < count) {
+    throw new Error('read ' + rows.length + ' of ' + count + ' stored rows');
+  }
+  return rows;
+}
+
+function writeReembedBackup(lanceDir, rows, previousIdentity) {
+  fs.mkdirSync(lanceDir, { recursive: true });
+  const target = path.join(lanceDir, REEMBED_BACKUP_FILE);
+  const tmp = target + '.' + process.pid + '.tmp';
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try {
+    fs.writeSync(fd, JSON.stringify({ previousIdentity: previousIdentity || null, rows: rows.map(toJsonSafeRow) }));
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmp, target);
+}
+
+/**
+ * Finish or roll back a re-embed that was interrupted between dropping the old
+ * table and recording the new identity. The backup holds the original rows, so
+ * a missing or short table is restored from it.
+ */
+async function recoverInterruptedReembed(db, lanceDir) {
+  const backupPath = path.join(lanceDir, REEMBED_BACKUP_FILE);
+  if (!fs.existsSync(backupPath)) return;
+  const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+  const rows = Array.isArray(backup.rows) ? backup.rows : [];
+  const names = await db.tableNames();
+  let current = 0;
+  if (names.includes(TABLE_NAME)) {
+    const table = await db.openTable(TABLE_NAME);
+    current = typeof table.countRows === 'function' ? Number(await table.countRows()) : rows.length;
+  }
+  if (current < rows.length) {
+    if (names.includes(TABLE_NAME) && typeof db.dropTable === 'function') await db.dropTable(TABLE_NAME);
+    if (rows.length) await db.createTable(TABLE_NAME, rows);
+    if (backup.previousIdentity) writeStoredIdentity(lanceDir, backup.previousIdentity);
+    else removeStoredIdentity(lanceDir);
+    console.warn('[vector-store] Restored ' + rows.length + ' feedback rows from an interrupted re-embed.');
+  }
+  fs.rmSync(backupPath, { force: true });
 }
 
 function toPlainVector(value) {
@@ -761,8 +864,8 @@ function toPlainVector(value) {
  * never left half in one space and half in another.
  */
 async function reembedTableForIdentity(db, table, identity, dim, lanceDir) {
-  if (typeof table.query !== 'function') return false;
-  const rows = await table.query().toArray();
+  if (typeof table.query !== 'function' || typeof db.dropTable !== 'function') return false;
+  const rows = await readAllRows(table);
   const rebuilt = [];
   for (const row of rows) {
     const text = String(row.text || row.context || '');
@@ -786,15 +889,22 @@ async function reembedTableForIdentity(db, table, identity, dim, lanceDir) {
     clean.vector = vector;
     rebuilt.push(clean);
   }
-  if (typeof db.dropTable === 'function') {
-    await db.dropTable(TABLE_NAME);
-  } else {
+  // Keep the original rows on disk until the rebuilt table and new identity are
+  // written; recoverInterruptedReembed restores them after a crash.
+  const previousIdentity = readStoredIdentity(lanceDir);
+  writeReembedBackup(lanceDir, rows, previousIdentity);
+  await db.dropTable(TABLE_NAME);
+  try {
+    if (rebuilt.length > 0) {
+      await db.createTable(TABLE_NAME, rebuilt);
+    }
+  } catch (err) {
+    console.warn('[vector-store] Re-embed could not write the rebuilt table (' + (err && err.message ? err.message : err) + '); restoring the original rows.');
+    await recoverInterruptedReembed(db, lanceDir);
     return false;
   }
-  if (rebuilt.length > 0) {
-    await db.createTable(TABLE_NAME, rebuilt);
-  }
   writeStoredIdentity(lanceDir, identity);
+  fs.rmSync(path.join(lanceDir, REEMBED_BACKUP_FILE), { force: true });
   console.warn(`[vector-store] Re-embedded ${rebuilt.length} stored feedback rows into ${identity}.`);
   return true;
 }
@@ -802,6 +912,12 @@ async function reembedTableForIdentity(db, table, identity, dim, lanceDir) {
 async function ensureTableCompatibleWithVector(db, vector) {
   const dim = Array.isArray(vector) ? vector.length : 0;
   if (!dim) return;
+  try {
+    await recoverInterruptedReembed(db, getLanceDir());
+  } catch (err) {
+    console.warn('[vector-store] Could not recover an interrupted re-embed (' + (err && err.message ? err.message : err) + '); skipping semantic ranking.');
+    return { compatible: false };
+  }
   const tableNames = await db.tableNames();
   if (!tableNames.includes(TABLE_NAME)) return;
   try {
@@ -864,7 +980,7 @@ async function ensureTableCompatibleWithVector(db, vector) {
         // Legacy table written before identities were recorded. Until 2026-12-16
         // the transformers default was MiniLM fp32, so adopt only that space;
         // any other active model (including the BGE default) re-embeds the rows.
-        const legacyDefault = /Xenova\/all-MiniLM-L6-v2:384$/;
+        const legacyDefault = /Xenova\/all-MiniLM-L6-v2#mean@fp32:384$/;
         if (legacyDefault.test(identity)) {
           writeStoredIdentity(lanceDir, identity);
         } else {
@@ -956,6 +1072,12 @@ async function searchSimilar(queryText, limit = 5) {
   const { connect } = await getLanceDB();
   const db = await connect(lanceDir);
 
+  try {
+    await recoverInterruptedReembed(db, lanceDir);
+  } catch (err) {
+    console.warn('[vector-store] Could not recover an interrupted re-embed (' + (err && err.message ? err.message : err) + '); skipping semantic ranking.');
+    return [];
+  }
   const tableNames = await db.tableNames();
   if (!tableNames.includes(TABLE_NAME)) return [];
 
@@ -1005,6 +1127,7 @@ function setOpenAICompatibleEmbedderForTests(loader) {
 }
 
 module.exports = {
+  embeddingSpaceModelKey,
   upsertFeedback,
   searchSimilar,
   embed,

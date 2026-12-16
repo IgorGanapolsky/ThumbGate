@@ -19,7 +19,7 @@ const PROVIDER_ENV = [
   'THUMBGATE_OLLAMA_EMBED_MODEL', 'THUMBGATE_OPENAI_EMBED_API_KEY', 'DASHSCOPE_API_KEY', 'QWEN_API_KEY',
   'THUMBGATE_EMBED_PROVIDER', 'THUMBGATE_EMBED_MODEL', 'THUMBGATE_VECTOR_STUB_EMBED',
   'THUMBGATE_EMBED_DTYPE', 'THUMBGATE_EMBED_POOLING', 'THUMBGATE_MODEL_FIT_PROFILE',
-  'THUMBGATE_RAM_BYTES_OVERRIDE', 'THUMBGATE_CPU_COUNT_OVERRIDE',
+  'THUMBGATE_RAM_BYTES_OVERRIDE', 'THUMBGATE_CPU_COUNT_OVERRIDE', 'THUMBGATE_VECTOR_BACKEND',
 ];
 
 function clearProviderEnv() {
@@ -138,7 +138,7 @@ describe('embedding model fallback', () => {
       assert.equal(options[0].dtype, 'fp32');
       assert.equal(options[0].quantized, undefined);
       assert.equal(pooling[0].pooling, 'cls');
-      assert.equal(vs.currentEmbeddingIdentity(vector).endsWith(`${DEFAULT_EMBED_MODEL}:384`), true);
+      assert.equal(vs.currentEmbeddingIdentity(vector).endsWith(`${DEFAULT_EMBED_MODEL}#cls@fp32:384`), true);
     } finally {
       if (savedCi === undefined) delete process.env.CI; else process.env.CI = savedCi;
       clearProviderEnv();
@@ -232,7 +232,7 @@ describe('LanceDB embedding identity migration', () => {
       vs.setPipelineLoaderForTests(fakeLoader([]));
       await vs.upsertFeedback(event('a', 'git push --force origin main'));
       await vs.upsertFeedback(event('b', 'drop table users'));
-      assert.match(readIdentity(dir), /Xenova\/all-MiniLM-L6-v2:384$/);
+      assert.match(readIdentity(dir), /Xenova\/all-MiniLM-L6-v2#mean@fp32:384$/);
       const before = await readTable(dir);
       assert.equal(before.length, 2);
 
@@ -242,10 +242,12 @@ describe('LanceDB embedding identity migration', () => {
       vs.setPipelineLoaderForTests(fakeLoader([]));
       const hits = await vs.searchSimilar('force push', 5);
       assert.equal(hits.length, 2);
-      assert.match(readIdentity(dir), /Xenova\/bge-small-en-v1.5:384$/);
+      assert.match(readIdentity(dir), /Xenova\/bge-small-en-v1.5#cls@fp32:384$/);
       const file = readIdentityFile(dir);
       assert.equal(file.model, DEFAULT_EMBED_MODEL);
       assert.equal(file.dimension, 384);
+      assert.equal(file.pooling, 'cls');
+      assert.equal(file.dtype, 'fp32');
       const after = await readTable(dir);
       assert.deepEqual(after.map((r) => r.id).sort(), ['a', 'b']);
       for (const row of after) {
@@ -259,7 +261,7 @@ describe('LanceDB embedding identity migration', () => {
       process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
       vs.setPipelineLoaderForTests(fakeLoader([]));
       await vs.searchSimilar('drop table', 5);
-      assert.match(readIdentity(dir), /Xenova\/all-MiniLM-L6-v2:384$/);
+      assert.match(readIdentity(dir), /Xenova\/all-MiniLM-L6-v2#mean@fp32:384$/);
       const restored = await readTable(dir);
       for (const row of restored) {
         const old = before.find((r) => r.id === row.id);
@@ -289,7 +291,7 @@ describe('LanceDB embedding identity migration', () => {
       vs = freshVectorStore(dir);
       vs.setPipelineLoaderForTests(fakeLoader([]));
       await vs.searchSimilar('force push', 5);
-      assert.match(readIdentity(dir), /Xenova\/all-MiniLM-L6-v2:384$/, 'legacy default space is adopted');
+      assert.match(readIdentity(dir), /Xenova\/all-MiniLM-L6-v2#mean@fp32:384$/, 'legacy default space is adopted');
       assert.deepEqual((await readTable(dir))[0].vector, before[0].vector);
 
       fs.rmSync(path.join(dir, 'lancedb', 'embedding-identity.json'));
@@ -297,8 +299,157 @@ describe('LanceDB embedding identity migration', () => {
       delete process.env.THUMBGATE_EMBED_MODEL;
       vs.setPipelineLoaderForTests(fakeLoader([]));
       await vs.searchSimilar('force push', 5);
-      assert.match(readIdentity(dir), /bge-small-en-v1.5:384$/);
+      assert.match(readIdentity(dir), /bge-small-en-v1.5#cls@fp32:384$/);
       assert.notDeepEqual((await readTable(dir))[0].vector, before[0].vector);
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('re-embeds when only the pooling override changes', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-pooling-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      assert.match(readIdentity(dir), /bge-small-en-v1.5#cls@fp32:384$/);
+
+      process.env.THUMBGATE_EMBED_POOLING = 'mean';
+      vs = freshVectorStore(dir);
+      const pooling = [];
+      vs.setPipelineLoaderForTests(fakeLoader([], { pooling }));
+      await vs.searchSimilar('force push', 5);
+      assert.match(readIdentity(dir), /bge-small-en-v1.5#mean@fp32:384$/);
+      assert.ok(pooling.filter((p) => p.pooling === 'mean').length >= 2, 'stored row and query both embedded with mean pooling');
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('re-embeds every row on a backend whose unbounded query caps at 10 rows (Hotdata)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-hotdata-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      process.env.THUMBGATE_VECTOR_BACKEND = 'hotdata';
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      for (let i = 0; i < 12; i += 1) await vs.upsertFeedback(event('r' + i, 'risky command number ' + i));
+      const snapshot = path.join(dir, 'hotdata', 'thumbgate_memories.hotdata.jsonl');
+      const countRows = () => fs.readFileSync(snapshot, 'utf8').trim().split('\n').length;
+      assert.equal(countRows(), 12);
+
+      delete process.env.THUMBGATE_EMBED_MODEL;
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.searchSimilar('risky command', 5);
+      assert.equal(countRows(), 12, 'all 12 rows survive the migration');
+      const identity = JSON.parse(fs.readFileSync(path.join(dir, 'hotdata', 'embedding-identity.json'), 'utf8')).identity;
+      assert.match(identity, /bge-small-en-v1.5#cls@fp32:384$/);
+    } finally {
+      console.warn = originalWarn;
+      delete process.env.THUMBGATE_VECTOR_BACKEND;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('restores the original rows when a re-embed was interrupted after dropping the table', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-recover-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      await vs.upsertFeedback(event('b', 'drop table users'));
+      const before = await readTable(dir);
+      const oldIdentity = readIdentity(dir);
+
+      // Simulate a crash between dropTable and createTable: backup written, table gone.
+      const lancedb = await import('@lancedb/lancedb');
+      const db = await lancedb.connect(path.join(dir, 'lancedb'));
+      const table = await db.openTable('thumbgate_memories');
+      const rows = (await table.query().toArray()).map((r) => ({ ...r, vector: Array.from(r.vector, Number) }));
+      fs.writeFileSync(path.join(dir, 'lancedb', 'embedding-reembed-backup.json'), JSON.stringify({ previousIdentity: oldIdentity, rows }));
+      await db.dropTable('thumbgate_memories');
+
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      const hits = await vs.searchSimilar('force push', 5);
+      assert.equal(hits.length, 2);
+      const after = await readTable(dir);
+      assert.deepEqual(after.map((r) => r.id).sort(), ['a', 'b']);
+      for (const row of after) {
+        const old = before.find((r) => r.id === row.id);
+        row.vector.forEach((v, i) => assert.ok(Math.abs(v - old.vector[i]) < 1e-5));
+      }
+      assert.equal(readIdentity(dir), oldIdentity);
+      assert.equal(fs.existsSync(path.join(dir, 'lancedb', 'embedding-reembed-backup.json')), false);
+    } finally {
+      console.warn = originalWarn;
+      clearProviderEnv();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the original rows when writing the rebuilt table fails', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-createfail-'));
+    clearProviderEnv();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      useBigMachine();
+      process.env.THUMBGATE_EMBED_MODEL = FALLBACK_EMBED_MODEL;
+      let vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      await vs.upsertFeedback(event('a', 'git push --force origin main'));
+      const before = await readTable(dir);
+      const oldIdentity = readIdentity(dir);
+
+      delete process.env.THUMBGATE_EMBED_MODEL;
+      vs = freshVectorStore(dir);
+      vs.setPipelineLoaderForTests(fakeLoader([]));
+      const lancedb = await import('@lancedb/lancedb');
+      let failNext = true;
+      vs.setLanceLoaderForTests(async () => ({
+        connect: async (uri) => {
+          const db = await lancedb.connect(uri);
+          return new Proxy(db, {
+            get(target, prop) {
+              if (prop === 'createTable') {
+                return async (...args) => {
+                  if (failNext) { failNext = false; throw new Error('disk full'); }
+                  return target.createTable(...args);
+                };
+              }
+              const v = target[prop];
+              return typeof v === 'function' ? v.bind(target) : v;
+            },
+          });
+        },
+      }));
+      const hits = await vs.searchSimilar('force push', 5);
+      assert.deepEqual(hits, [], 'no ranking across spaces after a failed rebuild');
+      const after = await readTable(dir);
+      assert.equal(after.length, 1);
+      after[0].vector.forEach((v, i) => assert.ok(Math.abs(v - before[0].vector[i]) < 1e-5));
+      assert.equal(readIdentity(dir), oldIdentity);
+      assert.equal(fs.existsSync(path.join(dir, 'lancedb', 'embedding-reembed-backup.json')), false);
     } finally {
       console.warn = originalWarn;
       clearProviderEnv();
@@ -322,7 +473,7 @@ describe('LanceDB embedding identity migration', () => {
       await vs.upsertFeedback(event('c', 'kubectl delete ns production'));
       const rows = await readTable(dir);
       assert.ok(rows.every((r) => r.vector.length === 768));
-      assert.match(readIdentity(dir), /embeddinggemma-2-ONNX:768$/);
+      assert.match(readIdentity(dir), /embeddinggemma-2-ONNX#mean@fp32:768$/);
       const hits = await vs.searchSimilar('delete namespace', 5);
       assert.ok(hits.every((h) => Array.from(h.vector).length === 768));
     } finally {

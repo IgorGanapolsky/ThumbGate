@@ -11,8 +11,8 @@ This page replaces an earlier version that said ThumbGate runs "DeepMind Embeddi
 - **`scripts/embeddinggemma-adapter.js` does not load EmbeddingGemma 2 or any neural model.** Despite its name, it builds a 768-dimension vector by hashing tokens and a small keyword-cluster list. `thumbgate embeddinggemma` runs checks on that hash vector. Its output is not an EmbeddingGemma embedding, and it is not wired into the PreToolUse hook.
 - **Stored vectors are tied to the model that made them, so vector spaces never mix.**
   - The lesson cache keys each vector by `source:profile:model:dimension` and re-embeds when that changes (`scripts/lesson-embedding-index.js`, `scripts/rag-embedding-identity.js`).
-  - The LanceDB feedback table records its identity, model and dimension in `embedding-identity.json` next to the table.
-  - If the dimension changes, the table is dropped for reindex. If the model changes at the same dimension (MiniLM to BGE is 384 to 384), the stored rows are re-embedded with the active model before any search.
+  - The LanceDB feedback table records its identity, model, pooling, dtype and dimension in `embedding-identity.json` next to the table. Pooling and dtype count as part of the vector space, for both this table and the lesson cache.
+  - If the dimension changes, the table is dropped for reindex. If the model changes at the same dimension (MiniLM to BGE is 384 to 384), the stored rows are re-embedded with the active model before any search. The original rows are saved to `embedding-reembed-backup.json` until the rebuilt table and new identity are written. If the rebuild fails or the process stops part way, the original rows and identity are restored.
   - A table written before identities were recorded is treated as MiniLM, the old default. With BGE active, it is re-embedded on first use.
 
 ## About EmbeddingGemma 2
