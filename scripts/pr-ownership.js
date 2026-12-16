@@ -79,7 +79,7 @@ function inspect(pr, now = Date.now(), policy = loadPolicy(), repo = DEFAULT_REP
   return {
     number: pr.number, url: pr.url, sha: pr.headRefOid, owner,
     hold, fork: pr.isCrossRepository, draft: pr.isDraft, updatedAt: pr.updatedAt,
-    entire, trail, threads, failing, pending, incomplete, actions,
+    entire, trail, trailUrl: trail ? gate.detailsUrl : null, threads, failing, pending, incomplete, actions,
   };
 }
 
@@ -94,24 +94,58 @@ function fetchPage(cursor, repo) {
 }
 
 function readTrail(number, repo) {
-  const args = ['trail', 'finding', 'list', String(number), '--project', 'gh/' + repo.split('/')[0],
-    '--freshness', 'current', '--status', 'open', '--json'];
-  return JSON.parse(execFileSync('entire', args, {
+  const selector = [String(number), '--project', 'gh/' + repo.split('/')[0]];
+  const read = (...args) => JSON.parse(execFileSync('entire', ['trail', ...args, '--json'], {
     encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
   }));
+  return {
+    ...read('finding', 'list', ...selector, '--freshness', 'current', '--status', 'open'),
+    details: read('show', ...selector),
+  };
+}
+
+// Entire can report a failed pipeline while GitHub still shows a pending
+// review. Use the selected change's checks, never another repo in the Trail.
+function buildkiteForHead(row, branch, details) {
+  const change = details.changes.find(c => c.url === row.trailUrl && c.branch === branch);
+  const current = change?.mergeability;
+  if (details.number !== row.trail || !row.sha || current?.head_sha !== row.sha) {
+    throw new Error('Stale or missing Entire change');
+  }
+  const gate = current.gates.find(g => g.gate_key === 'buildkite');
+  if (!gate) return null;
+  const checks = gate.value?.checks ?? [];
+  if (gate.head_sha !== row.sha || gate.stale_reason || (gate.evaluated_at_sha && gate.evaluated_at_sha !== row.sha)
+      || !Array.isArray(checks) || (gate.value?.total_count ?? 0) !== checks.length
+      || (['passed', 'failed'].includes(gate.status) && (!checks.length || gate.evaluated_at_sha !== row.sha))) {
+    throw new Error('Stale or incomplete Buildkite results');
+  }
+  const builds = checks.map(check => {
+    const url = check.details_url;
+    if (typeof url !== 'string' || !/^https:\/\/buildkite\.com\/[\w-]+\/[\w-]+\/builds\/\d+$/.test(url)) {
+      throw new Error('Invalid Buildkite link');
+    }
+    return { url, result: check.conclusion || check.status };
+  });
+  return { status: gate.status, builds };
 }
 
 // The high-severity gate can pass while medium and low findings remain.
 // Keep the GitHub result even when the optional CLI cannot authenticate.
 function includeTrail(row, branch, read, repo) {
   row.openFindings = null;
+  row.buildkite = null;
   if (!row.trail || row.incomplete) return;
   try {
     const report = read(row.trail, repo);
-    if (report.trail.number !== row.trail || report.trail.branch !== branch || report.has_more !== false
+    if (report.trail.number !== row.trail || report.trail.url !== row.trailUrl
+        || report.trail.branch !== branch || report.has_more !== false
         || !Array.isArray(report.findings) || report.findings.length !== report.counts.Open) {
       throw new Error('Incomplete or mismatched Entire response');
     }
+    row.buildkite = buildkiteForHead(row, branch, report.details);
+    if (row.buildkite?.status === 'failed') row.actions.splice(-1, 0, 'Fix Buildkite failures');
+    else if (row.buildkite && row.buildkite.status !== 'passed') row.actions.splice(-1, 0, 'Verify Buildkite results');
     row.openFindings = report.findings.length;
     if (row.openFindings) row.actions.splice(-1, 0, 'Address Entire findings');
   } catch {

@@ -97,10 +97,54 @@ test('census fetches the full queue and refuses failed, repeated or partial page
   assert.throws(() => census(() => partial), /Missing/);
 });
 
+function trailReport(gates = []) {
+  const branch = 'codex/work';
+  return {
+    trail: { number: 2650, branch, url: gate.detailsUrl },
+    details: { number: 2650, changes: [{ url: gate.detailsUrl, branch, mergeability: { head_sha: 'abc', gates } }] },
+    findings: [{ severity: 'low' }], counts: { Open: 1 }, has_more: false,
+  };
+}
+
+test('a failed Buildkite trial stays visible alongside a passing pipeline while Entire is pending', () => {
+  const item = { ...pr({ ...gate, status: 'IN_PROGRESS' }), headRefName: 'codex/work' };
+  const fetch = () => ({ data: { repository: { pullRequests: list(item) } } });
+  const checks = ['thumbgate', 'trial'].map((name, i) => ({
+    details_url: 'https://buildkite.com/org/' + name + '/builds/3',
+    status: 'completed', conclusion: i ? 'failure' : 'success',
+  }));
+  const failed = { gate_key: 'buildkite', status: 'failed', head_sha: 'abc', evaluated_at_sha: 'abc',
+    value: { total_count: 2, checks } };
+  const get = (g) => census(fetch, () => trailReport([g]))[0];
+  const row = get(failed);
+  assert.equal(row.entire, 'IN_PROGRESS');
+  assert.equal(row.buildkite.status, 'failed');
+  assert.deepEqual(row.buildkite.builds.map(b => b.url), checks.map(c => c.details_url));
+  assert.deepEqual(row.buildkite.builds.map(b => b.result), ['success', 'failure']);
+  assert.ok(row.actions.includes('Fix Buildkite failures'));
+  assert.equal(row.incomplete, false);
+  const passed = get({ ...failed, status: 'passed', value: { total_count: 1, checks: checks.slice(0, 1) } });
+  assert.equal(passed.buildkite.status, 'passed');
+  assert.ok(!passed.actions.some(a => a.includes('Buildkite')));
+  for (const patch of [{ evaluated_at_sha: 'old' }, { head_sha: 'old' }, { stale_reason: 'new head' },
+    { status: 'passed', value: { total_count: 0, checks: [] } },
+    { value: { total_count: 2, checks: checks.slice(1) } }]) {
+    assert.equal(get({ ...failed, ...patch }).incomplete, true);
+  }
+  const pending = get({ ...failed, status: 'pending', value: { total_count: 0, checks: [] } });
+  assert.ok(pending.actions.includes('Verify Buildkite results'));
+  const unsafe = { ...checks[0], details_url: 'https://buildkite.com.evil.invalid/org/project/builds/4?private' };
+  const invalid = get({ ...failed, value: { total_count: 1, checks: [unsafe] } });
+  assert.ok(invalid.incomplete);
+  assert.doesNotMatch(JSON.stringify(invalid), /private/);
+  const old = trailReport([failed]);
+  old.details.changes[0].mergeability.head_sha = 'old';
+  assert.equal(census(fetch, () => old)[0].incomplete, true);
+});
+
 test('direct Trail lookup catches low-severity findings on a green gate and refuses false zeroes', () => {
   const fetch = () => ({ data: { repository: { pullRequests: list({ ...pr(gate), headRefName: 'codex/work' }) } } });
-  const report = { trail: { number: 2650, branch: 'codex/work' }, findings: [{ severity: 'low' }],
-    counts: { Open: 1 }, has_more: false };
+  const report = trailReport();
   const [row] = census(fetch, () => report);
   assert.equal(row.entire, 'SUCCESS');
   assert.equal(row.openFindings, 1);
@@ -131,9 +175,15 @@ test('CLI reads GitHub and Entire, rejects partial results and redacts provider 
         return JSON.stringify({ data: { repository: { pullRequests: page } } });
       }
       assert.equal(cmd, 'entire');
+      const url = 'https://entire.com/gh/fixture/-/trails/2650/changes/demo/123';
+      if (args[1] === 'show') {
+        assert.deepEqual(args, ['trail', 'show', '2650', '--project', 'gh/fixture', '--json']);
+        return JSON.stringify({number: 2650, changes: [{ url, branch: 'codex/fixture',
+          mergeability: { head_sha: 'abc', gates: [] } }]});
+      }
       assert.equal(args[5], 'gh/fixture');
       assert.deepEqual(args.slice(0, 4), ['trail', 'finding', 'list', '2650']);
-      return JSON.stringify({ trail: { number: 2650, branch: 'codex/fixture' },
+      return JSON.stringify({ trail: { number: 2650, branch: 'codex/fixture', url },
         counts: { Open: 0 }, has_more: false, findings: [] });
     };
   `);

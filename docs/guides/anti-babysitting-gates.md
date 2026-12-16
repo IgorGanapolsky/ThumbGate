@@ -33,6 +33,13 @@ At each check, compare PR numbers and head SHAs to the prior run. Track
 failures, pending or missing Entire Gates and unresolved review threads
 separately. For a reported Trail number, inspect current findings with
 `entire trail finding list <number> --project gh/igorganapolsky --json`.
+The report also lists each Buildkite build on that change and commit. Inspect
+each pipeline when the results differ. The ThumbGate pipeline runs a focused
+test suite on the hosted Linux queue. A separate trial can fail while that
+suite passes and GitHub still shows Entire as pending. A missing Buildkite
+result does not confirm delivery. Never rerun an unrelated trial on an agent
+branch or change a gate to clear a failed check.
+
 Fix on the existing branch and recheck after every push. A green check alone
 does not close the task. Verify the merge commit and CI on the base branch.
 If closed without merging, record the disposition and any successor PR.
