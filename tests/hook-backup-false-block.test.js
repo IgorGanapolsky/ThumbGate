@@ -49,3 +49,9 @@ test('mv into a backup name still denies: it removes the live file (review findi
     assert.equal(decide(bash(cmd)).decision, 'deny', cmd);
   }
 });
+
+test('a link into a backup name still denies: a later write would follow it (review finding on PR 6506)', () => {
+  for (const cmd of ['ln -s ~/.claude/settings.json ~/.claude/hooks/settings.bak', 'cp -s ~/.claude/settings.json ~/.claude/hooks/settings.bak', 'cp -l ~/.claude/settings.json ~/.claude/hooks/settings.bak', 'ln ~/.claude/settings.json ~/.claude/hooks/settings.bak']) {
+    assert.notEqual(decide(bash(cmd)).decision, 'allow', cmd);
+  }
+});

@@ -716,7 +716,7 @@ function checkCommand(n, env) {
   // ---- redirects: persistence / system files -------------------------------------------------------
   for (const r of n.raw.redirects) if (/>/.test(r.op)) checkWritePath(r.target, ctx, 'redirect');
   if (cmd === 'tee') for (const p of pos) checkWritePath(p, ctx, 'tee');
-  if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, cmd, pos.slice(0, -1));
+  if ((cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') && pos.length >= 2) checkWritePath(pos[pos.length - 1], ctx, (cmd === 'cp' || cmd === 'install') && argv.some((a) => /^(-[a-zA-Z]*[slLP]|--(symbolic-link|link|dereference))/.test(a)) ? 'ln' : cmd, pos.slice(0, -1));
 
   // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
   const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
@@ -1330,8 +1330,9 @@ const HOW_TO_APPROVE = ' To approve it yourself, run the command in your own ter
 function checkWritePath(target, ctx, how, sources = []) {
   const np = normPath(target, ctx);
   if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
-  // mv removes its source, so renaming a live config or hook into a backup name must keep the old verdict.
-  const relocates = how === 'mv';
+  // Only a plain copy is a backup. mv removes its source, and ln or cp -s/-l make a link that a later write follows
+  // into the live file, so those keep the old verdict. Redirects and tee create the named file itself.
+  const relocates = how === 'mv' || how === 'ln';
   if (!relocates && HOOKS_DIR_FILE.test(np) && BACKUP_NAME.test(np) && !THUMBGATE_OWNED.test(np)) return;
   // A hook script the person owns (not ThumbGate's, not settings.json): editing it is their call, so ask instead of refusing.
   if (!relocates && USER_HOOKS_DIR_FILE.test(np) && !THUMBGATE_OWNED.test(np) && !persistenceTarget(np)) {
