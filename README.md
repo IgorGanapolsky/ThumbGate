@@ -1,3 +1,13 @@
+# ThumbGate — your coding agent shouldn't need the same correction twice
+
+**Memory suggests. Observability reports. ThumbGate enforces what you taught it.**
+
+One thumbs-down becomes a local, enforced check before the next matching command — with a receipt every time it fires. The loop: **Correction → local lesson → enforced pre-action check → receipt → measured effect.** Learned rules warn by default and deny in strict mode. No sensor, no IdP, no sales call: install free, teach it your last correction.
+
+> Why not CrowdStrike / Cloudflare / Claude Code's built-in safety? Enterprise agent security guards the fleet; AI gateways guard model traffic; Claude Code's auto-memory *notes* your corrections but, per Anthropic's own docs, memory is context — not enforcement. ThumbGate is better at one job: turning one developer's corrections into deterministic, local, auditable checks for Claude Code and Cursor.
+
+---
+
 # ThumbGate 👍 👎
 
 <p align="center">
