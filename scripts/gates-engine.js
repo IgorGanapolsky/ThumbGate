@@ -4912,26 +4912,18 @@ function addedPreToolUseCommands(input) {
   }
 }
 
-// A lone uninstall (`thumbgate` + its remove subcommand, or a package manager removing it) is the person's escape hatch.
-// One plain segment only, so a chained or substituted command never qualifies.
+// A lone uninstall of the real package, typed in one of a few exact forms, is the person's escape hatch. No env prefix, no
+// wrapper, no path, no scope, no URL or file version spec, no flags beyond a fixed list: the person approves what runs.
+const UNINSTALL_SHAPES = [
+  /^npx(?: -y| --yes)? thumbgate(?:@[\w.-]+)? uninstall$/,
+  /^bunx thumbgate(?:@[\w.-]+)? uninstall$/,
+  /^thumbgate uninstall(?: --dry-run| --yes)?$/,
+  /^(?:npm|pnpm|yarn|bun) (?:uninstall|remove|rm|un)(?: -g| --global)? thumbgate$/,
+  /^(?:npm|pnpm|yarn|bun) (?:uninstall|remove|rm|un) thumbgate(?: -g| --global)?$/,
+];
 function bashIsLoneUninstall(command) {
   const text = String(command || '').trim();
-  if (!text || /[\n;&|`$()<>]/.test(text)) return false;
-  const resolved = resolveSegmentCommand(text);
-  if (!resolved) return false;
-  const { exe, args } = resolved;
-  const isTg = (tok) => /^(?:@[\w.-]+\/)?thumbgate(?:@\S*)?$/i.test(String(tok));
-  if (PACKAGE_RUNNERS.has(exe)) {
-    const rest = args.filter((a) => !/^-(?:y|-yes)$/.test(a));
-    return isTg(rest[0]) && String(rest[1] || '').toLowerCase() === 'uninstall' && rest.length === 2;
-  }
-  if (isTg(exe)) return String(args[0] || '').toLowerCase() === 'uninstall' && args.length <= 2;
-  if (['npm', 'pnpm', 'yarn', 'bun'].includes(exe)) {
-    const rest = args.filter((a) => !a.startsWith('-'));
-    return ['uninstall', 'remove', 'rm', 'un'].includes(String(rest[0] || '').toLowerCase())
-      && rest.length === 2 && isTg(rest[1]);
-  }
-  return false;
+  return text.length <= 120 && UNINSTALL_SHAPES.some((shape) => shape.test(text));
 }
 
 function evaluateSelfProtectHardFloor(input = {}) {
@@ -4953,11 +4945,11 @@ function evaluateSelfProtectHardFloor(input = {}) {
   // The person's own uninstall must always work: put it to them as an approve prompt where they see one. An agent cannot
   // approve it, and a chained command, a kill or a runtime delete stays denied.
   if (toolName === 'Bash' && matched.length === 1 && gate.id === 'self-protect-kill' && bashIsLoneUninstall(bashCommand)) {
-    if (ownerSeesPrompt(input)) {
+    if (ownerSeesPrompt(input) && input.permission_mode !== 'auto') {
       return {
         decision: 'ask',
         gate: gate.id,
-        message: `This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ${bashCommand.trim().slice(0, 200)}`,
+        message: `This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ${bashCommand.trim()}`,
       };
     }
     howToApprove = ' Owner: run it yourself in your own terminal (in Claude Code, type ! before the command), or press Shift+Tab to leave bypass mode and have the agent retry to get one approval prompt.';

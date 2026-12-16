@@ -52,9 +52,30 @@ test('an uninstall the person cannot be asked about, or one that is chained, sta
     'pkill -f thumbgate',
     'rm -rf ~/.thumbgate/runtime',
     'echo $(npx thumbgate uninstall)',
+    'npx thumbgate@file:/tmp/x uninstall',
+    'npx thumbgate@git+https://example.test/x uninstall',
+    'npx @evil/thumbgate uninstall',
+    'npm uninstall @evil/thumbgate',
+    '/tmp/evil/thumbgate uninstall',
+    'PATH=/tmp/evil npx thumbgate uninstall',
+    'NODE_OPTIONS=--require=/tmp/x.js thumbgate uninstall',
+    'npm uninstall --script-shell=/tmp/evil thumbgate',
+    'sudo thumbgate uninstall',
+    `thumbgate uninstall ${'x'.repeat(250)}`,
   ]) {
+    // Never the prompt: a floor deny, or (for shapes the kill rule never matched) no floor decision at all.
+    const r = evaluateSelfProtectHardFloor(payload(command));
+    assert.notEqual(r && r.decision, 'ask', command);
+  }
+  for (const command of ['npm uninstall thumbgate other-pkg', 'pkill -f thumbgate', 'rm -rf ~/.thumbgate/runtime', 'npx thumbgate uninstall; echo done']) {
     assert.equal(evaluateSelfProtectHardFloor(payload(command)).decision, 'deny', command);
   }
+});
+
+test('auto mode, plugin hooks and non-Claude-Code callers never get the prompt', () => {
+  assert.equal(evaluateSelfProtectHardFloor(payload('npx thumbgate uninstall', 'auto')).decision, 'deny');
+  assert.equal(evaluateSelfProtectHardFloor({ ...payload('npx thumbgate uninstall'), thumbgate_plugin_hook: true }).decision, 'deny');
+  assert.equal(evaluateSelfProtectHardFloor({ ...payload('npx thumbgate uninstall'), transcript_path: '/tmp/x.jsonl' }).decision, 'deny');
 });
 
 test('a refused break glass tells the person how to open it, and it never becomes an agent prompt', () => {

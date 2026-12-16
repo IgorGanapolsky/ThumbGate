@@ -4,13 +4,23 @@
 
 On 1.101.4 an agent that runs the ThumbGate uninstall command, or a package manager removing the `thumbgate` package, is hard-denied by the `self-protect-kill` floor gate, and the refusal only says the person should run it in a terminal. A person who asks their own Claude Code session to remove ThumbGate therefore sees a blocked command and no way forward inside the session. The break-glass command is likewise denied through Bash by `self-protect-config`, and its message omits the route the person actually has: typing `break glass: <reason>` in chat. A person must always be able to turn ThumbGate off, while an agent must never be able to do it silently.
 
+## Goals and non-goals
+
+Goal: the person can always switch ThumbGate off from inside their own Claude Code session, through a prompt only they can answer. Non-goals: no change to the kill, runtime-delete, env-override or hook-disable rules, no new grant store, no weakening in bypass-permissions, auto or autonomous mode, and no change to who may open break glass.
+
 ## Plan
 
-In `evaluateSelfProtectHardFloor`, add one narrow case. When the only matched floor gate is `self-protect-kill` and the Bash command is a single plain segment that removes ThumbGate (the CLI uninstall subcommand, directly or through a package runner, or a package manager removing exactly the `thumbgate` package), and Claude Code will show the owner an approval prompt (`ownerSeesPrompt`: Claude Code transcript, not an autonomous run, a prompting permission mode), return decision `ask` with a message naming the exact command. Otherwise keep the deny, now with a how-to-approve hint: run it in your own terminal (type `!` first in Claude Code) or leave bypass mode and retry.
+In `evaluateSelfProtectHardFloor` (the floor that runs before every configured gate), add one narrow case. When exactly one floor gate matched, it is `self-protect-kill`, and the Bash command equals one of a fixed list of exact forms, return decision `ask` naming the full command. The forms are: `npx [-y] thumbgate[@version] uninstall`, `bunx thumbgate[@version] uninstall`, `thumbgate uninstall [--dry-run|--yes]`, and `npm|pnpm|yarn|bun uninstall|remove|rm|un thumbgate [-g|--global]`. A version is only letters, digits, dot, underscore and hyphen, so it cannot be a file, git or URL spec. The command must be at most 120 characters and is shown whole in the prompt. There is no environment prefix, wrapper, path, scope or extra flag, so the person approves exactly what runs.
 
-For the break-glass command through Bash keep the deny (the CLI refuses non-terminal callers, so a prompt would be a dead end) and append the person's two routes: type `break glass: <reason>` in chat, or run the command in their own terminal.
+The prompt is returned only when `ownerSeesPrompt` holds (the hook payload's transcript is under `.claude`, it is not the plugin hook, the run is not autonomous, and `permission_mode` is `default` or `acceptEdits`). `auto` is excluded because the repo has no evidence that a person, not the classifier, answers a hook ask there; the existing `askOwner` makes the same exclusion. Anything else, including bypass-permissions mode, keeps the deny with a hint: run it in your own terminal (type `!` first in Claude Code) or leave bypass mode and retry.
 
-An agent cannot answer the Claude Code approval prompt, so uninstall stays a human decision. Chained commands, command substitution, `kill`, deleting the hook runtime, other packages in the same removal and bypass-permissions mode all stay denied.
+For the break-glass command through Bash keep the deny (the CLI refuses non-terminal callers, so a prompt would be a dead end) and append the person's two routes: type `break glass: <reason>` in chat, or run the command in their own terminal. An agent cannot forge the chat route: it is read from the real UserPromptSubmit hook payload, and child agent sessions that quote it are refused (PR 5871).
+
+Approval ends evaluation for that call, as every floor `ask` does. The call is a bare uninstall, so no later configured gate has anything to add; a deny still wins whenever a second floor gate matches, because exactly one gate must match.
+
+## Risks and limits
+
+The approval prompt is Claude Code's own; a user-saved allow rule or "always allow" choice for that exact command would let it pass later, which is the person's own choice. Hosts without a prompt keep the deny. This is friction plus an audit signal, not authentication.
 
 ## Alternatives
 
@@ -18,13 +28,14 @@ An agent cannot answer the Claude Code approval prompt, so uninstall stays a hum
 2. Make break glass an `ask` too: rejected, the CLI refuses non-terminal callers, so approval would still fail; the chat route is the real hatch.
 3. A new grant store or dashboard button: rejected, an agent running as the person can use both (PR 5839 precedent) and it is out of scope.
 4. Only improve the message: rejected for uninstall, because the person then leaves the session for a task the prompt can carry.
+5. Accept any uninstall-shaped command after parsing: rejected, wrappers, env prefixes, paths and version specs can run something other than ThumbGate's uninstall.
 
 ## Detailed Implementation Plan
 
-1. Add `bashIsLoneUninstall(command)` before `evaluateSelfProtectHardFloor` in `scripts/gates-engine.js`: reject empty text and any of newline, `;`, `&`, `|`, backtick, `$`, parentheses, `<`, `>`; resolve the segment with `resolveSegmentCommand`; accept a package runner (`npx`, `bunx`, optional `-y`) followed by `thumbgate` and `uninstall` only, a bare `thumbgate uninstall` with at most one flag, or `npm|pnpm|yarn|bun` with `uninstall|remove|rm|un` and exactly the one package `thumbgate`.
-2. In `evaluateSelfProtectHardFloor`, before the additive-hook branch, when `matched.length === 1`, the gate is `self-protect-kill` and the helper accepts: return `ask` if `ownerSeesPrompt(input)`, else set the how-to-approve hint. For `self-protect-config` with `bashRunsGuardedThumbgateCommand`, set the break-glass hint. The existing deny path appends the hint.
-3. Add `tests/escape-hatches.test.js` (ask for lone forms, deny for chained, kill, runtime delete, extra packages, bypass mode, break-glass wording) and the field-report session `2026-12-16-escape-hatches-blocked` in `tests/fixtures/field-reports/sessions.json`.
-4. Run `node --test` on the escape-hatch, field-report, break-glass, self-protect and uninstall tests. Release through the GitHub tarball channel. Roll back by reverting the commit.
+1. In `scripts/gates-engine.js` add `UNINSTALL_SHAPES` (the exact forms above) and `bashIsLoneUninstall(command)` before `evaluateSelfProtectHardFloor`.
+2. In `evaluateSelfProtectHardFloor`, before the additive-hook branch, when `matched.length === 1`, the gate is `self-protect-kill` and the helper accepts: return `ask` if `ownerSeesPrompt(input)` and the mode is not `auto`, else set the how-to-approve hint. For `self-protect-config` with `bashRunsGuardedThumbgateCommand`, set the break-glass hint. The existing deny path appends the hint.
+3. Add `tests/escape-hatches.test.js` (ask for exact forms; deny for chained commands, kill, runtime delete, extra packages, env prefixes, wrappers, paths, scopes, URL versions, over-long commands, bypass and auto modes, plugin hook and non-Claude transcripts; break-glass wording) and the field-report session `2026-12-16-escape-hatches-blocked` in `tests/fixtures/field-reports/sessions.json`.
+4. Run `node --test` on `tests/escape-hatches.test.js`, `tests/field-report-regression.test.js`, `tests/break-glass-person-only.test.js`, `tests/break-glass-bash.test.js`, `tests/self-protect-enforcement.test.js`, `tests/self-protect-kill-separators.test.js`, `tests/hook-self-protection.test.js` and `tests/uninstall.test.js`. Release through the GitHub tarball channel. Roll back by reverting the commit and releasing again.
 
 ## Files
 
