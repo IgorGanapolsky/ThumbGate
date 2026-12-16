@@ -286,7 +286,8 @@ function printfConvert(sp, v) {
   // the output budget is capped just over it, which makes renderPrintf return unresolved instead of allocating.
   const width = m[2] ? Math.min(Number(m[2]), MAX_LEN + 1) : 0;
   if (body.length >= width) return body;
-  const pad = (flags.includes('0') && !flags.includes('-') && !/[sbqc]/.test(conv) ? '0' : ' ').repeat(width - body.length);
+  // The 0 flag pads numbers with zeros, except when a precision is given (then bash pads with spaces).
+  const pad = (flags.includes('0') && !flags.includes('-') && !/[sbqc]/.test(conv) && prec === null ? '0' : ' ').repeat(width - body.length);
   return flags.includes('-') ? body + pad : pad + body;
 }
 
@@ -847,11 +848,13 @@ function pipeToInterpreter(upstream, ctx, interp) {
 
 // Comments in inline code are blanked (same length) by the interpreter's own rules before deletion and shell-call
 // matching: python3 -c '# shutil.rmtree("/x")' deletes nothing. Strings are kept, so calls inside them still count.
-// The language decides the comment syntax: in Python // is floor division, so only # starts a comment there.
+// Only Python is masked: its lexer is simple (# outside a string, and // is floor division). JavaScript regex
+// literals (/https?:\/\//), Perl (s/#//, $#a) and Ruby (/#{x}/) can put # or // in live code, so for those a
+// comment is read as code: a commented-out deletion can be stopped, but a live one is never hidden.
 function maskCodeComments(code, interp) {
   const name = String(interp || '').replace(/[0-9.]+$/, '');
-  const hash = /^(python|perl|ruby|php)$/.test(name);
-  const slash = /^(node|nodejs|deno|bun|php|osascript)$/.test(name);
+  const hash = name === 'python';
+  const slash = false;
   if (!hash && !slash) return code;
   let out = '';
   let i = 0;

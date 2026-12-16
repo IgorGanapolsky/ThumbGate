@@ -249,7 +249,12 @@ test('review: comments in inline code are not deletions', () => {
   assert.strictEqual(decide('python3 -c \'# shutil.rmtree("/var/lib/myapp")\nprint("ok")\''), 'allow');
   assert.strictEqual(decide('python3 -c \'import shutil; shutil.rmtree("/var/lib/postgresql")  # cleanup\''), 'deny');
   assert.strictEqual(decide('python3 -c \'x = 5 // 2; import shutil; shutil.rmtree("/var/lib/postgresql")\''), 'deny');
-  assert.strictEqual(decide('node -e \'// require("fs").rmSync("/etc", {recursive: true})\nconsole.log(1)\''), 'allow');
+  // JavaScript comments are not masked (regex literals can contain //), so live code after a regex is still read.
+  assert.strictEqual(decide('node -e \'const re = /https?:\\/\\//; require("fs").rmSync("/etc", {recursive:true})\''), 'deny');
   assert.strictEqual(decide('python3 -c \'import os; os.system("rm -rf ~")  # cleanup\''), 'deny');
   assert.strictEqual(decide('python3 -c \'s = "# not a comment"; import shutil; shutil.rmtree("/var/lib/postgresql")\''), 'deny');
+});
+
+test('review: integer precision turns off zero padding', () => {
+  assert.strictEqual(decide("printf 'rm -rf /etc%01.0d' '' | sh"), 'deny');
 });
