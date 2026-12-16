@@ -114,17 +114,6 @@ channel_wait_for_runtime() {
 
 STATE_ONLY=0
 
-# A hook killed between the two renames of a state-only swap leaves the state in runtime-state-old.<pid> and no runtime
-# dir. Put it back so the state is not lost; the install then proceeds as for a state-only dir.
-recover_state_aside() {
-  [ ! -e "$RUNTIME_DIR" ] || return 0
-  for d in "$(dirname "$RUNTIME_DIR")"/runtime-state-old.*; do
-    [ -d "$d" ] || continue
-    mv "$d" "$RUNTIME_DIR" 2>/dev/null && return 0
-  done
-  return 0
-}
-
 # True when the runtime dir holds only ThumbGate state files: every entry is a regular file, and none is package.json or .git.
 runtime_state_only() {
   [ -d "$RUNTIME_DIR" ] || return 1
@@ -135,13 +124,6 @@ runtime_state_only() {
 }
 
 channel_install() {
-  # Recover only while holding the install lock, so a live installer aside directory is never moved back under it.
-  if [ ! -e "$RUNTIME_DIR" ] && ls "$(dirname "$RUNTIME_DIR")"/runtime-state-old.* >/dev/null 2>&1; then
-    if mkdir "$CHANNEL_LOCK" 2>/dev/null; then
-      recover_state_aside
-      rmdir "$CHANNEL_LOCK" 2>/dev/null || true
-    fi
-  fi
   [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ] || return 1
   command -v curl >/dev/null 2>&1 || return 1
   command -v npm >/dev/null 2>&1 || return 1
@@ -165,7 +147,6 @@ channel_install() {
   find "$PARENT" -maxdepth 1 -name 'shim-stage.*' -mmin +60 -exec rm -rf {} + 2>/dev/null || true
   # Another hook finished between our fast-path check and the lock: use its runtime.
   [ ! -x "$RUNTIME_BIN" ] || return 0
-  recover_state_aside
   # Checked under the lock. Never replace a runtime this function did not create: a symlink, a source checkout, an
   # enterprise pin and a directory another install is filling are all left alone. An empty directory is replaced.
   [ ! -L "$RUNTIME_DIR" ] || return 1
@@ -218,30 +199,10 @@ channel_fetch_and_install() {
   # Under the lock, with the target absent: a rename, never a move into an existing directory.
   if [ "$STATE_ONLY" != "1" ]; then [ ! -e "$RUNTIME_DIR" ] || return 1; fi
   if [ "$STATE_ONLY" = "1" ]; then
-    # Copy the state files into the staged runtime, then swap directories with renames.
-    for STATE_FILE in "$RUNTIME_DIR"/* "$RUNTIME_DIR"/.[!.]* "$RUNTIME_DIR"/..?*; do
-      [ -f "$STATE_FILE" ] || continue
-      cp -p "$STATE_FILE" "$CHANNEL_STAGE/rt"/ || return 1
-    done
-    OLD="$PARENT/runtime-state-old.$$"
-    mv "$RUNTIME_DIR" "$OLD" || return 1
-    # A state writer (for example the statusline) can recreate the runtime dir between the two renames. Move it aside too.
-    if [ -e "$RUNTIME_DIR" ]; then mv "$RUNTIME_DIR" "$OLD.recreated" 2>/dev/null || true; fi
-    # node rename fails when the destination exists, on macOS and Linux alike (BSD mv has no -T).
-    if ! node -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" 2>/dev/null || [ ! -x "$RUNTIME_BIN" ]; then
-      [ -e "$RUNTIME_DIR" ] || mv "$OLD" "$RUNTIME_DIR"
-      return 1
-    fi
-    # Keep any state written during the swap, then drop the old copies.
-    for ASIDE in "$OLD" "$OLD.recreated"; do
-      [ -d "$ASIDE" ] || continue
-      for STATE_FILE in "$ASIDE"/* "$ASIDE"/.[!.]* "$ASIDE"/..?*; do
-        [ -f "$STATE_FILE" ] || continue
-        # Never overwrite state written into the new runtime after the rename.
-        [ -e "$RUNTIME_DIR/$(basename "$STATE_FILE")" ] || cp -p "$STATE_FILE" "$RUNTIME_DIR"/ 2>/dev/null || true
-      done
-    done
-    rm -rf "$OLD" "$OLD.recreated"
+    # Move only the installed packages into the existing runtime dir. The directory itself, and every state file in it,
+    # stays where it is, so concurrent state writers and a killed hook cannot lose or roll back state.
+    [ ! -e "$RUNTIME_DIR/node_modules" ] || return 1
+    mv "$CHANNEL_STAGE/rt/node_modules" "$RUNTIME_DIR/node_modules" || return 1
   else
     mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || return 1
   fi

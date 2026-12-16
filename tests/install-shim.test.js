@@ -215,6 +215,19 @@ describe('install-shim', () => {
     assert.equal(fs.existsSync(rt('node_modules')), false);
   });
 
+  test('a state-only runtime dir keeps its inode and a state file rewritten during the install', () => {
+    const marker = path.join(tmpDir, 'dir-inode');
+    const r = runShim({ pre: (h) => {
+      const rt = path.join(h, '.thumbgate', 'runtime');
+      fs.mkdirSync(rt, { recursive: true });
+      fs.writeFileSync(path.join(rt, 'active-project.json'), '{"projectDir":"/old"}');
+      fs.writeFileSync(marker, String(fs.statSync(rt).ino));
+    } });
+    assert.match(r.stdout, /runtime-ran/);
+    assert.equal(String(fs.statSync(rt()).ino), fs.readFileSync(marker, 'utf8'), 'runtime dir itself is never replaced');
+    assert.equal(fs.readFileSync(rt('active-project.json'), 'utf8'), '{"projectDir":"/old"}');
+  });
+
   test('a runtime dir with a package.json but no binary is still left alone', () => {
     const r = runShim({ pre: (h) => {
       const rt = path.join(h, '.thumbgate', 'runtime');
@@ -224,17 +237,6 @@ describe('install-shim', () => {
     assert.match(r.stderr, /install\.sh/);
     assert.equal(npmCalls(), 0);
     assert.equal(fs.existsSync(rt('package.json')), true);
-  });
-
-  test('state left aside by a hook killed between the swap renames is restored and the runtime installed', () => {
-    const r = runShim({ pre: (h) => {
-      const aside = path.join(h, '.thumbgate', 'runtime-state-old.4242');
-      fs.mkdirSync(aside, { recursive: true });
-      fs.writeFileSync(path.join(aside, 'active-project.json'), '{"projectDir":"/tmp/p"}');
-    } });
-    assert.match(r.stdout, /runtime-ran/);
-    assert.equal(fs.readFileSync(rt('active-project.json'), 'utf8'), '{"projectDir":"/tmp/p"}', 'state recovered');
-    assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'runtime-state-old.4242')), false, 'aside dir consumed');
   });
 
   test('a symlinked runtime directory is left alone', () => {
