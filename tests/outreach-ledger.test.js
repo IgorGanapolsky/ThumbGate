@@ -186,3 +186,19 @@ test('inbox sentinel honors the seed do-not-contact floor, subdomains included',
   assert.strictEqual(sentinel.matchesDoNotContact('r@whsproperty.com', set), true);
   assert.strictEqual(sentinel.matchesDoNotContact('someone@example.org', set), false);
 });
+
+test('history exposes decoded multipart bodies, not only snippets', async () => {
+  const b64 = (t) => Buffer.from(t).toString('base64url');
+  const payload = { mimeType: 'multipart/alternative', headers: [], parts: [{ mimeType: 'text/plain', body: { data: b64('Please do not email me again; I promised Friday.') } }, { mimeType: 'text/html', body: { data: b64('<p>html</p>') } }] };
+  const server = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url.includes('/threads?')) return res.end(JSON.stringify({ threads: [{ id: 't1' }] }));
+    res.end(JSON.stringify({ id: 't1', messages: [{ id: 'm1', internalDate: '1765800000000', labelIds: ['TRASH'], snippet: 'Please do', payload }] }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  process.env.OUTREACH_GMAIL_BASE = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const t = await lib.fetchHistory('a@b.example', 'tok', 'a@b.example');
+    assert.match(t[0].messages[0].body, /do not email me again; I promised Friday/);
+  } finally { delete process.env.OUTREACH_GMAIL_BASE; server.close(); }
+});

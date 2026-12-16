@@ -185,6 +185,21 @@ function historyQuery(addr, raw) {
 }
 
 const MAX_THREADS = 100;
+const BODY_CHARS = 1200;
+
+/** Plain text of a Gmail message payload (multipart walked, HTML tags stripped when no text/plain part). */
+function messageText(payload) {
+  const parts = [];
+  (function walk(p) {
+    if (!p) return;
+    if (p.body && p.body.data && /^text\//.test(p.mimeType || '')) parts.push({ type: p.mimeType, data: p.body.data });
+    for (const c of p.parts || []) walk(c);
+  })(payload);
+  const pick = parts.find((x) => x.type === 'text/plain') || parts.find((x) => x.type === 'text/html');
+  if (!pick) return '';
+  const raw = Buffer.from(String(pick.data).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+  return (pick.type === 'text/html' ? raw.replace(/<[^>]*>/g, ' ') : raw).replace(/\s+/g, ' ').trim().slice(0, BODY_CHARS);
+}
 
 /** Every Gmail thread (Trash and Spam included) that mentions one recipient, read in full. */
 async function fetchHistory(addr, token, raw) {
@@ -199,7 +214,7 @@ async function fetchHistory(addr, token, raw) {
   } while (page);
   const threads = [];
   for (const id of [...new Set(ids)].sort()) {
-    const t = await gmailGet(`/gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject`, token);
+    const t = await gmailGet(`/gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=full`, token);
     threads.push({
       id,
       messages: (t.messages || []).map((m) => ({
@@ -211,6 +226,7 @@ async function fetchHistory(addr, token, raw) {
         cc: header(m, 'cc'),
         subject: header(m, 'subject'),
         snippet: m.snippet || '',
+        body: messageText(m.payload) || m.snippet || '',
       })),
     });
   }
@@ -227,7 +243,7 @@ function summarize(threads) {
   return threads.flatMap((t) => t.messages.map((m) => {
     const when = m.date ? new Date(Number(m.date)).toISOString().slice(0, 10) : '?';
     const trash = m.labels.includes('TRASH') ? ' [TRASH]' : '';
-    return `  thread ${t.id} ${when} from ${m.from} to ${m.to}${trash}: "${m.subject}" ${m.snippet}`.slice(0, 400);
+    return `  thread ${t.id} ${when} from ${m.from} to ${m.to}${trash}: "${m.subject}" ${m.body || m.snippet}`.slice(0, 1500);
   }));
 }
 
