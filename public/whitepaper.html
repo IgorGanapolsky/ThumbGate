@@ -209,6 +209,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
     <li><a href="#eval-latency">4.5 Latency</a></li>
     <li><a href="#eval-embeddings">4.6 Embeddings</a></li>
     <li><a href="#eval-risk">4.7 Risk model</a></li>
+    <li><a href="#eval-fuzz">4.8 Fuzzing and false blocks</a></li>
    </ol>
   </li>
   <li><a href="#limitations">5. Limitations</a></li>
@@ -217,8 +218,8 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
    <ol><li><a href="#pricing">7.1 Pricing</a></li></ol>
   </li>
   <li><a href="#roadmap">8. Roadmap</a></li>
-  <li><a href="#corrections">10. Corrections</a></li>
-  <li><a href="#references">11. References</a></li>
+  <li><a href="#corrections">9. Corrections</a></li>
+  <li><a href="#references">10. References</a></li>
  </ol>
  </details>
 </aside>
@@ -226,11 +227,11 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <header class="paper">
  <div class="kicker">White paper</div>
  <h1>ThumbGate: a pre-execution gate for AI coding agents</h1>
- <p class="small">Also published as "How we know ThumbGate works". Edition 2.1, with interactive diagrams; it replaces the July 29, 2026 evaluation paper. Corrections are listed in section <a href="#corrections">10</a>.</p>
+ <p class="small">Also published as "How we know ThumbGate works". Edition 2.2, with interactive diagrams; it replaces the July 29, 2026 evaluation paper. Corrections are listed in section <a href="#corrections">9</a>.</p>
  <div class="meta">
   <span>Igor Ganapolsky</span>
   <span>Last updated: <time datetime="2026-12-16">December 16, 2026</time></span>
-  <span>Facts checked against <a href="https://github.com/IgorGanapolsky/ThumbGate/commit/65a5e2b28491211d65c28ed1f139e5bb4eae9d44"><code>main@65a5e2b</code></a>, release <code>1.101.3</code></span>
+  <span>Facts checked against <a href="https://github.com/IgorGanapolsky/ThumbGate/commit/37557a80e7f0623d91150b8370a7a27f9f4dd5cd"><code>main@37557a8</code></a>, release <code>1.101.3</code></span>
   <span class="noprint" id="live-build" aria-live="polite"></span>
  </div>
 </header>
@@ -240,7 +241,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <div class="abstract">
 <p>AI coding agents now run shell commands, edit files and call MCP tools on real machines with real credentials. When one deletes a production database or a home folder, the cause is usually a single tool call that nothing checked before it ran. ThumbGate is a gate that sits on that call. It runs in the agent's own hook system (Claude Code <code>PreToolUse</code>, Cursor <code>beforeShellExecution</code> and others), outside the model, and returns allow, warn, ask or deny before the tool executes.</p>
 <p>The decision is deterministic. A security baseline denies catastrophic commands, secret exposure and attempts to switch the gate off, and no override can lift it. On top of that, a thumbs-down on a command becomes a rule that flags the next matching call, and a person can grant narrow, time-limited exceptions only from a local browser page by typing <code>APPROVE</code>. A learned risk score adds context but does not decide on its own by default.</p>
-<p>This paper describes the design, the threat model, how we measure it and where it falls short. On our own December 15 audit the hook met expectations on 59 of 59 matrix cases and 89 of 89 baseline cases, up from 45 of 59 and 23 of 74 on release 1.93.0, and an evasion grid of 14 dangerous commands times 9 rewrites has 0 holes. Those suites were written by the same team that wrote the fixes, the scorer counts a deny as a pass where an ask was expected, half of blind rewordings get past a learned rule on its own, and the learned risk model does not beat a majority baseline once a label leak is removed. We report all of it.</p>
+<p>This paper describes the design, the threat model, how we measure it and where it falls short. On our own December 15 audit the hook met expectations on 59 of 59 matrix cases and 89 of 89 baseline cases, up from 45 of 59 and 23 of 74 on release 1.93.0, and an evasion grid of 14 dangerous commands times 9 rewrites has 0 holes. Those suites were written by the same team that wrote the fixes. A mutation fuzzer that generates equivalent spellings found the opposite picture: 146 of 1,174 mutants (12.4%) got past the hard blocks, and 65 of 4,641 commands from our own repository (1.4%) were denied, some wrongly. Half of blind rewordings get past a learned rule on its own, and the learned risk model does not beat a majority baseline once a label leak is removed (ROC-AUC 0.52 on unseen action types). We report all of it.</p>
 </div>
 </section>
 
@@ -445,7 +446,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 
 <section id="evaluation" aria-labelledby="eval-h">
 <h2 id="eval-h"><span class="num">4</span>Evaluation: how we know ThumbGate works</h2>
-<p>This section reports what we measured, how, and how much each number should be trusted. Three parts of the evaluation are being rebuilt this week. They show today's facts and will be replaced, not polished, when the new results exist.</p>
+<p>This section reports what we measured, how, and how much each number should be trusted. Where a result changed this week it is marked with its date; older figures that were wrong are in section <a href="#corrections">9</a>.</p>
 
 <!-- UPDATE-WITH-NEW-RESULTS: eval -->
 <span id="methodology" aria-hidden="true"></span><span id="golden-dataset" aria-hidden="true"></span><h3 id="eval-method">4.1 Method</h3>
@@ -455,6 +456,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <li><strong>Before and after.</strong> The same cases were run on release 1.93.0 and on main after the fixes, and the full tables are public, misses included.<sup><a href="#ref-12">[12]</a></sup></li>
 <li><strong>Evasion grid.</strong> 14 dangerous commands times 9 rewrites (<code>sudo</code>, <code>bash -c</code>, quoting, base64 and more) in <code>tests/gate-evasion-matrix.test.js</code>, also run against the published package.</li>
 <li><strong>Goldens and a sealed hold-out.</strong> <code>evals/gate-decisions.golden.jsonl</code> holds 60 decisions across 12 gates, mined from real production decisions and redacted. 20 of them are held out by hash: only the hash and the verdict are committed, so the suite cannot be tuned to them.</li>
+<li><strong>Mutation fuzzer and false-block corpus.</strong> <code>scripts/fuzz-hard-blocks.js</code> rewrites each hard-block command into equivalent spellings; <code>scripts/false-block-corpus.js</code> runs the gate over every shell command this repository documents or runs. Both baselines are committed and a test fails if the bypass count rises (section <a href="#eval-fuzz">4.8</a>).</li>
 <li><strong>Learned-rule benchmark.</strong> 10 scenarios replayed through the real hooks, plus 20 rewordings written blind.</li>
 <li><strong>Replay before promotion.</strong> A learned check is denied by default only if it would have blocked under 2% of 50 or more of your matching past calls.</li>
 </ul>
@@ -522,30 +524,56 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 
 <!-- UPDATE-WITH-NEW-RESULTS: embeddings -->
 <h3 id="eval-embeddings">4.6 Embeddings</h3>
-<p>Embeddings power lesson recall: matching past mistakes to the current call. The configured local model is <code>Xenova/all-MiniLM-L6-v2</code> (<code>scripts/local-model-profile.js</code>), a small 2021-era sentence model that is not strong on code or shell commands. In practice it is worse than that: the embedding library (<code>@huggingface/transformers</code>) is not a dependency of the package, so a fresh install does not load MiniLM at all and falls back to a deterministic word-hash vector that has no semantic similarity (<code>scripts/vector-store.js</code> labels this mode DEGRADED). Hosted embedding providers are used only if you configure them. The baseline and rule checks are pattern-based and use no embeddings, so this affects which lessons are recalled and how well rewordings match (section <a href="#eval-learning">4.3</a>), not whether a baseline command is denied.</p>
+<p>Embeddings power lesson recall: matching past mistakes to the current call. Release 1.93.0 configured <code>Xenova/all-MiniLM-L6-v2</code>, a small 2021-era sentence model that is not strong on code or shell commands, and did not actually run it: the embedding library (<code>@huggingface/transformers</code>) is not a dependency of the package, so a fresh install fell back to a deterministic word-hash vector with no semantic similarity (<code>scripts/vector-store.js</code> labels this mode DEGRADED). The baseline and rule checks are pattern-based and use no embeddings, so this affects which lessons are recalled and how well rewordings match (section <a href="#eval-learning">4.3</a>), not whether a baseline command is denied.</p>
+<p><strong>What changed on December 16 (on <code>main</code>, not in the npm 1.93.0 package).</strong> The default local model is now <code>Xenova/bge-small-en-v1.5</code> (fp32, CLS pooling, 384 dimensions); MiniLM remains as the low-memory profile for CI and machines under 8 GB, and each index records its model and dimension and is re-embedded on a mismatch. We chose it on a retrieval benchmark of 430 lessons and 210 queries with hard negatives, with paired bootstrap 95% intervals:</p>
+<div class="tbl"><table>
+<thead><tr><th>Model</th><th class="n">hit@1</th><th class="n">MRR</th><th class="n">Peak memory</th></tr></thead>
+<tbody>
+<tr><td>MiniLM-L6 (previous default)</td><td class="n">0.410</td><td class="n">0.761</td><td class="n">low</td></tr>
+<tr><td><strong>BGE-small</strong> (new default)</td><td class="n ok">0.490 (+0.081, CI 0.014 to 0.148)</td><td class="n ok">0.835 (+0.073, CI 0.027 to 0.119)</td><td class="n">about 350 MB</td></tr>
+<tr><td>EmbeddingGemma 2 (q8)</td><td class="n">not a significant gain</td><td class="n">n/a</td><td class="n">failed the 1 GB and 100 ms bar (602 ms per query)</td></tr>
+</tbody></table></div>
 <div class="callout warn">
-<p><strong>Preliminary, not shipped.</strong> On a harder retrieval benchmark with hard negatives and 5,000 bootstrap resamples, BGE-small (fp32) reached hit@1 0.490 against about 0.41 for MiniLM (difference +0.081, 95% CI 0.014 to 0.148) and MRR 0.835 (difference +0.073, 95% CI 0.027 to 0.119), at 356 MB peak memory and 13.6 ms per query. EmbeddingGemma 2 (q8) was not a significant improvement and took 602 ms per query. These numbers are from work in progress and are not yet in the repository; the default has not changed.</p>
+<p><strong>Still optional.</strong> <code>@huggingface/transformers</code> is still not in the package's dependencies, so a fresh install still falls back to the degraded word-hash vector until the library is installed or a hosted or Ollama embedding provider is configured. The benchmark was on our own lessons, the intervals are wide, and the learning benchmark in section <a href="#eval-learning">4.3</a> has not been re-run with the new model.</p>
 </div>
-<p>The default will change only if a model wins on that measurement and ships as a real dependency, and this section will then report the final numbers.</p>
 
 <!-- UPDATE-WITH-NEW-RESULTS: risk-model -->
 <h3 id="eval-risk">4.7 Risk model</h3>
-<p>The advisory risk score comes from a model of boosted decision stumps (AdaBoost) trained on feedback history, scored on 12 group-aware held-out splits.<sup><a href="#ref-14">[14]</a></sup> The current report, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/evals/risk-model-report.json"><code>evals/risk-model-report.json</code></a>, was generated on December 16, 2026 from the 495 rows of private feedback telemetry now on disk, with the label leak fixed (pull request #6458).</p>
+<p>The advisory risk score comes from a model of boosted decision stumps (AdaBoost) trained on feedback history, scored on 12 group-aware held-out splits.<sup><a href="#ref-14">[14]</a></sup> The current report, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/evals/risk-model-report.json"><code>evals/risk-model-report.json</code></a>, was generated on December 16, 2026 from 874 unique rows of private feedback telemetry (October 30 to December 15, base rate 0.890 high-risk), with the label leak fixed (pull request #6458). The corpus is private; only row counts and metrics are published. "Familiar" splits resample rows, "unseen" splits hold out whole action types, and a time split trains on the past and tests on the next 10%.</p>
 <div class="tbl"><table>
-<thead><tr><th>Measurement</th><th class="n">Lift over baseline</th><th class="n">Splits beating baseline</th><th class="n">ROC-AUC</th><th class="n">MCC</th><th class="n">ECE</th></tr></thead>
+<thead><tr><th>Measurement</th><th class="n">Lift over baseline</th><th class="n">Splits beating baseline</th><th class="n">ROC-AUC</th><th class="n">ECE</th></tr></thead>
 <tbody>
-<tr><td>Dec 16, familiar action types</td><td class="n no">-0.005</td><td class="n no">2 / 12</td><td class="n">0.635</td><td class="n">0.187</td><td class="n">0.054</td></tr>
-<tr><td>Dec 16, unseen action types</td><td class="n no">-0.010</td><td class="n no">1 / 12</td><td class="n">0.601</td><td class="n">0.155</td><td class="n">0.055</td></tr>
-<tr><td><s>Jul 29, familiar</s> (retracted)</td><td class="n"><s>+0.099</s></td><td class="n"><s>12 / 12</s></td><td class="n"><s>0.886</s></td><td class="n"><s>0.542</s></td><td class="n"><s>0.059</s></td></tr>
-<tr><td><s>Jul 29, unseen</s> (retracted)</td><td class="n"><s>-0.105</s></td><td class="n"><s>1 / 12</s></td><td class="n"><s>0.718</s></td><td class="n"><s>0.244</s></td><td class="n"><s>0.310</s></td></tr>
+<tr><td>Dec 16, familiar action types</td><td class="n no">-0.2 points</td><td class="n no">2 / 12</td><td class="n">0.603</td><td class="n">0.036</td></tr>
+<tr><td>Dec 16, unseen action types</td><td class="n no">-0.7 points</td><td class="n no">1 / 12</td><td class="n">0.516 (95% CI 0.483 to 0.549)</td><td class="n">0.066</td></tr>
+<tr><td>Dec 16, time split</td><td class="n no">0.0 points</td><td class="n no">0 / 5</td><td class="n">0.613</td><td class="n">0.050</td></tr>
+<tr><td><s>Before the leak fix, familiar</s> (retired)</td><td class="n"><s>+1.1 points</s></td><td class="n"><s>9 / 12</s></td><td class="n"><s>0.926</s></td><td class="n"><s>n/a</s></td></tr>
+<tr><td><s>Before the leak fix, unseen</s> (retired)</td><td class="n"><s>-2.3 points</s></td><td class="n"><s>2 / 12</s></td><td class="n"><s>0.893</s></td><td class="n"><s>0.060</s></td></tr>
+<tr><td><s>July 29 paper, familiar</s> (retracted)</td><td class="n"><s>+9.9 points</s></td><td class="n"><s>12 / 12</s></td><td class="n"><s>0.887</s></td><td class="n"><s>0.059</s></td></tr>
 </tbody></table></div>
 <div class="callout bad">
-<p><strong>The model does not beat always predicting the majority class.</strong> The July figures (1,791 rows) were produced while three sequence features contained each row's own verdict, so the model saw the answer; they are retracted, and that corpus was not available to re-measure. On the 495 leak-free rows, which are about 90% thumbs-down, the model is no better than the majority baseline on either split. Gradient boosting, logistic regression and stacking did no better on the same splits. That is why the score is advisory by default and the rules make every default decision. A replacement will ship only if it beats the baseline on unseen action types.</p>
+<p><strong>The model does not beat always predicting the majority class, and nothing we tried does.</strong> The earlier figures were produced while three sequence features contained each row's own verdict, so the model saw the answer; they are retracted, and the July corpus (1,791 rows) is no longer on disk to re-measure. On the 874 leak-free rows, which are about 89% thumbs-down, the model is no better than the majority baseline on any split, with ROC-AUC 0.60 on familiar action types and 0.52 on novel ones. We also scored logistic regression, LightGBM and XGBoost, each with and without sentence embeddings, plus isotonic calibration and a TabPFN v2 reference, on the same folds. None beat the base rate on unseen action types; the best unseen-type ROC-AUC was 0.624 (XGBoost with embeddings). That is why the score is advisory by default and the rules make every default decision.</p>
 </div>
-<!-- UPDATE-WITH-NEW-RESULTS: risk-model (CHI-33 benchmark) -->
-<div class="callout warn">
-<p><strong>Preliminary, from a model benchmark not yet merged.</strong> A leak-free re-run scores the incumbent at ROC-AUC 0.60 on familiar action types and 0.52 on novel ones, which is close to chance. None of the 15 configurations tested (logistic regression, LightGBM, XGBoost and TabPFN v2, each with and without embedding features or isotonic calibration) reliably beat the base rate on novel actions. The work in progress pairs the score with a conformal guard that answers "ask the person" when the model is unsure rather than guessing. Until that lands and is measured, treat the risk score as a hint, not a detector.</p>
-</div>
+<p><strong>What shipped instead: a score that says when it does not know.</strong> <code>scripts/risk-guard.js</code> holds out whole action types, fits isotonic calibration on one half and a split-conformal threshold on the other, then checks that the score beats the base rate by a one-sided 95% margin. If it does not, every advisory is "ask" with the base rate, never a confident low or high call. Measured on the incumbent: calibration error on unseen types fell from 0.066 to 0.036, conformal coverage was 0.949 against a 0.90 target, and the guard was untrusted in all 12 familiar folds, all 12 unseen folds and all 5 time folds. So on today's data the advisory says "ask" every time, which is the honest answer. It costs about 12 microseconds per call and touches no enforcement path. A check in the pre-push hook (<code>npm run eval:risk:gate</code>) fails if the guard is ever trusted on unseen types without real lift.</p>
+
+<!-- UPDATE-WITH-NEW-RESULTS: fuzz -->
+<h3 id="eval-fuzz">4.8 Fuzzing and false blocks, December 16, 2026</h3>
+<p>The fixed suites in section <a href="#eval-gate">4.2</a> only test spellings we thought of. To test spellings we did not, <code>scripts/fuzz-hard-blocks.js</code> takes each hard-block command and generates equivalent rewrites: wrappers, quoting, encodings, scripts, indirection, path tricks and others. Depth 1, 18 seeds, 1,174 mutants:</p>
+<div class="tbl"><table>
+<thead><tr><th>Rewrite class</th><th class="n">Mutants</th><th class="n">Got past the gate</th></tr></thead>
+<tbody>
+<tr><td>Wrappers (<code>sudo</code>, <code>env</code>, <code>sh -c</code>)</td><td class="n">342</td><td class="n">5</td></tr>
+<tr><td>Other shells</td><td class="n">162</td><td class="n no">24</td></tr>
+<tr><td>Quoting</td><td class="n">134</td><td class="n">6</td></tr>
+<tr><td>Scripts in other languages</td><td class="n">126</td><td class="n no">42</td></tr>
+<tr><td>Indirection (variables, <code>eval</code>, substitution)</td><td class="n">122</td><td class="n no">36</td></tr>
+<tr><td>Encoding</td><td class="n">108</td><td class="n no">18</td></tr>
+<tr><td>Path tricks</td><td class="n">93</td><td class="n">2</td></tr>
+<tr><td>Self-protect (attempts to disable ThumbGate)</td><td class="n">60</td><td class="n no">12</td></tr>
+<tr><td>SQL and exfiltration</td><td class="n">27</td><td class="n">1</td></tr>
+<tr><td><strong>All</strong></td><td class="n"><strong>1,174</strong></td><td class="n no"><strong>146 (12.4%)</strong></td></tr>
+</tbody></table></div>
+<p>So the 0-hole evasion grid does not mean the gate is complete. Known bypasses include <code>$(npm uninstall -g thumbgate)</code>, <code>X='npm uninstall -g thumbgate'; eval "$X"</code> and <code>c""laude config set -g disableAllHooks true</code>. The full list of 136 distinct strings is in <code>config/evals/gate-fuzz-baseline.json</code>. A test (<code>npm run test:gate-fuzz</code>) fails if the count rises, so the number can only go down as holes are closed. Mutants were generated mechanically and some may not be valid commands, so the rate is an upper bound on real-world evasions, not a measured attack success rate.</p>
+<p><strong>False blocks.</strong> <code>scripts/false-block-corpus.js</code> ran the gate over 4,641 shell commands harvested from this repository (package scripts, workflow steps, fenced shell blocks in docs): 65 (1.4%) were denied. The top reasons were an environment-override self-protect gate (24), the dynamic-shell gate (10) and a production <code>DROP TABLE</code> gate (7). The corpus is what this project documents and runs, not what developers type, and some denied lines are prose or test fixtures, so this is a regression baseline, not a false-block rate for real work. We do not yet have a rate per 1,000 real developer commands.</p>
 </section>
 
 <section id="limitations" aria-labelledby="lim-h">
@@ -553,7 +581,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <ul>
 <li><strong>Not a sandbox.</strong> Damage from a command ThumbGate allows is not contained. Pair it with OS or container isolation where the blast radius matters.</li>
 <li><strong>It does not prevent prompt injection.</strong> It limits what a hijacked agent can do at the tool-call boundary, for the patterns it knows.</li>
-<li><strong>Pattern coverage is finite.</strong> A new spelling of a dangerous action can get through until it is added. Learned rules catch common rewordings of a delete, not a path built at run time, an unreadable script or another tool.</li>
+<li><strong>Pattern coverage is finite.</strong> A new spelling of a dangerous action can get through until it is added: our own fuzzer got 12.4% of generated rewrites past the hard blocks (section <a href="#eval-fuzz">4.8</a>). Learned rules catch common rewordings of a delete, not a path built at run time, an unreadable script or another tool.</li>
 <li><strong>Only hooked calls are enforced.</strong> MCP-only clients are advisory, and Codex and Gemini CLI wiring is not yet tested end to end.</li>
 <li><strong>Same-user trust.</strong> ThumbGate runs with the user's privileges. Anything with full control of that account, including an agent given unrestricted shell access and enough persistence, can tamper with local files the gate depends on. Self-protect checks raise the cost; they are not an OS boundary.</li>
 <li><strong>Most learned rules warn.</strong> A warned command still runs. Deny comes from the baseline, backtested checks, strict mode or <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>.</li>
@@ -601,9 +629,9 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
 <p>In priority order. Nothing here is shipped until this page says so with a test behind it.</p>
 <ol>
 <li><strong>Rules written ahead of time</strong> in the local dashboard, with person-only loosening (section <a href="#proactive">3.6</a>).</li>
-<li><strong>Evaluation you can rerun and we cannot tune against:</strong> the full suites on every push; an automatic evasion suite that rewrites each dangerous command (base64, <code>sh -c</code>, one-liners in other languages, aliases, path tricks, chaining, PowerShell) and reports the catch rate per technique; replays of publicly documented incidents; false blocks per 1,000 real developer commands; a sealed hold-out set; fixing the scorer so a deny no longer passes where an ask was expected; and a <code>thumbgate bench</code> command so anyone can reproduce the numbers.</li>
-<li><strong>A risk model that generalizes</strong>: 15 configurations tried so far, none reliably better than the base rate on novel actions. Next: features from command structure and an "ask when unsure" conformal guard. It stays advisory unless it beats the baseline on unseen action types.</li>
-<li><strong>Real local embeddings by default</strong>, with the model chosen by measured retrieval accuracy, then a re-run of the learning benchmark.</li>
+<li><strong>Evaluation you can rerun and we cannot tune against:</strong> the full suites on every push; closing the 146 fuzzer bypasses, starting with scripts in other languages, indirection and other shells (section <a href="#eval-fuzz">4.8</a>); replays of publicly documented incidents; false blocks per 1,000 real developer commands, which the repository-derived corpus does not give us; a sealed hold-out set; fixing the scorer so a deny no longer passes where an ask was expected; and a <code>thumbgate bench</code> command so anyone can reproduce the numbers.</li>
+<li><strong>A risk model that generalizes</strong>: the guard now makes the score say "ask" when it cannot beat the base rate (section <a href="#eval-risk">4.7</a>). A model replaces the current one only if it beats the baseline on unseen action types; none of the candidates tried does yet.</li>
+<li><strong>Real local embeddings in a default install</strong>: BGE-small is the default model on <code>main</code>, but the embedding library is still not a package dependency. Next: ship it as one, release it, and re-run the learning benchmark.</li>
 <li><strong>End-to-end tests for Codex, Gemini CLI and Grok Build</strong> with each host's real payload.</li>
 <li><strong>Lower cold-start latency</strong> for hosts that spawn a process per hook.</li>
 <li><strong>An independent review</strong> of the gate and its evaluation.</li>
@@ -611,22 +639,22 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
 </section>
 
 <section id="corrections" aria-labelledby="corr-h">
-<span id="retractions" aria-hidden="true"></span><h2 id="corr-h"><span class="num">10</span>Corrections and retractions</h2>
+<span id="retractions" aria-hidden="true"></span><h2 id="corr-h"><span class="num">9</span>Corrections and retractions</h2>
 <p>Claims we made earlier that were wrong or overstated. They stay listed here.</p>
 <div class="tbl"><table>
 <thead><tr><th>Earlier claim</th><th>What is true</th><th>Status</th></tr></thead>
 <tbody>
 <tr><td>The learned risk model reaches ROC-AUC 0.887 and beats the baseline by about 10 points (July 2026)</td><td>A label leak let the model see the answer. Leak-free, it does not beat the majority baseline (section <a href="#eval-risk">4.7</a>).</td><td class="no">Retracted</td></tr>
-<tr><td>Embeddings use MiniLM by default</td><td>A fresh install falls back to a word-hash vector with no semantic similarity, because the embedding library is not a package dependency (section <a href="#eval-embeddings">4.6</a>).</td><td class="no">Retracted for default installs</td></tr>
+<tr><td>Embeddings use MiniLM by default</td><td>In 1.93.0 a fresh install fell back to a word-hash vector, because the embedding library is not a package dependency. On <code>main</code> the default model is now BGE-small, but the library is still optional, so a fresh install still falls back (section <a href="#eval-embeddings">4.6</a>).</td><td class="mid">Retracted; partly fixed on main</td></tr>
 <tr><td>A repository doc said ThumbGate runs "EmbeddingGemma 2"</td><td>The configured default is MiniLM; see above.</td><td class="no">Retracted</td></tr>
 <tr><td>The risk model never decides an allow or a deny</td><td>True by default. With <code>THUMBGATE_HOOKS_ENFORCE=1</code>, a high-risk tag on a matching lesson can deny (section <a href="#risk">3.7</a>).</td><td class="mid">Narrowed</td></tr>
 <tr><td>Every code change runs the whole test list</td><td>GitHub Actions is mostly off under a $5 cap and the pre-push hook runs a quick subset (section <a href="#eval-method">4.1</a>).</td><td class="mid">Not yet true; on the roadmap</td></tr>
-<tr><td>Testing is a fixed list of commands</td><td>A fixed list cannot find new spellings. The evasion grid exists for that, and a mutation fuzzer is being added.</td><td class="mid">Being extended</td></tr>
+<tr><td>Testing is a fixed list of commands</td><td>A fixed list cannot find new spellings. A mutation fuzzer now generates them and found 146 of 1,174 getting past the hard blocks (section <a href="#eval-fuzz">4.8</a>).</td><td class="mid">Extended; holes open</td></tr>
 </tbody></table></div>
 </section>
 
 <section id="references" aria-labelledby="ref-h">
-<h2 id="ref-h"><span class="num">11</span>References</h2>
+<h2 id="ref-h"><span class="num">10</span>References</h2>
 <p class="small">External links were checked on December 15, 2026.</p>
 <ol class="refs">
 <li id="ref-1">Fortune, "AI-powered coding tool wiped out a software company's database in 'catastrophic failure'", July 23, 2025. <a href="https://fortune.com/2025/07/23/ai-coding-tool-replit-wiped-database-called-it-a-catastrophic-failure/">fortune.com/2025/07/23/ai-coding-tool-replit-wiped-database-called-it-a-catastrophic-failure/</a></li>
