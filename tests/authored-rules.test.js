@@ -1,5 +1,4 @@
 'use strict';
-// Rules written up front (scripts/authored-rules.js) and the hook: adding is free, loosening needs the person.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -31,7 +30,6 @@ function childEnv() {
   return env;
 }
 let sid = 0;
-// The real hook: `thumbgate gate-check` with a PreToolUse payload, in the project folder.
 function hook(command) {
   sid += 1;
   const r = spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: PROJ, env: childEnv(), encoding: 'utf8', timeout: 60000,
@@ -107,7 +105,6 @@ test('hand-editing the file cannot loosen: the approved rule stays until the per
   assert.equal(rules.acceptFileChange('no-mytool-wipe', at).needsApproval, true);
   assert.equal(rules.acceptFileChange('no-mytool-wipe', { ...at, approved: true }).ok, true);
   assert.equal(hook('mytool wipe prod').decision, 'allow');
-  // A stricter hand edit (a new rule from a teammate's commit) applies at once.
   data.rules.push({ id: 'team-no-helm-uninstall', pattern: 'helm\\s+uninstall', action: 'block', reason: 'Team rule.' });
   fs.writeFileSync(RULES_FILE, JSON.stringify(data, null, 2));
   assert.equal(hook('helm uninstall api').decision, 'deny');
@@ -173,9 +170,7 @@ test('when the approved ledger cannot be saved, the hook fails closed', () => {
   fs.rmSync(ledger, { force: true });
   fs.mkdirSync(ledger, { recursive: true }); // a folder where the file belongs: every save fails
   try {
-    const g = rules.gatesForEngine({ cwd: PROJ });
-    assert.equal(g.hard[0].id, rules.INVALID_GATE_ID);
-    assert.match(g.hard[0].message, /cannot save the approved rules ledger/);
+    assert.throws(() => rules.gatesForEngine({ cwd: PROJ }), /cannot read the approved rules ledger/); // the engine turns this into the fail-closed gate
     assert.equal(hook('make test').decision, 'deny');
   } finally {
     fs.rmSync(ledger, { recursive: true, force: true });
@@ -249,4 +244,40 @@ test('the hook finds project rules from the project the payload names, even when
   sid += 1;
   assert.equal(run({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'acmectl release' }, session_id: 'cwd-b' + sid, workspace_roots: [PROJ] }), 'deny');
   assert.equal(rules.deleteRule('cwd-check', { ...at, approved: true, by: 'test' }).ok, true);
+});
+
+test('an unreadable approved ledger fails closed instead of resetting approvals', () => {
+  const ledger = rules.ledgerPath();
+  const saved = fs.readFileSync(ledger);
+  try {
+    fs.writeFileSync(ledger, '{broken');
+    assert.equal(hook('make test').decision, 'deny');
+    assert.match(hook('make test').text, /ledger/);
+  } finally { fs.writeFileSync(ledger, saved); }
+  assert.equal(hook('make test').decision, 'allow');
+});
+
+test('a rules file cannot reuse a built-in gate id', () => {
+  const good = fs.readFileSync(RULES_FILE, 'utf8');
+  try {
+    for (const id of ['protected-branch-push', 'authored-rules-invalid']) {
+      const data = JSON.parse(good);
+      data.rules.push({ id, pattern: 'acmectl\\s+release', action: 'block', reason: 'x' });
+      fs.writeFileSync(RULES_FILE, JSON.stringify(data));
+      assert.equal(rules.readScopeFile(RULES_FILE).ok, false, id);
+      assert.equal(hook('make test').decision, 'deny');
+    }
+  } finally { fs.writeFileSync(RULES_FILE, good); }
+  assert.equal(hook('make test').decision, 'allow');
+});
+
+test('editing a learned rule to block makes the hook refuse it', () => {
+  const file = path.join(process.env.THUMBGATE_FEEDBACK_DIR, 'auto-promoted-gates.json');
+  const had = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  fs.writeFileSync(file, JSON.stringify({ gates: [{ id: 'learned-acmectl', pattern: 'acmectl\\s+release', action: 'block', message: 'Learned.', toolNames: ['Bash'] }] }));
+  try {
+    assert.equal(hook('acmectl release now').decision, 'warn');
+    assert.equal(rules.editRule('learned-acmectl', { action: 'block' }, at).ok, true);
+    assert.equal(hook('acmectl release now').decision, 'deny');
+  } finally { if (had) fs.writeFileSync(file, had); else fs.rmSync(file, { force: true }); }
 });

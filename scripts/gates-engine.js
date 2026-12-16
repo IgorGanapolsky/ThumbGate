@@ -778,7 +778,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         message: 'ThumbGate could not read your rules files (' + (err && err.message) + '), so tool calls are refused until that is fixed (fail closed).' }], soft: [] };
     }
     for (const g of authored.hard) AUTHORED_HARD_GATE_IDS.add(g.id);
-    mergedConfig.gates.unshift(...authored.hard);
+    mergedConfig.gates.unshift(...authored.hard.filter((g) => !g.personHardMarker));
     mergedConfig.authoredSoftGates = authored.soft;
   }
 

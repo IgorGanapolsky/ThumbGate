@@ -1,21 +1,4 @@
 'use strict';
-// Rules a person writes before anything goes wrong: `thumbgate rules` and the Rules section of
-// `thumbgate dashboard --open` (Igor, 15 Dec 2026: let users store rules up front, then edit or delete them).
-//
-// Files: <project>/.thumbgate/rules.json (project scope, commit it to share with your team) and
-// ~/.thumbgate/rules.json (global scope). Both are { "version": 1, "rules": [ ... ] }.
-//
-// Security model:
-// - Adding or tightening a rule needs no approval. An agent may do it (CLI or MCP).
-// - Loosening (delete, disable, weaker action, changed match, fewer tools) needs the person in the browser:
-//   the one-time token, the HttpOnly cookie and a typed APPROVE (scripts/admin-override.js).
-// - Editing the file by hand cannot loosen either. ~/.thumbgate/authored-rules-ledger.json remembers the last
-//   approved version of every rule; a removed or weakened rule keeps being enforced until the person accepts the
-//   change in the browser. New and stricter rules in the file apply at once (so a teammate's rules from git apply).
-// - Built-in catastrophic and secret gates are never deleted or weakened here.
-// - A malformed rules file fails closed: every tool call is refused until it is fixed (reading the file and
-//   editing that one file stay allowed, so it can be fixed).
-// - Every change is written to the audit trail and to ~/.thumbgate/rules-audit.jsonl.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -65,7 +48,6 @@ function scopePaths(projectDir, env = process.env) {
   out.push({ scope: 'global', file: g });
   return out;
 }
-// Patterns
 /** Compile like gates-engine compileGatePattern: an optional leading (?i) / (?ims) sets flags. */
 function compilePattern(pattern) {
   let source = String(pattern);
@@ -77,8 +59,6 @@ function compilePattern(pattern) {
   }
   return new RegExp(source, flags);
 }
-// A repeated group that itself repeats or has alternatives ((a+)+, (a|aa)+, (a(?:a)?)+) or a backreference can
-// backtrack exponentially and hang the hook on a short command, so both are refused. Character classes are skipped.
 const NESTED_REPEAT = 'pattern has a nested repeat (a repeated group that itself repeats or has alternatives, like (a+)+ or (a|aa)+), which can hang the hook; simplify it (a character class like [ab]+ is fine)';
 const BACKREF = 'pattern uses a backreference, which can hang the hook; remove it';
 function repeatRisk(src) {
@@ -196,7 +176,6 @@ function previewRule({ pattern, description, tryCommands } = {}) {
   for (const c of candidates) (re.test(c) ? matches : misses).push(c);
   return { ok: true, pattern, how, matches: matches.slice(0, 12), misses: misses.slice(0, 12) };
 }
-// Files and validation
 function validateRule(rule, where = 'rule') {
   const errors = [];
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return [where + ' must be an object'];
@@ -223,6 +202,7 @@ function validateFile(data) {
     const errs = validateRule(r, 'rules[' + i + ']' + (r && typeof r.id === 'string' ? ' (' + r.id + ')' : ''));
     if (errs.length) return { ok: false, error: errs[0] };
     if (seen.has(r.id)) return { ok: false, error: 'rule id "' + r.id + '" appears twice' };
+    if (r.id === INVALID_GATE_ID || baselineIds().has(r.id)) return { ok: false, error: 'rule id "' + r.id + '" is reserved for a built-in gate; rename it' };
     seen.add(r.id);
   }
   return { ok: true, rules: data.rules };
@@ -252,16 +232,19 @@ function writeScopeFile(file, rules) {
   if (!v.ok) throw new Error('refusing to write an invalid rules file: ' + v.error);
   writeJsonAtomic(file, data);
 }
-// Ledger: the last approved version of every rule, outside the repo.
 function readLedger(env) {
-  try {
-    const d = JSON.parse(fs.readFileSync(ledgerPath(env), 'utf8'));
-    return d && typeof d === 'object' && d.files && typeof d.files === 'object' ? d : { version: 1, files: {} };
-  } catch { return { version: 1, files: {} }; }
+  let raw;
+  try { raw = fs.readFileSync(ledgerPath(env), 'utf8'); } catch (err) {
+    if (err && err.code === 'ENOENT') return { version: 1, files: {} };
+    throw new Error('cannot read the approved rules ledger ' + ledgerPath(env) + ' (' + ((err && err.code) || 'error') + ')');
+  }
+  let d;
+  try { d = JSON.parse(raw); } catch { d = null; }
+  if (!(d && typeof d === 'object' && d.files && typeof d.files === 'object')) throw new Error('the approved rules ledger ' + ledgerPath(env) + ' is not valid JSON');
+  return d;
 }
 function writeLedger(env, ledger) { writeJsonAtomic(ledgerPath(env), ledger, 0o600); }
 function toolsOf(rule) { return Array.isArray(rule.tools) && rule.tools.length ? rule.tools : ['Bash']; }
-// Only the fields that change what the hook does; timestamps and authorship are not compared.
 function enforcementKey(r) { return JSON.stringify([r.pattern, r.action, r.reason, toolsOf(r), r.description || '']); }
 /** Why going from prev to next loosens the rule, or null when it is the same or stricter. */
 function looseningReason(prev, next) {
@@ -301,7 +284,6 @@ function reconcile(file, state, env = process.env, { write = true } = {}) {
     effective.push(prev);
     if (state.ok) pending.push({ id, kind: 'remove', why: 'the rule was removed from the file', approved: prev, file: null });
   }
-  // The ledger is what stops the next hook call from losing an approved rule, so a failed save fails closed.
   let persistError = null;
   if (changed && write) {
     ledger.files[key] = { rules: approved, updatedAt: new Date().toISOString() };
@@ -323,7 +305,6 @@ function setLedgerRule(env, file, id, rule) {
   ledger.files[key] = entry;
   writeLedger(env, ledger);
 }
-// Audit
 function audit(event, env = process.env) {
   const record = { at: new Date().toISOString(), ...event };
   try {
@@ -340,7 +321,6 @@ function readAudit(env = process.env, limit = 20) {
     return fs.readFileSync(auditPath(env), 'utf8').trim().split('\n').filter(Boolean).slice(-limit).reverse().map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   } catch { return []; }
 }
-// Built-in and learned rules (read from their own stores)
 function overrides() { return require('./admin-override').dashboard; }
 function baselineGates() {
   try {
@@ -358,7 +338,6 @@ function learnedRules(feedbackDir) {
     return (Array.isArray(data.gates) ? data.gates : []).filter((g) => g && g.id);
   } catch { return []; }
 }
-// The engine's view: gates to add to loadGatesConfig
 function displayPath(file, projectDir) {
   if (projectDir && file.startsWith(projectDir + path.sep)) return path.relative(projectDir, file);
   const home = os.homedir();
@@ -392,6 +371,8 @@ function gatesForEngine({ cwd, env = process.env } = {}) {
     if (!state.ok) invalid.push({ scope, file, error: state.error });
     const { effective, persistError } = reconcile(file, state, env);
     if (persistError) invalid.push({ scope, file, error: persistError });
+    for (const g of learnedRules())
+      if (g.personHard === true && (g.action === 'block' || g.action === 'approve') && !isRuleDisabled(g.id, env)) hard.push({ id: g.id, personHardMarker: true });
     for (const rule of effective) {
       if (isRuleDisabled(rule.id, env)) continue;
       const gate = toGate(rule, scope, file, projectDir);
@@ -439,7 +420,6 @@ function invalidGateMatches(gate, toolName, toolInput = {}) {
   }
   return true;
 }
-// Listing and changes
 function listAll({ projectDir, feedbackDir, env = process.env } = {}) {
   const rules = [];
   const files = {};
@@ -485,7 +465,6 @@ function taken(id, projectDir, env, feedbackDir) {
   if (baselineIds().has(id) || id === INVALID_GATE_ID) return 'a built-in gate already uses id "' + id + '"';
   if (findAuthored(id, projectDir, env)) return 'a rule with id "' + id + '" already exists';
   if (learnedRules(feedbackDir).some((g) => g.id === id)) return 'a learned rule already uses id "' + id + '"';
-  // An id the ledger still enforces after a hand removal stays taken: reusing it could replace the approved rule without approval.
   const ledger = readLedger(env);
   for (const { file } of scopePaths(projectDir || findProjectDir(process.cwd(), env), env)) {
     const kept = ledger.files[path.resolve(file)];
@@ -554,7 +533,6 @@ function editRule(id, changes = {}, { projectDir, feedbackDir, env = process.env
   next.updatedAt = new Date().toISOString();
   const errs = validateRule(next, 'rule');
   if (errs.length) return { ok: false, error: errs[0] };
-  // Compare with the version the hook enforces (the ledger), so a neutral edit cannot accept a pending hand-edit.
   const enforced = approvedRule(env, hit.file, id);
   const why = (enforced && looseningReason(enforced, next)) || looseningReason(hit.rule, next);
   if (why && !approved) return { ok: false, needsApproval: true, error: 'This edit loosens the rule (' + why + '). Only the person can approve it: run `thumbgate dashboard --open` and type APPROVE.' };
@@ -576,7 +554,6 @@ function deleteRule(id, { projectDir, feedbackDir, env = process.env, by = 'cli'
       if (r.ok) audit({ change: 'rule-deleted', id, scope: 'learned', by, message: 'deleted learned rule ' + id }, env);
       return r;
     }
-    // A rule only the ledger still enforces (removed from the file by hand): deleting it accepts the removal.
     const pend = listAll({ projectDir, feedbackDir, env }).pending.find((p) => p.id === id);
     if (pend) return acceptFileChange(id, { projectDir, env, by, approved });
     return { ok: false, error: 'No rule with id ' + id + '.' };
@@ -617,6 +594,7 @@ function editLearned(id, changes, { feedbackDir, env = process.env, by = 'cli', 
   const before = { action: g.action, hardDeny: g.hardDeny, message: g.message };
   g.action = ENGINE_ACTION[target];
   if (target === 'block') g.hardDeny = true; else delete g.hardDeny;
+  if (target === 'block' || target === 'ask') g.personHard = true; else delete g.personHard;
   if (changes.reason) g.message = String(changes.reason).slice(0, MAX_REASON);
   writeJsonAtomic(file, data);
   audit({ change: loosens ? 'rule-loosened' : 'rule-edited', id, scope: 'learned', by, from: before, to: { action: g.action, hardDeny: g.hardDeny, message: g.message }, message: 'learned rule ' + id + ' set to ' + target }, env);
