@@ -582,11 +582,12 @@ function isReleasePrompt(prompt) {
 }
 
 /** The person said to go on: release every hold. Returns how many were released. */
-function releaseHolds({ feedbackDir, now = Date.now(), by = 'person' }) {
+function releaseHolds({ feedbackDir, now = Date.now(), by = 'person', only = null }) {
   if (!feedbackDir) return 0;
   const state = readState(feedbackDir);
   let count = 0;
   for (const hold of activeHolds(state, now)) {
+    if (only && hold.id !== only) continue;
     hold.releasedAt = new Date(now).toISOString();
     hold.releasedBy = by;
     count += 1;

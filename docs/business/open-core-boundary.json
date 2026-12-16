@@ -68,6 +68,37 @@
   ],
   "paid": [
     {
+      "id": "team-rule-sync",
+      "tier": "team",
+      "enforcement": "server",
+      "status": "ga",
+      "summary": "Shared warn and deny rules that every teammate's machine pulls from the hosted /v1/team API (team create, invite, join, rules push and pull), gated by an active Team subscription or trial on the server",
+      "paths": [
+        "scripts/team-rules.js",
+        "src/api/server.js"
+      ]
+    },
+    {
+      "id": "team-alerts",
+      "tier": "team",
+      "enforcement": "server",
+      "status": "ga",
+      "summary": "Slack or webhook alerts to the team owner for secret-leak blocks and break-glass overrides",
+      "paths": [
+        "scripts/team-rules.js"
+      ]
+    },
+    {
+      "id": "team-audit-log",
+      "tier": "team",
+      "enforcement": "server",
+      "status": "ga",
+      "summary": "Owner-only, hash-chained history of who added, changed, removed or overrode a team rule, readable at /team and /v1/team/audit",
+      "paths": [
+        "scripts/team-rules.js"
+      ]
+    },
+    {
       "id": "org-policy-sync",
       "tier": "team",
       "enforcement": "server",
@@ -79,7 +110,7 @@
       "tier": "team",
       "enforcement": "server",
       "status": "not-ga",
-      "summary": "One teammate's thumbs-down becomes a reviewed team-wide gate on every machine"
+      "summary": "Reviewed promotion of one teammate's thumbs-down into a team-wide gate (beyond the manual shared rules in team-rule-sync)"
     },
     {
       "id": "hosted-team-dashboard",
@@ -144,5 +175,10 @@
       "id": "private-core-secrecy",
       "summary": "ThumbGate-Core holds 4 non-public scripts and pre-release staging. It is not the moat."
     }
-  ]
+  ],
+  "currentOffer": {
+    "$comment": "What /pricing sells today (checked 2026-12-16). Keep in step with public/pricing.html and docs/COMMERCIAL_TRUTH.md.",
+    "team": "$24 per seat per month, two seats minimum, 14-day free trial with a card at checkout: team-rule-sync, team-alerts and team-audit-log above.",
+    "pro": "$19/mo or $149/yr for one developer: every learned rule stays active (Free keeps 3), plus recall, lesson search and exports. These are checked by scripts/license.js and scripts/entitlement.js in MIT code, so Pro is a convenience tier, not the moat. personal-cloud-sync is the planned server-enforced Pro surface and is not generally available."
+  }
 }
