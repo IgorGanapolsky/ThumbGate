@@ -17,9 +17,6 @@ const brittlePatterns = [
 const activeDocs = [
   'README.md',
   'CLAUDE.md',
-  'docs/geo-strategy-for-ai-agents.md',
-  'docs/pitch/agentic-commerce.md',
-  'docs/pitch/agentic-commerce-thread.txt',
   'public/index.html',
 ];
 

@@ -1,5 +1,7 @@
 # Gate logic
 
+> **Implementation status:** Implemented. Evidence checked 2026-12-15: all 1 repo paths it names exist.
+
 This note records the current MCP tool-schema precheck behavior; it does not change gate policy.
 
 - `scripts/tool-contract-validator.js` resolves ThumbGate-owned MCP schemas from the local registry. Other MCP tools may resolve from `THUMBGATE_MCP_SCHEMA_CACHE`, whose JSON shape is `{ "<server>": { "<tool>": <inputSchema> } }`.

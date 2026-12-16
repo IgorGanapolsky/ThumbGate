@@ -1,5 +1,7 @@
 # Tech debt audit, 2026-11-13
 
+> **Implementation status:** Superseded. A point-in-time tech-debt audit of 13 Nov 2026; its removals shipped. Left in docs/designs because review-stamped designs link to it.
+
 Subtraction and tests only (sales sprint: no new features). Branch `chore/tech-debt-audit-20261113`, worktree
 `~/workspace/.thumbgate-worktrees/tech-debt-audit`, base `origin/main` = `d04d08557`. Review report:
 `docs/designs/tech-debt-audit-20261113-review.md`.
