@@ -23,4 +23,4 @@ npm run test:lesson-graph
 node scripts/perf-budget-check.js
 ```
 
-The recovered tests cover scope boundaries, missing authorized replacement content, correction chains, duplicate ingest, migration idempotency, stale compiled guards, and real scoped capture. See [verification evidence](../../VERIFICATION_EVIDENCE.md) for the repository-wide evidence contract. These local checks do not establish production deployment.
+The recovered tests cover scope boundaries, missing authorized replacement content, correction chains, duplicate ingest, migration idempotency, stale compiled guards, and real scoped capture. See [verification evidence](../ARCHITECTURE_EVIDENCE.md) for the repository-wide evidence contract. These local checks do not establish production deployment.

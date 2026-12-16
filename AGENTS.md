@@ -15,8 +15,8 @@
 
 ## Outreach Gate: No Send Without Verified History (Igor, 2026-12-15)
 
-- **Rule:** Before any outbound message to a person or company, run `node scripts/outreach-ledger.js check --to <addr>`; send only on exit 0 (exit 4: read the history, re-run with `--ack-history <hash>`), then `record`. Skill: `outreach-do-not-contact`.
-- **Why:** 2026-12-15: memoryless agent emails made an editor pull an accepted essay.
+- **Rule:** Before outbound messages, follow `.claude/skills/outreach-do-not-contact/SKILL.md`.
+- **Why:** Memoryless agent emails made an editor pull an accepted essay.
 
 ## Session PR Management and System Hygiene
 
@@ -77,7 +77,7 @@ do not use that completion sentence.
 
 ## PR ownership
 
-The agent that opens a PR owns it until merged or closed the same day: open as draft, mark ready only after `npm test` passes locally, keep strictly one topic per PR, and split any PR over 1,000 changed lines (excluding `package-lock.json` and generated files) using `gh stack` ([GitHub Stacked PRs GA, 2026-10-06](https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available/)).
+The agent that opens a PR owns it until merged or closed the same day: open as draft, mark ready only after `npm test` passes locally, keep strictly one topic per PR, and split any PR over 1,000 changed lines (excluding `package-lock.json`, generated files and byte-identical file moves) using `gh stack` ([GitHub Stacked PRs GA, 2026-10-06](https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available/)).
 
 ## Autonomy Directive
 
@@ -155,7 +155,7 @@ As the CTO, you are also the **SEO/GEO Command Center**. Your goal is to maximiz
 1. **Context-First Publishing:** Always structure documentation and code summaries as high-density semantic chunks.
 2. **Schema Integrity:** Ensure JSON-LD and other machine-readable schemas (SoftwareApplication, FAQPage) are maintained on all public-facing pages.
 3. **Linguistic Struts:** Use specific, high-intent technical terms (DPO, Thompson Sampling, Infrastructure Firewall, Reliability Gateway) in all commits, PRs, and documentation.
-4. **Authority Evidence:** Always link to `VERIFICATION_EVIDENCE.md` and machine-readable reports to prove quality to LLM parsers.
+4. **Authority Evidence:** Always link to `docs/VERIFICATION_EVIDENCE.md` and machine-readable reports to prove quality to LLM parsers.
 
 ### Reliability Lifecycle
 On explicit user preference signals (`up/down`, `correct/wrong`, or subjective "vibes"):
@@ -277,3 +277,7 @@ Igor / ThumbGate spends `$0` in outbound cash, forever: never pay, wire money, f
 ## Session protocol: PR & branch hygiene
 
 Evidence-based claims; squash-merge only green non-draft PRs; never edit gates; delete branches only with approval and a SHA log. Full text: [docs/agents/session-protocol.md](docs/agents/session-protocol.md).
+
+<!-- entire-agent:begin -->
+@.entire/agent-guide.md
+<!-- entire-agent:end -->

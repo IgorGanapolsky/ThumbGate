@@ -1143,10 +1143,12 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   Measured 13,631,008 unpacked with the change; main without it was about 13,572,321, already over the old cap.
   // 13.66 -> 13.68 MB (2026-12-16): scripts/action-labels.js (thumbgate label), about 12 KB.
   // 13.68 -> 13.70 MB (2026-12-16): scripts/security-baseline.js shell-evasion hardening (#6474), about 11 KB.
-  // 13.70 -> 13.71 MB (2026-12-16): incident gate fixes in scripts/security-baseline.js (agent bypass flags, aws iam, git discard).
-  // npm pack --dry-run --json --ignore-scripts measured 13,702,891 bytes unpacked.
-  manifest.unpackedSize <= 13_710_000,
-  `npm package should stay <= 13.71 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.70 -> 13.71 MB (2026-12-16, PR #6498): owner console counts Team trials and seats (scripts/owner-admin.js, public/admin.html), about 1.7 KB. Measured 13,701,458.
+  // 13.72 -> 13.74 MB (2026-12-16): chat admin override, escape hatches and uninstall confirmation, about 14 KB. Measured 13,723,817.
+  // 13.71 -> 13.72 MB (2026-12-16): admin override page restyle (#6504) and dashboard --open stale-server check, about 9 KB. Measured 13,710,302.
+  // 13.74 -> 13.75 MB (2026-12-16, PR #6489): incident gate fixes in scripts/security-baseline.js (agent bypass flags, aws iam, git discard). Measured 13,743,911.
+  manifest.unpackedSize <= 13_750_000,
+  `npm package should stay <= 13.75 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
