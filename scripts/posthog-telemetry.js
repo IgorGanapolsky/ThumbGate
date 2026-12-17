@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const pkg = require('../package.json');
+const { hashSessionId } = require('./session-identity');
 
 // Hosted-only PostHog delivery. Shared CLI persistence never imports or invokes this adapter.
 // Wire contract: https://posthog.com/docs/api/capture-v1 (checked 2026-12-15).
@@ -13,7 +14,7 @@ const POSTHOG_VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
 const POSTHOG_AGENTS = new Set(['claude-code', 'cursor', 'codex', 'other']);
 const POSTHOG_PLATFORMS = new Set(['linux', 'darwin', 'win32', 'freebsd', 'openbsd', 'aix', 'sunos']);
 const POSTHOG_RETRY_STATUS = new Set([404, 408, 429, 500, 502, 503, 504]);
-const POSTHOG_PROPERTY_KEYS = new Set(['$geoip_disable', 'is_test', 'capture_origin', 'identity_scope', 'event_time_basis', 'agent', 'platform', 'version', 'plan', 'minutes_since_install', 'build_sha']);
+const POSTHOG_PROPERTY_KEYS = new Set(['$geoip_disable', 'is_test', 'capture_origin', 'identity_scope', 'event_time_basis', 'agent', 'platform', 'version', 'plan', 'minutes_since_install', 'build_sha', 'session_id']);
 const POSTHOG_RECEIPT_REASON = /^(?:provider_ok|provider_warning|provider_drop|provider_retry|unknown_result|quota|network_error|missing_result|malformed_2xx|corrupt_record|target_changed|retry_expired|storage_error|queue_full|state_corrupt|http_(?:\d{3}|invalid))$/;
 
 function posthogUuid(now = Date.now()) {
@@ -50,6 +51,11 @@ function buildPosthogEvent(entry, { origin, payload = {} } = {}) {
   if (POSTHOG_VERSION.test(entry.version || '')) properties.version = entry.version;
   if (['pro', 'team'].includes(entry.planId)) properties.plan = entry.planId;
   if (Number.isFinite(entry.minutesSinceInstall) && entry.minutesSinceInstall >= 0 && entry.minutesSinceInstall <= 5256000) properties.minutes_since_install = entry.minutesSinceInstall;
+  const rawSessionId = String(entry.sessionId || '').toLowerCase();
+  if (installId(rawSessionId)) {
+    const hashedSession = hashSessionId(rawSessionId);
+    if (hashedSession) properties.session_id = hashedSession;
+  }
   return {
     event: name,
     distinct_id: `thumbgate:install:${crypto.createHash('sha256').update(id).digest('hex')}`,
@@ -81,6 +87,7 @@ function validPosthogQueue(row, id) {
   if (p.platform !== undefined && !POSTHOG_PLATFORMS.has(p.platform)) return false;
   if (p.plan !== undefined && !['pro', 'team'].includes(p.plan)) return false;
   if (p.minutes_since_install !== undefined && (!Number.isFinite(p.minutes_since_install) || p.minutes_since_install < 0 || p.minutes_since_install > 5256000)) return false;
+  if (p.session_id !== undefined && !/^[a-f0-9]{64}$/.test(p.session_id)) return false;
   return p.build_sha === undefined || /^[a-f0-9]{40}$/.test(p.build_sha);
 }
 

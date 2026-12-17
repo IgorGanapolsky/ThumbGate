@@ -428,7 +428,18 @@ function runAer1Cli(rest = []) {
 function agentIdentityFrom(input, env = process.env, now = Date.now()) {
   const identity = { verified: false };
   const text = (v, max) => (typeof v === 'string' && v && !CONTROL_RE.test(v) ? v.slice(0, max) : null);
-  const sessionId = text(input && input.session_id, 128);
+  const explicitSession = text(input && input.session_id, 128)
+    || text(env && env.THUMBGATE_SESSION_ID, 128)
+    || text(env && env.CLAUDE_CODE_SESSION_ID, 128)
+    || text(env && env.CLAUDE_SESSION_ID, 128)
+    || text(env && env.CODEX_SESSION_ID, 128);
+  let sessionId = explicitSession;
+  if (!sessionId && env && (env.THUMBGATE_STATE_DIR || env.THUMBGATE_FEEDBACK_DIR || env.HOME)) {
+    try {
+      const { readPersistedSessionId } = require('./session-identity');
+      sessionId = text(readPersistedSessionId({ env, now: () => now }), 128);
+    } catch { /* unreadable state never breaks receipts */ }
+  }
   if (sessionId) identity.session_id = sessionId;
   const agentId = text(env.THUMBGATE_AGENT_ID, 128);
   if (agentId) identity.agent_id = agentId;

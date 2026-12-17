@@ -456,8 +456,24 @@ function runWithAuditSession(sessionId, fn) {
 }
 
 function auditSessionId(params = {}) {
-  const raw = params.sessionId || params.session_id || (auditSessionScope.getStore() || {}).sessionId || process.env.THUMBGATE_SESSION_ID || process.env.CLAUDE_SESSION_ID || null;
-  return raw ? String(raw).slice(0, 120) : null;
+  const raw = params.sessionId
+    || params.session_id
+    || (auditSessionScope.getStore() || {}).sessionId
+    || process.env.THUMBGATE_SESSION_ID
+    || process.env.CLAUDE_CODE_SESSION_ID
+    || process.env.CLAUDE_SESSION_ID
+    || process.env.CODEX_SESSION_ID
+    || process.env.CURSOR_TRACE_ID
+    || null;
+  if (raw) return String(raw).slice(0, 120);
+  if (params.fallbackPersistent === false) return null;
+  try {
+    const { resolveSessionId } = require('./session-identity');
+    const persisted = resolveSessionId({ feedbackDir: params.feedbackDir });
+    return persisted ? String(persisted).slice(0, 120) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The host that sent the call, only when it declared itself (adapter field or THUMBGATE_HOST). Never guessed here. */

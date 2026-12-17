@@ -12,8 +12,14 @@ const _DEFAULT_TELEMETRY_HOST = 'https://thumbgate.ai';
 const TELEMETRY_ENDPOINT = `${process.env.THUMBGATE_API_URL || _DEFAULT_TELEMETRY_HOST}/v1/telemetry/ping`;
 const INSTALL_ID_PATH = path.join(process.env.HOME || process.env.USERPROFILE || '.', '.thumbgate', 'install-id');
 
-// Session ID: random per process invocation. Groups all events from one CLI run.
-const SESSION_ID = crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex');
+const { resolveTelemetrySessionId } = require('./session-identity');
+
+function getSessionId(env = process.env) {
+  return resolveTelemetrySessionId({ env });
+}
+
+// Persisted per-session Agent ID (survives pause/resume and restarts within TTL).
+const SESSION_ID = getSessionId();
 
 /**
  * Get or create a stable anonymous install ID.
@@ -143,7 +149,7 @@ function buildPayload(eventType, metadata = {}) {
   return JSON.stringify({
     eventType,
     installId: getInstallId(),
-    sessionId: SESSION_ID,
+    sessionId: metadata.sessionId || getSessionId(),
     visitorType: classifyInstall(),
     clientType: 'cli',
     agent: detectAgent(),
@@ -348,7 +354,7 @@ function trackEventDetached(eventType, metadata = {}, { spawnFn, now = Date.now(
   }
 }
 
-module.exports = { detectAgent, publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
+module.exports = { detectAgent, publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, getSessionId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
 
 if (require.main === module && process.argv[2] === '--deliver') {
   const payload = process.env.THUMBGATE_TELEMETRY_PAYLOAD || '';

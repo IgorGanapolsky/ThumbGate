@@ -4416,7 +4416,9 @@ function sessionStart() {
     const hookInput = carryover.readHookInput(stdinText);
     sessionSource = hookInput && typeof hookInput.source === 'string' ? hookInput.source : '';
     // The summary dropped the lessons shown so far: let the lesson budget show them again (scripts/context-budget.js).
+    // On an explicit `clear` rotate the persisted local Agent Session ID; on `compact`/resume preserve it.
     if (hookInput && hookInput.source === 'compact') require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(hookInput.session_id || hookInput.sessionId);
+    if (hookInput && hookInput.source === 'clear') require(path.join(PKG_ROOT, 'scripts', 'session-identity')).resetSessionId();
     const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
     if (lines.length > 0) reminderLines.push(...lines);
   } catch (_) { /* never blocks a session start */ }

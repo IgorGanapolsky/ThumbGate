@@ -270,12 +270,16 @@ function reportFirstBlockActivation(metadata = {}) {
   }
 
   const installId = metadata.installId || getInstallId();
+  const sessionId = metadata.sessionId || existing.sessionId || (() => {
+    try { return require('./session-identity').resolveTelemetrySessionId({ stateDir, env }); } catch { return undefined; }
+  })();
   const gateId = metadata.gateId || existing.gateId || undefined;
   const nextMarker = {
     ...existing,
     at: existing.at || firstBlockAt,
     firstBlockAt,
     event: 'first_block',
+    ...(sessionId ? { sessionId } : {}),
     ...(gateId ? { gateId } : {}),
   };
   const optedOut = require('./cli-telemetry').telemetryOff(env);
@@ -295,6 +299,7 @@ function reportFirstBlockActivation(metadata = {}) {
     clientType: 'cli',
     firstBlockAt,
     installId,
+    ...(sessionId ? { sessionId } : {}),
     // Without this the server classifies the event by User-Agent (node sends none) as a bot.
     visitorType: (() => { try { return classifyInstall(); } catch { return undefined; } })(),
     // Without these the owner console files every activation under version and platform "unknown".
