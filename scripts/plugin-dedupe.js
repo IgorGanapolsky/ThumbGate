@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Older ThumbGate installs wired hooks and an MCP server into Claude Code's settings files. The Claude plugin ships
-// the same hooks itself, so with both present every command is checked twice. This finds that case and, on request,
-// removes the old settings entries and keeps the plugin. The status line is kept: the plugin does not provide one.
+// Remove only the hooks the Claude plugin replaces. Keep status lines and independent checks.
 //
 //   thumbgate migrate-to-plugin            remove the old hooks and MCP entry (a .bak copy of each file is kept)
 //   thumbgate migrate-to-plugin --dry-run  show what would change
@@ -39,6 +37,13 @@ function settingsFiles(home, projectDir) {
   ].filter((f, i, all) => all.indexOf(f) === i);
 }
 
+function pluginReplaces(event, id, matcher) {
+  const groups = require('../hooks/hooks.json').hooks[event];
+  return Array.isArray(groups) && groups.some((g) =>
+    (!g.matcher || g.matcher === '.*' || g.matcher === matcher) &&
+    g.hooks.some(({ args }) => args?.[0]?.endsWith('/bin/cli.js') && args[1] === id));
+}
+
 /** Old ThumbGate hook and MCP entries in Claude Code settings: [{ file, removed, next }]. Never throws. */
 function findDuplicates({ home = homeDir(), projectDir = process.cwd() } = {}) {
   const out = [];
@@ -46,11 +51,8 @@ function findDuplicates({ home = homeDir(), projectDir = process.cwd() } = {}) {
     try {
       if (!fs.existsSync(file)) continue;
       const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const { next, removed } = stripThumbGate(settings);
-      // Keep the status line (the plugin has none): put it back if strip removed it.
-      if (settings.statusLine && !next.statusLine) next.statusLine = settings.statusLine;
-      const hooksOnly = removed.filter((r) => !r.startsWith('statusLine:'));
-      if (hooksOnly.length) out.push({ file, removed: hooksOnly, next });
+      const { next, removed } = stripThumbGate(settings, { home, replaces: pluginReplaces });
+      if (removed.length) out.push({ file, removed, next });
     } catch { /* unreadable settings are left alone */ }
   }
   return out;

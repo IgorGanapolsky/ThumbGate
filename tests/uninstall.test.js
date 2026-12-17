@@ -380,3 +380,35 @@ test('the self-protection gate exempts only the exact --dry-run argument', () =>
   assert.ok(re.test('npx thumbgate uninstall --dry-runx'));
   assert.ok(!re.test('npx thumbgate uninstall --dry-run'));
 });
+
+test('legacy status line is removed only in its own slot', () => {
+  const statusLine = { type: 'command', command: 'bash ~/.thumbgate/statusline.sh' };
+  const hooks = { Stop: [statusLine] };
+  assert.deepEqual(stripThumbGate({ statusLine, hooks }).next, { hooks });
+  const custom = { command: statusLine.command + ' && echo mine' };
+  assert.deepEqual(stripThumbGate({ statusLine: custom }).next.statusLine, custom);
+});
+
+test('cloud Cursor install with an absolute ThumbGate runner is reversible', () => {
+  const w = world();
+  try {
+    const { wireCursorProjectHooks } = require('../scripts/cloud-setup');
+    const runner = '/usr/local/bin/thumbgate';
+    wireCursorProjectHooks({ projectDir: w.project, runner });
+    const file = path.join(w.project, '.cursor', 'hooks.json');
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const keep = [
+      runner + '-other cursor-gate',
+      'echo ' + runner + ' cursor-gate',
+      runner + ' cursor-gate && echo mine',
+      runner + ' other',
+      '/other;echo/bin/thumbgate cursor-gate',
+    ].map((command) => ({ command }));
+    config.hooks.beforeShellExecution.push({ command: '"/Program Files/bin/thumbgate" cursor-gate' }, ...keep);
+    const { next, removed } = stripThumbGate(config);
+    assert.equal(removed.length, 9);
+    assert.deepEqual(next.hooks, { beforeShellExecution: keep });
+  } finally {
+    w.done();
+  }
+});

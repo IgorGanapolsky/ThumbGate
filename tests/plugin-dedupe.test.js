@@ -56,3 +56,32 @@ test('migrate removes only ThumbGate hooks, keeps other hooks and the status lin
   assert.ok(fs.existsSync(`${f.file}.bak-123`));
   assert.equal(dd.duplicateNotice({ home: f.home, projectDir: f.projectDir }), null, 'nothing left to report');
 });
+
+test('migration removes only the matching plugin event and preserves Ralph and reply hooks', () => {
+  const f = fixture();
+  try {
+    const src = path.join(f.home, 'neutral source');
+    fs.mkdirSync(src);
+    fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({ name: 'thumbgate', bin: { thumbgate: 'bin/cli.js' } }));
+    const cli = 'node ' + JSON.stringify(path.join(src, 'bin', 'cli.js'));
+    const reply = 'node "' + src + '/scripts/reply-discipline-gates.js" stop --only-under="' + src + '"';
+    const keep = [
+      cli + ' verify-stop', 'npx thumbgate verify-stop',
+      cli + ' gate-check', reply, 'echo mine',
+    ].map((command) => ({ command }));
+    const settings = JSON.parse(fs.readFileSync(f.file, 'utf8'));
+    settings.hooks.Stop = [{ hooks: [...keep, { command: cli + ' claim-stop-check' }] }];
+    settings.hooks.PostToolUse = [{ matcher: 'Edit', hooks: [{ command: cli + ' observe-tool-result' }] }];
+    settings.hooks.UserPromptSubmit = [{ command: 'bash "' + src + '/scripts/hook-auto-capture.sh"' }];
+    fs.writeFileSync(f.file, JSON.stringify(settings));
+    assert.equal(dd.migrate(f).changes[0].removed.length, 3);
+    const after = JSON.parse(fs.readFileSync(f.file, 'utf8'));
+    assert.deepEqual(after.hooks.Stop[0].hooks, keep);
+    assert.deepEqual(after.hooks.PostToolUse, settings.hooks.PostToolUse);
+    assert.equal(after.hooks.UserPromptSubmit, undefined);
+    assert.deepEqual(after.statusLine, settings.statusLine);
+    assert.deepEqual(dd.findDuplicates(f), []);
+  } finally {
+    fs.rmSync(f.home, { recursive: true, force: true });
+  }
+});

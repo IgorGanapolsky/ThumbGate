@@ -94,14 +94,14 @@ function sourceHook(command) {
     }
     return;
   }
-  const known = runner === 'node'
-    ? ['cursor-shell-gate.js', 'hook-stop-anti-claim.js']
-    : ['generate-pretool-hook.sh', 'hook-auto-capture.sh', 'thumbgate_session_start.sh'];
-  if (!args && known.includes(name)) return { root, id: name };
+  const legacy = runner === 'node'
+    ? { 'cursor-shell-gate.js': 'cursor-gate', 'hook-stop-anti-claim.js': 'claim-stop-check' }
+    : { 'generate-pretool-hook.sh': 'gate-check', 'hook-auto-capture.sh': 'hook-auto-capture', 'thumbgate_session_start.sh': 'session-start' };
+  if (!args && Object.hasOwn(legacy, name)) return { root, id: legacy[name] };
 }
 
 function sourceCommands(settings, unconfirmed) {
-  const owned = new Set(['bash scripts/thumbgate_session_start.sh']);
+  const owned = new Map([['bash scripts/thumbgate_session_start.sh', 'session-start']]);
   const entries = Object.values(settings.hooks || {}).filter(Array.isArray).flat();
   const groups = new Map();
   for (const command of [...entries, settings.statusLine].flatMap(hookCommands)) {
@@ -110,7 +110,7 @@ function sourceCommands(settings, unconfirmed) {
     const { root, id } = hook;
     // Retain support for Windows npm cache paths in portable settings.
     if (!path.isAbsolute(root)) {
-      if (root.endsWith('\\node_modules\\thumbgate')) owned.add(command);
+      if (root.endsWith('\\node_modules\\thumbgate')) owned.set(command, id);
       continue;
     }
     if (!groups.has(root)) groups.set(root, new Map());
@@ -118,35 +118,37 @@ function sourceCommands(settings, unconfirmed) {
   }
   for (const [root, hooks] of groups) {
     if (root === path.dirname(__dirname) || ownsSource(root, new Set(hooks.values()), unconfirmed)) {
-      for (const command of hooks.keys()) owned.add(command);
+      for (const [command, id] of hooks) owned.set(command, id);
     }
   }
   return owned;
 }
 
-function isHookCommand(command, home, sources) {
-  if (typeof command !== 'string') return false;
-  if (sources.has(command)) return true;
+function hookId(command, home, sources) {
+  if (typeof command !== 'string') return;
+  if (sources.has(command)) return sources.get(command);
   const shellOnly = command.endsWith(' --shell-only');
   const text = shellOnly ? command.slice(0, -' --shell-only'.length) : command;
   const split = text.lastIndexOf(' ');
   const subcommand = text.slice(split + 1).replace(/^"([\w-]+)"$/, '$1');
-  if (!hookNames.has(subcommand) || (shellOnly && subcommand !== 'cursor-pretool')) return false;
+  if (!hookNames.has(subcommand) || (shellOnly && subcommand !== 'cursor-pretool')) return;
 
   const launcher = text.slice(0, split);
+  if (/^\/(?:[\w.+-]+\/)*thumbgate$/.test(launcher) ||
+      /^"\/(?:[\w.+ -]+\/)*thumbgate"$/.test(launcher)) return subcommand;
   const shim = path.join(home, '.thumbgate', 'bin', 'thumbgate-hook');
-  if (launcher === JSON.stringify(shim) || launcher === shim) return true;
-  if (/^(?:node )?~\/\.thumbgate\/bin\/thumbgate-hook$/.test(launcher)) return true;
-  if (/^(?:npx (?:(?:-y|--yes) )?)?thumbgate(?:@[\w.+-]+)?$/.test(launcher)) return true;
+  if (launcher === JSON.stringify(shim) || launcher === shim) return subcommand;
+  if (/^(?:node )?~\/\.thumbgate\/bin\/thumbgate-hook$/.test(launcher)) return subcommand;
+  if (/^(?:npx (?:(?:-y|--yes) )?)?thumbgate(?:@[\w.+-]+)?$/.test(launcher)) return subcommand;
 
-  if (launcher === 'npx --yes --package thumbgate@latest thumbgate') return true;
+  if (launcher === 'npx --yes --package thumbgate@latest thumbgate') return subcommand;
 
   // Verify both sides of the generated npm fallback, including its pinned version.
   const version = launcher.match(/"thumbgate@([\w.+-]+)" "--" "thumbgate"$/);
-  if (!version) return false;
+  if (!version) return;
   const prefixDir = path.join(home, '.thumbgate', 'runtime');
-  return text === publishedCliShellCommand(version[1], [subcommand]) ||
-    text === publishedCliShellCommand(version[1], [subcommand], { prefixDir });
+  if (text === publishedCliShellCommand(version[1], [subcommand]) ||
+    text === publishedCliShellCommand(version[1], [subcommand], { prefixDir })) return subcommand;
 }
 
 function hookCommands(entry) {
@@ -156,10 +158,9 @@ function hookCommands(entry) {
 }
 
 // Return a new settings object. Report ambiguous hooks without deleting them.
-function stripThumbGate(settings, { home = homeDir() } = {}) {
+function stripThumbGate(settings, { home = homeDir(), replaces } = {}) {
   const unconfirmed = [];
   const sources = sourceCommands(settings, unconfirmed);
-  const ours = (command) => isHookCommand(command, home, sources);
   const next = JSON.parse(JSON.stringify(settings));
   const removed = [];
   if (next.hooks && typeof next.hooks === 'object') {
@@ -167,8 +168,10 @@ function stripThumbGate(settings, { home = homeDir() } = {}) {
       if (!Array.isArray(entries)) continue;
       const kept = [];
       for (const entry of entries) {
-        const commands = hookCommands(entry);
-        const matched = commands.filter(ours);
+        const matched = hookCommands(entry).filter((command) => {
+          const id = hookId(command, home, sources);
+          return id && (!replaces || replaces(event, id, entry.matcher));
+        });
         if (!matched.length) {
           kept.push(entry);
           continue;
@@ -176,8 +179,8 @@ function stripThumbGate(settings, { home = homeDir() } = {}) {
         for (const cmd of matched) removed.push(`${event}: ${cmd}`);
         if (Array.isArray(entry.hooks)) {
           // A shared matcher survives with its other commands intact.
-          entry.hooks = entry.hooks.filter((hook) => !ours(hook && hook.command));
-          if (ours(entry.command)) delete entry.command;
+          entry.hooks = entry.hooks.filter((hook) => !matched.includes(hook && hook.command));
+          if (matched.includes(entry.command)) delete entry.command;
           if (entry.hooks.length || entry.command) kept.push(entry);
         }
       }
@@ -194,7 +197,8 @@ function stripThumbGate(settings, { home = homeDir() } = {}) {
       }
     }
   }
-  if (next.statusLine && ours(next.statusLine.command)) {
+  const status = next.statusLine?.command;
+  if (!replaces && (status === 'bash ~/.thumbgate/statusline.sh' || hookId(status, home, sources))) {
     removed.push(`statusLine: ${next.statusLine.command}`);
     delete next.statusLine;
   }
