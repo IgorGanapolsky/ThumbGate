@@ -533,3 +533,14 @@ test('robots.txt points AI crawlers at the discovery files that exist', () => {
   assert.ok(exists('public/llm-context.md'), 'robots.txt advertises /llm-context.md but the file is missing');
   assert.ok(exists('.well-known/llms.txt'), 'robots.txt advertises /llms.txt but the file is missing');
 });
+
+test('llms.txt does not contradict self-serve Team checkout and public docs do not call paid Udemy free', () => {
+  const llms = readText('.well-known/llms.txt');
+  assert.match(llms, /The guardrail that learns your rules from your thumbs-downs\./);
+  assert.doesNotMatch(llms, /no self-serve checkout/i, 'llms.txt must not contradict self-serve Team checkout');
+  assert.ok(llms.includes(`${CANONICAL.appOrigin}/install`), 'llms.txt must link /install');
+  assert.ok(llms.includes('thumbgate doctor --fire-test'), 'llms.txt should reference deterministic hook verification');
+  for (const file of ['public/guides/claude-code-hooks.html', 'docs/README-DETAILS.md']) {
+    assert.doesNotMatch(readText(file), /Free video course/i, `${file} must not label the paid Udemy course as free`);
+  }
+});
