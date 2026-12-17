@@ -186,6 +186,7 @@ test('Kiro and compatible editors receive the actual extension version and a run
     workspace: { workspaceFolders: [{ uri: { fsPath: tmp } }], asRelativePath: file => path.relative(tmp, file) },
     commands: { registerCommand(id, fn) { if (id === 'thumbgate.initWorkspace') init = fn; } },
     window: {
+      showQuickPick: async choices => choices.at(-1),
       showInformationMessage(message) { notifications.push(['info', message]); },
       showErrorMessage(message) { notifications.push(['error', message]); },
     },
@@ -202,6 +203,9 @@ test('Kiro and compatible editors receive the actual extension version and a run
       if (request === 'node:child_process' && parent.filename === extensionPath) {
         return { execFile(command, args, options, done) {
           calls.push({ command, args, cwd: options.cwd });
+          if (!failure && args.at(-1) === 'init') {
+            require('../scripts/feedback-paths').ensureThumbgateIgnored(options.cwd, { isGitRepo: () => true });
+          }
           done(failure, '', '');
         } };
       }
@@ -265,6 +269,7 @@ test('Kiro and compatible editors receive the actual extension version and a run
       assert.equal(fs.existsSync(projectConfig), false);
       assert.equal(fs.readFileSync(config, 'utf8'), personal);
       assert.equal(calls.at(-1).cwd, project);
+      assert.match(fs.readFileSync(path.join(project, '.gitignore'), 'utf8'), /^\.thumbgate\/$/m);
       assert.match(notifications.at(-1)[1], /user settings/i);
     }
     assert.equal(calls.length, 5);
@@ -323,7 +328,7 @@ test('Kiro and compatible editors receive the actual extension version and a run
       }
     }
     assert.equal(calls.length, 10);
-    for (const source of ['{"servers": []}', '{"servers":{,}}', '{"servers": { /* unfinished', 'null']) {
+    for (const source of ['{"servers": []}', '{"servers":{,}}', '{"a":1,,}', '{"servers":{"other":{}, /* keep */ ,}}', '{"servers": { /* unfinished', 'null']) {
       fs.writeFileSync(vsConfig, source);
       await init();
       assert.equal(notifications.at(-1)[0], 'error');
@@ -339,6 +344,39 @@ test('Kiro and compatible editors receive the actual extension version and a run
     assert.equal(notifications.at(-1)[0], 'error');
     assert.match(notifications.at(-1)[1], /workspace folder/i);
     assert.equal(calls.length, 10);
+
+    if (process.platform !== 'win32') {
+      stub.env = { appName: 'Kiro', uriScheme: 'kiro' };
+      stub.workspace.workspaceFolders = [{ uri: { fsPath: project } }];
+      fs.unlinkSync(projectConfig);
+      const original = JSON.stringify({ mcpServers: { other } });
+      fs.writeFileSync(config, original);
+      stub.window.showQuickPick = async () => undefined;
+      await init();
+      assert.equal(calls.length, 10);
+      assert.equal(fs.readFileSync(config, 'utf8'), original);
+      assert.equal(fs.existsSync(projectConfig), false);
+
+      stub.window.showQuickPick = async choices => choices[0];
+      await init();
+      assert.deepEqual(JSON.parse(fs.readFileSync(config, 'utf8')).mcpServers, {
+        other, thumbgate: { command: definition().command, args: definition().args },
+      });
+      assert.equal(fs.existsSync(projectConfig), false);
+      assert.deepEqual(calls.at(-1), { command: shim, args: ['init'], cwd: project });
+      assert.match(notifications.at(-1)[1], /user settings/i);
+      assert.ok(!notifications.at(-1)[1].includes(tmp));
+
+      // A personal pin created while the picker was open must win.
+      fs.writeFileSync(config, original);
+      stub.window.showQuickPick = async choices => {
+        fs.writeFileSync(config, custom);
+        return choices.at(-1);
+      };
+      await init();
+      assert.equal(fs.readFileSync(config, 'utf8'), custom);
+      assert.equal(fs.existsSync(projectConfig), false);
+    }
   } finally {
     Module._load = originalLoad;
     delete require.cache[extensionPath];
