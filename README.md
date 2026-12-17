@@ -1,13 +1,3 @@
-# ThumbGate — your coding agent shouldn't need the same correction twice
-
-**Memory suggests. Observability reports. ThumbGate enforces what you taught it.**
-
-One thumbs-down becomes a local, enforced check before the next matching command — with a receipt every time it fires. The loop: **Correction → local lesson → enforced pre-action check → receipt → measured effect.** Learned rules warn by default and deny in strict mode. No sensor, no IdP, no sales call: install free, teach it your last correction.
-
-> Why not CrowdStrike / Cloudflare / Claude Code's built-in safety? Enterprise agent security guards the fleet; AI gateways guard model traffic; Claude Code's auto-memory *notes* your corrections but, per Anthropic's own docs, memory is context — not enforcement. ThumbGate is better at one job: turning one developer's corrections into deterministic, local, auditable checks for Claude Code and Cursor.
-
----
-
 # ThumbGate 👍 👎
 
 <p align="center">
@@ -17,8 +7,8 @@ One thumbs-down becomes a local, enforced check before the next matching command
 </p>
 
 <p align="center">
-  <b>The guardrail that learns your rules from your thumbs-downs.</b><br>
-  ThumbGate checks an AI coding agent's actions before they run. A 👎 with a reason becomes a saved check. The Pre-Action Checks engine runs in the PreToolUse hook to evaluate the proposed tool call before execution, catching costly mistakes early. A check becomes a deny after repeated thumbs-downs, or once a replay of 50+ past calls shows under 2% of matches were calls you let through. Catastrophic commands and secret leaks are denied at once. On a Team plan, rules you push with `thumbgate team push` become shared policy with an audit trail.
+  <b>Catch a repeat mistake before your coding agent runs the command.</b><br>
+  Give a 👎 with a reason, such as “Ask before running a production migration.” ThumbGate saves a local check. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -81,7 +71,7 @@ ThumbGate checks AI coding actions before they run: allow, warn or deny. Results
 | Privilege and defense evasion | sudoers edits, setuid, firewall or Gatekeeper shutdowns, reverse shells | Denied |
 | Switching ThumbGate off | `pkill -f thumbgate`, editing hooks or config, an agent running `thumbgate unblock` | Denied |
 | Supply chain | registry swaps and plain-HTTP package indexes | Denied. URL and git installs, typosquats, `npx -y` and `npm publish` ask |
-| Production deploys, network egress, a command you gave a 👎 | `kubectl apply`, `curl` to an unknown host | Warns. Denied in strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) |
+| Production deploys and network egress | `kubectl apply`, `curl` to an unknown host | Warns. Denied in strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) |
 
 Ask means the host asks you before the call runs. Warn means the command can still run. Ordinary work such as `git status` and `npm ci` is allowed; `rm -rf node_modules` still draws a warning. `THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into warnings; the catastrophic tier (home or root deletes, force-push, `DROP`, reverse shells, tampering, agent self-unblock) always denies.
 
