@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 const { cleanLearnedGate } = require('./feedback-sanitizer');
-const { resolveLocalProject, projectForRecord, gateAppliesToProject, validProjectKey } = require('./project-identity');
+const { resolveLocalProject, projectForRecord, gateAppliesToProject, validProjectKey, computeRepoRootHash, validRepoRootHash } = require('./project-identity');
 const { jqFilterOf, isPlainAssignmentFilter, settingsPathsIn } = require('./shell-text-scan');
 function gateExecution(toolInput = {}, options = {}) {
-  const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(toolInput?.cwd || options.cwd || process.cwd());
-  return { ...options, ...descriptor };
+  const cwd = toolInput?.cwd || options.cwd || process.cwd();
+  const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(cwd);
+  const repoRootHash = validRepoRootHash(options.repoRootHash) ? options.repoRootHash : (options.projectKey || tenantDataScope() ? null : computeRepoRootHash(cwd));
+  return { ...options, ...descriptor, ...(repoRootHash ? { repoRootHash } : {}) };
 }
 function accountStatePath(name, fallback, options = {}) { return assertScopedDataPath(options.feedbackDir ? path.join(options.feedbackDir, name) : fallback); }
 
@@ -695,7 +697,8 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         if (isPrimary) throw new Error('Invalid gates config: missing "gates" array');
         return;
       }
-      return config.gates;
+      const isoHash = !isPrimary && config.isolation && validRepoRootHash(config.isolation.repoRootHash) ? config.isolation.repoRootHash : null;
+      return isoHash ? config.gates.map((g) => (g && !g.repoRootHash && g.scope !== 'global' ? { ...g, repoRootHash: isoHash } : g)) : config.gates;
     } catch (e) {
       if (isPrimary) throw e;
       console.error(`Warning: failed to load gates from ${p}: ${e.message}`);
@@ -3880,7 +3883,8 @@ function isProtectedBranchPush(command, cwd) {
 }
 
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
-  if (!gateAppliesToProject(gate, gateExecution(toolInput, options).projectKey)) return { matched: false };
+  const exec = gateExecution(toolInput, options);
+  if (!gateAppliesToProject(gate, exec.projectKey, exec)) return { matched: false };
   // A bare `git push` names no branch; it pushes the current one, so look it up.
   if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
     return { matched: false };
@@ -6833,12 +6837,12 @@ function evaluateRepeatAfterDeny(input = {}) {
     const call = repeatAfterDenyCall(input);
     const repeatAfterDeny = require('./auto-promote-gates').repeatAfterDeny;
     if (!repeatAfterDeny.wasDenied(call)) return null;
-    const projectKey = gateExecution(call.toolInput, { cwd: input.cwd }).projectKey;
+    const exec = gateExecution(call.toolInput, { cwd: input.cwd });
     const learned = require('./auto-promote-gates').loadAutoGates({ feedbackDir: call.feedbackDir }).gates;
     // Same cap as every other learned rule (see loadGatesConfig).
     const gate = (isProTier() ? learned : learned.slice(0, FREE_TIER_MAX_GATES))
       .find((g) => g && g.condition === repeatAfterDeny.CONDITION && g.active !== false && g.disabled !== true
-        && !isGateExpired(g) && gateAppliesToProject(g, projectKey));
+        && !isGateExpired(g) && gateAppliesToProject(g, exec.projectKey, exec));
     if (!gate) return null;
     const result = { decision: 'deny', gate: gate.id, message: gate.message, severity: 'critical', reasoning: [] };
     try {

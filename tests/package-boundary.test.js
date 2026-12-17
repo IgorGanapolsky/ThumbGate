@@ -1161,8 +1161,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.74 -> 13.76 MB (2026-12-16, PR #6549): wire observed-failure-learner.evaluate() into hook-pre-tool-use.js + dryRun/commit, sanitization, TTL, and monotonic lifetime totals (no new runtime files). CI measured 13,740,950 unpacked (+950 bytes over old cap).
   // 13.76 -> 13.77 MB (2026-12-17, PR #6489): incident gate fixes in scripts/security-baseline.js (agent bypass flags, aws iam, git discard). Measured 13,761,068 merged with main.
   // 13.77 -> 13.78 MB (2026-12-17, PR #6559): security-baseline alias, GIT_WORK_TREE and cd-tracking fixes, about 15 KB over 13,761,068. Measured 13,775,878.
-  manifest.unpackedSize <= 13_780_000,
-  `npm package should stay <= 13.78 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.78 -> 13.805 MB (2026-12-17, TG-23): repo-root hash isolation keys across .thumbgate/ rule stores + cross-agent export compilation (Claude, Cursor, Codex, advisory-only MCP), about 21 KB over 13,775,878 (0 new files). Measured 13,797,125.
+  manifest.unpackedSize <= 13_805_000,
+  `npm package should stay <= 13.805 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
