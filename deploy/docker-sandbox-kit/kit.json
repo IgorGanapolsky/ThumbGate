@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "1.0",
+  "name": "thumbgate",
+  "displayName": "ThumbGate Guardrail & Learning Kit",
+  "description": "Deterministic PreToolUse firewall + Stop deploy-proof hook + cross-session 👍/👎 learning inside Docker Sandboxes for Claude Code, Codex, Hermes, and OpenCode.",
+  "homepage": "https://thumbgate.ai",
+  "repository": "https://github.com/IgorGanapolsky/ThumbGate",
+  "license": "MIT",
+  "agents": ["claude-code", "codex", "hermes", "opencode"],
+  "entrypoint": "./entrypoint.sh",
+  "dockerfile": "./Dockerfile",
+  "env": {
+    "THUMBGATE_STRICT_ENFORCEMENT": {
+      "default": "0",
+      "description": "Set to 1 to deny warned actions (such as npm publish or --no-verify) in unattended 24/7 sandboxes."
+    },
+    "THUMBGATE_THUMBS_DOWN_BLOCKS": {
+      "default": "1",
+      "description": "Enforce learned thumbs-down rules as hard denies inside unattended sandboxes."
+    },
+    "THUMBGATE_FAIL_MODE": {
+      "default": "closed",
+      "description": "Fail closed whenever hook evaluation errors or times out."
+    }
+  }
+}
