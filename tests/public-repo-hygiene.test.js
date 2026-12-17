@@ -117,22 +117,31 @@ test('agent entry points lead to the shared protocol and actionable checks', () 
   const protocol = 'docs/agents/session-protocol.md';
   const section = 'mandatory-repository-checks';
   const rules = read(protocol);
-  assert.match(rules, /^## Mandatory repository checks$/m);
+  const checks = rules.split(/^## Mandatory repository checks$/m)[1]?.split(/^## /m)[0];
+  assert.ok(checks, 'Missing mandatory checks section');
+  const linkTargets = text => [...text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)].map(m => m[1]);
   for (const file of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) {
-    assert.ok(read(file).includes('](' + protocol + '#' + section + ')'), file);
+    assert.ok(linkTargets(read(file)).includes(protocol + '#' + section), file);
   }
+  const linked = linkTargets(checks).map(target => path.posix.join(path.posix.dirname(protocol), target));
+  assert.ok(linked.includes('docs/ops/ship-pipeline.md'));
+  assert.match(read('docs/ops/ship-pipeline.md'), /ship-gate\.yml/);
   const commands = {
     'thumbgate-repo-hygiene': ['git ls-tree --name-only HEAD', 'git ls-files --others --exclude-standard',
-      'node --test tests/public-repo-hygiene.test.js'],
-    'thumbgate-work-ownership': ['gh pr checks "$n"', 'git merge-base --is-ancestor "$merge_sha"',
+      'node --test tests/public-repo-hygiene.test.js', 'node --test tests/root-entries.test.js'],
+    'thumbgate-work-ownership': ['gh pr view "$n" --repo "$repo" --json body --jq', 'gh pr checks "$n"', 'git merge-base --is-ancestor "$merge_sha"',
       'gh run list --repo "$repo" --commit "$merge_sha"'],
   };
   for (const [name, expected] of Object.entries(commands)) {
     const skill = '.agents/skills/' + name + '/SKILL.md';
-    const target = '../../' + skill;
-    assert.ok(rules.includes('](' + target + ')'), 'Missing protocol link to ' + name);
-    const body = read(path.join(path.dirname(protocol), target));
+    assert.ok(linked.includes(skill), 'Missing protocol link to ' + name);
+    const body = read(skill);
     assert.ok(body.startsWith('---\nname: ' + name + '\ndescription: '), name);
-    for (const command of expected) assert.ok(body.includes(command), name + ' missing ' + command);
+    const examples = [...body.matchAll(/^```sh\n([\s\S]+?)^```$/gm)].map(m => m[1]).join('\n');
+    for (const command of expected) assert.ok(examples.includes(command), name + ' missing ' + command);
+    // Check the documented local commands against the actual index without executing Markdown.
+    for (const [, file] of examples.matchAll(/^node (?:--test )?([\w./-]+\.js)$/gm)) {
+      assert.ok(gitLsFiles([file]).includes(file), name + ' points to missing ' + file);
+    }
   }
 });

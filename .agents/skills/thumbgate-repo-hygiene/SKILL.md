@@ -32,6 +32,17 @@ Check the default branch, current SHA, active work and existing cleanup PRs. If 
 
 ## Prove the result
 
-Stage only named paths. Review `git diff --cached --name-status` and `git diff --cached --check`. Run `node --test tests/public-repo-hygiene.test.js` and the root inventory test when present. A missing expected test is a gap. Test actual consumers, run `node scripts/docs-reference-check.js` and compare `npm pack --dry-run --ignore-scripts --json` paths and bytes with the baseline. Never raise a package limit to make a move pass.
+Stage only named paths. Run these checks on the trusted tree and report any missing test.
+
+```sh
+git diff --cached --name-status
+git diff --cached --check
+node --test tests/public-repo-hygiene.test.js
+node --test tests/root-entries.test.js
+node scripts/docs-reference-check.js
+npm pack --dry-run --ignore-scripts --json
+```
+
+Test the consumers of every moved file. Compare the pack manifest paths and byte counts with the baseline. Keep the existing package limits.
 
 Recheck untracked files after running the generators. Report tracked files, root entries, moved and deleted paths with reasons, tests, coverage scope and any remaining exceptions. Use `thumbgate-work-ownership` for the PR and follow-up.
