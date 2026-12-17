@@ -440,19 +440,6 @@ function normalizeSimple(cmd, ctx) {
   }
   // alias x='alias foo=rm'; x: running x defines foo for the commands after it.
   if (words[0] === 'alias') for (const w of words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
-  // export NAME and declare -x NAME put a variable in the environment of later commands; set -a does it for all.
-  if (ctx.exported) {
-    if (words[0] === 'export' || (/^(declare|typeset)$/.test(words[0]) && words.some((w) => /^-[a-zA-Z]*x/.test(w)))) {
-      for (const w of words.slice(1)) {
-        const m = /^([A-Za-z_]\w*)(=?)/.exec(w);
-        if (!m) continue;
-        ctx.exported[m[1]] = true;
-        // declare -x NAME=value is not folded up front: its value is unknown here.
-        if (m[2] && ctx.vars[m[1]] === undefined) ctx.vars[m[1]] = DYN;
-      }
-    }
-    if (words[0] === 'set' && words.some((w, i) => /^-[a-zA-Z]*a/.test(w) || (w === '-o' && words[i + 1] === 'allexport'))) ctx.exported['*'] = true;
-  }
   for (let guard = 0; guard < 8 && words.length; guard += 1) {
     const w0 = baseName(words[0]);
     if (w0 === 'sudo' || w0 === 'doas' || w0 === 'run0' || w0 === 'pkexec') {
@@ -519,6 +506,20 @@ function normalizeSimple(cmd, ctx) {
     }
     break;
   }
+  // export NAME and declare -x NAME put a variable in the environment of later commands; set -a does it for all.
+  // Read after the wrappers are gone (builtin export, command set -a); env export also counts, which only asks more.
+  if (ctx.exported) {
+    if (words[0] === 'export' || (/^(declare|typeset)$/.test(words[0]) && words.some((w) => /^-[a-zA-Z]*x/.test(w)))) {
+      for (const w of words.slice(1)) {
+        const m = /^([A-Za-z_]\w*)(=?)/.exec(w);
+        if (!m) continue;
+        ctx.exported[m[1]] = true;
+        // declare -x NAME=value is not folded up front: its value is unknown here.
+        if (m[2] && ctx.vars[m[1]] === undefined) ctx.vars[m[1]] = DYN;
+      }
+    }
+    if (words[0] === 'set' && words.some((w, i) => /^-[a-zA-Z]*a/.test(w) || (w === '-o' && words[i + 1] === 'allexport'))) ctx.exported['*'] = true;
+  }
   if (!words.length) return null;
   const argv = [baseName(words[0])].concat(words.slice(1));
   return { argv, dyn, env, elevated, xargs, dynamicCmd, raw: cmd, quoted };
@@ -529,7 +530,7 @@ function normalizeSimple(cmd, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 function newCtx(opts = {}) {
-  return { depth: 0, vars: {}, aliases: {}, exported: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 } };
+  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 } };
 }
 
 // A function body or alias value is checked before it runs (if it ever does). It gets its own copy of the variable
@@ -546,16 +547,31 @@ function analyzeSpeculative(text, ctx, dirs = true) {
 // Code that may or may not have run in this shell: a variable it changed is unknown afterwards,
 // and a directory it entered joins the possible directories (never replacing them).
 // With aliases set, an alias it defined is kept too: the words as written are still checked beside it.
+// Each known value is kept as a possibility (varAlts, aliasAlts), so a nested script is checked with every one.
 function keepPossible(sub, ctx, aliases = false) {
-  for (const k of Object.keys(sub.vars)) if (sub.vars[k] !== ctx.vars[k]) ctx.vars[k] = DYN;
-  if (aliases) for (const k of Object.keys(sub.aliases)) if (sub.aliases[k] !== ctx.aliases[k]) ctx.aliases[k] = sub.aliases[k];
+  const known = (v) => typeof v === 'string' && !v.includes(DYN);
+  for (const k of Object.keys(sub.vars)) {
+    if (sub.vars[k] === ctx.vars[k]) continue;
+    const alts = (ctx.varAlts && ctx.varAlts[k]) || [];
+    const vals = [...new Set([...alts, ctx.vars[k], sub.vars[k]].filter(known))].slice(0, 4);
+    if (vals.length) (ctx.varAlts || (ctx.varAlts = {}))[k] = vals;
+    ctx.vars[k] = DYN;
+  }
+  if (aliases) {
+    for (const k of Object.keys(sub.aliases)) {
+      if (sub.aliases[k] === ctx.aliases[k]) continue;
+      // Without lastpipe the old definition stays: both are checked where the alias is used.
+      if (ctx.aliases[k] !== undefined) (ctx.aliasAlts || (ctx.aliasAlts = {}))[k] = [...new Set([...(ctx.aliasAlts[k] || []), ctx.aliases[k]])].slice(0, 4);
+      ctx.aliases[k] = sub.aliases[k];
+    }
+  }
   if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
 }
 
 // A child shell (bash -c, a pipe into sh, $(...)) gets copies of the variables and aliases: what it defines or
 // changes never reaches the parent. eval runs in the same shell and keeps sharing the parent context.
 function childCtx(ctx) {
-  return { ...ctx, cmdBody: false, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+  return { ...ctx, cmdBody: false, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases }, exported: { ...ctx.exported } };
 }
 
 // Bound the possible directories across repeated conditionals. An unknown
@@ -579,6 +595,13 @@ function analyzeShell(command, ctx) {
   // Past MAX_LEN the tail is not read, so a long padded prefix could hide a command: a person checks it.
   if (full.length > MAX_LEN) add(ctx, 'ask', 'shell-too-long', 'The command is longer than ThumbGate reads (' + MAX_LEN + ' characters), so a person has to approve it.', { tier: 'high' });
   const text = full.slice(0, MAX_LEN);
+  // A variable left unknown by code that may or may not have run here: check this script once per value it could hold.
+  if (ctx.varAlts && !ctx.inAlt) {
+    const names = Object.keys(ctx.varAlts).filter((k) => ctx.vars[k] === DYN && new RegExp('\\$\\{?' + k + '\\b').test(text));
+    for (const k of names.slice(0, 3)) {
+      for (const v of ctx.varAlts[k]) analyzeShell(text, { ...ctx, inAlt: true, findings: ctx.findings, vars: { ...ctx.vars, [k]: v }, aliases: { ...ctx.aliases } });
+    }
+  }
   prescanAssignments(text, ctx);
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
@@ -614,9 +637,16 @@ function analyzeShell(command, ctx) {
       }
       // Bash expands an alias only on a later input line, and not at all in a non-interactive shell: check the words as written too.
       const head = raw.words.find((w) => !/^[A-Za-z_]\w*=/.test(w));
+      const others = (head !== undefined && ctx.aliasAlts && ctx.aliasAlts[head]) || [];
+      if (head !== undefined && (Object.prototype.hasOwnProperty.call(ctx.aliases, head) || others.length)) {
+        // As written (no alias), and with each other definition the alias may still have.
+        const maps = [{}, ...others.map((def) => ({ ...ctx.aliases, [head]: def }))];
+        alts[norm.length] = maps.map((aliases) => {
+          const alt = { ...ctx, vars: { ...ctx.vars }, aliases };
+          return { alt, plain: normalizeSimple(raw, alt) };
+        });
+      }
       if (head !== undefined && Object.prototype.hasOwnProperty.call(ctx.aliases, head)) {
-        const alt = { ...ctx, vars: { ...ctx.vars }, aliases: {} };
-        alts[norm.length] = { alt, plain: normalizeSimple(raw, alt) };
         // Run here (not in a pipe's subshell or the background), the alias moves this shell with any cd in its body.
         // Its own name is not expanded again inside it, as in Bash.
         if (!raw.background && raw === pipeline.at(-1)) {
@@ -629,19 +659,21 @@ function analyzeShell(command, ctx) {
       const n = normalizeSimple(raw, ctx);
       norm.push(n);
     }
-    const asWritten = alts.length ? norm.map((n, k) => (alts[k] ? alts[k].plain : n)) : null;
+    const variants = Math.max(0, ...alts.filter(Boolean).map((a) => a.length));
+    const pick = (k, v) => alts[k] && alts[k][Math.min(v, alts[k].length - 1)];
     for (let k = 0; k < norm.length; k += 1) {
       const n = norm[k];
       if (n) checkCommand(n, { ctx, upstream: norm.slice(0, k).filter(Boolean), downstream: norm.slice(k + 1).filter(Boolean), pipeline: norm });
       // The words as written, checked at their real place in the pipeline. What they change stays possible only where
       // they run in this shell: alone, or last in a pipeline (lastpipe). Elsewhere a pipe's subshell keeps it.
       // The other commands of the pipeline are checked again beside them (curl as written piped into sh), in a copy.
-      if (asWritten) {
-        const a = alts[k];
+      for (let v = 0; v < variants; v += 1) {
+        const asWritten = norm.map((m, j) => (pick(j, v) ? pick(j, v).plain : m));
+        const a = pick(k, v);
         const c = asWritten[k];
         const where = a ? a.alt : { ...ctx, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
         if (c) checkCommand(c, { ctx: where, upstream: asWritten.slice(0, k).filter(Boolean), downstream: asWritten.slice(k + 1).filter(Boolean), pipeline: asWritten });
-        if (a && !pipeline[k].background && k === norm.length - 1) keepPossible(a.alt, ctx);
+        if (a && (!alts[k] || v < alts[k].length) && !pipeline[k].background && k === norm.length - 1) keepPossible(a.alt, ctx);
       }
       if (!n) continue;
       // A foreground cd changes the shell directory, never the hook's policy directory.

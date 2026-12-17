@@ -526,6 +526,8 @@ test('GIT_WORK_TREE selects the worktree like --work-tree', () => {
   // A shell variable reaches Git only once exported; a prefix on another command never does.
   for (const c of ['GIT_WORK_TREE="$DEST"; export GIT_WORK_TREE; ', 'set -a; GIT_WORK_TREE="$DEST"; ', 'declare -x GIT_WORK_TREE="$DEST"; ']) assertAsk(c + 'git restore -- /work/repo/README.md', 'git-discard-worktree', '/work/repo');
   assert.strictEqual(evaluate('GIT_WORK_TREE="$DEST" echo ok; git restore -- /work/repo/README.md', '/work/repo').decision, 'allow');
+  for (const c of ['GIT_WORK_TREE=/other\nbuiltin export GIT_WORK_TREE\n', 'GIT_WORK_TREE=/other\ncommand set -a\n']) assertAsk(c + 'git restore -- /other', 'git-discard-worktree', '/work/repo');
+  assert.strictEqual(evaluate('GIT_WORK_TREE=/other\ngit restore -- /other', '/work/repo').decision, 'allow');
 });
 
 test('an alias defined in the same command cannot hide what runs', () => {
@@ -536,6 +538,9 @@ test('an alias defined in the same command cannot hide what runs', () => {
   assert.strictEqual(evaluate("alias c='cd docs'; git restore -- /work/repo/docs", '/work/repo').decision, 'allow');
   assertAsk("alias c='cd /'; c; git restore .", 'git-discard-worktree', '/work/repo');
   assert.strictEqual(decide("alias a='b'; alias b='a'; a"), 'allow');
+  // Code that may not have run here leaves every value it could have set: both are checked.
+  assert.strictEqual(decide("shopt -s expand_aliases\nshopt -u lastpipe\nalias r='rm -r'\nprintf '' | eval 'alias r=echo'\nr -f ~"), 'deny');
+  for (const c of [`D=/tmp/x; export D; printf '' | eval 'D=~'; bash -c 'rm -rf "$D"'`, `D=~; export D; printf '' | eval 'D=/tmp/x'; bash -c 'rm -rf "$D"'`]) assert.strictEqual(decide(c), 'deny', c);
   // Bash expands an alias only on a later input line, so rm below is the real rm.
   for (const c of ['alias rm=echo; rm -rf ~', 'alias rm=echo | cat; rm -rf ~', "eval 'alias rm=echo' | cat; rm -rf ~", "alias x='rm -rf ~'; x"]) assert.strictEqual(decide(c), 'deny', c);
   assertAsk("eval 'alias git=echo' | cat; git restore .", 'git-discard-worktree', '/work/repo');
