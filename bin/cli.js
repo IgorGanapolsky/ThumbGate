@@ -1942,25 +1942,31 @@ function stats() {
     console.log(`  First-time fix  : ${formatFirstTimeFixRate(payload.firstTimeFixRate)}`);
   }
 
+  const interactive = Boolean(process.stdout.isTTY);
+  const lowFixRate = typeof payload.firstTimeFixRate === 'number' && payload.firstTimeFixRate < 0.5;
   if (payload.negatives > 0) {
-    console.log('\n⚠️  REVENUE-AT-RISK ANALYSIS');
-    console.log(`  Repeated Failures detected: ${payload.negatives}`);
-    console.log(`  Estimated Operational Loss: $${payload.revenueAtRisk}`);
-    console.log('  Action Required: Run "npx thumbgate rules" to generate guardrails.');
-    console.log('  Strategic Recommendation: if this is a shared team problem, request a 14-day team pilot.');
-    console.log('  Team pilot: https://thumbgate.ai/pilot');
-    console.log('  Solo side lane: npx thumbgate pro');
+    console.log(`\nAction required: ${payload.negatives} negative feedback signal(s) recorded. Run "npx thumbgate rules" to inspect/promote guardrails.`);
+    if (interactive) {
+      console.log(`  Estimated Operational Loss: $${payload.revenueAtRisk}`);
+      console.log('  Team pilot: https://thumbgate.ai/pilot · Solo Pro: npx thumbgate pro');
+    }
+  } else if (lowFixRate) {
+    console.log('\nAttention: low first-time fix rate — agents may be retrying blocked actions. Run "npx thumbgate rules" to review active gates.');
+  } else if (payload.total === 0) {
+    console.log('\nNo thumbs recorded for this project yet.');
   } else {
-    console.log('\n✅ System is currently high-reliability. No immediate revenue loss detected.');
+    console.log('\nNo negative signals recorded for this project.');
   }
-  try {
-    const { buildStatsReceipt } = require(path.join(PKG_ROOT, 'scripts', 'commercial-offer'));
-    const receipt = buildStatsReceipt(payload);
-    if (receipt) console.log(receipt);
-  } catch (_) {
-    // Keep stats resilient if the receipt helper is unavailable in old installs.
+  if (interactive) {
+    try {
+      const { buildStatsReceipt } = require(path.join(PKG_ROOT, 'scripts', 'commercial-offer'));
+      const receipt = buildStatsReceipt(payload);
+      if (receipt) console.log(receipt);
+    } catch (_) {
+      // Keep stats resilient if the receipt helper is unavailable in old installs.
+    }
+    proNudge();
   }
-  proNudge();
 }
 
 function compact() {

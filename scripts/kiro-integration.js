@@ -331,6 +331,7 @@ function syncKiroSteering(options = {}) {
     }
   } catch { /* none yet */ }
 
+  const { isGenericFeedbackText } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
   const rows = readJsonLinesSafe(path.join(feedbackDir, 'feedback-log.jsonl'), 120);
   const recentDowns = [];
   const seen = new Set();
@@ -338,7 +339,7 @@ function syncKiroSteering(options = {}) {
     const row = rows[i];
     if (!row || (row.signal !== 'negative' && row.signal !== 'down')) continue;
     const lesson = str(row.whatToChange || row.whatWentWrong || row.context).trim();
-    if (lesson.length < 8 || seen.has(lesson.toLowerCase())) continue;
+    if (lesson.length < 8 || isGenericFeedbackText(lesson, 'negative') || seen.has(lesson.toLowerCase())) continue;
     seen.add(lesson.toLowerCase());
     recentDowns.push(`- ${lesson.replace(/\r?\n/g, ' ').slice(0, 240)}`);
   }
