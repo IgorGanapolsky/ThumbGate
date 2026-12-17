@@ -76,7 +76,7 @@
     },
     {
       "id": "backtested-check",
-      "situation": "A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)",
+      "situation": "A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls)",
       "default": "Denied",
       "strict": "Denied",
       "plan": "Free ({freeRules} active learned rules), Pro (unlimited)",
