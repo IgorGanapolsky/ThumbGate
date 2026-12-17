@@ -276,6 +276,25 @@ function parseMcpMessage(buffer) {
   return line;
 }
 
+// Env vars that point a child CLI at the checkout's own .thumbgate store. npm sets PWD and INIT_CWD to the checkout.
+const PROJECT_POINTER_ENV = ['PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR'];
+
+// Env for a child that must see only its own throwaway store: no pointer at the checkout, so thumbs other suites
+// left in the checkout's .thumbgate are never counted (main's push-only full suite read 2 thumbs instead of 1).
+function isolatedProjectEnv(overrides = {}) {
+  const env = { ...process.env, ...overrides };
+  for (const key of PROJECT_POINTER_ENV) delete env[key];
+  return env;
+}
+
+// process.env.X = undefined stores the string "undefined", so a restore must delete keys that were unset.
+function restoreEnv(saved) {
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
 function runCliSync(args, options = {}) {
   const { env: optEnv, timeoutMs, ...restOptions } = options;
   return spawnSync(process.execPath, [CLI, ...args], {
@@ -337,9 +356,11 @@ function unlicensedProEnv(homeDir, overrides = {}) {
 }
 
 function runServeHandshake(sendRequest, options = {}) {
+  // Without explicit options the server would write its lock and agent registry into the checkout's .thumbgate.
+  const scratchDir = options.cwd || options.env ? null : makeTmpDir();
   const child = spawn(process.execPath, [CLI, 'serve'], {
-    cwd: options.cwd,
-    env: options.env,
+    cwd: options.cwd || scratchDir || undefined,
+    env: options.env || (scratchDir ? isolatedProjectEnv({ THUMBGATE_FEEDBACK_DIR: path.join(scratchDir, 'feedback') }) : undefined),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 
@@ -356,6 +377,7 @@ function runServeHandshake(sendRequest, options = {}) {
       } catch (_) {
         // no-op
       }
+      if (scratchDir) fs.rmSync(scratchDir, { recursive: true, force: true });
       if (err) reject(err);
       else resolve(value);
     };
@@ -801,15 +823,18 @@ describe('bin/cli.js', () => {
   });
 
   test('hook-auto-capture records the user prompt and refreshes statusline counts', () => {
-    const feedbackDir = makeTmpDir();
+    // The child runs from its own project folder, so it never counts thumbs in the checkout's .thumbgate.
+    const projectDir = makeTmpDir();
+    const feedbackDir = path.join(projectDir, '.thumbgate');
+    fs.mkdirSync(feedbackDir, { recursive: true });
     const result = runCliSync(['hook-auto-capture'], {
-      env: {
-        ...process.env,
+      cwd: projectDir,
+      env: isolatedProjectEnv({
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         CLAUDE_USER_PROMPT: 'thumbs up Thorough PR review',
         THUMBGATE_NO_NUDGE: '1',
         THUMBGATE_FORESIGHT: '0',
-      },
+      }),
     });
 
     assert.equal(result.status, 0, `hook-auto-capture failed:\n${result.stderr}`);
@@ -822,19 +847,22 @@ describe('bin/cli.js', () => {
     assert.equal(cache.thumbs_up, '1');
     assert.equal(cache.total_feedback, '1');
 
-    fs.rmSync(feedbackDir, { recursive: true, force: true });
+    fs.rmSync(projectDir, { recursive: true, force: true });
   });
 
   test('hook-auto-capture renders thumbs down for down feedback', () => {
-    const feedbackDir = makeTmpDir();
+    // The child runs from its own project folder, so it never counts thumbs in the checkout's .thumbgate.
+    const projectDir = makeTmpDir();
+    const feedbackDir = path.join(projectDir, '.thumbgate');
+    fs.mkdirSync(feedbackDir, { recursive: true });
     const result = runCliSync(['hook-auto-capture'], {
-      env: {
-        ...process.env,
+      cwd: projectDir,
+      env: isolatedProjectEnv({
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         CLAUDE_USER_PROMPT: 'thumbs down This response skipped the required verification',
         THUMBGATE_NO_NUDGE: '1',
         THUMBGATE_FORESIGHT: '0',
-      },
+      }),
     });
 
     assert.equal(result.status, 0, `hook-auto-capture failed:\n${result.stderr}`);
@@ -844,7 +872,7 @@ describe('bin/cli.js', () => {
     const cache = JSON.parse(fs.readFileSync(path.join(feedbackDir, 'statusline_cache.json'), 'utf8'));
     assert.equal(cache.thumbs_down, '1');
     assert.equal(cache.total_feedback, '1');
-    fs.rmSync(feedbackDir, { recursive: true, force: true });
+    fs.rmSync(projectDir, { recursive: true, force: true });
   });
 
   test('hook-auto-capture uses recent context for a bare thumbs up', () => {
@@ -2205,11 +2233,7 @@ describe('bin/cli.js', () => {
       assert.equal(payload.summary.revenue.paidOrders, 1);
     } finally {
       await new Promise((resolve) => handle.server.close(resolve));
-      process.env.THUMBGATE_FEEDBACK_DIR = savedEnv.THUMBGATE_FEEDBACK_DIR;
-      process.env.THUMBGATE_API_KEY = savedEnv.THUMBGATE_API_KEY;
-      process.env._TEST_API_KEYS_PATH = savedEnv._TEST_API_KEYS_PATH;
-      process.env._TEST_FUNNEL_LEDGER_PATH = savedEnv._TEST_FUNNEL_LEDGER_PATH;
-      process.env._TEST_REVENUE_LEDGER_PATH = savedEnv._TEST_REVENUE_LEDGER_PATH;
+      restoreEnv(savedEnv);
       fs.rmSync(remoteDir, { recursive: true, force: true });
     }
   });
@@ -2723,11 +2747,7 @@ describe('bin/cli.js', () => {
       assert.match(result.stdout, /Booked revenue\s*:\s*\$49\.00/);
     } finally {
       await new Promise((resolve) => handle.server.close(resolve));
-      process.env.THUMBGATE_FEEDBACK_DIR = savedEnv.THUMBGATE_FEEDBACK_DIR;
-      process.env.THUMBGATE_API_KEY = savedEnv.THUMBGATE_API_KEY;
-      process.env._TEST_API_KEYS_PATH = savedEnv._TEST_API_KEYS_PATH;
-      process.env._TEST_FUNNEL_LEDGER_PATH = savedEnv._TEST_FUNNEL_LEDGER_PATH;
-      process.env._TEST_REVENUE_LEDGER_PATH = savedEnv._TEST_REVENUE_LEDGER_PATH;
+      restoreEnv(savedEnv);
       fs.rmSync(remoteDir, { recursive: true, force: true });
     }
   });
