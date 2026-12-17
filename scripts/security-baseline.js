@@ -1417,8 +1417,10 @@ function findSecrets(text, envFile = false) {
     }
   }
   GENERIC_SECRET_RE.lastIndex = 0;
-  let m; let guard = 0;
-  while ((m = GENERIC_SECRET_RE.exec(t)) && guard++ < 50) {
+  // Bound reported findings without spending the limit on ignored references.
+  const limit = out.length + 50;
+  let m;
+  while (out.length < limit && (m = GENERIC_SECRET_RE.exec(t))) {
     const v = m[2];
     // A public identifier (OAuth client id, key id name) is a reference, not a credential.
     if (/(?:^|[_-])(?:client|app|application|project|account|tenant|org|user)[_-]?id$/i.test(m[1]) || /\.apps\.googleusercontent\.com$/i.test(v)) continue;

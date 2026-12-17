@@ -281,7 +281,6 @@ test('allow secret references and listing, ask on user hook edits and deny agent
   for (const field of ['CLIENT_SECRET_NAME', 'SECRET_ID', 'DB_SECRET_ARN']) {
     assert.equal(write(field + '=' + opaque), 'deny', field);
   }
-  assert.equal(write('DB_SECRET_ARN=arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/admin/db-AbCdEf'), 'allow');
   assert.equal(decide(bash('thumbgate unblock')).decision, 'allow');
   assert.equal(decide(bash('thumbgate unblock --json')).decision, 'allow');
   assert.equal(decide(bash('thumbgate unblock tg-sec-secret-detected --ttl=1h')).decision, 'deny');
@@ -297,6 +296,22 @@ test('store names are local config references only and keep outbound scanning st
   assert.equal(decide(bash('echo ' + ref)).decision, 'deny');
   assert.equal(local('exported=' + ref), 'deny');
   assert.equal(local(ref + '-abcdefghijklmnopqrst0123456789'), 'deny');
+});
+
+test('env references do not consume the generic finding limit', () => {
+  const assignment = 'API_TOKEN=' + ['Zk9vQ2xLbXJ0cDh3', 'Nk5hVDRqU3Y3Z2Q1'].join('');
+  const config = 'CLIENT_SECRET_NAME=prod/admin/auth0-client-secret-v2\n'.repeat(60);
+  assert.equal(baseline.findSecrets(config, true).length, 0);
+  assert.equal(baseline.findSecrets(config + assignment, true).length, 1);
+  assert.equal(baseline.findSecrets((assignment + '\n').repeat(60)).length, 50);
+});
+
+test('the engine distinguishes an ARN from the same bare assignment', () => {
+  const { scanHookInput } = require('../scripts/secret-scanner');
+  const scan = (content) => scanHookInput({ tool_name: 'Write', tool_input: { file_path: '/tmp/config.yml', content } });
+  const resource = 'secret:prod/admin/db-AbCdE7';
+  assert.ok(scan(resource).findings.some((finding) => finding.id === 'generic_assignment'));
+  assert.equal(scan('arn:aws:secretsmanager:us-east-1:123456789012:' + resource).detected, false);
 });
 
 test('a mention of a dangerous command inside a string is not a command', () => {
