@@ -23,7 +23,7 @@ const CARD_VARIANTS = [
   { headline: ['Shared branch?', 'Test your hook.'], sub: ['Claude Code + ThumbGate', 'Force push → blocked'] },
   { headline: ['Will Git run?', 'Check the hook.'], sub: ['git status → allowed', 'Force push → blocked'] },
   { headline: ['Switched agents?', 'Check support.'], sub: ['Claude Code hook → can block', 'MCP alone → advice'] },
-  { headline: ['Got a warning?', 'Read it first.'], sub: ['Learned rules warn by default.', 'The command can still run.'] },
+  { headline: ['Got a warning?', 'Read it first.'], sub: ['A warning lets you continue.', 'A block stops the command.'] },
   { headline: ['Fresh install?', 'Check your setup.'], sub: ['Run thumbgate doctor', 'Look for Overall: READY'] },
   { headline: ['Saving rule four?', 'Check your plan.'], sub: ['Free → three active learned rules', 'Pro → all four active'] },
 ];

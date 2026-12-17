@@ -92,8 +92,8 @@ function generatePost(angle, readStats = generateWeeklyStatsPost) {
 
     case 'hot-take':
       return [
-        'Can an agent repeat an edit you gave a thumbs-down?',
-        'ThumbGate’s learned rules warn by default. The edit can still run.',
+        'Can an agent repeat a command you flagged?',
+        'A warning lets it continue. One typed thumbs-down on a specific command can block a repeat.',
         `Check your agent’s support\n${HOSTS}`,
       ].join('\n\n');
 

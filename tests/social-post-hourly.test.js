@@ -159,6 +159,10 @@ test('each angle offers one concrete next step and fits the text platforms after
     });
     assert.deepEqual(scanForSlop(content).findings, []);
     assert.doesNotMatch(content, /today|most common|physically|hours saved|npx thumbgate|git push --force/i);
+    if (angle === 'hot-take') {
+      assert.match(content, /warning/i);
+      assert.match(content, /thumbs-down.*can block/i);
+    }
     const links = content.match(/https:\/\/\S+/g) || [];
     if (angle === 'community') {
       assert.equal(links.length, 0);

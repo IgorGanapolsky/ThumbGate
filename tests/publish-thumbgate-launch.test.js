@@ -133,6 +133,8 @@ test('campaign receipts stay attributable to the example and the next step', () 
       if (slug === 'checkout_path') {
         assert.match(copy, /Free.*Pro/is);
         assert.match(copy, /four/i);
+        assert.doesNotMatch(copy, /warn by default|fourth as inactive/i);
+        if (['linkedin', 'youtube'].includes(platform)) assert.match(copy, /warn or block/i);
       }
       assert.equal(url.pathname, path);
       assert.equal(url.searchParams.get('utm_content'), `campaign_${slug}`);

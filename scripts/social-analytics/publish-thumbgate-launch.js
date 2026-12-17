@@ -107,11 +107,11 @@ const CAMPAIGN_POSTS = [
     slug: 'checkout_path',
     path: '/pricing',
     posts: {
-      twitter: 'Added a fourth learned rule? ThumbGate Free saves it and keeps three active. Pro keeps all four active. Compare plans',
-      linkedin: 'You saved a fourth correction for your coding agent. Will it warn you on the next match?\n\nThumbGate Free keeps the first three learned rules active and saves the fourth as inactive. Pro keeps all four active. Learned rules warn by default, so the command can still run.\n\nCompare learned rule limits',
-      instagram: 'You saved four learned rules in ThumbGate. Which ones can warn you?\n\nFree → first three active\nPro → all four active\n\nCompare plans',
-      tiktok: 'Four corrections saved in ThumbGate. How many can warn you?\n\nFree → three active\nPro → all four active\n\nCompare plans',
-      youtube: 'What happens when you add a fourth learned rule? ThumbGate Free saves it as inactive. Pro keeps it active alongside the first three. Learned rules warn by default.\n\nCompare rule limits',
+      twitter: 'Saved four personal rules in ThumbGate? Free keeps up to three active. Pro can use all four. Compare plans',
+      linkedin: 'You saved four personal rules in ThumbGate. How many can act on the next command?\n\nFree keeps up to three active. Pro can use all four. A rule can warn or block. One typed thumbs-down on a specific command can block a repeat.\n\nCompare rule limits',
+      instagram: 'You saved four personal rules in ThumbGate. How many can be active?\n\nFree → up to three\nPro → all four\n\nCompare plans',
+      tiktok: 'Four personal rules saved in ThumbGate. How many can be active?\n\nFree → up to three\nPro → all four\n\nCompare plans',
+      youtube: 'What happens when you save four personal rules in ThumbGate? Free keeps up to three active. Pro can use all four. An active rule can warn or block a matching command.\n\nCompare rule limits',
     },
   },
 ];
