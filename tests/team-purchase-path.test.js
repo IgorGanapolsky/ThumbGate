@@ -32,7 +32,8 @@ test('only Pro checkout explains how to keep learned rules active after the loca
   for (const cycle of ['monthly', 'annual']) {
     const pro = teamPage(`plan_id=pro&billing_cycle=${cycle}`);
     assert.match(pro, /7-day local Pro trial/);
-    assert.match(pro, /keeps every learned rule active/);
+    assert.match(pro, /activate your Pro key on the same computer before the trial ends/i);
+    assert.doesNotMatch(pro, /paying now keeps/i);
   }
   assert.doesNotMatch(teamPage('plan_id=team&seat_count=3'), /7-day local Pro trial/);
 });
