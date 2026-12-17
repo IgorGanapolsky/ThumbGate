@@ -53,6 +53,11 @@ test('update instructions distinguish older npm builds from current installs', (
   assert.doesNotMatch(copied, /thumbgate init/);
   assert.match(installer, /new project.*project folder.*thumbgate init/i);
   assert.match(installer, /upgrade.*thumbgate update/i);
+  assert.match(installer, /THUMBGATE_VERSION=X\.Y\.Z sh tg\.sh/);
+  for (const route of [installer, older]) {
+    assert.match(route, /pinned.*thumbgate update --version X\.Y\.Z.*same version/i);
+    assert.match(route, /latest.*thumbgate update<\/code>/i);
+  }
   assert.match(guide, /thumbgate version[\s\S]*href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"/);
   assert.ok(page.includes('id="github-tarball"'));
   assert.ok(steps.some(step => step.includes('<code>thumbgate update --check</code>') && step.includes('<code>thumbgate update</code>')));
