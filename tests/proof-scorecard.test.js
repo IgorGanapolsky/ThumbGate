@@ -264,3 +264,21 @@ test('every bar sits under a SaferAI dimension and names its evidence; card carr
   assert.equal(sc.BARS.reduce((s, b) => s + b.points, 0), 100);
   assert.match(sc.METHOD_VERSION, /^\d+\.\d+\.\d+$/);
 });
+
+test('hook timing trim keeps the newest rows without reading the whole log', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-hooktrim-'));
+  const file = path.join(home, '.thumbgate', 'hook-timing.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ ms: 1, pad: 'x'.repeat(200) })}\n`.repeat(8000));
+  const random = Math.random;
+  const readFileSync = fs.readFileSync;
+  let wholeRead = false;
+  fs.readFileSync = function (p, ...rest) { if (p === file) wholeRead = true; return readFileSync.call(this, p, ...rest); };
+  Math.random = () => 0;
+  try { sc.recordHookTiming({ ms: 7, tool: 'Bash', env: { HOME: home } }); } finally { Math.random = random; fs.readFileSync = readFileSync; }
+  assert.equal(wholeRead, false);
+  const lines = fs.readFileSync(file, 'utf8').trim().split('\n');
+  assert.ok(fs.statSync(file).size <= 512 * 1024, 'trimmed under half a MB');
+  assert.equal(JSON.parse(lines.at(-1)).ms, 7, 'the newest row is kept');
+  assert.ok(lines.every((l) => JSON.parse(l)), 'only whole rows remain');
+});
