@@ -223,16 +223,21 @@ test('statusline rebuilds counters from local feedback logs when cache is empty'
   );
 
   try {
+    // Run from the temp project, not the checkout: from the checkout the bar also counts whatever other suites left
+    // in the checkout's own .thumbgate (main's push-only full suite showed 2 up 2 down instead of 1 up 2 down).
+    const env = {
+      ...process.env,
+      HOME: homeDir,
+      THUMBGATE_FEEDBACK_DIR: tmpDir,
+      THUMBGATE_OPERATOR_KEY: '',
+      THUMBGATE_API_KEY: '',
+    };
+    for (const key of ['PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR']) delete env[key];
     const out = execFileSync('bash', [STATUSLINE_PATH], {
+      cwd: tmpDir,
       encoding: 'utf8',
       input: JSON.stringify({ context_window: { used_percentage: 5 } }),
-      env: {
-        ...process.env,
-        HOME: homeDir,
-        THUMBGATE_FEEDBACK_DIR: tmpDir,
-        THUMBGATE_OPERATOR_KEY: '',
-        THUMBGATE_API_KEY: '',
-      },
+      env,
       timeout: STATUSLINE_PROCESS_TIMEOUT_MS,
     });
     assert.match(out.replace(/\x1b\]8;;[^\x07]*\x07/g, '').replace(/\x1b\[[0-9;]*m/g, ''), /1👍 2👎 this project/, 'should show reconstructed 1 up, 2 down');
