@@ -1,0 +1,3 @@
+# One decision per operation
+
+Review the incident fixes against the existing shell evaluator. The examples in the change supply the acceptance criteria. The project assumes ordinary file restores, scoped cloud reads and standard agent launches should run without additional prompts. Interpret command arguments in memory because opening a referenced file or launching a program would introduce side effects. Keep the existing decision types and use a single human approval for overlapping Git rules. Measure false alarms with paired controls and ship only after the baseline, package and independent review checks.
