@@ -66,7 +66,7 @@ table.scores th { background: var(--bg-card); }
   <p>Cloudflare's own write-up names the stakes-drift failure mode, and the Greenlight coverage points out that a pass shows a call sequence would not be stopped, not that it will not happen. A gate is one layer. We would rather you know which two of these seven you still need another tool for.</p>
 
   <h2>Try the new check</h2>
-  <pre><code>thumbgate rule-preview --pattern "npm publish" --tool Bash --check
+  <pre><code>thumbgate rule-preview --pattern "review draft" --tool Bash --expect-match "review draft example" --check
 # Status: verified | not_verified | inconclusive</code></pre>
   <p>Read-only: it creates no rule. It reads the audit trail on your machine.</p>
 

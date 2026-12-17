@@ -3,7 +3,7 @@
 /**
  * rule-preview.js: try a rule on your own history before it blocks anything.
  *
- *   thumbgate rule-preview --pattern "npm publish" [--tool Bash] [--field command] [--days 30] [--json]
+ *   thumbgate rule-preview --pattern "npm publish" [--tool Bash] [--field command] [--days 30] [--expect-match "<synthetic example>"] [--json]
  *
  * Replays the pattern over the audit trail (every tool call ThumbGate has seen) and reports how many calls
  * it would have hit, how many of those you had already allowed, and a few examples. The idea, borrowed from
@@ -37,47 +37,65 @@ function isIncomplete(entry, field, text) {
   return Object.values(input).some((v) => typeof v === 'string' && /^\[redacted:\d+ chars\]$/.test(v));
 }
 
-function previewRule({ pattern, tool, field, days = 30, entries, now = Date.now() } = {}) {
+function previewRule({ pattern, tool, field, days = 30, expectMatch, entries, now = Date.now() } = {}) {
   const { re, error } = compilePattern(pattern);
   if (error) return { ok: false, error };
+  if (expectMatch !== undefined && (typeof expectMatch !== 'string' || !expectMatch.trim() || expectMatch.length > 200)) {
+    return { ok: false, error: '--expect-match requires a nonempty synthetic example of at most 200 characters.' };
+  }
+  // The synthetic example checks intent, not execution, and never appears in the report.
+  const expectMatchPassed = expectMatch === undefined ? null : re.test(expectMatch);
   const rows = Array.isArray(entries) ? entries : readAuditLog();
   const since = Number.isFinite(Number(days)) && Number(days) > 0 ? now - Number(days) * DAY_MS : 0;
-  const result = { ok: true, pattern, tool: tool || null, days: Number(days) || null, scanned: 0, matched: 0, alreadyAllowed: 0, alreadyRefused: 0, incomplete: 0, examples: [] };
+  const result = { ok: true, pattern, tool: tool || null, days: Number(days) || null, scanned: 0, matched: 0, alreadyAllowed: 0, alreadyRefused: 0, heldOrUnknown: 0, incomplete: 0, expectMatchPassed, field: field || null, examples: [] };
   for (const entry of rows) {
     if (!entry || entry.decision === 'override') continue;
     if (tool && String(entry.toolName).toLowerCase() !== String(tool).toLowerCase()) continue;
     const at = Date.parse(entry.timestamp);
-    if (since && Number.isFinite(at) && at < since) continue;
+    if (!Number.isFinite(at)) { result.incomplete += 1; continue; }
+    if (since && at < since) continue;
     const text = textOf(entry, field);
     // The audit trail cuts strings at 200 characters and hides edit content, so a miss on those rows proves nothing.
-    if (isIncomplete(entry, field, text)) result.incomplete += 1;
+    if (isIncomplete(entry, field, text)) { result.incomplete += 1; continue; }
     if (!text) continue;
     result.scanned += 1;
     if (!re.test(text)) continue;
     result.matched += 1;
-    // A warning lets the call run, so it counts as let through; only a deny was actually refused.
-    const letThrough = entry.decision !== 'deny';
-    if (letThrough) result.alreadyAllowed += 1; else result.alreadyRefused += 1;
+    // Only allow and warn indicate the gate did not stop the call; neither proves execution.
+    const letThrough = entry.decision === 'allow' || entry.decision === 'warn';
+    if (letThrough) result.alreadyAllowed += 1;
+    else if (entry.decision === 'deny') result.alreadyRefused += 1;
+    else result.heldOrUnknown += 1;
     if (result.examples.length < MAX_EXAMPLES && letThrough) result.examples.push({ at: entry.timestamp, tool: entry.toolName, text: text.slice(0, 160) });
   }
-  result.verdict = result.scanned === 0
-    ? 'No recorded calls to test against yet. Work normally for a while, then run this again.'
-    : result.alreadyAllowed === 0
-      ? (result.incomplete
-        ? `Nothing in the recorded text matched, but ${result.incomplete} call(s) were cut short or hidden in the audit trail, so this is not proof it is safe.`
-        : 'Safe to turn on: nothing you already did would have been hit.')
-      : `Would have hit ${result.alreadyAllowed} call(s) you let through. Read the examples; narrow the pattern if any were fine.`;
-  // Three states, as in AWS Greenlight's policy checks: "inconclusive" is not a pass.
-  result.status = result.scanned === 0 || (result.alreadyAllowed === 0 && result.incomplete > 0)
-    ? 'inconclusive'
-    : result.alreadyAllowed === 0 ? 'verified' : 'not_verified';
+  if (result.alreadyAllowed > 0 || expectMatchPassed === false) {
+    result.status = 'not_verified';
+    result.verdict = [
+      ...(expectMatchPassed === false ? ['The pattern missed your expected example.'] : []),
+      ...(result.alreadyAllowed > 0 ? [`Would have matched ${result.alreadyAllowed} call(s) the gate previously let through. Inspect the examples before using it.`] : []),
+    ].join(' ');
+  } else if (result.scanned === 0 || result.incomplete > 0 || result.heldOrUnknown > 0 || expectMatchPassed === null) {
+    result.status = 'inconclusive';
+    result.verdict = [
+      ...(result.scanned === 0 ? ['No recorded calls to test against yet.'] : []),
+      ...(result.incomplete > 0 ? [`${result.incomplete} record(s) could not be evaluated, so this is not proof it is safe.`] : []),
+      ...(result.heldOrUnknown > 0 ? [`${result.heldOrUnknown} matching held or unknown decision(s) need review.`] : []),
+      ...(expectMatchPassed === null ? ['Supply a synthetic intended match with --expect-match.'] : []),
+    ].join(' ');
+  } else {
+    result.status = 'verified';
+    result.verdict = 'Matched your synthetic example and found no previously allowed matches in this sample. This is not proof of safety or runtime enforcement.';
+  }
   return result;
 }
 
 function format(r) {
   const lines = [`Rule preview for /${r.pattern}/${r.tool ? ` on ${r.tool}` : ''}${r.days ? `, last ${r.days} days` : ''}`,
     `  Calls checked      : ${r.scanned}`, `  Would match        : ${r.matched}`,
-    `  ...you had allowed : ${r.alreadyAllowed}`, `  ...already refused : ${r.alreadyRefused}`, `  Cut short or hidden: ${r.incomplete}`];
+    `  Field              : ${r.field || 'default tool input'}`,
+    `  ...gate let through: ${r.alreadyAllowed}`, `  ...already refused : ${r.alreadyRefused}`,
+    `  ...held or unknown : ${r.heldOrUnknown}`, `  Incomplete records : ${r.incomplete}`,
+    `  Expected match     : ${r.expectMatchPassed === null ? 'not supplied' : r.expectMatchPassed ? 'yes' : 'no'}`];
   for (const ex of r.examples) lines.push(`    ${ex.at} ${ex.tool}: ${ex.text}`);
   lines.push(`  Status             : ${r.status}`, r.verdict);
   return lines.join('\n');
@@ -92,7 +110,7 @@ function runCli(argv = [], opts = {}) {
     if (inline !== undefined) args[k] = inline;
     else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) { args[k] = argv[i + 1]; i += 1; } else args[k] = true;
   }
-  const r = previewRule({ pattern: args.pattern === true ? '' : args.pattern, tool: args.tool, field: args.field, days: args.days === undefined ? 30 : args.days, entries });
+  const r = previewRule({ pattern: args.pattern === true ? '' : args.pattern, tool: args.tool, field: args.field, expectMatch: args['expect-match'], days: args.days === undefined ? 30 : args.days, entries });
   if (!r.ok) { error(r.error); return 1; }
   log(args.json ? JSON.stringify(r, null, 2) : format(r));
   // --check is for CI: only "verified" passes, so an inconclusive preview fails the step.

@@ -50,7 +50,7 @@ table.scores th { background: var(--bg-card); }
   <pre><code>thumbgate audit-export --verdict deny --since 2026-12-01 | your-log-shipper
 thumbgate audit-verify</code></pre>
   <h2>Release gates with distributional metrics</h2>
-  <p>The same article gates releases on false-clear rate and boundary-flip rate against a replayed golden set. <code>thumbgate rule-preview --check</code> is the small version for one rule: replay it over your own history and exit non-zero unless the result is verified. Our own replay numbers, with misses, are on <a href="/learn/how-we-test-whether-learned-rules-help">how we test learned rules</a>.</p>
+  <p>The same article gates releases on false-clear rate and boundary-flip rate against a replayed golden set. <code>thumbgate rule-preview --check</code> is the small version for one rule: check a benign synthetic example with <code>--expect-match</code> and replay the pattern over recorded calls. A green result applies only to that sample, not to live enforcement. Our own replay numbers, with misses, are on <a href="/learn/how-we-test-whether-learned-rules-help">how we test learned rules</a>.</p>
   <p>Sources: InfoQ, December 2026: the PayPal MCP gateway news item, the object capabilities podcast and the sealed decision manifests article. I read the InfoQ pages; the authors did not review this.</p>
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try it on your own agent</h2>

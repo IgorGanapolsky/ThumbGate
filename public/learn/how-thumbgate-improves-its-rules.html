@@ -88,7 +88,7 @@ figure.flow svg { min-width: 760px; width: 100%; height: auto; }
     <tr><td><code>thumbgate gate-audit</code></td><td>Read-only: replays each learned rule on past allowed actions and reports fires, sample size and the 95% upper bound</td></tr>
     <tr><td><code>thumbgate blocks</code>, <code>recap</code></td><td>Blocks and overrides; a shareable summary</td></tr>
     <tr><td><code>thumbgate why-blocked</code></td><td>Trace of the newest block</td></tr>
-    <tr><td><code>thumbgate rule-preview --pattern "npm publish" --days 30</code></td><td>Replays a candidate pattern over your history before you rely on it. Add <code>--check</code> to fail when the result is not verified</td></tr>
+    <tr><td><code>thumbgate rule-preview --pattern "review draft" --days 30 --expect-match "review draft example"</code></td><td>Replays a candidate pattern over your history before you rely on it. Add <code>--check</code> to fail when the expected example misses or the recorded-call evidence is not verified for this sample</td></tr>
   </table>
   <p>With little history the reports say so. On our replay install, <code>effect</code> printed "Lesson lift: not enough data yet" and we published that as is: <a href="/learn/how-we-test-whether-learned-rules-help">the benchmark page</a>.</p>
 
