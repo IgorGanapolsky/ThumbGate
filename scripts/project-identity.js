@@ -153,29 +153,82 @@ function loadDiskIdentityCache() {
   return diskIdentityCache;
 }
 // The remote can also come from global git config (url.<base>.insteadOf) or an included file.
-// Global config files join the stamp; any [include]/[includeIf] means the inputs can't be fully
-// fingerprinted, so that identity is never persisted and every new process asks git again.
+// Global config files and their static include graph ([include], [includeIf "gitdir:..."],
+// [includeIf "hasconfig:remote..."]) join the stamp with mtime, size and a content hash so any edit
+// to an included file invalidates the cache immediately. Dynamic or unknown conditions (such as
+// onbranch:), deep/cyclic graphs, or oversized configs fail closed (return null) and ask git again.
 function globalGitConfigFiles() {
   const home = os.homedir();
   const xdg = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
   return [process.env.GIT_CONFIG_GLOBAL || path.join(home, '.gitconfig'), path.join(xdg, 'git', 'config')];
 }
-function configUsesInclude(file) {
-  try { return /^\s*\[\s*include(?:if)?\b/im.test(fs.readFileSync(file, 'utf8')); } catch { return false; }
+const MAX_CONFIG_BYTES = 262144;
+const MAX_INCLUDE_DEPTH = 4;
+const SAFE_INCLUDEIF_COND = /^(?:gitdir(?:\/i)?:|hasconfig:remote\.)/i;
+function resolveIncludePath(rawPath, fromFile) {
+  let target = String(rawPath || '').trim();
+  if (!target || target.endsWith('\\')) return null;
+  if ((target.startsWith('"') && target.endsWith('"')) || (target.startsWith('\'') && target.endsWith('\''))) {
+    target = target.slice(1, -1);
+  }
+  if (!target || target.includes('\n')) return null;
+  if (target === '~') return os.homedir();
+  if (target.startsWith('~/') || target.startsWith('~\\')) return path.join(os.homedir(), target.slice(2));
+  return path.isAbsolute(target) ? target : path.resolve(path.dirname(fromFile), target);
+}
+function fingerprintGitConfig(file, parts, seen = new Set(), depth = 0) {
+  if (depth > MAX_INCLUDE_DEPTH) return false;
+  const resolved = path.resolve(file);
+  if (seen.has(resolved)) return true;
+  seen.add(resolved);
+  let stat;
+  try { stat = fs.statSync(resolved); } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) { parts.push(`${resolved}:none`); return true; }
+    return false;
+  }
+  if (!stat.isFile() || stat.size > MAX_CONFIG_BYTES) return false;
+  let content;
+  try { content = fs.readFileSync(resolved, 'utf8'); } catch { return false; }
+  const digest = crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
+  parts.push(`${resolved}:${stat.mtimeMs}:${stat.size}:${digest}`);
+  if (!/^\s*\[\s*include(?:if)?\b/im.test(content)) return true;
+  let inInclude = false;
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#') || line.startsWith(';')) continue;
+    const section = line.match(/^\[\s*([^\s\]]+)(?:\s+"([^"]*)")?\s*\]$/);
+    if (section) {
+      const kind = section[1].toLowerCase();
+      if (kind === 'include') {
+        inInclude = true;
+      } else if (kind === 'includeif') {
+        if (!SAFE_INCLUDEIF_COND.test(section[2] || '')) return false;
+        inInclude = true;
+      } else {
+        inInclude = false;
+      }
+      continue;
+    }
+    if (!inInclude) continue;
+    const kv = line.match(/^path\s*=\s*(.+)$/i);
+    if (!kv) continue;
+    const stripped = kv[1].replace(/\s+[#;].*$/, '').trim();
+    const target = resolveIncludePath(stripped, resolved);
+    if (!target) return false;
+    if (!fingerprintGitConfig(target, parts, seen, depth + 1)) return false;
+  }
+  return true;
 }
 function persistentStamp(stamp) {
   const parts = [stamp];
+  const seen = new Set();
   for (const file of globalGitConfigFiles()) {
-    try {
-      const stat = fs.statSync(file);
-      if (configUsesInclude(file)) return null;
-      parts.push(`${file}:${stat.mtimeMs}:${stat.size}`);
-    } catch { parts.push(`${file}:none`); }
+    if (!fingerprintGitConfig(file, parts, seen, 0)) return null;
   }
   // gitConfigStamp ends with `<common git dir>:<mtime>:<size>` for the repository's config file.
   const last = stamp.split('|').pop() || '';
   const commonDir = last.replace(/:[^:]*:[^:]*$/, '');
-  if (!commonDir || configUsesInclude(path.join(commonDir, 'config'))) return null;
+  if (!commonDir || !fingerprintGitConfig(path.join(commonDir, 'config'), parts, seen, 0)) return null;
   // Config passed through the environment (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT/KEY_n/VALUE_n)
   // joins the stamp as a hash, so the cache file never holds the values themselves.
   const envConfig = Object.keys(process.env)
@@ -231,6 +284,42 @@ function outsideAnyRepo(cwd) {
     dir = parent;
   }
   return false;
+}
+// Pure-fs fast path for `git rev-parse --show-toplevel` on standard repos and linked worktrees.
+// Returns null whenever git env overrides, bare repos, .git-internal paths, or core.worktree/includes
+// could change git's own answer, so the caller falls back to spawning git.
+function resolveGitToplevelFast(cwd) {
+  const env = process.env;
+  if (env.GIT_DIR || env.GIT_WORK_TREE || env.GIT_CEILING_DIRECTORIES || env.GIT_DISCOVERY_ACROSS_FILESYSTEM) return null;
+  let dir;
+  try { dir = fs.realpathSync.native(path.resolve(String(cwd || process.cwd()))); } catch { return null; }
+  if (dir.split(path.sep).includes('.git')) return null;
+  for (let depth = 0; depth < 128; depth += 1) {
+    if (looksLikeBareRepo(dir)) return null;
+    const marker = path.join(dir, '.git');
+    try {
+      const stat = fs.statSync(marker);
+      let gitDir = marker;
+      if (stat.isFile()) {
+        const match = fs.readFileSync(marker, 'utf8').match(/^gitdir:\s*(.+)$/m);
+        if (!match) return null;
+        gitDir = path.resolve(dir, match[1].trim());
+      } else if (!stat.isDirectory()) {
+        return null;
+      }
+      let commonDir = gitDir;
+      try { commonDir = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()); } catch { /* standard checkout */ }
+      const cfg = fs.readFileSync(path.join(commonDir, 'config'), 'utf8');
+      if (/^\s*(?:worktree\s*=|bare\s*=\s*true|\[\s*include(?:if)?\b)/im.test(cfg)) return null;
+      return dir;
+    } catch (error) {
+      if (error && error.code !== 'ENOENT' && error.code !== 'ENOTDIR') return null;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  return null;
 }
 function resolveLocalProjectUncached(cwd = process.cwd(), options = {}) {
   const noRepo = outsideAnyRepo(cwd);
@@ -342,4 +431,4 @@ function dashboardProjectParam(projectDir, options = {}) {
   const d = resolveLocalProject(projectDir, options);
   return d.identitySource === 'remote' && d.projectKey ? d.projectKey : 'all';
 }
-module.exports = { readPlatformUuidCache, writePlatformUuidCache, outsideAnyRepo, clearLocalProjectCache, dashboardProjectParam, KEY_RE, UNASSIGNED, hash, validProjectKey, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };
+module.exports = { readPlatformUuidCache, writePlatformUuidCache, outsideAnyRepo, resolveGitToplevelFast, fingerprintGitConfig, clearLocalProjectCache, dashboardProjectParam, KEY_RE, UNASSIGNED, hash, validProjectKey, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };

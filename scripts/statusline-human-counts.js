@@ -58,7 +58,7 @@ function isScrapedHumanThumb(row) {
   return tags.includes('claude-history-sync');
 }
 
-// "[Eci.Psn.StockService] Igor: thumbs up": the prefix names the project the thumb was given in.
+// "[Acme.OrderService] Igor: thumbs up": the prefix names the project the thumb was given in.
 function contextProjectPrefix(row) {
   const match = String(row.context || '').match(/^\s*\[([^\]]{1,80})\]/);
   return match ? match[1].trim().toLowerCase() : null;
