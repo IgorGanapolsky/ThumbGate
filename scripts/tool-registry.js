@@ -215,14 +215,14 @@ const TOOLS = [
         failureType: { type: 'string', enum: ['decision', 'execution'], description: 'Dual-signal: "decision" = wrong tool/action chosen, "execution" = right tool but bad parameters/output. Improves Thompson Sampling precision.' },
         context: { type: 'string', description: 'One-sentence reason describing what worked or failed' },
         relatedFeedbackId: { type: 'string', description: 'Optional prior feedback event to merge with later follow-up context.' },
-        sessionId: { type: 'string', description: 'Optional Claude Code session id the thumb is about. Stored on the row; read from the transcript when omitted.' },
+        sessionId: { type: 'string', description: 'Optional session id (Claude Code, Kiro, Cursor, Codex, etc.) the thumb is about. Stored on the row; read from the transcript when omitted.' },
         replyId: { type: 'string', description: 'Optional id of the agent reply the thumb rates. Stored on the row; read from the transcript when omitted.' },
         whatWentWrong: { type: 'string' },
         whatToChange: { type: 'string' },
         whatWorked: { type: 'string' },
         chatHistory: {
           type: 'array',
-          description: 'Optional caller-supplied recent conversation window used for history-aware lesson distillation. The current Claude auto-capture path sends up to 8 prior recorded entries for vague negative inline signals.',
+          description: 'Optional caller-supplied recent conversation window used for history-aware lesson distillation. The auto-capture hook path (Claude Code, Kiro, Cursor, Codex) sends up to 8 prior recorded entries for vague negative inline signals.',
           items: {
             type: 'object',
             properties: {

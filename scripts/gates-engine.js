@@ -3719,6 +3719,14 @@ function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
       if (name) push(`${name} ${v}`);
     }
   }
+  if (options.includeToolPayload && toolInput && typeof toolInput === 'object' && name && !['Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep'].includes(name)) {
+    const serialized = safeJson(toolInput);
+    if (serialized && serialized !== '{}') {
+      const clipped = String(serialized).slice(0, 4000);
+      push(clipped);
+      push(`${name} ${clipped}`);
+    }
+  }
   return surfaces;
 }
 
@@ -3927,7 +3935,10 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     if (isPlainHttpRead(probe)) return { matched: false };
   }
   // Primary text for audit/reasoning: prefer command, then tool name (MCP).
-  const matchSurfaces = buildMatchSurfaces(toolName, toolInput, { includeRequestBody: REQUEST_BODY_GATE_IDS.has(gate.id) });
+  const matchSurfaces = buildMatchSurfaces(toolName, toolInput, {
+    includeRequestBody: REQUEST_BODY_GATE_IDS.has(gate.id),
+    includeToolPayload: Boolean(gate.autoPromoted || gate.source === 'lesson-check' || gate.matchPayload === true),
+  });
   let matchText = matchSurfaces[0] || String(toolName || '');
 
   // Claw/hybrid support: enrich matchText with claw metadata (for EnterpriseClaw/OpenShell/Perplexity hybrid agents)

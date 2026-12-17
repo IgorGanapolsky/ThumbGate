@@ -159,14 +159,17 @@ function extractPromptEnvelope(rawStdin, { includeTranscriptPath = false } = {})
     const parsed = parsedResult.value;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return {
-        prompt: typeof parsed.prompt === 'string' ? parsed.prompt.trim() : '',
-        // Cursor sends conversation_id and workspace_roots instead of session_id and cwd.
-        sessionId: firstStringField(parsed, ['session_id', 'sessionId', 'conversation_id']),
+        prompt: firstStringField(parsed, ['prompt', 'user_prompt', 'userPrompt', 'message']) || '',
+        // Accept session IDs from Claude Code, Cursor, Codex, and Kiro.
+        sessionId: firstStringField(parsed, ['session_id', 'sessionId', 'kiro_session_id', 'kiroSessionId', 'conversation_id', 'conversationId', 'chat_id', 'chatId']),
         promptId: firstStringField(parsed, ['prompt_id', 'promptId']),
         ...(includeTranscriptPath
-          ? { transcriptPath: firstStringField(parsed, ['transcript_path', 'transcriptPath']) }
+          ? {
+            transcriptPath: firstStringField(parsed, ['transcript_path', 'transcriptPath']),
+            lastAssistantMessage: firstStringField(parsed, ['last_assistant_message', 'lastAssistantMessage', 'previous_reply', 'previousReply', 'assistant_reply', 'assistantReply']),
+          }
           : {}),
-        projectDir: firstStringField(parsed, ['cwd', 'project', 'project_dir', 'projectDir'])
+        projectDir: firstStringField(parsed, ['cwd', 'project', 'project_dir', 'projectDir', 'workspaceRoot', 'workspace_root'])
           || (Array.isArray(parsed.workspace_roots) && typeof parsed.workspace_roots[0] === 'string' ? parsed.workspace_roots[0] : undefined),
         timestamp: firstStringField(parsed, ['timestamp', 'created_at', 'createdAt']),
         hookEventName: firstStringField(parsed, ['hook_event_name', 'hookEventName']),
