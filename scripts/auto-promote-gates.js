@@ -286,16 +286,14 @@ function scrubQuotedReasons(data, autoGatesPath) {
     }
   }
   if (changed && autoGatesPath) {
-    try { fs.writeFileSync(autoGatesPath, JSON.stringify(data, null, 2) + '\n'); } catch { /* read-only store: the cleaned copy is still returned */ }
+    try { require('./file-ledger-lock').writeLockedJson(autoGatesPath, data); } catch { /* read-only store: the cleaned copy is still returned */ }
   }
   return data;
 }
 
 function saveAutoGates(data, options = {}) {
   const autoGatesPath = getAutoGatesPath(options);
-  const dir = path.dirname(autoGatesPath);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(autoGatesPath, JSON.stringify(data, null, 2) + '\n');
+  require('./file-ledger-lock').writeLockedJson(autoGatesPath, data);
 }
 
 function isNegative(entry) {

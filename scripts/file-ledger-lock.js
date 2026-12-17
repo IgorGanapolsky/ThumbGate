@@ -127,7 +127,24 @@ function lockError(options, message) {
     : Object.assign(new Error(message), { code: 'THUMBGATE_LEDGER_BUSY' });
 }
 
+// All writers of a shared JSON file must use the same lock. Keep validation
+// and replacement together so a promotion cannot enter between them.
+function writeLockedJson(file, data, validate) {
+  const payload = JSON.stringify(data, null, 2) + '\n';
+  withFileLedgerLock(file + '.lock', () => {
+    if (validate) validate(JSON.parse(fs.readFileSync(file, 'utf8')));
+    const tmp = file + '.' + crypto.randomUUID() + '.tmp';
+    try {
+      fs.writeFileSync(tmp, payload, { flag: 'wx', mode: 0o600 });
+      fs.renameSync(tmp, file);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  });
+}
+
 module.exports = {
+  writeLockedJson,
   DEFAULT_STALE_MS,
   withFileLedgerLock,
 };

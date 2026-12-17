@@ -15,30 +15,97 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'tg-evo-test-'));
 }
 
-test('computeCategoryPosteriors applies exponential time-decay and marks calibration at >=5 samples', () => {
-  const nowMs = Date.UTC(2026, 11, 16, 12, 0, 0);
-  const dayMs = 24 * 60 * 60 * 1000;
-  const entries = [
-    { signal: 'negative_strong', categories: ['feedback'] },
-    // 5 fresh positives in testing -> high mean, calibrated
-    { signal: 'positive', timestamp: new Date(nowMs).toISOString(), categories: ['testing'] },
-    { signal: 'positive', timestamp: new Date(nowMs).toISOString(), categories: ['testing'] },
-    { signal: 'positive', timestamp: new Date(nowMs).toISOString(), categories: ['testing'] },
-    { signal: 'positive', timestamp: new Date(nowMs).toISOString(), categories: ['testing'] },
-    { signal: 'positive', timestamp: new Date(nowMs).toISOString(), categories: ['testing'] },
-    // 1 old negative (21 days ago, weight = 1/8) + 1 fresh positive in deploy -> mean > 0.5
-    { signal: 'negative', timestamp: new Date(nowMs - 21 * dayMs).toISOString(), categories: ['deploy'] },
-    { signal: 'positive', timestamp: new Date(nowMs).toISOString(), categories: ['deploy'] },
-  ];
+function cycleFixture(t) {
+  const dir = makeTempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'auto-promoted-gates.json');
+  const initial = { version: 1, gates: ['first', 'second'].map(id => ({
+    id, action: 'warn', source: 'thumbs-down', occurrences: 3, expiresAt: '2027-02-01T00:00:00Z',
+  })), promotionLog: [] };
+  fs.writeFileSync(file, JSON.stringify(initial));
+  const run = id => evo.runEvolutionCycle({ feedbackDir: dir, mode: 'safe-auto', inputs: {
+    statsByGate: { [id]: { warned: 4 } }, overridesByGate: {},
+    auditRows: [{ gateId: id, evidence: 'strong', falseBlocks: 0, allowSampleSize: 100 }],
+  } });
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  return { dir, file, initial, run, read };
+}
 
-  const p = evo.computeCategoryPosteriors(entries, { nowMs, halfLifeDays: 7, decayFloor: 0.01 });
-  assert.equal(p.feedback.negatives, 1);
-  assert.equal(p.testing.calibrated, true);
-  assert.equal(p.testing.samples, 5);
-  assert.ok(p.testing.mean > 0.8, `expected testing mean > 0.8, got ${p.testing.mean}`);
-  assert.equal(p.deploy.calibrated, false);
-  assert.ok(p.deploy.mean > 0.6, `expected fresh positive to outweigh 21d-old negative, got ${p.deploy.mean}`);
-  assert.ok(p.deploy.ci95[0] >= 0 && p.deploy.ci95[1] <= 1);
+test('successive default rollbacks follow the current revision', t => {
+  const { dir, initial, run, read } = cycleFixture(t);
+  const one = run('first'), two = run('second');
+  assert.ok(one.snapshotId && two.snapshotId);
+  assert.equal(evo.rollbackEvolution({ feedbackDir: dir }).restoredCycleId, two.snapshotId);
+  assert.equal(evo.rollbackEvolution({ feedbackDir: dir }).restoredCycleId, one.snapshotId);
+  assert.deepEqual(read(), initial);
+  assert.equal(evo.rollbackEvolution({ feedbackDir: dir }).ok, false);
+});
+
+test('history failure reports the completed action and its snapshot', t => {
+  const { dir, initial, run, read } = cycleFixture(t);
+  fs.mkdirSync(path.join(dir, evo.HISTORY_FILE));
+  const record = run('first');
+  assert.equal(read().gates[0].action, 'block');
+  assert.ok(record.snapshotId && record.historyError);
+  assert.match(evo.formatCycleReport(record), /history.*failed/i);
+  let text = '';
+  const rb = evo.evolveCmd(['--rollback'], { feedbackDir: dir, stdout: { write: s => { text += s; } } });
+  assert.ok(rb.ok && rb.historyError);
+  assert.match(text, /history.*failed/i);
+  assert.deepEqual(read(), initial);
+});
+
+test('promotion, team writes, evolution and rollback honor the same store lock', t => {
+  const { dir, file, initial, run, read } = cycleFixture(t);
+  const opts = { feedbackDir: dir, syncDir: path.join(dir, 'sync') };
+  const { withFileLedgerLock } = require('../scripts/file-ledger-lock');
+  const promotion = require('../scripts/auto-promote-gates');
+  const team = require('../scripts/team-rules');
+  const lock = file + '.lock';
+  withFileLedgerLock(lock, () => {
+    assert.throws(() => promotion.saveAutoGates({ gates: [] }, opts), /busy/);
+    assert.throws(() => team.dropTeamGates(opts), /busy/);
+    assert.throws(() => team.applyPull({ team: { id: 'demo' }, rev: 1, changes: [] }, opts), /busy/);
+    assert.equal(team.readPullState(opts).rev, 0);
+    assert.throws(() => run('first'), /busy/);
+  });
+  assert.deepEqual(read(), initial);
+  const cycle = run('first');
+  withFileLedgerLock(lock, () => assert.equal(evo.rollbackEvolution(opts).ok, false));
+  assert.equal(read().gates[0].action, 'block');
+  assert.equal(evo.rollbackEvolution(opts).restoredCycleId, cycle.snapshotId);
+});
+
+test('a team pull during snapshot creation wins over a stale cycle', t => {
+  const { dir, read, run } = cycleFixture(t);
+  const team = require('../scripts/team-rules');
+  const opts = { feedbackDir: dir, syncDir: path.join(dir, 'sync') };
+  const pull = { rev: 7, team: { id: 'example' }, changes: [
+    { id: 'example', pattern: 'fixture', mode: 'deny', version: 1 },
+  ] };
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (src, dst) => {
+    rename(src, dst);
+    if (path.dirname(dst) === path.join(dir, evo.SNAPSHOTS_DIR)) team.applyPull(pull, opts);
+  });
+  assert.throws(() => run('first'), /store changed/);
+  assert.equal(read().gates[0].origin, 'team');
+  assert.equal(read().gates[0].hardDeny, true);
+  assert.equal(read().gates.find(g => g.id === 'first').action, 'warn');
+  assert.equal(team.readPullState(opts).rev, 7);
+  assert.deepEqual(fs.readdirSync(path.join(dir, evo.SNAPSHOTS_DIR)), []);
+});
+
+test('CLI follows the active legacy store even with an empty .thumbgate directory', t => {
+  const dir = makeTempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, '.claude', 'memory', 'feedback');
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.mkdirSync(path.join(dir, '.thumbgate'));
+  fs.writeFileSync(path.join(legacy, 'feedback-log.jsonl'), '');
+  const env = { ...process.env, HOME: dir, PWD: dir, THUMBGATE_FEEDBACK_DIR: '' };
+  const result = execFileSync(process.execPath, [CLI, 'evolve', '--json'], { cwd: dir, env, encoding: 'utf8' });
+  assert.equal(fs.realpathSync(JSON.parse(result).feedbackDir), fs.realpathSync(legacy));
 });
 
 test('computeEvolutionScore rewards low repeat misses, low overrides, 👍 autonomy, and observed self-healing', () => {
@@ -91,7 +158,6 @@ test('runEvolutionCycle propose leaves gates untouched; safe-auto hardens danger
     fs.writeFileSync(gatesFile, JSON.stringify(initialGates, null, 2));
 
     const sharedInputs = {
-      feedbackEntries: [],
       thumbsUpEffects: [{ kind: 'lesson-only' }, { kind: 'pre-approved' }],
       observedSummary: { healed: 3, taught: 1, byStatus: { watching: 1 } },
       statsByGate: {
@@ -135,7 +201,9 @@ test('runEvolutionCycle propose leaves gates untouched; safe-auto hardens danger
     assert.equal(afterApply.gates.find((g) => g.id === 'auto-noisy-block').action, 'warn');
     assert.equal(afterApply.gates.find((g) => g.id === 'manual-floor').action, 'block');
 
-    const next = evo.runEvolutionCycle({ feedbackDir: dir, inputs: sharedInputs, recordHistory: false });
+    const next = evo.runEvolutionCycle({ feedbackDir: dir, inputs: { ...sharedInputs,
+      observedSummary: { healed: 0, taught: 0, byStatus: {} } }, recordHistory: false });
+    assert.equal(next.score.breakdown.selfHeal.score, 20);
     assert.equal(next.score.breakdown.selfHeal.score, applied.score.breakdown.selfHeal.score);
 
     // A promotion or manual edit after the cycle must survive any rollback attempt.

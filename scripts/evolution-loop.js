@@ -7,10 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { parseTimestamp } = require('./feedback-schema');
-const {
-  getEffectiveSetting,
-} = require('./evolution-state');
+const { getAutoGatesPath } = require('./auto-promote-gates');
+const { writeLockedJson } = require('./file-ledger-lock');
 const selfImprove = require('./self-improve');
 const autoApprove = require('./thumbs-up-auto-approve');
 const thumbsUpEffects = require('./thumbs-up-effects');
@@ -19,10 +17,6 @@ const observedFailure = require('./observed-failure-learner');
 const HISTORY_FILE = 'evolution-loop-history.jsonl';
 const SNAPSHOTS_DIR = 'evolution-loop-snapshots';
 const SCHEMA_VERSION = 'thumbgate.evolution-loop/1';
-const DEFAULT_HALF_LIFE_DAYS = 7.0;
-const DEFAULT_DECAY_FLOOR = 0.01;
-const MIN_CALIBRATED_SAMPLES = 5;
-
 const safe = (fn, fb) => { try { return fn(); } catch { return fb; } };
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -40,83 +34,6 @@ function readJsonl(filePath, maxLines = 5000) {
 }
 
 const revision = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
-
-function writeJsonAtomic(filePath, obj, expected) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(obj, null, 2)}\n`, 'utf8');
-  try {
-    // Refuse a stale snapshot if a promotion or a team sync already changed the store.
-    if (expected && revision(JSON.parse(fs.readFileSync(filePath, 'utf8'))) !== expected) {
-      throw new Error('Gate store changed. Run a fresh cycle before applying changes.');
-    }
-    fs.renameSync(tmp, filePath);
-  } finally {
-    fs.rmSync(tmp, { force: true });
-  }
-}
-
-/**
- * Compute time-decayed Beta-Bernoulli posteriors per category directly from feedback-log.jsonl.
- */
-function computeCategoryPosteriors(entries = [], { nowMs = Date.now(), halfLifeDays = DEFAULT_HALF_LIFE_DAYS, decayFloor = DEFAULT_DECAY_FLOOR } = {}) {
-  const buckets = new Map();
-
-  for (const entry of entries) {
-    if (!entry || typeof entry !== 'object') continue;
-    const rawSig = String(entry.signal || entry.feedback || '').toLowerCase();
-    const isPos = rawSig === 'positive' || rawSig === 'up' || rawSig === 'thumbs_up' || rawSig === 'thumbs-up';
-    const isNeg = rawSig === 'negative' || rawSig === 'negative_strong' || rawSig === 'down' || rawSig === 'thumbs_down' || rawSig === 'thumbs-down';
-    if (!isPos && !isNeg) continue;
-
-    const ts = parseTimestamp(entry.timestamp || entry.at || entry.createdAt);
-    let weight = decayFloor;
-    if (ts) {
-      const ageDays = Math.max(0, (nowMs - ts.getTime()) / (1000 * 60 * 60 * 24));
-      weight = Math.max(Math.pow(2, -ageDays / halfLifeDays), decayFloor);
-    }
-
-    const cats = Array.isArray(entry.categories) && entry.categories.length
-      ? entry.categories
-      : (Array.isArray(entry.tags) && entry.tags.length ? entry.tags.slice(0, 3) : ['general']);
-
-    for (const rawCat of cats) {
-      const cat = String(rawCat || 'general').toLowerCase().trim() || 'general';
-      if (!buckets.has(cat)) {
-        buckets.set(cat, { alpha: 1.0, beta: 1.0, samples: 0, positives: 0, negatives: 0 });
-      }
-      const b = buckets.get(cat);
-      if (isPos) {
-        b.alpha += weight;
-        b.positives += 1;
-      } else {
-        b.beta += weight;
-        b.negatives += 1;
-      }
-      b.samples += 1;
-    }
-  }
-
-  const posteriors = {};
-  for (const [cat, b] of buckets.entries()) {
-    const total = b.alpha + b.beta;
-    const mean = b.alpha / total;
-    const variance = (b.alpha * b.beta) / (total * total * (total + 1));
-    const std = Math.sqrt(variance);
-    posteriors[cat] = {
-      alpha: round3(b.alpha),
-      beta: round3(b.beta),
-      mean: round3(mean),
-      ci95: [round3(clamp(mean - 1.96 * std, 0, 1)), round3(clamp(mean + 1.96 * std, 0, 1))],
-      samples: b.samples,
-      positives: b.positives,
-      negatives: b.negatives,
-      calibrated: b.samples >= MIN_CALIBRATED_SAMPLES,
-    };
-  }
-
-  return posteriors;
-}
 
 /**
  * Deterministic 0-100 Policy Health Score across 4 measurable operational dimensions:
@@ -207,20 +124,27 @@ function computeEvolutionScore({
 const historyPath = (feedbackDir) => path.join(feedbackDir, HISTORY_FILE);
 const snapshotsDir = (feedbackDir) => path.join(feedbackDir, SNAPSHOTS_DIR);
 const readEvolutionHistory = (feedbackDir) => readJsonl(historyPath(feedbackDir), 1000);
-const autoGatesPath = (feedbackDir) => path.join(feedbackDir, 'auto-promoted-gates.json');
-const saveAutoGatesFile = (feedbackDir, data, expected) => writeJsonAtomic(autoGatesPath(feedbackDir), data, expected);
+function saveAutoGatesFile(feedbackDir, data, expected) {
+  writeLockedJson(getAutoGatesPath({ feedbackDir }), data, expected && (current => {
+    if (revision(current) !== expected) throw new Error('Gate store changed. Recheck before writing.');
+  }));
+}
 
 function appendEvolutionHistory(feedbackDir, row) {
-  fs.mkdirSync(feedbackDir, { recursive: true });
-  fs.appendFileSync(historyPath(feedbackDir), `${JSON.stringify(row)}\n`, 'utf8');
+  try {
+    fs.mkdirSync(feedbackDir, { recursive: true });
+    fs.appendFileSync(historyPath(feedbackDir), JSON.stringify(row) + '\n');
+  } catch (err) {
+    // A history failure must not obscure a committed policy change.
+    row.historyError = 'History append failed (' + (err.code || 'I/O error') + ').';
+  }
   return row;
 }
 
 function savePreEvolutionSnapshot(feedbackDir, cycleId, autoGatesData, after) {
   const dir = snapshotsDir(feedbackDir);
-  fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${cycleId}.json`);
-  writeJsonAtomic(file, {
+  writeLockedJson(file, {
     schema: 'thumbgate.evolution-snapshot/2',
     cycleId,
     capturedAt: new Date().toISOString(),
@@ -231,13 +155,12 @@ function savePreEvolutionSnapshot(feedbackDir, cycleId, autoGatesData, after) {
 }
 
 function resolveFeedbackDirSafe(options = {}) {
-  if (options.feedbackDir) return path.resolve(options.feedbackDir);
-  return path.resolve(require('./feedback-paths').resolveFeedbackDir({ cwd: options.cwd || process.cwd() }));
+  return path.dirname(path.resolve(getAutoGatesPath(options)));
 }
 
 function loadAutoGatesFile(feedbackDir) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(autoGatesPath(feedbackDir), 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(getAutoGatesPath({ feedbackDir }), 'utf8'));
     if (Array.isArray(parsed?.gates)) return parsed;
   } catch { /* missing or corrupt */ }
   return { version: 1, gates: [], promotionLog: [] };
@@ -263,13 +186,9 @@ function runEvolutionCycle(options = {}) {
   const mode = resolveMode(argv, env, options.mode);
   const cycleId = `evo_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
 
-  const halfLifeDays = getEffectiveSetting('half_life_days', DEFAULT_HALF_LIFE_DAYS, feedbackDir);
-  const decayFloor = getEffectiveSetting('decay_floor', DEFAULT_DECAY_FLOOR, feedbackDir);
-
   const injected = options.inputs || null;
 
   // 1. Gather raw signals
-  const feedbackEntries = (injected && Array.isArray(injected.feedbackEntries)) ? injected.feedbackEntries : readJsonl(path.join(feedbackDir, 'feedback-log.jsonl'));
   const autoGatesData = (injected && injected.autoGatesData) ? JSON.parse(JSON.stringify(injected.autoGatesData)) : loadAutoGatesFile(feedbackDir);
   const statsByGate = (injected && injected.statsByGate) || safe(() => (require('./gates-engine').loadStats().byGate || {}), {});
   const overridesByGate = (injected && injected.overridesByGate) || safe(() => selfImprove.humanOverridesByGate(require('./override-audit').summarizeOverrides({ limit: 5000 }).records || []), {});
@@ -292,8 +211,7 @@ function runEvolutionCycle(options = {}) {
   const taught = obsSummary?.taught ?? obsByStatus.taught ?? 0;
   const thumbsUpEffectsCount = thumbsUpEffectsRows.filter(row => row?.kind === 'pre-approved').length;
 
-  // 3. Beta-Bernoulli category posteriors & gate classification
-  const posteriors = computeCategoryPosteriors(feedbackEntries, { nowMs, halfLifeDays, decayFloor });
+  // 3. Use the same evidence checks as the regular improvement cycle.
   const locked = new Set(autoGatesData.gates.filter(g => g.hardDeny).map(g => g.id));
   const verdicts = selfImprove.classifyGates({ gates: autoGatesData.gates, statsByGate, overridesByGate, auditRows })
     .map(v => locked.has(v.gateId) ? { ...v, verdict: 'keep', to: v.action, reason: 'explicit hard deny' } : v);
@@ -360,9 +278,8 @@ function runEvolutionCycle(options = {}) {
         total: obsSummary.patterns || 0, watching: obsByStatus.watching || 0, gate: obsByStatus.gate || 0,
         healed, taught, demoted: obsByStatus.demoted || 0,
       },
-      hyperparameters: { half_life_days: halfLifeDays, decay_floor: decayFloor },
     },
-    posteriors, verdicts, applied,
+    verdicts, applied,
   };
 
   if (options.recordHistory !== false) appendEvolutionHistory(feedbackDir, record);
@@ -379,28 +296,25 @@ function rollbackEvolution({ feedbackDir, cycleId = null } = {}) {
     return { ok: false, error: 'No evolution snapshots found to roll back.' };
   }
 
-  let targetFile = null;
-  if (cycleId) {
-    if (!/^evo_[0-9]+_[a-z0-9]+$/.test(cycleId)) return { ok: false, error: 'Invalid cycle ID.' };
-    const candidate = path.join(snapsDir, `${cycleId}.json`);
-    if (fs.existsSync(candidate)) targetFile = candidate;
-  } else {
-    const files = fs.readdirSync(snapsDir)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => ({ f, full: path.join(snapsDir, f), mtime: fs.statSync(path.join(snapsDir, f)).mtimeMs }))
-      .sort((a, b) => b.mtime - a.mtime);
-    if (files.length) targetFile = files[0].full;
+  const valid = /^evo_[0-9]+_[a-z0-9]+$/;
+  if (cycleId && !valid.test(cycleId)) return { ok: false, error: 'Invalid cycle ID.' };
+  const ids = cycleId ? [cycleId] : fs.readdirSync(snapsDir)
+    .filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).filter(id => valid.test(id));
+  const current = revision(loadAutoGatesFile(dir));
+  // Follow the revision chain, even on filesystems with coarse timestamps.
+  const files = ids.map(id => path.join(snapsDir, id + '.json'))
+    .map(file => ({ file, time: safe(() => fs.statSync(file).mtimeMs, 0) }))
+    .sort((a, b) => b.time - a.time);
+  let snap, targetFile;
+  for (const { file } of files) {
+    const item = safe(() => JSON.parse(fs.readFileSync(file, 'utf8')), null);
+    if (item?.schema !== 'thumbgate.evolution-snapshot/2' || item.appliedRevision !== current ||
+        !Array.isArray(item.autoGatesData?.gates) || path.basename(file) !== item.cycleId + '.json') continue;
+    snap = item;
+    targetFile = file;
+    break;
   }
-
-  if (!targetFile) {
-    return { ok: false, error: `Snapshot not found${cycleId ? `: ${cycleId}` : ''}.` };
-  }
-
-  const snap = JSON.parse(fs.readFileSync(targetFile, 'utf8'));
-  if (snap.schema !== 'thumbgate.evolution-snapshot/2' || !snap.appliedRevision ||
-      !Array.isArray(snap.autoGatesData?.gates) || path.basename(targetFile) !== snap.cycleId + '.json') {
-    return { ok: false, error: 'Snapshot lacks a verified applied revision.' };
-  }
+  if (!snap) return { ok: false, error: 'No verified snapshot matches the current gate store.' };
   try {
     saveAutoGatesFile(dir, snap.autoGatesData, snap.appliedRevision);
   } catch (err) {
@@ -415,13 +329,7 @@ function rollbackEvolution({ feedbackDir, cycleId = null } = {}) {
     snapshotPath: targetFile,
   };
   appendEvolutionHistory(dir, event);
-
-  return {
-    ok: true,
-    restoredCycleId: snap.cycleId,
-    restoredGates: Array.isArray(snap.autoGatesData && snap.autoGatesData.gates) ? snap.autoGatesData.gates.length : 0,
-    snapshotPath: targetFile,
-  };
+  return { ok: true, ...event, restoredGates: snap.autoGatesData.gates.length };
 }
 
 // Illustrative fixtures exercise the engine. Their scores are not measured user outcomes.
@@ -431,9 +339,6 @@ function runEvolutionDemo() {
   fs.mkdirSync(fbDir, { recursive: true });
   const dayMs = 24 * 60 * 60 * 1000;
   const baseNow = Date.UTC(2026, 11, 1, 12, 0, 0);
-  const mkEntries = (now, specs) => specs.map(([sig, age, cat]) => ({
-    signal: sig, timestamp: new Date(now - age * dayMs).toISOString(), categories: [cat],
-  }));
   const mkAuto = (pats) => pats.map(([pattern, thumbsUp]) => ({ pattern, active: true, thumbsUp, thumbsDown: 0 }));
 
   try {
@@ -450,7 +355,6 @@ function runEvolutionDemo() {
     const specs = [
       {
         label: 'Day 1 (Static baseline)', day: 0, mode: 'propose', repeatMissesPer100: 36, autoOn: false,
-        fb: [['negative', 1, 'deploy'], ['negative', 1, 'deploy'], ['negative', 0, 'docs'], ['positive', 0, 'testing']],
         stats: { 'auto-prod-migrate': { warned: 4, blocked: 0 }, 'auto-noisy-md-check': { warned: 0, blocked: 8 }, 'manual-force-push-floor': { warned: 0, blocked: 2 } },
         overrides: { 'auto-noisy-md-check': 4 },
         audit: [
@@ -462,7 +366,6 @@ function runEvolutionDemo() {
       },
       {
         label: 'Day 7 (Self-heal + harden)', day: 7, mode: 'safe-auto', repeatMissesPer100: 18, autoOn: true,
-        fb: [['negative', 7, 'deploy'], ['positive', 2, 'testing'], ['positive', 1, 'testing'], ['positive', 0, 'git'], ['positive', 0, 'deploy']],
         stats: { 'auto-prod-migrate': { warned: 4, blocked: 0 }, 'auto-noisy-md-check': { warned: 0, blocked: 8 }, 'manual-force-push-floor': { warned: 0, blocked: 2 } },
         overrides: { 'auto-noisy-md-check': 4 },
         audit: [
@@ -474,7 +377,6 @@ function runEvolutionDemo() {
       },
       {
         label: 'Day 14 (Earned autonomy)', day: 14, mode: 'safe-auto', repeatMissesPer100: 6, autoOn: true,
-        fb: [['positive', 2, 'testing'], ['positive', 1, 'testing'], ['positive', 1, 'testing'], ['positive', 0, 'testing'], ['positive', 0, 'testing'], ['positive', 0, 'deploy']],
         stats: { 'auto-prod-migrate': { warned: 0, blocked: 5 }, 'auto-noisy-md-check': { warned: 4, blocked: 0 }, 'manual-force-push-floor': { warned: 0, blocked: 3 } },
         overrides: { 'auto-noisy-md-check': 1 },
         audit: [
@@ -486,7 +388,6 @@ function runEvolutionDemo() {
       },
       {
         label: 'Day 30 (Converged policy)', day: 30, mode: 'safe-auto', repeatMissesPer100: 0, autoOn: true,
-        fb: [['positive', 2, 'testing'], ['positive', 1, 'testing'], ['positive', 1, 'testing'], ['positive', 0, 'testing'], ['positive', 0, 'testing'], ['positive', 0, 'deploy'], ['positive', 0, 'deploy']],
         stats: { 'auto-prod-migrate': { warned: 0, blocked: 9 }, 'auto-noisy-md-check': { warned: 2, blocked: 0 }, 'manual-force-push-floor': { warned: 0, blocked: 4 } },
         overrides: {},
         audit: [
@@ -508,7 +409,6 @@ function runEvolutionDemo() {
           mode: sp.mode,
           nowMs,
           inputs: {
-            feedbackEntries: mkEntries(nowMs, sp.fb),
             autoGatesData: loadAutoGatesFile(fbDir),
             statsByGate: sp.stats,
             overridesByGate: sp.overrides,
@@ -563,7 +463,7 @@ function formatCycleReport(report) {
   const m = report.metrics;
   const sign = report.trend.deltaFromFirst > 0 ? '+' : '';
 
-  lines.push('ThumbGate RL Policy Evolution Loop');
+  lines.push('ThumbGate policy evolution');
   lines.push(`  cycle: ${report.cycleId} | mode: ${report.mode}${report.mode === 'propose' ? ' (dry-run; pass --apply to apply safe self-tuning)' : ''}`);
   lines.push(`  Policy Health Score: ${s.total}/100 (${sign}${report.trend.deltaFromFirst} pts vs cycle 1; ${report.trend.cycles} cycle${report.trend.cycles === 1 ? '' : 's'}, ${s.measuredDimensions}/4 dimensions measured)`);
   lines.push(`    - Learning (repeat misses):   ${s.breakdown.learning.score}/${s.breakdown.learning.max}${m.repeatMissesPer100 == null ? ' (unmeasured)' : ` (${m.repeatMissesPer100}/100 injections)`}`);
@@ -571,14 +471,7 @@ function formatCycleReport(report) {
   lines.push(`    - Earned autonomy (👍):       ${s.breakdown.autonomy.score}/${s.breakdown.autonomy.max} (auto-approve ${m.autoApproveEnabled ? 'ON' : 'OFF'}, ${m.activeAutoApprovePatterns} active patterns)`);
   lines.push(`    - Self-healing (no thumbs):   ${s.breakdown.selfHeal.score}/${s.breakdown.selfHeal.max} (${m.observedFailures.healed + m.observedFailures.taught} healed/taught, ${m.observedFailures.gate} active)`);
 
-  const calCats = Object.entries(report.posteriors || {}).filter(([, p]) => p.samples > 0);
-  if (calCats.length) {
-    lines.push('  Category estimates (time-decayed, reporting only):');
-    for (const [cat, p] of calCats.slice(0, 6)) {
-      lines.push(`    - ${cat}: mean=${Math.round(p.mean * 100)}% [95% CI ${Math.round(p.ci95[0] * 100)}-${Math.round(p.ci95[1] * 100)}%] (n=${p.samples}${p.calibrated ? ', calibrated' : ', warming up'})`);
-    }
-  }
-
+  if (report.historyError) lines.push(report.historyError);
   const actionable = (report.verdicts || []).filter((v) => v.verdict !== 'keep');
   if (!actionable.length) {
     lines.push('  Policy mutations: none needed');
@@ -648,7 +541,7 @@ function evolveCmd(argv = process.argv.slice(3), options = {}) {
       out.write(wantJson
         ? `${JSON.stringify(res, null, 2)}\n`
         : (res.ok
-          ? `Rolled back to snapshot ${res.restoredCycleId} (${res.restoredGates} learned gates restored).\n`
+          ? `Rolled back to snapshot ${res.restoredCycleId} (${res.restoredGates} learned gates restored). ${res.historyError || ''}\n`
           : `Rollback failed: ${res.error}\n`));
     }
     if (!res.ok) process.exitCode = 1;
@@ -662,7 +555,7 @@ function evolveCmd(argv = process.argv.slice(3), options = {}) {
       if (wantJson) {
         out.write(`${JSON.stringify({ schema: SCHEMA_VERSION, history }, null, 2)}\n`);
       } else if (!history.length) {
-        out.write('No evolution cycles recorded yet. Run `thumbgate evolve` or `thumbgate evolve --demo`.\n');
+        out.write('No evolution cycles recorded yet. Run `thumbgate evolve`.\n');
       } else {
         for (const row of history) {
           if (row.type === 'rollback') {
@@ -687,7 +580,6 @@ module.exports = {
   HISTORY_FILE,
   SNAPSHOTS_DIR,
   SCHEMA_VERSION,
-  computeCategoryPosteriors,
   computeEvolutionScore,
   readEvolutionHistory,
   runEvolutionCycle,

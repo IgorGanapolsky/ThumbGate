@@ -563,8 +563,7 @@ function applyPull(pull, options = {}) {
     state.versions[change.id] = change.version;
   }
   data.gates = [...team, ...personal];
-  fs.mkdirSync(path.dirname(gatesPath(options)), { recursive: true });
-  fs.writeFileSync(gatesPath(options), `${JSON.stringify(data, null, 2)}\n`);
+  require('./file-ledger-lock').writeLockedJson(gatesPath(options), data);
   writePullState({ ...state, rev: pull.rev, teamId, lastAttemptAt: Date.now(), lastResult: 'ok' }, options);
   return stats;
 }
@@ -574,7 +573,7 @@ function dropTeamGates(options = {}) {
   const data = loadLocalGates(options);
   const before = data.gates.length;
   data.gates = data.gates.filter((g) => !(g && g.origin === 'team'));
-  fs.writeFileSync(gatesPath(options), `${JSON.stringify(data, null, 2)}\n`);
+  require('./file-ledger-lock').writeLockedJson(gatesPath(options), data);
   return before - data.gates.length;
 }
 
