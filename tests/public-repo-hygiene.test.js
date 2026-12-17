@@ -68,7 +68,7 @@ function misplacedFiles(files) {
   return files.filter((file) => {
     const parts = file.split('/');
     const name = parts.pop();
-    return /^(?:gate-program\.md|reports|scripts\/content-engine\/output)(?:\/|$)/.test(file)
+    return /^(?:reports|scripts\/content-engine\/output)(?:\/|$)/.test(file)
       || parts.some((part) => ['node_modules', '__pycache__', '.pytest_cache', 'playwright-report', 'test-results'].includes(part))
       || name === '.DS_Store'
       || /\.(?:tmp|log|bak|orig|rej|swp|pyc)$/i.test(name);
@@ -83,9 +83,9 @@ test('tracked files stay out of local output and retired paths', () => {
 });
 
 test('hygiene checks recognize exact paths, nested clutter and unusual filenames', () => {
-  const valid = ['specs/gate-program.md', 'evals/harnesses/demo.md', 'docs/reports/guide.md',
+  const valid = ['gate-program.md', 'evals/harnesses/demo.md', 'docs/reports/guide.md',
     'tests/test-results.test.js', 'scripts/content-engine/output-format.js', 'docs/catalog.md'];
-  const stray = ['gate-program.md', 'reports/result.json',
+  const stray = ['reports/result.json',
     'scripts/content-engine/output/post.md', 'docs/.DS_Store', 'a/node_modules/pkg/a.js',
     'tests/.pytest_cache/README.md', 'a/__pycache__/code', 'src/code.pyc', 'x/test-results/1.png',
     'x/playwright-report/index.html', 'docs/debug\ncopy.log', 'file.TMP', 'src/main.js.orig',
@@ -112,15 +112,27 @@ test('LinkedIn preview writes nothing and generated drafts stay under ignored re
   execFileSync('git', ['check-ignore', '--no-index', '--quiet', 'reports/content-engine/' + drafts[0]], { cwd: PROJECT_ROOT });
 });
 
-test('agent entry points share one repository protocol and both local skills', () => {
+test('agent entry points lead to the shared protocol and actionable checks', () => {
   const read = (file) => fs.readFileSync(path.join(PROJECT_ROOT, file), 'utf8');
   const protocol = 'docs/agents/session-protocol.md';
+  const section = 'mandatory-repository-checks';
+  const rules = read(protocol);
+  assert.match(rules, /^## Mandatory repository checks$/m);
   for (const file of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) {
-    assert.ok(read(file).includes(protocol), file + ' must link to the shared protocol');
+    assert.ok(read(file).includes('](' + protocol + '#' + section + ')'), file);
   }
-  for (const name of ['thumbgate-repo-hygiene', 'thumbgate-work-ownership']) {
+  const commands = {
+    'thumbgate-repo-hygiene': ['git ls-tree --name-only HEAD', 'git ls-files --others --exclude-standard',
+      'node --test tests/public-repo-hygiene.test.js'],
+    'thumbgate-work-ownership': ['gh pr checks "$n"', 'git merge-base --is-ancestor "$merge_sha"',
+      'gh run list --repo "$repo" --commit "$merge_sha"'],
+  };
+  for (const [name, expected] of Object.entries(commands)) {
     const skill = '.agents/skills/' + name + '/SKILL.md';
-    assert.ok(read(protocol).includes(skill), 'Missing skill link for ' + name);
-    assert.ok(read(skill).startsWith('---\nname: ' + name + '\ndescription: '), 'Invalid skill metadata for ' + name);
+    const target = '../../' + skill;
+    assert.ok(rules.includes('](' + target + ')'), 'Missing protocol link to ' + name);
+    const body = read(path.join(path.dirname(protocol), target));
+    assert.ok(body.startsWith('---\nname: ' + name + '\ndescription: '), name);
+    for (const command of expected) assert.ok(body.includes(command), name + ' missing ' + command);
   }
 });

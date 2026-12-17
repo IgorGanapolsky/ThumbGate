@@ -43,6 +43,11 @@ const { ensureParentDir } = require('./fs-utils');
 // Constants
 // ---------------------------------------------------------------------------
 
+const GATE_PROGRAM_PATHS = [
+  path.join(process.cwd(), 'gate-program.md'),
+  path.join(process.cwd(), '..', 'gate-program.md'),
+];
+
 const CANDIDATES_PER_RUN = 5;
 const FP_WEIGHT = 2.0;          // false positives penalised 2× vs true positives
 const MIN_SCORE_THRESHOLD = 0.1; // candidate must score at least 0.1 to be promoted
@@ -96,12 +101,10 @@ function recordHookRun(fingerprint, statePath = HOOK_STATE_PATH) {
 // 1. Read gate-program.md
 // ---------------------------------------------------------------------------
 
-function readGateProgram(cwd = process.cwd()) {
-  // Preserve existing project overrides and prefer the nearest project.
-  for (const dir of [cwd, path.dirname(cwd)]) {
-    for (const name of ['gate-program.md', 'specs/gate-program.md']) {
-      const file = path.join(dir, name);
-      if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8');
+function readGateProgram() {
+  for (const p of GATE_PROGRAM_PATHS) {
+    if (fs.existsSync(p)) {
+      return fs.readFileSync(p, 'utf-8');
     }
   }
   return null;

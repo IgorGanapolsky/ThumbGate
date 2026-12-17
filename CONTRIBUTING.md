@@ -21,7 +21,7 @@ This project follows the [Contributor Covenant Code of Conduct](.github/CODE_OF_
 | Material | Location |
 | --- | --- |
 | Product code, host integrations and tools | `src/`, `adapters/`, `scripts/` |
-| Guides and specifications | `docs/`, `specs/`, [gate program](specs/gate-program.md) |
+| Guides and specifications | `docs/`, [specifications](docs/specs/), [session-start gate program](gate-program.md) |
 | Test cases and evaluation scenarios | `tests/`, [evaluations](evals/) |
 | Reviewed campaign material | `marketing/distribution/` |
 | Local reports, screenshots and generated drafts | Ignored `reports/` or temporary storage |

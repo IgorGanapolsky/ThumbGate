@@ -31,7 +31,7 @@ Keep new work in draft. Require the completed change, its owner's intent, and a 
 
 ## 4. Verify the ship gate
 
-Follow the [ship pipeline](../../../docs/ops/ship-pipeline.md). Check the live SHA, required reviews, unresolved threads, Entire findings, CI, protected paths and holds as defined in the shared protocol. Use the existing PR. Never re-enable an inactive workflow, post a legacy merge command or run a publish command as a diagnostic.
+Follow the [ship pipeline](../../../docs/ops/ship-pipeline.md). Check the live SHA, required reviews, unresolved threads, Entire findings, CI, protected paths and holds as defined in the shared protocol. Use the existing PR. Check `gh workflow view ship-gate.yml --ref main --yaml` against the trusted policy. The `merge` job targets the tested SHA with `--match-head-commit`. Check for automatic branch deletion and require explicit approval and recovery evidence before allowing it. If the route cannot meet these requirements, record the blocker. Keep `agent-automerge.yml`, `npm run pr:manage` and `/trunk merge` inactive unless the trusted policy restores Trunk. Never run a publish command as a diagnostic.
 
 If the session's permission layer refuses a merge-type action, that is a
 REFUSED block (see `blocked-action-fallback`): don't retry it another way.

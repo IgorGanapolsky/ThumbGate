@@ -25,7 +25,7 @@ Check the default branch, current SHA, active work and existing cleanup PRs. If 
 ## Decide where each file belongs
 
 - Keep host, installer and registry entry points at the paths their consumers require. A dot directory alone is no evidence of clutter.
-- Put durable guides in `docs/`, policies in `specs/`, scenario guides in `evals/harnesses/`, host files in `adapters/`, tests in `tests/` and reviewed campaign material in `marketing/distribution/`.
+- Put durable guides in `docs/`, specifications in `docs/specs/`, the session-start `gate-program.md` at the project root, scenario guides in `evals/harnesses/`, host files in `adapters/`, tests in `tests/` and reviewed campaign material in `marketing/distribution/`.
 - Write previews, screenshots, generated drafts and logs to ignored `reports/` or a temporary directory. Keep private state outside the public tree. Verify the ignore rule with `git check-ignore -v`. Fix the writer if an artifact returns.
 - For each move, search literal and constructed paths, packaging, links and downstream jobs. Update consumers and add a regression test. Preserve local overrides. Require a concrete consumer and a test for a new root entry.
 - If ownership or external use is unclear, retain the file and record exactly what needs checking.

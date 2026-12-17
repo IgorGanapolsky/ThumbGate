@@ -2,4 +2,4 @@
 "thumbgate": patch
 ---
 
-Keep project gate definitions under specs. The meta-agent still reads existing gate-program.md files. Generated LinkedIn drafts now go to the ignored reports directory.
+Write LinkedIn drafts to ignored reports/content-engine/ and keep previews free of file writes. Leave the session-start gate program at the project root.

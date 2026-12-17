@@ -21,6 +21,18 @@ If the trusted checkout defines the `pr:ownership` npm script, also run `npm run
 
 Compare with the prior private record. For each number retain owner, tested SHA or acceptance criterion, last progress, evidence and next action. Re-fetch items missing from the open list to distinguish a merge, closure, transfer or failed query. Missing access means unknown. Run the hygiene skill even when the lists are empty.
 
+## Verify one item
+
+Set `n` to the PR number and `tested` to the commit that passed local tests. Run from the trusted checkout.
+
+```sh
+gh pr view "$n" --repo "$repo" --json state,isDraft,headRefOid,baseRefName,reviewDecision,mergeable
+gh pr checks "$n" --repo "$repo"
+test "$(gh api "repos/$repo/pulls/$n" --jq .head.sha)" = "$tested"
+```
+
+If any check fails or the SHA differs, stop promotion and record the failing job URL or new SHA. After merge, confirm the API's merge SHA is reachable with `git merge-base --is-ancestor "$merge_sha" "origin/$base"` after fetching the target. Check `gh run list --repo "$repo" --commit "$merge_sha"` for the relevant jobs. A missing or skipped job leaves verification open.
+
 ## Act on the evidence
 
 1. Check existing work and active leases before claiming a task. Keep one canonical PR per change. Coordinate a handoff to a named owner with the exact failure and next test. A stale timestamp alone does not transfer ownership.

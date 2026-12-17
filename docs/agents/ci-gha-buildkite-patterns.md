@@ -10,7 +10,7 @@ Actions. Not affiliated. Do not add Buildkite.
 | First failed **step** is the diagnosis unit | `ci-gha-buildkite-patterns --jobs-json` |
 | fail-fast + concurrency groups | `concurrency` + `cancel-in-progress` on PRs, never `main` |
 | `depends_on` / `wait` | `jobs.*.needs`; `continue-on-error` only on non-required monitors |
-| skip / `if` / branch filters | `ci-scope` deps/web/full; `paths:` on E2E |
+| skip / `if` / branch filters | `paths:` on E2E; CI full suite always runs on PRs and `main` |
 | Build annotations | `GITHUB_STEP_SUMMARY` via `--annotate` / CI step |
 | Control plane vs compute | GitHub schedules; `ubuntu-latest` runs; no Buildkite agents |
 
