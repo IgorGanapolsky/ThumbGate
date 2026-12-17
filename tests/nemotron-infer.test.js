@@ -63,3 +63,14 @@ test('an HTTP error surfaces the provider and status', async () => {
   const echo = async () => ({ ok: false, status: 401, text: async () => 'Invalid API key: nvapi-ABCDEFGHIJKLMNOPQRSTUV' });
   await assert.rejects(nem.askNemotron({ prompt: 'x', send: true, env: { NVIDIA_API_KEY: 'k' }, fetchImpl: echo }), (err) => !/ABCDEFGHIJKLMNOPQRSTUV/.test(err.message));
 });
+
+test('AI_GATEWAY_API_KEY selects Vercel AI Gateway with $0 Nemotron default or custom virtual model', () => {
+  const gw = nem.resolveNemotron({ AI_GATEWAY_API_KEY: 'vck_test', NVIDIA_API_KEY: 'n' });
+  assert.deepEqual({ n: gw.name, b: gw.baseUrl, m: gw.model }, {
+    n: 'vercel-ai-gateway',
+    b: 'https://ai-gateway.vercel.sh/v1',
+    m: 'nvidia/nemotron-3.5-lightning-free',
+  });
+  const vmc = nem.resolveNemotron({ AI_GATEWAY_API_KEY: 'vck_test', THUMBGATE_AI_GATEWAY_MODEL: 'vmc/thumbgate-ops' });
+  assert.equal(vmc.model, 'vmc/thumbgate-ops');
+});

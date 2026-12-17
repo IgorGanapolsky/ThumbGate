@@ -6,6 +6,8 @@
 // - Keys come from the environment only. The prompt is secret- and PII-redacted before it leaves the machine.
 // - Dry run by default: without --send it prints which provider and model it would call and sends nothing.
 
+const VERCEL_AI_GATEWAY_BASE_URL = 'https://ai-gateway.vercel.sh/v1';
+const VERCEL_AI_GATEWAY_MODEL = 'nvidia/nemotron-3.5-lightning-free';
 const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 const NVIDIA_MODEL = 'nvidia/nemotron-3-nano-30b-a3b';
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
@@ -20,6 +22,15 @@ function resolveNemotron(env = process.env, args = {}) {
   const customBase = args['base-url'] || env.THUMBGATE_NEMOTRON_BASE_URL || '';
   if (customBase) {
     return { name: 'custom', baseUrl: trimSlash(customBase), model, apiKey: env.THUMBGATE_NEMOTRON_API_KEY || '' };
+  }
+  const gatewayKey = env.AI_GATEWAY_API_KEY || env.VERCEL_AI_GATEWAY_API_KEY || '';
+  if (gatewayKey) {
+    return {
+      name: 'vercel-ai-gateway',
+      baseUrl: trimSlash(env.AI_GATEWAY_BASE_URL || VERCEL_AI_GATEWAY_BASE_URL),
+      model: model || env.THUMBGATE_AI_GATEWAY_MODEL || VERCEL_AI_GATEWAY_MODEL,
+      apiKey: gatewayKey,
+    };
   }
   const nvidiaKey = env.NVIDIA_API_KEY || env.NGC_API_KEY || '';
   if (nvidiaKey) {
@@ -77,7 +88,7 @@ async function askNemotron({ prompt, send = false, env = process.env, args = {},
   const plan = { provider: provider.name, baseUrl: provider.baseUrl, model: provider.model, sent: false };
   if (!prompt || !String(prompt).trim()) throw new Error('No prompt. Usage: thumbgate nemotron "<prompt>" [--send] [--model=id]');
   if (provider.name === 'none') {
-    throw new Error('No provider. Set NVIDIA_API_KEY (build.nvidia.com), OPENROUTER_API_KEY (free Nemotron models), or THUMBGATE_NEMOTRON_BASE_URL + THUMBGATE_NEMOTRON_API_KEY.');
+    throw new Error('No provider. Set AI_GATEWAY_API_KEY (Vercel AI Gateway), NVIDIA_API_KEY (build.nvidia.com), OPENROUTER_API_KEY (free Nemotron models), or THUMBGATE_NEMOTRON_BASE_URL + THUMBGATE_NEMOTRON_API_KEY.');
   }
   if (!provider.model) throw new Error('No model. Pass --model=<id> or set THUMBGATE_NEMOTRON_MODEL.');
   const maxTokens = args['max-tokens'] === undefined ? 1024 : Number(args['max-tokens']);
@@ -102,4 +113,4 @@ async function askNemotron({ prompt, send = false, env = process.env, args = {},
   }
 }
 
-module.exports = { NVIDIA_BASE_URL, NVIDIA_MODEL, OPENROUTER_BASE_URL, OPENROUTER_MODEL, resolveNemotron, redactPrompt, parseNemotronArgs, askNemotron };
+module.exports = { VERCEL_AI_GATEWAY_BASE_URL, VERCEL_AI_GATEWAY_MODEL, NVIDIA_BASE_URL, NVIDIA_MODEL, OPENROUTER_BASE_URL, OPENROUTER_MODEL, resolveNemotron, redactPrompt, parseNemotronArgs, askNemotron };
