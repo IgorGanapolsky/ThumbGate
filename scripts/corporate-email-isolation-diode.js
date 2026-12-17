@@ -276,7 +276,7 @@ if (require.main === module) {
   const mapOnly = args.includes('--map-only');
   const sampleCheck = evaluateCorporateEmailIsolationGate({
     toolName: 'gmail_send',
-    recipients: ['iganapolsky@ecisolutions.com'],
+    recipients: ['employee@ecisolutions.com'],
   });
   const payload = {
     status: 'ok',
