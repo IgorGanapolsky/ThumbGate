@@ -635,8 +635,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 837 -> 839 (2026-12-09): scripts/source-fetch-evidence.js and public/learn/agent-answered-without-opening-the-docs.html.
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
     // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
-    manifest.fileCount <= 849 + labelAssets.length,
-    `npm package should stay <= ${849 + labelAssets.length} files, got ${manifest.fileCount}`
+    // 849 -> 850 (2026-12-17): scripts/evolution-loop.js, `thumbgate evolve` (PR #6550).
+    manifest.fileCount <= 850 + labelAssets.length,
+    `npm package should stay <= ${850 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1155,8 +1156,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.70 -> 13.71 MB (2026-12-16, PR #6498): owner console counts Team trials and seats (scripts/owner-admin.js, public/admin.html), about 1.7 KB. Measured 13,701,458.
   // 13.72 -> 13.74 MB (2026-12-16): chat admin override, escape hatches and uninstall confirmation, about 14 KB. Measured 13,723,817.
   // 13.74 -> 13.76 MB (2026-12-16, PR #6549): wire observed-failure-learner.evaluate() into hook-pre-tool-use.js + dryRun/commit, sanitization, TTL, and monotonic lifetime totals (no new runtime files). CI measured 13,740,950 unpacked (+950 bytes over old cap).
-  manifest.unpackedSize <= 13_760_000,
-  `npm package should stay <= 13.76 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.76 -> 13.80 MB (2026-12-17, PR #6550): scripts/evolution-loop.js, `thumbgate evolve`, about 22 KB. Measured 13,782,027.
+  manifest.unpackedSize <= 13_800_000,
+  `npm package should stay <= 13.80 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
