@@ -1,10 +1,10 @@
 name: Issue & PR Shepherd
 
 on:
-  schedule:
-    - cron: '17 */6 * * *'
   issues:
     types: [opened]
+  pull_request:
+    types: [closed]
   workflow_dispatch:
 
 permissions:
