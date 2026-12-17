@@ -1672,21 +1672,34 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
   // Registry-wide package admin (issue #6526): changes what every installer sees, or who may publish. Read-only forms
   // (ls, list, view) stay silent. Human approval, same as npm publish.
   if (/^(npm|pnpm)$/.test(cmd)) {
-    const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team)$/i;
+    const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team|token)$/i;
     const ADD_RM = /^(add|a|rm|r|del|d|remove)$/;
     // Own lookup table: an inherited name such as __proto__ must not throw and abort the rest of the evaluation.
-    const MUTATING = new Map([['owner', ADD_RM], ['author', ADD_RM], ['dist-tag', /^(add|a|set|s|rm|r|del|d|remove)$/], ['dist-tags', /^(add|a|set|s|rm|r|del|d|remove)$/], ['access', /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/], ['team', /^(create|destroy|add|rm)$/]]);
+    const MUTATING = new Map([['owner', ADD_RM], ['author', ADD_RM], ['dist-tag', /^(add|a|set|s|rm|r|del|d|remove)$/], ['dist-tags', /^(add|a|set|s|rm|r|del|d|remove)$/], ['access', /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/], ['team', /^(create|destroy|add|rm)$/], ['token', /^(create|revoke|rm|r|del|d|remove)$/]]);
     const ANY_ACTION = [...MUTATING.values()];
     // A long flag without "=" may take the next word as its value (--loglevel silent, --cache /tmp/c, --registry URL),
     // but never swallow the admin verb or a mutating action (npm --force unpublish pkg, npm owner --json add x pkg).
-    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
-    // npm resolves unique prefixes (npm unpub, npm depr, npm ow), so match any 3+ letter prefix of an admin command.
+    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow|tok)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
+    // npm resolves unique prefixes (npm unpub, npm depr, npm ow, npm tok), so match any 3+ letter prefix of an admin command.
     const rawVerb = (words[0] || '').toLowerCase();
-    const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team'].find((v) => v.startsWith(rawVerb))) || rawVerb;
+    const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team', 'token'].find((v) => v.startsWith(rawVerb))) || rawVerb;
     const action = (words[1] || '').toLowerCase();
+    const isLocalTarget = /^(deprecate|undeprecate|unpublish)$/.test(verb) && /^(\.\.?\/|\/)/.test(words[1] || '');
     const rule = MUTATING.get(verb);
-    const admin = /^(deprecate|undeprecate|unpublish)$/.test(verb) || (rule !== undefined && rule.test(action));
+    const admin = (/^(deprecate|undeprecate|unpublish)$/.test(verb) && !isLocalTarget) || (rule !== undefined && rule.test(action));
     if (admin) add(ctx, 'ask', 'tg-sec-npm-package-admin', cmd + ' ' + verb + (action ? ' ' + action : '') + ' changes a published package for every installer or who can publish it. Human approval required.', { tier: 'high' });
+  }
+  // Yarn Berry registry-wide package admin (yarn npm deprecate / unpublish / tag add|remove).
+  if (cmd === 'yarn') {
+    const YARN_ADMIN = /^(npm|deprecate|undeprecate|unpublish|tag|add|remove|rm|del|set)$/i;
+    const yWords = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !YARN_ADMIN.test(a)));
+    if ((yWords[0] || '').toLowerCase() === 'npm') {
+      const yVerb = (yWords[1] || '').toLowerCase();
+      const yAction = (yWords[2] || '').toLowerCase();
+      const yLocalTarget = /^(deprecate|undeprecate|unpublish)$/.test(yVerb) && /^(\.\.?\/|\/)/.test(yWords[2] || '');
+      const yAdmin = (/^(deprecate|undeprecate|unpublish)$/.test(yVerb) && !yLocalTarget) || (yVerb === 'tag' && /^(add|remove|rm|del|set)$/.test(yAction));
+      if (yAdmin) add(ctx, 'ask', 'tg-sec-npm-package-admin', 'yarn npm ' + yVerb + (yVerb === 'tag' && yAction ? ' ' + yAction : '') + ' changes a published package for every installer. Human approval required.', { tier: 'high' });
+    }
   }
   const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
