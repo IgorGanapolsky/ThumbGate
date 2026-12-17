@@ -1887,7 +1887,9 @@ function checkCloud(ctx, cmd, argv, pos) {
   if (cmd === 'terraform' || cmd === 'tofu' || cmd === 'terragrunt') {
     const tfSub = argv.slice(1).find((a) => !/^-/.test(a)) || '';
     if (tfSub === 'destroy' || (tfSub === 'apply' && argv.includes('-destroy'))) deny('tg-sec-infra-destroy', cmd + ' destroy deletes the managed infrastructure.');
-    else if (tfSub === 'apply' && argv.some((a) => /^-auto-approve$/.test(a))) add(ctx, 'ask', 'tg-sec-infra-apply', cmd + ' apply -auto-approve changes infrastructure with no plan review. Human approval required.', { tier: 'high' });
+    // Denied, not asked (17 Dec 2026): -auto-approve skips the one human look at the plan, and an `ask` can be waved
+    // through by an agent running in a skip-permissions mode. Run it yourself, or apply a saved plan file.
+    else if (tfSub === 'apply' && argv.some((a) => /^--?auto-approve(?:=(?!false$)\S*)?$/i.test(a))) add(ctx, 'deny', 'tg-sec-infra-apply', cmd + ' apply -auto-approve changes infrastructure with no plan review. Run it yourself in a terminal after reading the plan, or apply a saved plan file.', { tier: 'high' });
     if (/\bstate (rm|push)\b/.test(j)) add(ctx, 'ask', 'tg-sec-infra-apply', 'Editing Terraform state. Human approval required.', { tier: 'high' });
   }
   if (cmd === 'pulumi' && argv.slice(1).find((a) => !/^-/.test(a)) === 'destroy') deny('tg-sec-infra-destroy', 'pulumi destroy deletes the stack\'s infrastructure.');
