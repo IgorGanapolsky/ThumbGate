@@ -45,19 +45,26 @@ test('update instructions distinguish older npm builds from current installs', (
   assert.match(npm, /avoid <code>thumbgate self-update<\/code>.*downgrade/i);
   const older = steps.find(step => step.includes('href="#github-tarball"'));
   assert.ok(older, 'include the GitHub migration path for older CLIs');
-  assert.match(older, /thumbgate update<\/code>.*hook runtime.*thumbgate doctor/i);
+  assert.match(older, /without a version pin first.*older releases may lack.*thumbgate update/i);
+  const hooks = steps.find(step => step.includes('no cached runtime'));
+  assert.ok(hooks, 'cover upgrades with a missing cache or an old launcher');
+  assert.match(hooks, /old launcher.*back up.*THUMBGATE_NO_AUTO_UPDATE=1 thumbgate init --agent claude-code.*thumbgate-hook version/i);
+  assert.match(hooks, /disabled.*stop/i);
+  const alignment = steps.find(step => step.includes('Once the runtime exists'));
+  assert.ok(alignment, 'include the version check for the actual runtime');
+  assert.ok(steps.indexOf(older) < steps.indexOf(hooks) && steps.indexOf(hooks) < steps.indexOf(alignment));
+  assert.match(alignment, /thumbgate update --version X\.Y\.Z.*current global CLI.*same version.*latest.*older release/i);
+  assert.match(alignment, /thumbgate version.*runtime\/node_modules\/\.bin\/thumbgate version.*thumbgate doctor/);
   assert.doesNotMatch(older, /thumbgate self-update/);
   const installer = page.match(/<article[^>]*id="github-tarball"[^>]*>([\s\S]*?)<\/article>/)[1];
   const copied = installer.match(/<pre><code>(.*?)<\/code><\/pre>/)[1];
   assert.match(copied, /sh tg\.sh$/);
   assert.doesNotMatch(copied, /thumbgate init/);
   assert.match(installer, /new project.*project folder.*thumbgate init/i);
-  assert.match(installer, /upgrade.*thumbgate update/i);
+  assert.match(installer, /upgrade.*global CLI.*hook runtime separately/i);
   assert.match(installer, /THUMBGATE_VERSION=X\.Y\.Z sh tg\.sh/);
-  for (const route of [installer, older]) {
-    assert.match(route, /pinned.*thumbgate update --version X\.Y\.Z.*same version/i);
-    assert.match(route, /latest.*thumbgate update<\/code>/i);
-  }
+  assert.match(installer, /already use hooks.*latest installer.*href="#keep-updated".*older version/i);
+  assert.doesNotMatch(installer, /thumbgate update --version/);
   assert.match(guide, /thumbgate version[\s\S]*href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"/);
   assert.ok(page.includes('id="github-tarball"'));
   assert.ok(steps.some(step => step.includes('<code>thumbgate update --check</code>') && step.includes('<code>thumbgate update</code>')));

@@ -100,7 +100,10 @@ main() {
   fi
   if [ -z "$VERSION" ]; then
     say "looking up the newest release"
-    fetch "${BASE}/latest.txt" "$TMP/latest.txt" || die "could not read ${BASE}/latest.txt"
+    # Some curl builds return success without writing a file for a missing file:// mirror.
+    if ! fetch "${BASE}/latest.txt" "$TMP/latest.txt" || [ ! -s "$TMP/latest.txt" ]; then
+      die "could not read ${BASE}/latest.txt"
+    fi
     VERSION="$(cut -d' ' -f1 "$TMP/latest.txt" | head -n 1)"
     POINTER_SHA="$(cut -d' ' -f2 "$TMP/latest.txt" | head -n 1 | tr 'A-F' 'a-f')"
   fi
