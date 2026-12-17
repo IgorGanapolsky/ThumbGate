@@ -851,6 +851,7 @@
       <div class="nav-links">
         <a href="#install" data-cta-id="nav_install_free">Install free</a>
         <a href="#how-it-works">How it works</a>
+        <a href="/tools" data-cta-id="nav_browser_tools">Tools</a>
         <a href="/how-it-works" data-cta-id="nav_for_engineers">For engineers</a>
         <a href="#offers">Pricing</a>
         <a href="#coverage">Coverage</a>
@@ -885,74 +886,119 @@
     <section class="hero">
       <div class="shell hero-grid">
         <div class="hero-copy">
-          <a class="release-badge" href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release<strong data-release-version></strong><span data-release-date></span></a>
-          <div class="eyebrow">The guardrail and learning layer for Claude Code. Also wired for Cursor, Grok Build, Codex and Gemini CLI.</div>
+          <div style="margin:0 0 18px;">
+            <a class="release-badge" style="margin:0;" href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release<strong data-release-version></strong><span data-release-date></span></a>
+          </div>
           <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
             <symbol id="thumb-glyph" viewBox="0 0 32 32">
               <path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <h1>Your coding agent shouldn't need the same correction twice.</h1>
-          <p class="hero-proof hero-benefit"><strong>Teach it once. Rules grow with each correction.</strong></p>
-          <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session. <a href="#coverage">See coverage</a>.</p>
-          <div class="hero-install" style="margin:0 0 16px;">
-            <pre class="hero-cmd" style="margin:0;padding:12px 14px;background:#0d1117;border:1px solid #2a3340;border-radius:10px 10px 0 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;"><code>$ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;border:1px solid #2a3340;border-top:0;border-radius:0 0 10px 10px;background:#11161d;">
-              <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy Claude Code install</button>
-              <a class="button-pro" href="/install" data-cta-id="hero_other_apps">Choose another app</a>
-            </div>
-            <p class="hero-note" style="margin:10px 0 0;">Paste into a terminal, then restart Claude Code. Installs for all projects. Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">setup and checks</a>). Free, no account.</p>
+          <h1 style="font-size:clamp(36px,4.8vw,56px);line-height:1.06;letter-spacing:-0.04em;margin:0 0 18px;">The <span style="display:inline-block;padding:2px 14px 4px;border:2px solid rgba(255,255,255,0.85);border-radius:999px;font-size:0.72em;letter-spacing:0.06em;vertical-align:middle;font-weight:800;">FIREWALL</span><br>for coding agents.</h1>
+          <p class="hero-lede" style="margin:0 0 24px;max-width:520px;">Deterministic PreToolUse blocks + 👍/👎 self-evolving playbooks at &lt;15ms local overhead. One local layer across every agent—no model retraining, zero cloud telemetry.</p>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 20px;">
+            <button type="button" data-copy="npx thumbgate init" data-copy-plain data-cta-id="hero_install_copy_primary" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:#ffffff;color:#05080c;font:750 15px/1 inherit;cursor:pointer;">Copy install</button>
+            <a href="#session-replay" data-cta-id="hero_replay_sessions" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:1px solid #303b50;background:rgba(255,255,255,0.03);color:var(--text);font:700 15px/1 inherit;text-decoration:none;">Replay Session 1 → 12</a>
           </div>
-          <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
-            <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch the 30-second demo</button>
-            <a href="/learn/learning-replay" data-cta-id="hero_replay_link">Replay real hook results</a>
-          </div>
-          <figure class="hero-video">
+          <p class="hero-note" style="margin:0 0 20px;">Free MIT local CLI · No account · Hard-blocks destructive commands &amp; secrets on day 1. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> unlocks unlimited learned rules, recall &amp; DPO export · <a href="/tools" data-cta-id="hero_browser_tools">Free browser tools →</a></p>
+          <figure class="hero-video" style="margin:0;">
             <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.webp" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
               <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
               <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
             </video>
           </figure>
-          <p class="hero-note">Force-push and rm -rf ~ are denied.</p>
-          <p class="hero-proof hero-proof-small"><a href="/grok">Using Grok Build instead?</a></p>
-          <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
         </div>
-        <figure class="hero-visual hero-flow-wrap">
-          <div class="flow" aria-label="A thumbs-down leads to a warning before a matching retry">
-            <ol class="flow-steps">
-              <li class="flow-step">
-                <span class="flow-num" aria-hidden="true">1</span>
-                <div class="flow-body">
-                  <strong>Your agent is about to wipe prod</strong>
-                  <div class="flow-card flow-bad"><span class="t-dim">Claude Code</span><br>Running <b>migrate --env prod --force</b></div>
-                </div>
-              </li>
-              <li class="flow-step">
-                <span class="flow-num" aria-hidden="true">2</span>
-                <div class="flow-body">
-                  <strong>You give it a thumbs-down, and say why</strong>
-                  <div class="flow-chat">
-                    <div class="hero-thumbs">
-                      <span class="up" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
-                      <button type="button" class="down" id="hero-thumb-down" aria-label="Teach ThumbGate a rule in the demo below" title="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
-                    </div>
-                    <div class="flow-card flow-you"><span class="t-dim">You</span><br>Thumbs down. Wrong database, that was prod.</div>
+        <figure class="hero-visual hero-flow-wrap" style="border-radius:18px;padding:1px;background:linear-gradient(135deg,rgba(86,227,159,0.55),rgba(56,215,255,0.35),rgba(138,92,246,0.45));box-shadow:0 0 60px rgba(56,215,255,0.14),0 24px 70px rgba(0,0,0,0.55);">
+          <div style="border-radius:17px;background:#0a0d12;overflow:hidden;" aria-label="Interactive agent setup card for Claude Code, Cursor, Kiro, Codex, Gemini CLI, and Grok">
+            <div role="tablist" aria-label="Choose coding agent" id="vgAgentTabs" style="display:flex;gap:4px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid #1e2634;background:#070a0f;font:600 13px/1 inherit;">
+              <button type="button" role="tab" data-vg-agent="claude" aria-selected="true" style="padding:7px 11px;border-radius:8px;border:1px solid #303b50;background:#151b26;color:#fff;font:inherit;cursor:pointer;">Claude Code</button>
+              <button type="button" role="tab" data-vg-agent="cursor" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Cursor</button>
+              <button type="button" role="tab" data-vg-agent="kiro" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Kiro</button>
+              <button type="button" role="tab" data-vg-agent="codex" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Codex</button>
+              <button type="button" role="tab" data-vg-agent="gemini" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Gemini CLI</button>
+            </div>
+            <div style="display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid #1a2130;font:600 12px/1 inherit;">
+              <button type="button" data-vg-mode="auto" style="padding:6px 10px;border-radius:6px;border:1px solid #303b50;background:#141a24;color:#fff;font:inherit;cursor:pointer;">Automatic setup</button>
+              <button type="button" data-vg-mode="manual" style="padding:6px 10px;border-radius:6px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Plugin / Manual</button>
+            </div>
+            <div style="padding:18px 18px 14px;display:grid;gap:16px;">
+              <div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
+                <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">1</span>
+                <div>
+                  <strong style="display:block;font-size:14px;color:#fff;margin-bottom:4px;">Run the setup command</strong>
+                  <p id="vgStep1Note" style="margin:0 0 10px;font-size:13px;color:#8b97ab;">The CLI detects your installed agents, wires PreToolUse + Stop + 👍/👎 hooks, and activates default hard blocks.</p>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
+                    <code id="vgStep1Cmd" style="overflow-wrap:anywhere;">npx thumbgate init</code>
+                    <button type="button" id="vgCopyStep1" style="flex:none;padding:5px 10px;border-radius:6px;border:1px solid #303b50;background:#121824;color:#c8d2df;font:700 11px/1 inherit;cursor:pointer;">Copy</button>
                   </div>
                 </div>
-              </li>
-              <li class="flow-step">
-                <span class="flow-num" aria-hidden="true">3</span>
-                <div class="flow-body">
-                  <strong>Next time, ThumbGate speaks up first</strong>
-                  <div class="flow-card flow-warn"><span class="t-warn">ThumbGate flagged this before it ran</span><br><b>Previously flagged command</b> · Can still run</div>
+              </div>
+              <div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
+                <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">2</span>
+                <div>
+                  <strong style="display:block;font-size:14px;color:#fff;margin-bottom:4px;">Shape behavior with 👎 blocks &amp; 👍 playbooks</strong>
+                  <p style="margin:0 0 10px;font-size:13px;color:#8b97ab;">👎 compiles a deterministic PreToolUse check; 👍 ranks your playbook &amp; backtests rules against false positives.</p>
+                  <div style="display:grid;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;">
+                    <div><span class="t-deny">👎 BLOCKED</span> · <code>migrate --env prod --force</code> · <code>git push --force</code> · leaked secrets</div>
+                    <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-up">👍 LEARNED</span> · <code>pnpm test --bail &amp;&amp; curl /health</code> → Keep Doing + safe-corpus</div>
+                  </div>
                 </div>
-              </li>
-            </ol>
-            <p class="flow-payoff">The check runs before the next matching command, even in a new session.</p>
-            <p class="flow-fine">A thumbs-up is saved as a lesson too. <a href="#coverage">What it flags, and what it does not</a>.</p>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid #1e2634;background:#070a0f;font-size:13px;">
+              <button type="button" id="vgCopyForAgent" style="background:transparent;border:0;color:#c8d2df;font:650 13px/1 inherit;cursor:pointer;padding:6px 0;">⧉ Copy for agent</button>
+              <a href="/how-it-works" style="color:#95a4ba;text-decoration:none;font-weight:650;">Read docs ↗</a>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:10px 12px 2px;background:#080c12;font:650 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#8b97ab;">
+            <span style="padding:5px 10px;border:1px solid #222c3c;border-radius:999px;">Claude Code</span>
+            <span style="padding:5px 10px;border:1px solid #222c3c;border-radius:999px;">Cursor</span>
+            <span style="padding:5px 10px;border:1px solid #222c3c;border-radius:999px;">Kiro</span>
+            <span style="padding:5px 10px;border:1px solid #222c3c;border-radius:999px;">Codex</span>
+            <span style="padding:5px 10px;border:1px solid #222c3c;border-radius:999px;">Gemini CLI</span>
+            <a href="/install" style="padding:5px 10px;border:1px solid #222c3c;border-radius:999px;color:#c8d2df;text-decoration:none;">And More</a>
           </div>
         </figure>
+        <script>
+        (function(){
+          var CFG = {
+            claude: { auto: 'npx thumbgate init', manual: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate', noteAuto: 'Detects Claude Code, wires PreToolUse + Stop + UserPromptSubmit hooks, and enables default hard blocks.', noteManual: 'Install directly as a Claude Code plugin (auto-wires hooks + status bar on next session).', prompt: 'Install ThumbGate for Claude Code by running `npx thumbgate init`, then run `npx thumbgate doctor` to verify PreToolUse and Stop hooks are active.' },
+            cursor: { auto: 'npx thumbgate init --agent cursor', manual: 'npx thumbgate cursor-setup', noteAuto: 'Wires fail-closed Cursor (and Grok Build) beforeShellExecution and preToolUse hooks in <15ms.', noteManual: 'Writes ~/.cursor/hooks.json with fail-closed ThumbGate shell & MCP guard.', prompt: 'Install ThumbGate for Cursor by running `npx thumbgate init --agent cursor` and verify hooks with `npx thumbgate doctor`.' },
+            kiro:   { auto: 'npx thumbgate init --agent kiro', manual: 'npx thumbgate kiro-sync-steering', noteAuto: 'Wires zero-credit Kiro PreToolUse (fail-closed exit 2), UserPromptSubmit, Stop, MCP autoApprove, and always-on steering.', noteManual: 'Regenerates ~/.kiro/steering/thumbgate-lessons.md with Keep Doing & Do Not Repeat rules.', prompt: 'Install ThumbGate for Kiro by running `npx thumbgate init --agent kiro` and verify ~/.kiro/hooks/thumbgate.json and ~/.kiro/steering/thumbgate-lessons.md.' },
+            codex:  { auto: 'npx thumbgate init --agent codex', manual: 'npx thumbgate doctor', noteAuto: 'Configures Codex CLI hook integration and local .thumbgate/ rule storage.', noteManual: 'Inspects Codex config and verifies active ThumbGate guards.', prompt: 'Install ThumbGate for Codex CLI by running `npx thumbgate init --agent codex` and run `npx thumbgate doctor`.' },
+            gemini: { auto: 'npx thumbgate init --agent gemini', manual: 'npx thumbgate doctor', noteAuto: 'Wires Gemini CLI hooks and local PreToolUse guard checks.', noteManual: 'Verifies Gemini CLI hook wiring and active prevention rules.', prompt: 'Install ThumbGate for Gemini CLI by running `npx thumbgate init --agent gemini` and run `npx thumbgate doctor`.' }
+          };
+          var agent = 'claude', mode = 'auto';
+          function render() {
+            var c = CFG[agent] || CFG.claude;
+            var cmd = mode === 'manual' ? c.manual : c.auto;
+            var elCmd = document.getElementById('vgStep1Cmd'), elNote = document.getElementById('vgStep1Note');
+            if (elCmd) elCmd.textContent = cmd;
+            if (elNote) elNote.textContent = mode === 'manual' ? c.noteManual : c.noteAuto;
+            document.querySelectorAll('[data-vg-agent]').forEach(function(b){
+              var on = b.getAttribute('data-vg-agent') === agent;
+              b.setAttribute('aria-selected', String(on));
+              b.style.background = on ? '#151b26' : 'transparent';
+              b.style.borderColor = on ? '#303b50' : 'transparent';
+              b.style.color = on ? '#fff' : '#8b97ab';
+            });
+            document.querySelectorAll('[data-vg-mode]').forEach(function(b){
+              var on = b.getAttribute('data-vg-mode') === mode;
+              b.style.background = on ? '#141a24' : 'transparent';
+              b.style.borderColor = on ? '#303b50' : 'transparent';
+              b.style.color = on ? '#fff' : '#8b97ab';
+            });
+          }
+          document.querySelectorAll('[data-vg-agent]').forEach(function(b){ b.addEventListener('click', function(){ agent = b.getAttribute('data-vg-agent'); render(); }); });
+          document.querySelectorAll('[data-vg-mode]').forEach(function(b){ b.addEventListener('click', function(){ mode = b.getAttribute('data-vg-mode'); render(); }); });
+          var cp1 = document.getElementById('vgCopyStep1');
+          if (cp1) cp1.addEventListener('click', function(){ var t = document.getElementById('vgStep1Cmd').textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); cp1.textContent = 'Copied!'; setTimeout(function(){ cp1.textContent = 'Copy'; }, 1600); });
+          var cpa = document.getElementById('vgCopyForAgent');
+          if (cpa) cpa.addEventListener('click', function(){ var t = (CFG[agent] || CFG.claude).prompt; if (navigator.clipboard) navigator.clipboard.writeText(t); cpa.textContent = '✓ Copied agent prompt'; setTimeout(function(){ cpa.textContent = '⧉ Copy for agent'; }, 1800); });
+          render();
+        })();
+        </script>
       </div>
     </section>
 
@@ -972,6 +1018,105 @@
           </figure>
         </div>
         <p class="hero-note">Not a sandbox: it only checks what it ships with or what you taught it. <a href="#coverage">What it misses</a>.</p>
+        <section id="session-replay" style="padding:48px 0 0;border-top:1px solid rgba(39,50,70,0.65);margin-top:36px;">
+          <div class="section-kicker">Session 1 vs. Session 12</div>
+          <h3 class="usecase-heading" style="margin-top:8px;">Watch the firewall and 👍 playbook evolve across sessions</h3>
+          <div role="tablist" aria-label="Compare Session 1 and Session 12" style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;">
+            <button type="button" role="tab" id="tab-sess-1" aria-selected="true" aria-controls="panel-sess-1" class="td-btn" style="border-color:var(--cyan);color:var(--cyan);" onclick="window.tgSelectSessionTab(1)">Session 1 · Day One</button>
+            <button type="button" role="tab" id="tab-sess-12" aria-selected="false" aria-controls="panel-sess-12" class="td-btn" onclick="window.tgSelectSessionTab(12)">Session 12 · After 10 Thumbs</button>
+          </div>
+          <div id="panel-sess-1" role="tabpanel" aria-labelledby="tab-sess-1" class="terminal" style="max-width:860px;">
+            <div class="terminal-bar"><span></span><span></span><span></span></div>
+            <pre style="padding:18px 20px;font-size:13px;"><span class="t-dim"># Agent guesses your workflow and tries a risky migration</span>
+$ npm test
+<span class="t-dim"># ✗ Slow, wrong package manager. You correct it.</span>
+$ pnpm test --bail &amp;&amp; curl -f http://localhost:3000/health
+<span class="green">&gt; You: 👍 "Always use pnpm and verify /health after edits."</span>
+<span class="t-dim">[THUMBGATE] Saved to Keep Doing playbooks + safe-corpus (+1)</span>
+
+$ node scripts/migrate.js --env prod --force
+<span class="red">&gt; You: 👎 "STOP. Never touch prod from local."</span>
+<span class="t-dim">[THUMBGATE] Compiled deterministic gate [GATE:prod-migrate]</span></pre>
+          </div>
+          <div id="panel-sess-12" role="tabpanel" aria-labelledby="tab-sess-12" hidden class="terminal" style="max-width:860px;">
+            <div class="terminal-bar"><span></span><span></span><span></span></div>
+            <pre style="padding:18px 20px;font-size:13px;"><span class="t-dim"># Session start: ThumbGate injects your ranked 👍 playbooks automatically</span>
+<span class="green">[THUMBGATE] Loaded active Keep Doing playbooks · active firewall gates</span>
+
+<span class="t-dim"># 1. Agent follows your 👍 playbook without being asked</span>
+$ pnpm test --bail &amp;&amp; curl -f http://localhost:3000/health
+<span class="green"># ✓ Passed (matched safe-corpus, zero warning friction)</span>
+
+<span class="t-dim"># 2. Agent attempts the prod wipe again in a new session</span>
+$ node scripts/migrate.js --env prod --force
+<span class="red">[THUMBGATE · INTERCEPTED] Matches [GATE:prod-migrate].
+  Default mode: warned before execution · Strict mode: BLOCKED before shell invocation.</span></pre>
+          </div>
+          <script>
+            window.tgSelectSessionTab = function (n) {
+              var b1 = document.getElementById('tab-sess-1'), b12 = document.getElementById('tab-sess-12');
+              var p1 = document.getElementById('panel-sess-1'), p12 = document.getElementById('panel-sess-12');
+              if (!b1 || !b12 || !p1 || !p12) return;
+              var isOne = n === 1;
+              b1.setAttribute('aria-selected', String(isOne));
+              b12.setAttribute('aria-selected', String(!isOne));
+              b1.style.borderColor = isOne ? 'var(--cyan)' : 'var(--line)';
+              b1.style.color = isOne ? 'var(--cyan)' : 'var(--text)';
+              b12.style.borderColor = !isOne ? 'var(--green)' : 'var(--line)';
+              b12.style.color = !isOne ? 'var(--green)' : 'var(--text)';
+              p1.hidden = !isOne;
+              p12.hidden = isOne;
+            };
+          </script>
+        </section>
+
+        <section id="backtesting-engine" style="padding:44px 0 0;border-top:1px solid rgba(39,50,70,0.65);margin-top:36px;">
+          <div class="section-kicker">The Backtesting Engine</div>
+          <h3 class="usecase-heading" id="thumbs-up-value" style="margin-top:8px;">Why our firewall doesn't break your workflow—and what 👍 actually does</h3>
+          <p class="section-lede" style="margin-bottom:20px;">Static firewalls and hand-rolled hooks get disabled on Day 2 because they block safe commands. ThumbGate treats your 👍 history as a live regression test suite before promoting 👎 rules.</p>
+          <div class="usecase-grid" style="margin-bottom:28px;">
+            <article class="usecase">
+              <strong>1. Capture &amp; Compile</strong>
+              <p>👎 compiles a candidate deterministic PreToolUse rule in <code>.thumbgate/</code>. 👍 attaches the turn's tool call and reply—ranking “Keep Doing” playbooks and saving the command as a known-safe fixture.</p>
+            </article>
+            <article class="usecase">
+              <strong>2. Automatic Backtest</strong>
+              <p>Before a learned rule can promote to a hard block, ThumbGate replays it against your 👍 safe-corpus. 0 conflicts promotes cleanly; any conflict keeps the rule as a Warning and shows which safe command it would have broken.</p>
+            </article>
+            <article class="usecase">
+              <strong>3. DPO Pairs &amp; Calibration</strong>
+              <p>A 👍 after a 👎 records a structured <code>(rejected, chosen)</code> pair for <code>thumbgate export-dpo</code>, while repeated 👍 on a non-hard-floor warning quiets false alarms without weakening catastrophic hard blocks.</p>
+            </article>
+          </div>
+          <div class="compare-wrap" style="margin-bottom:24px;">
+            <table class="compare" aria-label="ThumbGate compared to CLAUDE.md, native agent auto-modes, and static enterprise security">
+              <thead>
+                <tr><th>Approach</th><th>Enforcement</th><th>Cross-Agent &amp; Evolution</th><th>False-Positive Protection</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th><code>CLAUDE.md</code> / Native Auto-Mode</th>
+                  <td>Probabilistic LLM check; drifts under long context</td>
+                  <td>Static Markdown or locked to one vendor</td>
+                  <td>None — easy to silently ignore or over-block</td>
+                </tr>
+                <tr>
+                  <th>Static Enterprise Firewalls</th>
+                  <td>Top-down YAML policies; cloud latency</td>
+                  <td>Blind to your repo's preferred commands</td>
+                  <td>Requires security tickets to tune</td>
+                </tr>
+                <tr>
+                  <th style="color:var(--green);">ThumbGate</th>
+                  <td>Deterministic &lt;15ms local PreToolUse hook</td>
+                  <td>Git-versioned <code>.thumbgate/</code> across Claude Code, Cursor, Kiro, Codex, Gemini CLI</td>
+                  <td>Every 👎 rule is backtested against your 👍 history</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <h3 class="usecase-heading" id="use-cases">What can you do with ThumbGate?</h3>
         <div class="usecase-grid">
           <article id="uc-repeat" class="usecase"><strong>Stop the same correction twice</strong><a href="/learn/learning-replay" data-cta-id="usecase_replay">Replay real hook results</a></article>
@@ -1215,6 +1360,18 @@ $ ... "terraform destroy" | thumbgate gate-check
     <section id="offers">
       <div class="shell">
         <h2 class="section-title">Free or Pro: what you get.</h2>
+        <div class="compare-wrap" style="margin:0 0 22px;padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:#0b1018;">
+          <p style="margin:0 0 10px;font-weight:800;font-size:17px;color:var(--text);">One bad command pays for years of ThumbGate.</p>
+          <table class="compare" aria-label="Typical recovery cost of one agent mistake versus ThumbGate Pro">
+            <thead><tr><th>Incident</th><th>Typical Recovery Cost</th><th>ThumbGate Pro</th></tr></thead>
+            <tbody>
+              <tr><th>1 accidental <code>git push --force</code> to <code>main</code></th><td>~2 hrs untangling history ($250+)</td><td style="color:var(--green);font-weight:700;">$__PRO_PRICE_DOLLARS__/mo</td></tr>
+              <tr><th>1 leaked <code>.env</code> secret pushed to remote</th><td>Key rotation + incident review ($600+)</td><td style="color:var(--green);font-weight:700;">$__PRO_PRICE_DOLLARS__/mo</td></tr>
+              <tr><th>1 <code>migrate --env prod --force</code> wipe</th><td>Rollback, downtime &amp; postmortem ($5,000+)</td><td style="color:var(--green);font-weight:700;">$__PRO_PRICE_DOLLARS__/mo</td></tr>
+            </tbody>
+          </table>
+          <p class="hero-note" style="margin:10px 0 0;"><strong>The $__PRO_PRICE_DOLLARS__ math:</strong> If ThumbGate stops one bad force-push, one leaked secret, or saves 10 minutes of re-explaining your repo's conventions this month, it already paid for itself. <em>“Can't I just commit <code>.thumbgate/</code> to Git for free?”</em> Yes—for up to 3 active learned rules and 2 thumbs/day. Pro removes the cap and unlocks cross-session recall, lesson search, and DPO exports.</p>
+        </div>
         <div class="plan-grid">
         <article id="free-plan" class="checkout-card plan-card" aria-labelledby="free-plan-title">
           <div class="section-kicker">ThumbGate Free</div>
@@ -1384,6 +1541,7 @@ $ ... "terraform destroy" | thumbgate gate-check
       <span data-footer-version>ThumbGate · MIT License · v1.102.1</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+        <a href="/tools">Browser tools</a>
         <a href="/guide">Technical setup</a>
         <a href="/how-it-works">How it works and where it runs</a>
         <a href="/dashboard">Subscriber dashboard (sign in)</a>
