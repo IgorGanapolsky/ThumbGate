@@ -59,28 +59,61 @@ function resolvePluginStatusLineCommand(env = process.env) {
     const cli = path.join(pluginRoot, 'bin', 'cli.js');
     if (fs.existsSync(cli)) {
       const quoted = cli.includes(' ') ? `"${cli}"` : cli;
-      return `node ${quoted} statusline`;
+      return `node ${quoted} statusline-render`;
     }
   }
   return require('./hook-runtime').statuslineCommand();
 }
 
-/**
- * Ensure Claude Code's statusLine is wired when ThumbGate runs as a plugin so users actually see
- * 👍/👎 counts and the Dashboard link. Never overwrites a user's own (non-ThumbGate) statusLine.
- */
-function ensurePluginStatusLine({ home = homeDir(), env = process.env, command, dryRun = false, now = Date.now() } = {}) {
-  if (env && env.THUMBGATE_NO_STATUSLINE === '1') return { changed: false, reason: 'opt-out', notice: null };
-  const isPlugin = Boolean(env && env.CLAUDE_PLUGIN_ROOT) || pluginInstalled(home);
-  if (!isPlugin) return { changed: false, reason: 'no-plugin', notice: null };
+function redactPath(filePath, { home = homeDir(), projectDir = process.cwd() } = {}) {
+  if (!filePath || typeof filePath !== 'string') return '';
+  const resolved = path.resolve(filePath);
+  const resolvedHome = home ? path.resolve(home) : '';
+  if (resolvedHome && (resolved === resolvedHome || resolved.startsWith(`${resolvedHome}${path.sep}`))) {
+    return `~${resolved.slice(resolvedHome.length).replace(/\\/g, '/')}`;
+  }
+  const resolvedProj = projectDir ? path.resolve(projectDir) : '';
+  if (resolvedProj && (resolved === resolvedProj || resolved.startsWith(`${resolvedProj}${path.sep}`))) {
+    return `<project>${resolved.slice(resolvedProj.length).replace(/\\/g, '/')}`;
+  }
+  return path.basename(resolved);
+}
 
+/**
+ * True only when a statusLine command is ThumbGate-owned (CLI `thumbgate statusline-render`,
+ * `.../thumbgate.../bin/cli.js statusline-render`, a `bin/cli.js statusline-render` whose package.json
+ * is `thumbgate`, or a ThumbGate statusline script) — never a user's own script that merely happens to
+ * live under a folder or flag containing "thumbgate".
+ */
+function isThumbGateStatusLineCommand(command) {
+  const text = String(command || '').trim();
+  if (!text) return false;
+  if (/(?:^|[\s'"])(?:@[\w.-]+\/)?thumbgate(?:@[^\s'"]*)?\s+statusline(?:-render)?(?:\s|$)/i.test(text)) return true;
+  if (/(?:^|[\s'"])(?:[^\s'"]*[\\/])?(?:\.thumbgate|thumbgate(?:[-@][^\s'"\\/]*)?)[\\/](?:[^\s'"]*[\\/])?bin[\\/]cli\.js['"]?\s+statusline(?:-render)?(?:\s|$)/i.test(text)) return true;
+  if (/(?:^|[\s'"])(?:[^\s'"]*[\\/])?(?:\.thumbgate|thumbgate(?:[-@][^\s'"\\/]*)?)[\\/](?:[^\s'"]*[\\/])?(?:hook-)?statusline\.(?:js|mjs|cjs|sh)(?:['"]|\s|$)/i.test(text)) return true;
+  // Also recognize a ThumbGate source/worktree checkout whose folder name does not contain "thumbgate".
+  const cliMatch = text.match(/(?:^|\s)(?:"([^"]+bin[\\/]cli\.js)"|'([^']+bin[\\/]cli\.js)'|(\S+bin[\\/]cli\.js))\s+statusline(?:-render)?(?:\s|$)/i);
+  if (cliMatch) {
+    const cliPath = cliMatch[1] || cliMatch[2] || cliMatch[3];
+    try {
+      const pkgPath = path.join(path.dirname(path.dirname(cliPath)), 'package.json');
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      if (pkg && pkg.name === 'thumbgate') return true;
+    } catch { /* fall through */ }
+  }
+  return false;
+}
+
+/**
+ * Read-only classification of Claude Code's effective statusLine setting across
+ * ~/.claude/settings.local.json (higher precedence) and ~/.claude/settings.json.
+ */
+function inspectStatusLine({ home = homeDir() } = {}) {
   const claudeDir = path.join(home, '.claude');
-  const sharedPath = path.join(claudeDir, 'settings.json');
   const localPath = path.join(claudeDir, 'settings.local.json');
-  const desired = command || resolvePluginStatusLineCommand(env);
+  const sharedPath = path.join(claudeDir, 'settings.json');
   const { statusLineScriptMissing } = require('./auto-wire-hooks');
 
-  let hasAnyStatusLine = false;
   for (const file of [localPath, sharedPath]) {
     let settings = null;
     try {
@@ -93,22 +126,64 @@ function ensurePluginStatusLine({ home = homeDir(), env = process.env, command, 
       ? settings.statusLine.command.trim()
       : '';
     if (!existingCmd) continue;
-    hasAnyStatusLine = true;
-    // Repair a dead ThumbGate statusLine pointing at a removed path; leave custom or healthy lines untouched.
-    if (/thumbgate/i.test(existingCmd) && existingCmd !== desired && statusLineScriptMissing(existingCmd)) {
+    const displayFile = redactPath(file, { home });
+    if (isThumbGateStatusLineCommand(existingCmd)) {
+      return {
+        status: statusLineScriptMissing(existingCmd) ? 'broken-thumbgate' : 'thumbgate',
+        file: displayFile,
+        rawFile: file,
+      };
+    }
+    return { status: 'custom', file: displayFile, rawFile: file };
+  }
+  return { status: 'missing', file: null, rawFile: null };
+}
+
+/**
+ * Ensure Claude Code's statusLine is wired when ThumbGate runs as a plugin so users actually see
+ * 👍/👎 counts and the Dashboard link. Never overwrites a user's own (non-ThumbGate) statusLine
+ * and respects settings.local.json precedence over settings.json.
+ */
+function ensurePluginStatusLine({ home = homeDir(), env = process.env, command, dryRun = false, now = Date.now() } = {}) {
+  if (env && env.THUMBGATE_NO_STATUSLINE === '1') return { changed: false, reason: 'opt-out', notice: null };
+  const isPlugin = Boolean(env && env.CLAUDE_PLUGIN_ROOT) || pluginInstalled(home);
+  if (!isPlugin) return { changed: false, reason: 'no-plugin', notice: null };
+
+  const claudeDir = path.join(home, '.claude');
+  const sharedPath = path.join(claudeDir, 'settings.json');
+  const localPath = path.join(claudeDir, 'settings.local.json');
+  const desired = command || resolvePluginStatusLineCommand(env);
+  const { statusLineScriptMissing } = require('./auto-wire-hooks');
+
+  for (const file of [localPath, sharedPath]) {
+    let settings = null;
+    try {
+      if (!fs.existsSync(file)) continue;
+      settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      continue;
+    }
+    const existingCmd = settings && settings.statusLine && typeof settings.statusLine.command === 'string'
+      ? settings.statusLine.command.trim()
+      : '';
+    if (!existingCmd) continue;
+    // The first file with statusLine (local wins over shared) is authoritative: repair only a dead
+    // ThumbGate-owned statusLine; leave custom or healthy status lines untouched.
+    if (isThumbGateStatusLineCommand(existingCmd) && existingCmd !== desired && statusLineScriptMissing(existingCmd)) {
       const next = { ...settings, statusLine: { ...settings.statusLine, type: 'command', command: desired } };
       if (!dryRun) writeJsonAtomic(file, next, { backupNow: now });
+      const displayFile = redactPath(file, { home });
       return {
         changed: true,
         repaired: true,
         file,
+        displayFile,
         command: desired,
-        notice: `ThumbGate repaired a missing statusLine script in ${file}. Restart Claude Code once to see 👍/👎 counts and the Dashboard link.`,
+        notice: `ThumbGate repaired a missing statusLine script in ${displayFile}. Restart Claude Code once to see 👍/👎 counts and the Dashboard link.`,
       };
     }
+    return { changed: false, reason: 'already-set', notice: null };
   }
-
-  if (hasAnyStatusLine) return { changed: false, reason: 'already-set', notice: null };
 
   let base = {};
   try {
@@ -122,24 +197,38 @@ function ensurePluginStatusLine({ home = homeDir(), env = process.env, command, 
     changed: true,
     added: true,
     file: sharedPath,
+    displayFile: redactPath(sharedPath, { home }),
     command: desired,
     notice: 'ThumbGate added its status line (👍/👎 counts and Dashboard link) to ~/.claude/settings.json. Restart Claude Code once to see it.',
   };
 }
 
+/**
+ * Redacted MCP server transport metadata only — never prints raw command arguments,
+ * environment values, or endpoint URLs/query strings in diagnostics.
+ */
 function describeMcpEntry(entry) {
-  if (!entry || typeof entry !== 'object') return 'unknown';
-  const parts = [entry.command, ...(Array.isArray(entry.args) ? entry.args : [])].filter(Boolean);
-  return parts.join(' ') || entry.url || 'configured';
+  if (!entry || typeof entry !== 'object') return 'configured';
+  if (typeof entry.command === 'string' && entry.command.trim()) {
+    const bin = path.basename(entry.command.trim().replace(/^['"]|['"]$/g, ''));
+    return bin ? `stdio:${bin}` : 'stdio';
+  }
+  const rawUrl = typeof entry.url === 'string' ? entry.url : (typeof entry.serverUrl === 'string' ? entry.serverUrl : '');
+  if (rawUrl.trim()) {
+    const scheme = rawUrl.trim().match(/^([a-z][a-z0-9+.-]*):/i);
+    return scheme ? `remote:${scheme[1].toLowerCase()}` : 'remote:redacted';
+  }
+  return 'configured';
 }
 
 /**
  * Find standalone `mcpServers.thumbgate` entries in ~/.claude.json (user & project scopes) and
- * <projectDir>/.mcp.json that run alongside the plugin's built-in `plugin:thumbgate:thumbgate`.
+ * <projectDir>/.mcp.json configured alongside the plugin's built-in `plugin:thumbgate:thumbgate`.
  */
 function findDuplicateMcpServers({ home = homeDir(), projectDir = process.cwd() } = {}) {
   const out = [];
   const claudeJson = path.join(home, '.claude.json');
+  const claudeDisplay = redactPath(claudeJson, { home, projectDir });
   try {
     if (fs.existsSync(claudeJson)) {
       const data = JSON.parse(fs.readFileSync(claudeJson, 'utf8'));
@@ -148,7 +237,7 @@ function findDuplicateMcpServers({ home = homeDir(), projectDir = process.cwd() 
       if (next && next.mcpServers && typeof next.mcpServers === 'object') {
         for (const key of Object.keys(next.mcpServers)) {
           if (/^thumbgate$/i.test(key)) {
-            removed.push({ scope: 'user', key, command: describeMcpEntry(next.mcpServers[key]) });
+            removed.push({ scope: 'user', key, transport: describeMcpEntry(next.mcpServers[key]) });
             delete next.mcpServers[key];
           }
         }
@@ -160,7 +249,7 @@ function findDuplicateMcpServers({ home = homeDir(), projectDir = process.cwd() 
           if (projCfg && projCfg.mcpServers && typeof projCfg.mcpServers === 'object') {
             for (const key of Object.keys(projCfg.mcpServers)) {
               if (/^thumbgate$/i.test(key)) {
-                removed.push({ scope: `project:${projPath}`, key, command: describeMcpEntry(projCfg.mcpServers[key]) });
+                removed.push({ scope: 'project', key, transport: describeMcpEntry(projCfg.mcpServers[key]) });
                 delete projCfg.mcpServers[key];
               }
             }
@@ -170,8 +259,9 @@ function findDuplicateMcpServers({ home = homeDir(), projectDir = process.cwd() 
       if (removed.length) {
         out.push({
           file: claudeJson,
+          displayFile: claudeDisplay,
           entries: removed,
-          removed: removed.map((r) => `mcpServers.${r.key} (${r.scope}: ${r.command})`),
+          removed: removed.map((r) => `mcpServers.${r.key} (${r.scope}, ${r.transport})`),
           next,
         });
       }
@@ -179,6 +269,7 @@ function findDuplicateMcpServers({ home = homeDir(), projectDir = process.cwd() 
   } catch { /* unreadable ~/.claude.json is left alone */ }
 
   const projectMcp = path.join(projectDir, '.mcp.json');
+  const projectMcpDisplay = redactPath(projectMcp, { home, projectDir });
   try {
     if (fs.existsSync(projectMcp)) {
       const data = JSON.parse(fs.readFileSync(projectMcp, 'utf8'));
@@ -187,15 +278,16 @@ function findDuplicateMcpServers({ home = homeDir(), projectDir = process.cwd() 
         const removed = [];
         for (const key of Object.keys(next.mcpServers)) {
           if (/^thumbgate$/i.test(key)) {
-            removed.push({ scope: 'project-mcp', key, command: describeMcpEntry(next.mcpServers[key]) });
+            removed.push({ scope: 'project-mcp', key, transport: describeMcpEntry(next.mcpServers[key]) });
             delete next.mcpServers[key];
           }
         }
         if (removed.length) {
           out.push({
             file: projectMcp,
+            displayFile: projectMcpDisplay,
             entries: removed,
-            removed: removed.map((r) => `mcpServers.${r.key} (${r.command})`),
+            removed: removed.map((r) => `mcpServers.${r.key} (${r.scope}, ${r.transport})`),
             next,
           });
         }
@@ -223,7 +315,7 @@ function findDuplicates({ home = homeDir(), projectDir = process.cwd() } = {}) {
   return out;
 }
 
-/** One line for session start when the plugin and standalone hooks or MCP server are both active, else null. */
+/** One line for session start when the plugin and standalone hooks or MCP server are both configured, else null. */
 function duplicateNotice(opts = {}) {
   const home = opts.home || homeDir();
   if (!pluginInstalled(home)) return null;
@@ -232,12 +324,12 @@ function duplicateNotice(opts = {}) {
   const dupMcp = findDuplicateMcpServers({ home, projectDir });
   if (!dupHooks.length && !dupMcp.length) return null;
   if (dupHooks.length && dupMcp.length) {
-    return 'ThumbGate is installed as a plugin and also as older hooks + a standalone MCP server, so commands run twice and every MCP tool loads twice. '
+    return 'ThumbGate is configured as a plugin and also has older hooks + a standalone MCP server entry, which can run hooks and load MCP tools twice. '
       + 'To keep the plugin only, run in a terminal: thumbgate migrate-to-plugin (in Claude Code: ! thumbgate migrate-to-plugin).';
   }
   if (dupMcp.length) {
     const sample = dupMcp[0].entries[0];
-    return `Duplicate ThumbGate MCP server: plugin:thumbgate:thumbgate is active alongside standalone mcpServers.${sample.key} (${sample.command}) in ${dupMcp[0].file}, loading every tool twice. `
+    return `Duplicate ThumbGate MCP configuration: plugin:thumbgate:thumbgate is installed alongside standalone mcpServers.${sample.key} (${sample.scope}, ${sample.transport}) in ${dupMcp[0].displayFile}, which can load ThumbGate tools twice. `
       + 'To keep the plugin only, run: claude mcp remove thumbgate (or thumbgate migrate-to-plugin).';
   }
   return 'ThumbGate is installed as a plugin and also as older hooks in your Claude Code settings, so each command is checked twice. '
@@ -276,6 +368,8 @@ function formatReport(result) {
 
 module.exports = {
   pluginInstalled,
+  isThumbGateStatusLineCommand,
+  inspectStatusLine,
   ensurePluginStatusLine,
   findDuplicateMcpServers,
   findDuplicates,

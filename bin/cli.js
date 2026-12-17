@@ -5998,24 +5998,41 @@ switch (COMMAND) {
       runtime = require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).runtimeReport({ ownVersion: require(path.join(PKG_ROOT, 'package.json')).version });
     } catch { /* copies are advisory; doctor still reports the rest */ }
     let duplicateMcp = [];
+    let statusLineInfo = null;
     try {
       const dd = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe'));
-      if (dd.pluginInstalled()) duplicateMcp = dd.findDuplicateMcpServers({ projectDir: CWD }).map(({ file, entries }) => ({ file, entries }));
+      if (dd.pluginInstalled()) {
+        duplicateMcp = dd.findDuplicateMcpServers({ projectDir: CWD }).map(({ displayFile, entries }) => ({
+          file: displayFile,
+          entries,
+        }));
+      }
+      const sl = dd.inspectStatusLine();
+      statusLineInfo = { status: sl.status, file: sl.file };
     } catch { /* advisory */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
+      if (statusLineInfo) {
+        if (statusLineInfo.status === 'thumbgate') {
+          process.stdout.write(`\nStatus line: configured (${statusLineInfo.file})\n`);
+        } else if (statusLineInfo.status === 'custom') {
+          process.stdout.write(`\nStatus line: custom (${statusLineInfo.file}, preserved)\n`);
+        } else if (statusLineInfo.status === 'missing') {
+          process.stdout.write('\nStatus line: missing (restart Claude Code with the ThumbGate plugin or run `npx thumbgate init` to enable 👍/👎 counts + Dashboard link)\n');
+        }
+      }
       if (duplicateMcp.length > 0) {
-        process.stdout.write('\nDuplicate MCP server:\n');
+        process.stdout.write('\nDuplicate MCP configuration:\n');
         for (const item of duplicateMcp) {
           for (const e of item.entries) {
-            process.stdout.write(`  - plugin:thumbgate:thumbgate is active alongside standalone mcpServers.${e.key} (${e.command}) in ${item.file} (${e.scope}).\n`);
+            process.stdout.write(`  - plugin:thumbgate:thumbgate is configured alongside standalone mcpServers.${e.key} (${e.scope}, ${e.transport}) in ${item.file}.\n`);
           }
         }
-        process.stdout.write('  Every ThumbGate tool loads twice (possibly from two versions). Remove the duplicate: `claude mcp remove thumbgate` or `thumbgate migrate-to-plugin`.\n');
+        process.stdout.write('  Configured duplicate entries can load ThumbGate tools twice (possibly from two versions). Remove the standalone entry: `claude mcp remove thumbgate` or `thumbgate migrate-to-plugin`.\n');
       }
       process.stdout.write(`\n${formatReport(wiring)}\n`);
       if (coexistence) {
