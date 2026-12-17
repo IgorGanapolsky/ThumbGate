@@ -1,8 +1,8 @@
 {
   "name": "thumbgate",
   "displayName": "ThumbGate",
-  "description": "The learning layer for Claude Code. Thumbs-down a mistake once and ThumbGate turns it into a prevention rule. Capture feedback, review your rules and what was blocked, and check your setup, through the hosted ThumbGate server.",
-  "version": "1.2.0",
+  "description": "Review lessons and prevention rules in Claude Code. Confirm the feedback you want ThumbGate to store, request a rule and check what it covers. Blocking requires a separate local hook.",
+  "version": "1.50.1",
   "author": {
     "name": "Igor Ganapolsky",
     "url": "https://thumbgate.ai"
