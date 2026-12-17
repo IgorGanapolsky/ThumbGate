@@ -176,7 +176,8 @@ function detectFeedbackSignal(value) {
   // Bare shorthand: "tu"/"td" only as the whole message, "+1"/"-1" only when followed by end or punctuation.
   if (words.length === 1 && words[0] === 'tu') return { signal: 'up', confidence: 'shorthand', match: 'tu' };
   if (words.length === 1 && words[0] === 'td') return { signal: 'down', confidence: 'shorthand', match: 'td' };
-  const plusMinus = /^([+-])1(?=$|[\s]*[:,.!;]|\s*$)/.exec(leading);
+  // Punctuation must follow the digit directly: "-1.5", "+1.0" and "-1 != 0" are numbers, not thumbs.
+  const plusMinus = /^([+-])1(?:$|[:,!;]|\.(?:\s|$))/.exec(leading.trimEnd());
   if (plusMinus) {
     return { signal: plusMinus[1] === '+' ? 'up' : 'down', confidence: 'shorthand', match: `${plusMinus[1]}1` };
   }
@@ -194,7 +195,15 @@ function isGenericFeedbackText(value, signal) {
   const normalized = normalizeFeedbackText(value);
   if (!normalized) return false;
   const rules = GENERIC_PHRASE_RULES[signal] || [];
-  return rules.some((pattern) => pattern.test(normalized));
+  if (rules.some((pattern) => pattern.test(normalized))) return true;
+  // A typo or shorthand that is the whole message ("thumbs dwon", "td", "+1") carries no lesson either.
+  const detected = detectFeedbackSignal(value);
+  return Boolean(
+    detected
+    && (detected.confidence === 'fuzzy' || detected.confidence === 'shorthand')
+    && normalizeFeedbackSignal(detected.signal) === signal
+    && normalizeFeedbackText(detected.match) === normalized,
+  );
 }
 
 /**

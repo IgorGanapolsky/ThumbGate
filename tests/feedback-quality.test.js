@@ -129,6 +129,12 @@ test('detectFeedbackSignal tolerates misspelled and variant thumbs feedback', ()
 
 test('detectFeedbackSignal does not turn near-miss words into feedback', () => {
   const none = ['thumbs us', 'thumbs in', 'thumbs on', 'thumbs town', 'not thumbs up', 'no thumbs down',
-    '-1 is the return value', 'tu es', 'td element', 'thumbnail up', 'the thumbs dwon typo is handled'];
+    '-1 is the return value', '-1.5 is the expected value', '+1.0 is supported', '-1 != 0', 'tu es', 'td element', 'thumbnail up', 'the thumbs dwon typo is handled'];
   for (const value of none) assert.equal(detectFeedbackSignal(value), null, value);
+});
+
+test('bare typo and shorthand signals are generic, not promotable lessons', () => {
+  for (const value of ['tu', '+1', 'thumbs uo', 'thumbsup']) assert.equal(isGenericFeedbackText(value, 'positive'), true, value);
+  for (const value of ['td', '-1', 'thumbs dwon', 'thumbsdown']) assert.equal(isGenericFeedbackText(value, 'negative'), true, value);
+  assert.equal(isGenericFeedbackText('thumbs dwon: skipped the tests', 'negative'), false);
 });
