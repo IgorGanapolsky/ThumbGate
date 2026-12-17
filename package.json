@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.102.0",
+  "version": "1.102.1",
   "description": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default.",
   "homepage": "https://thumbgate.ai",
   "repository": {
@@ -88,6 +88,8 @@
     "!config/progressive/*",
     "!config/evals/agent-safety-eval.json",
     "!config/evals/retrieval-ranking-golden.json",
+    "!config/evals/retrieval-ranking-golden-gates.json",
+    "!config/evals/retrieval-ranking-holdout-gates.json",
     "!config/evals/gate-fuzz-baseline.json",
     "!config/evals/false-block-baseline.json",
     "!config/evals/embedding-model-retrieval.json",
@@ -779,7 +781,7 @@
     "embeddinggemma:doctor": "node scripts/embeddinggemma-adapter.js",
     "test:embeddinggemma": "node --test tests/embeddinggemma-adapter.test.js tests/embedding-default.test.js",
     "test:canary": "node --test tests/gate-decision-canary.test.js",
-    "test:security-baseline": "node --test tests/security-baseline.test.js tests/hook-backup-false-block.test.js tests/evasion-gate-fixes.test.js tests/gate-check-baseline-audit.test.js",
+    "test:security-baseline": "node --test tests/security-baseline.test.js tests/hook-backup-false-block.test.js tests/evasion-gate-fixes.test.js tests/gate-check-baseline-audit.test.js tests/incident-gate-fixes.test.js",
     "test:outreach-ledger": "node --test tests/outreach-ledger.test.js",
     "test:short-publish-check": "node --test tests/short-publish-check.test.js",
     "short:check": "node scripts/short-publish-check.js",

@@ -35,6 +35,15 @@ test('a relative link to a missing file fails, an existing one passes', () => {
   assert.deepEqual(problems.map((p) => p.detail), ['missing link target missing.md']);
 });
 
+test('a historical design may link a changeset that a release consumed; other docs may not', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-health-'));
+  fs.mkdirSync(path.join(dir, 'docs', 'designs'), { recursive: true });
+  const text = '[release note](../../.changeset/consumed.md)';
+  assert.deepEqual(checkLinks(dir, 'docs/designs/x.md', text), []);
+  const other = checkLinks(dir, 'docs/guide/x.md', text);
+  assert.deepEqual(other.map((p) => p.detail), ['missing link target ../../.changeset/consumed.md']);
+});
+
 test('a CLI command the CLI does not route fails', () => {
   const known = knownCommandNames(ROOT);
   assert.ok(known.has('status'));
