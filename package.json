@@ -717,7 +717,6 @@
     "scripts/runtime-auto-update.js",
     "scripts/channel-update.js",
     "scripts/update-command.js",
-    "scripts/value-notice.js",
     "scripts/plugin-dedupe.js",
     "scripts/runtime-delegate.js",
     "scripts/conversion-rate-stats.js",

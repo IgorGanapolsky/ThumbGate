@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { valueNotice } = require('../scripts/value-notice');
+const { valueNotice } = require('../scripts/update-command');
 
 const THREE_DAYS = 72 * 60 * 60 * 1000;
 
