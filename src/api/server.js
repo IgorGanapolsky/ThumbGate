@@ -527,6 +527,8 @@ const {
   isProTier,
   proWouldHaveBlockedSentence,
   droppedRepeatFromRulesMarkdown,
+  TRIAL_DAYS,
+  FREE_TIER_MAX_GATES,
   UPGRADE_MESSAGE: RATE_LIMIT_MESSAGE,
 } = require('../../scripts/rate-limiter');
 const { sendProblem, PROBLEM_TYPES } = require('../../scripts/problem-detail');
@@ -3530,6 +3532,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
+${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
 <p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
     ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
