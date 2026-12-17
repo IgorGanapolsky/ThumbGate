@@ -1110,6 +1110,16 @@ function buildBlocker(code, message, extra = {}) {
 }
 
 function evaluateOperationalIntegrity(options = {}) {
+  const skipUnusedGitChecks = options.skipUnusedGitChecks === true;
+  const commandInfo = classifyCommand(options.command || '');
+  const requiresGovernance = commandInfo.isPrCreate
+    || commandInfo.isPrMerge
+    || commandInfo.isWorkflowRun
+    || commandInfo.isPublish
+    || commandInfo.isReleaseCreate
+    || commandInfo.isTagCreate;
+  const isPublishLike = commandInfo.isPublish || commandInfo.isReleaseCreate || commandInfo.isTagCreate;
+
   const repoRoot = options.repoPath ? resolveRepoRoot(options.repoPath) : resolveRepoRoot(process.cwd());
   const baseBranch = String(options.baseBranch || DEFAULT_BASE_BRANCH).trim() || DEFAULT_BASE_BRANCH;
   const currentBranch = String(options.currentBranch || (repoRoot ? getCurrentBranch(repoRoot) : '')).trim() || null;
@@ -1120,33 +1130,28 @@ function evaluateOperationalIntegrity(options = {}) {
   const releaseSensitiveGlobs = sanitizeGlobList(options.releaseSensitiveGlobs || DEFAULT_RELEASE_SENSITIVE_GLOBS);
   const releaseSensitiveFiles = findReleaseSensitiveFiles(changedFiles, releaseSensitiveGlobs);
   const hasReleaseSensitiveFiles = releaseSensitiveFiles.length > 0;
+  const needBaseVersion = !skipUnusedGitChecks || (options.requireVersionNotBehindBase === true && hasReleaseSensitiveFiles);
+  const needHeadOnBase = !skipUnusedGitChecks || isPublishLike;
+  const needOpenPr = !skipUnusedGitChecks
+    || (options.requirePrForReleaseSensitive === true && hasReleaseSensitiveFiles && Boolean(currentBranch) && currentBranch !== baseBranch);
   const packageVersion = options.packageVersion !== undefined
     ? options.packageVersion
     : (repoRoot ? readPackageVersion(repoRoot, 'HEAD') : null);
   const baseVersion = options.baseVersion !== undefined
     ? options.baseVersion
-    : (repoRoot && baseRef ? readPackageVersion(repoRoot, baseRef) : null);
+    : (needBaseVersion && repoRoot && baseRef ? readPackageVersion(repoRoot, baseRef) : null);
   const versionComparison = packageVersion && baseVersion ? compareSemver(packageVersion, baseVersion) : null;
   const headSha = options.headSha || (repoRoot ? getHeadSha(repoRoot) : null);
   const headOnBase = options.headOnBase !== undefined
     ? options.headOnBase
-    : Boolean(repoRoot && baseRef && headSha && isHeadReachableFrom(repoRoot, baseRef, headSha));
+    : Boolean(needHeadOnBase && repoRoot && baseRef && headSha && isHeadReachableFrom(repoRoot, baseRef, headSha));
   const branchGovernance = options.branchGovernance && typeof options.branchGovernance === 'object'
     ? options.branchGovernance
     : null;
   const openPr = options.openPr !== undefined
     ? options.openPr
-    : findOpenPrForBranch({ branchName: currentBranch, runner: options.ghRunner || runGh });
-  const commandInfo = classifyCommand(options.command || '');
+    : (needOpenPr ? findOpenPrForBranch({ branchName: currentBranch, runner: options.ghRunner || runGh }) : null);
   const blockers = [];
-
-  const requiresGovernance = commandInfo.isPrCreate
-    || commandInfo.isPrMerge
-    || commandInfo.isWorkflowRun
-    || commandInfo.isPublish
-    || commandInfo.isReleaseCreate
-    || commandInfo.isTagCreate;
-  const isPublishLike = commandInfo.isPublish || commandInfo.isReleaseCreate || commandInfo.isTagCreate;
 
   if (requiresGovernance && !branchGovernance) {
     blockers.push(buildBlocker(
