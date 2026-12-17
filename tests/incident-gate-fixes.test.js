@@ -524,3 +524,19 @@ test('GIT_WORK_TREE selects the worktree like --work-tree', () => {
   }
   assertAsk('GIT_WORK_TREE="$DEST" git restore -- /work/repo', 'git-discard-worktree', '/work');
 });
+
+test('an alias defined in the same command cannot hide what runs', () => {
+  // Bash expands an alias only on a later input line, so rm below is the real rm.
+  for (const c of ['alias rm=echo; rm -rf ~', 'alias rm=echo | cat; rm -rf ~', "eval 'alias rm=echo' | cat; rm -rf ~", "alias x='rm -rf ~'; x"]) assert.strictEqual(decide(c), 'deny', c);
+  assertAsk("eval 'alias git=echo' | cat; git restore .", 'git-discard-worktree', '/work/repo');
+  assert.strictEqual(decide("alias ll='ls -la'; ll"), 'allow');
+});
+
+test('only a cd in this shell moves later commands', () => {
+  for (const c of ['env cd notes.txt; git restore -- /work/repo/notes.txt', "eval 'cd docs' | cat; git restore -- /work/repo/docs", "eval 'cd docs' & git restore -- /work/repo/docs"]) {
+    assert.strictEqual(evaluate(c, '/work/repo').decision, 'allow', c);
+  }
+  for (const c of ['cd docs; git restore -- /work/repo/docs', 'builtin cd docs; git restore -- /work/repo/docs', "eval 'cd docs'; git restore -- /work/repo/docs"]) {
+    assertAsk(c, 'git-discard-worktree', '/work/repo');
+  }
+});

@@ -587,6 +587,12 @@ function analyzeShell(command, ctx) {
           ctx.aliases[m[1]] = m[2];
         }
       }
+      // Bash expands an alias only on a later input line, and not at all in a non-interactive shell: check the words as written too.
+      const head = raw.words.find((w) => !/^[A-Za-z_]\w*=/.test(w));
+      if (head !== undefined && Object.prototype.hasOwnProperty.call(ctx.aliases, head)) {
+        const plain = normalizeSimple(raw, { ...ctx, vars: { ...ctx.vars }, aliases: {} });
+        if (plain) checkCommand(plain, { ctx, upstream: [], downstream: [], pipeline: [plain] });
+      }
       const n = normalizeSimple(raw, ctx);
       norm.push(n);
     }
@@ -597,7 +603,9 @@ function analyzeShell(command, ctx) {
       const downstream = norm.slice(k + 1).filter(Boolean);
       checkCommand(n, { ctx, upstream, downstream, pipeline: norm });
       // A foreground cd changes the shell directory, never the hook's policy directory.
-      if (norm.length === 1 && n.argv[0] === 'cd' && !n.raw.background) {
+      // env, nohup, timeout and the like start a child process: a cd there never moves this shell.
+      const launcher = /^(?:env|nohup|timeout|xargs|sudo|doas|nice|stdbuf|setsid)$/.test(baseName(n.raw.words.find((w) => !/^[A-Za-z_]\w*=/.test(w)) || ''));
+      if (norm.length === 1 && n.argv[0] === 'cd' && !n.raw.background && !launcher) {
         const args = n.argv.slice(1);
         while (/^-[LPe@]+$/.test(args[0])) args.shift();
         if (args[0] === '--') args.shift();
@@ -970,9 +978,11 @@ function checkCommand(n, env) {
       if (body.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'eval of a string built at run time cannot be checked. Write the command out.', { tier: 'high' });
       else {
         // eval runs in this shell: a cd inside it moves later commands too (kept beside the old directory, never replacing it).
-        const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings };
+        // A piped or background eval runs in a subshell: what it changes stays there.
+        const local = (env.pipeline || []).length > 1 || n.raw.background;
+        const sub = local ? childCtx(ctx) : { ...ctx, depth: ctx.depth + 1, findings: ctx.findings };
         analyzeShell(body, sub);
-        if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
+        if (!local && sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
       }
     } else if (pos.some((p) => p.includes('/dev/fd/') || /^https?:/.test(p))) {
       add(ctx, 'deny', 'tg-sec-remote-script-exec', 'source of a remote or generated script. Download it, read it, then source the saved file.', { tier: 'high' });
