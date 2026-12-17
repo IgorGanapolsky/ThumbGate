@@ -12,7 +12,7 @@ const {
 test('evaluateCorporateEmailIsolationGate: hard-blocks @ecisolutions.com, @ecinexus.com, Outlook.app, and bare display-name autocomplete', () => {
   const eciLeak = evaluateCorporateEmailIsolationGate({
     toolName: 'gmail_send',
-    recipients: ['iganapolsky@ecisolutions.com', 'boardy@boardy.ai'],
+    recipients: ['employee@ecisolutions.com', 'boardy@boardy.ai'],
   });
   assert.equal(eciLeak.allowed, false);
   assert.equal(eciLeak.gateId, 'gate:security:eci_corporate_email_isolation');
@@ -51,7 +51,7 @@ test('compileEnveloppeVaultNoteForEgress: enforces share:true default-deny, bloc
   // Blocks corporate ECI note even if share: true when target is personal GitHub
   const corpLeak = compileEnveloppeVaultNoteForEgress({
     frontmatter: { share: true },
-    body: 'Contact iganapolsky@ecisolutions.com for DIST03-1755 on 10.10.20.83',
+    body: 'Contact employee@ecisolutions.com for DIST03-0000 on 10.10.0.1',
     targetRepo: 'IgorGanapolsky/ThumbGate',
   });
   assert.equal(corpLeak.allowed, false);
