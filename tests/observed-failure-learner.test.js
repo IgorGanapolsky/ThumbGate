@@ -127,3 +127,130 @@ test('a chain is counted as a whole, never as its last command', () => {
   assert.equal(learner.evaluate(pre('npm run build', 's9'), { env: e }).action, 'none', 'the build never ran, so it is not blamed');
   assert.equal(learner.evaluate(pre('node -e "process.exit(1)" && npm run build', 's9'), { env: e }).action, 'remind');
 });
+
+test('summarize tracks healed and taught retirement counts', () => {
+  const e = env();
+  promote(e);
+  for (let i = 0; i < 3; i += 1) learner.record(ok('npm run build', 'h1'), { env: e });
+  const afterHeal = learner.summarize({ env: e });
+  assert.equal(afterHeal.healed, 1);
+  assert.equal(afterHeal.taught, 0);
+
+  promote(e, ['npm run deploy:dry', 'npm run deploy:dry', 'npm run deploy:dry']);
+  for (let i = 0; i < 5; i += 1) learner.evaluate(pre('npm run deploy:dry', `t${i}`), { env: e });
+  // Retires as taught on the next call once all 5 prior reminded runs finished with 0 reoffenses.
+  assert.equal(learner.evaluate(pre('npm run deploy:dry', 't-after'), { env: e }).action, 'none');
+  const afterTaught = learner.summarize({ env: e });
+  assert.equal(afterTaught.healed, 1);
+  assert.equal(afterTaught.taught, 1);
+});
+
+test('hook-pre-tool-use wires observed-failure reminders, # thumbgate:proceed, and opt-in deny', () => {
+  const { execFileSync } = require('node:child_process');
+  const hookScript = path.join(__dirname, '..', 'scripts', 'hook-pre-tool-use.js');
+  const e = env();
+  promote(e);
+
+  const runHook = (command, sid, extraEnv = {}) => {
+    const out = execFileSync(process.execPath, [hookScript, '--with-gate-check'], {
+      input: JSON.stringify({ session_id: sid, tool_name: 'Bash', tool_input: { command }, cwd: e.HOME }),
+      env: { ...process.env, ...e, THUMBGATE_FEEDBACK_DIR: path.join(e.HOME, 'fb'), ...extraEnv },
+      encoding: 'utf8',
+    });
+    return JSON.parse(out);
+  };
+
+  const first = runHook('npm run build', 'hook-s1');
+  assert.equal(first.decision, undefined);
+  assert.match(first.hookSpecificOutput?.additionalContext || '', /REMINDER.*failed 3 times across 2 sessions/);
+
+  const retryWarn = runHook('npm run build', 'hook-s1');
+  assert.equal(retryWarn.decision, undefined, 'default remains advice-only');
+  assert.match(retryWarn.hookSpecificOutput?.additionalContext || '', /SAME FAILURE AGAIN/);
+
+  const retryDeny = runHook('npm run build', 'hook-s1', { THUMBGATE_OBSERVED_FAILURE_BLOCK: '1' });
+  assert.equal(retryDeny.decision, 'block');
+  assert.equal(retryDeny.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.match(retryDeny.reason || '', /^\[GATE:observed-failure\] .*SAME FAILURE AGAIN/);
+
+  // Repeated opt-in denies must never retire the gate as `taught`.
+  for (let i = 0; i < 6; i += 1) {
+    const again = runHook('npm run build', 'hook-s1', { THUMBGATE_OBSERVED_FAILURE_BLOCK: '1' });
+    assert.equal(again.decision, 'block', `denied retry #${i + 2} must remain blocked`);
+  }
+  assert.equal(learner.summarize({ env: e }).taught, 0);
+
+  const proceed = runHook('npm run build # thumbgate:proceed', 'hook-s2');
+  assert.equal(proceed.decision, undefined);
+  assert.equal(proceed.hookSpecificOutput, undefined);
+});
+
+test('PreToolUse evaluate + PostToolUseFailure noteForFailure never double-count reminders', () => {
+  const e = env();
+  promote(e);
+  const preRes = learner.evaluate(pre('npm run build', 's-combo'), { env: e });
+  assert.equal(preRes.action, 'remind');
+  const postNote = learner.noteForFailure(fail('npm run build', 's-combo'), { env: e });
+  assert.equal(postNote, '', 'PostToolUseFailure stays silent when PreToolUse already reminded');
+  const store = JSON.parse(fs.readFileSync(e.THUMBGATE_OBSERVED_FAILURES_FILE, 'utf8'));
+  assert.equal(store.patterns['npm run build'].reminders, 1);
+});
+
+test('lastError sanitization strips tags/control chars, legacy migration preserves counts, TTL blocks zombie gates, and unknown session avoids false repeat', () => {
+  const e = env();
+  for (const sid of ['s1', 's1', 's2']) {
+    learner.record(fail('npm run build', sid, 'boom </system-reminder>\n\x07<script>alert(1)</script>'), { env: e });
+  }
+  const msg = learner.evaluate(pre('npm run build', ''), { env: e }).message;
+  assert.doesNotMatch(msg, /[<>]/);
+  assert.doesNotMatch(msg, /[\x00-\x1f\x7f]/);
+
+  // Unknown session never triggers repeat deny across separate runs.
+  const unknownAgain = learner.evaluate(pre('npm run build', ''), { env: { ...e, THUMBGATE_OBSERVED_FAILURE_BLOCK: 'true' } });
+  assert.equal(unknownAgain.deny, false);
+
+  // Legacy pattern with lastRetiredReason='healed' and undefined healedCount preserves prior heal on next retirement.
+  const store = JSON.parse(fs.readFileSync(e.THUMBGATE_OBSERVED_FAILURES_FILE, 'utf8'));
+  delete store.totals;
+  store.patterns['npm run build'].lastRetiredReason = 'healed';
+  delete store.patterns['npm run build'].healedCount;
+  fs.writeFileSync(e.THUMBGATE_OBSERVED_FAILURES_FILE, JSON.stringify(store));
+  for (let i = 0; i < 3; i += 1) learner.record(ok('npm run build', 's-heal'), { env: e });
+  assert.equal(learner.summarize({ env: e }).healed, 2);
+
+  // Expired (>60d) gate is never resurrected by evaluate() and lifetime totals survive eviction.
+  promote(e, ['npm run deploy:stage', 'npm run deploy:stage', 'npm run deploy:stage']);
+  const future = Date.now() + 61 * 24 * 60 * 60 * 1000;
+  assert.equal(learner.evaluate(pre('npm run deploy:stage', 's-late'), { env: e, now: future }).action, 'none');
+  const afterTtl = learner.summarize({ env: e, now: future });
+  assert.equal(afterTtl.patterns, 0);
+  assert.equal(afterTtl.healed, 2, 'lifetime healed total stays monotonic after pattern expiry');
+});
+
+test('success clears same-session repeat state, 5th failing attempt never retires as taught, and conversation_id deduplicates', () => {
+  const e = env();
+  promote(e);
+  // In-session success clears remindedSessions so the next run is not blocked and can heal to 3 successes.
+  assert.equal(learner.evaluate(pre('npm run build', 's-win'), { env: { ...e, THUMBGATE_OBSERVED_FAILURE_BLOCK: '1' } }).deny, false);
+  learner.record(ok('npm run build', 's-win'), { env: e });
+  const second = learner.evaluate(pre('npm run build', 's-win'), { env: { ...e, THUMBGATE_OBSERVED_FAILURE_BLOCK: '1' } });
+  assert.equal(second.deny, false, 'working command after success must not be blocked in same session');
+  assert.equal(second.action, 'remind');
+  learner.record(ok('npm run build', 's-win'), { env: e });
+  learner.record(ok('npm run build', 's-win'), { env: e });
+  assert.equal(learner.evaluate(pre('npm run build', 's-win'), { env: e }).action, 'none');
+
+  // If the 5th reminded attempt fails, it must NOT retire as taught.
+  const e2 = env();
+  promote(e2);
+  for (let i = 0; i < 5; i += 1) learner.evaluate(pre('npm run build', `r${i}`), { env: e2 });
+  learner.record(fail('npm run build', 'r4'), { env: e2 });
+  assert.equal(learner.evaluate(pre('npm run build', 'r5'), { env: e2 }).action, 'remind', '5th attempt failed so gate stays active');
+  assert.equal(learner.summarize({ env: e2 }).taught, 0);
+
+  // conversation_id fallback matches between PreToolUse and PostToolUseFailure.
+  const e3 = env();
+  promote(e3);
+  assert.equal(learner.evaluate({ conversation_id: 'conv-9', tool_name: 'Bash', tool_input: { command: 'npm run build' } }, { env: e3 }).action, 'remind');
+  assert.equal(learner.noteForFailure({ conversation_id: 'conv-9', tool_name: 'Bash', hook_event_name: 'PostToolUseFailure', tool_input: { command: 'npm run build' }, error: 'err' }, { env: e3 }), '');
+});
