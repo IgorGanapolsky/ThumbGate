@@ -40,11 +40,11 @@ Input: "why aren't my gates firing? is ThumbGate even wired up?"
 Action: run `thumbgate doctor`, then `check_operational_integrity`, then:
 
 > ❌ PreToolUse hook not installed — run `thumbgate init`. ✅ MCP server reachable.
-> ✅ Lesson store present. Fix the hook and your promoted rules will start blocking.
+> ✅ Lesson store present. Check hook wiring and the verdict of a harmless test before claiming enforcement.
 
 ## Troubleshooting
 
-- **`thumbgate doctor` exits non-zero:** that's the point — read which checks failed and apply
+- **`thumbgate doctor` exits non-zero:** that's the point — read which checks failed and explain
   the printed fix (usually `thumbgate init`).
 - **Doctor green but gates still don't fire:** the rule may not be active — check the thumbgate-rules
   skill — or no gated action has been attempted yet — check the thumbgate-blocked skill.
