@@ -58,7 +58,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
-The script installs the newest GitHub release after checking its SHA-256. Other agents and support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
+The script installs the newest [GitHub CLI release](https://github.com/IgorGanapolsky/ThumbGate/releases/tag/channel-github) after checking its SHA-256. It does not fetch ThumbGate itself from npm, but dependencies still come from npm. Run `thumbgate version` to check the installed CLI; `npx thumbgate` may still run the older npm build. Other agents and support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
 
 ## What it blocks today
 
