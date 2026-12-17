@@ -1,21 +1,14 @@
 ---
 name: thumbgate-feedback
-description: Capture thumbs up/down feedback on agent work as structured ThumbGate memories through the hosted ThumbGate server. Require one sentence of why before claiming it became a lesson. Use when the user gives an explicit quality signal about agent work, such as "that worked", "that failed", "thumbs up" or "thumbs down". Do NOT use for general questions, code generation, file operations, or anything that is not feedback on prior agent output.
+description: Record a specific thumbs-up or thumbs-down in hosted ThumbGate only when the user explicitly asks to save it. Use thumbgate-guard for a requested prevention rule.
 ---
 
-# ThumbGate Feedback
+# Save feedback
 
-Record the user's signal with the hosted `capture_feedback` MCP tool from this plugin's `thumbgate` server.
+1. A reaction by itself is ambiguous. Ask what the user wants saved and whether to send it to hosted ThumbGate. Stop before calling a tool until the user has supplied a specific reason and requested storage.
+2. Use only a short, sanitized statement the user supplies for this purpose. If it needs redaction, ask for a replacement. Never extract or send chat content, Claude memory, files, tool inputs, identifiers, personal data or secrets.
+3. Explain that ThumbGate stores the submitted feedback and can create lessons and rules from it. Show the exact fields and obtain confirmation before sending them to https://thumbgate.ai/mcp.
+4. Call `capture_feedback` once. Send only `signal`, `context` and the fields for the selected signal. Use `whatWentWrong` and `whatToChange` for `down`, or `whatWorked` for `up`.
+5. Report saved feedback only if the response confirms acceptance. If the outcome is uncertain, do not retry automatically. A feedback receipt alone proves neither rule promotion nor local enforcement.
 
-## Workflow
-
-1. **Down:** call `capture_feedback` with `signal: "down"`, `context` (one sentence on what failed), `whatWentWrong`, `whatToChange`, and `tags`. Pass `lastAction` (the tool and its input) when you know it.
-2. **Up:** call `capture_feedback` with `signal: "up"`, `context`, `whatWorked`, and `tags`.
-3. **Vague signal** (just "👎" or "that failed"): log it, then ask one follow-up question for the why before saying it became a reusable lesson.
-4. **Session start:** call `feedback_summary` and `prevention_rules` to load what was learned before.
-
-## Gotchas
-
-- Group similar failures under one broader rule instead of many near-duplicates.
-- A captured lesson is memory, not a block. Blocking a tool call before it runs needs the local ThumbGate install; see https://thumbgate.ai/guide.
-- If `capture_feedback` errors, report the error as is. Never say feedback was saved when the call failed.
+For example, a user might ask to save “Verify the deployed version before announcing a release.” Ask which check was missed before preparing negative feedback.
