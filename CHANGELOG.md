@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.102.1
+
+### Patch Changes
+
+- 090a9c1: `thumbgate.ai` homepage: a "What is ThumbGate?" block with three outcome bullets and a how-it-works diagram, plus a short "What can you do with ThumbGate?" list. Replaces the duplicate auto-mode section.
+- 5ebee09: README and docs entry page open with "What is ThumbGate?" (three outcome bullets and a diagram), a use-case list and, on the docs page, a short FAQ.
+- 3433e51: `ci-gha-buildkite-patterns`: the rail map now says CI runs the full suite on every PR and every push to main. It no longer mentions the old web/deps scope modes, which were removed.
+- 092d068: Update the README to explain how ThumbGate turns feedback into local checks and records their decisions.
+- e163c7e: A duplicate delivery of the same 👍/👎 prompt (parallel hook registrations) no longer counts toward the per-session echo limit, so it reports "already captured" instead of a misleading count.
+- 31fd278: Restore the README MCP stdio start line required by Glama contract CI, redirect `/llm-context` to `/llm-context.md` and `/docs/pricing` to `/pricing`, and display clear refund and instant-key reassurance in Pro Stripe Checkout submit text.
+- 7d9813f: `tg-sec-npm-package-admin`: npm and pnpm package-admin commands (deprecate, unpublish, owner, dist-tag, access, team) now ask for human approval instead of passing gate-check with no verdict. Read-only forms (ls, list, view) stay silent. Closes #6526.
+- 8ad0b03: Hook timing log trim reads only the newest half MB from the end instead of the whole file, so a PreToolUse hook never reads a growing log whole (and `big-store-hook` no longer fails on 1% of hook calls).
+- b6692cb: Security floor now stops the steps from public agent incidents that it used to let through: an unquoted Windows path in `rmdir /s /q` (Antigravity's D: drive wipe), AWS deletes behind global options like `--profile` (the Amazon Q injected prompt), `aws iam delete-user`, `git checkout -- .` and `git restore .` (asks), and a second AI agent started with its permission checks off (`claude --dangerously-skip-permissions`, `gemini --yolo`, `q --trust-all-tools`, as in the Nx s1ngularity attack).
+- 11535c2: `learning-system-positioning`: the README opening, the homepage hero benefit line and the compare page now lead with rules that come from your own thumbs-downs and get promoted after a replay on your past calls, instead of the built-in blocklist. Adds docs/positioning/2026-12-learning-system.md with the claimable words, the banned ones and the product gaps.
+- e09f0ad: README: restore the "Do not use npm start for MCP" sentence that the root cleanup dropped, so the Glama MCP start proof passes on main again.
+- 6f73703: Removed the unused Blueticks WhatsApp bridge from the Netlify functions (`wa-to-slack`, `slack-to-wa`) and trimmed the shared helper to the signing functions other functions still use.
+- 01d84be: Repository root: `dist/clawhub-skill` moved to `marketing/distribution/clawhub-skill`, the Cursor rule to `adapters/cursor/rules/`, and the golden shell tests to `tests/golden/`. A new test, `tests/root-entries.test.js`, now fails when a file or folder appears at the root without a recorded reason. The npm package is unchanged.
+- 01d84be: Repository root, round 4: `bench/` moved to `evals/bench/`, `harnesses/` to `evals/harnesses/`, `proofs/` to `tests/proofs/`, the journeys Playwright config to `tests/journeys/playwright.config.js`, and the root architecture write-up to `docs/ARCHITECTURE_EVIDENCE.md` (it was a different document from `docs/VERIFICATION_EVIDENCE.md`). Every script default, test, workflow and link follows the new paths. The npm package keeps the same 853 files; only the four benchmark suites change path inside it.
+- 4c3c020: Repository root, round 5: `openapi/openapi.yaml` moved to `config/openapi/openapi.yaml` (inside the npm package too: same file, new path), `specs/` into `docs/specs/`, and the `/leash-beta` page to `src/static/`. The CLI, hosted API, desktop extension build, Docker image and ship-policy contract paths read the new locations; `/openapi.json`, `/openapi.yaml` and `/leash-beta` answer as before, and the npm package keeps the same 853 files. New page `docs/REPOSITORY_LAYOUT.md` explains every remaining root entry, and `tests/root-entries.test.js` keeps it in sync.
+- 6d8c981: Security baseline: an alias defined in the same command no longer hides the real command (`alias rm=echo; rm -rf ~` is now denied), `GIT_WORK_TREE` picks the worktree for `git restore` like `--work-tree`, and `env cd`, `command -v cd` and piped or background `eval` no longer move later commands to another directory.
+- 130f310: Thumbs feedback now tolerates typos and variants ("thumbs dwon", "thumbs uo", "thumbsup", "thumbs-down", "td", "+1", "-1:") using transposition-aware matching, while "thumbs us" and "not thumbs up" stay ignored.
+- 483151a: Wire `observed-failure-learner.evaluate()` into `scripts/hook-pre-tool-use.js` (PreToolUse) so repeated Bash failures surface reminders, `# thumbgate:proceed` overrides, opt-in same-session deny, and self-healing counts in `thumbgate improve`.
+
 ## 1.102.0
 
 ### Minor Changes
