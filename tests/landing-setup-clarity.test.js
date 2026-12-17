@@ -58,7 +58,7 @@ test('update instructions distinguish older npm builds from current installs', (
 
   const hooks = withCommand('~/.thumbgate/bin/thumbgate-hook version');
   assert.deepEqual(commands(hooks), [
-    'THUMBGATE_NO_AUTO_UPDATE=1 thumbgate init --agent claude-code',
+    'THUMBGATE_NO_DELEGATE=1 THUMBGATE_NO_AUTO_UPDATE=1 thumbgate init --wire-hooks --agent claude-code',
     '~/.thumbgate/bin/thumbgate-hook version',
   ]);
   assert.match(hooks, /(?:old|legacy|outdated) launcher/i);
@@ -71,7 +71,8 @@ test('update instructions distinguish older npm builds from current installs', (
   const alignment = withCommand(runtime);
   assert.ok(steps.indexOf(older) < steps.indexOf(hooks) && steps.indexOf(hooks) < steps.indexOf(alignment));
   assert.deepEqual(commands(alignment), [
-    'thumbgate update --version X.Y.Z', 'thumbgate version', runtime, 'thumbgate doctor',
+    'THUMBGATE_NO_DELEGATE=1 thumbgate update --version X.Y.Z',
+    'THUMBGATE_NO_DELEGATE=1 thumbgate version', runtime, 'thumbgate doctor',
   ]);
   assert.match(alignment, /global CLI/i);
   assert.match(alignment, /same version|match(?:ing)? version/i);
@@ -93,7 +94,7 @@ test('update instructions distinguish older npm builds from current installs', (
   assert.match(installer, /(?:latest|newest) installer/i);
   assert.match(installer, /(?:older|earlier|previous) version/i);
   assert.doesNotMatch(installer, /thumbgate update --version/);
-  assert.match(guide, /thumbgate version[\s\S]*href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"/);
+  assert.match(guide, /THUMBGATE_NO_DELEGATE=1 thumbgate version[\s\S]*href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"/);
   assert.ok(page.includes('id="github-tarball"'));
   assert.ok(steps.some(step => step.includes('<code>thumbgate update --check</code>') && step.includes('<code>thumbgate update</code>')));
 });
