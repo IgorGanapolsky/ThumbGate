@@ -4862,6 +4862,7 @@ function help() {
     console.log('  ai-inventory                                      Scan AI/ML components and export ML-BOM evidence');
     console.log('  verify-claims --claim="..."                     Recheck factual claims against configured sources');
     console.log('  doctor                                            Audit runtime isolation + bootstrap context');
+    console.log('  certify [--json] [--write-receipt]               Certify live enforcement, re-audit mutations, 5% override cap & invariants');
     console.log('  compass                                           6-axis pipeline: wire, lessons, rules, eval');
     console.log('  security-central                                  Free Agent Security Central posture report');
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
@@ -5115,6 +5116,7 @@ const SUBCOMMAND_HELP = {
   search:        'Usage: npx thumbgate search <query>\n\nSearch ThumbGate knowledge base (Pro feature).',
   'gate-check':  'Usage: npx thumbgate gate-check\n\nPreToolUse hook interface: reads tool call JSON from stdin, outputs gate verdict.',
   'decision-check': 'Usage: npx thumbgate decision-check [--json]\n\nRun sample commands through the default gates of a fresh install and print what would be allowed, warned or blocked. Nothing is executed, and your learned rules, stats and session state are not read or changed. Tests decisions only.',
+  certify:       'Usage: npx thumbgate certify [--json] [--max-override-pct=5] [--write-receipt] [--strict]\n\nRun second-wave AI defense certification against the live gate engine: inert enforcement probes, adversarial mutation re-audit, 5% custom-override budget check, formal policy invariants, and a multi-agent triage bundle.',
   'skill-shell-gate': 'Usage: npx thumbgate skill-shell-gate\n\nPreSkillShellCommand hook interface (Claude Code 2.1.332+): checks shell commands that skills run while they load. Warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce.',
   'claim-stop-check': 'Usage: npx thumbgate claim-stop-check [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nClaude Stop hook interface: reads hook JSON from stdin, rechecks configured factual claims before Claude stops.',
   'ci-gha-buildkite-patterns': 'Usage: npx thumbgate ci-gha-buildkite-patterns [--jobs-json=path] [--workflow=path] [--json] [--map-only]\n\nBuildkite pipeline FORMAT on GitHub Actions: first-fail step, PR fail-fast, needs:/skip/annotations. Does not add Buildkite.',
@@ -7117,6 +7119,16 @@ switch (COMMAND) {
       const event = { event: 'checkin_shown', at: new Date().toISOString(), installAge };
       fs.appendFileSync(checkinLog, JSON.stringify(event) + '\n');
     }
+    break;
+  }
+  case 'certify': {
+    const { runCli } = require(path.join(PKG_ROOT, 'scripts', 'second-wave-defense'));
+    runCli(process.argv.slice(3))
+      .then((code) => process.exit(code))
+      .catch((err) => {
+        console.error(`certify failed: ${err.message}`);
+        process.exit(2);
+      });
     break;
   }
   case 'policy-prove': {
