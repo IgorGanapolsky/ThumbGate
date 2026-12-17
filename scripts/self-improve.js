@@ -234,6 +234,10 @@ function runSelfImprovement(options = {}) {
   }
 
   const count = (verdict) => verdicts.filter((v) => v.verdict === verdict).length;
+  const observedFailures = safe(
+    () => require('./observed-failure-learner').summarize({ env, ...(options.nowMs ? { now: options.nowMs } : {}) }),
+    null
+  );
   const effect = (human && human.lessonEffect) || {};
   const snapshot = {
     at: new Date(options.nowMs || Date.now()).toISOString(),
@@ -251,6 +255,7 @@ function runSelfImprovement(options = {}) {
     lessonInjections: typeof effect.injections === 'number' ? effect.injections : null,
     repeatMisses: typeof effect.repeatMisses === 'number' ? effect.repeatMisses : null,
     repeatMissesPer100: typeof effect.repeatMissesPer100 === 'number' ? effect.repeatMissesPer100 : null,
+    observedFailures,
     lessonChecks: lessonChecks ? { thumbsDown: lessonChecks.thumbsDown, enabled: lessonChecks.enabled, warn: lessonChecks.warn, noCommand: lessonChecks.noCommand, demoted: lessonChecks.demoted } : null,
     changes: verdicts.filter((v) => v.verdict !== 'keep').slice(0, 20)
       .map((v) => ({ gateId: v.gateId, from: v.action, to: v.to, applied: applied.some((a) => a.gateId === v.gateId) })),
@@ -274,6 +279,13 @@ function formatReport(report) {
   if (report.trend.change != null) {
     const dir = report.trend.change < 0 ? 'down' : report.trend.change > 0 ? 'up' : 'flat';
     lines.push(`  trend: ${dir} ${Math.abs(report.trend.change)} since ${report.trend.from.at.slice(0, 10)} (${report.trend.points} daily points)`);
+  }
+  const obs = s.observedFailures;
+  if (obs && (obs.patterns > 0 || obs.healed > 0 || obs.taught > 0)) {
+    const by = obs.byStatus || {};
+    lines.push(
+      `  observed failures: ${obs.patterns} tracked (${by.gate || 0} gate, ${by.watching || 0} watching, ${by.demoted || 0} demoted, ${by.terminal || 0} terminal; lifetime: ${obs.healed || 0} healed, ${obs.taught || 0} taught)`
+    );
   }
   const changes = report.verdicts.filter((v) => v.verdict !== 'keep');
   if (!changes.length) lines.push('  gate changes: none needed');
