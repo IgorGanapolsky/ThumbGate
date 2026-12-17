@@ -1640,6 +1640,7 @@ function evaluateWorkflowSentinel(toolName, toolInput = {}, options = {}) {
     requirePrForReleaseSensitive: options.requirePrForReleaseSensitive === true,
     requireVersionNotBehindBase: options.requireVersionNotBehindBase === true,
     branchGovernance: governanceState.branchGovernance,
+    skipUnusedGitChecks: true,
   });
   const workflowContract = evaluateWorkflowContract(
     normalizedToolInput.workflowContract || options.workflowContract || governanceState.workflowContract,

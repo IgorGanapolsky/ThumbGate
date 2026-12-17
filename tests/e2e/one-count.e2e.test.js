@@ -34,7 +34,7 @@ let n = 0;
 const at = () => new Date(Date.now() - 600000 + (n += 1) * 1000).toISOString();
 const row = (fields) => ({ id: `fb_fixture_${n + 1}`, timestamp: at(), reviewOrigin: 'human', tags: [], ...fields });
 const agentScope = { sessionId: 'session_fixture', projectId: 'agent' };
-const OTHER = '[Eci.Psn.StockService] ';
+const OTHER = '[Acme.OrderService] ';
 
 // Expected counts, written by hand from the rules: a person's thumb for this project counts; a row with no
 // project key counts only with the user-prompt tag; an agent's own store-learning row never counts; a row naming
