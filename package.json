@@ -1418,7 +1418,7 @@
     "test:cursor-wiring": "node --test tests/cursor-wiring.test.js tests/cursor-shell-gate.test.js tests/cursor-hook-fast-path.test.js tests/cursor-gate-budget.test.js tests/cursor-strict-ask.test.js",
     "test:pax-hook-gate": "node --test tests/pax-hook-gate.test.js",
     "test:freehand-hook-gate": "node --test tests/freehand-hook-gate.test.js",
-    "test:kiro-integration": "node --test tests/kiro-integration.test.js",
+    "test:kiro-integration": "node --test tests/kiro-integration.test.js tests/kiro-fail-closed.test.js",
     "test:tool-result-defender": "node --test tests/tool-result-defender.test.js",
     "test:pretooluse-injection": "node --test tests/pretooluse-lesson-injection.test.js tests/lesson-hook-relevance.test.js tests/lesson-injection-noise.test.js tests/lesson-text-distilled.test.js tests/lesson-seen-after-emit.test.js",
     "test:recent-corrective-context": "node --test tests/recent-corrective-actions-context.test.js",
