@@ -697,7 +697,7 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /A built-in denial is different: it stops the action where the hook applies/);
-  assert.match(hero, /warns before the next matching command, even in a new session/i);
+  assert.match(hero, /next match is warned before it runs, in any session/i);
   // Review, 12 Dec 2026: one sentence under the headline; caveats and plan limits live lower on the page.
   assert.equal((lede.replace(/\s*See coverage\s*\.?\s*$/i, '').match(/[.!?](?:\s|$)/g) || []).length, 1, `hero lede is one sentence: ${lede}`);
   assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
