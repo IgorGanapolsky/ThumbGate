@@ -86,7 +86,7 @@ const CAMPAIGN_POSTS = [
     path: '/install',
     posts: {
       twitter: 'Shared branch? Try two JSON inputs with thumbgate gate-check. Expect git status to pass and a force push to be blocked. Get the ThumbGate CLI',
-      linkedin: `Your teammate just merged a fix. Would the default force-push rule protect it?\n\nWith the ThumbGate CLI installed, pass this example as text. Git never runs.\n\n${REPLAY}\n\n${EXPECTED} Replace the command inside the JSON with git status and the check should allow it.\n\nGet the CLI`,
+      linkedin: `Your teammate just merged a fix. Would the default force-push rule protect it?\n\nWith the ThumbGate CLI installed, pass this JSON example. Git never runs.\n\n${REPLAY}\n\n${EXPECTED} Replace the command inside the JSON with git status and the check should allow it.\n\nGet the CLI`,
       instagram: 'Two proposed commands. Neither runs during the check.\n\nDefault results with thumbgate gate-check\ngit status → allowed\nForce push → blocked\n\nGet the ThumbGate CLI',
       tiktok: 'Can an agent rewrite your branch?\n\nSend JSON to thumbgate gate-check.\ngit status → allowed\nForce push → blocked\n\nGet the ThumbGate CLI',
       youtube: `Check a proposed push without touching the remote. The ThumbGate CLI reads this JSON as data.\n\n${REPLAY}\n\n${EXPECTED} For a second test, replace the command in the JSON with git status. It should pass.\n\nGet the CLI`,
@@ -328,7 +328,7 @@ function buildTeamPilotPost(platform, { campaign, medium, contentPrefix }) {
   if (key === 'linkedin' || key === 'reddit' || key === 'youtube') {
     return [
       intro,
-      'A ThumbGate team pilot starts with one repo and one agent. A sample test uses thumbgate gate-check to read two proposals as text. Expect git status to pass and a force push to be denied. Neither command runs.',
+      'A ThumbGate team pilot starts with one repo and one agent. A sample test sends two JSON proposals to thumbgate gate-check. Expect git status to pass and a force push to be denied. Neither command runs.',
       'Request a 14-day team pilot. A person replies by email. No checkout.',
       url,
     ].join('\n\n');
@@ -394,7 +394,8 @@ function buildPlatformPost(platform, offer = 'launch') {
     case 'tiktok':
       return [
         'Sharing a branch? Test the rule before an agent touches it.',
-        'Send a force push as text to thumbgate gate-check. Git never runs.',
+        'Check this JSON proposal locally. Git never runs.',
+        REPLAY,
         EXPECTED,
         `Get the ThumbGate CLI\n${url}`,
       ].join('\n\n');

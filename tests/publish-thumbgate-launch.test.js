@@ -93,8 +93,10 @@ test('all offers fit the native platform limit including the full tracked link',
       const url = checkPost(platform, copy);
       if (offer === 'launch') {
         assert.match(copy, /thumbgate gate-check/);
-        if (['reddit', 'youtube', 'linkedin'].includes(platform)) {
+        if (['reddit', 'youtube', 'linkedin', 'threads', 'tiktok'].includes(platform)) {
           assert.match(copy, /git push --force/);
+        }
+        if (['reddit', 'youtube', 'linkedin'].includes(platform)) {
           assert.match(copy, /MCP.*advisory/);
         }
         assert.match(copy, /block/i);
