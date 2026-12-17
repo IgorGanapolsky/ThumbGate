@@ -915,8 +915,9 @@ function recordHookTiming({ ms, tool, decision, session = null, warns = 0, env =
     if (Math.random() < 0.01) {
       const { size } = fs.statSync(file);
       if (size > 1024 * 1024) {
-        const text = fs.readFileSync(file, 'utf8');
-        fs.writeFileSync(file, text.slice(text.indexOf('\n', text.length / 2) + 1));
+        // Keep the newest half MB, read from the end: a hook never reads a growing log whole.
+        const keep = require('./tail-lines').tailLines(file, { maxBytes: 512 * 1024 });
+        fs.writeFileSync(file, keep.length ? `${keep.join('\n')}\n` : '');
       }
     }
   } catch { /* timing never breaks a hook */ }
