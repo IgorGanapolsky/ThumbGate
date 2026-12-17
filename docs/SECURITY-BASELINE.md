@@ -31,7 +31,7 @@ through, and that most high-risk gates only warned. The baseline parses the comm
 | Agent and MCP config (#6349) | an agent rewriting `~/.claude`, `~/.cursor/mcp.json`, `~/.codex`, ThumbGate's own files | project `.mcp.json` / hook config |
 | Defense evasion (SI-4, AU-9) | firewall, Gatekeeper, SIP, SELinux, EDR and audit-log shutdowns | history wipes, quarantine removal |
 | Privilege (AC-6) | setuid, sudoers, account changes, IAM keys and policy grants | root shells, world-writable chmod |
-| Cloud (CM-5) | database, cluster, bucket, stack and repo deletes, `terraform destroy` | `apply -auto-approve`, privileged containers |
+| Cloud (CM-5) | database, cluster, bucket, stack and repo deletes, `terraform destroy`, `terraform apply -auto-approve` | Terraform state edits, privileged containers |
 | Clusters (#6352, CM-3, AC-3(2)) | `kubectl delete` of namespaces, volumes, nodes, CRDs or `--all`; any `kubectl delete` or `helm uninstall` aimed at production; `apply --prune --all` | other `kubectl delete`, `apply --prune`, `replace --force`, scale to zero, drain/cordon, `helm uninstall`, and any apply/patch/scale/helm upgrade aimed at production. Strict mode denies these |
 | Self-unblock (#6342) | an agent running `thumbgate unblock/satisfy/disable/...` or exporting ThumbGate settings | |
 | Non-shell tools (#6341) | the same rules on MCP tools that run commands or SQL, Write/Edit paths and content, Read paths, WebFetch URLs | MCP tools that execute code (allow a server with `THUMBGATE_MCP_EXEC_ALLOW`) |
