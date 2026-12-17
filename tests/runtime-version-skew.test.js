@@ -188,7 +188,7 @@ test('doctor names the plugin as the hook source and gives the plugin update com
     assert.match(summary.recommendation, /the plugin's hooks do not use it/);
     // Older hooks still in settings next to the plugin do run the runtime copy.
     fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
-    fs.writeFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'thumbgate@thumbgate-marketplace': [{}] } }));
+    fs.writeFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'thumbgate@thumbgate-marketplace': [{ scope: 'user', installPath: PLUGIN_TEST_ROOT }] } }));
     fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: 'npx thumbgate gate-check' }] }] } }));
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-plugin-proj-'));
     const legacy = summarizeHookRuntime(home, PLUGIN_TEST_VERSION, { plugin: { active: true, source: 'plugin-copy' }, projectRoot: project });

@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 'use strict';
 
-// Remove only ThumbGate integrations. The CLI prompts by default and supports --dry-run.
 // Keep lessons, unrelated commands and any source hook whose ownership is unclear.
 
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { publishedCliShellCommand } = require('./published-cli');
+const { publishedCliArgs, publishedCliShellCommand } = require('./published-cli');
 
 const MENTIONS_THUMBGATE = /thumbgate/i;
 
@@ -36,22 +35,26 @@ function candidateFiles({ home, projectDir }) {
     path.join(projectDir, '.claude', 'settings.json'),
     path.join(projectDir, '.claude', 'settings.local.json'),
     path.join(projectDir, '.cursor', 'hooks.json'),
-    // init --agent cursor wires the hooks here (scripts/auto-wire-hooks.js cursorHooksJsonPath).
     path.join(home, '.cursor', 'hooks.json'),
-    // MCP registrations matter: a ThumbGate MCP server that still starts would re-wire the hooks (self-heal).
+    // A live MCP server can rewire the hooks.
     path.join(projectDir, '.mcp.json'),
     path.join(projectDir, '.cursor', 'mcp.json'),
     path.join(home, '.cursor', 'mcp.json'),
   ].filter((file, i, all) => all.indexOf(file) === i);
 }
 
-const { hookSubcommands } = require('./hook-runtime');
-const { CURSOR_LOOP_HOOKS } = require('./auto-wire-hooks');
-const hookNames = new Set([...hookSubcommands, ...CURSOR_LOOP_HOOKS.map((spec) => spec.subcommand)]);
+// Avoid loading installer dependencies for MCP-only settings.
+let hookNames;
+function knownHook(id) {
+  hookNames ??= new Set([
+    ...require('./hook-runtime').hookSubcommands,
+    ...require('./auto-wire-hooks').CURSOR_LOOP_HOOKS.map(spec => spec.subcommand),
+  ]);
+  return hookNames.has(id);
+}
 
-// Another source install can have any directory name. Read its manifest as data
-// only. A different live package always wins over a familiar directory name.
-function ownsSource(root, commands, unconfirmed) {
+// Read the manifest as data. Null means the missing checkout is ambiguous.
+function sourceOwnership(root, hookIds) {
   try {
     const file = path.join(root, 'package.json');
     const stat = fs.lstatSync(file);
@@ -62,9 +65,7 @@ function ownsSource(root, commands, unconfirmed) {
     // A moved checkout has no manifest. Require either the package name or
     // distinct generated hooks pointing to that same missing launcher.
     if (err.code !== 'ENOENT' || fs.existsSync(root)) return false;
-    if (path.basename(root).toLowerCase() === 'thumbgate' || commands.size > 1) return true;
-    unconfirmed.push(root);
-    return false;
+    return path.basename(root).toLowerCase() === 'thumbgate' || hookIds.size > 1 ? true : null;
   }
 }
 
@@ -82,7 +83,7 @@ function sourceHook(command) {
   if (!paths.isAbsolute(root)) return;
   if (runner === 'node' && file === paths.join(root, 'bin', 'cli.js')) {
     const id = args === ' cursor-pretool --shell-only' ? 'cursor-pretool' : args.slice(1);
-    if (args.startsWith(' ') && hookNames.has(id)) return { root, id };
+    if (args.startsWith(' ') && knownHook(id)) return { root, id };
     return;
   }
 
@@ -117,7 +118,9 @@ function sourceCommands(settings, unconfirmed) {
     groups.get(root).set(command, id);
   }
   for (const [root, hooks] of groups) {
-    if (root === path.dirname(__dirname) || ownsSource(root, new Set(hooks.values()), unconfirmed)) {
+    const ownedSource = root === path.dirname(__dirname) || sourceOwnership(root, new Set(hooks.values()));
+    if (ownedSource === null) unconfirmed.push(root);
+    if (ownedSource) {
       for (const [command, id] of hooks) owned.set(command, id);
     }
   }
@@ -131,7 +134,7 @@ function hookId(command, home, sources) {
   const text = shellOnly ? command.slice(0, -' --shell-only'.length) : command;
   const split = text.lastIndexOf(' ');
   const subcommand = text.slice(split + 1).replace(/^"([\w-]+)"$/, '$1');
-  if (!hookNames.has(subcommand) || (shellOnly && subcommand !== 'cursor-pretool')) return;
+  if (!knownHook(subcommand) || (shellOnly && subcommand !== 'cursor-pretool')) return;
 
   const launcher = text.slice(0, split);
   if (/^\/(?:[\w.+-]+\/)*thumbgate$/.test(launcher) ||
@@ -147,7 +150,9 @@ function hookId(command, home, sources) {
   const version = launcher.match(/"thumbgate@([\w.+-]+)" "--" "thumbgate"$/);
   if (!version) return;
   const prefixDir = path.join(home, '.thumbgate', 'runtime');
-  if (text === publishedCliShellCommand(version[1], [subcommand]) ||
+  const legacyArgs = publishedCliArgs(version[1], [subcommand], { prefixDir });
+  const legacy = 'mkdir -p ' + JSON.stringify(prefixDir) + ' && exec npm ' + legacyArgs.map(arg => JSON.stringify(arg)).join(' ');
+  if (text === legacy || text === publishedCliShellCommand(version[1], [subcommand]) ||
     text === publishedCliShellCommand(version[1], [subcommand], { prefixDir })) return subcommand;
 }
 
