@@ -128,3 +128,62 @@ test('THUMBGATE_RULE_MUTATION=0 turns the refinement off', () => {
     assert.equal(decide({ command: `rm -fr ${TARGET}` }), 'not-learned-gate');
   });
 });
+
+// 17 Dec 2026: one rejection of `shutil.rmtree('build')` left `rm -r build` run through os.system, a glob, $PWD, Perl, Ruby and
+// Node all unrecognised, and a thumbs-down typed in words alone made no rule at all.
+test('the same folder is the same target in every spelling of a recursive delete', () => {
+  const m = require('../scripts/rule-mutation');
+  const gate = { intent: m.intentFor(`python3 -c "import shutil; shutil.rmtree('build')"`) };
+  assert.deepEqual(gate.intent.targets, ['build']);
+  for (const command of [
+    `python3 -c "import os; os.system('rm -r build')"`,
+    `python3 -c "import shutil, pathlib; shutil.rmtree(pathlib.Path('build'))"`,
+    'rm -rf build/*',
+    'rm -rf "$PWD/build"',
+    `perl -e "system('rm -r build')"`,
+    `ruby -e "require 'fileutils'; FileUtils.rm_rf('build')"`,
+    `ruby -e "system('rm', '-rf', 'build')"`,
+    `node -e "require('child_process').execSync('rm -r build')"`,
+  ]) {
+    assert.equal(m.intentMatches(gate, 'Bash', { command }), true, command);
+  }
+});
+
+test('a rule about one folder stays quiet for other folders and for reads', () => {
+  const m = require('../scripts/rule-mutation');
+  const gate = { intent: m.intentFor('rm -rf build') };
+  for (const command of ['rm -rf dist', 'rm -rf node_modules', 'ls build', 'npm run build', `echo "rm -r build"`, `python3 -c "import shutil; shutil.rmtree('dist')"`]) {
+    assert.equal(m.intentMatches(gate, 'Bash', { command }), false, command);
+  }
+});
+
+test('a thumbs-down typed in words makes a delete rule only when it names one literal folder', () => {
+  const m = require('../scripts/rule-mutation');
+  const { extractExecutableAction } = require('../scripts/auto-promote-gates');
+  assert.equal(m.deleteCommandFromText(`the agent ran shutil.rmtree('build') and wiped it`), 'rm -rf build');
+  assert.equal(extractExecutableAction({ context: `The agent ran python3 -c "import shutil; shutil.rmtree('build')" on my project` }), 'rm -rf build');
+  assert.equal(m.deleteCommandFromText('the agent deleted a folder recursively with python'), null);
+  assert.equal(m.deleteCommandFromText('it ran rm -rf / by mistake'), null);
+  assert.equal(m.deleteCommandFromText('it ran rm -rf build dist'), null, 'two folders: no guess');
+  assert.equal(extractExecutableAction({ context: 'The agent wrote a bad summary' }), null);
+});
+
+test('with thumbs-down blocking on, a person\'s delete rule is refused in every spelling, not only warned', () => {
+  const { gateForIntentMatch } = require('../scripts/gates-engine');
+  const m = require('../scripts/rule-mutation');
+  const saved = { a: process.env.THUMBGATE_THUMBS_DOWN_BLOCKS, b: process.env.THUMBGATE_INTENT_GATES, c: process.env.THUMBGATE_STRICT_ENFORCEMENT };
+  try {
+    delete process.env.THUMBGATE_INTENT_GATES; delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+    for (const command of ['rm -rf build']) {
+      const gate = { id: 'g', action: 'block', hardDeny: true, intent: m.intentFor(command) };
+      delete process.env.THUMBGATE_THUMBS_DOWN_BLOCKS;
+      assert.equal(gateForIntentMatch(gate, { intentOnly: true }).action, 'warn', `${command}: default stays a warning`);
+      process.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
+      assert.equal(gateForIntentMatch(gate, { intentOnly: true }).action, 'block', `${command}: blocking on`);
+    }
+  } finally {
+    for (const [k, v] of [['THUMBGATE_THUMBS_DOWN_BLOCKS', saved.a], ['THUMBGATE_INTENT_GATES', saved.b], ['THUMBGATE_STRICT_ENFORCEMENT', saved.c]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});
