@@ -134,7 +134,7 @@ function deleteTargetsOf(toolName, toolInput) {
   const isShell = Boolean(toolInput && toolInput.command);
   const targets = [];
   if (isShell) targets.push(...shellRmTargets(text), ...findTargets(text), ...rsyncDeleteTargets(text));
-  targets.push(...deleteEquivalence.pythonDeleteTargets(text), ...nodeDeleteTargets(text));
+  targets.push(...deleteEquivalence.pythonDeleteTargets(text), ...deleteEquivalence.otherLanguageDeleteTargets(text), ...nodeDeleteTargets(text));
   return [...new Set(targets)];
 }
 
@@ -192,6 +192,17 @@ function intentFor(command) {
   const normalized = normalizedWords(text);
   if (normalized.length === 1 && normalized[0].split(' ').length >= 2) return { kind: 'command-words', words: normalized[0] };
   return null;
+}
+
+// A thumbs-down typed with no recorded command still names what went wrong ("I rejected shutil.rmtree('build')").
+// When the words hold a literal delete, the rule is made from it as a plain `rm -rf <path>`: the same intent, so the
+// other spellings are caught too. Prose with no literal path, and the root or home folder, make no rule here.
+function deleteCommandFromText(text) {
+  const source = String(text || '');
+  if (!source.trim() || source.length > 2000) return null;
+  const targets = deleteTargetsOf('Bash', { command: source }).filter((t) => t && t !== '/' && t !== '~' && !/^~?\/?$/.test(t));
+  if (targets.length !== 1 || /\s/.test(targets[0])) return null;
+  return `rm -rf ${targets[0]}`;
 }
 
 // The command-family tokens of a gate, for this tokenizer. A family stored by another tokenizer version means
@@ -371,6 +382,7 @@ module.exports = {
   intentEnforced,
   learnedCommand,
   intentFor,
+  deleteCommandFromText,
   intentMatches,
   familyTokens,
   deleteTargetsOf,
