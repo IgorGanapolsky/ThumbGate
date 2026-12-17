@@ -21,7 +21,7 @@ In a reported replay, Igor evaluated the two proposed actions with ThumbGate’s
 
 A separately written, static allowlist gate denied the out-of-inventory fixtures and allowed the approved fixture in that replay. Because the permitted targets were copied into the rule, the gate needed human updates when inventory changed. That test did not establish uniform coverage across address forms or clients. A proposed inventory-backed check is still a draft design, not shipped behavior.
 
-The denial signal is JSON `permissionDecision: "deny"` on process exit 0, not exit 2. Claude Code and Cursor’s shell hook are the tested hard stops for the scope discussed here. Cursor shell coverage is not coverage for every tool. Codex and Gemini hooks are wired; equivalent end-to-end hard stops were not verified here.
+In this gate-check replay, a denial returned JSON `permissionDecision: "deny"` with exit 0. The Grok Build Desktop (formerly Cursor) shell adapter uses a separate contract: `permission: "deny"` with exit 2. The replay verified the gate decisions, not whether a host prevented execution. It does not establish coverage for other tools or clients.
 
 ## 3. Where cross-session memory helps
 
