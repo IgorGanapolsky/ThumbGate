@@ -382,6 +382,18 @@ describe('getMetaAgentStatus', () => {
 // ---------------------------------------------------------------------------
 
 describe('readGateProgram', () => {
+  it('prefers a package named specs over its parent without a local .git', (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-workspace-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const pkg = path.join(root, 'specs');
+    fs.mkdirSync(pkg);
+    fs.writeFileSync(path.join(root, 'gate-program.md'), 'workspace rules');
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@org/specs' }));
+    assert.equal(readGateProgram(pkg), 'workspace rules');
+    fs.writeFileSync(path.join(pkg, 'gate-program.md'), 'package rules');
+    assert.equal(readGateProgram(pkg), 'package rules');
+  });
+
   it('prefers the project override when session-start runs inside specs', (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-project-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));

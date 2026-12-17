@@ -98,8 +98,10 @@ function recordHookRun(fingerprint, statePath = HOOK_STATE_PATH) {
 
 function readGateProgram(cwd = process.cwd()) {
   const parent = path.dirname(cwd);
-  // A spec copy must not shadow the project override. A repository named specs owns its rules.
-  const inSpecs = path.basename(cwd) === 'specs' && !fs.existsSync(path.join(cwd, '.git'));
+  // Prefer the parent for a specs folder unless it is a repository or package itself.
+  const inSpecs = path.basename(cwd) === 'specs'
+    && !fs.existsSync(path.join(cwd, '.git'))
+    && !fs.existsSync(path.join(cwd, 'package.json'));
   for (const dir of inSpecs ? [parent, cwd] : [cwd, parent]) {
     const p = path.join(dir, 'gate-program.md');
     if (fs.existsSync(p)) {

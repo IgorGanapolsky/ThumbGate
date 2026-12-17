@@ -169,6 +169,10 @@ test('board summaries keep the inventory and action limits', () => {
   const limits = {};
   for (const [, , literal] of schemas) {
     const schema = JSON.parse(literal.replace(/#\{/g, '{').replace(/,\s*}/g, '}'));
+    if (schema.properties.issues_open) {
+      assert.ok(schema.required.includes('omitted_count'));
+      assert.deepEqual(schema.properties.omitted_count, { type: 'integer', minimum: 0 });
+    }
     for (const [name, field] of Object.entries(schema.properties)) {
       if (field.type !== 'array') continue;
       assert.ok(schema.required.includes(name));
