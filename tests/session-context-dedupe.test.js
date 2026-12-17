@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { dedupeSessionContext } = require('../scripts/session-context-dedupe');
+const { dedupeSessionContext, resetSessionContext } = require('../scripts/session-context-dedupe');
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'tg-dedupe-'));
@@ -37,6 +37,17 @@ test('no session id means no dedupe', () => {
   const dir = tmpDir();
   assert.equal(dedupeSessionContext('', 'same', { dir }), 'same');
   assert.equal(dedupeSessionContext('', 'same', { dir }), 'same');
+});
+
+test('resetSessionContext clears a session so static context injects again after compact or clear', () => {
+  const dir = tmpDir();
+  const text = '[ThumbGate] Recurring failure patterns (enforce these):\n  - never force push';
+  assert.equal(dedupeSessionContext('sess-reset', text, { dir }), text);
+  assert.equal(dedupeSessionContext('sess-reset', text, { dir }), null);
+  assert.equal(resetSessionContext('sess-reset', { dir }), true);
+  assert.equal(resetSessionContext('sess-reset', { dir }), false);
+  assert.equal(resetSessionContext('', { dir }), false);
+  assert.equal(dedupeSessionContext('sess-reset', text, { dir }), text);
 });
 
 test('gate engine: matching lesson injects every time, static context only once', () => {
