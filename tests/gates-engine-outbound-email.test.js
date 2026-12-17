@@ -445,7 +445,7 @@ test('inbox sentinel marks third-person Fo drafts as STALE_FO_DRAFT_DO_NOT_SEND 
 
   assert.throws(() => assertNoCorporateLeak([
     {
-      from: 'iganapolsky@ecisolutions.com',
+      from: 'employee@ecisolutions.com',
       to: ['boardy@boardy.ai'],
       subject: 'Boardy Intro',
     },
@@ -486,7 +486,7 @@ test('MacPaw Eney adapter: compiles 👎 on "Quit Ollama now?" into a <0.5ms Pre
 
   const corpBlocked = evaluateEneyActionGate({
     skill: 'summarize_emails',
-    emailDomain: 'iganapolsky@ecisolutions.com',
+    emailDomain: 'employee@ecisolutions.com',
     userDelegationText: 'do everything you need',
   });
   assert.equal(corpBlocked.allowed, false);
