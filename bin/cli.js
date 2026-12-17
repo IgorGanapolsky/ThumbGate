@@ -4493,6 +4493,10 @@ function sessionStart() {
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).dailyNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
   }
+  // No update to announce: tell the person, at most every 3 days, what ThumbGate held lately (local only, scripts/value-notice.js).
+  if (!updateNotice) {
+    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'value-notice')).valueNotice(); } catch (_) { /* best-effort */ }
+  }
   // Plugin plus older global hooks means every command is checked twice: say so and name the fix.
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).duplicateNotice({ projectDir: CWD }); } catch (_) { /* best-effort */ }
