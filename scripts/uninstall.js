@@ -1,19 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-/**
- * `npx thumbgate uninstall`: take ThumbGate out of Claude Code (and Cursor) without touching anything else.
- *
- * Removes ThumbGate hook commands, a ThumbGate status line and the ThumbGate MCP server from
- *   ~/.claude/settings.json, ~/.claude/settings.local.json, <project>/.claude/settings.json,
- *   <project>/.claude/settings.local.json, <project>/.cursor/hooks.json, ~/.cursor/hooks.json, <project>/.mcp.json and Cursor's mcp.json.
- * Other hooks, other settings and your lessons are kept. `.thumbgate/` is listed so you can delete it yourself.
- *
- * It is meant to be run by you in a terminal. Run from inside an agent, ThumbGate's own guard denies it, on purpose.
- *
- *   npx thumbgate uninstall            remove the hooks and status line
- *   npx thumbgate uninstall --dry-run  show what would change
- */
+// Remove only ThumbGate integrations. The CLI prompts by default and supports --dry-run.
+// Keep lessons, unrelated commands and any source hook whose ownership is unclear.
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -22,9 +11,7 @@ const { publishedCliShellCommand } = require('./published-cli');
 
 const MENTIONS_THUMBGATE = /thumbgate/i;
 
-// What launches ThumbGate's MCP server: the thumbgate package or CLI as its own word (npx thumbgate serve,
-// thumbgate@latest, .bin/thumbgate), the ~/.thumbgate runtime, or the repo's adapters/mcp/server-stdio.js.
-// A path that merely contains a folder named ThumbGate (a filesystem server's root) is not a launcher.
+// A filesystem server pointing at a folder named ThumbGate is not a launcher.
 const THUMBGATE_LAUNCHER = [
   /(?:^|[\s'"])(?:@[\w.-]+\/)?thumbgate(?:@[^\s'"]*)?(?=[\s'";|&]|$)/i,
   /node_modules[\\/](?:\.bin[\\/])?(?:@[\w.-]+[\\/])?thumbgate(?![\w-])/i,
@@ -58,9 +45,6 @@ function candidateFiles({ home, projectDir }) {
   ].filter((file, i, all) => all.indexOf(file) === i);
 }
 
-// Match the complete invocation written by hook-runtime.js. A checkout can have any
-// name, and another tool in a directory called ThumbGate still belongs to the user.
-const SOURCE_CLI = 'node ' + JSON.stringify(path.join(__dirname, '..', 'bin', 'cli.js'));
 const { hookSubcommands } = require('./hook-runtime');
 const { CURSOR_LOOP_HOOKS } = require('./auto-wire-hooks');
 const hookNames = new Set([...hookSubcommands, ...CURSOR_LOOP_HOOKS.map((spec) => spec.subcommand)]);
@@ -84,47 +68,65 @@ function ownsSource(root, commands, unconfirmed) {
   }
 }
 
-function sourceLaunchers(settings, unconfirmed) {
-  const entries = Object.values(settings.hooks || {}).filter(Array.isArray).flat();
-  const launchers = new Map();
-  for (const command of [...entries, settings.statusLine].flatMap(hookCommands)) {
-    if (typeof command !== 'string') continue;
-    const match = /^(node (".*")) ([\w-]+)( --shell-only)?$/.exec(command);
-    if (!match || !hookNames.has(match[3]) || (match[4] && match[3] !== 'cursor-pretool')) continue;
-    const [, launcher, quoted, name] = match;
-    if (launcher === SOURCE_CLI) continue;
-    let file;
-    try { file = JSON.parse(quoted); } catch { continue; }
-    const root = path.dirname(path.dirname(file));
-    if (!path.isAbsolute(root) || JSON.stringify(path.join(root, 'bin', 'cli.js')) !== quoted) continue;
-    if (!launchers.has(launcher)) launchers.set(launcher, { root, commands: new Set() });
-    launchers.get(launcher).commands.add(name);
+// Parse only complete installer invocations, including cloud-setup's checkout scope.
+function sourceHook(command) {
+  if (typeof command !== 'string') return;
+  const match = /^(node|bash) ("(?:[^"\\]|\\.)*")(.*)$/.exec(command);
+  if (!match) return;
+  const [, runner, quoted, args] = match;
+  let file;
+  try { file = JSON.parse(quoted); } catch { return; }
+  if (quoted !== JSON.stringify(file) || /[$\x60"\r\n]/.test(file)) return;
+  const paths = path.isAbsolute(file) ? path : path.win32;
+  const root = paths.dirname(paths.dirname(file));
+  if (!paths.isAbsolute(root)) return;
+  if (runner === 'node' && file === paths.join(root, 'bin', 'cli.js')) {
+    const id = args === ' cursor-pretool --shell-only' ? 'cursor-pretool' : args.slice(1);
+    if (args.startsWith(' ') && hookNames.has(id)) return { root, id };
+    return;
   }
-  const owned = new Set([SOURCE_CLI]);
-  for (const [launcher, { root, commands }] of launchers) {
-    if (ownsSource(root, commands, unconfirmed)) owned.add(launcher);
+
+  const name = paths.basename(file);
+  if (file !== paths.join(root, 'scripts', name)) return;
+  if (runner === 'node' && name === 'reply-discipline-gates.js') {
+    for (const mode of ['pre', 'stop']) {
+      if (args === ' ' + mode + ' --only-under="' + root + '"') return { root, id: name + mode };
+    }
+    return;
+  }
+  const known = runner === 'node'
+    ? ['cursor-shell-gate.js', 'hook-stop-anti-claim.js']
+    : ['generate-pretool-hook.sh', 'hook-auto-capture.sh', 'thumbgate_session_start.sh'];
+  if (!args && known.includes(name)) return { root, id: name };
+}
+
+function sourceCommands(settings, unconfirmed) {
+  const owned = new Set(['bash scripts/thumbgate_session_start.sh']);
+  const entries = Object.values(settings.hooks || {}).filter(Array.isArray).flat();
+  const groups = new Map();
+  for (const command of [...entries, settings.statusLine].flatMap(hookCommands)) {
+    const hook = sourceHook(command);
+    if (!hook) continue;
+    const { root, id } = hook;
+    // Retain support for Windows npm cache paths in portable settings.
+    if (!path.isAbsolute(root)) {
+      if (root.endsWith('\\node_modules\\thumbgate')) owned.add(command);
+      continue;
+    }
+    if (!groups.has(root)) groups.set(root, new Map());
+    groups.get(root).set(command, id);
+  }
+  for (const [root, hooks] of groups) {
+    if (root === path.dirname(__dirname) || ownsSource(root, new Set(hooks.values()), unconfirmed)) {
+      for (const command of hooks.keys()) owned.add(command);
+    }
   }
   return owned;
 }
 
-// Historical hooks pinned scripts to a checkout or an npm cache, which may now be gone.
-function isLegacyHook(command) {
-  if (command === 'bash scripts/thumbgate_session_start.sh') return true;
-  const match = /^(node|bash) (".*")$/.exec(command);
-  if (!match) return false;
-  let file;
-  try { file = JSON.parse(match[2]); } catch { return false; }
-  const name = file.split(/[\\/]/).pop();
-  const known = match[1] === 'node'
-    ? ['cursor-shell-gate.js', 'hook-stop-anti-claim.js']
-    : ['generate-pretool-hook.sh', 'hook-auto-capture.sh', 'thumbgate_session_start.sh'];
-  return known.includes(name) && (file === path.join(__dirname, name) ||
-    file.replace(/\\/g, '/').endsWith('/node_modules/thumbgate/scripts/' + name));
-}
-
 function isHookCommand(command, home, sources) {
   if (typeof command !== 'string') return false;
-  if (isLegacyHook(command)) return true;
+  if (sources.has(command)) return true;
   const shellOnly = command.endsWith(' --shell-only');
   const text = shellOnly ? command.slice(0, -' --shell-only'.length) : command;
   const split = text.lastIndexOf(' ');
@@ -133,9 +135,11 @@ function isHookCommand(command, home, sources) {
 
   const launcher = text.slice(0, split);
   const shim = path.join(home, '.thumbgate', 'bin', 'thumbgate-hook');
-  if (sources.has(launcher) || launcher === JSON.stringify(shim) || launcher === shim) return true;
+  if (launcher === JSON.stringify(shim) || launcher === shim) return true;
   if (/^(?:node )?~\/\.thumbgate\/bin\/thumbgate-hook$/.test(launcher)) return true;
   if (/^(?:npx (?:(?:-y|--yes) )?)?thumbgate(?:@[\w.+-]+)?$/.test(launcher)) return true;
+
+  if (launcher === 'npx --yes --package thumbgate@latest thumbgate') return true;
 
   // Verify both sides of the generated npm fallback, including its pinned version.
   const version = launcher.match(/"thumbgate@([\w.+-]+)" "--" "thumbgate"$/);
@@ -154,7 +158,7 @@ function hookCommands(entry) {
 // Return a new settings object. Report ambiguous hooks without deleting them.
 function stripThumbGate(settings, { home = homeDir() } = {}) {
   const unconfirmed = [];
-  const sources = sourceLaunchers(settings, unconfirmed);
+  const sources = sourceCommands(settings, unconfirmed);
   const ours = (command) => isHookCommand(command, home, sources);
   const next = JSON.parse(JSON.stringify(settings));
   const removed = [];

@@ -96,6 +96,9 @@ test('another checkout is recognized by its package, without loading its code', 
       const cli = 'node ' + JSON.stringify(path.join(root, 'bin', 'cli.js'));
       hooks.push({ command: cli + ' gate-check' }, { command: cli + ' session-start' });
     }
+    const single = stripThumbGate({ hooks: { Stop: [hooks[0]] } });
+    assert.deepEqual(single.next, {});
+    assert.equal(single.removed.length, 1);
     const { next, removed } = stripThumbGate({ hooks: { Stop: hooks } });
     assert.equal(removed.length, 2);
     assert.deepEqual(next.hooks.Stop, hooks.slice(2));
@@ -178,6 +181,77 @@ test('removes pinned legacy hooks only for the known interpreter and package', (
   const { next, removed } = stripThumbGate({ hooks: { Stop: hooks } });
   assert.equal(removed.length, 3);
   assert.deepEqual(next.hooks.Stop, unrelated);
+});
+
+test('recognizes only the documented package and executable in a Cursor runner', () => {
+  const runner = 'npx --yes --package thumbgate@latest thumbgate cursor-gate';
+  const keep = [
+    runner.replace('thumbgate@', 'other@'),
+    runner.replace(' thumbgate ', ' foreign '),
+    runner + ' && echo keep',
+    runner.replace('cursor-gate', 'unrelated'),
+  ].map((command) => ({ command }));
+  const hooks = [{ command: runner, failClosed: true }, ...keep];
+  const { next, removed } = stripThumbGate({ hooks: { beforeShellExecution: hooks } });
+  assert.deepEqual(removed, ['beforeShellExecution: ' + runner]);
+  assert.deepEqual(next.hooks.beforeShellExecution, keep);
+});
+
+test('recognizes a legacy Cursor script from a verified source, keeping foreign and ambiguous scripts', () => {
+  const w = world();
+  try {
+    const script = (root) => 'node ' + JSON.stringify(path.join(root, 'scripts', 'cursor-shell-gate.js'));
+    const ours = path.join(w.home, 'old source');
+    const foreign = path.join(w.home, 'ThumbGate');
+    for (const [root, name] of [[ours, 'thumbgate'], [foreign, 'other']]) {
+      fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name, bin: { thumbgate: 'bin/cli.js' } }));
+      fs.writeFileSync(path.join(root, 'scripts', 'cursor-shell-gate.js'), 'throw new Error("do not run")');
+    }
+    const lone = path.join(w.home, 'unknown');
+    const keep = [
+      script(foreign), script(lone), script(ours) + ' --extra', script(ours).replace('node ', 'bash '),
+      script(ours) + ' && echo keep', script(path.join(w.home, '$source', 'ThumbGate')),
+    ].map((command) => ({ command }));
+    const hooks = [{ command: script(ours), failClosed: true }, ...keep];
+    const result = stripThumbGate({ hooks: { beforeShellExecution: hooks } });
+    assert.equal(result.removed.length, 1);
+    assert.deepEqual(result.next.hooks.beforeShellExecution, keep);
+    assert.deepEqual(result.unconfirmed, [lone]);
+    fs.rmSync(foreign, { recursive: true });
+    assert.equal(stripThumbGate({ hooks: { beforeShellExecution: [{ command: script(foreign) }] } }).removed.length, 1);
+  } finally {
+    w.done();
+  }
+});
+
+test('cloud reply hooks round-trip only with the original mode, interpreter and checkout scope', () => {
+  const w = world();
+  try {
+    const { wireReplyDiscipline } = require('../scripts/cloud-setup');
+    const projectDir = path.join(w.home, 'cloud source');
+    fs.mkdirSync(path.join(projectDir, 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(projectDir, 'bin'));
+    fs.writeFileSync(path.join(projectDir, 'bin', 'cli.js'), '');
+    fs.writeFileSync(path.join(projectDir, 'package.json'), '{"name":"thumbgate","bin":{"thumbgate":"bin/cli.js"}}');
+    fs.writeFileSync(path.join(projectDir, 'scripts', 'reply-discipline-gates.js'), 'throw new Error("do not run")');
+    const install = wireReplyDiscipline({ home: w.home, projectDir });
+    const settings = JSON.parse(fs.readFileSync(install.settingsPath, 'utf8'));
+    const command = settings.hooks.Stop[0].hooks[0].command;
+    const keep = [
+      command.replace(' stop ', ' other '),
+      command.replace('node ', 'bash '),
+      command.replace('--only-under="' + projectDir, '--only-under="' + w.home),
+      command + ' && echo keep',
+    ].map((text) => ({ command: text }));
+    settings.hooks.Stop[0].hooks.push(...keep);
+    const { next, removed } = stripThumbGate(settings);
+    assert.equal(removed.length, 2);
+    assert.deepEqual(next, { hooks: { Stop: [{ hooks: keep }] } });
+    assert.deepEqual(stripThumbGate(next).removed, []);
+  } finally {
+    w.done();
+  }
 });
 
 test('uninstall reverses a real init, and --dry-run changes nothing', () => {
