@@ -7,15 +7,13 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   publishInstagramThumbGate,
-  IMAGE_PATH,
 } = require('../scripts/social-analytics/publish-instagram-thumbgate');
 const {
   getBlockedReasons,
   isDuplicateContentBlock,
 } = require('../scripts/social-analytics/instagram-thumbgate-post');
 
-const REPO_ROOT = path.resolve(__dirname, '..');
-const TEST_IMAGE_PATH = path.join(REPO_ROOT, '.thumbgate', 'test-publish-instagram.png');
+let testImagePath;
 
 let sharpAvailable = false;
 try { require('sharp'); sharpAvailable = true; } catch {}
@@ -33,44 +31,29 @@ it('should classify Zernio duplicate-content blocks as safe skips', () => {
 describe('Publish Instagram ThumbGate', { skip: !sharpAvailable ? 'sharp not installed' : false }, () => {
   let tmpDedupPath;
   beforeEach(() => {
-    tmpDedupPath = path.join(os.tmpdir(), `dedup-pub-ig-test-${Date.now()}.json`);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-instagram-'));
+    testImagePath = path.join(tmp, 'card.png');
+    tmpDedupPath = path.join(tmp, 'dedup.json');
     process.env.THUMBGATE_DEDUP_LOG_PATH = tmpDedupPath;
   });
   afterEach(() => {
-    try { fs.unlinkSync(tmpDedupPath); } catch {}
     delete process.env.THUMBGATE_DEDUP_LOG_PATH;
-  });
-  afterEach(() => {
-    // Clean up test images
-    [TEST_IMAGE_PATH, IMAGE_PATH].forEach((p) => {
-      if (fs.existsSync(p)) {
-        try {
-          fs.unlinkSync(p);
-        } catch (e) {
-          // ignore
-        }
-      }
-    });
+    fs.rmSync(path.dirname(testImagePath), { recursive: true, force: true });
   });
 
-  it('should generate image when called with default options', async (t) => {
-    // Skip if Zernio not configured
-    if (!process.env.ZERNIO_API_KEY) {
-      t.skip('ZERNIO_API_KEY not set');
-      return;
+  it('renders each campaign card offline and preserves the default launch card', async () => {
+    const images = new Set();
+    for (const cardVariant of [undefined, 'proof_pack', 'free_local', 'checkout_path']) {
+      const result = await publishInstagramThumbGate({ imageOnly: true, imagePath: testImagePath, cardVariant });
+      assert.equal(result.imagePath, testImagePath);
+      const png = fs.readFileSync(result.imagePath);
+      assert.ok(png.length > 1000);
+      images.add(png.toString('base64'));
     }
-
-    const result = await publishInstagramThumbGate({
-      imageOnly: true,
-      imagePath: TEST_IMAGE_PATH,
-    });
-
-    assert.ok(result.imagePath, 'Should return imagePath');
-    assert.ok(fs.existsSync(TEST_IMAGE_PATH), 'Image file should be created');
-
-    const stats = fs.statSync(TEST_IMAGE_PATH);
-    assert.ok(stats.size > 1000, 'PNG should be larger than 1KB');
-    console.log(`✅ Image generated: ${stats.size} bytes`);
+    assert.equal(images.size, 4);
+    await assert.rejects(publishInstagramThumbGate({
+      imageOnly: true, imagePath: testImagePath, cardVariant: 'unknown',
+    }), /Unknown Instagram card variant/);
   });
 
   it('should post to Instagram when fully configured', async (t) => {
@@ -82,7 +65,7 @@ describe('Publish Instagram ThumbGate', { skip: !sharpAvailable ? 'sharp not ins
 
     try {
       const result = await publishInstagramThumbGate({
-        imagePath: TEST_IMAGE_PATH,
+        imagePath: testImagePath,
       });
 
       assert.ok(result.success === true, 'Should return success flag');
@@ -112,13 +95,13 @@ describe('Publish Instagram ThumbGate', { skip: !sharpAvailable ? 'sharp not ins
 
     await publishInstagramThumbGate({
       imageOnly: true,
-      imagePath: TEST_IMAGE_PATH,
+      imagePath: testImagePath,
     });
 
     try {
       const result = await publishInstagramThumbGate({
         postOnly: true,
-        imagePath: TEST_IMAGE_PATH,
+        imagePath: testImagePath,
       });
 
       assert.ok(result.success === true, 'Should return success flag');

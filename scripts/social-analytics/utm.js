@@ -7,6 +7,10 @@
  * with pre-built platform link sets and a placeholder for dub.co shortening.
  */
 
+function sourceForPlatform(platform) {
+  return platform === 'twitter' ? 'x' : platform || 'direct';
+}
+
 /**
  * Appends UTM parameters to a base URL.
  * Handles existing query strings gracefully.
@@ -114,6 +118,7 @@ async function shortenWithDub(longUrl) {
 }
 
 module.exports = {
+  sourceForPlatform,
   buildUTMLink,
   buildSocialLinks,
   shortenWithDub,

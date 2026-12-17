@@ -11,20 +11,7 @@
 
 const path = require('path');
 
-function buildInstagramCaption(guideUrl = 'https://thumbgate.ai/install') {
-  return `Would Claude Code stop before a force push on your shared branch?
-
-Test the rule locally. Feed a proposed force push to thumbgate gate-check as JSON. Git never runs.
-
-Expected result with the default rules
-[GATE:force-push] Force push blocked.
-
-Get the ThumbGate CLI and connect the Claude Code hook
-${guideUrl}
-
-#AIAgents #DeveloperTools #ClaudeCode #ThumbGate`;
-}
-
+const { buildInstagramCaption } = require('./launch-copy');
 const THUMBGATE_CAPTION = buildInstagramCaption();
 
 function getBlockedReasons(result) {
@@ -40,7 +27,6 @@ function isDuplicateContentBlock(result) {
 }
 
 async function postThumbGateToInstagram(options = {}) {
-  // Keep offline caption previews independent of publisher configuration.
   const {
     publishPost,
     schedulePost,

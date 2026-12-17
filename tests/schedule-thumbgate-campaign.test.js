@@ -101,6 +101,12 @@ test('scheduleCampaign uses Instagram media-backed scheduler and platform-specif
   assert.equal(calls[0].options.utm.source, 'x');
   assert.equal(calls[1].type, 'instagram');
   assert.equal(calls[1].options.utm.source, 'instagram');
+  const cards = calls.filter(call => call.type === 'instagram').map(call => call.options);
+  assert.deepEqual(cards.map(({ cardVariant }) => cardVariant), ['proof_pack', 'free_local', 'checkout_path']);
+  for (const { cardVariant, caption } of cards) {
+    const link = new URL(caption.split('\n').at(-1));
+    assert.equal(link.searchParams.get('utm_content'), `campaign_${cardVariant}`);
+  }
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

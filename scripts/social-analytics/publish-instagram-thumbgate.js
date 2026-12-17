@@ -24,6 +24,7 @@ const IMAGE_PATH = path.join(REPO_ROOT, '.thumbgate', 'instagram-card.png');
 async function publishInstagramThumbGate(options = {}) {
   const {
     caption = THUMBGATE_CAPTION,
+    cardVariant = 'launch',
     imageOnly = false,
     postOnly = false,
     imagePath = IMAGE_PATH,
@@ -36,7 +37,7 @@ async function publishInstagramThumbGate(options = {}) {
     // Step 1: Generate image (unless --post-only)
     if (!postOnly) {
       console.log('[workflow] Step 1: Generating Instagram card...');
-      const generatedPath = await generateInstagramCard(imagePath);
+      const generatedPath = await generateInstagramCard(imagePath, { variant: cardVariant });
       console.log(`[workflow] ✅ Image ready: ${generatedPath}`);
 
       if (imageOnly) {

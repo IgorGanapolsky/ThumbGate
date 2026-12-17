@@ -13,35 +13,30 @@
 
 const fs = require('fs');
 const path = require('path');
+const { DEMO, RESULTS } = require('./launch-copy');
 let sharp;
 try { sharp = require('sharp'); } catch { /* optional dependency */ }
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const DEFAULT_OUTPUT = path.join(REPO_ROOT, '.thumbgate', 'instagram-card.png');
 
-const CARD_VARIANTS = [
-  { headline: ['Shared branch?', 'Test your hook.'], sub: ['Claude Code + ThumbGate', 'Force push → blocked'] },
-  { headline: ['Will Git run?', 'Check the hook.'], sub: ['git status → allowed', 'Force push → blocked'] },
-  { headline: ['Switched agents?', 'Check support.'], sub: ['Claude Code hook → can block', 'MCP alone → advice'] },
-  { headline: ['Got a warning?', 'Read it first.'], sub: ['A warning lets you continue.', 'A block stops the command.'] },
-  { headline: ['Fresh install?', 'Check your setup.'], sub: ['Run thumbgate doctor', 'Look for Overall: READY'] },
-  { headline: ['Saving rule four?', 'Check your plan.'], sub: ['Free → three active learned rules', 'Pro → all four active'] },
-];
+const CARD_VARIANTS = {
+  launch: { headline: ['Shared branch?', 'Test the rule.'], sub: [DEMO, 'Force push → BLOCK'] },
+  proof_pack: { headline: ['Which passes?', 'Check both.'], sub: RESULTS.split('\n') },
+  free_local: { headline: ['Switched agents?', 'Check support.'], sub: ['Claude Code hook → can block', 'MCP alone → advice'] },
+  warning: { headline: ['Got a warning?', 'Read it first.'], sub: ['A warning lets you continue.', 'A block stops the command.'] },
+  setup: { headline: ['Fresh install?', 'Check your setup.'], sub: ['Run thumbgate doctor', 'Look for Overall: READY'] },
+  checkout_path: { headline: ['Saving rule four?', 'Check your plan.'], sub: ['Free → three active rules', 'Pro → all four active'] },
+};
 
 async function generateInstagramCard(outputPath = DEFAULT_OUTPUT, options = {}) {
   const width = 1080;
   const height = 1080;
 
-  // Pick a variant: explicit, random, or rotate based on day
-  let variant;
-  if (options.variantIndex !== undefined) {
-    variant = CARD_VARIANTS[options.variantIndex % CARD_VARIANTS.length];
-  } else {
-    const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000);
-    const hourSlot = Math.floor(new Date().getHours() / 8); // 3 slots per day
-    variant = CARD_VARIANTS[(dayOfYear * 3 + hourSlot) % CARD_VARIANTS.length];
-  }
-
+  const keys = Object.keys(CARD_VARIANTS);
+  const key = options.variant ?? keys[(options.variantIndex ?? 0) % keys.length];
+  if (!Object.hasOwn(CARD_VARIANTS, key)) throw new Error('Unknown Instagram card variant');
+  const variant = CARD_VARIANTS[key];
   const h1 = options.headline || variant.headline;
   const sub = options.sub || variant.sub;
 

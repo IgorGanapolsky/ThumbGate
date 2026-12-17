@@ -62,15 +62,7 @@ function checkPost(platform, copy) {
   assert.deepEqual(validateContentForPlatforms(copy, [{ platform }]).rejected, [], copy);
   assert.deepEqual(scanForSlop(copy).findings, [], copy);
   assert.doesNotMatch(copy, /permanent block|blocked forever|npx thumbgate|amnesia/i);
-  assert.doesNotMatch(copy, /git push --force --dry-run/);
-  if (copy.includes('git push --force')) {
-    const example = copy.match(/^\s*echo '(.+)' \| thumbgate gate-check$/m);
-    assert.ok(example, copy);
-    assert.deepEqual(JSON.parse(example[1]), {
-      tool_name: 'Bash', tool_input: { command: 'git push --force' },
-    });
-    assert.match(copy, /\[GATE:force-push\] Force push blocked\./);
-  }
+  assert.doesNotMatch(copy, /git push --force|thumbgate gate-check/);
   const links = copy.match(/https:\/\/[^\s)]+/g) || [];
   assert.equal(links.length, 1, copy);
   const url = new URL(links[0]);
@@ -83,6 +75,11 @@ function checkPost(platform, copy) {
   } else {
     assert.ok([LATEST_RELEASE_URL, SKOOL_OPERATOR_LAB_URL].includes(url.origin + url.pathname), copy);
   }
+  if (url.pathname === '/install') {
+    assert.equal(url.hash, '#github-tarball');
+    const guide = fs.readFileSync(path.join(__dirname, '..', 'public', 'install.html'), 'utf8');
+    assert.ok(guide.includes(`id="${url.hash.slice(1)}"`));
+  }
   return url;
 }
 
@@ -92,10 +89,9 @@ test('all offers fit the native platform limit including the full tracked link',
       const copy = buildPlatformPost(platform, offer);
       const url = checkPost(platform, copy);
       if (offer === 'launch') {
-        assert.match(copy, /thumbgate gate-check/);
-        if (['reddit', 'youtube', 'linkedin', 'threads', 'tiktok'].includes(platform)) {
-          assert.match(copy, /git push --force/);
-        }
+        assert.match(copy, /thumbgate decision-check/);
+        assert.match(copy, /force push/i);
+        assert.match(copy, /git status/);
         if (['reddit', 'youtube', 'linkedin'].includes(platform)) {
           assert.match(copy, /MCP.*advisory/);
         }
@@ -125,6 +121,7 @@ test('campaign receipts stay attributable to the example and the next step', () 
     for (const [platform, copy] of Object.entries(posts)) {
       const url = checkPost(platform, copy);
       assert.match(copy, expected);
+      if (slug === 'proof_pack') assert.match(copy, /thumbgate decision-check/);
       assert.match(copy, /ThumbGate/, platform + ' should name the product in the preview');
       if (slug === 'free_local') {
         assert.match(copy, /Claude Code/i);
@@ -397,7 +394,8 @@ test('publishLaunchCampaign routes Instagram through the media-backed workflow',
     groupAccountsByPlatform(accounts) {
       return new Map([['instagram', accounts]]);
     },
-    publishInstagramThumbGate: async ({ caption }) => ({
+    publishInstagramThumbGate: async ({ caption, cardVariant }) => ({
+      cardVariant,
       success: true,
       postId: 'ig_post_1',
       caption,
@@ -409,6 +407,7 @@ test('publishLaunchCampaign routes Instagram through the media-backed workflow',
   assert.equal(result.published.length, 1);
   assert.equal(result.published[0].platform, 'instagram');
   assert.equal(result.published[0].result.success, true);
+  assert.equal(result.published[0].result.cardVariant, 'launch');
   assert.match(result.published[0].result.caption, /utm_content=launch_post_instagram/);
 });
 

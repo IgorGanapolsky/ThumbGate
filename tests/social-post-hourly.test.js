@@ -142,7 +142,14 @@ test('pickStatsFallbackAngle returns only evergreen angles with no dynamic zeros
   assert.ok(STATS_FALLBACK_CHAIN.includes(picked));
 });
 
+function writeDecisions(...decisions) {
+  const records = decisions.map(decision => ({ timestamp: new Date().toISOString(), decision, gateId: 'private label' }));
+  records.push({ timestamp: new Date(Date.now() - 25 * 3600000).toISOString(), decision: 'deny' });
+  fs.writeFileSync(path.join(tmpDir, 'metered-usage.jsonl'), records.map(row => JSON.stringify(row)).join('\n'));
+}
+
 test('each angle offers one concrete next step and fits the text platforms after attribution', () => {
+  writeDecisions('deny', 'warn');
   const routes = {
     'horror-story': '/host-matrix',
     educational: '/host-matrix',
@@ -152,11 +159,8 @@ test('each angle offers one concrete next step and fits the text platforms after
     stats: '/host-matrix',
   };
   for (const angle of DAILY_ANGLES) {
-    const content = generatePost(angle, ({ periodDays }) => {
-      assert.equal(angle, 'stats', 'evergreen examples must not depend on activity');
-      assert.equal(periodDays, 1);
-      return { stats: { blockedCount: 3, warnedCount: 1 }, suppressed: false };
-    });
+    const content = generatePost(angle);
+    if (angle === 'product-demo') assert.match(content, /thumbgate decision-check/);
     assert.deepEqual(scanForSlop(content).findings, []);
     assert.doesNotMatch(content, /today|most common|physically|hours saved|npx thumbgate|git push --force/i);
     if (angle === 'hot-take') {
@@ -173,6 +177,7 @@ test('each angle offers one concrete next step and fits the text platforms after
       assert.equal(url.origin, 'https://thumbgate.ai');
       assert.ok(TRACKABLE_DOMAINS.includes(url.hostname));
       assert.equal(url.pathname, routes[angle]);
+      if (url.pathname === '/install') assert.equal(url.hash, '#github-tarball');
       assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', routes[angle] + '.html')));
     }
     for (const platform of ['twitter', 'linkedin']) {
@@ -183,21 +188,14 @@ test('each angle offers one concrete next step and fits the text platforms after
 });
 
 test('the daily draft distinguishes logged denials and warnings without extrapolating time saved', () => {
-  const draft = (stats, suppressed = false) => generatePost('stats', () => ({
-    stats,
-    post: 'Unused summary with extrapolated savings',
-    suppressed,
-  }));
-  const mixed = draft({ blockedCount: 3, warnedCount: 1, topGate: 'private label', hoursSaved: 4 });
+  writeDecisions('deny', 'deny', 'deny', 'warn');
+  const mixed = generatePost('stats');
   assert.match(mixed, /3 denials and 1 warning in the last 24 hours/);
   assert.doesNotMatch(mixed, /private label|saved|savings|mistakes/i);
-  assert.match(draft({ warnedCount: 2 }), /recorded 2 warnings in the last 24 hours/);
-  assert.match(draft({ blockedCount: 1 }), /recorded 1 denial in the last 24 hours/);
-  for (const content of [
-    draft({ blockedCount: 0, warnedCount: 0, activeAgents: 5 }),
-    draft({ blockedCount: 1 }, true),
-    draft({ blockedCount: -1, warnedCount: 'bad' }),
-  ]) {
-    assert.equal(content, generatePost(pickStatsFallbackAngle()));
-  }
+  writeDecisions('warn', 'warn');
+  assert.match(generatePost('stats'), /recorded 2 warnings in the last 24 hours/);
+  writeDecisions('deny');
+  assert.match(generatePost('stats'), /recorded 1 denial in the last 24 hours/);
+  writeDecisions('allow', 'invalid');
+  assert.equal(generatePost('stats'), generatePost(pickStatsFallbackAngle()));
 });

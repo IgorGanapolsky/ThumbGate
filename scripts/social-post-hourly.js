@@ -19,7 +19,8 @@
 
 require('dotenv').config();
 
-const { generateWeeklyStatsPost } = require('./daily-digest');
+const { getMeteredUsageSummary } = require('./metered-billing');
+const { CLI_PATH, HOSTS_PATH, CLI_CTA, EXAMPLE, RESULTS, HOSTS, SUPPORT_CTA } = require('./social-analytics/launch-copy');
 const {
   blockZernioMutation,
   isZernioQuotaError,
@@ -64,37 +65,37 @@ function pickStatsFallbackAngle() {
 }
 
 // The direct platform adapter adds attribution to the first-party destination.
-const SETUP_GUIDE = 'https://thumbgate.ai/install';
-const HOSTS = 'https://thumbgate.ai/host-matrix';
+const SETUP_GUIDE = `https://thumbgate.ai${CLI_PATH}`;
+const SUPPORT_URL = `https://thumbgate.ai${HOSTS_PATH}`;
 
-function generatePost(angle, readStats = generateWeeklyStatsPost) {
+function generatePost(angle) {
   switch (angle) {
     case 'horror-story':
       return [
         'Could an agent overwrite your teammate’s fix?',
         'The default ThumbGate hook in Claude Code blocks a force push before Git runs.',
-        `Check your agent’s support\n${HOSTS}`,
+        `${SUPPORT_CTA}\n${SUPPORT_URL}`,
       ].join('\n\n');
 
     case 'educational':
       return [
         'Switching agents? Here’s how a force push is handled.',
-        'Claude Code + ThumbGate hook → blocked by default\nMCP alone → advisory, the agent can proceed',
-        `Find your agent\n${HOSTS}`,
+        HOSTS,
+        `Find your agent\n${SUPPORT_URL}`,
       ].join('\n\n');
 
     case 'product-demo':
       return [
-        'Testing a rule? Send one JSON proposal at a time to thumbgate gate-check. Git never runs.',
-        'Default results\ngit status → allowed\nForce push → blocked',
-        `Get the CLI\n${SETUP_GUIDE}`,
+        EXAMPLE,
+        RESULTS,
+        `${CLI_CTA}\n${SETUP_GUIDE}`,
       ].join('\n\n');
 
     case 'hot-take':
       return [
         'Can an agent repeat a command you flagged?',
         'A warning lets it continue. One typed thumbs-down on a specific command can block a repeat.',
-        `Check your agent’s support\n${HOSTS}`,
+        `${SUPPORT_CTA}\n${SUPPORT_URL}`,
       ].join('\n\n');
 
     case 'community':
@@ -113,18 +114,18 @@ function generatePost(angle, readStats = generateWeeklyStatsPost) {
 
     case 'stats':
     default: {
-      const { stats, suppressed } = readStats({ periodDays: 1 });
+      const stats = getMeteredUsageSummary({ periodDays: 1 });
       const decisions = [];
       for (const [count, label] of [[stats?.blockedCount, 'denial'], [stats?.warnedCount, 'warning']]) {
         if (Number.isSafeInteger(count) && count > 0) {
           decisions.push(`${count} ${label}${count === 1 ? '' : 's'}`);
         }
       }
-      if (suppressed || !decisions.length) return generatePost(pickStatsFallbackAngle());
+      if (!decisions.length) return generatePost(pickStatsFallbackAngle());
       return [
         'Did the agent stop?',
         `Our local ThumbGate log recorded ${decisions.join(' and ')} in the last 24 hours. A warning lets it proceed.`,
-        `Check your agent\n${HOSTS}`,
+        `Check your agent\n${SUPPORT_URL}`,
       ].join('\n\n');
     }
   }

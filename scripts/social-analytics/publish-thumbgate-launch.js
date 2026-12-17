@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 'use strict';
 
-const { buildUTMLink } = require('./utm');
-const { buildInstagramCaption } = require('./instagram-thumbgate-post');
+const { buildUTMLink, sourceForPlatform } = require('./utm');
+const {
+  CLI_PATH, HOSTS_PATH, CLI_CTA, DEMO, EXAMPLE, RESULTS, HOSTS, SUPPORT_CTA, buildInstagramCaption,
+} = require('./launch-copy');
 const { resolveHostedBillingConfig } = require('../hosted-config');
 const {
   buildDiagnosticBuyerUrl,
@@ -75,32 +77,32 @@ const OPERATOR_LAB_POSTS = {
   tiktok: 'An agent fixes the generated page. The next build erases the fix.\n\nTest two paths. Flag the output. Allow the source.\n\nJoin ThumbGate Operator Lab',
 };
 
-// The quoted command is input data for gate-check. The shell never invokes Git.
-const REPLAY = `echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check`;
-const EXPECTED = 'With the default rules, look for [GATE:force-push] Force push blocked.';
+const SHORT_DEMO = `Run ${DEMO} for an isolated test. Expect ALLOW for git status and BLOCK for a force push. ${CLI_CTA}`;
+const PROOF = [EXAMPLE, RESULTS, CLI_CTA].join('\n\n');
+const HOST_COMPARISON = [HOSTS, SUPPORT_CTA].join('\n\n');
 
 // Keep the slugs stable for campaign receipts. Each example links to its own next step.
 const CAMPAIGN_POSTS = [
   {
     slug: 'proof_pack',
-    path: '/install',
+    path: CLI_PATH,
     posts: {
-      twitter: 'Shared branch? Try two JSON inputs with thumbgate gate-check. Expect git status to pass and a force push to be blocked. Get the ThumbGate CLI',
-      linkedin: `Your teammate just merged a fix. Would the default force-push rule protect it?\n\nWith the ThumbGate CLI installed, pass this JSON example. Git never runs.\n\n${REPLAY}\n\n${EXPECTED} Replace the command inside the JSON with git status and the check should allow it.\n\nGet the CLI`,
-      instagram: 'Two proposed commands. Neither runs during the check.\n\nDefault results with thumbgate gate-check\ngit status → allowed\nForce push → blocked\n\nGet the ThumbGate CLI',
-      tiktok: 'Can an agent rewrite your branch?\n\nSend JSON to thumbgate gate-check.\ngit status → allowed\nForce push → blocked\n\nGet the ThumbGate CLI',
-      youtube: `Check a proposed push without touching the remote. The ThumbGate CLI reads this JSON as data.\n\n${REPLAY}\n\n${EXPECTED} For a second test, replace the command in the JSON with git status. It should pass.\n\nGet the CLI`,
+      twitter: `Try ${DEMO}. Git never runs.\n\n${RESULTS}\n\n${CLI_CTA}`,
+      linkedin: `Your teammate just merged a fix. Would the default force-push rule protect it?\n\n${PROOF}`,
+      instagram: `Two proposed commands. Which one gets through?\n\n${PROOF}`,
+      tiktok: `Can an agent rewrite your branch?\n\n${PROOF}`,
+      youtube: `Check a proposed push without touching the remote.\n\n${PROOF}`,
     },
   },
   {
     slug: 'free_local',
-    path: '/host-matrix',
+    path: HOSTS_PATH,
     posts: {
-      twitter: 'Does your agent support hooks? ThumbGate can block a force push in Claude Code. MCP-only clients get advice. Check your host',
-      linkedin: 'Moving a repo from Claude Code to another coding agent? Check what happens to your force-push rule.\n\nClaude Code calls the ThumbGate hook locally before a shell command runs. The default rule can deny the push. In an MCP-only client, ThumbGate can give advice and the agent can still proceed.\n\nCheck support for your agent',
-      instagram: 'Switching coding agents? A force push can get two different answers.\n\nClaude Code + ThumbGate hook → blocked\nMCP alone → advisory\n\nFind your agent in the support table',
-      tiktok: 'Will a force push go through?\n\nClaude Code + ThumbGate hook → blocked\nMCP alone → advisory\n\nCheck your agent',
-      youtube: 'Moving from Claude Code to an MCP-only client? The local ThumbGate hook can deny a force push before Git runs. An MCP-only client gets advice and can still proceed.\n\nLook up your agent',
+      twitter: `Would a force push go through?\n\n${HOST_COMPARISON}`,
+      linkedin: `Moving a repo to another coding agent? Check what happens to your force-push rule.\n\n${HOST_COMPARISON}`,
+      instagram: `Switching agents? A force push can get two different answers.\n\n${HOST_COMPARISON}`,
+      tiktok: `Can your agent stop a force push?\n\n${HOST_COMPARISON}`,
+      youtube: `Will your new agent enforce a force-push rule?\n\n${HOST_COMPARISON}`,
     },
   },
   {
@@ -232,7 +234,7 @@ function buildLatestReleaseUrl(platform, content) {
 }
 
 function buildPaidSprintCheckoutUrls(platform, content) {
-  const source = platform || 'direct';
+  const source = sourceForPlatform(platform);
   const baseContent = content || `paid_sprint_${source}`;
   return { pilot: buildTeamPilotUrl(source, `${baseContent}_pilot`) };
 }
@@ -253,7 +255,7 @@ function campaignForOffer(offer) {
 function buildLatestReleasePost(platform) {
   const normalized = String(platform || '').trim().toLowerCase();
   const key = normalized === 'x' ? 'twitter' : normalized;
-  const releaseUrl = buildLatestReleaseUrl(key || 'direct', `release_1_28_0_${key || 'generic'}`);
+  const releaseUrl = buildLatestReleaseUrl(sourceForPlatform(key), `release_1_28_0_${key || 'generic'}`);
 
   const version = `ThumbGate ${LATEST_RELEASE_VERSION}`;
   const example = 'Suppose your agent edits a generated file. A rule that catches every edit would also stop fixes to the source template.';
@@ -301,7 +303,7 @@ function buildPlatformTitle(platform, offer) {
 function buildOperatorLabPost(platform) {
   const normalized = String(platform || '').trim().toLowerCase();
   const key = normalized === 'x' ? 'twitter' : normalized;
-  const url = buildOperatorLabUrl(key === 'twitter' ? 'x' : key || 'direct', `operator_lab_${key || 'generic'}`);
+  const url = buildOperatorLabUrl(sourceForPlatform(key), `operator_lab_${key || 'generic'}`);
   const copy = OPERATOR_LAB_POSTS[key] || 'Agent edits lost on rebuild? Flag changes to generated files and allow template edits. Join ThumbGate Operator Lab';
   return `${copy}\n${url}`;
 }
@@ -322,13 +324,13 @@ function buildTeamPilotUrl(platform, content, campaign = PAID_SPRINT_CAMPAIGN, m
 function buildTeamPilotPost(platform, { campaign, medium, contentPrefix }) {
   const normalized = String(platform || '').trim().toLowerCase();
   const key = normalized === 'x' ? 'twitter' : normalized;
-  const url = buildTeamPilotUrl(key || 'direct', `${contentPrefix}_${key || 'generic'}`, campaign, medium);
+  const url = buildTeamPilotUrl(sourceForPlatform(key), `${contentPrefix}_${key || 'generic'}`, campaign, medium);
 
   const intro = 'Your team shares a branch. Can the agent inspect it without rewriting its history?';
   if (key === 'linkedin' || key === 'reddit' || key === 'youtube') {
     return [
       intro,
-      'A ThumbGate team pilot starts with one repo and one agent. A sample test sends two JSON proposals to thumbgate gate-check. Expect git status to pass and a force push to be denied. Neither command runs.',
+      `A ThumbGate team pilot starts with one repo and one agent. ${EXAMPLE}\n\n${RESULTS}`,
       'Request a 14-day team pilot. A person replies by email. No checkout.',
       url,
     ].join('\n\n');
@@ -368,40 +370,17 @@ function buildPlatformPost(platform, offer = 'launch') {
 
   const normalized = String(platform || '').trim().toLowerCase();
   const key = normalized === 'x' ? 'twitter' : normalized;
-  const url = buildLandingUrl(key === 'twitter' ? 'x' : key || 'direct', `launch_post_${key || 'generic'}`, '/install');
-  switch (key) {
-    case 'instagram':
-      return buildInstagramCaption(url);
-    case 'linkedin':
-    case 'youtube':
-      return [
-        'Your teammate just pushed a fix. Would ThumbGate block an agent from overwriting the branch?',
-        'With the CLI installed, send a proposed tool call as JSON. This checks the rule without running Git.',
-        REPLAY,
-        EXPECTED,
-        'For live enforcement, Claude Code needs its PreToolUse hook connected. An MCP-only connection is advisory.',
-        `Open the setup guide\n${url}`,
-      ].join('\n\n');
-    case 'reddit':
-      return [
-        'How do you test a force-push rule without touching a remote?',
-        'I maintain ThumbGate. Here’s a local CLI check. Git never runs because the proposed command is just a string in the JSON.',
-        `    ${REPLAY}`,
-        EXPECTED + ' This tests the rule. You still need a connected PreToolUse hook for enforcement. MCP alone is advisory.',
-        `[Set up the CLI and hook](${url})`,
-      ].join('\n\n');
-    case 'threads':
-    case 'tiktok':
-      return [
-        'Sharing a branch? Test the rule before an agent touches it.',
-        'Check this JSON proposal locally. Git never runs.',
-        REPLAY,
-        EXPECTED,
-        `Get the ThumbGate CLI\n${url}`,
-      ].join('\n\n');
-    default:
-      return `Sharing a branch? Send a proposed force push as JSON to thumbgate gate-check. Expect a block without running Git. Get the ThumbGate CLI\n${url}`;
-  }
+  const url = buildLandingUrl(sourceForPlatform(key), `launch_post_${key || 'generic'}`, CLI_PATH);
+  if (key === 'instagram') return buildInstagramCaption(url);
+  if (['threads', 'tiktok'].includes(key)) return `Sharing a branch? Test a force push first.\n\n${PROOF}\n${url}`;
+  if (!['linkedin', 'youtube', 'reddit'].includes(key)) return `${SHORT_DEMO}\n${url}`;
+  return [
+    'Your teammate just pushed a fix. Could an agent overwrite it?',
+    key === 'reddit' ? `I maintain ThumbGate. ${EXAMPLE}` : EXAMPLE,
+    RESULTS,
+    'This checks the default rules. Live enforcement in Claude Code requires its PreToolUse hook. MCP alone is advisory.',
+    key === 'reddit' ? `[${CLI_CTA}](${url})` : `${CLI_CTA}\n${url}`,
+  ].join('\n\n');
 }
 
 function buildCampaignEntries() {
@@ -409,7 +388,7 @@ function buildCampaignEntries() {
     slug,
     posts: Object.fromEntries(Object.entries(posts).map(([platform, copy]) => [
       platform,
-      `${copy}\n${buildLandingUrl(platform === 'twitter' ? 'x' : platform, `campaign_${slug}`, pathname)}`,
+      `${copy}\n${buildLandingUrl(sourceForPlatform(platform), `campaign_${slug}`, pathname)}`,
     ])),
   }));
 }
@@ -598,7 +577,7 @@ async function publishLaunchCampaign(options = {}, publisher = {}) {
     }
 
     const utm = {
-      source: normalizedPlatform === 'twitter' ? 'x' : normalizedPlatform,
+      source: sourceForPlatform(normalizedPlatform),
       medium: mediumForOffer(offer),
       campaign: campaignForOffer(offer),
     };
@@ -617,7 +596,10 @@ async function publishLaunchCampaign(options = {}, publisher = {}) {
           continue;
         }
 
-        const instagramResult = await api.publishInstagramThumbGate({ caption: content });
+        const instagramResult = await api.publishInstagramThumbGate({
+          caption: content,
+          cardVariant: ['paid-sprint', 'voice-agent-diagnostic'].includes(offer) ? 'proof_pack' : 'launch',
+        });
         results.published.push({ platform: normalizedPlatform, result: instagramResult });
         continue;
       }
