@@ -1048,8 +1048,12 @@ describe('bin/cli.js', () => {
     );
 
     const result = runCliSync(['session-start'], {
+      cwd: projectDir,
       env: {
         ...process.env,
+        // Detached maintenance can still write to the fixture during teardown.
+        THUMBGATE_SELF_IMPROVE: '0',
+        THUMBGATE_NO_AUTO_UPDATE: '1',
         HOME: homeDir,
         USERPROFILE: homeDir,
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
