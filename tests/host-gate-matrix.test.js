@@ -31,19 +31,21 @@ test('a denial by a different gate does not count for this gate', () => {
 test('a host with no run cannot be marked "enforced", and chat text can never be', () => {
   const bad = clone();
   bad.rows[0].cells.codex = { status: 'enforced', check: 'x -> permissionDecision deny by gate force-push' };
+  bad.rows[0].cells.kiro = { status: 'enforced', check: 'synthetic allow/deny result' };
   const chat = bad.rows.find((r) => r.kind === 'chat');
   chat.cells['claude-code'] = { status: 'enforced', check: 'typed text' };
   const errors = matrix.validateResults(bad);
   assert.ok(errors.some((e) => /codex: "enforced" for a host with no runnable hook path/.test(e)), errors.join('\n'));
+  assert.ok(errors.some((e) => /kiro: "enforced" for a host with no runnable hook path/.test(e)), errors.join('\n'));
   assert.ok(errors.some((e) => /chat text can never be "enforced"/.test(e)), errors.join('\n'));
 });
 
-test('Codex and Gemini CLI are "untested" for every gate and chat text is "out of scope" on every host', () => {
+test('Codex, Gemini CLI and Kiro are "untested" for every gate and chat text is "out of scope" on every host', () => {
   for (const row of committed.rows) {
     for (const host of committed.hosts) {
       const status = row.cells[host.id].status;
       if (row.kind === 'chat') assert.equal(status, 'out of scope', `${row.id} / ${host.id}`);
-      else if (host.id === 'codex' || host.id === 'gemini-cli') assert.equal(status, 'untested', `${row.id} / ${host.id}`);
+      else if (['codex', 'gemini-cli', 'kiro'].includes(host.id)) assert.equal(status, 'untested', `${row.id} / ${host.id}`);
       else assert.ok(['enforced', 'not enforced'].includes(status), `${row.id} / ${host.id}: ${status}`);
     }
   }
@@ -57,4 +59,15 @@ test('a fresh run of every probe equals the committed JSON, docs page and README
   assert.equal(fs.readFileSync(matrix.RESULTS_PATH, 'utf8'), next.json, 'docs/compat/host-gate-results.json is stale: run npm run compat:matrix');
   assert.equal(fs.readFileSync(matrix.DOC_PATH, 'utf8'), next.doc, 'docs/host-compatibility.md is stale: run npm run compat:matrix');
   assert.equal(readme, next.readme, 'the README gate-coverage block is stale: run npm run compat:matrix');
+});
+
+test('Kiro is visible as untested in committed and rendered evidence', () => {
+  const kiro = committed.summary.find(host => host.id === 'kiro');
+  assert.equal(kiro?.hardStops, 'untested');
+  assert.equal(kiro?.failMode, 'untested');
+  const next = matrix.render(committed, fs.readFileSync(matrix.README_PATH, 'utf8'));
+  assert.match(next.page, /<th>Kiro<\/th><td>Untested<\/td><td>Untested<\/td>/);
+  assert.equal(fs.readFileSync(matrix.DOC_PATH, 'utf8'), next.doc);
+  assert.equal(fs.readFileSync(matrix.PAGE_PATH, 'utf8'), next.page);
+  assert.equal(fs.readFileSync(matrix.README_PATH, 'utf8'), next.readme);
 });

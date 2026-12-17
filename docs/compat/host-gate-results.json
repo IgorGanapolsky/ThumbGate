@@ -20,6 +20,11 @@
       "id": "gemini-cli",
       "label": "Gemini CLI",
       "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+    },
+    {
+      "id": "kiro",
+      "label": "Kiro",
+      "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
     }
   ],
   "rows": [
@@ -43,6 +48,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -66,6 +75,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -89,6 +102,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -112,6 +129,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -135,6 +156,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -158,6 +183,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -181,6 +210,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -204,6 +237,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -227,6 +264,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -251,6 +292,10 @@
         "gemini-cli": {
           "status": "untested",
           "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+        },
+        "kiro": {
+          "status": "untested",
+          "check": "no native run: the synthetic MCP fixture does not test an installed Kiro hook"
         }
       }
     },
@@ -272,6 +317,10 @@
           "check": "no hook sees text that is not a tool call"
         },
         "gemini-cli": {
+          "status": "out of scope",
+          "check": "no hook sees text that is not a tool call"
+        },
+        "kiro": {
           "status": "out of scope",
           "check": "no hook sees text that is not a tool call"
         }
@@ -318,6 +367,16 @@
       "failCheck": "No test sends the gate this host's own payload, so nothing is claimed.",
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md",
       "note": "No test sends the gate this host's own payload, so nothing is claimed."
+    },
+    {
+      "id": "kiro",
+      "label": "Kiro",
+      "hardStops": "untested",
+      "gatesDenied": "n/a",
+      "failMode": "untested",
+      "failCheck": "The offline MCP acceptance test is synthetic. An installed Kiro hook and its failure behavior have not been verified.",
+      "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/conformance/kiro/README.md",
+      "note": "The offline MCP acceptance test is synthetic. An installed Kiro hook and its failure behavior have not been verified."
     },
     {
       "id": "cline",
