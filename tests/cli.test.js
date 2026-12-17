@@ -1085,6 +1085,8 @@ describe('bin/cli.js', () => {
         THUMBGATE_CLAUDE_HISTORY_PATH: historyPath,
         THUMBGATE_NO_NUDGE: '1',
         THUMBGATE_FORESIGHT: '0',
+        // The detached daily cycle can write to feedbackDir during teardown.
+        THUMBGATE_SELF_IMPROVE: '0',
       },
     });
 
