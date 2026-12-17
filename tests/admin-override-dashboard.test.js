@@ -177,9 +177,12 @@ test('allow once expires', () => {
   assert.ok(ovr.consumeAllowOnce({ tool: 'Bash', command: cmd, now: t0 + 30_000 }), 'unexpired grant is honored');
 });
 
-test('hard blocks are never allowed once or disabled', () => {
+test('hard blocks are never allowed once or disabled, and never promise an admin override hint', () => {
   const cmd = 'git push --force origin main';
-  ovr.applyPersonOverrides(deny('force-push'), { tool_name: 'Bash', tool_input: { command: cmd } });
+  const forceOut = JSON.parse(ovr.applyPersonOverrides(deny('force-push'), { tool_name: 'Bash', tool_input: { command: cmd } }));
+  assert.equal(forceOut.hookSpecificOutput.permissionDecisionReason.includes(ovr.HINT), false, 'hard block must not promise chat override');
+  const spOut = JSON.parse(ovr.applyPersonOverrides(deny('self-protect-hooks-disable'), { tool_name: 'Bash', tool_input: { command: 'rm ~/.claude/settings.json' } }));
+  assert.equal(spOut.hookSpecificOutput.permissionDecisionReason.includes(ovr.HINT), false, 'self-protect-hooks-disable must not promise chat override');
   const block = ovr.readRecentBlocks().find((b) => b.command === cmd);
   assert.equal(ovr.grantAllowOnce({ blockId: block.id }).refused, true);
   assert.equal(ovr.disableRule({ gateId: 'force-push' }).refused, true);
@@ -218,13 +221,15 @@ test('disable and remove a learned rule', async () => {
   assert.ok(!JSON.parse(fs.readFileSync(file, 'utf8')).gates.some((g) => g.id === 'auto-learned-two'));
 });
 
-test('the real gate-check adds the override hint to a denial', async () => {
+test('the real gate-check omits the override hint on hard blocks and adds it on overridable blocks', async () => {
   const { evaluateGateCheck } = require('../scripts/gate-check-core');
   const out = await evaluateGateCheck({ tool_name: 'Bash', tool_input: { command: 'git push --force origin main' }, cwd: tmp });
   const parsed = JSON.parse(out);
   if (parsed.hookSpecificOutput && parsed.hookSpecificOutput.permissionDecision === 'deny') {
-    assert.ok(parsed.hookSpecificOutput.permissionDecisionReason.includes(ovr.HINT), out);
+    assert.equal(parsed.hookSpecificOutput.permissionDecisionReason.includes(ovr.HINT), false, 'force-push is a hard block and must not promise chat override: ' + out);
   } else {
     assert.fail('expected force-push to main to be denied: ' + out);
   }
+  const overridable = JSON.parse(ovr.applyPersonOverrides(deny('tg-custom-soft-gate'), { tool_name: 'Bash', tool_input: { command: 'deploy staging' } }));
+  assert.ok(overridable.hookSpecificOutput.permissionDecisionReason.includes(ovr.HINT), 'overridable gates keep the chat override hint');
 });
