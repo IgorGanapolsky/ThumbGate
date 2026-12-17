@@ -16,7 +16,7 @@ to do your work for you." In one afternoon he thumbed down two replies that
 broke it:
 
 1. A status report that ended "these items still need you": buy Linear AI
-   credits, reconnect Blueticks, delete a duplicate dev.to post.
+   credits, reconnect Slack, delete a duplicate dev.to post.
 2. A secure credential form asking him to paste the ThumbGate operator key.
 
 Both looked reasonable to the agent at the time, and that is why this skill
@@ -31,7 +31,6 @@ For each thing the reply would hand to the operator, pick the first that fits:
    The Mac holds his local keys and logins, so a task that needs one of them
    goes to the Mac loop as a GitHub issue. It never goes to him.
 2. **Drop it** if it isn't needed. Ask: does the work actually require this?
-   - Blueticks (WhatsApp) is not needed.
    - Linear's free tier is enough; never suggest buying AI credits.
    - Paid top-ups of any kind are off the table, so never list them.
 3. **Rebuild the path** so it needs nothing from him. Example: cloud thumbs
