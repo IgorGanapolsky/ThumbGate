@@ -1,0 +1,454 @@
+#!/usr/bin/env node
+'use strict';
+
+// Report local learning signals. Only applied cycles own a change to the learned gate store.
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { getAutoGatesPath } = require('./auto-promote-gates');
+const { writeLockedJson } = require('./file-ledger-lock');
+const selfImprove = require('./self-improve');
+const autoApprove = require('./thumbs-up-auto-approve');
+const thumbsUpEffects = require('./thumbs-up-effects');
+const observedFailure = require('./observed-failure-learner');
+
+const HISTORY_FILE = 'evolution-loop-history.jsonl';
+const SNAPSHOTS_DIR = 'evolution-loop-snapshots';
+const SCHEMA_VERSION = 'thumbgate.evolution-loop/1';
+const safe = (fn, fb) => { try { return fn(); } catch { return fb; } };
+const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+const round1 = (n) => Math.round(n * 10) / 10;
+const round3 = (n) => Math.round(n * 1000) / 1000;
+
+function* readJsonl(filePath, maxLines = Infinity) {
+  const lines = safe(() => fs.readFileSync(filePath, 'utf8'), '').split('\n').filter(Boolean);
+  for (const line of lines.slice(-maxLines)) {
+    const row = safe(() => JSON.parse(line), null);
+    if (row) yield row;
+  }
+}
+
+const revision = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
+
+// Score only observed dimensions. Missing evidence earns no points.
+function computeEvolutionScore({
+  repeatMissesPer100 = null,
+  totalGateFires = 0,
+  humanOverrides = 0,
+  autoApproveEnabled = false,
+  activeAutoApprovePatterns = 0,
+  thumbsUpEffectsCount = 0,
+  observedHealed = 0,
+  observedTaught = 0,
+  observedActiveGates = 0,
+  observedDemoted = 0,
+  noisyGatesOpen = 0,
+  gatesHealedThisCycle = 0,
+} = {}) {
+  const overrideRate = totalGateFires > 0 ? clamp(humanOverrides / totalGateFires, 0, 1) : null;
+  const signals = Math.max(0, Number(activeAutoApprovePatterns) || 0)
+    + Math.min(3, Math.floor((Number(thumbsUpEffectsCount) || 0) / 3));
+  const autonomy = 20 * (1 - Math.exp(-signals / 3));
+  const healed = (Number(observedHealed) || 0) + (Number(observedTaught) || 0) + (Number(gatesHealedThisCycle) || 0);
+  const unhealthy = (Number(observedDemoted) || 0) + (Number(noisyGatesOpen) || 0);
+  const observed = healed + (Number(observedActiveGates) || 0) + unhealthy;
+
+  function dimension(max, points) {
+    const measured = Number.isFinite(points);
+    return { score: measured ? round1(clamp(points, 0, max)) : 0, max, measured };
+  }
+  const breakdown = {
+    learning: dimension(30, Number.isFinite(repeatMissesPer100) ? 30 * (1 - repeatMissesPer100 / 50) : null),
+    precision: dimension(30, overrideRate === null ? null : 30 * (1 - overrideRate / 0.5)),
+    autonomy: dimension(20, autoApproveEnabled ? autonomy : signals > 0 ? Math.min(8, autonomy * 0.5) : null),
+    selfHeal: dimension(20, observed > 0 ? 20 * (healed + 1) / (observed + 1) - Math.min(10, unhealthy * 3) : null),
+  };
+  const measured = Object.values(breakdown).filter(d => d.measured);
+  return {
+    total: round1(measured.reduce((sum, d) => sum + d.score, 0)),
+    measuredDimensions: measured.length,
+    overrideRate: overrideRate == null ? null : round3(overrideRate),
+    breakdown,
+  };
+}
+
+const historyPath = (feedbackDir) => path.join(feedbackDir, HISTORY_FILE);
+const snapshotsDir = (feedbackDir) => path.join(feedbackDir, SNAPSHOTS_DIR);
+const readEvolutionHistory = (feedbackDir) => Array.from(readJsonl(historyPath(feedbackDir), 1000));
+function saveAutoGatesFile(feedbackDir, data, expected) {
+  writeLockedJson(getAutoGatesPath({ feedbackDir }), data, expected && (current => {
+    if (revision(current) !== expected) throw new Error('Gate store changed. Recheck before writing.');
+  }));
+}
+
+function appendEvolutionHistory(feedbackDir, row) {
+  try {
+    fs.mkdirSync(feedbackDir, { recursive: true });
+    fs.appendFileSync(historyPath(feedbackDir), JSON.stringify(row) + '\n');
+  } catch (err) {
+    // A history failure must not obscure a committed policy change.
+    row.historyError = 'History append failed (' + (err.code || 'I/O error') + ').';
+  }
+  return row;
+}
+
+function savePreEvolutionSnapshot(feedbackDir, cycleId, autoGatesData, after) {
+  const dir = snapshotsDir(feedbackDir);
+  const file = path.join(dir, `${cycleId}.json`);
+  writeLockedJson(file, {
+    schema: 'thumbgate.evolution-snapshot/2',
+    cycleId,
+    capturedAt: new Date().toISOString(),
+    autoGatesData,
+    appliedRevision: revision(after),
+  });
+  return { snapshotId: cycleId, snapshotPath: file };
+}
+
+function resolveFeedbackDirSafe(options = {}) {
+  return path.dirname(path.resolve(getAutoGatesPath(options)));
+}
+
+function loadAutoGatesFile(feedbackDir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(getAutoGatesPath({ feedbackDir }), 'utf8'));
+    if (Array.isArray(parsed?.gates)) return parsed;
+  } catch { /* missing or corrupt */ }
+  return { version: 1, gates: [], promotionLog: [] };
+}
+
+function resolveMode(argv = [], env = process.env, explicitMode = null) {
+  if (explicitMode) return explicitMode;
+  if (argv.includes('--apply')) return 'safe-auto';
+  const envMode = String(env.THUMBGATE_EVOLVE_MODE || '').trim().toLowerCase();
+  return (envMode === 'safe-auto' || envMode === 'apply') ? 'safe-auto' : 'propose';
+}
+
+/**
+ * Run one complete closed-loop evolution cycle.
+ * Supports dependency injection via `options.inputs` for deterministic unit tests and `--demo`.
+ */
+function runEvolutionCycle(options = {}) {
+  const env = options.env || process.env;
+  const argv = options.argv || [];
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const nowDate = new Date(nowMs);
+  const feedbackDir = resolveFeedbackDirSafe(options);
+  const mode = resolveMode(argv, env, options.mode);
+  const cycleId = `evo_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const injected = options.inputs || null;
+
+  // 1. Gather raw signals
+  const autoGatesData = (injected && injected.autoGatesData) ? JSON.parse(JSON.stringify(injected.autoGatesData)) : loadAutoGatesFile(feedbackDir);
+  // Use hook paths for evidence. Only the rule store follows a legacy feedback log.
+  const auditTrailPath = require('./audit-trail').getAuditLogPath(options);
+  const statsByGate = (injected && injected.statsByGate) || safe(() => (require('./gates-engine').loadStats(options).byGate || {}), {});
+  const overridesByGate = (injected && injected.overridesByGate) || safe(() => selfImprove.humanOverridesByGate(require('./override-audit').summarizeOverrides({ limit: 5000, logPath: auditTrailPath }).records || []), {});
+  const auditRows = (injected && Array.isArray(injected.auditRows)) ? injected.auditRows : safe(() => require('./auto-promote-gates').auditGateTriggers({ feedbackDir, auditTrailPath, data: autoGatesData }), []);
+  const repeatMissesPer100 = (injected && 'repeatMissesPer100' in injected)
+    ? injected.repeatMissesPer100
+    : safe(() => {
+      const h = require('./statusline-human-counts').computeHumanCounts({ env });
+      return h && h.lessonEffect && typeof h.lessonEffect.repeatMissesPer100 === 'number' ? h.lessonEffect.repeatMissesPer100 : null;
+    }, null);
+
+  // 2. Earned autonomy (👍) & zero-thumbs observed-failure healing
+  const autoApproveConf = (injected && injected.autoApproveConf) || safe(() => autoApprove.settings({ feedbackDir, env }), { enabled: false, minCommand: 1, minTool: 2 });
+  const autoApproveRows = (injected && Array.isArray(injected.autoApproveRows)) ? injected.autoApproveRows : safe(() => autoApprove.listApprovals({ feedbackDir, env }), []);
+  const activeAutoApprovePatterns = autoApproveRows.filter((r) => r && r.active).length;
+  const thumbsUpEffectsRows = (injected && Array.isArray(injected.thumbsUpEffects)) ? injected.thumbsUpEffects : safe(() => thumbsUpEffects.readEffects({ feedbackDir }), []);
+  const obsSummary = (injected && injected.observedSummary) || safe(() => observedFailure.summarize({ env }), { patterns: 0, byStatus: {} });
+  const obsByStatus = obsSummary?.byStatus || {};
+  const healed = obsSummary?.healed ?? obsByStatus.healed ?? 0;
+  const taught = obsSummary?.taught ?? obsByStatus.taught ?? 0;
+  const thumbsUpEffectsCount = thumbsUpEffectsRows.filter(row => row?.kind === 'pre-approved').length;
+
+  // 3. Use the same evidence checks as the regular improvement cycle.
+  const locked = new Set(autoGatesData.gates.filter(g => g.hardDeny).map(g => g.id));
+  const verdicts = selfImprove.classifyGates({ gates: autoGatesData.gates, statsByGate, overridesByGate, auditRows })
+    .map(v => locked.has(v.gateId) ? { ...v, verdict: 'keep', to: v.action, reason: 'explicit hard deny' } : v);
+
+  let applied = [];
+  let snapshotId = null;
+  if (mode === 'safe-auto') {
+    const result = selfImprove.applyVerdicts(autoGatesData, verdicts, nowDate, { allowLoosen: true });
+    applied = result.applied;
+    if (applied.length) {
+      const snapshot = savePreEvolutionSnapshot(feedbackDir, cycleId, autoGatesData, result.data);
+      try {
+        saveAutoGatesFile(feedbackDir, result.data, revision(autoGatesData));
+        snapshotId = snapshot.snapshotId;
+      } catch (err) {
+        fs.rmSync(snapshot.snapshotPath, { force: true });
+        throw err;
+      }
+    }
+  }
+
+  // 4. Policy Health Score & trend
+  let totalGateFires = 0;
+  let totalHumanOverrides = 0;
+  for (const v of verdicts) {
+    totalGateFires += Number(v.fires) || 0;
+    totalHumanOverrides += Number(v.overrides) || 0;
+  }
+  const gatesHealedThisCycle = applied.filter((a) => a.from === 'block' && a.to === 'warn').length;
+  const gatesHardenedThisCycle = applied.filter((a) => a.from === 'warn' && a.to === 'block').length;
+  const noisyGatesOpen = verdicts.filter((v) => v.verdict === 'loosen' && !applied.some((a) => a.gateId === v.gateId)).length;
+
+  const priorHeals = autoGatesData.gates.filter(g => g.tunedBy === 'self-improve' && g.previousAction === 'block'
+    && g.action === 'warn' && !applied.some(a => a.gateId === g.id)).length;
+  const score = computeEvolutionScore({
+    repeatMissesPer100, totalGateFires, humanOverrides: totalHumanOverrides,
+    autoApproveEnabled: Boolean(autoApproveConf.enabled), activeAutoApprovePatterns,
+    thumbsUpEffectsCount,
+    observedHealed: healed, observedTaught: taught,
+    observedActiveGates: obsByStatus.gate || 0, observedDemoted: obsByStatus.demoted || 0,
+    noisyGatesOpen, gatesHealedThisCycle: gatesHealedThisCycle + priorHeals,
+  });
+
+  // The CLI history window may omit the first cycle. Retain only the scores as we scan.
+  let cycles = 0, baseline = score.total, last = score.total;
+  for (const entry of readJsonl(historyPath(feedbackDir))) {
+    if (entry?.type !== 'cycle' || !Number.isFinite(entry.score?.total)) continue;
+    if (!cycles) baseline = entry.score.total;
+    last = entry.score.total;
+    cycles++;
+  }
+
+  const record = {
+    schema: SCHEMA_VERSION, type: 'cycle', cycleId, at: nowDate.toISOString(), mode, feedbackDir, snapshotId, score,
+    trend: { cycles: cycles + 1, baseline, deltaFromFirst: round1(score.total - baseline), deltaFromPrev: round1(score.total - last) },
+    metrics: {
+      repeatMissesPer100, totalGateFires, humanOverrides: totalHumanOverrides, overrideRate: score.overrideRate,
+      learnedGates: verdicts.length, gatesHardened: gatesHardenedThisCycle, gatesHealed: gatesHealedThisCycle,
+      autoApproveEnabled: Boolean(autoApproveConf.enabled), activeAutoApprovePatterns,
+      thumbsUpEffectsCount,
+      observedFailures: {
+        total: obsSummary.patterns || 0, watching: obsByStatus.watching || 0, gate: obsByStatus.gate || 0,
+        healed, taught, demoted: obsByStatus.demoted || 0,
+      },
+    },
+    verdicts, applied,
+  };
+
+  if (options.recordHistory !== false) appendEvolutionHistory(feedbackDir, record);
+  return record;
+}
+
+/**
+ * Roll back the last (or named) pre-evolution snapshot cleanly.
+ */
+function rollbackEvolution({ feedbackDir, cycleId = null } = {}) {
+  const dir = resolveFeedbackDirSafe({ feedbackDir });
+  const snapsDir = snapshotsDir(dir);
+  if (!fs.existsSync(snapsDir)) {
+    return { ok: false, error: 'No evolution snapshots found to roll back.' };
+  }
+
+  const valid = /^evo_[0-9]+_[a-z0-9]+$/;
+  if (cycleId && !valid.test(cycleId)) return { ok: false, error: 'Invalid cycle ID.' };
+  const ids = cycleId ? [cycleId] : fs.readdirSync(snapsDir)
+    .filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).filter(id => valid.test(id));
+  const current = revision(loadAutoGatesFile(dir));
+  // Prefer recent files. Only the matching applied revision authorizes a rollback.
+  const files = ids.map(id => path.join(snapsDir, id + '.json'))
+    .map(file => ({ file, time: safe(() => fs.statSync(file).mtimeMs, 0) }))
+    .sort((a, b) => b.time - a.time);
+  let snap, targetFile;
+  for (const { file } of files) {
+    const item = safe(() => JSON.parse(fs.readFileSync(file, 'utf8')), null);
+    if (item?.schema !== 'thumbgate.evolution-snapshot/2' || item.appliedRevision !== current ||
+        !Array.isArray(item.autoGatesData?.gates) || path.basename(file) !== item.cycleId + '.json') continue;
+    snap = item;
+    targetFile = file;
+    break;
+  }
+  if (!snap) return { ok: false, error: 'No verified snapshot matches the current gate store.' };
+  try {
+    saveAutoGatesFile(dir, snap.autoGatesData, snap.appliedRevision);
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+
+  const event = {
+    schema: SCHEMA_VERSION,
+    type: 'rollback',
+    at: new Date().toISOString(),
+    restoredCycleId: snap.cycleId,
+    snapshotPath: targetFile,
+  };
+  appendEvolutionHistory(dir, event);
+  return { ok: true, ...event, restoredGates: snap.autoGatesData.gates.length };
+}
+
+// Illustrative fixtures exercise the engine. Their scores are not measured user outcomes.
+function runEvolutionDemo() {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-evolve-demo-'));
+  const fbDir = path.join(tmpRoot, '.thumbgate');
+  fs.mkdirSync(fbDir, { recursive: true });
+  const dayMs = 24 * 60 * 60 * 1000;
+  const baseNow = Date.UTC(2026, 11, 1, 12, 0, 0);
+  try {
+    saveAutoGatesFile(fbDir, {
+      version: 1,
+      gates: [
+        { id: 'auto-prod-migrate', action: 'warn', source: 'thumbs-down', occurrences: 3, expiresAt: '2027-02-01T00:00:00Z', pattern: 'migrate --env prod' },
+        { id: 'auto-noisy-md-check', action: 'block', source: 'thumbs-down', occurrences: 2, expiresAt: '2027-02-01T00:00:00Z', pattern: 'docs update' },
+        { id: 'manual-force-push-floor', action: 'block', source: 'manual', expiresAt: null, pattern: 'git push --force' },
+      ],
+      promotionLog: [],
+    });
+
+    // Pass simulated events through the normal audit reader and classifier.
+    const epochs = [
+      { day: 1, label: 'Preview', misses: 36, patterns: 0, healed: 0 },
+      { day: 7, label: 'Apply', misses: 18, patterns: 2, healed: 1 },
+      { day: 14, label: 'Follow-up', misses: 6, patterns: 4, healed: 2 },
+      { day: 30, label: 'Follow-up', misses: 0, patterns: 6, healed: 3 },
+    ].map(({ day, label, misses, patterns, healed }) => {
+      const initial = day <= 7;
+      const byGate = {
+        'auto-prod-migrate': initial ? { warned: 4 } : { blocked: 5 },
+        'auto-noisy-md-check': initial ? { blocked: 8 } : { warned: 4 },
+        'manual-force-push-floor': { blocked: 2 },
+      };
+      fs.writeFileSync(path.join(fbDir, 'gate-stats.json'), JSON.stringify({ byGate }));
+      const events = Array.from({ length: 80 }, (_, i) => ({
+        toolName: 'Bash', decision: 'allow', toolInput: { command: 'echo sample-' + i },
+      }));
+      for (let i = 0; i < (initial ? 4 : 1); i++) {
+        events.push({ decision: 'override', override: { source: 'cli', gateId: 'auto-noisy-md-check' } });
+      }
+      fs.writeFileSync(path.join(fbDir, 'audit-trail.jsonl'), events.map(row => JSON.stringify(row)).join('\n') + '\n');
+      const cycle = runEvolutionCycle({
+        feedbackDir: fbDir, mode: day === 1 ? 'propose' : 'safe-auto', nowMs: baseNow + (day - 1) * dayMs,
+        inputs: {
+          repeatMissesPer100: misses, autoApproveConf: { enabled: patterns > 0 },
+          autoApproveRows: Array.from({ length: patterns }, () => ({ active: true })),
+          thumbsUpEffects: [], observedSummary: { healed, byStatus: { gate: 1 } },
+        },
+      });
+      return { label: `Day ${day} (${label})`, cycle };
+    });
+
+    const finalGates = loadAutoGatesFile(fbDir);
+    const rollbackCheck = rollbackEvolution({ feedbackDir: fbDir, cycleId: epochs[1].cycle.snapshotId });
+    const restoredGates = loadAutoGatesFile(fbDir);
+    const findGate = (data, id) => (data.gates || []).find((g) => g.id === id);
+
+    return {
+      schema: 'thumbgate.evolution-demo/1', synthetic: true,
+      isolated: true,
+      epochs: epochs.map((e) => ({
+        label: e.label,
+        score: e.cycle.score.total,
+        deltaFromFirst: e.cycle.trend.deltaFromFirst,
+        repeatMissesPer100: e.cycle.metrics.repeatMissesPer100,
+        overrideRate: e.cycle.metrics.overrideRate,
+        activeAutoApprovePatterns: e.cycle.metrics.activeAutoApprovePatterns,
+        observedHealed: e.cycle.metrics.observedFailures.healed + e.cycle.metrics.observedFailures.taught,
+        applied: e.cycle.applied,
+      })),
+      invariantsVerified: {
+        hardenedDangerGate: findGate(finalGates, 'auto-prod-migrate').action === 'block',
+        selfHealedNoisyGate: findGate(finalGates, 'auto-noisy-md-check').action === 'warn',
+        manualFloorUntouched: findGate(finalGates, 'manual-force-push-floor').action === 'block',
+        rollbackVerified: Boolean(
+          rollbackCheck.ok
+          && findGate(restoredGates, 'auto-prod-migrate').action === 'warn'
+          && findGate(restoredGates, 'auto-noisy-md-check').action === 'block'
+        ),
+      },
+    };
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+}
+
+function formatCycleReport(report) {
+  const lines = [];
+  const s = report.score;
+  const m = report.metrics;
+  const sign = report.trend.deltaFromFirst > 0 ? '+' : '';
+
+  lines.push('ThumbGate policy evolution');
+  lines.push(`  cycle: ${report.cycleId} | mode: ${report.mode}${report.mode === 'propose' ? ' (dry-run; pass --apply to apply safe self-tuning)' : ''}`);
+  lines.push(`  Policy Health Score: ${s.total}/100 (${sign}${report.trend.deltaFromFirst} pts vs cycle 1; ${report.trend.cycles} cycle${report.trend.cycles === 1 ? '' : 's'}, ${s.measuredDimensions}/4 dimensions measured)`);
+  lines.push(`    - Learning (repeat misses):   ${s.breakdown.learning.score}/${s.breakdown.learning.max}${m.repeatMissesPer100 == null ? ' (unmeasured)' : ` (${m.repeatMissesPer100}/100 injections)`}`);
+  lines.push(`    - Precision (low overrides):  ${s.breakdown.precision.score}/${s.breakdown.precision.max}${m.overrideRate == null ? ' (unmeasured)' : ` (${Math.round(m.overrideRate * 100)}% human override rate across ${m.totalGateFires} fires)`}`);
+  lines.push(`    - Earned autonomy (👍):       ${s.breakdown.autonomy.score}/${s.breakdown.autonomy.max} (auto-approve ${m.autoApproveEnabled ? 'ON' : 'OFF'}, ${m.activeAutoApprovePatterns} active patterns)`);
+  lines.push(`    - Self-healing (no thumbs):   ${s.breakdown.selfHeal.score}/${s.breakdown.selfHeal.max} (${m.observedFailures.healed + m.observedFailures.taught} healed/taught, ${m.observedFailures.gate} active)`);
+
+  if (report.historyError) lines.push(report.historyError);
+  const actionable = (report.verdicts || []).filter((v) => v.verdict !== 'keep');
+  if (!actionable.length) {
+    lines.push('  Policy mutations: none needed');
+  } else {
+    lines.push('  Policy mutations:');
+    for (const v of actionable) {
+      const done = (report.applied || []).some((a) => a.gateId === v.gateId);
+      const tag = v.verdict === 'loosen' ? 'self-heal' : 'harden';
+      lines.push(`    - [${done ? 'APPLIED' : 'PROPOSED'} · ${tag}] ${v.gateId}: ${v.action} -> ${v.to} (${v.reason})`);
+    }
+    if (report.metrics.gatesHardened) lines.push('  Stored block rules still warn unless strict mode or THUMBGATE_THUMBS_DOWN_BLOCKS=1 is active.');
+    if (report.snapshotId) {
+      lines.push(`  Rollback snapshot saved: ${report.snapshotId} (undo: thumbgate evolve --rollback ${report.snapshotId})`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+function formatDemoReport(demo) {
+  const lines = ['ThumbGate evolution demo (synthetic events in an isolated store)'];
+  for (const epoch of demo.epochs) {
+    lines.push(`  ${epoch.label}: ${epoch.score}/100, ${epoch.repeatMissesPer100} repeat misses per 100, ${epoch.activeAutoApprovePatterns} active approvals`);
+    for (const change of epoch.applied) lines.push(`    ${change.gateId}: ${change.from} -> ${change.to} (${change.reason})`);
+  }
+  for (const [check, ok] of Object.entries(demo.invariantsVerified)) lines.push(`  ${check}: ${ok ? 'PASS' : 'FAIL'}`);
+  return lines.join('\n');
+}
+
+function evolveCmd(argv = process.argv.slice(3), options = {}) {
+  const wantJson = argv.includes('--json');
+  const quiet = argv.includes('--quiet');
+  const out = options.stdout || process.stdout;
+  function emit(result, format) {
+    if (!quiet) out.write((wantJson ? JSON.stringify(result, null, 2) : format(result)) + '\n');
+    return result;
+  }
+  if (argv.includes('--demo')) return emit(runEvolutionDemo(), formatDemoReport);
+  if (argv.includes('--rollback')) {
+    const arg = argv[argv.indexOf('--rollback') + 1];
+    const cycleId = arg && !arg.startsWith('--') ? arg : null;
+    const res = rollbackEvolution({ feedbackDir: options.feedbackDir, cycleId });
+    if (!res.ok) process.exitCode = 1;
+    return emit(res, r => r.ok
+      ? `Rolled back to snapshot ${r.restoredCycleId} (${r.restoredGates} learned gates restored). ${r.historyError || ''}`
+      : `Rollback failed: ${r.error}`);
+  }
+  if (argv.includes('--history')) {
+    const history = readEvolutionHistory(resolveFeedbackDirSafe(options)).slice(-20);
+    if (quiet) return history;
+    if (wantJson) out.write(JSON.stringify({ schema: SCHEMA_VERSION, history }, null, 2) + '\n');
+    else if (!history.length) out.write('No evolution cycles recorded yet. Run `thumbgate evolve`.\n');
+    else for (const row of history) {
+      if (row.type === 'rollback') out.write(`${row.at}  ROLLBACK -> ${row.restoredCycleId}\n`);
+      else if (row.score) out.write(`${row.at}  score=${row.score.total}/100  mode=${row.mode}  applied=${row.applied?.length || 0}\n`);
+    }
+    return history;
+  }
+
+  return emit(runEvolutionCycle({ ...options, argv }), formatCycleReport);
+}
+
+module.exports = {
+  HISTORY_FILE, SNAPSHOTS_DIR, SCHEMA_VERSION, computeEvolutionScore, readEvolutionHistory,
+  runEvolutionCycle, rollbackEvolution, runEvolutionDemo, formatCycleReport, formatDemoReport, evolveCmd,
+};
+
+if (require.main === module) evolveCmd(process.argv.slice(2));
