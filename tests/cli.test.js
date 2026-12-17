@@ -3168,3 +3168,28 @@ describe('bin/ entrypoint syntax integrity', () => {
     });
   }
 });
+
+test('stats reports observed counts without inferring reliability or pitching paid plans', (t) => {
+  const home = makeTmpDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const dir = path.join(home, '.thumbgate');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'gate-stats.json'), JSON.stringify({ blocked: 100, warned: 0, recurringBlocks: 80, byGate: {} }));
+  const env = { HOME: home, USERPROFILE: home, XDG_STATE_HOME: path.join(home, 'state'),
+    THUMBGATE_FEEDBACK_DIR: path.join(home, 'feedback'), THUMBGATE_NO_TELEMETRY: '1' };
+  const plain = runCliSync(['stats'], { cwd: home, env });
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.match(plain.stdout, /Total Signals\s*: 0/);
+  assert.match(plain.stdout, /Approval Rate\s*: n\/a/);
+  assert.match(plain.stdout, /First-time fix\s*: 20\.0%.*not a verified fix/);
+  assert.doesNotMatch(plain.stdout, /high-reliability|revenue loss|estimated operational loss|paid-intent|team pilot/i);
+  const raw = runCliSync(['stats', '--json'], { cwd: home, env });
+  assert.equal(raw.status, 0, raw.stderr);
+  const payload = JSON.parse(raw.stdout);
+  assert.equal(payload.total, 0);
+  assert.equal(payload.approvalRate, null);
+  assert.equal(payload.recentTrend, null);
+  assert.equal(payload.revenueAtRisk, null);
+  assert.equal(payload.estimatedHoursSaved, null);
+  assert.equal(payload.firstTimeFixRate, 1 - 80 / 100);
+});

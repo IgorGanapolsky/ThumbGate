@@ -1864,10 +1864,9 @@ function stats() {
   // Gate enforcement stats — runtime intercepts + configured gates
   let gateData = { blocked: 0, warned: 0, passed: 0, byGate: {} };
   try { gateData = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).loadStats(); } catch {}
-  let gateConfigData = { totalGates: 0, autoPromotedGates: 0, estimatedHoursSaved: '0.0', topBlocked: null, firstTimeFixRate: null };
+  let gateConfigData = { totalGates: 0, autoPromotedGates: 0, topBlocked: null, firstTimeFixRate: null };
   try { gateConfigData = require(path.join(PKG_ROOT, 'scripts', 'gate-stats')).calculateStats(); } catch {}
 
-  const avgCostOfMistake = 2.50;
   const totalInterceptions = gateData.blocked + gateData.warned;
   const payload = {
     total: data.total,
@@ -1875,16 +1874,16 @@ function stats() {
     negatives: data.totalNegative,
     scope: data.scopeLabel,
     filter: data.filterLine,
-    approvalRate: Math.round(data.approvalRate * 100),
-    recentTrend: Math.round(data.recentRate * 100),
-    revenueAtRisk: Number((data.totalNegative * avgCostOfMistake).toFixed(2)),
+    approvalRate: data.total > 0 ? Math.round(data.approvalRate * 100) : null,
+    recentTrend: data.total > 0 && data.origin?.hand > 0 ? Math.round(data.recentRate * 100) : null,
+    revenueAtRisk: null, // Keep the JSON key for consumers; operational loss is not measured.
     topTags: data.topTags || [],
     recentActivity: data.recentActivity || [],
     gatesBlocked: gateData.blocked,
     gatesWarned: gateData.warned,
     totalGates: gateConfigData.totalGates,
     autoPromotedGates: gateConfigData.autoPromotedGates,
-    estimatedHoursSaved: gateConfigData.estimatedHoursSaved,
+    estimatedHoursSaved: null, // Interceptions do not measure time saved.
     topBlockedGate: gateConfigData.topBlocked ? gateConfigData.topBlocked.id : null,
     firstTimeFixRate: gateConfigData.firstTimeFixRate,
   };
@@ -1903,8 +1902,8 @@ function stats() {
   console.log('─'.repeat(50));
   console.log(`  Scope           : ${payload.scope}${payload.filter ? ` (${payload.filter})` : ''}`);
   console.log(`  Total Signals   : ${payload.total}`);
-  console.log(`  Approval Rate   : ${payload.approvalRate}%`);
-  console.log(`  Recent Trend    : ${payload.recentTrend}%`);
+  console.log(`  Approval Rate   : ${payload.approvalRate === null ? "n/a (no counted human feedback)" : payload.approvalRate + "% of counted human feedback"}`);
+  console.log(`  Recent Feedback : ${payload.recentTrend === null ? "n/a" : payload.recentTrend + "% positive"}`);
   if (payload.labeledActions) console.log(`  Labeled actions : ${payload.labeledActions.labeled}/${payload.labeledActions.target} (run \`thumbgate label\` to tap blocks right or wrong)`);
   try {
     const weekly = require(path.join(PKG_ROOT, 'scripts', 'weekly-loop-line')).weeklyLoopLine();
@@ -1920,29 +1919,11 @@ function stats() {
     if (payload.topBlockedGate) console.log(`  Top blocker     : ${payload.topBlockedGate}`);
     // No time-saved figure: nothing measures it, and many blocks are later overridden. `thumbgate effect` counts those.
     console.log('  Time saved      : not measured (run `thumbgate effect` for blocks later overridden)');
-    const { formatFirstTimeFixRate } = require(path.join(PKG_ROOT, 'scripts', 'gate-stats'));
-    console.log(`  First-time fix  : ${formatFirstTimeFixRate(payload.firstTimeFixRate)}`);
+    const rate = payload.firstTimeFixRate;
+    console.log(`  First-time fix  : ${Number.isFinite(rate) ? (rate * 100).toFixed(1) + "% non-repeat gate events (not a verified fix)" : "n/a (no recorded gate events)"}`);
   }
 
-  if (payload.negatives > 0) {
-    console.log('\n⚠️  REVENUE-AT-RISK ANALYSIS');
-    console.log(`  Repeated Failures detected: ${payload.negatives}`);
-    console.log(`  Estimated Operational Loss: $${payload.revenueAtRisk}`);
-    console.log('  Action Required: Run "npx thumbgate rules" to generate guardrails.');
-    console.log('  Strategic Recommendation: if this is a shared team problem, request a 14-day team pilot.');
-    console.log('  Team pilot: https://thumbgate.ai/pilot');
-    console.log('  Solo side lane: npx thumbgate pro');
-  } else {
-    console.log('\n✅ System is currently high-reliability. No immediate revenue loss detected.');
-  }
-  try {
-    const { buildStatsReceipt } = require(path.join(PKG_ROOT, 'scripts', 'commercial-offer'));
-    const receipt = buildStatsReceipt(payload);
-    if (receipt) console.log(receipt);
-  } catch (_) {
-    // Keep stats resilient if the receipt helper is unavailable in old installs.
-  }
-  proNudge();
+
 }
 
 function compact() {
