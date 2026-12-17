@@ -442,16 +442,20 @@ def render_frame(t, spec, intercept, fonts, show_safe_overlay=False):
     return img
 
 
-def build_audio(out_dir: Path, spec, intercept):
+def build_audio(out_dir: Path, spec, intercept, voice_file: str = None):
     ffmpeg = shutil.which("ffmpeg") or os.path.expanduser("~/.local/bin/ffmpeg")
     vo_aiff = out_dir / "vo.aiff"
     vo_wav = out_dir / "vo.wav"
     sfx_wav = out_dir / "sfx.wav"
     mix_m4a = out_dir / "audio_final.m4a"
-    script = spec["vo_tpl"].format(ms=intercept["latencyMs"])
-    subprocess.check_call(["/usr/bin/say", "-v", "Samantha", "-r", "195", "-o", str(vo_aiff), script])
-    subprocess.check_call([ffmpeg, "-y", "-i", str(vo_aiff), "-ar", "48000", "-ac", "2", str(vo_wav)],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if voice_file:
+        subprocess.check_call([ffmpeg, "-y", "-i", str(voice_file), "-ar", "48000", "-ac", "2", str(vo_wav)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        script = spec["vo_tpl"].format(ms=intercept["latencyMs"])
+        subprocess.check_call(["/usr/bin/say", "-v", "Samantha", "-r", "195", "-o", str(vo_aiff), script])
+        subprocess.check_call([ffmpeg, "-y", "-i", str(vo_aiff), "-ar", "48000", "-ac", "2", str(vo_wav)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     sfx_filter = (
         "aevalsrc=exprs='0.25*sin(2*PI*880*t)*exp(-14*t)':d=0.35:s=48000[p1];"
         "aevalsrc=exprs='0.65*sin(2*PI*72*t)*exp(-7*t)+0.28*sin(2*PI*520*t)*exp(-18*t)':d=0.55:s=48000[slam];"
@@ -475,7 +479,7 @@ def build_audio(out_dir: Path, spec, intercept):
     return mix_m4a
 
 
-def render_scenario(name: str, out_root: Path, repo_root: Path, fonts):
+def render_scenario(name: str, out_root: Path, repo_root: Path, fonts, voice_file: str = None):
     spec = SCENARIOS[name]
     out_dir = out_root / spec["slug"]
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -489,7 +493,7 @@ def render_scenario(name: str, out_root: Path, repo_root: Path, fonts):
     render_frame(4.8, spec, intercept, fonts).save(blocked_png)
     render_frame(4.8, spec, intercept, fonts, show_safe_overlay=True).save(safe_png)
 
-    audio_path = build_audio(out_dir, spec, intercept)
+    audio_path = build_audio(out_dir, spec, intercept, voice_file=voice_file)
     mp4_path = out_dir / f"{spec['slug']}.mp4"
     proc = subprocess.Popen(
         [
@@ -540,7 +544,7 @@ def render_scenario(name: str, out_root: Path, repo_root: Path, fonts):
             "terminalFontPx": 34,
             "hookFontPx": 64,
         },
-        "audio": {"hasVoiceOrSfx": True, "normalizedLufs": -14},
+        "audio": {"hasVoiceOrSfx": True, "voiceSource": "human" if voice_file else "synthetic", "normalizedLufs": -14},
         "liveInterceptReceipt": intercept,
         "videoPath": str(mp4_path),
     }
@@ -564,6 +568,7 @@ def main():
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--scenario", choices=list(SCENARIOS.keys()), default=None)
     parser.add_argument("--all", action="store_true")
+    parser.add_argument("--voice-file", default=None, help="Path to real human narration audio (.m4a/.wav/.mp3); required for publishable Shorts")
     parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[2]))
     args = parser.parse_args()
 
@@ -581,7 +586,7 @@ def main():
     }
 
     names = list(SCENARIOS.keys()) if args.all or not args.scenario else [args.scenario]
-    results = [render_scenario(n, out_root, repo_root, fonts) for n in names]
+    results = [render_scenario(n, out_root, repo_root, fonts, voice_file=args.voice_file) for n in names]
     print(json.dumps(results, indent=2))
 
 

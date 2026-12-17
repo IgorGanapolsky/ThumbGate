@@ -110,7 +110,11 @@ test('9:16 mobile safe zone, content fill, font size, and audio checks catch mv1
       terminalFontPx: 36,
       hookFontPx: 66,
     },
-    audio: { hasVoiceOrSfx: true, normalizedLufs: -14 },
+    audio: { hasVoiceOrSfx: true, voiceSource: 'human', normalizedLufs: -14 },
   };
   assert.deepEqual(checkShort(viralV5), { ok: true, problems: [] });
+
+  const synthVoice = checkShort({ ...viralV5, audio: { hasVoiceOrSfx: true, voiceSource: 'synthetic', normalizedLufs: -14 } });
+  assert.equal(synthVoice.ok, false);
+  assert.ok(synthVoice.problems.some((p) => p.includes('synthetic narration')));
 });

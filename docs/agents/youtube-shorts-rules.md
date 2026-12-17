@@ -18,4 +18,4 @@ Set 2026-12-16 after a channel audit: 42 videos, 2 subscribers. The one Short th
 
 ## Daily loop
 
-Research what is trending, publish one Short, pin the comment, read views and subscribers, unlist off-brand flops, email Igor only when numbers rise. Upload route and playbook: the `thumbgate-youtube-shorts` skill and `/mnt/project-files/youtube-redesign/playbook.md`.
+Cadence cap: **2–3 uploads per week max** (never batch-dump Shorts). Wait 48–72 hours after each upload, read retention (Viewed vs. Swiped Away and Average Percentage Viewed) in YouTube Studio, and iterate on the exact second viewers drop. Use a real human voice recording (`--voice-file`) instead of synthetic TTS. Unlist off-brand or near-duplicate flops (never delete) so the channel stays tight (3–5 high-signal public Shorts + 1 real 3–5 min live founder demo). Email Igor only when numbers rise. Upload route and playbook: the `thumbgate-youtube-shorts` skill and `/mnt/project-files/youtube-redesign/playbook.md`.

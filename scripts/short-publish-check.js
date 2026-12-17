@@ -121,6 +121,9 @@ function checkShort(manifest = {}) {
     if (!manifest.audio.hasVoiceOrSfx) {
       problems.push('audio: Shorts need a voiceover or punchy sound-design hook (silent static terminals underperform)');
     }
+    if (manifest.audio.voiceSource === 'synthetic') {
+      problems.push('audio: synthetic narration triggers automated-content suppression; pass a real human recording (--voice-file) before publishing');
+    }
     if (typeof manifest.audio.normalizedLufs === 'number' && (manifest.audio.normalizedLufs > -11 || manifest.audio.normalizedLufs < -19)) {
       problems.push(`audio: normalizedLufs ${manifest.audio.normalizedLufs} outside target -14 LUFS window (-19 to -11)`);
     }
