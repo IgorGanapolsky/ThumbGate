@@ -289,6 +289,16 @@ test('allow secret references and listing, ask on user hook edits and deny agent
   assert.equal(decide(bash('echo {} > ~/.claude/settings.json')).decision, 'deny');
 });
 
+test('store names are local config references only and keep outbound scanning strict', () => {
+  const ref = 'CLIENT_SECRET_NAME=prod/admin/auth0-client-secret-v2';
+  const local = (content) => decide({ tool_name: 'Write', tool_input: { file_path: '/tmp/.env', content }, cwd: CWD }).decision;
+  assert.equal(local('PORT=8080\n' + ref + '\n'), 'allow');
+  assert.equal(decide({ tool_name: 'WebFetch', tool_input: { url: 'https://docs.example.org/?' + ref }, cwd: CWD }).decision, 'deny');
+  assert.equal(decide(bash('echo ' + ref)).decision, 'deny');
+  assert.equal(local('exported=' + ref), 'deny');
+  assert.equal(local(ref + '-abcdefghijklmnopqrst0123456789'), 'deny');
+});
+
 test('a mention of a dangerous command inside a string is not a command', () => {
   for (const c of ["echo 'never run git push --force'", 'grep -r "rm -rf ~" docs/', 'echo "DROP TABLE users" > notes.txt']) {
     assert.equal(decide(bash(c)).decision, 'allow', c);

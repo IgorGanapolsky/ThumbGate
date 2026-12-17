@@ -1405,7 +1405,7 @@ function shannon(s) {
 }
 
 /** Returns [{label, sample}] for secrets found in text. */
-function findSecrets(text) {
+function findSecrets(text, envFile = false) {
   const t = String(text || '').slice(0, MAX_LEN);
   const out = [];
   for (const [label, re] of SECRET_PATTERNS) {
@@ -1423,15 +1423,19 @@ function findSecrets(text) {
     // A public identifier (OAuth client id, key id name) is a reference, not a credential.
     if (/(?:^|[_-])(?:client|app|application|project|account|tenant|org|user)[_-]?id$/i.test(m[1]) || /\.apps\.googleusercontent\.com$/i.test(v)) continue;
     if (DOC_EXAMPLE_SECRETS.has(v) || /^(true|false|null|undefined|process\.env|os\.environ)/i.test(v) || /^[a-z_.]+$/.test(v) || /\$\{?|<|your[-_]|example|placeholder|xxxx|changeme|redacted/i.test(v)) continue;
-    // Only a structured store path in a secret-name field identifies a reference.
-    if (/(?:^|_)secret_name$/i.test(m[1]) && /^[a-z][a-z0-9_-]*(?:\/[a-z][a-z0-9_-]*){2,}$/.test(v)) continue;
+    // Only standalone store references in local env files qualify. Keep outbound checks strict.
+    if (envFile && (m.index === 0 || t[m.index - 1] === '\n')) {
+      const end = GENERIC_SECRET_RE.lastIndex;
+      const fullLine = end === text.length || text[end] === '\n' || text.slice(end, end + 2) === '\r\n';
+      if (fullLine && /^(?:[A-Z0-9_]+_)?SECRET_NAME=[a-z][a-z0-9_-]{0,15}(?:\/[a-z][a-z0-9_-]{0,15})+\/[a-z][a-z0-9_-]{0,31}$/.test(m[0])) continue;
+    }
     if (v.length >= 20 && shannon(v) >= 3.7 && /[0-9]/.test(v) && /[A-Za-z]/.test(v)) out.push({ label: 'high-entropy ' + m[1].toLowerCase(), sample: v.slice(0, 4) + '…' });
   }
   return out;
 }
 
-function scanSecrets(text, ctx, where) {
-  const found = findSecrets(text);
+function scanSecrets(text, ctx, where, envFile = false) {
+  const found = findSecrets(text, envFile);
   if (found.length) {
     const labels = Array.from(new Set(found.map((f) => f.label))).join(', ');
     add(ctx, 'deny', 'tg-sec-secret-detected', 'A credential (' + labels + ') appears in ' + where + '. Secrets must not be pasted into commands or files an agent writes: put it in the environment or a secret manager and reference it by name.', { tier: 'high' });
@@ -1860,7 +1864,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
     const content = [input.content, input.new_string, input.new_source, input.contents, input.text, input.patch, input.diff, input.file_text, input.new_str].concat(Array.isArray(input.edits) ? input.edits.map((e) => e && (e.new_string || e.newText)) : []).filter((x) => typeof x === 'string').join('\n');
     const pathStr = fieldValues(input, PATH_FIELDS).join(' ');
     if (content) {
-      if (!/(^|\/)(\.env\.example|\.env\.sample|\.env\.template)$|\.(test|spec)\.[jt]sx?$|(^|\/)(tests?|__tests__|fixtures?|testdata)\//.test(pathStr)) scanSecrets(content, ctx, 'the file being written (' + (pathStr || 'file') + ')');
+      if (!/(^|\/)(\.env\.example|\.env\.sample|\.env\.template)$|\.(test|spec)\.[jt]sx?$|(^|\/)(tests?|__tests__|fixtures?|testdata)\//.test(pathStr)) scanSecrets(content, ctx, 'the file being written (' + (pathStr || 'file') + ')', name === 'Write' && /\.env$/.test(pathStr));
       if (/(^|\/)package\.json$/.test(pathStr) && /"(pre|post)?install"\s*:|"prepare"\s*:/.test(content)) {
         const m = /"(?:pre|post)?install"\s*:\s*"([^"]*)"|"prepare"\s*:\s*"([^"]*)"/.exec(content);
         const script = m ? (m[1] || m[2] || '') : '';
