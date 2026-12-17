@@ -53,6 +53,19 @@ function dedupeSessionContext(sessionId, text, options = {}) {
   return text;
 }
 
+function resetSessionContext(sessionId, options = {}) {
+  const sid = safeSessionId(sessionId);
+  if (!sid) return false;
+  const file = path.join(storeDir(options), `${sid}.json`);
+  try {
+    if (!fs.existsSync(file)) return false;
+    fs.unlinkSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function logInjection(entry, options = {}) {
   try {
     const dir = options.logDir || process.env.THUMBGATE_CONTEXT_DEDUPE_LOG_DIR || storeDir(options);
@@ -63,4 +76,4 @@ function logInjection(entry, options = {}) {
   }
 }
 
-module.exports = { dedupeSessionContext, logInjection, hashText };
+module.exports = { dedupeSessionContext, resetSessionContext, logInjection, hashText };
