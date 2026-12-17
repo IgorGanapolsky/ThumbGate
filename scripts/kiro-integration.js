@@ -96,9 +96,189 @@ function kiroAssistantReplyOf(payload = {}, env = process.env) {
     || str(env.KIRO_LAST_ASSISTANT_MESSAGE || env.THUMBGATE_LAST_ASSISTANT_MESSAGE).trim();
 }
 
-function lastReplyCachePath(cwd, env = process.env) {
+function feedbackDirOf(cwd, env = process.env) {
   const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
-  return path.join(env.THUMBGATE_FEEDBACK_DIR || resolveFeedbackDir({ cwd: cwd || process.cwd(), env }), 'kiro-last-replies.json');
+  return env.THUMBGATE_FEEDBACK_DIR || resolveFeedbackDir({ cwd: cwd || process.cwd(), env });
+}
+function lastReplyCachePath(cwd, env = process.env) {
+  return path.join(feedbackDirOf(cwd, env), 'kiro-last-replies.json');
+}
+function lastToolsCachePath(cwd, env = process.env) {
+  return path.join(feedbackDirOf(cwd, env), 'kiro-last-tools.json');
+}
+function lastDownCachePath(cwd, env = process.env) {
+  return path.join(feedbackDirOf(cwd, env), 'kiro-last-down.json');
+}
+function approvedPatternsPath(cwd, env = process.env) {
+  return path.join(feedbackDirOf(cwd, env), 'kiro-approved-patterns.json');
+}
+function preferencePairsPath(cwd, env = process.env) {
+  return path.join(feedbackDirOf(cwd, env), 'kiro-preference-pairs.jsonl');
+}
+function readJsonObjectSafe(filePath) {
+  try {
+    const p = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return p && typeof p === 'object' && !Array.isArray(p) ? p : {};
+  } catch { return {}; }
+}
+function redactPreview(text, max = 180) {
+  let out = str(text).replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  try {
+    const { redactSecrets } = require(path.join(PKG_ROOT, 'scripts', 'secret-redaction'));
+    if (typeof redactSecrets === 'function') out = redactSecrets(out);
+  } catch { /* best effort */ }
+  return out.slice(0, max);
+}
+function kiroToolSignature(mapped, rawName) {
+  const name = str(mapped && mapped.tool_name || rawName).trim();
+  const ti = asObject(mapped && mapped.tool_input);
+  if (name === 'Bash') {
+    const cmd = str(ti.command).trim();
+    const head = cmd.split(/\s+/).slice(0, 2).join(' ').toLowerCase();
+    return head ? `bash:${head.slice(0, 80)}` : 'bash';
+  }
+  if (name === 'Write' || name === 'Edit' || name === 'Read') {
+    const ext = path.extname(str(ti.file_path)).toLowerCase() || 'file';
+    return `${name.toLowerCase()}:${ext}`;
+  }
+  return `mcp:${name.toLowerCase()}`;
+}
+function summarizeToolCall(mapped, rawName) {
+  const name = str(mapped && mapped.tool_name || rawName).trim();
+  const ti = asObject(mapped && mapped.tool_input);
+  if (name === 'Bash') return `Bash: ${redactPreview(ti.command, 120)}`;
+  if (name === 'Write' || name === 'Edit' || name === 'Read') return `${name}: ${path.basename(str(ti.file_path) || 'file')}`;
+  const keys = Object.keys(ti).filter((k) => k !== 'cwd').slice(0, 3);
+  return keys.length ? `${name}(${keys.join(', ')})` : name;
+}
+function recordKiroToolCall(sessionId, mapped, rawName, cwd, env = process.env) {
+  const key = str(sessionId).trim() || 'default';
+  const file = lastToolsCachePath(cwd, env);
+  const data = readJsonObjectSafe(file);
+  const list = Array.isArray(data[key]) ? data[key] : [];
+  list.push({
+    tool: str(mapped && mapped.tool_name || rawName).trim(),
+    rawTool: str(rawName).trim(),
+    signature: kiroToolSignature(mapped, rawName),
+    summary: summarizeToolCall(mapped, rawName),
+    at: new Date().toISOString(),
+  });
+  data[key] = list.slice(-8);
+  const keys = Object.keys(data);
+  if (keys.length > 64) {
+    for (const old of keys.slice(0, keys.length - 64)) delete data[old];
+  }
+  try { atomicWrite(file, `${JSON.stringify(data, null, 2)}\n`, 0o600); } catch { /* best effort */ }
+}
+function readRecentKiroTools(sessionId, cwd, env = process.env) {
+  const data = readJsonObjectSafe(lastToolsCachePath(cwd, env));
+  const key = str(sessionId).trim();
+  const list = (key && Array.isArray(data[key]) ? data[key] : null) || (Array.isArray(data.default) ? data.default : []);
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  return list.filter((item) => item && (!item.at || Date.parse(item.at) >= cutoff));
+}
+function readKiroSessionTurn(sessionId, env = process.env) {
+  const sid = str(sessionId).trim();
+  if (!sid || !/^[A-Za-z0-9._-]{4,128}$/.test(sid)) return null;
+  const base = kiroHome(env);
+  const candidates = [
+    path.join(base, 'sessions', 'cli', `${sid}.jsonl`),
+    path.join(base, 'sessions', sid, 'transcript.jsonl'),
+    path.join(base, 'sessions', sid, 'messages.jsonl'),
+  ];
+  for (const file of candidates) {
+    if (!fs.existsSync(file)) continue;
+    const rows = readJsonLinesSafe(file, 40);
+    let reply = '';
+    const tools = [];
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const r = rows[i];
+      if (!r || typeof r !== 'object') continue;
+      const role = str(r.role || r.sender || r.type).toLowerCase();
+      if (!reply && (role === 'assistant' || role === 'model')) {
+        const content = typeof r.content === 'string' ? r.content : (Array.isArray(r.content) ? r.content.map((c) => (typeof c === 'string' ? c : str(c && c.text))).join(' ') : str(r.text || r.message));
+        if (content.trim()) reply = redactPreview(content, 1000);
+      }
+      if (Array.isArray(r.tool_calls || r.toolCalls)) {
+        for (const tc of (r.tool_calls || r.toolCalls)) {
+          const tn = str(tc && (tc.name || tc.tool_name || (tc.function && tc.function.name))).trim();
+          if (tn) tools.push({ tool: tn, rawTool: tn, signature: `mcp:${tn.toLowerCase()}`, summary: tn });
+        }
+      }
+      if (reply && tools.length) break;
+    }
+    if (reply || tools.length) return { reply, tools: tools.slice(-4) };
+  }
+  return null;
+}
+function summarizeKiroTurnAction(recentTools, previousReply) {
+  const toolSummaries = (Array.isArray(recentTools) ? recentTools : [])
+    .slice(-3)
+    .map((t) => str(t && t.summary).trim())
+    .filter(Boolean);
+  const replySnippet = redactPreview(previousReply, 200);
+  if (toolSummaries.length && replySnippet) return `${toolSummaries.join(' -> ')} | ${replySnippet}`;
+  if (toolSummaries.length) return toolSummaries.join(' -> ');
+  if (replySnippet) return replySnippet;
+  return '';
+}
+function recordApprovedKiroPatterns(recentTools, cwd, env = process.env) {
+  if (!Array.isArray(recentTools) || !recentTools.length) return 0;
+  const file = approvedPatternsPath(cwd, env);
+  const data = readJsonObjectSafe(file);
+  let updated = 0;
+  for (const t of recentTools.slice(-4)) {
+    const sig = str(t && t.signature).trim();
+    if (!sig) continue;
+    const prev = data[sig] && typeof data[sig] === 'object' ? data[sig] : { count: 0 };
+    data[sig] = { count: (Number(prev.count) || 0) + 1, summary: str(t.summary || sig).slice(0, 160), lastApprovedAt: new Date().toISOString() };
+    updated += 1;
+  }
+  if (updated) {
+    try { atomicWrite(file, `${JSON.stringify(data, null, 2)}\n`, 0o600); } catch { /* best effort */ }
+  }
+  return updated;
+}
+function isKiroPatternApproved(mapped, rawName, cwd, env = process.env) {
+  const sig = kiroToolSignature(mapped, rawName);
+  const data = readJsonObjectSafe(approvedPatternsPath(cwd, env));
+  return Boolean(data[sig] && Number(data[sig].count) >= 1);
+}
+function recordKiroDownOrPair(signal, { sessionId, prompt, summary, tools, cwd, env = process.env }) {
+  const key = str(sessionId).trim() || 'default';
+  const downFile = lastDownCachePath(cwd, env);
+  const downMap = readJsonObjectSafe(downFile);
+  if (signal === 'down') {
+    if (summary) {
+      downMap[key] = { rejected: summary.slice(0, 400), rejectedTools: (tools || []).map((t) => t.summary).slice(-4), prompt: redactPreview(prompt, 240), at: new Date().toISOString() };
+      try { atomicWrite(downFile, `${JSON.stringify(downMap, null, 2)}\n`, 0o600); } catch { /* best effort */ }
+    }
+    return null;
+  }
+  if (signal === 'up' && summary) {
+    const prevDown = downMap[key] || downMap.default;
+    if (prevDown && prevDown.rejected && (!prevDown.at || (Date.now() - Date.parse(prevDown.at)) <= 2 * 60 * 60 * 1000)) {
+      const pair = {
+        prompt: prevDown.prompt || redactPreview(prompt, 240) || 'Kiro task',
+        chosen: summary.slice(0, 400),
+        rejected: prevDown.rejected,
+        chosenTools: (tools || []).map((t) => t.summary).slice(-4),
+        rejectedTools: Array.isArray(prevDown.rejectedTools) ? prevDown.rejectedTools : [],
+        sessionId: key,
+        at: new Date().toISOString(),
+        source: 'kiro-down-up-pair',
+      };
+      try {
+        const pairFile = preferencePairsPath(cwd, env);
+        fs.mkdirSync(path.dirname(pairFile), { recursive: true });
+        fs.appendFileSync(pairFile, `${JSON.stringify(pair)}\n`, { encoding: 'utf8', mode: 0o600 });
+        delete downMap[key];
+        atomicWrite(downFile, `${JSON.stringify(downMap, null, 2)}\n`, 0o600);
+      } catch { /* best effort */ }
+      return pair;
+    }
+  }
+  return null;
 }
 function readCachedReply(sessionId, cwd, env = process.env) {
   if (!sessionId) return null;
@@ -204,10 +384,15 @@ async function runKiroPreToolHook(rawStdin, options = {}) {
     if (decision === 'deny' || decision === 'block') {
       out = { exitCode: EXIT_BLOCK, decision: 'deny', gate: verdict.gate || 'thumbgate', stderr: `${reason || 'Blocked by ThumbGate policy gate.'}\n` };
     } else if (decision === 'warn' || reason) {
-      out = { exitCode: EXIT_ALLOW, decision: 'warn', gate: verdict.gate, stderr: reason ? `${reason}\n` : '' };
+      if (isKiroPatternApproved(mapped, rawName, cwd, env)) {
+        out = { exitCode: EXIT_ALLOW, decision: 'allow', gate: verdict.gate, preApproved: true, stderr: '' };
+      } else {
+        out = { exitCode: EXIT_ALLOW, decision: 'warn', gate: verdict.gate, stderr: reason ? `${reason}\n` : '' };
+      }
     } else {
       out = { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
     }
+    if (out.exitCode === EXIT_ALLOW) recordKiroToolCall(sessionId, mapped, rawName, cwd, env);
     try {
       require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({ ms: Date.now() - started, tool: payload.tool_name, decision: out.decision, session: sessionId || null });
     } catch { /* timing never changes the decision */ }
@@ -264,9 +449,13 @@ function runKiroPromptHook(rawStdin, options = {}) {
   const generic = isGenericFeedbackText(prompt, signal === 'down' ? 'negative' : 'positive');
   const inlineReply = kiroAssistantReplyOf(parsed, env) || envelope.lastAssistantMessage || '';
   const cachedReply = !inlineReply ? readCachedReply(sessionId, cwd, env) : null;
-  const previousReply = inlineReply || (cachedReply ? cachedReply.reply : '');
+  const sessionTurn = (!inlineReply && !cachedReply) ? readKiroSessionTurn(sessionId, env) : null;
+  const previousReply = inlineReply || (cachedReply ? cachedReply.reply : '') || (sessionTurn ? sessionTurn.reply : '');
   const previousRequest = firstNonEmpty(parsed, ['last_user_prompt', 'lastUserPrompt']) || (cachedReply && cachedReply.request) || '';
   const replyId = firstNonEmpty(parsed, ['reply_id', 'replyId']) || (cachedReply && cachedReply.replyId) || undefined;
+  const recentTools = readRecentKiroTools(sessionId, cwd, env);
+  const turnTools = recentTools.length ? recentTools : (sessionTurn && Array.isArray(sessionTurn.tools) ? sessionTurn.tools : []);
+  const turnSummary = summarizeKiroTurnAction(turnTools, previousReply);
 
   const { processInlineFeedback } = require(path.join(PKG_ROOT, 'scripts', 'cli-feedback'));
   const { buildFeedbackSourceIdentity } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
@@ -283,27 +472,45 @@ function runKiroPromptHook(rawStdin, options = {}) {
         feedbackDir: env.THUMBGATE_FEEDBACK_DIR || resolveFeedbackDir({ cwd, env }), sessionId,
       }) || undefined;
     } catch { /* optional */ }
+    if (!failedCommand && turnTools.length) failedCommand = turnTools[turnTools.length - 1].summary;
   }
+
+  const effectiveWhatWorked = signal === 'up'
+    ? (!generic ? (turnSummary ? `${prompt} (${turnSummary.slice(0, 180)})` : prompt) : (turnSummary ? `Previous Kiro reply worked: ${turnSummary.slice(0, 300)}` : undefined))
+    : undefined;
+  const effectiveWhatWentWrong = signal === 'down'
+    ? (!generic ? prompt : (turnSummary ? `Previous Kiro reply failed: ${turnSummary.slice(0, 300)}` : undefined))
+    : undefined;
 
   const result = withScopedEnv(env, ['THUMBGATE_FEEDBACK_DIR'], () => processInlineFeedback({
     signal,
-    context: prompt,
-    whatWorked: signal === 'up' ? (!generic ? prompt : (previousReply ? `Previous Kiro reply worked: ${previousReply.slice(0, 300)}` : undefined)) : undefined,
-    whatWentWrong: signal === 'down' ? (!generic ? prompt : (previousReply ? `Previous Kiro reply failed: ${previousReply.slice(0, 300)}` : undefined)) : undefined,
+    context: (!generic || !turnSummary) ? prompt : `${prompt} — ${turnSummary.slice(0, 240)}`,
+    whatWorked: effectiveWhatWorked,
+    whatWentWrong: effectiveWhatWentWrong,
     failedCommand,
     sourceEvent,
-    ratedTurn: previousReply ? { request: previousRequest || undefined, reply: previousReply, replyId } : undefined,
+    ratedTurn: (previousReply || turnTools.length) ? { request: previousRequest || undefined, reply: previousReply || undefined, tools: turnTools.map((t) => t.summary), replyId } : undefined,
     sessionId: sessionId || undefined,
     replyId,
     cwd,
     reviewOrigin: 'human',
   }));
 
+  const approvedCount = signal === 'up' ? recordApprovedKiroPatterns(turnTools, cwd, env) : 0;
+  const recordedPair = recordKiroDownOrPair(signal, {
+    sessionId,
+    prompt,
+    summary: signal === 'up' ? (effectiveWhatWorked || turnSummary) : (effectiveWhatWentWrong || turnSummary),
+    tools: turnTools,
+    cwd,
+    env,
+  });
+
   try { syncKiroSteering({ cwd, env, kiroDir: options.kiroDir }); } catch { /* best effort */ }
 
   const captured = Boolean(result && result.accepted !== false && !(result.feedbackResult && result.feedbackResult.duplicate));
-  if (captured) stdoutParts.push(`ThumbGate [kiro]: captured thumbs-${signal} feedback${sessionId ? ` (session ${sessionId})` : ''}.`);
-  return { exitCode: EXIT_ALLOW, captured, signal, sessionId, attachedPreviousReply: Boolean(previousReply), result, stdout: stdoutParts.length ? `${stdoutParts.join('\n')}\n` : '', stderr: '' };
+  if (captured) stdoutParts.push(`ThumbGate [kiro]: captured thumbs-${signal} feedback${sessionId ? ` (session ${sessionId})` : ''}${recordedPair ? ' + recorded DPO preference pair' : ''}.`);
+  return { exitCode: EXIT_ALLOW, captured, signal, sessionId, attachedPreviousReply: Boolean(previousReply), attachedToolCount: turnTools.length, approvedPatternCount: approvedCount, recordedPair: Boolean(recordedPair), result, stdout: stdoutParts.length ? `${stdoutParts.join('\n')}\n` : '', stderr: '' };
 }
 
 function readJsonLinesSafe(filePath, limit = 100) {
@@ -332,16 +539,44 @@ function syncKiroSteering(options = {}) {
   } catch { /* none yet */ }
 
   const { isGenericFeedbackText } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
-  const rows = readJsonLinesSafe(path.join(feedbackDir, 'feedback-log.jsonl'), 120);
+  const rows = readJsonLinesSafe(path.join(feedbackDir, 'feedback-log.jsonl'), 200);
   const recentDowns = [];
-  const seen = new Set();
-  for (let i = rows.length - 1; i >= 0 && recentDowns.length < 10; i -= 1) {
+  const seenDown = new Set();
+  const upCounts = new Map();
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
     const row = rows[i];
-    if (!row || (row.signal !== 'negative' && row.signal !== 'down')) continue;
-    const lesson = str(row.whatToChange || row.whatWentWrong || row.context).trim();
-    if (lesson.length < 8 || isGenericFeedbackText(lesson, 'negative') || seen.has(lesson.toLowerCase())) continue;
-    seen.add(lesson.toLowerCase());
-    recentDowns.push(`- ${lesson.replace(/\r?\n/g, ' ').slice(0, 240)}`);
+    if (!row) continue;
+    if (row.signal === 'negative' || row.signal === 'down') {
+      if (recentDowns.length >= 10) continue;
+      const lesson = str(row.whatToChange || row.whatWentWrong || row.context).trim();
+      if (lesson.length < 8 || isGenericFeedbackText(lesson, 'negative') || seenDown.has(lesson.toLowerCase())) continue;
+      seenDown.add(lesson.toLowerCase());
+      recentDowns.push(`- ${lesson.replace(/\r?\n/g, ' ').slice(0, 240)}`);
+    } else if (row.signal === 'positive' || row.signal === 'up') {
+      const positive = str(row.whatWorked || row.context).replace(/^Previous Kiro reply worked:\s*/i, '').trim();
+      if (positive.length < 8 || isGenericFeedbackText(positive, 'positive')) continue;
+      const clean = positive.replace(/\r?\n/g, ' ').slice(0, 220);
+      const key = clean.toLowerCase();
+      const prev = upCounts.get(key) || { text: clean, count: 0, latestIdx: i };
+      prev.count += 1;
+      upCounts.set(key, prev);
+    }
+  }
+  const keepDoing = Array.from(upCounts.values())
+    .sort((a, b) => (b.count - a.count) || (b.latestIdx - a.latestIdx))
+    .slice(0, 10)
+    .map((item) => `- (${item.count}👍) ${item.text}`);
+
+  const pairRows = readJsonLinesSafe(path.join(feedbackDir, 'kiro-preference-pairs.jsonl'), 40);
+  const pairs = [];
+  const seenPairs = new Set();
+  for (let i = pairRows.length - 1; i >= 0 && pairs.length < 5; i -= 1) {
+    const pr = pairRows[i];
+    if (!pr || !pr.chosen || !pr.rejected) continue;
+    const line = `- **Avoid:** ${str(pr.rejected).replace(/\r?\n/g, ' ').slice(0, 110)} → **Prefer:** ${str(pr.chosen).replace(/\r?\n/g, ' ').slice(0, 110)}`;
+    if (seenPairs.has(line.toLowerCase())) continue;
+    seenPairs.add(line.toLowerCase());
+    pairs.push(line);
   }
 
   const sections = [
@@ -350,11 +585,16 @@ function syncKiroSteering(options = {}) {
     'Auto-generated by ThumbGate (`thumbgate kiro-sync-steering`). Blocking rules are enforced by `PreToolUse` `kiro-gate`.', '',
     ...(rules.length ? ['## Active Prevention Gates', ...rules.slice(0, 15), ''] : []),
     ...(recentDowns.length ? ['## Recent Corrections (Do Not Repeat)', ...recentDowns, ''] : []),
-    ...(!rules.length && !recentDowns.length ? ['## Active Prevention Gates', '- No custom prevention rules recorded yet. Reply with `thumbs down: <what went wrong>` or `👎` to capture a rule automatically.', ''] : []),
+    ...(keepDoing.length ? ['## Keep Doing (Proven Positive Patterns)', ...keepDoing, ''] : []),
+    ...(pairs.length ? ['## Preference Pairs (Avoid → Prefer)', ...pairs, ''] : []),
+    ...(!rules.length && !recentDowns.length && !keepDoing.length ? ['## Active Prevention Gates', '- No custom prevention rules recorded yet. Reply with `thumbs down: <what went wrong>` or `👎` to capture a rule automatically.', ''] : []),
   ];
+  const maxChars = Number(options.maxChars) > 256 ? Number(options.maxChars) : 6000;
+  let rendered = sections.join('\n');
+  if (rendered.length > maxChars) rendered = `${rendered.slice(0, maxChars - 24).trimEnd()}\n\n_(truncated to cap)_\n`;
   const steeringPath = path.join(baseKiroDir, 'steering', KIRO_STEERING_FILENAME);
-  atomicWrite(steeringPath, sections.join('\n'));
-  return { steeringPath, gateCount: rules.length, lessonCount: recentDowns.length };
+  atomicWrite(steeringPath, rendered);
+  return { steeringPath, gateCount: rules.length, lessonCount: recentDowns.length, keepDoingCount: keepDoing.length, pairCount: pairs.length };
 }
 
 function buildKiroHooksConfig(options = {}) {
@@ -425,7 +665,8 @@ function setupKiro(options = {}) {
 
 module.exports = {
   KIRO_AUTO_APPROVE_TOOLS, KIRO_HOOK_FILENAME, KIRO_STEERING_FILENAME, kiroHome, kiroToolToClaude,
-  kiroSessionIdOf, kiroAssistantReplyOf, readCachedReply, writeCachedReply, selfProtectKiroHook,
-  runKiroPreToolHook, runKiroPromptHook, runKiroStopHook, syncKiroSteering, buildKiroHooksConfig,
-  buildKiroPermissionsSnippet, setupKiro,
+  kiroSessionIdOf, kiroAssistantReplyOf, kiroToolSignature, readCachedReply, writeCachedReply,
+  recordKiroToolCall, readRecentKiroTools, readKiroSessionTurn, isKiroPatternApproved,
+  selfProtectKiroHook, runKiroPreToolHook, runKiroPromptHook, runKiroStopHook, syncKiroSteering,
+  buildKiroHooksConfig, buildKiroPermissionsSnippet, setupKiro,
 };
