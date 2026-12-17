@@ -1713,6 +1713,8 @@ function nearestGitMarker(cwd) {
 }
 
 function gitToplevelUncached(cwd) {
+  const fast = require('./project-identity').resolveGitToplevelFast(cwd);
+  if (fast) return fast;
   try {
     return execFileSync('git', ['rev-parse', '--show-toplevel'], {
       cwd,
@@ -3176,6 +3178,7 @@ function buildBranchGovernanceViolation(governanceState, toolInput = {}, affecte
     changedFiles: affectedFiles,
     command,
     requireVersionNotBehindBase: requireReleaseReadiness,
+    skipUnusedGitChecks: true,
   });
 
   if (!integrity || integrity.blockers.length === 0) {
