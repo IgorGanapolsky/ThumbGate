@@ -863,6 +863,7 @@ const SUPPORTED_AGENTS = {
   opencode: { hookAgent: false, setup: () => setupOpenCode() },
   pax: { hookAgent: false, setup: () => setupPax() },
   freehand: { hookAgent: false, setup: () => setupFreehand() },
+  kiro: { hookAgent: false, setup: () => setupKiro() },
 };
 
 function setupCursor() {
@@ -958,6 +959,22 @@ function setupFreehand() {
     return refuse(`could not be written (${err.message})`);
   }
   return true;
+}
+
+function setupKiro() {
+  const kiro = require(path.join(PKG_ROOT, 'scripts', 'kiro-integration'));
+  const res = kiro.setupKiro({ cwd: CWD, env: process.env });
+  if (!res.ok) {
+    console.error(`  Kiro: ${res.error}`);
+    process.exitCode = 1;
+    return false;
+  }
+  if (res.changed) {
+    console.log(`  Kiro: wired UserPromptSubmit/PreToolUse/Stop hooks in ${res.hookPath}`);
+    console.log(`  Kiro: configured MCP autoApprove (${res.autoApproveCount} tools) in ${res.mcpPath}`);
+    console.log(`  Kiro: synced always-on lessons steering file at ${res.steeringPath}`);
+  }
+  return res.changed;
 }
 
 function setupForge() {
@@ -1351,6 +1368,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     { agent: 'cursor', name: 'Cursor', detect: [() => fs.existsSync(path.join(HOME, '.cursor', 'mcp.json')), () => fs.existsSync(path.join(CWD, '.cursor'))], setup: setupCursor },
     { agent: 'pax', name: 'Pydantic AI Pax', detect: [() => whichExists('pax'), () => whichExists('clai'), () => fs.existsSync(path.join(CWD, '.clai')), () => fs.existsSync(path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'pydantic-ai-pax'))], setup: setupPax },
     { agent: 'freehand', name: 'Freehand', detect: [() => whichExists('freehand'), () => fs.existsSync(freehandHome())], setup: setupFreehand },
+    { agent: 'kiro', name: 'Kiro', detect: [() => whichExists('kiro'), () => fs.existsSync(path.join(HOME, '.kiro')), () => fs.existsSync(path.join(CWD, '.kiro'))], setup: setupKiro },
     { agent: 'forge', name: 'ForgeCode', detect: [() => whichExists('forge'), () => fs.existsSync(path.join(CWD, 'forge.yaml'))], setup: setupForge },
     { agent: 'cline', name: 'Cline', detect: [
       () => fs.existsSync(path.join(CWD, '.clinerules')),
@@ -5503,6 +5521,36 @@ switch (COMMAND) {
       if (out.stderr) process.stderr.write(out.stderr);
       process.exit(out.exitCode);
     });
+    break;
+  }
+  case 'kiro-gate': {
+    // Kiro PreToolUse adapter: maps Kiro tools (shell, write, fs_write, edit, read, MCP) into ThumbGate; exit 2 blocks.
+    require('../scripts/kiro-integration').runKiroPreToolHook(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
+      if (out.stderr) process.stderr.write(out.stderr);
+      process.exit(out.exitCode);
+    }).catch((err) => {
+      process.stderr.write(`ThumbGate [kiro-gate]: check failed (${err && err.message ? err.message : 'error'}); blocked fail-closed.\n`);
+      process.exit(2);
+    });
+    break;
+  }
+  case 'kiro-prompt': {
+    // Kiro UserPromptSubmit command hook: zero-credit auto-capture of thumbs/praise + Kiro session ID + steering sync.
+    const out = require('../scripts/kiro-integration').runKiroPromptHook(require('node:fs').readFileSync(0, 'utf8'));
+    if (out.stdout) process.stdout.write(out.stdout);
+    if (out.stderr) process.stderr.write(out.stderr);
+    process.exit(out.exitCode);
+    break;
+  }
+  case 'kiro-stop': {
+    // Kiro Stop command hook: caches latest assistant reply per Kiro session so bare thumbs attach automatically.
+    const out = require('../scripts/kiro-integration').runKiroStopHook(require('node:fs').readFileSync(0, 'utf8'));
+    process.exit(out.exitCode);
+    break;
+  }
+  case 'kiro-sync-steering': {
+    const out = require('../scripts/kiro-integration').syncKiroSteering({ cwd: CWD, env: process.env });
+    console.log(`Synced Kiro steering: ${out.steeringPath} (${out.gateCount} active gate(s), ${out.lessonCount} recent correction(s))`);
     break;
   }
   case 'cursor-mcp-gate': {

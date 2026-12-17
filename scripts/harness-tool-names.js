@@ -38,6 +38,14 @@ const TOOL_NAME_MAP = new Map(Object.entries({
   str_replace_editor: 'Edit',
   // Cursor
   run_terminal_cmd: 'Bash',
+  // Kiro IDE & CLI
+  execute_bash: 'Bash',
+  fs_write: 'Write',
+  fs_read: 'Read',
+  fs_replace: 'Edit',
+  write: 'Write',
+  read: 'Read',
+  edit: 'Edit',
 }));
 
 const ARG_KEY_MAP = new Map(Object.entries({
@@ -47,6 +55,9 @@ const ARG_KEY_MAP = new Map(Object.entries({
   cmd: 'command',
   shell_command: 'command',
   diff: 'new_string',
+  file_text: 'content',
+  old_str: 'old_string',
+  new_str: 'new_string',
 }));
 
 function canonicalizeToolName(toolName) {
