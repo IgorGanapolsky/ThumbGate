@@ -104,6 +104,10 @@ test('npm package ships the OpenAPI spec from config/ and keeps repo-only pages 
   // Root cleanup round 5 (docs/designs/2026-12-16-root-cleanup-round-5.md).
   assert.ok(files.includes('config/openapi/openapi.yaml'), 'config/openapi/openapi.yaml must ship');
   assert.ok(!files.includes('openapi/openapi.yaml'), 'the old root openapi/ path must not ship');
+  for (const fixture of ['golden', 'holdout']) {
+    assert.ok(!files.includes(`config/evals/retrieval-ranking-${fixture}-gates.json`));
+  }
+  assert.ok(files.includes('scripts/evolution-loop.js'));
   assert.ok(!files.includes('docs/specs/README.md'), 'the docs/specs index must not ship');
   assert.deepEqual(files.filter((file) => file.startsWith('src/static/')), []);
 });
@@ -1154,9 +1158,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.68 -> 13.70 MB (2026-12-16): scripts/security-baseline.js shell-evasion hardening (#6474), about 11 KB.
   // 13.70 -> 13.71 MB (2026-12-16, PR #6498): owner console counts Team trials and seats (scripts/owner-admin.js, public/admin.html), about 1.7 KB. Measured 13,701,458.
   // 13.72 -> 13.74 MB (2026-12-16): chat admin override, escape hatches and uninstall confirmation, about 14 KB. Measured 13,723,817.
-  // 13.71 -> 13.72 MB (2026-12-16): admin override page restyle (#6504) and dashboard --open stale-server check, about 9 KB. Measured 13,710,302.
-  manifest.unpackedSize <= 13_740_000,
-  `npm package should stay <= 13.74 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.74 -> 13.76 MB (2026-12-16, PR #6549): wire observed-failure-learner.evaluate() into hook-pre-tool-use.js + dryRun/commit, sanitization, TTL, and monotonic lifetime totals (no new runtime files). CI measured 13,740,950 unpacked (+950 bytes over old cap).
+  // 13.76 -> 13.77 MB (2026-12-17, PR #6489): incident gate fixes in scripts/security-baseline.js (agent bypass flags, aws iam, git discard). Measured 13,761,068 merged with main.
+  // 13.77 -> 13.78 MB (2026-12-17, PR #6559): security-baseline alias, GIT_WORK_TREE and cd-tracking fixes, about 15 KB over 13,761,068. Measured 13,775,878.
+  manifest.unpackedSize <= 13_780_000,
+  `npm package should stay <= 13.78 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

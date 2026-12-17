@@ -486,6 +486,7 @@ async function runMetaAgentLoop({ dryRun = false, verbose = false, allowLlm = tr
     });
 
     const autoGatesData = loadAutoGates();
+    const expected = JSON.stringify(autoGatesData);
 
     for (const { candidate, metrics } of toPromote) {
       const gate = buildPromotedGate(candidate, metrics, runId);
@@ -505,7 +506,7 @@ async function runMetaAgentLoop({ dryRun = false, verbose = false, allowLlm = tr
       autoGatesData.gates = autoGatesData.gates.slice(-MAX_GATES);
     }
 
-    saveAutoGates(autoGatesData);
+    saveAutoGates(autoGatesData, {}, expected);
     writePreventionRulesFromGates(autoGatesData, rulesPath);
 
     // Record in evolution-state

@@ -68,6 +68,16 @@ test('an active matching price is charged by id, not as an inline ad hoc price',
   assert.equal(payload.line_items[0].price, billing.CONFIG.STRIPE_PRICE_ID_PRO_MONTHLY);
   assert.equal(payload.line_items[0].price_data, undefined);
   assert.equal(payload.line_items[0].quantity, 1);
+  assert.match(payload.custom_text.submit.message, /Cancel anytime/);
+  assert.match(payload.custom_text.submit.message, /7-day no-questions-asked refund/);
+  assert.match(payload.custom_text.submit.message, /Pro key appears on the next screen/);
+
+  const nonTrialTeam = await open(fakeStripe({
+    price: { id: billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY, active: true, currency: 'usd', unit_amount: 2400, recurring: { interval: 'month' } },
+  }), { planId: 'team', seatCount: 3, trial: '0' });
+  assert.match(nonTrialTeam.custom_text.submit.message, /per seat per month/);
+  assert.match(nonTrialTeam.custom_text.submit.message, /Cancel anytime/);
+  assert.doesNotMatch(nonTrialTeam.custom_text.submit.message, /Pro key|7-day no-questions-asked refund/);
 });
 
 
