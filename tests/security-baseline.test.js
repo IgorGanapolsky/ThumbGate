@@ -304,7 +304,7 @@ test('secret detection: provider formats and high-entropy assignments, not place
   assert.ok(baseline.findSecrets('AKIA' + 'Z7Q2KX4MPL9RT3WB').length);
   assert.ok(baseline.findSecrets('sk_live_' + 'a8F3kd92LmQp0xZr7TbN1cVe').length);
   assert.ok(baseline.findSecrets('API_TOKEN="' + 'q8Zr2LmX0pTn4VbK7sWd9YhC3jFg' + '"').length);
-  assert.equal(baseline.findSecrets('AKIAIOSFODNN7EXAMPLE').length, 0);
+  assert.equal(baseline.findSecrets('AKIA' + 'IOSFODNN7EXAMPLE').length, 0);
   assert.equal(baseline.findSecrets('API_TOKEN=${API_TOKEN}').length, 0);
   assert.equal(baseline.findSecrets('password: changeme-placeholder-value').length, 0);
 });
@@ -527,4 +527,19 @@ test('npm package-admin commands ask, read-only forms stay silent (issue 6526)',
     ['npm team ls org', 'allow'], ['npm view thumbgate version', 'allow'], ['npm test', 'allow'], ['npm run deprecate-docs', 'allow'],
   ];
   for (const [cmd, want] of rows) assert.equal(decide(bash(cmd)).decision, want, cmd);
+});
+
+// 17 Dec 2026: an agent in a skip-permissions mode can wave an `ask` through, so apply with no plan review is a deny.
+test('terraform apply -auto-approve is denied in every spelling; a plain apply, a saved plan and plan still pass', () => {
+  for (const command of [
+    'terraform apply -auto-approve', 'tofu apply -auto-approve -var env=prod', 'terraform apply --auto-approve',
+    'terraform apply -auto-approve=true', 'terragrunt apply -auto-approve', 'cd infra && terraform apply -input=false -auto-approve',
+  ]) {
+    const r = decide(bash(command));
+    assert.equal(r.decision, 'deny', command);
+    assert.equal(r.top.gate, 'tg-sec-infra-apply', command);
+  }
+  for (const command of ['terraform apply', 'terraform apply tfplan', 'terraform apply -auto-approve=false', 'terraform plan -out=tfplan', 'terraform init']) {
+    assert.ok(!['deny', 'ask'].includes(decide(bash(command)).decision), command);
+  }
 });
