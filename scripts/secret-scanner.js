@@ -367,12 +367,31 @@ function isIdentifierValue(rawMatch) {
   return IDENTIFIER_VALUE_RES.some((re) => re.test(value));
 }
 
+// A hierarchical secret-store path (AWS SSM Parameter Store, Secrets Manager, Vault) names where a secret lives rather
+// than holding the secret itself (e.g. `/stage/psn/db-credentials`, `prod/admin/auth0-client-secret-v2`).
+// Strict anti-bypass: lowercase segments only (rejects mixed-case base64/tokens), no `=` or `+`, at least 2 segments
+// when rooted at `/` (or 3+ segments when relative), and no single unhyphenated alphanumeric blob of 20+ chars.
+const SECRET_REF_URI_RE = /^(?:arn:aws(?:-cn|-us-gov)?:|ssm:\/\/|secretsmanager:\/\/|vault:\/\/|op:\/\/|gcp-sm:\/\/|azure-kv:\/\/)/i;
+function isSecretReferencePath(rawMatch) {
+  const sepIdx = rawMatch.search(/[:=]/);
+  if (sepIdx === -1) return false;
+  const value = rawMatch.slice(sepIdx + 1).trim().replace(/^["']|["']$/g, '');
+  if (!value) return false;
+  if (SECRET_REF_URI_RE.test(value)) return true;
+  if (/[A-Z+=]/.test(value)) return false;
+  const rooted = value.startsWith('/');
+  const segments = (rooted ? value.slice(1) : value).split('/');
+  if (segments.length < (rooted ? 2 : 3)) return false;
+  return segments.every((seg) => /^[a-z0-9][a-z0-9._-]{0,63}$/.test(seg) && !/^[a-z0-9]{20,}$/.test(seg));
+}
+
 function shouldSkipGenericAssignment(patternId, rawMatch, nextChar, before = '') {
   if (patternId !== 'generic_assignment') return false;
   if (isIdentifierValue(rawMatch)) return true;
   const lowered = rawMatch.toLowerCase();
   if (lowered.includes('sk_test_') || lowered.includes('test_token')) return true;
   if (isPlaceholderValue(rawMatch)) return true;
+  if (isSecretReferencePath(rawMatch)) return true;
   if (ARN_RESOURCE_MATCH_RE.test(rawMatch.replace(/["']$/, '')) && ARN_TOKEN_RE.test(before.slice(-200))) return true;
   return isCodePropertyAccessValue(rawMatch, nextChar);
 }
