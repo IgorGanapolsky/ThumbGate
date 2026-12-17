@@ -38,7 +38,7 @@ const MANUAL_STEP_PATTERNS = [
   /\bcould\s+you\s+(?:paste|run|click|open|upload|copy|send|share|install|restart|sign|log)\b/i,
   /\brun\s+(?:this|the following)\s+(?:command|on your)\b/i,
   // Status-list hand-offs (field report, 12 Dec 2026): "these items still need you", "it needs your login",
-  // "that's your call", "- Reconnect Blueticks in your connector settings". None matched the patterns above.
+  // "that's your call", "- Reconnect Slack in your connector settings". None matched the patterns above.
   /\b(?:still\s+)?need(?:s|ing)?\s+(?:you|the\s+(?:user|owner|operator))\b/i,
   /\bneeds?\s+your\s+(?:login|log-?in|sign-?in|account|password|credentials?|hands?|action|input|help)\b/i,
   /\b(?:it'?s|that'?s|this\s+is)\s+(?:all\s+)?your\s+call\b/i,
