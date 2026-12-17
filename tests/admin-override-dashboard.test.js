@@ -254,5 +254,6 @@ test('/override/state returns full redacted detail and block reason, and /overri
   assert.match(html, /approvalSummary/);
   assert.match(html, /What was blocked &amp; why/);
   assert.match(html, /Show full command/);
-  assert.match(html, /Run in terminal/);
+  assert.match(html, /Cannot lift here/);
+  assert.match(html, /Armed, but nothing to allow/);
 });

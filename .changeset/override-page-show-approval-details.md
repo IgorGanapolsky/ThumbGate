@@ -2,4 +2,4 @@
 "thumbgate": patch
 ---
 
-Show exactly what is being approved on the `/override` admin approval page: surface a "Waiting for your approval" section with full secret-redacted commands, tool names, and block reasons, add a live approval summary to the top APPROVE unlock bar, and make truncated commands in Recent blocks expandable with inline block reasons.
+Fix the Dec 17 hard-block & `/override` approval UX field report: stop `interpreter_exfil` in `scripts/secret-scanner.js` from bleeding past a heredoc's closing delimiter into a separate `with-secrets ... -- sh -c 'curl ...'` command; show full secret-redacted commands, tool names, and block reasons on `/override` with a "Waiting for your approval" section, plain armed/empty-state summary, and actionable per-gate explanations on hard blocks.

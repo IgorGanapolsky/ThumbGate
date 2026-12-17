@@ -1377,44 +1377,71 @@ const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?:\.[a-z0-9_-]+)?(?=['
 const INTERPRETER_SECRET_ENV_RE = /\b[A-Z][A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
 const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$))[^\s'"]+|\b(?:requests\.(?:get|post|put|patch)|urllib\.request|urlopen|httpx\.|aiohttp|socket\.connect|http\.request|https\.request)\b|\bfetch\(\s*['"`]https?:\/\/(?!localhost|127\.0\.0\.1)/i;
 
-// The inline program itself: what follows the interpreter flag, up to the closing quote of its first argument
-// (or the rest of the command for `python3 -` with a heredoc). Field report, 8 Dec 2026: an `env -u NAME` that
-// UNSETS a secret-named variable, plus a separate curl to our own site, in the same line as an unrelated inline
-// node script, was blocked as exfiltration.
-function inlineInterpreterCode(text) {
-  const match = INTERPRETER_INLINE_RE.exec(text);
-  if (!match) return '';
-  const rest = text.slice(match.index + match[0].length);
-  const opened = /^\s*(['"])/.exec(rest);
-  if (!opened) return rest;
-  const quote = opened[1];
-  let i = opened[0].length;
-  while (i < rest.length && !(rest[i] === quote && rest[i - 1] !== '\\')) i += 1;
-  return rest.slice(opened[0].length, i);
+// Extract every inline interpreter body (`python3 -c '...'`, `node -e "..."`, `python3 - <<'EOF'\n...\nEOF`).
+// Field report, 8 Dec 2026: `env -u NAME` + a separate curl on the same line as an unrelated node script was
+// misread as exfiltration. Field report, 17 Dec 2026: a benign `python3 - <<'EOF' ... EOF` heredoc followed by
+// `~/.local/bin/with-secrets JIRA_EMAIL JIRA_API_TOKEN -- sh -c 'curl ...'` was misread because `inlineInterpreterCode`
+// returned the entire rest of the command past the closing `EOF` delimiter.
+function extractInlineInterpreterBlocks(text) {
+  const blocks = [];
+  const re = new RegExp(INTERPRETER_INLINE_RE.source, 'gi');
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const rest = text.slice(match.index + match[0].length);
+    const opened = /^\s*(['"])/.exec(rest);
+    if (opened) {
+      const quote = opened[1];
+      let i = opened[0].length;
+      while (i < rest.length && !(rest[i] === quote && rest[i - 1] !== '\\')) i += 1;
+      blocks.push(rest.slice(opened[0].length, i));
+      continue;
+    }
+    // Heredoc form: `python3 - <<'EOF'\n...\nEOF\n<next command>` — stop strictly at the closing delimiter line.
+    const heredoc = /^[^\n]*<<(-?)\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][A-Za-z0-9_]*))[^\n]*\r?\n/.exec(rest);
+    if (heredoc) {
+      const stripTabs = heredoc[1] === '-';
+      const delim = heredoc[2] || heredoc[3] || heredoc[4];
+      const bodyStart = heredoc[0].length;
+      const afterHeader = rest.slice(bodyStart);
+      const lines = afterHeader.split(/\r?\n/);
+      const bodyLines = [];
+      for (const line of lines) {
+        const candidate = stripTabs ? line.replace(/^\t+/, '') : line;
+        if (candidate === delim) break;
+        bodyLines.push(line);
+      }
+      blocks.push(bodyLines.join('\n'));
+      continue;
+    }
+    blocks.push(rest);
+  }
+  return blocks;
 }
 
 function detectInterpreterExfil(command, cwd) {
   // python -c '…open(".env")…requests…'  |  node -e '…readFileSync(".env")…fetch…'
   const text = String(command || '');
-  if (!INTERPRETER_INLINE_RE.test(text)) return [];
-  const code = inlineInterpreterCode(text);
-  // A secret path anywhere in the command still counts (a piped `cat` of the file feeds it in). A secret-named
-  // variable counts only inside the program: `env -u NAME` removes a variable, it does not read it.
-  const touchesSecret = INTERPRETER_SECRET_PATH_RE.test(text) || INTERPRETER_SECRET_ENV_RE.test(code);
-  if (!touchesSecret) return [];
-  const network = text.match(INTERPRETER_NETWORK_RE);
-  if (!network) return [];
-  // A URL alone (in a comment, a print, a docstring) is not a call when no network API is used either, and the
-  // call has to come from the inline program, not from a separate curl in the same line.
-  const callsNetwork = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|curl|wget|axios|got\()/i.test(code);
-  if (!callsNetwork) return [];
-
-  return [{
-    id: 'interpreter_exfil',
-    label: 'Interpreter secret exfiltration',
-    source: 'interpreter_exfil',
-    reason: 'Inline interpreter code reads secret material and calls a non-local host',
-  }];
+  const blocks = extractInlineInterpreterBlocks(text);
+  if (blocks.length === 0) return [];
+  const hasSecretPathInCommand = INTERPRETER_SECRET_PATH_RE.test(text);
+  for (const code of blocks) {
+    // A secret path anywhere in the command still counts (a piped `cat .env` feeds stdin). A secret-named
+    // variable counts only inside the interpreter body itself, not in a separate `with-secrets` / `env -u` command.
+    const touchesSecret = hasSecretPathInCommand || INTERPRETER_SECRET_ENV_RE.test(code);
+    if (!touchesSecret) continue;
+    // Both the network target and the network call must appear in the interpreter body (not in a separate shell
+    // command after a heredoc's closing EOF).
+    if (!INTERPRETER_NETWORK_RE.test(code)) continue;
+    const callsNetwork = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|curl|wget|axios|got\()/i.test(code);
+    if (!callsNetwork) continue;
+    return [{
+      id: 'interpreter_exfil',
+      label: 'Interpreter secret exfiltration',
+      source: 'interpreter_exfil',
+      reason: 'Inline interpreter code reads secret material and calls a non-local host',
+    }];
+  }
+  return [];
 }
 
 function detectStructuralExfiltration(command, cwd) {

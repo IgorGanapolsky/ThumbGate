@@ -652,7 +652,27 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function btn(label, action, attrs, cls){return '<button class="btn '+(cls||'ghost')+'" data-action="'+action+'" '+attrs+(armed()?'':' disabled')+'>'+label+'</button>';}
 function armed(){return document.getElementById('confirm').value.trim()==='APPROVE';}
 function ago(t){var s=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/1000));return s<60?s+'s ago':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':new Date(t).toLocaleDateString();}
-function sync(){var a=armed();document.getElementById('confirmBox').className=a?'armed':'';var st=document.getElementById('armState');st.textContent=a?'armed':'locked';st.className='chip'+(a?' ok':'');document.querySelectorAll('button[data-action]').forEach(function(b){b.disabled=!a;});}
+var lastCounts={holds:0,overridable:0,hard:0};
+function hardBlockHelp(gate){
+var g=String(gate||'').toLowerCase();
+if(/self-protect|guard-tamper/.test(g)) return 'Cannot lift here — protects ThumbGate\u2019s own guard/config. Run it yourself in a terminal (type ! before it in Claude Code).';
+if(/secret|exfil|canary/.test(g)) return 'Cannot lift here — secret/credential protection. Pass credentials via a vault wrapper or run in your own terminal.';
+return 'Cannot lift here — catastrophic/irreversible hard block. Run it yourself in a terminal if intended.';
+}
+function renderSummary(){
+var sumEl=document.getElementById('approvalSummary'); if(!sumEl) return;
+var a=armed();
+if(lastCounts.holds||lastCounts.overridable){
+var parts=[];
+if(lastCounts.holds) parts.push(lastCounts.holds+' hold'+(lastCounts.holds===1?'':'s'));
+if(lastCounts.overridable) parts.push(lastCounts.overridable+' approvable block'+(lastCounts.overridable===1?'':'s'));
+if(lastCounts.hard) parts.push(lastCounts.hard+' hard block'+(lastCounts.hard===1?'':'s')+' (terminal-only)');
+sumEl.textContent=(a?'Armed \u2014 click an action button below (':'Ready to approve: ')+parts.join(' \u00b7 ')+(a?').':'.');
+} else {
+sumEl.textContent=lastCounts.hard ? (a?'Armed, but nothing to allow: 0 holds and 0 overridable blocks. All '+lastCounts.hard+' recent block'+(lastCounts.hard===1?' is a hard block':'s are hard blocks')+' \u2014 see each row for what to do instead.':'Nothing approvable right now (0 holds, 0 overridable blocks). All '+lastCounts.hard+' recent block'+(lastCounts.hard===1?' is a hard block':'s are hard blocks')+' \u2014 run them yourself in a terminal if intended.') : (a?'Armed, but nothing to allow: no holds or overridable blocks.':'Nothing waiting for approval.');
+}
+}
+function sync(){var a=armed();document.getElementById('confirmBox').className=a?'armed':'';var st=document.getElementById('armState');st.textContent=a?'armed':'locked';st.className='chip'+(a?' ok':'');document.querySelectorAll('button[data-action]').forEach(function(b){b.disabled=!a;});renderSummary();}
 function load(){
 fetch('/override/state'+q,{credentials:'same-origin'}).then(function(r){return r.json().then(function(b){return {ok:r.ok,b:b};});}).then(function(x){
 if(!x.ok){document.getElementById('result').textContent=x.b.error||'Could not load.';return;}
@@ -660,16 +680,8 @@ var s=x.b;
 var overridable=(s.recentBlocks||[]).filter(function(b){return b.overridable;});
 var hardCount=(s.recentBlocks||[]).length-overridable.length;
 var holdList=s.holdsOff?[]:(s.holds||[]);
-var sumEl=document.getElementById('approvalSummary');
-if(holdList.length||overridable.length){
-var parts=[];
-if(holdList.length) parts.push(holdList.length+' hold'+(holdList.length===1?'':'s'));
-if(overridable.length) parts.push(overridable.length+' approvable block'+(overridable.length===1?'':'s'));
-if(hardCount) parts.push(hardCount+' hard block'+(hardCount===1?'':'s')+' (terminal-only)');
-sumEl.textContent='Approvable right now: '+parts.join(' \u00b7 ')+'.';
-} else {
-sumEl.textContent=hardCount ? 'Nothing approvable right now (0 holds, 0 overridable blocks). All '+hardCount+' recent block'+(hardCount===1?' is a hard block':'s are hard blocks')+' \u2014 run them yourself in a terminal if intended.' : 'Nothing waiting for approval.';
-}
+lastCounts={holds:holdList.length,overridable:overridable.length,hard:hardCount};
+renderSummary();
 var pWrap=document.getElementById('pendingWrap');
 var pEl=document.getElementById('pending');
 if(holdList.length||overridable.length){
@@ -704,7 +716,7 @@ return '<tr class="'+(b.overridable?'overridable-row':'')+'"><td><code>'+esc(b.g
 +(truncated?'<button type="button" class="toggle-link" data-toggle-cmd="1">Show full command</button>':'')
 +(b.reason?'<div class="why"><strong>Why:</strong> '+esc(b.reason)+'</div>':'')
 +'</td>'
-+'<td>'+(b.overridable ? btn('Allow once (10 min)','allow-once','data-id="'+esc(b.id)+'"') : '<span class="chip hard">hard block</span><div class="hard-note">Run in terminal</div>')+'</td></tr>';
++'<td>'+(b.overridable ? btn('Allow once (10 min)','allow-once','data-id="'+esc(b.id)+'"') : '<span class="chip hard">hard block</span><div class="hard-note">'+esc(hardBlockHelp(b.gate))+'</div>')+'</td></tr>';
 }).join('')+'</tbody></table>' : '<div class="muted" style="padding:12px">No recent blocks recorded.</div>';
 document.getElementById('rules').innerHTML = s.rules.length ? s.rules.map(function(g){
 return '<div style="margin:6px 0"><code>'+esc(g.gate)+'</code> refused '+Number(g.blocked)+' call(s) '
