@@ -118,3 +118,17 @@ test('buildClarificationMessage returns null for detailed feedback', () => {
   });
   assert.equal(result, null);
 });
+
+test('detectFeedbackSignal tolerates misspelled and variant thumbs feedback', () => {
+  const down = ['thumbs dwon', 'thumbs doen', 'thumbs dowm', 'thumbs dwn', 'thumbsdown', 'thumbsdwon', 'thumbs-down',
+    'THUMBS DOWN', 'thumb down', 'thums down', 'thumbz down: bad claim', 'td', '-1: wrong claim', '-1'];
+  const up = ['thumbs uo', 'thumbs upp', 'thumbs ip', 'thumbs UP', 'thumbsup', 'thumbs-up', 'thumb up', 'tu', '+1', '+1, nice'];
+  for (const value of down) assert.equal(detectFeedbackSignal(value)?.signal, 'down', value);
+  for (const value of up) assert.equal(detectFeedbackSignal(value)?.signal, 'up', value);
+});
+
+test('detectFeedbackSignal does not turn near-miss words into feedback', () => {
+  const none = ['thumbs us', 'thumbs in', 'thumbs on', 'thumbs town', 'not thumbs up', 'no thumbs down',
+    '-1 is the return value', 'tu es', 'td element', 'thumbnail up', 'the thumbs dwon typo is handled'];
+  for (const value of none) assert.equal(detectFeedbackSignal(value), null, value);
+});

@@ -62,6 +62,7 @@ function normalizeFeedbackText(value) {
     .trim();
 }
 
+// Damerau-Levenshtein (optimal string alignment): a swapped pair such as "dwon" costs 1, not 2.
 function editDistance(a, b) {
   const left = String(a || '');
   const right = String(b || '');
@@ -76,6 +77,9 @@ function editDistance(a, b) {
         dp[i][j - 1] + 1,
         dp[i - 1][j - 1] + cost,
       );
+      if (i > 1 && j > 1 && left[i - 1] === right[j - 2] && left[i - 2] === right[j - 1]) {
+        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
+      }
     }
   }
   return dp[left.length][right.length];
@@ -87,15 +91,38 @@ function isNearThumbToken(token) {
   return editDistance(value, 'thumb') <= 1 || editDistance(value, 'thumbs') <= 2;
 }
 
+// "up" is two letters, so edit distance alone is too loose ("us", "in", "on" are all 1 away).
+// Accept the word itself, a doubled letter, and the keys that sit next to it (uo, ui, ip, yp, pu).
+const UP_VARIANTS = new Set(['up', 'upp', 'uup', 'uo', 'ui', 'ul', 'ip', 'yp', 'op', 'pu', 'ups']);
+
 function isNearUpToken(token) {
-  const value = String(token || '');
-  return value === 'up' || editDistance(value, 'up') <= 1;
+  return UP_VARIANTS.has(String(token || ''));
 }
+
+// Real words one edit away from "down" that are not typos of it.
+const NOT_DOWN = new Set(['dawn', 'gown', 'town', 'sown', 'mown', 'lown', 'own', 'dow']);
 
 function isNearDownToken(token) {
   const value = String(token || '');
-  if (value.length < 2) return false;
+  if (value.length < 3 || NOT_DOWN.has(value)) return false;
   return editDistance(value, 'down') <= 1;
+}
+
+function directionOf(token) {
+  if (isNearDownToken(token)) return 'down';
+  if (isNearUpToken(token)) return 'up';
+  return null;
+}
+
+// "thumbsup", "thumbs-down" (hyphen is normalised to a space), "thumbdwon", "thmbsup".
+function splitGluedThumbToken(token) {
+  const value = String(token || '');
+  if (value.length < 6) return null;
+  for (let cut = 4; cut <= 7 && cut < value.length; cut++) {
+    const direction = directionOf(value.slice(cut));
+    if (direction && isNearThumbToken(value.slice(0, cut))) return direction;
+  }
+  return null;
 }
 
 function detectFeedbackSignal(value) {
@@ -145,13 +172,20 @@ function detectFeedbackSignal(value) {
   }
 
   const words = normalized.split(/\s+/).filter(Boolean);
+
+  // Bare shorthand: "tu"/"td" only as the whole message, "+1"/"-1" only when followed by end or punctuation.
+  if (words.length === 1 && words[0] === 'tu') return { signal: 'up', confidence: 'shorthand', match: 'tu' };
+  if (words.length === 1 && words[0] === 'td') return { signal: 'down', confidence: 'shorthand', match: 'td' };
+  const plusMinus = /^([+-])1(?=$|[\s]*[:,.!;]|\s*$)/.exec(leading);
+  if (plusMinus) {
+    return { signal: plusMinus[1] === '+' ? 'up' : 'down', confidence: 'shorthand', match: `${plusMinus[1]}1` };
+  }
+
+  const glued = splitGluedThumbToken(words[0]);
+  if (glued) return { signal: glued, confidence: 'fuzzy', match: words[0] };
   if (!isNearThumbToken(words[0])) return null;
-  if (isNearDownToken(words[1])) {
-    return { signal: 'down', confidence: 'fuzzy', match: `${words[0]} ${words[1]}` };
-  }
-  if (isNearUpToken(words[1])) {
-    return { signal: 'up', confidence: 'fuzzy', match: `${words[0]} ${words[1]}` };
-  }
+  const direction = directionOf(words[1]);
+  if (direction) return { signal: direction, confidence: 'fuzzy', match: `${words[0]} ${words[1]}` };
 
   return null;
 }
