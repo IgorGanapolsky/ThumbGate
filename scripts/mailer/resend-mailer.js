@@ -437,7 +437,6 @@ async function sendTrialWelcomeEmail({ to, licenseKey, customerId, customerName,
   return sendEmail({ to, subject, html, text, replyTo: getReplyTo(), idempotencyKey, fetchImpl, dnsResolver });
 }
 
-// Each row stays readable when a mail client hides images or strips styles.
 function renderForcePushExample() {
   return renderHookExample([
     ['01 · Agent proposes', 'git push --force', true],
@@ -446,6 +445,7 @@ function renderForcePushExample() {
   ]);
 }
 
+// Each row stays readable when a mail client hides images or strips styles.
 function renderHookExample(steps) {
   const title = 'Example with the Claude Code hook';
   const rows = steps.map(([label, result, isCommand]) => `
