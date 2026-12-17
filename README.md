@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <b>Catch a repeat mistake before your coding agent runs the command.</b><br>
-  Give a 👎 with a reason, such as “Ask before running a production migration.” ThumbGate saves a local check. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
+  <b>ThumbGate checks an AI coding agent's actions before they run.</b><br>
+  Catch a costly repeat mistake. Give a 👎 with a reason, such as “Ask before running a production migration.” ThumbGate saves a local check. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -24,7 +24,7 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 ## Why a hook and not a prompt
 
-A prompt rule is a request to the model. A hook is code the model cannot talk past.
+A prompt asks the model to follow a rule. ThumbGate’s Pre-Action Checks evaluate the proposed tool call before execution, outside the model.
 
 CrowdStrike's December 2026 [OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) tricked an agent into running code on its host with a crafted email. A safer model did not stop it. What worked was "a simple security check operating independently of the model". NIST's [design tenets for agent identity management](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) list "architectural separation of policy from reasoning" and "deterministic access decisions". ThumbGate follows that shape: a rule matches the tool call, and the same call gets the same answer every time.
 
