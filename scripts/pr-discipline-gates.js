@@ -153,10 +153,7 @@ function localChangedFiles(base, cwd, git = gitOutput) {
   return null;
 }
 
-// `npm run ship` (scripts/ship.js) opens the PR with gh internally, so it counts as a create.
-// Use the first invocation so a later mention in a title or body cannot change the output format.
-const PR_CREATE_COMMAND = /\b(?:gh\s+pr\s+create|(?<ship>npm\s+run\s+ship|node\s+(?:\S*\/)?scripts\/ship\.js))(?=$|[\s;&|])/;
-
+const PR_CREATE_COMMAND = /(?:^|[;&|(\n])\s*(?:(?:env|command|\w+=\S+)\s+)*(?:gh\s+pr\s+create|(?<ship>npm\s+run\s+ship|node\s+(?:\S*\/)?scripts\/ship\.js))(?=$|[\s;&|)])/;
 function parseGhPrCreate(command) {
   if (!PR_CREATE_COMMAND.test(command)) return null;
   const pick = (flag, short) => {
@@ -262,7 +259,7 @@ function recordOpenedPrs(payload, options = {}) {
     if (!create) return [];
     if (create.groups.ship) {
       const stdout = String(response?.stdout ?? response?.output ?? response);
-      response = stdout.match(/^(?:\[ship\]|ship:) (?:opened|updated) https:\/\/github\.com\/\S+/gim);
+      response = stdout.match(/^(?:\[ship\]|ship:) (?:opened|updated|timed out after [\d.]+ min waiting on) https:\/\/github\.com\/\S+/gim);
     }
   } else return [];
   const prs = extractPrUrls(response);
@@ -276,7 +273,7 @@ function recordOpenedPrs(payload, options = {}) {
   return prs;
 }
 
-async function prProblems(pr, gh) {
+async function prProblems(pr, gh, warn = () => {}) {
   const data = await gh(`/repos/${pr.owner}/${pr.repo}/pulls/${pr.number}`);
   if (data.state !== 'open' || data.merged) return [];
   const labels = (data.labels || []).map((l) => l.name);
@@ -289,10 +286,11 @@ async function prProblems(pr, gh) {
   if (data.mergeable_state === 'dirty') problems.push('has merge conflicts with its base (needs rebase)');
   const sha = data.head && data.head.sha;
   if (sha) {
-    const runs = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/check-runs?per_page=100`).catch(() => ({}));
+    const unknown = () => { warn('Could not verify all CI results for PR #' + pr.number); return {}; };
+    const runs = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/check-runs?per_page=100`).catch(unknown);
     const failed = (runs.check_runs || []).filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required'].includes(r.conclusion));
     if (failed.length > 0) problems.push(`red checks: ${failed.map((r) => r.name).slice(0, 5).join(', ')}`);
-    const status = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/status`).catch(() => ({}));
+    const status = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/status`).catch(unknown);
     const bad = (status.statuses || []).filter((st) => st.state === 'failure' || st.state === 'error');
     if (bad.length > 0) problems.push(`red statuses: ${bad.map((st) => st.context).slice(0, 5).join(', ')}`);
   }
@@ -302,7 +300,7 @@ async function prProblems(pr, gh) {
 async function evaluateStop(payload, options = {}) {
   const cfg = { ...DEFAULTS, ...(options.config || {}) };
   const reasons = [];
-
+  const warnings = new Set();
   const file = ledgerPath(options);
   const ledger = readLedger(file);
   const sid = payload.session_id || 'unknown';
@@ -311,14 +309,14 @@ async function evaluateStop(payload, options = {}) {
     const gh = options.gh || makeGithub();
     for (const pr of entry.prs) {
       try {
-        const problems = await prProblems(pr, gh);
+        const problems = await prProblems(pr, gh, message => warnings.add(message));
         if (problems.length > 0) reasons.push(`PR ${pr.owner}/${pr.repo}#${pr.number} that you opened ${problems.join('; ')}. Fix it before ending.`);
-      } catch { /* cannot check: fail open for this PR */ }
+      } catch { warnings.add('Could not verify PR #' + pr.number); }
     }
   }
   if (reasons.length === 0) {
     if (entry && entry.stopBlocks) updateEntry(file, sid, (e) => ({ ...e, stopBlocks: 0 }));
-    return { block: false };
+    return warnings.size ? { block: false, warning: [...warnings].join(' / ') } : { block: false };
   }
   const blocks = (entry && entry.stopBlocks) || 0;
   if (blocks >= cfg.maxStopBlocks) {

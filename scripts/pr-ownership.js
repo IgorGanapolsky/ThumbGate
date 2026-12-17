@@ -5,7 +5,7 @@
 // permission to push, approve or merge. Do not send PR text to a shell.
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
-const { normalizeAgentOwner } = require('./ship');
+const { normalizeAgentOwner, ghEnv } = require('./ship');
 const DEFAULT_REPO = 'IgorGanapolsky/ThumbGate';
 const { summarizeChecks, loadPolicy } = require('./ship-policy');
 
@@ -28,14 +28,18 @@ const QUERY = `query($owner:String!, $name:String!, $cursor:String){ repository(
 
 function declaredOwner(body = '') {
   const lines = body.split(/\r?\n/).filter(line => /^Agent-Owner:/i.test(line));
-  if (lines.length !== 1) return null;
-  return normalizeAgentOwner(lines[0].slice('Agent-Owner:'.length).trim());
+  return lines.length === 1 ? normalizeAgentOwner(lines[0].slice('Agent-Owner:'.length)) : null;
 }
 
 function trailNumber(url, repo) {
   const match = url?.match(/^https:\/\/entire\.com\/gh\/([^/]+)\/-\/trails\/(\d+)\/changes\/([^/]+)\/\d+$/i);
   if (!match || (match[1] + '/' + match[3]).toLowerCase() !== repo.toLowerCase()) return null;
   return Number(match[2]);
+}
+
+function latestEntire(checks) {
+  const time = c => Date.parse(c.startedAt || c.completedAt) || (c.status === 'COMPLETED' ? 0 : Infinity);
+  return checks.filter(c => c.name === 'Entire Gates').sort((a, b) => time(a) - time(b)).at(-1);
 }
 
 function inspect(pr, now = Date.now(), policy = loadPolicy(), repo = DEFAULT_REPO) {
@@ -45,15 +49,12 @@ function inspect(pr, now = Date.now(), policy = loadPolicy(), repo = DEFAULT_REP
   const labels = new Set(pr.labels.nodes.map(l => l.name));
   const hold = labels.has(policy.labels.hold) || labels.has(policy.labels.ownerReview);
   const owner = declaredOwner(pr.body);
-  const incomplete = !current || [contexts, pr.labels, pr.reviewThreads]
-    .some(list => list?.pageInfo.hasNextPage);
+  const incomplete = !current || [contexts, pr.labels, pr.reviewThreads].some(list => list?.pageInfo.hasNextPage);
   const checks = (contexts?.nodes ?? []).map(c => ({
     ...c, workflowName: c.checkSuite?.workflowRun?.workflow?.name,
-    startedAt: c.startedAt || c.createdAt || c.completedAt,
   }));
   const { failing, pending } = current ? summarizeChecks(checks, policy) : { failing: [], pending: [] };
-  const gate = checks.filter(c => c.name === 'Entire Gates' && c.checkSuite?.app?.slug === 'entire')
-    .sort((a, b) => (Date.parse(a.startedAt) || 0) - (Date.parse(b.startedAt) || 0)).at(-1);
+  const gate = latestEntire(checks.filter(c => c.checkSuite?.app?.slug === 'entire'));
   const entire = !gate ? 'MISSING' : gate.status === 'COMPLETED' ? gate.conclusion : gate.status;
   const trail = trailNumber(gate?.detailsUrl, repo);
   const threads = pr.reviewThreads.nodes.filter(t => !t.isResolved).length;
@@ -66,14 +67,10 @@ function inspect(pr, now = Date.now(), policy = loadPolicy(), repo = DEFAULT_REP
     || (labels.has('needs-rebase') && pr.mergeStateStatus !== 'CLEAN')) actions.push('Resolve conflicts');
   if (failing.length) actions.push('Fix CI');
   if (entire !== 'SUCCESS') actions.push('Check Entire review');
-  if (threads || labels.has(policy.labels.needsFix) || pr.reviewDecision === 'CHANGES_REQUESTED') {
-    actions.push('Address review feedback');
-  }
+  if (threads || labels.has(policy.labels.needsFix) || pr.reviewDecision === 'CHANGES_REQUESTED') actions.push('Address review feedback');
   if (pending.length || !checks.length) actions.push('Verify outstanding checks');
   if (pr.isDraft) actions.push('Confirm draft readiness with owner');
-  if (labels.has(policy.labels.needsHuman) || pr.reviewDecision === 'REVIEW_REQUIRED') {
-    actions.push('Track required approval');
-  }
+  if (labels.has(policy.labels.needsHuman) || pr.reviewDecision === 'REVIEW_REQUIRED') actions.push('Track required approval');
   if (now - Date.parse(pr.updatedAt) >= 24 * 3600 * 1000) actions.push('Check for stalled work');
   actions.push('Verify final disposition and target branch CI');
   return {
@@ -87,10 +84,9 @@ function fetchPage(cursor, repo) {
   const [owner, name] = repo.split('/');
   const args = ['api', 'graphql', '-f', 'query=' + QUERY, '-f', 'owner=' + owner, '-f', 'name=' + name];
   if (cursor) args.push('-f', 'cursor=' + cursor);
-  const result = execFileSync('gh', args, {
-    encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  return JSON.parse(result);
+  return JSON.parse(execFileSync('gh', args, {
+    env: ghEnv(), encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'],
+  }));
 }
 
 function readTrail(number, repo) {
@@ -98,19 +94,15 @@ function readTrail(number, repo) {
   const read = (...args) => JSON.parse(execFileSync('entire', ['trail', ...args, '--json'], {
     encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
   }));
-  return {
-    ...read('finding', 'list', ...selector, '--freshness', 'current', '--status', 'open'),
-    details: read('show', ...selector),
-  };
+  const report = read('finding', 'list', ...selector, '--freshness', 'current', '--status', 'open');
+  return { ...report, details: read('show', ...selector) };
 }
 
 // Only use the selected change in a multi-repository Trail.
 function buildkiteForHead(row, branch, details) {
   const change = details.changes.find(c => c.url === row.trailUrl && c.branch === branch);
   const current = change?.mergeability;
-  if (details.number !== row.trail || !row.sha || current?.head_sha !== row.sha) {
-    throw new Error('Stale or missing Entire change');
-  }
+  if (details.number !== row.trail || !row.sha || current?.head_sha !== row.sha) throw new Error('Stale or missing Entire change');
   const gate = current.gates.find(g => g.gate_key === 'buildkite');
   if (!gate) return null;
   const checks = gate.value?.checks ?? [];
@@ -134,8 +126,9 @@ function buildkiteForHead(row, branch, details) {
 function includeTrail(row, branch, read, repo) {
   row.openFindings = null;
   row.buildkite = null;
-  if (!row.trail || row.incomplete) return;
+  if (row.incomplete) return;
   try {
+    if (!row.trail) throw new Error('Missing Entire URL');
     const report = read(row.trail, repo);
     if (report.trail.number !== row.trail || report.trail.url !== row.trailUrl
         || report.trail.branch !== branch || report.has_more !== false
@@ -187,4 +180,12 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-module.exports = { census, inspect };
+function mergedFindings(view, read = readTrail) {
+  const repo = view.url?.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+$/)?.[1];
+  const gate = latestEntire((view.statusCheckRollup || []).filter(c => !c.checkSuite || c.checkSuite.app?.slug === 'entire'));
+  if (!repo || gate?.status !== 'COMPLETED' || gate.conclusion !== 'SUCCESS') return null;
+  const row = { sha: view.headRefOid, trailUrl: gate.detailsUrl, trail: trailNumber(gate.detailsUrl, repo), actions: [] };
+  includeTrail(row, view.headRefName, read, repo);
+  return row.buildkite && row.buildkite.status !== 'passed' ? null : row.openFindings;
+}
+module.exports = { census, inspect, mergedFindings };

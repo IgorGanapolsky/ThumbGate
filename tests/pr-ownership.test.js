@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { census, inspect } = require('../scripts/pr-ownership');
+const { census, inspect, mergedFindings } = require('../scripts/pr-ownership');
 
 const list = (...nodes) => ({ nodes, pageInfo: { hasNextPage: false } });
 
@@ -42,8 +42,7 @@ test('needs-igor does not mask CI failures, conflicts or in-progress Entire revi
 
 test('a later ship-gate test cannot hide a failed CI test on the same head', () => {
   const job = (name, conclusion, startedAt) => ({
-    name: 'test', checkSuite: { workflowRun: { workflow: { name } } },
-    status: 'COMPLETED', conclusion, startedAt,
+    name: 'test', checkSuite: { workflowRun: { workflow: { name } } }, status: 'COMPLETED', conclusion, startedAt,
   });
   const ci = job('CI', 'FAILURE', '2026-12-16T05:38:14Z');
   const ship = job('ship-gate', 'SUCCESS', '2026-12-16T05:38:33Z');
@@ -60,6 +59,7 @@ test('missing, skipped or unrelated checks cannot stand in for a successful Enti
   for (const item of [pr(), pr({ ...gate, conclusion: 'SKIPPED' }), pr({ ...gate, checkSuite: {} })]) {
     assert.ok(inspect(item).actions.includes('Check Entire review'));
   }
+  assert.equal(inspect(pr({ ...gate, status: 'QUEUED', startedAt: null, conclusion: null }, gate)).entire, 'QUEUED');
   const newer = { ...gate, startedAt: '2026-12-11T10:00:00Z', conclusion: 'FAILURE' };
   const completed = { ...newer, startedAt: null, completedAt: newer.startedAt };
   for (const jobs of [[newer, gate], [gate, newer], [completed, gate]]) assert.equal(inspect(pr(...jobs)).entire, 'FAILURE');
@@ -73,24 +73,15 @@ test('owners are declarations only, ambiguous or absent aliases stay unclaimed',
     const row = inspect({ ...pr(), body, labels: list({ name: 'igor-review' }), isCrossRepository: true },
       Date.parse('2026-12-11T12:00:00Z'));
     assert.equal(row.owner, null);
-    assert.ok(row.hold && row.fork);
-    assert.ok(row.actions.includes('Check for stalled work'));
+    assert.ok(row.hold && row.fork && row.actions.includes('Check for stalled work'));
   }
 });
 
 test('incomplete nested data or a changed head is flagged, absent checks are pending', () => {
-  const item = pr(gate);
-  item.reviewThreads.pageInfo.hasNextPage = true;
-  assert.ok(inspect(item).incomplete);
-  item.reviewThreads = list();
-  item.commits.nodes[0].commit.statusCheckRollup = null;
-  assert.ok(inspect(item).pending.includes('design-review'));
-  item.headRefOid = 'def';
-  assert.ok(inspect(item).incomplete);
-});
-
-test('a populated rollup from a different commit supplies no results for the head', () => {
   const item = pr(gate, { name: 'test', status: 'COMPLETED', conclusion: 'FAILURE' });
+  assert.ok(inspect({ ...item, reviewThreads: { ...list(), pageInfo: { hasNextPage: true } } }).incomplete);
+  assert.ok(inspect({ ...item, commits: list({ commit: { oid: 'abc' } }) }).pending.includes('design-review'));
+  assert.ok(inspect({ ...item, headRefOid: 'def', commits: list({ commit: { oid: 'abc' } }) }).incomplete);
   const row = inspect({ ...item, headRefOid: 'def' });
   assert.deepEqual([row.incomplete, row.entire, row.trail, row.trailUrl], [true, 'MISSING', null, null]);
   assert.deepEqual([row.failing, row.pending], [[], []]);
@@ -154,9 +145,16 @@ test('a failed Buildkite trial stays visible alongside a passing pipeline while 
 test('direct Trail lookup catches low-severity findings on a green gate and refuses false zeroes', () => {
   const fetch = () => ({ data: { repository: { pullRequests: list({ ...pr(gate), headRefName: 'codex/work' }) } } });
   const report = trailReport();
+  const view = { url: 'https://github.com/IgorGanapolsky/ThumbGate/pull/7', headRefOid: 'abc', headRefName: 'codex/work' };
+  const clean = { ...report, findings: [], counts: { Open: 0 } };
+  assert.equal(mergedFindings({ ...view, statusCheckRollup: [gate] }, () => clean), 0);
+  for (const [conclusion, expected] of [['SUCCESS', 1], ['SKIPPED', null], ['NEUTRAL', null]]) {
+    assert.equal(mergedFindings({ ...view, statusCheckRollup: [{ ...gate, conclusion }] }, () => report), expected);
+  }
+  assert.equal(mergedFindings(view), null);
+  assert.equal(mergedFindings({ ...view, headRefOid: 'other', statusCheckRollup: [gate] }, () => clean), null);
   const [row] = census(fetch, () => report);
-  assert.deepEqual([row.entire, row.openFindings], ['SUCCESS', 1]);
-  assert.ok(row.actions.includes('Address Entire findings'));
+  assert.ok(row.entire === 'SUCCESS' && row.openFindings === 1 && row.actions.includes('Address Entire findings'));
   for (const read of [() => { throw new Error('CLI unavailable'); }, () => ({ ...report, has_more: true }),
     () => ({ ...report, findings: [] }), () => ({ ...report, trail: { number: 2650, branch: 'old' } })]) {
     const [partial] = census(fetch, read);
@@ -171,37 +169,32 @@ test('CLI reads GitHub and Entire, rejects partial results and redacts provider 
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pr-ownership-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const stub = path.join(dir, 'providers.cjs');
+  const repo = 'fixture/demo', url = 'https://entire.com/gh/fixture/-/trails/2650/changes/demo/123';
+  const item = { ...pr({ ...gate, detailsUrl: url }), headRefName: 'codex/work' };
+  const report = JSON.stringify(trailReport()).replaceAll(gate.detailsUrl, url);
   fs.writeFileSync(stub, `
     const assert = require('node:assert/strict');
-    require('node:child_process').execFileSync = (cmd, args) => {
+    require('node:child_process').execFileSync = (cmd, args, options) => {
       if (cmd === 'gh') {
-        const page = JSON.parse(process.env.QUEUE_PAGE);
+        assert.equal(options.env.GH_TOKEN, 'fixture');
         assert.deepEqual(args.slice(0, 2), ['api', 'graphql']);
         assert.ok(args.includes('owner=fixture') && args.includes('name=demo'));
-        return JSON.stringify({ data: { repository: { pullRequests: page } } });
+        return process.env.RESPONSE;
       }
       assert.equal(cmd, 'entire');
-      const url = 'https://entire.com/gh/fixture/-/trails/2650/changes/demo/123';
-      if (args[1] === 'show') {
-        assert.deepEqual(args, ['trail', 'show', '2650', '--project', 'gh/fixture', '--json']);
-        return JSON.stringify({number: 2650, changes: [{ url, branch: 'codex/fixture',
-          mergeability: { head_sha: 'abc', gates: [] } }]});
-      }
-      assert.equal(args[5], 'gh/fixture');
-      assert.deepEqual(args.slice(0, 4), ['trail', 'finding', 'list', '2650']);
-      return JSON.stringify({ trail: { number: 2650, branch: 'codex/fixture', url },
-        counts: { Open: 0 }, has_more: false, findings: [] });
+      const show = args[1] === 'show';
+      const operation = show ? ['show'] : ['finding', 'list'];
+      assert.deepEqual(args.slice(0, operation.length + 4), ['trail', ...operation, '2650', '--project', 'gh/fixture']);
+      return JSON.stringify(show ? (${report}).details : ${report});
     };
   `);
-  const run = (json) => spawnSync(process.execPath, ['--require', stub, require.resolve('../scripts/pr-ownership'), '--entire', '--repo', 'fixture/demo'], {
-    encoding: 'utf8', env: { ...process.env, QUEUE_PAGE: json },
-  });
-  const item = { ...pr({ ...gate, detailsUrl: 'https://entire.com/gh/fixture/-/trails/2650/changes/demo/123' }),
-    headRefName: 'codex/fixture' };
-  const ok = run(JSON.stringify(list(item)));
+  const run = RESPONSE => spawnSync(process.execPath, ['--require', stub, require.resolve('../scripts/pr-ownership'), '--entire', '--repo', repo],
+    { encoding: 'utf8', env: { GH_PAT: 'fixture', RESPONSE } });
+  const page = pr => JSON.stringify({ data: { repository: { pullRequests: list(pr) } } });
+  const ok = run(page(item));
   assert.equal(ok.status, 0, ok.stderr);
-  assert.equal(JSON.parse(ok.stdout)[0].openFindings, 0);
-  assert.equal(run(JSON.stringify(list({ ...item, headRefOid: 'changed' }))).status, 1);
+  assert.equal(JSON.parse(ok.stdout)[0].openFindings, 1);
+  assert.equal(run(page({ ...item, headRefOid: 'changed' })).status, 1);
   const failed = run('private-provider-error');
   assert.equal(failed.status, 1);
   assert.equal(failed.stdout, '');
@@ -211,5 +204,6 @@ test('CLI reads GitHub and Entire, rejects partial results and redacts provider 
 test('a Trail URL for another project cannot redirect the CLI to an unrelated review', () => {
   const item = pr({ ...gate, detailsUrl: 'https://entire.com/gh/another/-/trails/2650/changes/ThumbGate/1' });
   assert.equal(inspect(item).trail, null);
+  assert.ok(census(() => ({ data: { repository: { pullRequests: list(item) } } }), trailReport)[0].incomplete);
   assert.throws(() => census(null, null, '../malformed'), /Expected owner/);
 });

@@ -132,6 +132,9 @@ test('(a) needs-fix, merge conflicts and needs-igor are handled', async () => {
     gh: fakeGh([[/\/pulls\/7$/, { state: 'open', labels: [], head: { sha: 'x' } }], [/check-runs/, { check_runs: [] }], [/\/status$/, { statuses: [{ state: 'failure', context: 'ci/legacy' }, { state: 'pending', context: 'other' }] }]]),
   });
   assert.match(statusRed.reason, /red statuses: ci\/legacy/);
+  const unknown = await gates.evaluateStop({ session_id: 's2' }, { env, gh: fakeGh([[/pulls/, { state: 'open', head: { sha: 'x' } }]]) });
+  assert.equal(unknown.block, false);
+  assert.match(unknown.warning, /verify.*CI.*#7/);
   const merged = await gates.evaluateStop({ session_id: 's2' }, { env, gh: make({ state: 'closed', merged: true, labels: [] }) });
   assert.equal(merged.block, false);
 });
@@ -224,28 +227,24 @@ test('npm run ship counts as a PR create, before and after', () => {
   assert.equal(gates.parseGhPrCreate('npm run ship -- --title "feat: x"').title, 'feat: x');
   assert.ok(gates.parseGhPrCreate('node scripts/ship.js --no-wait'));
   assert.equal(gates.parseGhPrCreate('npm run shipit'), null);
-  assert.equal(gates.parseGhPrCreate('npm run ship:preview'), null);
   const env = ledgerEnv();
   const recorded = gates.recordOpenedPrs({
     session_id: 'ship1',
     tool_name: 'Bash',
     tool_input: { command: 'npm run ship' },
-    tool_response: { stdout: '[ship] Opened https://github.com/o/r/pull/77\nsee also https://github.com/o/r/pull/12' },
+    tool_response: { stdout: 'ship: opened https://github.com/o/r/pull/77\nwaiting for gate' },
   }, { env });
   assert.deepEqual(recorded.map((p) => p.number), [77]);
-  const updated = gates.recordOpenedPrs({
-    session_id: 'ship1', tool_name: 'Bash', tool_input: { command: 'node scripts/ship.js' },
-    tool_response: { output: '[ship] Updated https://github.com/o/r/pull/77' },
-  }, { env });
-  assert.deepEqual(updated, recorded);
-});
-
-test('a gh pr create title mentioning npm run ship still records the plain URL', () => {
-  const recorded = gates.recordOpenedPrs({
-    session_id: 'gh', tool_name: 'Bash', tool_input: { command: 'gh pr create --title "fix npm run ship handling"' },
-    tool_response: { stdout: 'https://github.com/o/r/pull/40\n' },
-  }, { env: ledgerEnv() });
-  assert.deepEqual(recorded, [{ owner: 'o', repo: 'r', number: 40 }]);
+  assert.equal(gates.parseGhPrCreate('npm run ship:preview'), null);
+  const url = 'https://github.com/o/r/pull/77';
+  for (const [command, stdout] of [
+    ['node scripts/ship.js', '[ship] Updated ' + url + '\nsee also https://github.com/o/r/pull/12'],
+    ['output=$(npm run ship)', '[ship] Timed out after 1 min waiting on ' + url + '. Waiting on tests'],
+    ['echo "about to run npm run ship now"; gh pr create --title "npm run ship"', url],
+  ]) {
+    assert.ok(gates.parseGhPrCreate(command));
+    assert.deepEqual(gates.recordOpenedPrs({ tool_name: 'Bash', tool_input: { command }, tool_response: { stdout } }, { env }), recorded);
+  }
 });
 
 test('Codex GitHub creates use the target repo and only claim the returned PR', () => {

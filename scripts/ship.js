@@ -11,8 +11,8 @@
  * lost). It opens or reuses the PR (never a draft), then waits for
  * .github/workflows/ship-gate.yml to test, review and merge it.
  *
- * Exit codes (for a red check after merge, open a follow-up PR from the updated base):
- *   0 merged          1 checks red or review threads open
+ * Exit codes (an agent loops on 1 and 4: fix, commit, run again):
+ *   0 merged and reviewed, or submitted with --no-wait     1 checks red or review threads open
  *   2 nothing to ship / uncommitted work      3 review or hold, PR owner follows through
  *   4 conflict with main                      5 timed out waiting
  *
@@ -72,8 +72,10 @@ function classifyPrState(view = {}, policy = loadPolicy()) {
         message: `${merged} Entire Gates failed for ${head}. The PR owner must inspect the findings and open a follow-up PR from the updated base.`,
       };
     }
-    if (checks.pending.includes('Entire Gates')) {
-      return { done: false, message: `${merged} Waiting for Entire Gates on ${head}.` };
+    if (checks.pending.includes('Entire Gates')) return { done: false, message: `${merged} Waiting for Entire Gates on ${head}.` };
+    if (view.openFindings !== 0) {
+      const review = view.openFindings == null ? 'Review unverified' : 'Open findings: ' + view.openFindings;
+      return { done: true, code: EXIT.human, message: `${merged} ${review} for ${head}. Inspect Entire and follow up on the updated base.` };
     }
     return { done: true, code: EXIT.merged, message: merged };
   }
@@ -104,16 +106,13 @@ function classifyPrState(view = {}, policy = loadPolicy()) {
   if (!(view.statusCheckRollup || []).length) {
     return { done: false, message: 'Waiting for checks to start.' };
   }
-  if (checks.state === 'pending') {
-    return { done: false, message: `Waiting on: ${checks.pending.join(', ')}` };
+  if (labels.has(policy.labels.needsFix) && checks.state === 'green') {
+    return { done: true, code: EXIT.red, message: 'Checks are green but review threads are open. Answer or fix each one, resolve it, and run ship again.' };
   }
-  if (labels.has(policy.labels.needsFix)) {
-    return { done: true, code: EXIT.red, message: 'Checks are green but the PR needs fixes. Inspect the review threads and gate comment, address the findings, and run ship again.' };
+  if (checks.state === 'green' && (review === 'REVIEW_REQUIRED' || labels.has(policy.labels.needsHuman))) {
+    return { done: true, code: EXIT.human, message: 'The PR owner must track required approval and address review feedback.' };
   }
-  if (review === 'REVIEW_REQUIRED' || labels.has(policy.labels.needsHuman)) {
-    return { done: true, code: EXIT.human, message: 'The PR owner must follow up on feedback and track required approval through merge or closure.' };
-  }
-  return { done: false, message: 'Waiting for the ship gate to merge.' };
+  return { done: false, message: checks.state === 'pending' ? `Waiting on: ${checks.pending.join(', ')}` : 'Waiting for the ship gate to merge.' };
 }
 
 function parseArgs(argv) {
@@ -256,7 +255,8 @@ function ship(argv = process.argv.slice(2)) {
   let last = '';
   while (Date.now() < deadline) {
     sleep(20000);
-    const view = JSON.parse(run('gh', ['pr', 'view', String(pr.number), '--json', 'state,url,headRefOid,mergeCommit,labels,statusCheckRollup,mergeStateStatus,reviewDecision']).out);
+    const view = JSON.parse(run('gh', ['pr', 'view', String(pr.number), '--json', 'state,url,headRefOid,headRefName,mergeCommit,labels,statusCheckRollup,mergeStateStatus,reviewDecision']).out);
+    if (view.state === 'MERGED') view.openFindings = require('./pr-ownership').mergedFindings(view);
     const verdict = classifyPrState(view, policy);
     if (verdict.message !== last) { log(verdict.message); last = verdict.message; }
     if (verdict.done) {
@@ -275,6 +275,8 @@ function ship(argv = process.argv.slice(2)) {
   return EXIT.timeout;
 }
 
+module.exports = { EXIT, branchNameFor, classifyPrState, ghEnv, normalizeAgentOwner, parseArgs, refreshedPrBody, slugify, withAgentOwner };
+
 if (require.main === module) {
   try {
     process.exit(ship());
@@ -283,5 +285,3 @@ if (require.main === module) {
     process.exit(1);
   }
 }
-
-module.exports = { EXIT, branchNameFor, classifyPrState, ghEnv, normalizeAgentOwner, parseArgs, refreshedPrBody, slugify, withAgentOwner };

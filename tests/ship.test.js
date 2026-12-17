@@ -18,7 +18,7 @@ test('branch names come from the commit subject without the conventional prefix'
 });
 
 test('classifyPrState maps PR state to exit codes', () => {
-  assert.equal(classifyPrState({ state: 'MERGED', mergeCommit: { oid: 'abc' } }, policy).code, EXIT.merged);
+  assert.equal(classifyPrState({ state: 'MERGED', mergeCommit: { oid: 'abc' } }, policy).code, EXIT.human);
   assert.equal(classifyPrState({ state: 'CLOSED' }, policy).code, EXIT.red);
   assert.equal(classifyPrState({ state: 'OPEN', labels: [{ name: 'needs-igor' }], statusCheckRollup: green }, policy).code, EXIT.human);
   assert.equal(classifyPrState({ state: 'OPEN', labels: ['do-not-merge'] }, policy).code, EXIT.human);
@@ -54,27 +54,18 @@ test('generated labels preserve checks, review obligations and explicit holds', 
     assert.equal(result.code, EXIT.red);
     assert.deepEqual(result.failing, [name]);
   }
-  for (const statusCheckRollup of [[], [{ name: 'test', status: 'IN_PROGRESS' }]]) {
-    assert.equal(check({ statusCheckRollup }).done, false);
-  }
-});
-
-test('a stale needs-rebase label waits for confirmation while failed checks stay visible', () => {
-  const check = (mergeStateStatus, statusCheckRollup = green) => classifyPrState({
-    state: 'OPEN', labels: ['needs-igor', 'needs-rebase'], reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus, statusCheckRollup,
-  }, policy);
-  for (const unknown of [undefined, '', 'UNKNOWN']) {
-    const { done, code } = check(unknown);
-    assert.deepEqual([done, code], [false, undefined]);
-  }
-  assert.equal(check('DIRTY').code, EXIT.conflict);
-  assert.equal(check('CLEAN').code, EXIT.human);
-  assert.equal(check('UNKNOWN', [{ name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' }]).code, EXIT.red);
+  for (const statusCheckRollup of [[], [{ name: 'test', status: 'IN_PROGRESS' }]]) assert.equal(check({ statusCheckRollup }).done, false);
+  const rebase = { labels: ['needs-igor', 'needs-rebase'], reviewDecision: 'REVIEW_REQUIRED' };
+  for (const mergeStateStatus of [undefined, '', 'UNKNOWN']) assert.equal(check({ ...rebase, mergeStateStatus }).done, false);
+  assert.equal(check({ ...rebase, mergeStateStatus: 'DIRTY' }).code, EXIT.conflict);
+  assert.equal(check({ ...rebase, mergeStateStatus: 'CLEAN' }).code, EXIT.human);
+  assert.equal(check({ ...rebase, mergeStateStatus: 'UNKNOWN', statusCheckRollup: [failed] }).code, EXIT.red);
 });
 
 test('a new Entire run supersedes a failure before or after merge without changing merge policy', () => {
   const failed = { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE', startedAt: '2026-12-15T00:00:00Z' };
-  const merged = { state: 'MERGED', url: 'https://github.com/example/sample/pull/7', headRefOid: 'a'.repeat(40), mergeCommit: { oid: 'b'.repeat(40) } };
+  const merged = { openFindings: 0, state: 'MERGED', url: 'https://github.com/example/sample/pull/7', headRefOid: 'a'.repeat(40), mergeCommit: { oid: 'b'.repeat(40) } };
+  for (const openFindings of [1, null]) assert.equal(classifyPrState({ ...merged, openFindings }, policy).code, EXIT.human);
   const result = classifyPrState({ ...merged, statusCheckRollup: [...green, failed] }, policy);
   assert.deepEqual([result.done, result.code, result.failing], [true, EXIT.red, ['Entire Gates']]);
   for (const detail of ['Merged', merged.url, merged.headRefOid, merged.mergeCommit.oid, 'Entire Gates', 'follow-up PR']) {
