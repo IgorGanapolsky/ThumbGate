@@ -665,7 +665,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 2700: version checks and exact block-test commands (2600, 12 Dec 2026), then the three-session learning demo replaces the rm -rf demo (12 Dec 2026). 2800: the 45-second learning video block joined the three-session demo (12 Dec 2026); 2850: one measured-results line linking the benchmark (12 Dec 2026). 2950: five-step "How the system improves" list (12 Dec 2026). 2980: replay and rules-page links (12 Dec 2026). 3040: the static three-session cards became a clickable teach-it demo with its buttons, plus the real foresight output (12 Dec 2026).
   // 3280: the Security model section (deterministic enforcement outside the model, denied and warned lists, out of scope, Team policy, link to the public gap tracker), 15 Dec 2026.
   // 3080: the hero install box with the visible command, a check button and the overrides note (0da453b, 14 Dec 2026).
-  assert.ok(words.length <= 3280,`visible homepage is ${words.length} words`);
+  // 3300: footer cross-links to the Udemy course, YouTube, LinkedIn, X and dev.to (17 Dec 2026).
+  assert.ok(words.length <= 3300,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
