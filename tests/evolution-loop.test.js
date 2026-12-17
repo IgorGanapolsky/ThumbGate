@@ -170,7 +170,13 @@ test('CLI reads legacy rules with the active audit log and the hook stats store'
   fs.writeFileSync(path.join(legacy, 'auto-promoted-gates.json'), JSON.stringify({ gates: [gate] }));
   fs.writeFileSync(path.join(dir, '.thumbgate', 'audit-trail.jsonl'), JSON.stringify(event) + '\n');
   fs.writeFileSync(path.join(dir, 'gate-stats.json'), JSON.stringify({ byGate: { legacy: { warned: 7 } } }));
-  const env = { ...process.env, HOME: dir, PWD: dir, THUMBGATE_STATE_DIR: dir, THUMBGATE_FEEDBACK_DIR: '' };
+  // HOME is a transient project location. Isolate the fixture from npm's checkout.
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home);
+  const env = {
+    ...process.env, HOME: home, PWD: dir, INIT_CWD: dir, THUMBGATE_PROJECT_DIR: dir,
+    THUMBGATE_STATE_DIR: dir, THUMBGATE_FEEDBACK_DIR: '',
+  };
   const result = JSON.parse(execFileSync(process.execPath, [CLI, 'evolve', '--json'], { cwd: dir, env, encoding: 'utf8' }));
   assert.equal(result.metrics.totalGateFires, 7);
   assert.equal(result.metrics.humanOverrides, 1);
