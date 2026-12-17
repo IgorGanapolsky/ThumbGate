@@ -317,7 +317,7 @@ test('ThumbGate pipeline outputs active AST inline edits, CSS overrides, and Tai
     assert.equal(bigRes.error, 'source_too_large');
 
     // BoostMyAgents + Breezy Assist steal: supporter compute-boost lane (95%/5%, capacity-only, hard zero-overspend, single-flight, metadata-only privacy, and answer-unit metering)
-    const { evaluateComputeBoostLane, buildSubQSnap12Payload, callSubQSnapSystemOneApi, scrubBoostTelemetryMetadata } = require('../src/openshell-lovable-engine');
+    const { evaluateComputeBoostLane, buildSubQSnap12Payload, callSubQSnapSystemOneApi, buildTypeSafeJev116Payload, callTypeSafeJevSystemOneApi, scrubBoostTelemetryMetadata } = require('../src/openshell-lovable-engine');
     const boostFailover = evaluateComputeBoostLane({
       grossBoostUsd: 20, boostBalanceUsd: 0, primarySubscriptionStatus: 'window_paused', estimatedRequestUsd: 0.45,
       chatReplies: 1, documentsUploaded: 1, pagesGenerated: 2, tasksExecuted: 1,
@@ -380,16 +380,50 @@ test('ThumbGate pipeline outputs active AST inline edits, CSS overrides, and Tai
     assert.equal((await callSubQSnapSystemOneApi(pA.payload, { apiKey: 'sk-test-subq', fetchImpl: async () => { throw new Error('timeout'); } })).abstained, true);
 
     const savedSubqKey = process.env.SUBQ_API_KEY;
+    const savedTypeSafeKey = process.env.TYPESAFE_API_KEY;
     const savedGoogleId = process.env.GOOGLE_CLIENT_ID;
     process.env.SUBQ_API_KEY = 'sk-server-secret-not-for-anon';
+    process.env.TYPESAFE_API_KEY = 'ts-server-secret-not-for-anon';
     process.env.GOOGLE_CLIENT_ID = 'google-client-test';
     try {
       const subqHttpJson = await (await fetch(`${origin}/v1/decisions/subq-snap`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pA.payload) })).json();
       assert.equal(subqHttpJson.mode, 'local_offline_no_api_key');
+
+      const jevPayload = buildTypeSafeJev116Payload({
+        state: 'git status with sk_live_1234567890abcdef1234',
+        region: 'us',
+        questions: {
+          action: { type: 'choice', instructions: 'Pick gate action', criteria: { block: 'Deny', allow: 'Permit' } },
+          risk: { type: 'noul', instructions: 'Is destructive?' },
+        },
+      });
+      assert.equal(jevPayload.ok, true);
+      assert.equal(jevPayload.payload.model, 'jev-1.16.0');
+      assert.equal(jevPayload.endpoint, 'https://api.us.typesafe.ai/v1/systemone');
+      assert.equal(jevPayload.ltsafe.ltsafe, true);
+      assert.doesNotMatch(jevPayload.payload.state, /sk_live_1234567890/);
+      const mockedJevLive = await callTypeSafeJevSystemOneApi(jevPayload.payload, {
+        apiKey: 'ts-test-key',
+        fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({
+          model: 'jev-1.16.0',
+          answers: { action: { type: 'choice', choice: 'allow', confidence: 0.99 }, risk: { type: 'noul', noul: 0.01 } },
+          usage: { input_tokens: 200, output_tokens: 40 },
+        }) }),
+      });
+      assert.equal(mockedJevLive.mode, 'live_typesafe_jev_systemone');
+      assert.equal(mockedJevLive.abstained, false);
+      assert.equal(mockedJevLive.outputCostUsd, 0);
+      assert.equal((await callTypeSafeJevSystemOneApi(jevPayload.payload, { apiKey: 'ts-test-key', fetchImpl: async () => ({ ok: false, status: 429 }) })).mode, 'workspace_limit_reached');
+      const jevHttpJson = await (await fetch(`${origin}/v1/decisions/typesafe-jev`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...jevPayload.payload, region: 'us' }) })).json();
+      assert.equal(jevHttpJson.mode, 'local_offline_no_api_key');
+      assert.equal(jevHttpJson.model, 'jev-1.16.0');
+      assert.equal(jevHttpJson.endpoint, 'https://api.us.typesafe.ai/v1/systemone');
+
       const ssoJsonRes = await fetch(`${origin}/v1/cloud/sso/authorize?provider=google&format=json`);
       assert.match(String(ssoJsonRes.headers.get('set-cookie') || ''), /thumbgate_sso_state=/);
     } finally {
       if (savedSubqKey === undefined) delete process.env.SUBQ_API_KEY; else process.env.SUBQ_API_KEY = savedSubqKey;
+      if (savedTypeSafeKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = savedTypeSafeKey;
       if (savedGoogleId === undefined) delete process.env.GOOGLE_CLIENT_ID; else process.env.GOOGLE_CLIENT_ID = savedGoogleId;
     }
     const homeHtml = await (await fetch(`${origin}/`)).text();

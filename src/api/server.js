@@ -12733,7 +12733,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       return;
     }
 
-    if (req.method === 'OPTIONS' && (pathname === '/v1/billing/checkout' || pathname === '/v1/billing/session' || pathname === '/v1/billing/portal' || pathname === '/v1/billing/recommend-offer' || pathname === '/v1/design/self-correct' || pathname === '/v1/boost/evaluate' || pathname === '/v1/decisions/subq-snap')) {
+    if (req.method === 'OPTIONS' && (pathname === '/v1/billing/checkout' || pathname === '/v1/billing/session' || pathname === '/v1/billing/portal' || pathname === '/v1/billing/recommend-offer' || pathname === '/v1/design/self-correct' || pathname === '/v1/boost/evaluate' || pathname === '/v1/decisions/subq-snap' || pathname === '/v1/decisions/typesafe-jev')) {
       sendPublicBillingPreflight(res);
       return;
     }
@@ -12816,6 +12816,32 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           title: 'Request Error',
           status: err.statusCode || 400,
           detail: err.statusCode ? err.message : 'Unable to evaluate SubQ Snap decision.',
+        }, getPublicBillingHeaders(''));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/v1/decisions/typesafe-jev') {
+      try {
+        const body = await readProjectBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          throw createHttpError(400, 'JSON object body is required');
+        }
+        const rawTrace = typeof body.traceId === 'string' ? body.traceId.trim() : '';
+        const traceId = /^[a-zA-Z0-9._:-]{1,128}$/.test(rawTrace) ? rawTrace : createTraceId('jev');
+        const isAuthedCaller = Boolean(resolvePaidSessionTier(extractApiKey(req), expectedApiKey, expectedOperatorKey));
+        const { callTypeSafeJevSystemOneApi } = require('../openshell-lovable-engine');
+        const result = await callTypeSafeJevSystemOneApi(body, {
+          confidenceThreshold: body.confidenceThreshold,
+          apiKey: isAuthedCaller ? undefined : '',
+        });
+        sendJson(res, result.ok ? 200 : 422, { ...result, traceId }, getPublicBillingHeaders(traceId));
+      } catch (err) {
+        sendProblem(res, {
+          type: PROBLEM_TYPES.BAD_REQUEST,
+          title: 'Request Error',
+          status: err.statusCode || 400,
+          detail: err.statusCode ? err.message : 'Unable to evaluate TypeSafe Jev decision.',
         }, getPublicBillingHeaders(''));
       }
       return;

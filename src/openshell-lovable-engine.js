@@ -1453,6 +1453,185 @@ async function callSubQSnapSystemOneApi(rawInput = {}, options = {}) {
   };
 }
 
+const TYPESAFE_JEV_ALLOWED_MODELS = new Set(['jev-1.16.0', 'jev-1.14.0', 'jev-1.13.0']);
+const TYPESAFE_JEV_DEPRECATING = new Set(['jev-1.14.0', 'jev-1.13.0']);
+const TYPESAFE_JEV_LTSAFE_SPEC = Object.freeze({
+  model: 'jev-1.16.0',
+  ltsafe: true,
+  releasedAt: '2026-12-16',
+  lifespanUntil: '2028-12-16',
+  guaranteedLifespanMonths: 24,
+  deprecationNoticeMonths: 12,
+  promoDiscountPct: 50,
+  promoDiscountThrough: '2026-12-31',
+  usResidencyCutoverDate: '2027-01-16',
+  usOnlyTokenMultiplier: 1.1,
+  defaultContextTokens: 65536,
+  longContextTokens: 262144,
+});
+
+function buildTypeSafeJev116Payload(rawInput = {}) {
+  const input = rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? rawInput : null;
+  if (!input || input.state === undefined || input.state === null) return { ok: false, error: 'missing_state' };
+  const requestedModel = String(input.model || TYPESAFE_JEV_LTSAFE_SPEC.model).trim();
+  const model = TYPESAFE_JEV_ALLOWED_MODELS.has(requestedModel) ? requestedModel : TYPESAFE_JEV_LTSAFE_SPEC.model;
+  const rawQuestions = input.questions && typeof input.questions === 'object' && !Array.isArray(input.questions) ? input.questions : null;
+  const qEntries = rawQuestions ? Object.entries(rawQuestions) : [];
+  if (qEntries.length < 1 || qEntries.length > 128) return { ok: false, error: 'invalid_questions_count' };
+  const questionPairs = [];
+  let hasBox = false;
+  for (const [qName, qDef] of qEntries) {
+    if (!SUBQ_SAFE_KEY_RE.test(qName) || !qDef || typeof qDef !== 'object' || Array.isArray(qDef)) return { ok: false, error: 'invalid_question_key' };
+    const qType = String(qDef.type || '').trim();
+    const instructions = String(qDef.instructions || '').trim();
+    if (!instructions || !['noul', 'choice', 'score', 'box'].includes(qType)) return { ok: false, error: `invalid_question_schema:${qName}` };
+    if (qType === 'choice') {
+      const cObj = qDef.criteria && typeof qDef.criteria === 'object' && !Array.isArray(qDef.criteria) ? qDef.criteria : null;
+      const keys = cObj ? Object.keys(cObj) : [];
+      if (keys.length < 2 || keys.length > 255 || !keys.every((k) => SUBQ_SAFE_KEY_RE.test(k))) return { ok: false, error: `invalid_choice_criteria:${qName}` };
+      const criteria = Object.fromEntries([...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).map((k) => [k, cObj[k] === null ? null : String(cObj[k])]));
+      questionPairs.push([qName, { type: 'choice', instructions, criteria }]);
+    } else if (qType === 'score') {
+      if (!Array.isArray(qDef.criteria) || qDef.criteria.length < 2 || qDef.criteria.length > 10) return { ok: false, error: `invalid_score_criteria:${qName}` };
+      questionPairs.push([qName, { type: 'score', instructions, criteria: qDef.criteria.map((x) => String(x)) }]);
+    } else if (qType === 'box') {
+      hasBox = true;
+      questionPairs.push([qName, { type: 'box', instructions }]);
+    } else {
+      const entry = { type: 'noul', instructions };
+      if (qDef.criteria && typeof qDef.criteria === 'object' && !Array.isArray(qDef.criteria)) {
+        const noulPairs = [];
+        if (Object.hasOwn(qDef.criteria, 'true')) noulPairs.push(['true', String(qDef.criteria.true)]);
+        if (Object.hasOwn(qDef.criteria, 'false')) noulPairs.push(['false', String(qDef.criteria.false)]);
+        if (noulPairs.length > 0) entry.criteria = Object.fromEntries(noulPairs);
+      }
+      questionPairs.push([qName, entry]);
+    }
+  }
+  const questions = Object.fromEntries(questionPairs);
+  const longContext = Boolean(input.longContext);
+  const maxTokens = longContext ? TYPESAFE_JEV_LTSAFE_SPEC.longContextTokens : TYPESAFE_JEV_LTSAFE_SPEC.defaultContextTokens;
+  const { scrubSensitiveData } = require('./mcp-writeguard');
+  const safeState = scrubSensitiveData(input.state);
+  const stateSerialized = typeof safeState === 'string' ? safeState : String(JSON.stringify(safeState) ?? '');
+  const questionsSerialized = JSON.stringify(questions);
+  const estTokens = Math.ceil((Buffer.byteLength(stateSerialized, 'utf8') + Buffer.byteLength(questionsSerialized, 'utf8')) / 4);
+  if (estTokens > maxTokens) {
+    return { ok: false, error: longContext ? 'exceeds_262k_long_context_window' : 'exceeds_64k_context_window', estimatedInputTokens: estTokens };
+  }
+  const regionRaw = String(input.region || process.env.THUMBGATE_TYPESAFE_REGION || 'global').trim().toLowerCase();
+  const region = regionRaw === 'us' || regionRaw === 'us-only' ? 'us' : 'global';
+  const endpoint = region === 'us' ? 'https://api.us.typesafe.ai/v1/systemone' : 'https://api.typesafe.ai/v1/systemone';
+  const dangerZoneHeaders = {
+    ...(hasBox ? { 'TypeSafe-Danger-Zone-Images': 'true' } : {}),
+    ...(longContext ? { 'TypeSafe-Danger-Zone-Long-Context': 'true' } : {}),
+  };
+  return {
+    ok: true,
+    payload: { model, state: safeState, questions },
+    endpoint,
+    region,
+    usOnlyMultiplier: region === 'us' ? 1.1 : 1,
+    dangerZoneHeaders,
+    ltsafe: model === TYPESAFE_JEV_LTSAFE_SPEC.model ? TYPESAFE_JEV_LTSAFE_SPEC : null,
+    ...(TYPESAFE_JEV_DEPRECATING.has(model) ? { deprecationWarning: `${model} is scheduled for deprecation notice; migrate to ${TYPESAFE_JEV_LTSAFE_SPEC.model} (LTSafe).` } : {}),
+    estimatedInputTokens: estTokens,
+    outputCostUsd: 0,
+  };
+}
+
+async function callTypeSafeJevSystemOneApi(rawInput = {}, options = {}) {
+  const built = buildTypeSafeJev116Payload(rawInput);
+  if (!built.ok) return { ok: false, mode: 'validation_rejected', error: built.error, abstained: true, action: 'UNCERTAIN_ESCALATE_TO_FRONTIER' };
+  const rawTau = typeof options.confidenceThreshold === 'number' && Number.isFinite(options.confidenceThreshold) ? options.confidenceThreshold : 0.65;
+  const tau = Math.min(1, Math.max(0.01, rawTau));
+  const apiKey = String(options.apiKey !== undefined ? options.apiKey : (process.env.TYPESAFE_API_KEY || '')).trim();
+  const fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : fetch;
+  if (!apiKey) {
+    return {
+      ok: true,
+      mode: 'local_offline_no_api_key',
+      model: built.payload.model,
+      endpoint: built.endpoint,
+      region: built.region,
+      usOnlyMultiplier: built.usOnlyMultiplier,
+      ltsafe: built.ltsafe,
+      ...(built.deprecationWarning ? { deprecationWarning: built.deprecationWarning } : {}),
+      estimatedInputTokens: built.estimatedInputTokens,
+      outputCostUsd: 0,
+      abstained: true,
+      action: 'UNCERTAIN_ESCALATE_TO_FRONTIER',
+      reason: 'typesafe_api_key_missing',
+    };
+  }
+  let res;
+  try {
+    res = await fetchImpl(built.endpoint, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', ...built.dangerZoneHeaders },
+      body: JSON.stringify(built.payload),
+      signal: AbortSignal.timeout(Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 8000),
+    });
+  } catch {
+    return { ok: false, mode: 'upstream_error', status: 502, error: 'typesafe_network_error', endpoint: built.endpoint, region: built.region, abstained: true, action: 'UNCERTAIN_ESCALATE_TO_FRONTIER' };
+  }
+  if (res.status === 402) {
+    return { ok: false, mode: 'credit_exhausted_zero_overspend', status: 402, error: 'typesafe_credits_exhausted', endpoint: built.endpoint, region: built.region, outboundCashSpendUsd: 0, abstained: true, action: 'UNCERTAIN_ESCALATE_TO_FRONTIER' };
+  }
+  if (res.status === 429) {
+    return { ok: false, mode: 'workspace_limit_reached', status: 429, error: 'typesafe_workspace_rate_or_spend_limit', endpoint: built.endpoint, region: built.region, abstained: true, action: 'UNCERTAIN_ESCALATE_TO_FRONTIER' };
+  }
+  if (!res.ok) {
+    return { ok: false, mode: 'upstream_error', status: res.status, error: `typesafe_http_${res.status}`, endpoint: built.endpoint, region: built.region, abstained: true, action: 'UNCERTAIN_ESCALATE_TO_FRONTIER' };
+  }
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    return { ok: false, mode: 'upstream_error', status: 502, error: 'typesafe_invalid_json', endpoint: built.endpoint, region: built.region, abstained: true, action: 'UNCERTAIN_ESCALATE_TO_FRONTIER' };
+  }
+  const answers = data && typeof data.answers === 'object' && !Array.isArray(data.answers) ? data.answers : {};
+  const expectedKeys = Object.keys(built.payload.questions);
+  let invalidAnswer = expectedKeys.length === 0;
+  let minConfidence = expectedKeys.length > 0 ? 1 : 0;
+  for (const qk of expectedKeys) {
+    const expectedType = built.payload.questions[qk].type;
+    const ans = Object.hasOwn(answers, qk) ? answers[qk] : null;
+    if (!ans || typeof ans !== 'object' || ans.type !== expectedType) { invalidAnswer = true; minConfidence = 0; break; }
+    let conf = NaN;
+    if (expectedType === 'noul') {
+      const nv = typeof ans.noul === 'number' ? ans.noul : NaN;
+      conf = Number.isFinite(nv) && nv >= 0 && nv <= 1 ? Math.max(nv, 1 - nv) : NaN;
+    } else {
+      const cv = typeof ans.confidence === 'number' ? ans.confidence : NaN;
+      conf = Number.isFinite(cv) && cv >= 0 && cv <= 1 ? cv : NaN;
+    }
+    if (!Number.isFinite(conf)) { invalidAnswer = true; minConfidence = 0; break; }
+    if (conf < minConfidence) minConfidence = conf;
+  }
+  const usageTok = parseFiniteNonNeg(data?.usage?.input_tokens, built.estimatedInputTokens);
+  const inputTokens = Math.trunc(usageTok.ok ? usageTok.value : built.estimatedInputTokens);
+  const outTok = parseFiniteNonNeg(data?.usage?.output_tokens, 0);
+  const outputTokens = Math.trunc(outTok.ok ? outTok.value : 0);
+  const abstained = invalidAnswer || minConfidence < tau;
+  return {
+    ok: true,
+    mode: 'live_typesafe_jev_systemone',
+    model: data?.model || built.payload.model,
+    endpoint: built.endpoint,
+    region: built.region,
+    usOnlyMultiplier: built.usOnlyMultiplier,
+    ltsafe: built.ltsafe,
+    ...(built.deprecationWarning ? { deprecationWarning: built.deprecationWarning } : {}),
+    answers,
+    usage: { input_tokens: inputTokens, output_tokens: outputTokens, billed_output_tokens: 0 },
+    outputCostUsd: 0,
+    minConfidence: Math.round(minConfidence * 1e4) / 1e4,
+    abstained,
+    action: abstained ? 'UNCERTAIN_ESCALATE_TO_FRONTIER' : 'PROCEED_WITH_TYPESAFE_DECISION',
+  };
+}
+
 module.exports = {
   PROVER_COVERAGE_DOMAINS,
   TAILWIND_HEX_PALETTE,
@@ -1472,4 +1651,7 @@ module.exports = {
   evaluateComputeBoostLane,
   buildSubQSnap12Payload,
   callSubQSnapSystemOneApi,
+  TYPESAFE_JEV_LTSAFE_SPEC,
+  buildTypeSafeJev116Payload,
+  callTypeSafeJevSystemOneApi,
 };

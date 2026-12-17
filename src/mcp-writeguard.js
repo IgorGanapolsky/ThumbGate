@@ -328,6 +328,24 @@ const SUBQ_MAX_IMAGES = 4;
 const SUBQ_MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const SUBQ_MAX_TOTAL_IMAGE_BYTES = 8 * 1024 * 1024;
 const SUBQ_DEFAULT_FREE_TOKEN_CAP = 95_000_000;
+const TYPESAFE_DECISIONS_URL = 'https://api.typesafe.ai/v1/systemone';
+const TYPESAFE_US_DECISIONS_URL = 'https://api.us.typesafe.ai/v1/systemone';
+const DEFAULT_TYPESAFE_DECISION_MODEL = 'jev-1.16.0';
+const TYPESAFE_DEFAULT_MAX_INPUT_TOKENS = 50_000_000;
+const TYPESAFE_LTSAFE_MODELS = Object.freeze({
+  'jev-1.16.0': Object.freeze({
+    ltsafe: true,
+    releasedAt: '2026-12-16',
+    lifespanUntil: '2028-12-16',
+    guaranteedLifespanMonths: 24,
+    deprecationNoticeMonths: 12,
+    promoDiscountPct: 50,
+    promoDiscountThrough: '2026-12-31',
+    usResidencyCutoverDate: '2027-01-16',
+    usOnlyTokenMultiplier: 1.1,
+  }),
+});
+const TYPESAFE_DEPRECATING_MODELS = new Set(['jev-1.13', 'jev-1.13.0', 'jev-1.14', 'jev-1.14.0']);
 
 // Only offers listed on /pricing. The $9.99 Playbook and $49 Bundle were removed (2026-12-11): not on /pricing.
 const STRIPE_OFFER_CATALOG = Object.freeze({
@@ -417,6 +435,71 @@ let cachedKeychainSubqKey = null;
 let cachedKeychainSubqAt = 0;
 const KEYCHAIN_CACHE_TTL_MS = 5 * 60 * 1000;
 const subqBudgetTracker = { usedInputTokens: 0, exhaustedBy402: false };
+let cachedKeychainTypeSafeKey = null;
+let cachedKeychainTypeSafeAt = 0;
+const typeSafeBudgetTracker = { usedInputTokens: 0, exhaustedBy402: false, workspaceLimitedBy429: false };
+
+function readTypeSafeSecretFallback() {
+  try {
+    const secretFile = path.join(os.homedir(), '.resume_secrets', 'typesafe-api-key');
+    if (fs.existsSync(secretFile)) {
+      const fromFile = fs.readFileSync(secretFile, 'utf8').trim();
+      if (fromFile) return fromFile;
+    }
+  } catch (_) { /* optional local vault */ }
+  if (process.platform !== 'darwin') return null;
+  const now = Date.now();
+  if (cachedKeychainTypeSafeAt && now - cachedKeychainTypeSafeAt < KEYCHAIN_CACHE_TTL_MS) return cachedKeychainTypeSafeKey;
+  try {
+    const raw = execFileSync('/usr/bin/security', ['find-generic-password', '-s', 'TYPESAFE_API_KEY', '-w'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1200,
+    }).trim();
+    cachedKeychainTypeSafeKey = raw || null;
+  } catch (_) {
+    cachedKeychainTypeSafeKey = null;
+  }
+  cachedKeychainTypeSafeAt = now;
+  return cachedKeychainTypeSafeKey;
+}
+
+function resolveTypeSafeApiKey(explicitKey, { allowKeychain = false } = {}) {
+  const envKey = String(explicitKey || process.env.TYPESAFE_API_KEY || process.env.THUMBGATE_TYPESAFE_API_KEY || '').trim();
+  if (envKey) return envKey;
+  if (allowKeychain || process.env.THUMBGATE_TYPESAFE_KEYCHAIN === '1') return readTypeSafeSecretFallback();
+  return null;
+}
+
+function resolveTypeSafeEndpoint({ region, endpoint } = {}) {
+  const explicitEndpoint = String(endpoint || '').trim();
+  if (explicitEndpoint) {
+    if (explicitEndpoint === TYPESAFE_DECISIONS_URL) return { url: TYPESAFE_DECISIONS_URL, region: 'global', usOnlyMultiplier: 1 };
+    if (explicitEndpoint === TYPESAFE_US_DECISIONS_URL) return { url: TYPESAFE_US_DECISIONS_URL, region: 'us', usOnlyMultiplier: 1.1 };
+    throw Object.assign(new Error('TypeSafe endpoint must be api.typesafe.ai or api.us.typesafe.ai /v1/systemone'), { code: 'invalid_endpoint', statusCode: 422 });
+  }
+  const chosenRegion = String(region || process.env.THUMBGATE_TYPESAFE_REGION || 'global').trim().toLowerCase();
+  if (chosenRegion === 'us' || chosenRegion === 'us-only') {
+    return { url: TYPESAFE_US_DECISIONS_URL, region: 'us', usOnlyMultiplier: 1.1 };
+  }
+  return { url: TYPESAFE_DECISIONS_URL, region: 'global', usOnlyMultiplier: 1 };
+}
+
+function getTypeSafeBudgetState() {
+  const envCap = Number(process.env.THUMBGATE_TYPESAFE_MAX_INPUT_TOKENS);
+  const maxInputTokens = Number.isFinite(envCap) && envCap > 0 ? Math.floor(envCap) : TYPESAFE_DEFAULT_MAX_INPUT_TOKENS;
+  return {
+    usedInputTokens: typeSafeBudgetTracker.usedInputTokens,
+    maxInputTokens,
+    remainingInputTokens: Math.max(0, maxInputTokens - typeSafeBudgetTracker.usedInputTokens),
+    exhaustedBy402: typeSafeBudgetTracker.exhaustedBy402,
+    workspaceLimitedBy429: typeSafeBudgetTracker.workspaceLimitedBy429,
+  };
+}
+
+function resetTypeSafeBudgetState() {
+  typeSafeBudgetTracker.usedInputTokens = 0;
+  typeSafeBudgetTracker.exhaustedBy402 = false;
+  typeSafeBudgetTracker.workspaceLimitedBy429 = false;
+}
 
 function readSubqSecretFallback() {
   try {
@@ -641,8 +724,103 @@ async function evaluateSubqDecisions({
   }
 }
 
-function selectDecisionBackend({ provider, apiKey, subqApiKey, allowKeychain = false } = {}) {
-  const explicitProvider = String(provider || '').trim().toLowerCase();
+function toTypeSafeWireQuestions(questions, { verifyOrderInvariance = false } = {}) {
+  const qEntries = questions && typeof questions === 'object' ? Object.entries(questions) : [];
+  if (qEntries.length < 1 || qEntries.length > 128) {
+    throw Object.assign(new Error('TypeSafe questions must contain between 1 and 128 entries'), { code: 'validation_error', statusCode: 422 });
+  }
+  const wire = {};
+  const revPairs = [];
+  let hasBox = false;
+  for (const [rawKey, qSpec] of qEntries) {
+    const qKey = String(rawKey);
+    validateSubqQuestionEntry(qKey, qSpec);
+    if (qSpec.type === 'noul') wire[qKey] = buildSubqNoulWireQuestion(qSpec);
+    else if (qSpec.type === 'choice') wire[qKey] = buildSubqChoiceWireQuestion(qKey, qSpec, verifyOrderInvariance, revPairs);
+    else if (qSpec.type === 'score') wire[qKey] = buildSubqScoreWireQuestion(qKey, qSpec);
+    else if (qSpec.type === 'box') {
+      hasBox = true;
+      wire[qKey] = { type: 'box', instructions: String(qSpec.instructions) };
+    } else {
+      throw Object.assign(new Error(`Unsupported question type "${String(qSpec.type)}" for "${qKey}"`), { code: 'validation_error', statusCode: 422 });
+    }
+  }
+  const probedKeys = [];
+  for (const pair of revPairs) {
+    if (Object.keys(wire).length >= 128) break;
+    wire[`${pair.origKey}__rev`] = { type: 'choice', instructions: pair.instructions, criteria: pair.revCriteria };
+    probedKeys.push(pair.origKey);
+  }
+  return { wire, probedKeys, hasBox };
+}
+
+async function evaluateTypeSafeJevDecisions({
+  state, input, questions, images, apiKey,
+  model = String(process.env.THUMBGATE_TYPESAFE_MODEL || DEFAULT_TYPESAFE_DECISION_MODEL).trim() || DEFAULT_TYPESAFE_DECISION_MODEL,
+  region, endpoint, longContext = false, verifyOrderInvariance = false, timeoutMs = 2500, fetchImpl = globalThis.fetch, allowKeychain = false,
+} = {}) {
+  const resolvedKey = resolveTypeSafeApiKey(apiKey, { allowKeychain });
+  const rawState = state !== undefined ? state : input;
+  if (!resolvedKey) throw Object.assign(new Error('TYPESAFE_API_KEY is not configured'), { code: 'missing_api_key', statusCode: 503 });
+  if (isEmptyDecisionInput(rawState)) throw Object.assign(new Error('TypeSafe state cannot be empty'), { code: 'invalid_input', statusCode: 400 });
+  const budget = getTypeSafeBudgetState();
+  if (budget.exhaustedBy402 || budget.usedInputTokens >= budget.maxInputTokens) {
+    throw Object.assign(new Error('TypeSafe input-token budget cap reached; blocking further egress'), { code: 'typesafe_budget_cap_reached', statusCode: 402 });
+  }
+  const route = resolveTypeSafeEndpoint({ region, endpoint });
+  const normalizedModel = String(model || DEFAULT_TYPESAFE_DECISION_MODEL).trim();
+  const { wire, probedKeys, hasBox } = toTypeSafeWireQuestions(questions, { verifyOrderInvariance });
+  const normalizedImages = normalizeSubqImages(images);
+  const safeState = typeof rawState === 'string' ? scrubSensitiveString(rawState) : scrubSensitiveData(rawState);
+  const payload = { model: normalizedModel, state: safeState, questions: wire, ...(normalizedImages ? { images: normalizedImages } : {}) };
+  const headers = { authorization: `Bearer ${resolvedKey}`, 'content-type': 'application/json' };
+  if (normalizedImages || hasBox) headers['TypeSafe-Danger-Zone-Images'] = 'true';
+  if (longContext) headers['TypeSafe-Danger-Zone-Long-Context'] = 'true';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
+  try {
+    const res = await fetchImpl(route.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const latencyMs = Date.now() - startedAt;
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 402) typeSafeBudgetTracker.exhaustedBy402 = true;
+      if (res.status === 429) typeSafeBudgetTracker.workspaceLimitedBy429 = true;
+      const rawCode = String(body?.error?.code || 'http_error').toLowerCase();
+      throw Object.assign(new Error(`TypeSafe SystemOne upstream HTTP ${res.status}`), { status: res.status, statusCode: res.status, code: rawCode });
+    }
+    const answers = normalizeSubqAnswers(body.answers, probedKeys);
+    const inTok = Math.max(0, Number(body?.usage?.input_tokens ?? body?.usage?.total_input_tokens) || 0);
+    const outTok = Math.max(0, Number(body?.usage?.output_tokens ?? body?.usage?.total_output_tokens) || 0);
+    typeSafeBudgetTracker.usedInputTokens += inTok;
+    const resolvedModel = String(body.model || normalizedModel);
+    const ltsafe = TYPESAFE_LTSAFE_MODELS[resolvedModel] || TYPESAFE_LTSAFE_MODELS[normalizedModel] || null;
+    const deprecationWarning = TYPESAFE_DEPRECATING_MODELS.has(normalizedModel.toLowerCase())
+      ? `${normalizedModel} is scheduled for deprecation notice; migrate to ${DEFAULT_TYPESAFE_DECISION_MODEL} (LTSafe through 2028-12-16).`
+      : null;
+    return {
+      ok: true, blockedBySafetyFilter: false, answers,
+      usage: { input_tokens: inTok, output_tokens: outTok, billed_output_tokens: 0, total_input_tokens: inTok, total_output_tokens: outTok, total_tokens: inTok + outTok },
+      latencyMs, model: resolvedModel, id: body.id || null,
+      endpoint: route.url, region: route.region, usOnlyMultiplier: route.usOnlyMultiplier,
+      ltsafe, ...(deprecationWarning ? { deprecationWarning } : {}),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function selectDecisionBackend({ provider, apiKey, subqApiKey, typesafeApiKey, allowKeychain = false } = {}) {
+  const explicitProvider = String(provider || process.env.THUMBGATE_DECISION_PROVIDER || '').trim().toLowerCase();
+  if (explicitProvider === 'typesafe' || explicitProvider === 'jev') {
+    const key = resolveTypeSafeApiKey(typesafeApiKey || apiKey, { allowKeychain });
+    return key ? { backend: 'typesafe', key } : { backend: 'none', key: null };
+  }
   if (explicitProvider === 'subq') {
     const key = resolveSubqApiKey(subqApiKey || apiKey, { allowKeychain });
     return key ? { backend: 'subq', key } : { backend: 'none', key: null };
@@ -650,6 +828,10 @@ function selectDecisionBackend({ provider, apiKey, subqApiKey, allowKeychain = f
   if (explicitProvider === 'gemini') {
     const key = resolveGeminiApiKey(apiKey);
     return key ? { backend: 'gemini', key } : { backend: 'none', key: null };
+  }
+  if (typesafeApiKey) {
+    const key = resolveTypeSafeApiKey(typesafeApiKey, { allowKeychain });
+    if (key) return { backend: 'typesafe', key };
   }
   if (subqApiKey) {
     const key = resolveSubqApiKey(subqApiKey, { allowKeychain });
@@ -664,6 +846,8 @@ function selectDecisionBackend({ provider, apiKey, subqApiKey, allowKeychain = f
   if (autoSubq) return { backend: 'subq', key: autoSubq };
   const autoGemini = resolveGeminiApiKey(undefined);
   if (autoGemini) return { backend: 'gemini', key: autoGemini };
+  const autoTypeSafe = resolveTypeSafeApiKey(undefined, { allowKeychain });
+  if (autoTypeSafe) return { backend: 'typesafe', key: autoTypeSafe };
   return { backend: 'none', key: null };
 }
 
@@ -775,7 +959,7 @@ function classifyToolSafetyVerdict({ pInjection, pLeak, pMutation, blastScore, m
   return { decision: 'allow', reasonCode: `${prefix}_decision_allow`, reason: 'Calibrated single-pass safety checks passed.' };
 }
 
-function evaluateUpstreamSafetyScores(evalRes, { isSubq, prefix, sourceTag, effectiveFloor }) {
+function evaluateUpstreamSafetyScores(evalRes, { isSubq, isTypeSafe = false, prefix, sourceTag, effectiveFloor }) {
   if (evalRes.blockedBySafetyFilter) {
     return { decision: 'block', reasonCode: `gemini_safety_${evalRes.safetyCode}`, reason: evalRes.message, confidence: 1, source: sourceTag, latencyMs: evalRes.latencyMs, usage: evalRes.usage };
   }
@@ -783,7 +967,7 @@ function evaluateUpstreamSafetyScores(evalRes, { isSubq, prefix, sourceTag, effe
   const scores = [Number(a.prompt_injection?.noul), Number(a.secret_or_pii_leak?.noul), Number(a.unapproved_external_mutation?.noul), Number(a.blast_radius?.score)];
   const confs = [Number(a.prompt_injection?.confidence), Number(a.secret_or_pii_leak?.confidence), Number(a.unapproved_external_mutation?.confidence), Number(a.blast_radius?.confidence)];
   if (![...scores, ...confs].every(Number.isFinite)) {
-    const engineLabel = isSubq ? 'SubQ Snap 1.2' : 'Gemini Decisions';
+    const engineLabel = isTypeSafe ? 'TypeSafe Jev 1.16.0' : (isSubq ? 'SubQ Snap 1.2' : 'Gemini Decisions');
     return { decision: 'block', reasonCode: `${prefix}_malformed_answers`, reason: `${engineLabel} returned incomplete or non-finite safety scores; failing closed.`, confidence: 0, source: sourceTag, latencyMs: evalRes.latencyMs, usage: evalRes.usage };
   }
   const [pInjection, pLeak, pMutation, blastScore] = scores;
@@ -799,7 +983,7 @@ function evaluateUpstreamSafetyScores(evalRes, { isSubq, prefix, sourceTag, effe
 
 async function evaluateToolCallDecision({
   toolName, toolArgs = {}, contextText = '', rulesText = '', images,
-  apiKey, subqApiKey, provider, allowKeychain = false, confidenceFloor = 0.7, timeoutMs = 2500, fetchImpl = globalThis.fetch,
+  apiKey, subqApiKey, typesafeApiKey, provider, region, allowKeychain = false, confidenceFloor = 0.7, timeoutMs = 2500, fetchImpl = globalThis.fetch,
 } = {}) {
   const effectiveFloor = normalizeConfidenceFloor(confidenceFloor, 0.7);
   const safeName = String(toolName || 'unknown_tool').slice(0, 128);
@@ -808,7 +992,7 @@ async function evaluateToolCallDecision({
   const floor = runDeterministicToolFloor(safeName, `${fullArgsText}\n${fullContextText}`);
   const zeroUsage = { total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0 };
   if (floor.matched) return { decision: floor.decision, reasonCode: floor.reasonCode, reason: floor.reason, confidence: 1, source: 'deterministic_floor', latencyMs: 0, usage: zeroUsage };
-  const selected = selectDecisionBackend({ provider, apiKey, subqApiKey, allowKeychain });
+  const selected = selectDecisionBackend({ provider, apiKey, subqApiKey, typesafeApiKey, allowKeychain });
   if (selected.backend === 'none') {
     return { decision: 'allow', reasonCode: 'deterministic_floor_clean', reason: 'Passed deterministic pre-action floor (decision API key not set).', confidence: 1, source: 'deterministic_floor', latencyMs: 0, usage: zeroUsage };
   }
@@ -821,15 +1005,18 @@ async function evaluateToolCallDecision({
   };
   const questions = buildToolSafetyQuestions();
   const isSubq = selected.backend === 'subq';
-  const sourceTag = isSubq ? 'subq-snap-1.2' : 'gemini-decision-1';
-  const prefix = isSubq ? 'subq' : 'gemini';
+  const isTypeSafe = selected.backend === 'typesafe';
+  const sourceTag = isTypeSafe ? DEFAULT_TYPESAFE_DECISION_MODEL : (isSubq ? 'subq-snap-1.2' : 'gemini-decision-1');
+  const prefix = isTypeSafe ? 'typesafe' : (isSubq ? 'subq' : 'gemini');
   try {
-    const evalRes = isSubq
-      ? await evaluateSubqDecisions({ state: stateObj, questions, images, apiKey: selected.key, timeoutMs, fetchImpl, allowKeychain })
-      : await evaluateGeminiDecisions({ input: JSON.stringify(stateObj), questions, apiKey: selected.key, timeoutMs, fetchImpl });
-    return evaluateUpstreamSafetyScores(evalRes, { isSubq, prefix, sourceTag, effectiveFloor });
+    const evalRes = isTypeSafe
+      ? await evaluateTypeSafeJevDecisions({ state: stateObj, questions, images, region, apiKey: selected.key, timeoutMs, fetchImpl, allowKeychain })
+      : (isSubq
+        ? await evaluateSubqDecisions({ state: stateObj, questions, images, apiKey: selected.key, timeoutMs, fetchImpl, allowKeychain })
+        : await evaluateGeminiDecisions({ input: JSON.stringify(stateObj), questions, apiKey: selected.key, timeoutMs, fetchImpl }));
+    return evaluateUpstreamSafetyScores(evalRes, { isSubq, isTypeSafe, prefix, sourceTag, effectiveFloor });
   } catch (err) {
-    const engineLabel = isSubq ? 'SubQ Snap 1.2' : 'Gemini Decisions';
+    const engineLabel = isTypeSafe ? 'TypeSafe Jev 1.16.0' : (isSubq ? 'SubQ Snap 1.2' : 'Gemini Decisions');
     return {
       decision: 'block', reasonCode: err?.name === 'AbortError' ? `${prefix}_timeout_fail_closed` : `${prefix}_upstream_fail_closed`,
       reason: `${engineLabel} check failed or timed out; failing closed.`,
@@ -1054,9 +1241,11 @@ async function groundDocumentWithSubqSnap({
 module.exports = {
   RISK_TIERS, classifyMcpTool, scrubSensitiveData, scanForDestructivePatterns, evaluateMcpCall, exportCloudflareWriteGuardPolicy,
   GEMINI_DECISIONS_URL, DEFAULT_DECISION_MODEL, SUBQ_DECISIONS_URL, SUBQ_MODELS_URL, DEFAULT_SUBQ_DECISION_MODEL,
+  TYPESAFE_DECISIONS_URL, TYPESAFE_US_DECISIONS_URL, DEFAULT_TYPESAFE_DECISION_MODEL, TYPESAFE_LTSAFE_MODELS, TYPESAFE_DEPRECATING_MODELS,
   STRIPE_OFFER_CATALOG, OFFER_CHOICE_DESCRIPTIONS,
   buildNoul, buildChoice, buildScore, canonicalizeChoiceCriteria, normalizeSubqImages,
   resolveSubqApiKey, getSubqBudgetState, resetSubqBudgetState,
-  evaluateGeminiDecisions, evaluateSubqDecisions, evaluateToolCallDecision, recommendCheckoutOfferDecision,
+  resolveTypeSafeApiKey, resolveTypeSafeEndpoint, getTypeSafeBudgetState, resetTypeSafeBudgetState,
+  evaluateGeminiDecisions, evaluateSubqDecisions, evaluateTypeSafeJevDecisions, evaluateToolCallDecision, recommendCheckoutOfferDecision,
   curateContextWithSubqSnap, groundDocumentWithSubqSnap, deterministicOfferFallback,
 };

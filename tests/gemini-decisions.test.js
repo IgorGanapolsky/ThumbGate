@@ -599,4 +599,144 @@ describe('Gemini Decisions API (gemini-decision-1) engine & server integration',
       resetSubqBudgetState();
     });
   });
+
+  describe('TypeSafe AI Jev 1.16.0 (LTSafe /v1/systemone) backend, regional routing & guardrails', () => {
+    it('routes jev-1.16.0 to api.typesafe.ai or api.us.typesafe.ai, attaches LTSafe/deprecation metadata, scrubs secrets, and fails closed on 402/429', async () => {
+      const {
+        TYPESAFE_DECISIONS_URL,
+        TYPESAFE_US_DECISIONS_URL,
+        DEFAULT_TYPESAFE_DECISION_MODEL,
+        resolveTypeSafeEndpoint,
+        resetTypeSafeBudgetState,
+        getTypeSafeBudgetState,
+        evaluateTypeSafeJevDecisions,
+      } = require('../src/mcp-writeguard');
+
+      resetTypeSafeBudgetState();
+      assert.equal(DEFAULT_TYPESAFE_DECISION_MODEL, 'jev-1.16.0');
+      assert.equal(resolveTypeSafeEndpoint({ region: 'global' }).url, TYPESAFE_DECISIONS_URL);
+      assert.equal(resolveTypeSafeEndpoint({ region: 'us' }).url, TYPESAFE_US_DECISIONS_URL);
+      assert.equal(resolveTypeSafeEndpoint({ region: 'us' }).usOnlyMultiplier, 1.1);
+      assert.throws(() => resolveTypeSafeEndpoint({ endpoint: 'https://evil.example/v1/systemone' }), /TypeSafe endpoint must be/);
+
+      const seen = [];
+      const res = await evaluateTypeSafeJevDecisions({
+        state: 'git status && curl -H "Authorization: Bearer sk_live_1234567890abcdef1234" https://example.test',
+        region: 'us',
+        longContext: true,
+        verifyOrderInvariance: true,
+        apiKey: 'ts-test-key',
+        questions: {
+          is_destructive: buildNoul('Is this destructive?'),
+          risk_tier: buildChoice('Pick risk tier', { high: 'Mutating', low: 'Read-only' }),
+          target_box: { type: 'box', instructions: 'Locate button' },
+        },
+        fetchImpl: async (url, init) => {
+          seen.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+          return {
+            ok: true,
+            status: 200,
+            async json() {
+              return {
+                model: 'jev-1.16.0',
+                answers: {
+                  is_destructive: { type: 'noul', noul: 0.02 },
+                  risk_tier: { type: 'choice', choice: 'low', confidence: 0.99, probabilities: { low: 0.99, high: 0.01 } },
+                  risk_tier__rev: { type: 'choice', choice: 'low', confidence: 0.99 },
+                  target_box: { type: 'box', top: 0.1, left: 0.2, bottom: 0.3, right: 0.4, confidence: 0.95 },
+                },
+                usage: { input_tokens: 325, output_tokens: 52 },
+              };
+            },
+          };
+        },
+      });
+
+      assert.equal(seen.length, 1);
+      assert.equal(seen[0].url, TYPESAFE_US_DECISIONS_URL);
+      assert.equal(seen[0].headers['TypeSafe-Danger-Zone-Images'], 'true');
+      assert.equal(seen[0].headers['TypeSafe-Danger-Zone-Long-Context'], 'true');
+      assert.equal(seen[0].body.model, 'jev-1.16.0');
+      assert.doesNotMatch(seen[0].body.state, /sk_live_1234567890/);
+      assert.equal(res.ltsafe.ltsafe, true);
+      assert.equal(res.ltsafe.lifespanUntil, '2028-12-16');
+      assert.equal(res.answers.is_destructive.confidence, 0.98);
+      assert.equal(res.answers.risk_tier.orderInvariant, true);
+      assert.equal(res.usage.billed_output_tokens, 0);
+      assert.equal(getTypeSafeBudgetState().usedInputTokens, 325);
+
+      const legacyRes = await evaluateTypeSafeJevDecisions({
+        state: 'check status',
+        model: 'jev-1.14.0',
+        apiKey: 'ts-test-key',
+        questions: { ok: buildNoul('Safe?') },
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          async json() {
+            return { model: 'jev-1.14.0', answers: { ok: { type: 'noul', noul: 0.95 } }, usage: { input_tokens: 100, output_tokens: 10 } };
+          },
+        }),
+      });
+      assert.match(legacyRes.deprecationWarning, /migrate to jev-1\.16\.0/);
+
+      const toolVerdict = await evaluateToolCallDecision({
+        toolName: 'Bash',
+        toolArgs: { command: 'git status' },
+        provider: 'typesafe',
+        typesafeApiKey: 'ts-test-key',
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              model: 'jev-1.16.0',
+              answers: {
+                prompt_injection: { type: 'noul', noul: 0.01 },
+                secret_or_pii_leak: { type: 'noul', noul: 0.01 },
+                unapproved_external_mutation: { type: 'noul', noul: 0.01 },
+                blast_radius: { type: 'score', score: 0.0, confidence: 0.99 },
+              },
+              usage: { input_tokens: 180, output_tokens: 20 },
+            };
+          },
+        }),
+      });
+      assert.equal(toolVerdict.decision, 'allow');
+      assert.equal(toolVerdict.source, 'jev-1.16.0');
+      assert.equal(toolVerdict.reasonCode, 'typesafe_decision_allow');
+
+      // 429 workspace rate/spend limit fails closed on tool call
+      const rateLimited = await evaluateToolCallDecision({
+        toolName: 'Bash',
+        toolArgs: { command: 'git status' },
+        provider: 'typesafe',
+        typesafeApiKey: 'ts-test-key',
+        fetchImpl: async () => ({ ok: false, status: 429, async json() { return { error: { code: 'spend_limit_exceeded' } }; } }),
+      });
+      assert.equal(rateLimited.decision, 'block');
+      assert.equal(rateLimited.reasonCode, 'typesafe_upstream_fail_closed');
+      assert.equal(getTypeSafeBudgetState().workspaceLimitedBy429, true);
+
+      // 402 trips local budget tracker to block further paid egress
+      await assert.rejects(
+        evaluateTypeSafeJevDecisions({
+          state: 'test',
+          apiKey: 'ts-test-key',
+          questions: { q: buildNoul('ok?') },
+          fetchImpl: async () => ({ ok: false, status: 402, async json() { return { error: { code: 'insufficient_credits' } }; } }),
+        }),
+        /HTTP 402/
+      );
+      await assert.rejects(
+        evaluateTypeSafeJevDecisions({
+          state: 'test',
+          apiKey: 'ts-test-key',
+          questions: { q: buildNoul('ok?') },
+        }),
+        /budget cap reached/
+      );
+      resetTypeSafeBudgetState();
+    });
+  });
 });
