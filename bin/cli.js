@@ -4423,8 +4423,12 @@ function sessionStart() {
     const carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
     const hookInput = carryover.readHookInput(stdinText);
     sessionSource = hookInput && typeof hookInput.source === 'string' ? hookInput.source : '';
-    // The summary dropped the lessons shown so far: let the lesson budget show them again (scripts/context-budget.js).
-    if (hookInput && hookInput.source === 'compact') require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(hookInput.session_id || hookInput.sessionId);
+    // Compaction and /clear drop prior reminders from context: reset the lesson budget and static-context dedupe so reminders can re-inject.
+    if (hookInput && (hookInput.source === 'compact' || hookInput.source === 'clear')) {
+      const sid = hookInput.session_id || hookInput.sessionId;
+      try { require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(sid); } catch (_) { /* best-effort */ }
+      try { require(path.join(PKG_ROOT, 'scripts', 'session-context-dedupe')).resetSessionContext(sid); } catch (_) { /* best-effort */ }
+    }
     const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
     if (lines.length > 0) reminderLines.push(...lines);
   } catch (_) { /* never blocks a session start */ }
