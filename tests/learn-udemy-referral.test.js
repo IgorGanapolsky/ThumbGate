@@ -98,3 +98,16 @@ test('REQ-06: the stop-deleting-files guide links the course with a tagged refer
   assert.ok(m[1].includes('utm_medium=guide'));
   assert.ok(m[1].includes('utm_content=stop-claude-code-deleting-files'));
 });
+
+test('REQ-07: no public page or README claims the paid Udemy course is free', () => {
+  const root = path.join(__dirname, '..');
+  const htmlIn = (dir) => fs.readdirSync(path.join(root, dir))
+    .filter((f) => f.endsWith('.html')).map((f) => path.join(root, dir, f));
+  const files = [path.join(root, 'README.md'), ...htmlIn('public'), ...htmlIn('public/guides')];
+  const staleFreeCourse = /free\s+(?:\d+-minute\s+)?(?:video\s+)?(?:udemy\s+)?course|free\s+udemy\s+course/i;
+  for (const file of files) {
+    const content = fs.readFileSync(file, 'utf8');
+    if (!/udemy/i.test(content)) continue;
+    assert.doesNotMatch(content, staleFreeCourse, `${path.basename(file)} still claims the paid Udemy course is free`);
+  }
+});

@@ -26,12 +26,12 @@ const thumbgateLesson = {
 };
 
 const otherRepoLesson = {
-  id: 'lesson-psn',
-  title: 'StockService query',
-  whatToChange: 'Run the Helix query in Eci.Psn.StockService before changing the document count.',
-  tags: ['bash', 'repo:eci.psn.stockservice'],
-  metadata: { toolsUsed: ['Bash'], project: 'Eci.Psn.StockService' },
-  scope: { projectId: 'Eci.Psn.StockService' },
+  id: 'lesson-other-repo',
+  title: 'OrderService query',
+  whatToChange: 'Run the query in Acme.OrderService before changing the document count.',
+  tags: ['bash', 'repo:acme.orderservice'],
+  metadata: { toolsUsed: ['Bash'], project: 'Acme.OrderService' },
+  scope: { projectId: 'Acme.OrderService' },
 };
 
 test('a lesson matches on repo scope and a command or file term, never the tool name alone', () => {
