@@ -29,6 +29,8 @@ describe('Instagram ThumbGate Post', () => {
   });
 
   it('should have a valid caption with required hashtags and messaging', () => {
+    const publisher = require.resolve('../scripts/social-analytics/publishers/zernio');
+    assert.equal(require.cache[publisher], undefined, 'caption previews must not load publisher credentials');
     assert.match(THUMBGATE_CAPTION, /Claude Code.*force push/i);
     assert.match(THUMBGATE_CAPTION, /ThumbGate/);
     assert.match(THUMBGATE_CAPTION, /thumbgate decision-check/);

@@ -50,6 +50,15 @@ test('buildLatestReleasePost is accurate and within platform limits', () => {
   assert.ok(bluesky.length <= 300, `Bluesky release post should fit 300 chars; got ${bluesky.length}`);
 });
 
+test('launch and campaign previews agree on both decisions across platforms', () => {
+  const { RESULTS } = require('../scripts/social-analytics/launch-copy');
+  const proof = buildCampaignEntries().find(entry => entry.slug === 'proof_pack');
+  for (const [platform, post] of Object.entries(proof.posts)) {
+    assert.ok(post.includes(RESULTS), platform);
+    assert.ok(buildPlatformPost(platform).includes(RESULTS), platform);
+  }
+});
+
 test('buildPlatformPost creates tracked launch copy for X', () => {
   const post = buildPlatformPost('twitter');
   assert.match(post, /ThumbGate/);

@@ -20,7 +20,7 @@
 require('dotenv').config();
 
 const { getMeteredUsageSummary } = require('./metered-billing');
-const { CLI_PATH, HOSTS_PATH, CLI_CTA, EXAMPLE, RESULTS, HOSTS, SUPPORT_CTA } = require('./social-analytics/launch-copy');
+const { CLI_PATH, HOSTS_PATH, PROOF, HOST_COMPARISON, SUPPORT_CTA, MCP_LIMIT } = require('./social-analytics/launch-copy');
 const {
   blockZernioMutation,
   isZernioQuotaError,
@@ -67,6 +67,7 @@ function pickStatsFallbackAngle() {
 // The direct platform adapter adds attribution to the first-party destination.
 const SETUP_GUIDE = `https://thumbgate.ai${CLI_PATH}`;
 const SUPPORT_URL = `https://thumbgate.ai${HOSTS_PATH}`;
+const CHECK_SUPPORT = SUPPORT_CTA + '\n' + SUPPORT_URL;
 
 function generatePost(angle) {
   switch (angle) {
@@ -74,28 +75,23 @@ function generatePost(angle) {
       return [
         'Could an agent overwrite your teammate’s fix?',
         'The default ThumbGate hook in Claude Code blocks a force push before Git runs.',
-        `${SUPPORT_CTA}\n${SUPPORT_URL}`,
+        CHECK_SUPPORT,
       ].join('\n\n');
 
     case 'educational':
       return [
         'Switching agents? Here’s how a force push is handled.',
-        HOSTS,
-        `Find your agent\n${SUPPORT_URL}`,
+        HOST_COMPARISON + '\n' + SUPPORT_URL,
       ].join('\n\n');
 
     case 'product-demo':
-      return [
-        EXAMPLE,
-        RESULTS,
-        `${CLI_CTA}\n${SETUP_GUIDE}`,
-      ].join('\n\n');
+      return PROOF + '\n' + SETUP_GUIDE;
 
     case 'hot-take':
       return [
         'Can an agent repeat a command you flagged?',
         'A warning lets it continue. One typed thumbs-down on a specific command can block a repeat.',
-        `${SUPPORT_CTA}\n${SUPPORT_URL}`,
+        CHECK_SUPPORT,
       ].join('\n\n');
 
     case 'community':
@@ -108,7 +104,7 @@ function generatePost(angle) {
     case 'tip':
       return [
         'New repo? Run thumbgate doctor.',
-        '“Overall: READY” means no readiness warnings. MCP alone is advisory.',
+        '“Overall: READY” means no readiness warnings. ' + MCP_LIMIT,
         `Check your hook setup\n${SETUP_GUIDE}`,
       ].join('\n\n');
 
@@ -125,7 +121,7 @@ function generatePost(angle) {
       return [
         'Did the agent stop?',
         `Our local ThumbGate log recorded ${decisions.join(' and ')} in the last 24 hours. A warning lets it proceed.`,
-        `Check your agent\n${SUPPORT_URL}`,
+        CHECK_SUPPORT,
       ].join('\n\n');
     }
   }

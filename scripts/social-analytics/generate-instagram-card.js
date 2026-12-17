@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { DEMO, RESULTS } = require('./launch-copy');
+const { DEMO, RESULTS, PUSH_RESULT, MCP_LIMIT } = require('./launch-copy');
 let sharp;
 try { sharp = require('sharp'); } catch { /* optional dependency */ }
 
@@ -21,9 +21,9 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 const DEFAULT_OUTPUT = path.join(REPO_ROOT, '.thumbgate', 'instagram-card.png');
 
 const CARD_VARIANTS = {
-  launch: { headline: ['Shared branch?', 'Test the rule.'], sub: [DEMO, 'Force push → BLOCK'] },
+  launch: { headline: ['Shared branch?', 'Test the rule.'], sub: [DEMO, PUSH_RESULT] },
   proof_pack: { headline: ['Which passes?', 'Check both.'], sub: RESULTS.split('\n') },
-  free_local: { headline: ['Switched agents?', 'Check support.'], sub: ['Claude Code hook → can block', 'MCP alone → advice'] },
+  free_local: { headline: ['Switched agents?', 'Check support.'], sub: ['Claude Code hook → can block', MCP_LIMIT] },
   warning: { headline: ['Got a warning?', 'Read it first.'], sub: ['A warning lets you continue.', 'A block stops the command.'] },
   setup: { headline: ['Fresh install?', 'Check your setup.'], sub: ['Run thumbgate doctor', 'Look for Overall: READY'] },
   checkout_path: { headline: ['Saving rule four?', 'Check your plan.'], sub: ['Free → three active rules', 'Pro → all four active'] },
@@ -33,8 +33,7 @@ async function generateInstagramCard(outputPath = DEFAULT_OUTPUT, options = {}) 
   const width = 1080;
   const height = 1080;
 
-  const keys = Object.keys(CARD_VARIANTS);
-  const key = options.variant ?? keys[(options.variantIndex ?? 0) % keys.length];
+  const key = options.variant ?? 'launch';
   if (!Object.hasOwn(CARD_VARIANTS, key)) throw new Error('Unknown Instagram card variant');
   const variant = CARD_VARIANTS[key];
   const h1 = options.headline || variant.headline;

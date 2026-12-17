@@ -3,7 +3,8 @@
 
 const { buildUTMLink, sourceForPlatform } = require('./utm');
 const {
-  CLI_PATH, HOSTS_PATH, CLI_CTA, DEMO, EXAMPLE, RESULTS, HOSTS, SUPPORT_CTA, buildInstagramCaption,
+  CLI_PATH, HOSTS_PATH, CLI_CTA, DEMO, EXAMPLE, RESULTS, PROOF, SHORT_DEMO,
+  HOOK, MCP_LIMIT, HOST_COMPARISON, buildInstagramCaption,
 } = require('./launch-copy');
 const { resolveHostedBillingConfig } = require('../hosted-config');
 const {
@@ -76,10 +77,6 @@ const OPERATOR_LAB_POSTS = {
   youtube: 'Agent edits keep disappearing on rebuild? Test a rule against two files. It should flag the generated page and let the template edit through.\n\nJoin ThumbGate Operator Lab',
   tiktok: 'An agent fixes the generated page. The next build erases the fix.\n\nTest two paths. Flag the output. Allow the source.\n\nJoin ThumbGate Operator Lab',
 };
-
-const SHORT_DEMO = `Run ${DEMO} for an isolated test. Expect ALLOW for git status and BLOCK for a force push. ${CLI_CTA}`;
-const PROOF = [EXAMPLE, RESULTS, CLI_CTA].join('\n\n');
-const HOST_COMPARISON = [HOSTS, SUPPORT_CTA].join('\n\n');
 
 // Keep the slugs stable for campaign receipts. Each example links to its own next step.
 const CAMPAIGN_POSTS = [
@@ -335,7 +332,7 @@ function buildTeamPilotPost(platform, { campaign, medium, contentPrefix }) {
       url,
     ].join('\n\n');
   }
-  return `Shared branch? Replay two proposals. Allow git status. Deny a force push. Request a 14-day ThumbGate team pilot\n${url}`;
+  return `Shared branch? Replay two proposals.\n\n${RESULTS}\n\nRequest a 14-day ThumbGate team pilot\n${url}`;
 }
 
 function buildPaidSprintPost(platform) {
@@ -378,7 +375,7 @@ function buildPlatformPost(platform, offer = 'launch') {
     'Your teammate just pushed a fix. Could an agent overwrite it?',
     key === 'reddit' ? `I maintain ThumbGate. ${EXAMPLE}` : EXAMPLE,
     RESULTS,
-    'This checks the default rules. Live enforcement in Claude Code requires its PreToolUse hook. MCP alone is advisory.',
+    'This checks the default rules. ' + HOOK + ' ' + MCP_LIMIT,
     key === 'reddit' ? `[${CLI_CTA}](${url})` : `${CLI_CTA}\n${url}`,
   ].join('\n\n');
 }
