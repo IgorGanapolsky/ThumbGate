@@ -665,7 +665,12 @@ function analyzeShell(command, ctx) {
         if (!raw.background && raw === pipeline.at(-1) && /\b(?:cd|pushd|popd|export|declare|typeset|set)\b/.test(body)) {
           const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases }, budget: { n: 300 } };
           delete sub.aliases[head];
-          analyzeShell(body, sub);
+          // The words after the alias name join its body, as Bash substitutes it: alias c=cd; c docs moves to docs.
+          // A word with an unknown value leaves the directory unknown.
+          const at = raw.words.indexOf(head);
+          const args = raw.words.slice(at + 1).map((w, i) => (raw.dyn[at + 1 + i] ? null : "'" + w.replace(/'/g, "'\\''") + "'"));
+          if (args.includes(null)) sub.shellDirs = [null];
+          else analyzeShell(args.length ? body + ' ' + args.join(' ') : body, sub);
           if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
           moved.add(raw);
         }

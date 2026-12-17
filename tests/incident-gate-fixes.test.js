@@ -546,6 +546,10 @@ test('an alias defined in the same command cannot hide what runs', () => {
   // An alias that runs cd moves the shell once, not twice.
   assert.strictEqual(evaluate("shopt -s expand_aliases\nalias c='cd docs'\nc\ngit restore -- /work/repo/docs/docs", '/work/repo').findings.some((f) => f.gate === 'git-discard-worktree'), false);
   assertAsk("shopt -s expand_aliases\nalias c='cd docs'\nc\ngit restore -- /work/repo/docs", 'git-discard-worktree', '/work/repo');
+  // The words after the alias name are part of what runs: alias c=cd; c docs moves to docs.
+  assertAsk('shopt -s expand_aliases\nalias c=cd\nc docs\ngit restore -- /work/repo/docs', 'git-discard-worktree', '/work/repo');
+  assert.strictEqual(evaluate('shopt -s expand_aliases\nalias c=cd\nc docs\ngit restore -- /work/repo/README.md', '/work/repo').decision, 'allow');
+  assertAsk('shopt -s expand_aliases\nalias c=cd\nc "$D"\ngit restore -- /work/repo/docs', 'git-discard-worktree', '/work/repo');
   // Calling an alias many times cannot use up the checks for what follows, in warn mode either.
   const calls = "shopt -s expand_aliases\nalias c='cd docs'\n" + 'c\n'.repeat(450);
   assert.strictEqual(decide(calls + "bash -c 'rm -rf ~'"), 'deny');
