@@ -1177,3 +1177,9 @@ test('install surfaces: per-app undo, no copy-all, three outcomes, a copy button
   assert.match(installPage, /querySelectorAll\(["']\.card pre["']\)[\s\S]*?className\s*=\s*["']copy-btn["']/, 'a script adds one Copy button after every command block');
   assert.doesNotMatch(grid, /in the next card/, 'cross-card pointers are links, not positions');
 });
+
+test('homepage prevents iOS mobile horizontal layout overflow (Orion rec)', () => {
+  assert.match(landingPage, /html\s*\{[^}]*overflow-x:\s*clip/);
+  assert.match(landingPage, /body\s*\{[^}]*overflow-x:\s*clip/);
+  assert.match(landingPage, /<div class="compare-wrap">[\s\S]*?<table class="compare">[\s\S]*?<\/table>[\s\S]*?<\/div>/);
+});

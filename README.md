@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <b>Deterministic gates for AI coding agents, taught by your thumbs-down.</b><br>
-  ThumbGate checks an AI coding agent's actions before they run. It is plain code in the PreToolUse hook on your machine, so the decision does not depend on the model's judgment. It is the local-first Pre-Action Checks engine: it runs in the PreToolUse hook to evaluate the proposed tool call before execution, so costly mistakes are caught before they happen. A 👎 with a reason becomes a saved rule that is flagged before the next matching action, in any session. On a Team plan those rules become shared policy with an audit trail.
+  <b>The guardrail that learns your rules from your thumbs-downs.</b><br>
+  ThumbGate checks an AI coding agent's actions before they run. A 👎 with a reason becomes a saved check. The Pre-Action Checks engine runs in the PreToolUse hook to evaluate the proposed tool call before execution, catching costly mistakes early. A check becomes a deny after repeated thumbs-downs, or once a replay of 50+ past calls shows under 2% of matches were calls you let through. Catastrophic commands and secret leaks are denied at once. On a Team plan, rules you push with `thumbgate team push` become shared policy with an audit trail.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -20,6 +20,12 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
   <a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest"><img src="https://img.shields.io/github/v/release/IgorGanapolsky/ThumbGate" alt="Latest release" /></a>
   <a href="https://github.com/marketplace/actions/thumbgate-agent-governance"><img src="https://img.shields.io/badge/GitHub_Marketplace-ThumbGate_Agent_Governance-0969da" alt="GitHub Marketplace: ThumbGate Agent Governance" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
+</p>
+
+## What is ThumbGate?
+
+<p align="center">
+  <img src="docs/media/thumbgate-how-it-works.svg" alt="Tool call, ThumbGate hook, allow, warn or deny; a thumbs-down adds a rule." width="100%" />
 </p>
 
 ## Why a hook and not a prompt
@@ -40,24 +46,23 @@ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 
 Restart Claude Code and ask it to run `git push --force --dry-run`. It should answer `[GATE:force-push] Force push blocked.`
 
-Check the hook without running anything:
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
 ```
 
-Without the plugin, from your project:
+Without the plugin:
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
 thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
-The script installs the newest GitHub release after checking its SHA-256. Cursor, Codex, Gemini CLI, Grok Build and other agents, with their support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
+The script installs the newest GitHub release after checking its SHA-256. Other agents and support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
 
 ## What it blocks today
 
-ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first (quotes, variables, wrappers, nested shells), then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above, or see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
+ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first, then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above; see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
 
 | Class | Examples | Default result |
 |---|---|---|
@@ -121,9 +126,9 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 
 - [Full README](docs/README-DETAILS.md): enforcement, hosts.
 - Risk score: advisory, never blocks, asks when unsure, no unseen-action lift: [evaluations](docs/ML-EVALUATION.md).
-- [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
-- Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [ready-for-agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
-- MCP clients (Glama and others) start the stdio server with `npx -y thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
+- [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Repository layout](docs/REPOSITORY_LAYOUT.md)
+- Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
+- MCP clients (Glama and others) run `npx -y thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License

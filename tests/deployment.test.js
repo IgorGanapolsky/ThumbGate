@@ -351,7 +351,10 @@ test('runtime Docker image installs git for operational integrity checks', () =>
 test('runtime Docker image copies the canonical OpenAPI spec used by hosted GPT Actions import', () => {
   const dockerfile = fs.readFileSync(path.join(PROJECT_ROOT, 'Dockerfile'), 'utf8');
 
-  assert.match(dockerfile, /COPY openapi\/ \.\/openapi\//);
+  // The spec lives at config/openapi/openapi.yaml (moved off the repository root on 2026-12-16),
+  // so the image gets it through the config/ copy.
+  assert.match(dockerfile, /COPY config\/ \.\/config\//);
+  assert.ok(fs.existsSync(path.join(PROJECT_ROOT, 'config', 'openapi', 'openapi.yaml')));
 });
 
 test('Deploy to Railway workflow is the single authoritative Railway deploy lane', () => {
@@ -1073,19 +1076,19 @@ test('CI workflow treats GitHub About sync as best-effort but still verifies the
   assert.doesNotMatch(workflow, /name: Verify live GitHub About congruence on main[\s\S]*?GITHUB_TOKEN:\s*\$\{\{\s*secrets\.GH_PAT\s*\}\}/);
 });
 
-test('CI workflow supports merge queue and cancels stale non-main runs', () => {
+test('CI workflow runs on PRs and merges to main and cancels stale non-main runs', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 
   assert.match(workflow, /permissions:\s+contents:\s+read\s+pull-requests:\s+read/s);
-  // Direct-push policy (2026-11-18): CI runs on a v* tag or by hand only.
-  assert.match(workflow, /push:\s+tags:\s*\['v\*'\]\s+workflow_dispatch:/);
-  assert.doesNotMatch(workflow, /branches:\s*\[main/);
-  assert.doesNotMatch(workflow, /^\s{2}pull_request:/m);
+  // Full suite on every PR to main, every merge to main, v* tags and by hand.
+  assert.match(workflow, /^\s{2}pull_request:\s+branches:\s*\[main\]/m);
+  assert.match(workflow, /push:\s+branches:\s*\[main\]\s+tags:\s*\['v\*'\]\s+workflow_dispatch:/);
   assert.doesNotMatch(workflow, /merge_group:/);
-  assert.match(workflow, /group:\s*ci-\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*github\.event\.pull_request\.number \|\| github\.ref\s*\}\}/);
+  assert.match(workflow, /group:\s*ci-\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*github\.event\.pull_request\.number \|\| \(github\.ref == 'refs\/heads\/main' && github\.sha\) \|\| github\.ref\s*\}\}/);
+  assert.match(workflow, /^  test:\n(?:    #.*\n)*    name: CI full suite$/m);
   assert.match(workflow, /cancel-in-progress:\s*\$\{\{\s*github\.ref != 'refs\/heads\/main'\s*\}\}/);
   assert.match(workflow, /name: Check operational integrity[\s\S]*?GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}[\s\S]*?npm run ops:integrity:ci/);
-  assert.match(workflow, /name: Check branch protection congruence[\s\S]*?if:\s*github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.user\.login != 'dependabot\[bot\]'[\s\S]*?GH_TOKEN:\s*\$\{\{\s*secrets\.GH_PAT \|\| github\.token\s*\}\}[\s\S]*?npm run branch-protection:check/);
+  assert.match(workflow, /name: Check branch protection congruence[\s\S]*?if:\s*github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.user\.login != 'dependabot\[bot\]'[\s\S]*?GH_TOKEN:\s*\$\{\{\s*github\.event_name != 'pull_request' && secrets\.GH_PAT \|\| github\.token\s*\}\}[\s\S]*?npm run branch-protection:check/);
   assert.match(workflow, /name: Check repository ruleset congruence[\s\S]*?npm run rulesets:check/);
 });
 
@@ -1106,33 +1109,66 @@ test('CI workflow runs budget status and coverage checks before proof lanes', ()
   assert.match(workflow, /npm run test:coverage/);
 });
 
-test('CI workflow routes web-only PRs through focused revenue tests', () => {
+test('CI workflow runs the full suite on every PR, with no focused scope modes', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 
-  assert.match(workflow, /name:\s*Detect CI scope/);
-  assert.match(workflow, /reason=web-revenue-surface-only/);
-  assert.match(workflow, /public\//);
-  assert.match(workflow, /scripts\/dashboard\\.js/);
-  assert.match(workflow, /tests\/\(api-server\|dashboard\|public-landing\|landing-page-claims\|funnel-invariants\|verify-marketing-pages-deployed\|public-static-assets\)\\\.test\\\.js/);
-  assert.match(workflow, /name:\s*Run focused web\/revenue tests[\s\S]*?if:\s*steps\.ci-scope\.outputs\.mode == 'web'[\s\S]*?tests\/api-server\.test\.js[\s\S]*?tests\/public-landing\.test\.js[\s\S]*?tests\/verify-marketing-pages-deployed\.test\.js/);
-  assert.match(workflow, /name:\s*Run tests[\s\S]*?if:\s*steps\.ci-scope\.outputs\.mode == 'full'[\s\S]*?run:\s*npm test/);
-  assert.match(workflow, /Merge queue and main pushes still run full CI/);
+  // Focused web/deps modes skipped npm test and the regression gates on PRs,
+  // so their failures could first show up on main.
+  assert.doesNotMatch(workflow, /ci-scope|Run focused (web|deps)/);
+  assert.match(workflow, /name:\s*Run tests\n(?:\s*#.*\n)*\s*env:[\s\S]*?run:\s*npm test/);
+  assert.match(workflow, /name:\s*Verify holdout verdicts \(regression gate\)\n(?:\s*#.*\n)*\s*run:\s*npm run eval:holdout:verify/);
+  // Coverage runs on PRs too.
+  assert.match(workflow, /name:\s*Run coverage\n(?:\s*#.*\n)*\s*env:/);
 });
 
-test('CI workflow routes pure-deps and workflow-only PRs through focused smoke tests', () => {
+test('CI workflow syncs GitHub About only from the newest main commit', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 
-  assert.match(workflow, /reason=deps-or-workflow-surface-only/);
-  assert.match(workflow, /mode=deps/);
-  assert.match(workflow, /package-lock\.json/);
-  assert.match(workflow, /workers\/package-lock\.json/);
-  assert.match(workflow, /\\.github\/workflows\//);
-  assert.match(workflow, /name:\s*Run focused deps\/workflow smoke tests[\s\S]*?if:\s*steps\.ci-scope\.outputs\.mode == 'deps'[\s\S]*?tests\/public-core-boundary\.test\.js[\s\S]*?tests\/deployment\.test\.js/);
-  // Coverage re-runs the full suite; skip it on ordinary PRs to cut wall clock.
-  assert.match(workflow, /name:\s*Run coverage[\s\S]*?if:\s*steps\.ci-scope\.outputs\.mode == 'full' && github\.event_name != 'pull_request'/);
-  assert.match(workflow, /git merge-base/);
-  assert.match(workflow, /merge_base=/);
-  assert.match(workflow, /Changed files \(vs merge base\)/);
+  assert.match(workflow, /id:\s*main-head[\s\S]*?git ls-remote origin refs\/heads\/main[\s\S]*?latest=/);
+  assert.match(workflow, /name: Sync GitHub About metadata on main\n\s*if:[^\n]*steps\.main-head\.outputs\.latest == 'true'/);
+  assert.match(workflow, /name: Verify live GitHub About congruence on main\n\s*if:[^\n]*steps\.main-head\.outputs\.latest == 'true'/);
+});
+
+test('CI main-head step reports latest=true only when origin main is this commit', () => {
+  const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const step = workflow.match(/id:\s*main-head[\s\S]*?run: \|\n((?: {10}.*\n)+)/);
+  assert.ok(step, 'main-head step must have a run block');
+  const script = step[1].replace(/^ {10}/gm, '');
+  const os = require('node:os');
+  const { execFileSync } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-main-head-'));
+  try {
+    const head = 'a'.repeat(40);
+    const fakeGit = path.join(dir, 'git');
+    fs.writeFileSync(fakeGit, '#!/bin/sh\nprintf "%s\\trefs/heads/main\\n" "$FAKE_REMOTE_SHA"\n', { mode: 0o755 });
+    const run = (remoteSha) => {
+      const out = path.join(dir, `out-${remoteSha.slice(0, 1)}`);
+      fs.writeFileSync(out, '');
+      execFileSync('bash', ['-c', script], {
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_SHA: head, GITHUB_OUTPUT: out, FAKE_REMOTE_SHA: remoteSha },
+      });
+      return fs.readFileSync(out, 'utf8').trim();
+    };
+    assert.equal(run(head), 'latest=true');
+    assert.equal(run('b'.repeat(40)), 'latest=false');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CI pull_request runs get no repository secrets', () => {
+  const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  // PR runs execute the branch's own code; a secret reference must be gated off
+  // for pull_request or sit in a step that runs only on a push to main.
+  const lines = workflow.split('\n');
+  const refs = lines.map((line, i) => ({ line, i })).filter(({ line }) => /secrets\./.test(line));
+  assert.ok(refs.length > 0);
+  for (const { line, i } of refs) {
+    if (/github\.event_name != 'pull_request' && secrets\.[A-Z_]+ \|\| /.test(line)) continue;
+    const stepStart = lines.slice(0, i).map((l, j) => j).filter((j) => /^\s*- name:/.test(lines[j])).pop();
+    const stepIf = lines.slice(stepStart, i).find((l) => /^\s*if:/.test(l)) || '';
+    assert.match(stepIf, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/, `ungated secret on line ${i + 1}: ${line.trim()}`);
+  }
 });
 
 test('CodeQL workflow supports merge queue and cancels stale non-main runs', () => {

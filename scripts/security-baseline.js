@@ -1291,6 +1291,25 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
   }
   if (cmd === 'cargo' && sub === 'install' && argv.some((a) => a === '--git' || /^--git=/.test(a) || a === '--index' || a === '--registry')) add(ctx, 'ask', 'tg-sec-unpinned-source', 'cargo install from a git repo or another registry skips crates.io. Human approval required.', { tier: 'medium' });
   const isNodePm = /^(npm|pnpm|yarn|bun)$/.test(cmd);
+  // Registry-wide package admin (issue #6526): changes what every installer sees, or who may publish. Read-only forms
+  // (ls, list, view) stay silent. Human approval, same as npm publish.
+  if (/^(npm|pnpm)$/.test(cmd)) {
+    const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team)$/i;
+    const ADD_RM = /^(add|a|rm|r|del|d|remove)$/;
+    // Own lookup table: an inherited name such as __proto__ must not throw and abort the rest of the evaluation.
+    const MUTATING = new Map([['owner', ADD_RM], ['author', ADD_RM], ['dist-tag', /^(add|a|set|s|rm|r|del|d|remove)$/], ['dist-tags', /^(add|a|set|s|rm|r|del|d|remove)$/], ['access', /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/], ['team', /^(create|destroy|add|rm)$/]]);
+    const ANY_ACTION = [...MUTATING.values()];
+    // A long flag without "=" may take the next word as its value (--loglevel silent, --cache /tmp/c, --registry URL),
+    // but never swallow the admin verb or a mutating action (npm --force unpublish pkg, npm owner --json add x pkg).
+    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
+    // npm resolves unique prefixes (npm unpub, npm depr, npm ow), so match any 3+ letter prefix of an admin command.
+    const rawVerb = (words[0] || '').toLowerCase();
+    const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team'].find((v) => v.startsWith(rawVerb))) || rawVerb;
+    const action = (words[1] || '').toLowerCase();
+    const rule = MUTATING.get(verb);
+    const admin = /^(deprecate|undeprecate|unpublish)$/.test(verb) || (rule !== undefined && rule.test(action));
+    if (admin) add(ctx, 'ask', 'tg-sec-npm-package-admin', cmd + ' ' + verb + (action ? ' ' + action : '') + ' changes a published package for every installer or who can publish it. Human approval required.', { tier: 'high' });
+  }
   const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
     const pkgs = argv.slice(cmd === 'python' || cmd === 'python3' || (cmd === 'uv' && sub === 'pip') ? 3 : 2).filter((a) => !/^-/.test(a));
