@@ -129,7 +129,7 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 - [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
 - MCP clients (Glama and others) run `npx -y thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
-- Learn and follow: [thumbgate.ai](https://thumbgate.ai) · [free video course](https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits) · [YouTube](https://www.youtube.com/channel/UCrxaUCdOAT4sjsxYrUDaoZQ) · [LinkedIn](https://www.linkedin.com/company/146998568) · [X](https://x.com/IgorGanapolsky) · [dev.to](https://dev.to/igorganapolsky)
+- Learn and follow: [thumbgate.ai](https://thumbgate.ai) · [free video course](https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits) · [YouTube](https://www.youtube.com/channel/UC75jQv83ldY95t5FEGalCqQ) · [LinkedIn](https://www.linkedin.com/company/146998568) · [X](https://x.com/IgorGanapolsky) · [dev.to](https://dev.to/igorganapolsky)
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License
