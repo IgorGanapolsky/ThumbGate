@@ -384,6 +384,13 @@ function extractExecutableAction(entry) {
   const known = /^(?:sudo\s+)?(?:kubectl|git|npm|npx|yarn|pnpm|python|python3|node|curl|wget|docker|podman|rm|mv|cp|chmod|chown|psql|mysql|mongo|terraform|pulumi|aws|gcloud|az|helm|ssh|scp|rsync|make|cargo|go|ruby|perl|bash|sh|zsh)\b/i.test(ctx);
   if (known && ctx.length <= 240) return ctx;
 
+  // No recorded command, but the words name a literal delete (`shutil.rmtree('build')`, `rm -r build`): learn that.
+  // Without this a thumbs-down typed in words alone made no rule at all (17 Dec 2026).
+  try {
+    const fromWords = require('./rule-mutation').deleteCommandFromText([entry.context, entry.whatWentWrong, entry.whatToChange].filter(Boolean).join('\n'));
+    if (fromWords) return fromWords;
+  } catch { /* prose that holds no delete falls through to the checks below */ }
+
   // Reject agent-narration prose before the weak "looks like a command" heuristic.
   // "Agent (grok) auto-sent …" was previously accepted because it starts with a
   // single token + spaces, then became an inert force-gate pattern (AGENT-259).

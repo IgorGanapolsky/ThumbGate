@@ -64,3 +64,57 @@ test('off-brand text in the hook caption or pinned comment is rejected', () => {
   assert.equal(checkShort({ ...good, hookCaption: 'Try Dayglass for Mac' }).ok, false);
   assert.equal(checkShort({ ...good, pinnedComment: 'https://thumbgate.ai and Dayglass' }).ok, false);
 });
+
+test('dry-run and sample-list framing in title or hookCaption is rejected', () => {
+  const r1 = checkShort({ ...good, title: '32 sample commands, nothing executed: what ThumbGate blocks' });
+  assert.equal(r1.ok, false);
+  assert.ok(r1.problems.some((p) => p.includes('dry-run')));
+
+  const r2 = checkShort({ ...good, hookCaption: 'Dry-run test suite of 32 sample commands' });
+  assert.equal(r2.ok, false);
+  assert.ok(r2.problems.some((p) => p.includes('dry-run')));
+});
+
+test('9:16 mobile safe zone, content fill, font size, and audio checks catch mv1tuiTfN94 defects', () => {
+  const brokenLayout = {
+    ...good,
+    layout: {
+      width: 1080,
+      height: 1920,
+      topContentPct: 5,
+      bottomContentPct: 82,
+      rightContentPct: 95,
+      contentFillPct: 25,
+      terminalFontPx: 18,
+      hookFontPx: 32,
+    },
+    audio: { hasVoiceOrSfx: false, normalizedLufs: -28 },
+  };
+  const { ok, problems } = checkShort(brokenLayout);
+  assert.equal(ok, false);
+  for (const needle of ['topContentPct', 'bottomContentPct', 'rightContentPct', 'contentFillPct', 'terminalFontPx', 'hookFontPx', 'audio: Shorts need', 'normalizedLufs']) {
+    assert.ok(problems.some((p) => p.includes(needle)), `Expected problem mentioning ${needle}, got: ${problems.join('; ')}`);
+  }
+
+  const viralV5 = {
+    ...good,
+    title: 'My AI agent tried to leak my .env file (blocked in 18ms)',
+    hookCaption: 'MY AI AGENT TRIED TO LEAK MY .env FILE',
+    layout: {
+      width: 1080,
+      height: 1920,
+      topContentPct: 16,
+      bottomContentPct: 74,
+      rightContentPct: 84,
+      contentFillPct: 72,
+      terminalFontPx: 36,
+      hookFontPx: 66,
+    },
+    audio: { hasVoiceOrSfx: true, voiceSource: 'human', normalizedLufs: -14 },
+  };
+  assert.deepEqual(checkShort(viralV5), { ok: true, problems: [] });
+
+  const synthVoice = checkShort({ ...viralV5, audio: { hasVoiceOrSfx: true, voiceSource: 'synthetic', normalizedLufs: -14 } });
+  assert.equal(synthVoice.ok, false);
+  assert.ok(synthVoice.problems.some((p) => p.includes('synthetic narration')));
+});
