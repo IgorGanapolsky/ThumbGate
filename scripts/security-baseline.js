@@ -510,12 +510,12 @@ function normalizeSimple(cmd, ctx) {
   // Read after the wrappers are gone (builtin export, command set -a); env export also counts, which only asks more.
   if (ctx.exported) {
     if (words[0] === 'export' || (/^(declare|typeset)$/.test(words[0]) && words.some((w) => /^-[a-zA-Z]*x/.test(w)))) {
-      for (const w of words.slice(1)) {
-        const m = /^([A-Za-z_]\w*)(=?)/.exec(w);
+      for (let i = 1; i < words.length; i += 1) {
+        const m = /^([A-Za-z_]\w*)(=?)(.*)$/s.exec(words[i]);
         if (!m) continue;
         ctx.exported[m[1]] = true;
-        // declare -x NAME=value is not folded up front: its value is unknown here.
-        if (m[2] && ctx.vars[m[1]] === undefined) ctx.vars[m[1]] = DYN;
+        // declare -x NAME=value is not folded up front: a literal value is kept, anything else is unknown.
+        if (m[2] && ctx.vars[m[1]] === undefined) ctx.vars[m[1]] = dyn[i] ? DYN : m[3];
       }
     }
     if (words[0] === 'set' && words.some((w, i) => /^-[a-zA-Z]*a/.test(w) || (w === '-o' && words[i + 1] === 'allexport'))) ctx.exported['*'] = true;
@@ -539,6 +539,8 @@ function newCtx(opts = {}) {
 // left for the call to apply (an alias moves the shell when it runs, not when it is defined).
 function analyzeSpeculative(text, ctx, dirs = true) {
   const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+  // An alias body exports only when called (it is read again then); a function body keeps sharing, as it is not.
+  if (!dirs) sub.exported = { ...ctx.exported };
   analyzeShell(text, sub);
   if (!dirs) sub.shellDirs = ctx.shellDirs;
   keepPossible(sub, ctx);
@@ -588,12 +590,13 @@ function mergeDirectories(left, right) {
 }
 
 function analyzeShell(command, ctx) {
-  if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.'); return; }
+  if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.', { tier: 'catastrophic' }); return; }
   // One budget for the whole command (shared by every nested call, unlike the per-copy seen counter).
   const budget = ctx.budget || (ctx.budget = { n: 0 });
   budget.n += 1;
   if (budget.n > 400) {
-    if (budget.n === 401) add(ctx, 'ask', 'shell-nesting-too-deep', 'The command has more nested scripts than ThumbGate checks, so it needs a person to approve it.');
+    // Catastrophic tier: what was not read may be a delete warn mode must still stop.
+    if (budget.n === 401) add(ctx, 'ask', 'shell-nesting-too-deep', 'The command has more nested scripts than ThumbGate checks, so it needs a person to approve it.', { tier: 'catastrophic' });
     return;
   }
   if (++ctx.seen > 400) return;
@@ -627,6 +630,7 @@ function analyzeShell(command, ctx) {
   for (const pipeline of parsed.pipelines) {
     const norm = [];
     const alts = [];
+    const moved = new Set();
     for (const raw of pipeline) {
       for (const inner of [...(raw.subs || []), ...procBodies(raw)]) analyzeShell(inner, childCtx(ctx));
       if (typeof raw.subshell === 'string') analyzeShell(raw.subshell, childCtx(ctx));
@@ -655,11 +659,15 @@ function analyzeShell(command, ctx) {
       if (head !== undefined && Object.prototype.hasOwnProperty.call(ctx.aliases, head)) {
         // Run here (not in a pipe's subshell or the background), the alias moves this shell with any cd in its body.
         // Its own name is not expanded again inside it, as in Bash.
-        if (!raw.background && raw === pipeline.at(-1)) {
-          const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+        // Only a body that can move or export is read again, on its own budget so repeated calls cannot use up the
+        // command's; the cd it applies is not applied a second time below.
+        const body = ctx.aliases[head];
+        if (!raw.background && raw === pipeline.at(-1) && /\b(?:cd|pushd|popd|export|declare|typeset|set)\b/.test(body)) {
+          const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases }, budget: { n: 300 } };
           delete sub.aliases[head];
-          analyzeShell(ctx.aliases[head], sub);
+          analyzeShell(body, sub);
           if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
+          moved.add(raw);
         }
       }
       const n = normalizeSimple(raw, ctx);
@@ -688,7 +696,7 @@ function analyzeShell(command, ctx) {
       // An aliased launcher (alias env=command) may run cd in this shell after all, so it still counts.
       const launcher = !Object.prototype.hasOwnProperty.call(ctx.aliases, head[0] || '')
         && (/^(?:env|nohup|timeout|xargs|sudo|doas|nice|stdbuf|setsid)$/.test(baseName(head[0] || '')) || (head[0] === 'command' && /^-[a-zA-Z]*[vV]/.test(head[1] || '')));
-      if (norm.length === 1 && n.argv[0] === 'cd' && !n.raw.background && !launcher) {
+      if (norm.length === 1 && n.argv[0] === 'cd' && !n.raw.background && !launcher && !moved.has(n.raw)) {
         const args = n.argv.slice(1);
         while (/^-[LPe@]+$/.test(args[0])) args.shift();
         if (args[0] === '--') args.shift();

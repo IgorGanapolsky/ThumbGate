@@ -528,6 +528,11 @@ test('GIT_WORK_TREE selects the worktree like --work-tree', () => {
   assert.strictEqual(evaluate('GIT_WORK_TREE="$DEST" echo ok; git restore -- /work/repo/README.md', '/work/repo').decision, 'allow');
   for (const c of ['GIT_WORK_TREE=/other\nbuiltin export GIT_WORK_TREE\n', 'GIT_WORK_TREE=/other\ncommand set -a\n']) assertAsk(c + 'git restore -- /other', 'git-discard-worktree', '/work/repo');
   assert.strictEqual(evaluate('GIT_WORK_TREE=/other\ngit restore -- /other', '/work/repo').decision, 'allow');
+  // A literal declare -x value is known, like any other assignment.
+  assert.strictEqual(evaluate('declare -x GIT_WORK_TREE=/work/repo; git restore -- /work/repo/README.md', '/work/repo').decision, 'allow');
+  // An alias that is only defined exports nothing.
+  assert.strictEqual(evaluate("GIT_WORK_TREE=\"$DEST\"; alias x='export GIT_WORK_TREE'; git restore -- /work/repo/README.md", '/work/repo').decision, 'allow');
+  assertAsk("shopt -s expand_aliases\nGIT_WORK_TREE=\"$DEST\"\nalias x='export GIT_WORK_TREE'\nx\ngit restore -- /work/repo/README.md", 'git-discard-worktree', '/work/repo');
 });
 
 test('an alias defined in the same command cannot hide what runs', () => {
@@ -538,6 +543,18 @@ test('an alias defined in the same command cannot hide what runs', () => {
   assert.strictEqual(evaluate("alias c='cd docs'; git restore -- /work/repo/docs", '/work/repo').decision, 'allow');
   assertAsk("alias c='cd /'; c; git restore .", 'git-discard-worktree', '/work/repo');
   assert.strictEqual(decide("alias a='b'; alias b='a'; a"), 'allow');
+  // An alias that runs cd moves the shell once, not twice.
+  assert.strictEqual(evaluate("shopt -s expand_aliases\nalias c='cd docs'\nc\ngit restore -- /work/repo/docs/docs", '/work/repo').findings.some((f) => f.gate === 'git-discard-worktree'), false);
+  assertAsk("shopt -s expand_aliases\nalias c='cd docs'\nc\ngit restore -- /work/repo/docs", 'git-discard-worktree', '/work/repo');
+  // Calling an alias many times cannot use up the checks for what follows, in warn mode either.
+  const calls = "shopt -s expand_aliases\nalias c='cd docs'\n" + 'c\n'.repeat(450);
+  assert.strictEqual(decide(calls + "bash -c 'rm -rf ~'"), 'deny');
+  const warnCalls = evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command: calls + "bash -c 'rm -rf ~'" }, cwd: os.tmpdir() }, { env: { THUMBGATE_ENFORCEMENT: 'warn' } });
+  assert.strictEqual(warnCalls.decision, 'deny');
+  // Past the nested-script limit a person approves, also in warn mode.
+  const nested = Array.from({ length: 420 }, () => "bash -c 'true'").join('; ') + "; bash -c 'rm -rf ~'";
+  const warnNested = evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command: nested }, cwd: os.tmpdir() }, { env: { THUMBGATE_ENFORCEMENT: 'warn' } });
+  assert.strictEqual(warnNested.decision, 'ask');
   // Code that may not have run here leaves every value it could have set: both are checked.
   assert.strictEqual(decide("shopt -s expand_aliases\nshopt -u lastpipe\nalias r='rm -r'\nprintf '' | eval 'alias r=echo'\nr -f ~"), 'deny');
   // Every earlier definition stays possible, however many pipeline-tail evals follow.
