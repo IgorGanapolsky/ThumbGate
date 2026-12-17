@@ -104,6 +104,10 @@ test('npm package ships the OpenAPI spec from config/ and keeps repo-only pages 
   // Root cleanup round 5 (docs/designs/2026-12-16-root-cleanup-round-5.md).
   assert.ok(files.includes('config/openapi/openapi.yaml'), 'config/openapi/openapi.yaml must ship');
   assert.ok(!files.includes('openapi/openapi.yaml'), 'the old root openapi/ path must not ship');
+  for (const fixture of ['golden', 'holdout']) {
+    assert.ok(!files.includes(`config/evals/retrieval-ranking-${fixture}-gates.json`));
+  }
+  assert.ok(files.includes('scripts/evolution-loop.js'));
   assert.ok(!files.includes('docs/specs/README.md'), 'the docs/specs index must not ship');
   assert.deepEqual(files.filter((file) => file.startsWith('src/static/')), []);
 });

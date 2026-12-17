@@ -163,15 +163,16 @@ test('team server validates raw input, cleans pulls and conflicts, and preserves
 
 test('failed migration writes still return clean results in memory', (t) => {
   const { file, feedbackDir } = fixture(t);
-  const write = fs.writeFileSync;
+  const rename = fs.renameSync;
   let attempted = false;
-  t.mock.method(fs, 'writeFileSync', (name, ...args) => {
-    if (name !== file) return write(name, ...args);
+  t.mock.method(fs, 'renameSync', (source, destination) => {
+    if (destination !== file) return rename(source, destination);
     attempted = true;
     throw new Error('read-only');
   });
   assert.equal(loadAutoGates({ feedbackDir }).gates[0].message, description);
   assert.equal(attempted, true);
+  assert.deepEqual(fs.readdirSync(feedbackDir), [path.basename(file)]);
   assert.equal(JSON.parse(fs.readFileSync(file)).gates[0].message, legacy);
 });
 

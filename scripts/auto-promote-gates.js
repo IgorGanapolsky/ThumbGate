@@ -260,13 +260,13 @@ function safeRegressionCheck(gate, options) {
   try { return regressionCheck(gate, options); } catch { return null; }
 }
 
-function loadAutoGates(options = {}) {
+function loadAutoGates(options = {}, migrate = true) {
   const autoGatesPath = getAutoGatesPath(options);
   if (!fs.existsSync(autoGatesPath)) {
     return { version: 1, gates: [], promotionLog: [] };
   }
   try {
-    return scrubQuotedReasons(JSON.parse(fs.readFileSync(autoGatesPath, 'utf-8')), autoGatesPath);
+    return scrubQuotedReasons(JSON.parse(fs.readFileSync(autoGatesPath, 'utf-8')), migrate ? autoGatesPath : null);
   } catch {
     return { version: 1, gates: [], promotionLog: [] };
   }
@@ -276,6 +276,7 @@ function loadAutoGates(options = {}) {
 // messages; that text could be the agent's own reply and flows into rule exports and team pushes (reverted in
 // #6321). Strip it from stored gates once, and write the cleaned store back so every reader sees the old message.
 function scrubQuotedReasons(data, autoGatesPath) {
+  const original = autoGatesPath && JSON.stringify(data);
   let changed = false;
   for (const gate of (data && Array.isArray(data.gates) ? data.gates : [])) {
     if (!gate) continue;
@@ -286,16 +287,22 @@ function scrubQuotedReasons(data, autoGatesPath) {
     }
   }
   if (changed && autoGatesPath) {
-    try { fs.writeFileSync(autoGatesPath, JSON.stringify(data, null, 2) + '\n'); } catch { /* read-only store: the cleaned copy is still returned */ }
+    try {
+      require('./file-ledger-lock').writeLockedJson(autoGatesPath, data, current => {
+        if (JSON.stringify(current) !== original) throw new Error('Store changed during migration');
+      });
+    } catch { /* A later reader can retry. Return the clean copy even on read-only stores. */ }
   }
   return data;
 }
 
-function saveAutoGates(data, options = {}) {
-  const autoGatesPath = getAutoGatesPath(options);
-  const dir = path.dirname(autoGatesPath);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(autoGatesPath, JSON.stringify(data, null, 2) + '\n');
+function saveAutoGates(data, options = {}, expected) {
+  require('./file-ledger-lock').withJsonStore(getAutoGatesPath(options), write => {
+    if (expected && JSON.stringify(loadAutoGates(options, false)) !== expected) {
+      throw new Error('Learned rule store changed. Recheck before writing.');
+    }
+    write(data);
+  });
 }
 
 function isNegative(entry) {
@@ -854,7 +861,6 @@ function forcePromote(context, action = 'block', options = {}) {
     );
   }
 
-  const data = loadAutoGates(options);
   const project = require('./project-identity').projectForCapture(options, options);
   const gate = buildGateRule({
     ...project,
@@ -876,6 +882,12 @@ function forcePromote(context, action = 'block', options = {}) {
 
   try { require('./rule-mutation').refineGate(gate); } catch { /* a rule still goes live as learned text */ }
 
+  return require('./file-ledger-lock').withJsonStore(getAutoGatesPath(options),
+    write => storeForcedGate(gate, project, context, action, options, write));
+}
+
+function storeForcedGate(gate, project, context, action, options, write) {
+  const data = loadAutoGates(options, false);
   const gateId = gate.id;
   data.gates = data.gates.filter((existing) => existing.id !== gateId || existing.projectKey !== project.projectKey);
   data.gates.unshift(gate);
@@ -896,7 +908,7 @@ function forcePromote(context, action = 'block', options = {}) {
     source: 'force-promote',
   });
 
-  saveAutoGates(data, options);
+  write(data);
   return {
     gateId,
     action,
@@ -912,10 +924,15 @@ function promote(feedbackLogPath, options) {
   const logPath = feedbackLogPath || getFeedbackLogPath();
   const entries = readJSONL(logPath);
   const groups = groupNegativeFeedback(entries, WINDOW_DAYS);
+  return require('./file-ledger-lock').withJsonStore(getAutoGatesPath(opts),
+    write => promoteGroups(groups, logPath, opts, write));
+}
+
+function promoteGroups(groups, logPath, opts, write) {
   // Expire stale gates BEFORE running the promotion loop so an expiring
   // gate that's about to be re-promoted gets a fresh TTL via the normal
   // path rather than carrying a near-stale expiresAt.
-  const { data: expiredData, expired } = expireGates(loadAutoGates(opts));
+  const { data: expiredData, expired } = expireGates(loadAutoGates(opts, false));
   const data = expiredData;
   // Drop permanently inert prose gates left by older force-promote / promotion bugs.
   const inertRemoved = [];
@@ -926,9 +943,6 @@ function promote(feedbackLogPath, options) {
     }
     return true;
   });
-  if (expired.length > 0 || inertRemoved.length > 0) {
-    saveAutoGates(data, opts);
-  }
   const promotions = [
     ...expired.map((e) => ({ type: 'expired', gateId: e.id, expiredAt: e.expiresAt })),
     ...inertRemoved.map((e) => ({ type: 'quarantined-inert-prose', gateId: e.id, pattern: e.pattern })),
@@ -1089,7 +1103,7 @@ function promote(feedbackLogPath, options) {
     data.promotionLog.push({ ...p, timestamp: new Date().toISOString() });
   }
 
-  saveAutoGates(data, opts);
+  write(data);
 
   return { promotions, totalGates: data.gates.length, data, ...(upgradeLine ? { upgradeLine } : {}) };
 }
