@@ -128,7 +128,7 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 - Risk score: advisory, never blocks, asks when unsure, no unseen-action lift: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
-- MCP clients (Glama and others) run `npx -y thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
+- MCP clients (Glama and others) run `npx -y thumbgate serve`; npm still serves 1.93.0, so use the script above, then `thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License

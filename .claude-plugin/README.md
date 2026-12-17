@@ -48,16 +48,22 @@ After changing MCP or hook settings, restart Claude Desktop or Claude Code so it
 
 ### Local install today
 
-Use the portable npm launcher:
+While the npm publisher is suspended, the npm registry copy of `thumbgate` is behind the current release. For the newest release, install it first (SHA-256 checked) and run `thumbgate init`:
+
+```bash
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init
+```
+
+Or use the portable npm launcher (resolves to the older npm copy until the publisher is restored):
 
 ```bash
 claude mcp add thumbgate -- npx --yes --package thumbgate thumbgate serve
 ```
 
-Or use the project bootstrap:
+Or use the project bootstrap from the install above:
 
 ```bash
-npx thumbgate init
+thumbgate init
 ```
 
 Full setup guide: https://thumbgate-production.up.railway.app/guide
