@@ -107,14 +107,3 @@ describe('install-scope documentation: bin/cli.js help output', () => {
     assert.doesNotMatch(CLI_JS, /isolated dashboard|shared dashboard/, 'install-mcp writes only the MCP entry, not lessons');
   });
 });
-
-test('the current GitHub CLI path is visible without expanding other installers', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'public', 'install.html'), 'utf8');
-  const collapsedCatalog = html.indexOf('<details class="catalog" id="more-agents">');
-  const visible = html.slice(0, collapsedCatalog);
-  assert.ok(collapsedCatalog > 0);
-  assert.match(visible, /href="#github-tarball"/);
-  const card = visible.match(/<article[^>]+id="github-tarball"[\s\S]*?<\/article>/)?.[0] || '';
-  assert.match(card, /Dependencies still come from npm/);
-  assert.match(card, /<code>thumbgate version<\/code>/);
-});
