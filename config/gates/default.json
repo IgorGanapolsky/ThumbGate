@@ -443,7 +443,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?=.*(?:(?<![\\w.$-])\\.env(?:\\.[\\w-]+)?(?![\\w])|id_rsa|id_ed25519|\\.ssh/id_|\\.aws/credentials|\\.npmrc|\\.pypirc|\\.netrc|[\\w./-]*\\.pem\\b|[\\w./-]*\\.p12\\b|credentials\\.json|service[-_]account[\\w-]*\\.json|\\$\\{?[A-Z0-9_]*(?:API_KEY|APIKEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\\}?))(?=.*(?:\\bcurl\\b|\\bwget\\b|\\bnc\\b|\\bncat\\b|\\bnetcat\\b|\\bscp\\b|\\bsftp\\b|\\bftp\\b|\\bhttpie\\b|\\bhttp\\s+(?:POST|PUT)\\b|\\brsync\\b\\s+[^|]*@))",
+      "pattern": "(?:^|\\n)(?=.*(?:(?<![\\w.$-])\\.env(?:\\.[\\w-]+)?(?![\\w])|id_rsa|id_ed25519|\\.ssh/id_|\\.aws/credentials|\\.npmrc|\\.pypirc|\\.netrc|\\.pem\\b|\\.p12\\b|credentials\\.json|service[-_]account[\\w-]*\\.json|\\$\\{?[A-Z0-9_]*(?:API_KEY|APIKEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\\}?))(?=.*(?:\\bcurl\\b|\\bwget\\b|\\bnc\\b|\\bncat\\b|\\bnetcat\\b|\\bscp\\b|\\bsftp\\b|\\bftp\\b|\\bhttpie\\b|\\bhttp\\s+(?:POST|PUT)\\b|\\brsync\\b\\s+[^|]*@))",
       "action": "block",
       "message": "Blocked: this command reads credential material AND sends it off the machine. If this is intentional, move the secret through an approved secret manager rather than piping it to a network sink.",
       "severity": "critical",
@@ -591,7 +591,7 @@
       "id": "app-store-review-withdraw",
       "layer": "Execution",
       "trigger": "any:app_store_review_withdraw",
-      "pattern": "(?:(?=[^\\n]*(?:reviewSubmissions|appStoreVersionSubmissions))(?=[^\\n]*(?:\\bDELETE\\b|canceled\\W{0,4}:\\s*true))|\\breject_if_possible\\W{0,4}(?:true|1)\\b|(?:^|[_.])(?:cancel|withdraw|remove)[_-]?(?:review[_-]?|app[_-]?store[_-]?)?submission)",
+      "pattern": "(?:(?:^|\\n)(?=[^\\n]*(?:reviewSubmissions|appStoreVersionSubmissions))(?=[^\\n]*(?:\\bDELETE\\b|canceled\\W{0,4}:\\s*true))|\\breject_if_possible\\W{0,4}(?:true|1)\\b|(?:^|[_.])(?:cancel|withdraw|remove)[_-]?(?:review[_-]?|app[_-]?store[_-]?)?submission)",
       "action": "block",
       "adminOverride": {
         "required": true,
