@@ -370,7 +370,7 @@ function buildKiroHooksConfig(options = {}) {
 function buildKiroPermissionsSnippet() {
   return [
     '# Ready-to-paste Kiro permissions.yaml entry for ThumbGate MCP tools:',
-    '  - capability: mcp', '    effect: allow', '    tools:',
+    '  - capability: mcp', '    effect: allow', '    match:',
     ...KIRO_AUTO_APPROVE_TOOLS.map((t) => `      - thumbgate/${t}`),
   ].join('\n');
 }
