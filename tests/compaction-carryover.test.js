@@ -89,38 +89,44 @@ test('end to end: session-start after compaction re-shows the session’s lesson
   assert.doesNotMatch(fresh.stdout, /re-shown because/);
 });
 
-test('SessionStart hook wiring leaves matcher unrestricted so startup, clear, and compact all trigger', () => {
-  const hooksJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'hooks', 'hooks.json'), 'utf8'));
-  const entries = hooksJson.hooks.SessionStart;
-  assert.ok(Array.isArray(entries) && entries.length > 0, 'hooks/hooks.json must wire SessionStart');
-  for (const entry of entries) {
-    if (entry.matcher) {
-      const re = new RegExp(entry.matcher);
-      for (const source of ['startup', 'clear', 'compact']) {
-        assert.ok(re.test(source), `SessionStart matcher "${entry.matcher}" must match "${source}"`);
-      }
+test('SessionStart wires the digest for startup, clear, and compact', () => {
+  function checkSources(entries, label, isDigest) {
+    assert.ok(Array.isArray(entries), label + ' must declare SessionStart');
+    const entry = entries.find((item) => item.hooks.some((hook) => hook.type === 'command' && isDigest(hook)));
+    assert.ok(entry, label + ' must run session-start');
+    assert.ok(entry.matcher === undefined || typeof entry.matcher === 'string', label + ' matcher must be optional text');
+    const matcher = new RegExp(entry.matcher ?? '.*');
+    for (const source of ['startup', 'clear', 'compact']) {
+      assert.match(source, matcher, label + ' must accept ' + source);
     }
   }
 
-  const { wireClaudeHooks } = require('../scripts/auto-wire-hooks');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wire-ss-'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'hooks', 'hooks.json'), 'utf8'));
+  checkSources(manifest.hooks.SessionStart, 'plugin', (hook) => hook.command === 'node' && hook.args?.at(-1) === 'session-start');
+
+  // The installer resolves the home shim at module load and checks settings in its cwd.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wire-ss-'));
   try {
-    const settingsPath = path.join(tmp, '.claude', 'settings.local.json');
-    const sharedSettingsPath = path.join(tmp, '.claude', 'settings.json');
-    wireClaudeHooks({ settingsPath, sharedSettingsPath });
-    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-    const wired = settings.hooks.SessionStart;
-    assert.ok(Array.isArray(wired) && wired.length > 0);
-    for (const entry of wired) {
-      if (entry.matcher) {
-        const re = new RegExp(entry.matcher);
-        for (const source of ['startup', 'clear', 'compact']) {
-          assert.ok(re.test(source), `wired SessionStart matcher "${entry.matcher}" must match "${source}"`);
-        }
-      }
-    }
+    const project = path.join(home, 'project');
+    fs.mkdirSync(project);
+    const installer = require.resolve('../scripts/auto-wire-hooks');
+    const result = spawnSync(process.execPath, [installer, '--agent=claude-code'], {
+      cwd: project,
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        THUMBGATE_NO_AUTO_UPDATE: '1',
+        THUMBGATE_NO_TELEMETRY: '1',
+        THUMBGATE_SKILL_SHELL_HOOK: '0',
+      },
+      encoding: 'utf8',
+      timeout: 60000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+    checkSources(settings.hooks.SessionStart, 'installer', (hook) => /\s["']?session-start["']?$/.test(hook.command));
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
@@ -143,6 +149,8 @@ test('end to end (TG-16): session-start digest re-injects on startup, clear, and
     USERPROFILE: home,
     THUMBGATE_FEEDBACK_DIR: feedbackDir,
     THUMBGATE_CONTEXT_DEDUPE_DIR: dedupeDir,
+    THUMBGATE_CONTEXT_BUDGET: '24000',
+    THUMBGATE_COMPACT_CARRYOVER: '1',
     THUMBGATE_SELF_IMPROVE: '0',
     THUMBGATE_NO_TELEMETRY: '1',
     THUMBGATE_TELEMETRY: '0',
