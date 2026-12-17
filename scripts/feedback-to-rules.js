@@ -117,6 +117,11 @@ function analyze(entries) {
 
 function promoteToGates(recurringIssues) {
   const autoGatePath = getAutoGatesPath();
+  return require('./file-ledger-lock').withJsonStore(autoGatePath,
+    write => mergeRecurringIssues(recurringIssues, autoGatePath, write));
+}
+
+function mergeRecurringIssues(recurringIssues, autoGatePath, write) {
 
   // Load existing auto-gates to MERGE, not overwrite
   let autoGates = { version: 1, gates: [], promotionLog: [] };
@@ -162,10 +167,7 @@ function promoteToGates(recurringIssues) {
     }
   }
 
-  if (added > 0) {
-    fs.mkdirSync(path.dirname(autoGatePath), { recursive: true });
-    fs.writeFileSync(autoGatePath, JSON.stringify(autoGates, null, 2) + '\n');
-  }
+  if (added > 0) write(autoGates);
 }
 
 function toRules(report) {
