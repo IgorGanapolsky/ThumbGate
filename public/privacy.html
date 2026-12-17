@@ -48,7 +48,7 @@
 
   <main class="shell">
     <h1>Privacy Policy</h1>
-    <div class="meta">Last Updated: August 12, 2026 · Version 1.3.0</div>
+    <div class="meta">Last Updated: December 17, 2026 · Version 1.3.1</div>
 
     <div class="card">
       <strong>Zero Workspace Telemetry Guarantee.</strong> The local <code>thumbgate</code> CLI and open-source engine operate on your host disk (<code>~/.thumbgate/</code>, <code>.claude/</code>). Zero workspace source code, repository contents, or project file data is fetched, transmitted, or publicly rendered by ThumbGate.
@@ -62,6 +62,7 @@
     <p>We collect information only as needed to operate the product you use:</p>
     <ul>
       <li>Local installs: feedback, lessons, and prevention rules stay on your machine unless you point the system at a hosted endpoint.</li>
+      <li>Claude Directory plugin: the plugin connects to our hosted server. When you confirm feedback, the server stores your rating, short description and correction or explanation. We use those fields to provide feedback reports, lessons and prevention rules. Hosted account retention and deletion terms below apply. Keep personal data, secrets and conversation text out of those fields.</li>
       <li>Hosted / Pro features: account identity, API keys, pairing metadata, and workflow operational metadata associated with your account.</li>
       <li>Billing: payment identifiers via Stripe and related processors.</li>
       <li>Gate decisions run on your machine. Optional CLI telemetry is best-effort and sends an event name, a random install ID and session ID, whether the install looks like a person, CI or an owner or agent machine, that it came from the CLI, platform, CPU type, Node and ThumbGate versions, a timestamp and the install source if you set one. A thumbs rating adds up or down and your plan; a free-plan limit adds the CLI action that hit it; a block adds the rule's id. Disable with <code>THUMBGATE_NO_TELEMETRY=1</code> or <code>DO_NOT_TRACK=1</code>. In releases up to 27 November 2026 the id of a learned rule contains words from the blocked command, and <code>DO_NOT_TRACK=1</code> alone does not stop the install ping, so use <code>THUMBGATE_NO_TELEMETRY=1</code>. Later releases send learned rules as "learned".</li>
