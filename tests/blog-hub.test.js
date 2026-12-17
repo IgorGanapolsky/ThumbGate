@@ -155,21 +155,20 @@ test('the featured tutorial links to a canonical post with matching metadata', (
   assert.match(post, /href="\/guide"/);
 });
 
-test('the two JSON examples in the force-push tutorial reproduce the documented decisions', t => {
+test('the tutorial and quickstarts link to one runnable pair of Git checks', t => {
   const { spawnSync } = require('node:child_process');
   const { tmpdir } = require('node:os');
   const post = read('public', 'blog', 'check-before-push.html');
+  const install = read('public', 'install.html');
+  const demo = install.match(/<aside id="check-before-push"[\s\S]*?<\/aside>/)[0];
+  for (const page of [post, read('README.md'), read('docs', 'README.md')]) {
+    assert.ok(page.includes('/install#check-before-push'));
+  }
+  assert.ok(demo.includes('/blog/check-before-push'));
   // Replay only the JSON on stdin. Never pass a command from the article to a shell.
-  const examples = [...post.matchAll(/<pre><code>thumbgate gate-check &lt;&lt;'JSON'\n([\s\S]*?)\nJSON<\/code>/g)];
+  const examples = [...demo.matchAll(/<pre><code>thumbgate gate-check &lt;&lt;'JSON'\n([\s\S]*?)\nJSON<\/code>/g)];
   assert.equal(examples.length, 2);
   assert.deepEqual(examples.map(([, input]) => JSON.parse(input).tool_input.command), ['git status', 'git push --force']);
-  // Readers can enter from the installation page or GitHub. Keep the copyable inputs identical.
-  const expected = examples.map(([, input]) => JSON.parse(input));
-  for (const page of [read('public', 'install.html'), read('docs', 'README.md')]) {
-    assert.ok(page.includes('/blog/check-before-push'));
-    const snippets = page.replaceAll('&lt;', '<').matchAll(/thumbgate gate-check <<'JSON'\n([\s\S]*?)\nJSON/g);
-    assert.deepEqual(Array.from(snippets, ([, input]) => JSON.parse(input)), expected);
-  }
   const home = fs.mkdtempSync(path.join(tmpdir(), 'thumbgate-tutorial-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const [status, push] = examples.map(([, input]) => {

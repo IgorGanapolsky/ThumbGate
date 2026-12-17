@@ -78,27 +78,8 @@
 
       <section id="compare">
         <h2>Change one field and compare the results</h2>
-        <p>Start with a request to inspect the working tree. Copy the entire block, including the final <code>JSON</code> line. The shell passes everything between the markers to ThumbGate as text.</p>
-        <pre><code>thumbgate gate-check &lt;&lt;'JSON'
-{
-  "tool_name": "Bash",
-  "tool_input": {
-    "command":
-      "git status"
-  }
-}
-JSON</code></pre>
-        <p>Expect <code>{}</code>. ThumbGate leaves the decision to the host's normal permission checks. Now change only the command inside the request.</p>
-        <pre><code>thumbgate gate-check &lt;&lt;'JSON'
-{
-  "tool_name": "Bash",
-  "tool_input": {
-    "command":
-      "git push --force"
-  }
-}
-JSON</code></pre>
-        <p>In the response, find <code>hookSpecificOutput</code> and read two fields.</p>
+        <p><a href="/install#check-before-push">Copy the two Git checks</a> into your terminal one at a time. The only field that changes is <code>tool_input.command</code>.</p>
+        <p>For the status request, expect <code>{}</code>. ThumbGate leaves the decision to the host's normal permission checks. For the force push, find <code>hookSpecificOutput</code> and read two fields.</p>
         <ul>
           <li><code>permissionDecision</code> is <code>deny</code>. Claude Code should stop the call.</li>
           <li><code>permissionDecisionReason</code> starts with <code>[GATE:force-push] Force push blocked.</code> That identifies the rule that fired.</li>

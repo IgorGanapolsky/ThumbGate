@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <b>The guardrail that learns your rules from your thumbs-downs.</b><br>
-  ThumbGate checks an AI coding agent's actions before they run. A 👎 with a reason becomes a saved check. The Pre-Action Checks engine runs in the PreToolUse hook to evaluate the proposed tool call before execution, catching costly mistakes early. A check becomes a deny after repeated thumbs-downs, or once a replay of 50+ past calls shows under 2% of matches were calls you let through. Catastrophic commands and secret leaks are denied at once. On a Team plan, rules you push with `thumbgate team push` become shared policy with an audit trail.
+  <b>ThumbGate checks an AI coding agent's actions before they run.</b><br>
+  Catch a costly repeat mistake. Give a 👎 on a recorded command or tool action. For example, flag a migration with “Ask before running this in production.” ThumbGate needs a matching target to create a local check. A reason alone is insufficient. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -30,7 +30,7 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 ## What happens before Git runs?
 
-Your agent rebases a shared branch while a teammate pushes a fix. A force push could overwrite that fix. In Claude Code, ThumbGate’s local Pre-Action Checks use the `PreToolUse` hook to evaluate the proposed tool call before execution.
+A teammate pushes a fix while your agent rebases a shared branch. A force push could overwrite that fix. ThumbGate’s Pre-Action Checks evaluate the proposed tool call before execution, outside the model. In Claude Code, the `PreToolUse` hook returns that decision before Git runs.
 
 [![With default rules, git status can continue. The local hook blocks git push --force before Git runs.](public/assets/thumbgate-decision.svg)](https://thumbgate.ai/blog/check-before-push)
 
@@ -50,14 +50,7 @@ Restart Claude Code. For the standalone CLI, use the checksum-verifying GitHub i
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
 ```
 
-With the CLI installed, send two requests as text. Neither Git command runs.
-
-```bash
-echo '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | thumbgate gate-check
-echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
-```
-
-With default rules, `{}` leaves the first request to the host. The second returns `deny` with `[GATE:force-push] Force push blocked.` Both checks exit 0. Read the decision in the JSON.
+[Try the two Git checks](https://thumbgate.ai/install#check-before-push) in an empty directory. The CLI reads the proposed commands as JSON. Neither command runs. Both checks exit zero, so read the decision in the response.
 
 For CLI setup without the plugin, run `thumbgate init --agent claude-code` in your project and check `thumbgate doctor`. [Install for another agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
 
@@ -81,14 +74,14 @@ ThumbGate checks AI coding actions before they run: allow, warn or deny. Results
 | Privilege and defense evasion | sudoers edits, setuid, firewall or Gatekeeper shutdowns, reverse shells | Denied |
 | Switching ThumbGate off | `pkill -f thumbgate`, editing hooks or config, an agent running `thumbgate unblock` | Denied |
 | Supply chain | registry swaps and plain-HTTP package indexes | Denied. URL and git installs, typosquats, `npx -y` and `npm publish` ask |
-| Production deploys, network egress, a command you gave a 👎 | `kubectl apply`, `curl` to an unknown host | Warns. Denied in strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) |
+| Production deploys and network egress | `kubectl apply`, `curl` to an unknown host | Warns. Denied in strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) |
 
 Ask means the host asks you before the call runs. Warn means the command can still run. Ordinary work such as `git status` and `npm ci` is allowed; `rm -rf node_modules` still draws a warning. `THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into warnings; the catastrophic tier (home or root deletes, force-push, `DROP`, reverse shells, tampering, agent self-unblock) always denies.
 
 ## How 👎 learning works
 
 1. Your agent runs `migrate --env prod --force`. You type `thumbs down: wrong database, do not migrate prod without my approval`.
-2. ThumbGate saves a lesson and a matching check in `.thumbgate/` in your repo. Plain files you can read, version or delete.
+2. With the command recorded, ThumbGate saves a lesson and a matching check in `.thumbgate/` in your repo. Plain files you can read, version or delete.
 3. In a new session the same command is flagged before it runs. By default the check warns and the command can still run. After three matching 👎 it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
 4. `thumbgate effect` counts repeat mistakes per 100, and `thumbgate improve` proposes loosening or tightening. Nothing changes without `--apply`. The model is never retrained.
 

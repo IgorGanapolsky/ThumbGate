@@ -7,13 +7,13 @@
     <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
     <meta
       name="description"
-      content="Run a local check on a coding agent’s next command. Explore Git workflows, hook performance and what we learned building ThumbGate."
+      content="Engineering notes on pre-action checks, process-over-outcome gates, and local-first agent governance from the ThumbGate team."
     />
     <link rel="canonical" href="https://thumbgate.ai/blog" />
     <meta property="og:title" content="ThumbGate Blog — Agent Firewall Engineering" />
     <meta
       property="og:description"
-      content="Run a local check on a coding agent’s next command. Explore Git workflows, hook performance and what we learned building ThumbGate."
+      content="Process-over-outcome gates, boundary-local enforcement, and release notes for ThumbGate."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://thumbgate.ai/blog" />
@@ -25,7 +25,7 @@
         "@type": "Blog",
         "name": "ThumbGate Blog",
         "url": "https://thumbgate.ai/blog",
-        "description": "Run a local check on a coding agent’s next command. Explore Git workflows, hook performance and what we learned building ThumbGate.",
+        "description": "Engineering notes on pre-action checks, process-over-outcome gates, and local-first agent governance.",
         "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
         "blogPost": [
           {
@@ -274,9 +274,11 @@
 
     <main class="shell">
       <section class="hero">
-        <div class="eyebrow">ThumbGate engineering</div>
-        <h1>Before the agent runs a command</h1>
-        <p class="lede">Try a local check, see how the hook works and read what we learned building ThumbGate.</p>
+        <div class="eyebrow">Work in the open</div>
+        <h1>Engineering notes on pre-action checks that learn from feedback.</h1>
+        <p class="lede">
+          How pre-action checks learn from feedback, when outcome metrics get gamed, and how to keep agent control inside your boundary—without a monorepo of product docs on every page.
+        </p>
       </section>
 
       <a class="card featured" href="/blog/check-before-push">
@@ -306,11 +308,11 @@
       <section class="series" aria-labelledby="series-architecture">
         <h2 class="series-title" id="series-architecture">Systems Architecture & Scale</h2>
         <div class="cards">
-          <a class="card" href="/blog/git-at-agent-scale">
+          <a class="card" href="/blog/git-at-agent-scale.html">
             <div class="card-meta"><span>2026-08-19</span><span>Updated 2026-12-01</span><span>Systems Architecture</span><span>Igor Ganapolsky · 7 min read</span></div>
             <h2>Git at agent scale: what a pre-action check can afford to ask Git</h2>
             <p>
-              A cached Git result can miss an unstaged edit. Run the benchmark to compare a fresh Git query with a cache hit and see where ThumbGate uses each.
+              Asking git for repo state costs about 10 ms per tool call; a cached answer costs 0.02 ms but can miss an unstaged edit. Reproducible timings for cached state, rendezvous worktree routing and hash-anchored edits, and where each is used today.
             </p>
             <span class="arrow">Read the post →</span>
           </a>
@@ -338,7 +340,7 @@
             <div class="card-meta"><span>2026-08-19</span><span>research</span></div>
             <h2>A $10 VPS is not a Computer</h2>
             <p>
-              A hosted agent answers your request in chat. Which parts of the job can it actually perform? Follow the request through Hermes and see where ThumbGate checks a proposed action.
+              Cursor publishes dated, authored engineering notes on its own domain. We stole that format. Hosted Hermes POSTs chat completions. thumbgate.ai is the pre-action gate. Neither is OpenClaw.
             </p>
             <span class="arrow">Igor Ganapolsky · 7 min read →</span>
           </a>
@@ -346,7 +348,7 @@
             <div class="card-meta"><span>2026-08-19</span><span>research</span><span>Igor Ganapolsky · 11 min read</span></div>
             <h2>A receipt is not world-state</h2>
             <p>
-              An agent says the deploy finished. What can a ThumbGate receipt prove? Learn which facts it records and where to check whether the change reached production.
+              thumbgate.ai evaluates the tool call, blocks the unsafe ones, and leaves a receipt. A receipt is not production, CI, or a completed task. First-party research with a table of contents — the Cursor blog format, applied to the Infrastructure Firewall.
             </p>
             <span class="arrow">Read the post →</span>
           </a>

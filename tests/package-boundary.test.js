@@ -1160,8 +1160,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.70 -> 13.71 MB (2026-12-16, PR #6498): owner console counts Team trials and seats (scripts/owner-admin.js, public/admin.html), about 1.7 KB. Measured 13,701,458.
   // 13.72 -> 13.74 MB (2026-12-16): chat admin override, escape hatches and uninstall confirmation, about 14 KB. Measured 13,723,817.
   // 13.74 -> 13.76 MB (2026-12-16, PR #6549): wire observed-failure-learner.evaluate() into hook-pre-tool-use.js + dryRun/commit, sanitization, TTL, and monotonic lifetime totals (no new runtime files). CI measured 13,740,950 unpacked (+950 bytes over old cap).
-  manifest.unpackedSize <= 13_760_000,
-  `npm package should stay <= 13.76 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.76 -> 13.77 MB (2026-12-17, PR #6489): incident gate fixes in scripts/security-baseline.js (agent bypass flags, aws iam, git discard). Measured 13,761,068 merged with main.
+  manifest.unpackedSize <= 13_770_000,
+  `npm package should stay <= 13.77 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

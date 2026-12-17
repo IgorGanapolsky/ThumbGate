@@ -21,19 +21,7 @@ ThumbGate checks a coding agent's proposed action on your machine before the too
 
 **Try the rule first.** [Install the standalone CLI](https://thumbgate.ai/install#github-tarball) if you need it. The Claude Code plugin runs from its own files. You can test the CLI in an empty directory before connecting an agent.
 
-In Bash or zsh, pass these two requests to ThumbGate. The Git commands are JSON strings. Neither runs.
-
-```sh
-thumbgate gate-check <<'JSON'
-{"tool_name":"Bash","tool_input":{"command":"git status"}}
-JSON
-
-thumbgate gate-check <<'JSON'
-{"tool_name":"Bash","tool_input":{"command":"git push --force"}}
-JSON
-```
-
-Under the default rules, the first request returns `{}` and leaves the decision to the host. The second returns `deny` in `hookSpecificOutput.permissionDecision`. Its reason starts with `[GATE:force-push] Force push blocked.` Both checks exit with code `0`. [See how to read the two responses](https://thumbgate.ai/blog/check-before-push).
+[Copy the two Git checks](https://thumbgate.ai/install#check-before-push) into Bash or zsh, one at a time. They send JSON to `thumbgate gate-check` without running Git. [Compare the responses](https://thumbgate.ai/blog/check-before-push#compare) to see why the exit code alone cannot tell you whether the hook blocked the action.
 
 **Connect your agent.** The CLI test alone cannot verify that your agent calls the hook. [Choose the setup for your agent](README-DETAILS.md#install-for-your-agent), restart it and check the installation. For the CLI setup, run `thumbgate status` in your project. For the Claude Code plugin, look for ThumbGate in `claude plugin list`.
 
