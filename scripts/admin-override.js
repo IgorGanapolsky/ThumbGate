@@ -438,6 +438,9 @@ function editLearnedRule(feedbackDir, ruleId, mode, env = process.env) {
 const id = String(ruleId || '').trim();
 if (!id) return { ok: false, error: 'Name the learned rule.' };
 const file = learnedStorePath(feedbackDir);
+return require('./file-ledger-lock').withJsonStore(file, write => editLockedRule(file, id, mode, env, write));
+}
+function editLockedRule(file, id, mode, env, write) {
 let data;
 try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { ok: false, error: 'No learned rules in this project.' }; }
 const gates = Array.isArray(data.gates) ? data.gates : [];
@@ -459,9 +462,7 @@ delete gates[idx].disabledAt;
 return { ok: false, error: 'Unknown learned-rule action.' };
 }
 data.gates = gates;
-const tmp = file + '.' + process.pid + '.tmp';
-fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
-fs.renameSync(tmp, file);
+write(data);
 audit({ toolName: 'admin-override-dashboard', decision: mode === 'enable' ? 'override-ended' : 'override', gateId: id, source: 'person-browser', message: 'learned rule ' + mode + ' by the person in the browser' });
 return { ok: true };
 }
