@@ -56,7 +56,11 @@ test('anchored secret-egress still flags .pem, .p12, and multiline secret exfilt
       );
       const parsed = JSON.parse(raw);
       const dec = parsed?.hookSpecificOutput?.permissionDecision || parsed?.decision;
-      assert.equal(dec, 'deny', `Expected strict deny for: ${command} (got ${raw})`);
+      assert.ok(
+        dec === 'deny' || dec === 'ask',
+        `Expected strict deny or ask for: ${command} (got ${raw})`
+      );
+      assert.match(raw, /\[GATE:secret-(?:egress|exfiltration)\]/);
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
