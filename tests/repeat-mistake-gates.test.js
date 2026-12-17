@@ -152,13 +152,13 @@ test('a non-claim command exiting 3 does not arm the write deny', () => {
   assert.equal(gates.runHardFloor(bashInput('git commit -m "no"')), null);
 });
 
-test('a second Teams send to Damon on the same point is denied after the first succeeds', () => {
+test('a second Teams send to Alex on the same point is denied after the first succeeds', () => {
   const first = {
     tool_name: 'teams__teams_send_message',
     tool_input: {
-      chat_id: '19:damon',
-      recipient: 'Damon',
-      text: 'Damon the deploy is ready for review today',
+      chat_id: '19:colleague-demo',
+      recipient: 'Alex',
+      text: 'Alex the deploy is ready for review today',
     },
   };
   assert.equal(gates.runHardFloor(first), null);
@@ -168,7 +168,7 @@ test('a second Teams send to Damon on the same point is denied after the first s
   assert.equal(second.continue, undefined);
   assert.match(
     second.hookSpecificOutput.permissionDecisionReason,
-    /Denied second Teams send \(teams__teams_send_message\) to Damon on the same point/
+    /Denied second Teams send \(teams__teams_send_message\) to Alex on the same point/
   );
   assert.match(second.hookSpecificOutput.permissionDecisionReason, /\[GATE:teams-single-reply-per-message\]/);
 });
@@ -177,9 +177,9 @@ test('a failed or declined Teams send can be retried', () => {
   const first = {
     tool_name: 'teams__teams_send_message',
     tool_input: {
-      chat_id: '19:damon',
-      recipient: 'Damon',
-      text: 'Damon the deploy is ready for review today',
+      chat_id: '19:colleague-demo',
+      recipient: 'Alex',
+      text: 'Alex the deploy is ready for review today',
     },
   };
   assert.equal(gates.runHardFloor(first), null);
@@ -195,9 +195,9 @@ test('a failed or declined Teams send can be retried', () => {
 test('a different point to the same person is allowed', () => {
   const send = (text) => ({
     tool_name: 'teams__teams_send_message',
-    tool_input: { chat_id: '19:damon', recipient: 'Damon', text },
+    tool_input: { chat_id: '19:colleague-demo', recipient: 'Alex', text },
   });
-  const first = send('Damon the deploy is ready for review today');
+  const first = send('Alex the deploy is ready for review today');
   const other = send('The rollback finished cleanly after the incident');
   assert.equal(gates.runHardFloor(first), null);
   confirmTeams(first);
@@ -207,7 +207,7 @@ test('a different point to the same person is allowed', () => {
 test('a second reply to the same Teams message id is denied', () => {
   const send = (text) => ({
     tool_name: 'teams__teams_send_message',
-    tool_input: { chat_id: '19:damon', text, messageId: 'm-42' },
+    tool_input: { chat_id: '19:colleague-demo', text, messageId: 'm-42' },
   });
   const first = send('First note for the thread today');
   assert.equal(gates.runHardFloor(first), null);
@@ -220,7 +220,7 @@ test('a second reply to the same Teams message id is denied', () => {
 test('short Teams texts do not collapse into one deny', () => {
   const send = {
     tool_name: 'teams__teams_send_message',
-    tool_input: { chat_id: '19:damon', text: 'ok' },
+    tool_input: { chat_id: '19:colleague-demo', text: 'ok' },
   };
   assert.equal(gates.runHardFloor(send), null);
   confirmTeams(send);
@@ -231,7 +231,7 @@ test('short Teams texts do not collapse into one deny', () => {
 test('gmail send_message is not the Teams gate', () => {
   const send = {
     tool_name: 'mcp__gmail__send_message',
-    tool_input: { to: 'Damon', text: 'Damon the deploy is ready for review today' },
+    tool_input: { to: 'Alex', text: 'Alex the deploy is ready for review today' },
   };
   assert.equal(gates.runHardFloor(send), null);
   confirmTeams(send);
@@ -455,9 +455,9 @@ test('observe-tool-result prints an empty object unless swarm-claim.py exited 3'
     hook_event_name: 'PostToolUse',
     tool_name: 'teams__teams_send_message',
     tool_input: {
-      chat_id: '19:damon',
-      recipient: 'Damon',
-      text: 'Damon the deploy is ready for review today',
+      chat_id: '19:colleague-demo',
+      recipient: 'Alex',
+      text: 'Alex the deploy is ready for review today',
     },
   };
   const recorded = spawnSync(process.execPath, [cli, 'observe-tool-result'], {
