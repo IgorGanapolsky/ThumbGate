@@ -692,7 +692,7 @@ test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to
 
   // A learned warning is distinct from a built-in denial.
   assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
-  assert.match(hero, /FIREWALL[\s\S]*for coding agents/i);
+  assert.match(hero, /Your coding agent shouldn't need the same correction twice/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
