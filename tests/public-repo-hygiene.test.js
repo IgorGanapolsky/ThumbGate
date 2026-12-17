@@ -145,3 +145,21 @@ test('agent entry points lead to the shared protocol and actionable checks', () 
     }
   }
 });
+
+test('board summaries keep the inventory and action limits', () => {
+  const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.grok/workflows/thumbgate-board-hygiene.rhai'), 'utf8');
+  // Read only the two literal maps without launching the workflow or its agents.
+  const schemas = [...workflow.matchAll(/let (inventory_schema|act_schema) = (#\{[\s\S]*?\n\});/g)];
+  assert.equal(schemas.length, 2);
+  const limits = {};
+  for (const [, , literal] of schemas) {
+    const schema = JSON.parse(literal.replace(/#\{/g, '{').replace(/,\s*}/g, '}'));
+    for (const [name, field] of Object.entries(schema.properties)) {
+      if (field.type !== 'array') continue;
+      assert.ok(schema.required.includes(name));
+      assert.equal(field.items.type, 'string');
+      limits[name] = field.maxItems;
+    }
+  }
+  assert.deepEqual(limits, { behind: 20, dirty: 20, ready: 10, issues_open: 10, actions: 12 });
+});
