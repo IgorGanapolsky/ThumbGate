@@ -26,7 +26,6 @@
       "authors": ["jnrahme"]
     },
     "allowedBranchPrefixes": [
-      "antigravity/",
       "claude/",
       "codex/",
       "auto/",
