@@ -32,9 +32,9 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 A prompt asks the model to follow a rule. ThumbGate’s Pre-Action Checks evaluate the proposed tool call before execution, outside the model.
 
-CrowdStrike's December 2026 [OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) tricked an agent into running code on its host with a crafted email. A safer model did not stop it. What worked was "a simple security check operating independently of the model". NIST's [design tenets for agent identity management](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) list "architectural separation of policy from reasoning" and "deterministic access decisions". ThumbGate follows that shape: a rule matches the tool call, and the same call gets the same answer every time.
+CrowdStrike's December 2026 [OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) tricked an agent into running code on its host with a crafted email. A safer model did not stop it. What worked was "a simple security check operating independently of the model". NIST's [design tenets for agent identity management](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) list "architectural separation of policy from reasoning" and "deterministic access decisions". ThumbGate follows that shape: a rule matches the tool call deterministically.
 
-This is alignment with published guidance, not certification. ThumbGate holds no NIST certification and no CrowdStrike endorsement, it is not a sandbox, and prompt injection can still reach your agent. It limits what a hijacked agent can do at the tool-call boundary, for the patterns it knows. [Security model](#security-model) below lists what it misses.
+This is alignment with published guidance, not certification. ThumbGate holds no NIST certification and no CrowdStrike endorsement, it is not a sandbox, and prompt injection can still reach your agent. It constrains hijacked agents at the tool-call boundary for known patterns. [Security model](#security-model) lists gaps.
 
 ## Install in 60 seconds
 
@@ -58,7 +58,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
-The script installs the newest GitHub release after checking its SHA-256. Other agents and support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
+The script installs the newest GitHub release after checking its SHA-256. Other agents and support levels: [install for your agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account or cloud required.
 
 ## What it blocks today
 
