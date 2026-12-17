@@ -642,6 +642,14 @@ function btn(label, action, attrs, cls){return '<button class="btn '+(cls||'ghos
 function armed(){return document.getElementById('confirm').value.trim()==='APPROVE';}
 function ago(t){var s=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/1000));return s<60?s+'s ago':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':new Date(t).toLocaleDateString();}
 var recentBlocks = [], selectedBlock = null, reviewTrigger = null;
+function hardBlockNote(gate){
+if(gate==='secret-exfiltration'||gate==='secret-egress') return 'This action matched a rule that protects secrets. Review it locally without sharing sensitive content.';
+if(String(gate||'').startsWith('self-protect')) return 'This rule protects ThumbGate settings or enforcement. Review the requested change; this page cannot allow it.';
+return 'This rule does not allow exceptions here. Review the blocked action before retrying.';
+}
+function reviewable(row,index){
+return Boolean(row.overridable && row.shown && recentBlocks.findIndex(function(other){return other.id===row.id;})===index);
+}
 function onceApproved(){return selectedBlock && document.getElementById('onceConfirm').value.trim()==='APPROVE';}
 function clearReview(restoreFocus){
 var trigger=reviewTrigger;
@@ -670,12 +678,12 @@ return '<div class="hold"><div><strong>'+esc(h.toolName||h.kind||'Hold')+'</stro
 +btn('Release','release-hold','data-id="'+esc(h.id)+'"')+'</div>';
 }).join('')+(s.holds.length>1?'<div style="text-align:right;margin-top:8px">'+btn('Release all '+s.holds.length,'release-holds','')+'</div>':'')
 : '<div class="card muted">No holds.</div>');
-document.getElementById('blocks').innerHTML = s.recentBlocks.length ? '<table><thead><tr><th>Gate</th><th>When</th><th>Command</th><th>Status</th></tr></thead><tbody>'+s.recentBlocks.map(function(b,index){
+document.getElementById('blocks').innerHTML = s.recentBlocks.length ? (s.recentBlocks.some(reviewable)?'':'<p class="muted">No recent command is eligible for a one-time allowance.</p>')+'<table><thead><tr><th>Gate</th><th>When</th><th>Command</th><th>Status</th></tr></thead><tbody>'+s.recentBlocks.map(function(b,index){
 var latest=s.recentBlocks.findIndex(function(row){return row.id===b.id;})===index;
 return '<tr><td><code>'+esc(b.gate)+'</code></td><td class="muted" title="'+esc(new Date(b.at).toLocaleString())+'">'+esc(ago(b.at))+'</td>'
 +'<td style="width:45%"><div class="cmd" title="Click to expand">'+esc(b.shown)+'</div></td>'
-+'<td>'+(!b.overridable ? '<span class="chip hard">hard block</span>' : !latest ? '<span class="muted">Newer entry listed</span>' : !b.shown ? '<span class="muted">No command preview</span>' : '<button type="button" class="btn ghost" data-action="review-once" data-id="'+esc(b.id)+'">Review allow-once</button>')+'</td></tr>';
-}).join('')+'</tbody></table>' : '<div class="muted" style="padding:12px">No recent blocks recorded.</div>';
++'<td>'+(!b.overridable ? '<span class="chip hard">Hard block</span><div class="muted">'+esc(hardBlockNote(b.gate))+'</div>' : !latest ? '<span class="muted">Newer entry listed</span>' : !b.shown ? '<span class="muted">No command preview</span>' : '<button type="button" class="btn ghost" data-action="review-once" data-id="'+esc(b.id)+'">Review allow-once</button>')+'</td></tr>';
+}).join('')+'</tbody></table>' : '<div class="muted" style="padding:12px">No recent blocks recorded. No command to review.</div>';
 document.getElementById('rules').innerHTML = s.rules.length ? s.rules.map(function(g){
 return '<div style="margin:6px 0"><code>'+esc(g.gate)+'</code> refused '+Number(g.blocked)+' call(s) '
 +(g.disabled ? '<span class="muted">disabled until '+esc(new Date(g.disabledUntil).toLocaleString())+'</span> '+btn('Enable now','enable-rule','data-gate="'+esc(g.gate)+'"')

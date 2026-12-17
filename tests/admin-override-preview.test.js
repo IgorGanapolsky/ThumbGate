@@ -10,7 +10,7 @@ const sample = {
   gate: 'demo-policy', at: '2026-12-17T20:00:00Z', overridable: true,
 };
 
-async function previewHarness() {
+async function previewHarness(blocks) {
   const elements = new Map();
   const events = {};
   const posts = [];
@@ -21,9 +21,10 @@ async function previewHarness() {
     });
     return elements.get(id);
   }
-  const state = { holds: [], recentBlocks: [
+  const state = { holds: [], recentBlocks: blocks || [
     sample, { ...sample, gate: 'old-policy' }, { ...sample, id: 'missing', shown: '' },
-    { ...sample, id: 'hard-example', overridable: false },
+    { ...sample, id: 'hard-example', gate: 'secret-exfiltration', overridable: false },
+    { ...sample, id: 'self-protect', gate: 'self-protect-config', overridable: false },
     { ...sample, id: 'hard-example' },
   ], rules: [], learned: [], allowOnce: [] };
   const script = page.renderOverridePage({ session: true }).match(/<script>([^]*?)<\/script>/)[1];
@@ -76,4 +77,18 @@ test('only a selected eligible row and a fresh confirmation submit the unchanged
   click('allow-once');
   assert.equal(posts.length, 1);
   await new Promise(setImmediate);
+});
+
+test('hard-block explanations are visible without arming and never offer an allowance', async () => {
+  const { get, posts } = await previewHarness();
+  assert.match(get('blocks').innerHTML, /matched a rule that protects secrets/);
+  assert.match(get('blocks').innerHTML, /protects ThumbGate settings/);
+  assert.doesNotMatch(get('blocks').innerHTML, /data-id="(?:hard-example|self-protect)"/);
+  assert.equal(posts.length, 0);
+});
+
+test('no eligible command is reported separately from an empty hold list', async () => {
+  const { get } = await previewHarness([{ ...sample, overridable: false }]);
+  assert.match(get('holds').innerHTML, /No holds/);
+  assert.match(get('blocks').innerHTML, /No recent command is eligible/);
 });
