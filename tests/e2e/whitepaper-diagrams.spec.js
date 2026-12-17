@@ -206,6 +206,19 @@ test.describe('whitepaper diagrams', () => {
     ['fig-audit', 'audit-broad', 'Morning baseline', 'eval-gate'],
     ['fig-latency', 'latency-warm', 'Warm process', 'eval-latency'],
   ]) {
+    test(id + ' opens from the footer and returns focus on Escape', async ({ page }) => {
+      await page.goto('/whitepaper');
+      const link = page.locator('footer a[href="#' + id + '"]');
+      await link.click();
+      await expect(page.locator('#wp-lightbox')).toBeVisible();
+      await expect(page.locator('#wp-lb-stage [data-part="' + part + '"]')).toBeVisible();
+      await expect(page).toHaveURL(new RegExp('#' + id + '$'));
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#wp-lightbox')).toBeHidden();
+      await expect(link).toBeFocused();
+      await expect(page).toHaveURL(/\/whitepaper$/);
+    });
+
     test(id + ' opens from a link and explains the selected measurements', async ({ page }) => {
       await page.goto('/whitepaper#' + id);
       await expect(page.locator('#wp-lightbox')).toBeVisible();

@@ -854,10 +854,10 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
     pLink.textContent = 'Read: ' + (h ? h.textContent.replace(/\s+/g, ' ').trim() : 'section') + ' \u2192';
     panel.hidden = false;
   }
-  function open(fig) {
+  function open(fig, trigger) {
     var src = fig.querySelector('svg');
     if (!src) return;
-    opener = fig;
+    opener = trigger || fig;
     svg = src.cloneNode(true);
     svg.removeAttribute('aria-labelledby');
     var ids = svg.querySelectorAll('[id]');
@@ -1014,11 +1014,23 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
   });
   window.addEventListener('resize', function () { if (svg) apply(); });
 
-  // Deep link: /whitepaper#fig-architecture opens that figure.
-  if (location.hash && /^#fig-/.test(location.hash)) {
-    var deep = document.querySelector(location.hash);
-    if (deep && deep.matches('figure.dg')) open(deep);
+  // Leave normal section links and modified clicks to the browser.
+  function linkedFigure(hash) {
+    if (!hash.startsWith('#fig-')) return null;
+    var target = document.getElementById(hash.slice(1));
+    return target && target.matches('figure.dg') ? target : null;
   }
+  document.querySelectorAll('a[href^="#fig-"]').forEach(function (link) {
+    link.addEventListener('click', function (event) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var fig = linkedFigure(link.hash);
+      if (!fig) return;
+      event.preventDefault();
+      open(fig, link);
+    });
+  });
+  var deep = linkedFigure(location.hash);
+  if (deep) open(deep);
 
   // Table of contents: collapsed on small screens so the paper starts on the first screen.
   // Kept in sync with the breakpoint, so widening the window never leaves the contents hidden with no control
