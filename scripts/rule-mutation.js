@@ -133,9 +133,125 @@ function deleteTargetsOf(toolName, toolInput) {
   if (!text) return [];
   const isShell = Boolean(toolInput && toolInput.command);
   const targets = [];
-  if (isShell) targets.push(...shellRmTargets(text), ...findTargets(text), ...rsyncDeleteTargets(text));
-  targets.push(...deleteEquivalence.pythonDeleteTargets(text), ...nodeDeleteTargets(text));
+  // $PWD and $HOME are expanded only in shell arguments the shell expands: not inside single quotes, and never in
+  // Python or Node string literals, where they are literal directory names.
+  if (isShell) {
+    // Mark the command as written, before toolText adds its unescaped copy (which would turn \$PWD into $PWD).
+    const marked = toolText({ command: markLiteralExpansions(String(toolInput.command)) });
+    targets.push(...[...shellRmTargets(marked), ...findTargets(marked), ...rsyncDeleteTargets(marked)]
+      .map((t) => (/[\uE000\uE001]/.test(t) ? restoreLiteral(t) : aliasPath(t))));
+  }
+  if (isShell) {
+    const embedded = pythonTargetsOf(String(toolInput.command), markLiteralExpansions(String(toolInput.command)));
+    targets.push(...embedded);
+    // Python sources pythonTargetsOf does not read (heredocs, scripts) keep the plain extraction; only $PWD/$HOME
+    // targets are left to pythonTargetsOf, which knows whether the shell expanded them (review of #6451).
+    targets.push(...deleteEquivalence.pythonDeleteTargets(text).filter((t) => !embedded.length || !/^[$`]/.test(t)));
+  } else {
+    targets.push(...deleteEquivalence.pythonDeleteTargets(text));
+  }
+  targets.push(...nodeDeleteTargets(text));
   return [...new Set(targets)];
+}
+
+// $PWD, $HOME, $(pwd) and backquoted pwd inside single quotes are literal characters, not expansions. Mark them before
+// the targets are read, so the expansion status travels with each delete argument (review of #6441): one linear pass;
+// an apostrophe inside double quotes is just a character; the body of sh -c '...' is expanded by the inner shell.
+const LIT_DOLLAR = '\uE000';
+const LIT_BACKQUOTE = '\uE001';
+const SHELL_BODY_BEFORE = /(?:\b(?:bash|sh|zsh|dash|ksh)\s+-[a-z]*c[a-z]*|(?:^|[\s;&|(])eval)\s+$/;
+function markLiteralExpansions(text) {
+  const t = String(text || '');
+  if (!t.includes("'") && !t.includes('\\')) return t;
+  let out = '';
+  let inSingle = false;
+  let literal = false;
+  let inDouble = false;
+  let doubleIsBody = false;
+  const shells = []; // bodies handed to an inner shell, with the quote that opened them
+  let openShell = -1;
+  for (let i = 0; i < t.length; i += 1) {
+    const ch = t[i];
+    if (inSingle) {
+      if (ch === "'") { inSingle = false; if (openShell >= 0 && shells[openShell].quote === "'") { shells[openShell].end = i; openShell = -1; } }
+      if (!literal && ch === '\\' && (t[i + 1] === '$' || t[i + 1] === '`' || t[i + 1] === '\\')) {
+        out += t[i + 1] === '$' ? LIT_DOLLAR : t[i + 1] === '`' ? LIT_BACKQUOTE : '\\\\';
+        i += 1;
+        continue;
+      }
+      out += literal && ch === '$' ? LIT_DOLLAR : literal && ch === '`' ? LIT_BACKQUOTE : ch;
+      continue;
+    }
+    // A backslash-escaped dollar or backquote is a literal character (rm -rf \$PWD/build names a directory "$PWD").
+    // Inside bash -c "..." the outer shell drops the backslash and the inner shell expands: not literal there.
+    if (ch === '\\' && (t[i + 1] === '$' || t[i + 1] === '`') && !(inDouble && doubleIsBody)) {
+      out += t[i + 1] === '$' ? LIT_DOLLAR : LIT_BACKQUOTE;
+      i += 1;
+      continue;
+    }
+    // Any other escaped character is not a quote delimiter (printf it\'s; ...): outside double quotes a backslash
+    // escapes anything, inside them only a double quote or a backslash (review of #6448).
+    if (ch === '\\' && i + 1 < t.length && (!inDouble || t[i + 1] === '"' || t[i + 1] === '\\')) {
+      out += ch + t[i + 1];
+      i += 1;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = true;
+      // sh -c '...' and eval '...' hand the body to a shell that expands it.
+      literal = !SHELL_BODY_BEFORE.test(t.slice(Math.max(0, i - 40), i));
+      if (!literal) { shells.push({ quote: "'", start: i + 1, end: t.length }); openShell = shells.length - 1; }
+    } else if (ch === '"') {
+      inDouble = !inDouble;
+      if (inDouble) doubleIsBody = SHELL_BODY_BEFORE.test(t.slice(Math.max(0, i - 40), i));
+      if (inDouble) { if (doubleIsBody) { shells.push({ quote: '"', start: i + 1, end: t.length }); openShell = shells.length - 1; } }
+      else if (openShell >= 0 && shells[openShell].quote === '"') { shells[openShell].end = i; openShell = -1; }
+    }
+    out += ch;
+  }
+  markLiteralExpansions.shells = shells;
+  return out;
+}
+
+// Python code embedded in a shell command. Its string literals are literal to Python, but the shell expands $PWD and
+// $HOME in them first when the code is unquoted or in double quotes: python3 -c "shutil.rmtree('$PWD/build')" deletes
+// build, python3 -c 'shutil.rmtree("$PWD/build")' deletes a directory named "$PWD" (review of #6451). A body handed to
+// sh -c is expanded by the inner shell with the quote that opened that body.
+function pythonTargetsOf(command, marked) {
+  const raw = String(command || '');
+  const found = [];
+  const bodies = [{ text: raw, quote: null, offset: 0 }];
+  for (const sh of markLiteralExpansions.shells || []) bodies.push({ text: raw.slice(sh.start, sh.end), quote: sh.quote, offset: sh.start });
+  const re = /\bpython[0-9.]*\s+(?:-[A-Za-z]+\s+)*-c\s*(["'])/g;
+  for (const body of bodies) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(body.text))) {
+      const q = m[1];
+      const start = m.index + m[0].length;
+      let j = start;
+      while (j < body.text.length && body.text[j] !== q) j += body.text[j] === '\\' ? 2 : 1;
+      const code = marked.slice(body.offset + start, body.offset + Math.min(j, body.text.length));
+      const expands = q === '"' || (q !== "'" && false) || (body.quote === '"' && q !== "'") || (body.quote === null && q === '"');
+      for (const tgt of deleteEquivalence.pythonDeleteTargets(code)) {
+        found.push(expands && !/[\uE000\uE001]/.test(tgt) ? aliasPath(tgt) : restoreLiteral(tgt));
+      }
+      re.lastIndex = Math.min(j, body.text.length) + 1;
+    }
+  }
+  return found;
+}
+function restoreLiteral(target) {
+  return String(target).replace(/\uE000/g, '$').replace(/\uE001/g, '`');
+}
+
+// The same path through $PWD or $HOME (#6342): rm -rf $PWD/build is rm -rf build, rm -rf $HOME/x is rm -rf ~/x.
+function aliasPath(target) {
+  let t = String(target);
+  const stripped = t.replace(/^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)\/+/, '');
+  if (stripped !== t) return stripped.replace(/^\.\//, '').replace(/\/+$/, '') || '.';
+  t = t.replace(/^(?:\$HOME|\$\{HOME\})(?=\/|$)/, require('node:os').homedir());
+  return t;
 }
 
 // ---- force push --------------------------------------------------------------------------------------------
@@ -211,7 +327,12 @@ function intentMatches(gate, toolName, toolInput) {
   if (!intent || !toolInput) return false;
   if (intent.kind === 'delete-path') {
     const attempted = new Set(deleteTargetsOf(toolName, toolInput));
-    return (intent.targets || []).some((t) => attempted.has(t));
+    // A gate stored before #6342's alias fix may hold "$PWD/build": compare it in the same form, but only when the
+    // learned command really expanded it (rm -rf '$PWD/build' names a literal directory). With no learned command
+    // on record, normalize: the stored form came from an unquoted shell argument in every case we can see (review).
+    const learned = learnedCommand(gate);
+    return (intent.targets || []).some((t) => attempted.has(t)
+      || (aliasPath(t) !== t && attempted.has(aliasPath(t)) && (!learned || deleteTargetsOf('Bash', { command: learned }).includes(aliasPath(t)))));
   }
   if (intent.kind === 'force-push') {
     if (!toolInput.command) return false;

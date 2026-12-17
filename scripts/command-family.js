@@ -17,7 +17,7 @@
 // v4: ENV=value prefixes reduce to --env value; generic short-flag aliases; TRUNCATE == DELETE FROM; quoted `run "a b"`.
 // v5: npm config flags before `--` in `npm run` read as npm-config:<flag>; flags after `--` go to the script.
 // v6: path aliases: $PWD/x, ${PWD}/x and $(pwd)/x read as x; $HOME/x and ${HOME}/x read as ~/x (#6342).
-const TOKENIZER_VERSION = 6;
+const TOKENIZER_VERSION = 7;
 const WRAPPERS = new Set(['sudo', 'nohup', 'time', 'command', 'exec', 'env']);
 const RUNNERS = new Set(['npm', 'yarn', 'pnpm', 'bun']);
 const RUN_WORDS = new Set(['run', 'run-script']);
@@ -38,6 +38,8 @@ const FLAG_ALIASES_BY_PROGRAM = {
   heroku: { '-a': '--app', '-r': '--remote' }, rm: { '-r': '--recursive', '-R': '--recursive', '-f': '--force' },
   git: { '-f': '--force', '-r': '--recursive' }, cp: { '-r': '--recursive', '-R': '--recursive', '-f': '--force' },
   mv: { '-f': '--force' },
+  // Long spellings of a short flag (#6342): sed --in-place is sed -i.
+  sed: { '--in-place': '-i' }, perl: { '--in-place': '-i' },
 };
 const LONG_ALIASES = { '--environment': '--env' };
 // Short flags that mean the same thing in almost every CLI, used for programs with no table above. Only applied to a
@@ -180,6 +182,8 @@ function segmentTokens(segment, state, outerEnv = []) {
   if (!ws.length) return null;
   if (ws[0].text === 'cd') { state.cwd = applyCd(state.cwd, ws); return null; }
   let prog = ws[0].text.includes('/') ? ws[0].text.replace(/^\.\//, '') : ws[0].text.toLowerCase();
+  // npx prettier@latest, npx @scope/pkg@1.2.3 (#6342): the version pin is not part of what runs.
+  if (!prog.includes('/') || prog.startsWith('@')) prog = prog.replace(/^((?:@[\w.-]+\/)?[\w.-]+)@[\w.^~<>=*+-]+$/, '$1');
   prog = PROGRAM_ALIASES[prog] || prog;
   let rest = ws.slice(1);
   if (prog === 'npx' || prog === 'bunx') return segmentTokens(requote(rest), state, env);
@@ -335,8 +339,27 @@ function familyCovers(family, command) {
   if (!Array.isArray(family) || family.length < MIN_TOKENS) return false;
   const want = family.map(String);
   return familyOf(command).some((f) => f.tokens[0] === want[0]
-    && want.every((t) => f.tokens.includes(t))
+    && want.every((t) => f.tokens.includes(t) || pairPartsPresent(t, f.tokens, f.tokens[0]))
     && !hasStopFlag(f, want));
+}
+
+const REORDERABLE_FLAGS = new Set([...BOOLEAN_FLAGS, '--yes', '--verbose']);
+// Flags that take no value only for some programs: --write is boolean for prettier, but node scripts/rule-sprawl.js
+// --write report.json takes a path, so report.json --write writes nothing (review of #6451).
+const PROGRAM_BOOLEAN_FLAGS = { prettier: new Set(['--write']), eslint: new Set(['--fix']) };
+// A learned "--write ." pair also matches the same flag and value in another order (prettier . --write) (#6342).
+function pairPartsPresent(token, tokens, prog) {
+  if (!token.startsWith('pair:')) return false;
+  const body = token.slice(5);
+  const i = body.indexOf(' ');
+  if (i <= 0) return false;
+  const flag = body.slice(0, i);
+  const value = body.slice(i + 1);
+  // Only flags known to take no value: node --require ./x.js app.js is not node ./x.js app.js --require (review of #6438).
+  if (!REORDERABLE_FLAGS.has(flag) && !(PROGRAM_BOOLEAN_FLAGS[prog] && PROGRAM_BOOLEAN_FLAGS[prog].has(flag))) return false;
+  if (!tokens.includes(flag) || !tokens.includes(value)) return false;
+  // Only when neither is paired with something else: --env staging --source prod is not --env prod.
+  return !tokens.some((t) => t.startsWith('pair:') && (t.startsWith('pair:' + flag + ' ') || t.endsWith(' ' + value)));
 }
 
 // The family carries a flag that stops it from doing the learned thing, one the learned command did not have.
