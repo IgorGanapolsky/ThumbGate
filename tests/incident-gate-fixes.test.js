@@ -533,6 +533,7 @@ test('an alias defined in the same command cannot hide what runs', () => {
 });
 
 test('only a cd in this shell moves later commands', () => {
+  assertAsk('command -v cd && git restore -- /work/repo', 'git-discard-worktree', '/work/repo');
   for (const c of ['env cd notes.txt; git restore -- /work/repo/notes.txt', "eval 'cd docs' | cat; git restore -- /work/repo/docs", "eval 'cd docs' & git restore -- /work/repo/docs"]) {
     assert.strictEqual(evaluate(c, '/work/repo').decision, 'allow', c);
   }

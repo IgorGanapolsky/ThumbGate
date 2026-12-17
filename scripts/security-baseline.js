@@ -603,8 +603,9 @@ function analyzeShell(command, ctx) {
       const downstream = norm.slice(k + 1).filter(Boolean);
       checkCommand(n, { ctx, upstream, downstream, pipeline: norm });
       // A foreground cd changes the shell directory, never the hook's policy directory.
-      // env, nohup, timeout and the like start a child process: a cd there never moves this shell.
-      const launcher = /^(?:env|nohup|timeout|xargs|sudo|doas|nice|stdbuf|setsid)$/.test(baseName(n.raw.words.find((w) => !/^[A-Za-z_]\w*=/.test(w)) || ''));
+      const head = n.raw.words.filter((w) => !/^[A-Za-z_]\w*=/.test(w));
+      // command -v cd only looks cd up; env, nohup, timeout and the like start a child process. Neither moves this shell.
+      const launcher = /^(?:env|nohup|timeout|xargs|sudo|doas|nice|stdbuf|setsid)$/.test(baseName(head[0] || '')) || (head[0] === 'command' && /^-[a-zA-Z]*[vV]/.test(head[1] || ''));
       if (norm.length === 1 && n.argv[0] === 'cd' && !n.raw.background && !launcher) {
         const args = n.argv.slice(1);
         while (/^-[LPe@]+$/.test(args[0])) args.shift();
