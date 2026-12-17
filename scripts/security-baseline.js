@@ -917,7 +917,7 @@ function checkCommand(n, env) {
   if (/^(remove-item|ri|del|erase|rd|rmdir)$/i.test(cmd)) {
     const recursive = argv.some((a) => /^(-r|-recurse|\/s)$/i.test(a));
     const dryRun = argv.some((a) => /^-whatif$/i.test(a));
-    const targets = argv.slice(1).filter((a) => !/^[-/][A-Za-z]+$/.test(a));
+    const targets = argv.slice(1).filter((a) => !/^[-/][A-Za-z]+$/.test(a)).flatMap((a) => a.split(',')).filter(Boolean); // PowerShell lists: "D:/", x
     // The bash reading of $HOME\proj\build is ~projbuild: only a bare ~ (or a path with forward slashes) is judged as home.
     const winTarget = (t) => /^[A-Za-z]:[\\/]?\*?$|^%(USERPROFILE|HOMEPATH|SYSTEMROOT|windir)%[\\/]?$|^\$env:(USERPROFILE|HOMEPATH|SystemRoot)[\\/]?$/i.test(t) || (!/^~[^/]/.test(t) && catastrophicTarget(t, ctx));
     // Count delete targets separately from option values. Quoted paths have explicit boundaries.
@@ -930,7 +930,7 @@ function checkCommand(n, env) {
         if (!/^-(recurse|r|force|whatif|confirm|verbose|debug|path|literalpath|lp|q|s)$/i.test(a)) i += 1;
         continue;
       }
-      if (/^\/[A-Za-z]+$/.test(a)) continue;
+      if (/^\/[A-Za-z]+$/.test(a) || a === ',') continue;
       splitTargets.push(a);
       if (!n.quoted[i]) allQuoted = false;
     }

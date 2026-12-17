@@ -66,7 +66,7 @@ for (const command of MUST_ALLOW) {
 
 test('PowerShell option values are not extra delete targets', () => {
   for (const opts of ['-Filter "*.tmp"', '-Include *.log -ErrorAction Stop', '-Filter:*.tmp']) assert.strictEqual(decide('Remove-Item -Recurse -Force "D:\\work\\build" ' + opts), 'allow');
-  assert.strictEqual(decide('Remove-Item -Recurse -Path D:\\My Projects\\cache'), 'deny');
+  for (const c of ['Remove-Item -Recurse -Path D:\\My Projects\\cache', 'Remove-Item -Recurse -LiteralPath "D:/", "D:/fixture/a"', "Remove-Item -Recurse -Force 'C:/',x"]) assert.strictEqual(decide(c), 'deny', c);
   assert.strictEqual(decide('rmdir /s /q D:\\My Projects\\app\\cache'), 'deny');
 });
 
@@ -101,7 +101,7 @@ test('recursive PowerShell flags distinguish split paths from explicitly quoted 
 });
 
 test('quoted Windows targets and a command body retain separate quoting contexts', () => {
-  for (const c of ['Remove-Item -Recurse -LiteralPath "D:/fixture/a", "D:/fixture/b"', 'del /s /q "D:\\fixture\\logs\\*.tmp" "D:\\fixture\\cache\\*.tmp"', 'del /s "D:/fixture/a/*.tmp" "D:/fixture/b/*.tmp"']) assert.strictEqual(decide(c), 'allow', c);
+  for (const c of ['Remove-Item -Recurse -LiteralPath "D:/fixture/a", "D:/fixture/b"', 'Remove-Item -Recurse -LiteralPath "D:/fixture/a" , "D:/fixture/b"', 'del /s /q "D:\\fixture\\logs\\*.tmp" "D:\\fixture\\cache\\*.tmp"', 'del /s "D:/fixture/a/*.tmp" "D:/fixture/b/*.tmp"']) assert.strictEqual(decide(c), 'allow', c);
   assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture folder/cache"'), 'deny');
   assert.strictEqual(decide('cmd /c "rmdir /s /q D:/fixture/cache"'), 'allow');
 });
