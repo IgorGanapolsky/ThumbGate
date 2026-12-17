@@ -17,11 +17,11 @@ gh api --paginate "repos/$repo/branches?per_page=100" --jq '.[] | [.name,.commit
 git worktree list --porcelain
 ```
 
-Use `npm run --silent pr:ownership -- --entire` when the trusted checkout defines it. Otherwise inspect live checks, threads and Entire directly. Compare the three lists with the private tracker even if they are empty. Fetch any missing PR by number to distinguish a merge or closure from a failed query.
+Compare the three lists with the private tracker even if they are empty. Fetch any missing PR by number to distinguish a merge or closure from a failed query.
 
 ## Check the owner before editing
 
-For a new draft, include one public alias such as `Agent-Owner: codex`. When the ownership report is unavailable, run this read-only fallback from the trusted repository root with `n` set to the PR number.
+For a new draft, include one public alias such as `Agent-Owner: codex`. To read the owner directly, set `n` to the PR number and run this command from the trusted repository root.
 
 ```sh
 gh pr view "$n" --repo "$repo" --json body | node .agents/skills/thumbgate-work-ownership/read-owner.js
@@ -30,6 +30,8 @@ gh pr view "$n" --repo "$repo" --json body | node .agents/skills/thumbgate-work-
 Compare the result with the live lease and latest handoff. If the declaration is missing, duplicated or conflicts with the writer, verify ownership before starting a repair. A description alone grants no authority.
 
 ## Verify one item
+
+Inspect all unresolved GitHub review threads. Match the [Entire trail](../../../.entire/agent-guide.md#review-and-delivery) to the live PR head and read findings at every severity.
 
 Set `tested` to the full commit SHA that passed local tests. Run from the trusted checkout.
 
