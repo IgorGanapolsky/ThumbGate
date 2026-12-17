@@ -548,6 +548,10 @@ function teamGateFrom(change, teamId) {
 
 /** Write a pull into the local learned-rule store: team gates first (so the free cap never hides them), personal ones untouched. */
 function applyPull(pull, options = {}) {
+  return require('./file-ledger-lock').withJsonStore(gatesPath(options), write => applyPullLocked(pull, options, write));
+}
+
+function applyPullLocked(pull, options, write) {
   const data = loadLocalGates(options);
   const state = readPullState(options);
   const teamId = pull.team && pull.team.id;
@@ -563,17 +567,21 @@ function applyPull(pull, options = {}) {
     state.versions[change.id] = change.version;
   }
   data.gates = [...team, ...personal];
-  require('./file-ledger-lock').writeLockedJson(gatesPath(options), data);
+  write(data);
   writePullState({ ...state, rev: pull.rev, teamId, lastAttemptAt: Date.now(), lastResult: 'ok' }, options);
   return stats;
 }
 
 /** Remove every team gate from this machine (leaving a team). */
 function dropTeamGates(options = {}) {
+  return require('./file-ledger-lock').withJsonStore(gatesPath(options), write => dropTeamGatesLocked(options, write));
+}
+
+function dropTeamGatesLocked(options, write) {
   const data = loadLocalGates(options);
   const before = data.gates.length;
   data.gates = data.gates.filter((g) => !(g && g.origin === 'team'));
-  require('./file-ledger-lock').writeLockedJson(gatesPath(options), data);
+  write(data);
   return before - data.gates.length;
 }
 

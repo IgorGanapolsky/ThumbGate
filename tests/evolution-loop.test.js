@@ -76,6 +76,23 @@ test('promotion, team writes, evolution and rollback honor the same store lock',
   assert.equal(evo.rollbackEvolution(opts).restoredCycleId, cycle.snapshotId);
 });
 
+test('a team update and feedback promotion read only after the prior writer finishes', t => {
+  const { dir, file } = cycleFixture(t);
+  const options = { feedbackDir: dir, syncDir: path.join(dir, 'sync') };
+  const lock = file + '.lock';
+  const reads = [];
+  const read = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (name, ...args) => {
+    if (name === file) reads.push(fs.existsSync(lock));
+    return read(name, ...args);
+  });
+  fs.mkdirSync(lock);
+  t.mock.method(Atomics, 'wait', () => fs.rmdirSync(lock), { times: 1 });
+  require('../scripts/auto-promote-gates').promote(path.join(dir, 'feedback-log.jsonl'));
+  require('../scripts/team-rules').applyPull({ team: { id: 'demo' }, rev: 1, changes: [] }, options);
+  assert.ok(reads.length >= 2 && reads.every(Boolean));
+});
+
 test('a team pull during snapshot creation wins over a stale cycle', t => {
   const { dir, read, run } = cycleFixture(t);
   const team = require('../scripts/team-rules');
@@ -103,8 +120,13 @@ test('CLI follows the active legacy store even with an empty .thumbgate director
   fs.mkdirSync(legacy, { recursive: true });
   fs.mkdirSync(path.join(dir, '.thumbgate'));
   fs.writeFileSync(path.join(legacy, 'feedback-log.jsonl'), '');
+  const gate = { id: 'legacy', action: 'warn', expiresAt: '2099-01-01' };
+  const event = { decision: 'override', override: { gateId: gate.id, source: 'cli' } };
+  fs.writeFileSync(path.join(legacy, 'auto-promoted-gates.json'), JSON.stringify({ gates: [gate] }));
+  fs.writeFileSync(path.join(legacy, 'audit-trail.jsonl'), JSON.stringify(event) + '\n');
   const env = { ...process.env, HOME: dir, PWD: dir, THUMBGATE_FEEDBACK_DIR: '' };
   const result = execFileSync(process.execPath, [CLI, 'evolve', '--json'], { cwd: dir, env, encoding: 'utf8' });
+  assert.equal(JSON.parse(result).metrics.humanOverrides, 1);
   assert.equal(fs.realpathSync(JSON.parse(result).feedbackDir), fs.realpathSync(legacy));
 });
 
@@ -149,7 +171,7 @@ test('runEvolutionCycle propose leaves gates untouched; safe-auto hardens danger
       gates: [
         { id: 'auto-danger-warn', action: 'warn', source: 'thumbs-down', occurrences: 3, expiresAt: '2027-02-01T00:00:00Z' },
         { id: 'auto-noisy-block', action: 'block', source: 'thumbs-down', occurrences: 2, expiresAt: '2027-02-01T00:00:00Z' },
-        { id: 'locked', action: 'block', source: 'thumbs-down', hardDeny: true, occurrences: 2 },
+        { id: 'locked', action: 'block', source: 'thumbs-down', hardDeny: true, occurrences: 2, expiresAt: '2099-01-01' },
         { id: 'manual-floor', action: 'block', source: 'manual', expiresAt: null },
       ],
       promotionLog: [],
@@ -201,6 +223,9 @@ test('runEvolutionCycle propose leaves gates untouched; safe-auto hardens danger
     assert.equal(afterApply.gates.find((g) => g.id === 'auto-noisy-block').action, 'warn');
     assert.equal(afterApply.gates.find((g) => g.id === 'manual-floor').action, 'block');
 
+    const locked = afterApply.gates.find(g => g.id === 'locked');
+    assert.equal(locked.action, 'block');
+    assert.equal(locked.hardDeny, true);
     const next = evo.runEvolutionCycle({ feedbackDir: dir, inputs: { ...sharedInputs,
       observedSummary: { healed: 0, taught: 0, byStatus: {} } }, recordHistory: false });
     assert.equal(next.score.breakdown.selfHeal.score, 20);
@@ -244,16 +269,11 @@ test('runEvolutionCycle propose leaves gates untouched; safe-auto hardens danger
   }
 });
 
-test('runEvolutionDemo proves monotonic improvement across 4 epochs and all safety invariants', () => {
+test('synthetic demo illustrates four input scenarios and verifies rollback', () => {
   const demo = evo.runEvolutionDemo();
   assert.equal(demo.isolated, true);
   assert.equal(demo.epochs.length, 4);
-  for (let i = 1; i < demo.epochs.length; i += 1) {
-    assert.ok(
-      demo.epochs[i].score > demo.epochs[i - 1].score,
-      `expected epoch ${i} score (${demo.epochs[i].score}) > epoch ${i - 1} (${demo.epochs[i - 1].score})`
-    );
-  }
+  assert.equal(demo.synthetic, true);
   assert.equal(demo.invariantsVerified.hardenedDangerGate, true);
   assert.equal(demo.invariantsVerified.selfHealedNoisyGate, true);
   assert.equal(demo.invariantsVerified.manualFloorUntouched, true);
@@ -271,5 +291,5 @@ test('CLI `thumbgate evolve --demo --json` and `--help` work end to end', () => 
   const parsed = JSON.parse(demoOut);
   assert.equal(parsed.schema, 'thumbgate.evolution-demo/1');
   assert.equal(parsed.invariantsVerified.rollbackVerified, true);
-  assert.ok(parsed.epochs[3].score > parsed.epochs[0].score);
+  assert.equal(parsed.synthetic, true);
 });

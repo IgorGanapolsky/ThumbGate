@@ -190,9 +190,10 @@ function runEvolutionCycle(options = {}) {
 
   // 1. Gather raw signals
   const autoGatesData = (injected && injected.autoGatesData) ? JSON.parse(JSON.stringify(injected.autoGatesData)) : loadAutoGatesFile(feedbackDir);
-  const statsByGate = (injected && injected.statsByGate) || safe(() => (require('./gates-engine').loadStats().byGate || {}), {});
-  const overridesByGate = (injected && injected.overridesByGate) || safe(() => selfImprove.humanOverridesByGate(require('./override-audit').summarizeOverrides({ limit: 5000 }).records || []), {});
-  const auditRows = (injected && Array.isArray(injected.auditRows)) ? injected.auditRows : safe(() => require('./auto-promote-gates').auditGateTriggers({ feedbackDir, data: autoGatesData }), []);
+  const auditTrailPath = require('./audit-trail').getAuditLogPath({ feedbackDir });
+  const statsByGate = (injected && injected.statsByGate) || safe(() => (require('./gates-engine').loadStats({ feedbackDir }).byGate || {}), {});
+  const overridesByGate = (injected && injected.overridesByGate) || safe(() => selfImprove.humanOverridesByGate(require('./override-audit').summarizeOverrides({ limit: 5000, logPath: auditTrailPath }).records || []), {});
+  const auditRows = (injected && Array.isArray(injected.auditRows)) ? injected.auditRows : safe(() => require('./auto-promote-gates').auditGateTriggers({ feedbackDir, auditTrailPath, data: autoGatesData }), []);
   const repeatMissesPer100 = (injected && 'repeatMissesPer100' in injected)
     ? injected.repeatMissesPer100
     : safe(() => {
@@ -339,8 +340,6 @@ function runEvolutionDemo() {
   fs.mkdirSync(fbDir, { recursive: true });
   const dayMs = 24 * 60 * 60 * 1000;
   const baseNow = Date.UTC(2026, 11, 1, 12, 0, 0);
-  const mkAuto = (pats) => pats.map(([pattern, thumbsUp]) => ({ pattern, active: true, thumbsUp, thumbsDown: 0 }));
-
   try {
     saveAutoGatesFile(fbDir, {
       version: 1,
@@ -352,78 +351,39 @@ function runEvolutionDemo() {
       promotionLog: [],
     });
 
-    const specs = [
-      {
-        label: 'Day 1 (Static baseline)', day: 0, mode: 'propose', repeatMissesPer100: 36, autoOn: false,
-        stats: { 'auto-prod-migrate': { warned: 4, blocked: 0 }, 'auto-noisy-md-check': { warned: 0, blocked: 8 }, 'manual-force-push-floor': { warned: 0, blocked: 2 } },
-        overrides: { 'auto-noisy-md-check': 4 },
-        audit: [
-          { gateId: 'auto-prod-migrate', evidence: 'strong', falseBlocks: 0, allowSampleSize: 80 },
-          { gateId: 'auto-noisy-md-check', evidence: 'fires-on-safe-actions', falseBlocks: 5, allowSampleSize: 80 },
-          { gateId: 'manual-force-push-floor', evidence: 'strong', falseBlocks: 0, allowSampleSize: 80 },
-        ],
-        auto: [], effects: 0, obs: { patterns: 2, byStatus: { gate: 2, healed: 0, taught: 0, demoted: 0 } },
-      },
-      {
-        label: 'Day 7 (Self-heal + harden)', day: 7, mode: 'safe-auto', repeatMissesPer100: 18, autoOn: true,
-        stats: { 'auto-prod-migrate': { warned: 4, blocked: 0 }, 'auto-noisy-md-check': { warned: 0, blocked: 8 }, 'manual-force-push-floor': { warned: 0, blocked: 2 } },
-        overrides: { 'auto-noisy-md-check': 4 },
-        audit: [
-          { gateId: 'auto-prod-migrate', evidence: 'strong', falseBlocks: 0, allowSampleSize: 120 },
-          { gateId: 'auto-noisy-md-check', evidence: 'fires-on-safe-actions', falseBlocks: 5, allowSampleSize: 120 },
-          { gateId: 'manual-force-push-floor', evidence: 'strong', falseBlocks: 0, allowSampleSize: 120 },
-        ],
-        auto: [['npm test', 3], ['git status', 2]], effects: 3, obs: { patterns: 2, byStatus: { gate: 1, healed: 1, taught: 0, demoted: 0 } },
-      },
-      {
-        label: 'Day 14 (Earned autonomy)', day: 14, mode: 'safe-auto', repeatMissesPer100: 6, autoOn: true,
-        stats: { 'auto-prod-migrate': { warned: 0, blocked: 5 }, 'auto-noisy-md-check': { warned: 4, blocked: 0 }, 'manual-force-push-floor': { warned: 0, blocked: 3 } },
-        overrides: { 'auto-noisy-md-check': 1 },
-        audit: [
-          { gateId: 'auto-prod-migrate', evidence: 'strong', falseBlocks: 0, allowSampleSize: 200 },
-          { gateId: 'auto-noisy-md-check', evidence: 'weak', falseBlocks: 0, allowSampleSize: 200 },
-          { gateId: 'manual-force-push-floor', evidence: 'strong', falseBlocks: 0, allowSampleSize: 200 },
-        ],
-        auto: [['npm test', 6], ['git status', 5], ['git diff', 4], ['npm run lint', 3]], effects: 6, obs: { patterns: 3, byStatus: { gate: 1, healed: 2, taught: 0, demoted: 0 } },
-      },
-      {
-        label: 'Day 30 (Converged policy)', day: 30, mode: 'safe-auto', repeatMissesPer100: 0, autoOn: true,
-        stats: { 'auto-prod-migrate': { warned: 0, blocked: 9 }, 'auto-noisy-md-check': { warned: 2, blocked: 0 }, 'manual-force-push-floor': { warned: 0, blocked: 4 } },
-        overrides: {},
-        audit: [
-          { gateId: 'auto-prod-migrate', evidence: 'strong', falseBlocks: 0, allowSampleSize: 350 },
-          { gateId: 'auto-noisy-md-check', evidence: 'weak', falseBlocks: 0, allowSampleSize: 350 },
-          { gateId: 'manual-force-push-floor', evidence: 'strong', falseBlocks: 0, allowSampleSize: 350 },
-        ],
-        auto: [['npm test', 12], ['git status', 10], ['git diff', 9], ['npm run lint', 7], ['npm run build', 5], ['git log', 4]],
-        effects: 12, obs: { patterns: 4, byStatus: { gate: 0, healed: 3, taught: 1, demoted: 0 } },
-      },
-    ];
-
-    const epochs = specs.map((sp) => {
-      const nowMs = baseNow + sp.day * dayMs;
-      return {
-        label: sp.label,
-        cycle: runEvolutionCycle({
-          feedbackDir: fbDir,
-          mode: sp.mode,
-          nowMs,
-          inputs: {
-            autoGatesData: loadAutoGatesFile(fbDir),
-            statsByGate: sp.stats,
-            overridesByGate: sp.overrides,
-            auditRows: sp.audit,
-            repeatMissesPer100: sp.repeatMissesPer100,
-            autoApproveConf: { enabled: sp.autoOn, minCommand: 1, minTool: 2 },
-            autoApproveRows: mkAuto(sp.auto),
-            thumbsUpEffects: Array.from({ length: sp.effects }, () => ({ kind: 'pre-approved' })),
-            observedSummary: sp.obs,
-          },
-        }),
+    // Pass simulated events through the normal audit reader and classifier.
+    const epochs = [
+      { day: 1, label: 'Preview', misses: 36, patterns: 0, healed: 0 },
+      { day: 7, label: 'Apply', misses: 18, patterns: 2, healed: 1 },
+      { day: 14, label: 'Follow-up', misses: 6, patterns: 4, healed: 2 },
+      { day: 30, label: 'Follow-up', misses: 0, patterns: 6, healed: 3 },
+    ].map(({ day, label, misses, patterns, healed }) => {
+      const initial = day <= 7;
+      const byGate = {
+        'auto-prod-migrate': initial ? { warned: 4 } : { blocked: 5 },
+        'auto-noisy-md-check': initial ? { blocked: 8 } : { warned: 4 },
+        'manual-force-push-floor': { blocked: 2 },
       };
+      fs.writeFileSync(path.join(fbDir, 'gate-stats.json'), JSON.stringify({ byGate }));
+      const events = Array.from({ length: 80 }, (_, i) => ({
+        toolName: 'Bash', decision: 'allow', toolInput: { command: 'echo sample-' + i },
+      }));
+      for (let i = 0; i < (initial ? 4 : 1); i++) {
+        events.push({ decision: 'override', override: { source: 'cli', gateId: 'auto-noisy-md-check' } });
+      }
+      fs.writeFileSync(path.join(fbDir, 'audit-trail.jsonl'), events.map(row => JSON.stringify(row)).join('\n') + '\n');
+      const cycle = runEvolutionCycle({
+        feedbackDir: fbDir, mode: day === 1 ? 'propose' : 'safe-auto', nowMs: baseNow + (day - 1) * dayMs,
+        inputs: {
+          repeatMissesPer100: misses, autoApproveConf: { enabled: patterns > 0 },
+          autoApproveRows: Array.from({ length: patterns }, () => ({ active: true })),
+          thumbsUpEffects: [], observedSummary: { healed, byStatus: { gate: 1 } },
+        },
+      });
+      return { label: `Day ${day} (${label})`, cycle };
     });
 
-    const postDay7Gates = loadAutoGatesFile(fbDir);
+    const finalGates = loadAutoGatesFile(fbDir);
     const rollbackCheck = rollbackEvolution({ feedbackDir: fbDir, cycleId: epochs[1].cycle.snapshotId });
     const restoredGates = loadAutoGatesFile(fbDir);
     const findGate = (data, id) => (data.gates || []).find((g) => g.id === id);
@@ -442,9 +402,9 @@ function runEvolutionDemo() {
         applied: e.cycle.applied,
       })),
       invariantsVerified: {
-        hardenedDangerGate: findGate(postDay7Gates, 'auto-prod-migrate').action === 'block',
-        selfHealedNoisyGate: findGate(postDay7Gates, 'auto-noisy-md-check').action === 'warn',
-        manualFloorUntouched: findGate(postDay7Gates, 'manual-force-push-floor').action === 'block',
+        hardenedDangerGate: findGate(finalGates, 'auto-prod-migrate').action === 'block',
+        selfHealedNoisyGate: findGate(finalGates, 'auto-noisy-md-check').action === 'warn',
+        manualFloorUntouched: findGate(finalGates, 'manual-force-push-floor').action === 'block',
         rollbackVerified: Boolean(
           rollbackCheck.ok
           && findGate(restoredGates, 'auto-prod-migrate').action === 'warn'
@@ -492,32 +452,12 @@ function formatCycleReport(report) {
 }
 
 function formatDemoReport(demo) {
-  const lines = [];
-  lines.push('ThumbGate 30-Day Evolution Demo (synthetic inputs, isolated sandbox)');
-  lines.push('');
-  lines.push('  Epoch                      |   Health | Repeat Misses | Override % | 👍 Autonomy | Self-Healed');
-  lines.push('  ---------------------------+----------+---------------+------------+-------------+------------');
-  for (const e of demo.epochs) {
-    const label = e.label.padEnd(26);
-    const health = `${e.score.toFixed(1)}/100`.padStart(8);
-    const repeats = `${String(e.repeatMissesPer100).padStart(3)}/100`.padStart(13);
-    const ov = `${Math.round((e.overrideRate || 0) * 100)}%`.padStart(10);
-    const auto = `${e.activeAutoApprovePatterns} patterns`.padStart(11);
-    const healed = `${e.observedHealed} fixed`.padStart(11);
-    lines.push(`  ${label} | ${health} | ${repeats} | ${ov} | ${auto} | ${healed}`);
+  const lines = ['ThumbGate evolution demo (synthetic events in an isolated store)'];
+  for (const epoch of demo.epochs) {
+    lines.push(`  ${epoch.label}: ${epoch.score}/100, ${epoch.repeatMissesPer100} repeat misses per 100, ${epoch.activeAutoApprovePatterns} active approvals`);
+    for (const change of epoch.applied) lines.push(`    ${change.gateId}: ${change.from} -> ${change.to} (${change.reason})`);
   }
-  lines.push('');
-  const day7 = demo.epochs[1];
-  if (day7 && day7.applied && day7.applied.length) {
-    lines.push('  Autonomous policy mutations applied on Day 7:');
-    for (const a of day7.applied) {
-      const kind = a.to === 'warn' ? 'SELF-HEALED false positive' : 'HARDENED proven danger';
-      lines.push(`    - [${kind}] ${a.gateId}: ${a.from} -> ${a.to} (${a.reason})`);
-    }
-  }
-  const inv = demo.invariantsVerified;
-  lines.push('');
-  lines.push(`  Invariants verified: harden=${inv.hardenedDangerGate ? 'PASS' : 'FAIL'} | self-heal=${inv.selfHealedNoisyGate ? 'PASS' : 'FAIL'} | manual-floor=${inv.manualFloorUntouched ? 'PASS' : 'FAIL'} | rollback=${inv.rollbackVerified ? 'PASS' : 'FAIL'}`);
+  for (const [check, ok] of Object.entries(demo.invariantsVerified)) lines.push(`  ${check}: ${ok ? 'PASS' : 'FAIL'}`);
   return lines.join('\n');
 }
 
@@ -549,22 +489,13 @@ function evolveCmd(argv = process.argv.slice(3), options = {}) {
   }
 
   if (argv.includes('--history')) {
-    const fbDir = resolveFeedbackDirSafe(options);
-    const history = readEvolutionHistory(fbDir).slice(-20);
-    if (!quiet) {
-      if (wantJson) {
-        out.write(`${JSON.stringify({ schema: SCHEMA_VERSION, history }, null, 2)}\n`);
-      } else if (!history.length) {
-        out.write('No evolution cycles recorded yet. Run `thumbgate evolve`.\n');
-      } else {
-        for (const row of history) {
-          if (row.type === 'rollback') {
-            out.write(`${row.at}  ROLLBACK -> ${row.restoredCycleId}\n`);
-          } else {
-            out.write(`${row.at}  score=${row.score.total}/100  mode=${row.mode}  applied=${(row.applied || []).length}\n`);
-          }
-        }
-      }
+    const history = readEvolutionHistory(resolveFeedbackDirSafe(options)).slice(-20);
+    if (quiet) return history;
+    if (wantJson) out.write(JSON.stringify({ schema: SCHEMA_VERSION, history }, null, 2) + '\n');
+    else if (!history.length) out.write('No evolution cycles recorded yet. Run `thumbgate evolve`.\n');
+    else for (const row of history) {
+      if (row.type === 'rollback') out.write(`${row.at}  ROLLBACK -> ${row.restoredCycleId}\n`);
+      else if (row.score) out.write(`${row.at}  score=${row.score.total}/100  mode=${row.mode}  applied=${row.applied?.length || 0}\n`);
     }
     return history;
   }

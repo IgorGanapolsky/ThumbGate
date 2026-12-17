@@ -47,6 +47,11 @@ function acquireLock(lockPath, options) {
       if (error.code === 'ENOENT') continue;
       if (error.code !== 'EEXIST') throw error;
       if (!recoverStaleLock(lockPath, now, staleMs)) {
+        // Only store writers opt into a bounded wait. Never replay a callback.
+        if (options.waitForWriter && attempt < 4) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (2 ** attempt));
+          continue;
+        }
         throw lockError(options, 'ledger is busy; deny and retry only after the active writer finishes');
       }
     }
@@ -127,23 +132,28 @@ function lockError(options, message) {
     : Object.assign(new Error(message), { code: 'THUMBGATE_LEDGER_BUSY' });
 }
 
-// All writers of a shared JSON file must use the same lock. Keep validation
-// and replacement together so a promotion cannot enter between them.
-function writeLockedJson(file, data, validate) {
-  const payload = JSON.stringify(data, null, 2) + '\n';
-  withFileLedgerLock(file + '.lock', () => {
-    if (validate) validate(JSON.parse(fs.readFileSync(file, 'utf8')));
+// Hold the same lock from the first read through the final atomic replacement.
+function withJsonStore(file, edit) {
+  return withFileLedgerLock(file + '.lock', () => edit(data => {
     const tmp = file + '.' + crypto.randomUUID() + '.tmp';
     try {
-      fs.writeFileSync(tmp, payload, { flag: 'wx', mode: 0o600 });
+      fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
       fs.renameSync(tmp, file);
     } finally {
       fs.rmSync(tmp, { force: true });
     }
+  }), { waitForWriter: true });
+}
+
+function writeLockedJson(file, data, validate) {
+  return withJsonStore(file, write => {
+    if (validate) validate(JSON.parse(fs.readFileSync(file, 'utf8')));
+    write(data);
   });
 }
 
 module.exports = {
+  withJsonStore,
   writeLockedJson,
   DEFAULT_STALE_MS,
   withFileLedgerLock,
