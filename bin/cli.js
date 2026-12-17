@@ -5952,6 +5952,13 @@ switch (COMMAND) {
     } = require(path.join(PKG_ROOT, 'scripts', 'agent-readiness'));
     const { wiringReport, formatReport, applyFix } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
     const args = parseArgs(process.argv.slice(3));
+    // `doctor --fire-test` runs each registered hook on a canary call and checks it denies (scripts/fire-test-probe.js).
+    if (args['fire-test']) {
+      const { fireTest, formatFireTest } = require(path.join(PKG_ROOT, 'scripts', 'fire-test-probe'));
+      const fired = fireTest(CWD);
+      console.log(args.json ? JSON.stringify(fired, null, 2) : formatFireTest(fired));
+      process.exit(fired.verdict === 'firing' ? 0 : 1);
+    }
     // `doctor --fix` adds the ThumbGate server to this folder's .mcp.json (other servers are kept).
     if (args.fix) {
       try {
