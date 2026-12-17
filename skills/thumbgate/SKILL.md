@@ -18,11 +18,10 @@ Pre-action gates that stop AI coding agents from repeating known mistakes.
 ## Quick Start
 
 ```bash
-curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
-thumbgate init
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init
 ```
 
-This installs the newest GitHub release after checking its SHA-256, then wires the MCP server into your agent's tool configuration. No API keys required for the free tier. The npm registry copy of `thumbgate` is behind the current release while the npm publisher is suspended, so do not use `npx thumbgate` or `npm install -g thumbgate` for a fresh install.
+This installs the newest GitHub release after checking its SHA-256, then wires the MCP server into your agent's tool configuration. No API keys required for the free tier. The npm registry copy of `thumbgate` is behind the current release while the npm publisher is suspended, so do not use `npx thumbgate` or `npm install -g thumbgate` for a fresh install. If npm's global prefix is not writable, run `THUMBGATE_PREFIX="$HOME/.thumbgate-npm" sh thumbgate-install.sh` and add `$HOME/.thumbgate-npm/bin` to your PATH.
 
 ### MCP Configuration
 
@@ -32,8 +31,8 @@ Add to your agent's MCP config (e.g., `claude_desktop_config.json` or `.cursor/m
 {
   "mcpServers": {
     "thumbgate": {
-      "command": "npx",
-      "args": ["-y", "thumbgate"]
+      "command": "thumbgate",
+      "args": ["serve"]
     }
   }
 }
