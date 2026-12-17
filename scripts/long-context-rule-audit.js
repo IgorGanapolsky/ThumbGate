@@ -14,6 +14,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const VERCEL_AI_GATEWAY_BASE_URL = 'https://ai-gateway.vercel.sh/v1';
+const VERCEL_AI_GATEWAY_MODEL = 'nvidia/nemotron-3.5-lightning-free';
 const NEBIUS_BASE_URL = 'https://api.tokenfactory.us-north1.nebius.com/v1';
 const NEBIUS_MODEL = 'zai-org/GLM-5.4';
 const SUBQ_BASE_URL = 'https://api.subq.ai/v1';
@@ -49,6 +51,15 @@ function resolveProvider(env = process.env, args = {}) {
   const model = args.model || env.THUMBGATE_AUDIT_MODEL || '';
   if (baseUrl) {
     return { name: 'custom', baseUrl: baseUrl.replace(/\/+$/, ''), model, apiKey: env.THUMBGATE_AUDIT_API_KEY || '' };
+  }
+  const gatewayKey = env.AI_GATEWAY_API_KEY || env.VERCEL_AI_GATEWAY_API_KEY || '';
+  if (gatewayKey) {
+    return {
+      name: 'vercel-ai-gateway',
+      baseUrl: (env.AI_GATEWAY_BASE_URL || VERCEL_AI_GATEWAY_BASE_URL).replace(/\/+$/, ''),
+      model: model || env.THUMBGATE_AI_GATEWAY_MODEL || VERCEL_AI_GATEWAY_MODEL,
+      apiKey: gatewayKey,
+    };
   }
   if (env.NEBIUS_API_KEY) {
     const nebiusBase = (env.NEBIUS_BASE_URL || NEBIUS_BASE_URL).replace(/\/+$/, '');
@@ -260,7 +271,7 @@ async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env,
   if (total === 0) return { ...base, sent: false, findings: [], note: 'No learned rules yet. Thumbs-down a few mistakes first, or add --config-gates to audit the shipped gates.' };
   if (!send) return { ...base, sent: false, findings: [], note: `Dry run: nothing was sent. Add --send to run the audit (${chunks.length} request${chunks.length === 1 ? '' : 's'}).` };
   if (provider.name === 'none') {
-    throw new Error('No provider. Set NEBIUS_API_KEY for Nebius Token Factory, SUBQ_API_KEY for SubQ Savant, NVIDIA_API_KEY for Nemotron on build.nvidia.com, OPENROUTER_API_KEY for free Nemotron on OpenRouter, or THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL for any OpenAI-compatible endpoint.');
+    throw new Error('No provider. Set AI_GATEWAY_API_KEY (Vercel AI Gateway), NEBIUS_API_KEY for Nebius Token Factory, SUBQ_API_KEY for SubQ Savant, NVIDIA_API_KEY for Nemotron on build.nvidia.com, OPENROUTER_API_KEY for free Nemotron on OpenRouter, or THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL for any OpenAI-compatible endpoint.');
   }
   if (!provider.model) throw new Error('No model. Pass --model=<id> or set THUMBGATE_AUDIT_MODEL.');
   if (typeof fetchImpl !== 'function') throw new Error('fetch is not available in this Node version.');

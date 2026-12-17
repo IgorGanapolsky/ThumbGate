@@ -63,6 +63,21 @@ function hookCommands(entry) {
   return [entry.command || '', ...nested].filter(Boolean);
 }
 
+function isThumbGateStatusLine(command) {
+  const text = String(command || '').trim();
+  if (!text) return false;
+  if (MENTIONS_THUMBGATE.test(text)) return true;
+  const cliMatch = text.match(/(?:^|\s)(?:"([^"]+bin[\\/]cli\.js)"|'([^']+bin[\\/]cli\.js)'|(\S+bin[\\/]cli\.js))\s+statusline(?:-render)?(?:\s|$)/i);
+  if (!cliMatch) return false;
+  const cliPath = cliMatch[1] || cliMatch[2] || cliMatch[3];
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(path.dirname(cliPath)), 'package.json'), 'utf8'));
+    return Boolean(pkg && pkg.name === 'thumbgate');
+  } catch {
+    return false;
+  }
+}
+
 // Returns { next, removed } without mutating the input.
 function stripThumbGate(settings) {
   const next = JSON.parse(JSON.stringify(settings));
@@ -99,7 +114,7 @@ function stripThumbGate(settings) {
       }
     }
   }
-  if (next.statusLine && MENTIONS_THUMBGATE.test(String(next.statusLine.command || ''))) {
+  if (next.statusLine && isThumbGateStatusLine(next.statusLine.command)) {
     removed.push(`statusLine: ${next.statusLine.command}`);
     delete next.statusLine;
   }

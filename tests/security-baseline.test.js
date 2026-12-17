@@ -525,6 +525,12 @@ test('npm package-admin commands ask, read-only forms stay silent (issue 6526)',
     ['npm unpub thumbgate@1.0.0', 'ask'], ['npm depr thumbgate "old"', 'ask'], ['npm ow add someone thumbgate', 'ask'], ['npm test', 'allow'], ['npm tea', 'allow'],
     ['npm dist-tag thumbgate', 'allow'], ['npm dist-tag l thumbgate', 'allow'], ['npm dist-tag sl thumbgate', 'allow'], ['npm owner ls thumbgate', 'allow'], ['npm dist-tag ls thumbgate', 'allow'], ['npm access list packages', 'allow'], ['npm access ls-packages', 'allow'],
     ['npm team ls org', 'allow'], ['npm view thumbgate version', 'allow'], ['npm test', 'allow'], ['npm run deprecate-docs', 'allow'],
+    ['npm token revoke 123456', 'ask'], ['npm token create --read-only', 'ask'], ['npm tok revoke 123456', 'ask'], ['pnpm token revoke 123456', 'ask'],
+    ['npm token list', 'allow'], ['npm token ls', 'allow'],
+    ['yarn npm deprecate thumbgate "*" "do not use"', 'ask'], ['yarn npm unpublish thumbgate', 'ask'], ['yarn npm tag remove thumbgate latest', 'ask'], ['yarn npm tag add thumbgate@1.0.0 latest', 'ask'],
+    ['yarn --cwd packages/app npm deprecate thumbgate "*" "old"', 'ask'],
+    ['yarn npm tag list thumbgate', 'allow'], ['yarn npm info thumbgate', 'allow'], ['yarn test', 'allow'],
+    ['npm deprecate ./packages/local-widget "retiring local fixture"', 'allow'], ['npm unpublish --force', 'ask'],
   ];
   for (const [cmd, want] of rows) assert.equal(decide(bash(cmd)).decision, want, cmd);
 });
