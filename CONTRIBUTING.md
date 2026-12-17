@@ -26,7 +26,7 @@ This project follows the [Contributor Covenant Code of Conduct](.github/CODE_OF_
 | Reviewed campaign material | `marketing/distribution/` |
 | Local reports, screenshots and generated drafts | Ignored `reports/` or temporary storage |
 
-Keep root entry points where their consumers expect them. Before a PR, stage only the intended paths and run `npm run test:public-repo-hygiene`. See the [repository checks](docs/agents/session-protocol.md#mandatory-repository-checks) for moving files and verifying handoffs.
+See the [repository checks](docs/agents/session-protocol.md#mandatory-repository-checks) for moving files and verifying handoffs.
 
 ## Your First Pull Request
 

@@ -100,4 +100,4 @@ When a Gemini agent runs a GraphRAG traversal, wrap its graph tools with `create
 
 ## Session protocol: PR & branch hygiene
 
-Run the [mandatory tree and backlog checks](docs/agents/session-protocol.md#mandatory-repository-checks) at startup and handoff.
+Follow the [repository checks](docs/agents/session-protocol.md#mandatory-repository-checks).

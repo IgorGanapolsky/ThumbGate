@@ -21,13 +21,10 @@ Use `npm run --silent pr:ownership -- --entire` when the trusted checkout define
 
 ## Check the owner before editing
 
-Include one `Agent-Owner:` line in a new draft description. For an existing PR, set `n` to its number and read the declaration without printing the rest of the body.
+For a new draft, include one public alias such as `Agent-Owner: codex`. When the ownership report is unavailable, run this read-only fallback from the trusted repository root with `n` set to the PR number.
 
 ```sh
-gh pr view "$n" --repo "$repo" --json body --jq '
-  [(.body // "") | split("\n")[] | select(startswith("Agent-Owner:"))] |
-  if length == 1 and (.[0] | test("^Agent-Owner: [A-Za-z0-9_-]{1,40}\r?$"))
-  then .[0] | sub("\r$"; "") else "Owner unverified" end'
+gh pr view "$n" --repo "$repo" --json body | node .agents/skills/thumbgate-work-ownership/read-owner.js
 ```
 
 Compare the result with the live lease and latest handoff. If the declaration is missing, duplicated or conflicts with the writer, verify ownership before starting a repair. A description alone grants no authority.
@@ -57,12 +54,16 @@ test -n "$base" && test -n "$merge_sha" &&
 
 If any step fails, keep the merge unverified. A missing or skipped job leaves verification open.
 
-## Act on the evidence
+## Record a handoff
 
-1. Check existing work and active leases before claiming a task. Keep one canonical PR per change. Coordinate a handoff to a named owner with the exact failure and next test. A stale timestamp alone does not transfer ownership.
-2. Reproduce failures from the failing job. Fix the cause on the owned branch, test and recheck the new SHA. Apply the [merge criteria](../../../docs/agents/session-protocol.md#mandatory-repository-checks) to the live head.
-3. For issues, verify each acceptance criterion on the target. Link the fix or confirmed successor. Preserve contributor work, explicit holds and unresolved criteria. Record transferred work separately from fixes. Never close work to improve a count.
-4. For branches, distinguish active, automation-managed, merged, superseded and unique work. Compare content after squash merges. Before any removal, verify recovery, ownership and current tips. Follow the explicit remote deletion rule. Never remove another session's worktree.
-5. After merge, fetch the target and verify ancestry and the exact commit's jobs. Check the actual deployment, package, or downstream receipt when relevant. Read the delivery result even if the job is green. Never retry an ambiguous external send just to get evidence.
+| Observation | Evidence to keep with the owner and next action |
+| --- | --- |
+| More than one PR for a change | Both PR numbers, current SHAs and the branch the active writer confirmed |
+| Failed check | Job URL, reproducer, failing SHA and the same check on the repair SHA |
+| Issue missing from the list | Direct issue URL, closure or transfer reason, successor and acceptance evidence on the target |
+| Branch without an open PR | Exact tip, protection, lease, difference from the target after squash and recovery reference |
+| Merged PR | Target ancestry, CI job on the merge SHA and any required delivery receipt |
+
+Apply the [merge and branch removal rules](../../../docs/agents/session-protocol.md#mandatory-repository-checks). Preserve contributor work and explicit holds.
 
 Record counts before and after, links, unresolved items and next actions in the existing private tracker. Re-read it against live heads. Distinguish local, pushed, merged, deployed and verified. Report gaps plainly and avoid unsupported grades.

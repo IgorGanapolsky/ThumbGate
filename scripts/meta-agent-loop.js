@@ -43,11 +43,6 @@ const { ensureParentDir } = require('./fs-utils');
 // Constants
 // ---------------------------------------------------------------------------
 
-const GATE_PROGRAM_PATHS = [
-  path.join(process.cwd(), 'gate-program.md'),
-  path.join(process.cwd(), '..', 'gate-program.md'),
-];
-
 const CANDIDATES_PER_RUN = 5;
 const FP_WEIGHT = 2.0;          // false positives penalised 2× vs true positives
 const MIN_SCORE_THRESHOLD = 0.1; // candidate must score at least 0.1 to be promoted
@@ -101,8 +96,12 @@ function recordHookRun(fingerprint, statePath = HOOK_STATE_PATH) {
 // 1. Read gate-program.md
 // ---------------------------------------------------------------------------
 
-function readGateProgram() {
-  for (const p of GATE_PROGRAM_PATHS) {
+function readGateProgram(cwd = process.cwd()) {
+  const parent = path.dirname(cwd);
+  // A spec copy must not shadow the project override. A repository named specs owns its rules.
+  const inSpecs = path.basename(cwd) === 'specs' && !fs.existsSync(path.join(cwd, '.git'));
+  for (const dir of inSpecs ? [parent, cwd] : [cwd, parent]) {
+    const p = path.join(dir, 'gate-program.md');
     if (fs.existsSync(p)) {
       return fs.readFileSync(p, 'utf-8');
     }

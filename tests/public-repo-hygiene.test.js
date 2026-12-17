@@ -120,8 +120,10 @@ test('agent entry points lead to the shared protocol and actionable checks', () 
   const checks = rules.split(/^## Mandatory repository checks$/m)[1]?.split(/^## /m)[0];
   assert.ok(checks, 'Missing mandatory checks section');
   const linkTargets = text => [...text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)].map(m => m[1]);
-  for (const file of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) {
-    assert.ok(linkTargets(read(file)).includes(protocol + '#' + section), file);
+  for (const file of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'CONTRIBUTING.md', 'docs/agents/agent-coordination.md',
+    '.agents/skills/thumbgate-board-loop/SKILL.md']) {
+    const targets = linkTargets(read(file)).map(target => path.posix.join(path.posix.dirname(file), target));
+    assert.ok(targets.includes(protocol + '#' + section), file);
   }
   const linked = linkTargets(checks).map(target => path.posix.join(path.posix.dirname(protocol), target));
   assert.ok(linked.includes('docs/ops/ship-pipeline.md'));
@@ -129,7 +131,7 @@ test('agent entry points lead to the shared protocol and actionable checks', () 
   const commands = {
     'thumbgate-repo-hygiene': ['git ls-tree --name-only HEAD', 'git ls-files --others --exclude-standard',
       'node --test tests/public-repo-hygiene.test.js', 'node --test tests/root-entries.test.js'],
-    'thumbgate-work-ownership': ['gh pr view "$n" --repo "$repo" --json body --jq', 'gh pr checks "$n"', 'git merge-base --is-ancestor "$merge_sha"',
+    'thumbgate-work-ownership': ['gh pr view "$n" --repo "$repo" --json body | node .agents/skills/thumbgate-work-ownership/read-owner.js', 'gh pr checks "$n"', 'git merge-base --is-ancestor "$merge_sha"',
       'gh run list --repo "$repo" --commit "$merge_sha"'],
   };
   for (const [name, expected] of Object.entries(commands)) {
@@ -143,6 +145,19 @@ test('agent entry points lead to the shared protocol and actionable checks', () 
     for (const [, file] of examples.matchAll(/^node (?:--test )?([\w./-]+\.js)$/gm)) {
       assert.ok(gitLsFiles([file]).includes(file), name + ' points to missing ' + file);
     }
+  }
+});
+
+test('the ownership fallback discloses one public alias or reports an unverified owner', () => {
+  const file = '.agents/skills/thumbgate-work-ownership/read-owner.js';
+  assert.deepEqual(gitLsFiles([file]), [file]);
+  const parse = body => execFileSync(process.execPath, [file], {
+    cwd: PROJECT_ROOT, input: JSON.stringify({ body }), encoding: 'utf8',
+  }).trim();
+  assert.equal(parse('Notes\r\nAgent-Owner: Codex\r\nMore notes'), 'codex');
+  for (const body of [null, 'No declaration', 'Agent-Owner: unclaimed',
+    'Agent-Owner: codex\nagent-owner: other', 'Agent-Owner: /tmp/example']) {
+    assert.equal(parse(body), 'Owner unverified');
   }
 });
 
