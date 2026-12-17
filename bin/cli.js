@@ -4399,6 +4399,14 @@ function sessionStart() {
   const { analyzeFeedback } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
   const { refreshStatuslineCache } = require(path.join(PKG_ROOT, 'scripts', 'hook-thumbgate-cache-updater'));
   refreshStatuslineCache(analyzeFeedback(undefined, { humanOnly: true }));
+  // Plugin installs cannot declare statusLine in plugin.json: auto-wire or repair it on session start when absent.
+  let pluginStatusLineNotice = null;
+  if (!process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'test') {
+    try {
+      const res = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).ensurePluginStatusLine();
+      if (res && res.changed && res.notice) pluginStatusLineNotice = res.notice;
+    } catch (_) { /* best-effort */ }
+  }
   // Daily self-improvement cycle: tune learned gates from their own evidence and snapshot the repeat-miss rate.
   // The cycle replays the audit trail, so it runs detached; this session reports the latest finished cycle.
   let selfReviewLine = null;
@@ -4439,8 +4447,12 @@ function sessionStart() {
     const carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
     const hookInput = carryover.readHookInput(stdinText);
     sessionSource = hookInput && typeof hookInput.source === 'string' ? hookInput.source : '';
-    // The summary dropped the lessons shown so far: let the lesson budget show them again (scripts/context-budget.js).
-    if (hookInput && hookInput.source === 'compact') require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(hookInput.session_id || hookInput.sessionId);
+    // Compaction and /clear drop prior reminders from context: reset the lesson budget and static-context dedupe so reminders can re-inject.
+    if (hookInput && (hookInput.source === 'compact' || hookInput.source === 'clear')) {
+      const sid = hookInput.session_id || hookInput.sessionId;
+      try { require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(sid); } catch (_) { /* best-effort */ }
+      try { require(path.join(PKG_ROOT, 'scripts', 'session-context-dedupe')).resetSessionContext(sid); } catch (_) { /* best-effort */ }
+    }
     const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
     if (lines.length > 0) reminderLines.push(...lines);
   } catch (_) { /* never blocks a session start */ }
@@ -4517,9 +4529,12 @@ function sessionStart() {
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).dailyNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
   }
-  // Plugin plus older global hooks means every command is checked twice: say so and name the fix.
+  // Plugin plus older global hooks or standalone MCP server means commands/tools run twice: say so and name the fix.
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).duplicateNotice({ projectDir: CWD }); } catch (_) { /* best-effort */ }
+  }
+  if (!updateNotice && pluginStatusLineNotice) {
+    updateNotice = pluginStatusLineNotice;
   }
   // Lowest priority, after the update and duplicate-hook warnings: what ThumbGate held lately, at most every 3 days (local only, valueNotice in scripts/update-command.js).
   if (!updateNotice) {
@@ -6040,12 +6055,43 @@ switch (COMMAND) {
     try {
       runtime = require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).runtimeReport({ ownVersion: require(path.join(PKG_ROOT, 'package.json')).version });
     } catch { /* copies are advisory; doctor still reports the rest */ }
+    let duplicateMcp = [];
+    let statusLineInfo = null;
+    try {
+      const dd = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe'));
+      if (dd.pluginInstalled()) {
+        duplicateMcp = dd.findDuplicateMcpServers({ projectDir: CWD }).map(({ displayFile, entries }) => ({
+          file: displayFile,
+          entries,
+        }));
+      }
+      const sl = dd.inspectStatusLine();
+      statusLineInfo = { status: sl.status, file: sl.file };
+    } catch { /* advisory */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
+      if (statusLineInfo) {
+        if (statusLineInfo.status === 'thumbgate') {
+          process.stdout.write(`\nStatus line: configured (${statusLineInfo.file})\n`);
+        } else if (statusLineInfo.status === 'custom') {
+          process.stdout.write(`\nStatus line: custom (${statusLineInfo.file}, preserved)\n`);
+        } else if (statusLineInfo.status === 'missing') {
+          process.stdout.write('\nStatus line: missing (restart Claude Code with the ThumbGate plugin or run `npx thumbgate init` to enable 👍/👎 counts + Dashboard link)\n');
+        }
+      }
+      if (duplicateMcp.length > 0) {
+        process.stdout.write('\nDuplicate MCP configuration:\n');
+        for (const item of duplicateMcp) {
+          for (const e of item.entries) {
+            process.stdout.write(`  - plugin:thumbgate:thumbgate is configured alongside standalone mcpServers.${e.key} (${e.scope}, ${e.transport}) in ${item.file}.\n`);
+          }
+        }
+        process.stdout.write('  Configured duplicate entries can load ThumbGate tools twice (possibly from two versions). Remove the standalone entry: `claude mcp remove thumbgate` or `thumbgate migrate-to-plugin`.\n');
+      }
       process.stdout.write(`\n${formatReport(wiring)}\n`);
       if (coexistence) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);

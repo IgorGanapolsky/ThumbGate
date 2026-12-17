@@ -473,7 +473,8 @@ if (!isDeny(parsed)) return output;
 const { tool, command } = callOf(input);
 const reason = reasonOf(parsed);
 const gate = gateOf(parsed, reason);
-if (!neverOverridable(gate)) {
+const overridable = !neverOverridable(gate);
+if (overridable) {
 const once = consumeAllowOnce({ tool, command, env });
 if (once) {
 audit({ toolName: tool || 'tool', decision: 'allow', gateId: gate, source: 'person-browser', message: 'allow once (approved by the person in the override page) used for ' + gate });
@@ -485,7 +486,7 @@ return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', addit
 }
 }
 try { recordRecentBlock({ tool, command, gate, reason, session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
-return JSON.stringify(appendHint(parsed));
+return JSON.stringify(overridable ? appendHint(parsed) : parsed);
 } catch {
 return output; // never change a verdict because the override layer failed
 }
