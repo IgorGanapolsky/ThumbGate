@@ -696,8 +696,8 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Force-push and rm -rf ~ are denied\./i);
-  assert.match(hero, /its next match is warned before it runs, in any session/i);
+  assert.match(hero, /A built-in denial is different: it stops the action where the hook applies/);
+  assert.match(hero, /warns before the next matching command, even in a new session/i);
   // Review, 12 Dec 2026: one sentence under the headline; caveats and plan limits live lower on the page.
   assert.equal((lede.replace(/\s*See coverage\s*\.?\s*$/i, '').match(/[.!?](?:\s|$)/g) || []).length, 1, `hero lede is one sentence: ${lede}`);
   assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
@@ -710,8 +710,8 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(landingPage, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
   assert.match(landingPage, /default install, no strict mode/);
-  assert.match(hero, /Your agent is about to wipe prod/);
-  assert.match(hero, /Previously flagged command<\/b> · Can still run/);
+  assert.match(hero, /Wrong database\. That was production\./);
+  assert.match(hero, /Warned by default[\s\S]*A warning does not stop the command/);
   assert.doesNotMatch(hero, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/, 'raw hook JSON and env var names stay out of the hero');
   assert.match(hero, /href="#coverage"/);
   assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement/i);
@@ -720,11 +720,12 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.doesNotMatch(hero, /Illustrative example|0\.5ms|0\.4ms/);
   assert.doesNotMatch(hero, /Cline|OpenCode|Amp\b/);
   assert.match(hero, /id="hero-play" data-cta-id="hero_try_preview"/);
-  assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
+  assert.match(hero, /Pro keeps all learned rules active and adds lesson search/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.match(hero, /data-copy-plugin[^>]*>Copy Claude Code install/);
-  assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate';/, 'the hero copies the plugin install, not npm or curl');
+  assert.match(hero, /class="button-primary" href="\/install"[^>]*>Install free/);
+  assert.match(landingPage, /data-copy-plugin[^>]*>Copy Claude Code install/);
+  assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate';/, 'the setup copy control uses the plugin install, not npm or curl');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
   assert.match(landingPage, /thumbgate dashboard --open/);
@@ -804,7 +805,7 @@ test('homepage preserves brand, version, repository, and deployment placeholders
 });
 
 test('homepage keeps the thumbs branding and one Pro checkout card', () => {
-  assert.match(landingPage, /class="hero-thumbs"/);
+  assert.match(landingPage, /class="feedback-tracks"/);
   assert.match(landingPage, /id="thumb-glyph"/);
   assert.match(landingPage, /class="hero-thumb-up"/);
   assert.match(landingPage, /id="hero-thumb-down"/);
@@ -1137,9 +1138,11 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });
 
-test('the hero shows the release the Claude Code plugin installs, read live from /v1/version/release', () => {
-  const hero = landingPage.slice(landingPage.indexOf('<!-- HERO -->'), landingPage.indexOf('<h1>'));
-  assert.match(hero, /href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"[^>]*data-release-badge>Latest release<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
+test('the live plugin release is shown outside the hero and read from /v1/version/release', () => {
+  const hero = landingPage.slice(landingPage.indexOf('<!-- HERO -->'), landingPage.indexOf('<!-- WHAT IS THUMBGATE -->'));
+  const details = landingPage.slice(landingPage.indexOf('<!-- WHAT IS THUMBGATE -->'), landingPage.indexOf('<section id="try">'));
+  assert.doesNotMatch(hero, /data-release-badge/);
+  assert.match(details, /href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"[^>]*data-release-badge>Latest release<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
   assert.match(landingPage, /fetch\('\/v1\/version\/release'/);
   assert.doesNotMatch(landingPage, /fetch\('\/v1\/version\/latest'/, 'not npm, which lags the plugin');
   assert.doesNotMatch(hero, /on npm/);

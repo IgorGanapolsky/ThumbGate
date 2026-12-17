@@ -6,13 +6,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
 
-test('home explains the terminal install and offers a route for other apps', () => {
+test('home makes setup the primary action and keeps terminal instructions accessible', () => {
   const home = read('index.html');
-  const hero = home.slice(home.indexOf('<section class="hero">'), home.indexOf('<section id="try">'));
-  assert.match(hero, /data-copy-plugin data-cta-id="hero_install_copy_primary">Copy Claude Code install/);
-  assert.match(hero, /href="\/install" data-cta-id="hero_other_apps">Choose another app/);
-  assert.match(hero, /Paste into a terminal, then restart Claude Code/);
-  assert.match(hero, /Installs for all projects/);
+  const hero = home.slice(home.indexOf('<section class="hero">'), home.indexOf('<!-- WHAT IS THUMBGATE -->'));
+  const install = home.slice(home.indexOf('<section id="install">'));
+  assert.match(hero, /class="button-primary" href="\/install" data-cta-id="hero_install_guide">Install free/);
+  assert.doesNotMatch(hero, /--marketplace|data-copy-plugin/);
+  assert.match(install, /data-copy-plugin data-cta-id="hero_install_copy_primary">Copy Claude Code install/);
+  assert.match(install, /href="\/install" data-cta-id="hero_other_apps">Choose another app/);
+  assert.match(install, /It installs for all your projects/);
 });
 
 test('pricing gives direct choices and explains when Pro adds value', () => {

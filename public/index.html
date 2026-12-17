@@ -606,6 +606,16 @@
     .flow-payoff { margin: 20px 0 0; font-size: clamp(18px, 2vw, 21px); font-weight: 800; line-height: 1.3; color: var(--text); }
     .flow-fine { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
     .flow-warn { border-color: rgba(230,192,123,0.5); }
+    .feedback-tracks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .feedback-tracks strong { display: block; font-size: 17px; margin: 3px 0 6px; }
+    .feedback-tracks p { margin: 0 0 8px; }
+    .feedback-track-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font: 700 12px/1.4 ui-monospace, monospace; }
+    .feedback-track-label svg { width: 22px; height: 22px; }
+    .feedback-track-label .hero-thumb-down { transform: rotate(180deg); }
+    .flow-positive .t-good { color: #80ecc0; }
+    .flow-positive { border-color: rgba(86,227,159,0.45); }
+    .feedback-replay { min-height: 44px; padding: 0; color: inherit; background: none; border: 0; font: inherit; text-decoration: underline; cursor: pointer; text-align: left; }
+    @media (max-width: 520px) { .feedback-tracks { grid-template-columns: 1fr; } }
     .flow-chat { display: flex; align-items: center; gap: 12px; }
     .flow-chat .hero-thumbs { margin: 0; flex: none; gap: 8px; }
     .flow-chat .hero-thumbs .up, .flow-chat .hero-thumbs .down { width: 44px; height: 44px; padding: 9px; }
@@ -745,8 +755,9 @@
     }
 
     .hero-proof strong { font-weight: 700; }
-    .hero-benefit { margin: 0 0 16px; font-size: clamp(18px, 2.4vw, 22px); font-weight: 700; color: var(--text); }
-    .hero-benefit + .hero-lede { margin-top: 24px; }
+    .hero-core-actions { align-items: center; }
+    .hero-core-actions a { min-height: 44px; display: inline-flex; align-items: center; }
+    .hero-plan-note { max-width: 48ch; }
     .loop-step .thumb-icon {
       display: inline-flex;
       gap: 6px;
@@ -885,8 +896,7 @@
     <section class="hero">
       <div class="shell hero-grid">
         <div class="hero-copy">
-          <a class="release-badge" href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release<strong data-release-version></strong><span data-release-date></span></a>
-          <div class="eyebrow">The guardrail and learning layer for Claude Code. Also wired for Cursor, Grok Build, Codex and Gemini CLI.</div>
+          <div class="eyebrow">The guardrail and learning layer for Claude Code</div>
           <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
             <symbol id="thumb-glyph" viewBox="0 0 32 32">
               <path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
@@ -894,63 +904,34 @@
             </symbol>
           </svg>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
-          <p class="hero-proof hero-benefit"><strong>Teach it once. Rules grow with each correction.</strong></p>
-          <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session. <a href="#coverage">See coverage</a>.</p>
-          <div class="hero-install" style="margin:0 0 16px;">
-            <pre class="hero-cmd" style="margin:0;padding:12px 14px;background:#0d1117;border:1px solid #2a3340;border-radius:10px 10px 0 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;"><code>$ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;border:1px solid #2a3340;border-top:0;border-radius:0 0 10px 10px;background:#11161d;">
-              <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy Claude Code install</button>
-              <a class="button-pro" href="/install" data-cta-id="hero_other_apps">Choose another app</a>
-            </div>
-            <p class="hero-note" style="margin:10px 0 0;">Paste into a terminal, then restart Claude Code. Installs for all projects. Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">setup and checks</a>). Free, no account.</p>
+          <p class="hero-lede">Give a thumbs-down with a reason, and ThumbGate warns before the next matching command, even in a new session.</p>
+          <div class="actions hero-core-actions">
+            <a class="button-primary" href="/install" data-cta-id="hero_install_guide">Install free</a>
+            <a href="/demo" id="hero-play" data-cta-id="hero_try_preview">Watch a real block</a>
           </div>
-          <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
-            <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch the 30-second demo</button>
-            <a href="/learn/learning-replay" data-cta-id="hero_replay_link">Replay real hook results</a>
-          </div>
-          <figure class="hero-video">
-            <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.webp" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
-              <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
-              <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
-            </video>
-          </figure>
-          <p class="hero-note">Force-push and rm -rf ~ are denied.</p>
-          <p class="hero-proof hero-proof-small"><a href="/grok">Using Grok Build instead?</a></p>
-          <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
+          <p class="hero-note">Runs locally. No account required for the free CLI.</p>
+          <p class="hero-note hero-plan-note">Pro keeps all learned rules active and adds lesson search. Team shares rules and records who changed them. <a href="/pricing" data-cta-id="hero_pro_link">Compare plans</a>.</p>
         </div>
         <figure class="hero-visual hero-flow-wrap">
-          <div class="flow" aria-label="A thumbs-down leads to a warning before a matching retry">
-            <ol class="flow-steps">
-              <li class="flow-step">
-                <span class="flow-num" aria-hidden="true">1</span>
-                <div class="flow-body">
-                  <strong>Your agent is about to wipe prod</strong>
-                  <div class="flow-card flow-bad"><span class="t-dim">Claude Code</span><br>Running <b>migrate --env prod --force</b></div>
-                </div>
-              </li>
-              <li class="flow-step">
-                <span class="flow-num" aria-hidden="true">2</span>
-                <div class="flow-body">
-                  <strong>You give it a thumbs-down, and say why</strong>
-                  <div class="flow-chat">
-                    <div class="hero-thumbs">
-                      <span class="up" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
-                      <button type="button" class="down" id="hero-thumb-down" aria-label="Teach ThumbGate a rule in the demo below" title="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
-                    </div>
-                    <div class="flow-card flow-you"><span class="t-dim">You</span><br>Thumbs down. Wrong database, that was prod.</div>
-                  </div>
-                </div>
-              </li>
-              <li class="flow-step">
-                <span class="flow-num" aria-hidden="true">3</span>
-                <div class="flow-body">
-                  <strong>Next time, ThumbGate speaks up first</strong>
-                  <div class="flow-card flow-warn"><span class="t-warn">ThumbGate flagged this before it ran</span><br><b>Previously flagged command</b> · Can still run</div>
-                </div>
-              </li>
-            </ol>
-            <p class="flow-payoff">The check runs before the next matching command, even in a new session.</p>
-            <p class="flow-fine">A thumbs-up is saved as a lesson too. <a href="#coverage">What it flags, and what it does not</a>.</p>
+          <div class="flow" role="group" aria-label="What thumbs-down and thumbs-up change">
+            <div class="feedback-tracks">
+              <div class="flow-card flow-warn">
+                <span class="feedback-track-label"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg>Thumbs-down</span>
+                <strong>Catch the repeat</strong>
+                <p>“Wrong database. That was production.”</p>
+                <span class="t-warn">Warned by default</span>
+                <p>A warning does not stop the command.</p>
+                <button type="button" class="feedback-replay" id="hero-thumb-down">Replay a learned warning</button>
+              </div>
+              <div class="flow-card flow-positive">
+                <span class="feedback-track-label"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg>Thumbs-up</span>
+                <strong>Keep an example</strong>
+                <p>“Good: ran the tests and linked the result.”</p>
+                <span class="t-good">Saved as positive feedback</span>
+                <p>Not a permission change or model training.</p>
+              </div>
+            </div>
+            <p class="flow-fine">A built-in denial is different: it stops the action where the hook applies. <a href="#coverage">See tested hosts and what they enforce</a>.</p>
           </div>
         </figure>
       </div>
@@ -972,6 +953,17 @@
           </figure>
         </div>
         <p class="hero-note">Not a sandbox: it only checks what it ships with or what you taught it. <a href="#coverage">What it misses</a>.</p>
+        <p class="hero-note"><strong>Recorded hook replay:</strong> learned checks noticed 10 of 10 exact repeats and 10 of 20 blind rewordings. All checks together flagged 3 of 19 near misses. This did not measure whether the agent changed its behavior. <a href="/learn/how-we-test-whether-learned-rules-help">See the method and misses</a>.</p>
+        <p class="hero-note"><strong>Why not just use CLAUDE.md?</strong> A note gives the agent instructions; a hook checks the action before it runs. ThumbGate turns corrections into reviewable checks.</p>
+        <p class="hero-note"><strong>What does a thumbs-up do?</strong> It records what worked. It does not retrain the model or grant permission by default. Optional auto-approval is separate and only applies to eligible commands.</p>
+          <figure class="hero-video">
+            <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.webp" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
+              <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
+              <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
+            </video>
+            <figcaption class="hero-note"><strong>Recorded built-in block, not a learned warning.</strong></figcaption>
+          </figure>
+          <a class="release-badge" href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release<strong data-release-version></strong><span data-release-date></span></a>
         <h3 class="usecase-heading" id="use-cases">What can you do with ThumbGate?</h3>
         <div class="usecase-grid">
           <article id="uc-repeat" class="usecase"><strong>Stop the same correction twice</strong><a href="/learn/learning-replay" data-cta-id="usecase_replay">Replay real hook results</a></article>
@@ -1009,6 +1001,10 @@
         <div class="section-kicker">Install</div>
         <h2 class="section-title">Install ThumbGate. Check it in one line.</h2>
         <p class="install-lede">Choose your app. Review the setup before you approve.</p>
+        <div class="actions">
+          <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy Claude Code install</button>
+          <a href="/install" data-cta-id="hero_other_apps">Choose another app</a>
+        </div>
         <details class="install-fold install-all"><summary>Setup for each app, and a check that it works</summary>
 <div class="app-tabs" role="group" aria-label="Choose your coding app">
           <input type="radio" name="app" id="app-claude" checked>
@@ -1328,7 +1324,6 @@ $ ... "terraform destroy" | thumbgate gate-check
           <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
         </tbody></table>
         <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
-        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 10 of 20 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
         <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free: on your machine the first 7 days are full Pro (automatic, no card), then 3 active learned rules and 2 thumbs a day.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </details>
@@ -1873,6 +1868,6 @@ if (window.tgPostHog) window.tgPostHog('__POSTHOG_API_KEY__', function (posthog,
   }).catch(function () {});
 })();
 </script>
-<script>document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('hero-play'),v=document.getElementById('hero-video');if(b&&v){b.addEventListener('click',function(){v.scrollIntoView({behavior:'smooth',block:'center'});v.play();});}});</script>
+<script>document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('hero-play'),v=document.getElementById('hero-video');if(b&&v){b.addEventListener('click',function(e){if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();v.scrollIntoView({behavior:'smooth',block:'center'});v.play().catch(function(){});});}});</script>
 </body>
 </html>
