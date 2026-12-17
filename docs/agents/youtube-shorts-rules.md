@@ -11,6 +11,7 @@ Set 2026-12-16 after a channel audit: 42 videos, 2 subscribers. The one Short th
 5. Describe ThumbGate only as the released npm build behaves.
 6. Never delete a flop. Unlist off-brand or near-duplicate videos one at a time.
 7. Run `node scripts/short-publish-check.js manifest.json` before publishing. Exit 1 means do not publish.
+8. For 16:9 long-form demos (such as the pinned Claude Code setup video), render mobile-readable thumbnails with `python3 scripts/render-demo-video/render-youtube-thumbnail.py --preset reset-hard --out <png>` (`commandFontPx >= 72`, `verdictFontPx >= 110`, WCAG contrast `>= 7.0`, verified at `320x180` phone preview) and pass `node scripts/youtube-thumbnail-check.js <manifest.json>` — which also blocks title-vs-opening-slide duration mismatches (e.g. `(3 min)` vs `"About five minutes."`) and auto-caption ASR garbles (`"clawed code"` → `"Claude Code"`).
 
 ## Manifest fields
 
