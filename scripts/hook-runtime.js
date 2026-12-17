@@ -2,10 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const {
-  isSourceCheckout,
-  publishedCliAvailable,
-} = require('./mcp-config');
+const { isSourceCheckout } = require('./mcp-config');
 const { publishedCliShellCommand } = require('./published-cli');
 const { shimInstalled, shimPath } = require('./install-shim');
 
@@ -70,11 +67,8 @@ function isPinnedCursorShellGateCommand(command) {
 
 module.exports = {
   packageVersion,
-  publishedHookCommandsAvailable: publishedCliAvailable,
   resolveCliCommand,
   resolveCodexCliCommand,
-  buildPortableHookCommand: resolveCliCommand,
-  buildCodexPortableHookCommand: resolveCodexCliCommand,
   cursorCliHookCommand: resolveCliCommand,
   isPinnedCursorShellGateCommand,
   isDisposableCheckout,

@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 
-// Keep lessons, unrelated commands and any source hook whose ownership is unclear.
+/**
+ * Run thumbgate uninstall --dry-run to preview. Confirm thumbgate uninstall in
+ * your own terminal. Agents may only preview. Noninteractive use requires --yes.
+ * Checks user and project .claude/settings{,.local}.json, .cursor/hooks.json,
+ * .cursor/mcp.json and the project's .mcp.json for ThumbGate hooks, status line
+ * and MCP registration. Keeps lessons, unrelated commands and ambiguous hooks.
+ */
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -146,13 +152,16 @@ function hookId(command, home, sources) {
 
   if (launcher === 'npx --yes --package thumbgate@latest thumbgate') return subcommand;
 
+  // Early installers quoted each launcher argument, then appended a bare hook name.
+  if (/^npx "--yes" "--package" "thumbgate@[\w.+-]+" "thumbgate"$/.test(launcher)) return subcommand;
+
   // Verify both sides of the generated npm fallback, including its pinned version.
   const version = launcher.match(/"thumbgate@([\w.+-]+)" "--" "thumbgate"$/);
   if (!version) return;
   const prefixDir = path.join(home, '.thumbgate', 'runtime');
-  const legacyArgs = publishedCliArgs(version[1], [subcommand], { prefixDir });
+  const legacyArgs = publishedCliArgs(version[1], [], { prefixDir });
   const legacy = 'mkdir -p ' + JSON.stringify(prefixDir) + ' && exec npm ' + legacyArgs.map(arg => JSON.stringify(arg)).join(' ');
-  if (text === legacy || text === publishedCliShellCommand(version[1], [subcommand]) ||
+  if (launcher === legacy || text === publishedCliShellCommand(version[1], [subcommand]) ||
     text === publishedCliShellCommand(version[1], [subcommand], { prefixDir })) return subcommand;
 }
 

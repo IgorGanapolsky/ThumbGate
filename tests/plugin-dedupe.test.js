@@ -86,7 +86,7 @@ test('migration removes only the matching plugin event and preserves Ralph and r
   }
 });
 
-test('an older plugin only replaces commands in its installed manifest', () => {
+test('an older plugin declaring the same Stop command cannot replace stronger checks', () => {
   const f = fixture();
   try {
     const dir = path.join(f.home, '.claude', 'plugins');
@@ -105,11 +105,21 @@ test('an older plugin only replaces commands in its installed manifest', () => {
     settings.hooks.PreToolUse[0].hooks[0].command = cli + ' gate-check';
     settings.hooks.Stop = [{ hooks: [{ command: cli + ' claim-stop-check' }] }];
     fs.writeFileSync(f.file, JSON.stringify(settings));
+    assert.deepEqual(dd.migrate(f).changes, []);
+    assert.deepEqual(JSON.parse(fs.readFileSync(f.file)), settings);
+    assert.equal(dd.duplicateNotice(f), null);
+
+    // A copied CLI alone is insufficient. Both matching gate files must be present.
+    const copy = file => fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
+    fs.mkdirSync(path.join(root, 'scripts'));
+    copy('bin/cli.js');
+    copy('scripts/hook-stop-anti-claim.js');
+    assert.deepEqual(dd.migrate(f).changes, []);
+    copy('scripts/claim-gate-stop.js');
     assert.equal(dd.migrate(f).changes[0].removed.length, 1);
     const next = JSON.parse(fs.readFileSync(f.file));
     assert.deepEqual(next.hooks.PreToolUse, settings.hooks.PreToolUse);
     assert.equal(next.hooks.Stop, undefined);
-    assert.equal(dd.duplicateNotice(f), null);
   } finally {
     fs.rmSync(f.home, { recursive: true, force: true });
   }
@@ -147,8 +157,13 @@ test('migration recognizes the original npm-only fallback for a matching event',
     const prefix = JSON.stringify(path.join(f.home, '.thumbgate', 'runtime'));
     const command = 'mkdir -p ' + prefix + ' && exec npm "exec" "--prefix" ' + prefix + ' "--yes" "--package" "thumbgate@1.0.0" "--" "thumbgate" "gate-check"';
     const keep = [command.replace('thumbgate@', 'another@'), command + ' && echo keep', 'echo ' + command].map((command) => ({ command }));
-    fs.writeFileSync(f.file, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ command }, ...keep] }] } }));
-    assert.equal(dd.migrate(f).changes[0].removed.length, 1);
+    const bare = command.replace('"gate-check"', 'gate-check');
+    const npx = 'npx "--yes" "--package" "thumbgate@1.2.3" "thumbgate" gate-check';
+    keep.push({ command: npx.replace('thumbgate@', 'other@') }, { command: npx + ' && echo keep' },
+      { command: npx.replace('gate-check', 'other') }, { command: bare + ' && echo keep' });
+    const generated = [command, bare, npx].map(command => ({ command }));
+    fs.writeFileSync(f.file, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [...generated, ...keep] }] } }));
+    assert.equal(dd.migrate(f).changes[0].removed.length, 3);
     assert.deepEqual(JSON.parse(fs.readFileSync(f.file)).hooks.PreToolUse[0].hooks, keep);
   } finally {
     fs.rmSync(f.home, { recursive: true, force: true });

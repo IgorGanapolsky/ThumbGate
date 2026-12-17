@@ -30,7 +30,7 @@ function installedHooks(home, projectDir) {
       if (fs.existsSync(file) && read(file).enabledPlugins?.[key] === false) return;
     }
     const { hooks } = read(path.join(root, 'hooks', 'hooks.json'));
-    if (hooks && typeof hooks === 'object' && !Array.isArray(hooks)) return hooks;
+    if (hooks && typeof hooks === 'object' && !Array.isArray(hooks)) return { hooks, root };
   } catch { return; }
 }
 
@@ -47,7 +47,22 @@ function settingsFiles(home, projectDir) {
   ].filter((f, i, all) => all.indexOf(f) === i);
 }
 
-function pluginReplaces(hooks, event, id, matcher) {
+// Earlier plugins advertised the same Stop command but ran only one gate.
+// Keep the user's check unless the launcher and both gates match, without
+// executing plugin code. A different build can be checked again after update.
+function sameStopChecks(root) {
+  try {
+    return ['bin/cli.js', 'scripts/claim-gate-stop.js', 'scripts/hook-stop-anti-claim.js'].every(file => {
+      const installed = path.join(root, file);
+      const stat = fs.lstatSync(installed);
+      const expected = fs.readFileSync(path.join(__dirname, '..', file));
+      return stat.isFile() && stat.size === expected.length && expected.equals(fs.readFileSync(installed));
+    });
+  } catch { return false; }
+}
+
+function pluginReplaces({ hooks, root }, event, id, matcher) {
+  if (id === 'claim-stop-check' && !sameStopChecks(root)) return false;
   const groups = hooks[event];
   return Array.isArray(groups) && groups.some((g) =>
     (!g.matcher || g.matcher === '.*' || g.matcher === matcher) &&
@@ -55,14 +70,14 @@ function pluginReplaces(hooks, event, id, matcher) {
       Array.isArray(args) && args[0] === '${CLAUDE_PLUGIN_ROOT}/bin/cli.js' && args[1] === id));
 }
 
-function findDuplicates({ home = homeDir(), projectDir = process.cwd() } = {}, hooks = installedHooks(home, projectDir)) {
-  if (!hooks) return [];
+function findDuplicates({ home = homeDir(), projectDir = process.cwd() } = {}, plugin = installedHooks(home, projectDir)) {
+  if (!plugin) return [];
   const out = [];
   for (const file of settingsFiles(home, projectDir)) {
     try {
       if (!fs.existsSync(file)) continue;
       const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const { next, removed } = stripThumbGate(settings, { home, replaces: pluginReplaces.bind(null, hooks) });
+      const { next, removed } = stripThumbGate(settings, { home, replaces: pluginReplaces.bind(null, plugin) });
       if (removed.length) out.push({ file, removed, next });
     } catch { /* unreadable settings are left alone */ }
   }
@@ -76,12 +91,12 @@ function duplicateNotice(opts = {}) {
 }
 
 function migrate({ dryRun = false, force = false, home = homeDir(), projectDir = process.cwd(), now = Date.now() } = {}) {
-  const hooks = installedHooks(home, projectDir) || null;
-  if (!force && !hooks) {
+  const plugin = installedHooks(home, projectDir) || null;
+  if (!force && !plugin) {
     return { ok: false, reason: 'Could not verify an active user installation of the ThumbGate plugin. Nothing was removed.', changes: [] };
   }
   const changes = [];
-  for (const { file, removed, next } of findDuplicates({ home, projectDir }, hooks)) {
+  for (const { file, removed, next } of findDuplicates({ home, projectDir }, plugin)) {
     if (!dryRun) {
       fs.copyFileSync(file, `${file}.bak-${now}`);
       fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
