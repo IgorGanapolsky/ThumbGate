@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { EXIT, branchNameFor, classifyPrState, normalizeAgentOwner, parseArgs, slugify, withAgentOwner } = require('../scripts/ship');
+const { EXIT, branchNameFor, classifyPrState, normalizeAgentOwner, parseArgs, refreshedPrBody, slugify, withAgentOwner } = require('../scripts/ship');
 const { loadPolicy, summarizeChecks } = require('../scripts/ship-policy');
 
 const policy = loadPolicy();
@@ -160,4 +160,24 @@ test('ship never force-pushes, never skips hooks, never opens drafts', () => {
   assert.doesNotMatch(src, /'--draft'/);
   assert.doesNotMatch(src, /'--admin'/);
   assert.doesNotMatch(src, /'--remove-label'/, 'label churn would cancel the gate run');
+});
+
+test('a reused PR accepts an explicit owner without disturbing the author’s words or an existing owner', () => {
+  const { wrapReceipt } = require('../scripts/pr-receipt');
+  const args = parseArgs(['--agent-owner', 'Codex']);
+  const refresh = body => refreshedPrBody(body, 'new', args, {});
+  const description = 'A hand-written draft';
+  const owned = description + '\n\nAgent-Owner: codex\n';
+  assert.equal(refresh(description), owned);
+  assert.equal(refresh(owned), owned);
+  assert.equal(refresh('Agent-Owner: Muse\n' + description), 'Agent-Owner: Muse\n' + description);
+  assert.equal(refreshedPrBody(description, 'new', {}, { CODEX_THREAD_ID: 'private' }), description);
+  assert.equal(refreshedPrBody(description, 'new', { 'agent-owner': '/tmp/private' }, {}), description);
+  const ambiguous = 'Agent-Owner: unclaimed\nAgent-Owner: Muse';
+  assert.equal(refresh(ambiguous), ambiguous);
+  for (const placeholder of ['unclaimed', '']) {
+    const body = 'Agent-Owner: ' + placeholder + '\r\n' + wrapReceipt('old');
+    const result = refreshedPrBody(body, 'new', {}, { THUMBGATE_PR_OWNER: 'Pally' });
+    assert.equal(result, 'Agent-Owner: pally\r\n' + wrapReceipt('new'));
+  }
 });

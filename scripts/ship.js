@@ -170,13 +170,27 @@ function verificationReceipt(base, wrap = false) {
   } catch { return '## Verification\n\nSee commit messages.'; }
 }
 
-// A rerun on an open PR refreshes the marked receipt block only; a body the author wrote by hand is left alone.
-function refreshPrReceipt(number, base) {
+// Preserve a declared owner, including across a handoff. Only an explicit alias can claim a reused PR.
+function refreshedPrBody(body, receipt, args = {}, env = process.env) {
+  const next = require('./pr-receipt').refreshReceipt(body, receipt) ?? body;
+  const owner = normalizeAgentOwner(args['agent-owner'] ?? env.THUMBGATE_PR_OWNER);
+  if (!owner) return next;
+  const lines = next.split(/\r?\n/).filter(line => /^Agent-Owner:/i.test(line));
+  if (!lines.length) return withAgentOwner(next, { 'agent-owner': owner });
+  if (lines.length === 1 && /^Agent-Owner:[ \t]*(?:unclaimed)?[ \t]*$/i.test(lines[0])) {
+    return next.replace(/^Agent-Owner:[^\r\n]*/im, 'Agent-Owner: ' + owner);
+  }
+  return next;
+}
+
+function refreshPrReceipt(number, base, args) {
   try {
     const body = JSON.parse(run('gh', ['pr', 'view', String(number), '--json', 'body']).out).body || '';
-    const next = require('./pr-receipt').refreshReceipt(body, verificationReceipt(base));
-    if (next && next !== body) run('gh', ['pr', 'edit', String(number), '--body', next]);
-  } catch { /* the receipt is a reviewer aid; never fail a ship over it */ }
+    const next = refreshedPrBody(body, verificationReceipt(base), args);
+    if (next !== body) run('gh', ['pr', 'edit', String(number), '--body', next]);
+  } catch {
+    console.warn('[ship] Could not refresh the PR owner and verification receipt. Check the PR description.');
+  }
 }
 
 function sleep(ms) {
@@ -237,7 +251,7 @@ function ship(argv = process.argv.slice(2)) {
     if (pr.isDraft) run('gh', ['pr', 'ready', String(pr.number)]);
     // ship-gate clears needs-fix itself on synchronize. Removing it here would
     // fire an unlabeled event that cancels the gate run for the new commits.
-    refreshPrReceipt(pr.number, base);
+    refreshPrReceipt(pr.number, base, args);
     log(`Updated ${pr.url}`);
   }
 
@@ -276,4 +290,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { EXIT, branchNameFor, classifyPrState, ghEnv, normalizeAgentOwner, parseArgs, slugify, withAgentOwner };
+module.exports = { EXIT, branchNameFor, classifyPrState, ghEnv, normalizeAgentOwner, parseArgs, refreshedPrBody, slugify, withAgentOwner };
