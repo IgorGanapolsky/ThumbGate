@@ -67,4 +67,8 @@ test('extended contention reports a pending rule without losing the lesson', t =
   const result = down(4, { context: 'The export omitted the headers.', whatToChange: 'Keep the column headings.' });
   assert.equal(result.accepted, true);
   assert.equal(result.gatePromotionPending, true);
+  const rows = fs.readFileSync(path.join(tmp, 'feedback-log.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const saved = rows.find(row => row.id === result.feedbackEvent.id);
+  assert.match(saved.context, /The export omitted the headers/);
+  assert.equal(saved.whatToChange, 'Keep the column headings.');
 });

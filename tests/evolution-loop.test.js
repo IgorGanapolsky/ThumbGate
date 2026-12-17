@@ -80,17 +80,62 @@ test('a team update and feedback promotion read only after the prior writer fini
   const { dir, file } = cycleFixture(t);
   const options = { feedbackDir: dir, syncDir: path.join(dir, 'sync') };
   const lock = file + '.lock';
-  const reads = [];
   const read = fs.readFileSync;
+  let reads = 0;
   t.mock.method(fs, 'readFileSync', (name, ...args) => {
-    if (name === file) reads.push(fs.existsSync(lock));
+    if (name === file) {
+      assert.ok(fs.existsSync(path.join(lock, 'owner.json')));
+      reads++;
+    }
     return read(name, ...args);
   });
-  fs.mkdirSync(lock);
-  t.mock.method(Atomics, 'wait', () => fs.rmdirSync(lock), { times: 1 });
-  require('../scripts/auto-promote-gates').promote(path.join(dir, 'feedback-log.jsonl'));
-  require('../scripts/team-rules').applyPull({ team: { id: 'demo' }, rev: 1, changes: [] }, options);
-  assert.ok(reads.length >= 2 && reads.every(Boolean));
+  for (const edit of [
+    () => require('../scripts/auto-promote-gates').promote(path.join(dir, 'feedback-log.jsonl')),
+    () => require('../scripts/team-rules').applyPull({ team: { id: 'demo' }, rev: 1, changes: [] }, options),
+  ]) {
+    fs.mkdirSync(lock);
+    t.mock.method(Atomics, 'wait', () => fs.rmdirSync(lock), { times: 1 });
+    const before = reads;
+    edit();
+    assert.ok(reads > before);
+  }
+});
+
+test('retrying a confirmed leave removes only team rules after lock contention', async t => {
+  const { dir, file, initial, read } = cycleFixture(t);
+  const team = require('../scripts/team-rules');
+  fs.writeFileSync(path.join(dir, team.LINK_FILE), JSON.stringify({ token: 'fixture' }));
+  const left = { ok: true, status: 200, json: async () => ({ ok: true }) };
+  const absent = { ok: false, status: 404, json: async () => ({ error: 'no_team' }) };
+  const responses = [absent, left, absent];
+  const options = { feedbackDir: dir, syncDir: dir, fetchImpl: async () => responses.shift() };
+  const leave = () => team.teamCommand(['leave'], options);
+  team.applyPull({ rev: 1, team: { id: 'demo' }, changes: [{ id: 'r1', pattern: 'fixture', version: 1 }] }, options);
+  assert.equal(await leave(), 1);
+  fs.mkdirSync(file + '.lock');
+  assert.equal(await leave(), 1);
+  assert.ok(read().gates.some(g => g.origin === 'team'));
+  fs.rmdirSync(file + '.lock');
+  assert.equal(await leave(), 0);
+  assert.ok(!team.readPullState(options).leavePending);
+  assert.deepEqual(read().gates.map(g => g.id), initial.gates.map(g => g.id));
+  assert.equal(team.readPullState(options).rev, 0);
+});
+
+test('a directory change during lock acquisition preserves the original store', t => {
+  const { dir, read } = cycleFixture(t);
+  const team = require('../scripts/team-rules');
+  const other = path.join(dir, 'other');
+  let selected = dir;
+  t.mock.method(require('../scripts/feedback-paths'), 'resolveFeedbackDir', () => selected);
+  const mkdir = fs.mkdirSync;
+  t.mock.method(fs, 'mkdirSync', (name, options) => {
+    if (name.endsWith('.lock')) selected = other;
+    return mkdir(name, options);
+  });
+  team.applyPull({ team: { id: 'demo' }, rev: 5, changes: [] }, { syncDir: dir });
+  assert.equal(read().gates.length, 2);
+  assert.equal(team.readPullState({ feedbackDir: dir, syncDir: dir }).rev, 5);
 });
 
 test('a team pull during snapshot creation wins over a stale cycle', t => {
@@ -113,7 +158,7 @@ test('a team pull during snapshot creation wins over a stale cycle', t => {
   assert.deepEqual(fs.readdirSync(path.join(dir, evo.SNAPSHOTS_DIR)), []);
 });
 
-test('CLI follows the active legacy store even with an empty .thumbgate directory', t => {
+test('CLI reads legacy rules with the active audit log and the hook stats store', t => {
   const dir = makeTempDir();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const legacy = path.join(dir, '.claude', 'memory', 'feedback');
@@ -123,39 +168,27 @@ test('CLI follows the active legacy store even with an empty .thumbgate director
   const gate = { id: 'legacy', action: 'warn', expiresAt: '2099-01-01' };
   const event = { decision: 'override', override: { gateId: gate.id, source: 'cli' } };
   fs.writeFileSync(path.join(legacy, 'auto-promoted-gates.json'), JSON.stringify({ gates: [gate] }));
-  fs.writeFileSync(path.join(legacy, 'audit-trail.jsonl'), JSON.stringify(event) + '\n');
-  const env = { ...process.env, HOME: dir, PWD: dir, THUMBGATE_FEEDBACK_DIR: '' };
-  const result = execFileSync(process.execPath, [CLI, 'evolve', '--json'], { cwd: dir, env, encoding: 'utf8' });
-  assert.equal(JSON.parse(result).metrics.humanOverrides, 1);
-  assert.equal(fs.realpathSync(JSON.parse(result).feedbackDir), fs.realpathSync(legacy));
+  fs.writeFileSync(path.join(dir, '.thumbgate', 'audit-trail.jsonl'), JSON.stringify(event) + '\n');
+  fs.writeFileSync(path.join(dir, 'gate-stats.json'), JSON.stringify({ byGate: { legacy: { warned: 7 } } }));
+  const env = { ...process.env, HOME: dir, PWD: dir, THUMBGATE_STATE_DIR: dir, THUMBGATE_FEEDBACK_DIR: '' };
+  const result = JSON.parse(execFileSync(process.execPath, [CLI, 'evolve', '--json'], { cwd: dir, env, encoding: 'utf8' }));
+  assert.equal(result.metrics.totalGateFires, 7);
+  assert.equal(result.metrics.humanOverrides, 1);
+  assert.equal(fs.realpathSync(result.feedbackDir), fs.realpathSync(legacy));
 });
 
 test('computeEvolutionScore rewards low repeat misses, low overrides, 👍 autonomy, and observed self-healing', () => {
+  assert.equal(evo.computeEvolutionScore().total, 0);
+  assert.equal(evo.computeEvolutionScore({ totalGateFires: 2 }).total, 30);
   const noisy = evo.computeEvolutionScore({
-    repeatMissesPer100: 40,
-    totalGateFires: 10,
-    humanOverrides: 4,
-    autoApproveEnabled: false,
-    activeAutoApprovePatterns: 0,
-    observedHealed: 0,
-    observedActiveGates: 2,
-    noisyGatesOpen: 2,
+    repeatMissesPer100: 40, totalGateFires: 10, humanOverrides: 4,
+    observedActiveGates: 2, noisyGatesOpen: 2,
   });
-
   const evolved = evo.computeEvolutionScore({
-    repeatMissesPer100: 0,
-    totalGateFires: 10,
-    humanOverrides: 0,
-    autoApproveEnabled: true,
-    activeAutoApprovePatterns: 6,
-    thumbsUpEffectsCount: 9,
-    observedHealed: 3,
-    observedTaught: 1,
-    observedActiveGates: 0,
-    noisyGatesOpen: 0,
-    gatesHealedThisCycle: 1,
+    repeatMissesPer100: 0, totalGateFires: 10, autoApproveEnabled: true,
+    activeAutoApprovePatterns: 6, thumbsUpEffectsCount: 9,
+    observedHealed: 3, observedTaught: 1, gatesHealedThisCycle: 1,
   });
-
   assert.equal(noisy.measuredDimensions, 3);
   assert.equal(evolved.measuredDimensions, 4);
   assert.ok(evolved.total > noisy.total + 40, `expected evolved (${evolved.total}) >> noisy (${noisy.total})`);

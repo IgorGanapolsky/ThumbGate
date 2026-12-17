@@ -22,26 +22,17 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const round1 = (n) => Math.round(n * 10) / 10;
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
-function readJsonl(filePath, maxLines = 5000) {
-  let raw = '';
-  try { raw = fs.readFileSync(filePath, 'utf8'); } catch { return []; }
-  const lines = raw.split('\n').filter(Boolean);
-  const rows = [];
-  for (const line of (lines.length > maxLines ? lines.slice(-maxLines) : lines)) {
-    try { rows.push(JSON.parse(line)); } catch { /* skip torn line */ }
+function* readJsonl(filePath, maxLines = Infinity) {
+  const lines = safe(() => fs.readFileSync(filePath, 'utf8'), '').split('\n').filter(Boolean);
+  for (const line of lines.slice(-maxLines)) {
+    const row = safe(() => JSON.parse(line), null);
+    if (row) yield row;
   }
-  return rows;
 }
 
 const revision = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 
-/**
- * Deterministic 0-100 Policy Health Score across 4 measurable operational dimensions:
- *   - learningScore (0-30): repeat mistakes per 100 lesson injections (lower is better)
- *   - precisionScore (0-30): human override share across gate fires (lower is better)
- *   - autonomyScore (0-20): active 👍 earned-autonomy patterns reducing approval fatigue
- *   - selfHealScore (0-20): observed-failure self-healing + clean learned gate precision
- */
+// Score only observed dimensions. Missing evidence earns no points.
 function computeEvolutionScore({
   repeatMissesPer100 = null,
   totalGateFires = 0,
@@ -56,74 +47,36 @@ function computeEvolutionScore({
   noisyGatesOpen = 0,
   gatesHealedThisCycle = 0,
 } = {}) {
-  let measuredDimensions = 0;
-
-  // 1) Learning effectiveness (0-30)
-  let learningScore = 15;
-  let learningMeasured = false;
-  if (typeof repeatMissesPer100 === 'number' && Number.isFinite(repeatMissesPer100)) {
-    learningMeasured = true;
-    measuredDimensions += 1;
-    // 0 repeat misses -> 30 pts; >= 50 per 100 -> 0 pts
-    learningScore = clamp(30 * (1 - repeatMissesPer100 / 50), 0, 30);
-  }
-
-  // 2) Gate precision / low false-positive override rate (0-30)
-  let precisionScore = 15;
-  let precisionMeasured = false;
-  let overrideRate = null;
-  if (totalGateFires > 0) {
-    precisionMeasured = true;
-    measuredDimensions += 1;
-    overrideRate = clamp(humanOverrides / totalGateFires, 0, 1);
-    // 0% override -> 30 pts; >= 50% override -> 0 pts
-    precisionScore = clamp(30 * (1 - overrideRate / 0.5), 0, 30);
-  }
-
-  // 3) Earned autonomy from 👍 (0-20)
-  let autonomyScore = 0;
-  let autonomyMeasured = false;
-  const autonomySignals = Math.max(0, Number(activeAutoApprovePatterns) || 0)
+  const overrideRate = totalGateFires > 0 ? clamp(humanOverrides / totalGateFires, 0, 1) : null;
+  const signals = Math.max(0, Number(activeAutoApprovePatterns) || 0)
     + Math.min(3, Math.floor((Number(thumbsUpEffectsCount) || 0) / 3));
-  if (autoApproveEnabled || autonomySignals > 0) {
-    autonomyMeasured = true;
-    measuredDimensions += 1;
-    const rawAutonomy = 20 * (1 - Math.exp(-autonomySignals / 3));
-    autonomyScore = autoApproveEnabled ? rawAutonomy : Math.min(8, rawAutonomy * 0.5);
+  const autonomy = 20 * (1 - Math.exp(-signals / 3));
+  const healed = (Number(observedHealed) || 0) + (Number(observedTaught) || 0) + (Number(gatesHealedThisCycle) || 0);
+  const unhealthy = (Number(observedDemoted) || 0) + (Number(noisyGatesOpen) || 0);
+  const observed = healed + (Number(observedActiveGates) || 0) + unhealthy;
+
+  function dimension(max, points) {
+    const measured = Number.isFinite(points);
+    return { score: measured ? round1(clamp(points, 0, max)) : 0, max, measured };
   }
-
-  // 4) Self-healing health (0-20)
-  let selfHealScore = 10;
-  let selfHealMeasured = false;
-  const healedTotal = (Number(observedHealed) || 0) + (Number(observedTaught) || 0) + (Number(gatesHealedThisCycle) || 0);
-  const unhealthyTotal = (Number(observedDemoted) || 0) + (Number(noisyGatesOpen) || 0);
-  const observedTotal = healedTotal + (Number(observedActiveGates) || 0) + unhealthyTotal;
-  if (observedTotal > 0) {
-    selfHealMeasured = true;
-    measuredDimensions += 1;
-    const healRatio = (healedTotal + 1) / (observedTotal + 1);
-    const penalty = Math.min(10, unhealthyTotal * 3);
-    selfHealScore = clamp(20 * healRatio - penalty, 0, 20);
-  }
-
-  const total = round1(clamp(learningScore + precisionScore + autonomyScore + selfHealScore, 0, 100));
-
+  const breakdown = {
+    learning: dimension(30, Number.isFinite(repeatMissesPer100) ? 30 * (1 - repeatMissesPer100 / 50) : null),
+    precision: dimension(30, overrideRate === null ? null : 30 * (1 - overrideRate / 0.5)),
+    autonomy: dimension(20, autoApproveEnabled ? autonomy : signals > 0 ? Math.min(8, autonomy * 0.5) : null),
+    selfHeal: dimension(20, observed > 0 ? 20 * (healed + 1) / (observed + 1) - Math.min(10, unhealthy * 3) : null),
+  };
+  const measured = Object.values(breakdown).filter(d => d.measured);
   return {
-    total,
-    measuredDimensions,
+    total: round1(measured.reduce((sum, d) => sum + d.score, 0)),
+    measuredDimensions: measured.length,
     overrideRate: overrideRate == null ? null : round3(overrideRate),
-    breakdown: {
-      learning: { score: round1(learningScore), max: 30, measured: learningMeasured },
-      precision: { score: round1(precisionScore), max: 30, measured: precisionMeasured },
-      autonomy: { score: round1(autonomyScore), max: 20, measured: autonomyMeasured },
-      selfHeal: { score: round1(selfHealScore), max: 20, measured: selfHealMeasured },
-    },
+    breakdown,
   };
 }
 
 const historyPath = (feedbackDir) => path.join(feedbackDir, HISTORY_FILE);
 const snapshotsDir = (feedbackDir) => path.join(feedbackDir, SNAPSHOTS_DIR);
-const readEvolutionHistory = (feedbackDir) => readJsonl(historyPath(feedbackDir), 1000);
+const readEvolutionHistory = (feedbackDir) => Array.from(readJsonl(historyPath(feedbackDir), 1000));
 function saveAutoGatesFile(feedbackDir, data, expected) {
   writeLockedJson(getAutoGatesPath({ feedbackDir }), data, expected && (current => {
     if (revision(current) !== expected) throw new Error('Gate store changed. Recheck before writing.');
@@ -190,8 +143,9 @@ function runEvolutionCycle(options = {}) {
 
   // 1. Gather raw signals
   const autoGatesData = (injected && injected.autoGatesData) ? JSON.parse(JSON.stringify(injected.autoGatesData)) : loadAutoGatesFile(feedbackDir);
-  const auditTrailPath = require('./audit-trail').getAuditLogPath({ feedbackDir });
-  const statsByGate = (injected && injected.statsByGate) || safe(() => (require('./gates-engine').loadStats({ feedbackDir }).byGate || {}), {});
+  // Use hook paths for evidence. Only the rule store follows a legacy feedback log.
+  const auditTrailPath = require('./audit-trail').getAuditLogPath(options);
+  const statsByGate = (injected && injected.statsByGate) || safe(() => (require('./gates-engine').loadStats(options).byGate || {}), {});
   const overridesByGate = (injected && injected.overridesByGate) || safe(() => selfImprove.humanOverridesByGate(require('./override-audit').summarizeOverrides({ limit: 5000, logPath: auditTrailPath }).records || []), {});
   const auditRows = (injected && Array.isArray(injected.auditRows)) ? injected.auditRows : safe(() => require('./auto-promote-gates').auditGateTriggers({ feedbackDir, auditTrailPath, data: autoGatesData }), []);
   const repeatMissesPer100 = (injected && 'repeatMissesPer100' in injected)
@@ -258,9 +212,7 @@ function runEvolutionCycle(options = {}) {
 
   // The CLI history window may omit the first cycle. Retain only the scores as we scan.
   let cycles = 0, baseline = score.total, last = score.total;
-  const history = safe(() => fs.readFileSync(historyPath(feedbackDir), 'utf8'), '');
-  for (const line of history.split('\n')) {
-    const entry = line && safe(() => JSON.parse(line), null);
+  for (const entry of readJsonl(historyPath(feedbackDir))) {
     if (entry?.type !== 'cycle' || !Number.isFinite(entry.score?.total)) continue;
     if (!cycles) baseline = entry.score.total;
     last = entry.score.total;
@@ -302,7 +254,7 @@ function rollbackEvolution({ feedbackDir, cycleId = null } = {}) {
   const ids = cycleId ? [cycleId] : fs.readdirSync(snapsDir)
     .filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).filter(id => valid.test(id));
   const current = revision(loadAutoGatesFile(dir));
-  // Follow the revision chain, even on filesystems with coarse timestamps.
+  // Prefer recent files. Only the matching applied revision authorizes a rollback.
   const files = ids.map(id => path.join(snapsDir, id + '.json'))
     .map(file => ({ file, time: safe(() => fs.statSync(file).mtimeMs, 0) }))
     .sort((a, b) => b.time - a.time);
@@ -465,29 +417,20 @@ function evolveCmd(argv = process.argv.slice(3), options = {}) {
   const wantJson = argv.includes('--json');
   const quiet = argv.includes('--quiet');
   const out = options.stdout || process.stdout;
-
-  if (argv.includes('--demo')) {
-    const demo = runEvolutionDemo();
-    if (!quiet) out.write(wantJson ? `${JSON.stringify(demo, null, 2)}\n` : `${formatDemoReport(demo)}\n`);
-    return demo;
+  function emit(result, format) {
+    if (!quiet) out.write((wantJson ? JSON.stringify(result, null, 2) : format(result)) + '\n');
+    return result;
   }
-
+  if (argv.includes('--demo')) return emit(runEvolutionDemo(), formatDemoReport);
   if (argv.includes('--rollback')) {
-    const idx = argv.indexOf('--rollback');
-    const nextArg = argv[idx + 1];
-    const cycleId = nextArg && !nextArg.startsWith('--') ? nextArg : null;
+    const arg = argv[argv.indexOf('--rollback') + 1];
+    const cycleId = arg && !arg.startsWith('--') ? arg : null;
     const res = rollbackEvolution({ feedbackDir: options.feedbackDir, cycleId });
-    if (!quiet) {
-      out.write(wantJson
-        ? `${JSON.stringify(res, null, 2)}\n`
-        : (res.ok
-          ? `Rolled back to snapshot ${res.restoredCycleId} (${res.restoredGates} learned gates restored). ${res.historyError || ''}\n`
-          : `Rollback failed: ${res.error}\n`));
-    }
     if (!res.ok) process.exitCode = 1;
-    return res;
+    return emit(res, r => r.ok
+      ? `Rolled back to snapshot ${r.restoredCycleId} (${r.restoredGates} learned gates restored). ${r.historyError || ''}`
+      : `Rollback failed: ${r.error}`);
   }
-
   if (argv.includes('--history')) {
     const history = readEvolutionHistory(resolveFeedbackDirSafe(options)).slice(-20);
     if (quiet) return history;
@@ -500,27 +443,12 @@ function evolveCmd(argv = process.argv.slice(3), options = {}) {
     return history;
   }
 
-  const report = runEvolutionCycle({ ...options, argv });
-  if (!quiet) {
-    out.write(wantJson ? `${JSON.stringify(report, null, 2)}\n` : `${formatCycleReport(report)}\n`);
-  }
-  return report;
+  return emit(runEvolutionCycle({ ...options, argv }), formatCycleReport);
 }
 
 module.exports = {
-  HISTORY_FILE,
-  SNAPSHOTS_DIR,
-  SCHEMA_VERSION,
-  computeEvolutionScore,
-  readEvolutionHistory,
-  runEvolutionCycle,
-  rollbackEvolution,
-  runEvolutionDemo,
-  formatCycleReport,
-  formatDemoReport,
-  evolveCmd,
+  HISTORY_FILE, SNAPSHOTS_DIR, SCHEMA_VERSION, computeEvolutionScore, readEvolutionHistory,
+  runEvolutionCycle, rollbackEvolution, runEvolutionDemo, formatCycleReport, formatDemoReport, evolveCmd,
 };
 
-if (require.main === module) {
-  evolveCmd(process.argv.slice(2));
-}
+if (require.main === module) evolveCmd(process.argv.slice(2));
