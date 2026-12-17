@@ -4146,8 +4146,10 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
 function gateForIntentMatch(gate, matchDetails) {
   if (!matchDetails || !matchDetails.intentOnly || gate.action !== 'block') return gate;
   if (require('./rule-mutation').intentEnforced()) return gate;
-  // The person turned on refusing thumbed-down commands: the same command written another way (command family) is refused too.
-  if (gate.hardDeny === true && thumbsDownBlocks() && gate.intent && gate.intent.kind === 'command-family') return gate;
+  // The person turned on refusing thumbed-down commands: the same command written another way (command family) and the
+  // same path deleted another way (delete-path) are refused too. A force-push intent stays a warning here: the exact
+  // push is already a default hard block.
+  if (gate.hardDeny === true && thumbsDownBlocks() && gate.intent && (gate.intent.kind === 'command-family' || gate.intent.kind === 'delete-path')) return gate;
   // Strict mode (#6342): a person's own thumbs-down rule is refused in every spelling it recorded (flag order, quoting,
   // joined flags, ./ and $PWD paths, cd-then-run), not only the literal text.
   if (gate.hardDeny === true && (process.env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(process.env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live')) return gate;

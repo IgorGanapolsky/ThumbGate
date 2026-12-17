@@ -536,7 +536,7 @@ test('terraform apply -auto-approve is denied in every spelling; a plain apply, 
     'terraform apply -auto-approve=true', 'terragrunt apply -auto-approve', 'cd infra && terraform apply -input=false -auto-approve',
   ]) {
     const r = decide(bash(command));
-    assert.equal(r.decision, 'deny', command);
+    assert.equal(r.decision, 'deny', command + ' ' + JSON.stringify(r.findings));
     assert.equal(r.top.gate, 'tg-sec-infra-apply', command);
   }
   for (const command of ['terraform apply', 'terraform apply tfplan', 'terraform apply -auto-approve=false', 'terraform plan -out=tfplan', 'terraform init']) {
