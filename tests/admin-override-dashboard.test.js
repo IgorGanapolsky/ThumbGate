@@ -233,3 +233,32 @@ test('the real gate-check omits the override hint on hard blocks and adds it on 
   const overridable = JSON.parse(ovr.applyPersonOverrides(deny('tg-custom-soft-gate'), { tool_name: 'Bash', tool_input: { command: 'deploy staging' } }));
   assert.ok(overridable.hookSpecificOutput.permissionDecisionReason.includes(ovr.HINT), 'overridable gates keep the chat override hint');
 });
+
+test('/override/state returns full redacted detail and block reason, and /override renders approval visibility UI', async () => {
+  const cookie = await personCookie();
+  const longCmd = 'npm publish --registry https://registry.npmjs.org --tag next --access public --password=supersecret123 ' + 'arg-'.repeat(40) + 'end-marker';
+  ovr.applyPersonOverrides(
+    deny('branch-governance-required', 'Publishing from a non-main branch requires explicit owner approval.'),
+    { tool_name: 'Bash', tool_input: { command: longCmd } }
+  );
+
+  const state = await call('GET', '/override/state', { headers: { Cookie: cookie } });
+  assert.equal(state.status, 200);
+  const block = state.body.recentBlocks.find((b) => b.gate === 'branch-governance-required');
+  assert.ok(block, 'expected recent block in /override/state');
+  assert.equal(block.tool, 'Bash');
+  assert.equal(block.overridable, true);
+  assert.match(block.detail, /end-marker/, 'detail preserves full command beyond 120-char truncation');
+  assert.equal(block.detail.includes('supersecret123'), false, 'detail must redact secrets/passwords');
+  assert.match(block.reason, /non-main branch requires explicit owner approval/);
+
+  const page = await call('GET', '/override', { headers: { Cookie: cookie } });
+  assert.equal(page.status, 200);
+  const html = String(page.body);
+  assert.match(html, /Waiting for your approval/);
+  assert.match(html, /approvalSummary/);
+  assert.match(html, /What was blocked &amp; why/);
+  assert.match(html, /Show full command/);
+  assert.match(html, /Cannot lift here/);
+  assert.match(html, /Armed, but nothing to allow/);
+});

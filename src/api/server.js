@@ -9653,7 +9653,16 @@ async function addContext(){
         sendJson(res, 200, {
           holdsOff: status.holdsOff,
           holds: status.holds || [],
-          recentBlocks: ovr.readRecentBlocks().slice(0, 20).map((b) => ({ id: b.id, shown: b.shown, tool: b.tool, gate: b.gate, at: b.at, overridable: !ovr.neverOverridable(b.gate) })),
+          recentBlocks: ovr.readRecentBlocks().slice(0, 20).map((b) => ({
+            id: b.id,
+            shown: b.shown,
+            detail: ovr.redactPreview(b.command || b.shown || ''),
+            reason: ovr.redactPreview(b.reason || '', 400),
+            tool: b.tool || 'tool',
+            gate: b.gate,
+            at: b.at,
+            overridable: !ovr.neverOverridable(b.gate),
+          })),
           rules: [...gates.values()].map((g) => ({ ...g, disabled: Boolean(disabled[g.gate]), disabledUntil: disabled[g.gate] ? disabled[g.gate].expiresAt : null })),
           learned: ovr.listLearnedRules(requestFeedbackDir),
           allowOnce: ovr.listAllowOnce(),
