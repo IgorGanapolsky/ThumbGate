@@ -43,6 +43,8 @@ For a [user-level configuration](https://kiro.dev/docs/mcp/configuration/), put 
 
 ## Manual MCP Fallback for VS Code
 
+Init Workspace preserves a pinned ThumbGate entry, comments and trailing commas in VS Code's `.vscode/mcp.json`. It still initializes the project. If the settings file cannot be read or parsed, fix the file and run Init Workspace again.
+
 If your editor does not load the extension MCP provider, run `ThumbGate: Init Workspace` and inspect `.vscode/mcp.json`:
 
 ```json

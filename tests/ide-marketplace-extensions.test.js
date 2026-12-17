@@ -269,7 +269,9 @@ test('Kiro and compatible editors receive the actual extension version and a run
     }
     assert.equal(calls.length, 5);
     fs.writeFileSync(config, '{invalid');
-    await assert.rejects(init, SyntaxError);
+    await init();
+    assert.equal(notifications.at(-1)[0], 'error');
+    assert.doesNotMatch(notifications.at(-1)[1], /invalid/);
     assert.equal(fs.existsSync(projectConfig), false);
     fs.mkdirSync(path.dirname(projectConfig), { recursive: true });
     fs.writeFileSync(projectConfig, custom);
@@ -277,15 +279,66 @@ test('Kiro and compatible editors receive the actual extension version and a run
     assert.match(notifications.at(-1)[1], /existing workspace/i);
     assert.equal(fs.readFileSync(projectConfig, 'utf8'), custom);
     fs.writeFileSync(projectConfig, '{"mcpServers":[]}');
-    await assert.rejects(init, /Invalid MCP server list/);
+    await init();
+    assert.equal(notifications.at(-1)[0], 'error');
+    assert.match(notifications.at(-1)[1], /MCP/);
     stub.workspace.workspaceFolders[0].uri.fsPath = tmp;
-    await assert.rejects(init, SyntaxError);
+    await init();
+    assert.equal(notifications.at(-1)[0], 'error');
+    assert.doesNotMatch(notifications.at(-1)[1], /invalid/);
     assert.equal(calls.length, 6);
     assert.equal(fs.readFileSync(config, 'utf8'), '{invalid');
     stub.env = { appName: 'Visual Studio Code', uriScheme: 'vscode' };
     assert.equal(ext.workspaceMcpPath(), path.join(tmp, '.vscode', 'mcp.json'));
     assert.equal(definition().command, 'npx');
     assert.equal(definition().version, manifest.version);
+
+    const vsConfig = ext.workspaceMcpPath();
+    fs.mkdirSync(path.dirname(vsConfig));
+    const pinned = '{"servers":{"thumbgate":{"command":"pinned","args":["serve"]}}}';
+    for (const text of [pinned, '{// local pin\n"servers": {"thumbgate": {"command":"pinned",},},}']) {
+      fs.writeFileSync(vsConfig, text);
+      await init();
+      assert.equal(fs.readFileSync(vsConfig, 'utf8'), text);
+      assert.equal(calls.at(-1).command, 'npx');
+      assert.equal(calls.at(-1).args.at(-1), 'init');
+      assert.match(notifications.at(-1)[1], /existing workspace/i);
+    }
+    assert.equal(calls.length, 8);
+    const url = 'https://example.test/path/*literal*/?q=","}';
+    for (const source of [
+      '{"inputs": [/* keep */],}',
+      '{"nested":{"servers":{}}, /* keep */ "servers": {"other":{"url":' + JSON.stringify(url) + '},},}',
+    ]) {
+      fs.writeFileSync(vsConfig, source);
+      await init();
+      assert.equal(notifications.at(-1)[0], 'info');
+      const updated = fs.readFileSync(vsConfig, 'utf8');
+      assert.ok(updated.includes('/* keep */'));
+      const parsed = JSON.parse(updated.replace('/* keep */', '').replaceAll(',}', '}'));
+      assert.equal(parsed.servers.thumbgate.command, 'npx');
+      if (source.includes('other')) {
+        assert.equal(parsed.servers.other.url, url);
+        assert.deepEqual(parsed.nested.servers, {});
+      }
+    }
+    assert.equal(calls.length, 10);
+    for (const source of ['{"servers": []}', '{"servers":{,}}', '{"servers": { /* unfinished', 'null']) {
+      fs.writeFileSync(vsConfig, source);
+      await init();
+      assert.equal(notifications.at(-1)[0], 'error');
+      assert.equal(fs.readFileSync(vsConfig, 'utf8'), source);
+    }
+    fs.unlinkSync(vsConfig);
+    fs.mkdirSync(vsConfig);
+    await init();
+    assert.equal(notifications.at(-1)[0], 'error');
+    assert.ok(!notifications.at(-1)[1].includes(tmp));
+    stub.workspace.workspaceFolders = [];
+    await init();
+    assert.equal(notifications.at(-1)[0], 'error');
+    assert.match(notifications.at(-1)[1], /workspace folder/i);
+    assert.equal(calls.length, 10);
   } finally {
     Module._load = originalLoad;
     delete require.cache[extensionPath];

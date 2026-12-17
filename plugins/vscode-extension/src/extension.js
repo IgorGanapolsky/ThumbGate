@@ -50,11 +50,51 @@ function workspaceMcpPath(root = workspaceRoot()) {
   return isKiro() ? path.join(root, '.kiro', 'settings', 'mcp.json') : path.join(root, '.vscode', 'mcp.json');
 }
 
-function readJsonIfPresent(filePath) {
-  if (!filePath || !fs.existsSync(filePath)) return {};
-  const config = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+function readMcpConfig(filePath) {
+  let source;
+  try {
+    source = fs.readFileSync(filePath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return { config: {} };
+    throw error;
+  }
+  // VS Code accepts JSONC. Keep offsets intact and quoted strings (including URLs) literal.
+  const json = isKiro() ? source : source
+    .replace(/"(?:[^"\\]|\\.)*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, token => token[0] === '/' ? ' '.repeat(token.length) : token)
+    .replace(/"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])/g, (token, index, text) => {
+      if (token !== ',') return token;
+      // A lone comma in an empty container is invalid even in JSONC.
+      const previous = text.slice(0, index).trimEnd().at(-1);
+      return previous === '{' || previous === '[' ? ',' : ' ';
+    });
+  const config = JSON.parse(json);
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid MCP configuration');
-  return config;
+  return { config, source, json };
+}
+
+function addVSCodeServer({ config, source, json }, entry) {
+  // Insert just one member so all existing comments and formatting survive.
+  const hasServers = Object.hasOwn(config, 'servers');
+  const server = { [SERVER_NAME]: entry };
+  const member = JSON.stringify(hasServers ? server : { servers: server }).slice(1, -1);
+  const comma = Object.keys(hasServers ? config.servers : config).length ? ',' : '';
+  let offset = json.indexOf('{') + 1;
+  if (hasServers) {
+    let depth = 0;
+    const matches = [];
+    for (const token of json.matchAll(/"(?:[^"\\]|\\.)*"|[{}]/g)) {
+      if (token[0] === '{') depth++;
+      else if (token[0] === '}') depth--;
+      else if (depth === 1 && JSON.parse(token[0]) === 'servers') {
+        const keyEnd = token.index + token[0].length;
+        const start = json.slice(keyEnd).match(/^\s*:\s*\{/);
+        if (start) matches.push(keyEnd + start[0].length);
+      }
+    }
+    if (matches.length !== 1) throw new Error('Ambiguous MCP server list');
+    offset = matches[0];
+  }
+  return source.slice(0, offset) + member + comma + source.slice(offset);
 }
 
 function serverList(config, key) {
@@ -67,19 +107,21 @@ function writeWorkspaceMcpConfig(filePath = workspaceMcpPath()) {
   if (!filePath) {
     throw new Error('Open a workspace folder before installing ThumbGate MCP.');
   }
-  const config = readJsonIfPresent(filePath);
+  const document = readMcpConfig(filePath);
+  const { config } = document;
   const key = isKiro() ? 'mcpServers' : 'servers';
   const servers = serverList(config, key);
-  config[key] = servers;
   const entry = thumbgateMcpServerConfig();
   if (SERVER_NAME in servers) {
     const current = servers[SERVER_NAME];
     if (current?.command === entry.command && JSON.stringify(current.args) === JSON.stringify(entry.args)) return filePath;
     throw new Error('ThumbGate already has an MCP entry. Review it before replacing it.');
   }
-  servers[SERVER_NAME] = entry;
+  const updated = !isKiro() && document.source
+    ? addVSCodeServer(document, entry)
+    : JSON.stringify({ ...config, [key]: { ...servers, [SERVER_NAME]: entry } }, null, 2) + '\n';
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  fs.writeFileSync(filePath, updated, 'utf8');
   return filePath;
 }
 
@@ -127,11 +169,12 @@ async function showStats() {
   channel.show(true);
 }
 
-function existingKiroSettings(filePath) {
-  if (!isKiro() || !filePath) return null;
-  // A same-name workspace entry would shadow a user's launcher or opt-out.
-  for (const [file, scope] of [[filePath, 'workspace'], [workspaceMcpPath(os.homedir()), 'user']]) {
-    const servers = serverList(readJsonIfPresent(file), 'mcpServers');
+function existingSettings(filePath) {
+  const scopes = [[filePath, 'workspace']];
+  // A same-name workspace entry would shadow a Kiro user's launcher or opt-out.
+  if (isKiro()) scopes.push([workspaceMcpPath(os.homedir()), 'user']);
+  for (const [file, scope] of scopes) {
+    const servers = serverList(readMcpConfig(file).config, isKiro() ? 'mcpServers' : 'servers');
     if (Object.hasOwn(servers, SERVER_NAME)) return scope;
   }
   return null;
@@ -140,8 +183,18 @@ function existingKiroSettings(filePath) {
 async function initWorkspace() {
   const root = workspaceRoot();
   const filePath = workspaceMcpPath(root);
-  const existing = existingKiroSettings(filePath);
-  if (!existing) writeWorkspaceMcpConfig(filePath);
+  if (!filePath) {
+    vscode.window.showErrorMessage('Open a workspace folder before initializing ThumbGate.');
+    return;
+  }
+  let existing;
+  try {
+    existing = existingSettings(filePath);
+    if (!existing) writeWorkspaceMcpConfig(filePath);
+  } catch {
+    vscode.window.showErrorMessage('ThumbGate could not configure MCP. Check mcp.json syntax, server settings and file permissions, then retry Init Workspace.');
+    return;
+  }
   const relative = existing ? `existing ${existing} settings` : vscode.workspace.asRelativePath(filePath);
   // The MCP entry alone does not initialize project state or ignore local feedback logs.
   const result = await runThumbgate(['init'], root);
@@ -154,6 +207,10 @@ async function initWorkspace() {
       ? `Kiro kept your ${relative}. Check the ThumbGate entry in the MCP panel.`
       : `Kiro configuration written to ${relative}. Check the ThumbGate connection in the MCP panel. The thumbgate CLI must be on PATH.`;
     vscode.window.showInformationMessage(message);
+    return;
+  }
+  if (existing) {
+    vscode.window.showInformationMessage('ThumbGate kept your existing workspace settings. Check the entry in MCP: List Servers.');
     return;
   }
   vscode.window.showInformationMessage(`ThumbGate MCP installed in ${relative}. Start it from MCP: List Servers.`);
