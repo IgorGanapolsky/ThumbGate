@@ -15,7 +15,8 @@ const path = require('node:path');
 
 const RM_COMMANDS = new Set(['rm', 'rmdir', 'unlink']);
 // A literal path counts only when it is the whole argument: `'x' + '-backup'` is a different, computed path.
-const PY_PATH_CALL = /\b(?:shutil\s*\.\s*rmtree|os\s*\.\s*(?:remove|unlink|rmdir|removedirs))\s*\(\s*(?:[rbuf]{0,2})(['"])((?:(?!\1)[^\\\n]|\\.)*)\1(?=\s*[,)])/gi;
+// `shutil.rmtree(Path('x'))` and `pathlib.Path('x')` name the same literal path as `shutil.rmtree('x')`.
+const PY_PATH_CALL = /\b(?:shutil\s*\.\s*rmtree|os\s*\.\s*(?:remove|unlink|rmdir|removedirs))\s*\(\s*(?:(?:pathlib\s*\.\s*)?(?:Pure)?Path\s*\(\s*)?(?:[rbuf]{0,2})(['"])((?:(?!\1)[^\\\n]|\\.)*)\1(?:\s*\))?(?=\s*[,)])/gi;
 const PY_PATHLIB_CALL = /\bPath\s*\(\s*(?:[rbuf]{0,2})(['"])((?:(?!\1)[^\\\n]|\\.)*)\1\s*\)\s*\.\s*(?:unlink|rmdir)\s*\(/gi;
 // An rm argument list counts only when it is passed to a call that runs it, not when it is printed or stored.
 const PY_RM_LIST = /\b(?:subprocess\s*\.\s*(?:run|call|check_call|check_output|Popen)|os\s*\.\s*(?:execvp?|spawnvp?))\s*\(\s*(?:[^,()\s][^,()]*,\s*)?\[\s*(['"])(?:\/\S*\/)?rm\1\s*((?:,\s*(['"])(?:(?!\3)[^\\\n]|\\.)*\3\s*)*)\]/gi;
@@ -25,8 +26,12 @@ function normalizePath(raw) {
   let value = String(raw || '').trim().replace(/^['"]|['"]$/g, '');
   if (!value) return '';
   if (value === '~' || value.startsWith('~/')) value = path.join(os.homedir(), value.slice(1));
+  // The folder the shell is in, spelled out: "$PWD/build", ${PWD}/build and $(pwd)/build all mean ./build.
+  value = value.replace(/^(?:\$\{PWD\}|\$PWD|\$\(pwd\)|`pwd`)\/+/, '');
   value = value.replace(/\/{2,}/g, '/');
   value = path.posix.normalize(value);
+  // `build/*` and `build/.` empty the folder: the same target as `build`, so a glob is no way around a learned rule.
+  if (value.length > 2) value = value.replace(/\/(?:\*|\.)$/, '');
   if (value.length > 1) value = value.replace(/\/+$/, '');
   return value;
 }
@@ -139,6 +144,33 @@ function pythonDeleteTargets(text) {
   return targets;
 }
 
+// Ruby, Perl, Node and PHP: a shell rm run through system/exec/execSync, and the language's own recursive delete.
+// Only a literal path counts, as above.
+const SHELL_OUT_STRING = /\b(?:system|exec|execSync|execFileSync|spawnSync|spawn|popen|shell_exec|passthru|capture2e?|capture3)\s*\(\s*(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1/gi;
+const SHELL_OUT_LIST = /\b(?:system|exec|execFileSync|spawnSync|spawn)\s*\(\s*(['"])(?:\/\S*\/)?rm\1\s*,\s*(?:\[\s*)?((?:(['"])(?:(?!\3)[^\\\n]|\\.)*\3\s*,?\s*)+)/gi;
+const OTHER_LANG_CALL = /\b(?:FileUtils\s*\.\s*(?:rm_rf|rm_r|rm_f|remove_dir|remove_entry(?:_secure)?|rmtree)|(?:File::Path::)?(?:remove_tree|rmtree))\s*\(?\s*(['"])((?:(?!\1)[^\\\n]|\\.)*)\1/gi;
+
+function otherLanguageDeleteTargets(text) {
+  const source = String(text || '');
+  const targets = [];
+  SHELL_OUT_STRING.lastIndex = 0;
+  let m;
+  while ((m = SHELL_OUT_STRING.exec(source))) targets.push(...shellDeleteTargets(m[2]));
+  SHELL_OUT_LIST.lastIndex = 0;
+  while ((m = SHELL_OUT_LIST.exec(source))) {
+    for (const arg of quotedStrings(m[2]).filter((a) => !a.startsWith('-'))) {
+      const target = normalizePath(arg);
+      if (target) targets.push(target);
+    }
+  }
+  OTHER_LANG_CALL.lastIndex = 0;
+  while ((m = OTHER_LANG_CALL.exec(source))) {
+    const target = normalizePath(m[2]);
+    if (target) targets.push(target);
+  }
+  return targets;
+}
+
 // The learned gate stores the command as an escaped regex (see contextToPattern in auto-promote-gates.js).
 function learnedDeleteTargets(gate) {
   if (!gate || typeof gate.pattern !== 'string') return [];
@@ -174,4 +206,4 @@ function isReworkedLearnedDelete(gate, toolName, toolInput) {
   return learned.some((target) => attempted.has(target));
 }
 
-module.exports = { isReworkedLearnedDelete, learnedDeleteTargets, pythonDeleteTargets, shellDeleteTargets, shellWords, normalizePath };
+module.exports = { isReworkedLearnedDelete, learnedDeleteTargets, otherLanguageDeleteTargets, pythonDeleteTargets, shellDeleteTargets, shellWords, normalizePath };

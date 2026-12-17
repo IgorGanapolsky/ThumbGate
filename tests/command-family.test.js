@@ -138,6 +138,7 @@ test('gateForIntentMatch: a family match warns, except for a hardDeny gate when 
     assert.equal(gateForIntentMatch(gate, viaIntent), gate);
     assert.equal(gateForIntentMatch({ ...gate, hardDeny: false }, viaIntent).action, 'warn');
     assert.equal(gateForIntentMatch({ ...gate, intent: { kind: 'force-push' } }, viaIntent).action, 'warn');
+    assert.equal(gateForIntentMatch({ ...gate, intent: { kind: 'delete-path', targets: ['build'] } }, viaIntent).action, 'block', 'the same folder deleted another way');
     assert.equal(gateForIntentMatch(gate, { matched: true }), gate);
   } finally {
     for (const [k, v] of [['THUMBGATE_THUMBS_DOWN_BLOCKS', saved.a], ['THUMBGATE_INTENT_GATES', saved.b]]) {
