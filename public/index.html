@@ -896,7 +896,7 @@
     <section class="hero">
       <div class="shell hero-grid">
         <div class="hero-copy">
-          <div class="eyebrow">The guardrail and learning layer for Claude Code</div>
+          <div class="eyebrow">The guardrail and learning layer for Claude Code.</div>
           <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
             <symbol id="thumb-glyph" viewBox="0 0 32 32">
               <path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
@@ -1202,7 +1202,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           <li><strong>Denied by default.</strong> Destructive git, file, SQL and cloud commands, including reworded ones such as <code>rm -r -f /</code>, plus secrets, credential-store reads, exfiltration, <code>curl | sh</code>, persistence, agent-config writes, and an agent switching ThumbGate off.</li>
           <li><strong>Asks or warns.</strong> The host asks before <code>npm publish</code> and <code>--no-verify</code>. Production deploys and network egress warn; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) denies them.</li>
           <li><strong>Out of scope.</strong> Not a sandbox. It does not prevent prompt injection and does not read code inside a script the agent runs. A missing runtime fails closed; <code>THUMBGATE_FAIL_MODE=open</code> opts out.</li>
-          <li><strong>Team policy.</strong> A thumbs-down becomes a shared rule on every teammate's machine, with owner alerts and a hash-chained rule history. $24/user/month, 14-day trial. <a href="/pricing#team-seats" data-cta-id="security_team_seats">Choose seats</a>.</li>
+          <li><strong>Team policy.</strong> One engineer catches a mistake. Share a warning or denial rule with your team, and see who changed it in the owner audit history. $24/seat/month, two seats minimum. 14-day trial; card required. <a href="/pricing#team-seats" data-cta-id="security_team_seats">Choose seats</a>.</li>
         </ul>
         <p class="hero-note">We red-team ourselves in public. Our first run let 14 of 59 hook cases through. After the December 15 fix every attack case is denied or asked. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md" target="_blank" rel="noopener">Every case and result</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359" target="_blank" rel="noopener">open gaps (#6359)</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THREAT_MODEL.md" target="_blank" rel="noopener">threat model</a>. We wrote both the cases and the fixes.</p>
       </div>
@@ -1230,7 +1230,7 @@ $ ... "terraform destroy" | thumbgate gate-check
             <p><strong>$__PRO_PRICE_DOLLARS__/month</strong></p>
             <h3 class="section-title" id="pro-plan-title">Pro is about memory.</h3>
             <p><strong>Every learned rule stays active.</strong> Free keeps your first 3. A fourth thumbs-down is saved, but nothing checks it: in our replay, free kept 3 of 10 lessons. If you correct your agent every week, that is where Pro starts to pay. Recall and lesson search let you ask what you already taught it.</p>
-            <p><strong>Where Pro starts to pay:</strong> when you correct your agent every week. Free checks the first three corrections; the fourth is saved but not checked. Pro keeps all of them active.</p>
+            <p><strong>The break-even math:</strong> At $125 an hour, ten minutes is about $21. If Pro saves you that time in a month, it covers the monthly price at that rate. Built-in blocks are free.</p>
 <!-- product-facts:pro-charge:start -->
 <ul class="pro-charge">
 <li><strong>Price:</strong> __PRO_PRICE_LABEL__. Without a promotion code, that is also the renewal price. Cancel any time.</li>
