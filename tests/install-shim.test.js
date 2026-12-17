@@ -57,7 +57,7 @@ describe('install-shim', () => {
     const real = require('crypto').createHash('sha256').update('tarball\n').digest('hex');
     fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; https://*) url="$1";; esac; shift; done\ncase "$url" in *latest.txt) echo "${version} ${pointer || real}" > "$out";; *.sha256) echo "${shaFile || real}" > "$out";; *) echo tarball > "$out";; esac\n`, { mode: 0o755 });
     const native = nativeOk ? 'mkdir -p "$d/node_modules/thumbgate/node_modules/better-sqlite3"; echo "module.exports = class { close() {} };" > "$d/node_modules/thumbgate/node_modules/better-sqlite3/index.js"' : ':';
-    fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho call >> "$HOME/npm-calls"\nwhile [ $# -gt 0 ]; do case "$1" in --prefix) d="$2"; shift;; esac; shift; done\nsleep ${npmDelay}\nmkdir -p "$d/node_modules/.bin" "$d/node_modules/thumbgate"\necho '{"name":"thumbgate"}' > "$d/node_modules/thumbgate/package.json"\n${native}\nprintf '#!/bin/sh\\necho runtime-ran\\n' > "$d/node_modules/.bin/thumbgate"; chmod +x "$d/node_modules/.bin/thumbgate"\nexit 0\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho "$1" >> "$HOME/npm-calls"\nwhile [ $# -gt 0 ]; do case "$1" in --prefix) d="$2"; shift;; esac; shift; done\nsleep ${npmDelay}\nmkdir -p "$d/node_modules/.bin" "$d/node_modules/thumbgate"\necho '{"name":"thumbgate"}' > "$d/node_modules/thumbgate/package.json"\n${native}\nprintf '#!/bin/sh\\necho runtime-ran\\n' > "$d/node_modules/.bin/thumbgate"; chmod +x "$d/node_modules/.bin/thumbgate"\nexit 0\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\necho npx-fallback\n', { mode: 0o755 });
     return { shim, env: { ...process.env, HOME: tmpDir, PATH: `${bin}:${process.env.PATH}`, THUMBGATE_SHIM_WAIT_SECS: '3' } };
   }
@@ -90,23 +90,31 @@ describe('install-shim', () => {
     assert.deepEqual(fs.readdirSync(path.join(tmpDir, '.thumbgate')).filter((n) => n.startsWith('shim-stage')), [], 'no stage left');
   });
 
-  test('two hooks starting together install once and both run the channel build', () => {
-    const { spawn } = require('child_process');
+  function concurrentHook() {
+    const { execFile } = require('node:child_process');
     const { shim, env } = stubs({ npmDelay: 2 });
-    const run = () => new Promise((resolve) => { let out = ''; const c = spawn('bash', [shim, 'gate-check'], { env }); c.stdout.on('data', (d) => { out += d; }); c.on('close', () => resolve(out)); });
+    // Leave time for both native probes under CI load. A failed hook reads stdin.
+    env.THUMBGATE_SHIM_WAIT_SECS = '8';
+    return () => new Promise((resolve, reject) => {
+      const child = execFile('bash', [shim, 'gate-check'], { env, timeout: 15000 },
+        (err, stdout) => err ? reject(err) : resolve(stdout));
+      child.stdin.end();
+    });
+  }
+
+  test('two hooks starting together install once and both run the channel build', () => {
+    const run = concurrentHook();
     return Promise.all([run(), run()]).then(([a, b]) => {
       assert.match(a, /runtime-ran/);
       assert.match(b, /runtime-ran/);
-      assert.equal(npmCalls(), 1, 'one installer');
+      assert.deepEqual(fs.readFileSync(path.join(tmpDir, 'npm-calls'), 'utf8').trim().split('\n'), ['install'], 'one installer');
       assert.equal(fs.existsSync(rt('rt')), false, 'the loser never created a directory the winner then moved into');
       assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), true);
     });
   });
 
   test('a hook that starts a second after the installer began still waits for it', () => {
-    const { spawn } = require('child_process');
-    const { shim, env } = stubs({ npmDelay: 2 });
-    const run = () => new Promise((resolve) => { let out = ''; const c = spawn('bash', [shim, 'gate-check'], { env }); c.stdout.on('data', (d) => { out += d; }); c.on('close', () => resolve(out)); });
+    const run = concurrentHook();
     const first = run();
     return new Promise((r) => setTimeout(r, 1000)).then(() => run()).then(async (late) => {
       assert.match(late, /runtime-ran/, 'the late hook runs the channel build, not npx');
@@ -124,9 +132,33 @@ describe('install-shim', () => {
     assert.equal(fs.existsSync(rt()), false, 'no runtime dir created for the winner to nest into');
   });
 
-  test('a lock left by a killed installer expires', () => {
-    const r = runShim({ pre: (h) => { const l = path.join(h, '.thumbgate', 'channel-install.lock'); fs.mkdirSync(l, { recursive: true }); const old = new Date(Date.now() - 30 * 60 * 1000); fs.utimesSync(l, old, old); } });
+  test('only one hook may reclaim a stale lock while another is replacing it', () => {
+    const lock = path.join(tmpDir, '.thumbgate', 'channel-install.lock');
+    const r = runShim({ pre: () => {
+      fs.mkdirSync(lock);
+      const old = new Date(Date.now() - 30 * 60 * 1000);
+      fs.utimesSync(lock, old, old);
+      fs.mkdirSync(lock + '.reap');
+    } });
+    assert.equal(npmCalls(), 0, 'a second reaper must not begin installation');
+    assert.equal(fs.existsSync(lock), true);
+    assert.equal(fs.existsSync(lock + '.reap'), true);
+    assert.match(r.stderr, /install\.sh/);
+  });
+
+  test('locks left by a killed installer and a killed reaper expire', () => {
+    const lock = path.join(tmpDir, '.thumbgate', 'channel-install.lock');
+    const r = runShim({ pre: () => {
+      const old = new Date(Date.now() - 30 * 60 * 1000);
+      for (const dir of [lock, lock + '.reap']) {
+        fs.mkdirSync(dir);
+        fs.utimesSync(dir, old, old);
+      }
+    } });
     assert.match(r.stdout, /runtime-ran/);
+    assert.equal(npmCalls(), 1);
+    assert.equal(fs.existsSync(lock), false);
+    assert.equal(fs.existsSync(lock + '.reap'), false);
   });
 
   test('an expired lock is reclaimed even while the pause stamp is fresh', () => {

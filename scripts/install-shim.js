@@ -67,8 +67,8 @@ fi
 
 # Slow path: no cached binary. Prefer the GitHub release channel (SHA-256 checked, like public/install.sh) because
 # npm's \`latest\` can sit on an old build while publishing is stuck. The channel address is fixed in this file on
-# purpose: an environment variable must not be able to point a silent hook at another host. Any problem falls through
-# to npm. Opt out with THUMBGATE_UPDATE_CHANNEL=0. A failure pauses channel tries for 60 minutes.
+# purpose: an environment variable must not be able to point a silent hook at another host. Opt out with
+# THUMBGATE_UPDATE_CHANNEL=0. A failure pauses channel tries for 60 minutes.
 CHANNEL_BASE="https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github"
 CHANNEL_FLOOR=${JSON.stringify(MIN_VERSION)}
 CHANNEL_FAIL=${escapedFail}
@@ -128,9 +128,17 @@ channel_install() {
   command -v curl >/dev/null 2>&1 || return 1
   command -v npm >/dev/null 2>&1 || return 1
   command -v node >/dev/null 2>&1 || return 1
-  # Paused after a failure so every hook call does not repeat the download.
-  # A lock left by a killed installer expires after 10 minutes.
-  find "$CHANNEL_LOCK" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
+  # Two hooks can both see an expired lock. Serialize the age check and removal
+  # so a delayed second rmdir cannot remove the next installer's fresh lock.
+  if [ -d "$CHANNEL_LOCK" ]; then
+    REAPER="$CHANNEL_LOCK.reap"
+    # A killed reaper must not prevent future recovery.
+    find "$REAPER" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
+    if mkdir "$REAPER" 2>/dev/null; then
+      find "$CHANNEL_LOCK" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
+      rmdir "$REAPER" 2>/dev/null || true
+    fi
+  fi
   # While an installer holds the lock the stamp is its own attempt marker, so a later hook waits for it.
   if [ -n "$(find "$CHANNEL_FAIL" -mmin -60 2>/dev/null)" ]; then
     if [ -d "$CHANNEL_LOCK" ]; then channel_wait_for_runtime; return $?; fi
