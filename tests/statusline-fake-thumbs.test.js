@@ -67,10 +67,10 @@ test('case 2: a row with this project key counts, an agent learning without a ke
 test('case 3: a thumb whose context names another project never counts, keyed or not', () => {
   const p = makeProject();
   try {
-    const stock = '[Eci.Psn.StockService] Igor: thumbs up';
+    const otherProject = '[Acme.OrderService] Igor: thumbs up';
     p.write([
-      personThumb(1, 'positive', stock),
-      { ...personThumb(2, 'positive', stock), projectKey: p.projectKey },
+      personThumb(1, 'positive', otherProject),
+      { ...personThumb(2, 'positive', otherProject), projectKey: p.projectKey },
       personThumb(3, 'positive', '[orchestrator] Igor: thumbs up'),
       personThumb(4, 'positive', 'Igor: thumbs up'),
     ]);
