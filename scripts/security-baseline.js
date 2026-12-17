@@ -530,8 +530,10 @@ function analyzeSpeculative(text, ctx) {
 
 // Code that may or may not have run in this shell: a variable it changed is unknown afterwards,
 // and a directory it entered joins the possible directories (never replacing them).
-function keepPossible(sub, ctx) {
+// With aliases set, an alias it defined is kept too: the words as written are still checked beside it.
+function keepPossible(sub, ctx, aliases = false) {
   for (const k of Object.keys(sub.vars)) if (sub.vars[k] !== ctx.vars[k]) ctx.vars[k] = DYN;
+  if (aliases) for (const k of Object.keys(sub.aliases)) if (sub.aliases[k] !== ctx.aliases[k]) ctx.aliases[k] = sub.aliases[k];
   if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
 }
 
@@ -996,7 +998,7 @@ function checkCommand(n, env) {
         const local = n.raw.background || (pipeline.length > 1 && pipeline.at(-1) !== n);
         const sub = local || pipeline.length > 1 ? childCtx(ctx) : { ...ctx, depth: ctx.depth + 1, findings: ctx.findings };
         analyzeShell(body, sub);
-        if (pipeline.length > 1 && !local) keepPossible(sub, ctx);
+        if (pipeline.length > 1 && !local) keepPossible(sub, ctx, true);
         else if (!local && sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
       }
     } else if (pos.some((p) => p.includes('/dev/fd/') || /^https?:/.test(p))) {
