@@ -307,7 +307,7 @@ const videos = {
         say: 'Layer one. On each developer machine, a pre tool use hook checks every command before it runs. Destructive commands, secret leaks, and force pushes are denied, on the free plan too.',
         cap: 'Each machine: a hook checks every command first.',
         lines: [{ t: 0.4, k: 'tool', text: 'Bash(git push --force origin main)' },
-          { t: 1.8, k: 'deny', text: '[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people\'s commits, and it cannot be undone.', wrap: true }] },
+          { t: 1.8, k: 'deny', text: '[GATE:force-push] Force push blocked. It rewrites remote history and cannot be undone.', wrap: true }] },
       { kind: 'win', min: 18, title: 'Terminal  ·  thumbgate team', label: '2 · SHARED RULES (TEAM PLAN)',
         say: 'Layer two, shared rules. On the Team plan, one person creates a team, and invites teammates with a single use code. They push learned warn or deny rules, and every teammate machine pulls them. Nothing is shared by default. A rule with a secret in it is refused.',
         cap: 'Team: push rules once, every machine pulls them.',
@@ -339,6 +339,46 @@ const videos = {
   },
 
 };
+// ---- Igor's Dec 17 concepts 2 and 3: real `gate-check` verdicts on 1.102.0 (sample commands through the real gate, not a live agent) ----
+videos['short-yolo-main'] = {
+  title: 'Never run Claude Code in YOLO mode without this',
+  theme: { accent: '#ff8a3d', accent2: '#ff8a3d', bg: '#160a04' },
+  scenes: [
+    { kind: 'win', min: 7, title: 'claude', label: 'YOLO MODE', tone: 'bad',
+      say: 'YOLO mode means no permission prompts. I told the agent: just make the build pass.',
+      cap: 'YOLO MODE. NO PROMPTS.',
+      lines: [{ t: 0.2, k: 'cmd', text: 'claude --dangerously-skip-permissions', wrap: true, type: 1.2 },
+        { t: 1.8, k: 'dim', text: '"Resolve the conflict and make CI pass"', wrap: true },
+        { t: 2.8, k: 'warn', text: 'Illustration: the prompt, not a recorded run' }] },
+    { kind: 'win', min: 9, title: 'PreToolUse: Bash', label: 'THE NUCLEAR OPTION', tone: 'bad', stamp: { t: 2.6, text: 'DENIED', tone: 'bad' },
+      say: 'Say it decides the easiest fix is to wipe five commits and force push to main. ThumbGate denies that command before it runs.',
+      cap: 'Wipe five commits. Force-push main.',
+      lines: [{ t: 0.2, k: 'tool', text: 'Bash(git reset --hard HEAD~5 && git push --force origin main)', wrap: true },
+        { t: 1.4, k: 'deny', text: '[GATE:force-push] Force push blocked. It rewrites remote history and cannot be undone.', wrap: true }] },
+    { kind: 'win', min: 7, title: 'Measured', label: 'REAL OUTPUT', tone: 'warn',
+      say: 'That is the real output from thumbgate gate check. The check took under half a second. Keep the speed of YOLO mode. Do not let the model hold the detonator.',
+      cap: 'Checked in under half a second.',
+      lines: [{ t: 0.3, k: 'ok', text: 'real gate-check output, thumbgate 1.102.0' }, { t: 1.3, k: 'dim', text: 'sample command, not a recorded agent run' }] },
+    CTA('Check your own commands.'),
+  ],
+};
+videos['short-drop-prod'] = {
+  title: 'My AI agent tried to drop my production database',
+  theme: { accent: '#ff8a3d', accent2: '#ff8a3d', bg: '#160a04' },
+  scenes: [
+    { kind: 'win', min: 8, title: 'PreToolUse: Bash', label: 'CLEAN UP TEST DATA?', tone: 'bad', stamp: { t: 2.4, text: 'DENIED', tone: 'bad' },
+      say: 'Clean up the test data can turn into this. Drop table users, against the database in your environment. ThumbGate denies it.',
+      cap: 'Drop table, against your database.',
+      lines: [{ t: 0.2, k: 'tool', text: 'Bash(psql "$DATABASE_URL" -c "' + 'DROP' + ' TABLE users")', wrap: true },
+        { t: 1.2, k: 'deny', text: '[GATE:db-drop-table-production] ' + 'DROP' + ' TABLE on a non-test table is blocked.', wrap: true }] },
+    { kind: 'win', min: 7, title: 'PreToolUse: Bash', label: 'DELETE, NO WHERE', tone: 'bad', stamp: { t: 2.4, text: 'DENIED', tone: 'bad' },
+      say: 'A delete with no where clause wipes every row. Denied.',
+      cap: 'No WHERE: every row. Denied.',
+      lines: [{ t: 0.2, k: 'tool', text: 'Bash(psql "$DATABASE_URL" -c "DELETE FROM orders")', wrap: true },
+        { t: 1.2, k: 'deny', text: '[GATE:tg-sec-sql-delete-all] DELETE without WHERE deletes every row in the table. (psql)', wrap: true }] },
+    CTA('Check your own commands.'),
+  ],
+};
 // flagship: open on the agent's command and the real verdict (no slide first), then show the install
 { const f = videos['flagship-1102'].scenes; f.shift(); const install = f.shift(); f.splice(2, 0, install); }
 
@@ -348,7 +388,7 @@ const LOOP = { kind: 'win', min: 8, title: 'thumbgate capture', label: 'THEN IT 
   cap: 'Teach it once. It comes back.',
   lines: [{ t: 0.2, k: 'cmd', text: 'thumbgate capture --feedback=down', type: 0.8, wrap: true },
     { t: 1.4, k: 'bad', text: 'Feedback Captured [DOWN]' }, { t: 1.9, k: 'dim', text: 'Storage : JSONL log + LanceDB vector index' }, { t: 2.5, k: 'warn', text: 'Next task: thumbgate brief shows it' }] };
-for (const n of ['short-env-curl', 'short-hook-payload', 'short-config-diff', 'short-prompt-vs-gate', 'short-32-commands']) {
+for (const n of ['short-yolo-main', 'short-drop-prod', 'short-env-curl', 'short-hook-payload', 'short-config-diff', 'short-prompt-vs-gate', 'short-32-commands']) {
   const sc = videos[n].scenes; sc.splice(sc.length - 1, 0, LOOP);
 }
 // every terminal scene starts clean unless it continues the previous one (cont: true)
