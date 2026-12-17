@@ -18,17 +18,11 @@ Pre-action gates that stop AI coding agents from repeating known mistakes.
 ## Quick Start
 
 ```bash
-npx thumbgate init
-```
-
-This installs the MCP server and wires it into your agent's tool configuration. No API keys required for the free tier.
-
-Or install globally:
-
-```bash
-npm install -g thumbgate
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
 thumbgate init
 ```
+
+This installs the newest GitHub release after checking its SHA-256, then wires the MCP server into your agent's tool configuration. No API keys required for the free tier. The npm registry copy of `thumbgate` is behind the current release while the npm publisher is suspended, so do not use `npx thumbgate` or `npm install -g thumbgate` for a fresh install.
 
 ### MCP Configuration
 
