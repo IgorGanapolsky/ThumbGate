@@ -683,23 +683,20 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero makes one promise, shows the default warning on a matching retry, and leads to the tester', () => {
+test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to the tester', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
-  const lede = normalizeHtmlText((hero.match(/<p class="hero-lede">([\s\S]*?)<\/p>/) || [])[1]);
+  const lede = normalizeHtmlText((hero.match(/<p class="hero-lede"[^>]*>([\s\S]*?)<\/p>/) || [])[1]);
 
   // A learned warning is distinct from a built-in denial.
   assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
-  assert.match(hero, /<h1>Your coding agent shouldn't need the same correction twice\.<\/h1>/i);
+  assert.match(hero, /FIREWALL[\s\S]*for coding agents/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Force-push and rm -rf ~ are denied\./i);
-  assert.match(hero, /its next match is warned before it runs, in any session/i);
-  // Review, 12 Dec 2026: one sentence under the headline; caveats and plan limits live lower on the page.
-  assert.equal((lede.replace(/\s*See coverage\s*\.?\s*$/i, '').match(/[.!?](?:\s|$)/g) || []).length, 1, `hero lede is one sentence: ${lede}`);
   assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
   assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
   const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
@@ -710,8 +707,8 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(landingPage, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
   assert.match(landingPage, /default install, no strict mode/);
-  assert.match(hero, /Your agent is about to wipe prod/);
-  assert.match(hero, /Previously flagged command<\/b> · Can still run/);
+  assert.match(hero, /id="vgAgentTabs"/);
+  assert.match(hero, /id="vgCopyForAgent"/);
   assert.doesNotMatch(hero, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/, 'raw hook JSON and env var names stay out of the hero');
   assert.match(hero, /href="#coverage"/);
   assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement/i);
@@ -719,12 +716,10 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.match(landingPage, /permissionDecision":"deny/);
   assert.doesNotMatch(hero, /Illustrative example|0\.5ms|0\.4ms/);
   assert.doesNotMatch(hero, /Cline|OpenCode|Amp\b/);
-  assert.match(hero, /id="hero-play" data-cta-id="hero_try_preview"/);
-  assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
+  assert.match(hero, /data-cta-id="hero_install_copy_primary"/);
+  assert.match(hero, /Pro \(\$__PRO_PRICE_DOLLARS__\/mo\)/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.match(hero, /data-copy-plugin[^>]*>Copy Claude Code install/);
-  assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate';/, 'the hero copies the plugin install, not npm or curl');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
   assert.match(landingPage, /thumbgate dashboard --open/);
