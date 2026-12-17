@@ -296,4 +296,27 @@ function dailyNotice({ env = process.env, pkgRoot = PKG_ROOT, now = Date.now(), 
   return `ThumbGate ${state.latestVersion} is available (you have ${current}). Update: thumbgate update`;
 }
 
-module.exports = { detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, stateFile, compare };
+// The "what did ThumbGate do for me lately" line at session start. A person who sees one block and then never hears from
+// ThumbGate again has no reason to come back. ONE short line, at most every 3 days, only when the audit trail holds blocks
+// held in the last 7 days. Local only: reads this machine's audit trail, writes one small state file, sends nothing.
+// Off with THUMBGATE_VALUE_NOTICE=0.
+const VALUE_NOTICE_EVERY_MS = 3 * 24 * 60 * 60 * 1000;
+const VALUE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+function valueNotice({ env = process.env, now = Date.now(), report = (at) => require('./block-report').buildBlockReport({ sinceMs: VALUE_WINDOW_MS, now: at }) } = {}) {
+  if (env.THUMBGATE_VALUE_NOTICE === '0') return null;
+  try {
+    const file = path.join(home(env), '.thumbgate', 'value-notice.json');
+    const state = readJson(file);
+    if (state.shownAt && now - state.shownAt < VALUE_NOTICE_EVERY_MS) return null;
+    const held = Number(((report(now) || {}).totals || {}).held) || 0;
+    if (held < 1) return null;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ ...state, shownAt: now, held }));
+    return `ThumbGate held ${held === 1 ? 'one risky tool call' : `${held} risky tool calls`} in the last 7 days. See them: thumbgate recap`;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, valueNotice, stateFile, compare };
