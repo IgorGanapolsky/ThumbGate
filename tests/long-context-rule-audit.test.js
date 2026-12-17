@@ -99,6 +99,9 @@ test('NEBIUS_API_KEY selects Nebius Token Factory ahead of SubQ, after a custom 
   assert.deepEqual({ name: p.name, baseUrl: p.baseUrl, model: p.model }, { name: 'nebius', baseUrl: 'https://api.tokenfactory.us-north1.nebius.com/v1', model: 'zai-org/GLM-5.4' });
   assert.equal(audit.resolveProvider({ NEBIUS_API_KEY: 'k', NEBIUS_MODEL: 'm/x' }).model, 'm/x');
   assert.equal(audit.resolveProvider({ NEBIUS_API_KEY: 'k', THUMBGATE_AUDIT_BASE_URL: 'http://x/v1' }).name, 'custom');
+  const gw = audit.resolveProvider({ AI_GATEWAY_API_KEY: 'vck_test', NEBIUS_API_KEY: 'k' });
+  assert.deepEqual({ name: gw.name, baseUrl: gw.baseUrl, model: gw.model }, { name: 'vercel-ai-gateway', baseUrl: 'https://ai-gateway.vercel.sh/v1', model: 'nvidia/nemotron-3.5-lightning-free' });
+  assert.equal(audit.resolveProvider({ AI_GATEWAY_API_KEY: 'vck_test', THUMBGATE_AI_GATEWAY_MODEL: 'vmc/thumbgate-ops' }).model, 'vmc/thumbgate-ops');
 });
 
 test('parseFindings tolerates fenced JSON and rejects prose', () => {
@@ -108,7 +111,7 @@ test('parseFindings tolerates fenced JSON and rejects prose', () => {
 
 test('CLI: rule-audit dry run prints counts and sends nothing', () => {
   const { feedbackDir, cwd } = fixture();
-  const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', DO_NOT_TRACK: '1', SUBQ_API_KEY: '', THUMBGATE_SUBQ_API_KEY: '', THUMBGATE_AUDIT_BASE_URL: '' };
+  const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', DO_NOT_TRACK: '1', AI_GATEWAY_API_KEY: '', VERCEL_AI_GATEWAY_API_KEY: '', NEBIUS_API_KEY: '', SUBQ_API_KEY: '', THUMBGATE_SUBQ_API_KEY: '', NVIDIA_API_KEY: '', NGC_API_KEY: '', OPENROUTER_API_KEY: '', THUMBGATE_AUDIT_BASE_URL: '' };
   const out = JSON.parse(execFileSync(process.execPath, [CLI, 'rule-audit', '--json'], { cwd, env, encoding: 'utf8' }));
   assert.equal(out.sent, false);
   assert.equal(out.counts.gates, 2);
