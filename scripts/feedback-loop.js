@@ -1549,6 +1549,9 @@ function sessionFolder() {
 
 function captureFeedback(params, options = {}) {
   options = { ...options, hosted: options.hosted || Boolean(tenantDataScope()) };
+  const explicitOnly = params.transcriptPolicy === 'explicit-only';
+  const canReadTranscript = !options.hosted && !explicitOnly;
+  const replyEnvironment = canReadTranscript ? process.env : {};
   const _captureStart = Date.now();
   const project = require('./project-identity').projectForCapture(params, options);
   const { FEEDBACK_LOG_PATH, MEMORY_LOG_PATH, FEEDBACK_DIR } = getFeedbackPaths(options);
@@ -1573,7 +1576,7 @@ function captureFeedback(params, options = {}) {
     try {
       const actorMod = require('./feedback-actor');
       const projectId = (params.scope && params.scope.projectId) || resolveProjectFromCwd(params.cwd || options.cwd || process.cwd()) || null;
-      const ref = actorMod.resolveReplyRef(params, null, options.hosted ? {} : process.env);
+      const ref = actorMod.resolveReplyRef(params, null, replyEnvironment);
       const dupe = actorMod.findNearDuplicate(FEEDBACK_LOG_PATH, {
         signal,
         projectId,
@@ -1618,7 +1621,7 @@ function captureFeedback(params, options = {}) {
     whatWorked: params.whatWorked,
     relatedFeedbackId: params.relatedFeedbackId,
     chatHistory: params.chatHistory || params.messages,
-    allowLocalConversationFallback: params.allowLocalConversationFallback === true,
+    allowLocalConversationFallback: !explicitOnly && params.allowLocalConversationFallback === true,
     lastAction: params.lastAction,
     feedbackDir: FEEDBACK_DIR,
     projectKey: project.projectKey,
@@ -1740,7 +1743,7 @@ function captureFeedback(params, options = {}) {
   const callerWindow = Array.isArray(params.conversationWindow) ? params.conversationWindow : [];
   // A window that holds no agent turn records nothing the agent did, so it does not stop the transcript lookup.
   const hasAgentTurn = callerWindow.some((m, i) => i > 0 && /^(?:assistant|agent|model|ai|claude)$/i.test(String((m && m.role) || '')));
-  const incident = options.hosted || hasAction || hasAgentTurn ? null : require('./transcript-incident').resolveIncident({
+  const incident = !canReadTranscript || hasAction || hasAgentTurn ? null : require('./transcript-incident').resolveIncident({
     sourceEvent: params.sourceEvent,
     mcpCall: params.matchTranscriptCall,
     sessionId: params.transcriptSessionId,
@@ -1775,7 +1778,7 @@ function captureFeedback(params, options = {}) {
       const actedIsRisky = Boolean(actedOn) && !sendGate.isReadOnlyCall(actedOn.tool, inputOf(actedOn)) && (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(String(actedOn.tool || ''))
         || /\bgit\s+(?:push|reset|clean|rebase|commit|tag)\b|\bgh\s+(?:pr\s+(?:merge|close)|release\s+create|workflow\s+run)\b|\bdocker\s+push\b|\b(?:vercel|railway|netlify)\s+(?:deploy|up)\b|\brm\s+-|\bnpm\s+publish\b|\bcurl\b[^\n|;&]*-X\s*(?:POST|PUT|PATCH|DELETE)|\b(?:terraform|kubectl|aws)\b[^\n]*\b(?:destroy|delete|rm)\b|\bDROP\s+TABLE\b/i.test(actedBare));
       if (!actedIsSend && !actedIsRisky) {
-        const looked = incident || (options.hosted ? null : require('./transcript-incident').resolveIncident({
+        const looked = incident || (!canReadTranscript ? null : require('./transcript-incident').resolveIncident({
           sourceEvent: params.sourceEvent,
           mcpCall: params.matchTranscriptCall,
           sessionId: params.transcriptSessionId,
@@ -1896,13 +1899,13 @@ function captureFeedback(params, options = {}) {
       return typeof params.failedCommand === 'string' && params.failedCommand.trim() ? { failedCommand: params.failedCommand.trim().slice(0, 400) } : {};
     })(),
     ...(ratedTurn ? { ratedTurn } : {}),
+    ...(explicitOnly ? { transcriptPolicy: 'explicit-only' } : {}),
     // Which session and reply the thumb is about (null when no transcript or caller named them). Never a guess by time.
     ...(() => {
       const { resolveReplyRef } = require('./feedback-actor');
-      const env = options.hosted ? {} : process.env;
-      let ref = resolveReplyRef(params, incident, env);
+      let ref = resolveReplyRef(params, incident, replyEnvironment);
       // A caller that sent its own action or window skipped the incident lookup above; the ids still come from the transcript.
-      if (!options.hosted && !incident && (!ref.sessionId || !ref.replyId)) {
+      if (canReadTranscript && !incident && (!ref.sessionId || !ref.replyId)) {
         const found = require('./transcript-incident').resolveIncident({
           sourceEvent: params.sourceEvent,
           mcpCall: params.matchTranscriptCall,
@@ -1910,7 +1913,7 @@ function captureFeedback(params, options = {}) {
           prompt: submittedContext,
           hash: hashFeedbackSourcePart,
         });
-        ref = resolveReplyRef(params, found, env);
+        ref = resolveReplyRef(params, found, replyEnvironment);
       }
       return { sessionId: ref.sessionId, replyId: ref.replyId };
     })(),

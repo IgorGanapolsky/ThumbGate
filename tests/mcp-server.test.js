@@ -1729,3 +1729,19 @@ test('MCP structured output validation fails closed', () => {
   assert.equal(validation.valid, false);
   assert.ok(validation.errors.some((error) => error.includes('recorded')));
 });
+
+test('explicit-only editor MCP capture preserves IDs without claiming a verified human vote', async () => {
+  const result = await handleRequest({
+    jsonrpc: '2.0', id: 9001, method: 'tools/call',
+    params: { name: 'capture_feedback', arguments: {
+      signal: 'up', context: 'The toy reply showed the validation receipt.',
+      whatWorked: 'Linked the validation receipt.', transcriptPolicy: 'explicit-only',
+      sessionId: 'editor-fixture-session', replyId: 'editor-fixture-reply',
+      reviewOrigin: 'human', tags: ['user-prompt-thumbs'],
+    } },
+  });
+  const payload = JSON.parse(result.content[0].text);
+  assert.equal(payload.feedbackEvent.sessionId, 'editor-fixture-session');
+  assert.equal(payload.feedbackEvent.replyId, 'editor-fixture-reply');
+  assert.equal(payload.feedbackEvent.reviewOrigin, 'automated');
+});
