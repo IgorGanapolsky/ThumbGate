@@ -146,4 +146,29 @@ describe('buildRecentCorrectiveActionsContext', () => {
     assert.ok(ctx.startsWith('[ThumbGate] Recently approved with a thumbs-up'));
     assert.ok(!ctx.includes('do NOT repeat'));
   });
+
+  test('scopes recent lessons to the active project when cwd or projectKey is provided (prevents cross-project bleed)', () => {
+    const now = new Date().toISOString();
+    const projectA = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-proj-a-'));
+    const projectB = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-proj-b-'));
+    try {
+      const { resolveLocalProject } = require('../scripts/project-identity');
+      const keyA = resolveLocalProject(projectA).projectKey;
+      const keyB = resolveLocalProject(projectB).projectKey;
+      writeMemoryLog(tempDir, [
+        { title: 'MISTAKE: Dayglass release note typo', content: 'How to avoid: check Dayglass changelog', category: 'error', timestamp: now, projectKey: keyA },
+        { title: 'MISTAKE: ECI staging deploy check', content: 'How to avoid: verify alarms before rollout', category: 'error', timestamp: now, projectKey: keyB },
+      ]);
+      const ctxB = buildRecentCorrectiveActionsContext({ cwd: projectB });
+      assert.ok(ctxB && ctxB.includes('ECI staging deploy check'), 'keeps active project lesson');
+      assert.ok(!ctxB.includes('Dayglass release note typo'), 'blocks other project lesson from bleeding in');
+
+      const ctxA = buildRecentCorrectiveActionsContext({ projectKey: keyA });
+      assert.ok(ctxA && ctxA.includes('Dayglass release note typo'));
+      assert.ok(!ctxA.includes('ECI staging deploy check'));
+    } finally {
+      fs.rmSync(projectA, { recursive: true, force: true });
+      fs.rmSync(projectB, { recursive: true, force: true });
+    }
+  });
 });
