@@ -42,15 +42,27 @@ describe('Publish Instagram ThumbGate', { skip: !sharpAvailable ? 'sharp not ins
   });
 
   it('renders each campaign card offline and preserves the default launch card', async () => {
+    const { buildCampaignEntries } = require('../scripts/social-analytics/publish-thumbgate-launch');
+    const campaign = buildCampaignEntries().filter(entry => entry.posts.instagram).map(entry => entry.slug);
+    const variants = new Set(['launch', 'warning', 'setup', ...campaign]);
     const images = new Set();
-    for (const cardVariant of [undefined, 'proof_pack', 'free_local', 'checkout_path']) {
+    const render = async (cardVariant) => {
       const result = await publishInstagramThumbGate({ imageOnly: true, imagePath: testImagePath, cardVariant });
       assert.equal(result.imagePath, testImagePath);
       const png = fs.readFileSync(result.imagePath);
       assert.ok(png.length > 1000);
-      images.add(png.toString('base64'));
+      const { format, width, height } = await require('sharp')(png).metadata();
+      assert.deepEqual([format, width, height], ['png', 1080, 1080]);
+      return png.toString('base64');
+    };
+    const defaultImage = await render();
+    for (const variant of variants) {
+      const image = await render(variant);
+      if (variant === 'launch') assert.equal(image, defaultImage, 'default is the launch card');
+      assert.ok(!images.has(image), 'distinct artwork for ' + variant);
+      images.add(image);
     }
-    assert.equal(images.size, 4);
+    assert.ok(images.size >= 6);
     await assert.rejects(publishInstagramThumbGate({
       imageOnly: true, imagePath: testImagePath, cardVariant: 'unknown',
     }), /Unknown Instagram card variant/);
