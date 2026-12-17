@@ -608,6 +608,8 @@ tr:last-child td{border-bottom:none}
 .cmd.open{-webkit-line-clamp:unset}
 #result{min-height:22px;margin:8px 0;font-size:13px;color:var(--green)}
 #result.err{color:var(--red)}
+#onceReview{scroll-margin-top:190px;border-color:var(--amber)}
+#onceCommand{white-space:pre-wrap;overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto;padding:4px 8px}
 </style></head><body>
 <nav><div class="container"><span class="logo"><span class="mark">&#10003;</span>ThumbGate</span><span class="tab">Admin override</span></div></nav>
@@ -615,11 +617,19 @@ tr:last-child td{border-bottom:none}
 <h1>Admin override</h1>
 <p class="muted">Only you, the person, can lift a gate here. An agent can open this page, but it cannot approve.</p>
 ${locked ? `<div class="card"><strong>This page is locked.</strong> <span class="muted">Open it from <code>thumbgate dashboard --open</code>, which hands a one-time link straight to your browser. If this tab was opened from an old link, run <code>thumbgate dashboard --open</code> again.</span></div>` : `
-<div id="confirmBox"><div class="row"><div><strong>Approval</strong><div class="muted">Type APPROVE to enable the action buttons. Nothing runs without it.</div></div>
+<div id="confirmBox"><div class="row"><div><strong>Approval</strong><div class="muted">For hold and rule changes, type APPROVE here. To allow a command once, review its individual row below.</div></div>
 <div><input id="confirm" class="auth-input" type="text" autocomplete="off" placeholder="APPROVE" aria-label="Type APPROVE to confirm"> <span id="armState" class="chip">locked</span></div></div></div>
 <div id="result" role="status" aria-live="polite"></div>
 <h2>Current holds</h2><div id="holds">Loading...</div>
 <h2>Recent blocks</h2><div id="blocks" class="card tablewrap">Loading...</div>
+<section id="onceReview" class="card" aria-labelledby="onceTitle" hidden>
+<strong id="onceTitle">Review one-time allowance</strong>
+<div id="onceContext" class="muted"></div>
+<pre id="onceCommand" class="mono"></pre>
+<p class="muted">This is the recorded command preview. It may be shortened or masked; cancel if you cannot verify it. This does not run the command. It allows one matching retry within 10 minutes.</p>
+<div class="row"><label>Type APPROVE for this command <input id="onceConfirm" class="auth-input" type="text" autocomplete="off" placeholder="APPROVE"></label>
+<div><button type="button" class="btn ghost" data-action="cancel-once">Cancel</button> <button type="button" class="btn" data-action="allow-once" disabled>Allow this command once</button></div></div>
+</section>
 <h2>Rules that fired</h2><div id="rules" class="card">Loading...</div>
 <h2>Learned rules</h2><div id="learned" class="card">Loading...</div>
 <h2>Active allow-once grants and disabled rules</h2><div id="active" class="card">Loading...</div>
@@ -631,21 +641,40 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function btn(label, action, attrs, cls){return '<button class="btn '+(cls||'ghost')+'" data-action="'+action+'" '+attrs+(armed()?'':' disabled')+'>'+label+'</button>';}
 function armed(){return document.getElementById('confirm').value.trim()==='APPROVE';}
 function ago(t){var s=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/1000));return s<60?s+'s ago':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':new Date(t).toLocaleDateString();}
-function sync(){var a=armed();document.getElementById('confirmBox').className=a?'armed':'';var st=document.getElementById('armState');st.textContent=a?'armed':'locked';st.className='chip'+(a?' ok':'');document.querySelectorAll('button[data-action]').forEach(function(b){b.disabled=!a;});}
+var recentBlocks = [], selectedBlock = null, reviewTrigger = null;
+function onceApproved(){return selectedBlock && document.getElementById('onceConfirm').value.trim()==='APPROVE';}
+function clearReview(restoreFocus){
+var trigger=reviewTrigger;
+selectedBlock=null;
+reviewTrigger=null;
+document.getElementById('onceConfirm').value='';
+document.getElementById('onceReview').hidden=true;
+document.getElementById('onceCommand').textContent='';
+document.getElementById('onceContext').textContent='';
+sync();
+if(restoreFocus && trigger) trigger.focus();
+}
+function sync(){var a=armed();document.getElementById('confirmBox').className=a?'armed':'';var st=document.getElementById('armState');st.textContent=a?'armed':'locked';st.className='chip'+(a?' ok':'');document.querySelectorAll('button[data-action]').forEach(function(b){
+var action=b.dataset.action;
+b.disabled=action==='allow-once' ? !onceApproved() : action!=='review-once' && action!=='cancel-once' && !a;
+});}
 function load(){
 fetch('/override/state'+q,{credentials:'same-origin'}).then(function(r){return r.json().then(function(b){return {ok:r.ok,b:b};});}).then(function(x){
 if(!x.ok){document.getElementById('result').textContent=x.b.error||'Could not load.';return;}
 var s=x.b;
+recentBlocks=s.recentBlocks;
+clearReview(false);
 document.getElementById('holds').innerHTML = s.holdsOff ? '<div class="card muted">Holds are off for this project.</div>' : (s.holds.length ?
 s.holds.map(function(h){
 return '<div class="hold"><div><strong>'+esc(h.toolName||h.kind||'Hold')+'</strong> <span class="chip">'+esc(h.kind||'hold')+'</span><div class="muted">'+(h.reason?esc(h.reason)+' &middot; ':'')+'thumbs-down '+esc(ago(h.createdAt))+'</div></div>'
 +btn('Release','release-hold','data-id="'+esc(h.id)+'"')+'</div>';
 }).join('')+(s.holds.length>1?'<div style="text-align:right;margin-top:8px">'+btn('Release all '+s.holds.length,'release-holds','')+'</div>':'')
 : '<div class="card muted">No holds.</div>');
-document.getElementById('blocks').innerHTML = s.recentBlocks.length ? '<table><thead><tr><th>Gate</th><th>When</th><th>Command</th><th>Status</th></tr></thead><tbody>'+s.recentBlocks.map(function(b){
+document.getElementById('blocks').innerHTML = s.recentBlocks.length ? '<table><thead><tr><th>Gate</th><th>When</th><th>Command</th><th>Status</th></tr></thead><tbody>'+s.recentBlocks.map(function(b,index){
+var latest=s.recentBlocks.findIndex(function(row){return row.id===b.id;})===index;
 return '<tr><td><code>'+esc(b.gate)+'</code></td><td class="muted" title="'+esc(new Date(b.at).toLocaleString())+'">'+esc(ago(b.at))+'</td>'
 +'<td style="width:45%"><div class="cmd" title="Click to expand">'+esc(b.shown)+'</div></td>'
-+'<td>'+(b.overridable ? btn('Allow once (10 min)','allow-once','data-id="'+esc(b.id)+'"') : '<span class="chip hard">hard block</span>')+'</td></tr>';
++'<td>'+(!b.overridable ? '<span class="chip hard">hard block</span>' : !latest ? '<span class="muted">Newer entry listed</span>' : !b.shown ? '<span class="muted">No command preview</span>' : '<button type="button" class="btn ghost" data-action="review-once" data-id="'+esc(b.id)+'">Review allow-once</button>')+'</td></tr>';
 }).join('')+'</tbody></table>' : '<div class="muted" style="padding:12px">No recent blocks recorded.</div>';
 document.getElementById('rules').innerHTML = s.rules.length ? s.rules.map(function(g){
 return '<div style="margin:6px 0"><code>'+esc(g.gate)+'</code> refused '+Number(g.blocked)+' call(s) '
@@ -664,14 +693,36 @@ sync();
 });
 }
 document.getElementById('confirm').addEventListener('input',sync);
+document.getElementById('onceConfirm').addEventListener('input',sync);
 document.addEventListener('click',function(ev){
 var c=ev.target.closest('.cmd'); if(c){c.classList.toggle('open');return;}
 var b=ev.target.closest('button[data-action]'); if(!b) return;
-var confirm=document.getElementById('confirm').value.trim();
+var action=b.dataset.action, id=b.dataset.id;
+if(action==='cancel-once'){clearReview(true);return;}
+if(action==='review-once'){
+clearReview(false);
+selectedBlock=recentBlocks.find(function(row){return row.id===id;})||null;
+if(!selectedBlock || !selectedBlock.overridable || !selectedBlock.shown){selectedBlock=null;return;}
+reviewTrigger=b;
+document.getElementById('onceCommand').textContent=selectedBlock.shown;
+document.getElementById('onceContext').textContent=(selectedBlock.tool||'Unknown tool')+' | '+(selectedBlock.gate||'Unknown gate')+' | '+(selectedBlock.at||'Unknown time');
+var review=document.getElementById('onceReview');
+review.hidden=false;
+review.scrollIntoView({block:'nearest'});
+document.getElementById('onceConfirm').focus();
+return;
+}
 var out=document.getElementById('result');
+var confirm=document.getElementById('confirm').value.trim();
+if(action==='allow-once'){
+if(!onceApproved()) return;
+id=selectedBlock.id;
+confirm=document.getElementById('onceConfirm').value.trim();
+clearReview(false);
+}
 if(confirm!=='APPROVE'){out.textContent='Type APPROVE in the box first.';return;}
 fetch('/override/action'+q,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
-body:JSON.stringify({action:b.dataset.action,id:b.dataset.id,gate:b.dataset.gate,confirm:confirm})})
+body:JSON.stringify({action:action,id:id,gate:b.dataset.gate,confirm:confirm})})
 .then(function(r){return r.json().then(function(j){out.className=r.ok?'':'err';out.textContent=j.message||j.error||(r.ok?'Done.':'Failed.');});})
 .then(function(){document.getElementById('confirm').value='';load();});
 });

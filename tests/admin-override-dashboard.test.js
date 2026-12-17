@@ -123,7 +123,7 @@ test('the page offers a per-hold release behind the typed APPROVE, and a single 
   const cookie = await personCookie();
   const page = await call('GET', '/override', { headers: { Cookie: cookie } });
   assert.match(String(page.body), /release-hold/);
-  assert.match(String(page.body), /Type APPROVE to enable the action buttons/);
+  assert.match(String(page.body), /To allow a command once, review its individual row below/);
   const noId = await call('POST', '/override/action', { headers: { Cookie: cookie }, body: { action: 'release-hold', confirm: 'APPROVE' } });
   assert.equal(noId.status, 400);
   const noApprove = await call('POST', '/override/action', { headers: { Cookie: cookie }, body: { action: 'release-hold', id: 'hold_x', confirm: '' } });
