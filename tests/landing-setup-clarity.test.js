@@ -43,7 +43,13 @@ test('update instructions distinguish older npm builds from current installs', (
   assert.ok(npm, 'include the older npm updater');
   assert.match(npm, /npm.*<code>thumbgate check-update<\/code>.*<code>thumbgate self-update<\/code>/);
   assert.doesNotMatch(npm, /<code>thumbgate update\b/);
-  assert.match(npm, /href="#github-tarball"/);
+  assert.match(npm, /checks npm only/i);
+  assert.match(npm, /only if you installed from npm/i);
+  const github = steps.find(step => step.includes('Older GitHub builds'));
+  assert.ok(github, 'keep older GitHub builds off the npm updater');
+  assert.match(github, /href="#github-tarball"/);
+  assert.doesNotMatch(github, /thumbgate self-update/);
+  assert.match(guide, /thumbgate version[\s\S]*href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"/);
   assert.ok(page.includes('id="github-tarball"'));
   assert.ok(steps.some(step => step.includes('<code>thumbgate update --check</code>') && step.includes('<code>thumbgate update</code>')));
 });
