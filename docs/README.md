@@ -2,6 +2,21 @@
 
 ThumbGate runs a check on your machine before an AI coding agent's tool call executes. Default gates deny catastrophic commands (for example `rm -rf ~` and `git push --force`), secret leaks and attempts to switch ThumbGate off. A thumbs-down turns into a learned rule that warns by default. This page is the map of the docs that describe the product as it ships today.
 
+## What is ThumbGate?
+
+- **Stop the repeat mistake.** A thumbs-down with a reason becomes a saved rule, flagged before the next matching command in any session.
+- **The decision is code, not a guess.** Plain code in the PreToolUse hook on your machine; the same call gets the same answer.
+- **Your rules stay yours.** Files in `.thumbgate/` you can read, version or delete. Free, MIT, no account.
+
+![Your agent proposes a tool call, the ThumbGate hook checks it against default gates and saved rules and allows, warns or denies; a thumbs-down becomes a new rule.](media/thumbgate-how-it-works.svg)
+
+## What can you do with ThumbGate?
+
+- Stop the same correction twice: [replay real hook results](https://thumbgate.ai/learn/learning-replay).
+- Keep destructive commands off the table: [force-push and `rm -rf ~` are denied](../README.md#what-it-blocks-today).
+- Make "deployed" mean deployed: [the Stop hook](https://thumbgate.ai/learn/proof-before-claim-deploy-gate).
+- Move from advisory to real blocks per agent: [host compatibility](host-compatibility.md).
+
 ## 5-minute quickstart
 
 1. Install the newest release and wire the hooks: the install script, then `thumbgate init` ([root README](../README.md#install-in-60-seconds)). `npx thumbgate` gets the npm copy, which was still 1.93.0 on 15 Dec 2026.
@@ -30,6 +45,14 @@ The [setup guide](GUIDE.md) walks the same path with a check at each step and a 
 | OpenCode, mcp-use, cloud agents | [guides/opencode-integration.md](guides/opencode-integration.md), [guides/mcp-use-integration.md](guides/mcp-use-integration.md), [guides/cloud-agents.md](guides/cloud-agents.md) |
 | How each public claim is tested | [HOW-WE-KNOW-IT-WORKS.md](HOW-WE-KNOW-IT-WORKS.md) |
 | Release history | [CHANGELOG.md](../CHANGELOG.md) |
+
+## FAQ
+
+- **Do I need an account?** No. The enforcement path is free, MIT and runs on your machine without a cloud service.
+- **Is it a sandbox?** No. It checks the tool calls it knows how to recognise before they run, and prompt injection can still reach your agent. [What it misses](SECURITY-MODEL.md).
+- **Does it work with my agent?** Claude Code and Cursor shell gates are tested end to end; others are wired but untested or advisory. [Host compatibility](host-compatibility.md).
+- **It blocked something I need.** Run `thumbgate unblock`.
+- **It missed something, or blocked something safe.** [Open an issue](https://github.com/IgorGanapolsky/ThumbGate/issues) with the command; misses become test cases.
 
 ## More guides and integrations
 
