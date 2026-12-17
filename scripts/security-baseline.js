@@ -525,7 +525,14 @@ function newCtx(opts = {}) {
 function analyzeSpeculative(text, ctx) {
   const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
   analyzeShell(text, sub);
+  keepPossible(sub, ctx);
+}
+
+// Code that may or may not have run in this shell: a variable it changed is unknown afterwards,
+// and a directory it entered joins the possible directories (never replacing them).
+function keepPossible(sub, ctx) {
   for (const k of Object.keys(sub.vars)) if (sub.vars[k] !== ctx.vars[k]) ctx.vars[k] = DYN;
+  if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
 }
 
 // A child shell (bash -c, a pipe into sh, $(...)) gets copies of the variables and aliases: what it defines or
@@ -590,8 +597,10 @@ function analyzeShell(command, ctx) {
       // Bash expands an alias only on a later input line, and not at all in a non-interactive shell: check the words as written too.
       const head = raw.words.find((w) => !/^[A-Za-z_]\w*=/.test(w));
       if (head !== undefined && Object.prototype.hasOwnProperty.call(ctx.aliases, head)) {
-        const plain = normalizeSimple(raw, { ...ctx, vars: { ...ctx.vars }, aliases: {} });
-        if (plain) checkCommand(plain, { ctx, upstream: [], downstream: [], pipeline: [plain] });
+        const alt = { ...ctx, vars: { ...ctx.vars }, aliases: {} };
+        const plain = normalizeSimple(raw, alt);
+        if (plain) checkCommand(plain, { ctx: alt, upstream: [], downstream: [], pipeline: [plain] });
+        keepPossible(alt, ctx);
       }
       const n = normalizeSimple(raw, ctx);
       norm.push(n);
@@ -605,7 +614,9 @@ function analyzeShell(command, ctx) {
       // A foreground cd changes the shell directory, never the hook's policy directory.
       const head = n.raw.words.filter((w) => !/^[A-Za-z_]\w*=/.test(w));
       // command -v cd only looks cd up; env, nohup, timeout and the like start a child process. Neither moves this shell.
-      const launcher = /^(?:env|nohup|timeout|xargs|sudo|doas|nice|stdbuf|setsid)$/.test(baseName(head[0] || '')) || (head[0] === 'command' && /^-[a-zA-Z]*[vV]/.test(head[1] || ''));
+      // An aliased launcher (alias env=command) may run cd in this shell after all, so it still counts.
+      const launcher = !Object.prototype.hasOwnProperty.call(ctx.aliases, head[0] || '')
+        && (/^(?:env|nohup|timeout|xargs|sudo|doas|nice|stdbuf|setsid)$/.test(baseName(head[0] || '')) || (head[0] === 'command' && /^-[a-zA-Z]*[vV]/.test(head[1] || '')));
       if (norm.length === 1 && n.argv[0] === 'cd' && !n.raw.background && !launcher) {
         const args = n.argv.slice(1);
         while (/^-[LPe@]+$/.test(args[0])) args.shift();
@@ -979,11 +990,14 @@ function checkCommand(n, env) {
       if (body.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'eval of a string built at run time cannot be checked. Write the command out.', { tier: 'high' });
       else {
         // eval runs in this shell: a cd inside it moves later commands too (kept beside the old directory, never replacing it).
-        // A piped or background eval runs in a subshell: what it changes stays there.
-        const local = (env.pipeline || []).length > 1 || n.raw.background;
-        const sub = local ? childCtx(ctx) : { ...ctx, depth: ctx.depth + 1, findings: ctx.findings };
+        // A background eval, or one before a pipe, runs in a subshell. The last command of a pipeline runs here
+        // under shopt -s lastpipe, so its changes are possible, not certain.
+        const pipeline = env.pipeline || [n];
+        const local = n.raw.background || (pipeline.length > 1 && pipeline.at(-1) !== n);
+        const sub = local || pipeline.length > 1 ? childCtx(ctx) : { ...ctx, depth: ctx.depth + 1, findings: ctx.findings };
         analyzeShell(body, sub);
-        if (!local && sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
+        if (pipeline.length > 1 && !local) keepPossible(sub, ctx);
+        else if (!local && sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
       }
     } else if (pos.some((p) => p.includes('/dev/fd/') || /^https?:/.test(p))) {
       add(ctx, 'deny', 'tg-sec-remote-script-exec', 'source of a remote or generated script. Download it, read it, then source the saved file.', { tier: 'high' });

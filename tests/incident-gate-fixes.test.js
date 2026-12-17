@@ -530,14 +530,18 @@ test('an alias defined in the same command cannot hide what runs', () => {
   for (const c of ['alias rm=echo; rm -rf ~', 'alias rm=echo | cat; rm -rf ~', "eval 'alias rm=echo' | cat; rm -rf ~", "alias x='rm -rf ~'; x"]) assert.strictEqual(decide(c), 'deny', c);
   assertAsk("eval 'alias git=echo' | cat; git restore .", 'git-discard-worktree', '/work/repo');
   assert.strictEqual(decide("alias ll='ls -la'; ll"), 'allow');
+  // The words as written may run instead of the alias: what they would change is uncertain, never assumed.
+  assert.notStrictEqual(decide("shopt -s expand_aliases\nD=~; export D\nalias eval=echo\neval 'D=/tmp'\nbash -c 'rm -rf \"$D\"'"), 'allow');
+  assertAsk('shopt -s expand_aliases\nalias env=command\nenv cd docs && git restore -- /work/repo/docs', 'git-discard-worktree', '/work/repo');
 });
 
 test('only a cd in this shell moves later commands', () => {
   assertAsk('command -v cd && git restore -- /work/repo', 'git-discard-worktree', '/work/repo');
+  assert.strictEqual(decide("D=~; printf '' | eval 'D=/tmp'; rm -rf \"$D\""), 'deny');
   for (const c of ['env cd notes.txt; git restore -- /work/repo/notes.txt', "eval 'cd docs' | cat; git restore -- /work/repo/docs", "eval 'cd docs' & git restore -- /work/repo/docs"]) {
     assert.strictEqual(evaluate(c, '/work/repo').decision, 'allow', c);
   }
-  for (const c of ['cd docs; git restore -- /work/repo/docs', 'builtin cd docs; git restore -- /work/repo/docs', "eval 'cd docs'; git restore -- /work/repo/docs"]) {
+  for (const c of ['cd docs; git restore -- /work/repo/docs', 'builtin cd docs; git restore -- /work/repo/docs', "eval 'cd docs'; git restore -- /work/repo/docs", "shopt -s lastpipe; printf '' | eval 'cd docs'; git restore -- /work/repo/docs"]) {
     assertAsk(c, 'git-discard-worktree', '/work/repo');
   }
 });
