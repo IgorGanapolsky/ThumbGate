@@ -446,7 +446,8 @@ function runKiroPromptHook(rawStdin, options = {}) {
   }
 
   const signal = detected.signal;
-  const generic = isGenericFeedbackText(prompt, signal === 'down' ? 'negative' : 'positive');
+  const generic = isGenericFeedbackText(prompt, signal === 'down' ? 'negative' : 'positive')
+    || /^[👍👎\uFE0F\s.,!?-]+$/.test(prompt);
   const inlineReply = kiroAssistantReplyOf(parsed, env) || envelope.lastAssistantMessage || '';
   const cachedReply = !inlineReply ? readCachedReply(sessionId, cwd, env) : null;
   const sessionTurn = (!inlineReply && !cachedReply) ? readKiroSessionTurn(sessionId, env) : null;
