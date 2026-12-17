@@ -440,6 +440,19 @@ function normalizeSimple(cmd, ctx) {
   }
   // alias x='alias foo=rm'; x: running x defines foo for the commands after it.
   if (words[0] === 'alias') for (const w of words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
+  // export NAME and declare -x NAME put a variable in the environment of later commands; set -a does it for all.
+  if (ctx.exported) {
+    if (words[0] === 'export' || (/^(declare|typeset)$/.test(words[0]) && words.some((w) => /^-[a-zA-Z]*x/.test(w)))) {
+      for (const w of words.slice(1)) {
+        const m = /^([A-Za-z_]\w*)(=?)/.exec(w);
+        if (!m) continue;
+        ctx.exported[m[1]] = true;
+        // declare -x NAME=value is not folded up front: its value is unknown here.
+        if (m[2] && ctx.vars[m[1]] === undefined) ctx.vars[m[1]] = DYN;
+      }
+    }
+    if (words[0] === 'set' && words.some((w, i) => /^-[a-zA-Z]*a/.test(w) || (w === '-o' && words[i + 1] === 'allexport'))) ctx.exported['*'] = true;
+  }
   for (let guard = 0; guard < 8 && words.length; guard += 1) {
     const w0 = baseName(words[0]);
     if (w0 === 'sudo' || w0 === 'doas' || w0 === 'run0' || w0 === 'pkexec') {
@@ -516,15 +529,17 @@ function normalizeSimple(cmd, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 function newCtx(opts = {}) {
-  return { depth: 0, vars: {}, aliases: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 } };
+  return { depth: 0, vars: {}, aliases: {}, exported: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 } };
 }
 
 // A function body or alias value is checked before it runs (if it ever does). It gets its own copy of the variable
 // and alias maps so a definition that is never called cannot rewrite the enclosing script's state; a variable the
-// body assigns becomes unresolved outside it, since a call could change it.
-function analyzeSpeculative(text, ctx) {
+// body assigns becomes unresolved outside it, since a call could change it. With dirs false a cd in the body is
+// left for the call to apply (an alias moves the shell when it runs, not when it is defined).
+function analyzeSpeculative(text, ctx, dirs = true) {
   const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
   analyzeShell(text, sub);
+  if (!dirs) sub.shellDirs = ctx.shellDirs;
   keepPossible(sub, ctx);
 }
 
@@ -582,6 +597,7 @@ function analyzeShell(command, ctx) {
   let failedDirs = null;
   for (const pipeline of parsed.pipelines) {
     const norm = [];
+    const alts = [];
     for (const raw of pipeline) {
       for (const inner of [...(raw.subs || []), ...procBodies(raw)]) analyzeShell(inner, childCtx(ctx));
       if (typeof raw.subshell === 'string') analyzeShell(raw.subshell, childCtx(ctx));
@@ -592,7 +608,7 @@ function analyzeShell(command, ctx) {
           if (!m) continue;
           // An alias defined in an agent command is there to be used: check its whole text (pipes and chains included),
           // without letting definitions inside it (alias x='alias rm=echo') change this script's aliases.
-          analyzeSpeculative(m[2], ctx);
+          analyzeSpeculative(m[2], ctx, false);
           ctx.aliases[m[1]] = m[2];
         }
       }
@@ -600,19 +616,34 @@ function analyzeShell(command, ctx) {
       const head = raw.words.find((w) => !/^[A-Za-z_]\w*=/.test(w));
       if (head !== undefined && Object.prototype.hasOwnProperty.call(ctx.aliases, head)) {
         const alt = { ...ctx, vars: { ...ctx.vars }, aliases: {} };
-        const plain = normalizeSimple(raw, alt);
-        if (plain) checkCommand(plain, { ctx: alt, upstream: [], downstream: [], pipeline: [plain] });
-        keepPossible(alt, ctx);
+        alts[norm.length] = { alt, plain: normalizeSimple(raw, alt) };
+        // Run here (not in a pipe's subshell or the background), the alias moves this shell with any cd in its body.
+        // Its own name is not expanded again inside it, as in Bash.
+        if (!raw.background && raw === pipeline.at(-1)) {
+          const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+          delete sub.aliases[head];
+          analyzeShell(ctx.aliases[head], sub);
+          if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
+        }
       }
       const n = normalizeSimple(raw, ctx);
       norm.push(n);
     }
+    const asWritten = alts.length ? norm.map((n, k) => (alts[k] ? alts[k].plain : n)) : null;
     for (let k = 0; k < norm.length; k += 1) {
       const n = norm[k];
+      if (n) checkCommand(n, { ctx, upstream: norm.slice(0, k).filter(Boolean), downstream: norm.slice(k + 1).filter(Boolean), pipeline: norm });
+      // The words as written, checked at their real place in the pipeline. What they change stays possible only where
+      // they run in this shell: alone, or last in a pipeline (lastpipe). Elsewhere a pipe's subshell keeps it.
+      // The other commands of the pipeline are checked again beside them (curl as written piped into sh), in a copy.
+      if (asWritten) {
+        const a = alts[k];
+        const c = asWritten[k];
+        const where = a ? a.alt : { ...ctx, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+        if (c) checkCommand(c, { ctx: where, upstream: asWritten.slice(0, k).filter(Boolean), downstream: asWritten.slice(k + 1).filter(Boolean), pipeline: asWritten });
+        if (a && !pipeline[k].background && k === norm.length - 1) keepPossible(a.alt, ctx);
+      }
       if (!n) continue;
-      const upstream = k > 0 ? norm.slice(0, k).filter(Boolean) : [];
-      const downstream = norm.slice(k + 1).filter(Boolean);
-      checkCommand(n, { ctx, upstream, downstream, pipeline: norm });
       // A foreground cd changes the shell directory, never the hook's policy directory.
       const head = n.raw.words.filter((w) => !/^[A-Za-z_]\w*=/.test(w));
       // command -v cd only looks cd up; env, nohup, timeout and the like start a child process. Neither moves this shell.
@@ -1291,9 +1322,12 @@ function checkGit(argv, ctx, env = {}) {
   const parsed = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
   const { sub, rest, globals } = parsed;
   let { dirs } = parsed;
-  // GIT_WORK_TREE (a prefix or an earlier assignment) picks the worktree unless --work-tree does. It may not be
-  // exported, so its directory is added beside the current one, never in place of it.
-  const envTree = env.GIT_WORK_TREE ?? ctx.vars.GIT_WORK_TREE;
+  // GIT_WORK_TREE picks the worktree unless --work-tree does: as a prefix of this command, or as a shell variable once
+  // exported (or already in the environment). A prefix on another command never reaches Git. The export may not have
+  // run, so its directory is added beside the current one, never in place of it.
+  const exp = ctx.exported || {};
+  const inEnv = exp.GIT_WORK_TREE || exp['*'] || (ctx.env && ctx.env.GIT_WORK_TREE !== undefined);
+  const envTree = env.GIT_WORK_TREE ?? (inEnv ? ctx.vars.GIT_WORK_TREE : undefined);
   if (typeof envTree === 'string' && envTree && !globals.some(g => /^--work-tree(?:=|$)/.test(g))) {
     dirs = mergeDirectories(dirs, dirs.map(cwd => resolveDirectory(cwd, envTree)));
   }
