@@ -9240,6 +9240,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/llm-context' || pathname === '/llm-context/')) {
+      res.writeHead(301, {
+        Location: '/llm-context.md',
+        'Cache-Control': 'public, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Robots-Tag': 'all',
+      });
+      res.end();
+      return;
+    }
+
     // /llms-full.txt is the llmstxt.org name for the long-form context file;
     // answer engines and agent tools probe it, so serve llm-context.md there too.
     if (isGetLikeRequest && (pathname === '/llm-context.md' || pathname === '/llms-full.txt')) {
@@ -10153,6 +10164,16 @@ async function addContext(){
       return;
     }
 
+
+    if (isGetLikeRequest && (pathname === '/docs/pricing' || pathname === '/docs/pricing/')) {
+      res.writeHead(301, {
+        Location: `/pricing${parsed.search || ''}`,
+        'Cache-Control': 'public, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end();
+      return;
+    }
 
     if (isGetLikeRequest && (pathname === '/numbers' || pathname === '/numbers.html')) {
       res.writeHead(301, {
