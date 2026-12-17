@@ -1695,6 +1695,7 @@ const TOOLS = [
           type: 'object',
           description: 'The proposed arguments, e.g. { "command": "rm -rf /" } for Bash or { "file_path": "..." } for Write',
         },
+        cwd: { type: 'string', description: 'Optional working directory for repo-scoped rule isolation' },
       },
     },
   }),

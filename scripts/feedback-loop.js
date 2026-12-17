@@ -2533,7 +2533,7 @@ function captureFeedback(params, options = {}) {
       if (error.code === 'THUMBGATE_LEDGER_BUSY') result.gatePromotionPending = true;
     }
     // A person's thumbs-down on an unchecked status claim becomes a claim-gate rule at the second one (item N).
-    try { require('./claim-gate-rules').recordFromFeedback(feedbackEvent, path.dirname(FEEDBACK_LOG_PATH)); } catch { /* rule writing is best effort */ }
+    try { require('./claim-gate-rules').recordFromFeedback(feedbackEvent, path.dirname(FEEDBACK_LOG_PATH), { cwd: params.cwd || options.cwd || undefined }); } catch { /* rule writing is best effort */ }
     try {
       const gatePrompt = require('./auto-promote-gates').gatePromptFor(feedbackEvent);
       if (gatePrompt) result.gatePrompt = gatePrompt;
