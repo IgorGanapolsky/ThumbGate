@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <b>Deterministic gates for AI coding agents, taught by your thumbs-down.</b><br>
-  ThumbGate checks an AI coding agent's actions before they run. It is plain code in the PreToolUse hook on your machine, so the decision does not depend on the model's judgment. It is the local-first Pre-Action Checks engine: it runs in the PreToolUse hook to evaluate the proposed tool call before execution, so costly mistakes are caught before they happen. A 👎 with a reason becomes a saved rule that is flagged before the next matching action, in any session. On a Team plan those rules become shared policy with an audit trail.
+  <b>The guardrail that learns your rules from your thumbs-downs.</b><br>
+  ThumbGate checks an AI coding agent's actions before they run. A 👎 with a reason becomes a saved check. The Pre-Action Checks engine runs in the PreToolUse hook to evaluate the proposed tool call before execution, catching costly mistakes early. A check becomes a deny after repeated thumbs-downs, or once a replay of 50+ past calls shows under 2% of matches were calls you let through. Catastrophic commands and secret leaks are denied at once. On a Team plan, rules you push with `thumbgate team push` become shared policy with an audit trail.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
