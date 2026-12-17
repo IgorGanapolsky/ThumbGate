@@ -31,16 +31,27 @@ function writeJsonl(filePath, rows) {
   fs.writeFileSync(filePath, `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
 }
 
+// The hook counts thumbs from the project folder's own store as well as THUMBGATE_FEEDBACK_DIR. Running it from
+// the checkout made these tests read whatever other suites had left in the checkout's .thumbgate (main's push-only
+// full suite saw 2 thumbs instead of 1). A throwaway project folder keeps the count to this test's own thumbs.
+const ISOLATED_PROJECT_DIR = makeTempDir('thumbgate-feedback-idempotency-project-');
+process.on('exit', () => { try { fs.rmSync(ISOLATED_PROJECT_DIR, { recursive: true, force: true }); } catch { /* best effort */ } });
+
+function isolatedEnv(overrides = {}) {
+  const env = { ...process.env, ...overrides };
+  for (const key of ['PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR']) delete env[key];
+  return env;
+}
+
 function runPromptHook(payload, feedbackDir) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [CLI, 'hook-auto-capture'], {
-      cwd: ROOT,
-      env: {
-        ...process.env,
+      cwd: payload.cwd === ISOLATED_PROJECT_DIR ? ISOLATED_PROJECT_DIR : ROOT,
+      env: (payload.cwd === ISOLATED_PROJECT_DIR ? isolatedEnv : (extra) => ({ ...process.env, ...extra }))({
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_NO_NUDGE: '1',
         THUMBGATE_NO_TELEMETRY: '1',
-      },
+      }),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -57,7 +68,7 @@ function feedbackEnvelope(overrides = {}) {
   return {
     session_id: 'session-idempotency',
     prompt_id: 'prompt-idempotency',
-    cwd: ROOT,
+    cwd: ISOLATED_PROJECT_DIR,
     hook_event_name: 'UserPromptSubmit',
     prompt: 'thumbs up The evidence-backed regression verification was clear',
     ...overrides,
