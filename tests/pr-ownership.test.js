@@ -13,10 +13,8 @@ const gate = {
 };
 
 function pr(...gates) {
-  const design = {
-    name: 'design-review', checkSuite: { workflowRun: { workflow: { name: 'Design review' } } },
-    status: 'COMPLETED', conclusion: 'SUCCESS',
-  };
+  const design = { name: 'design-review', status: 'COMPLETED', conclusion: 'SUCCESS',
+    checkSuite: { workflowRun: { workflow: { name: 'Design review' } } } };
   return {
     number: 1, body: 'Agent-Owner: codex\nprivate description', headRefOid: 'abc', updatedAt: '2026-12-10T12:00:00Z',
     labels: list(), reviewThreads: list(), isDraft: false, isCrossRepository: false,
@@ -28,25 +26,18 @@ test('passing checks still require review follow-up and proof of delivery', () =
   const item = pr(gate);
   item.reviewThreads = list({ isResolved: false }, { isResolved: true });
   const row = inspect(item, Date.parse(item.updatedAt));
-  assert.equal(row.owner, 'codex');
-  assert.equal(row.trail, 2650);
-  assert.equal(row.threads, 1);
+  assert.deepEqual([row.owner, row.trail, row.threads], ['codex', 2650, 1]);
   assert.deepEqual(row.actions, ['Address review feedback', 'Verify final disposition and target branch CI']);
   assert.ok(!JSON.stringify(row).includes('private description'));
 });
 
 test('needs-igor does not mask CI failures, conflicts or in-progress Entire reviews', () => {
   const item = pr({ ...gate, status: 'IN_PROGRESS' }, { context: 'build', state: 'FAILURE' });
-  item.labels = list({ name: 'needs-igor' });
-  item.mergeable = 'CONFLICTING';
-  item.isDraft = true;
-  const row = inspect(item);
-  assert.equal(row.hold, false);
-  assert.deepEqual(row.failing, ['build']);
-  assert.ok(row.actions.includes('Resolve conflicts'));
-  assert.ok(row.actions.includes('Check Entire review'));
-  assert.ok(row.actions.includes('Track required approval'));
-  assert.ok(row.actions.includes('Confirm draft readiness with owner'));
+  const row = inspect({ ...item, labels: list({ name: 'needs-igor' }), mergeable: 'CONFLICTING', isDraft: true });
+  assert.deepEqual([row.hold, row.failing], [false, ['build']]);
+  for (const action of ['Resolve conflicts', 'Check Entire review', 'Track required approval', 'Confirm draft readiness with owner']) {
+    assert.ok(row.actions.includes(action), action);
+  }
 });
 
 test('a later ship-gate test cannot hide a failed CI test on the same head', () => {
@@ -70,10 +61,8 @@ test('missing, skipped or unrelated checks cannot stand in for a successful Enti
     assert.ok(inspect(item).actions.includes('Check Entire review'));
   }
   const newer = { ...gate, startedAt: '2026-12-11T10:00:00Z', conclusion: 'FAILURE' };
-  assert.equal(inspect(pr(newer, gate)).entire, 'FAILURE');
-  assert.equal(inspect(pr(gate, newer)).entire, 'FAILURE');
   const completed = { ...newer, startedAt: null, completedAt: newer.startedAt };
-  assert.equal(inspect(pr(completed, gate)).entire, 'FAILURE');
+  for (const jobs of [[newer, gate], [gate, newer], [completed, gate]]) assert.equal(inspect(pr(...jobs)).entire, 'FAILURE');
   for (const startedAt of [gate.startedAt, undefined]) {
     assert.equal(inspect(pr({ ...gate, startedAt }, { ...newer, startedAt })).entire, 'FAILURE');
   }
@@ -102,14 +91,9 @@ test('incomplete nested data or a changed head is flagged, absent checks are pen
 
 test('a populated rollup from a different commit supplies no results for the head', () => {
   const item = pr(gate, { name: 'test', status: 'COMPLETED', conclusion: 'FAILURE' });
-  item.headRefOid = 'def';
-  const row = inspect(item);
-  assert.equal(row.incomplete, true);
-  assert.equal(row.entire, 'MISSING');
-  assert.equal(row.trail, null);
-  assert.equal(row.trailUrl, null);
-  assert.deepEqual(row.failing, []);
-  assert.deepEqual(row.pending, []);
+  const row = inspect({ ...item, headRefOid: 'def' });
+  assert.deepEqual([row.incomplete, row.entire, row.trail, row.trailUrl], [true, 'MISSING', null, null]);
+  assert.deepEqual([row.failing, row.pending], [[], []]);
 });
 
 test('census fetches the full queue and refuses failed, repeated or partial pages', () => {
@@ -145,12 +129,9 @@ test('a failed Buildkite trial stays visible alongside a passing pipeline while 
     value: { total_count: 2, checks } };
   const get = (g) => census(fetch, () => trailReport([g]))[0];
   const row = get(failed);
-  assert.equal(row.entire, 'IN_PROGRESS');
-  assert.equal(row.buildkite.status, 'failed');
-  assert.deepEqual(row.buildkite.builds.map(b => b.url), checks.map(c => c.details_url));
-  assert.deepEqual(row.buildkite.builds.map(b => b.result), ['success', 'failure']);
+  assert.deepEqual([row.entire, row.buildkite.status, row.incomplete], ['IN_PROGRESS', 'failed', false]);
+  assert.deepEqual(row.buildkite.builds, checks.map(c => ({ url: c.details_url, result: c.conclusion })));
   assert.ok(row.actions.includes('Fix Buildkite failures'));
-  assert.equal(row.incomplete, false);
   const passed = get({ ...failed, status: 'passed', value: { total_count: 1, checks: checks.slice(0, 1) } });
   assert.equal(passed.buildkite.status, 'passed');
   assert.ok(!passed.actions.some(a => a.includes('Buildkite')));
@@ -174,15 +155,12 @@ test('direct Trail lookup catches low-severity findings on a green gate and refu
   const fetch = () => ({ data: { repository: { pullRequests: list({ ...pr(gate), headRefName: 'codex/work' }) } } });
   const report = trailReport();
   const [row] = census(fetch, () => report);
-  assert.equal(row.entire, 'SUCCESS');
-  assert.equal(row.openFindings, 1);
+  assert.deepEqual([row.entire, row.openFindings], ['SUCCESS', 1]);
   assert.ok(row.actions.includes('Address Entire findings'));
   for (const read of [() => { throw new Error('CLI unavailable'); }, () => ({ ...report, has_more: true }),
     () => ({ ...report, findings: [] }), () => ({ ...report, trail: { number: 2650, branch: 'old' } })]) {
     const [partial] = census(fetch, read);
-    assert.equal(partial.openFindings, null);
-    assert.equal(partial.incomplete, true);
-    assert.equal(partial.entire, 'SUCCESS');
+    assert.deepEqual([partial.openFindings, partial.incomplete, partial.entire], [null, true, 'SUCCESS']);
   }
 });
 

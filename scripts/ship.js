@@ -110,11 +110,8 @@ function classifyPrState(view = {}, policy = loadPolicy()) {
   if (labels.has(policy.labels.needsFix)) {
     return { done: true, code: EXIT.red, message: 'Checks are green but the PR needs fixes. Inspect the review threads and gate comment, address the findings, and run ship again.' };
   }
-  if (review === 'REVIEW_REQUIRED') {
-    return { done: true, code: EXIT.human, message: 'GitHub requires approval. The PR owner must track the review and address feedback without bypassing approval.' };
-  }
-  if (labels.has(policy.labels.needsHuman)) {
-    return { done: true, code: EXIT.human, message: 'The PR owner must check the ship-gate comment, address any remaining issues and follow through until merge or closure. Respect all required reviews.' };
+  if (review === 'REVIEW_REQUIRED' || labels.has(policy.labels.needsHuman)) {
+    return { done: true, code: EXIT.human, message: 'The PR owner must follow up on feedback and track required approval through merge or closure.' };
   }
   return { done: false, message: 'Waiting for the ship gate to merge.' };
 }
@@ -155,11 +152,16 @@ function agentOwner(args, env) {
   return hosts.length === 1 ? hosts[0] : 'unclaimed';
 }
 
-function withAgentOwner(body, args = {}, env = process.env) {
-  if (/^Agent-Owner:[ \t]*\S/im.test(body)) return body;
-  const line = `Agent-Owner: ${agentOwner(args, env)}`;
-  if (/^Agent-Owner:[ \t]*$/im.test(body)) return body.replace(/^Agent-Owner:[ \t]*$/im, line);
-  return body ? `${body.trimEnd()}\n\n${line}\n` : `${line}\n`;
+function withAgentOwner(body, args = {}, env = process.env, reuse = false) {
+  const owner = reuse ? normalizeAgentOwner(args['agent-owner'] ?? env.THUMBGATE_PR_OWNER) : agentOwner(args, env);
+  if (!owner) return body;
+  const line = 'Agent-Owner: ' + owner;
+  const declarations = body.match(/^Agent-Owner:[^\r\n]*/gim) || [];
+  if (!declarations.length) return body ? body.trimEnd() + '\n\n' + line + '\n' : line + '\n';
+  if (declarations.length === 1 && /^Agent-Owner:[ \t]*(?:unclaimed)?[ \t]*$/i.test(declarations[0])) {
+    return body.replace(/^Agent-Owner:[^\r\n]*/im, line);
+  }
+  return body;
 }
 
 function verificationReceipt(base, wrap = false) {
@@ -170,17 +172,9 @@ function verificationReceipt(base, wrap = false) {
   } catch { return '## Verification\n\nSee commit messages.'; }
 }
 
-// Preserve a declared owner, including across a handoff. Only an explicit alias can claim a reused PR.
-function refreshedPrBody(body, receipt, args = {}, env = process.env) {
-  const next = require('./pr-receipt').refreshReceipt(body, receipt) ?? body;
-  const owner = normalizeAgentOwner(args['agent-owner'] ?? env.THUMBGATE_PR_OWNER);
-  if (!owner) return next;
-  const lines = next.split(/\r?\n/).filter(line => /^Agent-Owner:/i.test(line));
-  if (!lines.length) return withAgentOwner(next, { 'agent-owner': owner });
-  if (lines.length === 1 && /^Agent-Owner:[ \t]*(?:unclaimed)?[ \t]*$/i.test(lines[0])) {
-    return next.replace(/^Agent-Owner:[^\r\n]*/im, 'Agent-Owner: ' + owner);
-  }
-  return next;
+// Only explicit aliases can claim an existing PR. Preserve hand-written descriptions and named owners.
+function refreshedPrBody(body, receipt, args, env = process.env) {
+  return withAgentOwner(require('./pr-receipt').refreshReceipt(body, receipt) ?? body, args, env, true);
 }
 
 function refreshPrReceipt(number, base, args) {
@@ -248,10 +242,10 @@ function ship(argv = process.argv.slice(2)) {
     pr = { url, number: Number(url.split('/').pop()), isDraft: false };
     log(`Opened ${url}`);
   } else {
+    refreshPrReceipt(pr.number, base, args);
     if (pr.isDraft) run('gh', ['pr', 'ready', String(pr.number)]);
     // ship-gate clears needs-fix itself on synchronize. Removing it here would
     // fire an unlabeled event that cancels the gate run for the new commits.
-    refreshPrReceipt(pr.number, base, args);
     log(`Updated ${pr.url}`);
   }
 

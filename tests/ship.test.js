@@ -34,77 +34,61 @@ test('classifyPrState maps PR state to exit codes', () => {
   assert.equal(classifyPrState({ state: 'OPEN', labels: ['needs-fix'], statusCheckRollup: [] }, policy).done, false);
 });
 
-test('needs-igor does not hide conflicts, red checks, review changes or needs-fix', () => {
-  const view = { state: 'OPEN', labels: [{ name: 'needs-igor' }], statusCheckRollup: green };
-  assert.equal(classifyPrState({ ...view, mergeStateStatus: 'DIRTY' }, policy).code, EXIT.conflict);
-  for (const name of ['Entire Gates', 'test']) {
-    const failed = { name, status: 'COMPLETED', conclusion: 'FAILURE' };
-    const result = classifyPrState({ ...view, statusCheckRollup: [failed], reviewDecision: 'REVIEW_REQUIRED' }, policy);
-    assert.equal(result.code, EXIT.red);
-    assert.deepEqual(result.failing, [name]);
-  }
-  assert.equal(classifyPrState({ ...view, reviewDecision: 'CHANGES_REQUESTED' }, policy).code, EXIT.red);
-  assert.equal(classifyPrState({ ...view, labels: ['needs-igor', 'needs-fix'] }, policy).code, EXIT.red);
-  for (const statusCheckRollup of [[], [{ name: 'test', status: 'IN_PROGRESS' }]]) {
-    assert.equal(classifyPrState({ ...view, statusCheckRollup }, policy).done, false);
-  }
-});
-
-test('a stale needs-rebase label waits for GitHub to confirm a conflict', () => {
-  const view = { state: 'OPEN', labels: ['needs-igor', 'needs-rebase'], reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: green };
-  for (const mergeStateStatus of [undefined, '', 'UNKNOWN']) {
-    const result = classifyPrState({ ...view, mergeStateStatus }, policy);
-    assert.equal(result.done, false);
-    assert.equal(result.code, undefined);
-  }
-  assert.equal(classifyPrState({ ...view, mergeStateStatus: 'DIRTY' }, policy).code, EXIT.conflict);
-  assert.equal(classifyPrState({ ...view, mergeStateStatus: 'CLEAN' }, policy).code, EXIT.human);
-  const failed = { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' };
-  assert.equal(classifyPrState({ ...view, mergeStateStatus: 'UNKNOWN', statusCheckRollup: [failed] }, policy).code, EXIT.red);
-});
-
-test('a merged PR with failed Entire findings needs a follow-up on the exact reviewed head', () => {
-  const view = {
-    state: 'MERGED', url: 'https://github.com/example/sample/pull/7',
-    headRefOid: 'a'.repeat(40), mergeCommit: { oid: 'b'.repeat(40) },
-    statusCheckRollup: [...green, { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' }],
-  };
-  const result = classifyPrState(view, policy);
-  assert.equal(result.done, true);
-  assert.equal(result.code, EXIT.red);
-  assert.deepEqual(result.failing, ['Entire Gates']);
-  for (const detail of ['Merged', view.url, view.headRefOid, view.mergeCommit.oid, 'Entire Gates', 'follow-up PR']) {
-    assert.ok(result.message.includes(detail), detail);
-  }
-  const rerun = { name: 'Entire Gates', status: 'IN_PROGRESS', startedAt: '2026-12-15T00:01:00Z' };
-  view.statusCheckRollup.push(rerun);
-  assert.equal(classifyPrState(view, policy).done, false);
-  rerun.status = 'COMPLETED';
-  rerun.conclusion = 'SUCCESS';
-  assert.equal(classifyPrState(view, policy).code, EXIT.merged);
-});
-
-test('ship follows the latest Entire run without changing trusted merge policy', () => {
+test('generated labels preserve checks, review obligations and explicit holds', () => {
   const failed = { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE', startedAt: '2026-12-15T00:00:00Z' };
-  const rerun = { name: failed.name, status: 'IN_PROGRESS', startedAt: '2026-12-15T00:01:00Z' };
-  const view = { state: 'OPEN', labels: ['needs-igor'], statusCheckRollup: [...green, rerun, failed] };
-  assert.equal(classifyPrState(view, policy).done, false);
-  rerun.status = 'COMPLETED';
-  rerun.conclusion = 'SUCCESS';
-  assert.equal(classifyPrState(view, policy).code, EXIT.human);
-  assert.equal(summarizeChecks([...green, failed], policy).state, 'green');
-});
-
-test('the PR owner stays responsible while explicit holds and required reviews remain binding', () => {
-  const view = { state: 'OPEN', statusCheckRollup: green };
+  const view = { state: 'OPEN', labels: [{ name: 'needs-igor' }], statusCheckRollup: green };
+  const check = patch => classifyPrState({ ...view, ...patch }, policy);
+  assert.equal(check({ mergeStateStatus: 'DIRTY' }).code, EXIT.conflict);
+  assert.equal(check({ reviewDecision: 'CHANGES_REQUESTED' }).code, EXIT.red);
+  assert.equal(check({ labels: ['needs-igor', 'needs-fix'] }).code, EXIT.red);
   for (const label of ['do-not-merge', 'igor-review']) {
-    assert.equal(classifyPrState({ ...view, labels: [label, 'needs-igor'], mergeStateStatus: 'DIRTY' }, policy).code, EXIT.human);
+    assert.equal(check({ labels: [label, 'needs-igor'], mergeStateStatus: 'DIRTY' }).code, EXIT.human);
   }
-  for (const extra of [{ labels: ['needs-igor'] }, { reviewDecision: 'REVIEW_REQUIRED' }]) {
-    const result = classifyPrState({ ...view, ...extra }, policy);
+  for (const patch of [{}, { labels: [], reviewDecision: 'REVIEW_REQUIRED' }]) {
+    const result = check(patch);
     assert.equal(result.code, EXIT.human);
     assert.match(result.message, /PR owner/);
   }
+  for (const name of ['Entire Gates', 'test']) {
+    const result = check({ statusCheckRollup: [{ ...failed, name }], reviewDecision: 'REVIEW_REQUIRED' });
+    assert.equal(result.code, EXIT.red);
+    assert.deepEqual(result.failing, [name]);
+  }
+  for (const statusCheckRollup of [[], [{ name: 'test', status: 'IN_PROGRESS' }]]) {
+    assert.equal(check({ statusCheckRollup }).done, false);
+  }
+});
+
+test('a stale needs-rebase label waits for confirmation while failed checks stay visible', () => {
+  const check = (mergeStateStatus, statusCheckRollup = green) => classifyPrState({
+    state: 'OPEN', labels: ['needs-igor', 'needs-rebase'], reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus, statusCheckRollup,
+  }, policy);
+  for (const unknown of [undefined, '', 'UNKNOWN']) {
+    const { done, code } = check(unknown);
+    assert.deepEqual([done, code], [false, undefined]);
+  }
+  assert.equal(check('DIRTY').code, EXIT.conflict);
+  assert.equal(check('CLEAN').code, EXIT.human);
+  assert.equal(check('UNKNOWN', [{ name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' }]).code, EXIT.red);
+});
+
+test('a new Entire run supersedes a failure before or after merge without changing merge policy', () => {
+  const failed = { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE', startedAt: '2026-12-15T00:00:00Z' };
+  const merged = { state: 'MERGED', url: 'https://github.com/example/sample/pull/7', headRefOid: 'a'.repeat(40), mergeCommit: { oid: 'b'.repeat(40) } };
+  const result = classifyPrState({ ...merged, statusCheckRollup: [...green, failed] }, policy);
+  assert.deepEqual([result.done, result.code, result.failing], [true, EXIT.red, ['Entire Gates']]);
+  for (const detail of ['Merged', merged.url, merged.headRefOid, merged.mergeCommit.oid, 'Entire Gates', 'follow-up PR']) {
+    assert.ok(result.message.includes(detail), detail);
+  }
+  const open = { state: 'OPEN', labels: ['needs-igor'] };
+  for (const [view, code] of [[merged, EXIT.merged], [open, EXIT.human]]) {
+    const retry = { name: failed.name, status: 'IN_PROGRESS', startedAt: '2026-12-15T00:01:00Z' };
+    const check = () => classifyPrState({ ...view, statusCheckRollup: [...green, retry, failed] }, policy);
+    assert.equal(check().done, false);
+    Object.assign(retry, { status: 'COMPLETED', conclusion: 'SUCCESS' });
+    assert.equal(check().code, code);
+  }
+  assert.equal(summarizeChecks([...green, failed], policy).state, 'green');
 });
 
 test('the owner validator and ship writer agree on aliases and unclaimed values', () => {
@@ -166,15 +150,13 @@ test('a reused PR accepts an explicit owner without disturbing the author’s wo
   const { wrapReceipt } = require('../scripts/pr-receipt');
   const args = parseArgs(['--agent-owner', 'Codex']);
   const refresh = body => refreshedPrBody(body, 'new', args, {});
-  const description = 'A hand-written draft';
-  const owned = description + '\n\nAgent-Owner: codex\n';
-  assert.equal(refresh(description), owned);
-  assert.equal(refresh(owned), owned);
-  assert.equal(refresh('Agent-Owner: Muse\n' + description), 'Agent-Owner: Muse\n' + description);
-  assert.equal(refreshedPrBody(description, 'new', {}, { CODEX_THREAD_ID: 'private' }), description);
-  assert.equal(refreshedPrBody(description, 'new', { 'agent-owner': '/tmp/private' }, {}), description);
-  const ambiguous = 'Agent-Owner: unclaimed\nAgent-Owner: Muse';
-  assert.equal(refresh(ambiguous), ambiguous);
+  const owned = 'Draft\n\nAgent-Owner: codex\n';
+  assert.equal(refresh('Draft'), owned);
+  for (const body of [owned, 'Agent-Owner: Muse\nDraft', 'Agent-Owner: unclaimed\nAgent-Owner: Muse']) {
+    assert.equal(refresh(body), body);
+  }
+  assert.equal(refreshedPrBody('Draft', 'new', {}, { CODEX_THREAD_ID: 'private' }), 'Draft');
+  assert.equal(refreshedPrBody('Draft', 'new', { 'agent-owner': '/tmp/private' }, {}), 'Draft');
   for (const placeholder of ['unclaimed', '']) {
     const body = 'Agent-Owner: ' + placeholder + '\r\n' + wrapReceipt('old');
     const result = refreshedPrBody(body, 'new', {}, { THUMBGATE_PR_OWNER: 'Pally' });
