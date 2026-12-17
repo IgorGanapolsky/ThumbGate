@@ -311,6 +311,7 @@ module.exports = {
   installRepoGitHooks,
   forwardCloudFeedback,
   forwardingBlocker,
+  sameHook,
   wireCursorProjectHooks,
   wireClaudeUserHooks,
   wireReplyDiscipline,
