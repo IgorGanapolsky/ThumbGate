@@ -22,6 +22,12 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
 </p>
 
+## What is ThumbGate?
+
+<p align="center">
+  <img src="docs/media/thumbgate-how-it-works.svg" alt="Tool call, ThumbGate hook, allow, warn or deny; a thumbs-down adds a rule." width="100%" />
+</p>
+
 ## What happens before Git runs?
 
 Your agent rebases a shared branch while a teammate pushes a fix. A force push could overwrite that fix. In Claude Code, ThumbGate’s local Pre-Action Checks use the `PreToolUse` hook to evaluate the proposed tool call before execution.
@@ -38,7 +44,7 @@ Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. In a termin
 claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 ```
 
-Restart Claude Code to load the plugin. For a standalone CLI, install the latest GitHub release with the checksum-verifying installer.
+Restart Claude Code. For the standalone CLI, use the checksum-verifying GitHub installer.
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
@@ -61,7 +67,7 @@ The model proposes a tool call. Separate code evaluates it against known rules. 
 
 ## What it blocks today
 
-ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first (quotes, variables, wrappers, nested shells), then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above, or see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
+ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first, then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above; see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
 
 | Class | Examples | Default result |
 |---|---|---|

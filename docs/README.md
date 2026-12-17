@@ -2,6 +2,21 @@
 
 ThumbGate checks a coding agent's proposed action on your machine before the tool runs. A host with an enforcement hook can stop the action. Other integrations can only advise the agent. [Check your agent's coverage](host-compatibility.md).
 
+## What is ThumbGate?
+
+- **Stop the repeat mistake.** A thumbs-down with a reason becomes a saved rule, flagged before the next matching command in any session.
+- **The decision is code, not a guess.** Plain code in the PreToolUse hook on your machine; the same call gets the same answer.
+- **Your rules stay yours.** Files in `.thumbgate/` you can read, version or delete. Free, MIT, no account.
+
+![Your agent proposes a tool call, the ThumbGate hook checks it against default gates and saved rules and allows, warns or denies; a thumbs-down becomes a new rule.](media/thumbgate-how-it-works.svg)
+
+## What can you do with ThumbGate?
+
+- Stop the same correction twice: [replay real hook results](https://thumbgate.ai/learn/learning-replay).
+- Keep destructive commands off the table: [force-push and `rm -rf ~` are denied](../README.md#what-it-blocks-today).
+- Make "deployed" mean deployed: [the Stop hook](https://thumbgate.ai/learn/proof-before-claim-deploy-gate).
+- Move from advisory to real blocks per agent: [host compatibility](host-compatibility.md).
+
 ## 5-minute quickstart
 
 **Try the rule first.** [Install the standalone CLI](https://thumbgate.ai/install#github-tarball) if you need it. The Claude Code plugin runs from its own files. You can test the CLI in an empty directory before connecting an agent.
@@ -42,6 +57,14 @@ The [setup guide](GUIDE.md) covers more examples with `thumbgate decision-check`
 | OpenCode, mcp-use, cloud agents | [guides/opencode-integration.md](guides/opencode-integration.md), [guides/mcp-use-integration.md](guides/mcp-use-integration.md), [guides/cloud-agents.md](guides/cloud-agents.md) |
 | How each public claim is tested | [HOW-WE-KNOW-IT-WORKS.md](HOW-WE-KNOW-IT-WORKS.md) |
 | Release history | [CHANGELOG.md](../CHANGELOG.md) |
+
+## FAQ
+
+- **Do I need an account?** No. The enforcement path is free, MIT and runs on your machine without a cloud service.
+- **Is it a sandbox?** No. It checks the tool calls it knows how to recognise before they run, and prompt injection can still reach your agent. [What it misses](SECURITY-MODEL.md).
+- **Does it work with my agent?** Claude Code and Cursor shell gates are tested end to end; others are wired but untested or advisory. [Host compatibility](host-compatibility.md).
+- **It blocked something I need.** Run `thumbgate unblock`.
+- **It missed something, or blocked something safe.** [Open an issue](https://github.com/IgorGanapolsky/ThumbGate/issues) with the command; misses become test cases.
 
 ## More guides and integrations
 
