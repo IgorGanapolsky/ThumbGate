@@ -550,10 +550,15 @@ function analyzeSpeculative(text, ctx, dirs = true) {
 // Each known value is kept as a possibility (varAlts, aliasAlts), so a nested script is checked with every one.
 function keepPossible(sub, ctx, aliases = false) {
   const known = (v) => typeof v === 'string' && !v.includes(DYN);
+  // Past four possibilities a value would have to be dropped: a person checks the command instead.
+  const cap = (list) => {
+    if (list.length > 4) add(ctx, 'ask', 'shell-too-many-possibilities', 'A name in this command could hold more values than ThumbGate tracks, so a person has to approve it.', { tier: 'high' });
+    return list.slice(-4);
+  };
   for (const k of Object.keys(sub.vars)) {
     if (sub.vars[k] === ctx.vars[k]) continue;
     const alts = (ctx.varAlts && ctx.varAlts[k]) || [];
-    const vals = [...new Set([...alts, ctx.vars[k], sub.vars[k]].filter(known))].slice(0, 4);
+    const vals = cap([...new Set([...alts, ctx.vars[k], sub.vars[k]].filter(known))]);
     if (vals.length) (ctx.varAlts || (ctx.varAlts = {}))[k] = vals;
     ctx.vars[k] = DYN;
   }
@@ -561,7 +566,7 @@ function keepPossible(sub, ctx, aliases = false) {
     for (const k of Object.keys(sub.aliases)) {
       if (sub.aliases[k] === ctx.aliases[k]) continue;
       // Without lastpipe the old definition stays: both are checked where the alias is used.
-      if (ctx.aliases[k] !== undefined) (ctx.aliasAlts || (ctx.aliasAlts = {}))[k] = [...new Set([...(ctx.aliasAlts[k] || []), ctx.aliases[k]])].slice(0, 4);
+      if (ctx.aliases[k] !== undefined) (ctx.aliasAlts || (ctx.aliasAlts = {}))[k] = cap([...new Set([...(ctx.aliasAlts[k] || []), ctx.aliases[k]])]);
       ctx.aliases[k] = sub.aliases[k];
     }
   }

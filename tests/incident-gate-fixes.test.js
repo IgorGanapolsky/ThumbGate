@@ -540,6 +540,8 @@ test('an alias defined in the same command cannot hide what runs', () => {
   assert.strictEqual(decide("alias a='b'; alias b='a'; a"), 'allow');
   // Code that may not have run here leaves every value it could have set: both are checked.
   assert.strictEqual(decide("shopt -s expand_aliases\nshopt -u lastpipe\nalias r='rm -r'\nprintf '' | eval 'alias r=echo'\nr -f ~"), 'deny');
+  // Past the tracked number of definitions, a person approves rather than a definition being dropped.
+  assert.notStrictEqual(decide("alias r=echo\nprintf '' | eval 'alias r=printf'\nprintf '' | eval 'alias r=true'\nprintf '' | eval 'alias r=false'\nprintf '' | eval 'alias r=ls'\nalias r='rm -r'\nprintf '' | eval 'alias r=echo'\nr -f ~"), 'allow');
   for (const c of [`D=/tmp/x; export D; printf '' | eval 'D=~'; bash -c 'rm -rf "$D"'`, `D=~; export D; printf '' | eval 'D=/tmp/x'; bash -c 'rm -rf "$D"'`]) assert.strictEqual(decide(c), 'deny', c);
   // Bash expands an alias only on a later input line, so rm below is the real rm.
   for (const c of ['alias rm=echo; rm -rf ~', 'alias rm=echo | cat; rm -rf ~', "eval 'alias rm=echo' | cat; rm -rf ~", "alias x='rm -rf ~'; x"]) assert.strictEqual(decide(c), 'deny', c);
