@@ -83,7 +83,7 @@ function scorePromptLesson(lesson, terms, weights = null, promptWords = terms.le
   for (const term of terms) {
     const weight = weights && weights.get(term) ? weights.get(term) : 1;
     if (tags.some((tag) => tag === term || tag.includes(term))) { score += 2 * weight; tagHit = true; matched += 1; if (term.length >= 7) longTagHit = true; }
-    // A long word (an identifier like "stockservice") says more than a short common one ("review", "ready").
+    // A long word (an identifier like "orderservice") says more than a short common one ("review", "ready").
     else if (hasWord(text, term)) { score += (term.length >= 8 ? 2 : 1) * weight; matched += 1; }
   }
   // 14 Dec 2026 field report: unrelated administrative and notebook lessons were shown during PR work because one tag word
