@@ -105,7 +105,7 @@ channel_wait_for_runtime() {
   WAITED=0
   while [ "$WAITED" -lt "\${THUMBGATE_SHIM_WAIT_SECS:-45}" ]; do
     [ ! -x "$RUNTIME_BIN" ] || return 0
-    [ -d "$CHANNEL_LOCK" ] || return 1
+    [ -d "$CHANNEL_LOCK" ] || break  # Recheck the binary after observing lock release.
     sleep 1
     WAITED=$((WAITED + 1))
   done
@@ -141,8 +141,7 @@ channel_install() {
   fi
   # While an installer holds the lock the stamp is its own attempt marker, so a later hook waits for it.
   if [ -n "$(find "$CHANNEL_FAIL" -mmin -60 2>/dev/null)" ]; then
-    if [ -d "$CHANNEL_LOCK" ]; then channel_wait_for_runtime; return $?; fi
-    return 1
+    channel_wait_for_runtime; return $?
   fi
   PARENT="$(dirname "$RUNTIME_DIR")"
   mkdir -p "$PARENT" || return 1

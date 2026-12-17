@@ -123,6 +123,27 @@ describe('install-shim', () => {
     });
   });
 
+  test('a hook that observed the attempt stamp can run after the installer releases its lock', async () => {
+    const run = concurrentHook();
+    // Hold the second stamp lookup until the first hook has published and unlocked.
+    fs.writeFileSync(path.join(tmpDir, 'fakebin', 'find'), `#!/bin/sh
+if [ "$1" = "$HOME/.thumbgate/channel-fail" ] && [ -f "$1" ]; then
+  /usr/bin/find "$@"
+  i=0
+  while [ -d "$HOME/.thumbgate/channel-install.lock" ] && [ "$i" -lt 160 ]; do sleep 0.05; i=$((i+1)); done
+else
+  exec /usr/bin/find "$@"
+fi
+`, { mode: 0o755 });
+    const first = run();
+    for (let i = 0; i < 100 && !npmCalls(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(npmCalls(), 1);
+    const [a, b] = await Promise.all([first, run()]);
+    assert.match(a, /runtime-ran/);
+    assert.match(b, /runtime-ran/);
+    assert.equal(npmCalls(), 1);
+  });
+
   test('a hook that loses the lock never deletes it', () => {
     const r = runShim({ pre: (h) => { fs.mkdirSync(path.join(h, '.thumbgate', 'channel-install.lock'), { recursive: true }); } });
     assert.match(r.stderr, /install\.sh/);
