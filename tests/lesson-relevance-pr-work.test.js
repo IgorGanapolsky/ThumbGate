@@ -12,7 +12,7 @@ const LESSONS = [
   { id: 'w2', signal: 'down', title: 'MISTAKE: asked for W-2 uploads twice for the tax review', tags: ['tax', 'w-2'] },
   { id: 'home', signal: 'down', title: 'MISTAKE: reported the HOME notebook score without checking the review', tags: ['home', 'score'] },
   { id: 'aws', signal: 'down', title: 'MISTAKE: ran the AWS emulator without a ready check before review', tags: ['aws', 'emulator'] },
-  { id: 'teams', signal: 'down', title: 'MISTAKE: sent a long Teams reply to Geoff instead of a short supported reply', tags: ['teams', 'reply'] },
+  { id: 'teams', signal: 'down', title: 'MISTAKE: sent a long Teams reply to Alex instead of a short supported reply', tags: ['teams', 'reply'] },
 ];
 
 test('PR work does not pull in real-estate, tax, notebook or emulator lessons', () => {
@@ -27,6 +27,6 @@ test('PR work does not pull in real-estate, tax, notebook or emulator lessons', 
 });
 
 test('a prompt that is about the lesson still gets it', () => {
-  assert.deepEqual(selectPromptLessons(LESSONS, 'send a short supported reply to Geoff on Teams').map((l) => l.id), ['teams']);
+  assert.deepEqual(selectPromptLessons(LESSONS, 'send a short supported reply to Alex on Teams').map((l) => l.id), ['teams']);
   assert.deepEqual(selectPromptLessons(LESSONS, 'quote the list price of the condo listing to Emma').map((l) => l.id), ['emma']);
 });
