@@ -169,11 +169,21 @@ test('end to end: chat thumbs-down via hosted connector after a redeploy and a t
   };
   let server = await startServerProcess(env);
   try {
-    // The connector tells the model to record thumbs feedback.
+    // The connector requires a specific correction and confirmation before a write.
     const init = await (await mcp(server.base, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).json();
     assert.equal(init.result.protocolVersion, '2025-06-18', 'negotiates the client version');
     assert.match(init.result.instructions, /capture_feedback/);
     assert.match(init.result.instructions, /thumbs-down/);
+    assert.match(init.result.instructions, /confirm storage/i);
+    assert.doesNotMatch(init.result.instructions, /same turn|start of a task/i);
+    const listed = await (await mcp(server.base, 'tools/list', {})).json();
+    const capture = listed.result.tools.find((tool) => tool.name === 'capture_feedback');
+    const privateFields = ['chatHistory', 'conversationWindow', 'lastAction', 'sessionId', 'replyId'];
+    for (const field of privateFields) {
+      assert.ok(!Object.hasOwn(capture.inputSchema.properties, field), field);
+      assert.ok(!capture.description.includes(field), field);
+    }
+    assert.ok(capture.inputSchema.properties.whatToChange);
     assert.equal((await mcp(server.base, 'notifications/initialized', {})).status, 202);
     const sse = await fetch(`${server.base}/mcp`, { headers: { Accept: 'text/event-stream' } });
     assert.equal(sse.status, 405, 'no SSE stream offered');
@@ -193,6 +203,15 @@ test('end to end: chat thumbs-down via hosted connector after a redeploy and a t
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tok.refresh_token, client_id: clientId, resource }).toString(),
     })).json();
     assert.ok(refreshed.access_token, `refresh works after a redeploy: ${JSON.stringify(refreshed)}`);
+
+    for (const field of privateFields) {
+      const rejected = await (await mcp(server.base, 'tools/call', {
+        name: 'capture_feedback',
+        arguments: { signal: 'down', [field]: 'synthetic-private-marker' },
+      }, refreshed.access_token)).json();
+      assert.equal(rejected.error.code, -32602, field);
+      assert.ok(!JSON.stringify(rejected).includes('synthetic-private-marker'));
+    }
 
     const captured = await (await mcp(server.base, 'tools/call', {
       name: 'capture_feedback',
