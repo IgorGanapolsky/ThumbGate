@@ -74,3 +74,19 @@ for (const skill of ['feedback', 'guard']) {
     }
   });
 }
+
+test('Directory manifest stays at or above the submitted 1.50.1 release', () => {
+  const { version } = JSON.parse(read(manifest));
+  assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+  const [major, minor, patch] = version.split('.').map(Number);
+  assert.ok(major > 1 || (major === 1 && (minor > 50 || (minor === 50 && patch >= 1))),
+    'Directory version regressed to ' + version);
+});
+
+test('Directory listing explains consent and conditional rule creation', () => {
+  for (const text of [JSON.parse(read(manifest)).description, read('README.md')]) {
+    assert.doesNotMatch(text, /turns? [^.\n]{0,60}into a (?:prevention )?rule/i);
+    assert.match(text, /confirm/i);
+  }
+  assert.match(read('README.md'), /separate[^.\n]*hook/i);
+});

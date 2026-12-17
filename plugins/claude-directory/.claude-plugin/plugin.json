@@ -1,7 +1,7 @@
 {
   "name": "thumbgate",
   "displayName": "ThumbGate",
-  "description": "Pre-action checks for AI coding agents. Turn a thumbs-down into a prevention rule, list your rules and what was blocked, and check your setup, through the hosted ThumbGate server.",
+  "description": "Review lessons and prevention rules in Claude Code. Confirm the feedback you want ThumbGate to store, request a rule and check what it covers. Blocking requires a separate local hook.",
   "version": "1.50.1",
   "author": {
     "name": "Igor Ganapolsky",
@@ -19,7 +19,10 @@
     "pretooluse",
     "agent-safety",
     "pre-action-checks",
-    "feedback"
+    "feedback",
+    "claude-code",
+    "lessons",
+    "hooks"
   ],
   "icon": "./.claude-plugin/icon.png",
   "mcpServers": {
