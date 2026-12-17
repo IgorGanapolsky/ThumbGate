@@ -550,10 +550,11 @@ function analyzeSpeculative(text, ctx, dirs = true) {
 // Each known value is kept as a possibility (varAlts, aliasAlts), so a nested script is checked with every one.
 function keepPossible(sub, ctx, aliases = false) {
   const known = (v) => typeof v === 'string' && !v.includes(DYN);
-  // Past four possibilities a value would have to be dropped: a person checks the command instead.
+  // Past sixteen possibilities the first and the newest are kept, and a person approves the command, also in warn mode.
   const cap = (list) => {
-    if (list.length > 4) add(ctx, 'ask', 'shell-too-many-possibilities', 'A name in this command could hold more values than ThumbGate tracks, so a person has to approve it.', { tier: 'high' });
-    return list.slice(-4);
+    if (list.length <= 16) return list;
+    add(ctx, 'ask', 'shell-too-many-possibilities', 'A name in this command could hold more values than ThumbGate tracks, so a person has to approve it.', { tier: 'catastrophic' });
+    return [list[0], ...list.slice(-15)];
   };
   for (const k of Object.keys(sub.vars)) {
     if (sub.vars[k] === ctx.vars[k]) continue;
