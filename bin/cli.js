@@ -1375,7 +1375,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   // ChatGPT — cannot be automated
   const chatgptSpec = [
-    path.join(PKG_ROOT, 'openapi', 'openapi.yaml'),
+    path.join(PKG_ROOT, 'config', 'openapi', 'openapi.yaml'),
     path.join(PKG_ROOT, 'adapters', 'chatgpt', 'openapi.yaml'),
   ].find((candidate) => fs.existsSync(candidate));
   if (chatgptSpec) {
@@ -4128,6 +4128,24 @@ function hookAutoCapture() {
         return;
       }
     } catch { /* break glass never blocks a prompt */ }
+    // "admin override, go ahead" or "override <gate> for 1h: <reason>" typed by the person: an audited, time-boxed override of the
+    // gate that just blocked (or the named one). Hard blocks (catastrophic commands, secrets, ThumbGate's own protection) stay refused.
+    try {
+      const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
+      const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
+        sessionId: promptEnvelope.sessionId || '',
+        disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
+        recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),
+        knownGates: () => {
+          const engine = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
+          return (engine.loadGatesConfig().gates || []).map((g) => g.id);
+        },
+      });
+      if (done) {
+        process.stdout.write(`${done.message}\n`);
+        return;
+      }
+    } catch { /* an override never blocks a prompt */ }
   }
   // "approve S-xxxxxxxx" typed by the person lets one look-alike-secret call through once.
   try {
@@ -4281,6 +4299,25 @@ function hookAutoCapture() {
       }
     } catch { /* describing a thumbs-up never breaks capture */ }
   }
+  // The same grade echoed in full on every prompt is noise: the first two per session show the whole block, later ones one line.
+  // A duplicate delivery of one prompt (parallel hook registrations) is not a new grade: it skips the counter and says "already captured".
+  try {
+    const sessionId = String(promptEnvelope.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    const hasOffer = Boolean((result.forceGateHint && result.forceGateHint.message)
+      || (result.feedbackResult && result.feedbackResult.synthesis && result.feedbackResult.synthesis.blockProposal));
+    if (sessionId && !hasOffer && (signal === 'up' || signal === 'down') && result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
+      const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      const file = path.join(resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), `echo-${sessionId}.json`);
+      let counts = {};
+      try { counts = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { counts = {}; }
+      counts[signal] = (Number(counts[signal]) || 0) + 1;
+      try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(counts)); } catch { /* the counter is best effort */ }
+      if (counts[signal] > 2) {
+        process.stdout.write(`ThumbGate: ${signal === 'up' ? '👍' : '👎'} recorded (${counts[signal]} this session).\n`);
+        return;
+      }
+    }
+  } catch { /* trimming the echo never blocks a prompt */ }
   process.stdout.write(formatCliOutput(result) + '\n');
 }
 
@@ -4829,6 +4866,7 @@ function help() {
     console.log('  security-central                                  Free Agent Security Central posture report');
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
     console.log('  unblock [gate] [--reason="..."] [--ttl=1h]       See what blocks you; override one non-catastrophic gate');
+    console.log('  uninstall [--dry-run] [--yes]                    Show what goes, ask first (default No), then remove hooks, status line and MCP entry');
     console.log('  rule-preview --pattern="<regex>" [--tool=Bash]   Replay a pattern over your history before you rely on it');
     console.log('  brain [--write]                                 Build the agent-readable context brain (lessons + rules + gates)');
     console.log('  upgrade                                           Your free limits, what Pro adds, and how to get it');
@@ -4899,6 +4937,7 @@ function help() {
   console.log('                            --project: per-repo    (<cwd>/.claude/settings.json)');
   console.log('  break-glass           Short TTL recovery if gates over-fire');
   console.log('  unblock               See what blocks you; override one non-catastrophic gate');
+  console.log('  uninstall             Show what goes, ask first (default No), then remove hooks and status line; --yes skips the question');
   console.log('  cfo                   Hosted billing summary (local fallback JSON)');
   console.log('  billing:setup         Generate operator key + print Railway setup instructions');
   console.log('  repair-github-marketplace  Repair legacy GitHub Marketplace amount mappings');
@@ -6606,8 +6645,8 @@ switch (COMMAND) {
     break;
   }
   case 'uninstall': {
-    const { uninstall, formatReport } = require(path.join(PKG_ROOT, 'scripts', 'uninstall'));
-    console.log(formatReport(uninstall({ dryRun: process.argv.includes('--dry-run'), projectDir: CWD })));
+    const { runUninstall } = require(path.join(PKG_ROOT, 'scripts', 'uninstall'));
+    runUninstall({ argv: process.argv, projectDir: CWD }).then((r) => { process.exitCode = r.code; });
     break;
   }
   case 'satisfy':

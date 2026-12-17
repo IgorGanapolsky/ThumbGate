@@ -3452,6 +3452,20 @@ function renderTeamSeatControls(team) {
 </script>`;
 }
 
+function renderProCycleSwitch(planView, parsed, includeAttribution) {
+  const toAnnual = planView.directAction !== '/go/pro-annual';
+  const params = new URLSearchParams({ billing_cycle: toAnnual ? 'annual' : 'monthly' });
+  if (includeAttribution && parsed?.searchParams) {
+    for (const key of ['install_id', 'trace_id', 'acquisition_id', 'visitor_id', 'session_id', 'visitor_session_id', ...LANDING_UTM_KEYS]) {
+      const value = normalizeHiddenAttributionValue(parsed.searchParams.get(key));
+      if (value) params.set(key, value);
+    }
+  }
+  const offer = getCommercialOfferModule();
+  const price = toAnnual ? `$${offer.PRO_ANNUAL_PRICE_DOLLARS}/year` : `$${offer.PRO_MONTHLY_PRICE_DOLLARS}/month`;
+  return `<p class="choice-note"><a href="/checkout/pro?${escapeHtmlAttribute(params.toString())}" style="display:inline;color:#22d3ee">Switch to ${price}</a></p>`;
+}
+
 function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = {}) {
   const plausibleDomain = escapeHtmlAttribute(resolvePlausibleDataDomain({ host: 'thumbgate.ai' }));
   const noticeCode = String(options.gateNotice || parsed?.searchParams?.get('gate_notice') || '');
@@ -3505,7 +3519,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
 <div class="price">${planView.team
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
   : `${planView.price}<small>${planView.unit}</small>`}</div>
-${planView.team ? renderTeamSeatControls(planView.team) : ''}
+${planView.team ? renderTeamSeatControls(planView.team) : renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}
 <p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
@@ -9226,6 +9240,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/llm-context' || pathname === '/llm-context/')) {
+      res.writeHead(301, {
+        Location: '/llm-context.md',
+        'Cache-Control': 'public, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Robots-Tag': 'all',
+      });
+      res.end();
+      return;
+    }
+
     // /llms-full.txt is the llmstxt.org name for the long-form context file;
     // answer engines and agent tools probe it, so serve llm-context.md there too.
     if (isGetLikeRequest && (pathname === '/llm-context.md' || pathname === '/llms-full.txt')) {
@@ -10139,6 +10164,16 @@ async function addContext(){
       return;
     }
 
+
+    if (isGetLikeRequest && (pathname === '/docs/pricing' || pathname === '/docs/pricing/')) {
+      res.writeHead(301, {
+        Location: `/pricing${parsed.search || ''}`,
+        'Cache-Control': 'public, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end();
+      return;
+    }
 
     if (isGetLikeRequest && (pathname === '/numbers' || pathname === '/numbers.html')) {
       res.writeHead(301, {
@@ -11106,7 +11141,7 @@ async function addContext(){
       // Hermes Mobile founding beta landing (mac-yolo-safeguards/hermes-mobile/docs/beta-page).
       try {
         const html = fs.readFileSync(
-          path.resolve(__dirname, '../../assets/static/leash-beta.html'),
+          path.resolve(__dirname, '../static/leash-beta.html'),
           'utf8'
         );
         if (isHeadRequest) {
@@ -12223,7 +12258,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
     // Public OpenAPI spec — no auth required (needed for ChatGPT GPT Store import)
     if (isGetLikeRequest && (pathname === '/openapi.json' || pathname === '/openapi.yaml')) {
       const specPath = [
-        path.join(__dirname, '../../openapi/openapi.yaml'),
+        path.join(__dirname, '../../config/openapi/openapi.yaml'),
         path.join(__dirname, '../../adapters/chatgpt/openapi.yaml'),
       ].find((candidate) => fs.existsSync(candidate));
       if (!specPath) {

@@ -180,8 +180,8 @@ xychart-beta
 **Evidence.** These figures are reproducible from the harness rather than asserted:
 `npm run eval:risk -- --corpus <path> --json` emits the same report machine-readably, and the
 repository's verification policy and artifacts are in
-[VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md)
-([docs copy](./VERIFICATION_EVIDENCE.md)). Every number above carries the baseline it is
+[ARCHITECTURE_EVIDENCE.md](./ARCHITECTURE_EVIDENCE.md)
+([verification log](./VERIFICATION_EVIDENCE.md)). Every number above carries the baseline it is
 measured against and the spread across 12 resamples; a single split of this corpus has a
 standard deviation large enough to reverse the sign of the novel-context result, so
 single-split figures are not quoted anywhere.

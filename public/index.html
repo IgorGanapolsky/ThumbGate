@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.101.4">
+  <meta name="thumbgate-version" content="1.102.0">
   __GOOGLE_SITE_VERIFICATION_META__
   <meta name="business-profile-verification" content="Gm5qH9AG1JlIwbZaAtSNtmtl9vCoMIz1pB9saBF-Q-4">
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
@@ -87,9 +87,10 @@
       --max: 1120px;
     }
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; overflow-x: clip; }
     body {
       margin: 0;
+      overflow-x: clip;
       color: var(--text);
       background:
         radial-gradient(circle at 72% 4%, rgba(56, 215, 255, 0.13), transparent 32rem),
@@ -289,6 +290,14 @@
     section + section { border-top: 1px solid rgba(39, 50, 70, 0.65); }
     .section-kicker { color: var(--cyan); }
     .section-title { max-width: 780px; margin: 12px 0 14px; font-size: clamp(32px, 4vw, 50px); line-height: 1.08; letter-spacing: -0.04em; }
+    .what-grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 40px; align-items: center; margin: 28px 0 8px; }
+    .what-list { margin: 0; padding-left: 20px; display: grid; gap: 22px; font-size: 18px; line-height: 1.5; }
+    .what-diagram { margin: 0; } .what-diagram img { width: 100%; height: auto; border-radius: 14px; display: block; }
+    .usecase-nav { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0; }
+    .usecase-nav a { padding: 8px 14px; border: 1px solid #2a3340; border-radius: 999px; text-decoration: none; }
+    .usecase-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+    .usecase { padding: 20px; border: 1px solid #2a3340; border-radius: 14px; } .usecase strong { display: block; margin: 0 0 8px; font-size: 20px; } .usecase-heading { margin: 36px 0 16px; font-size: 28px; letter-spacing: -0.03em; } .usecase p { margin: 0 0 12px; color: var(--muted); }
+    @media (max-width: 820px) { .what-grid { grid-template-columns: 1fr; } }
     .section-lede { max-width: 700px; margin: 0; color: var(--muted); font-size: 18px; }
     .loop { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 38px; }
     .loop-step {
@@ -496,7 +505,8 @@
       .nav-links > a:not(.nav-buy):not(.nav-enterprise) { display: none; }
       .nav-links { gap: 10px; }
       .hero-grid, .proof-grid, #offers .offer-stack { grid-template-columns: 1fr; }
-      .compare { display: block; overflow-x: auto; }
+      .compare-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .compare caption { max-width: calc(100vw - 32px); text-align: left; }
       .loop, .deliverables { grid-template-columns: 1fr; }
       .loop-step:not(:last-child)::after { content: "↓"; top: auto; right: 50%; bottom: -28px; transform: translateX(50%); }
     }
@@ -505,7 +515,7 @@
       .nav-inner { min-height: 62px; }
       .nav-buy, .nav-enterprise { padding: 0 10px; font-size: 12px; min-height: 38px; }
       .hero { padding-top: 62px; }
-      h1 { font-size: 46px; }
+      h1 { font-size: clamp(30px, 7.5vw, 40px); }
       .checkout-card, .pro-card { padding: 22px 18px; }
     }
 
@@ -718,6 +728,8 @@
       #install pre.cc-cmd { flex-direction: column; align-items: stretch; font-size: 13px; }
       #install .copy-cmd { align-self: stretch; }
     }
+    .compare-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .compare { width: 100%; border-collapse: collapse; }
     .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--muted); }
     .compare th { color: var(--text); font-weight: 800; }
     .hero-video { margin: 0 0 16px; max-width: 650px; } .hero-video video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 10px; background: #0b1017; display: block; }
@@ -882,7 +894,7 @@
             </symbol>
           </svg>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
-          <p class="hero-proof hero-benefit"><strong>Teach it once. Keep the lesson across sessions.</strong></p>
+          <p class="hero-proof hero-benefit"><strong>Teach it once. Rules grow with each correction.</strong></p>
           <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session. <a href="#coverage">See coverage</a>.</p>
           <div class="hero-install" style="margin:0 0 16px;">
             <pre class="hero-cmd" style="margin:0;padding:12px 14px;background:#0d1117;border:1px solid #2a3340;border-radius:10px 10px 0 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;"><code>$ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre>
@@ -944,26 +956,38 @@
       </div>
     </section>
 
+    <!-- WHAT IS THUMBGATE -->
+    <section id="what-is">
+      <div class="shell">
+        <div class="section-kicker">What is ThumbGate?</div>
+        <h2 class="section-title">A check that runs before your agent's command does.</h2>
+        <div class="what-grid">
+          <ul class="what-list">
+            <li><strong>Stop the repeat mistake.</strong> A thumbs-down with a reason becomes a rule that flags the next matching command, in any session.</li>
+            <li><strong>The decision is code, not a guess.</strong> A PreToolUse hook on your machine matches the command text. No model is asked.</li>
+            <li><strong>Your rules stay yours.</strong> Rules are files you can read, version or delete. Free, MIT.</li>
+          </ul>
+          <figure class="what-diagram">
+            <img src="/media/thumbgate-how-it-works.svg" width="1200" height="560" loading="lazy" alt="Your coding agent proposes a tool call. The ThumbGate hook on your machine checks it against default gates and your saved rules, then allows, warns or denies. A thumbs-down with a reason becomes a new saved rule.">
+          </figure>
+        </div>
+        <p class="hero-note">Not a sandbox: it only checks what it ships with or what you taught it. <a href="#coverage">What it misses</a>.</p>
+        <h3 class="usecase-heading" id="use-cases">What can you do with ThumbGate?</h3>
+        <div class="usecase-grid">
+          <article id="uc-repeat" class="usecase"><strong>Stop the same correction twice</strong><a href="/learn/learning-replay" data-cta-id="usecase_replay">Replay real hook results</a></article>
+          <article id="uc-destructive" class="usecase"><strong>Deny destructive commands</strong><a href="/learn/claude-code-force-pushed-to-main" data-cta-id="usecase_force_push">A force-push story</a></article>
+          <article id="uc-claims" class="usecase"><strong>Make "deployed" mean deployed</strong><a href="/learn/proof-before-claim-deploy-gate" data-cta-id="usecase_deploy_claim">How the Stop hook works</a></article>
+          <article id="uc-sessions" class="usecase"><strong>Carry lessons across sessions</strong><a href="#try" data-cta-id="usecase_try">Try your commands</a></article>
+        </div>
+      </div>
+    </section>
+
     <section id="try">
       <div class="shell">
         <div class="section-kicker">Try your own commands</div>
         <h2 class="section-title">Paste commands from your last agent session.</h2>
         <p class="section-lede">See which ones the default rules leave allowed, warned, or denied. This runs in your browser and nothing you paste is sent.</p>
         <div id="preview-app" aria-label="Try the default ThumbGate rules in your browser"></div>
-      </div>
-    </section>
-
-    <section id="why-not-auto-mode">
-      <div class="shell">
-        <div class="section-kicker">Next to Claude Code auto mode</div>
-        <h2 class="section-title">Auto mode guesses. ThumbGate remembers.</h2>
-        <p class="section-lede">Auto mode judges each action as it comes. ThumbGate adds checks you taught it yourself, and it runs as a hook beside auto mode, so a Denied command is stopped either way.</p>
-        <ul class="why-list">
-          <li><strong>Learned from your corrections.</strong> A thumbs-down with a reason becomes a check for that command in your repo.</li>
-          <li><strong>Same answer every time.</strong> A check matches the command text. It does not ask a model, so it does not change with the conversation.</li>
-          <li><strong>Plain files you own.</strong> Rules live in <code>.thumbgate/</code>. Read them, version them, delete them.</li>
-        </ul>
-        <p class="hero-note">It does not replace auto mode's judgement on new situations: ThumbGate only checks what it ships with or what you taught it. <a href="#coverage">See coverage</a>.</p>
       </div>
     </section>
 
@@ -1121,6 +1145,7 @@
         <div class="section-kicker">Coverage</div>
         <h2 class="section-title">What it catches, and what it misses.</h2>
         <span id="proof" aria-hidden="true"></span>
+        <div class="compare-wrap">
 <!-- product-facts:capability-table-home:start -->
 <table class="compare">
 <caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-11. The page footer shows the current release.</caption>
@@ -1137,6 +1162,7 @@
 </tbody>
 </table>
 <!-- product-facts:capability-table-home:end -->
+        </div>
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
         <details class="install-fold coverage-notes"><summary>Which agents it enforces in, the four terms, the Stop hook and rule states</summary>
 <!-- product-facts:runtimes-note:start -->
@@ -1355,7 +1381,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span data-footer-version>ThumbGate · MIT License · v1.101.4</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.102.0</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>

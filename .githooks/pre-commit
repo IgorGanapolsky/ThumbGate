@@ -32,7 +32,7 @@ FORBIDDEN_PATTERNS=(
   '^\.ralph/'
   # docs/marketing/ was nuked entirely 2026-06-07 (PR #2570) — block ANY path,
   # not just the three sub-families known at the time of the original cleanup.
-  # The golden test verification/golden_tests/post-reddit-credibility-cleanup/
+  # The golden test tests/golden/post-reddit-credibility-cleanup/
   # caught this hole when it tried to stage docs/marketing/golden-redteam-*.md
   # and the hook allowed it.
   '^docs/marketing/'

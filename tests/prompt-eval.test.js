@@ -21,7 +21,7 @@ const {
   expandWithSyntheticEvaluations,
 } = require('../scripts/prompt-eval');
 
-const SUITE_PATH = path.join(__dirname, '..', 'bench', 'prompt-eval-suite.json');
+const SUITE_PATH = path.join(__dirname, '..', 'evals', 'bench', 'prompt-eval-suite.json');
 
 test('loadSuite loads the prompt eval suite without errors', () => {
   const suite = loadSuite(SUITE_PATH);

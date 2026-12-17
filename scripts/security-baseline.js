@@ -1149,6 +1149,8 @@ function findSecrets(text) {
   let m; let guard = 0;
   while ((m = GENERIC_SECRET_RE.exec(t)) && guard++ < 50) {
     const v = m[2];
+    // A public identifier (OAuth client id, key id name) is a reference, not a credential.
+    if (/(?:^|[_-])(?:client|app|application|project|account|tenant|org|user)[_-]?id$/i.test(m[1]) || /\.apps\.googleusercontent\.com$/i.test(v)) continue;
     if (DOC_EXAMPLE_SECRETS.has(v) || /^(true|false|null|undefined|process\.env|os\.environ)/i.test(v) || /^[a-z_.]+$/.test(v) || /\$\{?|<|your[-_]|example|placeholder|xxxx|changeme|redacted/i.test(v)) continue;
     // A reference to a secret is not a secret (Dec 16 field report: deploy config
     // lines naming where a secret lives were denied).
@@ -1278,6 +1280,25 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
   }
   if (cmd === 'cargo' && sub === 'install' && argv.some((a) => a === '--git' || /^--git=/.test(a) || a === '--index' || a === '--registry')) add(ctx, 'ask', 'tg-sec-unpinned-source', 'cargo install from a git repo or another registry skips crates.io. Human approval required.', { tier: 'medium' });
   const isNodePm = /^(npm|pnpm|yarn|bun)$/.test(cmd);
+  // Registry-wide package admin (issue #6526): changes what every installer sees, or who may publish. Read-only forms
+  // (ls, list, view) stay silent. Human approval, same as npm publish.
+  if (/^(npm|pnpm)$/.test(cmd)) {
+    const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team)$/i;
+    const ADD_RM = /^(add|a|rm|r|del|d|remove)$/;
+    // Own lookup table: an inherited name such as __proto__ must not throw and abort the rest of the evaluation.
+    const MUTATING = new Map([['owner', ADD_RM], ['author', ADD_RM], ['dist-tag', /^(add|a|set|s|rm|r|del|d|remove)$/], ['dist-tags', /^(add|a|set|s|rm|r|del|d|remove)$/], ['access', /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/], ['team', /^(create|destroy|add|rm)$/]]);
+    const ANY_ACTION = [...MUTATING.values()];
+    // A long flag without "=" may take the next word as its value (--loglevel silent, --cache /tmp/c, --registry URL),
+    // but never swallow the admin verb or a mutating action (npm --force unpublish pkg, npm owner --json add x pkg).
+    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
+    // npm resolves unique prefixes (npm unpub, npm depr, npm ow), so match any 3+ letter prefix of an admin command.
+    const rawVerb = (words[0] || '').toLowerCase();
+    const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team'].find((v) => v.startsWith(rawVerb))) || rawVerb;
+    const action = (words[1] || '').toLowerCase();
+    const rule = MUTATING.get(verb);
+    const admin = /^(deprecate|undeprecate|unpublish)$/.test(verb) || (rule !== undefined && rule.test(action));
+    if (admin) add(ctx, 'ask', 'tg-sec-npm-package-admin', cmd + ' ' + verb + (action ? ' ' + action : '') + ' changes a published package for every installer or who can publish it. Human approval required.', { tier: 'high' });
+  }
   const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
     const pkgs = argv.slice(cmd === 'python' || cmd === 'python3' || (cmd === 'uv' && sub === 'pip') ? 3 : 2).filter((a) => !/^-/.test(a));
@@ -1479,7 +1500,13 @@ function checkGuardTamper(ctx, cmd, argv, pos) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
-    else if (sub === 'unblock' && !rest.some((a) => !/^-/.test(a) && a !== 'unblock')) { /* listing blocks is read-only */ }
+    // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
+    else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
+    // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
+    // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
+    else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
+      add(ctx, 'ask', 'tg-sec-agent-self-unblock', 'This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ' + j, { tier: 'catastrophic' });
+    }
     else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
       || (sub === 'mcp-pin' && !rest.includes('--check'))
       || (sub === 'holds' && rest.includes('release'))
@@ -1713,6 +1740,7 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
   const ctx = newCtx({ cwd: input.cwd || options.cwd, home: env.HOME || options.home });
   ctx.env = env;
+  ctx.rawCommand = typeof toolInput.command === 'string' ? toolInput.command : '';
   try {
     evaluateToolCall(toolName, toolInput, ctx);
   } catch (err) {
@@ -1816,7 +1844,16 @@ function simpleCommands(command, options = {}) {
   return out;
 }
 
+// Baseline gates whose verdict is catastrophic: a person's chat or browser override never lifts these.
+const CATASTROPHIC_BASELINE_GATES = new Set([
+  'rm-rf-home-or-root', 'tg-sec-guard-tamper', 'tg-sec-disk-wipe', 'force-push', 'tg-sec-delete-default-branch', 'git-reset-hard',
+  'git-clean-force', 'tg-sec-repo-delete', 'db-drop-database-or-schema', 'tg-sec-reverse-shell', 'tg-sec-root-delete',
+  'tg-sec-cluster-delete', 'tg-sec-agent-self-unblock', 'tg-sec-sql-drop-column',
+]);
+function isCatastrophicBaselineGate(id) { return CATASTROPHIC_BASELINE_GATES.has(String(id || '').toLowerCase()); }
+
 module.exports = {
+  isCatastrophicBaselineGate,
   checkMcpAllowlist,
   loadMcpPolicy,
   isStrictMode,
