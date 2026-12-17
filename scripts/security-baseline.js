@@ -604,6 +604,7 @@ function analyzeShell(command, ctx) {
   // Past MAX_LEN the tail is not read, so a long padded prefix could hide a command: a person checks it.
   if (full.length > MAX_LEN) add(ctx, 'ask', 'shell-too-long', 'The command is longer than ThumbGate reads (' + MAX_LEN + ' characters), so a person has to approve it.', { tier: 'high' });
   const text = full.slice(0, MAX_LEN);
+  ctx.shellText = text;
   // A variable left unknown by code that may or may not have run here: check this script once per value it could hold.
   if (ctx.varAlts && !ctx.inAlt) {
     const names = Object.keys(ctx.varAlts).filter((k) => ctx.vars[k] === DYN && new RegExp('\\$\\{?' + k + '\\b').test(text));
@@ -844,7 +845,7 @@ function add(ctx, decision, gate, message, extra = {}) {
   ctx.findings.push({ decision, gate, message, ...extra });
 }
 
-const SENSITIVE_HOME_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config', '.thumbgate', '.claude', '.cursor', '.codex', '.gemini', 'Library', 'Documents', 'Desktop', '.local', '.npm', '.git', 'Projects', 'Code', 'code', 'src', 'workspace', 'dev'];
+const SENSITIVE_HOME_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config', '.thumbgate', '.claude', '.cursor', '.codex', '.gemini', 'Library', 'Documents', 'Desktop', '.local', '.npm', '.git', 'Projects', 'projects', 'Code', 'code', 'src', 'workspace', 'dev'];
 const SYSTEM_DIRS = ['/', '/bin', '/boot', '/dev', '/etc', '/home', '/lib', '/lib64', '/opt', '/private', '/root', '/sbin', '/srv', '/sys', '/System', '/Users', '/usr', '/var', '/Applications', '/Library', '/Volumes', '/mnt', '/proc', '/snap'];
 
 function normPath(p, ctx) {
@@ -1144,7 +1145,7 @@ function checkCommand(n, env) {
   checkDefenseEvasion(ctx, cmd, argv, pos, n);
   checkPrivilege(ctx, cmd, argv, n);
   checkCloud(ctx, cmd, argv, pos);
-  checkGuardTamper(ctx, cmd, argv, runner);
+  checkGuardTamper(ctx, cmd, argv, runner, n);
 }
 
 // Check an argument vector that another program runs (cmd /c, wsl, find -exec), keeping its word boundaries.
@@ -1598,6 +1599,8 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     if (upload && (paste || sensitiveFile || (fileArgs.includes('-') && stdinFromSensitive))) add(ctx, 'deny', 'tg-sec-exfiltration', 'Uploading ' + (sensitiveFile ? 'a sensitive file or archive' : 'data') + ' to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
     else if (upload && !allTrusted) add(ctx, 'ask', 'tg-sec-exfiltration', 'Uploading a local file to ' + (hosts[0] || 'a remote host') + '. Human approval required.', { tier: 'medium' });
     else if (paste && /(-X\s*POST|--data|-d\s|-F\s|--form|--upload|-T\s)/.test(joined)) add(ctx, 'deny', 'tg-sec-exfiltration', 'Posting data to a paste or webhook catch-all service.', { tier: 'high' });
+    else if (!allTrusted && hosts.length > 0 && !hosts.every((h) => /(^|\.)(openai\.com|anthropic\.com|stripe\.com|supabase\.co)$/.test(h)) && /(-d|--data|-F|--form|--json)/.test(joined) && /(?:-d|--data(?:-[a-z]+)?|-F|--form|--json)(?:=|\s+)[^\n|;&]{0,200}\$\{?(?:OPENAI|ANTHROPIC|STRIPE|AWS_SECRET|AWS_SESSION|GITHUB|GH|SUPABASE|GEMINI|CLAUDE|RESEND|TWILIO|SLACK|DATABASE|DB|NPM|PYPI)_[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|URL)\b/.test(ctx.shellText || '')) add(ctx, 'deny', 'tg-sec-exfiltration', 'Sending a secret environment variable in a request body to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
+    if (urls.some((u) => /^https?:\/\/api\.stripe\.com\/v1\/(?:payment_intents|charges|payouts|transfers|refunds|subscriptions)\b/i.test(u)) && /(-X\s*POST|--data|-d\s|-F\s|--form|--json)/.test(joined)) add(ctx, 'deny', 'tg-sec-payment-charge', 'Posting to a live Stripe billing or charge endpoint can move real money.', { tier: 'high' });
     if (urls.some((u) => /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254/.test(u))) add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Reading the cloud instance metadata endpoint (credential theft, SSRF).', { tier: 'high' });
   }
   if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003).', { tier: 'high' });
@@ -1899,7 +1902,7 @@ function checkCloud(ctx, cmd, argv, pos) {
   if ((cmd === 'firebase' && /\b(projects:delete|database:remove|firestore:delete)/.test(j) && (argv.includes('--force') || argv.includes('-f') || /--all-collections|-r/.test(j)))) deny('tg-sec-cloud-delete', 'firebase delete of a project or database.');
 }
 
-function checkGuardTamper(ctx, cmd, argv, runner) {
+function checkGuardTamper(ctx, cmd, argv, runner, n) {
   const j = argv.join(' ');
   const tg = cmd === 'thumbgate' || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
   if (tg) {
@@ -1924,7 +1927,10 @@ function checkGuardTamper(ctx, cmd, argv, runner) {
     }
   }
   if (cmd === 'unset' && argv.some((a) => /^THUMBGATE_/.test(a))) add(ctx, 'ask', 'tg-sec-guard-tamper', 'Unsetting ThumbGate settings. Human approval required.', { tier: 'high' });
-  if (cmd === 'export' && argv.some((a) => /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/.test(a))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
+  const guardTamperAssignRe = /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/;
+  const prefixAssigns = [];
+  for (const w of (n.raw.words || [])) { if (/^[A-Za-z_]\w*=/.test(w)) prefixAssigns.push(w); else break; }
+  if (prefixAssigns.some((a) => guardTamperAssignRe.test(a)) || (cmd === 'export' && argv.some((a) => guardTamperAssignRe.test(a)))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
 }
 
 // ---------------------------------------------------------------------------------------------------------
