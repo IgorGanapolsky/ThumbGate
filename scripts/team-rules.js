@@ -511,7 +511,7 @@ function pullStateFile(options = {}) {
 }
 function readPullState(options = {}) {
   const raw = readJson(path.join(resolveDir(options), pullStateFile(options)), {});
-  return { rev: Number(raw.rev) || 0, versions: raw.versions || {}, lastAttemptAt: raw.lastAttemptAt || 0, lastResult: raw.lastResult || null, teamId: raw.teamId || null };
+  return { ...(raw.leavePending && { leavePending: true }), rev: Number(raw.rev) || 0, versions: raw.versions || {}, lastAttemptAt: raw.lastAttemptAt || 0, lastResult: raw.lastResult || null, teamId: raw.teamId || null };
 }
 function writePullState(state, options = {}) { writeJson(path.join(resolveDir(options), pullStateFile(options)), state); }
 
@@ -548,6 +548,12 @@ function teamGateFrom(change, teamId) {
 
 /** Write a pull into the local learned-rule store: team gates first (so the free cap never hides them), personal ones untouched. */
 function applyPull(pull, options = {}) {
+  const file = gatesPath(options);
+  const scope = { ...options, feedbackDir: path.dirname(file) };
+  return require('./file-ledger-lock').withJsonStore(file, write => applyPullLocked(pull, scope, write));
+}
+
+function applyPullLocked(pull, options, write) {
   const data = loadLocalGates(options);
   const state = readPullState(options);
   const teamId = pull.team && pull.team.id;
@@ -563,18 +569,22 @@ function applyPull(pull, options = {}) {
     state.versions[change.id] = change.version;
   }
   data.gates = [...team, ...personal];
-  fs.mkdirSync(path.dirname(gatesPath(options)), { recursive: true });
-  fs.writeFileSync(gatesPath(options), `${JSON.stringify(data, null, 2)}\n`);
+  write(data);
   writePullState({ ...state, rev: pull.rev, teamId, lastAttemptAt: Date.now(), lastResult: 'ok' }, options);
   return stats;
 }
 
 /** Remove every team gate from this machine (leaving a team). */
 function dropTeamGates(options = {}) {
+  const file = gatesPath(options);
+  return require('./file-ledger-lock').withJsonStore(file, write => dropTeamGatesLocked({ feedbackDir: path.dirname(file) }, write));
+}
+
+function dropTeamGatesLocked(options, write) {
   const data = loadLocalGates(options);
   const before = data.gates.length;
   data.gates = data.gates.filter((g) => !(g && g.origin === 'team'));
-  fs.writeFileSync(gatesPath(options), `${JSON.stringify(data, null, 2)}\n`);
+  write(data);
   return before - data.gates.length;
 }
 
@@ -753,10 +763,23 @@ async function teamCommand(argv = [], options = {}) {
     return res.ok ? 0 : 1;
   }
   if (sub === 'leave') {
-    const res = await api(link, 'POST', '/v1/team/leave', {}, base);
-    if (res.ok) { const dropped = dropTeamGates(base); writePullState({ rev: 0, versions: {}, lastAttemptAt: 0, lastResult: 'left', teamId: null }, base); out(res.body, `Left the team. Removed ${dropped} team rules from this machine.`); return 0; }
-    out(res.body, `Failed: ${res.body.error || res.status}`);
-    return 1;
+    const scope = { ...base, feedbackDir: path.dirname(gatesPath(base)) };
+    const res = await api(link, 'POST', '/v1/team/leave', {}, scope);
+    const state = readPullState(scope);
+    if (!res.ok && !(state.leavePending && res.status === 404 && res.body?.error === 'no_team')) {
+      out(res.body, `Failed: ${res.body?.error || res.status}`);
+      return 1;
+    }
+    if (res.ok) writePullState({ ...state, leavePending: true }, scope);
+    let dropped;
+    try { dropped = dropTeamGates(scope); } catch (err) {
+      if (err.code !== 'THUMBGATE_LEDGER_BUSY') throw err;
+      out({ ok: false, error: 'leave_pending' }, 'Left remotely. Run team leave again to finish removing local team rules.');
+      return 1;
+    }
+    writePullState({ rev: 0, versions: {}, lastAttemptAt: 0, lastResult: 'left', teamId: null }, scope);
+    out({ ok: true, dropped }, `Left the team. Removed ${dropped} team rules from this machine.`);
+    return 0;
   }
   if (sub === 'logout') {
     try { fs.unlinkSync(path.join(resolveDir(base), LINK_FILE)); } catch { /* none */ }

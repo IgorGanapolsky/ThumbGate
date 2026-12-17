@@ -218,7 +218,7 @@ function runSelfImprovement(options = {}) {
   if (mode === 'apply' || mode === 'tighten-only') {
     const result = applyVerdicts(data, verdicts, new Date(), { allowLoosen: mode === 'apply' });
     applied = result.applied;
-    if (applied.length) autoGates.saveAutoGates(result.data, gateOpts);
+    if (applied.length) autoGates.saveAutoGates(result.data, gateOpts, JSON.stringify(data));
   }
 
   // Proof loop (Igor, 1 Dec 2026): turn each new thumbs-down into a backtested check, then record the
