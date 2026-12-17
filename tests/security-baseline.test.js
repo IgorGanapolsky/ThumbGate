@@ -274,9 +274,13 @@ test('everyday developer commands raise no finding at all', () => {
   assert.deepEqual(flagged, []);
 });
 
-test('secret references and read-only unblock list are allowed; hook edits ask (Dec 16 field report)', () => {
+test('allow secret references and listing, ask on user hook edits and deny agent overrides', () => {
   const write = (content) => decide({ tool_name: 'Write', tool_input: { file_path: '/tmp/x.env', content }, cwd: CWD }).decision;
   assert.equal(write('CLIENT_SECRET_NAME=prod/admin/auth0-client-secret-v2'), 'allow');
+  const opaque = ['Zk9vQ2xLbXJ0cDh3', 'Nk5hVDRqU3Y3Z2Q1'].join('');
+  for (const field of ['CLIENT_SECRET_NAME', 'SECRET_ID', 'DB_SECRET_ARN']) {
+    assert.equal(write(field + '=' + opaque), 'deny', field);
+  }
   assert.equal(write('DB_SECRET_ARN=arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/admin/db-AbCdEf'), 'allow');
   assert.equal(decide(bash('thumbgate unblock')).decision, 'allow');
   assert.equal(decide(bash('thumbgate unblock --json')).decision, 'allow');
