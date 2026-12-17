@@ -35,7 +35,7 @@ test('status-list hand-offs are caught; approval questions and reports are not',
   for (const text of [
     'These items still need you:',
     'Buy more Linear AI credits; that\'s a paid purchase, so it\'s your call.',
-    '- Reconnect Blueticks (WhatsApp) in your claude.ai connector settings.',
+    '- Reconnect Slack in your claude.ai connector settings.',
     'Remove or merge the duplicate dev.to post; it needs your login.',
     'Items needing the owner, already reported.',
     '2. Top up the agent credits.',
