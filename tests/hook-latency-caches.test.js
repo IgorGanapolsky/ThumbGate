@@ -23,12 +23,12 @@ function countSpawns(binary, fn) {
   return spawned.filter((b) => b === binary).length - before;
 }
 
-test('resolveRepoRoot spawns git once per directory and notices a new repository', () => {
+test('resolveRepoRoot resolves standard repos without spawning git and notices a new repository', () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-root-cache-')));
   const nested = path.join(dir, 'pkg');
   fs.mkdirSync(nested);
   childProcess.execFileSync('git', ['init', '-q'], { cwd: dir });
-  assert.equal(countSpawns('git', () => assert.equal(resolveRepoRoot({ cwd: nested }), dir)), 1, 'first lookup asks git');
+  assert.equal(countSpawns('git', () => assert.equal(resolveRepoRoot({ cwd: nested }), dir)), 0, 'pure-fs fast path avoids spawning git');
   const spawns = countSpawns('git', () => {
     for (let i = 0; i < 10; i += 1) assert.equal(resolveRepoRoot({ cwd: nested }), dir);
   });
@@ -165,6 +165,79 @@ test('git file lists are not reused across evaluations', () => {
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), 'policy\n');
   childProcess.execFileSync('git', ['add', 'AGENTS.md'], { cwd: dir });
   assert.ok(extractAffectedFiles('Bash', input).files.some((f) => f.endsWith('AGENTS.md')), 'newly staged file must be seen');
+});
+
+test('project identity is reused across processes with static includeIf and invalidates on included-file edits', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-identity-incif-home-'));
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-identity-incif-repo-')));
+  t.after(() => {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  });
+  childProcess.execFileSync('git', ['init', '-q'], { cwd: repo });
+  childProcess.execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/example/incif-repo.git'], { cwd: repo });
+  const incWork = path.join(home, '.gitconfig-work');
+  fs.writeFileSync(incWork, '[user]\n\tname = Example\n');
+  fs.writeFileSync(
+    path.join(home, '.gitconfig'),
+    `[includeIf "gitdir:${repo}/"]\n\tpath = ~/.gitconfig-work\n[includeIf "hasconfig:remote.*.url:https://github.com/example/**"]\n\tpath = ~/.gitconfig-missing\n`
+  );
+  const script = `
+    const cp = require('node:child_process');
+    const orig = cp.execFileSync; let n = 0;
+    cp.execFileSync = function (b, ...r) { if (b === 'git') n += 1; return orig.call(this, b, ...r); };
+    const { resolveLocalProject } = require(${JSON.stringify(path.join(__dirname, '..', 'scripts', 'project-identity'))});
+    const id = resolveLocalProject(${JSON.stringify(repo)}, { machineId: 'test' });
+    process.stdout.write(JSON.stringify({ n, key: id.projectKey }));
+  `;
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const first = JSON.parse(childProcess.execFileSync(process.execPath, ['-e', script], { env, encoding: 'utf8' }));
+  const second = JSON.parse(childProcess.execFileSync(process.execPath, ['-e', script], { env, encoding: 'utf8' }));
+  assert.ok(first.n > 0);
+  assert.equal(second.n, 0, 'second process reuses disk cache even with gitdir/hasconfig includeIf');
+  assert.equal(second.key, first.key);
+
+  // Editing an included file invalidates the cache immediately (even same byte length).
+  fs.writeFileSync(incWork, '[user]\n\tname = Changed\n');
+  const third = JSON.parse(childProcess.execFileSync(process.execPath, ['-e', script], { env, encoding: 'utf8' }));
+  assert.ok(third.n > 0, 'editing an included config file invalidates the cache');
+
+  // Dynamic onbranch: includeIf fails closed and never persists to disk cache.
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[includeIf "onbranch:main"]\n\tpath = ~/.gitconfig-work\n');
+  const fourth = JSON.parse(childProcess.execFileSync(process.execPath, ['-e', script], { env, encoding: 'utf8' }));
+  const fifth = JSON.parse(childProcess.execFileSync(process.execPath, ['-e', script], { env, encoding: 'utf8' }));
+  assert.ok(fourth.n > 0 && fifth.n > 0, 'onbranch includeIf fails closed without disk persistence');
+});
+
+test('evaluateOperationalIntegrity skipUnusedGitChecks avoids git spawns on non-publish calls while preserving publish blockers', (t) => {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-oi-fast-')));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  childProcess.execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
+  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'fixture', version: '1.0.0' }));
+  childProcess.execFileSync('git', ['add', 'package.json'], { cwd: repo });
+  childProcess.execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '-m', 'init'], { cwd: repo });
+
+  const script = `
+    const cp = require('node:child_process');
+    let n = 0;
+    for (const fn of ['execFileSync', 'spawnSync']) {
+      const orig = cp[fn];
+      cp[fn] = function (...args) {
+        if (String(args[0] || '').endsWith('git')) n += 1;
+        return orig.apply(this, args);
+      };
+    }
+    const { evaluateOperationalIntegrity } = require(${JSON.stringify(path.join(__dirname, '..', 'scripts', 'operational-integrity'))});
+    const benign = evaluateOperationalIntegrity({ repoPath: ${JSON.stringify(repo)}, command: 'echo hello', changedFiles: [], skipUnusedGitChecks: true });
+    const benignSpawns = n;
+    const publish = evaluateOperationalIntegrity({ repoPath: ${JSON.stringify(repo)}, command: 'npm publish', changedFiles: [], skipUnusedGitChecks: true });
+    process.stdout.write(JSON.stringify({ benignOk: benign.ok, benignSpawns, publishOk: publish.ok, publishBlockers: publish.blockers.map((b) => b.code) }));
+  `;
+  const res = JSON.parse(childProcess.execFileSync(process.execPath, ['-e', script], { encoding: 'utf8' }));
+  assert.equal(res.benignOk, true);
+  assert.equal(res.benignSpawns, 0, 'benign command with skipUnusedGitChecks must spawn 0 git processes');
+  assert.equal(res.publishOk, false, 'publish command must still enforce governance blockers');
+  assert.ok(res.publishBlockers.includes('missing_branch_governance'));
 });
 
 test('a copied platform UUID cache is not trusted on another machine (PR 5560 review)', () => {
