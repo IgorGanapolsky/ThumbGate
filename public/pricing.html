@@ -123,6 +123,9 @@
     table.compare th, table.compare td { border:1px solid var(--line); padding:10px 12px; text-align:left; vertical-align:top; }
     table.compare thead th { color:var(--cyan); font-size:.8rem; letter-spacing:.08em; text-transform:uppercase; }
     table.compare caption { text-align:left; color:var(--muted); padding-bottom:6px; }
+    @media (max-width:400px) {
+      table.compare th, table.compare td { padding-inline:5px; }
+    }
     h2 { margin:0 0 14px; font-size:clamp(1.7rem,3.2vw,2.5rem); letter-spacing:-.035em; }
     section p { max-width:760px; color:var(--muted); }
     section p a { color:var(--cyan); }
