@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ThumbGate Browser Tools — Zero-Upload Agent Safety Utilities</title>
+  <meta name="description" content="Single-file, zero-backend browser utilities for coding agent safety: PreToolUse gate tester, hook/settings auditor, secret redactor, and DPO feedback explorer. Nothing ever leaves your browser.">
+  <style>
+    :root { --bg:#080c12; --panel:#101722; --line:#253145; --text:#eef3f9; --muted:#95a4ba; --green:#56e39f; --cyan:#38d7ff; --red:#ff7a8c; --yellow:#ffd166; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+    a { color:var(--cyan); text-decoration:none; } a:hover { text-decoration:underline; }
+    .shell { width:min(calc(100% - 32px), 980px); margin:0 auto; }
+    header { border-bottom:1px solid var(--line); padding:16px 0; }
+    .nav { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
+    .brand { font-weight:850; color:var(--text); letter-spacing:-0.02em; }
+    .pill { display:inline-block; padding:4px 10px; border:1px solid rgba(86,227,159,0.45); border-radius:999px; color:var(--green); font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace; }
+    main { padding:48px 0 64px; }
+    h1 { margin:14px 0 12px; font-size:clamp(30px,4.5vw,44px); line-height:1.1; letter-spacing:-0.03em; }
+    .lede { max-width:700px; color:var(--muted); font-size:18px; margin:0 0 28px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin:24px 0 40px; }
+    .card { display:flex; flex-direction:column; gap:10px; padding:22px; border:1px solid var(--line); border-radius:14px; background:var(--panel); color:inherit; text-decoration:none; transition:border-color .15s,transform .15s; }
+    .card:hover { border-color:var(--cyan); transform:translateY(-2px); text-decoration:none; }
+    .card h2 { margin:0; font-size:20px; color:var(--text); }
+    .card p { margin:0; color:var(--muted); font-size:14.5px; }
+    .tag { align-self:flex-start; font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; padding:4px 8px; border-radius:6px; background:#090d14; border:1px solid var(--line); color:var(--cyan); }
+    .box { padding:20px 22px; border:1px solid var(--line); border-radius:14px; background:#0b1018; }
+    code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:#0d131d; padding:2px 6px; border-radius:6px; font-size:0.9em; }
+    footer { border-top:1px solid var(--line); padding:24px 0 40px; color:var(--muted); font-size:13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell nav">
+      <a class="brand" href="/">← ThumbGate</a>
+      <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+        <a href="/install">Install CLI</a>
+        <a href="/pricing">Pricing</a>
+        <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <span class="pill">100% client-side · zero uploads · single-file HTML</span>
+    <h1>ThumbGate Browser Tools</h1>
+    <p class="lede">Self-contained single-file HTML utilities for auditing AI coding agent setups, testing PreToolUse guardrails, redacting secrets, and inspecting DPO feedback logs. Every tool runs locally in your browser—nothing you paste or drop is ever sent to a server.</p>
+
+    <div class="grid">
+      <a class="card" href="/tools/gate-tester">
+        <span class="tag">SIMULATOR · SHAREABLE #HASH</span>
+        <h2>PreToolUse Gate &amp; Rule Tester</h2>
+        <p>Test Bash commands and custom 👎 regex rules against ThumbGate's default hard-floor gates and backtest safe 👍 commands for false positives.</p>
+      </a>
+      <a class="card" href="/tools/hook-inspector">
+        <span class="tag">AUDITOR · CLAUDE / CURSOR / KIRO</span>
+        <h2>Settings &amp; Hook Config Inspector</h2>
+        <p>Paste <code>settings.json</code>, <code>.mcp.json</code>, or Kiro hook JSON to detect duplicate MCP servers, broken statusline/hook commands, and fail-open scripts.</p>
+      </a>
+      <a class="card" href="/tools/secret-redactor">
+        <span class="tag">SECURITY · ZERO TELEMETRY</span>
+        <h2>Secret &amp; Exfiltration Redactor</h2>
+        <p>Scan shell commands, agent logs, or transcripts for API keys, PATs, JWTs, PEM blocks, and <code>curl</code> secret exfiltration—and copy a redacted version in one click.</p>
+      </a>
+      <a class="card" href="/tools/dpo-viewer">
+        <span class="tag">RLHF / DPO · JSONL EXPLORER</span>
+        <h2>DPO Pair &amp; Feedback Log Viewer</h2>
+        <p>Drop local <code>feedback-log.jsonl</code> or <code>kiro-preference-pairs.jsonl</code> to rank “Keep Doing” playbooks, inspect approval rate, and export clean DPO pairs.</p>
+      </a>
+    </div>
+
+    <div class="box">
+      <h2 style="margin:0 0 8px;font-size:18px;">Want these checks running automatically before every agent tool call?</h2>
+      <p style="margin:0 0 12px;color:var(--muted);">Install the free MIT CLI on your machine in one command—works across Claude Code, Cursor, Kiro, Codex, and Gemini CLI:</p>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <code style="padding:10px 14px;font-size:14px;border:1px solid var(--line);">npx thumbgate init</code>
+        <button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('npx thumbgate init');this.textContent='Copied!';setTimeout(()=>this.textContent='Copy',1800)" style="min-height:40px;padding:0 16px;border-radius:8px;border:0;background:var(--green);color:#04120c;font:800 13px/1 inherit;cursor:pointer;">Copy</button>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="shell">Architecture inspired by single-file, zero-build client-side HTML tools. Inspect view-source on any page—zero trackers, zero external runtime dependencies. · <a href="/tools/colophon">Colophon &amp; build history</a> · <a href="/">thumbgate.ai</a></div>
+  </footer>
+</body>
+</html>
