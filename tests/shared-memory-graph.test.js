@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { buildAgenticGraph } = require('../scripts/agentic-graph-rag');
-const { parseSharedMemoryLog, addSharedMemory, whoTouched, actionsFor, preflight } = require('../scripts/shared-memory-graph');
+const { parseSharedMemoryLog, addSharedMemory, whoTouched, actionsFor, preflight, findSerendipityLinks } = require('../scripts/shared-memory-graph');
 
 const LOG = [
   '[2026-12-15 7:50 PM ET] [Grok Scout] ACTION: GitHub reply | WHO: tarsain | RECEIPT: https://example.com/1',
@@ -51,4 +51,20 @@ test('preflight tells an agent who already touched a person and whether they are
   assert.strictEqual(r.priorActions, 1);
   assert.strictEqual(r.doNotContact, true);
   assert.strictEqual(preflight(g, 'nobody').priorActions, 0);
+});
+
+test('findSerendipityLinks surfaces cross-lane collisions when distinct agents touch the same ticket, person, or domain', () => {
+  const crossLog = [
+    '[2026-12-18 10:00 AM ET] [Caddy] ACTION: researched Falcon Guardian MCP on #6587 | WHO: CrowdStrike | RECEIPT: https://crowdstrike.com/blog/mcp',
+    '[2026-12-18 11:00 AM ET] [Claude] ACTION: built security corpus fix for #6587 | WHO: CrowdStrike | RECEIPT: https://github.com/IgorGanapolsky/ThumbGate/pull/6587',
+    '[2026-12-18 12:00 PM ET] [Muse] ACTION: solo note on unrelated topic | WHO: n/a | RECEIPT: this doc',
+  ].join('\n');
+  const g = buildAgenticGraph({ graphPath: '/nonexistent' });
+  addSharedMemory(g, { logText: crossLog });
+  const ser = findSerendipityLinks(g, { minAgents: 2 });
+  assert.strictEqual(ser.totalActions, 3);
+  assert.strictEqual(ser.totalAgents, 3);
+  assert.ok(ser.collisions.some((c) => c.key === 'ticket:#6587' && c.agents.length === 2));
+  assert.ok(ser.collisions.some((c) => c.key === 'person:crowdstrike' && c.agents.length === 2));
+  assert.ok(!ser.collisions.some((c) => c.label === 'unrelated'));
 });

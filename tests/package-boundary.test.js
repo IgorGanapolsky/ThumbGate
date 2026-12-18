@@ -640,8 +640,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
     // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
     // 849 -> 862 (2026-12-18): evals/safety/ (13 files: bench, harness, matrix, mutations, incidents, benign corpora, holdout seal) for thumbgate bench --safety.
-    manifest.fileCount <= 862 + labelAssets.length,
-    `npm package should stay <= ${862 + labelAssets.length} files, got ${manifest.fileCount}`
+    // 862 -> 863 (2026-12-18): scripts/conjecture-pipeline.js, `thumbgate conjecture` (4-stage Critique & Grade + 64K raw-gaze export).
+    manifest.fileCount <= 863 + labelAssets.length,
+    `npm package should stay <= ${863 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
