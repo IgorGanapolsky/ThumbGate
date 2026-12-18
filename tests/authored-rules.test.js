@@ -235,15 +235,12 @@ scenario('a malformed rules file fails closed; reading and fixing that file stay
   assert.equal(w.hook('make test', { ruleset: [RULE] }).decision, 'allow');
 });
 test('schema validation rejects unknown fields, bad actions, duplicate ids and patterns that could hang the hook', () => {
-  const v = (r) => rules.validateFile({ version: 1, rules: Array.isArray(r) ? r : [r] }).error || '';
-  assert.match(v({ ...RULE, extra: 1 }), /unknown field/);
-  assert.match(v({ ...RULE, action: 'deny' }), /action must be/);
-  assert.match(v([RULE, RULE]), /appears twice/);
-  assert.match(rules.validateFile({ version: 2, rules: [] }).error, /version/);
+  const v = r => rules.validateFile({ version: 1, rules: Array.isArray(r) ? r : [r] }).error || '';
+  assert.match(v({ ...RULE, extra: 1 }), /unknown field/); assert.match(v({ ...RULE, action: 'deny' }), /action must be/);
+  assert.match(v([RULE, RULE]), /appears twice/); assert.match(rules.validateFile({ version: 2, rules: [] }).error, /version/);
   for (const p of ['(?:a|aa)+$', '(a+)+', '(?:x|y)*z', '(a|b){2,}', String.raw`(\w+)\s\1`, '.*', 'l?s?']) assert.notEqual(rules.patternProblem(p), null, p);
   for (const p of [String.raw`terraform\s+destroy`, '(?i)drop\\s+(?:table|database)', '[a-z]{2,}-prod']) assert.equal(rules.patternProblem(p), null, p);
-  assert.match(v({ ...RULE, tools: ['Read'] }), /shell commands only/);
-  assert.equal(v({ ...RULE, id: 'constructor' }), '');
+  assert.match(v({ ...RULE, tools: ['Read'] }), /shell commands only/); assert.equal(v({ ...RULE, id: 'constructor' }), '');
 });
 test('validation fails closed when the command probes time out', (t) => {
   t.mock.method(require('node:vm').Script.prototype, 'runInContext', () => { throw new Error('timeout'); });
@@ -252,13 +249,8 @@ test('validation fails closed when the command probes time out', (t) => {
 test('concurrent ledger writers cannot silently lose a recorded rule', fresh((w, t, env) => {
   const save = () => rules.gatesForEngine({ roots: [w.PROJ], env, record: true }).hard.map((g) => g.id);
   const lock = require('../scripts/file-ledger-lock'), acquire = lock.withFileLedgerLock;
-  t.mock.method(lock, 'withFileLedgerLock', (...args) => {
-    w.write([{ ...RULE, id: 'other' }]); // Another writer commits between the first read and lock acquisition.
-    assert.ok(save().includes('other'));
-    return acquire(...args);
-  }, { times: 1 });
-  assert.ok(!save().includes(rules.INVALID_GATE_ID));
-  assert.deepEqual(w.versions().map(r => r.id).sort(), [RULE.id, 'other']);
+  t.mock.method(lock, 'withFileLedgerLock', (...args) => { w.write([{ ...RULE, id: 'other' }]); assert.ok(save().includes('other')); return acquire(...args); }, { times: 1 });
+  assert.ok(!save().includes(rules.INVALID_GATE_ID)); assert.deepEqual(w.versions().map(r => r.id).sort(), [RULE.id, 'other']);
 }));
 test('only a real hook call records, and an unreadable ledger fails closed', fresh((w) => {
   w.node('engine.loadGatesConfig()');
@@ -271,14 +263,10 @@ test('only a real hook call records, and an unreadable ledger fails closed', fre
   for (const file of ['other notes.txt', 'copy=draft notes.txt']) assert.equal(w.hook('echo draft >> "' + file + '"').decision, 'allow', file);
   denied(w, '', { tool: 'Edit', input: { file_path: 'draft notes.txt' } });
   assert.equal(rules.protectMatches({ cwd: w.PROJ }, 'apply_patch', { patch: '*** Update File: draft notes.txt' }), true);
-  fs.writeFileSync(w.ledger, '{oops');
-  assert.match(denied(w, 'make test').text, /ledger/);
-  fs.rmSync(w.ledger);
-  fs.mkdirSync(w.ledger); // a folder where the file belongs: reading fails
-  denied(w, 'make test');
-  fs.rmSync(w.ledger, { recursive: true });
-  fs.writeFileSync(w.ledger, saved);
-  assert.equal(w.hook('make test').decision, 'allow');
+  for (const bad of ['{oops', '{"version":2,"files":[]}', '{"version":2,"files":{"global":[]}}']) { fs.writeFileSync(w.ledger, bad); assert.match(denied(w, 'make test').text, /ledger/); }
+  fs.rmSync(w.ledger); fs.mkdirSync(w.ledger); denied(w, 'make test'); fs.rmSync(w.ledger, { recursive: true });
+  fs.writeFileSync(w.ledger, saved); assert.equal(w.hook('make test').decision, 'allow');
+  if (process.platform !== 'win32') { fs.rmSync(w.FILE); spawnSync('mkfifo', [w.FILE]); within(1500, () => { denied(w, 'make test'); assert.equal(w.hook('', { tool: 'Read', input: { file_path: path.join(w.PROJ, 'README.md') } }).decision, 'allow'); }); }
 }));
 scenario('read-only calls, Cursor timeout and tool aliases', [{ id: 'no-cat-report', pattern: String.raw`cat\s+report\.txt`, action: 'block', reason: 'The report is private.' },
     { id: 'ask-deploy', pattern: String.raw`make\s+deploy-prod`, action: 'ask', reason: 'Prod deploys need a person.' },
@@ -304,21 +292,14 @@ scenario('authored ask refuses when approvals are disabled in either evaluator',
     const { gate, decision, failedClosed } = await run('make report');
     assert.deepEqual([gate, decision, failedClosed], ['ask-report', 'deny', true]);`));
 scenario('identical warm requests have independent shared match budgets', [RULE, { ...RULE, id: 'second-rule' }], (w, t) => {
-  const gates = () => rules.gatesForEngine({ roots: [w.PROJ], env: w.env() }).hard.filter((g) => g.pattern);
-  const [first, sibling] = gates(), [next] = gates();
-  const clock = t.mock.method(Date, 'now', () => 1000);
-  const match = g => rules.authoredMatches(g, 'Bash', { command: 'make test' });
-  assert.equal(match(first), false);
-  clock.mock.mockImplementation(() => 1600);
-  assert.deepEqual([match(sibling), match(next)], [true, false]);
+  const gates = () => rules.gatesForEngine({ roots: [w.PROJ], env: w.env() }).hard.filter((g) => g.pattern), [first, sibling] = gates(), [next] = gates();
+  const clock = t.mock.method(Date, 'now', () => 1000), match = g => rules.authoredMatches(g, 'Bash', { command: 'make test' });
+  assert.equal(match(first), false); clock.mock.mockImplementation(() => 1600); assert.deepEqual([match(sibling), match(next)], [true, false]);
 });
 test('shell protection respects execution directories and explicit find operands', fresh((w) => {
   const locations = [path.dirname(w.FILE), path.join(w.HOME, '.thumbgate')];
-  const check = (command, cwd) => rules.protectMatches({ cwd: w.PROJ, locations }, 'Bash', { command, cwd });
-  for (const cwd of [...locations, '.thumbgate']) {
-    assert.equal(check('touch *.json', cwd), true);
-    denied(w, 'touch *.json', { input: { command: 'touch *.json', cwd } });
-  }
+  const check = (command, cwd) => rules.protectMatches({ cwd: w.PROJ, home: w.HOME, locations }, 'Bash', { command, cwd });
+  for (const cwd of [...locations, '.thumbgate']) { assert.equal(check('touch *.json', cwd), true); denied(w, 'touch *.json', { input: { command: 'touch *.json', cwd } }); }
   assert.equal(check('touch *.json', w.OUT), false);
   assert.ok(check('(cd /); touch *.json', locations[0]));
   const checkPair = (blocked, allowed) => assert.deepEqual([check(blocked), check(allowed)], [true, false], blocked);
@@ -326,17 +307,23 @@ test('shell protection respects execution directories and explicit find operands
     checkPair(wrapper + '.thumbgate touch *.json', wrapper + w.OUT + ' touch *.json');
   for (const verb of ['mv', './mv']) checkPair('printf "%s" .thumbgate | xargs ' + verb + ' -t out', 'printf "%s" item | xargs echo');
   checkPair('shopt -s dotglob && touch ?thumbgate', 'touch ?thumbgate');
-  checkPair("alias stamp='touch $(pwd)'; stamp .thumbgate", "alias show='echo $(pwd)'; show");
+  checkPair('GLOBIGNORE=.; mv ~/?thumbgate /tmp/backup-unique', 'mv ~/?thumbgate /tmp/backup-unique');
+  checkPair("alias wrap='echo $(touch .thumbgate/x)'; wrap", "alias wrap='echo $(touch report.txt)'; wrap");
+  checkPair('alias wipe=\'cd "$(printf %s ~/.thumbgate)"; echo $(rm -f *.json)\'; wipe', 'alias ok=\'cd src; echo $(ls)\'; ok');
+  checkPair('exec -a harmless rm -rf .thumbgate', 'exec -a harmless echo ok');
+  assert.ok(rules.authoredMatches({ pattern: '^make\\s+deploy-prod' }, 'Bash', { command: 'exec -a harmless make deploy-prod' }));
   checkPair('zip -rm backup.zip .thumbgate', 'zip -r backup.zip .thumbgate');
+  const parent = path.dirname(w.PROJ), base = path.basename(w.PROJ);
+  assert.deepEqual([check('tar --remove-files -cf /tmp/t.tar ' + base, parent), check('tar -cf /tmp/t.tar ' + base, parent)], [true, false]);
+  for (const act of ['-fprint', '-fprint0', '-fls']) checkPair('find . -maxdepth 0 ' + act + ' .thumbgate/rules.json', 'find . -maxdepth 0 ' + act + ' out.txt');
+  checkPair("find . -maxdepth 0 -fprintf .thumbgate/rules.json '{}'", "find . -maxdepth 0 -fprintf out.txt '{}'");
+  for (const cmd of ["find '" + parent + "' -name trigger.txt -execdir rm -rf " + base + ' {} +', "pushd '" + parent + "' >/dev/null && rm -rf " + base, "find .. -name '[![:upper:]]" + base.slice(1) + "' -exec rm -rf {} +"]) assert.ok(check(cmd), cmd);
   checkPair('touch .thumb*e', 'X=$(id); echo ok');
   assert.equal(check('cp -R /tmp/my.template .'), false);
   assert.equal(check('cp -R /tmp/template/ .'), process.platform !== 'linux');
   for (const cd of ['cd', 'cd -P', 'cd -L', 'cd --', 'cd -Pe --']) checkPair(cd + ' .thumbgate && (touch *.json)', cd + ' src && (touch *.json)');
   checkPair('cd .thumbgate && echo $(touch *.json)', 'env -C .thumbgate pwd && touch *.json');
-  for (const prefix of ['env -S ', 'env -S', 'env --split-string ', 'env --split-string=', 'env --sp=', 'env --split ']) {
-    checkPair(prefix + '"touch .thumbgate/notes"', prefix + '"touch notes.txt"');
-    assert.ok(rules.authoredMatches({ pattern: '^make stage$' }, 'Bash', { command: prefix + '"make stage"' }), prefix);
-  }
+  for (const p of ['env -S ', 'env -S', 'env --split-string ', 'env --split-string=', 'env --sp=', 'env --split ']) { checkPair(p + '"touch .thumbgate/notes"', p + '"touch notes.txt"'); assert.ok(rules.authoredMatches({ pattern: '^make stage$' }, 'Bash', { command: p + '"make stage"' }), p); }
   assert.ok(check('find . -name home -exec mv {} archive +', path.dirname(w.HOME)));
   fs.symlinkSync(w.HOME, path.join(w.OUT, 'link'), 'junction');
   assert.equal(check('touch link/.thumb*', w.OUT), true);

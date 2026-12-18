@@ -7,11 +7,8 @@ const RULE_KEYS = new Set(['id', 'pattern', 'action', 'reason']), FILE_KEYS = ne
 const MAX_RULES = 200, MAX_PATTERN = 400, MAX_REASON = 500, MAX_VERSIONS = 1000, MAX_COMMAND = 65536, MATCH_BUDGET_MS = 100, TOTAL_BUDGET_MS = 500;
 const INVALID_GATE_ID = 'authored-rules-invalid', PROTECT_GATE_ID = 'authored-rules-self-protect';
 const home = (env) => env.HOME || env.USERPROFILE || os.homedir();
-const stateDir = (env = process.env) => path.join(home(env), '.thumbgate');
-const globalRulesPath = (env = process.env) => path.join(stateDir(env), 'rules.json');
-const projectRulesPath = (dir) => path.join(dir, '.thumbgate', 'rules.json');
-const auditPath = (env = process.env) => path.join(stateDir(env), 'rules-audit.jsonl');
-const ledgerPath = (env = process.env) => path.join(stateDir(env), 'authored-rules-ledger.json');
+const stateDir = (env = process.env) => path.join(home(env), '.thumbgate'), projectRulesPath = dir => path.join(dir, '.thumbgate', 'rules.json');
+const globalRulesPath = (env = process.env) => path.join(stateDir(env), 'rules.json'), auditPath = (env = process.env) => path.join(stateDir(env), 'rules-audit.jsonl'), ledgerPath = (env = process.env) => path.join(stateDir(env), 'authored-rules-ledger.json');
 const inspect = file => fs.lstatSync(file, { throwIfNoEntry: false });
 // Discovery must include inaccessible scopes so readScopeFile can report them.
 const mayExist = (p) => { try { return !!inspect(p); } catch { return true; } };
@@ -89,27 +86,28 @@ function validateFile(data) {
   }
   return { ok: true, rules: data.rules };
 }
+const isMap = v => Boolean(v && typeof v === 'object' && !Array.isArray(v));
 function readScopeFile(file) {
   try {
     const stat = inspect(file);
     if (!stat) return { exists: false, ok: true, rules: [] };
     if (stat.isSymbolicLink() || fs.lstatSync(path.dirname(file)).isSymbolicLink()) return { exists: true, ok: false, rules: [], error: 'is a symlink; ThumbGate only reads a real rules file there (replace it in your own terminal)' };
+    if (!stat.isFile()) return { exists: true, ok: false, rules: [], error: 'is not a regular file; replace it in your own terminal' };
     return { exists: true, rules: [], ...validateFile(JSON.parse(fs.readFileSync(file, 'utf8'))) };
   } catch (err) { return { exists: true, ok: false, rules: [], error: 'cannot be read (' + err.message + ')' }; }
 }
 const dominates = (r, v) => r.pattern === v.pattern && r.reason === v.reason && RANK[r.action] >= RANK[v.action];
-function checkSize(files) {
-  if (Object.values(files).flatMap(Object.values).flat().length > MAX_VERSIONS) throw new Error('the rules ledger holds more than ' + MAX_VERSIONS + ' rule versions');
-}
+const checkSize = files => { if (Object.values(files).flatMap(Object.values).flat().length > MAX_VERSIONS) throw new Error('the rules ledger holds more than ' + MAX_VERSIONS + ' rule versions'); };
 function readLedger(env = process.env) {
-  let d;
-  try { d = JSON.parse(fs.readFileSync(ledgerPath(env), 'utf8')); } catch (err) {
-    if (err && err.code === 'ENOENT') return { files: Object.create(null) };
-    throw new Error('cannot read the rules ledger ' + ledgerPath(env) + ' (' + ((err && err.code) || 'error') + ')');
-  }
-  const ok = d && d.version === LEDGER_VERSION && d.files && typeof d.files === 'object'
-    && Object.values(d.files).every((e) => e && typeof e === 'object' && Object.values(e).every((list) => Array.isArray(list) && list.every((r) => !validateRule(r).length)));
-  if (!ok) throw new Error('the rules ledger ' + ledgerPath(env) + ' is not valid');
+  let d, file = ledgerPath(env);
+  try {
+    const st = inspect(file);
+    if (!st) return { files: Object.create(null) };
+    if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EINVAL' });
+    d = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) { if (err?.code === 'ENOENT') return { files: Object.create(null) }; throw new Error('cannot read the rules ledger ' + file + ' (' + (err?.code || 'error') + ')'); }
+  const ok = isMap(d) && d.version === LEDGER_VERSION && isMap(d.files) && Object.values(d.files).every(e => isMap(e) && Object.values(e).every(l => Array.isArray(l) && l.every(r => !validateRule(r).length)));
+  if (!ok) throw new Error('the rules ledger ' + file + ' is not valid');
   checkSize(d.files);
   for (const entry of Object.values(d.files)) Object.setPrototypeOf(entry, null);
   return { files: Object.setPrototypeOf(d.files, null) };
@@ -119,9 +117,7 @@ function withVersion(list, r) {
   const replaced = list.find(v => dominates(r, v));
   return replaced ? list.map(v => v === replaced ? r : v) : list.concat(r);
 }
-function mergeHistory(into, entry = {}) {
-  for (const [id, list] of Object.entries(entry)) into[id] = list.reduce(withVersion, into[id] || []);
-}
+const mergeHistory = (into, entry = {}) => { for (const [id, list] of Object.entries(entry)) into[id] = list.reduce(withVersion, into[id] || []); };
 /** Serialize only changes. Re-read under the lock so another hook's commit cannot be overwritten. */
 function persistLedger(env, files, events) {
   const file = ledgerPath(env);
@@ -190,9 +186,7 @@ function gatesForEngine({ roots = [], env = process.env, record = false } = {}) 
     return Object.values(kept).flatMap(history => versionGates(history, scope, displayPath(file, env)));
   }
   const versions = scopes.flatMap(collectScope);
-  if (ledgerOk && events.length) {
-    try { persistLedger(env, updates, events); } catch (err) { invalid.push({ file: null, error: 'cannot save the rules ledger (' + ((err && err.code) || (err && err.message) || 'error') + ')' }); }
-  }
+  if (ledgerOk && events.length) try { persistLedger(env, updates, events); } catch (err) { invalid.push({ file: null, error: 'cannot save the rules ledger (' + (err?.code || err?.message || 'error') + ')' }); }
   const hard = [...versions.filter(g => g.action === 'block'), ...versions.filter(g => g.action === 'approve')];
   for (const gate of versions) matchBudgets.set(gate, budget);
   if (anyFile || versions.length || invalid.length || mayExist(ledgerPath(env))) hard.unshift({ id: PROTECT_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:self-protect', authored: true,
@@ -299,10 +293,9 @@ function protectMatches(gate, toolName, toolInput = {}) {
   try { return command.length > MAX_COMMAND || shellTouchesState(gate, command, toolInput.cwd || '.'); } catch { return true; }
 }
 function findSelectsState(args, action, locs) {
-  const names = args.slice(0, action).filter((a, i) => /^-i?name$/.test(args[i - 1]));
+  const names = []; for (let i = 1; i < action; i++) if (/^-i?name$/.test(args[i - 1])) names.push([args[i], args[i - 1] === '-iname' ? 'i' : '']);
   if (!names.length || args.some(a => /^(?:[!(),]|-(?:not|i?path|i?regex|wholename|o|or))$/.test(a))) return true;
-  const targets = [...locs.map(p => path.basename(p)), '.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'];
-  return names.some(pattern => targets.some(name => globSeg(pattern, name, 'i')));
+  return names.some(([p, f]) => [...locs.map(x => path.basename(x)), '.thumbgate', 'rules.json', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some(n => globSeg(p, n, f, true)));
 }
 function shellTouchesState(gate, command, toolCwd) {
   const host = gate.cwd || process.cwd(), parents = [];
@@ -310,7 +303,7 @@ function shellTouchesState(gate, command, toolCwd) {
   const resolve = (dir, word) => path.resolve(dir, word.replace(/^~(?=\/|$)/, gate.home || os.homedir()));
   if (PROTECTED_RECORD.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
   if (matchTexts(command).some((t) => INTERPRETER.test(t) && (t.includes('.thumbgate') || PROTECTED_RECORD.test(t)))) return true;
-  const locs = (gate.locations || []).flatMap(ancestors), dotglob = command.includes('dotglob');
+  const locs = (gate.locations || []).flatMap(ancestors), dotglob = /dotglob|GLOBIGNORE/.test(command);
   const protectedPath = (p, mover) => {
     if (!/[*?[]/.test(p)) return (mover && locs.includes(p)) || /(?:^|\/)\.thumbgate(?:\/|$)/.test(p);
     const pattern = p.split('/');
@@ -318,12 +311,13 @@ function shellTouchesState(gate, command, toolCwd) {
       && parts.every((name, i) => i < pattern.length && globSeg(pattern[i], name, '', dotglob));
     return gate.locations?.some(dir => matches(dir.split('/'), true)) || (mover && locs.some(dir => matches(dir.split('/'))));
   };
-  const hits = (word, mover) => [...dirs].some(dir => {
+  const hitsIn = (baseDirs, word, mover) => [...baseDirs].some(dir => {
     const p = resolve(dir, word);
     if (protectedPath(p, mover)) return true;
-    const prefix = ancestors(p).find(dir => !/[*?[]/.test(dir) && fs.existsSync(dir));
+    const prefix = ancestors(p).find(d => !/[*?[]/.test(d) && fs.existsSync(d));
     return prefix && protectedPath(path.join(fs.realpathSync(prefix), path.relative(prefix, p)), mover);
   });
+  const hits = (word, mover) => hitsIn(dirs, word, mover);
   const rejectXargs = verb => !verb || verb.includes('/') || MUTATING.has(verb) || INTERPRETER.test(verb) || verb === 'sed';
   for (let argv of commandArgv(command, { includeOutputRedirects: true, includeWrapperDirectories: true, rejectXargs })) {
     if (!argv) { dirs = parents.pop(); continue; }
@@ -331,24 +325,29 @@ function shellTouchesState(gate, command, toolCwd) {
     if (path.basename(argv[0] || '') === 'busybox') argv = argv.slice(1);
     const verb = path.basename(argv[0] || ''), args = argv.slice(1);
     if (verb === '>' && args.some(a => hits(a, false))) return true;
-    if (verb === 'cd') {
-      const operand = args.find((arg, i) => args[i - 1] === '--' || !/^-(?:[LPe@]+|-)$/.test(arg)) || '~';
-      for (const dir of [...dirs]) dirs.add(resolve(dir, operand));
+    if (verb === 'cd' || verb === 'pushd') {
+      const operand = args.find((arg, i) => args[i - 1] === '--' || !/^-(?:[LPe@n]+|-)$/.test(arg)) || (verb === 'cd' ? '~' : '');
+      if (operand.includes('$?')) for (const loc of gate.locations || []) dirs.add(loc);
+      else if (operand && !/^[+-]\d+$/.test(operand)) for (const dir of [...dirs]) dirs.add(resolve(dir, operand));
       if (dirs.size > 64) return true;
     }
     const target = restoreTarget(verb, args);
     if (target && hits(target, true)) return true;
-    // A name filter limits the files find selects. Explicit action arguments are independent.
     const action = verb === 'find' ? args.findIndex((a) => /^-(?:delete|exec|ok)/.test(a)) : -1;
-    for (let i = action; i >= 0 && i < args.length; i += 1) {
-      if (!/^-(?:exec|ok)(?:dir)?$/.test(args[i])) continue;
-      const moves = MOVERS.has(path.basename(args[i + 1] || ''));
-      for (i += 1; i < args.length && args[i] !== ';' && args[i] !== '+'; i += 1) {
-        const a = args[i];
-        if (a !== '{}' && (hits(a, moves) || hits(a.slice(a.lastIndexOf('=') + 1), moves))) return true;
+    if (verb === 'find') {
+      for (let i = 0; i < args.length; i++) if (/^-f(?:print0?|printf|ls)$/.test(args[i]) && (!args[i + 1] || hits(args[i + 1], false))) return true;
+      let ri = 0, roots = []; while (ri < args.length && /^-(?:[HLP]|O\d|D)$/.test(args[ri])) ri += args[ri] === '-D' ? 2 : 1;
+      while (ri < args.length && !/^(?:[!(),]|-)/.test(args[ri])) roots.push(args[ri++]);
+      if (!roots.length) roots.push('.');
+      for (let i = action; i >= 0 && i < args.length; i++) {
+        if (!/^-(?:exec|ok)(?:dir)?$/.test(args[i])) continue;
+        const moves = MOVERS.has(path.basename(args[i + 1] || '')), execDirs = args[i].endsWith('dir') ? new Set([...dirs].flatMap(d => roots.flatMap(r => {
+          const b = resolve(d, r), s = b.endsWith(path.sep) ? b : b + path.sep; return [b, ...locs.filter(l => l === b || l.startsWith(s))];
+        }))) : dirs;
+        for (i++; i < args.length && args[i] !== ';' && args[i] !== '+'; i++) if (args[i] !== '{}' && (hitsIn(execDirs, args[i], moves) || hitsIn(execDirs, args[i].slice(args[i].lastIndexOf('=') + 1), moves))) return true;
       }
     }
-    const moves = MOVERS.has(verb) || (verb === 'zip' && args.some(a => /^-[A-Za-z0-9]*m|^--move$/.test(a)));
+    const moves = MOVERS.has(verb) || (verb === 'zip' && args.some(a => /^-[A-Za-z0-9]*m|^--move$/.test(a))) || ((verb === 'tar' || verb === 'bsdtar') && args.includes('--remove-files'));
     const inPlace = /^(?:sed|perl)$/.test(verb) && argv.some(a => /^-[a-zA-Z]*i/.test(a));
     const writes = verb === 'find' ? action >= 0 && findSelectsState(args, action, locs) : moves || MUTATING.has(verb) || inPlace;
     const dest = verb === 'mv' ? optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() : null;

@@ -482,7 +482,8 @@ function normalizeSimple(cmd, ctx) {
       shiftWord();
       while (words.length && /^-/.test(words[0])) {
         const f = shiftWord();
-        if (/^-(n|c|p|o|e|i)$/.test(f) && w0 !== 'command' && w0 !== 'exec') { shiftWord(); }
+        if (f === '--') break;
+        if ((/^-(n|c|p|o|e|i)$/.test(f) && w0 !== 'command' && w0 !== 'exec') || (w0 === 'exec' && /^-[cl]*a$/.test(f))) { shiftWord(); }
       }
       continue;
     }
@@ -2281,8 +2282,8 @@ function simpleCommands(command, options = {}) {
       if (options.includeOutputRedirects) for (const { op, target } of raw.redirects)
         if (op.includes('>')) out.push(['>', target]);
       if (raw.words[0] === 'alias') for (const w of raw.words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
-      const start = out.length;
-      const n = normalizeSimple(raw, { ...ctx, visitNested: inner => walk(inner, depth + 1) });
+      const start = out.length, deferred = [];
+      const n = normalizeSimple(raw, { ...ctx, visitNested: inner => deferred.push(inner) });
       if (!n && out.length > start) out.length = start;
       if (!n) continue;
       if (n.xargs && options.rejectXargs?.(n.argv[0])) throw new Error('unresolved input to mutating xargs');
@@ -2292,6 +2293,7 @@ function simpleCommands(command, options = {}) {
         continue;
       }
       out.push(n.argv.map((a) => a.replace(/\u0000DYN\u0000/g, '$?')));
+      for (const inner of deferred) walk(inner, depth + 1);
       if (SHELLS.has(n.argv[0])) { const i = n.argv.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a)); if (i > 0 && n.argv[i + 1]) walk(n.argv[i + 1], depth + 1); }
       if (n.argv[0] === 'eval') walk(n.argv.slice(1).join(' '), depth + 1);
       for (let i = start; out[i]?.dir; i++) out.push(null); // end each wrapper's child scope
