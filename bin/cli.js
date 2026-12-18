@@ -2463,6 +2463,17 @@ function modelCandidatesCmd() {
 
 function benchCmd() {
   const args = parseArgs(process.argv.slice(3));
+  if (args.safety) {
+    // Safety bench: labeled matrix, adversarial mutations, public-incident replay and false blocks on real agent
+    // commands, all through the live PreToolUse decision path (evals/safety/bench.js).
+    const benchFile = path.join(PKG_ROOT, 'evals', 'safety', 'bench.js');
+    if (!fs.existsSync(benchFile)) {
+      console.error('Safety bench files are missing from this install. Run it from a clone: git clone https://github.com/IgorGanapolsky/ThumbGate && node evals/safety/bench.js');
+      process.exitCode = 2;
+      return undefined;
+    }
+    return require(benchFile).main(process.argv.slice(3).filter((a) => a !== '--safety'));
+  }
   const { runBenchmark } = require(path.join(PKG_ROOT, 'scripts', 'thumbgate-bench'));
   const minScore = args['min-score'] ? Number(args['min-score']) : undefined;
   const report = runBenchmark({
