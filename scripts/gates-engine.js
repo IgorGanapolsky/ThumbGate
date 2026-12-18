@@ -772,7 +772,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   if (!configPath && !tenantDataScope()) {
     let authored;
     try {
-      authored = authoredRules.gatesForEngine({ roots: options.authoredRoots || [options.cwd].filter(Boolean), record: Array.isArray(options.authoredRoots) });
+      authored = authoredRules.gatesForEngine({ roots: options.authoredRoots || [options.cwd].filter(Boolean), record: Array.isArray(options.authoredRoots) && process.env.THUMBGATE_SANDBOX_EVAL !== '1' && process.env.THUMBGATE_DEMO !== '1' });
     } catch (err) {
       authored = { hard: [{ id: authoredRules.INVALID_GATE_ID, layer: 'Execution', action: 'block', severity: 'critical', source: 'authored:invalid', authored: true, invalidFiles: [],
         message: 'ThumbGate could not read your rules files (' + (err && err.message) + '), so tool calls are refused until that is fixed (fail closed).' }], soft: [] };

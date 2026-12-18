@@ -233,7 +233,7 @@ function authoredMatches(gate, toolName, toolInput = {}) {
   if (command.length > MAX_COMMAND) return true;
   budget.deadlineAt ??= now + TOTAL_BUDGET_MS;
   const left = Math.min(MATCH_BUDGET_MS, budget.deadlineAt - now);
-  if (left < 1) return true;
+  if (left < 1) { gate.message = 'Authored rule matching exceeded its ' + TOTAL_BUDGET_MS + 'ms time budget (fail closed). ' + gate.message; return true; }
   try {
     Object.assign(sandbox, { re: compilePattern(gate.pattern), texts: matchTexts(command) });
     return matcher.runInContext(sandbox, { timeout: left });

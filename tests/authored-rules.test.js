@@ -157,6 +157,7 @@ test('bash rewrites (braces, ANSI-C and locale quotes, line continuation), paren
 scenario('slow matches have a deadline and unsafe patterns fail validation', [{ id: 'slow', pattern: String.raw`\w*[a-z]*[a-z0-9]*!`, action: 'block', reason: 'Slow pattern.' }], w => {
   assert.match(rules.validateFile({ version: 1, rules: [{ ...RULE, pattern: String.raw`\s*\s*\s*\s*\s*\s*\s*!` }] }).error, /two repeats in a row/);
   within(20000, () => denied(w, 'make x ' + 'a'.repeat(30000)));
+  within(5000, () => assert.notEqual(w.hook('rm -rf /tmp/' + '*'.repeat(30) + 'x').decision, 'deny'));
   assert.equal(w.hook('make test').decision, 'allow');
 });
 test('negated globs, interpreter forms, restores onto a state folder and over-cap braces are refused; moves into the project are not', recorded((w) => {
@@ -261,7 +262,8 @@ test('concurrent ledger writers cannot silently lose a recorded rule', fresh((w,
 }));
 test('only a real hook call records, and an unreadable ledger fails closed', fresh((w) => {
   w.node('engine.loadGatesConfig()');
-  assert.equal(fs.existsSync(w.ledger), false, 'loadGatesConfig outside the hook must not record');
+  spawnSync(process.execPath, [CLI, 'quickstart'], { cwd: w.PROJ, env: w.env(), input: '', timeout: 60000 });
+  assert.equal(fs.existsSync(w.ledger), false, 'loadGatesConfig and thumbgate quickstart must not record');
   denied(w, 'make deploy-prod');
   const saved = fs.readFileSync(w.ledger);
   fs.symlinkSync(w.ledger, path.join(w.PROJ, 'draft notes.txt'));
@@ -343,13 +345,8 @@ test('shell protection respects execution directories and explicit find operands
   checkPair("find . -name '*.tmp' -exec inspect {} .thumbgate/rules.json +", "find . -name '*.tmp' -exec inspect {} report.txt +");
 }));
 test('editor protection checks patch targets, while allowing references in ordinary content', () => {
-  const protectedEdit = (tool, input) => rules.protectMatches({}, tool, input);
-  const log = '.thumbgate/rules-audit.jsonl', ledger = '.thumbgate/authored-rules-ledger.json';
-  const header = '*** Begin Patch\n*** Update File: notes.txt\n';
-  assert.equal(protectedEdit('apply_patch', { patch: header + '*** Update File: ' + ledger }), true);
-  assert.equal(protectedEdit('apply_patch', { patchText: '*** Delete File: ' + log }), true);
-  assert.equal(protectedEdit('ApplyPatch', { input: header + '*** Move to: ' + log }), true);
-  assert.equal(protectedEdit('apply_patch', { patch: header + '+' + ledger }), false);
-  assert.equal(protectedEdit('NotebookEdit', { notebook_path: log }), true);
-  assert.equal(protectedEdit('Edit', { file_path: '.thumbgate/rules.json' }), false);
+  const log = '.thumbgate/rules-audit.jsonl', ledger = '.thumbgate/authored-rules-ledger.json', h = '*** Begin Patch\n*** Update File: notes.txt\n';
+  for (const [tool, input, exp] of [['apply_patch', { patch: h + '*** Update File: ' + ledger }, true], ['apply_patch', { patchText: '*** Delete File: ' + log }, true],
+    ['ApplyPatch', { input: h + '*** Move to: ' + log }, true], ['apply_patch', { patch: h + '+' + ledger }, false],
+    ['NotebookEdit', { notebook_path: log }, true], ['Edit', { file_path: '.thumbgate/rules.json' }, false]]) assert.equal(rules.protectMatches({}, tool, input), exp, tool);
 });
