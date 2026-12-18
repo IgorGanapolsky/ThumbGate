@@ -85,6 +85,11 @@ test('isAutomatedCheckoutRequest blocks missing, bare Mozilla/5.0, and crawler U
 test('handleCheckout rejects unconfigured Stripe, bot UAs, and emailless requests without minting sessions', async () => {
   const created: Stripe.Checkout.SessionCreateParams[] = [];
   const mockFactory = (): StripeCheckoutClient => ({
+    prices: {
+      async retrieve() {
+        return { active: true, unit_amount: 1900 };
+      },
+    },
     checkout: {
       sessions: {
         async create(params) {
@@ -137,6 +142,11 @@ test('handleCheckout creates recoverable Stripe session with email and falls bac
   const created: Stripe.Checkout.SessionCreateParams[] = [];
   let rejectConsentOnce = false;
   const mockFactory = (): StripeCheckoutClient => ({
+    prices: {
+      async retrieve() {
+        return { active: true, unit_amount: 1900 };
+      },
+    },
     checkout: {
       sessions: {
         async create(params) {
@@ -189,6 +199,11 @@ test('handleCheckout creates recoverable Stripe session with email and falls bac
 test('handleCheckout charges the annual price for billingCycle annual and never falls back to monthly', async () => {
   const prices: string[] = [];
   const factory = (() => ({
+    prices: {
+      async retrieve(priceId: string) {
+        return { active: true, unit_amount: priceId === 'price_pro_annual_149' ? 14900 : 1900 };
+      },
+    },
     checkout: {
       sessions: {
         async create(params: { line_items?: Array<{ price?: string }> }) {
@@ -218,4 +233,99 @@ test('handleCheckout charges the annual price for billingCycle annual and never 
   const unset = await post({ billingCycle: 'annual' }, createWorkerEnv());
   assert.equal(unset.status, 503);
   assert.equal(prices.length, 3);
+});
+
+test('handleCheckout fails closed with INVALID_CHECKOUT_AMOUNT on 0, NaN, negative, or unresolved price and allows 1900', async () => {
+  for (const invalidAmount of [0, Number.NaN, -1900, null]) {
+    let createdCount = 0;
+    const factory = (): StripeCheckoutClient => ({
+      prices: {
+        async retrieve() {
+          return { active: true, unit_amount: invalidAmount as unknown as number | null };
+        },
+      },
+      checkout: {
+        sessions: {
+          async create() {
+            createdCount += 1;
+            return { id: 'cs_should_not_exist', url: 'https://checkout.stripe.com/c/pay/cs_should_not_exist' };
+          },
+        },
+      },
+    });
+    const res = await handleCheckout(
+      new Request('https://mcp.thumbgate.ai/billing/checkout', {
+        method: 'POST',
+        headers: { 'user-agent': BROWSER_UA, 'content-type': 'application/json' },
+        body: JSON.stringify({ customerEmail: 'buyer@acme.io' }),
+      }),
+      createWorkerEnv(),
+      factory,
+    );
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    assert.deepEqual(body, {
+      error: {
+        code: 'INVALID_CHECKOUT_AMOUNT',
+        message: 'Checkout amount must be a finite positive amount.',
+      },
+    });
+    assert.equal(createdCount, 0);
+  }
+
+  let lookupFailedCreated = 0;
+  const failingLookupFactory = (): StripeCheckoutClient => ({
+    prices: {
+      async retrieve() {
+        throw new Error('Stripe lookup failed');
+      },
+    },
+    checkout: {
+      sessions: {
+        async create() {
+          lookupFailedCreated += 1;
+          return { id: 'cs_should_not_exist', url: null };
+        },
+      },
+    },
+  });
+  const failRes = await handleCheckout(
+    new Request('https://mcp.thumbgate.ai/billing/checkout', {
+      method: 'POST',
+      headers: { 'user-agent': BROWSER_UA, 'content-type': 'application/json' },
+      body: JSON.stringify({ customerEmail: 'buyer@acme.io' }),
+    }),
+    createWorkerEnv(),
+    failingLookupFactory,
+  );
+  assert.equal(failRes.status, 400);
+  assert.equal(lookupFailedCreated, 0);
+
+  let validCreated = 0;
+  const validFactory = (): StripeCheckoutClient => ({
+    prices: {
+      async retrieve() {
+        return { active: true, unit_amount: 1900 };
+      },
+    },
+    checkout: {
+      sessions: {
+        async create() {
+          validCreated += 1;
+          return { id: 'cs_valid_1900', url: 'https://checkout.stripe.com/c/pay/cs_valid_1900' };
+        },
+      },
+    },
+  });
+  const okRes = await handleCheckout(
+    new Request('https://mcp.thumbgate.ai/billing/checkout', {
+      method: 'POST',
+      headers: { 'user-agent': BROWSER_UA, 'content-type': 'application/json' },
+      body: JSON.stringify({ customerEmail: 'buyer@acme.io' }),
+    }),
+    createWorkerEnv(),
+    validFactory,
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(validCreated, 1);
 });
