@@ -22,7 +22,7 @@ test.describe('whitepaper diagrams', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/whitepaper');
     await expect(page.locator('h1')).toContainText('pre-execution gate');
-    await expect(page.locator('figure.dg')).toHaveCount(5);
+    await expect(page.locator('figure.dg')).toHaveCount(7);
 
     const fig = page.locator('#fig-architecture');
     await fig.scrollIntoViewIfNeeded();
@@ -200,5 +200,74 @@ test.describe('whitepaper diagrams', () => {
     await expect(page.locator('.toc')).toBeHidden();
     await expect(page.locator('#fig-architecture svg')).toBeVisible();
     await expect(page.locator('#fig-architecture .expand')).toBeHidden();
+  });
+
+  for (const [id, part, title, section] of [
+    ['fig-audit', 'audit-broad', 'Morning baseline', 'eval-gate'],
+    ['fig-latency', 'latency-warm', 'Warm process', 'eval-latency'],
+  ]) {
+    test(id + ' opens from the footer and returns focus on Escape', async ({ page }) => {
+      await page.goto('/whitepaper');
+      const link = page.locator('footer a[href="#' + id + '"]');
+      await link.click();
+      await expect(page.locator('#wp-lightbox')).toBeVisible();
+      await expect(page.locator('#wp-lb-stage [data-part="' + part + '"]')).toBeVisible();
+      await expect(page).toHaveURL(new RegExp('#' + id + '$'));
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#wp-lightbox')).toBeHidden();
+      await expect(link).toBeFocused();
+      await expect(page).toHaveURL(/\/whitepaper$/);
+    });
+
+    test(id + ' opens from a link and explains the selected measurements', async ({ page }) => {
+      await page.goto('/whitepaper#' + id);
+      await expect(page.locator('#wp-lightbox')).toBeVisible();
+      await page.locator('#wp-lb-stage [data-part="' + part + '"]').press('Enter');
+      await expect(page.locator('#wp-lb-ptitle')).toHaveText(title);
+      await expect(page.locator('#wp-lb-plink')).toHaveAttribute('href', '#' + section);
+      await page.locator('#wp-lb-plink').click();
+      await expect(page.locator('#wp-lightbox')).toBeHidden();
+      await expect(page).toHaveURL(new RegExp('#' + section + '$'));
+    });
+  }
+
+  test('the results and tables stay readable on a narrow screen without JavaScript', async ({ browser, baseURL }) => {
+    const page = await browser.newPage({ javaScriptEnabled: false, baseURL, viewport: { width: 320, height: 720 } });
+    try {
+      await page.goto('/whitepaper');
+      for (const id of ['fig-audit', 'fig-latency']) {
+        await expect(page.locator('#' + id + ' svg')).toBeVisible();
+        await expect(page.locator('#' + id + ' .expand')).toHaveCount(0);
+      }
+      await expect(page.locator('#eval-gate + .tbl')).toContainText('45 / 59');
+      await expect(page.locator('#eval-latency ~ .tbl').first()).toContainText('21.8 ms');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test('two real touch points zoom the latency chart', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CDP touch input requires Chromium');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/whitepaper#fig-latency');
+    const stage = page.locator('#wp-lb-stage');
+    await expect(stage).toBeVisible();
+    const rect = await stage.boundingBox();
+    if (!rect) throw new Error('Missing diagram viewport');
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+      for (const [type, radius] of [['touchStart', 40], ['touchMove', 80], ['touchEnd', 0]]) {
+        await session.send('Input.dispatchTouchEvent', {
+          type, touchPoints: radius ? [{ x: x - radius, y, id: 1 }, { x: x + radius, y, id: 2 }] : [],
+        });
+      }
+      await expect.poll(() => zoom(page)).toBeCloseTo(2, 1);
+    } finally {
+      await session.detach();
+    }
   });
 });
