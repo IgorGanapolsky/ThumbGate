@@ -3,6 +3,9 @@ import type { Env, ApiKeyRecord } from './types';
 import { problemResponse, PROBLEM_TYPES } from './problem-detail';
 
 export interface StripeCheckoutClient {
+  prices: {
+    retrieve(priceId: string): Promise<{ unit_amount: number | null; active?: boolean }>;
+  };
   checkout: {
     sessions: {
       create(
@@ -10,6 +13,25 @@ export interface StripeCheckoutClient {
       ): Promise<{ id: string; url: string | null }>;
     };
   };
+}
+
+export const INVALID_CHECKOUT_AMOUNT_CODE = 'INVALID_CHECKOUT_AMOUNT';
+export const INVALID_CHECKOUT_AMOUNT_MESSAGE = 'Checkout amount must be a finite positive amount.';
+
+export function isValidCheckoutAmountCents(unitAmount: unknown): unitAmount is number {
+  return typeof unitAmount === 'number' && Number.isFinite(unitAmount) && unitAmount > 0;
+}
+
+function invalidCheckoutAmountResponse(): Response {
+  return Response.json(
+    {
+      error: {
+        code: INVALID_CHECKOUT_AMOUNT_CODE,
+        message: INVALID_CHECKOUT_AMOUNT_MESSAGE,
+      },
+    },
+    { status: 400 },
+  );
 }
 
 function getStripe(env: Env): Stripe {
@@ -135,9 +157,29 @@ export async function handleCheckout(
       });
     }
     priceId = env.STRIPE_PRICE_ID_PRO_ANNUAL;
+  } else if (!priceId) {
+    return problemResponse({
+      type: PROBLEM_TYPES.SERVICE_UNAVAILABLE,
+      title: 'Service Unavailable',
+      status: 503,
+      detail: 'Monthly checkout is not configured. Set STRIPE_PRICE_ID.',
+    });
   }
 
   const stripe = stripeFactory(env);
+  let resolvedPrice: { unit_amount: number | null; active?: boolean } | null = null;
+  try {
+    if (!stripe.prices || typeof stripe.prices.retrieve !== 'function') {
+      return invalidCheckoutAmountResponse();
+    }
+    resolvedPrice = await stripe.prices.retrieve(priceId);
+  } catch {
+    return invalidCheckoutAmountResponse();
+  }
+  if (!resolvedPrice || resolvedPrice.active === false || !isValidCheckoutAmountCents(resolvedPrice.unit_amount)) {
+    return invalidCheckoutAmountResponse();
+  }
+
   const url = new URL(request.url);
   const origin = url.origin;
 
