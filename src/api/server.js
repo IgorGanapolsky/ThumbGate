@@ -628,6 +628,7 @@ const GUIDES_DIR = path.resolve(__dirname, '../../public/guides');
 const COMPARE_DIR = path.resolve(__dirname, '../../public/compare');
 const USE_CASES_DIR = path.resolve(__dirname, '../../public/use-cases');
 const BLOG_DIR = path.resolve(__dirname, '../../public/blog');
+const TOOLS_DIR = path.resolve(__dirname, '../../public/tools');
 const PUBLIC_DIR = path.resolve(__dirname, '../../public');
 const PUBLIC_ASSETS_DIR = path.resolve(__dirname, '../../public/assets');
 const LEARN_PAGE_PATHS_BY_SLUG = buildPublicHtmlFileMap(LEARN_DIR);
@@ -637,6 +638,7 @@ const REPORTS_DIR = path.resolve(__dirname, '../../public/reports');
 const REPORT_PAGE_PATHS_BY_SLUG = buildPublicHtmlFileMap(REPORTS_DIR);
 const USE_CASE_PAGE_PATHS_BY_SLUG = buildPublicHtmlFileMap(USE_CASES_DIR);
 const BLOG_PAGE_PATHS_BY_SLUG = buildPublicHtmlFileMap(BLOG_DIR);
+const TOOLS_PAGE_PATHS_BY_SLUG = buildPublicHtmlFileMap(TOOLS_DIR);
 const BUYER_INTENT_SCRIPT_PATH = path.resolve(__dirname, '../../public/js/buyer-intent.js');
 const WEBMCP_SCRIPT_PATH = path.resolve(__dirname, '../../public/js/webmcp.js');
 const STATIC_MIME_BY_EXT = Object.freeze({
@@ -9651,7 +9653,16 @@ async function addContext(){
         sendJson(res, 200, {
           holdsOff: status.holdsOff,
           holds: status.holds || [],
-          recentBlocks: ovr.readRecentBlocks().slice(0, 20).map((b) => ({ id: b.id, shown: b.shown, tool: b.tool, gate: b.gate, at: b.at, overridable: !ovr.neverOverridable(b.gate) })),
+          recentBlocks: ovr.readRecentBlocks().slice(0, 20).map((b) => ({
+            id: b.id,
+            shown: b.shown,
+            detail: ovr.redactPreview(b.command || b.shown || ''),
+            reason: ovr.redactPreview(b.reason || '', 400),
+            tool: b.tool || 'tool',
+            gate: b.gate,
+            at: b.at,
+            overridable: !ovr.neverOverridable(b.gate),
+          })),
           rules: [...gates.values()].map((g) => ({ ...g, disabled: Boolean(disabled[g.gate]), disabledUntil: disabled[g.gate] ? disabled[g.gate].expiresAt : null })),
           learned: ovr.listLearnedRules(requestFeedbackDir),
           allowOnce: ovr.listAllowOnce(),
@@ -10660,6 +10671,27 @@ async function addContext(){
       } catch {
         sendJson(res, 404, { error: 'Article not found' });
       }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/tools' || pathname === '/tools/' || pathname === '/tools.html')) {
+      try {
+        const toolsIndexPath = path.join(TOOLS_DIR, 'index.html');
+        const requestHost = getSafePublicRequestHost(req);
+        const html = normalizePublicMarketingHtml(fs.readFileSync(toolsIndexPath, 'utf-8'), hostedConfig, requestHost);
+        sendHtml(res, 200, html, {}, { headOnly: isHeadRequest });
+      } catch { sendJson(res, 404, { error: 'Tools index not found' }); }
+      return;
+    }
+
+    if (isGetLikeRequest && pathname.startsWith('/tools/')) {
+      try {
+        const toolPath = resolvePublicHtmlFile(TOOLS_PAGE_PATHS_BY_SLUG, pathname.replace('/tools/', ''));
+        if (!toolPath) { sendJson(res, 404, { error: 'Tool not found' }); return; }
+        const requestHost = getSafePublicRequestHost(req);
+        const html = normalizePublicMarketingHtml(fs.readFileSync(toolPath, 'utf-8'), hostedConfig, requestHost);
+        sendHtml(res, 200, html, {}, { headOnly: isHeadRequest });
+      } catch { sendJson(res, 404, { error: 'Tool not found' }); }
       return;
     }
 
