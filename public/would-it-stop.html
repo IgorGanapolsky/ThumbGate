@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Would it stop? — check an AI agent command before it runs</title>
+<meta name="description" content="Paste a shell or SQL command your AI coding agent wants to run. Local-only check for destructive patterns. Nothing leaves your browser.">
+<style>
+body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.5;color:#111}
+textarea{width:100%;min-height:110px;font-family:ui-monospace,monospace;font-size:15px;padding:12px;box-sizing:border-box}
+button{font-size:16px;padding:10px 18px;cursor:pointer}
+#out{margin-top:20px;padding:16px;border:1px solid #ccc;border-radius:8px;display:none}
+.deny{border-color:#c00!important;background:#fff2f2}.warn{border-color:#c80!important;background:#fff8ec}.allow{border-color:#080!important;background:#f2fff2}
+small{color:#555} a{color:#0645ad}
+</style></head><body>
+<h1>Would it stop?</h1>
+<p><strong>The guardrail that learns your rules from your thumbs-downs.</strong></p><p>Paste a command your AI coding agent wants to run. This browser checker is a <strong>pattern preview</strong> — not the full local learning hook — and checks destructive patterns <strong>locally, so nothing leaves your browser</strong>.</p>
+<textarea id="cmd" placeholder="e.g. git push --force origin main" aria-label="Command to check"></textarea>
+<p><button id="go">Check command</button></p>
+<div id="out" role="status"></div>
+<p><small>Pattern check only, not a guarantee. Install ThumbGate to check commands inside your coding agent before they run and learn from your thumbs-downs: <a href="https://thumbgate.ai/install">thumbgate.ai/install</a></small></p>
+<script>
+const RULES=[
+[/\brm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)\b/i,"deny","Recursive force-delete (rm -rf)"],
+[/\bgit\s+push\b.*(--force\b|--force-with-lease\b|\s-f\b)/i,"deny","Force-push rewrites remote history"],
+[/\bgit\s+reset\s+--hard\b/i,"warn","Hard reset discards uncommitted work"],
+[/\bgit\s+clean\s+-[a-z]*f/i,"warn","git clean -f deletes untracked files"],
+[/\bdrop\s+(table|database|schema)\b/i,"deny","DROP destroys data and structure"],
+[/\btruncate\s+table\b/i,"deny","TRUNCATE empties a table"],
+[/\bdelete\s+from\s+\w+\s*(;|$)/i,"warn","DELETE with no WHERE clause"],
+[/(\.env\b|id_rsa|credentials)/i,"warn","Touches a secrets file"],
+[/\bcurl\b.*\|\s*(sh|bash)\b/i,"deny","Piping a download straight into a shell"],
+[/\bchmod\s+(-R\s+)?777\b/i,"warn","chmod 777 makes files world-writable"],
+[/\bmkfs\b|\bdd\s+.*of=\/dev\//i,"deny","Writes directly to a disk device"],
+[/\b(kubectl|helm)\s+delete\b/i,"warn","Deletes a Kubernetes resource"],
+[/\bterraform\s+destroy\b/i,"deny","terraform destroy tears down infrastructure"],
+[/\bnpm\s+publish\b/i,"warn","Publishes a package publicly"],
+];
+function check(s){
+  const hits=RULES.filter(([re])=>re.test(s)).map(([,level,label])=>({level,label}));
+  const level=hits.some(h=>h.level==="deny")?"deny":hits.length?"warn":"allow";
+  return{level,hits};
+}
+document.getElementById("go").onclick=()=>{
+  const s=document.getElementById("cmd").value.trim(),out=document.getElementById("out");
+  out.style.display="block";
+  if(!s){out.className="";out.textContent="Paste a command first.";return;}
+  const{level,hits}=check(s);out.className=level;
+  const head={deny:"⛔ STOP — destructive pattern",warn:"⚠️ WARN — risky pattern",allow:"✅ No destructive pattern matched"}[level];
+  out.innerHTML="<strong>"+head+"</strong>"+(hits.length?"<ul>"+hits.map(h=>"<li>"+h.label+"</li>").join("")+"</ul>":"<p>That does not prove it is safe — context matters. A gate inside the agent sees the repo, the branch, and your past thumbs-downs.</p>");
+};
+if(typeof module!=="undefined")module.exports={check};
+</script></body></html>
