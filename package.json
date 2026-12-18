@@ -127,6 +127,7 @@
     "public/dashboard.html",
     "public/docs/connectors.html",
     "public/enterprise-governance.html",
+    "public/entire.html",
     "public/eval-scorecard.html",
     "public/eval-scorecard.json",
     "public/evaluations.html",
