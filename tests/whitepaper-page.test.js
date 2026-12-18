@@ -44,9 +44,10 @@ describe('whitepaper page', () => {
     assert.match(text, /release 1\.\d+\.\d+/);
   });
 
-  it('keeps the UPDATE markers for the sections other work will replace', () => {
-    for (const area of ['embeddings', 'risk-model', 'eval']) {
-      assert.ok(html.includes('<!-- UPDATE-WITH-NEW-RESULTS: ' + area + ' -->'), 'missing marker for ' + area);
+  it('has no leftover UPDATE markers now that the December 18 results are filled in', () => {
+    assert.ok(!html.includes('UPDATE-WITH-NEW-RESULTS'), 'a placeholder marker is still in the page');
+    for (const filled of ['190 cases: 181 pass, 9 stricter', '8 of 9 verified public incidents', '79 of 80 pass', '3,748 of 3,748', '0.19 per 1,000', '117 of 1,174']) {
+      assert.ok(text.includes(filled), 'missing filled result: ' + filled);
     }
   });
 
@@ -68,7 +69,7 @@ describe('whitepaper page', () => {
     assert.match(text, /59 \/ 59/);
     assert.match(text, /89 \/ 89/);
     assert.match(text, /45 \/ 59/);
-    assert.match(text, /deny where an ask was expected counts as a pass/);
+    assert.match(text, /a deny where an ask was expected is reported separately as stricter/);
     assert.match(text, /all-MiniLM-L6-v2/);
     assert.match(text, /word-hash vector/);
     assert.match(text, /Still optional/);
