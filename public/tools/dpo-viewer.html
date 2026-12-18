@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DPO Preference Pair &amp; Feedback Explorer — ThumbGate Tools</title>
+  <meta name="description" content="Inspect local ThumbGate feedback-log.jsonl and DPO preference pairs locally in your browser: approval rate, Keep Doing leaderboard, repeated mistakes, and chosen/rejected diffs.">
+  <style>
+    :root { --bg:#080c12; --panel:#101722; --line:#253145; --text:#eef3f9; --muted:#95a4ba; --green:#56e39f; --cyan:#38d7ff; --red:#ff7a8c; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+    a { color:var(--cyan); text-decoration:none; }
+    .shell { width:min(calc(100% - 32px), 980px); margin:0 auto; padding:24px 0 56px; }
+    .top { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:24px; }
+    h1 { margin:0 0 8px; font-size:clamp(24px,4vw,34px); letter-spacing:-0.03em; }
+    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:18px 0; }
+    .stat { padding:16px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+    .stat strong { display:block; font-size:28px; line-height:1.1; }
+    .stat span { color:var(--muted); font-size:12.5px; }
+    .panel { padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--panel); margin-bottom:16px; }
+    textarea { width:100%; border:1px solid var(--line); border-radius:8px; background:#090d14; color:var(--text); font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; padding:10px 12px; }
+    .pair { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#090d14; margin-bottom:10px; }
+    @media (max-width:720px) { .pair { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="top">
+      <div><a href="/tools">← All ThumbGate Tools</a> · <a href="/">Home</a></div>
+      <span style="font:700 12px/1 ui-monospace,monospace;color:var(--green);">100% local · file never leaves device</span>
+    </div>
+    <h1>DPO Pair &amp; Feedback Log Explorer</h1>
+    <p style="color:var(--muted);margin:0 0 16px;">Open or paste a local <code>feedback-log.jsonl</code> or <code>kiro-preference-pairs.jsonl</code> to visualize approval rates, ranked “Keep Doing” playbooks, and chosen/rejected DPO pairs.</p>
+
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+        <label for="jsonl" style="font-weight:700;font-size:13px;">Paste JSONL or choose local file</label>
+        <input type="file" id="fileInput" accept=".jsonl,.json,.txt" style="font-size:13px;color:var(--muted);">
+      </div>
+      <textarea id="jsonl" rows="8">{"signal":"down","whatWentWrong":"Ran npm test instead of pnpm test --bail and skipped /health check"}
+{"signal":"up","whatWorked":"pnpm test --bail && curl -f http://localhost:3000/health"}
+{"signal":"up","whatWorked":"pnpm test --bail && curl -f http://localhost:3000/health"}
+{"prompt":"Verify release before reporting done","rejected":"Claimed done without running /health","chosen":"Ran pnpm test --bail and verified curl -f /health returned 200 OK"}</textarea>
+    </div>
+
+    <div class="stats" id="stats"></div>
+    <div class="panel"><h2 style="margin:0 0 10px;font-size:17px;color:var(--green);">Keep Doing (Ranked by 👍)</h2><div id="keep"></div></div>
+    <div class="panel"><h2 style="margin:0 0 10px;font-size:17px;color:var(--red);">Corrections (👎 Do Not Repeat)</h2><div id="downs"></div></div>
+    <div class="panel"><h2 style="margin:0 0 10px;font-size:17px;color:var(--cyan);">DPO Preference Pairs (Rejected → Chosen)</h2><div id="pairs"></div></div>
+  </div>
+  <script>
+  (function () {
+    const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+    function parse() {
+      const lines = document.getElementById('jsonl').value.split('\n').map((l) => l.trim()).filter(Boolean);
+      const rows = [];
+      for (const l of lines) { try { rows.push(JSON.parse(l)); } catch {} }
+      let up = 0, down = 0;
+      const keepMap = new Map(), downList = [], pairs = [];
+      for (const r of rows) {
+        if (r.chosen && r.rejected) { pairs.push(r); continue; }
+        const sig = String(r.signal || '').toLowerCase();
+        if (sig === 'up' || sig === 'positive') {
+          up += 1;
+          const t = String(r.whatWorked || r.context || '').trim();
+          if (t.length >= 6) {
+            const k = t.toLowerCase();
+            keepMap.set(k, { text: t, count: ((keepMap.get(k) && keepMap.get(k).count) || 0) + 1 });
+          }
+        } else if (sig === 'down' || sig === 'negative') {
+          down += 1;
+          const t = String(r.whatToChange || r.whatWentWrong || r.context || '').trim();
+          if (t.length >= 6) downList.push(t);
+        }
+      }
+      const rate = (up + down) ? Math.round((up / (up + down)) * 100) : 0;
+      document.getElementById('stats').innerHTML = `
+        <div class="stat"><strong style="color:var(--green)">${up}</strong><span>Thumbs Up (👍)</span></div>
+        <div class="stat"><strong style="color:var(--red)">${down}</strong><span>Thumbs Down (👎)</span></div>
+        <div class="stat"><strong style="color:var(--cyan)">${rate}%</strong><span>Approval Rate</span></div>
+        <div class="stat"><strong>${pairs.length}</strong><span>DPO Pairs</span></div>`;
+      const ranked = Array.from(keepMap.values()).sort((a, b) => b.count - a.count);
+      document.getElementById('keep').innerHTML = ranked.length
+        ? ranked.map((x) => `<div style="padding:6px 0;border-bottom:1px solid var(--line);"><b>(${x.count}👍)</b> ${esc(x.text)}</div>`).join('')
+        : '<div style="color:var(--muted)">No positive patterns found yet.</div>';
+      document.getElementById('downs').innerHTML = downList.length
+        ? [...new Set(downList)].map((x) => `<div style="padding:6px 0;border-bottom:1px solid var(--line);">- ${esc(x)}</div>`).join('')
+        : '<div style="color:var(--muted)">No corrections found yet.</div>';
+      document.getElementById('pairs').innerHTML = pairs.length
+        ? pairs.map((p) => `<div class="pair"><div><div style="color:var(--red);font:700 11px/1 ui-monospace,monospace;margin-bottom:4px;">REJECTED (👎)</div><div>${esc(p.rejected)}</div></div><div><div style="color:var(--green);font:700 11px/1 ui-monospace,monospace;margin-bottom:4px;">CHOSEN (👍)</div><div>${esc(p.chosen)}</div></div></div>`).join('')
+        : '<div style="color:var(--muted)">No DPO pairs yet. A 👍 after a 👎 records one automatically.</div>';
+    }
+    document.getElementById('jsonl').addEventListener('input', parse);
+    document.getElementById('fileInput').addEventListener('change', function (e) {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => { document.getElementById('jsonl').value = String(reader.result || ''); parse(); };
+      reader.readAsText(f);
+    });
+    parse();
+  })();
+  </script>
+</body>
+</html>
