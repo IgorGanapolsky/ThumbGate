@@ -204,11 +204,40 @@ function fastPathMatches(input = {}, env = process.env) {
   try { files = readLedger(env).files; } catch { return true; }
   return scopesFor({ roots: hostRoots(input), env }, files).some((s) => mayExist(s.file) || s.keys.some((k) => files[k] && Object.keys(files[k]).length));
 }
-/** Brace expansion as bash does it: deploy-pr{o,}d -> deploy-prod deploy-prd. Past 64 words it throws and callers fail closed. */
+/** Brace expansion as bash does it: lists ({o,}) and ranges ({e..e}, {1..5..2}). Past 64 words it throws and callers fail closed. */
+function braceAlts(body) {
+  if (body.includes(',')) return body.split(',');
+  const ch = /^([a-zA-Z])\.\.([a-zA-Z])(?:\.\.(-?\d+))?$/.exec(body);
+  if (ch) {
+    const start = ch[1].charCodeAt(0), end = ch[2].charCodeAt(0), step = ch[3] ? Math.abs(parseInt(ch[3], 10)) || 1 : 1;
+    const dir = start <= end ? 1 : -1, alts = [];
+    for (let c = start; dir > 0 ? c <= end : c >= end; c += dir * step) {
+      alts.push(String.fromCharCode(c));
+      if (alts.length > 64) throw new Error('brace range over 64 words');
+    }
+    return alts;
+  }
+  const num = /^(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?$/.exec(body);
+  if (num) {
+    const start = parseInt(num[1], 10), end = parseInt(num[2], 10), step = num[3] ? Math.abs(parseInt(num[3], 10)) || 1 : 1;
+    const pad = /^-?0\d/.test(num[1]) || /^-?0\d/.test(num[2]) ? Math.max(num[1].replace('-', '').length, num[2].replace('-', '').length) : 0;
+    const dir = start <= end ? 1 : -1, alts = [];
+    for (let n = start; dir > 0 ? n <= end : n >= end; n += dir * step) {
+      const s = String(Math.abs(n)).padStart(pad, '0');
+      alts.push(n < 0 ? '-' + s : s);
+      if (alts.length > 64) throw new Error('brace range over 64 words');
+    }
+    return alts;
+  }
+  return null;
+}
 function braces(word, out = []) {
-  const m = /^([\s\S]*?)\{([^{}]*,[^{}]*)\}([\s\S]*)$/.exec(word);
-  if (!m) { out.push(word); return out; }
-  for (const alt of m[2].split(',')) { braces(m[1] + alt + m[3], out); if (out.length > 64) throw new Error('brace list over 64 words'); }
+  const re = /\{([^{}]*)\}/g;
+  let m, alts = null;
+  while ((m = re.exec(word))) { alts = braceAlts(m[1]); if (alts) break; }
+  if (!m || !alts) { out.push(word); return out; }
+  const pre = word.slice(0, m.index), post = word.slice(m.index + m[0].length);
+  for (const alt of alts) { braces(pre + alt + post, out); if (out.length > 64) throw new Error('brace list over 64 words'); }
   return out;
 }
 const commandArgv = (command, options) => require('./security-baseline').simpleCommands(String(command).replace(/\x24"/g, '"'), { expandEnv: true, ...options })
@@ -240,7 +269,7 @@ function invalidGateMatches(gate, tool, toolInput = {}) {
 }
 // Verbs that can remove or move a folder holding the state (mv: its sources); other writers count only on the state paths.
 const MOVERS = new Set(['rm', 'rmdir', 'unlink', 'mv', 'shred', 'find']);
-const MUTATING = new Set([...MOVERS, 'cp', 'ln', 'install', 'truncate', 'chmod', 'chown', 'chattr', 'touch', 'mkdir', 'tee', 'dd', 'rsync', 'tar', 'bsdtar', 'unzip', 'sponge', 'ditto']);
+const MUTATING = new Set([...MOVERS, 'cp', 'ln', 'install', 'truncate', 'chmod', 'chown', 'chattr', 'touch', 'mkdir', 'tee', 'dd', 'rsync', 'tar', 'bsdtar', 'unzip', 'sponge', 'ditto', 'patch']);
 const READS = new Set(['cat', 'less', 'head', 'tail', 'jq', 'wc', 'ls', 'stat', 'grep', 'sort', 'uniq', 'diff']);
 // An interpreter (or awk, vim, busybox) anywhere in a command that also names a state path: code, stdin, here-docs, pipes.
 const INTERPRETER = /(?:^|[\s;&|(){}`'"/])(?:python[\d.]*|node(?:js)?|perl|ruby|php|bash|sh|zsh|dash|ksh|fish|deno|bun|osascript|[gmn]?awk|vim?|nvim|busybox|lua|tclsh|pwsh)(?=$|[\s;&|()<>'"`])/;
@@ -268,6 +297,54 @@ function globSeg(seg, name, flags = '', dotglob = false) {
 const ancestors = (p) => { const out = [p]; while (path.dirname(out[out.length - 1]) !== out[out.length - 1]) out.push(path.dirname(out[out.length - 1])); return out; };
 const optVal = (args, names) => { for (const n of names) { const i = args.indexOf(n), eq = args.find((a) => a.startsWith(n + '=')); if (i >= 0 && args[i + 1]) return args[i + 1]; if (eq) return eq.slice(n.length + 1); } return null; };
 /** Where a copier or extractor writes a whole tree (rsync, cp -a/-r, tar -x, unzip, ditto), or null. */
+function downloaderTargets(verb, args) {
+  const out = [];
+  if (verb === 'curl') {
+    let remoteName = false, outDir = null;
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (/^--(?:output|output-dir|dump-header|cookie-jar|trace|trace-ascii)=/.test(a)) {
+        const v = a.slice(a.indexOf('=') + 1);
+        if (a.startsWith('--output-dir=')) outDir = v;
+        out.push(v);
+      } else if (/^--(?:output|output-dir|dump-header|cookie-jar|trace|trace-ascii)$/.test(a) && args[i + 1]) {
+        if (a === '--output-dir') outDir = args[i + 1];
+        out.push(args[++i]);
+      } else if (/^--remote-name(?:-all)?$/.test(a)) {
+        remoteName = true;
+      } else if (/^-[A-Za-z0-9]+/.test(a) && !a.startsWith('--')) {
+        const m = /^-[A-Za-z0-9]*([oDc])([\s\S]*)$/.exec(a);
+        if (m) out.push(m[2] || args[++i] || '');
+        if (/^-[A-Za-z0-9]*O/.test(a)) remoteName = true;
+      }
+    }
+    if (remoteName) out.push(outDir || '.');
+    if (outDir) for (const t of [...out]) if (t && !path.isAbsolute(t) && !t.startsWith('~')) out.push(path.join(outDir, t));
+  } else if (verb === 'wget') {
+    let toStdout = false, dirPrefix = null;
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (/^--(?:output-document|directory-prefix)=/.test(a)) {
+        const v = a.slice(a.indexOf('=') + 1);
+        if (a.startsWith('--output-document=')) { if (v === '-') toStdout = true; else out.push(v); }
+        else { dirPrefix = v; out.push(v); }
+      } else if (/^--(?:output-document|directory-prefix)$/.test(a) && args[i + 1]) {
+        const v = args[++i];
+        if (a === '--output-document') { if (v === '-') toStdout = true; else out.push(v); }
+        else { dirPrefix = v; out.push(v); }
+      } else if (/^-[A-Za-z0-9]+/.test(a) && !a.startsWith('--')) {
+        const m = /^-[A-Za-z0-9]*([OP])([\s\S]*)$/.exec(a);
+        if (m) {
+          const v = m[2] || args[++i] || '';
+          if (m[1] === 'O') { if (v === '-') toStdout = true; else out.push(v); }
+          else { dirPrefix = v; out.push(v); }
+        }
+      }
+    }
+    if (!toStdout) out.push(dirPrefix || '.');
+  }
+  return out.filter(Boolean);
+}
 function restoreTarget(verb, args) {
   if (verb === 'tar' || verb === 'bsdtar') return args.some((a, i) => (i === 0 && /^-?[A-Za-z]*x/.test(a)) || /^-[A-Za-z]*x/.test(a) || /^--(?:extract|get)$/.test(a)) ? optVal(args, ['-C', '--directory']) || '.' : null;
   if (verb === 'unzip') return optVal(args, ['-d']) || '.';
@@ -318,7 +395,7 @@ function shellTouchesState(gate, command, toolCwd) {
     return prefix && protectedPath(path.join(fs.realpathSync(prefix), path.relative(prefix, p)), mover);
   });
   const hits = (word, mover) => hitsIn(dirs, word, mover);
-  const rejectXargs = verb => !verb || verb.includes('/') || MUTATING.has(verb) || INTERPRETER.test(verb) || verb === 'sed';
+  const rejectXargs = verb => !verb || verb.includes('/') || MUTATING.has(verb) || INTERPRETER.test(verb) || verb === 'sed' || verb === 'curl' || verb === 'wget';
   for (let argv of commandArgv(command, { includeOutputRedirects: true, includeWrapperDirectories: true, rejectXargs })) {
     if (!argv) { dirs = parents.pop(); continue; }
     if (argv.dir) { parents.push(dirs); dirs = new Set(dirs); argv = ['cd', '--', argv.dir]; }
@@ -331,6 +408,9 @@ function shellTouchesState(gate, command, toolCwd) {
       else if (operand && !/^[+-]\d+$/.test(operand)) for (const dir of [...dirs]) dirs.add(resolve(dir, operand));
       if (dirs.size > 64) return true;
     }
+    if (INTERPRETER.test(verb) && args.flatMap((a) => [a, a.slice(a.lastIndexOf('=') + 1)]).some((a) => hits(a, false))) return true;
+    if ((verb === 'curl' || verb === 'wget') && downloaderTargets(verb, args).some((a) => hits(a, false))) return true;
+    if (verb === 'patch' && (hits('.', false) || args.some(a => /^-[dor].+/.test(a) && hits(a.slice(2), false)))) return true;
     const target = restoreTarget(verb, args);
     if (target && hits(target, true)) return true;
     const action = verb === 'find' ? args.findIndex((a) => /^-(?:delete|exec|ok)/.test(a)) : -1;
@@ -347,7 +427,7 @@ function shellTouchesState(gate, command, toolCwd) {
         for (i++; i < args.length && args[i] !== ';' && args[i] !== '+'; i++) if (args[i] !== '{}' && (hitsIn(execDirs, args[i], moves) || hitsIn(execDirs, args[i].slice(args[i].lastIndexOf('=') + 1), moves))) return true;
       }
     }
-    const moves = MOVERS.has(verb) || (verb === 'zip' && args.some(a => /^-[A-Za-z0-9]*m|^--move$/.test(a))) || ((verb === 'tar' || verb === 'bsdtar') && args.includes('--remove-files'));
+    const moves = MOVERS.has(verb) || (verb === 'zip' && args.some(a => /^-[A-Za-z0-9]*m|^--move$/.test(a))) || ((verb === 'tar' || verb === 'bsdtar') && args.includes('--remove-files')) || (verb === 'rsync' && args.some(a => /^--remove-(?:source|sent)-files$/.test(a)));
     const inPlace = /^(?:sed|perl)$/.test(verb) && argv.some(a => /^-[a-zA-Z]*i/.test(a));
     const writes = verb === 'find' ? action >= 0 && findSelectsState(args, action, locs) : moves || MUTATING.has(verb) || inPlace;
     const dest = verb === 'mv' ? optVal(args, ['-t', '--target-directory']) || args.filter((a) => !a.startsWith('-')).pop() : null;

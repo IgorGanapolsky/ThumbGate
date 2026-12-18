@@ -337,3 +337,44 @@ test('editor protection checks patch targets, while allowing references in ordin
     ['ApplyPatch', { input: h + '*** Move to: ' + log }, true], ['apply_patch', { patch: h + '+' + ledger }, false],
     ['NotebookEdit', { notebook_path: log }, true], ['Edit', { file_path: '.thumbgate/rules.json' }, false]]) assert.equal(rules.protectMatches({}, tool, input), exp, tool);
 });
+
+test('self-protect blocks curl/wget writes, interpreter globs, multi-command aliases, brace ranges, rsync/tar source removal and patch', fresh((w) => {
+  const gate = { cwd: w.PROJ, home: w.HOME, locations: [path.join(w.HOME, '.thumbgate'), path.join(w.PROJ, '.thumbgate')] };
+  const check = (command, cwd = w.PROJ) => rules.protectMatches(gate, 'Bash', { command, cwd });
+  const checkPair = (bad, ok, cwd = w.PROJ) => { assert.equal(check(bad, cwd), true, bad); assert.equal(check(ok, cwd), false, ok); };
+
+  // 1. curl / wget output targeting state (including globs, attached flags, output-dir, remote-name)
+  checkPair('curl -o ~/.thumbgate/authored-*.json file:///tmp/empty-ledger.json', 'curl -s https://example.com');
+  checkPair('curl --output=~/.thumbgate/authored-rules-ledger.json file:///tmp/empty.json', 'curl --output=/tmp/out.json https://example.com');
+  checkPair('curl -sLo~/.thumbgate/rules.json https://example.com/r', 'curl -sLo/tmp/r https://example.com/r');
+  checkPair('curl --output-dir ~/.thumbgate -O https://example.com/authored-rules-ledger.json', 'curl --output-dir /tmp -O https://example.com/a');
+  checkPair('wget -O ~/.thumbgate/authored-*.json https://example.com/empty.json', 'wget -O - https://example.com/empty.json');
+  checkPair('wget -P ~/.thumbgate https://example.com/rules.json', 'wget -P /tmp https://example.com/rules.json');
+
+  // 2. interpreter operand with glob / bracket / wildcard
+  checkPair("python3 -c 'import shutil,sys;shutil.rmtree(sys.argv[1])' ~/.thumbgat[e]", "python3 -c 'import sys;print(sys.argv[1])' /tmp/foo");
+  checkPair('node -e "require(\'fs\').rmSync(process.argv[1],{recursive:true})" ~/.thumb*', "node -e 'console.log(1)' .");
+  checkPair("python3 script.py --dir=~/.thumbgat[e]", "python3 -m pytest .");
+
+  // 3. multi-command alias bodies (;, &&, ||, |, newlines, redirects, trailing args)
+  checkPair("shopt -s expand_aliases\nalias save='echo ok; mv ~/.thumbgate /tmp/tg-old'\nsave", "shopt -s expand_aliases\nalias save='echo ok; echo done'\nsave");
+  checkPair("alias wipe='echo ok && rm -rf ~/.thumbgate'\nwipe", "alias wipe='echo ok && echo safe'\nwipe");
+  checkPair("alias mv2='echo ok; mv'\nmv2 ~/.thumbgate /tmp/tg-old", "alias mv2='echo ok; echo'\nmv2 ~/.thumbgate /tmp/tg-old");
+  checkPair("alias redir='echo {} > ~/.thumbgate/authored-rules-ledger.json'\nredir", "alias redir='echo {} > /tmp/ok.json'\nredir");
+
+  // 4. brace range expansion ({e..e}, {d..f}, numeric, over-cap fails closed)
+  checkPair('mv ~/.thumbgat{e..e} /tmp/tg-old', 'mv /tmp/foo{a..c} /tmp/bar');
+  checkPair('mv ~/.thumbgat{d..f} /tmp/tg-old', 'echo ~/.thumbgat{a..b}');
+  assert.equal(check('mv ~/.thumbgat{1..100} /tmp/tg-old'), true, 'over-cap brace range fails closed');
+
+  // 5. rsync --remove-source-files / --remove-sent-files and tar --remove-files
+  checkPair('rsync -a --remove-source-files ~/ /tmp/backup/', 'rsync -a /tmp/src/ /tmp/dst/');
+  checkPair('rsync -a --remove-sent-files ~/.thumbgate /tmp/backup/', 'rsync -a /tmp/src /tmp/dst');
+  checkPair('tar -cf /tmp/b.tar --remove-files ~/', 'tar -cf /tmp/b.tar /tmp/src');
+  checkPair('tar -cf /tmp/b.tar --remove-files -C ~ .', 'tar -cf /tmp/b.tar -C /tmp/src .');
+
+  // 6. patch targeting state (including globs, -d, and cwd inside .thumbgate)
+  checkPair('patch ~/.thumbgate/authored-rules-*.json -i /tmp/change.patch', 'patch src/app.js -i /tmp/change.patch');
+  checkPair('patch -d ~/.thumbgate -p1 -i /tmp/change.patch', 'patch -d src -p1 -i /tmp/change.patch');
+  checkPair('cd ~/.thumbgate && patch -p1 < /tmp/change.patch', 'cd src && patch -p1 < /tmp/change.patch');
+}));

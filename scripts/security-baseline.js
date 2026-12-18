@@ -432,10 +432,17 @@ function normalizeSimple(cmd, ctx) {
   }
   // alias expansion (alias defined earlier in the same command)
   for (let guard = 0; guard < 4 && Object.prototype.hasOwnProperty.call(ctx.aliases, words[0]); guard += 1) {
-    const exp = ctx.aliases[words[0]];
+    const aliasName = words[0];
+    const exp = ctx.aliases[aliasName];
     const sub = parseShell(exp, { ...ctx, wrapperDirectory: null, depth: ctx.depth + 1 });
-    for (const inner of sub.nested) ctx.visitNested?.(inner);
     const first = sub.pipelines[0] && sub.pipelines[0][0];
+    const multi = sub.pipelines.length > 1 || (sub.pipelines[0] && sub.pipelines[0].length > 1) || (first && first.redirects && first.redirects.length > 0);
+    if (multi && ctx.visitNested) {
+      const tail = words.slice(1).map((w, i) => (dyn[i + 1] ? w : "'" + w.replace(/'/g, "'\\''") + "'")).join(' ');
+      ctx.visitNested({ text: tail ? exp + ' ' + tail : exp, skipAlias: aliasName });
+      break;
+    }
+    for (const inner of sub.nested) ctx.visitNested?.(inner);
     if (!first) break;
     quoted = first.quoted.concat(quoted.slice(1));
     words = first.words.concat(words.slice(1));
@@ -2293,7 +2300,14 @@ function simpleCommands(command, options = {}) {
         continue;
       }
       out.push(n.argv.map((a) => a.replace(/\u0000DYN\u0000/g, '$?')));
-      for (const inner of deferred) walk(inner, depth + 1);
+      for (const inner of deferred) {
+        if (inner && typeof inner === 'object' && typeof inner.text === 'string') {
+          const has = inner.skipAlias && Object.prototype.hasOwnProperty.call(ctx.aliases, inner.skipAlias);
+          const prev = has ? ctx.aliases[inner.skipAlias] : undefined;
+          if (has) delete ctx.aliases[inner.skipAlias];
+          try { walk(inner.text, depth + 1); } finally { if (has) ctx.aliases[inner.skipAlias] = prev; }
+        } else walk(inner, depth + 1);
+      }
       if (SHELLS.has(n.argv[0])) { const i = n.argv.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a)); if (i > 0 && n.argv[i + 1]) walk(n.argv[i + 1], depth + 1); }
       if (n.argv[0] === 'eval') walk(n.argv.slice(1).join(' '), depth + 1);
       for (let i = start; out[i]?.dir; i++) out.push(null); // end each wrapper's child scope
