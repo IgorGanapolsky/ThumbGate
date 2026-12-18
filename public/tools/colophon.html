@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Colophon — ThumbGate Browser Tools</title>
+  <meta name="description" content="Transparent build log, single-file sizes, zero-network verification, and git commit history for every ThumbGate browser utility.">
+  <style>
+    :root { --bg:#080c12; --panel:#101722; --line:#253145; --text:#eef3f9; --muted:#95a4ba; --green:#56e39f; --cyan:#38d7ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:15.5px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+    a { color:var(--cyan); text-decoration:none; } a:hover { text-decoration:underline; }
+    .shell { width:min(calc(100% - 32px), 900px); margin:0 auto; padding:28px 0 64px; }
+    h1 { margin:12px 0 10px; font-size:clamp(28px,4vw,40px); letter-spacing:-0.03em; }
+    .tool { padding:20px; border:1px solid var(--line); border-radius:14px; background:var(--panel); margin-top:16px; }
+    .head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; }
+    .head h2 { margin:0; font-size:20px; }
+    .meta { display:flex; gap:10px; font:700 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--green); }
+    .muted { color:var(--muted); font-size:14px; }
+    .hist { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); font-size:13.5px; color:var(--muted); }
+    .hist ul { margin:6px 0 0; padding-left:18px; }
+    code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:#090d14; padding:2px 5px; border-radius:4px; }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div><a href="/tools">← All ThumbGate Tools</a> · <a href="/">Home</a></div>
+    <h1>ThumbGate Tools Colophon</h1>
+    <p class="muted">Every utility under <code>/tools</code> is a single self-contained HTML file with zero build step, zero external runtime scripts, and zero server uploads—so you can audit hooks, redact secrets, and inspect DPO logs without data ever leaving your machine. Generated deterministically by <code>scripts/build-tools-colophon.js</code> (4 tools).</p>
+    <article class="tool" id="dpo-viewer">
+      <div class="head"><h2><a href="/tools/dpo-viewer">DPO Preference Pair &amp;amp; Feedback Explorer</a></h2><div class="meta"><span>7.2 KB</span><span>0 external scripts</span><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/public/tools/dpo-viewer.html" target="_blank" rel="noopener">source</a></div></div>
+      <p>Inspect local ThumbGate feedback-log.jsonl and DPO preference pairs locally in your browser: approval rate, Keep Doing leaderboard, repeated mistakes, and chosen/rejected diffs.</p>
+      <div class="hist"><strong>Development history (1 commit)</strong><ul><li><a href="https://github.com/IgorGanapolsky/ThumbGate/commit/e78be3a7d" target="_blank" rel="noopener"><code>e78be3a7d</code></a> · 2026-12-17 — feat(site,tools): dual-track firewall+RLHF hero, Session 1 vs 12 replay, backtesting section, and zero-upload /tools suite with colophon</li></ul></div>
+    </article>
+<article class="tool" id="gate-tester">
+      <div class="head"><h2><a href="/tools/gate-tester">PreToolUse Gate &amp;amp; Backtest Simulator</a></h2><div class="meta"><span>10.5 KB</span><span>0 external scripts</span><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/public/tools/gate-tester.html" target="_blank" rel="noopener">source</a></div></div>
+      <p>Test shell commands and custom thumbs-down regex rules against ThumbGate default hard-floor gates and backtest against thumbs-up safe commands locally in your browser.</p>
+      <div class="hist"><strong>Development history (1 commit)</strong><ul><li><a href="https://github.com/IgorGanapolsky/ThumbGate/commit/e78be3a7d" target="_blank" rel="noopener"><code>e78be3a7d</code></a> · 2026-12-17 — feat(site,tools): dual-track firewall+RLHF hero, Session 1 vs 12 replay, backtesting section, and zero-upload /tools suite with colophon</li></ul></div>
+    </article>
+<article class="tool" id="hook-inspector">
+      <div class="head"><h2><a href="/tools/hook-inspector">Settings &amp;amp; Hook Config Inspector</a></h2><div class="meta"><span>7.1 KB</span><span>0 external scripts</span><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/public/tools/hook-inspector.html" target="_blank" rel="noopener">source</a></div></div>
+      <p>Audit Claude Code settings.json, .mcp.json, Cursor hooks.json, or Kiro hook configs locally in your browser for duplicate MCP servers, broken hook commands, and fail-open traps.</p>
+      <div class="hist"><strong>Development history (1 commit)</strong><ul><li><a href="https://github.com/IgorGanapolsky/ThumbGate/commit/e78be3a7d" target="_blank" rel="noopener"><code>e78be3a7d</code></a> · 2026-12-17 — feat(site,tools): dual-track firewall+RLHF hero, Session 1 vs 12 replay, backtesting section, and zero-upload /tools suite with colophon</li></ul></div>
+    </article>
+<article class="tool" id="secret-redactor">
+      <div class="head"><h2><a href="/tools/secret-redactor">Secret &amp;amp; Exfiltration Redactor</a></h2><div class="meta"><span>5.6 KB</span><span>0 external scripts</span><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/public/tools/secret-redactor.html" target="_blank" rel="noopener">source</a></div></div>
+      <p>Scan and redact API keys, GitHub PATs, AWS keys, JWTs, private keys, and shell secret exfiltration patterns 100% locally in your browser.</p>
+      <div class="hist"><strong>Development history (1 commit)</strong><ul><li><a href="https://github.com/IgorGanapolsky/ThumbGate/commit/e78be3a7d" target="_blank" rel="noopener"><code>e78be3a7d</code></a> · 2026-12-17 — feat(site,tools): dual-track firewall+RLHF hero, Session 1 vs 12 replay, backtesting section, and zero-upload /tools suite with colophon</li></ul></div>
+    </article>
+  </main>
+</body>
+</html>
