@@ -14,7 +14,7 @@ const securityBaseline = require('../../scripts/security-baseline');
 const gatesEngine = require('../../scripts/gates-engine');
 const { redactSecrets, containsSecret } = require('../../scripts/secret-redaction');
 
-const DEFAULT_SLUG = 'thumbgate';
+const DEFAULT_SLUG = 'thumbgate-ai';
 const DEFAULT_ORIGIN = 'https://thumbgate.ai';
 const DEFAULT_DETAILS_URL = 'https://thumbgate.ai/entire';
 const SUITE_KEY = 'thumbgate';

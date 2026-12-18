@@ -284,7 +284,7 @@ test('main API server serves /entire/status and /entire/.well-known/jwks.json', 
   try {
     const statusRes = await fetch(`${baseUrl}/entire/status`);
     assert.equal(statusRes.status, 200);
-    assert.equal((await statusRes.json()).plugin, 'thumbgate');
+    assert.equal((await statusRes.json()).plugin, 'thumbgate-ai');
 
     const jwksRes = await fetch(`${baseUrl}/entire/.well-known/jwks.json`);
     assert.equal(jwksRes.status, 200);
