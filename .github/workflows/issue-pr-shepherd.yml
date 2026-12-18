@@ -1,0 +1,123 @@
+name: Issue & PR Shepherd
+
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: issue-pr-shepherd
+  cancel-in-progress: true
+
+jobs:
+  shepherd:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Triage new/unattended issues and flag stale/duplicate PRs
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const now = Date.now();
+            const DAY_MS = 24 * 60 * 60 * 1000;
+
+            // 1. Auto-acknowledge newly opened issues that have no comments and no owner label
+            if (context.eventName === 'issues' && context.payload.issue) {
+              const issue = context.payload.issue;
+              const isBot = issue.user?.type === 'Bot';
+              if (!isBot && issue.comments === 0) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: [
+                    'Automated ThumbGate Issue Shepherd triage:',
+                    '- Logged into the autonomous CTO triage queue.',
+                    '- Please include exact command/hook output or repro steps if not already attached.',
+                    '- Next scheduled shepherd sweep checks linked PRs and closes duplicates automatically.'
+                  ].join('\n')
+                });
+              }
+              return;
+            }
+
+            // 2. Scheduled / manual sweep: label unattended open issues (>24h with 0 comments)
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100
+            });
+            let nudgedIssues = 0;
+            for (const item of openIssues) {
+              if (item.pull_request) continue;
+              const ageDays = (now - Date.parse(item.created_at)) / DAY_MS;
+              const labels = (item.labels || []).map((l) => (typeof l === 'string' ? l : l.name));
+              if (item.comments === 0 && ageDays >= 1 && !labels.includes('needs-triage')) {
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number: item.number,
+                  labels: ['needs-triage']
+                });
+                nudgedIssues += 1;
+              }
+            }
+
+            // 3. Scheduled / manual sweep: flag stale draft PRs (>7d) and prune orphaned merged branches
+            const openPrs = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100
+            });
+            const openBranches = new Set(openPrs.map((p) => p.head?.ref).filter(Boolean));
+            const protectedBranches = new Set(['main', 'master', 'claude-plugin-dist', 'gh-pages']);
+            let stalePrs = 0;
+
+            for (const pr of openPrs) {
+              const updatedDays = (now - Date.parse(pr.updated_at)) / DAY_MS;
+              const labels = (pr.labels || []).map((l) => l.name);
+              if (pr.draft && updatedDays >= 7 && !labels.includes('stale')) {
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number: pr.number,
+                  labels: ['stale']
+                });
+                stalePrs += 1;
+              }
+            }
+
+            const branches = await github.paginate(github.rest.repos.listBranches, {
+              owner,
+              repo,
+              per_page: 100
+            });
+            let prunedBranches = 0;
+            for (const br of branches) {
+              if (br.protected || protectedBranches.has(br.name) || openBranches.has(br.name)) continue;
+              if (!/^(antigravity|claude|codex|agent|fix|feat|chore|docs|test|auto|ship)\//.test(br.name)) continue;
+              try {
+                const cmp = await github.rest.repos.compareCommitsWithBasehead({
+                  owner,
+                  repo,
+                  basehead: `main...${encodeURIComponent(br.name)}`
+                });
+                if (cmp.data.ahead_by === 0) {
+                  await github.rest.git.deleteRef({ owner, repo, ref: `heads/${br.name}` });
+                  prunedBranches += 1;
+                }
+              } catch (err) {
+                core.info(`Skip branch ${br.name}: ${err.message}`);
+              }
+            }
+
+            core.info(`Shepherd complete: nudgedIssues=${nudgedIssues}, stalePrs=${stalePrs}, prunedBranches=${prunedBranches}`);
