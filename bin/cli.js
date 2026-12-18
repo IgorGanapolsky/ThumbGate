@@ -4898,6 +4898,7 @@ function help() {
     console.log('  unblock [gate] [--reason="..."] [--ttl=1h]       See what blocks you; override one non-catastrophic gate');
     console.log('  uninstall [--dry-run] [--yes]                    Show what goes, ask first (default No), then remove hooks, status line and MCP entry');
     console.log('  rule-preview --pattern="<regex>" [--tool=Bash]   Replay a pattern over your history before you rely on it');
+    console.log('  conjecture [--gaze] [--candidates=file] [--json]  4-stage Critique & Grade rule filter + 64K raw-data gazing export');
     console.log('  brain [--write]                                 Build the agent-readable context brain (lessons + rules + gates)');
     console.log('  upgrade                                           Your free limits, what Pro adds, and how to get it');
     console.log('  pro                                               ThumbGate Pro (license, recall, exports)');
@@ -5176,6 +5177,7 @@ const SUBCOMMAND_HELP = {
   'mcp-pin': 'Usage: npx thumbgate mcp-pin [--check] [--server <name>] [--trust <server>/<tool>] [--json]\n\nPins every MCP tool your clients expose (.mcp.json, .cursor/mcp.json, ~/.claude.json, ~/.cursor/mcp.json): a SHA-256 of its name, description and input schema goes in .thumbgate/mcp-pins.json, and descriptions that hide instructions are flagged. --check re-reads the servers and records drift (exit 1); a drifted or poisoned tool is then denied until you pin again. Only the person pins; an agent may run --check.',
   unblock: 'Usage: npx thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
   'rule-preview': 'Usage: npx thumbgate rule-preview --pattern="<regex>" [--tool=Bash] [--field=command] [--days=30] [--json] [--check]\n\nReplays a pattern over the audit trail and says how many past calls it would have hit and how many of those you had allowed. Status is verified, not_verified or inconclusive; --check exits 2 unless verified, for CI. Read-only: it creates no rule.',
+  conjecture: 'Usage: npx thumbgate conjecture [--candidates=<file.json>] [--gaze [--max-chars=64000]] [--days=30] [--feedback-dir=<dir>] [--json] [--check]\n\nRuns the 4-stage Discover -> Critique -> Reproduce -> Grade pipeline on candidate guardrails (from local feedback + observed failures or --candidates) and surfaces only graded survivors. Pass --gaze to export a secret-redacted 64K raw-data gazing window for offline long-context discovery.',
   'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.\n\nBreak glass is the person\'s to open: type `break glass: <reason>` in your Claude Code chat, or run this command in your own terminal. It refuses a caller that is not a terminal or that runs inside an agent runtime.',
   serve:         'Usage: npx thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',
   mcp:           'Usage: npx thumbgate mcp\n\nAlias for `thumbgate serve`.',
@@ -6710,6 +6712,9 @@ switch (COMMAND) {
     break;
   case 'rule-preview':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'rule-preview')).runCli(process.argv.slice(3));
+    break;
+  case 'conjecture':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'conjecture-pipeline')).runCli(process.argv.slice(3));
     break;
   case 'migrate-to-plugin': {
     const dd = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe'));
