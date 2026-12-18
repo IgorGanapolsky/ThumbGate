@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Would your coding agent force-push? Test the hook locally | ThumbGate</title>
+  <meta name="description" content="Send two sample Git requests to ThumbGate, read the PreToolUse decisions and spot a misleading exit code. You can run the test without a repository or remote." />
+  <meta property="og:title" content="Would your coding agent force-push? Test the hook locally" />
+  <meta property="og:description" content="Compare the decisions for git status and a force push without running either Git command." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/blog/check-before-push" />
+  <meta property="og:image" content="https://thumbgate.ai/og.png" />
+  <meta property="article:published_time" content="2026-12-16" />
+  <meta property="article:modified_time" content="2026-12-16" />
+  <link rel="canonical" href="https://thumbgate.ai/blog/check-before-push" />
+  <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
+  <link rel="stylesheet" href="/assets/blog-article.css" />
+  <script defer src="/assets/blog-article.js"></script>
+  <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "Would your coding agent force-push? Test the hook locally",
+    "datePublished": "2026-12-16",
+    "dateModified": "2026-12-16",
+    "author": { "@type": "Organization", "name": "ThumbGate" },
+    "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+    "articleSection": "Tutorials",
+    "keywords": "Git, force push, PreToolUse, coding agents, ThumbGate",
+    "image": "https://thumbgate.ai/og.png",
+    "mainEntityOfPage": "https://thumbgate.ai/blog/check-before-push",
+    "description": "Compare the decisions for git status and a force push without running either Git command."
+  }
+  </script>
+</head>
+<body>
+  <header class="site-bar">
+    <div class="inner">
+      <a class="brand" href="/"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="24" height="24" />ThumbGate</a>
+      <span class="section-now" aria-hidden="true"></span>
+      <nav aria-label="Site">
+        <a href="/blog">Blog</a>
+        <a href="/guide">Setup</a>
+        <a class="cta" href="/install">Install</a>
+      </nav>
+    </div>
+    <div class="progress" aria-hidden="true"></div>
+  </header>
+  <main>
+    <article class="post">
+      <header class="post-head">
+        <p class="eyebrow"><a href="/blog">Developer tutorials</a></p>
+        <h1>Would your coding agent force-push? Test the hook locally</h1>
+        <p class="dek">Your agent just rebased a branch. A teammate pushed a fix while it was working. How do you check whether the agent could overwrite that fix without putting a single commit at risk?</p>
+        <p class="byline"><b>ThumbGate</b> · Published <time datetime="2026-12-16">Dec 16, 2026</time> · 2 min read</p>
+        <ul class="topics" aria-label="Topics"><li>Git</li><li>PreToolUse</li><li>CLI</li></ul>
+      </header>
+
+      <aside class="summary">
+        <h2>The short version</h2>
+        <ul>
+          <li>Feed the proposed action to <code>thumbgate gate-check</code> as JSON. The Git command stays inside the JSON.</li>
+          <li>With the default rules, a force push returns <code>deny</code>. A status check returns <code>{}</code>.</li>
+          <li>Both checks exit with code <code>0</code>. Read the decision in the response.</li>
+        </ul>
+      </aside>
+
+      <section id="before-git">
+        <h2>Where can the agent stop?</h2>
+        <p>In Claude Code, a <code>PreToolUse</code> hook gets a chance to inspect a tool request before the tool runs. When the agent asks Bash to force-push, ThumbGate checks the command locally and sends a denial back to Claude Code (Figure 1).</p>
+        <figure class="figure-wide">
+          <img src="/assets/thumbgate-decision.svg" width="1200" height="675" style="display:block;width:100%;height:auto" alt="An agent proposes git push --force. ThumbGate checks it locally and returns a block before Git runs." />
+          <figcaption><b>Figure 1.</b> Claude Code can act on the decision while the push is still a proposal.</figcaption>
+        </figure>
+        <p>You can test that decision directly. Use a Bash or zsh terminal with the <a href="/install">ThumbGate CLI installed</a>. You can run the check in an empty directory with the agent closed.</p>
+      </section>
+
+      <section id="compare">
+        <h2>Change one field and compare the results</h2>
+        <p><a href="/install#check-before-push">Copy the two Git checks</a> into your terminal one at a time. The only field that changes is <code>tool_input.command</code>.</p>
+        <p>For the status request, expect <code>{}</code>. ThumbGate leaves the decision to the host's normal permission checks. For the force push, find <code>hookSpecificOutput</code> and read two fields.</p>
+        <ul>
+          <li><code>permissionDecision</code> is <code>deny</code>. Claude Code should stop the call.</li>
+          <li><code>permissionDecisionReason</code> starts with <code>[GATE:force-push] Force push blocked.</code> That identifies the rule that fired.</li>
+        </ul>
+        <aside class="note"><strong>Writing a test?</strong> We ran both inputs on Dec 16, 2026 with ThumbGate 1.102.0 and the default rules in an empty directory. Both processes exited with code <code>0</code>. That tells you the check completed. Assert the decision and the gate name to verify that the force-push rule fired.</aside>
+      </section>
+
+      <section id="limits">
+        <h2>What this does not do</h2>
+        <p>This exercise tests the local rule. Your agent still needs to call the hook and honor its response. Commands you type directly into your terminal are outside that hook. ThumbGate can record the denial locally, but neither example changes a Git branch.</p>
+        <p>For the rebased branch, ask the agent to show which commits differ and propose a new branch for review. Your teammate's fix stays on the shared branch while you decide what belongs in the merge.</p>
+      </section>
+    </article>
+    <aside class="related" aria-labelledby="related">
+      <h2 id="related">Related posts</h2>
+      <div class="related-grid">
+        <a href="/blog/no-llm-in-the-gate"><small>Engineering</small><b>How ThumbGate checks a tool call</b></a>
+        <a href="/blog/git-at-agent-scale"><small>Systems architecture</small><b>Git at agent scale</b></a>
+        <a href="/blog/process-over-outcome-gates"><small>Testing</small><b>When a green test hides a shortcut</b></a>
+      </div>
+    </aside>
+    <div class="try">
+      <p><strong>Connect your agent.</strong> Use the <a href="/guide">setup guide</a> to install the hook in your coding tool.</p>
+    </div>
+  </main>
+  <footer class="site-foot">
+    <a href="/blog">← All posts</a> · <a href="/">ThumbGate home</a> · <a href="/privacy">Privacy</a>
+  </footer>
+</body>
+</html>

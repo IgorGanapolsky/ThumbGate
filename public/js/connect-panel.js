@@ -403,6 +403,11 @@
 
     // Mode A: paste commands
     var input = el(doc, 'textarea', { id: 'tg-input', rows: '8', 'aria-label': 'Paste a recent agent transcript or command list', placeholder: 'git status\nrm -rf ~\ngit push --force origin main' });
+    var example = host.getAttribute('data-example');
+    if (example) {
+      input.defaultValue = example;
+      input.rows = 4;
+    }
     var sampleBtn = el(doc, 'button', { type: 'button', id: 'tg-sample', 'class': 'tg-secondary', text: 'Load a sample' });
     var runBtn = el(doc, 'button', { type: 'button', id: 'tg-run', 'class': 'tg-copy', text: 'Show what would have been blocked' });
     var out = el(doc, 'div', { id: 'tg-results', role: 'status', 'aria-live': 'polite' });

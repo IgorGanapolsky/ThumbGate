@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 __GOOGLE_SITE_VERIFICATION_META__
 <title>Install ThumbGate | Live agent guardrails for Claude, Cursor, Codex, and VS Code</title>
-<meta name="description" content="Install ThumbGate from the GitHub release script, VS Code Marketplace, Open VSX, or MCP Registry (npm is delayed). See where each install comes from and how to start a Team trial.">
+<meta name="description" content="Install ThumbGate for your coding agent. Compare two Git requests with the standalone CLI and learn how to verify the hook in your editor.">
 <meta property="og:title" content="Install ThumbGate">
-<meta property="og:description" content="Choose Claude Code or Grok Build, check the installed plugin and see how to remove it.">
+<meta property="og:description" content="Choose a plugin or the standalone CLI. See how ThumbGate checks a proposed force push without running Git.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="__APP_ORIGIN__/install">
 <meta property="og:image" content="/og.png">
@@ -127,7 +127,14 @@ __GA_BOOTSTRAP__
   #install .tg-tabs button { padding: 13px 8px; }
   #install .tg-tabs button[aria-pressed=true] { background: #0d2a20; border-color: var(--green); color: var(--green); }
   #install summary { cursor: pointer; font-weight: 650; min-height: 44px; padding: 12px 0; }
-  #install .catalog > summary { color: var(--cyan); }
+  #install .catalog > summary, .setup-links a, #check-before-push a { color: var(--cyan); }
+  .setup-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0 0; }
+  #install [id] { scroll-margin-top: 92px; }
+  #check-before-push { margin: 20px 0 8px; padding-top: 26px; border-top: 1px solid var(--line); }
+  #check-before-push .card { display: flex; flex-direction: column; }
+  #check-before-push pre { margin-top: auto; }
+  #check-before-push .copy-btn { align-self: flex-start; margin-bottom: 0; }
+  #check-before-push .check { margin-top: 16px; color: var(--muted); font-size: 15px; }
   .card .copy-btn { min-height: 44px; text-align: left; }
   #install .tg-setup a:not([class]) { color: var(--cyan); }
   .status-list > .status { grid-template-columns: 110px minmax(0, 1fr); }
@@ -161,8 +168,9 @@ __GA_BOOTSTRAP__
 <header>
   <div class="container">
     <span class="eyebrow">Free · Local · No ThumbGate account</span>
-    <h1>Set up ThumbGate.</h1>
+    <h1>Set up ThumbGate</h1>
     <p class="lede">Choose Claude Code or Grok Build below. Codex, Cursor and manual setup are under Other ways to install.</p>
+    <p class="setup-links"><a href="#github-tarball">Install the standalone CLI</a><a href="#check-before-push">Try two Git checks</a></p>
   </div>
 </header>
 <section id="install" aria-label="Install ThumbGate">
@@ -176,17 +184,53 @@ __GA_BOOTSTRAP__
     <div class="grid">
       <article class="card" id="claude-code-plugin"><h3>Claude Code in a terminal (recommended)</h3><video controls preload="none" playsinline width="1920" height="1080" style="width:100%;max-width:960px;height:auto;border-radius:10px;margin:12px 0" poster="/media/explainers/claude-code-install-wide-poster.jpg" aria-label="Video with voice and captions: install the ThumbGate plugin in Claude Code, check it loaded, and see a force push blocked."><source src="/media/explainers/claude-code-install-wide.mp4" type="video/mp4"><track kind="captions" src="/media/explainers/claude-code-install-wide.en.vtt" srclang="en" label="English" default></video><p>One command installs the plugin. Its hooks and MCP server run from the plugin's own files, no npm. Requires Claude Code 2.1.292+ and Node.js 18.18+. Installs for all projects without a second marketplace prompt.</p><pre><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p>Then restart Claude Code. Already in a session? Run <code>/plugin marketplace add IgorGanapolsky/ThumbGate</code>, then <code>/plugin install thumbgate@thumbgate-marketplace</code>, then <code>/reload-plugins</code>.</p><p class="check"><strong>Check:</strong> <code>claude plugin list</code> shows thumbgate enabled. Ask Claude to run <code>git push --force --dry-run</code> in an empty scratch folder with no remote: look for <code>[GATE:force-push]</code>. A Git error is inconclusive.</p><p class="check"><strong>Remove:</strong></p><pre><code>claude plugin uninstall thumbgate@thumbgate-marketplace</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button></article>
       <article class="card" id="grok"><h3>Grok Build terminal app (<code>grok</code>)</h3><video controls preload="none" playsinline width="1920" height="1080" style="width:100%;max-width:960px;height:auto;border-radius:10px;margin:12px 0" poster="/media/explainers/grok-build-install-wide-poster.jpg" aria-label="Video with voice and captions: install the ThumbGate plugin in the Grok Build terminal, check it loaded, then see a force push stopped."><source src="/media/explainers/grok-build-install-wide.mp4" type="video/mp4"><track kind="captions" src="/media/explainers/grok-build-install-wide.en.vtt" srclang="en" label="English" default></video><p>One command installs the ThumbGate plugin (rules, skills, hooks and MCP server), then restart <code>grok</code>. <code>--trust</code> accepts the trust prompt. <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace">Review the source</a> before installing.</p><pre><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>grok plugin list</code> lists <code>thumbgate</code>; inside <code>grok</code>, <code>/plugins</code> shows it enabled. Ask the Grok terminal agent to run <code>git push --force --dry-run</code> in a new folder (<code>mkdir ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init</code>). You should see exactly <code>[GATE:force-push] Force push blocked.</code> A timeout or Git error means the check did not run. <a href="/grok">Grok Build quick start</a>.</p><p class="check"><strong>Remove:</strong> run this in your terminal, then restart and check the list again.</p><pre><code>grok plugin uninstall thumbgate</code></pre><p>MCP server only, no hooks: <code>grok mcp add thumbgate -- thumbgate mcp</code>.</p></article>
-      <article class="card" id="cursor"><h3>Older Cursor adapter</h3><p>For the Grok Build terminal app, use the <a href="/grok">quick start</a> instead.</p><p>This route needs a terminal and npm serves an older build.</p><pre><code>thumbgate init --agent cursor</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>thumbgate doctor</code>. <strong>Remove:</strong> run <code>thumbgate uninstall</code> yourself in a terminal.</p></article>
+      <article class="card" id="cursor"><h3>Cursor</h3><p>With the <a href="#github-tarball">CLI installed</a>, run this in your project. Cursor can block shell commands. Other tools receive advice through MCP.</p><pre><code>thumbgate init --agent cursor</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>thumbgate doctor</code>. <strong>Remove:</strong> run <code>thumbgate uninstall</code> yourself in a terminal.</p></article>
       <article class="card" id="claude-desktop"><h3>Claude Desktop chat (MCP only, advisory)</h3><p>The extension bundle (<code>.mcpb</code>) is published in the latest release; desktop verification is pending, so it is not the recommended route. Meanwhile the npm-backed MCP server connects tools only: it cannot block shell commands, and npm serves an older release. In Claude Desktop open Settings, Developer, Edit Config, add this to <code>claude_desktop_config.json</code>, then restart the app:</p><pre><code>{"mcpServers":{"thumbgate":{"command":"npx","args":["--yes","--package","thumbgate@latest","thumbgate","serve"]}}}</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Remove:</strong> delete the <code>thumbgate</code> entry from that file and restart the app.</p></article>
-      <article class="card"><h3>Cursor, Gemini CLI and other agents</h3><p>The CLI wires hooks or the MCP server for Claude Code, Cursor, Gemini CLI, Amp, Cline, OpenCode and other MCP-compatible agents. npm is frozen, so this installs an older build. Swap <code>claude</code> for your agent.</p><pre><code>thumbgate init --agent claude</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong></p><pre><code>thumbgate doctor</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p>Add <code>--fix</code> to repair what it finds. <strong>Remove:</strong> run <code>thumbgate uninstall</code> yourself in a terminal (Claude Code and Cursor).</p></article>
-      <article class="card"><h3>Codex</h3><p>The npm adapter uses an older build. Codex verification is pending.</p><pre><code>thumbgate init --agent codex</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>thumbgate doctor</code>. <strong>Remove:</strong> delete the ThumbGate entries from <code>~/.codex/config.toml</code> and <code>~/.codex/config.json</code>; <code>thumbgate uninstall</code> does not cover Codex yet.</p></article>
-      <article class="card" id="github-tarball"><h3>Newest build, without the npm registry</h3><p>Downloads the release tarball from GitHub, checks its SHA-256, and installs it globally. Its own dependencies still come from npm. Pin a version with <code>THUMBGATE_VERSION=x.y.z</code>.</p><pre><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>thumbgate doctor</code>. <strong>Remove:</strong> run <code>thumbgate uninstall</code> yourself in a terminal.</p></article>
+      <article class="card"><h3>Gemini CLI and other agents</h3><p>After <a href="#github-tarball">installing the CLI</a>, choose the <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/README-DETAILS.md#install-for-your-agent">command for your agent</a>. This example connects Gemini CLI.</p><pre><code>thumbgate init --agent gemini</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong></p><pre><code>thumbgate doctor</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p>End-to-end verification in Gemini CLI is pending.</p></article>
+      <article class="card"><h3>Codex</h3><p>After <a href="#github-tarball">installing the CLI</a>, run this in your project. End-to-end verification in Codex is pending.</p><pre><code>thumbgate init --agent codex</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>thumbgate doctor</code>. <strong>Remove:</strong> delete the ThumbGate entries from <code>~/.codex/config.toml</code> and <code>~/.codex/config.json</code>; <code>thumbgate uninstall</code> does not cover Codex yet.</p></article>
+      <article class="card" id="github-tarball">
+        <h3>Install the standalone CLI</h3>
+        <p>Use macOS, Linux or WSL with Node.js and npm. The installer verifies the GitHub release checksum (SHA-256) and installs the CLI globally. Dependencies come from npm.</p>
+        <pre><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh</code></pre>
+        <button type="button" class="copy-btn" data-copy-prev>Copy</button>
+        <p class="check">Run <code>thumbgate version</code>, then <a href="#check-before-push">try two local checks</a>. To pin a release, set <code>THUMBGATE_VERSION=x.y.z</code>.</p>
+        <p>For Claude Code without the plugin, run <code>thumbgate init --agent claude-code</code> in your project. Restart Claude Code and run <code>thumbgate doctor</code>.</p>
+      </article>
       <article class="card" id="keep-updated"><h3>Keep ThumbGate up to date</h3><p><strong>Claude Code plugin:</strong> turn on updates once. Type <code>/plugin</code>, open Marketplaces, pick <code>thumbgate-marketplace</code>, switch on auto-update. To update by hand: <code>claude plugin update thumbgate@thumbgate-marketplace</code>, then <code>/reload-plugins</code>.</p><p><strong>Installer or npm copy:</strong> run <code>thumbgate update</code>. It finds out how ThumbGate was installed and updates it that way. <code>thumbgate update --check</code> only looks. <code>thumbgate update --version X.Y.Z</code> goes back to a version that worked. <code>thumbgate update --channel stable</code> takes the newest release that has been out for a day.</p><pre><code>curl -fsSL https://thumbgate.ai/install.sh | sh -s -- --channel stable</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>thumbgate version</code>. A session start prints one line a day when a newer version is out.</p></article>
       <article class="card" id="self-protect"><h3>Why an agent cannot remove or unblock ThumbGate</h3><p>Uninstalling ThumbGate, editing its hooks or settings, and the force-push, secret and self-protect checks have no agent override on purpose: an agent that could switch the check off could switch it off for the next mistake. When one of these blocks a command, the agent is told to change the command instead. If the command truly must run, you run it yourself in a terminal (in Claude Code, type <code>!</code> before it). To remove ThumbGate: <code>! thumbgate uninstall</code>, then restart Claude Code. Installed the plugin and an older copy? <code>! thumbgate migrate-to-plugin</code> removes the older hooks and keeps the plugin, so each command is checked once.</p></article>
-      <article class="card" id="quickstart"><h3>Older-build demo: first gate block with npm</h3><p>npm is frozen, so this installs an older build. Promote your first prevention rule and watch ThumbGate stop a repeat mistake. Free includes the built-in rules and 3 learned rules, after a 7-day local Pro trial.</p><pre><code>thumbgate quickstart</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button></article>
+      <article class="card" id="quickstart"><h3>Teach ThumbGate a rule</h3><p>Use the <a href="#github-tarball">installed CLI</a> to turn a mistake into a rule and test it interactively. To try the built-in rules first, <a href="#check-before-push">compare the Git requests</a>.</p><pre><code>thumbgate quickstart</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button></article>
       <article class="card" id="hermes"><h3>Hermes</h3><p>Local hook for Nous Research Hermes. Merge <code>adapters/hermes/config.yaml</code> into <code>~/.hermes/config.yaml</code>. There is no Hermes directory listing.</p><pre><code>thumbgate hermes-gate</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Remove:</strong> take the ThumbGate lines back out of <code>~/.hermes/config.yaml</code>.</p></article>
     </div>
     </details>
+    <aside id="check-before-push" aria-labelledby="check-heading">
+      <h2 id="check-heading">Would ThumbGate block a force push?</h2>
+      <p class="section-lede">Use Bash or zsh with the <a href="#github-tarball">standalone CLI</a>. Each example sends JSON to ThumbGate. Neither runs Git, so you can try both in an empty directory.</p>
+      <div class="grid">
+        <div class="card">
+          <h3>Check the working tree</h3>
+          <p>Expect <code>{}</code>. The host's usual permission checks still apply.</p>
+          <pre><code>thumbgate gate-check &lt;&lt;'JSON'
+{"tool_name":"Bash",
+ "tool_input":{
+   "command":"git status"
+ }}
+JSON</code></pre>
+          <button type="button" class="copy-btn" aria-label="Copy the git status check for a terminal" data-copy-prev>Copy</button>
+        </div>
+        <div class="card">
+          <h3>Propose a force push</h3>
+          <p>Expect <code>permissionDecision</code> to be <code>deny</code>. The reason starts with <code>[GATE:force-push] Force push blocked.</code></p>
+          <pre><code>thumbgate gate-check &lt;&lt;'JSON'
+{"tool_name":"Bash",
+ "tool_input":{
+   "command":"git push --force"
+ }}
+JSON</code></pre>
+          <button type="button" class="copy-btn" aria-label="Copy the force-push check for a terminal" data-copy-prev>Copy</button>
+        </div>
+      </div>
+      <p class="check">Both checks exit with code <code>0</code> under the default rules. This tests the local decision. Your agent must still load and honor the hook. <a href="/blog/check-before-push">Read the two responses step by step →</a></p>
+    </aside>
   </div>
 </section>
 <section>

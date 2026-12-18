@@ -200,6 +200,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     'public/lessons.html',
     'public/index.html',
     'public/pricing.html',
+    'public/blog/check-before-push.html',
+    'public/assets/thumbgate-decision.svg',
   ];
   const requiredDistributionAssets = [
     'docs/integrations/grafana/README.md',
@@ -243,6 +245,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     'scripts/workflow-sprint-intake.js',
     // Repository-only GitHub preview; no npm runtime or hosted page references it.
     'public/assets/brand/github-social-preview.png',
+    // The website uses the inline SVG. Keep alternate artwork out of the CLI.
+    'public/assets/brand/thumbgate-mark-inline-v3.png',
+    'public/assets/brand/thumbgate-wordmark.svg',
   ];
 
   // File-count ceiling bumped 220 → 225 (2026-04-19) after main picked up

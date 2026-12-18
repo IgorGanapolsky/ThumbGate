@@ -1,6 +1,6 @@
 # ThumbGate docs
 
-ThumbGate runs a check on your machine before an AI coding agent's tool call executes. Default gates deny catastrophic commands (for example `rm -rf ~` and `git push --force`), secret leaks and attempts to switch ThumbGate off. A thumbs-down turns into a learned rule that warns by default. This page is the map of the docs that describe the product as it ships today.
+ThumbGate checks a coding agent's proposed action on your machine before the tool runs. A host with an enforcement hook can stop the action. Other integrations can only advise the agent. [Check your agent's coverage](host-compatibility.md).
 
 ## What is ThumbGate?
 
@@ -19,13 +19,13 @@ ThumbGate runs a check on your machine before an AI coding agent's tool call exe
 
 ## 5-minute quickstart
 
-1. Install the newest release and wire the hooks: the install script, then `thumbgate init` ([root README](../README.md#install-in-60-seconds)). `npx thumbgate` gets the npm copy, which was still 1.93.0 on 15 Dec 2026.
-2. Confirm it is active: `thumbgate status`.
-3. See what the default gates do, without running anything: `thumbgate decision-check`.
-4. Give your agent a thumbs-down on a mistake, then run `thumbgate rules`.
-5. Blocked and need to move on: `thumbgate unblock`.
+**Try the rule first.** [Install the standalone CLI](https://thumbgate.ai/install#github-tarball) if you need it. The Claude Code plugin runs from its own files. You can test the CLI in an empty directory before connecting an agent.
 
-The [setup guide](GUIDE.md) walks the same path with a check at each step and a troubleshooting section.
+[Copy the two Git checks](https://thumbgate.ai/install#check-before-push) into Bash or zsh, one at a time. They send JSON to `thumbgate gate-check` without running Git. [Compare the responses](https://thumbgate.ai/blog/check-before-push#compare) to see why the exit code alone cannot tell you whether the hook blocked the action.
+
+**Connect your agent.** The CLI test alone cannot verify that your agent calls the hook. [Choose the setup for your agent](README-DETAILS.md#install-for-your-agent), restart it and check the installation. For the CLI setup, run `thumbgate status` in your project. For the Claude Code plugin, look for ThumbGate in `claude plugin list`.
+
+The [setup guide](GUIDE.md) covers more examples with `thumbgate decision-check`, teaching a rule with a thumbs-down, and [troubleshooting](GUIDE.md#troubleshooting).
 
 ## Reference
 
