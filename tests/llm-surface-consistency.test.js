@@ -384,20 +384,17 @@ test('the recurring subscription prices agree with the canonical catalog', () =>
   // The Operator Framework page is the one surface that also sells the managed
   // retainer; its monthly amount is still read from the catalog, never typed in.
   const retainerDollars = wholeDollars(currentOffer('operator_managed_retainer'));
+  const extraMonthlyBySurface = { 'public/operator-framework.html': [retainerDollars] };
+  // /team-approval quotes Team per seat ($24/user/month) and the 2, 5 and 10 seat totals, monthly and yearly.
+  // Each amount is the canonical Team seat price times the seat count (and 12 months), never a typed-in price.
   const teamSeatDollars = wholeDollars(currentOffer('team_seat_monthly'));
-  const teamTierSeats = [2, 5, 10];
-  const extraMonthlyBySurface = {
-    'public/operator-framework.html': [retainerDollars],
-    'public/team-approval.html': [teamSeatDollars, ...teamTierSeats.map((n) => teamSeatDollars * n)],
-  };
-  const extraAnnualBySurface = {
-    'public/team-approval.html': teamTierSeats.map((n) => teamSeatDollars * n * 12),
-  };
+  const teamTotals = (months) => [1, 2, 5, 10].map((seats) => teamSeatDollars * seats * months);
+  if (priceBearingSurfaces().includes('public/team-approval.html')) extraMonthlyBySurface['public/team-approval.html'] = teamTotals(1);
+  const extraAnnualBySurface = { 'public/team-approval.html': teamTotals(12) };
 
   for (const file of priceBearingSurfaces()) {
     const text = claimText(file);
     const allowedMonthly = [monthlyDollars, ...(extraMonthlyBySurface[file] || [])];
-    const allowedAnnual = [annualDollars, ...(extraAnnualBySurface[file] || [])];
 
     for (const match of text.matchAll(MONTHLY_PRICE)) {
       assert.ok(
@@ -406,6 +403,7 @@ test('the recurring subscription prices agree with the canonical catalog', () =>
       );
     }
 
+    const allowedAnnual = [annualDollars, ...(extraAnnualBySurface[file] || [])];
     for (const match of text.matchAll(ANNUAL_PRICE)) {
       assert.ok(
         allowedAnnual.includes(Number(match[1])),
