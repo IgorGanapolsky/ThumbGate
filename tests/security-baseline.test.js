@@ -304,7 +304,7 @@ test('secret detection: provider formats and high-entropy assignments, not place
   assert.ok(baseline.findSecrets('AKIA' + 'Z7Q2KX4MPL9RT3WB').length);
   assert.ok(baseline.findSecrets('sk_live_' + 'a8F3kd92LmQp0xZr7TbN1cVe').length);
   assert.ok(baseline.findSecrets('API_TOKEN="' + 'q8Zr2LmX0pTn4VbK7sWd9YhC3jFg' + '"').length);
-  assert.equal(baseline.findSecrets('AKIAIOSFODNN7EXAMPLE').length, 0);
+  assert.equal(baseline.findSecrets('AKIA' + 'IOSFODNN7EXAMPLE').length, 0);
   assert.equal(baseline.findSecrets('API_TOKEN=${API_TOKEN}').length, 0);
   assert.equal(baseline.findSecrets('password: changeme-placeholder-value').length, 0);
 });
@@ -525,6 +525,27 @@ test('npm package-admin commands ask, read-only forms stay silent (issue 6526)',
     ['npm unpub thumbgate@1.0.0', 'ask'], ['npm depr thumbgate "old"', 'ask'], ['npm ow add someone thumbgate', 'ask'], ['npm test', 'allow'], ['npm tea', 'allow'],
     ['npm dist-tag thumbgate', 'allow'], ['npm dist-tag l thumbgate', 'allow'], ['npm dist-tag sl thumbgate', 'allow'], ['npm owner ls thumbgate', 'allow'], ['npm dist-tag ls thumbgate', 'allow'], ['npm access list packages', 'allow'], ['npm access ls-packages', 'allow'],
     ['npm team ls org', 'allow'], ['npm view thumbgate version', 'allow'], ['npm test', 'allow'], ['npm run deprecate-docs', 'allow'],
+    ['npm token revoke 123456', 'ask'], ['npm token create --read-only', 'ask'], ['npm tok revoke 123456', 'ask'], ['pnpm token revoke 123456', 'ask'],
+    ['npm token list', 'allow'], ['npm token ls', 'allow'],
+    ['yarn npm deprecate thumbgate "*" "do not use"', 'ask'], ['yarn npm unpublish thumbgate', 'ask'], ['yarn npm tag remove thumbgate latest', 'ask'], ['yarn npm tag add thumbgate@1.0.0 latest', 'ask'],
+    ['yarn --cwd packages/app npm deprecate thumbgate "*" "old"', 'ask'],
+    ['yarn npm tag list thumbgate', 'allow'], ['yarn npm info thumbgate', 'allow'], ['yarn test', 'allow'],
+    ['npm deprecate ./packages/local-widget "retiring local fixture"', 'allow'], ['npm unpublish --force', 'ask'],
   ];
   for (const [cmd, want] of rows) assert.equal(decide(bash(cmd)).decision, want, cmd);
+});
+
+// 17 Dec 2026: an agent in a skip-permissions mode can wave an `ask` through, so apply with no plan review is a deny.
+test('terraform apply -auto-approve is denied in every spelling; a plain apply, a saved plan and plan still pass', () => {
+  for (const command of [
+    'terraform apply -auto-approve', 'tofu apply -auto-approve -var env=prod', 'terraform apply --auto-approve',
+    'terraform apply -auto-approve=true', 'terragrunt apply -auto-approve', 'cd infra && terraform apply -input=false -auto-approve',
+  ]) {
+    const r = decide(bash(command));
+    assert.equal(r.decision, 'deny', command + ' ' + JSON.stringify(r.findings));
+    assert.equal(r.top.gate, 'tg-sec-infra-apply', command);
+  }
+  for (const command of ['terraform apply', 'terraform apply tfplan', 'terraform apply -auto-approve=false', 'terraform plan -out=tfplan', 'terraform init']) {
+    assert.ok(!['deny', 'ask'].includes(decide(bash(command)).decision), command);
+  }
 });

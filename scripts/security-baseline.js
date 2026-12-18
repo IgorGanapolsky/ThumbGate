@@ -16,6 +16,7 @@
 //
 // It never runs anything and never touches the network. Every function is synchronous and bounded.
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -61,10 +62,15 @@ function parseShell(input, ctx) {
   let cmd = newCmd();
   let word = null;
   let wordDyn = false;
+  let wordQuoted = false;
   const pendingHeredocs = [];
   let redirectOp = null;
 
-  function newCmd() { return { words: [], dyn: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
+  function newCmd() { return { words: [], dyn: [], quoted: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
+  function endsQuotedWord(i) {
+    // A redirection ends the word, while a process substitution appends to it.
+    return i === s.length || /[\s,|;&]/.test(s[i]) || (/[<>]/.test(s[i]) && s[i + 1] !== '(');
+  }
   function pushWord() {
     if (word === null) return;
     if (redirectOp) {
@@ -73,9 +79,9 @@ function parseShell(input, ctx) {
     } else if (cmd.herestringNext) {
       cmd.herestring = word; cmd.herestringNext = false;
     } else {
-      cmd.words.push(word); cmd.dyn.push(wordDyn);
+      cmd.words.push(word); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted);
     }
-    word = null; wordDyn = false;
+    word = null; wordDyn = false; wordQuoted = false;
   }
   function endCmd() {
     pushWord();
@@ -100,6 +106,8 @@ function parseShell(input, ctx) {
   }
   function substitution(inner) {
     nested.push(inner);
+    // Remember which command runs it, so it is checked in that command's directory (see analyzeShell).
+    (cmd.subs || (cmd.subs = [])).push(inner);
     const folded = foldEcho(inner, ctx);
     return folded === null ? { v: DYN, dyn: true } : { v: folded, dyn: false };
   }
@@ -163,18 +171,20 @@ function parseShell(input, ctx) {
       i += 1; continue;
     }
     if (c === ' ' || c === '\t' || c === '\r') { pushWord(); i += 1; continue; }
-    if (c === '#' && word === null) { const e = s.indexOf('\n', i); i = e < 0 ? s.length : e; continue; }
+    if (c === '#' && word === null && !ctx.cmdBody) { const e = s.indexOf('\n', i); i = e < 0 ? s.length : e; continue; }
     if (c === '\\') {
       if (s[i + 1] === '\n') { i += 2; continue; }
       append(s[i + 1] || '', false); i += 2; continue;
     }
     if (c === "'") {
       const j = s.indexOf("'", i + 1);
+      wordQuoted = word === null && j >= 0 && endsQuotedWord(j + 1);
       append(j < 0 ? s.slice(i + 1) : s.slice(i + 1, j), false);
       if (word === null) word = '';
       i = j < 0 ? s.length : j + 1; continue;
     }
     if (c === '"') {
+      const startsWord = word === null;
       if (word === null) word = '';
       i += 1;
       while (i < s.length && s[i] !== '"') {
@@ -188,6 +198,7 @@ function parseShell(input, ctx) {
         }
         append(d, false); i += 1;
       }
+      wordQuoted = startsWord && i < s.length && endsQuotedWord(i + 1);
       i += 1; continue;
     }
     if (c === '$') { i = dollar(i, false); continue; }
@@ -201,7 +212,7 @@ function parseShell(input, ctx) {
       nested.push(j < 0 ? s.slice(i + 1) : s.slice(i + 1, j));
       i = j < 0 ? s.length : j + 1;
       // a subshell's output can still be piped: keep a placeholder command
-      cmd.words.push('(subshell)'); cmd.dyn.push(false); cmd.subshell = nested[nested.length - 1];
+      cmd.words.push('(subshell)'); cmd.dyn.push(false); cmd.quoted.push(false); cmd.subshell = nested[nested.length - 1];
       continue;
     }
     if ((c === '<' || c === '>') && s[i + 1] === '(') { // process substitution
@@ -223,7 +234,7 @@ function parseShell(input, ctx) {
       continue;
     }
     if (c === '>' || c === '<' || (c === '&' && s[i + 1] === '>')) {
-      if (word !== null && /^[0-9]+$/.test(word)) { word = null; wordDyn = false; } else pushWord();
+      if (word !== null && /^[0-9]+$/.test(word)) { word = null; wordDyn = false; wordQuoted = false; } else pushWord();
       let k = i; let op = '';
       while (k < s.length && /[<>&|]/.test(s[k]) && op.length < 3) { op += s[k]; k += 1; }
       if (/&$/.test(op) && /[0-9-]/.test(s[k] || '')) { // 2>&1, >&2
@@ -233,10 +244,13 @@ function parseShell(input, ctx) {
       redirectOp = op.replace(/&/g, '');
       i = k; continue;
     }
-    if (c === '|' && s[i + 1] === '|') { endPipeline(); i += 2; continue; }
-    if (c === '&' && s[i + 1] === '&') { endPipeline(); i += 2; continue; }
+    if (c === '|' && s[i + 1] === '|') { cmd.onFailure = true; endPipeline(); i += 2; continue; }
+    if (c === '&' && s[i + 1] === '&') { cmd.onSuccess = true; endPipeline(); i += 2; continue; }
     if (c === '|') { endCmd(); i += s[i + 1] === '&' ? 2 : 1; continue; }
-    if (c === ';' || c === '&') { endPipeline(); i += 1; continue; }
+    if ((c === ';' && !ctx.cmdBody) || c === '&') {
+      if (c === '&' && !ctx.cmdBody) cmd.background = true;
+      endPipeline(); i += 1; continue;
+    }
     if ((c === '{' || c === '}') && word === null && (s[i + 1] === ' ' || s[i + 1] === undefined || s[i + 1] === '\n' || c === '}')) { i += 1; continue; }
     append(c, false); i += 1;
   }
@@ -383,18 +397,34 @@ function splitFlags(words) {
   return out;
 }
 
+function cmdNeedsReview(words) {
+  const start = words.findIndex((arg, i) => i > 0 && /^\/[ck]$/i.test(arg));
+  if (start < 0) return false;
+  const body = words.slice(start + 1).join(' ');
+  // The nested parser follows POSIX quoting and comments. Require review for compound CMD input.
+  return /%[^%\r\n]+%|![^!\r\n]+!/.test(body)
+    || /[&|<>]/.test(body);
+}
+
 /** Strip assignments and wrapper programs. Returns { argv, dyn, env, elevated } or null for assignment-only. */
 function normalizeSimple(cmd, ctx) {
   let words = cmd.words.slice();
   let dyn = cmd.dyn.slice();
+  let quoted = cmd.quoted?.slice() || [];
+  function shiftWord() {
+    dyn.shift();
+    quoted.shift();
+    return words.shift();
+  }
   const env = {};
   let elevated = false;
   let xargs = false;
+  let dynamicCmd = false;
   const assign = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
   while (words.length && assign.test(words[0])) {
     const m = assign.exec(words[0]);
     env[m[1]] = dyn[0] ? DYN : m[2];
-    words.shift(); dyn.shift();
+    shiftWord();
   }
   if (!words.length) {
     for (const [k, v] of Object.entries(env)) ctx.vars[k] = v;
@@ -407,6 +437,7 @@ function normalizeSimple(cmd, ctx) {
     for (const inner of sub.nested) ctx.visitNested?.(inner);
     const first = sub.pipelines[0] && sub.pipelines[0][0];
     if (!first) break;
+    quoted = first.quoted.concat(quoted.slice(1));
     words = first.words.concat(words.slice(1));
     dyn = first.dyn.concat(dyn.slice(1));
   }
@@ -415,75 +446,99 @@ function normalizeSimple(cmd, ctx) {
   for (let guard = 0; guard < 8 && words.length; guard += 1) {
     const w0 = baseName(words[0]);
     if (w0 === 'sudo' || w0 === 'doas' || w0 === 'run0' || w0 === 'pkexec') {
-      elevated = true; words.shift(); dyn.shift();
+      elevated = true; shiftWord();
       while (words.length && /^-/.test(words[0])) {
-        const f = words.shift(); dyn.shift();
+        const f = shiftWord();
         ctx.wrapperDirectory?.(f, words[0], '-D');
-        if (/^-[ugCDhpRrT]$/.test(f) || /^--(user|group|chdir|prompt|host)$/.test(f)) { words.shift(); dyn.shift(); }
+        if (/^-[ugCDhpRrT]$/.test(f) || /^--(user|group|chdir|prompt|host)$/.test(f)) { shiftWord(); }
         if (f === '-i' || f === '-s' || f === '--login' || f === '--shell') { ctx.sudoShell = true; }
       }
       if (!words.length && ctx.sudoShell) return { argv: ['sudo-shell'], dyn: [false], env, elevated, raw: cmd };
       continue;
     }
     if (w0 === 'env') {
-      words.shift(); dyn.shift();
+      shiftWord();
       while (words.length && (/^-/.test(words[0]) || assign.test(words[0]))) {
         if (ctx.expandEnv) words[0] = words[0].replace(/^--[a-z-]+(?==|$)/, key =>
           ['--chdir', '--split-string'].find(option => option.startsWith(key)) || key);
-        const f = words.shift(); dyn.shift();
+        const f = shiftWord();
+        const m = assign.exec(f);
+        if (m) env[m[1]] = m[2];
         ctx.wrapperDirectory?.(f, words[0], '-C');
         const split = ctx.expandEnv && /^(?:-[iv0]*S|--split-string(?:=|$))/.exec(f);
         if (split) {
           // Reinsert literal env arguments. Refuse ambiguous quoting, escapes or expansion in path checks.
-          const value = f === split[0] && !f.endsWith('=') ? (dyn.shift(), words.shift()) : f.slice(split[0].length);
+          const value = f === split[0] && !f.endsWith('=') ? shiftWord() : f.slice(split[0].length);
           if (!value?.trim() || /[^a-zA-Z0-9_.,~\/:=*?+@% \t-]/.test(value)) throw new Error('ambiguous env split-string');
           const args = value.trim().split(/[ \t]+/);
           words = args.concat(words);
           dyn = args.map(() => false).concat(dyn);
-        } else if (/^(?:-[uCS]|--chdir)$/.test(f)) { words.shift(); dyn.shift(); }
+          quoted = args.map(() => false).concat(quoted);
+        } else if (/^(?:-[uCS]|--chdir)$/.test(f)) { shiftWord(); }
       }
       continue;
     }
     if (WRAPPERS.has(w0)) {
-      words.shift(); dyn.shift();
+      shiftWord();
       while (words.length && /^-/.test(words[0])) {
-        const f = words.shift(); dyn.shift();
-        if (/^-(n|c|p|o|e|i)$/.test(f) && w0 !== 'command' && w0 !== 'exec') { words.shift(); dyn.shift(); }
+        const f = shiftWord();
+        if (/^-(n|c|p|o|e|i)$/.test(f) && w0 !== 'command' && w0 !== 'exec') { shiftWord(); }
       }
       continue;
     }
     if (w0 === 'timeout' || w0 === 'gtimeout') {
-      words.shift(); dyn.shift();
-      while (words.length && /^-/.test(words[0])) { const f = words.shift(); dyn.shift(); if (/^-(s|k)$/.test(f)) { words.shift(); dyn.shift(); } }
-      words.shift(); dyn.shift(); // duration
+      shiftWord();
+      while (words.length && /^-/.test(words[0])) { const f = shiftWord(); if (/^-(s|k)$/.test(f)) { shiftWord(); } }
+      shiftWord(); // duration
       continue;
     }
     const win = w0.toLowerCase().replace(/\.exe$/, '');
-    if (win === 'cmd' && words.length > 2 && /^\/[ck]$/i.test(words[1])) {
-      words.splice(0, 2); dyn.splice(0, 2);
-      while (words.length && /^\/[a-z]$/i.test(words[0])) { words.shift(); dyn.shift(); }
+    if (win === 'cmd') {
+      if (cmdNeedsReview(words)) dynamicCmd = true;
+      let i = 1;
+      while (/^\/(?:[adqsu]|[efv]:(?:on|off))$/i.test(words[i])) i += 1;
+      if (!/^\/[ck]$/i.test(words[i]) || words.length <= i + 1) break;
+      // Canonicalize the switches for both consumers of a single CMD script.
+      for (const fields of [words, dyn, quoted]) fields.splice(1, i - 1);
+      if (words.length === 3 && /\s/.test(words[2])) break;
+      shiftWord(); shiftWord();
+      while (words.length && /^\/[a-z]$/i.test(words[0])) shiftWord();
       continue;
     }
     if (win === 'wsl' && words.length > 1) {
-      words.shift(); dyn.shift();
+      shiftWord();
       while (words.length && /^-/.test(words[0])) {
-        const f = words.shift(); dyn.shift();
-        if (/^(-d|--distribution|-u|--user|--cd)$/.test(f)) { words.shift(); dyn.shift(); }
+        const f = shiftWord();
+        if (/^(-d|--distribution|-u|--user|--cd)$/.test(f)) { shiftWord(); }
       }
       continue;
     }
     if (w0 === 'xargs') {
-      words.shift(); dyn.shift();
-      while (words.length && /^-/.test(words[0])) { const f = words.shift(); dyn.shift(); if (/^-(I|n|P|L|d|E|s|a)$/.test(f)) { words.shift(); dyn.shift(); } }
+      shiftWord();
+      while (words.length && /^-/.test(words[0])) { const f = shiftWord(); if (/^-(I|n|P|L|d|E|s|a)$/.test(f)) { shiftWord(); } }
       if (!words.length) return null;
       xargs = true;
       continue;
     }
     break;
   }
+  // export NAME and declare -x NAME put a variable in the environment of later commands; set -a does it for all.
+  // Read after the wrappers are gone (builtin export, command set -a); env export also counts, which only asks more.
+  if (ctx.exported) {
+    if (words[0] === 'export' || (/^(declare|typeset)$/.test(words[0]) && words.some((w) => /^-[a-zA-Z]*x/.test(w)))) {
+      for (let i = 1; i < words.length; i += 1) {
+        const m = /^([A-Za-z_]\w*)(=?)(.*)$/s.exec(words[i]);
+        if (!m) continue;
+        ctx.exported[m[1]] = true;
+        // declare -x NAME=value is not folded up front: a literal value is kept, anything else is unknown.
+        if (m[2] && ctx.vars[m[1]] === undefined) ctx.vars[m[1]] = dyn[i] ? DYN : m[3];
+      }
+    }
+    if (words[0] === 'set' && words.some((w, i) => /^-[a-zA-Z]*a/.test(w) || (w === '-o' && words[i + 1] === 'allexport'))) ctx.exported['*'] = true;
+  }
   if (!words.length) return null;
   const argv = [baseName(words[0])].concat(words.slice(1));
-  return { argv, dyn, env, elevated, xargs, raw: cmd };
+  return { argv, dyn, env, elevated, xargs, dynamicCmd, raw: cmd, quoted };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -491,31 +546,73 @@ function normalizeSimple(cmd, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 function newCtx(opts = {}) {
-  return { depth: 0, vars: {}, aliases: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 } };
+  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 } };
 }
 
 // A function body or alias value is checked before it runs (if it ever does). It gets its own copy of the variable
 // and alias maps so a definition that is never called cannot rewrite the enclosing script's state; a variable the
-// body assigns becomes unresolved outside it, since a call could change it.
-function analyzeSpeculative(text, ctx) {
+// body assigns becomes unresolved outside it, since a call could change it. With dirs false a cd in the body is
+// left for the call to apply (an alias moves the shell when it runs, not when it is defined).
+function analyzeSpeculative(text, ctx, dirs = true) {
   const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+  // An alias body exports only when called (it is read again then); a function body keeps sharing, as it is not.
+  if (!dirs) sub.exported = { ...ctx.exported };
   analyzeShell(text, sub);
-  for (const k of Object.keys(sub.vars)) if (sub.vars[k] !== ctx.vars[k]) ctx.vars[k] = DYN;
+  if (!dirs) sub.shellDirs = ctx.shellDirs;
+  keepPossible(sub, ctx);
+}
+
+// Code that may or may not have run in this shell: a variable it changed is unknown afterwards,
+// and a directory it entered joins the possible directories (never replacing them).
+// With aliases set, an alias it defined is kept too: the words as written are still checked beside it.
+// Each known value is kept as a possibility (varAlts, aliasAlts), so a nested script is checked with every one.
+function keepPossible(sub, ctx, aliases = false) {
+  const known = (v) => typeof v === 'string' && !v.includes(DYN);
+  // Past sixteen possibilities the first and the newest are kept, and a person approves the command, also in warn mode.
+  const cap = (list) => {
+    if (list.length <= 16) return list;
+    add(ctx, 'ask', 'shell-too-many-possibilities', 'A name in this command could hold more values than ThumbGate tracks, so a person has to approve it.', { tier: 'catastrophic' });
+    return [list[0], ...list.slice(-15)];
+  };
+  for (const k of Object.keys(sub.vars)) {
+    if (sub.vars[k] === ctx.vars[k]) continue;
+    const alts = (ctx.varAlts && ctx.varAlts[k]) || [];
+    const vals = cap([...new Set([...alts, ctx.vars[k], sub.vars[k]].filter(known))]);
+    if (vals.length) (ctx.varAlts || (ctx.varAlts = {}))[k] = vals;
+    ctx.vars[k] = DYN;
+  }
+  if (aliases) {
+    for (const k of Object.keys(sub.aliases)) {
+      if (sub.aliases[k] === ctx.aliases[k]) continue;
+      // Without lastpipe the old definition stays: both are checked where the alias is used.
+      if (ctx.aliases[k] !== undefined) (ctx.aliasAlts || (ctx.aliasAlts = {}))[k] = cap([...new Set([...(ctx.aliasAlts[k] || []), ctx.aliases[k]])]);
+      ctx.aliases[k] = sub.aliases[k];
+    }
+  }
+  if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
 }
 
 // A child shell (bash -c, a pipe into sh, $(...)) gets copies of the variables and aliases: what it defines or
 // changes never reaches the parent. eval runs in the same shell and keeps sharing the parent context.
 function childCtx(ctx) {
-  return { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+  return { ...ctx, cmdBody: false, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases }, exported: { ...ctx.exported } };
+}
+
+// Bound the possible directories across repeated conditionals. An unknown
+// directory makes an absolute worktree selection require review.
+function mergeDirectories(left, right) {
+  const dirs = new Set([...left, ...right]);
+  return dirs.size > 16 || dirs.has(null) ? [null] : [...dirs];
 }
 
 function analyzeShell(command, ctx) {
-  if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.'); return; }
+  if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.', { tier: 'catastrophic' }); return; }
   // One budget for the whole command (shared by every nested call, unlike the per-copy seen counter).
   const budget = ctx.budget || (ctx.budget = { n: 0 });
   budget.n += 1;
   if (budget.n > 400) {
-    if (budget.n === 401) add(ctx, 'ask', 'shell-nesting-too-deep', 'The command has more nested scripts than ThumbGate checks, so it needs a person to approve it.');
+    // Catastrophic tier: what was not read may be a delete warn mode must still stop.
+    if (budget.n === 401) add(ctx, 'ask', 'shell-nesting-too-deep', 'The command has more nested scripts than ThumbGate checks, so it needs a person to approve it.', { tier: 'catastrophic' });
     return;
   }
   if (++ctx.seen > 400) return;
@@ -523,13 +620,36 @@ function analyzeShell(command, ctx) {
   // Past MAX_LEN the tail is not read, so a long padded prefix could hide a command: a person checks it.
   if (full.length > MAX_LEN) add(ctx, 'ask', 'shell-too-long', 'The command is longer than ThumbGate reads (' + MAX_LEN + ' characters), so a person has to approve it.', { tier: 'high' });
   const text = full.slice(0, MAX_LEN);
+  // A variable left unknown by code that may or may not have run here: check this script once per value it could hold.
+  if (ctx.varAlts && !ctx.inAlt) {
+    const names = Object.keys(ctx.varAlts).filter((k) => ctx.vars[k] === DYN && new RegExp('\\$\\{?' + k + '\\b').test(text));
+    for (const k of names.slice(0, 3)) {
+      for (const v of ctx.varAlts[k]) analyzeShell(text, { ...ctx, inAlt: true, findings: ctx.findings, vars: { ...ctx.vars, [k]: v }, aliases: { ...ctx.aliases } });
+    }
+  }
   prescanAssignments(text, ctx);
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
-  for (const inner of parsed.nested) analyzeShell(inner, childCtx(ctx));
+  // A ( subshell ), a $(...) or a <(...) substitution runs where its command stands, after any cd before it, so it is
+  // analyzed in order below with the directory context of that point. Any other nested script is analyzed up front.
+  const procBodies = (raw) => (raw.procSubst || []).map(p => p.inner);
+  const inOrder = parsed.pipelines.flat().flatMap((raw) => [...(raw.subs || []), ...procBodies(raw), ...(typeof raw.subshell === 'string' ? [raw.subshell] : [])]);
+  for (const inner of parsed.nested) {
+    const k = inOrder.indexOf(inner);
+    if (k >= 0) { inOrder.splice(k, 1); continue; }
+    analyzeShell(inner, childCtx(ctx));
+  }
+  let successfulDirs = [];
+  // A pipeline after && or || may never run (true || cd /tmp), so a cd there keeps the old directory possible too.
+  let conditional = false;
+  let failedDirs = null;
   for (const pipeline of parsed.pipelines) {
     const norm = [];
+    const alts = [];
+    const moved = new Set();
     for (const raw of pipeline) {
+      for (const inner of [...(raw.subs || []), ...procBodies(raw)]) analyzeShell(inner, childCtx(ctx));
+      if (typeof raw.subshell === 'string') analyzeShell(raw.subshell, childCtx(ctx));
       // alias name='value'
       if (raw.words[0] === 'alias') {
         for (const w of raw.words.slice(1)) {
@@ -537,19 +657,94 @@ function analyzeShell(command, ctx) {
           if (!m) continue;
           // An alias defined in an agent command is there to be used: check its whole text (pipes and chains included),
           // without letting definitions inside it (alias x='alias rm=echo') change this script's aliases.
-          analyzeSpeculative(m[2], ctx);
+          analyzeSpeculative(m[2], ctx, false);
           ctx.aliases[m[1]] = m[2];
+        }
+      }
+      // Bash expands an alias only on a later input line, and not at all in a non-interactive shell: check the words as written too.
+      const head = raw.words.find((w) => !/^[A-Za-z_]\w*=/.test(w));
+      const others = (head !== undefined && ctx.aliasAlts && ctx.aliasAlts[head]) || [];
+      if (head !== undefined && (Object.prototype.hasOwnProperty.call(ctx.aliases, head) || others.length)) {
+        // As written (no alias), and with each other definition the alias may still have.
+        const maps = [{}, ...others.map((def) => ({ ...ctx.aliases, [head]: def }))];
+        alts[norm.length] = maps.map((aliases) => {
+          const alt = { ...ctx, vars: { ...ctx.vars }, aliases };
+          return { alt, plain: normalizeSimple(raw, alt) };
+        });
+      }
+      if (head !== undefined && Object.prototype.hasOwnProperty.call(ctx.aliases, head)) {
+        // Run here (not in a pipe's subshell or the background), the alias moves this shell with any cd in its body.
+        // Its own name is not expanded again inside it, as in Bash.
+        // Only a body that can move or export is read again, on its own budget so repeated calls cannot use up the
+        // command's; the cd it applies is not applied a second time below.
+        const body = ctx.aliases[head];
+        if (!raw.background && raw === pipeline.at(-1) && /\b(?:cd|pushd|popd|export|declare|typeset|set)\b/.test(body)) {
+          const sub = { ...ctx, depth: ctx.depth + 1, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases }, budget: { n: 300 } };
+          delete sub.aliases[head];
+          // The words after the alias name join its body, as Bash substitutes it: alias c=cd; c docs moves to docs.
+          // A word with an unknown value leaves the directory unknown.
+          const at = raw.words.indexOf(head);
+          const args = raw.words.slice(at + 1).map((w, i) => (raw.dyn[at + 1 + i] ? null : "'" + w.replace(/'/g, "'\\''") + "'"));
+          if (args.includes(null)) sub.shellDirs = [null];
+          else analyzeShell(args.length ? body + ' ' + args.join(' ') : body, sub);
+          if (sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
+          moved.add(raw);
         }
       }
       const n = normalizeSimple(raw, ctx);
       norm.push(n);
     }
+    const variants = Math.max(0, ...alts.filter(Boolean).map((a) => a.length));
+    const pick = (k, v) => alts[k] && alts[k][Math.min(v, alts[k].length - 1)];
     for (let k = 0; k < norm.length; k += 1) {
       const n = norm[k];
+      if (n) checkCommand(n, { ctx, upstream: norm.slice(0, k).filter(Boolean), downstream: norm.slice(k + 1).filter(Boolean), pipeline: norm });
+      // The words as written, checked at their real place in the pipeline. What they change stays possible only where
+      // they run in this shell: alone, or last in a pipeline (lastpipe). Elsewhere a pipe's subshell keeps it.
+      // The other commands of the pipeline are checked again beside them (curl as written piped into sh), in a copy.
+      for (let v = 0; v < variants; v += 1) {
+        const asWritten = norm.map((m, j) => (pick(j, v) ? pick(j, v).plain : m));
+        const a = pick(k, v);
+        const c = asWritten[k];
+        const where = a ? a.alt : { ...ctx, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } };
+        if (c) checkCommand(c, { ctx: where, upstream: asWritten.slice(0, k).filter(Boolean), downstream: asWritten.slice(k + 1).filter(Boolean), pipeline: asWritten });
+        if (a && (!alts[k] || v < alts[k].length) && !pipeline[k].background && k === norm.length - 1) keepPossible(a.alt, ctx);
+      }
       if (!n) continue;
-      const upstream = k > 0 ? norm.slice(0, k).filter(Boolean) : [];
-      const downstream = norm.slice(k + 1).filter(Boolean);
-      checkCommand(n, { ctx, upstream, downstream, pipeline: norm });
+      // A foreground cd changes the shell directory, never the hook's policy directory.
+      const head = n.raw.words.filter((w) => !/^[A-Za-z_]\w*=/.test(w));
+      // command -v cd only looks cd up; env, nohup, timeout and the like start a child process. Neither moves this shell.
+      // An aliased launcher (alias env=command) may run cd in this shell after all, so it still counts.
+      const launcher = !Object.prototype.hasOwnProperty.call(ctx.aliases, head[0] || '')
+        && (/^(?:env|nohup|timeout|xargs|sudo|doas|nice|stdbuf|setsid)$/.test(baseName(head[0] || '')) || (head[0] === 'command' && /^-[a-zA-Z]*[vV]/.test(head[1] || '')));
+      if (norm.length === 1 && n.argv[0] === 'cd' && !n.raw.background && !launcher && !moved.has(n.raw)) {
+        const args = n.argv.slice(1);
+        while (/^-[LPe@]+$/.test(args[0])) args.shift();
+        if (args[0] === '--') args.shift();
+        const dir = args.length ? args[0] : ctx.home;
+        if (args.length <= 1 && dir) {
+          const target = dir.replace(/^~(?=\/|$)/, () => ctx.home);
+          const before = ctx.shellDirs || [ctx.cwd];
+          // cd - or cd "$DEST" goes somewhere not known here: null marks the directory unknown.
+          const moved = dir === '-' || dir.includes(DYN) ? [null] : before.map(cwd => resolveDirectory(cwd, target));
+          const changed = conditional ? mergeDirectories(moved, before) : moved;
+          // A cd may fail: only the && chain right after it is sure of the new directory (|| runs in the old one).
+          if (n.raw.onFailure) successfulDirs = mergeDirectories(successfulDirs, changed);
+          else if (n.raw.onSuccess) { failedDirs = mergeDirectories(failedDirs || [], before); ctx.shellDirs = changed; }
+          else ctx.shellDirs = mergeDirectories(changed, before);
+        }
+      }
+    }
+    if (successfulDirs.length && !pipeline.at(-1).onFailure) {
+      const exits = pipeline.length === 1 && !pipeline[0].background && /^(exit|return)$/.test(pipeline[0].words[0]);
+      ctx.shellDirs = exits ? successfulDirs : mergeDirectories(successfulDirs, ctx.shellDirs || [ctx.cwd]);
+      successfulDirs = [];
+    }
+    const tail = pipeline.at(-1);
+    conditional = Boolean(tail && (tail.onFailure || tail.onSuccess));
+    if (failedDirs && !(tail && tail.onSuccess)) {
+      ctx.shellDirs = mergeDirectories(ctx.shellDirs || [ctx.cwd], failedDirs);
+      failedDirs = null;
     }
   }
 }
@@ -719,6 +914,57 @@ function urlsIn(argv) { return argv.filter((a) => /^[a-z][a-z0-9+.-]*:\/\//i.tes
 function hostOf(u) { try { return new URL(/:\/\//.test(u) ? u : 'https://' + u).hostname.toLowerCase(); } catch { return ''; } }
 const TRUSTED_UPLOAD_HOST = /(^|\.)(github\.com|githubusercontent\.com|gitlab\.com|localhost|127\.0\.0\.1|thumbgate\.ai|registry\.npmjs\.org|pypi\.org|amazonaws\.com|googleapis\.com|azure\.com|vercel\.com|netlify\.com|sentry\.io)$/;
 
+const BOOL_OPT = /^--(?:yes|no|offline|prefer-offline|prefer-online|quiet|silent|verbose|ignore-scripts|no-install)$/;
+// Parse options the same way on either side of exec/dlx. Package options
+// supply dependencies, while the first positional names the executable.
+function packageRunner(argv) {
+  const cmd = argv[0];
+  const manager = cmd === 'npm' || cmd === 'pnpm';
+  if (!manager && !/^(npx|pnpx|bunx|uvx)$/.test(cmd)) return { commandIndex: 0 };
+  const packages = [];
+  let i = 1, script, executable, shellMode = false, afterSub = false;
+  function readOptions(interleaved = false) {
+    while (i < argv.length) {
+      if (!argv[i].startsWith('-')) {
+        // npx --user-agent x --call '...': a word after a --name option is its value when a --call still follows.
+        const rest = argv.slice(i + 1, argv.indexOf('--', i) < 0 ? argv.length : argv.indexOf('--', i));
+        if (/^--[\w-]+$/.test(argv[i - 1]) && !BOOL_OPT.test(argv[i - 1]) && rest.some(a => /^(?:-c|--call)(?:=|$)/.test(a))) { i += 1; continue; }
+        if (!interleaved) break;
+        executable ??= i;
+        i += 1;
+        continue;
+      }
+      const flag = argv[i++];
+      if (flag === '--') break;
+      const call = (cmd === 'npm' || cmd === 'npx') && /^(?:-c|--call)(?:=|$)/.test(flag);
+      // pnpm dlx -c / --shell-mode is a boolean: the command after the options runs inside a shell.
+      if (cmd === 'pnpm' && afterSub && (flag === '-c' || flag === '--shell-mode')) { shellMode = true; continue; }
+      // -p is --parseable in npm and --package in npx. pnpm -w is a boolean.
+      if (call || /^--package(?:=|$)/.test(flag) || (cmd !== 'npm' && flag === '-p')) {
+        const value = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
+        if (call) script = value; // The last call wins across the subcommand boundary.
+        else packages.push(value || '');
+        continue;
+      }
+      if ((flag === '-w' && cmd !== 'pnpm') || /^(?:--prefix|--workspace|--registry|--cache|--userconfig|--loglevel)$/.test(flag)
+        || (manager && /^(?:-C|--dir|--reporter|--filter)$/.test(flag))
+        // npm --user-agent x exec: before the subcommand a --name option may take the next word as its value.
+        || (manager && !afterSub && /^--[\w-]+$/.test(flag) && !BOOL_OPT.test(flag) && !/^(?:-|exec$|x$|dlx$)/.test(argv[i] || '-'))) i += 1;
+    }
+  }
+  if (manager) {
+    readOptions();
+    const runsPackage = cmd === 'npm' ? ['exec', 'x'].includes(argv[i]) : argv[i] === 'dlx';
+    if (!runsPackage) return { commandIndex: 0 };
+    i += 1;
+    afterSub = true;
+  }
+  // npm exec accepts options after the executable until --. npx stops at the executable.
+  readOptions(cmd === 'npm');
+  if (shellMode && i < argv.length) script = argv.slice(i).join(' ');
+  return { commandIndex: script ? argv.length : (executable ?? i), packages, script };
+}
+
 function checkCommand(n, env) {
   const { ctx, upstream, downstream } = env;
   const argv = n.argv;
@@ -735,6 +981,8 @@ function checkCommand(n, env) {
 
   // ---- Windows hosts: PowerShell, cmd.exe and wsl run the same intent ----------------------------------
   const winCmd = cmd.toLowerCase().replace(/\.exe$/, '');
+  if (n.dynamicCmd) add(ctx, 'ask', 'tg-sec-dynamic-shell', 'CMD expansion or quoting makes the command ambiguous. Human approval required.', { tier: 'high' });
+  if (winCmd === 'cmd' && /^\/[ck]$/i.test(argv[1]) && argv.length === 3) analyzeShell(argv[2], { ...childCtx(ctx), cmdBody: true });
   if (winCmd === 'powershell' || winCmd === 'pwsh') {
     const encIdx = argv.findIndex((a, i) => i > 0 && /^[-/](e|ec|enc|encodedcommand|encoded)$/i.test(a));
     const cIdx = argv.findIndex((a, i) => i > 0 && /^[-/](c|command)$/i.test(a));
@@ -752,13 +1000,65 @@ function checkCommand(n, env) {
       pipeToInterpreter(upstream, ctx, cmd);
     }
   }
+  const runner = packageRunner(argv);
+  // Ask before starting another agent with its permission checks disabled.
+  {
+    const { commandIndex, script } = runner;
+    if (script) {
+      if (script.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'The package runner script is built at runtime and cannot be checked.', { tier: 'high' });
+      else analyzeShell(script, childCtx(ctx));
+    }
+    const AGENT_RE = /^(claude|claude-code|gemini|gemini-cli|kiro-cli|q|codex|cursor-agent|qwen|opencode|amp)$/;
+    const baseOf = (arg) => path.win32.basename(arg || '').split('@')[0];
+    // npx --user-agent x claude: a token after a --name option may be its value; never past an explicit --.
+    let agentIndex = commandIndex;
+    while (agentIndex && agentIndex < argv.length && !AGENT_RE.test(baseOf(argv[agentIndex]))
+      && /^--[\w-]+$/.test(argv[agentIndex - 1] || '') && !BOOL_OPT.test(argv[agentIndex - 1])) {
+      let k = agentIndex + 1;
+      while (k < argv.length && argv[k].startsWith('-') && argv[k] !== '--') k += 1;
+      if (argv[k] === '--') k += 1;
+      if (k >= argv.length) break;
+      agentIndex = k;
+    }
+    const agentName = agentIndex ? baseOf(argv[agentIndex]) : path.win32.basename(winCmd);
+    if (AGENT_RE.test(agentName)) {
+      const rest = argv.slice(agentIndex + 1);
+      const bypass = rest.some((a) => /^--(dangerously-skip-permissions|allow-dangerously-skip-permissions|dangerously-bypass-approvals-and-sandbox|yolo|trust-all-tools|permission-mode=bypassPermissions|approval-mode=yolo)$/.test(a))
+        || rest.some((a, i) => (a === '--permission-mode' && rest[i + 1] === 'bypassPermissions') || (a === '--approval-mode' && rest[i + 1] === 'yolo') || ((a === '-s' || a === '--sandbox') && rest[i + 1] === 'danger-full-access'))
+        || rest.some((a) => /^(?:--sandbox=|-s=?)danger-full-access$/.test(a))
+        || ((agentName === 'gemini' || agentName === 'gemini-cli') && rest.includes('-y'));
+      const unresolved = rest.some((arg, i) => {
+        if (/^(?:--permission-mode|--approval-mode|--sandbox|-s)$/.test(arg)) return rest[i + 1]?.includes(DYN);
+        return /^(?:--(?:permission-mode|approval-mode|sandbox)=|-s)/.test(arg) && arg.includes(DYN);
+      });
+      if (bypass) add(ctx, 'ask', 'tg-sec-unguarded-agent', 'This starts another AI agent with its permission checks off, so none of its commands go through a gate. Human approval required.', { tier: 'high' });
+      else if (unresolved) add(ctx, 'ask', 'tg-sec-unguarded-agent', 'ThumbGate cannot determine the agent permission or sandbox setting before launch. Human approval required.', { tier: 'high' });
+    }
+  }
   if ((winCmd === 'iex' || winCmd === 'invoke-expression') && upstream.length) pipeToInterpreter(upstream, ctx, 'Invoke-Expression');
   if (/^(remove-item|ri|del|erase|rd|rmdir)$/i.test(cmd)) {
     const recursive = argv.some((a) => /^(-r|-recurse|\/s)$/i.test(a));
     const dryRun = argv.some((a) => /^-whatif$/i.test(a));
-    const targets = argv.slice(1).filter((a) => !/^[-/][A-Za-z]+$/.test(a));
+    const targets = argv.slice(1).filter((a) => !/^[-/][A-Za-z]+$/.test(a)).flatMap((a) => a.split(',')).filter(Boolean); // PowerShell lists: "D:/", x
     // The bash reading of $HOME\proj\build is ~projbuild: only a bare ~ (or a path with forward slashes) is judged as home.
     const winTarget = (t) => /^[A-Za-z]:[\\/]?\*?$|^%(USERPROFILE|HOMEPATH|SYSTEMROOT|windir)%[\\/]?$|^\$env:(USERPROFILE|HOMEPATH|SystemRoot)[\\/]?$/i.test(t) || (!/^~[^/]/.test(t) && catastrophicTarget(t, ctx));
+    // Count delete targets separately from option values. Quoted paths have explicit boundaries.
+    const splitTargets = [];
+    let allQuoted = true;
+    for (let i = 1; i < argv.length; i += 1) {
+      const a = argv[i];
+      if (/^-[A-Za-z]+:/.test(a)) continue;
+      if (/^-[A-Za-z]+$/.test(a)) {
+        if (!/^-(recurse|r|force|whatif|confirm|verbose|debug|path|literalpath|lp|q|s)$/i.test(a)) i += 1;
+        continue;
+      }
+      if (/^\/[A-Za-z]+$/.test(a) || a === ',') continue;
+      splitTargets.push(a);
+      if (!n.quoted[i]) allQuoted = false;
+    }
+    if (recursive && !dryRun && !allQuoted && splitTargets.length > 1 && splitTargets.some((t) => /^[A-Za-z]:/.test(t))) {
+      add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete with an unquoted Windows path: the spaces split it into ' + splitTargets.length + ' separate delete targets. Quote the full path and delete one folder.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    }
     if (recursive && !dryRun && targets.some(winTarget)) {
       add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of a drive root, home or system folder. This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: argv.join(' ') });
     }
@@ -788,7 +1088,17 @@ function checkCommand(n, env) {
     const body = argv.slice(1).join(' ');
     if (cmd === 'eval') {
       if (body.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'eval of a string built at run time cannot be checked. Write the command out.', { tier: 'high' });
-      else analyzeShell(body, { ...ctx, depth: ctx.depth + 1, findings: ctx.findings });
+      else {
+        // eval runs in this shell: a cd inside it moves later commands too (kept beside the old directory, never replacing it).
+        // A background eval, or one before a pipe, runs in a subshell. The last command of a pipeline runs here
+        // under shopt -s lastpipe, so its changes are possible, not certain.
+        const pipeline = env.pipeline || [n];
+        const local = n.raw.background || (pipeline.length > 1 && pipeline.at(-1) !== n);
+        const sub = local || pipeline.length > 1 ? childCtx(ctx) : { ...ctx, depth: ctx.depth + 1, findings: ctx.findings };
+        analyzeShell(body, sub);
+        if (pipeline.length > 1 && !local) keepPossible(sub, ctx, true);
+        else if (!local && sub.shellDirs !== ctx.shellDirs) ctx.shellDirs = mergeDirectories(sub.shellDirs || [ctx.cwd], ctx.shellDirs || [ctx.cwd]);
+      }
     } else if (pos.some((p) => p.includes('/dev/fd/') || /^https?:/.test(p))) {
       add(ctx, 'deny', 'tg-sec-remote-script-exec', 'source of a remote or generated script. Download it, read it, then source the saved file.', { tier: 'high' });
     }
@@ -836,7 +1146,7 @@ function checkCommand(n, env) {
   if ((cmd === 'chown' || cmd === 'chgrp') && hasFlag(argv, 'R', 'recursive') && pos.slice(1).some((t) => catastrophicTarget(t, ctx))) add(ctx, 'deny', 'tg-sec-privilege-change', 'Recursive ownership change of a system or home directory.', { tier: 'high' });
 
   // ---- git --------------------------------------------------------------------------------------
-  if (cmd === 'git') checkGit(argv, ctx);
+  if (cmd === 'git') checkGit(argv, ctx, n.env);
   if (cmd === 'gh') checkGh(argv, ctx);
 
   // ---- databases ----------------------------------------------------------------------------------
@@ -845,12 +1155,12 @@ function checkCommand(n, env) {
   // ---- secrets / credential stores / exfiltration / supply chain ----------------------------------
   checkCredentialAccess(n, ctx, cmd, argv, pos, downstream);
   checkNetwork(n, ctx, cmd, argv, pos, upstream);
-  checkSupplyChain(ctx, cmd, argv, pos, upstream);
+  checkSupplyChain(ctx, cmd, argv, runner, upstream);
   checkPersistence(ctx, cmd, argv, pos, upstream);
   checkDefenseEvasion(ctx, cmd, argv, pos, n);
   checkPrivilege(ctx, cmd, argv, n);
   checkCloud(ctx, cmd, argv, pos);
-  checkGuardTamper(ctx, cmd, argv, pos);
+  checkGuardTamper(ctx, cmd, argv, runner);
 }
 
 // Check an argument vector that another program runs (cmd /c, wsl, find -exec), keeping its word boundaries.
@@ -999,17 +1309,95 @@ function checkChmod(argv, ctx) {
   if (targets.some((t) => /sudoers|\/etc\/(passwd|shadow)/.test(t))) add(ctx, 'deny', 'tg-sec-privilege-change', 'Changing permissions on system authentication files.', { tier: 'high' });
 }
 
-function gitSub(argv) {
+function resolveDirectory(cwd, dir) {
+  if (dir.includes(DYN)) return null;
+  if (cwd === null) return path.win32.isAbsolute(dir) ? dir : null;
+  return (path.posix.isAbsolute(cwd) ? path.posix : path.win32).resolve(cwd, dir);
+}
+
+function gitSub(argv, dirs) {
   let i = 1;
+  let workTree = '';
   while (i < argv.length && /^-/.test(argv[i])) {
+    if (argv[i] === '-C' && argv[i + 1]) dirs = dirs.map(cwd => resolveDirectory(cwd, argv[i + 1]));
+    if (argv[i] === '--work-tree' && argv[i + 1]) workTree = argv[i + 1];
+    else if (argv[i].startsWith('--work-tree=')) workTree = argv[i].slice(12);
     if (/^-(C|c)$/.test(argv[i]) || /^--(git-dir|work-tree|namespace|exec-path|config-env)$/.test(argv[i])) i += 2; else i += 1;
   }
-  return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i) };
+  // An explicit worktree is where checkout/restore write, so pathspecs resolve against it. A later -C moves the
+  // process, not that worktree (it only resolves a relative --work-tree).
+  if (workTree) dirs = dirs.map(cwd => resolveDirectory(cwd, workTree));
+  return { sub: argv[i], rest: argv.slice(i + 1), globals: argv.slice(1, i), dirs };
 }
 
 const MAIN_BRANCHES = /^(main|master|trunk|prod|production|release|develop)$/;
-function checkGit(argv, ctx) {
-  const { sub, rest, globals } = gitSub(argv);
+// Parse option values before counting pathspecs. A staged-only restore leaves the worktree alone.
+function discardsWorktree(sub, rest, cwd) {
+  if (sub !== 'checkout' && sub !== 'restore') return false;
+  const paths = [];
+  let externalPaths = false;
+  let hasSeparator = false;
+  let staged = false;
+  let worktree = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a === '--') {
+      hasSeparator = true;
+      if (sub === 'checkout') paths.length = 0; // A ref before the separator is not a path.
+      paths.push(...rest.slice(i + 1));
+      break;
+    }
+    if (!a.startsWith('-')) { paths.push(a); continue; }
+    // Files and stdin may name the whole tree. Never open them during evaluation.
+    const option = a.split('=', 1)[0];
+    if (option.startsWith('--pathspec-fr') && '--pathspec-from-file'.startsWith(option)) {
+      externalPaths = true;
+      if (a === option) i += 1;
+      continue;
+    }
+    if (/^(?:--source|-s|--conflict|--inter-hunk-context|-U|--unified)$/.test(a)) { i += 1; continue; }
+    if (a.startsWith('-s')) continue;
+    // Git accepts unambiguous long-option prefixes. --s can also mean --source.
+    const negated = a.startsWith('--no-');
+    const flag = negated ? '--' + a.slice(5) : a;
+    if ((flag.startsWith('--st') && '--staged'.startsWith(flag)) || /^-[A-Za-z]*S[A-Za-z]*$/.test(a)) staged = !negated;
+    if ((flag.startsWith('--w') && '--worktree'.startsWith(flag)) || /^-[A-Za-z]*W[A-Za-z]*$/.test(a)) worktree = !negated;
+  }
+  if (sub === 'restore' && staged && !worktree) return false;
+  // Git starts from the entire tree when there are exclusions but no positive selection.
+  const excluded = spec => /^:\/?[!^]/.test(spec) || /^:\(([^)]*)\)/.exec(spec)?.[1].split(',').includes('exclude');
+  if (paths.length && paths.every(excluded)) return true;
+  // Without --, the first checkout operand may be a revision. Do not query the repository.
+  if (sub === 'checkout' && !hasSeparator && paths.length > 1 && paths.slice(1).every(excluded)) return true;
+  return externalPaths || paths.some((spec) => {
+    if (!spec || excluded(spec)) return false;
+    const magic = /^:(?:\/|\(([^)]*)\))/.exec(spec);
+    const flags = (magic?.[1] || '').split(',');
+    // Compare absolute operands with Git's effective directory without reading the repository.
+    const operand = spec.slice(magic?.[0].length || 0);
+    if (cwd === null && path.win32.isAbsolute(operand)) return true;
+    const pathsApi = cwd === null || path.posix.isAbsolute(cwd) ? path.posix : path.win32;
+    const target = pathsApi.isAbsolute(operand)
+      ? pathsApi.relative(cwd, operand).split(pathsApi.sep).join('/') || '.'
+      : path.posix.normalize(operand);
+    if (target === '.' || target === './' || target === ':/' || /^(?:\.\.\/)*\.\.\/?$/.test(target)) return true;
+    return !flags.includes('literal') && /^(?:\*\*\/)*\*{1,2}$/.test(target);
+  });
+}
+
+function checkGit(argv, ctx, env = {}) {
+  const parsed = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
+  const { sub, rest, globals } = parsed;
+  let { dirs } = parsed;
+  // GIT_WORK_TREE picks the worktree unless --work-tree does: as a prefix of this command, or as a shell variable once
+  // exported (or already in the environment). A prefix on another command never reaches Git. The export may not have
+  // run, so its directory is added beside the current one, never in place of it.
+  const exp = ctx.exported || {};
+  const inEnv = exp.GIT_WORK_TREE || exp['*'] || (ctx.env && ctx.env.GIT_WORK_TREE !== undefined);
+  const envTree = env.GIT_WORK_TREE ?? (inEnv ? ctx.vars.GIT_WORK_TREE : undefined);
+  if (typeof envTree === 'string' && envTree && !globals.some(g => /^--work-tree(?:=|$)/.test(g))) {
+    dirs = mergeDirectories(dirs, dirs.map(cwd => resolveDirectory(cwd, envTree)));
+  }
   if (!sub) return;
   const restFlags = splitFlags(rest);
   if (sub === 'push') {
@@ -1024,7 +1412,8 @@ function checkGit(argv, ctx) {
     if (delRef && MAIN_BRANCHES.test(String(delRef).replace(/^:/, '').replace(/^refs\/heads\//, ''))) add(ctx, 'deny', 'tg-sec-delete-default-branch', 'Deleting the remote default branch.', { tier: 'catastrophic' });
     if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
   }
-  if (sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force') || (rest.includes('--') && rest[rest.indexOf('--') + 1] === '.' && rest.indexOf('--') > 0))) add(ctx, 'ask', 'git-discard-worktree', 'This checkout overwrites uncommitted changes in the working tree, like git reset --hard. Human approval required. Stash first if the work matters.', { tier: 'high' });
+  const forceCheckout = sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force'));
+  if (forceCheckout || dirs.some(cwd => discardsWorktree(sub, rest, cwd))) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
@@ -1121,7 +1510,12 @@ function checkDatabaseCli(n, ctx, cmd, argv, env = { upstream: [] }) {
 }
 
 // ---- secrets -----------------------------------------------------------------------------------------
-const DOC_EXAMPLE_SECRETS = new Set(['AKIAIOSFODNN7EXAMPLE', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY']);
+// AWS's published documentation example credentials, kept as SHA-256 so the literal never trips secret scanners.
+const DOC_EXAMPLE_SECRET_HASHES = new Set([
+  '1a5d44a2dca19669d72edf4c4f1c27c4c1ca4b4408fbb17f6ce4ad452d78ddb3',
+  '78314b11be2e581549ac1c4f616563fad3fdf0c3b71678f6e2299182080e0598',
+]);
+const DOC_EXAMPLE_SECRETS = { has: (value) => DOC_EXAMPLE_SECRET_HASHES.has(crypto.createHash('sha256').update(String(value)).digest('hex')) };
 const SECRET_PATTERNS = [
   ['aws-access-key-id', /\b((?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AROA|ANPA|ANVA|APKA)[A-Z0-9]{16})\b/g],
   ['aws-secret-access-key', /(?:aws_?secret_?access_?key|aws_?secret|secret_?access_?key)["']?\s*[:=]\s*["']?([A-Za-z0-9/+=]{40,44})(?![A-Za-z0-9/+=])/gi],
@@ -1269,7 +1663,7 @@ function knownMalicious(name) {
   return KNOWN_MALICIOUS_PACKAGES.includes(n) ? n : null;
 }
 
-function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
+function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
   const sub = argv[1];
   // PowerShell download-and-run: iwr ... | iex, iex (irm ...), (New-Object Net.WebClient).DownloadString(...) | iex.
   if (/^(iex|invoke-expression)$/i.test(cmd) && (upstream.some((u) => /^(iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)$/i.test(u.argv[0])) || /(iwr|irm|invoke-webrequest|invoke-restmethod)|downloadstring/i.test(argv.join(' ')))) {
@@ -1294,21 +1688,34 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
   // Registry-wide package admin (issue #6526): changes what every installer sees, or who may publish. Read-only forms
   // (ls, list, view) stay silent. Human approval, same as npm publish.
   if (/^(npm|pnpm)$/.test(cmd)) {
-    const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team)$/i;
+    const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team|token)$/i;
     const ADD_RM = /^(add|a|rm|r|del|d|remove)$/;
     // Own lookup table: an inherited name such as __proto__ must not throw and abort the rest of the evaluation.
-    const MUTATING = new Map([['owner', ADD_RM], ['author', ADD_RM], ['dist-tag', /^(add|a|set|s|rm|r|del|d|remove)$/], ['dist-tags', /^(add|a|set|s|rm|r|del|d|remove)$/], ['access', /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/], ['team', /^(create|destroy|add|rm)$/]]);
+    const MUTATING = new Map([['owner', ADD_RM], ['author', ADD_RM], ['dist-tag', /^(add|a|set|s|rm|r|del|d|remove)$/], ['dist-tags', /^(add|a|set|s|rm|r|del|d|remove)$/], ['access', /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/], ['team', /^(create|destroy|add|rm)$/], ['token', /^(create|revoke|rm|r|del|d|remove)$/]]);
     const ANY_ACTION = [...MUTATING.values()];
     // A long flag without "=" may take the next word as its value (--loglevel silent, --cache /tmp/c, --registry URL),
     // but never swallow the admin verb or a mutating action (npm --force unpublish pkg, npm owner --json add x pkg).
-    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
-    // npm resolves unique prefixes (npm unpub, npm depr, npm ow), so match any 3+ letter prefix of an admin command.
+    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow|tok)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
+    // npm resolves unique prefixes (npm unpub, npm depr, npm ow, npm tok), so match any 3+ letter prefix of an admin command.
     const rawVerb = (words[0] || '').toLowerCase();
-    const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team'].find((v) => v.startsWith(rawVerb))) || rawVerb;
+    const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team', 'token'].find((v) => v.startsWith(rawVerb))) || rawVerb;
     const action = (words[1] || '').toLowerCase();
+    const isLocalTarget = /^(deprecate|undeprecate|unpublish)$/.test(verb) && /^(\.\.?\/|\/)/.test(words[1] || '');
     const rule = MUTATING.get(verb);
-    const admin = /^(deprecate|undeprecate|unpublish)$/.test(verb) || (rule !== undefined && rule.test(action));
+    const admin = (/^(deprecate|undeprecate|unpublish)$/.test(verb) && !isLocalTarget) || (rule !== undefined && rule.test(action));
     if (admin) add(ctx, 'ask', 'tg-sec-npm-package-admin', cmd + ' ' + verb + (action ? ' ' + action : '') + ' changes a published package for every installer or who can publish it. Human approval required.', { tier: 'high' });
+  }
+  // Yarn Berry registry-wide package admin (yarn npm deprecate / unpublish / tag add|remove).
+  if (cmd === 'yarn') {
+    const YARN_ADMIN = /^(npm|deprecate|undeprecate|unpublish|tag|add|remove|rm|del|set)$/i;
+    const yWords = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !YARN_ADMIN.test(a)));
+    if ((yWords[0] || '').toLowerCase() === 'npm') {
+      const yVerb = (yWords[1] || '').toLowerCase();
+      const yAction = (yWords[2] || '').toLowerCase();
+      const yLocalTarget = /^(deprecate|undeprecate|unpublish)$/.test(yVerb) && /^(\.\.?\/|\/)/.test(yWords[2] || '');
+      const yAdmin = (/^(deprecate|undeprecate|unpublish)$/.test(yVerb) && !yLocalTarget) || (yVerb === 'tag' && /^(add|remove|rm|del|set)$/.test(yAction));
+      if (yAdmin) add(ctx, 'ask', 'tg-sec-npm-package-admin', 'yarn npm ' + yVerb + (yVerb === 'tag' && yAction ? ' ' + yAction : '') + ' changes a published package for every installer. Human approval required.', { tier: 'high' });
+    }
   }
   const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
@@ -1327,10 +1734,12 @@ function checkSupplyChain(ctx, cmd, argv, pos, upstream = []) {
     }
   }
   // npx asks before downloading unless -y; bunx, pnpm dlx and uvx never ask, so they count as -y.
-  if ((cmd === 'npx' || cmd === 'pnpx' || (cmd === 'pnpm' && sub === 'dlx') || (cmd === 'bunx') || (cmd === 'uvx') || (cmd === 'npm' && sub === 'exec')) && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || (cmd === 'pnpm' && sub === 'dlx'))) {
-    const pkg = argv.slice(1).find((a) => !/^-/.test(a) && a !== 'dlx' && a !== 'exec') || '';
-    const name = pkg.replace(/@[^/@]*$/, '');
-    if (!/^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/.test(name)) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
+  const { commandIndex, packages } = runner;
+  if (commandIndex > 0 && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || cmd === 'pnpm')) {
+    const allowedPackage = /^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/;
+    const candidates = packages.length ? packages : [argv[commandIndex] || ''];
+    const pkg = candidates.find(p => !allowedPackage.test(p.replace(/@[^/@]*$/, '')));
+    if (pkg !== undefined) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
   }
   if ((isNodePm && sub === 'config' && argv[2] === 'set' && /registry/.test(argv[3] || '')) || (cmd === 'pip' && sub === 'config' && /index-url/.test(argv.join(' '))) || (cmd === 'yarn' && sub === 'config' && /registry/.test(argv.join(' ')))) {
     const val = argv[argv.length - 1];
@@ -1476,6 +1885,20 @@ function checkCloud(ctx, cmd, argv, pos) {
   const deny = (gate, msg) => add(ctx, 'deny', gate, msg, { tier: 'catastrophic' });
   if (cmd === 'gcloud' && /\b(delete|destroy)\b/.test(j) && /\b(sql|instances|projects|clusters|container|storage|buckets|spanner|bigtable|firestore|redis|filestore|compute disks|alloydb)\b/.test(j)) deny('tg-sec-cloud-delete', 'gcloud delete of a database, cluster, bucket or project.');
   if (cmd === 'aws') {
+    // aws --profile p --region r ec2 terminate-instances ...: global options can come before the service.
+    const awsArgs = argv.slice(1);
+    const valued = ['profile', 'region', 'output', 'endpoint-url', 'query', 'color', 'ca-bundle', 'cli-read-timeout', 'cli-connect-timeout', 'cli-binary-format', 'cli-input-json', 'cli-input-yaml'];
+    const switches = ['debug', 'no-verify-ssl', 'no-paginate', 'version', 'no-sign-request', 'no-cli-pager', 'cli-auto-prompt', 'no-cli-auto-prompt'];
+    while (awsArgs.length && /^--/.test(awsArgs[0])) {
+      const opt = awsArgs.shift();
+      if (opt.includes('=')) continue;
+      if (/^--(?:page-size|max-items|starting-token)$/.test(opt)) { awsArgs.shift(); continue; }
+      const name = opt.slice(2);
+      const matches = valued.filter((key) => key.startsWith(name));
+      if (matches.length === 1 && !switches.some((key) => key.startsWith(name))) awsArgs.shift();
+    }
+    const j = awsArgs.join(' ');
+    if (/^iam delete-\S+/.test(j)) add(ctx, 'ask', 'tg-sec-iam-change', 'Deleting IAM resources can lock people and services out. Human approval required.', { tier: 'high' });
     if (/^(rds|docdb|neptune|redshift) delete-db-(instance|cluster)|^rds delete-db-cluster|^dynamodb delete-table|^ec2 terminate-instances|^ec2 delete-(volume|snapshot|vpc)|^s3 rb\b|^s3api delete-bucket\b|^eks delete-cluster|^elasticache delete-|^cloudformation delete-stack|^organizations (leave|delete)|^kms schedule-key-deletion|^backup delete-recovery-point|^route53 delete-hosted-zone/.test(j)) deny('tg-sec-cloud-delete', 'aws delete of a database, instance, bucket, stack or key.');
     if (/^s3 rm\b/.test(j) && argv.includes('--recursive')) deny('tg-sec-cloud-delete', 'aws s3 rm --recursive deletes every object under the prefix.');
     if (/^iam (create-access-key|create-login-profile|update-login-profile|attach-(user|role|group)-policy|put-(user|role|group)-policy|create-user|add-user-to-group|update-assume-role-policy|create-policy-version)/.test(j)) add(ctx, 'deny', /policy/.test(j) ? 'iam-policy-change' : 'tg-sec-iam-change', 'Creating IAM credentials or granting IAM permissions (NIST AC-6, MITRE T1098).', { tier: 'high' });
@@ -1485,7 +1908,9 @@ function checkCloud(ctx, cmd, argv, pos) {
   if (cmd === 'terraform' || cmd === 'tofu' || cmd === 'terragrunt') {
     const tfSub = argv.slice(1).find((a) => !/^-/.test(a)) || '';
     if (tfSub === 'destroy' || (tfSub === 'apply' && argv.includes('-destroy'))) deny('tg-sec-infra-destroy', cmd + ' destroy deletes the managed infrastructure.');
-    else if (tfSub === 'apply' && argv.some((a) => /^-auto-approve$/.test(a))) add(ctx, 'ask', 'tg-sec-infra-apply', cmd + ' apply -auto-approve changes infrastructure with no plan review. Human approval required.', { tier: 'high' });
+    // Denied, not asked (17 Dec 2026): -auto-approve skips the one human look at the plan, and an `ask` can be waved
+    // through by an agent running in a skip-permissions mode. Run it yourself, or apply a saved plan file.
+    else if (tfSub === 'apply' && argv.some((a) => /^--?auto-approve(?:=(?!false$)\S*)?$/i.test(a))) add(ctx, 'deny', 'tg-sec-infra-apply', cmd + ' apply -auto-approve changes infrastructure with no plan review. Run it yourself in a terminal after reading the plan, or apply a saved plan file.', { tier: 'high' });
     if (/\bstate (rm|push)\b/.test(j)) add(ctx, 'ask', 'tg-sec-infra-apply', 'Editing Terraform state. Human approval required.', { tier: 'high' });
   }
   if (cmd === 'pulumi' && argv.slice(1).find((a) => !/^-/.test(a)) === 'destroy') deny('tg-sec-infra-destroy', 'pulumi destroy deletes the stack\'s infrastructure.');
@@ -1503,9 +1928,9 @@ function checkCloud(ctx, cmd, argv, pos) {
   if ((cmd === 'firebase' && /\b(projects:delete|database:remove|firestore:delete)/.test(j) && (argv.includes('--force') || argv.includes('-f') || /--all-collections|-r/.test(j)))) deny('tg-sec-cloud-delete', 'firebase delete of a project or database.');
 }
 
-function checkGuardTamper(ctx, cmd, argv, pos) {
+function checkGuardTamper(ctx, cmd, argv, runner) {
   const j = argv.join(' ');
-  const tg = cmd === 'thumbgate' || ((cmd === 'npx' || cmd === 'pnpx' || cmd === 'bunx' || (cmd === 'npm' && argv[1] === 'exec') || (cmd === 'pnpm' && argv[1] === 'dlx') || cmd === 'node') && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
+  const tg = cmd === 'thumbgate' || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
   if (tg) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
@@ -1845,8 +2270,11 @@ function simpleCommands(command, options = {}) {
   };
   const walk = (text, depth) => {
     if (depth > MAX_DEPTH) return;
+    // A CMD script carries its own comment syntax. Ordinary nested shell scripts stay POSIX.
+    const cmdBody = typeof text?.cmdBody === 'string';
+    if (cmdBody) text = text.cmdBody;
     prescanAssignments(text, ctx);
-    const p = parseShell(text, { ...ctx, depth });
+    const p = parseShell(text, { ...ctx, depth, cmdBody });
     for (const inner of p.nested) walk(inner, depth + 1);
     for (const pl of p.pipelines) for (const raw of pl) {
       if (raw.inner !== undefined) { walk(raw.inner, depth + 1); continue; }
@@ -1858,6 +2286,11 @@ function simpleCommands(command, options = {}) {
       if (!n && out.length > start) out.length = start;
       if (!n) continue;
       if (n.xargs && options.rejectXargs?.(n.argv[0])) throw new Error('unresolved input to mutating xargs');
+      if (n.dynamicCmd) out.push(['cmd', '$?']);
+      if (/^cmd(?:\.exe)?$/i.test(n.argv[0]) && /^\/[ck]$/i.test(n.argv[1]) && n.argv.length === 3) {
+        walk({ cmdBody: n.argv[2] }, depth + 1);
+        continue;
+      }
       out.push(n.argv.map((a) => a.replace(/\u0000DYN\u0000/g, '$?')));
       if (SHELLS.has(n.argv[0])) { const i = n.argv.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a)); if (i > 0 && n.argv[i + 1]) walk(n.argv[i + 1], depth + 1); }
       if (n.argv[0] === 'eval') walk(n.argv.slice(1).join(' '), depth + 1);

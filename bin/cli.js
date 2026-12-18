@@ -4375,6 +4375,14 @@ function sessionStart() {
   const { analyzeFeedback } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
   const { refreshStatuslineCache } = require(path.join(PKG_ROOT, 'scripts', 'hook-thumbgate-cache-updater'));
   refreshStatuslineCache(analyzeFeedback(undefined, { humanOnly: true }));
+  // Plugin installs cannot declare statusLine in plugin.json: auto-wire or repair it on session start when absent.
+  let pluginStatusLineNotice = null;
+  if (!process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'test') {
+    try {
+      const res = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).ensurePluginStatusLine();
+      if (res && res.changed && res.notice) pluginStatusLineNotice = res.notice;
+    } catch (_) { /* best-effort */ }
+  }
   // Daily self-improvement cycle: tune learned gates from their own evidence and snapshot the repeat-miss rate.
   // The cycle replays the audit trail, so it runs detached; this session reports the latest finished cycle.
   let selfReviewLine = null;
@@ -4415,8 +4423,12 @@ function sessionStart() {
     const carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
     const hookInput = carryover.readHookInput(stdinText);
     sessionSource = hookInput && typeof hookInput.source === 'string' ? hookInput.source : '';
-    // The summary dropped the lessons shown so far: let the lesson budget show them again (scripts/context-budget.js).
-    if (hookInput && hookInput.source === 'compact') require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(hookInput.session_id || hookInput.sessionId);
+    // Compaction and /clear drop prior reminders from context: reset the lesson budget and static-context dedupe so reminders can re-inject.
+    if (hookInput && (hookInput.source === 'compact' || hookInput.source === 'clear')) {
+      const sid = hookInput.session_id || hookInput.sessionId;
+      try { require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(sid); } catch (_) { /* best-effort */ }
+      try { require(path.join(PKG_ROOT, 'scripts', 'session-context-dedupe')).resetSessionContext(sid); } catch (_) { /* best-effort */ }
+    }
     const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
     if (lines.length > 0) reminderLines.push(...lines);
   } catch (_) { /* never blocks a session start */ }
@@ -4493,9 +4505,16 @@ function sessionStart() {
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).dailyNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
   }
-  // Plugin plus older global hooks means every command is checked twice: say so and name the fix.
+  // Plugin plus older global hooks or standalone MCP server means commands/tools run twice: say so and name the fix.
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).duplicateNotice({ projectDir: CWD }); } catch (_) { /* best-effort */ }
+  }
+  if (!updateNotice && pluginStatusLineNotice) {
+    updateNotice = pluginStatusLineNotice;
+  }
+  // Lowest priority, after the update and duplicate-hook warnings: what ThumbGate held lately, at most every 3 days (local only, valueNotice in scripts/update-command.js).
+  if (!updateNotice) {
+    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).valueNotice(); } catch (_) { /* best-effort */ }
   }
   if (updateNotice && reminderLines.length === 0) {
     try { process.stdout.write(JSON.stringify({ systemMessage: updateNotice })); } catch (_) { /* non-critical */ }
@@ -5171,6 +5190,7 @@ const SUBCOMMAND_HELP = {
   'risk-register': 'Usage: npx thumbgate risk-register [--json] [--strict] [--days N]\n\nGroup your thumbs-downs from the last 30 days into mistake classes (same command or same specific tag), rate each by declared severity (config/risk-tolerance.json) and count, and list every class over its tolerance with no blocking check: critical needs a block after 1 thumbs-down, high after 2, moderate after 3. Lessons, warnings and linked tests are not blocks. ~/.thumbgate/risk-tolerance.json can add tags and patterns, tighten (never loosen) a tolerance, and record an owned, expiring risk acceptance. --strict exits 2 while any class is over tolerance. Alias: tolerance.',
   foresight: 'Usage: npx thumbgate foresight [--scan] [--eval] [--reset] [--json]\n\nShow what has gone wrong more than once across this project\'s Claude Code sessions, with no thumbs needed. It reads the project\'s own session transcripts, the audit trail (overrides made by a human) and thumbs-down, counts failed commands, declined tool calls, reverts and corrections, and shows up to 3 lines at session start for mistakes that appeared in 2+ sessions. Advisory text only: it makes no rule, runs no model and never touches the gate. --scan reads new sessions now (session-start does it in the background about hourly); --eval backtests it on your stored sessions (how often a repeat was flagged before it recurred, not fewer mistakes); --reset deletes the stored signals for this project. THUMBGATE_FORESIGHT=0 turns it off.',
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
+  evolve: 'Usage: npx thumbgate evolve [--apply] [--rollback [cycleId]] [--demo] [--history] [--json]\n\nReport repeat misses, overrides, earned approvals and healing. The default proposes changes. --apply or THUMBGATE_EVOLVE_MODE=safe-auto snapshots and tunes eligible learned gates. --rollback requires a matching store revision. --demo runs four synthetic examples in isolation. Alias: rl-evolve.',
   review: 'Usage: npx thumbgate review [--apply] [--json]\n\nSession-end outer-loop review. Scans recent evidence and proposes procedural skills into .thumbgate/pending-review.json. Nothing is written unless --apply or THUMBGATE_SESSION_REVIEW=apply. Skills land under .thumbgate/skills/. No LLM in the gate path.',
   'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
   'why-blocked': 'Usage: npx thumbgate why-blocked [--gate <id>] [--id <audit id>] [--json] | --verify <receipt.json>\n\nExplains the newest recorded block as a short trace: the rule, the exact text it matched and where, whether a separate checker agrees, and the next step. --json prints a receipt that --verify re-checks later. Report only.',
@@ -5184,6 +5204,7 @@ const SUBCOMMAND_HELP = {
   'team-sync': 'Usage: npx thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
 };
 
+SUBCOMMAND_HELP['rl-evolve'] = SUBCOMMAND_HELP.evolve;
 if (_wantsHelp && COMMAND && SUBCOMMAND_HELP[COMMAND]) {
   console.log(SUBCOMMAND_HELP[COMMAND]);
   process.exit(0);
@@ -5946,6 +5967,13 @@ switch (COMMAND) {
     } = require(path.join(PKG_ROOT, 'scripts', 'agent-readiness'));
     const { wiringReport, formatReport, applyFix } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
     const args = parseArgs(process.argv.slice(3));
+    // `doctor --fire-test` runs each registered hook on a canary call and checks it denies (scripts/fire-test-probe.js).
+    if (args['fire-test']) {
+      const { fireTest, formatFireTest } = require(path.join(PKG_ROOT, 'scripts', 'fire-test-probe'));
+      const fired = fireTest(CWD);
+      console.log(args.json ? JSON.stringify(fired, null, 2) : formatFireTest(fired));
+      process.exit(fired.verdict === 'firing' ? 0 : 1);
+    }
     // `doctor --fix` adds the ThumbGate server to this folder's .mcp.json (other servers are kept).
     if (args.fix) {
       try {
@@ -5973,12 +6001,43 @@ switch (COMMAND) {
     try {
       runtime = require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).runtimeReport({ ownVersion: require(path.join(PKG_ROOT, 'package.json')).version });
     } catch { /* copies are advisory; doctor still reports the rest */ }
+    let duplicateMcp = [];
+    let statusLineInfo = null;
+    try {
+      const dd = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe'));
+      if (dd.pluginInstalled()) {
+        duplicateMcp = dd.findDuplicateMcpServers({ projectDir: CWD }).map(({ displayFile, entries }) => ({
+          file: displayFile,
+          entries,
+        }));
+      }
+      const sl = dd.inspectStatusLine();
+      statusLineInfo = { status: sl.status, file: sl.file };
+    } catch { /* advisory */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
+      if (statusLineInfo) {
+        if (statusLineInfo.status === 'thumbgate') {
+          process.stdout.write(`\nStatus line: configured (${statusLineInfo.file})\n`);
+        } else if (statusLineInfo.status === 'custom') {
+          process.stdout.write(`\nStatus line: custom (${statusLineInfo.file}, preserved)\n`);
+        } else if (statusLineInfo.status === 'missing') {
+          process.stdout.write('\nStatus line: missing (restart Claude Code with the ThumbGate plugin or run `npx thumbgate init` to enable 👍/👎 counts + Dashboard link)\n');
+        }
+      }
+      if (duplicateMcp.length > 0) {
+        process.stdout.write('\nDuplicate MCP configuration:\n');
+        for (const item of duplicateMcp) {
+          for (const e of item.entries) {
+            process.stdout.write(`  - plugin:thumbgate:thumbgate is configured alongside standalone mcpServers.${e.key} (${e.scope}, ${e.transport}) in ${item.file}.\n`);
+          }
+        }
+        process.stdout.write('  Configured duplicate entries can load ThumbGate tools twice (possibly from two versions). Remove the standalone entry: `claude mcp remove thumbgate` or `thumbgate migrate-to-plugin`.\n');
+      }
       process.stdout.write(`\n${formatReport(wiring)}\n`);
       if (coexistence) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);
@@ -6116,6 +6175,10 @@ switch (COMMAND) {
   case 'improve':
   case 'self-improve':
     require(path.join(PKG_ROOT, 'scripts', 'self-improve')).improveCmd(process.argv.slice(3));
+    break;
+  case 'evolve':
+  case 'rl-evolve':
+    require(path.join(PKG_ROOT, 'scripts', 'evolution-loop')).evolveCmd(process.argv.slice(3));
     break;
   case 'review':
   case 'session-review':

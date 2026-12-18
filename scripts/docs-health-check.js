@@ -14,7 +14,7 @@
  *      or a user-facing doc makes a claim banned in config/product-facts.json;
  *   5. docs/CLI-REFERENCE.md is out of date with the CLI.
  *
- * Historical records are exempt from check 2 because they describe what was planned at the time:
+ * Historical records may link a consumed .changeset/ release note (check 1), and are exempt from check 2 because they describe what was planned at the time:
  * docs/designs, docs/decisions, docs/adr, docs/research, docs/specs. docs/archive is exempt from all
  * checks. No network: run scripts/docs-audit.js for URL checks.
  *
@@ -85,6 +85,9 @@ function checkLinks(root, file, text) {
     const clean = decodeURI(target.split('#')[0].split('?')[0]);
     if (!clean) continue;
     const abs = clean.startsWith('/') ? path.join(root, clean) : path.join(root, path.dirname(file), clean);
+    // A release consumes .changeset/*.md into CHANGELOG.md, so a historical record that linked its
+    // release note loses the target at the next release. Editing the record would void its design stamp.
+    if (HISTORICAL.some((p) => file.startsWith(p)) && path.relative(root, abs).split(path.sep)[0] === '.changeset') continue;
     if (!fs.existsSync(abs)) problems.push({ file, line: lineOf(prose, m.index), check: 'link', detail: 'missing link target ' + target });
   }
   return problems;
