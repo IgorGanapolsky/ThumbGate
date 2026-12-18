@@ -14,10 +14,10 @@ All theorems are proved in pure Lean 4 standard library with **zero `sorry`** an
 
 ## Build & Run
 
-Requires Lean 4 (`elan`, toolchain pinned in `formal/lean-toolchain`):
+Requires Lean 4 (`elan`, toolchain pinned in `docs/formal/lean-toolchain`):
 
 ```bash
-cd formal
+cd docs/formal
 lake build
 ```
 
