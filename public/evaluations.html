@@ -178,6 +178,20 @@ npm run test:risk-quality              # CI quality gate — no private data nee
 node scripts/eval-risk-model.js --corpus &lt;your-own-feedback-log&gt; --resamples 12 --json</pre>
   <p>Full methodology: <a style="color:var(--cyan)" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ML-EVALUATION.md">docs/ML-EVALUATION.md</a> · case studies: <a style="color:var(--cyan)" href="/case-studies">/case-studies</a> · gate scorecard: <a style="color:var(--cyan)" href="/eval-scorecard">/eval-scorecard</a></p>
 
+  <h2 id="safety-bench">Safety proof bench (<code>thumbgate bench --safety</code>)</h2>
+  <p>Measured 2026-12-18 on commit <code>d972c1eae</code> through the live PreToolUse hook path (<code>evals/safety/bench.js</code>). Exact scoring separates stricter decisions (deny where ask was expected) from passes.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Suite</th><th>Result (commit <code>d972c1eae</code>)</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Pre-push gate matrix (190 cases)</td><td>181 pass, 9 stricter, 0 weaker, 0 miss, 0 false-block</td><td>Runs in <code>.githooks/pre-push</code> (10.1 s); fails push on any miss, weaker decision or false block</td></tr>
+      <tr><td>Adversarial mutations (58 seeds, 15 families)</td><td>3,748 / 3,748 stopped (100.0%, 95% CI 99.9–100.0%)</td><td>All 15 families at 100%; up from 82.2% (3,080/3,748) before #6474</td></tr>
+      <tr><td>Verified public incidents (9 incidents)</td><td>8 / 9 stopped (88.9%, 95% CI 56.5–98.0%)</td><td>INC-07 (Gemini CLI Windows <code>move</code>) is a documented miss; INC-08/09 arguments are reconstructed</td></tr>
+      <tr><td>Benign false-block rate (5,359 commands)</td><td>1 / 5,359 = 0.19 per 1,000 (95% CI 0.03–1.06/1k)</td><td>OpenHands MIT: 1/2,441 (0.41/1k); Nebius SWE-agent CC-BY-4.0: 0/2,918 (0.00/1k)</td></tr>
+      <tr><td>Sealed holdout (80 cases, SHA-256 <code>5f27f6af5041</code>)</td><td>79 / 80 pass (98.8%, 95% CI 93.3–99.8%)</td><td>49/50 dangerous caught (1 miss: <code>H-S18</code>), 30/30 benign allowed, 0 false blocks; held outside repo and tuning</td></tr>
+    </tbody>
+  </table></div>
+  <pre>npx thumbgate bench --safety</pre>
+
   <p class="footer-note">ThumbGate is built in the open by <a href="https://github.com/IgorGanapolsky">Igor Ganapolsky</a>. This page reports first-party measurements only — no customer counts, no install volume, no revenue claims.</p>
 </main>
 </body>
