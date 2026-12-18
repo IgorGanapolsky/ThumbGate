@@ -314,6 +314,8 @@ test('shell protection respects execution directories and explicit find operands
     ['patch -d ~/.thumbgate -p1 -i /tmp/change.patch', 'patch -d src -p1 -i /tmp/change.patch'],
     ['cd ~/.thumbgate && patch -p1 < /tmp/change.patch', 'cd src && patch -p1 < /tmp/change.patch'],
   ]) checkPair(bad, ok);
+  // Inline code with a bare * (multiplication) or an unrelated glob operand is not a state path.
+  for (const ok of ["python3 -c 'print(2 * 3)'", "node -e 'console.log(1 * 2)'", "python3 -c 'import glob' /tmp/*"]) assert.equal(check(ok), false, ok);
   assert.equal(check('mv ~/.thumbgat{1..100} /tmp/tg-old'), true, 'over-cap brace range fails closed');
 }));
 test('editor protection checks patch targets, while allowing references in ordinary content', () => {

@@ -272,8 +272,8 @@ function shellTouchesState(gate, command, toolCwd) {
   const resolve = (dir, word) => path.resolve(dir, word.replace(/^~(?=\/|$)/, gate.home || os.homedir()));
   if (PROTECTED_RECORD.test(command) && (/[>`]|\x24\(/.test(command) || !commandArgv(command).every((a) => READS.has(path.basename(a[0] || ''))))) return true;
   // Interpreter operands: literal state names, and glob/bracket/wildcard operands (~/.thumbgat[e], ~/.thumb*) that expand to them.
-  const globNamesState = (w) => w.split('/').some((seg) => /[*?[]/.test(seg) && ['.thumbgate', 'authored-rules-ledger.json', 'rules-audit.jsonl'].some((n) => globSeg(seg, n, '', true)));
-  if (matchTexts(command).some((t) => INTERPRETER.test(t) && (t.includes('.thumbgate') || PROTECTED_RECORD.test(t) || t.split(/[\s'"=]+/).some(globNamesState)))) return true;
+  // Glob/bracket/wildcard interpreter operands (~/.thumbgat[e], ~/.thumb*) are checked as whole path operands by hits() in the loop below.
+  if (matchTexts(command).some((t) => INTERPRETER.test(t) && (t.includes('.thumbgate') || PROTECTED_RECORD.test(t)))) return true;
   const locs = (gate.locations || []).flatMap(ancestors), dotglob = /dotglob|GLOBIGNORE/.test(command);
   const protectedPath = (p, mover) => {
     if (!/[*?[]/.test(p)) return (mover && locs.includes(p)) || /(?:^|\/)\.thumbgate(?:\/|$)/.test(p);
