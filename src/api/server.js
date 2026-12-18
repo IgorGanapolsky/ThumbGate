@@ -588,6 +588,7 @@ const {
   renderSeoPageHtml,
   THUMBGATE_SEO_SITEMAP_ENTRIES,
 } = require('../../scripts/seo-gsd');
+const { createEntirePluginApp } = require('../integrations/entire-plugin');
 
 const LANDING_PAGE_PATH = path.resolve(__dirname, '../../public/index.html');
 const PRO_PAGE_PATH = path.resolve(__dirname, '../../public/pro.html');
@@ -5729,6 +5730,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/how-it-works', changefreq: 'weekly', priority: '0.9' },
     { path: '/eval-scorecard', changefreq: 'weekly', priority: '0.9' },
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
+    { path: '/team-approval', changefreq: 'monthly', priority: '0.6' },
     { path: '/case-studies', changefreq: 'weekly', priority: '0.9' },
     { path: '/host-matrix', changefreq: 'weekly', priority: '0.85' },
     { path: '/changelog', changefreq: 'weekly', priority: '0.8' },
@@ -8532,6 +8534,10 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
   const eventBus = new EventEmitter();
   eventBus.setMaxListeners(200);
   const publishEvent = (payload) => eventBus.emit('broadcast', { scopeKey: dataScopeKey(), payload });
+  const entirePluginApp = createEntirePluginApp({
+    appOrigin: resolveHostedBillingConfig({}).appOrigin,
+    stateDir: path.join(withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR), 'entire-plugin'),
+  });
 
   return http.createServer(async (req, res) => {
     applySecurityHeaders(res);
@@ -8711,6 +8717,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     // Only allow known PostHog API paths to prevent SSRF (CodeQL js/request-forgery).
     if (isGetLikeRequest && pathname === '/project-switcher.js') { serveStaticFile(res, path.join(__dirname, '../../public/project-switcher.js'), { headOnly: isHeadRequest }); return; }
     if (pathname.startsWith('/ingest')) return proxyPosthog(req, res, parsed);
+
+    if (
+      pathname === '/entire/install'
+      || pathname === '/entire/callback'
+      || pathname === '/entire/webhook'
+      || pathname === '/entire/status'
+      || pathname === '/entire/.well-known/jwks.json'
+    ) {
+      await entirePluginApp.handleRequest(req, res, parsed);
+      return;
+    }
 
     // Public MCP endpoint — responds to Smithery registry scanning and MCP initialize
     // The initialize handshake is unauthenticated; subsequent tool calls require Bearer auth
@@ -10440,6 +10457,24 @@ async function addContext(){
         });
       } catch {
         sendJson(res, 404, { error: 'Eval scorecard page not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/team-approval' || pathname === '/team-approval.html')) {
+      // Team manager approval kit: copy-ready approval email + one-page ROI table, linked from the Team seat picker on /pricing.
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: () => fs.readFileSync(path.join(PUBLIC_DIR, 'team-approval.html'), 'utf-8'),
+          extraTelemetry: { pageType: 'team_approval' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Team approval page not found' });
       }
       return;
     }
