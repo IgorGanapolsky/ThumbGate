@@ -482,6 +482,7 @@ function applyPersonOverrides(output, input = {}, env = process.env) {
 try {
 const parsed = parseOutput(output);
 if (!isDeny(parsed)) return output;
+if (parsed.authored === true) return output;
 const { tool, command } = callOf(input);
 const reason = reasonOf(parsed);
 const gate = gateOf(parsed, reason);

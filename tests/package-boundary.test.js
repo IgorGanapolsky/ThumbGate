@@ -163,6 +163,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     'scripts/file-ledger-lock.js',
     'scripts/financial-control-plane.js',
     'scripts/gates-engine.js',
+    'scripts/authored-rules.js',
     'scripts/grafana-revenue-evidence.js',
     'scripts/hf-papers.js',
     'scripts/self-healing-check.js',
@@ -243,6 +244,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     'scripts/workflow-sprint-intake.js',
     // Repository-only GitHub preview; no npm runtime or hosted page references it.
     'public/assets/brand/github-social-preview.png',
+    'public/assets/brand/thumbgate-mark-inline-v3.png',
   ];
 
   // File-count ceiling bumped 220 → 225 (2026-04-19) after main picked up

@@ -196,6 +196,8 @@ function learnedBlockMatches(input, env) {
     }
     const extra = env.THUMBGATE_EXTRA_GATES || path.join(env.HOME || os.homedir(), '.config', 'thumbgate', 'extra-gates.json');
     for (const g of readGateList(extra, asList)) if (g && g.action === 'block') patterns.push(g.pattern);
+    // Rules the person wrote up front (.thumbgate/rules.json) can restrict reads too: any match takes the full check.
+    if (require('./authored-rules').fastPathMatches(input, env)) return true;
     if (!patterns.length) return false;
     const text = JSON.stringify(input.tool_input || {});
     const command = String((input.tool_input || {}).command || '');

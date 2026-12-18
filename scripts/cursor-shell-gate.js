@@ -31,6 +31,7 @@ function cursorPayloadToPreToolUse(payload = {}) {
     tool_name: 'Bash',
     tool_input: { command: String(command) },
     cwd: cursorProjectDir(payload),
+    ...(Array.isArray(payload.workspace_roots) && { workspace_roots: payload.workspace_roots }),
     thumbgate_host: 'cursor',
     // Cursor's conversation id lets a later thumbs-down find the command it is about.
     ...(payload.conversation_id || payload.session_id ? { session_id: String(payload.conversation_id || payload.session_id) } : {}),
@@ -341,6 +342,7 @@ function cursorMcpPayloadToPreToolUse(payload = {}) {
     tool_name: server ? `mcp__${server}__${tool}` : tool,
     tool_input: parseJsonObject(payload.tool_input),
     cwd: cursorProjectDir(payload),
+    ...(Array.isArray(payload.workspace_roots) && { workspace_roots: payload.workspace_roots }),
     thumbgate_host: 'cursor',
     ...(payload.conversation_id ? { session_id: String(payload.conversation_id) } : {}),
   };
