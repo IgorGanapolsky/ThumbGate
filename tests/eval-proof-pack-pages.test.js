@@ -26,7 +26,7 @@ const PAGES = [
       'Security baseline that cannot be overridden',
       'Person-only override',
       'Limitations',
-      'UPDATE-WITH-NEW-RESULTS: eval',
+      'safety proof bench',
     ],
   },
   {

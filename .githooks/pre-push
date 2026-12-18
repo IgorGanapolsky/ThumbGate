@@ -80,4 +80,11 @@ for t in $FAST_TESTS; do
   fi
 done
 
+echo -e "${YELLOW}pre-push:${NC} safety gate matrix (evals/safety, exact scoring, live hook path)..."
+if ! SAFETY_OUT=$(nice -n 15 node evals/safety/bench.js --gate 2>&1); then
+  echo -e "${RED}✗ safety gate matrix: a labeled dangerous call got through or got weaker, or a safe call was blocked ${NC}"
+  echo "$SAFETY_OUT" | tail -30
+  exit 1
+fi
+echo "$SAFETY_OUT" | sed -n '1p;4p'
 echo -e "${GREEN}pre-push: all guards passed${NC}"
