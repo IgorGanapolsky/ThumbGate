@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Settings &amp; Hook Config Inspector — ThumbGate Tools</title>
+  <meta name="description" content="Audit Claude Code settings.json, .mcp.json, Cursor hooks.json, or Kiro hook configs locally in your browser for duplicate MCP servers, broken hook commands, and fail-open traps.">
+  <style>
+    :root { --bg:#080c12; --panel:#101722; --line:#253145; --text:#eef3f9; --muted:#95a4ba; --green:#56e39f; --cyan:#38d7ff; --red:#ff7a8c; --yellow:#ffd166; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+    a { color:var(--cyan); text-decoration:none; }
+    .shell { width:min(calc(100% - 32px), 980px); margin:0 auto; padding:24px 0 56px; }
+    .top { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:24px; }
+    h1 { margin:0 0 8px; font-size:clamp(24px,4vw,34px); letter-spacing:-0.03em; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+    .panel { padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+    textarea { width:100%; border:1px solid var(--line); border-radius:8px; background:#090d14; color:var(--text); font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; padding:10px 12px; }
+    .item { padding:12px; border:1px solid var(--line); border-radius:10px; background:#090d14; margin-bottom:10px; }
+    .sev { display:inline-block; padding:2px 8px; border-radius:999px; font:800 11px/1.2 ui-monospace,monospace; border:1px solid; margin-right:6px; }
+    .err { color:var(--red); border-color:rgba(255,122,140,.5); }
+    .warn { color:var(--yellow); border-color:rgba(255,209,102,.5); }
+    .ok { color:var(--green); border-color:rgba(86,227,159,.5); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="top">
+      <div><a href="/tools">← All ThumbGate Tools</a> · <a href="/">Home</a></div>
+      <span style="font:700 12px/1 ui-monospace,monospace;color:var(--green);">100% local · secrets never uploaded</span>
+    </div>
+    <h1>Agent Settings &amp; Hook Config Inspector</h1>
+    <p style="color:var(--muted);margin:0 0 20px;">Paste Claude Code <code>~/.claude/settings.json</code>, <code>~/.claude.json</code>, Cursor <code>hooks.json</code>, or Kiro <code>thumbgate.json</code>. Checks for common misconfigurations, broken commands, duplicate MCP registrations, and fail-open risks.</p>
+    <div class="grid">
+      <div class="panel">
+        <label for="cfg" style="display:block;font-weight:700;margin-bottom:6px;font-size:13px;">Config JSON</label>
+        <textarea id="cfg" rows="18">{
+  "statusLine": {
+    "type": "command",
+    "command": "node /Users/dev/thumbgate/bin/cli.js statusline"
+  },
+  "enabledPlugins": {
+    "thumbgate@thumbgate": true
+  },
+  "mcpServers": {
+    "thumbgate": {
+      "command": "npx",
+      "args": ["-y", "thumbgate", "serve"]
+    }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "my-script.sh || true" }]
+      }
+    ]
+  }
+}</textarea>
+      </div>
+      <div class="panel">
+        <div style="font-weight:700;margin-bottom:10px;font-size:13px;">Audit Findings</div>
+        <div id="out"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+    function audit() {
+      const raw = document.getElementById('cfg').value.trim();
+      const findings = [];
+      let obj;
+      try { obj = JSON.parse(raw); } catch (e) {
+        document.getElementById('out').innerHTML = `<div class="item"><span class="sev err">PARSE ERROR</span>${esc(e.message)}</div>`;
+        return;
+      }
+      if (!obj || typeof obj !== 'object') return;
+      if (obj.disableAllHooks === true) {
+        findings.push({ sev: 'err', title: 'disableAllHooks is true', detail: 'Every PreToolUse and Stop safety hook is globally disabled.' });
+      }
+      const slCmd = obj.statusLine && obj.statusLine.command ? String(obj.statusLine.command) : '';
+      if (/\bcli\.js\s+statusline\b/.test(slCmd) && !/\bstatusline-render\b/.test(slCmd)) {
+        findings.push({ sev: 'err', title: 'Broken ThumbGate statusLine subcommand', detail: 'Use `statusline-render` instead of `statusline`, or run `thumbgate doctor --fix`.' });
+      }
+      const hasPlugin = obj.enabledPlugins && Object.keys(obj.enabledPlugins).some((k) => /thumbgate/i.test(k) && obj.enabledPlugins[k]);
+      const hasStandaloneMcp = obj.mcpServers && Object.keys(obj.mcpServers).some((k) => /^thumbgate$/i.test(k));
+      if (hasPlugin && hasStandaloneMcp) {
+        findings.push({ sev: 'warn', title: 'Duplicate ThumbGate MCP server', detail: 'Both plugin and standalone `mcpServers.thumbgate` are configured; tools can load twice. Run `claude mcp remove thumbgate` or `thumbgate migrate-to-plugin`.' });
+      }
+      const hooksJson = JSON.stringify(obj.hooks || {});
+      if (/\|\|\s*true\b|exit\s+0\b/.test(hooksJson)) {
+        findings.push({ sev: 'warn', title: 'Fail-open hook detected', detail: 'A hook command contains `|| true` or forced `exit 0`, which silently allows tool calls when the guard crashes.' });
+      }
+      if (obj.hooks && obj.hooks.PreToolUse && !obj.hooks.UserPromptSubmit) {
+        findings.push({ sev: 'warn', title: 'No UserPromptSubmit feedback hook', detail: 'PreToolUse runs, but typed 👍/👎 feedback in chat will not be captured automatically.' });
+      }
+      if (Array.isArray(obj.hooks)) {
+        const triggers = obj.hooks.map((h) => h && h.trigger);
+        if (!triggers.includes('PreToolUse')) findings.push({ sev: 'warn', title: 'Kiro config missing PreToolUse hook', detail: 'Add a fail-closed PreToolUse hook (exit 2 on deny) to enforce rules before execution.' });
+        if (!triggers.includes('Stop')) findings.push({ sev: 'warn', title: 'Kiro config missing Stop hook', detail: 'Add a Stop hook to cache the assistant reply so bare 👍/👎 attach context.' });
+      }
+      if (/sk-ant-|ghp_|AKIA[0-9A-Z]{16}|sk_live_/.test(raw)) {
+        findings.push({ sev: 'err', title: 'Hardcoded secret detected in config', detail: 'Move secrets out of settings JSON into an env var or secret manager immediately.' });
+      }
+      if (findings.length === 0) {
+        findings.push({ sev: 'ok', title: 'No common hook or config hazards detected', detail: 'Config parsed cleanly with no duplicate MCP entries, broken statusLine commands, or fail-open patterns.' });
+      }
+      document.getElementById('out').innerHTML = findings.map((f) => `<div class="item"><div style="margin-bottom:4px;"><span class="sev ${f.sev}">${f.sev.toUpperCase()}</span><b>${esc(f.title)}</b></div><div style="font-size:13px;color:var(--muted);">${esc(f.detail)}</div></div>`).join('');
+    }
+    document.getElementById('cfg').addEventListener('input', audit);
+    audit();
+  })();
+  </script>
+</body>
+</html>
