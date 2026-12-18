@@ -276,12 +276,22 @@ test('end-to-end plugin handles install callback, JWKS, durable state, checkpoin
   }
 });
 
-test('main API server serves /entire/status and /entire/.well-known/jwks.json', async () => {
+test('main API server serves /entire, /entire.md, /entire/status, /entire/.well-known/jwks.json, and launch blog', async () => {
   const prevInsecure = process.env.THUMBGATE_ALLOW_INSECURE;
   process.env.THUMBGATE_ALLOW_INSECURE = 'true';
   const server = createApiServer();
   const baseUrl = await listen(server);
   try {
+    const pageRes = await fetch(`${baseUrl}/entire`);
+    assert.equal(pageRes.status, 200);
+    const html = await pageRes.text();
+    assert.match(html, /Pre-action firewall for every Entire Trail/);
+    assert.match(html, /\/entire\/install/);
+
+    const mdRes = await fetch(`${baseUrl}/entire.md`);
+    assert.equal(mdRes.status, 200);
+    assert.match(mdRes.headers.get('content-type') || '', /text\/markdown/);
+
     const statusRes = await fetch(`${baseUrl}/entire/status`);
     assert.equal(statusRes.status, 200);
     assert.equal((await statusRes.json()).plugin, 'thumbgate-ai');
@@ -290,6 +300,10 @@ test('main API server serves /entire/status and /entire/.well-known/jwks.json', 
     assert.equal(jwksRes.status, 200);
     const jwks = await jwksRes.json();
     assert.ok(Array.isArray(jwks.keys));
+
+    const blogRes = await fetch(`${baseUrl}/blog/2026-12-18-entire-self-serve-plugin`);
+    assert.equal(blogRes.status, 200);
+    assert.match(await blogRes.text(), /Introducing the ThumbGate Self-Serve Plugin for Entire/);
   } finally {
     server.close();
     if (prevInsecure === undefined) delete process.env.THUMBGATE_ALLOW_INSECURE;
