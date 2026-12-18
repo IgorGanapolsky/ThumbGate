@@ -569,12 +569,19 @@ async function verifyActiveProductForPlan(stripe, planId) {
   }
 }
 
+function assertPositiveCheckoutAmount(unitAmount) {
+  if (typeof unitAmount !== 'number' || !Number.isFinite(unitAmount) || unitAmount <= 0) {
+    const message = 'Checkout amount must be a finite positive amount.';
+    const err = Object.assign(new Error(message), { code: 'INVALID_CHECKOUT_AMOUNT', statusCode: 400, payload: { error: { code: 'INVALID_CHECKOUT_AMOUNT', message } } });
+    throw err;
+  }
+  return unitAmount;
+}
+
 function buildSubscriptionPriceData(checkoutSelection, appOrigin) {
   const isTeam = checkoutSelection.planId === 'team';
   const annual = checkoutSelection.billingCycle === 'annual';
-  const unitAmount = isTeam
-    ? TEAM_MONTHLY_PRICE_DOLLARS * 100
-    : (annual ? PRO_ANNUAL_PRICE_DOLLARS : PRO_MONTHLY_PRICE_DOLLARS) * 100;
+  const unitAmount = assertPositiveCheckoutAmount(checkoutSelection.unitAmountCents !== undefined ? checkoutSelection.unitAmountCents : (isTeam ? TEAM_MONTHLY_PRICE_DOLLARS : (annual ? PRO_ANNUAL_PRICE_DOLLARS : PRO_MONTHLY_PRICE_DOLLARS)) * 100);
   return {
     currency: 'usd',
     unit_amount: unitAmount,
@@ -5708,7 +5715,7 @@ module.exports = {
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,
   CONFIG, createCheckoutSession, isAutomatedCheckoutRequest, isSyntheticOrOwnerCheckoutEmail, createBillingPortalSession, getCheckoutSessionStatus, provisionApiKey, resolvePaidEntitlementForEmail, rotateApiKey, validateApiKey, recordUsage, recordAccountFirstBlock, disableCustomerKeys, handleWebhook, verifyWebhookSignature, verifyGithubWebhookSignature, verifyPayPalWebhookSignature, recordGithubMarketplaceWebhookDelivery, recordPayPalWebhookDelivery, handleGithubWebhook, loadKeyStore, appendFunnelEvent, appendRevenueEvent, loadFunnelLedger, loadRevenueLedger, loadGithubMarketplaceWebhookLedger, loadPayPalWebhookLedger, loadNewsletterSubscribers, loadResolvedRevenueEvents, getFunnelAnalytics, getBusinessAnalytics, getBillingSummary, getBillingSummaryLive, getBillingSummariesLive, listStripeReconciledRevenueEvents, listStripeCheckoutSessionDepth, classifyCheckoutSessionDepth, summarizeCheckoutSessionDepth, verifyPaidCheckoutSession, repairGithubMarketplaceRevenueLedger,
-  _buildCheckoutSessionPayload: buildCheckoutSessionPayload,
+  _buildCheckoutSessionPayload: buildCheckoutSessionPayload, _buildSubscriptionPriceData: buildSubscriptionPriceData, _assertPositiveCheckoutAmount: assertPositiveCheckoutAmount,
   _SEASONAL_OFFERS: SEASONAL_OFFERS,
   _activeOffer: activeOffer,
   _ensureOfferCoupon: ensureOfferCoupon,

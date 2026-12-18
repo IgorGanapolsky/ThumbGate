@@ -5729,6 +5729,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/how-it-works', changefreq: 'weekly', priority: '0.9' },
     { path: '/eval-scorecard', changefreq: 'weekly', priority: '0.9' },
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
+    { path: '/team-approval', changefreq: 'monthly', priority: '0.6' },
     { path: '/case-studies', changefreq: 'weekly', priority: '0.9' },
     { path: '/host-matrix', changefreq: 'weekly', priority: '0.85' },
     { path: '/changelog', changefreq: 'weekly', priority: '0.8' },
@@ -10440,6 +10441,24 @@ async function addContext(){
         });
       } catch {
         sendJson(res, 404, { error: 'Eval scorecard page not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/team-approval' || pathname === '/team-approval.html')) {
+      // Team manager approval kit: copy-ready approval email + one-page ROI table, linked from the Team seat picker on /pricing.
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: () => fs.readFileSync(path.join(PUBLIC_DIR, 'team-approval.html'), 'utf-8'),
+          extraTelemetry: { pageType: 'team_approval' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Team approval page not found' });
       }
       return;
     }
