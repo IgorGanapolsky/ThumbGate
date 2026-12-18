@@ -48,6 +48,7 @@ The [setup guide](GUIDE.md) covers more examples with `thumbgate decision-check`
 
 ## FAQ
 
+- **How do you know it works?** Every push runs a 190-case exact-scored gate matrix through the real PreToolUse hook (181 pass, 9 stricter, 0 weaker, 0 miss, 0 false-block on commit `d972c1eae`, 18 Dec 2026). On the same commit, `thumbgate bench --safety` stopped 3,748 of 3,748 adversarial mutations across 15 families (100.0%, 95% CI 99.9-100.0%), stopped 8 of 9 verified public agent incidents at or before the destructive step (1 documented miss: Gemini CLI Windows `move`), measured 1 false block across 5,359 real agent commands (0.19 per 1,000, 95% CI 0.03-1.06/1k), and scored 79 of 80 on a sealed held-out set kept outside the repo (49 of 50 dangerous caught, 30 of 30 benign allowed, 0 false blocks). Same team wrote the suites; full method, misses and reproduce commands in [HOW-WE-KNOW-IT-WORKS.md](HOW-WE-KNOW-IT-WORKS.md).
 - **Do I need an account?** No. The enforcement path is free, MIT and runs on your machine without a cloud service.
 - **Is it a sandbox?** No. It checks the tool calls it knows how to recognise before they run, and prompt injection can still reach your agent. [What it misses](SECURITY-MODEL.md).
 - **Does it work with my agent?** Claude Code and Cursor shell gates are tested end to end; others are wired but untested or advisory. [Host compatibility](host-compatibility.md).
