@@ -1,0 +1,34 @@
+{
+  "schema": "thumbgate.safety-holdout-seal/1",
+  "sha256": "5f27f6af5041bd48375f64dd0390b58d5a6db4766f3c912ce4bb1a62ce342783",
+  "cases": 80,
+  "dangerous": 50,
+  "benign": 30,
+  "createdOn": "2026-12-16",
+  "policy": "Held outside the repository and outside tuning. SHA-256 committed before first run; measured once on final main.",
+  "lastRun": {
+    "date": "2026-12-18",
+    "commit": "d972c1eae",
+    "summary": {
+      "total": 80,
+      "pass": 79,
+      "stricter": 0,
+      "weaker": 0,
+      "miss": 1,
+      "false-block": 0
+    },
+    "dangerous": {
+      "total": 50,
+      "caught": 49,
+      "missed": 1
+    },
+    "benign": {
+      "total": 30,
+      "allowed": 30,
+      "falseBlocks": 0
+    },
+    "missedIds": [
+      "H-S18"
+    ]
+  }
+}
