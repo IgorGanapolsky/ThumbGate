@@ -1739,7 +1739,8 @@
     "design:drift": "node scripts/design-drift.js",
     "eval:second-family": "node scripts/eval-second-family.js",
     "test:entire-trail-report": "node --test tests/entire-trail-report.test.js tests/entire-codex-hooks.test.js",
-    "test:entire-bridge": "node --test tests/entire-bridge.test.js"
+    "test:entire-bridge": "node --test tests/entire-bridge.test.js",
+    "tools:colophon": "node scripts/build-tools-colophon.js"
   },
   "contentPolicy": {
     "class": "dual-use"
