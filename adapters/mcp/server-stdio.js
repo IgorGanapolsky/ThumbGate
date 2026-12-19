@@ -1202,18 +1202,19 @@ async function callToolInner(name, args) {
 
   switch (name) {
     case 'capture_feedback': {
+      const explicitOnly = args.transcriptPolicy === 'explicit-only';
       // Outcome-paired lessons: enrich the feedback payload with the matching
       // action receipt (this action -> this outcome) before promotion. Returns
       // args unchanged when there is no matching receipt (non-breaking).
       const pairedFeedback = pairFeedbackWithReceipt(args);
       // A tag route (scripts/feedback-paths.js, routeForTags) wins: the caller asked for that store whatever folder is open.
-      const route = require('../../scripts/feedback-paths').routeEntryForTags(args.tags);
+      const route = explicitOnly ? null : require('../../scripts/feedback-paths').routeEntryForTags(args.tags);
       const routedDir = route ? route.projectDir : null;
-      const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
+      const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || (explicitOnly ? process.cwd() : recentHookProjectDir());
       // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
       const ownerRelayed = Boolean(route && route.ownerCorrections && args.reviewOrigin === 'human');
       const mcpOrigin = args.reviewOrigin === 'imported' ? 'imported'
-        : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated');
+        : (!explicitOnly && ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed) ? 'human' : 'automated');
       const mcpGiver = require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,

@@ -42,10 +42,13 @@ test('ids that could carry text are dropped, never stored', () => {
   assert.equal(cleanId('msg_01AbC-9.z'), 'msg_01AbC-9.z');
 });
 
-test('a transcript incident carries the reply id and session id', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-ref-'));
+test('a transcript incident carries the reply id and session id', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-ref-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'project');
+  fs.mkdirSync(dir);
   transcript(dir, 'sess-222');
-  process.env.THUMBGATE_TRANSCRIPTS_DIR = path.dirname(dir);
+  process.env.THUMBGATE_TRANSCRIPTS_DIR = root;
   try {
     const incident = resolveIncident({ sessionId: 'sess-222', prompt: 'thumbs down', hash: (v) => v });
     assert.equal(incident && incident.replyId, 'msg_reply_1');
@@ -79,8 +82,11 @@ test('an old answer is never the reply of a newer request that only ran tools', 
   assert.equal(incident.replyId, null);
 });
 
-test('the ids are found from the transcript even when the caller sent its own action', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-ref-'));
+test('the ids are found from the transcript even when the caller sent its own action', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-ref-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'project');
+  fs.mkdirSync(dir);
   const sessionId = 'sess-444';
   const rows = [
     { type: 'user', sessionId, uuid: 'u1', message: { role: 'user', content: 'ship it' } },
@@ -90,10 +96,8 @@ test('the ids are found from the transcript even when the caller sent its own ac
   fs.writeFileSync(path.join(dir, `${sessionId}.jsonl`), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-ref-fb-'));
   process.env.THUMBGATE_FEEDBACK_DIR = feedbackDir;
-  process.env.THUMBGATE_TRANSCRIPTS_DIR = path.dirname(dir);
+  process.env.THUMBGATE_TRANSCRIPTS_DIR = root;
   try {
-    fs.mkdirSync(path.join(path.dirname(dir), 'proj'), { recursive: true });
-    fs.copyFileSync(path.join(dir, `${sessionId}.jsonl`), path.join(path.dirname(dir), 'proj', `${sessionId}.jsonl`));
     const { captureFeedback } = require('../scripts/feedback-loop');
     const result = captureFeedback({
       signal: 'down', context: 'claimed shipped without checking', whatWentWrong: 'claimed shipped without checking', whatToChange: 'check production first',
@@ -130,4 +134,47 @@ test('history sync names the reply a thumbs-up praised, skipping the acknowledgm
   fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const praised = ratedTurn(file, { signal: 'up', before: Date.parse('2026-12-09T10:02:00Z') });
   assert.equal(praised.replyId, 'msg_fix');
+});
+
+test('explicit-only editor feedback never infers a reply or action from a Claude transcript', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-explicit-feedback-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lookup = t.mock.method(require('../scripts/transcript-incident'), 'resolveIncident', () => ({
+    sessionId: 'unrelated-host', replyId: 'unrelated-reply',
+    lastAction: { tool: 'Read', file: 'unrelated-demo.txt' },
+  }));
+  const { captureFeedback } = require('../scripts/feedback-loop');
+  const result = captureFeedback({
+    signal: 'down', context: 'The draft claimed validation without checking.',
+    whatWentWrong: 'Claimed validation without checking.', whatToChange: 'Read the toy validation result before reporting.',
+    sessionId: 'editor-session-1', replyId: 'editor-reply-1', transcriptPolicy: 'explicit-only',
+    reviewOrigin: 'automated', actor: 'agent',
+  }, { feedbackDir: dir });
+  assert.equal(result.accepted, true);
+  assert.equal(result.feedbackEvent.sessionId, 'editor-session-1');
+  assert.equal(result.feedbackEvent.replyId, 'editor-reply-1');
+  assert.equal(result.feedbackEvent.transcriptPolicy, 'explicit-only');
+  const { getFeedbackPaths, readJSONL } = require('../scripts/feedback-loop');
+  const rows = readJSONL(getFeedbackPaths({ feedbackDir: dir }).FEEDBACK_LOG_PATH);
+  const persisted = rows.find(row => row.id === result.feedbackEvent.id);
+  assert.equal(persisted?.sessionId, 'editor-session-1');
+  assert.equal(persisted?.replyId, 'editor-reply-1');
+  assert.equal(lookup.mock.callCount(), 0);
+});
+
+test('explicit-only leaves missing editor IDs empty even with a Claude session environment', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-explicit-missing-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const old = process.env.CLAUDE_CODE_SESSION_ID;
+  process.env.CLAUDE_CODE_SESSION_ID = 'unrelated-ambient-session';
+  t.after(() => { if (old === undefined) delete process.env.CLAUDE_CODE_SESSION_ID; else process.env.CLAUDE_CODE_SESSION_ID = old; });
+  const { captureFeedback } = require('../scripts/feedback-loop');
+  const result = captureFeedback({
+    signal: 'up', context: 'The toy validation result included a useful evidence reference.',
+    whatWorked: 'Included a useful evidence reference.', transcriptPolicy: 'explicit-only',
+    reviewOrigin: 'automated', actor: 'agent',
+  }, { feedbackDir: dir });
+  assert.equal(result.accepted, true);
+  assert.equal(result.feedbackEvent.sessionId, null);
+  assert.equal(result.feedbackEvent.replyId, null);
 });
