@@ -63,7 +63,10 @@ function scoreLabels({ cases, baseline, labelsDoc, authorRun = '' }) {
   const problems = [];
   const reviewer = String(labelsDoc && labelsDoc.reviewer_run || '').trim();
   if (!reviewer) problems.push('missing_reviewer_run');
-  if (reviewer && authorRun && reviewer === String(authorRun).trim()) problems.push('self_graded_review');
+  // The saved Opus review adds a model prefix to the original run ID.
+  // Compare identities without changing the provenance stored in the audit.
+  const runId = value => String(value).trim().replace(/^goldfish-opus-/, '').trim();
+  if (reviewer && authorRun && runId(reviewer) === runId(authorRun)) problems.push('self_graded_review');
   const labels = (labelsDoc && labelsDoc.labels) || {};
   const rows = [];
   for (const c of cases) {

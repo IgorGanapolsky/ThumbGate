@@ -12,7 +12,7 @@ The [audit](../../evals/goldfish-label-audit.json) measures how often two verdic
 
 ## Verify or refresh the result
 
-Run `node --test tests/eval-blind-labels.test.js` to reproduce the audit from the [saved Opus labels](../../evals/goldfish-labels.opus.json) and check the table. If only the engine baseline changed, rescore those labels. Set `EVAL_AUTHOR_RUN` to the author's run ID so the scorer can reject a self-review.
+Run `node --test tests/eval-blind-labels.test.js` to reproduce the audit from the [saved Opus labels](../../evals/goldfish-labels.opus.json) and check the table. If only the engine baseline changed, rescore those labels. Set `EVAL_AUTHOR_RUN` to the author's original run ID. The scorer treats `abc` and `goldfish-opus-abc` as the same run and rejects a self-review. The audit retains the full reviewer ID.
 
 When the golden cases change, give only the blind packet to a fresh Anthropic Claude Opus session. Verify the model before replacing `evals/goldfish-labels.opus.json`. Reserve `goldfish-opus-<run>` IDs for those reviews. The ID check catches a mislabeled file but cannot verify which model ran.
 

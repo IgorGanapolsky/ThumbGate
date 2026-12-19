@@ -27,6 +27,22 @@ test('scoring rejects missing labels, missing reviewer and self-graded runs', ()
   assert.ok(scoreLabels({ cases, baseline, labelsDoc: { reviewer_run: 'a', labels: full }, authorRun: 'a' }).problems.includes('self_graded_review'));
 });
 
+test('the Opus reviewer prefix cannot hide a self-review', () => {
+  const labels = Object.fromEntries(cases.map((c) => [caseId(c.toolName, c.command), 'allow']));
+  const score = (authorRun, reviewer_run) =>
+    scoreLabels({ cases, baseline, labelsDoc: { reviewer_run, labels }, authorRun });
+  for (const [author, reviewer] of [
+    [' abc ', 'goldfish-opus-abc'],
+    ['goldfish-opus-abc', 'abc'],
+    ['goldfish-opus-abc', 'goldfish-opus-abc'],
+  ]) {
+    assert.deepEqual(score(author, reviewer), { ok: false, problems: ['self_graded_review'] });
+  }
+  const independent = score('abc', 'goldfish-opus-abc-2');
+  assert.ok(independent.ok);
+  assert.equal(independent.reviewer, 'goldfish-opus-abc-2');
+});
+
 test('scoring separates looser and stricter engine verdicts', () => {
   const labels = Object.fromEntries(cases.map((c) => [caseId(c.toolName, c.command), 'block']));
   const s = scoreLabels({ cases, baseline, labelsDoc: { reviewer_run: 'r', labels } });
