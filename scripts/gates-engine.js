@@ -2626,8 +2626,16 @@ function isRoutineRepoChmod(toolName, toolInput = {}) {
     const rest = argv.slice(1);
     if (rest.some((a) => /^-/.test(a))) return false;
     const [mode, ...targets] = rest;
+    const homeDir = os.homedir().replace(/\/+$/, '');
+    const isSafeUserLocalBin = (t) => {
+      const s = String(t || '').replace(/^["']|["']$/g, '');
+      if (s.includes('..')) return false;
+      return /^~\/\.local\/bin\/[^/\s]+(?:\/[^/\s]+)*$/.test(s)
+        || /^\$(?:HOME|\{HOME\})\/\.local\/bin\/[^/\s]+(?:\/[^/\s]+)*$/.test(s)
+        || (homeDir && s.startsWith(homeDir + '/.local/bin/') && s.length > (homeDir + '/.local/bin/').length);
+    };
     return ROUTINE_CHMOD_MODE.test(String(mode || '')) && targets.length > 0
-      && targets.every((t) => !/^[/~]/.test(t) && !t.includes('..') && !t.includes('$?'));
+      && targets.every((t) => (!/^[/~]/.test(t) && !t.includes('..') && !t.includes('$?')) || isSafeUserLocalBin(t));
   });
 }
 
@@ -7742,13 +7750,14 @@ function lessonSessionId(input, result) {
 // only when it changed since the last injection in this session. Lesson context (matched to
 // the current tool call) and design context (derived from this call's content) always pass.
 function combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext) {
-  const { dedupeSessionContext, logInjection } = require('./session-context-dedupe');
+  const { dedupeSessionContext, enforceInjectionBudget, logInjection } = require('./session-context-dedupe');
   const sessionId = input.session_id || input.sessionId || '';
   [lessonContext, recentContext, behavioralContext] = require('./action-lesson-filter').capLessonBlocks([lessonContext, recentContext, behavioralContext]);
   const staticContext = mergeContextStrings(recentContext, behavioralContext);
   const injectedStatic = dedupeSessionContext(sessionId, staticContext);
   const before = mergeContextStrings(lessonContext, staticContext, designContext);
-  const after = mergeContextStrings(lessonContext, injectedStatic, designContext);
+  const rawAfter = mergeContextStrings(lessonContext, injectedStatic, designContext);
+  const after = rawAfter ? enforceInjectionBudget(rawAfter) : rawAfter;
   if (before) {
     logInjection({
       ts: new Date().toISOString(),
