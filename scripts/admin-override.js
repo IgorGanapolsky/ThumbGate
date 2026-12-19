@@ -326,15 +326,21 @@ try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
 try { if (require('./security-baseline').isCatastrophicBaselineGate(id)) return true; } catch { /* name check below */ }
 return /secret|exfil|canary|self-protect|self-unblock|guard-tamper/i.test(id);
 }
-function appendHint(parsed) {
+function hintForGate(gate) {
+const id = String(gate || '').trim();
+if (!id || id === 'unknown') return HINT;
+return HINT + ' Explicit gate override: `override ' + id + ' for 1h: <reason>`.';
+}
+function appendHint(parsed, gate) {
+const hintText = hintForGate(gate);
 const hso = parsed.hookSpecificOutput;
 if (hso && typeof hso.permissionDecisionReason === 'string') {
-if (!hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + HINT;
+if (!hso.permissionDecisionReason.includes(hintText) && !hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + hintText;
 } else if (hso && hso.permissionDecision === 'deny') {
-hso.permissionDecisionReason = HINT;
+hso.permissionDecisionReason = hintText;
 }
-if (typeof parsed.reason === 'string' && !parsed.reason.includes(HINT)) {
-parsed.reason = parsed.reason.trimEnd() + '\n' + HINT;
+if (typeof parsed.reason === 'string' && !parsed.reason.includes(hintText) && !parsed.reason.includes(HINT)) {
+parsed.reason = parsed.reason.trimEnd() + '\n' + hintText;
 }
 return parsed;
 }
@@ -492,13 +498,29 @@ if (once) {
 audit({ toolName: tool || 'tool', decision: 'allow', gateId: gate, source: 'person-browser', message: 'allow once (approved by the person in the override page) used for ' + gate });
 return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', additionalContext: 'ThumbGate: the person allowed this exact call once in the override page (' + gate + ').' } });
 }
-if (isRuleDisabled(gate, env)) {
-audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: 'person-browser', message: gate + ' is disabled by the person in the override page; not blocked' });
-return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled by the person in the override page for now; logged, not blocked.' } });
+const disabledEntry = activeDisabled(env)[gate];
+if (disabledEntry) {
+const src = disabledEntry.by || 'person-browser';
+const untilStr = disabledEntry.expiresAt ? ' until ' + disabledEntry.expiresAt : '';
+audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: src, message: gate + ' is overridden' + untilStr + ' (' + src + '); logged, not blocked' });
+const sessId = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+let emitWarning = true;
+if (sessId) {
+  try {
+    const dedupe = require('./session-context-dedupe');
+    emitWarning = dedupe.markOverrideWarned(sessId, gate, env && env.THUMBGATE_CONTEXT_DEDUPE_DIR ? { dir: env.THUMBGATE_CONTEXT_DEDUPE_DIR } : {});
+  } catch { emitWarning = true; }
+}
+const hso = { hookEventName: 'PreToolUse' };
+if (emitWarning) {
+  hso.additionalContext = 'ThumbGate warning: ' + gate + ' is overridden' + untilStr + ' (' + src + '); logged, not blocked.';
+}
+return JSON.stringify({ hookSpecificOutput: hso });
 }
 }
-try { recordRecentBlock({ tool, command, gate, reason, session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
-return JSON.stringify(overridable ? appendHint(parsed) : parsed);
+const recSession = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+try { recordRecentBlock({ tool, command, gate, reason, session: recSession }, env); } catch { /* listing is best effort */ }
+return JSON.stringify(overridable ? appendHint(parsed, gate) : parsed);
 } catch {
 return output; // never change a verdict because the override layer failed
 }

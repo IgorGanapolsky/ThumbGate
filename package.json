@@ -815,7 +815,7 @@
     "test:harness-ceiling": "node --test tests/harness-ceiling.test.js",
     "decisive-step:doctor": "node scripts/decisive-step-doctor.js",
     "test:decisive-step": "node --test tests/decisive-step.test.js",
-    "test:session-context-dedupe": "node --test tests/session-context-dedupe.test.js",
+    "test:session-context-dedupe": "node --test tests/session-context-dedupe.test.js tests/p0-seven-findings-regression.test.js",
     "revenue:plan": "node scripts/may-2026-revenue-machine.js",
     "revenue:remediate": "node scripts/revenue-evidence-remediation.js",
     "revenue:status:local": "node bin/cli.js cfo",
