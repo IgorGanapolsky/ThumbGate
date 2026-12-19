@@ -28,6 +28,7 @@ const path = require('node:path');
 
 const SESSION_CAP = 24000;
 const CALL_CAP = 1200;
+const DEFAULT_CALL_BYTE_CAP = 400;
 const KEEP_SESSIONS_MS = 2 * 24 * 60 * 60 * 1000;
 const MIN_LINE_CHARS = 12; // shorter lines (numbers, "→ yes") are kept without counting, never deduped
 const WARN_OR_GATE = /^\s*(?:\[GATE:[^\]\s]+\]|ThumbGate warning \()/i;
@@ -63,6 +64,42 @@ function sessionCap(env = process.env) {
   if (['off', '0', 'false', 'none'].includes(raw)) return null;
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : SESSION_CAP;
+}
+
+function callByteCap(env = process.env) {
+  const raw = String(env.THUMBGATE_CONTEXT_CALL_BYTES ?? '').trim().toLowerCase();
+  if (['off', '0', 'false', 'none'].includes(raw)) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_CALL_BYTE_CAP;
+}
+
+function truncateUtf8Bytes(text, maxBytes) {
+  const input = String(text || '');
+  if (!Number.isFinite(maxBytes) || maxBytes <= 0) return '';
+  if (Buffer.byteLength(input, 'utf8') <= maxBytes) return input;
+  const ellipsis = '…';
+  const ellipsisBytes = Buffer.byteLength(ellipsis, 'utf8');
+  if (maxBytes <= ellipsisBytes) return '';
+  const target = maxBytes - ellipsisBytes;
+  let lo = 0;
+  let hi = input.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (Buffer.byteLength(input.slice(0, mid), 'utf8') <= target) lo = mid;
+    else hi = mid - 1;
+  }
+  if (lo > 0 && input.charCodeAt(lo - 1) >= 0xd800 && input.charCodeAt(lo - 1) <= 0xdbff) lo -= 1;
+  return input.slice(0, lo).trimEnd() + ellipsis;
+}
+
+function budgetReport(env = process.env) {
+  return {
+    perCallBytes: callByteCap(env),
+    defaultPerCallBytes: DEFAULT_CALL_BYTE_CAP,
+    perSessionChars: sessionCap(env),
+    defaultPerSessionChars: SESSION_CAP,
+    envVar: 'THUMBGATE_CONTEXT_CALL_BYTES',
+  };
 }
 
 // The same lesson printed by two hooks differs in its bullet, number, arrow, the prompt hook's label
@@ -209,6 +246,18 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   return { text: result, dropped, staleDropped, chars: callChars };
 }
 
+function capContextBytes(text, maxBytes) {
+  if (maxBytes === null || Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
+  const lines = String(text || '').split('\n');
+  const warnLines = lines.filter((l) => WARN_OR_GATE.test(l));
+  const otherText = lines.filter((l) => !WARN_OR_GATE.test(l)).join('\n').trim();
+  if (!warnLines.length) return truncateUtf8Bytes(text, maxBytes);
+  const warnBlock = warnLines.join('\n');
+  const remaining = maxBytes - Buffer.byteLength(warnBlock, 'utf8') - 1;
+  if (remaining < 24 || !otherText) return warnBlock;
+  return `${warnBlock}\n${truncateUtf8Bytes(otherText, remaining)}`;
+}
+
 /** Apply the budget to a hook's JSON output (hookSpecificOutput.additionalContext). Refusals pass unchanged. */
 function applyContextBudget(output, { sessionId, env = process.env, now = Date.now() } = {}) {
   if (sessionCap(env) === null) return { output, dropped: 0 };
@@ -218,9 +267,12 @@ function applyContextBudget(output, { sessionId, env = process.env, now = Date.n
   const hso = parsed.hookSpecificOutput;
   if (!hso || typeof hso.additionalContext !== 'string' || !hso.additionalContext.trim()) return { output, dropped: 0 };
   const res = budgetText(hso.additionalContext, { sessionId, env, now });
-  if (res.text === hso.additionalContext) return { output, dropped: 0 };
-  hso.additionalContext = res.text;
-  for (const key of ['systemReminder', 'thumbgateSystemReminder']) if (typeof hso[key] === 'string') hso[key] = res.text;
+  const finalText = capContextBytes(res.text, callByteCap(env));
+  if (finalText === hso.additionalContext) return { output, dropped: 0 };
+  hso.additionalContext = finalText;
+  for (const key of ['systemReminder', 'thumbgateSystemReminder']) {
+    if (typeof hso[key] === 'string') hso[key] = finalText ? capContextBytes(hso[key], callByteCap(env)) : '';
+  }
   return { output: JSON.stringify(parsed), dropped: res.dropped + res.staleDropped };
 }
 
@@ -234,4 +286,4 @@ function resetSession(sessionId, { env = process.env } = {}) {
   return true;
 }
 
-module.exports = { SESSION_CAP, CALL_CAP, budgetText, applyContextBudget, resetSession, staleHomePath, normalizeLine, statePath, sessionCap };
+module.exports = { SESSION_CAP, CALL_CAP, DEFAULT_CALL_BYTE_CAP, callByteCap, truncateUtf8Bytes, budgetReport, budgetText, applyContextBudget, resetSession, staleHomePath, normalizeLine, statePath, sessionCap };

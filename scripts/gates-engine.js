@@ -2626,8 +2626,9 @@ function isRoutineRepoChmod(toolName, toolInput = {}) {
     const rest = argv.slice(1);
     if (rest.some((a) => /^-/.test(a))) return false;
     const [mode, ...targets] = rest;
+    const { isRoutineChmodTarget } = require('./security-baseline');
     return ROUTINE_CHMOD_MODE.test(String(mode || '')) && targets.length > 0
-      && targets.every((t) => !/^[/~]/.test(t) && !t.includes('..') && !t.includes('$?'));
+      && targets.every((t) => isRoutineChmodTarget(t));
   });
 }
 
@@ -7253,7 +7254,7 @@ function formatOutput(result, behavioralContext) {
  * Injected as additionalContext on EVERY tool call so the AI constantly
  * sees its failure patterns — even when no gate blocks.
  */
-function buildBehavioralContext(toolName, toolInput) {
+function buildBehavioralContext(toolName, toolInput, options = {}) {
   const hybrid = getHybridFeedbackModule();
   if (!hybrid || typeof hybrid.buildHybridState !== 'function') return null;
 
@@ -7263,8 +7264,13 @@ function buildBehavioralContext(toolName, toolInput) {
       return null;
     }
 
-    const { fitsAction } = require('./action-lesson-filter');
-    const constraints = hybrid.deriveConstraints(state, 20).filter((c) => fitsAction(c, { toolName, toolInput })).slice(0, 2);
+    const { filterRecurringConstraints } = require('./action-lesson-filter');
+    const constraints = filterRecurringConstraints(hybrid.deriveConstraints(state, 20), {
+      toolName,
+      toolInput,
+      sessionId: options.sessionId || '',
+      seenDir: options.seenDir,
+    });
     if (constraints.length === 0) return null;
 
     return `[ThumbGate] Recurring failure patterns (enforce these):\n${constraints.map(c => `  - ${c}`).join('\n')}`;
@@ -7638,7 +7644,8 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   }
 
   
-  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
+  const behavioralSessionId = input.session_id || input.sessionId || input.conversation_id || '';
+  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput, { sessionId: behavioralSessionId });
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
   // Lessons are scoped to this call's project (field report, 4 Dec 2026: no cwd reached retrieval, so other
@@ -7704,7 +7711,8 @@ function runCore(rawInput, runOptions = {}) {
   }
 
   
-  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
+  const behavioralSessionId = input.session_id || input.sessionId || input.conversation_id || '';
+  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput, { sessionId: behavioralSessionId });
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
   const lessonCwd = input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;

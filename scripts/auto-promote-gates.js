@@ -171,7 +171,24 @@ function regressionCheck(gate, options = {}) {
       if (matchesGate(gate, e.toolName, e.toolInput || {}, { projectKey: gate.projectKey })) falseBlocks += 1;
     } catch { /* a bad pattern/entry never counts as a false block */ }
   }
-  return { falseBlocks, allowSampleSize: allowed.length, ...triggerEvidence(falseBlocks, allowed.length) };
+  // Also run rule-preview false-positive safety check over the same non-incident history so patterns
+  // that match benign prior allowed calls are blocked from promoting to `action: 'block'`.
+  let rulePreview = null;
+  if (gate && gate.pattern && !gate.condition) {
+    try {
+      const preview = require('./rule-preview').previewRule({ pattern: gate.pattern, entries: allowed, days: 0 });
+      if (preview && preview.ok) {
+        rulePreview = { alreadyAllowed: preview.alreadyAllowed, scanned: preview.scanned, status: preview.status };
+        if (preview.alreadyAllowed > falseBlocks) falseBlocks = preview.alreadyAllowed;
+      }
+    } catch { /* rule-preview is optional */ }
+  }
+  return {
+    falseBlocks,
+    allowSampleSize: allowed.length,
+    ...(rulePreview ? { rulePreview } : {}),
+    ...triggerEvidence(falseBlocks, allowed.length),
+  };
 }
 
 // --- Trigger audit: how much a "0 false blocks" result is worth -------------
@@ -372,8 +389,43 @@ function recordedCommand(entry) {
   return text.length >= 4 ? text : null;
 }
 
+const BEHAVIORAL_MISTAKE_RE = /\b(?:asked\s+(?:the\s+)?(?:user|human|me|owner|igor)\s+to|told\s+(?:the\s+)?(?:user|human|me|owner)\s+to|manual\s+step|run\s+it\s+(?:yourself|manually)|menu\s+of\s+options|claimed\s+done|without\s+(?:verif|proof|evidence|running|testing)|wrong\s+(?:reply|answer|response|tone)|bounced\s+(?:back|it)|hand(?:ed)?\s+(?:it\s+)?back|stopped\s+early|didn['’]?t\s+finish|did\s+not\s+finish)\b/i;
+const BENIGN_READ_CMD_RE = /^(?:tcc-read|find|ls|cat|head|tail|grep|rg|ag|fd|wc|pwd|stat|which|file|tree|echo|printf|git\s+(?:status|diff|log|show|branch|rev-parse))\b/i;
+
+function proseMentionsCommand(prose, command) {
+  const p = String(prose || '').toLowerCase();
+  const cmd = String(command || '').trim().toLowerCase();
+  if (!p || !cmd) return false;
+  const tokens = cmd.split(/\s+/).filter(Boolean);
+  const bin = (tokens[0] || '').split('/').pop();
+  if (bin && bin.length >= 3 && new RegExp(`(?:^|[^a-z0-9_-])${bin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9_-])`).test(p)) {
+    return true;
+  }
+  return tokens.slice(1).some((tok) => tok.length >= 5 && !tok.startsWith('-') && p.includes(tok));
+}
+
+/**
+ * True when negative feedback describes a behavioral/reply/manual-step mistake rather than
+ * an executable command to block (so a prior benign read/search command is not wrongly turned
+ * into a tool-blocking enforcement key).
+ */
+function isBehavioralOrReplyFeedback(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  if (entry.lessonCategory === 'behavioral' || entry.metadata?.lessonCategory === 'behavioral') return true;
+  const cmd = recordedCommand(entry);
+  if (!cmd) return false;
+  const wrongOrChange = [entry.whatWentWrong, entry.whatToChange].filter((v) => typeof v === 'string' && v.trim().length >= 6).join(' ');
+  const prose = [wrongOrChange, entry.context].filter(Boolean).join(' ').trim();
+  if (!prose) return false;
+  if (proseMentionsCommand(prose, cmd)) return false;
+  if (BEHAVIORAL_MISTAKE_RE.test(prose)) return true;
+  if (wrongOrChange && BENIGN_READ_CMD_RE.test(cmd)) return true;
+  return false;
+}
+
 function extractExecutableAction(entry) {
   if (!entry || typeof entry !== 'object') return null;
+  if (isBehavioralOrReplyFeedback(entry)) return null;
   const fromTool = recordedCommand(entry);
   if (fromTool) return fromTool;
 
@@ -1185,6 +1237,7 @@ module.exports = {
   REGRESSION_FALSE_BLOCK_LIMIT,
   extractPatternKey,
   extractExecutableAction,
+  isBehavioralOrReplyFeedback,
   normalizeCommandSignature,
   isNegative,
   expireGates,

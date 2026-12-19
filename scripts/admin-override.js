@@ -277,6 +277,7 @@ recent: (env) => path.join(stateDir(env), 'override-recent-blocks.json'),
 once: (env) => path.join(stateDir(env), 'override-allow-once.json'),
 disabled: (env) => path.join(stateDir(env), 'override-disabled-rules.json'),
 removed: (env) => path.join(stateDir(env), 'override-removed-learned-rules.json'),
+warnSeen: (env) => path.join(stateDir(env), 'cache', 'override-warn-seen.json'),
 };
 function readJson(file, fallback) {
 try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
@@ -326,15 +327,20 @@ try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
 try { if (require('./security-baseline').isCatastrophicBaselineGate(id)) return true; } catch { /* name check below */ }
 return /secret|exfil|canary|self-protect|self-unblock|guard-tamper/i.test(id);
 }
-function appendHint(parsed) {
+function hintForGate(gate) {
+const id = String(gate || '').trim();
+return id && id !== 'deny' ? `${HINT} Or name the gate explicitly: \`override ${id} for 1h: <reason>\`.` : HINT;
+}
+function appendHint(parsed, gate) {
+const hint = hintForGate(gate);
 const hso = parsed.hookSpecificOutput;
 if (hso && typeof hso.permissionDecisionReason === 'string') {
-if (!hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + HINT;
+if (!hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + hint;
 } else if (hso && hso.permissionDecision === 'deny') {
-hso.permissionDecisionReason = HINT;
+hso.permissionDecisionReason = hint;
 }
 if (typeof parsed.reason === 'string' && !parsed.reason.includes(HINT)) {
-parsed.reason = parsed.reason.trimEnd() + '\n' + HINT;
+parsed.reason = parsed.reason.trimEnd() + '\n' + hint;
 }
 return parsed;
 }
@@ -357,14 +363,15 @@ out = out
 if (out.length > max) return `${out.slice(0, max - 1).trimEnd()}…`;
 return out;
 }
-function recordRecentBlock({ tool, command, gate, reason, session }, env) {
+function recordRecentBlock({ tool, command, gate, reason, session, cwd }, env) {
 const file = files.recent(env);
 const list = readJson(file, []);
 const key = commandKey(tool, command);
 const sess = String(session || '').slice(0, 120);
+const dir = String(cwd || '').slice(0, 300);
 const next = (Array.isArray(list) ? list : []).filter((b) => b && !(b.key === key && String(b.session || '') === sess));
 next.push({ id: key.slice(0, 12), key, tool, command: String(command).slice(0, 4000), shown: shownText(command), gate,
-reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString(), session: String(session || '').slice(0, 120) });
+reason: String(reason || '').split('\n')[0].slice(0, 300), at: new Date().toISOString(), session: sess, ...(dir ? { cwd: dir } : {}) });
 writeJson(file, next.slice(-RECENT_KEEP));
 }
 function readRecentBlocks(env = process.env) {
@@ -420,9 +427,9 @@ function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = p
 const id = String(gateId || '').trim();
 if (!id || id.includes('*')) return { ok: false, error: 'Name exactly one rule.' };
 if (neverOverridable(id)) return { ok: false, refused: true, error: id + ' is a hard block and is never disabled. Change the command instead.' };
-const ttl = Math.min(Math.max(Number(ttlMs) || DISABLE_TTL_MS, 60 * 1000), 24 * 3600 * 1000);
+const ttl = Math.min(Math.max(Number(ttlMs) || DISABLE_TTL_MS, 60 * 1000), MAX_TTL_MS);
 const data = activeDisabled(env, now);
-data[id] = { gateId: id, disabledAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString(), by: source, ...(reason ? { reason: String(reason).slice(0, 300) } : {}) };
+data[id] = { gateId: id, disabledAt: new Date(now).toISOString(), expiresAt: new Date(now + ttl).toISOString(), ttlMs: ttl, by: source, ...(reason ? { reason: String(reason).slice(0, 300) } : {}) };
 writeJson(files.disabled(env), data);
 audit({ toolName: 'admin-override-dashboard', decision: 'override', gateId: id, source, message: 'rule disabled until ' + data[id].expiresAt + (reason ? ': ' + String(reason).slice(0, 200) : '') });
 return { ok: true, disabled: data[id] };
@@ -467,9 +474,12 @@ writeJson(files.removed(env), tomb);
 } else if (mode === 'disable') {
 gates[idx].disabled = true;
 gates[idx].disabledAt = new Date().toISOString();
+gates[idx].disabledMode = 'permanent';
+gates[idx].expiresAt = null;
 } else if (mode === 'enable') {
 delete gates[idx].disabled;
 delete gates[idx].disabledAt;
+delete gates[idx].disabledMode;
 } else {
 return { ok: false, error: 'Unknown learned-rule action.' };
 }
@@ -478,6 +488,32 @@ write(data);
 audit({ toolName: 'admin-override-dashboard', decision: mode === 'enable' ? 'override-ended' : 'override', gateId: id, source: 'person-browser', message: 'learned rule ' + mode + ' by the person in the browser' });
 return { ok: true };
 }
+function markOverrideNoticeOnce(input, gate, expiresAt, env = process.env, now = Date.now()) {
+try {
+const sessionKey = require('./session-key').resolveSessionKey(input || {}, { env });
+const file = files.warnSeen(env);
+const raw = readJson(file, {});
+const state = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+for (const [k, ts] of Object.entries(state)) if (!Number.isFinite(ts) || ts < now - 48 * 3600 * 1000) delete state[k];
+const key = `${sessionKey}|${gate}|${expiresAt || ''}`;
+if (state[key]) return false;
+state[key] = now;
+writeJson(file, state);
+return true;
+} catch { return true; }
+}
+function listAllActiveGrants(env = process.env, now = Date.now()) {
+const base = env.THUMBGATE_FEEDBACK_DIR || path.join(env.HOME || env.USERPROFILE || os.homedir(), '.thumbgate');
+const cliRaw = readJson(path.join(base, 'admin-overrides.json'), {});
+const cli = Object.values(cliRaw && typeof cliRaw === 'object' && !Array.isArray(cliRaw) ? cliRaw : {})
+.filter((g) => g && Number.isFinite(Date.parse(g.expiresAt)) && Date.parse(g.expiresAt) > now)
+.map((g) => ({ gateId: g.gateId, kind: 'override', source: g.source || 'cli', grantedBy: g.grantedBy || 'owner', reason: g.reason || '', grantedAt: g.grantedAt || null, expiresAt: g.expiresAt, ttlMs: g.ttlMs || null }));
+const dis = Object.values(activeDisabled(env, now))
+.map((d) => ({ gateId: d.gateId, kind: 'disabled-rule', source: d.by || 'person-browser', grantedBy: d.by || 'person-browser', reason: d.reason || 'disabled by the person', grantedAt: d.disabledAt || null, expiresAt: d.expiresAt, ttlMs: d.ttlMs || null }));
+const once = listAllowOnce(env, now)
+.map((o) => ({ gateId: o.gate || 'deny', kind: 'allow-once', source: 'person-browser', grantedBy: 'person-browser', reason: `allow once (${o.tool || 'tool'}: ${o.shown || ''})`, grantedAt: o.grantedAt || null, expiresAt: o.expiresAt, tool: o.tool || '', shown: o.shown || '' }));
+return [...cli, ...dis, ...once];
+}
 function applyPersonOverrides(output, input = {}, env = process.env) {
 try {
 const parsed = parseOutput(output);
@@ -485,26 +521,32 @@ if (!isDeny(parsed)) return output;
 const { tool, command } = callOf(input);
 const reason = reasonOf(parsed);
 const gate = gateOf(parsed, reason);
-const overridable = !neverOverridable(gate);
+const overridable = Boolean(gate && gate !== 'deny') && !neverOverridable(gate);
 if (overridable) {
 const once = consumeAllowOnce({ tool, command, env });
 if (once) {
 audit({ toolName: tool || 'tool', decision: 'allow', gateId: gate, source: 'person-browser', message: 'allow once (approved by the person in the override page) used for ' + gate });
 return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', additionalContext: 'ThumbGate: the person allowed this exact call once in the override page (' + gate + ').' } });
 }
-if (isRuleDisabled(gate, env)) {
-audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: 'person-browser', message: gate + ' is disabled by the person in the override page; not blocked' });
-return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled by the person in the override page for now; logged, not blocked.' } });
+const dis = fs.existsSync(files.disabled(env)) ? activeDisabled(env)[gate] : null;
+const cli = !dis ? listAllActiveGrants(env).find((g) => g.kind === 'override' && g.gateId === gate) : null;
+const grant = dis ? { source: dis.by || 'person-browser', expiresAt: dis.expiresAt } : (cli ? { source: cli.source || 'cli', expiresAt: cli.expiresAt } : null);
+if (grant) {
+audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: grant.source, message: `${gate} is overridden (${grant.source}) until ${grant.expiresAt}; not blocked` });
+const show = markOverrideNoticeOnce(input, gate, grant.expiresAt, env);
+return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...(show ? { additionalContext: `ThumbGate warning: ${gate} is overridden (${grant.source}) until ${grant.expiresAt}; logged, not blocked.` } : {}) } });
 }
 }
-try { recordRecentBlock({ tool, command, gate, reason, session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
-return JSON.stringify(overridable ? appendHint(parsed) : parsed);
+const session = String((input && (input.session_id || input.sessionId || input.conversation_id)) || env.CLAUDE_SESSION_ID || '');
+try { recordRecentBlock({ tool, command, gate, reason, session, cwd: String((input && input.cwd) || '') }, env); } catch { /* listing is best effort */ }
+return JSON.stringify(overridable ? appendHint(parsed, gate) : parsed);
 } catch {
 return output; // never change a verdict because the override layer failed
 }
 }
 module.exports = {
 HINT, ALLOW_ONCE_TTL_MS, DISABLE_TTL_MS, CONFIRM_WORD,
+hintForGate, listAllActiveGrants,
 applyPersonOverrides, grantAllowOnce, consumeAllowOnce, listAllowOnce, readRecentBlocks, redactPreview,
 disableRule, enableRule, activeDisabled, isRuleDisabled,
 listLearnedRules, editLearnedRule, neverOverridable, commandKey, stateDir,
@@ -765,3 +807,4 @@ return module.exports;
 module.exports.dashboard = dashboardPage;
 module.exports.session = dashboardSession;
 module.exports.page = dashboardHtml;
+module.exports.listAllActiveGrants = dashboardPage.listAllActiveGrants;

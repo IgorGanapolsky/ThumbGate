@@ -1795,6 +1795,19 @@ function captureFeedback(params, options = {}) {
     whatToChange = require('./transcript-incident').correctionIn(submittedContext) || whatToChange;
   }
 
+  // Behavioral/reply mistakes (e.g. "asked the user to do a manual step") must not bind a tool-blocking
+  // enforcement key to an unrelated prior read/search command like `tcc-read find ~/desktop --name`.
+  let lessonCategory = 'execution';
+  if (signal === 'negative') {
+    try {
+      const { isBehavioralOrReplyFeedback } = require('./auto-promote-gates');
+      if (isBehavioralOrReplyFeedback({ context: submittedContext, whatWentWrong, whatToChange, lastAction: actedOn })) {
+        lessonCategory = 'behavioral';
+        actedOn = null;
+      }
+    } catch { /* classification is best-effort */ }
+  }
+
   // Tool-call attribution: link feedback to specific action (#203)
   // Keep the action itself (the command or tool input, bounded and secret-redacted), not only the tool name: a DPO
   // pair's rejected side is this action, and two different Bash commands both read "Bash" without it.
@@ -1828,12 +1841,14 @@ function captureFeedback(params, options = {}) {
     repo: normalizedScope.projectId,
     tool: feedbackToolName,
     failureClass: feedbackFailureClass,
+    lessonCategory,
   };
 
   const rawFeedbackEvent = {
     ...project,
     id: `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     signal,
+    lessonCategory,
     context,
     submittedContext,
     scope: normalizedScope,

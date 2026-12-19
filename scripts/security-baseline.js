@@ -1756,7 +1756,7 @@ const USER_HOOKS_DIR_FILE = /^~\/\.claude\/hooks\/.+/;
 const THUMBGATE_OWNED = /thumbgate/i;
 const HOW_TO_APPROVE = ' To approve it yourself, run the command in your own terminal (in Claude Code type ! before it).';
 
-function checkWritePath(target, ctx, how, sources = []) {
+function checkWritePath(target, ctx, how, sources = [], opts = {}) {
   const np = normPath(target, ctx);
   if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
   // Only a plain copy is a backup. mv removes its source, and ln or cp -s/-l make a link that a later write follows
@@ -1769,6 +1769,8 @@ function checkWritePath(target, ctx, how, sources = []) {
     return;
   }
   const kind = persistenceTarget(np);
+  // Pure deletions or comment-only edits in shell startup files (~/.zshenv, ~/.zshrc, ~/.bashrc, etc.) add no persistence.
+  if (kind === 'shell startup file' && opts && opts.safeShellStartupEdit === true) return;
   if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
   else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
   else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.' + HOW_TO_APPROVE, { tier: 'high' });
@@ -1912,6 +1914,28 @@ function checkCloud(ctx, cmd, argv, pos) {
   if ((cmd === 'firebase' && /\b(projects:delete|database:remove|firestore:delete)/.test(j) && (argv.includes('--force') || argv.includes('-f') || /--all-collections|-r/.test(j)))) deny('tg-sec-cloud-delete', 'firebase delete of a project or database.');
 }
 
+const UNBLOCK_VALUE_FLAGS = new Set(['--reason', '--ttl', '--by', '--days', '--revoke']);
+function isReadOnlyUnblockArgs(rest) {
+  const idx = rest.indexOf('unblock');
+  if (idx < 0) return false;
+  const after = rest.slice(idx + 1);
+  let hasDryRun = false;
+  let allListing = true;
+  for (let i = 0; i < after.length; i += 1) {
+    const a = after[i];
+    if (a === '--help' || a === '-h') return true;
+    if (a === '--dry-run') { hasDryRun = true; continue; }
+    if (UNBLOCK_VALUE_FLAGS.has(a)) {
+      allListing = allListing && a === '--days' && /^\d+$/.test(after[i + 1] || '');
+      i += 1; // skip value token so `--reason -h` or `--reason --dry-run` is never read as a flag
+      continue;
+    }
+    if (a === 'list' || a === '--json' || a === '--all' || /^--days=\d+$/.test(a)) continue;
+    allListing = false;
+  }
+  return allListing || hasDryRun;
+}
+
 function checkGuardTamper(ctx, cmd, argv, runner) {
   const j = argv.join(' ');
   const tg = cmd === 'thumbgate' || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
@@ -1919,8 +1943,8 @@ function checkGuardTamper(ctx, cmd, argv, runner) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
-    // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
-    else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
+    // Read-only `thumbgate unblock` (no args, `list`, `--all`, `--json`, `--help`, `-h`, `--dry-run`) changes nothing.
+    else if (sub === 'unblock' && isReadOnlyUnblockArgs(rest)) { /* read-only listing, help, or dry-run */ }
     // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
     // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
@@ -1933,7 +1957,7 @@ function checkGuardTamper(ctx, cmd, argv, runner) {
       || (sub === 'hooks' && /remove|uninstall|off|disable/.test(rest.join(' ')))
       || (sub === 'rules' && /delete|remove|rm|disable/.test(rest.join(' ')))
       || (sub === 'gates' && /delete|remove|rm|disable|off/.test(rest.join(' ')))) {
-      add(ctx, 'deny', 'tg-sec-agent-self-unblock', 'Only the person can relax a ThumbGate rule. An agent running "thumbgate ' + sub + '" to clear its own block is refused. Tell the person which step is blocked and why; they can run the command themselves (in Claude Code, type ! before it) or use the dashboard.', { tier: 'catastrophic' });
+      add(ctx, 'deny', 'tg-sec-agent-self-unblock', 'Only the person can relax a ThumbGate rule. An agent running "thumbgate ' + sub + '" to clear its own block is refused. Use read-only `npx thumbgate unblock` (or `--dry-run`) to inspect; ask the person to say "admin override, go ahead" or "override <gate> for 1h: <reason>" in chat, run `!npx thumbgate unblock ...` in their terminal, or use `thumbgate dashboard --open`.', { tier: 'catastrophic' });
     }
   }
   if (cmd === 'unset' && argv.some((a) => /^THUMBGATE_/.test(a))) add(ctx, 'ask', 'tg-sec-guard-tamper', 'Unsetting ThumbGate settings. Human approval required.', { tier: 'high' });
@@ -1981,6 +2005,57 @@ function checkReadPath(p, ctx) {
   }
 }
 
+const EDIT_DIFF_TOOLS = /^(edit|multiedit|str_replace_editor|str_replace_based_edit_tool|edit_file|replace|search_replace)$/i;
+
+const GUARD_FLOW_LINE = /^(?:(?:if|elif|else|fi|then|case|esac|return|exit|set|test)(?=\s|$)|\[\[?(?=\s|$))|<</;
+const hasUnbalancedQuotes = (line) => ((line.match(/'/g) || []).length % 2 !== 0) || ((line.match(/"/g) || []).length % 2 !== 0);
+
+function isSafeShellStartupEdit(toolName, input) {
+  if (!EDIT_DIFF_TOOLS.test(String(toolName || '')) || !input || typeof input !== 'object') return false;
+  const pairs = [];
+  if (Array.isArray(input.edits) && input.edits.length > 0) {
+    for (const e of input.edits) {
+      if (!e || typeof e !== 'object') return false;
+      const oldS = e.old_string ?? e.old_str ?? e.oldText;
+      const newS = e.new_string ?? e.new_str ?? e.newText;
+      if (typeof oldS !== 'string' || typeof newS !== 'string') return false;
+      pairs.push([oldS, newS]);
+    }
+  } else {
+    const oldS = input.old_string ?? input.old_str ?? input.oldText;
+    const newS = input.new_string ?? input.new_str ?? input.newText;
+    if (typeof oldS !== 'string' || typeof newS !== 'string') return false;
+    pairs.push([oldS, newS]);
+  }
+  const activeLines = (s) => s.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  for (const [oldS, newS] of pairs) {
+    const oldLines = activeLines(oldS);
+    const newLines = activeLines(newS);
+    // Strict ordered subsequence: newLines cannot add or reorder lines, and deleted lines cannot remove control-flow/heredoc/unbalanced-quote guards.
+    let oi = 0;
+    const keptOld = new Set();
+    for (const line of newLines) {
+      while (oi < oldLines.length && oldLines[oi] !== line) oi += 1;
+      if (oi >= oldLines.length) return false;
+      keptOld.add(oi);
+      oi += 1;
+    }
+    for (let i = 0; i < oldLines.length; i += 1) {
+      if (!keptOld.has(i) && (GUARD_FLOW_LINE.test(oldLines[i]) || hasUnbalancedQuotes(oldLines[i]))) return false;
+    }
+  }
+  return true;
+}
+
+function isRoutineChmodTarget(target, home) {
+  const t = String(target || '').trim();
+  if (!t || t.includes('..') || t.includes('$') || /[*?[\]]/.test(t)) return false;
+  if (!/^[/~]/.test(t)) return true;
+  const normalizedHome = String(home || process.env.HOME || os.homedir() || '').replace(/\/+$/, '');
+  const rel = normalizedHome && t.startsWith(normalizedHome + '/') ? '~' + t.slice(normalizedHome.length) : t;
+  return /^~\/\.local\/bin\/[A-Za-z0-9._-]+$/.test(rel);
+}
+
 function evaluateToolCall(toolName, toolInput, ctx) {
   const name = String(toolName || '');
   const input = toolInput && typeof toolInput === 'object' ? toolInput : {};
@@ -1991,7 +2066,8 @@ function evaluateToolCall(toolName, toolInput, ctx) {
     for (const c of fieldValues(input, COMMAND_FIELDS)) { analyzeShell(c, ctx); scanSecrets(c, ctx, 'the command'); }
   }
   if (WRITE_TOOLS.test(name) || (isMcp && /write|edit|create_file|put_file|save/i.test(bare))) {
-    for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name);
+    const safeShellStartupEdit = isSafeShellStartupEdit(name, input);
+    for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name, [], { safeShellStartupEdit });
     const content = [input.content, input.new_string, input.new_source, input.contents, input.text, input.patch, input.diff, input.file_text, input.new_str].concat(Array.isArray(input.edits) ? input.edits.map((e) => e && (e.new_string || e.newText)) : []).filter((x) => typeof x === 'string').join('\n');
     const pathStr = fieldValues(input, PATH_FIELDS).join(' ');
     if (content) {
@@ -2281,6 +2357,9 @@ function isCatastrophicBaselineGate(id) { return CATASTROPHIC_BASELINE_GATES.has
 
 module.exports = {
   isCatastrophicBaselineGate,
+  isSafeShellStartupEdit,
+  isRoutineChmodTarget,
+  isReadOnlyUnblockArgs,
   checkMcpAllowlist,
   loadMcpPolicy,
   isStrictMode,

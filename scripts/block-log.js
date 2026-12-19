@@ -168,4 +168,37 @@ function readBlockLog({ env = process.env, limit = 50 } = {}) {
   }
 }
 
-module.exports = { readFailOpenCounts, recordFailOpen, appendBlockLine, blockLogPath, denialOf, formatLine, logHookVerdict, readBlockLog };
+/**
+ * Summarize BLOCK/DENY entries from blocks.log (and rotated blocks.log.1) within the last `days` days
+ * (or all time when `all: true`), including the most recent redacted refused command per gate.
+ */
+function summarizeBlocks({ env = process.env, days = 7, all = false, now = new Date() } = {}) {
+  const cutoffMs = all ? 0 : now.getTime() - Math.max(1, Number(days) || 7) * 86400000;
+  const byGate = {};
+  const logFiles = [`${blockLogPath(env)}.1`, blockLogPath(env)];
+  for (const file of logFiles) {
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    for (const line of text.split('\n')) {
+      const m = /^(\d{4}-\d{2}-\d{2}T\S+)\s+(BLOCK|DENY)\s+(\S+)\s+\S+\s+(\S+)\s+"([^"]*)"/.exec(line);
+      if (!m) continue;
+      const ts = Date.parse(m[1]);
+      if (!Number.isFinite(ts) || (!all && ts < cutoffMs)) continue;
+      const gate = m[3];
+      const tool = m[4] === '-' ? '' : m[4];
+      const rawWhat = m[5] || '';
+      const safeWhat = oneLine(maskLongTokens(redact(rawWhat)), WHAT_LEN);
+      const entry = byGate[gate] || { blocked: 0, lastCommand: '', lastBlockedAt: '', tool: '' };
+      entry.blocked += 1;
+      if (!entry.lastBlockedAt || ts >= Date.parse(entry.lastBlockedAt)) {
+        entry.lastBlockedAt = m[1];
+        entry.tool = tool;
+        entry.lastCommand = tool && safeWhat && !safeWhat.startsWith(`${tool} `) ? `${tool}: ${safeWhat}` : safeWhat;
+      }
+      byGate[gate] = entry;
+    }
+  }
+  return { days: all ? null : (Math.max(1, Number(days) || 7)), all: Boolean(all), byGate };
+}
+
+module.exports = { readFailOpenCounts, recordFailOpen, appendBlockLine, blockLogPath, denialOf, formatLine, logHookVerdict, readBlockLog, summarizeBlocks };

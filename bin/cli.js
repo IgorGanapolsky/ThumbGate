@@ -4145,7 +4145,8 @@ function hookAutoCapture() {
     try {
       const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
       const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
-        sessionId: promptEnvelope.sessionId || '',
+        sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '',
+        cwd: promptEnvelope.projectDir || CWD,
         disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
         recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),
         knownGates: () => {
@@ -6037,11 +6038,20 @@ switch (COMMAND) {
       const sl = dd.inspectStatusLine();
       statusLineInfo = { status: sl.status, file: sl.file };
     } catch { /* advisory */ }
+    let contextBudgetInfo = null;
+    try {
+      contextBudgetInfo = require(path.join(PKG_ROOT, 'scripts', 'context-budget')).budgetReport(process.env);
+    } catch { /* advisory */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget: contextBudgetInfo }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
+      if (contextBudgetInfo) {
+        const callLabel = contextBudgetInfo.perCallBytes === null ? 'off' : `${contextBudgetInfo.perCallBytes} bytes/call`;
+        const sessLabel = contextBudgetInfo.perSessionChars === null ? 'off' : `${contextBudgetInfo.perSessionChars} chars/session`;
+        process.stdout.write(`\nContext injection budget: ${callLabel} (${contextBudgetInfo.envVar}), ${sessLabel}\n`);
+      }
       if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
       if (statusLineInfo) {
         if (statusLineInfo.status === 'thumbgate') {

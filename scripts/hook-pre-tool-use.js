@@ -101,26 +101,32 @@ function allow() {
 }
 
 // What the current call is, for the one-line block log (scripts/block-log.js).
-const blockLogContext = { tool: '', toolInput: {} };
+const blockLogContext = { tool: '', toolInput: {}, sessionId: '', cwd: '' };
 
 function block(reason, personMessage) {
-  try {
-    const gate = (/\[GATE:([\w:.-]+)\]/.exec(String(reason)) || /^([a-z][\w-]{2,40}):\s/.exec(String(reason)) || [])[1] || 'plugin-hook';
-    require('./block-log').appendBlockLine({ decision: 'block', gate, host: 'claude-plugin', tool: blockLogContext.tool, toolInput: blockLogContext.toolInput, reason });
-  } catch (err) {
-    failOpen(err);
-  }
-  respond({
+  let payload = {
     decision: 'block',
     reason,
-    // A person-only line (an approve-once code) rides in systemMessage, which the host shows the person, not the model.
     ...(personMessage ? { systemMessage: String(personMessage) } : {}),
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'deny',
-      permissionDecisionReason: reason,
-    },
-  });
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
+  };
+  try {
+    const ovr = require('./admin-override').dashboard.applyPersonOverrides(JSON.stringify(payload), {
+      tool_name: blockLogContext.tool, tool_input: blockLogContext.toolInput, session_id: blockLogContext.sessionId, cwd: blockLogContext.cwd,
+    });
+    const next = JSON.parse(ovr);
+    if (next && typeof next === 'object') payload = next;
+  } catch (err) { failOpen(err); }
+  const stillDenied = payload.decision === 'block' || (payload.hookSpecificOutput && payload.hookSpecificOutput.permissionDecision === 'deny');
+  if (stillDenied) {
+    try {
+      const gate = (/\[GATE:([\w:.-]+)\]/.exec(String(reason)) || /^([a-z][\w-]{2,40}):\s/.exec(String(reason)) || [])[1] || 'plugin-hook';
+      require('./block-log').appendBlockLine({ decision: 'block', gate, host: 'claude-plugin', tool: blockLogContext.tool, toolInput: blockLogContext.toolInput, reason });
+    } catch (err) { failOpen(err); }
+  } else if (pendingAsk) {
+    return respond(askOutput(payload.hookSpecificOutput && payload.hookSpecificOutput.additionalContext));
+  }
+  respond(payload);
 }
 
 function allowWithContext(additionalContext) {
@@ -573,6 +579,8 @@ function main() {
   );
   blockLogContext.tool = toolName;
   blockLogContext.toolInput = effectiveInput;
+  blockLogContext.sessionId = input.session_id || input.sessionId || input.conversation_id || '';
+  blockLogContext.cwd = input.cwd || '';
   // A read-like call may still carry explicit economic metadata.
   financialCheckPending = true;
   const economicAction = detectEconomicAction(toolName, effectiveInput);

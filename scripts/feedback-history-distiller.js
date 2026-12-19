@@ -243,7 +243,37 @@ function isCaptureFragment(text) {
   return isTranscriptShaped(raw);
 }
 
+function isSubstantiveFeedbackField(value) {
+  const text = normalizeText(value);
+  if (!text || text.length < 6 || isCaptureFragment(text)) return false;
+  return !/^(?:thumbs?\s*(?:up|down)|👎|👍|bad|wrong|fail(?:ed)?|good|nice|ok(?:ay)?)[.!?]*$/iu.test(text);
+}
+
 function inferNegativeDistillation(messages, params) {
+  const explicitWrong = isSubstantiveFeedbackField(params.whatWentWrong) ? normalizeText(params.whatWentWrong) : '';
+  const explicitChange = isSubstantiveFeedbackField(params.whatToChange) ? normalizeText(params.whatToChange) : '';
+  if (explicitWrong || explicitChange) {
+    const summary = truncate(explicitWrong || explicitChange, 200);
+    const whatToChange = truncate(explicitChange || explicitWrong, 200);
+    const explicitCtx = isSubstantiveFeedbackField(params.context) ? normalizeText(params.context) : '';
+    const context = truncate(explicitCtx || explicitWrong || explicitChange, 200);
+    return {
+      usedHistory: false,
+      source: 'explicit_feedback',
+      inferredFields: {
+        context,
+        whatWentWrong: summary,
+        whatToChange,
+      },
+      lessonProposal: {
+        summary,
+        proposedRule: whatToChange,
+        confidence: 0.95,
+      },
+      evidence: [explicitWrong, explicitChange].filter(Boolean).map((t) => truncate(t)),
+    };
+  }
+
   const correctionMessage = chooseMessage(messages, (entry) => {
     const text = normalizeText(entry.text);
     return Boolean(text) && !isCaptureFragment(text) && isFromPerson(entry) && isCorrection(text);
@@ -359,11 +389,13 @@ function distillFeedbackHistory(params = {}) {
 
   return {
     usedHistory: distillation.usedHistory,
-    source: explicitHistory.length > 0
-      ? 'chat_history'
-      : fallbackHistory.length > 0
-        ? 'local_conversation_window'
-        : relatedEvent ? 'related_feedback' : 'none',
+    source: distillation.source === 'explicit_feedback'
+      ? 'explicit_feedback'
+      : explicitHistory.length > 0
+        ? 'chat_history'
+        : fallbackHistory.length > 0
+          ? 'local_conversation_window'
+          : relatedEvent ? 'related_feedback' : 'none',
     conversationWindow,
     relatedFeedbackId: relatedEvent ? relatedEvent.id : null,
     inferredFields: distillation.inferredFields,

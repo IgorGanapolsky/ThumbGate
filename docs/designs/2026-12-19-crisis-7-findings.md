@@ -55,3 +55,17 @@ An internal audit on 2026-12-19 identified 7 defects across ThumbGate's pre-acti
 - `skills/thumbgate-unblock/SKILL.md`
 - `tests/crisis-7-findings-2026-12-19.test.js`
 - `.changeset/crisis-7-findings-2026-12-19.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: 2320715ac752941850be0fdc574b382f0557482158fdc82ca242fe08d5311f2e
+author_run: b58d6286-3653-4f82-a2ec-bbb28477b276
+stamped_at: 2026-12-19T18:20:23Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-19-crisis-7-findings/comprehension.md
+report_sha256 comprehension: 0263cd578bd9a9bf2d4d3f04e4df81ef3312f03b5bd3333be950ec3eb105f98f
+review adversarial: docs/designs/reviews/2026-12-19-crisis-7-findings/adversarial.md
+report_sha256 adversarial: 1bcacf74c93820bc0eca50c6a1baddbede87b58d42dcbabfdf1028114cc04ad8
+review readiness: docs/designs/reviews/2026-12-19-crisis-7-findings/readiness.md
+report_sha256 readiness: feb4889704cc09e2026161c886a496bf34bf22c80b4a4a08e58f684c7f6c4726
+-->
