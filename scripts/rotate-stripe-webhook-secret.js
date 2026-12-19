@@ -313,7 +313,6 @@ async function rotateStripeWebhookSecret(options = {}) {
     disableWebhookEndpoint: options.disableWebhookEndpoint || disableWebhookEndpoint,
   };
   const github = {
-    getSecretUpdatedAt: options.getSecretUpdatedAt || getSecretUpdatedAt,
     setGithubSecret: options.setGithubSecret || setGithubSecret,
     setGithubVariable: options.setGithubVariable || setGithubVariable,
   };
@@ -353,19 +352,9 @@ async function rotateStripeWebhookSecret(options = {}) {
     value: timestamp,
   });
 
-  const stripeSecretUpdatedAt = github.getSecretUpdatedAt({
-    repo,
-    token: githubToken,
-    secretName: 'STRIPE_SECRET_KEY',
-  });
-  if (stripeSecretUpdatedAt) {
-    github.setGithubVariable({
-      repo,
-      token: githubToken,
-      name: 'STRIPE_SECRET_KEY_ROTATED_AT',
-      value: stripeSecretUpdatedAt,
-    });
-  }
+  // Intentionally do NOT touch STRIPE_SECRET_KEY_ROTATED_AT here. Rotating the webhook
+  // secret does not rotate STRIPE_SECRET_KEY, and the key secret's updated_at can be far
+  // older than the recorded rotation date, which would make the deploy policy block deploys.
 
   const disabledEndpointIds = [];
   for (const oldEndpoint of findSameUrlEndpoints(before, endpointUrl, endpoint.id)) {
@@ -380,7 +369,6 @@ async function rotateStripeWebhookSecret(options = {}) {
     disabledEndpointIds,
     requiredEvents: REQUIRED_EVENTS,
     rotatedAt: timestamp,
-    stripeSecretKeyRotatedAt: stripeSecretUpdatedAt || null,
   };
 }
 
