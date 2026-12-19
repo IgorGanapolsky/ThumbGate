@@ -56,12 +56,28 @@ function lessonType(text, tags) {
   return found.length === 1 ? found[0] : null;
 }
 
+const EXTERNAL_CHANNEL_LESSON = /\b(?:teams|microsoft\s+teams|slack|gmail|outlook|email|whatsapp|telegram|discord|imessage|sms|calendar\s+invite|tweet|bluesky|linkedin)\b/i;
+const LOCAL_SHELL_UTIL = /^(?:chmod|chown|grep|rg|egrep|fgrep|ls|cat|head|tail|sed|awk|find|mkdir|touch|cp|mv|pwd|stat|wc|sort|uniq|cut|tr|echo|printf|which|env|date|uname|ps|df|du)\b/;
+
+function isLocalShellUtilityCall(toolName, toolInput) {
+  if (String(toolName || '') !== 'Bash') return false;
+  const cmd = String((toolInput && toolInput.command) || '').trim();
+  if (!cmd) return false;
+  const first = cmd.replace(/^(?:env\s+\S+=\S+\s+)*/, '').trim();
+  return LOCAL_SHELL_UTIL.test(first) && !EXTERNAL_CHANNEL_LESSON.test(cmd);
+}
+
 /** Does this lesson text (plus tags) fit the tool call? With no tool call, everything fits (old callers). */
 function fitsAction(text, { toolName, toolInput, tags } = {}) {
   if (!toolName) return true;
   const lt = lessonType(text, tags);
   const ct = callType(toolName, toolInput);
-  if (lt && ct && lt !== ct) return false;
+  // A lesson typed to a specific action (send, push, vote, edit) ONLY fires on a call of that same type.
+  // Previously `if (lt && ct && lt !== ct)` let send-rules leak onto untyped Bash calls like `chmod` (Finding 4).
+  if (lt && lt !== ct) return false;
+  // External messaging/SaaS lessons never belong on local shell utilities like chmod/grep/ls/cat.
+  const body = `${text || ''} ${(Array.isArray(tags) ? tags : []).join(' ')}`;
+  if (EXTERNAL_CHANNEL_LESSON.test(body) && isLocalShellUtilityCall(toolName, toolInput)) return false;
   const { lessonSharesAction } = require('./lesson-hook-relevance');
   return lessonSharesAction({ title: String(text || ''), tags: Array.isArray(tags) ? tags : [] }, {
     toolName,
