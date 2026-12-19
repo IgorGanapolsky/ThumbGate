@@ -138,3 +138,17 @@ Per session (`ledger[sid]`, referred to below as `sessionState`):
 3. Update `evaluatePre` in `scripts/three-strikes-gate.js` to check `EDIT_TOOLS` against `sessionState.fixHold`, expire stale holds, release holds when `hasRootCauseStatement` matches post-hold assistant text (persisting the cleared state), and deny with `rule: 'debugging-nudge'` otherwise.
 4. Add unit and `main()` tests in `tests/three-strikes-gate.test.js` and run `node --test tests/three-strikes-gate.test.js` and `node --test tests/reply-discipline-gates.test.js tests/pr-discipline-gates.test.js`.
 5. Update `docs/guides/anti-babysitting-gates.md` and create `.changeset/tg-18-debugging-nudge.md`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: c53623155b54478c8006c8a99758401f2e0e2c2a1b65900f5af14eca021e8c2a
+author_run: antigravity-29a0ef41-395e-4070-bd48-ff44a79dc2ee
+stamped_at: 2026-12-19T12:06:57Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-19-tg-18-debugging-nudge/comprehension.md
+report_sha256 comprehension: 1d45298396fb7343d61157ae438baabf2490e9700e816cc9f65ecc6b01fce0ee
+review adversarial: docs/designs/reviews/2026-12-19-tg-18-debugging-nudge/adversarial.md
+report_sha256 adversarial: 4d59247bef6ba7e8256ab7f413650e20f62d137de4f45d53837e02179272438e
+review readiness: docs/designs/reviews/2026-12-19-tg-18-debugging-nudge/readiness.md
+report_sha256 readiness: 3a79728cdfa032a04a2d3f83af95e52f776945165a906ac42288aaa8d2c397fd
+-->
