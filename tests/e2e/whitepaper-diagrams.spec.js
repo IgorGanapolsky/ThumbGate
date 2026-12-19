@@ -219,6 +219,22 @@ test.describe('whitepaper diagrams', () => {
       await expect(page).toHaveURL(/\/whitepaper$/);
     });
 
+    test(id + ' preserves the previous section across Back and Forward', async ({ page }) => {
+      await page.goto('/whitepaper#threat-model');
+      const viewer = page.locator('#wp-lightbox');
+      await page.locator('footer a[href="#' + id + '"]').click();
+      await expect(viewer).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(/#threat-model$/);
+      await expect(viewer).toBeHidden();
+      await page.goForward();
+      await expect(page).toHaveURL(new RegExp('#' + id + '$'));
+      await expect(viewer).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(viewer).toBeHidden();
+      await expect(page).toHaveURL(/#threat-model$/);
+    });
+
     test(id + ' opens from a link and explains the selected measurements', async ({ page }) => {
       await page.goto('/whitepaper#' + id);
       await expect(page.locator('#wp-lightbox')).toBeVisible();

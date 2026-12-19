@@ -1225,6 +1225,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('  --no-memory-tool         Do not ask about the memory tool');
     console.log('  --dry-run                Show hook changes without writing them');
     console.log('  --project                Write Claude Code hooks to <repo>/.claude/settings.json instead of ~/.claude/settings.local.json');
+    console.log('  --no-demo                Skip the Day-1 demo block and first 👍/👎 question on a terminal');
     return;
   }
 
@@ -2463,6 +2464,17 @@ function modelCandidatesCmd() {
 
 function benchCmd() {
   const args = parseArgs(process.argv.slice(3));
+  if (args.safety) {
+    // Safety bench: labeled matrix, adversarial mutations, public-incident replay and false blocks on real agent
+    // commands, all through the live PreToolUse decision path (evals/safety/bench.js).
+    const benchFile = path.join(PKG_ROOT, 'evals', 'safety', 'bench.js');
+    if (!fs.existsSync(benchFile)) {
+      console.error('Safety bench files are missing from this install. Run it from a clone: git clone https://github.com/IgorGanapolsky/ThumbGate && node evals/safety/bench.js');
+      process.exitCode = 2;
+      return undefined;
+    }
+    return require(benchFile).main(process.argv.slice(3).filter((a) => a !== '--safety'));
+  }
   const { runBenchmark } = require(path.join(PKG_ROOT, 'scripts', 'thumbgate-bench'));
   const minScore = args['min-score'] ? Number(args['min-score']) : undefined;
   const report = runBenchmark({
@@ -4133,7 +4145,7 @@ function hookAutoCapture() {
     try {
       const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
       const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
-        sessionId: promptEnvelope.sessionId || '',
+        sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '',
         disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
         recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),
         knownGates: () => {
@@ -5421,18 +5433,29 @@ switch (COMMAND) {
   case 'version':
     console.log(pkgVersion());
     break;
-  case 'init':
+  case 'init': {
     init();
     upgradeNudge();
-    // One-time, skippable "what would make Pro worth $19/mo?" (interactive terminals only).
+    const initArgs = parseArgs(process.argv.slice(3));
+    // Day-1 demo block + first 👍/👎 (interactive terminals only; skipped for pipes, CI, --json,
+    // --quiet, --no-demo). Runs before the Pro question so the two never read stdin at once.
+    let day1 = Promise.resolve();
     try {
-      // Only after a real init: never for --help, -h or a --dry-run preview.
-      const initArgs = parseArgs(process.argv.slice(3));
-      if (!initArgs.help && !initArgs.h && !initArgs['dry-run']) {
-        require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).maybeAskProValue({ source: 'init' }).catch(() => {});
-      }
-    } catch (_) { /* never let the optional question break init */ }
+      day1 = require(path.join(PKG_ROOT, 'scripts', 'activation-quickstart'))
+        .maybeRunInitDay1Feedback({ args: initArgs, trackEvent })
+        .catch(() => {});
+    } catch (_) { /* never let the optional demo break init */ }
+    day1.then(() => {
+      // One-time, skippable "what would make Pro worth $19/mo?" (interactive terminals only).
+      try {
+        // Only after a real init: never for --help, -h or a --dry-run preview.
+        if (!initArgs.help && !initArgs.h && !initArgs['dry-run']) {
+          require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).maybeAskProValue({ source: 'init' }).catch(() => {});
+        }
+      } catch (_) { /* never let the optional question break init */ }
+    });
     break;
+  }
   case 'pro-ask':
     require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell'))
       .maybeAskProValue({ source: 'pro_ask_command', force: true })

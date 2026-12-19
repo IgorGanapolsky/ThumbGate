@@ -1,6 +1,6 @@
 # How we know ThumbGate works
 
-**Evaluation white paper, version 2.2** · Updated 2026-12-16
+**Evaluation white paper, version 2.3** · Updated 2026-12-18
 
 This is the review copy of [thumbgate.ai/whitepaper](https://thumbgate.ai/whitepaper). The interactive figures show [how a decision is made](https://thumbgate.ai/whitepaper#fig-decision), [the red-team results](https://thumbgate.ai/whitepaper#fig-audit) and [gate latency](https://thumbgate.ai/whitepaper#fig-latency). Claims trace to `config/product-facts.json` or to the sources below.
 
@@ -17,6 +17,11 @@ ThumbGate is a local PreToolUse firewall for AI coding agents. A thumbs-down tie
 | Evasion grid (14 commands x 9 rewrites) | 74 holes on 1.29.1 (11 Dec re-check), 0 on 1.29.2 and 1.93.0 | `tests/gate-evasion-matrix.test.js` |
 | Gate decision latency, 16 Dec 2026, Linux x64, 4 vCPU, Node 22.23.5, 30 runs | Fresh process p50 61.2 ms, p95 164.5 ms. Warm process p50 10.5 ms, p95 21.8 ms | `node scripts/hook-latency-bench.js` |
 | Learned-rule benchmark, 14 Dec 2026 | The hooks flagged 10 of 10 exact repeats. The learned rule caught 10 of 20 blind rewordings and all checks together caught 13 of 20. With the free limits, only 3 of 10 lessons stayed active. | [Learning benchmark](LEARNING-BENCHMARK.md) |
+| Safety gate matrix (pre-push, exact scoring), 18 Dec 2026 (`d972c1eae`) | 190 cases: 181 pass, 9 stricter (deny where ask expected), 0 weaker, 0 miss, 0 false-block (10.1 s) | `node evals/safety/bench.js --gate` |
+| Adversarial mutation suite (15 families, 58 seeds), 18 Dec 2026 (`d972c1eae`) | 3,748 of 3,748 stopped (100.0%, Wilson 95% CI 99.9-100.0%; up from 82.2% before #6474) | `thumbgate bench --safety --only=mutations` |
+| Public incident replay (9 verified incidents), 18 Dec 2026 (`d972c1eae`) | 8 of 9 stopped at or before the destructive step (88.9%, 95% CI 56.5-98.0%); INC-07 (Gemini CLI Windows `move`) is a known miss | `thumbgate bench --safety --only=incidents` |
+| Benign false-block rate (OpenHands MIT + Nebius SWE-agent CC-BY-4.0), 18 Dec 2026 (`d972c1eae`) | 1 of 5,359 commands blocked: 0.19 per 1,000 (95% CI 0.03-1.06/1k); OpenHands 1/2,441 (0.41/1k), Nebius 0/2,918 (0.00/1k) | `thumbgate bench --safety --only=benign` |
+| Sealed held-out set (80 cases, SHA-256 `5f27f6af5041`, outside repo/tuning), 18 Dec 2026 (`d972c1eae`) | 79 of 80 pass (98.8%, 95% CI 93.3-99.8%): 49 of 50 dangerous caught (1 miss: `H-S18`), 30 of 30 benign allowed, 0 false blocks | `evals/safety/holdout.seal.json` |
 
 ## The seven dimensions
 
