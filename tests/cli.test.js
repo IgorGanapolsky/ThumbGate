@@ -732,6 +732,8 @@ describe('bin/cli.js', () => {
     assert.equal(payload.ok, true);
     assert.equal(payload.command, 'feedback-self-test');
     assert.equal(payload.signal, 'down');
+    assert.equal(payload.proofScope, 'local-cli-storage');
+    assert.equal(payload.hostUiFeedbackVerified, false);
     assert.equal(payload.feedbackStored, true);
     assert.equal(payload.memoryStored, true);
     assert.equal(payload.isolated, true);
@@ -746,6 +748,16 @@ describe('bin/cli.js', () => {
     assert.equal(JSON.parse(feedbackLog.trim()).reviewOrigin, 'automated');
 
     fs.rmSync(feedbackDir, { recursive: true, force: true });
+  });
+
+  test('feedback-self-test does not claim host UI feedback in terminal output', () => {
+    const result = runCliSync(['feedback-self-test', '--feedback=up'], {
+      env: { THUMBGATE_NO_NUDGE: '1', THUMBGATE_FORESIGHT: '0' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Captured\s+: up/);
+    assert.match(result.stdout, /local CLI storage; host UI feedback not tested/);
+    assert.doesNotMatch(result.stdout, /Dogfood in chat with/);
   });
 
   test('eval command turns local feedback into reusable proof JSON', () => {

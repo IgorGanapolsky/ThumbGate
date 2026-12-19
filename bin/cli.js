@@ -1813,6 +1813,8 @@ function feedbackSelfTest() {
     const payload = {
       ok,
       command: 'feedback-self-test',
+      proofScope: 'local-cli-storage',
+      hostUiFeedbackVerified: false,
       signal: normalized,
       accepted: Boolean(result.accepted),
       feedbackId: feedbackId || null,
@@ -1833,8 +1835,8 @@ function feedbackSelfTest() {
       console.log(`  Stored lesson: ${memoryId}`);
       console.log(`  Storage      : ${paths.FEEDBACK_DIR}`);
       console.log(`  Mode         : ${isolated ? 'isolated test store' : 'active ThumbGate store'}`);
-      console.log('\nDogfood in chat with:');
-      console.log(`  thumbs ${normalized}: ${context}`);
+      console.log('  Scope        : local CLI storage; host UI feedback not tested');
+      console.log('  Check the host separately with an explicit, permitted feedback action.');
     } else {
       console.log('\nThumbGate feedback self-test: FAIL');
       console.log('─'.repeat(50));
