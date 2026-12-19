@@ -40,8 +40,9 @@ test('recorded Goldfish audit matches the current golden set', () => {
   assert.strictEqual(audit.cases, cases.length);
 });
 
-test('the saved blind labels reproduce the recorded audit', () => {
+test('the saved Opus review reproduces the recorded audit', () => {
   const labelsDoc = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'evals', 'goldfish-labels.opus.json'), 'utf8'));
+  assert.match(labelsDoc.reviewer_run, /^goldfish-opus-\S+$/, 'Keep non-Opus reviews in separate files for the vsOpus comparison');
   const score = scoreLabels({ cases, baseline, labelsDoc });
   assert.ok(score.ok, JSON.stringify(score.problems));
   assert.deepStrictEqual(buildAudit(score, goldenText, baselineText), audit);

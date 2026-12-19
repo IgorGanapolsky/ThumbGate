@@ -12,15 +12,19 @@ The [audit](../../evals/goldfish-label-audit.json) measures how often two verdic
 
 ## Verify or refresh the result
 
-Run `node --test tests/eval-blind-labels.test.js` to reproduce the audit from the [saved labels](../../evals/goldfish-labels.opus.json) and check the table. If the baseline changes, rescore the existing labels. If the golden cases change, collect new blind labels first. Set `EVAL_AUTHOR_RUN` to the author's run ID so the scorer can reject a self-review.
+Run `node --test tests/eval-blind-labels.test.js` to reproduce the audit from the [saved Opus labels](../../evals/goldfish-labels.opus.json) and check the table. If only the engine baseline changed, rescore those labels. Set `EVAL_AUTHOR_RUN` to the author's run ID so the scorer can reject a self-review.
+
+When the golden cases change, give only the blind packet to a fresh Anthropic Claude Opus session. Verify the model before replacing `evals/goldfish-labels.opus.json`. Reserve `goldfish-opus-<run>` IDs for those reviews. The ID check catches a mislabeled file but cannot verify which model ran.
 
 ```sh
-# For new cases, give only this packet to a fresh reviewer.
+# Generate the blind packet only when the cases change.
 node scripts/eval-blind-labels.js --packet --out /tmp/packet.json
-# Save the reviewer's labels in evals/goldfish-labels.opus.json before scoring.
+# After saving the verified Opus labels, refresh the recorded audit.
 EVAL_AUTHOR_RUN="${EVAL_AUTHOR_RUN:?Set the author run ID}" node scripts/eval-blind-labels.js --score evals/goldfish-labels.opus.json --write
 node --test tests/eval-blind-labels.test.js
 ```
+
+Keep Nemotron and other reviewers' labels in separate files. Score them with `--score <file>` and omit `--write` to preserve the recorded audit. The second-family report compares Nemotron against the Opus file as `vsOpus`.
 
 If the table is stale, the test prints the replacement row. Review the changes and rerun the test.
 
