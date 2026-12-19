@@ -20,6 +20,22 @@ test('formatEntire posts a plain verdict card with links and converts markdown',
   assert.doesNotMatch(flat, /\*\*/);
 });
 
+test('formatEntire distinguishes a Trail from its change without rewriting the target', async () => {
+  const { formatEntire } = await import(modUrl);
+  const url = 'https://entire.com/gh/team-name/-/trails/123/changes/ThumbGate/45';
+  for (const label of ['Trail #45 on Entire', 'Trail #123 on Entire']) {
+    const card = formatEntire({ pr: 42, conclusion: 'failure', summary: '[' + label + '](' + url + ')' });
+    assert.equal(card.blocks[1].text.text, '<' + url + '|Trail #123 · Change #45 on Entire>');
+  }
+});
+
+test('formatEntire leaves other links and plain Trail text alone', async () => {
+  const { formatEntire } = await import(modUrl);
+  const url = 'https://example.com/gh/team/-/trails/10/changes/ThumbGate/22';
+  const card = formatEntire({ conclusion: 'success', summary: 'See [Trail #22 on Entire](' + url + ') and Trail #22.' });
+  assert.equal(card.blocks[1].text.text, 'See <' + url + '|Trail #22 on Entire> and Trail #22.');
+});
+
 test('formatEntire stays quiet for pending or skipped checks', async () => {
   const { formatEntire } = await import(modUrl);
   assert.equal(formatEntire({ name: 'Entire Gates', conclusion: '' }), null);

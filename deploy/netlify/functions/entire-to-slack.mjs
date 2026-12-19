@@ -24,7 +24,14 @@ export function formatEntire(report) {
   const raw = String(report.summary || '');
   if (conclusion === 'failure' && /CI checks have not passed/i.test(raw) && !/❌[^\n]*\*\*Findings/i.test(raw)) return null;
   const name = clean(report.name || 'Entire Gates', 60);
-  const summary = String(report.summary || '').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<$2|$1>').replace(/\*\*/g, '*').slice(0, 1200);
+  // Entire sometimes labels the Trail with the change number. Preserve its URL.
+  const summary = raw.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
+    if (/^Trail #\d+ on Entire$/.test(label)) {
+      const ids = href.match(/^https:\/\/entire\.com\/gh\/[\w.-]+\/-\/trails\/(\d+)\/changes\/[\w.-]+\/(\d+)\/?(?:[?#].*)?$/);
+      if (ids) return `<${href}|Trail #${ids[1]} · Change #${ids[2]} on Entire>`;
+    }
+    return `<${href}|${label}>`;
+  }).replace(/\*\*/g, '*').slice(0, 1200);
   const prLink = Number.isInteger(pr) && pr > 0 ? `<https://github.com/${REPO}/pull/${pr}|PR #${pr}>` : 'main';
   const title = clean(report.prTitle || report.title || '', 100);
   const links = [prLink];
