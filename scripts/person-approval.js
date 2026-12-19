@@ -85,7 +85,7 @@ const OVERRIDE_GATE_RE = /\b([a-z][a-z0-9]*(?:[-_.][a-z0-9]+)+)\b/gi;
 const OVERRIDE_ACK = new Set(['it', 'that', 'this', 'the', 'block', 'blocked', 'gate', 'gates', 'all', 'please', 'go', 'ahead', 'now', 'and', 'retry', 'then', 'thanks', 'thank', 'you', 'ok', 'okay', 'so', 'on', 'again', 'rule', 'check', 'one', 'of', 'those', 'these']);
 const OVERRIDE_WITHHELD_RE = /\b(?:not|never|no|don'?t|do\s+not|dont|stop|cancel|revoke|wait|later|unless|until|if|only\s+(?:after|if|when)|after\s+i|once\s+i|when\s+i|before\s+i)\b/i;
 const OVERRIDE_DEFAULT_TTL_MS = 60 * 60 * 1000;
-const OVERRIDE_RECENT_MS = 15 * 60 * 1000;
+const OVERRIDE_RECENT_MS = 30 * 60 * 1000;
 const OVERRIDE_BURST_MS = 2 * 60 * 1000;
 
 /** @returns {{admin: boolean, gate: string|null, ttlMs: number, reason: string, explicit: boolean}|null} */
@@ -147,12 +147,15 @@ function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates
   if (parsed.gate) gates = [parsed.gate];
   else {
     // The gate(s) that just blocked: the newest block, plus any other gate that fired within two minutes of it.
-    const recent = (typeof recentBlocks === 'function' ? recentBlocks() : [])
-      // Only blocks from the session that is typing: another session sharing this home must not borrow the approval.
-      .filter((b) => !sessionId || (b && b.session === sessionId))
-      .map((b) => ({ gate: String((b && b.gate) || ''), at: Date.parse(b && b.at) }))
+    // Prefer blocks tagged with this exact session; allow un-sessioned blocks (when a hook omitted session_id)
+    // as a fallback, while never borrowing a block belonging to a different active session.
+    const candidates = (typeof recentBlocks === 'function' ? recentBlocks() : [])
+      .filter((b) => b && (!sessionId || !b.session || b.session === sessionId))
+      .map((b) => ({ gate: String(b.gate || ''), at: Date.parse(b.at), ownSession: Boolean(sessionId && b.session === sessionId) }))
       .filter((b) => b.gate && Number.isFinite(b.at) && now - b.at <= OVERRIDE_RECENT_MS)
       .sort((a, b) => b.at - a.at);
+    const ownRecent = sessionId ? candidates.filter((b) => b.ownSession) : [];
+    const recent = ownRecent.length ? ownRecent : candidates;
     if (recent.length) gates = [...new Set(recent.filter((b) => recent[0].at - b.at <= OVERRIDE_BURST_MS).map((b) => b.gate))].slice(0, 5);
   }
   if (!gates.length) {

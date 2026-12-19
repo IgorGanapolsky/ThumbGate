@@ -235,3 +235,53 @@ test('a bare --ttl or an empty --ttl= is refused instead of silently using the d
     assert.match(r.error, /Cannot read --ttl/);
   }
 });
+
+test('19 Dec 2026 findings 1, 3 & 6: --help, --dry-run, 7-day default window with --all, redacted last command, and unified overrides', () => {
+  const isoHome = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-unblock-7d-'));
+  const blockLog = path.join(isoHome, '.thumbgate', 'blocks.log');
+  fs.mkdirSync(path.dirname(blockLog), { recursive: true });
+  const now = Date.now();
+  const oldTs = new Date(now - 20 * 86_400_000).toISOString();
+  const recentTs = new Date(now - 2 * 3_600_000).toISOString();
+  fs.writeFileSync(blockLog, [
+    `${oldTs} BLOCK old-only-gate claude-code Bash "echo ancient" | why: old block`,
+    `${recentTs} BLOCK tg-sec-persistence claude-code Edit "~/.zshenv" | why: shell startup`,
+    `${recentTs} BLOCK tg-sec-persistence claude-code Edit "~/.zshrc" | why: shell startup`,
+  ].join('\n') + '\n');
+
+  const env = { ...process.env, HOME: isoHome, USERPROFILE: isoHome, THUMBGATE_FEEDBACK_DIR: path.join(isoHome, 'fb'), THUMBGATE_BLOCK_LOG: blockLog, THUMBGATE_NO_TELEMETRY: '1' };
+  const run = (...args) => spawnSync(process.execPath, [CLI, 'unblock', ...args], { env, encoding: 'utf8', cwd: isoHome });
+
+  // --help and --dry-run work even for non-TTY/agent callers
+  const help = run('--help');
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /--all/);
+  assert.match(help.stdout, /--dry-run/);
+
+  const dryOk = run('tg-sec-persistence', '--dry-run');
+  assert.equal(dryOk.status, 0, dryOk.stderr);
+  assert.match(dryOk.stdout, /overridable by the person/);
+
+  const dryHard = run('force-push', '--dry-run');
+  assert.equal(dryHard.status, 2);
+  assert.match(dryHard.stderr, /never unblocked/);
+
+  // Default 7d window shows recent gate + redacted last command and excludes 20-day-old block
+  const status7d = JSON.parse(run('--json').stdout);
+  assert.equal(status7d.window, '7d');
+  const recentGate = status7d.blockedGates.find((g) => g.gate === 'tg-sec-persistence');
+  assert.ok(recentGate);
+  assert.equal(recentGate.blocked, 2);
+  assert.equal(recentGate.lastCommand, '~/.zshrc');
+  assert.ok(!status7d.blockedGates.some((g) => g.gate === 'old-only-gate'));
+
+  // Chat/browser override appears in unblock status with expiry and can be revoked with --revoke
+  const ao = require(path.join(ROOT, 'scripts', 'admin-override')).dashboard;
+  ao.disableRule({ gateId: 'tg-sec-persistence', reason: 'cleanup', source: 'person-chat', env });
+  const textOut = run().stdout;
+  assert.match(textOut, /Active overrides \(all expire\):/);
+  assert.match(textOut, /tg-sec-persistence until /);
+  assert.match(textOut, /last refused: ~\/\.zshrc/);
+  assert.equal(run('--revoke', 'tg-sec-persistence').status, 0);
+  assert.equal(JSON.parse(run('--json').stdout).overrides.length, 0);
+});

@@ -326,15 +326,21 @@ try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
 try { if (require('./security-baseline').isCatastrophicBaselineGate(id)) return true; } catch { /* name check below */ }
 return /secret|exfil|canary|self-protect|self-unblock|guard-tamper/i.test(id);
 }
-function appendHint(parsed) {
+function hintForGate(gate) {
+const id = String(gate || '').trim();
+if (!id || id === 'deny') return HINT;
+return HINT + '\nExact gate override: `override ' + id + ' for 1h: <reason>`';
+}
+function appendHint(parsed, gate) {
 const hso = parsed.hookSpecificOutput;
+const text = hintForGate(gate);
 if (hso && typeof hso.permissionDecisionReason === 'string') {
-if (!hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + HINT;
+if (!hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + text;
 } else if (hso && hso.permissionDecision === 'deny') {
-hso.permissionDecisionReason = HINT;
+hso.permissionDecisionReason = text;
 }
 if (typeof parsed.reason === 'string' && !parsed.reason.includes(HINT)) {
-parsed.reason = parsed.reason.trimEnd() + '\n' + HINT;
+parsed.reason = parsed.reason.trimEnd() + '\n' + text;
 }
 return parsed;
 }
@@ -478,6 +484,40 @@ write(data);
 audit({ toolName: 'admin-override-dashboard', decision: mode === 'enable' ? 'override-ended' : 'override', gateId: id, source: 'person-browser', message: 'learned rule ' + mode + ' by the person in the browser' });
 return { ok: true };
 }
+function overrideWarnSeenPath(env = process.env) {
+return path.join(stateDir(env), 'cache', 'override-warn-seen.json');
+}
+function shouldEmitOverrideNotice(sessionId, gate, env = process.env, now = Date.now()) {
+if (!sessionId) return true;
+const file = overrideWarnSeenPath(env);
+const raw = readJson(file, { sessions: {} });
+const sessions = (raw && typeof raw.sessions === 'object' && !Array.isArray(raw.sessions)) ? raw.sessions : {};
+const keepMs = 48 * 3600 * 1000;
+for (const [sid, entry] of Object.entries(sessions)) {
+if (!entry || now - (entry.at || 0) > keepMs) delete sessions[sid];
+}
+const s = sessions[sessionId] || { at: now, gates: {} };
+s.at = now;
+if (s.gates && s.gates[gate]) return false;
+s.gates = { ...(s.gates || {}), [gate]: now };
+sessions[sessionId] = s;
+try { writeJson(file, { sessions }); } catch { /* best effort */ }
+return true;
+}
+function activeOverrideFor(gate, env = process.env, now = Date.now()) {
+const disabled = activeDisabled(env, now)[gate];
+if (disabled) return { gateId: gate, expiresAt: disabled.expiresAt, by: disabled.by || 'person-browser', reason: disabled.reason || '' };
+try {
+const cli = listActiveOverrides().find((g) => g && g.gateId === gate);
+if (cli) return { gateId: gate, expiresAt: cli.expiresAt, by: cli.grantedBy || 'cli', reason: cli.reason || '' };
+} catch { /* best effort */ }
+return null;
+}
+function resolveOverrideSession(input = {}, env = process.env) {
+const raw = (input && (input.session_id || input.sessionId || input.conversation_id || input.conversationId))
+|| (env && (env.CLAUDE_CODE_SESSION_ID || env.CLAUDE_SESSION_ID)) || '';
+return String(raw || '').slice(0, 120);
+}
 function applyPersonOverrides(output, input = {}, env = process.env) {
 try {
 const parsed = parseOutput(output);
@@ -485,6 +525,7 @@ if (!isDeny(parsed)) return output;
 const { tool, command } = callOf(input);
 const reason = reasonOf(parsed);
 const gate = gateOf(parsed, reason);
+const session = resolveOverrideSession(input, env);
 const overridable = !neverOverridable(gate);
 if (overridable) {
 const once = consumeAllowOnce({ tool, command, env });
@@ -492,21 +533,27 @@ if (once) {
 audit({ toolName: tool || 'tool', decision: 'allow', gateId: gate, source: 'person-browser', message: 'allow once (approved by the person in the override page) used for ' + gate });
 return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', additionalContext: 'ThumbGate: the person allowed this exact call once in the override page (' + gate + ').' } });
 }
-if (isRuleDisabled(gate, env)) {
-audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: 'person-browser', message: gate + ' is disabled by the person in the override page; not blocked' });
-return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled by the person in the override page for now; logged, not blocked.' } });
+const active = activeOverrideFor(gate, env);
+if (active) {
+const until = String(active.expiresAt || '').slice(0, 16).replace('T', ' ') + ' UTC';
+const via = active.by === 'person-chat' ? 'chat' : active.by === 'person-browser' ? 'override page' : 'CLI';
+audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: active.by || 'person-browser', message: gate + ' overridden until ' + active.expiresAt + ' (' + via + '); logged, not blocked' });
+if (!shouldEmitOverrideNotice(session, gate, env)) {
+return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse' } });
+}
+return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate: ' + gate + ' is overridden until ' + until + ' (via ' + via + '); logged, not blocked.' } });
 }
 }
-try { recordRecentBlock({ tool, command, gate, reason, session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
-return JSON.stringify(overridable ? appendHint(parsed) : parsed);
+try { recordRecentBlock({ tool, command, gate, reason, session }, env); } catch { /* listing is best effort */ }
+return JSON.stringify(overridable ? appendHint(parsed, gate) : parsed);
 } catch {
 return output; // never change a verdict because the override layer failed
 }
 }
 module.exports = {
-HINT, ALLOW_ONCE_TTL_MS, DISABLE_TTL_MS, CONFIRM_WORD,
+HINT, hintForGate, ALLOW_ONCE_TTL_MS, DISABLE_TTL_MS, CONFIRM_WORD,
 applyPersonOverrides, grantAllowOnce, consumeAllowOnce, listAllowOnce, readRecentBlocks, redactPreview,
-disableRule, enableRule, activeDisabled, isRuleDisabled,
+disableRule, enableRule, activeDisabled, isRuleDisabled, activeOverrideFor,
 listLearnedRules, editLearnedRule, neverOverridable, commandKey, stateDir,
 };
 return module.exports;

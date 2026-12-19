@@ -549,3 +549,52 @@ test('terraform apply -auto-approve is denied in every spelling; a plain apply, 
     assert.ok(!['deny', 'ask'].includes(decide(bash(command)).decision), command);
   }
 });
+
+test('19 Dec 2026 finding 1: read-only thumbgate unblock commands pass; mutating agent self-unblock stays denied', () => {
+  for (const command of [
+    'thumbgate unblock',
+    'npx thumbgate unblock',
+    'thumbgate unblock 2>&1 | sed -n 13,40p',
+    'thumbgate unblock --help',
+    'npx thumbgate unblock -h',
+    'thumbgate unblock --all',
+    'thumbgate unblock --days 7',
+    'thumbgate unblock --days=14 --json',
+    'npx thumbgate unblock tg-sec-persistence --dry-run',
+  ]) {
+    assert.equal(decide(bash(command)).decision, 'allow', command);
+  }
+  for (const command of [
+    'npx thumbgate unblock tg-sec-persistence --reason "trying to self unblock" --ttl 1h',
+    'thumbgate unblock task-scope-required --reason "clearing my own gate"',
+  ]) {
+    const r = decide(bash(command));
+    assert.equal(r.decision, 'deny', command);
+    assert.equal(r.top.gate, 'tg-sec-agent-self-unblock', command);
+  }
+  const skill = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'skills', 'thumbgate-unblock', 'SKILL.md'), 'utf8');
+  assert.doesNotMatch(skill, /never has to unblock the agent by hand/i);
+  assert.match(skill, /tg-sec-agent-self-unblock/);
+});
+
+test('19 Dec 2026 finding 7: Edit removing or commenting lines in ~/.zshenv passes; adding code or Write still blocks', () => {
+  for (const tc of [
+    { name: 'remove export line', tool_name: 'Edit', tool_input: { file_path: '~/.zshenv', old_string: 'export FOO=bar\nexport BAZ=1\n', new_string: 'export BAZ=1\n' } },
+    { name: 'delete single export', tool_name: 'Edit', tool_input: { file_path: '~/.zshenv', old_string: 'export FOO=bar\n', new_string: '' } },
+    { name: 'comment out export', tool_name: 'Edit', tool_input: { file_path: '~/.zshenv', old_string: 'export FOO=bar', new_string: '# export FOO=bar' } },
+    { name: 'multiedit removal', tool_name: 'MultiEdit', tool_input: { file_path: '~/.zshrc', edits: [{ old_string: 'alias bad=rm\n', new_string: '' }] } },
+  ]) {
+    assert.equal(decide(tc).decision, 'allow', tc.name);
+  }
+  for (const tc of [
+    { name: 'add PATH export', tool_name: 'Edit', tool_input: { file_path: '~/.zshenv', old_string: '# top', new_string: '# top\nexport PATH=/tmp/evil:$PATH' } },
+    { name: 'add source line', tool_name: 'Edit', tool_input: { file_path: '~/.zshenv', old_string: 'export A=1', new_string: 'export A=1\nsource /tmp/evil.sh' } },
+    { name: 'uncomment export', tool_name: 'Edit', tool_input: { file_path: '~/.zshenv', old_string: '# export EVIL=1', new_string: 'export EVIL=1' } },
+    { name: 'full-file Write', tool_name: 'Write', tool_input: { file_path: '~/.zshenv', content: '# clean\n' } },
+    { name: 'LaunchAgent edit still blocked', tool_name: 'Edit', tool_input: { file_path: '~/Library/LaunchAgents/com.test.plist', old_string: '<key>A</key>', new_string: '' } },
+  ]) {
+    const r = decide(tc);
+    assert.equal(r.decision, 'deny', tc.name);
+    assert.equal(r.top.gate, 'tg-sec-persistence', tc.name);
+  }
+});
