@@ -468,7 +468,7 @@ function createEntirePluginApp(config = {}) {
     if (!repoId || !headSha || !delivery.core_url || !delivery.api_url) return { skipped: 'missing-routing-fields' };
 
     let apiBaseUrl = delivery.api_url;
-    const commands = Array.isArray(payload.commands) ? [...payload.commands] : [];
+    const commands = [];
     let commitMessage = ''; let checkpointsScanned = 0;
     try {
       const readToken = await client.mintInstallationToken({ coreUrl: delivery.core_url, installationId: delivery.installation_id, repositoryId: repoId, permissions: { contents: 'read' } });
@@ -476,14 +476,22 @@ function createEntirePluginApp(config = {}) {
       try {
         const cpData = await client.getCommitCheckpoints({ apiBaseUrl, repoId, sha: headSha, accessToken: readToken });
         for (const cp of (cpData?.checkpoints || []).slice(0, MAX_CHECKPOINTS_PER_COMMIT)) {
-          const cpId = cp?.id || cp?.checkpoint_id;
+          const cpId = cp?.checkpointId || cp?.id || cp?.checkpoint_id;
           if (!cpId) continue;
-          checkpointsScanned += 1;
-          try { extractCommandsFromTranscript(await client.getCheckpointTranscript({ apiBaseUrl, repoId, checkpointId: cpId, accessToken: readToken }), commands); } catch { /* skip */ }
+          try {
+            const transcript = await client.getCheckpointTranscript({ apiBaseUrl, repoId, checkpointId: cpId, accessToken: readToken });
+            if (transcript?.status !== 'complete') continue;
+            checkpointsScanned += 1;
+            extractCommandsFromTranscript(transcript, commands);
+          } catch { /* no usable command evidence from this checkpoint */ }
         }
       } catch { /* no checkpoints */ }
     } catch { /* contents:read optional */ }
 
+    // Commit metadata or a successful HTTP response is not command evidence.
+    if (!commands.length) {
+      return { evaluated: false, conclusion: 'neutral', skipped: 'no-command-evidence', checkpointsScanned, commandsScanned: 0 };
+    }
     const evaluation = evaluateChange({ commands, commitMessage, checkpointsScanned, branch, headSha, detailsUrl });
     const checkToken = await client.mintInstallationToken({ coreUrl: delivery.core_url, installationId: delivery.installation_id, repositoryId: repoId, permissions: { checks: 'write' } });
     try {

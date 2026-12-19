@@ -172,8 +172,20 @@ test('end-to-end plugin handles install callback, JWKS, durable state, checkpoin
       res.writeHead(req.url.endsWith('/access-tokens') || req.url.endsWith('/reviews') ? 201 : 200, { 'content-type': 'application/json' });
       if (req.url === '/.well-known/jwks.json') return res.end(JSON.stringify({ keys: [entireKp.jwk] }));
       if (req.url.endsWith('/access-tokens')) return res.end(JSON.stringify({ token: 'inst_tok_e2e', expires_at: new Date(Date.now() + 600_000).toISOString() }));
-      if (req.url.endsWith('/checkpoints')) return res.end(JSON.stringify({ checkpoints: [{ id: 'cp_01' }] }));
-      if (req.url.endsWith('/transcript')) return res.end(JSON.stringify({ sessions: [{ messages: [{ tool_calls: [{ name: 'Bash', input: { command: forcePushCmd } }] }] }] }));
+      if (req.url.endsWith('/checkpoints')) {
+        const sha = req.url.split('/').at(-2);
+        const fixtures = { c: 'supported', d: null, e: 'empty', f: 'failed', a: 'unreadable' };
+        const checkpointId = fixtures[sha?.[0]];
+        return res.end(JSON.stringify({ checkpoints: checkpointId ? [{ checkpointId }] : [] }));
+      }
+      if (req.url.endsWith('/transcript')) {
+        const checkpointId = req.url.split('/').at(-2);
+        if (checkpointId === 'unreadable') { return res.destroy(); }
+        if (checkpointId === 'empty') return res.end(JSON.stringify({ status: 'complete', sessions: [{ messages: [{ toolCalls: [{ name: 'Bash', input: { command: ' ' } }] }] }] }));
+        if (checkpointId === 'failed') return res.end(JSON.stringify({ status: 'failed', sessions: [{ messages: [{ toolCalls: [{ name: 'Bash', input: { command: 'npm test' } }] }] }] }));
+        assert.equal(checkpointId, 'supported');
+        return res.end(JSON.stringify({ status: 'complete', sessions: [{ messages: [{ toolCalls: [{ name: 'Bash', input: { command: forcePushCmd } }] }] }] }));
+      }
       if (req.url.includes('/commits/') && !req.url.endsWith('/check-runs')) return res.end(JSON.stringify({ commit: { message: 'feat: agent update' } }));
       if (req.url.endsWith('/reviews')) return res.end(JSON.stringify({ review_id: 'rev_e2e' }));
       return res.end(JSON.stringify({ ok: true }));
@@ -269,6 +281,40 @@ test('end-to-end plugin handles install callback, JWKS, durable state, checkpoin
     });
     assert.equal(dupRes.status, 200);
     assert.equal((await dupRes.json()).duplicate, true);
+
+    const reports = () => calls.filter((c) => /check-runs|\/reviews/.test(c.url)).length;
+    const before = reports();
+    for (const [index, [shaChar, checkpointsScanned]] of [['d', 0], ['e', 1], ['f', 0], ['a', 0]].entries()) {
+      const headSha = shaChar.repeat(40);
+      const event = {
+        ...delivery, delivery_id: `dlv_no_evidence_${index}`,
+        event: {
+          id: `evt_no_evidence_${index}`, type: 'trail.change.updated', time: new Date().toISOString(),
+          payload: {
+            actor: { account: { id: 'fixture_account' } },
+            change: { id: 'fixture_change', number: 12, base: 'main', branch: 'feat/demo', head_sha: headSha, title: 'Fixture' },
+            commit: { author: { name: 'Fixture', email: 'fixture@example.invalid' }, subject: 'Fixture' },
+            repository: { id: 'repo_01', path: 'gh/acme/widget' },
+            trail: { id: 'fixture_trail', number: 12 },
+            changed_fields: { head_sha: headSha },
+          },
+        },
+      };
+      const data = Buffer.from(JSON.stringify(event), 'utf8');
+      const token = signEdDsaJwt({ kid: entireKp.kid }, {
+        iss: mockUrl, aud: 'thumbgate', jti: `jti_no_evidence_${index}`,
+        body_sha256: sha256B64u(data), iat: now, exp: now + 300,
+      }, entireKp.privateKeyPem);
+      const res = await fetch(`${pluginUrl}/entire/webhook`, {
+        method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: data,
+      });
+      assert.equal(res.status, 200);
+      const result = await res.json();
+      for (const [key, value] of Object.entries({ evaluated: false, conclusion: 'neutral', skipped: 'no-command-evidence', checkpointsScanned, commandsScanned: 0 })) {
+        assert.equal(result[key], value, `evidence case ${shaChar}, field ${key}`);
+      }
+    }
+    assert.equal(reports(), before);
   } finally {
     pluginServer.close();
     mockEntire.close();
