@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>ThumbGate checks an AI coding agent's actions before they run.</b><br>
-  Catch a costly repeat mistake. Give a 👎 on a recorded command or tool action. For example, flag a migration with “Ask before running this in production.” ThumbGate needs a matching target to create a local check. A reason alone is insufficient. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
+  Catch a costly repeat mistake. Give a 👎 on a recorded command or tool action. For example, flag a migration with “Ask before running this in production.” ThumbGate needs a matching target to create a local check. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -19,6 +19,7 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
   <a href="https://github.com/IgorGanapolsky/ThumbGate/actions/workflows/ci.yml"><img src="https://github.com/IgorGanapolsky/ThumbGate/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest"><img src="https://img.shields.io/github/v/release/IgorGanapolsky/ThumbGate" alt="Latest release" /></a>
   <a href="https://github.com/marketplace/actions/thumbgate-agent-governance"><img src="https://img.shields.io/badge/GitHub_Marketplace-ThumbGate_Agent_Governance-0969da" alt="GitHub Marketplace: ThumbGate Agent Governance" /></a>
+  <a href="https://entire.com/plugins/thumbgate-ai"><img src="https://img.shields.io/badge/Entire_Plugin-thumbgate--ai-006e52" alt="Entire Plugin: thumbgate-ai" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
 </p>
 
@@ -52,15 +53,15 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 
 [Try the two Git checks](https://thumbgate.ai/install#check-before-push) in an empty directory. The CLI reads the proposed commands as JSON. Neither command runs. Both checks exit zero, so read the decision in the response.
 
-For CLI setup without the plugin, run `thumbgate init --agent claude-code` in your project and check `thumbgate doctor`. [Install for another agent](docs/README-DETAILS.md#install-for-your-agent). Free, MIT, no account, no cloud required for the enforcement path.
+For CLI setup without the plugin, run `thumbgate init --agent claude-code` in your project and check `thumbgate doctor`. [Other agents](docs/README-DETAILS.md#install-for-your-agent) · [Entire Plugin](https://thumbgate.ai/entire) ([Go SDK](integrations/entire-go-sdk/README.md)). Free, MIT, no account, no cloud required for the enforcement path.
 
-## Why a hook and not a prompt
+## Why check tool calls in a hook?
 
 The model proposes a tool call. Separate code evaluates it against known rules. [CrowdStrike’s OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) illustrates the risk of relying on the model alone. [NIST’s design tenets](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) describe separating policy decisions from reasoning. Neither organization endorses or certifies ThumbGate. See the [security model](#security-model) for limits.
 
 ## What it blocks today
 
-ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first, then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above; see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
+ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first, then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay a row with the [sandbox examples](https://thumbgate.ai/install#check-before-push); see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
 
 | Class | Examples | Default result |
 |---|---|---|
@@ -95,7 +96,7 @@ Blocked? Your agent can run `thumbgate dashboard --open`. Only you approve in th
 
 ## Team policy and audit
 
-Team is for when your 👎 corrections should apply to everyone.
+Team applies your 👎 corrections to everyone.
 
 - Shared warn and deny rules that every teammate's machine pulls (`thumbgate team create`, `thumbgate team invite`).
 - Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides.
@@ -123,10 +124,11 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 ## More
 
 - [Full README](docs/README-DETAILS.md): enforcement, hosts.
-- Risk score: advisory, never blocks, asks when unsure, no unseen-action lift: [evaluations](docs/ML-EVALUATION.md).
-- [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Repository layout](docs/REPOSITORY_LAYOUT.md)
+- Risk score: advisory, never blocks, asks when unsure: [evaluations](docs/ML-EVALUATION.md).
+- [Progressive guide](docs/GUIDE.md), [Docs index](docs/README.md), [Architecture](docs/ARCHITECTURE-SCORECARD.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
-- MCP clients (Glama and others) run `npx -y thumbgate serve`; npm still serves 1.93.0, so use the script above, then `thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
+- MCP clients (Glama, others) run `npx -y thumbgate serve`; npm still serves 1.93.0, so use the script above, then `thumbgate serve`. Do **not** use `npm start` for MCP (it starts the HTTP API).
+- Follow: [YouTube](https://www.youtube.com/@thumbgateai), [Udemy](https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&utm_source=github&utm_medium=readme&utm_campaign=udemy_course), [Medium](https://medium.com/@iganapolsky), [Product Hunt](https://www.producthunt.com/@igorganapolsky), [Bluesky](https://bsky.app/profile/iganapolsky.bsky.social), [X](https://x.com/IgorGanapolsky), [LinkedIn](https://www.linkedin.com/in/igorganapolsky), [Substack](https://saasgrowthdispatch.substack.com)
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License

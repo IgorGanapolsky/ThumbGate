@@ -78,7 +78,7 @@
 
       <section id="compare">
         <h2>Change one field and compare the results</h2>
-        <p><a href="/install#check-before-push">Copy the two Git checks</a> into your terminal one at a time. The only field that changes is <code>tool_input.command</code>.</p>
+        <p><a href="/install#check-before-push">Copy the two Git checks</a> into your terminal one at a time. Each example sets <code>THUMBGATE_SANDBOX_EVAL=1</code> for that single check so the demo leaves your activation and block counts unchanged. Only <code>tool_input.command</code> changes between requests.</p>
         <p>For the status request, expect <code>{}</code>. ThumbGate leaves the decision to the host's normal permission checks. For the force push, find <code>hookSpecificOutput</code> and read two fields.</p>
         <ul>
           <li><code>permissionDecision</code> is <code>deny</code>. Claude Code should stop the call.</li>

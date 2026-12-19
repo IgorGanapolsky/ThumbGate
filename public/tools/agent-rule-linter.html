@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Rule Linter — do your CLAUDE.md rules contradict each other?</title>
+<meta name="description" content="Paste CLAUDE.md, AGENTS.md or .cursorrules. Local-only check for contradictions, vague rules and duplicates. Nothing leaves your browser.">
+<style>
+body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.5;color:#111}
+textarea{width:100%;min-height:220px;font-family:ui-monospace,monospace;font-size:14px;padding:12px;box-sizing:border-box}
+button{font-size:16px;padding:10px 18px;cursor:pointer}
+#out{margin-top:20px;padding:16px;border:1px solid #ccc;border-radius:8px;display:none}
+.bad{border-color:#c00!important;background:#fff2f2}.warn{border-color:#c80!important;background:#fff8ec}.good{border-color:#080!important;background:#f2fff2}
+small{color:#555}a{color:#0645ad}code{background:#eee;padding:1px 4px}
+</style></head><body>
+<h1>Agent Rule Linter</h1>
+<p>Paste your <code>CLAUDE.md</code>, <code>AGENTS.md</code> or <code>.cursorrules</code>. This checks for
+<strong>contradictions, vague rules, and duplicates</strong> locally — nothing leaves your browser.</p>
+<textarea id="rules" placeholder="- Always run tests before committing&#10;- Never run tests before committing" aria-label="Agent rules"></textarea>
+<p><button id="go">Lint my rules</button></p>
+<div id="out" role="status"></div>
+<p><small>A linter finds contradictions in text. It cannot stop an agent mid-run.
+<a href="https://thumbgate.ai">ThumbGate</a> gates the action inside Claude Code / Cursor / Codex
+before it runs, and learns the rule from your thumbs-down.</small></p>
+<script>
+const VAGUE=["be careful","as needed","appropriately","best practices","good code","clean code","when possible","if necessary","try to","generally","usually","etc","and so on","properly","sensible"];
+const STOP=new Set("the a an and or to of in on for with before after always never must should do not don't no only when if you your agent code file files".split(" "));
+function words(s){return s.toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w.length>2&&!STOP.has(w));}
+function polarity(s){const t=s.toLowerCase();
+  if(/\b(never|do not|don't|must not|no|forbidden|avoid|refuse)\b/.test(t))return -1;
+  if(/\b(always|must|allow|required|ensure|run|use|prefer)\b/.test(t))return 1;
+  return 0;}
+function lint(text){
+  const raw=text.split(/\n/);
+  const rules=[];
+  raw.forEach((line,i)=>{const t=line.trim().replace(/^[-*]\s+/,"").replace(/^\d+[.)]\s+/,"");
+    if(t&&!t.startsWith("#")&&!t.startsWith("```"))rules.push({line:i+1,text:t});});
+  const findings=[];
+  const seen=new Map();
+  for(const r of rules){
+    const norm=r.text.toLowerCase().replace(/\s+/g," ");
+    if(seen.has(norm))findings.push({level:"warn",line:r.line,msg:"Duplicate of line "+seen.get(norm)+": agents weight repeated rules unpredictably — keep one copy."});
+    else seen.set(norm,r.line);
+    for(const v of VAGUE)if(r.text.toLowerCase().includes(v))
+      findings.push({level:"warn",line:r.line,msg:"Vague phrase \""+v+"\" — an agent cannot verify this. Name the action, the trigger, and the exception."});
+    if(r.text.length>240)findings.push({level:"warn",line:r.line,msg:"Rule is "+r.text.length+" chars — split it; long rules get partially followed."});
+  }
+  for(let i=0;i<rules.length;i++)for(let j=i+1;j<rules.length;j++){
+    const a=rules[i],b=rules[j],pa=polarity(a.text),pb=polarity(b.text);
+    if(!pa||!pb||pa===pb)continue;
+    const wb=new Set(words(b.text));
+    const overlap=words(a.text).filter(w=>wb.has(w));
+    if(overlap.length>=2)findings.push({level:"bad",line:b.line,
+      msg:"Possible contradiction with line "+a.line+" (shared: "+[...new Set(overlap)].join(", ")+"). One rule permits what the other forbids — the agent will pick one at random."});
+  }
+  if(rules.length>50)findings.push({level:"warn",line:0,msg:rules.length+" rules — past ~50, agents start dropping rules. Prune or move enforcement into a gate."});
+  if(!rules.length)findings.push({level:"warn",line:0,msg:"No rules found. Paste the contents of your CLAUDE.md / AGENTS.md / .cursorrules."});
+  const score=Math.max(0,100-findings.filter(f=>f.level==="bad").length*25-findings.filter(f=>f.level==="warn").length*5);
+  return{score,ruleCount:rules.length,findings};
+}
+if(typeof document!=="undefined"){
+  document.getElementById("go").onclick=()=>{
+    const out=document.getElementById("out"),r=lint(document.getElementById("rules").value);
+    out.style.display="block";
+    out.className=r.findings.some(f=>f.level==="bad")?"bad":r.findings.length?"warn":"good";
+    out.innerHTML="<strong>Score "+r.score+"/100 — "+r.ruleCount+" rules, "+r.findings.length+" findings</strong>"+
+      (r.findings.length?"<ul>"+r.findings.map(f=>"<li>"+(f.line?"Line "+f.line+": ":"")+f.msg+"</li>").join("")+"</ul>"
+      :"<p>No contradictions, vague phrases, or duplicates found. That does not prove the agent follows them — enforcement is the gate's job.</p>");
+  };
+}
+if(typeof module!=="undefined")module.exports={lint};
+</script></body></html>

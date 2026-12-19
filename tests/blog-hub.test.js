@@ -166,7 +166,7 @@ test('the tutorial and quickstarts link to one runnable pair of Git checks', t =
   }
   assert.ok(demo.includes('/blog/check-before-push'));
   // Replay only the JSON on stdin. Never pass a command from the article to a shell.
-  const examples = [...demo.matchAll(/<pre><code>thumbgate gate-check &lt;&lt;'JSON'\n([\s\S]*?)\nJSON<\/code>/g)];
+  const examples = [...demo.matchAll(/<pre><code>THUMBGATE_SANDBOX_EVAL=1 thumbgate gate-check &lt;&lt;'JSON'\n([\s\S]*?)\nJSON<\/code>/g)];
   assert.equal(examples.length, 2);
   assert.deepEqual(examples.map(([, input]) => JSON.parse(input).tool_input.command), ['git status', 'git push --force']);
   const home = fs.mkdtempSync(path.join(tmpdir(), 'thumbgate-tutorial-'));
@@ -176,13 +176,17 @@ test('the tutorial and quickstarts link to one runnable pair of Git checks', t =
       input, encoding: 'utf8', cwd: home, timeout: 15000,
       env: {
         PATH: process.env.PATH, NODE_PATH: process.env.NODE_PATH, HOME: home, USERPROFILE: home,
-        THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_UPDATE: '1', CI: 'true',
+        THUMBGATE_SANDBOX_EVAL: '1', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_UPDATE: '1', CI: 'true',
       },
     });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   });
+  const files = fs.readdirSync(home, { recursive: true });
+  for (const file of files) {
+    assert.doesNotMatch(path.basename(file), /^(gate-stats|activation-recorded|activation-stages)\.json$/);
+  }
   assert.deepEqual(status, {});
   assert.equal(push.hookSpecificOutput.permissionDecision, 'deny');
   const reason = '[GATE:force-push] Force push blocked.';
