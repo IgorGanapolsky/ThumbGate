@@ -100,7 +100,6 @@ main() {
   fi
   if [ -z "$VERSION" ]; then
     say "looking up the newest release"
-    # Some curl builds return success without writing a file for a missing file:// mirror.
     if ! fetch "${BASE}/latest.txt" "$TMP/latest.txt" || [ ! -s "$TMP/latest.txt" ]; then
       die "could not read ${BASE}/latest.txt"
     fi

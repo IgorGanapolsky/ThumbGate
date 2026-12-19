@@ -53,13 +53,15 @@ test('fresh install and project initialization are separate actions', () => {
 
 test('the upgrade path avoids hook rewrites, launcher side effects and rollback promises', () => {
   const guide = installSection('keep-updated');
-  const cli = 'THUMBGATE_NO_DELEGATE=1 thumbgate';
+  const cli = 'THUMBGATE_NO_DELEGATE=1 "$(npm prefix -g)/bin/thumbgate"';
   const commands = [...guide.matchAll(/<code>([^<]+)<\/code>/g)].map(m => m[1]);
   assert.match(guide, /href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"/);
   assert.match(guide, /href="#github-tarball"/);
   assert.match(guide, /avoid <code>thumbgate self-update<\/code>/i);
   assert.doesNotMatch(guide, /--wire-hooks|thumbgate init|thumbgate-hook version|update --version/);
+  assert.match(guide, /check-update<\/code>[^<]*npm only[^<]*<a href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"/);
   const start = commands.indexOf(cli + ' version');
+  assert.deepEqual(commands.slice(start - 2, start), ['npm prefix -g', 'bin/thumbgate']);
   assert.ok(start >= 0);
   const steps = commands.slice(start).filter(c => !['thumbgate check-update', 'thumbgate self-update'].includes(c));
   assert.deepEqual(steps, [
@@ -69,6 +71,6 @@ test('the upgrade path avoids hook rewrites, launcher side effects and rollback 
     cli + ' update --channel stable',
     cli + ' version',
     '~/.thumbgate/runtime/node_modules/.bin/thumbgate version',
-    'thumbgate doctor',
+    cli + ' doctor',
   ]);
 });
