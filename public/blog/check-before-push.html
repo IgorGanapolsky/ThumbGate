@@ -84,7 +84,7 @@
           <li><code>permissionDecision</code> is <code>deny</code>. Claude Code should stop the call.</li>
           <li><code>permissionDecisionReason</code> starts with <code>[GATE:force-push] Force push blocked.</code> That identifies the rule that fired.</li>
         </ul>
-        <aside class="note"><strong>Writing a test?</strong> We ran both inputs on Dec 16, 2026 with ThumbGate 1.102.0 and the default rules in an empty directory. Both processes exited with code <code>0</code>. That tells you the check completed. Assert the decision and the gate name to verify that the force-push rule fired.</aside>
+        <aside class="note"><strong>Writing a test?</strong> We replayed both inputs on Dec 19, 2026 with the ThumbGate 1.102.1 release. Each check used the default rules in a separate empty directory. Both processes exited with code <code>0</code>. That tells you the check completed. Assert the decision and the gate name to verify that the force-push rule fired.</aside>
       </section>
 
       <section id="limits">
