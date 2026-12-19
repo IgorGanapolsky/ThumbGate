@@ -1,11 +1,12 @@
 # Repo map
 
-70 root entries, grouped. Start here instead of guessing.
+Use this quick guide to find common starting points. The [repository layout](REPOSITORY_LAYOUT.md) lists every root entry and explains why it lives there.
 
 ## Product runtime
 - `src/` core gate engine · `bin/` CLI entry · `hooks/` PreToolUse hooks
 - `adapters/` host adapters (Claude Code, Cursor, Codex, Gemini) · `plugins/` plugin packaging
 - `commands/` slash commands · `skills/` shipped skills · `config/` defaults
+- `scripts/` checks and maintenance · `integrations/` external tools · `vendor/` bundled dependencies
 - `workers/` Cloudflare Workers · `deploy/` + `infra/` deployment · `public/` thumbgate.ai site
 
 ## Proof
@@ -26,5 +27,7 @@
 `CONTRIBUTING.md` · `.github/` templates, CODEOWNERS, workflows · `LICENSE` MIT.
 
 ## Labels
-39 labels, all described. Ship gates: `needs-fix`, `needs-igor`, `routine`, `automerge`.
+See the [current labels and descriptions](https://github.com/IgorGanapolsky/ThumbGate/labels).
+
+Ship gates include `needs-fix`, `needs-igor`, `routine`, `automerge`.
 Money: `revenue`. Proof: `formal-verification`, `lean4`, `rust`.
