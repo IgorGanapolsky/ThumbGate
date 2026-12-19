@@ -1165,8 +1165,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.77 -> 13.78 MB (2026-12-17, PR #6559): security-baseline alias, GIT_WORK_TREE and cd-tracking fixes, about 15 KB over 13,761,068. Measured 13,775,878.
   // 13.80 -> 14.10 MB (2026-12-18): evals/safety/ (~284 KB unpacked, measured 14,055,299 bytes) for thumbgate bench --safety.
   // 14.13 -> 14.16 MB (2026-12-18): public/entire.html + launch blog post (~22 KB; measured 14,138,326 bytes).
-  manifest.unpackedSize <= 14_160_000,
-  `npm package should stay <= 14.16 MB unpacked, got ${manifest.unpackedSize}`
+  // 14.16 -> 14.17 MB (2026-12-19, PR #6648): fixes for the 7 P0 dogfooding findings add ~16 KB of runtime logic
+  //   across scripts/unblock.js, session-context-dedupe.js, security-baseline.js and related gate scripts. Measured 14,164,531 unpacked.
+  manifest.unpackedSize <= 14_170_000,
+  `npm package should stay <= 14.17 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
