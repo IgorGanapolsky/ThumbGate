@@ -13,39 +13,29 @@
 
 const fs = require('fs');
 const path = require('path');
+const { DEMO, RESULTS, PUSH_RESULT, MCP_LIMIT } = require('./launch-copy');
 let sharp;
 try { sharp = require('sharp'); } catch { /* optional dependency */ }
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const DEFAULT_OUTPUT = path.join(REPO_ROOT, '.thumbgate', 'instagram-card.png');
 
-const CARD_VARIANTS = [
-  { headline: ['Your AI agent', 'has amnesia.'], sub: ['Give it memory that', 'survives restarts.'] },
-  { headline: ['CLAUDE.md is', 'a wish list.'], sub: ['ThumbGate is', 'enforcement.'] },
-  { headline: ['One thumbs-down.', 'Never again.'], sub: ['Mistakes become', 'prevention rules.'] },
-  { headline: ['33 pre-action', 'gates.'], sub: ['Block before execution.', 'Not after damage.'] },
-  { headline: ['AI agent broke', 'production?'], sub: ['That exact pattern', 'is now blocked forever.'] },
-  { headline: ['Fight AI', 'with AI.'], sub: ['Self-tuning gates.', 'Thompson Sampling.'] },
-  { headline: ['Your agent can\'t', 'disable this.'], sub: ['Self-protection gates.', '4 layers deep.'] },
-  { headline: ['NIST. SOC2.', 'OWASP. CWE.'], sub: ['Compliance tags on', 'every rule.'] },
-  { headline: ['500 actions.', '2.5 hours.'], sub: ['Budget enforcement.', 'No runaway agents.'] },
-  { headline: ['First AI-agent', 'cyberattack confirmed.'], sub: ['PreToolUse hooks', 'block before execution.'] },
-];
+const CARD_VARIANTS = {
+  launch: { headline: ['Shared branch?', 'Test the rule.'], sub: [DEMO, PUSH_RESULT] },
+  proof_pack: { headline: ['Which passes?', 'Check both.'], sub: RESULTS.split('\n') },
+  free_local: { headline: ['Switched agents?', 'Check support.'], sub: ['Claude Code hook → can block', MCP_LIMIT] },
+  warning: { headline: ['Got a warning?', 'Read it first.'], sub: ['A warning lets you continue.', 'A block stops the command.'] },
+  setup: { headline: ['Fresh install?', 'Check your setup.'], sub: ['Run thumbgate doctor', 'Look for Overall: READY'] },
+  checkout_path: { headline: ['Saving rule four?', 'Check your plan.'], sub: ['Free → three active rules', 'Pro → all four active'] },
+};
 
 async function generateInstagramCard(outputPath = DEFAULT_OUTPUT, options = {}) {
   const width = 1080;
   const height = 1080;
 
-  // Pick a variant: explicit, random, or rotate based on day
-  let variant;
-  if (options.variantIndex !== undefined) {
-    variant = CARD_VARIANTS[options.variantIndex % CARD_VARIANTS.length];
-  } else {
-    const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000);
-    const hourSlot = Math.floor(new Date().getHours() / 8); // 3 slots per day
-    variant = CARD_VARIANTS[(dayOfYear * 3 + hourSlot) % CARD_VARIANTS.length];
-  }
-
+  const key = options.variant ?? 'launch';
+  if (!Object.hasOwn(CARD_VARIANTS, key)) throw new Error('Unknown Instagram card variant');
+  const variant = CARD_VARIANTS[key];
   const h1 = options.headline || variant.headline;
   const sub = options.sub || variant.sub;
 

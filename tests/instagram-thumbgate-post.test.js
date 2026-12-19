@@ -29,14 +29,17 @@ describe('Instagram ThumbGate Post', () => {
   });
 
   it('should have a valid caption with required hashtags and messaging', () => {
-    assert.match(THUMBGATE_CAPTION, /Your AI.*agent.*forgets/i);
+    const publisher = require.resolve('../scripts/social-analytics/publishers/zernio');
+    assert.equal(require.cache[publisher], undefined, 'caption previews must not load publisher credentials');
+    assert.match(THUMBGATE_CAPTION, /Claude Code.*force push/i);
     assert.match(THUMBGATE_CAPTION, /ThumbGate/);
-    assert.match(THUMBGATE_CAPTION, /amnesia/i);
-    assert.match(THUMBGATE_CAPTION, /memory.*survives/i);
+    assert.match(THUMBGATE_CAPTION, /thumbgate decision-check/);
+    assert.match(THUMBGATE_CAPTION, /force push.*BLOCK/i);
+    assert.doesNotMatch(THUMBGATE_CAPTION, /gate-check/);
     assert.match(THUMBGATE_CAPTION, /#AIAgents/);
     assert.match(THUMBGATE_CAPTION, /#DeveloperTools/);
     assert.match(THUMBGATE_CAPTION, /#ThumbGate/);
-    assert.match(THUMBGATE_CAPTION, /npx thumbgate init/);
+    assert.match(THUMBGATE_CAPTION, /https:\/\/thumbgate\.ai\/install#github-tarball/);
   });
 
   it('should post to Instagram when ZERNIO_API_KEY is set', { skip: !sharpAvailable ? 'sharp not installed' : false }, async (t) => {

@@ -10,22 +10,9 @@
  */
 
 const path = require('path');
-const {
-  publishPost,
-  schedulePost,
-  getConnectedAccounts,
-  uploadLocalMedia,
-} = require('./publishers/zernio');
 
-const THUMBGATE_CAPTION = `Your AI coding agent has amnesia. It forgets everything between sessions.
-
-ThumbGate gives it memory that survives restarts. Thumbs-down a mistake → it becomes a prevention rule → the agent can't repeat it.
-
-One command: npx thumbgate init
-
-Works with Claude Code, Cursor, Codex, Gemini.
-
-#AIAgents #DeveloperTools #ClaudeCode #ThumbGate`;
+const { buildInstagramCaption } = require('./launch-copy');
+const THUMBGATE_CAPTION = buildInstagramCaption();
 
 function getBlockedReasons(result) {
   if (!result || !Array.isArray(result.reasons)) {
@@ -40,6 +27,12 @@ function isDuplicateContentBlock(result) {
 }
 
 async function postThumbGateToInstagram(options = {}) {
+  const {
+    publishPost,
+    schedulePost,
+    getConnectedAccounts,
+    uploadLocalMedia,
+  } = require('./publishers/zernio');
   const caption = String(options.caption || THUMBGATE_CAPTION).trim();
   const imagePath = options.imagePath ? path.resolve(options.imagePath) : '';
   const schedule = String(options.schedule || '').trim();
@@ -129,6 +122,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  buildInstagramCaption,
   postThumbGateToInstagram,
   THUMBGATE_CAPTION,
   getBlockedReasons,

@@ -3,6 +3,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { sourceForPlatform } = require('./utm');
 const { publishInstagramThumbGate } = require('./publish-instagram-thumbgate');
 const {
   DEFAULT_TIMEZONE,
@@ -183,7 +184,7 @@ async function scheduleCampaign(options = {}, api = {}) {
       }
 
       const utm = {
-        source: normalizedPlatform === 'twitter' ? 'x' : normalizedPlatform,
+        source: sourceForPlatform(normalizedPlatform),
         medium: 'organic_social',
         campaign: 'first_customer_push',
       };
@@ -192,6 +193,7 @@ async function scheduleCampaign(options = {}, api = {}) {
         if (normalizedPlatform === 'instagram') {
           const scheduledResult = await scheduleApi.publishInstagramThumbGate({
             caption: content,
+            cardVariant: entry.slug,
             schedule: scheduledFor,
             timezone: options.timezone || DEFAULT_TIMEZONE,
             utm,

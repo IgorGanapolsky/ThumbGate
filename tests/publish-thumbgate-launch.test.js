@@ -2,18 +2,27 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { validateContentForPlatforms } = require('../scripts/social-analytics/platform-limits');
+const { scanForSlop } = require('../scripts/social-quality-gate');
 
 const {
+  APP_ORIGIN,
   DEFAULT_LAUNCH_PLATFORMS,
   DIAGNOSTIC_CHECKOUT_URL,
   LAUNCH_CAMPAIGN,
   LATEST_RELEASE_CAMPAIGN,
   LATEST_RELEASE_VERSION,
+  LATEST_RELEASE_URL,
+  SKOOL_OPERATOR_LAB_URL,
   OPERATOR_LAB_CAMPAIGN,
   PAID_SPRINT_CAMPAIGN,
   PAID_SPRINT_DIAGNOSTIC_PAYMENT_URL,
   PAID_SPRINT_IMPLEMENTATION_PAYMENT_URL,
   VOICE_AGENT_DIAGNOSTIC_CAMPAIGN,
+  buildCampaignEntries,
+  buildPlatformTitle,
   buildPaidSprintCheckoutUrls,
   buildLatestReleasePost,
   buildPlatformPost,
@@ -31,12 +40,23 @@ test('buildLatestReleasePost is accurate and within platform limits', () => {
 
   assert.equal(LATEST_RELEASE_VERSION, '1.28.0');
   assert.equal(LATEST_RELEASE_CAMPAIGN, 'thumbgate_1_28_0_release');
-  assert.match(linkedIn, /npx thumbgate quickstart/);
-  assert.match(linkedIn, /vague feedback does not silently become a permanent block/);
-  assert.match(linkedIn, /regression replay before promotion/);
-  assert.match(reddit, /does not auto-block from a bare thumbs-down/);
+  assert.match(linkedIn, /bare thumbs-down records feedback/i);
+  assert.match(linkedIn, /replays it against actions you previously allowed/);
+  assert.match(linkedIn, /stays in warning mode/);
+  assert.match(reddit, /generated\/page\.html.*src\/page\.html/);
+  assert.match(reddit, /I maintain ThumbGate/);
+  assert.ok(buildPlatformTitle('youtube', 'release-1.28.0').length <= 100);
   assert.ok(threads.length <= 500, `Threads release post should fit 500 chars; got ${threads.length}`);
   assert.ok(bluesky.length <= 300, `Bluesky release post should fit 300 chars; got ${bluesky.length}`);
+});
+
+test('launch and campaign previews agree on both decisions across platforms', () => {
+  const { RESULTS } = require('../scripts/social-analytics/launch-copy');
+  const proof = buildCampaignEntries().find(entry => entry.slug === 'proof_pack');
+  for (const [platform, post] of Object.entries(proof.posts)) {
+    assert.ok(post.includes(RESULTS), platform);
+    assert.ok(buildPlatformPost(platform).includes(RESULTS), platform);
+  }
 });
 
 test('buildPlatformPost creates tracked launch copy for X', () => {
@@ -45,6 +65,88 @@ test('buildPlatformPost creates tracked launch copy for X', () => {
   assert.match(post, /utm_source=x/);
   assert.match(post, /utm_campaign=first_customer_push/);
   assert.match(post, /utm_content=launch_post_twitter/);
+});
+
+function checkPost(platform, copy) {
+  assert.deepEqual(validateContentForPlatforms(copy, [{ platform }]).rejected, [], copy);
+  assert.deepEqual(scanForSlop(copy).findings, [], copy);
+  assert.doesNotMatch(copy, /permanent block|blocked forever|npx thumbgate|amnesia/i);
+  assert.doesNotMatch(copy, /git push --force|thumbgate gate-check/);
+  const links = copy.match(/https:\/\/[^\s)]+/g) || [];
+  assert.equal(links.length, 1, copy);
+  const url = new URL(links[0]);
+  for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content']) {
+    assert.ok(url.searchParams.get(key), copy);
+  }
+  if (url.origin === new URL(APP_ORIGIN).origin || url.origin === 'https://thumbgate.ai') {
+    assert.match(url.pathname, /^\/(install|pricing|host-matrix|pilot)$/);
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', url.pathname + '.html')), copy);
+  } else {
+    assert.ok([LATEST_RELEASE_URL, SKOOL_OPERATOR_LAB_URL].includes(url.origin + url.pathname), copy);
+  }
+  if (url.pathname === '/install') {
+    assert.equal(url.hash, '#github-tarball');
+    const guide = fs.readFileSync(path.join(__dirname, '..', 'public', 'install.html'), 'utf8');
+    assert.ok(guide.includes(`id="${url.hash.slice(1)}"`));
+  }
+  return url;
+}
+
+test('all offers fit the native platform limit including the full tracked link', () => {
+  for (const offer of ['launch', 'operator-lab', 'release-1.28.0', 'paid-sprint', 'voice-agent-diagnostic']) {
+    for (const platform of ['twitter', 'x', 'bluesky', 'threads', 'linkedin', 'instagram', 'tiktok', 'youtube', 'reddit', 'mastodon', 'facebook', 'pinterest']) {
+      const copy = buildPlatformPost(platform, offer);
+      const url = checkPost(platform, copy);
+      if (offer === 'launch') {
+        assert.match(copy, /thumbgate decision-check/);
+        assert.match(copy, /force push/i);
+        assert.match(copy, /git status/);
+        if (['reddit', 'youtube', 'linkedin'].includes(platform)) {
+          assert.match(copy, /MCP.*advisory/);
+        }
+        assert.match(copy, /block/i);
+        assert.equal(url.pathname, '/install');
+      }
+      if (offer === 'release-1.28.0') {
+        assert.match(copy, /warning/);
+        assert.equal(url.pathname, '/IgorGanapolsky/ThumbGate/releases/tag/v1.28.0');
+      }
+    }
+    assert.equal(buildPlatformPost('x', offer), buildPlatformPost('twitter', offer));
+  }
+});
+
+test('campaign receipts stay attributable to the example and the next step', () => {
+  const examples = {
+    proof_pack: ['/install', /git status/i],
+    free_local: ['/host-matrix', /MCP.*(advice|advisory)/i],
+    checkout_path: ['/pricing', /three\b/i],
+  };
+  const entries = buildCampaignEntries();
+  assert.deepEqual(entries.map(({ slug }) => slug), Object.keys(examples));
+  for (const { slug, posts } of entries) {
+    const [path, expected] = examples[slug];
+    assert.deepEqual(Object.keys(posts), ['twitter', 'linkedin', 'instagram', 'tiktok', 'youtube']);
+    for (const [platform, copy] of Object.entries(posts)) {
+      const url = checkPost(platform, copy);
+      assert.match(copy, expected);
+      if (slug === 'proof_pack') assert.match(copy, /thumbgate decision-check/);
+      assert.match(copy, /ThumbGate/, platform + ' should name the product in the preview');
+      if (slug === 'free_local') {
+        assert.match(copy, /Claude Code/i);
+        assert.match(copy, /hook/i);
+      }
+      if (slug === 'checkout_path') {
+        assert.match(copy, /Free.*Pro/is);
+        assert.match(copy, /four/i);
+        assert.doesNotMatch(copy, /warn by default|fourth as inactive/i);
+        if (['linkedin', 'youtube'].includes(platform)) assert.match(copy, /warn or block/i);
+      }
+      assert.equal(url.pathname, path);
+      assert.equal(url.searchParams.get('utm_content'), `campaign_${slug}`);
+      assert.equal(url.searchParams.get('utm_source'), platform === 'twitter' ? 'x' : platform);
+    }
+  }
 });
 
 test('parseArgs supports dry run, schedule, timezone, and platform filters', () => {
@@ -301,7 +403,8 @@ test('publishLaunchCampaign routes Instagram through the media-backed workflow',
     groupAccountsByPlatform(accounts) {
       return new Map([['instagram', accounts]]);
     },
-    publishInstagramThumbGate: async ({ caption }) => ({
+    publishInstagramThumbGate: async ({ caption, cardVariant }) => ({
+      cardVariant,
       success: true,
       postId: 'ig_post_1',
       caption,
@@ -313,6 +416,7 @@ test('publishLaunchCampaign routes Instagram through the media-backed workflow',
   assert.equal(result.published.length, 1);
   assert.equal(result.published[0].platform, 'instagram');
   assert.equal(result.published[0].result.success, true);
+  assert.equal(result.published[0].result.cardVariant, 'launch');
   assert.match(result.published[0].result.caption, /utm_content=launch_post_instagram/);
 });
 
