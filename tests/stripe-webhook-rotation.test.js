@@ -424,14 +424,15 @@ test('stripe webhook rotation creates a new endpoint, stores secret metadata, an
   assert.equal(result.dryRun, false);
   assert.equal(result.newEndpointId, 'we_new');
   assert.deepEqual(result.disabledEndpointIds, ['we_old']);
-  assert.equal(result.stripeSecretKeyRotatedAt, '2026-03-30T19:16:21Z');
+  assert.equal(result.stripeSecretKeyRotatedAt, undefined);
   assert.deepEqual(disabled, ['we_old']);
   assert.deepEqual(githubCalls.map((call) => `${call.type}:${call.name || call.secretName}`), [
     'secret:STRIPE_WEBHOOK_SECRET',
     'variable:STRIPE_WEBHOOK_SECRET_ROTATED_AT',
-    'getSecret:STRIPE_SECRET_KEY',
-    'variable:STRIPE_SECRET_KEY_ROTATED_AT',
   ]);
+  // Webhook rotation must never overwrite STRIPE_SECRET_KEY_ROTATED_AT.
+  assert.equal(githubCalls.some((call) => call.type === 'getSecret'), false);
+  assert.equal(githubCalls.some((call) => call.name === 'STRIPE_SECRET_KEY_ROTATED_AT'), false);
 });
 
 test('stripe webhook rotation validates required repo and GitHub token before side effects', async () => {
