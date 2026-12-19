@@ -65,6 +65,13 @@ function sessionCap(env = process.env) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : SESSION_CAP;
 }
 
+function callCap(env = process.env) {
+  if (sessionCap(env) === null) return null;
+  const raw = String(env.THUMBGATE_CONTEXT_CALL_BUDGET || '').trim();
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : CALL_CAP;
+}
+
 // The same lesson printed by two hooks differs in its bullet, number, arrow, the prompt hook's label
 // ("Do instead [scope: this project; came up 3 times]"), a "MISTAKE:" prefix and where each hook truncates it:
 // compare the words, and only the first KEY_CHARS of them.
@@ -157,8 +164,9 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   let staleDropped = 0;
   let overCap = false;
   const keep = new Array(lines.length).fill(false);
+  const perCallLimit = callCap(env) || CALL_CAP;
   const charge = (i) => {
-    if (callChars + lines[i].length > CALL_CAP || session.chars + lines[i].length > cap) {
+    if (callChars + lines[i].length > perCallLimit || session.chars + lines[i].length > cap) {
       overCap = overCap || session.chars + lines[i].length > cap;
       return false;
     }
@@ -234,4 +242,26 @@ function resetSession(sessionId, { env = process.env } = {}) {
   return true;
 }
 
-module.exports = { SESSION_CAP, CALL_CAP, budgetText, applyContextBudget, resetSession, staleHomePath, normalizeLine, statePath, sessionCap };
+/** Summary of the per-call and per-session injection budget for `thumbgate doctor`. */
+function budgetSummary({ env = process.env, now = Date.now() } = {}) {
+  const perSessionBytes = sessionCap(env);
+  const perCallBytes = callCap(env);
+  const enabled = perSessionBytes !== null;
+  const state = readState(env);
+  const active = Object.values(state.sessions || {}).filter((s) => s && now - (s.at || 0) <= KEEP_SESSIONS_MS);
+  const totalOfferedBytes = active.reduce((sum, s) => sum + (Number(s.offered) || 0), 0);
+  const totalShownBytes = active.reduce((sum, s) => sum + (Number(s.chars) || 0), 0);
+  const totalDroppedLines = active.reduce((sum, s) => sum + (Number(s.dropped) || 0), 0);
+  return {
+    enabled,
+    perCallBytes,
+    perSessionBytes,
+    activeSessions: active.length,
+    totalOfferedBytes,
+    totalShownBytes,
+    totalDroppedLines,
+    stateFile: statePath(env),
+  };
+}
+
+module.exports = { SESSION_CAP, CALL_CAP, budgetText, applyContextBudget, resetSession, staleHomePath, normalizeLine, statePath, sessionCap, callCap, budgetSummary };
