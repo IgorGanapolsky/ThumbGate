@@ -4,7 +4,7 @@
 /**
  * /ship: branch -> PR -> wait for the ship gate -> merged, in one command.
  *
- *   npm run ship -- [--title "..."] [--body-file f.md] [--no-wait] [--timeout-min 30]
+ *   npm run ship -- [--title "..."] [--body-file f.md] [--agent-owner alias] [--no-wait] [--timeout-min 30]
  *
  * Run it with your work committed. From main it moves your unpushed commits
  * onto a ship/<slug> branch (local main goes back to origin/main; nothing is
@@ -12,8 +12,8 @@
  * .github/workflows/ship-gate.yml to test, review and merge it.
  *
  * Exit codes (an agent loops on 1 and 4: fix, commit, run again):
- *   0 merged          1 checks red or review threads open
- *   2 nothing to ship / uncommitted work      3 waiting on Igor (needs-igor / do-not-merge)
+ *   0 merged and reviewed, or submitted with --no-wait     1 checks red or review threads open
+ *   2 nothing to ship / uncommitted work      3 review or hold, PR owner follows through
  *   4 conflict with main                      5 timed out waiting
  *
  * Direct push to main is still allowed (Igor, 2026-11-24). /ship is the default.
@@ -59,8 +59,25 @@ function branchNameFor(subject, now = new Date()) {
 function classifyPrState(view = {}, policy = loadPolicy()) {
   const labels = new Set((view.labels || []).map((l) => (typeof l === 'string' ? l : l.name)));
   const state = String(view.state || '').toUpperCase();
+  // Entire is optional for auto-merge. Its findings still require owner follow-up in this CLI.
+  const checks = summarizeChecks(view.statusCheckRollup || [], {
+    ...policy, optionalChecks: (policy.optionalChecks || []).filter((name) => name !== 'Entire Gates'),
+  });
   if (state === 'MERGED') {
-    return { done: true, code: EXIT.merged, message: `Merged as ${view.mergeCommit && view.mergeCommit.oid}.` };
+    const merged = view.mergeCommit?.oid ? `Merged as ${view.mergeCommit.oid}.` : 'Merged.';
+    const head = `${view.url} at head ${view.headRefOid}`;
+    if (checks.failing.includes('Entire Gates')) {
+      return {
+        done: true, code: EXIT.red, failing: checks.failing,
+        message: `${merged} Entire Gates failed for ${head}. The PR owner must inspect the findings and open a follow-up PR from the updated base.`,
+      };
+    }
+    if (checks.pending.includes('Entire Gates')) return { done: false, message: `${merged} Waiting for Entire Gates on ${head}.` };
+    if (view.openFindings !== 0) {
+      const review = view.openFindings == null ? 'Review unverified' : 'Open findings: ' + view.openFindings;
+      return { done: true, code: EXIT.human, message: `${merged} ${review} for ${head}. Inspect Entire and follow up on the updated base.` };
+    }
+    return { done: true, code: EXIT.merged, message: merged };
   }
   if (state === 'CLOSED') {
     return { done: true, code: EXIT.red, message: 'PR was closed without merging.' };
@@ -68,23 +85,32 @@ function classifyPrState(view = {}, policy = loadPolicy()) {
   if (labels.has(policy.labels.hold)) {
     return { done: true, code: EXIT.human, message: `On hold (\`${policy.labels.hold}\`). Igor decides.` };
   }
-  if (labels.has(policy.labels.needsHuman) || (policy.labels.ownerReview && labels.has(policy.labels.ownerReview))) {
-    return { done: true, code: EXIT.human, message: 'Ship gate says this needs Igor (see the ship-gate comment). Nothing for the agent to fix; tell Igor.' };
+  if (policy.labels.ownerReview && labels.has(policy.labels.ownerReview)) {
+    return { done: true, code: EXIT.human, message: 'Igor requested review. The PR owner must track it and address feedback without bypassing review.' };
   }
   const mergeState = String(view.mergeStateStatus || '').toUpperCase();
   if (mergeState === 'DIRTY') {
     return { done: true, code: EXIT.conflict, message: 'Conflicts with main. Merge origin/main, resolve, commit, and run ship again.' };
   }
-  if (!(view.statusCheckRollup || []).length) {
-    // Right after a push the new head has no checks yet; that is not "green".
-    return { done: false, message: 'Waiting for checks to start.' };
-  }
-  const checks = summarizeChecks(view.statusCheckRollup || [], policy);
   if (checks.state === 'red') {
     return { done: true, code: EXIT.red, message: `Failing: ${checks.failing.join(', ')}. Fix, commit, and run ship again.`, failing: checks.failing };
   }
+  const review = String(view.reviewDecision || '').toUpperCase();
+  if (review === 'CHANGES_REQUESTED') {
+    return { done: true, code: EXIT.red, message: 'Changes requested. The PR owner must address the feedback and run ship again.' };
+  }
+  // A fresh push can still carry labels from the previous head.
+  if ((!mergeState || mergeState === 'UNKNOWN') && labels.has('needs-rebase')) {
+    return { done: false, message: 'Waiting for GitHub to confirm mergeability after the latest push.' };
+  }
+  if (!(view.statusCheckRollup || []).length) {
+    return { done: false, message: 'Waiting for checks to start.' };
+  }
   if (labels.has(policy.labels.needsFix) && checks.state === 'green') {
     return { done: true, code: EXIT.red, message: 'Checks are green but review threads are open. Answer or fix each one, resolve it, and run ship again.' };
+  }
+  if (checks.state === 'green' && (review === 'REVIEW_REQUIRED' || labels.has(policy.labels.needsHuman))) {
+    return { done: true, code: EXIT.human, message: 'The PR owner must track required approval and address review feedback.' };
   }
   return { done: false, message: checks.state === 'pending' ? `Waiting on: ${checks.pending.join(', ')}` : 'Waiting for the ship gate to merge.' };
 }
@@ -94,12 +120,47 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (!a.startsWith('--')) continue;
+    if (a.startsWith('--agent-owner=')) {
+      out['agent-owner'] = a.slice('--agent-owner='.length);
+      continue;
+    }
     const key = a.slice(2);
     const next = argv[i + 1];
     if (next === undefined || next.startsWith('--')) out[key] = true;
     else { out[key] = next; i += 1; }
   }
   return out;
+}
+
+function normalizeAgentOwner(alias) {
+  if (typeof alias !== 'string') return null;
+  const owner = alias.trim().toLowerCase();
+  if (owner === 'unclaimed' || owner.length > 32 || /^(?:sk-|xox[baprs]-)/.test(owner)) return null;
+  return /^[a-z]{1,16}(?:-[a-z]{1,16})*(?:-?\d{1,2})?$/.test(owner) ? owner : null;
+}
+
+// Only publish an explicit short alias or a fixed host name. Never copy session IDs or local paths.
+function agentOwner(args, env) {
+  const alias = args['agent-owner'] ?? env.THUMBGATE_PR_OWNER;
+  if (alias !== undefined) return normalizeAgentOwner(alias) ?? 'unclaimed';
+  const hosts = [];
+  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) hosts.push('codex');
+  if (env.CLAUDECODE === '1' || env.CLAUDE_CODE_ENTRYPOINT) hosts.push('claude-code');
+  if (env.CURSOR_AGENT === '1') hosts.push('cursor');
+  if (env.GEMINI_CLI === '1' || env.GEMINI_CLI === 'true') hosts.push('gemini');
+  return hosts.length === 1 ? hosts[0] : 'unclaimed';
+}
+
+function withAgentOwner(body, args = {}, env = process.env, reuse = false) {
+  const owner = reuse ? normalizeAgentOwner(args['agent-owner'] ?? env.THUMBGATE_PR_OWNER) : agentOwner(args, env);
+  if (!owner) return body;
+  const line = 'Agent-Owner: ' + owner;
+  const declarations = body.match(/^Agent-Owner:[^\r\n]*/gim) || [];
+  if (!declarations.length) return body ? body.trimEnd() + '\n\n' + line + '\n' : line + '\n';
+  if (declarations.length === 1 && /^Agent-Owner:[ \t]*(?:unclaimed)?[ \t]*$/i.test(declarations[0])) {
+    return body.replace(/^Agent-Owner:[^\r\n]*/im, line);
+  }
+  return body;
 }
 
 function verificationReceipt(base, wrap = false) {
@@ -110,13 +171,19 @@ function verificationReceipt(base, wrap = false) {
   } catch { return '## Verification\n\nSee commit messages.'; }
 }
 
-// A rerun on an open PR refreshes the marked receipt block only; a body the author wrote by hand is left alone.
-function refreshPrReceipt(number, base) {
+// Only explicit aliases can claim an existing PR. Preserve hand-written descriptions and named owners.
+function refreshedPrBody(body, receipt, args, env = process.env) {
+  return withAgentOwner(require('./pr-receipt').refreshReceipt(body, receipt) ?? body, args, env, true);
+}
+
+function refreshPrReceipt(number, base, args) {
   try {
     const body = JSON.parse(run('gh', ['pr', 'view', String(number), '--json', 'body']).out).body || '';
-    const next = require('./pr-receipt').refreshReceipt(body, verificationReceipt(base));
-    if (next && next !== body) run('gh', ['pr', 'edit', String(number), '--body', next]);
-  } catch { /* the receipt is a reviewer aid; never fail a ship over it */ }
+    const next = refreshedPrBody(body, verificationReceipt(base), args);
+    if (next !== body) run('gh', ['pr', 'edit', String(number), '--body', next]);
+  } catch {
+    console.warn('[ship] Could not refresh the PR owner and verification receipt. Check the PR description.');
+  }
 }
 
 function sleep(ms) {
@@ -170,14 +237,14 @@ function ship(argv = process.argv.slice(2)) {
     const body = args['body-file']
       ? fs.readFileSync(args['body-file'], 'utf8')
       : `## What Changed\n\n${run('git', ['log', '--format=- %s', `${base}..HEAD`]).out}\n\n${verificationReceipt(base, true)}\n\nShipped with \`npm run ship\`; the ship gate runs the matching tests.\n`;
-    const url = run('gh', ['pr', 'create', '--base', policy.base, '--head', branch, '--title', title, '--body', body]).out.split('\n').pop();
+    const url = run('gh', ['pr', 'create', '--base', policy.base, '--head', branch, '--title', title, '--body', withAgentOwner(body, args)]).out.split('\n').pop();
     pr = { url, number: Number(url.split('/').pop()), isDraft: false };
     log(`Opened ${url}`);
   } else {
+    refreshPrReceipt(pr.number, base, args);
     if (pr.isDraft) run('gh', ['pr', 'ready', String(pr.number)]);
     // ship-gate clears needs-fix itself on synchronize. Removing it here would
     // fire an unlabeled event that cancels the gate run for the new commits.
-    refreshPrReceipt(pr.number, base);
     log(`Updated ${pr.url}`);
   }
 
@@ -188,7 +255,8 @@ function ship(argv = process.argv.slice(2)) {
   let last = '';
   while (Date.now() < deadline) {
     sleep(20000);
-    const view = JSON.parse(run('gh', ['pr', 'view', String(pr.number), '--json', 'state,mergeCommit,labels,statusCheckRollup,mergeStateStatus']).out);
+    const view = JSON.parse(run('gh', ['pr', 'view', String(pr.number), '--json', 'state,url,headRefOid,headRefName,mergeCommit,labels,statusCheckRollup,mergeStateStatus,reviewDecision']).out);
+    if (view.state === 'MERGED') view.openFindings = require('./pr-ownership').mergedFindings(view);
     const verdict = classifyPrState(view, policy);
     if (verdict.message !== last) { log(verdict.message); last = verdict.message; }
     if (verdict.done) {
@@ -203,9 +271,11 @@ function ship(argv = process.argv.slice(2)) {
       return verdict.code;
     }
   }
-  log(`Still not merged after ${timeoutMs / 60000} min: ${pr.url}`);
+  log(`Timed out after ${timeoutMs / 60000} min waiting on ${pr.url}. ${last}`);
   return EXIT.timeout;
 }
+
+module.exports = { EXIT, branchNameFor, classifyPrState, ghEnv, normalizeAgentOwner, parseArgs, refreshedPrBody, slugify, withAgentOwner };
 
 if (require.main === module) {
   try {
@@ -215,5 +285,3 @@ if (require.main === module) {
     process.exit(1);
   }
 }
-
-module.exports = { EXIT, branchNameFor, classifyPrState, ghEnv, slugify };

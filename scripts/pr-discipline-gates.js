@@ -14,7 +14,7 @@ const { execFileSync } = require('node:child_process');
 
 const DEFAULTS = Object.freeze({ maxFiles: 40, maxLines: 1000, titleSimilarity: 0.8, fileOverlapRatio: 0.5, maxStopBlocks: 3 });
 
-const PR_CREATE_TOOLS = new Set(['mcp__github__create_pull_request']);
+const PR_CREATE_TOOLS = new Set(['mcp__github__create_pull_request', 'mcp__codex_apps__github_create_pull_request']);
 const SIZE_EXCLUDED = [/(^|\/)package-lock\.json$/, /(^|\/)pnpm-lock\.yaml$/, /(^|\/)yarn\.lock$/, /^dist\//, /\.snap$/, /\.map$/, /\.min\.(js|css)$/];
 const OVERLAP_IGNORED = [/^\.changeset\//, /(^|\/)CHANGELOG\.md$/, /(^|\/)package(-lock)?\.json$/];
 
@@ -153,11 +153,9 @@ function localChangedFiles(base, cwd, git = gitOutput) {
   return null;
 }
 
-// `npm run ship` (scripts/ship.js) opens the PR with gh internally, so it counts as a create.
-const SHIP_WRAPPER = /\b(?:npm\s+run\s+ship|node\s+(?:\S*\/)?scripts\/ship\.js)\b/;
-
+const PR_CREATE_COMMAND = /(?:^|[;&|(\n])\s*(?:(?:env|command|\w+=\S+)\s+)*(?:gh\s+pr\s+create|(?<ship>npm\s+run\s+ship|node\s+(?:\S*\/)?scripts\/ship\.js))(?=$|[\s;&|)])/;
 function parseGhPrCreate(command) {
-  if (!/\bgh\s+pr\s+create\b/.test(String(command || '')) && !SHIP_WRAPPER.test(String(command || ''))) return null;
+  if (!PR_CREATE_COMMAND.test(command)) return null;
   const pick = (flag, short) => {
     const m = String(command).match(new RegExp(`(?:--${flag}(?:=|\\s+)|\\s-${short}\\s+)(?:"([^"]*)"|'([^']*)'|(\\S+))`));
     return m ? (m[1] ?? m[2] ?? m[3]) : null;
@@ -168,7 +166,8 @@ function parseGhPrCreate(command) {
 
 function prFromToolInput(toolName, input = {}, payload = {}) {
   if (PR_CREATE_TOOLS.has(toolName)) {
-    return { owner: input.owner, repo: input.repo, head: input.head, base: input.base, title: input.title };
+    const [owner, repo] = input.repository_full_name?.split('/') ?? [input.owner, input.repo];
+    return { owner, repo, head: input.head ?? input.head_branch, base: input.base ?? input.base_branch, title: input.title };
   }
   if (toolName === 'Bash') {
     const parsed = parseGhPrCreate(input.command);
@@ -227,11 +226,43 @@ function extractPrUrls(response) {
   return [...found.values()];
 }
 
+// Legacy GitHub MCP returns JSON in text blocks. Decode only the known result
+// shapes and accept a whole PR URL, never links embedded in a description.
+function mcpCreatedPrUrl(raw) {
+  const decode = (value) => typeof value === 'string' ? parseJson(value, value.trim()) : value;
+  const result = decode(raw);
+  if (result?.isError) return null;
+  const candidates = [decode(result?.structuredContent), result];
+  const blocks = Array.isArray(result) ? result : result?.content;
+  if (Array.isArray(blocks)) {
+    for (const block of blocks) {
+      if (typeof block?.text === 'string' && (!block.type || block.type === 'text')) candidates.push(decode(block.text));
+    }
+  }
+  for (const pr of candidates) {
+    if (pr?.isError) continue;
+    const url = typeof pr === 'string' ? pr : pr?.display_url || pr?.html_url || pr?.url;
+    if (typeof url === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/.test(url)) return url;
+  }
+  return null;
+}
+
 function recordOpenedPrs(payload, options = {}) {
   const toolName = payload.tool_name || '';
-  const isCreate = PR_CREATE_TOOLS.has(toolName) || (toolName === 'Bash' && parseGhPrCreate(payload.tool_input && payload.tool_input.command));
-  if (!isCreate) return [];
-  const prs = extractPrUrls(payload.tool_response);
+  const command = payload.tool_input?.command;
+  let response = payload.tool_response;
+  if (PR_CREATE_TOOLS.has(toolName)) {
+    response = mcpCreatedPrUrl(response);
+    if (!response) return [];
+  } else if (toolName === 'Bash') {
+    const create = PR_CREATE_COMMAND.exec(command);
+    if (!create) return [];
+    if (create.groups.ship) {
+      const stdout = String(response?.stdout ?? response?.output ?? response);
+      response = stdout.match(/^(?:\[ship\]|ship:) (?:opened|updated|timed out after [\d.]+ min waiting on) https:\/\/github\.com\/\S+/gim);
+    }
+  } else return [];
+  const prs = extractPrUrls(response);
   if (prs.length === 0) return [];
   updateEntry(ledgerPath(options), payload.session_id || 'unknown', (entry) => {
     for (const pr of prs) {
@@ -242,21 +273,24 @@ function recordOpenedPrs(payload, options = {}) {
   return prs;
 }
 
-async function prProblems(pr, gh) {
+async function prProblems(pr, gh, warn = () => {}) {
   const data = await gh(`/repos/${pr.owner}/${pr.repo}/pulls/${pr.number}`);
   if (data.state !== 'open' || data.merged) return [];
   const labels = (data.labels || []).map((l) => l.name);
-  if (labels.includes('needs-igor') || labels.includes('do-not-merge')) return []; // waiting on the owner, not on the agent
+  // The gate assigns needs-igor automatically. Only explicit owner holds pause follow-up.
+  if (labels.includes('igor-review') || labels.includes('do-not-merge')) return [];
   const problems = [];
   if (labels.includes('needs-fix')) problems.push('labelled needs-fix');
-  if (labels.includes('needs-rebase')) problems.push('labelled needs-rebase');
+  const clean = data.mergeable === true && data.mergeable_state === 'clean';
+  if (labels.includes('needs-rebase') && !clean) problems.push('labelled needs-rebase');
   if (data.mergeable_state === 'dirty') problems.push('has merge conflicts with its base (needs rebase)');
   const sha = data.head && data.head.sha;
   if (sha) {
-    const runs = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/check-runs?per_page=100`);
+    const unknown = () => { warn('Could not verify all CI results for PR #' + pr.number); return {}; };
+    const runs = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/check-runs?per_page=100`).catch(unknown);
     const failed = (runs.check_runs || []).filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required'].includes(r.conclusion));
     if (failed.length > 0) problems.push(`red checks: ${failed.map((r) => r.name).slice(0, 5).join(', ')}`);
-    const status = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/status`).catch(() => ({}));
+    const status = await gh(`/repos/${pr.owner}/${pr.repo}/commits/${sha}/status`).catch(unknown);
     const bad = (status.statuses || []).filter((st) => st.state === 'failure' || st.state === 'error');
     if (bad.length > 0) problems.push(`red statuses: ${bad.map((st) => st.context).slice(0, 5).join(', ')}`);
   }
@@ -266,7 +300,7 @@ async function prProblems(pr, gh) {
 async function evaluateStop(payload, options = {}) {
   const cfg = { ...DEFAULTS, ...(options.config || {}) };
   const reasons = [];
-
+  const warnings = new Set();
   const file = ledgerPath(options);
   const ledger = readLedger(file);
   const sid = payload.session_id || 'unknown';
@@ -275,14 +309,14 @@ async function evaluateStop(payload, options = {}) {
     const gh = options.gh || makeGithub();
     for (const pr of entry.prs) {
       try {
-        const problems = await prProblems(pr, gh);
+        const problems = await prProblems(pr, gh, message => warnings.add(message));
         if (problems.length > 0) reasons.push(`PR ${pr.owner}/${pr.repo}#${pr.number} that you opened ${problems.join('; ')}. Fix it before ending.`);
-      } catch { /* cannot check: fail open for this PR */ }
+      } catch { warnings.add('Could not verify PR #' + pr.number); }
     }
   }
   if (reasons.length === 0) {
     if (entry && entry.stopBlocks) updateEntry(file, sid, (e) => ({ ...e, stopBlocks: 0 }));
-    return { block: false };
+    return warnings.size ? { block: false, warning: [...warnings].join(' / ') } : { block: false };
   }
   const blocks = (entry && entry.stopBlocks) || 0;
   if (blocks >= cfg.maxStopBlocks) {

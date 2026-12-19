@@ -280,16 +280,19 @@ function selectTests(changed = [], policy = loadPolicy(), options = {}) {
 function summarizeChecks(checks = [], policy = loadPolicy()) {
   const optional = new Set(policy.optionalChecks || []);
   const self = new Set(policy.selfChecks || []);
-  const failing = [];
-  const pending = [];
-  // A re-run (or a run cancelled by a newer one) leaves several entries with
-  // the same name on one commit. Only the newest of each name counts.
+  const failing = new Set();
+  const pending = new Set();
+  const expected = new Set(policy.expectedChecks || []);
+  // Only a rerun from the same source supersedes a result. CI and ship-gate
+  // both name a job "test", and a commit status can also reuse that name.
   const newest = new Map();
   for (const check of checks) {
     const name = check.name || check.context || '';
-    const at = Date.parse(check.startedAt || check.completedAt || '') || 0;
-    const prev = newest.get(name);
-    if (!prev || at >= prev.at) newest.set(name, { check, at });
+    const source = JSON.stringify([name, check.name ? 'check' : 'status',
+      check.workflowName || '', check.checkSuite?.app?.slug || '']);
+    const at = Date.parse(check.startedAt || check.createdAt || check.completedAt || '') || 0;
+    const prev = newest.get(source);
+    if (!prev || at >= prev.at) newest.set(source, { check, at });
   }
   for (const { check } of newest.values()) {
     const name = check.name || check.context || '';
@@ -297,47 +300,36 @@ function summarizeChecks(checks = [], policy = loadPolicy()) {
     const status = String(check.status || '').toUpperCase();
     const conclusion = String(check.conclusion || check.state || '').toUpperCase();
     if (status && status !== 'COMPLETED') {
-      pending.push(name);
+      pending.add(name);
+    } else if (status === 'COMPLETED' && expected.has(name) && conclusion !== 'SUCCESS') {
+      failing.add(name);
     } else if (['PENDING', 'EXPECTED', 'QUEUED', 'IN_PROGRESS'].includes(conclusion)) {
-      pending.push(name);
+      pending.add(name);
     } else if (!['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(conclusion)) {
-      failing.push(name);
+      failing.add(name);
     }
   }
   // A check the policy expects but GitHub has not reported yet (disabled
   // workflow, outage, deleted YAML) is pending, never green.
   // Only a check run counts for an expected check. A commit status with the
   // same name is a forgery route (anyone with a token can post one), so it fails.
-  const expected = new Set(policy.expectedChecks || []);
   const seen = new Set();
   const workflows = policy.expectedCheckWorkflows || {};
-  const fail = (name) => {
-    if (!failing.includes(name)) failing.push(name);
-    const i = pending.indexOf(name);
-    if (i >= 0) pending.splice(i, 1);
-  };
   for (const check of checks) {
     const name = check.name || check.context || '';
     if (!expected.has(name)) continue;
     seen.add(name);
     // Must be a check run from the named workflow: a commit status, or a
     // same-named job in another workflow, fails instead of standing in for it.
-    if (check.context && !check.name) fail(name);
-    else if (workflows[name] && check.workflowName !== workflows[name]) fail(name);
+    if (check.context && !check.name) failing.add(name);
+    else if (workflows[name] && check.workflowName !== workflows[name]) failing.add(name);
   }
   for (const name of expected) {
-    const entry = newest.get(name);
-    if (!entry || failing.includes(name)) continue;
-    const conclusion = String(entry.check.conclusion || '').toUpperCase();
-    const status = String(entry.check.status || '').toUpperCase();
-    // Skipped or neutral is not a pass for an expected check.
-    if (status === 'COMPLETED' && conclusion !== 'SUCCESS') fail(name);
+    if (!seen.has(name)) pending.add(name);
   }
-  for (const name of expected) {
-    if (!seen.has(name)) pending.push(name);
-  }
-  const state = failing.length ? 'red' : pending.length ? 'pending' : 'green';
-  return { state, failing, pending };
+  for (const name of failing) pending.delete(name);
+  const state = failing.size ? 'red' : pending.size ? 'pending' : 'green';
+  return { state, failing: [...failing], pending: [...pending] };
 }
 
 function renderReview(result, tests = [], evidence = null) {
