@@ -1,11 +1,11 @@
 ---
 name: thumbgate-unblock
-description: Diagnose a ThumbGate refusal and continue without changing protection. Identify the exact gate and denied action, satisfy supported prerequisites, or surface an eligible action for the person's review. Agents cannot grant overrides or release holds. For block totals use thumbgate-blocked; for rule inspection use thumbgate-rules.
+description: Diagnose a ThumbGate refusal, satisfy compliant prerequisites, and keep independent work moving without changing protections. Use when the user says "ThumbGate blocked me", "unblock this", "remove the block", "admin override", or "clear the hold". Do NOT use to see totals (thumbgate-blocked), list rules (thumbgate-rules), approve your own action, or clear a hold.
 ---
 
 # ThumbGate Unblock
 
-Use the refusal as the source of truth. This skill diagnoses a blocked step; it does not approve it.
+Use the refusal as the source of truth. This skill adds no new logic and does not approve the blocked step. The read-only `gate_stats` tool can corroborate aggregate activity; it cannot identify a missing gate or approve a specific action.
 
 1. Record the exact gate from `[GATE:<id>]`, the action, and the reason. If the ID is absent, say it is missing; do not guess.
 2. If the refusal gives a compliant prerequisite, satisfy it and retry only after the prerequisite changes. Otherwise leave the denied step untouched and continue unrelated work.
@@ -14,3 +14,15 @@ Use the refusal as the source of truth. This skill diagnoses a blocked step; it 
 5. Report whether the step was resolved, is waiting for human review, or remains denied. Do not claim an approval or retry happened without evidence.
 
 See [Hard denials](references/hard-blocks.md).
+
+## Example
+
+Input: an eligible refusal names a gate and offers human review, but the person has not approved the action.
+
+Action: report the exact blocked action, continue independent steps, and leave the denied action pending. Do not treat an aggregate count as approval.
+
+## Quality checklist
+
+- [ ] I named the exact denied action and gate, or said which detail was missing.
+- [ ] I changed no policy and did not retry the same denied action through another route.
+- [ ] I reported only a verified resolution, pending human review, or a standing denial.
