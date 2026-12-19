@@ -47,6 +47,13 @@ test('server substitutes only configured project tokens, including helper pages,
       assert.ok(!rendered.includes('__POSTHOG_API_KEY__'));
       assert.ok(!loadPublicMarketingTemplateHtml(file, config, { privacyOptOut: true }).includes(key));
     }
+    const entire = html('entire.html');
+    const renderedEntire = injectPosthog(entire, '/entire', {}, env);
+    assert.equal(renderedEntire.includes('posthog.init'), Boolean(expected));
+    assert.doesNotMatch(renderedEntire, /__POSTHOG_API_KEY__/);
+    for (const headers of [{ dnt: '1' }, { 'sec-gpc': '1' }]) {
+      assert.doesNotMatch(injectPosthog(entire, '/entire', headers, env), /posthog\.init/);
+    }
     const source = '<body><script src="/js/site-funnel.js" defer></script></body>';
     const result = injectPosthog(source, '/guide', {}, env);
     assert.equal(result.includes('posthog.init'), Boolean(expected));
