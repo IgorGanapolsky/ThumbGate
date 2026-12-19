@@ -1759,7 +1759,41 @@ const USER_HOOKS_DIR_FILE = /^~\/\.claude\/hooks\/.+/;
 const THUMBGATE_OWNED = /thumbgate/i;
 const HOW_TO_APPROVE = ' To approve it yourself, run the command in your own terminal (in Claude Code type ! before it).';
 
-function checkWritePath(target, ctx, how, sources = []) {
+function isSafeShellStartupEdit(how, toolInput) {
+  if (!/^(?:Edit|MultiEdit)$/i.test(String(how || '')) || !toolInput || typeof toolInput !== 'object') return false;
+  const pairs = [];
+  if (typeof toolInput.old_string === 'string' && typeof toolInput.new_string === 'string') {
+    pairs.push([toolInput.old_string, toolInput.new_string]);
+  }
+  if (Array.isArray(toolInput.edits) && toolInput.edits.length > 0) {
+    for (const e of toolInput.edits) {
+      if (!e || typeof e !== 'object') return false;
+      const oldS = typeof e.old_string === 'string' ? e.old_string : (typeof e.oldText === 'string' ? e.oldText : null);
+      const newS = typeof e.new_string === 'string' ? e.new_string : (typeof e.newText === 'string' ? e.newText : null);
+      if (oldS === null || newS === null) return false;
+      pairs.push([oldS, newS]);
+    }
+  }
+  if (!pairs.length) return false;
+  const normLines = (s) => String(s).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (const [oldS, newS] of pairs) {
+    const oldCounts = new Map();
+    for (const l of normLines(oldS)) oldCounts.set(l, (oldCounts.get(l) || 0) + 1);
+    for (const l of normLines(newS)) {
+      const c = oldCounts.get(l) || 0;
+      if (c > 0) {
+        oldCounts.set(l, c - 1);
+        continue;
+      }
+      // Comment-only lines cannot add persistence; any other added line (command, export, source, PATH, alias, etc.) blocks.
+      if (/^#/.test(l)) continue;
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkWritePath(target, ctx, how, sources = [], toolInput = null) {
   const np = normPath(target, ctx);
   if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
   // Only a plain copy is a backup. mv removes its source, and ln or cp -s/-l make a link that a later write follows
@@ -1772,7 +1806,9 @@ function checkWritePath(target, ctx, how, sources = []) {
     return;
   }
   const kind = persistenceTarget(np);
-  if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
+  if (kind === 'shell startup file' && isSafeShellStartupEdit(how, toolInput)) {
+    // Pure deletions or comment-only edits in shell startup files (~/.zshenv, ~/.zshrc, etc.) cannot add persistence (2026-12-19 Finding 7).
+  } else if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
   else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
   else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.' + HOW_TO_APPROVE, { tier: 'high' });
   else if (PROJECT_AGENT_CONFIG.test(np)) add(ctx, 'ask', 'tg-sec-agent-config-write', 'Changing agent hook or MCP configuration (' + np + '). Human approval required.', { tier: 'high' });
@@ -1922,8 +1958,12 @@ function checkGuardTamper(ctx, cmd, argv, runner, n) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
-    // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
-    else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
+    // Read-only `thumbgate unblock` invocations (no-arg list, --help/-h, --dry-run, --all, --json, list, status)
+    // change nothing and are always allowed for agents (2026-12-19 Finding 1).
+    else if (sub === 'unblock' && (
+      rest.includes('--help') || rest.includes('-h') || rest.includes('--dry-run')
+      || rest.filter((a) => a !== 'unblock' && a !== '--json' && a !== '--all' && a !== 'list' && a !== 'status').length === 0
+    )) { /* read-only inspection only */ }
     // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
     // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
@@ -1997,7 +2037,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
     for (const c of fieldValues(input, COMMAND_FIELDS)) { analyzeShell(c, ctx); scanSecrets(c, ctx, 'the command'); }
   }
   if (WRITE_TOOLS.test(name) || (isMcp && /write|edit|create_file|put_file|save/i.test(bare))) {
-    for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name);
+    for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name, [], input);
     const content = [input.content, input.new_string, input.new_source, input.contents, input.text, input.patch, input.diff, input.file_text, input.new_str].concat(Array.isArray(input.edits) ? input.edits.map((e) => e && (e.new_string || e.newText)) : []).filter((x) => typeof x === 'string').join('\n');
     const pathStr = fieldValues(input, PATH_FIELDS).join(' ');
     if (content) {

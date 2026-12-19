@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 # Free LLM review (CodeRabbit is free for public repos). Part of the ship
 # pipeline: ship-gate will not merge while a CodeRabbit thread is unresolved,
-# so keep reviews to real problems. See docs/ops/ship-pipeline.md.
+# so keep reviews to real problems. See docs/ops/coderabbit.md and
+# docs/ops/ship-pipeline.md.
 language: en-US
 reviews:
   profile: chill
@@ -14,11 +15,20 @@ reviews:
   changed_files_summary: false
   auto_review:
     enabled: true
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
     drafts: false
     base_branches:
       - main
     ignore_title_keywords:
       - "chore(release)"
+  # One-off "Fix comments" finishing touch only (`@coderabbitai fix comments`
+  # or the review-comment checkbox; initial repair turn is free). Does NOT
+  # enable ongoing Autofix or standing PR Automations (Team+ / metered Agent
+  # credits). See docs/ops/coderabbit.md.
+  finishing_touches:
+    autofix:
+      enabled: true
   path_filters:
     - "!**/package-lock.json"
     - "!CHANGELOG.md"
