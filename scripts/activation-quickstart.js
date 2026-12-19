@@ -234,4 +234,162 @@ function quickstart() {
     .finally(() => rl.close());
 }
 
-module.exports = { runActivationFlow, quickstart, escapeRegex };
+// ---------------------------------------------------------------------------
+// Day-1 feedback at the end of `thumbgate init`.
+//
+// Most installs stop at init's passive "NEXT" box and never watch a block or give a first
+// thumbs up/down. On a real interactive terminal, init now ends by showing one live demo
+// block (the same throwaway temp-dir demo `quickstart` uses off a terminal: nothing is
+// written to the project and it is never counted as a real first block) and asking for the
+// person's first thumbs up/down on it. The answer is saved to the project's feedback log.
+//
+// Everything else (pipes, CI, --json, --quiet, --no-demo, --wire-hooks, --dry-run, --help)
+// prints nothing extra and stays exactly as fast as before.
+// ---------------------------------------------------------------------------
+
+const readline = require('node:readline');
+const CI_VARS = ['CI', 'GITHUB_ACTIONS', 'TRAVIS', 'CIRCLECI', 'JENKINS_URL', 'GITLAB_CI', 'CODEBUILD_BUILD_ID', 'BUILDKITE'];
+const PROMPT_TIMEOUT_MS = 30 * 1000;
+const DEMO_COMMAND = 'rm -rf node_modules';
+const STATE_FILE = 'init-day1-feedback.json';
+
+function flagOn(value) {
+  return value === true || value === 'true' || value === '1' || value === '';
+}
+
+// Returns null when the Day-1 demo may run, otherwise the reason it is skipped.
+function day1SkipReason({ args = {}, env = process.env, stdin = process.stdin, stdout = process.stdout } = {}) {
+  if (args.help || args.h) return 'help';
+  if (args['dry-run']) return 'dry_run';
+  if (args['wire-hooks']) return 'wire_hooks';
+  if (flagOn(args['no-demo']) || env.THUMBGATE_NO_DEMO === '1') return 'no_demo';
+  if (flagOn(args.json)) return 'json';
+  if (flagOn(args.quiet) || flagOn(args.q)) return 'quiet';
+  if (CI_VARS.some((name) => env[name])) return 'ci';
+  if (!stdin || !stdin.isTTY || !stdout || !stdout.isTTY) return 'not_tty';
+  return null;
+}
+
+// Map a typed answer to 'up', 'down' or null (skip / anything else).
+function parseThumb(answer) {
+  const text = String(answer || '').trim().toLowerCase().replace(/[\uFE0E\uFE0F]/g, '');
+  if (!text) return null;
+  if (['u', 'up', '+', '👍', 'thumbsup', 'thumbs up', 'thumbs-up'].includes(text)) return 'up';
+  if (['d', 'down', '-', '👎', 'thumbsdown', 'thumbs down', 'thumbs-down'].includes(text)) return 'down';
+  return null;
+}
+
+function statePath(env = process.env) {
+  try {
+    const dir = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths')).getThumbgateFeedbackDir({ env });
+    return path.join(dir, STATE_FILE);
+  } catch {
+    return null;
+  }
+}
+
+function alreadyAnswered(env = process.env) {
+  const fs = require('node:fs');
+  const file = statePath(env);
+  try { return Boolean(file && fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).answered); } catch { return false; }
+}
+
+function markAnswered(signal, env = process.env) {
+  const fs = require('node:fs');
+  const file = statePath(env);
+  if (!file) return;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ answered: true, signal, at: new Date().toISOString() }) + '\n');
+  } catch { /* best-effort */ }
+}
+
+function promptThumb({ stdin, stdout, timeoutMs = PROMPT_TIMEOUT_MS }) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: stdin, output: stdout, terminal: true });
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      rl.close();
+      try { if (typeof stdin.pause === 'function') stdin.pause(); } catch { /* ignore */ }
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(''), timeoutMs);
+    rl.on('close', () => finish(''));
+    rl.question('  Your first feedback on that block:  [u] 👍 useful   [d] 👎 not useful   (Enter skips) ', (answer) => finish(answer));
+  });
+}
+
+function defaultRecordFeedback(signal, deps = {}) {
+  const captureFeedback = deps.captureFeedback || require(path.join(PKG_ROOT, 'scripts', 'feedback-loop')).captureFeedback;
+  return captureFeedback({
+    signal,
+    context: `Day-1 init demo: ThumbGate blocked "${DEMO_COMMAND}"`,
+    ...(signal === 'down'
+      ? { whatWentWrong: 'The Day-1 demo block was not useful', whatToChange: 'Improve the first-run demo block' }
+      : {}),
+    tags: 'init,day1,activation,demo-feedback',
+    reviewOrigin: 'human',
+  });
+}
+
+/**
+ * Show the demo block and ask for the first thumbs up/down. Resolves to a structured result.
+ * All side effects are injectable so tests stay off real terminals, stores and the network.
+ */
+async function maybeRunInitDay1Feedback({
+  args = {},
+  env = process.env,
+  stdin = process.stdin,
+  stdout = process.stdout,
+  prompt = promptThumb,
+  runDemo,
+  recordFeedback,
+  trackEvent,
+  deps = {},
+} = {}) {
+  const reason = day1SkipReason({ args, env, stdin, stdout });
+  if (reason) return { ran: false, reason };
+  if (alreadyAnswered(env)) return { ran: false, reason: 'already_answered' };
+
+  const out = (line = '') => stdout.write(line + '\n');
+  const track = trackEvent || (() => {
+    try { return require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry')).trackEvent; } catch { return () => {}; }
+  })();
+
+  out('');
+  out('  Day-1 demo (about 10 seconds): watch ThumbGate block a mistake before your agent repeats it.');
+  let blocked = false;
+  try {
+    const demo = runDemo || ((o) => runNonInteractiveDemo(deps, o));
+    const result = await demo(out);
+    blocked = Boolean(result && result.blocked);
+  } catch { /* the prompt still runs if the demo could not */ }
+
+  const signal = parseThumb(await prompt({ stdin, stdout }));
+  if (!signal) {
+    out('  Skipped. Give feedback any time: npx thumbgate capture --feedback=down --context="what failed"');
+    out('');
+    return { ran: true, blocked, signal: null, recorded: false };
+  }
+
+  let recorded = false;
+  try {
+    const result = await (recordFeedback || ((s) => defaultRecordFeedback(s, deps)))(signal);
+    recorded = !result || result.accepted !== false;
+  } catch { recorded = false; }
+  if (recorded) markAnswered(signal, env);
+  try { track('cli_init_day1_feedback', { command: 'init', signal, blocked, recorded, demo: true }); } catch { /* best-effort */ }
+
+  out(recorded
+    ? `  Saved your ${signal === 'up' ? '👍' : '👎'} to .thumbgate/feedback-log.jsonl. Thank you.`
+    : '  Could not save that feedback locally; your setup is still complete.');
+  out('  Next: npx thumbgate quickstart turns one of your own mistakes into a rule.');
+  out('');
+  return { ran: true, blocked, signal, recorded };
+}
+
+module.exports = { runActivationFlow, quickstart, escapeRegex, runNonInteractiveDemo, day1SkipReason, parseThumb, promptThumb, maybeRunInitDay1Feedback, PROMPT_TIMEOUT_MS, STATE_FILE };
+
