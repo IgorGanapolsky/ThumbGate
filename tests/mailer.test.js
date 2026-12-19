@@ -189,8 +189,16 @@ test('sendTrialWelcomeEmail falls back to "Hi there" greeting and generic subjec
   assert.equal(body.subject, 'Your ThumbGate Pro key is inside');
   assert.ok(body.html.includes('Hi there,'));
   assert.ok(body.text.includes('Hi there,'));
-  // Trial end is rendered from default (now + 7 days) — just assert the shape is a valid month label.
-  assert.match(body.html, /Trial ends [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+  assert.match(body.html, /7 days of Pro access/);
+  assert.doesNotMatch(body.html, /Trial ends/);
+
+  await sendTrialWelcomeEmail({
+    to: 'anon@example.com',
+    licenseKey: 'tg_xyz',
+    planId: 'team',
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(JSON.parse(captured.init.body).subject, 'Your ThumbGate Team key is inside');
   restore();
 });
 
@@ -409,6 +417,22 @@ test('renderTrialWelcomeBodies embeds license key, activation command, dashboard
   assert.ok(cusIdxHtml > 0 && cusIdxHtml >= footerIdxHtml, 'cus_id should live inside the support footer');
 });
 
+test('signup and newsletter welcomes show the same labeled example with images off', () => {
+  const { renderNewsletterWelcomeBodies, renderSignupWelcomeBodies } = freshMailer();
+  const expected = [
+    'Example with the Claude Code hook',
+    '01 · Agent proposes git push --force',
+    '02 · ThumbGate decides Force push blocked.',
+    '03 · Result The remote branch stays unchanged.',
+  ].join(' ');
+  for (const { html, text } of [renderNewsletterWelcomeBodies(), renderSignupWelcomeBodies()]) {
+    for (const body of [html.replace(/<[^>]*>/g, ' '), text]) {
+      assert.ok(body.replace(/\s+/g, ' ').includes(expected), 'missing live-text example');
+    }
+    assert.match(html, /href="mailto:[^"]+subject=unsubscribe[^"]*"/);
+  }
+});
+
 test('welcome emails close with a concrete hands-on offer instead of a generic questions line', () => {
   const { HANDS_ON_OFFER, renderTrialWelcomeBodies, renderNewsletterWelcomeBodies, renderSignupWelcomeBodies } = freshMailer();
   assert.match(HANDS_ON_OFFER, /Reply with the one your agent keeps repeating/);
@@ -425,12 +449,40 @@ test('welcome emails close with a concrete hands-on offer instead of a generic q
 });
 
 
-test('Team trial welcome email says Team, 14 days and the day-14 charge; Pro keeps 7 days', () => {
-  const { renderTrialWelcomeBodies } = require('../scripts/mailer/resend-mailer');
-  const team = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 14 * 86400000, planId: 'team' });
-  assert.match(team.text, /Your ThumbGate Team trial is live/);
-  assert.match(team.text, /14 days of Team access/);
-  assert.match(team.text, /card is charged/);
-  const pro = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 7 * 86400000, planId: 'pro' });
-  assert.match(pro.text, /7 days of Pro access/);
+test('trial onboarding compares a preview and a blocked deletion before the activation command', () => {
+  const { renderTrialWelcomeBodies } = freshMailer();
+  for (const planId of ['pro', 'team']) {
+    const { html, text, activationCommand } = renderTrialWelcomeBodies({
+      licenseKey: 'tg_example', trialEndAt: '2026-12-30T12:00:00Z', planId,
+    });
+    const expected = [
+      '01 · Preview allowed git clean -n',
+      '02 · Deletion blocked git clean -f',
+      '03 · Result Your new test file stays in place.',
+    ].join(' ');
+    for (const body of [html.replace(/<[^>]*>/g, ' '), text]) {
+      const visible = body.replace(/\s+/g, ' ');
+      assert.match(visible, /Trial ends Dec 30, 2026/);
+      assert.ok(visible.includes(expected));
+      assert.ok(visible.indexOf(expected) < visible.indexOf(activationCommand));
+      if (planId === 'team') assert.match(visible, /card is charged then\. Cancel anytime/);
+    }
+  }
+});
+
+test('missing and invalid trial dates show the correct plan duration and Team billing notice', () => {
+  const { renderTrialWelcomeBodies } = freshMailer();
+  for (const trialEndAt of [undefined, null, 0, 'invalid', new Date(NaN)]) {
+    const team = renderTrialWelcomeBodies({ licenseKey: 'tg_example', trialEndAt, planId: 'team' });
+    const pro = renderTrialWelcomeBodies({ licenseKey: 'tg_example', trialEndAt, planId: 'pro' });
+    for (const body of [team.html, team.text]) {
+      assert.match(body, /Your ThumbGate Team trial is live/);
+      assert.match(body, /14 days of Team access\. Your card is charged on day 14\. Cancel anytime/);
+      assert.doesNotMatch(body, /Trial ends|ThumbGate Pro/);
+    }
+    for (const body of [pro.html, pro.text]) {
+      assert.match(body, /7 days of Pro access/);
+      assert.doesNotMatch(body, /Trial ends|day 14|ThumbGate Team/);
+    }
+  }
 });
