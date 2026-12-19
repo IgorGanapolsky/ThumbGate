@@ -20,3 +20,6 @@ Rules: lessons you teach it warn, only default destructive gates block; free to 
 ## v2 (12 Dec 2026)
 
 The site now ships v2: `scenes2.js` + `render2.js` (+ `tts.py`) render narrated, captioned videos (free Edge neural voice via `pip install edge-tts`; behind a TLS proxy set SSL_CERT_FILE). Output: `public/media/explainers/{hero-30s,claude-code-install,learns-across-sessions,grok-build-install}-{wide,tall}.mp4` plus `.en.vtt` captions. v1 (`scenes.js`, `render.js`) is kept for reference.
+
+## v3 (16 Dec 2026): YouTube flagship, Shorts and demo
+`scenes3.js` (+ `render2.js`, `tts_piper.py`) render the YouTube set into `public/media/youtube/`. Narration is the free offline Piper voice (`pip install piper-tts`, model `en_US-ryan-high` from huggingface.co/rhasspy/piper-voices): `PIPER_MODEL=/path/en_US-ryan-high.onnx [FPS=15] node marketing/videos/render2.js <video> <wide|tall> <outDir>`. The voice is synthetic; say so in descriptions. Every terminal line is real output from a fresh thumbgate 1.102.0 install. Format rules: `YOUTUBE-FORMAT.md`.
