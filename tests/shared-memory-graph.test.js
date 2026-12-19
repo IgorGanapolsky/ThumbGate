@@ -61,3 +61,11 @@ test('preflight flags do-not-contact by partial name (Byron matches Byron Acohid
   assert.deepStrictEqual(r.doNotContactMatches, ['Byron Acohido (The Last Watchdog)']);
   assert.strictEqual(preflight(g, 'Kiwi').doNotContact, false);
 });
+
+test('splits entries joined on one doc line by a literal \\n (regression: 17 entries swallowed)', () => {
+  const joined = '\\[2026-12-17 11:12 AM ET\\] \\[Claude\\] ACTION: verified only | WHO: none | RECEIPT: a\\n\\[2026-12-17 11:13 AM ET\\] \\[Dot\\] ACTION: opened draft | WHO: n/a | RECEIPT: b';
+  const e = parseSharedMemoryLog(joined);
+  assert.strictEqual(e.length, 2);
+  assert.strictEqual(e[0].receipt, 'a');
+  assert.strictEqual(e[1].agent, 'Dot');
+});
