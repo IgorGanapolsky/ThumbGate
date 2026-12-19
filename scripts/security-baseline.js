@@ -2012,33 +2012,19 @@ const hasUnbalancedQuotes = (line) => ((line.match(/'/g) || []).length % 2 !== 0
 
 function isSafeShellStartupEdit(toolName, input) {
   if (!EDIT_DIFF_TOOLS.test(String(toolName || '')) || !input || typeof input !== 'object') return false;
-  const pairs = [];
-  if (Array.isArray(input.edits) && input.edits.length > 0) {
-    for (const e of input.edits) {
-      if (!e || typeof e !== 'object') return false;
-      const oldS = e.old_string ?? e.old_str ?? e.oldText;
-      const newS = e.new_string ?? e.new_str ?? e.newText;
-      if (typeof oldS !== 'string' || typeof newS !== 'string') return false;
-      pairs.push([oldS, newS]);
-    }
-  } else {
-    const oldS = input.old_string ?? input.old_str ?? input.oldText;
-    const newS = input.new_string ?? input.new_str ?? input.newText;
-    if (typeof oldS !== 'string' || typeof newS !== 'string') return false;
-    pairs.push([oldS, newS]);
-  }
+  const rawPairs = Array.isArray(input.edits) && input.edits.length > 0 ? input.edits : [input];
   const activeLines = (s) => s.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-  for (const [oldS, newS] of pairs) {
-    const oldLines = activeLines(oldS);
-    const newLines = activeLines(newS);
-    // Strict ordered subsequence: newLines cannot add or reorder lines, and deleted lines cannot remove control-flow/heredoc/unbalanced-quote guards.
+  for (const e of rawPairs) {
+    if (!e || typeof e !== 'object') return false;
+    const oldS = e.old_string ?? e.old_str ?? e.oldText;
+    const newS = e.new_string ?? e.new_str ?? e.newText;
+    if (typeof oldS !== 'string' || typeof newS !== 'string') return false;
+    const oldLines = activeLines(oldS), newLines = activeLines(newS), keptOld = new Set();
     let oi = 0;
-    const keptOld = new Set();
     for (const line of newLines) {
       while (oi < oldLines.length && oldLines[oi] !== line) oi += 1;
       if (oi >= oldLines.length) return false;
-      keptOld.add(oi);
-      oi += 1;
+      keptOld.add(oi++);
     }
     for (let i = 0; i < oldLines.length; i += 1) {
       if (!keptOld.has(i) && (GUARD_FLOW_LINE.test(oldLines[i]) || hasUnbalancedQuotes(oldLines[i]))) return false;

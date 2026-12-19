@@ -56,57 +56,30 @@ function lessonType(text, tags) {
   return found.length === 1 ? found[0] : null;
 }
 
-// Domain-specific keywords: a lesson scoped to one platform/domain (e.g. Teams, Cursor, dev-mods)
-// must never inject on unrelated calls (chmod, grep, settings read) that do not mention that domain.
-const SCOPED_DOMAINS = [
-  'teams', 'cursor', 'slack', 'outlook', 'dev-mods', 'devmods', 'stripe', 'railway',
-  'linear', 'notion', 'zillow', 'udemy', 'youtube', 'bluesky', 'medium', 'whatsapp',
-  'todoist', 'gmail', 'dropbox', 'canva', 'vercel', 'netlify',
-];
-
+const SCOPED_DOMAINS = ['teams', 'cursor', 'slack', 'outlook', 'dev-mods', 'devmods', 'stripe', 'railway', 'linear', 'notion', 'zillow', 'udemy', 'youtube', 'bluesky', 'medium', 'whatsapp', 'todoist', 'gmail', 'dropbox', 'canva', 'vercel', 'netlify'];
+const domainRe = (d) => new RegExp(`(?:^|[^a-z0-9])${d.replace('-', '[-_ ]?')}(?:$|[^a-z0-9])`);
 function lessonDomains(text) {
   const lower = String(text || '').toLowerCase();
-  return SCOPED_DOMAINS.filter((d) => new RegExp(`(?:^|[^a-z0-9])${d.replace('-', '[-_ ]?')}(?:$|[^a-z0-9])`).test(lower));
+  return SCOPED_DOMAINS.filter((d) => domainRe(d).test(lower));
 }
-
-/** Does this lesson text (plus tags) fit the tool call? With no tool call, everything fits (old callers). */
 function fitsAction(text, { toolName, toolInput, tags } = {}) {
   if (!toolName) return true;
   const lt = lessonType(text, tags);
   const ct = callType(toolName, toolInput);
-  // A lesson for a specific action type (send, push, vote, edit) only fits calls of that action type —
-  // never an unrelated Bash call whose callType is null (e.g. chmod) or read (e.g. grep).
   if (lt && lt !== ct) return false;
   const actionContext = actionContextOf(toolName, toolInput);
   const domains = lessonDomains(`${text || ''} ${(Array.isArray(tags) ? tags : []).join(' ')}`);
-  if (domains.length > 0) {
-    const callLower = actionContext.toLowerCase();
-    if (!domains.some((d) => new RegExp(`(?:^|[^a-z0-9])${d.replace('-', '[-_ ]?')}(?:$|[^a-z0-9])`).test(callLower))) {
-      return false;
-    }
-  }
+  if (domains.length > 0 && !domains.some((d) => domainRe(d).test(actionContext.toLowerCase()))) return false;
   const { lessonSharesAction } = require('./lesson-hook-relevance');
   return lessonSharesAction({ title: String(text || ''), tags: Array.isArray(tags) ? tags : [] }, {
-    toolName,
-    actionContext,
-    // A read needs a shared file or command term: loose word overlap tied a thumbs-down to `cd /tmp` and `gh api`
-    // reads (field report 2026-12-07), while a lesson that names the file being read still shows.
-    termsOnly: isReadCall(toolName, toolInput),
+    toolName, actionContext, termsOnly: isReadCall(toolName, toolInput),
   });
 }
-
-/**
- * Scope-filter recurring failure constraints to the current tool/target and deduplicate per session
- * so each recurring lesson is shown at most once per session.
- */
 function filterRecurringConstraints(constraints, { toolName, toolInput, sessionId = '', max = MAX_LESSONS_PER_CALL, seenDir } = {}) {
-  const relevant = (Array.isArray(constraints) ? constraints : [])
-    .filter((c) => c && fitsAction(c, { toolName, toolInput }));
-  if (relevant.length === 0) return [];
-  if (!sessionId) return relevant.slice(0, max);
-  const { takeUnseenLessons } = require('./lesson-hook-relevance');
+  const relevant = (Array.isArray(constraints) ? constraints : []).filter((c) => c && fitsAction(c, { toolName, toolInput }));
+  if (!relevant.length || !sessionId) return relevant.slice(0, max);
   const wrapped = relevant.map((text) => ({ id: `recurring:${String(text).trim().toLowerCase().slice(0, 120)}`, title: text }));
-  return takeUnseenLessons(wrapped, { sessionId, seenDir, max }).map((item) => item.title);
+  return require('./lesson-hook-relevance').takeUnseenLessons(wrapped, { sessionId, seenDir, max }).map((item) => item.title);
 }
 
 const BULLET = /^\s{2}[•-]\s/;

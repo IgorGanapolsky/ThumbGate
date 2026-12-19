@@ -245,8 +245,8 @@ function isCaptureFragment(text) {
 
 function isSubstantiveFeedbackField(value) {
   const text = normalizeText(value);
-  if (!text || text.length < 6 || isCaptureFragment(text)) return false;
-  return !/^(?:thumbs?\s*(?:up|down)|👎|👍|bad|wrong|fail(?:ed)?|good|nice|ok(?:ay)?)[.!?]*$/iu.test(text);
+  return Boolean(text) && text.length >= 6 && !isCaptureFragment(text)
+    && !/^(?:thumbs?\s*(?:up|down)|👎|👍|bad|wrong|fail(?:ed)?|good|nice|ok(?:ay)?)[.!?]*$/iu.test(text);
 }
 
 function inferNegativeDistillation(messages, params) {
@@ -255,21 +255,11 @@ function inferNegativeDistillation(messages, params) {
   if (explicitWrong || explicitChange) {
     const summary = truncate(explicitWrong || explicitChange, 200);
     const whatToChange = truncate(explicitChange || explicitWrong, 200);
-    const explicitCtx = isSubstantiveFeedbackField(params.context) ? normalizeText(params.context) : '';
-    const context = truncate(explicitCtx || explicitWrong || explicitChange, 200);
+    const context = truncate((isSubstantiveFeedbackField(params.context) ? normalizeText(params.context) : '') || explicitWrong || explicitChange, 200);
     return {
-      usedHistory: false,
-      source: 'explicit_feedback',
-      inferredFields: {
-        context,
-        whatWentWrong: summary,
-        whatToChange,
-      },
-      lessonProposal: {
-        summary,
-        proposedRule: whatToChange,
-        confidence: 0.95,
-      },
+      usedHistory: false, source: 'explicit_feedback',
+      inferredFields: { context, whatWentWrong: summary, whatToChange },
+      lessonProposal: { summary, proposedRule: whatToChange, confidence: 0.95 },
       evidence: [explicitWrong, explicitChange].filter(Boolean).map((t) => truncate(t)),
     };
   }
