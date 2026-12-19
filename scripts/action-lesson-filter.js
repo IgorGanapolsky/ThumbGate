@@ -12,7 +12,7 @@ const MAX_LESSONS_PER_CALL = 2;
 function actionContextOf(toolName, toolInput) {
   if (!toolInput || typeof toolInput !== 'object') return String(toolName || '');
   const parts = [toolName];
-  for (const key of ['command', 'file_path', 'path', 'url', 'description', 'pattern', 'prompt']) {
+  for (const key of ['command', 'file_path', 'path', 'url', 'description', 'pattern', 'prompt', 'channel', 'to', 'text', 'message', 'body']) {
     if (toolInput[key] != null) parts.push(String(toolInput[key]).slice(0, 400));
   }
   for (const key of ['content', 'new_string']) {
@@ -56,16 +56,47 @@ function lessonType(text, tags) {
   return found.length === 1 ? found[0] : null;
 }
 
+// Platform/domain terms that bind a lesson to calls touching that same surface (19 Dec 2026 field report:
+// Teams-send rules fired on `chmod`, "edit the dev-mods copy" fired on a settings read, and Cursor rules fired on `grep`).
+const SCOPED_DOMAINS = Object.freeze([
+  { id: 'teams', lesson: /\b(?:ms\s+teams|microsoft\s+teams|teams\s+(?:chat|send|message|channel|reply|dm|post))\b/i, call: /\bteams\b/i },
+  { id: 'slack', lesson: /\bslack\s+(?:send|message|channel|post|dm|thread|reply)\b/i, call: /\bslack\b/i },
+  { id: 'outlook', lesson: /\b(?:outlook|gmail)\s+(?:send|email|mail|draft|reply)\b/i, call: /\b(?:outlook|gmail|mail|email)\b/i },
+  { id: 'cursor', lesson: /\bcursor\b/i, call: /\bcursor\b|\.cursor\b/i },
+  { id: 'dev-mods', lesson: /\bdev-mods\b/i, call: /\bdev-mods\b/i },
+  { id: 'whatsapp', lesson: /\bwhatsapp\b/i, call: /\bwhatsapp\b/i },
+  { id: 'todoist', lesson: /\btodoist\b/i, call: /\btodoist\b/i },
+  { id: 'jira', lesson: /\bjira\b/i, call: /\bjira\b/i },
+  { id: 'confluence', lesson: /\bconfluence\b/i, call: /\bconfluence\b/i },
+  { id: 'stripe', lesson: /\bstripe\b/i, call: /\bstripe\b/i },
+  { id: 'railway', lesson: /\brailway\b/i, call: /\brailway\b/i },
+]);
+
+function domainMismatch(text, tags, actionContext) {
+  const body = `${text || ''} ${(Array.isArray(tags) ? tags : []).join(' ')}`;
+  const ctx = String(actionContext || '');
+  for (const d of SCOPED_DOMAINS) {
+    if (d.lesson.test(body) && !d.call.test(ctx)) return true;
+  }
+  return false;
+}
+
 /** Does this lesson text (plus tags) fit the tool call? With no tool call, everything fits (old callers). */
 function fitsAction(text, { toolName, toolInput, tags } = {}) {
   if (!toolName) return true;
+  const actionContext = actionContextOf(toolName, toolInput);
+  if (domainMismatch(text, tags, actionContext)) return false;
   const lt = lessonType(text, tags);
   const ct = callType(toolName, toolInput);
+  // A lesson bound to a specific high-level action (send, push, vote) only fits a call of that same type —
+  // even when callType returns null for an unrelated Bash command like `chmod` or `grep`.
+  if ((lt === 'send' || lt === 'push' || lt === 'vote') && ct !== lt) return false;
+  if (lt === 'edit' && ct && ct !== 'edit') return false;
   if (lt && ct && lt !== ct) return false;
   const { lessonSharesAction } = require('./lesson-hook-relevance');
   return lessonSharesAction({ title: String(text || ''), tags: Array.isArray(tags) ? tags : [] }, {
     toolName,
-    actionContext: actionContextOf(toolName, toolInput),
+    actionContext,
     // A read needs a shared file or command term: loose word overlap tied a thumbs-down to `cd /tmp` and `gh api`
     // reads (field report 2026-12-07), while a lesson that names the file being read still shows.
     termsOnly: isReadCall(toolName, toolInput),
