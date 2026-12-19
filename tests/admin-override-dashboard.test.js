@@ -141,6 +141,8 @@ test('block messages tell the agent how the person can override', () => {
   assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
   assert.ok(out.hookSpecificOutput.permissionDecisionReason.includes(ovr.HINT));
   assert.ok(out.reason.includes('thumbgate dashboard --open'));
+  assert.match(out.reason, /review the exact blocked action/i);
+  assert.doesNotMatch(out.reason, /admin override, go ahead/i);
   const recent = ovr.readRecentBlocks();
   assert.ok(recent.some((b) => b.command === 'npm publish --tag latest' && b.gate === 'some-ordinary-gate'));
   const allow = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: '' } });
@@ -195,6 +197,8 @@ test('disable a rule lets its denials through until it is enabled again', async 
   assert.equal(d.status, 200, JSON.stringify(d.body));
   const out = JSON.parse(ovr.applyPersonOverrides(deny('ordinary-disable-gate'), input));
   assert.notEqual(out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.ok(out.hookSpecificOutput.additionalContext.includes('disabled until ' + d.body.disabled.expiresAt));
+  assert.doesNotMatch(out.hookSpecificOutput.additionalContext, /for now/);
   const e = await call('POST', '/override/action', { headers: { Cookie: cookie }, body: { action: 'enable-rule', gate: 'ordinary-disable-gate', confirm: 'APPROVE' } });
   assert.equal(e.status, 200);
   const back = JSON.parse(ovr.applyPersonOverrides(deny('ordinary-disable-gate'), input));
