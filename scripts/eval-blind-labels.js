@@ -151,4 +151,4 @@ function main() {
 
 if (require.main === module) process.exit(main());
 
-module.exports = { caseId, buildPacket, scoreLabels, buildAudit, checkAudit, ENGINE_TO_LEVEL };
+module.exports = { caseId, buildPacket, scoreLabels, buildAudit, checkAudit, ENGINE_TO_LEVEL, MIN_AGREEMENT_FOR_TRUST };

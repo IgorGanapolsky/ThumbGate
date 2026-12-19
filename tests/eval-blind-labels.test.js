@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { caseId, buildPacket, scoreLabels, checkAudit } = require('../scripts/eval-blind-labels.js');
+const { caseId, buildPacket, scoreLabels, buildAudit, checkAudit, MIN_AGREEMENT_FOR_TRUST } = require('../scripts/eval-blind-labels.js');
 
 const GOLDEN = path.join(__dirname, '..', 'evals', 'gate-decisions.golden.jsonl');
 const goldenText = fs.readFileSync(GOLDEN, 'utf8');
@@ -38,6 +38,24 @@ test('scoring separates looser and stricter engine verdicts', () => {
 test('recorded Goldfish audit matches the current golden set', () => {
   assert.deepStrictEqual(checkAudit(goldenText, audit, baselineText), [], 'golden set changed: re-run the blind label audit (docs/ops/eval-goldfish.md)');
   assert.strictEqual(audit.cases, cases.length);
+});
+
+test('the saved blind labels reproduce the recorded audit', () => {
+  const labelsDoc = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'evals', 'goldfish-labels.opus.json'), 'utf8'));
+  const score = scoreLabels({ cases, baseline, labelsDoc });
+  assert.ok(score.ok, JSON.stringify(score.problems));
+  assert.deepStrictEqual(buildAudit(score, goldenText, baselineText), audit);
+});
+
+test('the Goldfish guide reports the current audit and trust threshold', () => {
+  const guide = fs.readFileSync(path.join(__dirname, '..', 'docs', 'ops', 'eval-goldfish.md'), 'utf8');
+  const matched = audit.cases - audit.engineLooserCount - audit.engineStricterCount;
+  const cells = [
+    audit.reviewer_run, `${matched}/${audit.cases}`, `${(100 * audit.exactAgreement).toFixed(1)}%`,
+    audit.engineLooserCount, audit.engineStricterCount, `${100 * MIN_AGREEMENT_FOR_TRUST}%`, String(audit.trusted),
+  ];
+  const row = `| ${cells.join(' | ')} |`;
+  assert.ok(guide.split(/\r?\n/).includes(row), `Update docs/ops/eval-goldfish.md with this row:\n${row}`);
 });
 
 test('every Goldfish disagreement has a triage disposition', () => {

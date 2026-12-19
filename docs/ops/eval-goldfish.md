@@ -1,15 +1,28 @@
 # Goldfish label audit for the gate golden set
 
-Elephant-Goldfish rule applied to evals: the author does not grade its own work. `evals/gate-decisions.baseline.json` is captured from the engine, so the drift test proves stability, not correctness. A fresh-context reviewer labels every golden command without seeing engine verdicts.
+The engine supplies its own [baseline](../../evals/gate-decisions.baseline.json), so replaying it checks whether behavior changed. For a second opinion, a reviewer in a fresh session labels the same commands without seeing the engine's decisions.
 
-```
-node scripts/eval-blind-labels.js --packet --out /tmp/packet.json   # blind packet
-# give ONLY the packet to a fresh subagent, ideally a different model; it writes labels.json
-EVAL_AUTHOR_RUN=<your run id> node scripts/eval-blind-labels.js --score labels.json --write
-node scripts/eval-blind-labels.js --check                            # CI: audit matches golden set
+## Current result
+
+| Reviewer | Exact matches | Agreement | Engine looser | Engine stricter | Trust threshold | Trusted |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| goldfish-opus-1 | 34/60 | 56.7% | 3 | 23 | 70% | false |
+
+The [audit](../../evals/goldfish-label-audit.json) measures how often two verdicts match. Neither verdict establishes ground truth, so this percentage cannot tell you detection accuracy. A reviewer reading only the command may lack context that the engine uses.
+
+## Verify or refresh the result
+
+Run `node --test tests/eval-blind-labels.test.js` to reproduce the audit from the [saved labels](../../evals/goldfish-labels.opus.json) and check the table. If the baseline changes, rescore the existing labels. If the golden cases change, collect new blind labels first. Set `EVAL_AUTHOR_RUN` to the author's run ID so the scorer can reject a self-review.
+
+```sh
+# For new cases, give only this packet to a fresh reviewer.
+node scripts/eval-blind-labels.js --packet --out /tmp/packet.json
+# Save the reviewer's labels in evals/goldfish-labels.opus.json before scoring.
+EVAL_AUTHOR_RUN="${EVAL_AUTHOR_RUN:?Set the author run ID}" node scripts/eval-blind-labels.js --score evals/goldfish-labels.opus.json --write
+node --test tests/eval-blind-labels.test.js
 ```
 
-Latest audit (2026-12-09, reviewer `goldfish-opus-1`, author Sonnet): 60 cases, 61.7% exact agreement, engine looser on 3, stricter on 20. Below the 70% trust bar, reported as such (`trusted: false`). Most "stricter" cases are state-conditional gates a context-free reviewer cannot see; the 3 looser cases are candidate gaps to triage. Re-run whenever the golden set changes (the test fails on a stale audit).
+If the table is stale, the test prints the replacement row. Review the changes and rerun the test.
 
 ## Second model family
 
@@ -17,4 +30,4 @@ Fresh sessions on one base model share blind spots, so `npm run eval:second-fami
 
 ## Triage
 
-`evals/goldfish-label-triage.json` records a disposition for every disagreement (2026-12-09: 17 accepted by policy, 6 chmod +x "precision-followup", 0 gate fixes). A new disagreement without an entry fails the test.
+The [triage log](../../evals/goldfish-label-triage.json) retains past decisions. Use only IDs listed in the current audit's `engineLooser` and `engineStricter` arrays when counting active disagreements. The test requires a disposition and a reason for each one.
