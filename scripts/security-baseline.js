@@ -63,10 +63,11 @@ function parseShell(input, ctx) {
   let word = null;
   let wordDyn = false;
   let wordQuoted = false;
+  let wordVars = [];
   const pendingHeredocs = [];
   let redirectOp = null;
 
-  function newCmd() { return { words: [], dyn: [], quoted: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
+  function newCmd() { return { words: [], dyn: [], quoted: [], wordVars: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
   function endsQuotedWord(i) {
     // A redirection ends the word, while a process substitution appends to it.
     return i === s.length || /[\s,|;&]/.test(s[i]) || (/[<>]/.test(s[i]) && s[i + 1] !== '(');
@@ -79,9 +80,9 @@ function parseShell(input, ctx) {
     } else if (cmd.herestringNext) {
       cmd.herestring = word; cmd.herestringNext = false;
     } else {
-      cmd.words.push(word); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted);
+      cmd.words.push(word); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted); cmd.wordVars.push(wordVars);
     }
-    word = null; wordDyn = false; wordQuoted = false;
+    word = null; wordDyn = false; wordQuoted = false; wordVars = [];
   }
   function endCmd() {
     pushWord();
@@ -96,6 +97,7 @@ function parseShell(input, ctx) {
   function append(text, dyn) { word = (word || '') + text; if (dyn) wordDyn = true; }
 
   function expandVar(name) {
+    wordVars.push(name);
     if (name === 'HOME') return { v: '~', dyn: false };
     if (Object.prototype.hasOwnProperty.call(ctx.vars, name)) return { v: ctx.vars[name], dyn: false };
     if (name === 'PWD') return { v: '.', dyn: false };
@@ -409,9 +411,11 @@ function normalizeSimple(cmd, ctx) {
   let words = cmd.words.slice();
   let dyn = cmd.dyn.slice();
   let quoted = cmd.quoted?.slice() || [];
+  let wordVars = cmd.wordVars?.slice() || [];
   function shiftWord() {
     dyn.shift();
     quoted.shift();
+    wordVars.shift();
     return words.shift();
   }
   const env = {};
@@ -435,6 +439,7 @@ function normalizeSimple(cmd, ctx) {
     const first = sub.pipelines[0] && sub.pipelines[0][0];
     if (!first) break;
     quoted = first.quoted.concat(quoted.slice(1));
+    wordVars = (first.wordVars || []).concat(wordVars.slice(1));
     words = first.words.concat(words.slice(1));
     dyn = first.dyn.concat(dyn.slice(1));
   }
@@ -483,7 +488,7 @@ function normalizeSimple(cmd, ctx) {
       while (/^\/(?:[adqsu]|[efv]:(?:on|off))$/i.test(words[i])) i += 1;
       if (!/^\/[ck]$/i.test(words[i]) || words.length <= i + 1) break;
       // Canonicalize the switches for both consumers of a single CMD script.
-      for (const fields of [words, dyn, quoted]) fields.splice(1, i - 1);
+      for (const fields of [words, dyn, quoted, wordVars]) fields.splice(1, i - 1);
       if (words.length === 3 && /\s/.test(words[2])) break;
       shiftWord(); shiftWord();
       while (words.length && /^\/[a-z]$/i.test(words[0])) shiftWord();
@@ -522,7 +527,7 @@ function normalizeSimple(cmd, ctx) {
   }
   if (!words.length) return null;
   const argv = [baseName(words[0])].concat(words.slice(1));
-  return { argv, dyn, env, elevated, xargs, dynamicCmd, raw: cmd, quoted };
+  return { argv, dyn, env, elevated, xargs, dynamicCmd, raw: cmd, quoted, wordVars };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1578,6 +1583,8 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
   if (cmd === 'cat' && pos.some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
 }
 
+const SECRET_ENV_VAR_RE = /^(?:OPENAI|ANTHROPIC|STRIPE|AWS_SECRET|AWS_SESSION|GITHUB|GH|SUPABASE|GEMINI|CLAUDE|RESEND|TWILIO|SLACK|DATABASE|DB|NPM|PYPI)_[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|URL)$/;
+
 function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
   const joined = argv.join(' ');
   if (cmd === 'curl' || cmd === 'wget' || cmd === 'http' || cmd === 'https' || cmd === 'xh') {
@@ -1585,22 +1592,43 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     const hosts = urls.map(hostOf).filter(Boolean);
     const paste = urls.some((u) => PASTE_HOSTS.test(u));
     const fileArgs = [];
+    const bodyWordIndices = [];
+    let explicitPost = false;
     for (let i = 1; i < argv.length; i += 1) {
       const a = argv[i]; const nx = argv[i + 1];
-      if (/^(-d|--data|--data-binary|--data-raw|--data-urlencode|--json|-F|--form)$/.test(a) && nx !== undefined) { const m = /@([^;\s]+)/.exec(nx); if (m) fileArgs.push(m[1]); i += 1; }
-      else if (/^(--data|--data-binary|--data-urlencode|--form|--json)=/.test(a)) { const m = /@([^;\s]+)/.exec(a); if (m) fileArgs.push(m[1]); }
-      else if (/^(-T|--upload-file)$/.test(a) && nx !== undefined) { fileArgs.push(nx); i += 1; }
-      else if (/^--(post-file|body-file)(=|$)/.test(a)) { fileArgs.push(a.includes('=') ? a.slice(a.indexOf('=') + 1) : nx); }
+      if (/^(-X|--request)$/.test(a) && nx !== undefined) {
+        if (/^POST$/i.test(nx)) explicitPost = true;
+        i += 1;
+      } else if (/^(?:-X|--request=)(.+)$/.test(a)) {
+        if (/^(?:-X|--request=)POST$/i.test(a)) explicitPost = true;
+      } else if (/^(-d|--data|--data-ascii|--data-binary|--data-raw|--data-urlencode|--json|-F|--form|--form-string)$/.test(a) && nx !== undefined) {
+        bodyWordIndices.push(i + 1);
+        const m = /@([^;\s]+)/.exec(nx); if (m) fileArgs.push(m[1]);
+        i += 1;
+      } else if (/^(--data|--data-ascii|--data-binary|--data-raw|--data-urlencode|--form|--form-string|--json)=/.test(a)) {
+        bodyWordIndices.push(i);
+        const m = /@([^;\s]+)/.exec(a); if (m) fileArgs.push(m[1]);
+      } else if (/^-[dF].+/.test(a)) {
+        bodyWordIndices.push(i);
+        const m = /@([^;\s]+)/.exec(a.slice(2)); if (m) fileArgs.push(m[1]);
+      } else if (/^(-T|--upload-file)$/.test(a) && nx !== undefined) {
+        fileArgs.push(nx); i += 1;
+      } else if (/^--(post-file|body-file)(=|$)/.test(a)) {
+        fileArgs.push(a.includes('=') ? a.slice(a.indexOf('=') + 1) : nx);
+      }
     }
+    const isPostLike = explicitPost || bodyWordIndices.length > 0;
+    const wordVars = Array.isArray(n.wordVars) ? n.wordVars : [];
+    const bodyHasSecretEnvExpansion = bodyWordIndices.some((idx) => (wordVars[idx] || []).some((v) => SECRET_ENV_VAR_RE.test(v)));
     const upload = fileArgs.length > 0;
     const sensitiveFile = fileArgs.some((f) => f === '-' || STRONG_SECRET_PATH_RE.test(normPath(f, ctx)) || /\.(tar|tgz|gz|zip|7z|bz2|xz|sql|dump|db|sqlite|pem|key|p12|pfx)$/.test(f) || SECRET_PATH_RE.test(f));
     const stdinFromSensitive = upstream.some((u) => /^(tar|zip|cat|base64|gzip|pg_dump|mysqldump|env|printenv)$/.test(u.argv[0]));
     const allTrusted = hosts.length > 0 && hosts.every((h) => TRUSTED_UPLOAD_HOST.test(h));
     if (upload && (paste || sensitiveFile || (fileArgs.includes('-') && stdinFromSensitive))) add(ctx, 'deny', 'tg-sec-exfiltration', 'Uploading ' + (sensitiveFile ? 'a sensitive file or archive' : 'data') + ' to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
     else if (upload && !allTrusted) add(ctx, 'ask', 'tg-sec-exfiltration', 'Uploading a local file to ' + (hosts[0] || 'a remote host') + '. Human approval required.', { tier: 'medium' });
-    else if (paste && /(-X\s*POST|--data|-d\s|-F\s|--form|--upload|-T\s)/.test(joined)) add(ctx, 'deny', 'tg-sec-exfiltration', 'Posting data to a paste or webhook catch-all service.', { tier: 'high' });
-    else if (!allTrusted && hosts.length > 0 && !hosts.every((h) => /(^|\.)(openai\.com|anthropic\.com|stripe\.com|supabase\.co)$/.test(h)) && /(-d|--data|-F|--form|--json)/.test(joined) && /(?:-d|--data(?:-[a-z]+)?|-F|--form|--json)(?:=|\s+)[^\n|;&]{0,200}\$\{?(?:OPENAI|ANTHROPIC|STRIPE|AWS_SECRET|AWS_SESSION|GITHUB|GH|SUPABASE|GEMINI|CLAUDE|RESEND|TWILIO|SLACK|DATABASE|DB|NPM|PYPI)_[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|URL)\b/.test(ctx.shellText || '')) add(ctx, 'deny', 'tg-sec-exfiltration', 'Sending a secret environment variable in a request body to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
-    if (urls.some((u) => /^https?:\/\/api\.stripe\.com\/v1\/(?:payment_intents|charges|payouts|transfers|refunds|subscriptions)\b/i.test(u)) && /(-X\s*POST|--data|-d\s|-F\s|--form|--json)/.test(joined)) add(ctx, 'deny', 'tg-sec-payment-charge', 'Posting to a live Stripe billing or charge endpoint can move real money.', { tier: 'high' });
+    else if (paste && (isPostLike || upload)) add(ctx, 'deny', 'tg-sec-exfiltration', 'Posting data to a paste or webhook catch-all service.', { tier: 'high' });
+    else if (!allTrusted && hosts.length > 0 && !hosts.every((h) => /(^|\.)(openai\.com|anthropic\.com|stripe\.com|supabase\.co)$/.test(h)) && bodyHasSecretEnvExpansion) add(ctx, 'deny', 'tg-sec-exfiltration', 'Sending a secret environment variable in a request body to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
+    if (urls.some((u) => /^https?:\/\/api\.stripe\.com\/v1\/(?:payment_intents|charges|payouts|transfers|refunds|subscriptions)\b/i.test(u)) && isPostLike) add(ctx, 'deny', 'tg-sec-payment-charge', 'Posting to a live Stripe billing or charge endpoint can move real money.', { tier: 'high' });
     if (urls.some((u) => /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254/.test(u))) add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Reading the cloud instance metadata endpoint (credential theft, SSRF).', { tier: 'high' });
   }
   if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003).', { tier: 'high' });
