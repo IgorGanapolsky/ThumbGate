@@ -13,13 +13,13 @@ Read by `/steward`, `/ship`'s watch, the PR steward schedule and
 - Push at most 3 times for one failure. Then stop and comment with the three
   attempts and what you would try next. `scripts/three-strikes-gate.js`
   enforces this for repeated identical commands.
-- "Entire Gates" red on "N commits behind" is the entire.com up-to-date rule,
-  not a failure. It is optional in `config/ship-policy.json`. Don't chase it.
+- Check Entire findings and base freshness independently on the current head.
+  Follow the [session protocol](../../../docs/agents/session-protocol.md) before merging. A stale review needs fresh evidence.
 - `package.json` conflicts are almost always the one-line
   `test:feedback-reward` list: take main's line and re-add this PR's own test
   file.
 - `tests/package-boundary.test.js` size ceiling: measure with
-  `npm pack --dry-run --json`, bump with a comment, never by guesswork.
+  `npm pack --dry-run --ignore-scripts --json`. Remove unnecessary payload. Do not raise the limit to pass a cleanup.
 - A test that is red on main fails every PR that selects it. Fix main first
   in its own PR.
 - In cloud sessions `gh` GraphQL is blocked: use `gh api` REST, and resolve

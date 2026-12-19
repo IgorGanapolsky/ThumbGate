@@ -109,7 +109,7 @@ When compacting, keep: the task goal, branch and last pushed SHA, failing tests 
 
 ## Reference Pointers (Load on Demand)
 
-- **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`. **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
+- **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. Follow the [repository checks](docs/agents/session-protocol.md#mandatory-repository-checks). **Entire:** resolve every finding before merge (`docs/agents/entire-review.md`).
 - **Recent thumbs:** Read RECENT-THUMBS.md first; it lives in private `IgorGanapolsky/ThumbGate-Core`, not in this public tree.
 
 <!-- entire-agent:begin -->

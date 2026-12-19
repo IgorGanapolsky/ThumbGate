@@ -14,36 +14,21 @@ Igor (2026-12-01, "EMERGENCY ... i am sick and tired of telling you to handle
 our repo"): the agent owns this repository end to end. Nobody waits on Igor.
 CLAUDE.md "Own the Repo" is the rule; this skill is the runbook.
 
-Cloud sessions: use `gh api` REST only (GraphQL is refused). Review threads are
-at `repos/IgorGanapolsky/ThumbGate/pulls/<n>/ccr/review_threads`.
+When GraphQL is unavailable, use paginated REST for the inventory. Obtain complete thread status through an available review integration. Treat incomplete results as unknown.
 
 ## 0. Count before
 
-```bash
-R=IgorGanapolsky/ThumbGate
-gh api "repos/$R/pulls?state=open&per_page=100" --jq length
-gh api "repos/$R/issues?state=open&per_page=100" --jq '[.[]|select(.pull_request|not)]|length'
-gh api "repos/$R/dependabot/alerts?state=open&per_page=100" --jq length
-```
+Follow the [mandatory repository checks](../../../docs/agents/session-protocol.md#mandatory-repository-checks) and [ownership inventory](../../../.agents/skills/thumbgate-work-ownership/SKILL.md) even at zero open PRs. Include every page, current CI, branches, worktrees, root paths, and open Dependabot and code scanning alerts. Record unavailable counts as unknown.
 
-Code scanning returns HTTP 403 to cloud tokens. Dispatch the
+If code scanning returns HTTP 403, check for a recent authorized report before dispatching the
 `security-alerts-report.yml` workflow (`gh api -X POST
-repos/$R/actions/workflows/security-alerts-report.yml/dispatches -f ref=main`),
+repos/IgorGanapolsky/ThumbGate/actions/workflows/security-alerts-report.yml/dispatches -f ref=main`),
 then read the `code-scanning-alerts` artifact (`alerts.jsonl`: number, rule,
 severity, path, line, message) from that run.
 
-If every count is zero, log one line and stop.
+## 1. Pull requests
 
-## 1. Pull requests (follow `.claude/skills/pr-sweeper/SKILL.md`)
-
-- Green, conflict-free, 0 unresolved review threads: merge it
-  (`gh api -X PUT repos/$R/pulls/<n>/merge -f merge_method=squash`) unless
-  `do-not-merge` or `igor-review` is set. `needs-igor` alone does not stop a
-  merge: Igor's standing word ("merge them", 2026-11-25 and 2026-11-28;
-  "merge all held PRs", 2026-12-01) covers it.
-- Red or `needs-rebase`: if a live thread owns the branch (its commits carry
-  `Claude-Session:`), message that thread with the exact failure; if it has not
-  pushed within 2 hours, take the fix over on your own branch.
+Follow [PR sweeper](../pr-sweeper/SKILL.md). Keep one owner and one canonical PR. Coordinate with the active writer on the precise failure. Take over only after verifying ownership and lease state. Preserve unique work when resolving duplicates.
 - `design-review` red: write the doc with `.claude/skills/design-review/SKILL.md`
   and add the `Design-Doc:` line. Never fake a review.
 - Contributor fork PRs you can't push to: recreate the change on your own
@@ -55,7 +40,7 @@ If every count is zero, log one line and stop.
 
 - `good first issue` / `help wanted`: leave open for contributors.
 - `design-review` ("Design review missing on main"): write the design doc for
-  that commit in a follow-up PR, then close the issue with the PR link.
+  that commit in a follow-up PR, then verify the merged fix and passing check before closing.
 - `[Agent]` Mac tasks: do them through the Mac route (`mac-dispatch` skill) or
   close them once verified done. Never touch `~/workspace/projects`.
 - Anything else: fix it, or close it with the reason and evidence.

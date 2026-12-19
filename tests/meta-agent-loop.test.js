@@ -382,15 +382,33 @@ describe('getMetaAgentStatus', () => {
 // ---------------------------------------------------------------------------
 
 describe('readGateProgram', () => {
-  it('returns a non-null string when gate-program.md is present in cwd', () => {
-    // gate-program.md exists in /home/user/ThumbGate (created in this session)
-    const text = readGateProgram();
-    if (text !== null) {
-      assert.ok(typeof text === 'string');
-      assert.ok(text.length > 0, 'gate-program.md should not be empty');
-    }
-    // null is valid if run from a different cwd where the file doesn't exist
-    assert.ok(text === null || typeof text === 'string');
+  it('prefers a package named specs over its parent without a local .git', (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-workspace-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const pkg = path.join(root, 'specs');
+    fs.mkdirSync(pkg);
+    fs.writeFileSync(path.join(root, 'gate-program.md'), 'workspace rules');
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@org/specs' }));
+    assert.equal(readGateProgram(pkg), 'workspace rules');
+    fs.writeFileSync(path.join(pkg, 'gate-program.md'), 'package rules');
+    assert.equal(readGateProgram(pkg), 'package rules');
+  });
+
+  it('prefers the project override when session-start runs inside specs', (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-project-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const specs = path.join(root, 'specs');
+    fs.mkdirSync(specs);
+    fs.writeFileSync(path.join(root, 'gate-program.md'), 'root rules');
+    fs.writeFileSync(path.join(specs, 'gate-program.md'), 'spec rules');
+    assert.equal(readGateProgram(root), 'root rules');
+    assert.equal(readGateProgram(specs), 'root rules');
+    // A nested repository named specs owns its own program.
+    fs.mkdirSync(path.join(specs, '.git'));
+    assert.equal(readGateProgram(specs), 'spec rules');
+    fs.rmdirSync(path.join(specs, '.git'));
+    fs.unlinkSync(path.join(root, 'gate-program.md'));
+    assert.equal(readGateProgram(specs), 'spec rules');
   });
 });
 

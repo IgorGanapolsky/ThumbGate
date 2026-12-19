@@ -28,3 +28,4 @@ The single source for how ThumbGate agents (Claude, Codex, ChatGPT, Grok bots, G
 - Resolve your own Entire review findings and finish the work you open.
 - Do not merge over red Entire Gates findings; fix them.
 - Follow the [Entire guide](../../.entire/agent-guide.md) for checkout setup, search, review and Slack verification.
+- Use the [repository checks](session-protocol.md#mandatory-repository-checks) for handoffs.
