@@ -386,6 +386,7 @@ test('stripe webhook rotation dry run reports matching endpoints without GitHub 
     dryRun: true,
     endpointUrl: DEFAULT_ENDPOINT_URL,
     matchingEnabledEndpoints: ['we_keep'],
+    wouldDeleteEndpointIds: ['we_disabled'],
     requiredEvents: REQUIRED_EVENTS,
   });
 });
@@ -413,6 +414,10 @@ test('stripe webhook rotation creates a new endpoint, stores secret metadata, an
       disabled.push(endpointId);
       return { id: endpointId, status: 'disabled' };
     },
+    deleteWebhookEndpoint: async ({ endpointId }) => {
+      disabled.push(`deleted:${endpointId}`);
+      return { id: endpointId, deleted: true };
+    },
     setGithubSecret: (call) => githubCalls.push({ type: 'secret', ...call }),
     setGithubVariable: (call) => githubCalls.push({ type: 'variable', ...call }),
     getSecretUpdatedAt: (call) => {
@@ -424,14 +429,16 @@ test('stripe webhook rotation creates a new endpoint, stores secret metadata, an
   assert.equal(result.dryRun, false);
   assert.equal(result.newEndpointId, 'we_new');
   assert.deepEqual(result.disabledEndpointIds, ['we_old']);
-  assert.equal(result.stripeSecretKeyRotatedAt, '2026-03-30T19:16:21Z');
-  assert.deepEqual(disabled, ['we_old']);
+  assert.equal(result.stripeSecretKeyRotatedAt, undefined);
+  assert.deepEqual(disabled, ['deleted:we_disabled', 'we_old']);
+  assert.deepEqual(result.deletedEndpointIds, ['we_disabled']);
   assert.deepEqual(githubCalls.map((call) => `${call.type}:${call.name || call.secretName}`), [
     'secret:STRIPE_WEBHOOK_SECRET',
     'variable:STRIPE_WEBHOOK_SECRET_ROTATED_AT',
-    'getSecret:STRIPE_SECRET_KEY',
-    'variable:STRIPE_SECRET_KEY_ROTATED_AT',
   ]);
+  // Webhook rotation must never overwrite STRIPE_SECRET_KEY_ROTATED_AT.
+  assert.equal(githubCalls.some((call) => call.type === 'getSecret'), false);
+  assert.equal(githubCalls.some((call) => call.name === 'STRIPE_SECRET_KEY_ROTATED_AT'), false);
 });
 
 test('stripe webhook rotation validates required repo and GitHub token before side effects', async () => {
@@ -456,4 +463,74 @@ test('stripe webhook rotation validates required repo and GitHub token before si
     }),
     /THUMBGATE_MAINTENANCE_GH_TOKEN is required/
   );
+});
+
+test('stripe webhook rotation deletes only disabled ThumbGate/legacy endpoints, before creating the new one', async () => {
+  const order = [];
+  const result = await rotateStripeWebhookSecret({
+    repo: 'IgorGanapolsky/ThumbGate',
+    stripeKey: 'sk_live_example',
+    githubToken: 'ghs_example',
+    timestamp: '2026-12-19T03:40:00.000Z',
+    listWebhookEndpoints: async () => [
+      { id: 'we_live', url: DEFAULT_ENDPOINT_URL, status: 'enabled' },
+      { id: 'we_old_disabled', url: `${DEFAULT_ENDPOINT_URL}/`, status: 'disabled' },
+      { id: 'we_legacy_disabled', url: LEGACY_ENDPOINT_URLS[0], status: 'disabled' },
+      { id: 'we_legacy_disabled_2', url: LEGACY_ENDPOINT_URLS[1], status: 'disabled' },
+      { id: 'we_legacy_enabled', url: LEGACY_ENDPOINT_URLS[0], status: 'enabled' },
+      { id: 'we_unrelated_disabled', url: 'https://example.com/webhook', status: 'disabled' },
+      { id: 'we_grok_enabled', url: 'https://grok.com/connectors/v1/stripe-webhook/acct_x', status: 'enabled' },
+      { id: 'we_no_status', url: DEFAULT_ENDPOINT_URL },
+    ],
+    deleteWebhookEndpoint: async ({ endpointId }) => {
+      order.push(`delete:${endpointId}`);
+      return { id: endpointId, deleted: true };
+    },
+    createWebhookEndpoint: async () => {
+      order.push('create');
+      return { id: 'we_new', secret: 'whsec_new' };
+    },
+    disableWebhookEndpoint: async ({ endpointId }) => {
+      order.push(`disable:${endpointId}`);
+      return { id: endpointId, status: 'disabled' };
+    },
+    setGithubSecret: () => {},
+    setGithubVariable: () => {},
+  });
+
+  assert.deepEqual(result.deletedEndpointIds.sort(), ['we_legacy_disabled', 'we_legacy_disabled_2', 'we_old_disabled']);
+  const createIndex = order.indexOf('create');
+  for (const id of ['we_old_disabled', 'we_legacy_disabled', 'we_legacy_disabled_2']) {
+    const i = order.indexOf(`delete:${id}`);
+    assert.ok(i >= 0 && i < createIndex, `${id} deleted before create`);
+  }
+  const deletedIds = order.filter((x) => x.startsWith('delete:')).map((x) => x.slice(7));
+  for (const id of ['we_live', 'we_legacy_enabled', 'we_unrelated_disabled', 'we_grok_enabled', 'we_no_status', 'we_new']) {
+    assert.equal(deletedIds.includes(id), false, `${id} must never be deleted`);
+  }
+});
+
+test('stripe webhook rotation dry run lists would-delete ids and makes zero DELETE calls', async () => {
+  let deletes = 0;
+  const result = await rotateStripeWebhookSecret({
+    repo: 'IgorGanapolsky/ThumbGate',
+    stripeKey: 'sk_test_example',
+    requireLive: false,
+    dryRun: true,
+    listWebhookEndpoints: async () => [
+      { id: 'we_live', url: DEFAULT_ENDPOINT_URL, status: 'enabled' },
+      { id: 'we_old_disabled', url: DEFAULT_ENDPOINT_URL, status: 'disabled' },
+      { id: 'we_legacy_disabled', url: LEGACY_ENDPOINT_URLS[0], status: 'disabled' },
+      { id: 'we_unrelated_disabled', url: 'https://example.com/webhook', status: 'disabled' },
+    ],
+    deleteWebhookEndpoint: async () => {
+      deletes += 1;
+      throw new Error('dry run must not DELETE');
+    },
+    createWebhookEndpoint: async () => {
+      throw new Error('dry run must not create');
+    },
+  });
+  assert.equal(deletes, 0);
+  assert.deepEqual(result.wouldDeleteEndpointIds, ['we_old_disabled', 'we_legacy_disabled']);
 });
