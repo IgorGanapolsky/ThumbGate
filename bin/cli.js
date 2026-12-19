@@ -863,6 +863,7 @@ const SUPPORTED_AGENTS = {
   opencode: { hookAgent: false, setup: () => setupOpenCode() },
   pax: { hookAgent: false, setup: () => setupPax() },
   freehand: { hookAgent: false, setup: () => setupFreehand() },
+  kiro: { hookAgent: false, setup: () => setupKiro() },
 };
 
 function setupCursor() {
@@ -958,6 +959,41 @@ function setupFreehand() {
     return refuse(`could not be written (${err.message})`);
   }
   return true;
+}
+
+const KIRO_STEERING = [
+  '---',
+  'inclusion: always',
+  '---',
+  '',
+  '# ThumbGate',
+  '',
+  'ThumbGate is connected to this project over MCP. Before a risky shell command, force-push, deploy or secret read,',
+  'call the ThumbGate `gate_check` tool and follow its answer. When the person says "thumbs down" or "thumbs up" about',
+  'something you did, record it with the `capture_feedback` tool so the next session starts with that lesson.',
+  '',
+  'ThumbGate in Kiro is advisory: it cannot stop a command on its own. Treat a denied check as a stop.',
+].join('\n') + '\n';
+
+// Kiro IDE and kiro-cli: project MCP config plus an always-on steering file. Advisory (no blocking hook).
+function setupKiro() {
+  let wrote = false;
+  try {
+    wrote = mergeMcpJson(path.join(CWD, '.kiro', 'settings', 'mcp.json'), 'Kiro', 'project');
+  } catch (err) {
+    console.error(`  Kiro: .kiro/settings/mcp.json is not valid JSON (${err.message}); left unchanged`);
+    process.exitCode = 1;
+    return false;
+  }
+  const dest = path.join(CWD, '.kiro', 'steering', 'thumbgate.md');
+  if (!fs.existsSync(dest)) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, KIRO_STEERING);
+    console.log('  Kiro: wrote .kiro/steering/thumbgate.md');
+    wrote = true;
+  }
+  console.log('  Kiro: advisory (MCP + steering). Restart Kiro to load it.');
+  return wrote;
 }
 
 function setupForge() {

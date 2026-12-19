@@ -95,7 +95,8 @@
     { id: 'grok', label: 'Grok Build', target: 'Grok terminal', initCmd: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
       scheme: 'cursor://anysphere.cursor-deeplink/prompt?text=', open: 'Ask the editor to set up the terminal', list: 'grok plugin list', remove: 'grok plugin uninstall thumbgate' },
     { id: 'codex', label: 'Codex', target: 'Codex', initCmd: 'thumbgate init --agent codex' },
-    { id: 'cursor', label: 'Cursor CLI adapter', target: 'Cursor', initCmd: 'thumbgate init --agent cursor' }
+    { id: 'cursor', label: 'Cursor CLI adapter', target: 'Cursor', initCmd: 'thumbgate init --agent cursor' },
+    { id: 'kiro', label: 'Kiro', target: 'Kiro', initCmd: 'thumbgate init --agent kiro' }
   ];
 
   function starterPrompt(agent) {

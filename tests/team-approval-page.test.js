@@ -38,9 +38,9 @@ describe('public/team-approval.html', () => {
   it('is linked under the Team seat picker on /pricing', () => {
     const pricing = fs.readFileSync(path.join(ROOT, 'public', 'pricing.html'), 'utf-8');
     const seats = pricing.indexOf('id="team-seats"');
-    const link = pricing.indexOf('id="team-approval-link"');
-    assert.ok(seats > 0 && link > seats, 'approval link must come after the Team seat form');
-    assert.match(pricing, /Need manager sign-off\? <a href="\/team-approval/);
+    const link = pricing.indexOf('data-cta-id="pricing_team_approval_kit"');
+    assert.ok(seats > 0 && link > seats, 'approval link must come after the Team seat form opens');
+    assert.match(pricing, /<a href="\/team-approval[^>]*>Copy the 1-page Team ROI email/);
   });
 });
 

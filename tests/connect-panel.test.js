@@ -88,7 +88,7 @@ test('every question with a rule points at a real rule', () => {
 
 test('each link opens exactly the reviewable draft for its target and requires approval', () => {
   const [claude, grok, ...adapters] = C.AGENTS;
-  assert.deepEqual(C.AGENTS.map(a => a.id), ['claude-code', 'grok', 'codex', 'cursor']);
+  assert.deepEqual(C.AGENTS.map(a => a.id), ['claude-code', 'grok', 'codex', 'cursor', 'kiro']);
   assert.equal(claude.initCmd, 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate');
   assert.equal(grok.initCmd, "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust");
   assert.equal(claude.remove, 'claude plugin uninstall thumbgate@thumbgate-marketplace');
