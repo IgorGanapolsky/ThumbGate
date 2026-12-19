@@ -14,7 +14,10 @@
  * warns unless strict mode or THUMBGATE_HARD_BLOCK_GATES turned it back on, and that is what an override undoes.
  */
 
+const fs = require('node:fs');
+const path = require('node:path');
 const adminOverride = require('./admin-override');
+const DEFAULT_WINDOW_DAYS = 7;
 
 const HOLD_ALIASES = new Set(['holds', 'hold', 'thumbs-down', 'thumbs-down-hold', 'send-hold']);
 // What an agent tells the person when a hard block must be crossed. ThumbGate's hooks only watch the agent's tool
@@ -60,24 +63,130 @@ function feedbackDirFor(cwd, feedbackDir) {
   return resolveFeedbackDir({ cwd: cwd || process.cwd() });
 }
 
-// What is refusing calls right now, so an agent can fix it in one step.
-function unblockStatus({ cwd, feedbackDir, env = process.env } = {}) {
+function recentCommandsByGate(env = process.env) {
+  const map = new Map();
+  try {
+    const blocks = adminOverride.dashboard.readRecentBlocks(env);
+    for (const b of blocks) {
+      if (!b || !b.gate || map.has(b.gate)) continue;
+      const raw = b.command || b.shown || '';
+      if (!raw) continue;
+      const redacted = adminOverride.dashboard.redactPreview(String(raw).replace(/\s+/g, ' ').trim(), 120);
+      if (redacted) map.set(b.gate, { command: redacted, at: b.at || null });
+    }
+  } catch { /* best effort */ }
+  return map;
+}
+
+function readWindowedBlockCounts(fbDir, windowDays = DEFAULT_WINDOW_DAYS, now = Date.now(), env = process.env) {
+  const cutoff = now - windowDays * 86_400_000;
+  const counts = new Map();
+  const lastCmd = recentCommandsByGate(env);
+  try {
+    const logPath = path.join(fbDir, 'gate-events-log.jsonl');
+    if (fs.existsSync(logPath)) {
+      const lines = fs.readFileSync(logPath, 'utf8').split('\n');
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let row;
+        try { row = JSON.parse(line); } catch { continue; }
+        const decision = String(row.decision || '').toLowerCase();
+        if (decision !== 'deny' && decision !== 'block') continue;
+        const gate = String(row.gateId || row.gate || '').trim();
+        if (!gate) continue;
+        const ts = Date.parse(row.timestamp || row.at || '');
+        if (!Number.isFinite(ts) || ts < cutoff) continue;
+        counts.set(gate, (counts.get(gate) || 0) + 1);
+        if (row.command && !lastCmd.has(gate)) {
+          lastCmd.set(gate, { command: adminOverride.dashboard.redactPreview(String(row.command).replace(/\s+/g, ' ').trim(), 120), at: row.timestamp || row.at || null });
+        }
+      }
+    }
+  } catch { /* best effort */ }
+  // Also include recent blocks from override-recent-blocks.json within the window when gate-events-log had none for that gate
+  try {
+    const recent = adminOverride.dashboard.readRecentBlocks(env);
+    const seenFromRecent = new Map();
+    for (const b of recent) {
+      if (!b || !b.gate) continue;
+      const ts = Date.parse(b.at || '');
+      if (!Number.isFinite(ts) || ts < cutoff) continue;
+      seenFromRecent.set(b.gate, (seenFromRecent.get(b.gate) || 0) + 1);
+    }
+    for (const [gate, n] of seenFromRecent.entries()) {
+      if (!counts.has(gate)) counts.set(gate, n);
+    }
+  } catch { /* best effort */ }
+  return { counts, lastCmd };
+}
+
+function listAllActiveOverrides(env = process.env, now = Date.now()) {
+  const cliGrants = (adminOverride.listActiveOverrides() || []).map((g) => ({
+    ...g,
+    source: g.source || 'cli',
+  }));
+  const byGate = new Map(cliGrants.map((g) => [g.gateId, g]));
+  try {
+    const disabled = adminOverride.dashboard.activeDisabled(env, now);
+    for (const d of Object.values(disabled)) {
+      if (!d || !d.gateId || byGate.has(d.gateId)) continue;
+      byGate.set(d.gateId, {
+        gateId: d.gateId,
+        grantedBy: d.by || 'person-browser',
+        reason: d.reason || 'overridden by the person',
+        grantedAt: d.disabledAt || null,
+        expiresAt: d.expiresAt,
+        source: d.by || 'person-browser',
+      });
+    }
+  } catch { /* best effort */ }
+  return [...byGate.values()];
+}
+
+// What is refusing calls right now, so an agent or person can inspect blocks and active overrides.
+function unblockStatus({ cwd, feedbackDir, env = process.env, all = false, windowDays = DEFAULT_WINDOW_DAYS, now = Date.now() } = {}) {
   const engine = gatesEngine();
   const sendGate = require('./send-gate');
+  const fbDir = feedbackDirFor(cwd, feedbackDir);
   let holds = { holdsOff: false, holds: [] };
-  try { holds = sendGate.listHolds({ feedbackDir: feedbackDirFor(cwd, feedbackDir) }); } catch { /* no project store yet */ }
-  const stats = (() => { try { return engine.loadStats(); } catch { return { byGate: {} }; } })();
-  const blockedGates = Object.entries(stats.byGate || {})
-    .filter(([, b]) => (b && b.blocked) > 0)
-    .map(([gate, b]) => ({ gate, blocked: b.blocked, hard: engine.isNeverUnblockable(gate) || Boolean(refusalFor(gate)) }))
-    .sort((a, b) => b.blocked - a.blocked)
-    .slice(0, 10);
+  try { holds = sendGate.listHolds({ feedbackDir: fbDir }); } catch { /* no project store yet */ }
+
+  let blockedGates;
+  if (all) {
+    const stats = (() => { try { return engine.loadStats({ feedbackDir: fbDir }); } catch { return { byGate: {} }; } })();
+    const lastCmd = recentCommandsByGate(env);
+    blockedGates = Object.entries(stats.byGate || {})
+      .filter(([, b]) => (b && b.blocked) > 0)
+      .map(([gate, b]) => ({
+        gate,
+        blocked: b.blocked,
+        hard: engine.isNeverUnblockable(gate) || Boolean(refusalFor(gate)),
+        ...(lastCmd.has(gate) ? { lastCommand: lastCmd.get(gate).command } : {}),
+      }))
+      .sort((a, b) => b.blocked - a.blocked)
+      .slice(0, 10);
+  } else {
+    const { counts, lastCmd } = readWindowedBlockCounts(fbDir, windowDays, now, env);
+    blockedGates = [...counts.entries()]
+      .filter(([, n]) => n > 0)
+      .map(([gate, blocked]) => ({
+        gate,
+        blocked,
+        hard: engine.isNeverUnblockable(gate) || Boolean(refusalFor(gate)),
+        ...(lastCmd.has(gate) ? { lastCommand: lastCmd.get(gate).command } : {}),
+      }))
+      .sort((a, b) => b.blocked - a.blocked)
+      .slice(0, 10);
+  }
+
   return {
     strict: engine.isStrictEnforcement(env),
     hardBlockGates: String(env.THUMBGATE_HARD_BLOCK_GATES || '').split(',').map((s) => s.trim()).filter(Boolean),
     holdsOff: Boolean(holds.holdsOff),
     holds: holds.holds || [],
-    overrides: adminOverride.listActiveOverrides(),
+    overrides: listAllActiveOverrides(env, now),
+    windowDays: all ? null : windowDays,
+    windowLabel: all ? 'all-time' : `last ${windowDays}d`,
     blockedGates,
   };
 }
@@ -115,13 +224,17 @@ function formatStatus(status) {
   if (status.hardBlockGates.length) lines.push(`THUMBGATE_HARD_BLOCK_GATES: ${status.hardBlockGates.join(', ')}`);
   lines.push(`Thumbs-down holds: ${status.holdsOff ? 'off' : `${status.holds.length} active (they warn, they do not block)`}`);
   if (status.overrides.length) {
-    lines.push('Active overrides:');
-    for (const g of status.overrides) lines.push(`  - ${g.gateId} until ${g.expiresAt} (${g.grantedBy}: ${g.reason})`);
+    lines.push('Active overrides (all expire within 24h):');
+    for (const g of status.overrides) {
+      const src = g.source ? ` [${g.source}]` : '';
+      lines.push(`  - ${g.gateId} until ${g.expiresAt}${src} (${g.grantedBy}: ${g.reason})`);
+    }
   }
   if (status.blockedGates.length) {
-    lines.push('Gates that have refused calls:');
+    lines.push(`Gates that have refused calls (${status.windowLabel || 'last 7d'}):`);
     for (const g of status.blockedGates) {
-      lines.push(`  - ${g.gate}: ${g.blocked}${g.hard ? '  (hard block, change the command instead)' : `  → npx thumbgate unblock ${g.gate} --reason "<why>"`}`);
+      const last = g.lastCommand ? `  | last: ${g.lastCommand}` : '';
+      lines.push(`  - ${g.gate}: ${g.blocked}${g.hard ? '  (hard block, change the command instead)' : `  → person override: override ${g.gate} for 1h: <reason>`}${last}`);
     }
   }
   if (status.holds.length) lines.push('Release the holds: npx thumbgate unblock holds');
@@ -131,25 +244,47 @@ function formatStatus(status) {
 function runCli(argv = [], opts = {}) {
   const { cwd = process.cwd(), log = console.log, error = console.error } = opts;
   const args = { _: [] };
+  const BOOLEAN_FLAGS = new Set(['json', 'all', 'help', 'dry-run']);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a.startsWith('--')) {
+    if (a === '-h') {
+      args.help = true;
+    } else if (a.startsWith('--')) {
       const [k, inline] = a.slice(2).split('=');
       const next = argv[i + 1];
       if (inline !== undefined) args[k] = inline;
-      else if (next !== undefined && !next.startsWith('--')) { args[k] = next; i += 1; } else args[k] = true;
+      else if (!BOOLEAN_FLAGS.has(k) && next !== undefined && !next.startsWith('--')) { args[k] = next; i += 1; } else args[k] = true;
     } else args._.push(a);
   }
+  if (args.help) {
+    log([
+      'Usage:',
+      '  npx thumbgate unblock [--all] [--json]               Inspect blocks (last 7d by default; --all for all-time) and active overrides',
+      '  npx thumbgate unblock <gate> --reason "..." [--ttl 1h]  Grant a time-boxed override (person terminal only; max 24h)',
+      '  npx thumbgate unblock --revoke <gate>                Revoke an active override early',
+      '  npx thumbgate unblock --dry-run [<gate>]             Preview without changing state',
+      '  In chat, the person can type: override <gate> for 1h: <reason>  (or "admin override, go ahead")',
+    ].join('\n'));
+    return 0;
+  }
   if (args.revoke) {
-    const r = adminOverride.revokeOverride(String(args.revoke), args.by || process.env.USER || 'owner');
-    if (!r.ok) { error(r.error); return 1; }
-    log(`Override for ${args.revoke} revoked.`);
+    const target = String(args.revoke);
+    const r1 = adminOverride.revokeOverride(target, args.by || process.env.USER || 'owner');
+    const r2 = adminOverride.dashboard.enableRule({ gateId: target });
+    if (!r1.ok && !r2.ok) { error(r1.error || r2.error); return 1; }
+    log(`Override for ${target} revoked.`);
     return 0;
   }
   const gateId = args._[0];
-  if (!gateId) {
-    const status = unblockStatus({ cwd });
+  if (!gateId || gateId === 'list' || gateId === 'status') {
+    const status = unblockStatus({ cwd, all: Boolean(args.all) });
     log(args.json ? JSON.stringify(status, null, 2) : formatStatus(status));
+    return 0;
+  }
+  if (args['dry-run']) {
+    const refusal = refusalFor(gateId);
+    if (refusal) { log(`[dry-run] ${gateId} cannot be unblocked: ${refusal}`); return 0; }
+    log(`[dry-run] Would grant time-boxed override for ${gateId} (ttl=${args.ttl || '1h'}, max 24h). No changes written.`);
     return 0;
   }
   // A thumbs-down hold is the person's own objection: only the person releases it (their terminal, the dashboard, or a go-ahead in chat).
