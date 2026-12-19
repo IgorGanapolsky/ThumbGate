@@ -59,7 +59,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
-The script installs the newest GitHub release after checking its SHA-256. [Other agents](docs/README-DETAILS.md#install-for-your-agent) · [Entire Plugin](https://thumbgate.ai/entire) ([Go SDK](integrations/entire-go-sdk/README.md)). Free, MIT, no account, no cloud required for the enforcement path.
+The script installs the newest GitHub release after checking its SHA-256. [Other agents](docs/README-DETAILS.md#install-for-your-agent), [Entire Plugin](https://thumbgate.ai/entire) ([Go SDK](integrations/entire-go-sdk/README.md)). Free, MIT, no account, no cloud required for the enforcement path.
 
 ## What it blocks today
 
@@ -127,10 +127,10 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 
 - [Full README](docs/README-DETAILS.md): enforcement, hosts.
 - Risk score: advisory, never blocks, asks when unsure: [evaluations](docs/ML-EVALUATION.md).
-- [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Repository layout](docs/REPOSITORY_LAYOUT.md)
+- [Progressive guide](docs/GUIDE.md), [Docs index](docs/README.md), [Architecture](docs/ARCHITECTURE-SCORECARD.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
 - MCP clients (Glama, others) run `npx -y thumbgate serve`; npm still serves 1.93.0, so use the script above, then `thumbgate serve`. Do **not** use `npm start` for MCP (it starts the HTTP API).
-- Follow: [YouTube](https://www.youtube.com/@thumbgateai) · [Udemy](https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&utm_source=github&utm_medium=readme&utm_campaign=udemy_course) · [Bluesky](https://bsky.app/profile/iganapolsky.bsky.social) · [X](https://x.com/IgorGanapolsky) · [LinkedIn](https://www.linkedin.com/in/igorganapolsky) · [Substack](https://saasgrowthdispatch.substack.com)
+- Follow: [YouTube](https://www.youtube.com/@thumbgateai), [Udemy](https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&utm_source=github&utm_medium=readme&utm_campaign=udemy_course), [Medium](https://medium.com/@iganapolsky), [Product Hunt](https://www.producthunt.com/@igorganapolsky), [Bluesky](https://bsky.app/profile/iganapolsky.bsky.social), [X](https://x.com/IgorGanapolsky), [LinkedIn](https://www.linkedin.com/in/igorganapolsky), [Substack](https://saasgrowthdispatch.substack.com)
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License
