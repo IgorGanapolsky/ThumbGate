@@ -196,3 +196,24 @@ test('end to end: a backtested check blocks the repeat, an unproven one only war
     fs.rmSync(work, { recursive: true, force: true });
   }
 });
+
+test('19 Dec 2026 finding 5: reply/decision mistake and read-wrapper commands never become a tool enforcement key', () => {
+  const replyMistake = {
+    signal: 'negative',
+    whatWentWrong: 'Asked the user to paste the image instead of reading it directly.',
+    whatToChange: 'Do not ask the person to do a manual step when the file is already on disk.',
+    lastAction: { tool: 'Bash', command: 'tcc-read find ~/desktop --name "*.png"' },
+  };
+  assert.equal(ltc.isReplyDecisionMistake(replyMistake), true);
+  assert.equal(ltc.isReadOnlyDown(replyMistake), true);
+  assert.equal(ltc.actionKeyOf(replyMistake), null);
+
+  // A genuine bad command explicitly named in whatWentWrong still gets a key.
+  const realBadCmd = {
+    signal: 'negative',
+    whatWentWrong: 'Ran deploy-prod without staging verification.',
+    lastAction: { tool: 'Bash', command: 'deploy-prod --force' },
+  };
+  assert.equal(ltc.isReplyDecisionMistake(realBadCmd), false);
+  assert.equal(ltc.actionKeyOf(realBadCmd), 'deploy-prod --force');
+});

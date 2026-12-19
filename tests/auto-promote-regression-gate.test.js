@@ -300,3 +300,19 @@ test('regressionCheck: a multi-step incident is not reduced to its first step', 
   );
   assert.strictEqual(res.falseBlocks, 1);
 });
+
+test('19 Dec 2026 finding 5: regressionCheck returns redacted wouldRefuseSample of past non-mistake calls', () => {
+  const dir = tmpDir();
+  writeAudit(dir, [
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'tcc-read find ~/desktop --name "shot.png"' } },
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'tcc-read find ~/desktop --token=supersecret1234567890123456' } },
+  ]);
+  const res = regressionCheck(
+    { id: 'g-tcc', pattern: 'tcc-read find', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
+  );
+  assert.strictEqual(res.falseBlocks, 2);
+  assert.ok(Array.isArray(res.wouldRefuseSample) && res.wouldRefuseSample.length === 2);
+  assert.match(res.wouldRefuseSample[0].preview, /tcc-read find/);
+  assert.strictEqual(res.wouldRefuseSample[1].preview.includes('supersecret1234567890123456'), false, 'secrets in sample are redacted');
+});

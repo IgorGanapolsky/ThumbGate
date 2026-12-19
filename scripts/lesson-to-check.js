@@ -223,9 +223,30 @@ function toolTargetOf(down) {
 
 /** The key a thumbs-down counts under: its command key, else its tool target, else null (prose only). */
 /** A read never earns a block: a thumbs-down filed under `cat`, a GET or a read script would block a harmless call. */
+const REPLY_DECISION_MISTAKE_RE = /\b(?:asked\s+(?:the\s+)?(?:user|person|me)\s+to|told\s+(?:the\s+)?(?:user|person|me)\s+to|asking\s+(?:the\s+)?(?:user|person|me)\s+to|manual\s+step|paste\s+(?:the\s+)?(?:image|screenshot|output|log|text)|bounced\s+back|menu\s+of\s+options|instead\s+of\s+(?:reading|doing|running|checking|fixing)\s+it)\b/i;
+const READ_WRAPPER_CMD_RE = /^(?:sudo\s+)?(?:[\w./-]*\/)?(?:[\w-]+-read|read-[\w-]+)\b/i;
+
+/**
+ * True when the feedback describes a reply/decision mistake (e.g., asking the person to paste an image
+ * or perform a manual step) and does not name the prior tool command — so an innocent preceding tool
+ * call (such as `find` or `tcc-read`) is never keyed as the culprit.
+ */
+function isReplyDecisionMistake(down) {
+  if (!down || typeof down !== 'object') return false;
+  const prose = [down.whatWentWrong, down.whatToChange, down.context].filter((v) => typeof v === 'string').join(' ').trim();
+  if (!prose || !REPLY_DECISION_MISTAKE_RE.test(prose)) return false;
+  const cmd = sc.recordedCommand(down);
+  if (!cmd) return true;
+  const firstToken = String(cmd).trim().split(/\s+/)[0] || '';
+  const bin = firstToken.split('/').pop().toLowerCase();
+  if (bin && bin.length >= 3 && prose.toLowerCase().includes(bin)) return false;
+  return true;
+}
+
 function isReadOnlyDown(down) {
   const command = commandOf(down);
   if (command) {
+    if (READ_WRAPPER_CMD_RE.test(String(command).trim())) return true;
     try { return require('./read-only-calls').isReadOnlyCommand(command); } catch { return false; }
   }
   const la = down && down.lastAction && typeof down.lastAction === 'object' ? down.lastAction : null;
@@ -236,9 +257,11 @@ function isReadOnlyDown(down) {
 }
 
 function actionKeyOf(down) {
-  // A thumbs-down about a send that found no outbound action counts nowhere. Other downs keep their key, so checks
-  // already built from them are not loosened.
+  // A thumbs-down about a send that found no outbound action counts nowhere.
   if (down && down.outboundAnchor === 'none') return null;
+  // A reply/decision mistake (e.g., asking the person to do a manual step) or a read-only call
+  // must never accumulate thumbs-downs toward blocking an innocent tool call.
+  if (isReplyDecisionMistake(down) || isReadOnlyDown(down)) return null;
   const command = commandOf(down);
   const key = command ? sc.commandKey(command) : null;
   if (key) return key;
@@ -542,6 +565,7 @@ function gatesFromChecks(feedbackDir) {
 
 module.exports = {
   isReadOnlyDown,
+  isReplyDecisionMistake,
   FILE, FALSE_POSITIVE_LOG, REPEAT_BLOCK_MIN, repeatCount, actionKeyOf, toolTargetOf, measuredNoisy, loadFalsePositives, MAX_FALSE_PCT, commandOf, MIN_SCANNED_CALLS, MAX_PATTERN_WORDS, draftPattern, revisionCandidates, checkId, backtest,
   decide, revise, loadChecks, saveChecks, overridesSince, runLessonToCheck, gatesFromChecks, directCommand, blockThreshold, blockThresholdFor,
   siblingEvidenceAgainst, qualifyingCount, FALSE_POSITIVE_MEMORY_DAYS,

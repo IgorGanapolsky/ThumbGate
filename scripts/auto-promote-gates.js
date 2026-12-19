@@ -166,12 +166,21 @@ function regressionCheck(gate, options = {}) {
   }
 
   let falseBlocks = 0;
+  const wouldRefuseSample = [];
   for (const e of allowed) {
     try {
-      if (matchesGate(gate, e.toolName, e.toolInput || {}, { projectKey: gate.projectKey })) falseBlocks += 1;
+      if (matchesGate(gate, e.toolName, e.toolInput || {}, { projectKey: gate.projectKey })) {
+        falseBlocks += 1;
+        if (wouldRefuseSample.length < 5) {
+          const raw = (e.toolInput && (e.toolInput.command || e.toolInput.file_path || e.toolInput.path || e.toolInput.pattern)) || '';
+          let preview = String(raw).slice(0, 120);
+          try { preview = require('./admin-override').dashboard.redactPreview(preview, 120); } catch { /* best effort */ }
+          wouldRefuseSample.push({ toolName: e.toolName, preview });
+        }
+      }
     } catch { /* a bad pattern/entry never counts as a false block */ }
   }
-  return { falseBlocks, allowSampleSize: allowed.length, ...triggerEvidence(falseBlocks, allowed.length) };
+  return { falseBlocks, allowSampleSize: allowed.length, wouldRefuseSample, ...triggerEvidence(falseBlocks, allowed.length) };
 }
 
 // --- Trigger audit: how much a "0 false blocks" result is worth -------------
@@ -987,7 +996,7 @@ function promoteGroups(groups, logPath, opts, write) {
         const regression = opts.skipRegression ? null : safeRegressionCheck(buildGateRule(group, 'block'), regressionOpts);
         if (regression && regression.falseBlocks > REGRESSION_FALSE_BLOCK_LIMIT) {
           // Would block prior safe actions — hold at warn instead of upgrading.
-          promotions.push({ type: 'upgrade-quarantined', gateId, from: existing.action, occurrences: group.count, falseBlocks: regression.falseBlocks });
+          promotions.push({ type: 'upgrade-quarantined', gateId, from: existing.action, occurrences: group.count, falseBlocks: regression.falseBlocks, wouldRefuseSample: regression.wouldRefuseSample || [] });
         } else {
           // Upgrade from warn to block
           data.gates[existingIdx] = {
@@ -1010,7 +1019,7 @@ function promoteGroups(groups, logPath, opts, write) {
         && Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) {
         const regression = opts.skipRegression ? null : safeRegressionCheck(buildGateRule(group, 'block'), regressionOpts);
         if (regression && regression.falseBlocks > REGRESSION_FALSE_BLOCK_LIMIT) {
-          promotions.push({ type: 'hard-deny-quarantined', gateId, humanCount: Number(group.humanCount), falseBlocks: regression.falseBlocks });
+          promotions.push({ type: 'hard-deny-quarantined', gateId, humanCount: Number(group.humanCount), falseBlocks: regression.falseBlocks, wouldRefuseSample: regression.wouldRefuseSample || [] });
         } else {
           data.gates[existingIdx].hardDeny = true;
           promotions.push({ type: 'hard-deny', gateId, humanCount: Number(group.humanCount) });

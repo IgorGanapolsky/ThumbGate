@@ -314,3 +314,23 @@ test('CLI exits non-zero for unsupported commands and empty record payloads', ()
   }, /empty_text/);
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+test('19 Dec 2026 finding 5: explicit whatWentWrong/whatToChange beats "Last action: Bash" and bare tool names are not distilled', () => {
+  const withExplicit = distillFeedbackHistory({
+    signal: 'negative',
+    whatWentWrong: 'Asked the user to paste the screenshot instead of reading the image file directly.',
+    whatToChange: 'Read the image file directly with Read instead of asking the user to paste it.',
+    lastAction: { tool: 'Bash' },
+  });
+  assert.equal(withExplicit.source, 'explicit_feedback');
+  assert.match(withExplicit.lessonProposal.summary, /Asked the user to paste the screenshot/);
+  assert.doesNotMatch(withExplicit.lessonProposal.summary, /Last action: Bash/);
+  assert.match(withExplicit.lessonProposal.proposedRule, /Read the image file directly/);
+
+  const bareToolOnly = distillFeedbackHistory({
+    signal: 'negative',
+    lastAction: { tool: 'Bash' },
+  });
+  assert.equal(bareToolOnly.usedHistory, false);
+  assert.equal(bareToolOnly.lessonProposal, null);
+});

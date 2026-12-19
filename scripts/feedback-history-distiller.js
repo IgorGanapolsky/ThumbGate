@@ -162,9 +162,12 @@ function findFeedbackEventById(feedbackId, options = {}) {
 
 function buildLastActionMessage(lastAction) {
   if (!lastAction || typeof lastAction !== 'object') return null;
-  const tool = normalizeText(lastAction.tool || lastAction.tool_name || 'unknown tool');
+  const tool = normalizeText(lastAction.tool || lastAction.tool_name || '');
+  const command = normalizeText(lastAction.command || '');
   const file = normalizeText(lastAction.file || lastAction.path || '');
-  const detail = file ? `${tool} on ${file}` : tool;
+  // A bare tool name with no command or file ("Last action: Bash") carries no useful signal for distillation.
+  if (!command && !file) return null;
+  const detail = command ? `${tool ? `${tool}: ` : ''}${truncate(command, 100)}` : `${tool ? `${tool} on ` : ''}${file}`;
   return {
     author: 'tool',
     text: `Last action: ${detail}`,
@@ -244,6 +247,29 @@ function isCaptureFragment(text) {
 }
 
 function inferNegativeDistillation(messages, params) {
+  // When the caller already supplied concrete whatWentWrong or whatToChange, use those as the lesson summary
+  // instead of overwriting them with a generic fallback like "The failure centered on: Last action: Bash" (19 Dec 2026).
+  const explicitWrong = normalizeText(params && params.whatWentWrong);
+  const explicitChange = normalizeText(params && params.whatToChange);
+  if ((explicitWrong && !isCaptureFragment(explicitWrong)) || (explicitChange && !isCaptureFragment(explicitChange))) {
+    const summary = truncate(explicitWrong || explicitChange, 180);
+    const rule = explicitChange ? truncate(explicitChange, 140) : null;
+    return {
+      usedHistory: false,
+      source: 'explicit_feedback',
+      inferredFields: {
+        ...(explicitWrong ? { whatWentWrong: explicitWrong } : {}),
+        ...(explicitChange ? { whatToChange: explicitChange } : {}),
+      },
+      lessonProposal: {
+        summary,
+        proposedRule: rule,
+        confidence: explicitWrong && explicitChange ? 0.95 : 0.88,
+      },
+      evidence: [explicitWrong, explicitChange].filter(Boolean).map((t) => truncate(t)),
+    };
+  }
+
   const correctionMessage = chooseMessage(messages, (entry) => {
     const text = normalizeText(entry.text);
     return Boolean(text) && !isCaptureFragment(text) && isFromPerson(entry) && isCorrection(text);
@@ -359,11 +385,13 @@ function distillFeedbackHistory(params = {}) {
 
   return {
     usedHistory: distillation.usedHistory,
-    source: explicitHistory.length > 0
-      ? 'chat_history'
-      : fallbackHistory.length > 0
-        ? 'local_conversation_window'
-        : relatedEvent ? 'related_feedback' : 'none',
+    source: distillation.source === 'explicit_feedback'
+      ? 'explicit_feedback'
+      : explicitHistory.length > 0
+        ? 'chat_history'
+        : fallbackHistory.length > 0
+          ? 'local_conversation_window'
+          : relatedEvent ? 'related_feedback' : 'none',
     conversationWindow,
     relatedFeedbackId: relatedEvent ? relatedEvent.id : null,
     inferredFields: distillation.inferredFields,
