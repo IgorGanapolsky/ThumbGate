@@ -217,7 +217,8 @@ test('public docs render the current package version', () => {
   assert.match(distributionDoc, new RegExp(getCodexPluginLatestDownloadUrl(PROJECT_ROOT).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(distributionDoc, /build:claude-review-zip/);
   assert.match(distributionDoc, new RegExp(getClaudePluginReviewLatestDownloadUrl(PROJECT_ROOT).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  // The two support.claude.com guide URLs were dropped from the packet in docs cleanup 2/3 because they return 404.
+  assert.match(claudeDesktopPacket, /Anthropic Software Directory Policy: https:\/\/support\.claude\.com\/en\/articles\/\d+-anthropic-software-directory-policy/i);
+  assert.match(claudeDesktopPacket, /MCPB manifest specification: https:\/\/github\.com\/modelcontextprotocol\/mcpb\/blob\/main\/MANIFEST\.md/i);
   assert.match(claudeDesktopPacket, /Build the MCPB/i);
   assert.match(claudeDesktopPacket, /privacy_policies/i);
   assert.match(claudeDesktopPacket, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/i);
