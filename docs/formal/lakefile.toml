@@ -1,0 +1,10 @@
+name = "thumbgate-formal"
+version = "0.1.0"
+defaultTargets = ["thumbgate-lint"]
+
+[[lean_lib]]
+name = "ThumbGate"
+
+[[lean_exe]]
+name = "thumbgate-lint"
+root = "Main"
