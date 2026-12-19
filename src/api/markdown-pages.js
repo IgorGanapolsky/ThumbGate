@@ -14,7 +14,7 @@ const ORIGIN = 'https://thumbgate.ai';
 const TOP_LEVEL_PAGES = new Set([
   'how-it-works', 'pricing', 'install', 'about', 'architecture', 'compare', 'guide', 'learn',
   'enterprise-governance', 'case-studies', 'host-matrix', 'evaluations', 'eval-scorecard', 'codex-plugin',
-  'chatgpt-app', 'federal', 'operator-framework',
+  'chatgpt-app', 'federal', 'operator-framework', 'entire',
 ]);
 const NESTED_DIRS = new Set(['learn', 'guides', 'compare', 'blog']);
 
