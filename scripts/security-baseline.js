@@ -1920,13 +1920,18 @@ function checkGuardTamper(ctx, cmd, argv, runner) {
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
     // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
-    else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
+    else if (sub === 'unblock' && (rest.includes('--help') || rest.includes('-h') || rest.includes('--dry-run') || rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0)) { /* listing/help/dry-run: read-only */ }
+    // Skill/gate agreement (2026-12-19 crisis finding 1): `thumbgate unblock <gate> --reason ... --ttl 1h`
+    // is the documented agent route for non-hard gates. unblock.js itself refuses catastrophic, secret,
+    // money, send and self-protect gates (exit 2), and every grant is one gate, TTL-capped and audited.
+    // Blocking the command here made ThumbGate's own unblock skill unusable.
+    else if (sub === 'unblock' && !rest.includes('--revoke') && !/(force|secret|exfil|canary|tg-sec|financial|money|send|self-protect|guard|persistence|drop|destroy|delete)/i.test(rest.filter((a) => a !== 'unblock' && !/^-/.test(a))[0] || '')) { /* audited, time-boxed; hard gates denied here and refused by unblock.js */ }
     // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
     // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
       add(ctx, 'ask', 'tg-sec-agent-self-unblock', 'This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ' + j, { tier: 'catastrophic' });
     }
-    else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
+    else if (/^(approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/ || (sub === 'unblock' && rest.includes('--revoke')).test(sub)
       || (sub === 'mcp-pin' && !rest.includes('--check'))
       || (sub === 'holds' && rest.includes('release'))
       || (sub === 'auto-approve' && rest.includes('on'))
