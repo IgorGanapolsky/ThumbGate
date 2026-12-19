@@ -106,6 +106,7 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 ## Links
 
 - Home: https://thumbgate.ai/
+- Entire Self-Serve Plugin: https://thumbgate.ai/entire (install: https://entire.com/plugins/thumbgate-ai, launch post: https://thumbgate.ai/blog/2026-12-18-entire-self-serve-plugin)
 - Pricing: https://thumbgate.ai/pricing
 - Pro checkout: https://thumbgate.ai/checkout/pro
 - Agent discovery: https://thumbgate.ai/.well-known/mcp.json
