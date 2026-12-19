@@ -1225,6 +1225,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('  --no-memory-tool         Do not ask about the memory tool');
     console.log('  --dry-run                Show hook changes without writing them');
     console.log('  --project                Write Claude Code hooks to <repo>/.claude/settings.json instead of ~/.claude/settings.local.json');
+    console.log('  --no-demo                Skip the Day-1 demo block and first 👍/👎 question on a terminal');
     return;
   }
 
@@ -5434,18 +5435,29 @@ switch (COMMAND) {
   case 'version':
     console.log(pkgVersion());
     break;
-  case 'init':
+  case 'init': {
     init();
     upgradeNudge();
-    // One-time, skippable "what would make Pro worth $19/mo?" (interactive terminals only).
+    const initArgs = parseArgs(process.argv.slice(3));
+    // Day-1 demo block + first 👍/👎 (interactive terminals only; skipped for pipes, CI, --json,
+    // --quiet, --no-demo). Runs before the Pro question so the two never read stdin at once.
+    let day1 = Promise.resolve();
     try {
-      // Only after a real init: never for --help, -h or a --dry-run preview.
-      const initArgs = parseArgs(process.argv.slice(3));
-      if (!initArgs.help && !initArgs.h && !initArgs['dry-run']) {
-        require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).maybeAskProValue({ source: 'init' }).catch(() => {});
-      }
-    } catch (_) { /* never let the optional question break init */ }
+      day1 = require(path.join(PKG_ROOT, 'scripts', 'activation-quickstart'))
+        .maybeRunInitDay1Feedback({ args: initArgs, trackEvent })
+        .catch(() => {});
+    } catch (_) { /* never let the optional demo break init */ }
+    day1.then(() => {
+      // One-time, skippable "what would make Pro worth $19/mo?" (interactive terminals only).
+      try {
+        // Only after a real init: never for --help, -h or a --dry-run preview.
+        if (!initArgs.help && !initArgs.h && !initArgs['dry-run']) {
+          require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).maybeAskProValue({ source: 'init' }).catch(() => {});
+        }
+      } catch (_) { /* never let the optional question break init */ }
+    });
     break;
+  }
   case 'pro-ask':
     require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell'))
       .maybeAskProValue({ source: 'pro_ask_command', force: true })
