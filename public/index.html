@@ -840,6 +840,57 @@
     .td-btn[hidden] { display: none; }
     @media (max-width: 520px) { .hero-visual { display: none; } .teach-demo { padding: 10px; } .td-term { font-size: 12px; } .td-btn { flex: 1 1 calc(50% - 8px); } .td-reason { flex-basis: 100%; } }
 .ladder{border-collapse:collapse;margin:12px 0;font-size:15px}.ladder{max-width:100%}.ladder code{overflow-wrap:anywhere}.ladder th{text-align:left;padding:6px 14px 6px 0;color:#fff;vertical-align:top}.ladder td{padding:6px 0;color:#c5ceda}
+    /* Vercel AI Gateway-inspired obsidian hero & install switcher */
+    body{background:linear-gradient(180deg,#000 0%,#05070a 38%,#080b10 100%)}
+    .site-nav{border-bottom:1px solid #1f1f1f;background:rgba(0,0,0,.88)}
+    .hero{padding:clamp(56px,7vw,92px) 0 60px;background:#000;border-bottom:1px solid #1f1f1f}
+    .hero-grid{display:grid;grid-template-columns:minmax(0,.96fr) minmax(360px,1.04fr);gap:clamp(36px,5.5vw,72px);align-items:center}
+    .hero-copy>h1{margin:0 0 18px;font-size:clamp(36px,4.2vw,54px);font-weight:700;line-height:1.05;letter-spacing:-.045em;color:#ededed}
+    .hero-copy .hero-lede{max-width:500px;margin:0 0 26px;color:#a1a1a1;font-size:clamp(17px,1.6vw,19px);line-height:1.55;font-weight:400}
+    .hero-copy .release-badge{background:#0a0a0a;border:1px solid #262626;color:#a1a1a1;padding:4px 12px;min-height:30px}
+    .hero-copy .release-badge:hover{border-color:#404040;color:#ededed}
+    .hero-copy .hero-note{color:#888;font-size:13.5px;line-height:1.55}
+    .hero-copy .hero-note a{color:#c4c4c4;text-decoration:none;border-bottom:1px solid #2e2e2e}
+    .hero-copy .hero-note a:hover{color:#fff;border-bottom-color:#737373}
+    .vg-wrap{display:flex;flex-direction:column;gap:12px;margin:0;border:0;background:transparent;box-shadow:none;overflow:visible}
+    .vg-card{border:1px solid #262626;border-radius:12px;background:#000;overflow:hidden}
+    .vg-tabs{display:flex;align-items:center;gap:2px;padding:10px 12px;border-bottom:1px solid #222;background:#000;overflow-x:auto;scrollbar-width:none}
+    .vg-tabs::-webkit-scrollbar{display:none}
+    .vg-tab,.vg-mode,.vg-fmt{flex:none;padding:7px 11px;border-radius:6px;border:1px solid transparent;background:transparent;color:#888;font:500 13px/1.2 inherit;cursor:pointer;transition:color .14s,background .14s,border-color .14s}
+    .vg-mode,.vg-fmt{padding:6px 10px;font-size:12.5px}
+    .vg-tab:hover,.vg-mode:hover,.vg-fmt:hover{color:#ededed}
+    .vg-tab[aria-selected="true"],.vg-mode.is-active,.vg-fmt.is-active{background:#1a1a1a;border-color:#2e2e2e;color:#fff}
+    .vg-subbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid #1f1f1f;background:#000}
+    .vg-modes,.vg-formats{display:inline-flex;align-items:center;gap:2px}
+    .vg-code-wrap{position:relative;background:#000;padding:18px 52px 16px 14px;min-height:220px;display:flex;flex-direction:column;justify-content:space-between;gap:16px}
+    .vg-copy-icon{position:absolute;top:12px;right:12px;display:inline-flex;align-items:center;justify-content:center;min-width:34px;min-height:34px;padding:0 9px;border-radius:7px;border:1px solid #262626;background:#0a0a0a;color:#a1a1a1;font:600 11.5px/1 inherit;cursor:pointer}
+    .vg-copy-icon:hover,.vg-copy-icon:focus-visible{color:#fff;border-color:#404040;background:#141414;outline:none}
+    .vg-lines{margin:0;padding:0;list-style:none;counter-reset:vgln;display:grid;gap:4px;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+    .vg-line{counter-increment:vgln;display:grid;grid-template-columns:22px minmax(0,1fr);gap:12px;align-items:baseline}
+    .vg-line::before{content:counter(vgln);color:#4a4a4a;text-align:right;user-select:none;font-size:12px}
+    .vg-code-text{color:#e5e5e5;overflow-wrap:anywhere;word-break:break-word}
+    .vg-cmt{color:#6e7681}.vg-cmd{color:#f5f5f5}.vg-prompt{color:#56e39f;user-select:none;margin-right:6px}.vg-deny{color:#ff6b81}.vg-ok{color:#56e39f}
+    .vg-meta-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px dashed #1c1c1c;font:12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:#737373}
+    .vg-meta-row .hero-thumbs{display:inline-flex;align-items:center;gap:6px;margin:0}
+    .vg-meta-row .hero-thumbs .up,.vg-meta-row .hero-thumbs .down{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:auto;height:28px;padding:0 9px;border-radius:999px;border:1px solid #262626;background:#0a0a0a;color:#a1a1a1;font:600 11.5px/1 inherit;box-shadow:none}
+    .vg-meta-row .hero-thumbs .up svg,.vg-meta-row .hero-thumbs .down svg{width:13px;height:13px;display:block}
+    .vg-meta-row .hero-thumbs .up{color:#56e39f;border-color:rgba(86,227,159,.3)}
+    .vg-meta-row .hero-thumbs .down{color:#ff7a8c;border-color:rgba(255,100,124,.35);cursor:pointer}
+    .vg-meta-row .hero-thumbs .down svg{transform:rotate(180deg)}
+    .vg-meta-row .hero-thumbs .down:hover{background:rgba(255,100,124,.1);border-color:rgba(255,100,124,.6)}
+    .vg-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid #222;background:#000;font-size:13px}
+    .vg-agent-btn{display:inline-flex;align-items:center;gap:8px;background:transparent;border:0;color:#ededed;font:500 13px/1 inherit;cursor:pointer;padding:6px 0;min-height:32px}
+    .vg-agent-btn:hover{color:#fff}
+    .vg-docs-link{color:#888;text-decoration:none;font-weight:500;font-size:13px;display:inline-flex;align-items:center;gap:4px;min-height:32px}
+    .vg-docs-link:hover{color:#ededed}
+    .vg-pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .vg-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;min-height:32px;border-radius:999px;border:1px solid #242424;background:#0a0a0a;color:#a1a1a1;font:500 12px/1 inherit;text-decoration:none;cursor:pointer}
+    .vg-pill:hover,.vg-pill.is-active{color:#fff;border-color:#404040;background:#141414}
+    .vg-pill svg{width:13px;height:13px;opacity:.85;flex:none}
+    .hero-video-strip{margin:40px auto 0;padding-top:28px;border-top:1px solid #1a1a1a}
+    .hero-video-strip .hero-video{margin:0;max-width:780px;border:1px solid #242424;border-radius:12px;overflow:hidden;background:#050505}
+    .hero-video-strip .hero-video video{border-radius:0}
+    @media (max-width:900px){.hero-grid{grid-template-columns:1fr;gap:28px}.hero-video-strip{margin-top:28px}}
     /* Orion redesign (Dec 14, 2026): the free install control got 0.5% of predicted attention; make it the strongest stop below the video. */
     [data-cta-id="learns_install_copy"] { font-size: 1.25rem; padding: 16px 20px; min-height: 56px; height: auto; max-width: 100%; white-space: normal; border-radius: 10px; }
 </style>
@@ -897,116 +948,220 @@
   <main>
     <!-- HERO -->
     <section class="hero">
-      <div class="shell hero-grid">
-        <div class="hero-copy">
-          <div style="margin:0 0 18px;">
-            <a class="release-badge" style="margin:0;" href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release<strong data-release-version></strong><span data-release-date></span></a>
+      <div class="shell">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <div style="margin:0 0 18px;">
+              <a class="release-badge" style="margin:0;" href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release<strong data-release-version></strong><span data-release-date></span></a>
+            </div>
+            <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+              <symbol id="thumb-glyph" viewBox="0 0 32 32">
+                <path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </symbol>
+            </svg>
+            <p class="hero-kicker" style="margin:0 0 12px;font:600 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:#7ee7b7;">The guardrail and learning layer for Claude Code.</p>
+            <h1>Your coding agent shouldn't need the same correction twice.</h1>
+            <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session.</p>
+            <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 18px;">
+              <button type="button" class="button-primary" data-copy="npx thumbgate init" data-copy-plain data-cta-id="hero_install_copy_primary" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:#ffffff;color:#000000 !important;box-shadow:none;font:650 15px/1 inherit;cursor:pointer;">Copy install</button>
+              <a href="#session-replay" data-cta-id="hero_replay_sessions" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:1px solid #2e2e2e;background:#0a0a0a;color:#ededed;font:550 15px/1 inherit;text-decoration:none;">Replay Session 1 → 12</a>
+            </div>
+            <p class="hero-note" style="margin:0;">Free MIT local CLI · Force-push and rm -rf ~ are denied. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="/tools" data-cta-id="hero_browser_tools">Browser tools</a> · <a href="#coverage">Coverage</a> · <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
           </div>
-          <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
-            <symbol id="thumb-glyph" viewBox="0 0 32 32">
-              <path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-              <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            </symbol>
-          </svg>
-          <p class="hero-kicker" style="margin:0 0 12px;font:700 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code.</p>
-          <h1>Your coding agent shouldn't need the same correction twice.</h1>
-          <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session.</p>
-          <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
-            <button type="button" class="button-primary" data-copy="npx thumbgate init" data-copy-plain data-cta-id="hero_install_copy_primary" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:#ffffff;color:#05080c;font:750 15px/1 inherit;cursor:pointer;">Copy install</button>
-            <a href="#session-replay" data-cta-id="hero_replay_sessions" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:1px solid #303b50;background:rgba(255,255,255,0.03);color:var(--text);font:700 15px/1 inherit;text-decoration:none;">Replay Session 1 → 12</a>
-          </div>
-          <p class="hero-note" style="margin:0 0 18px;">Free MIT local CLI · Force-push and rm -rf ~ are denied. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="/tools" data-cta-id="hero_browser_tools">Browser tools</a> · <a href="#coverage">Coverage</a> · <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
-          <figure class="hero-video" style="margin:0;">
+          <figure class="hero-visual hero-flow-wrap vg-wrap">
+            <div class="vg-card" aria-label="Interactive agent setup card for Claude Code, Cursor, Kiro, Codex, Gemini CLI, and Hermes">
+              <div role="tablist" aria-label="Choose coding agent" id="vgAgentTabs" class="vg-tabs">
+                <button type="button" role="tab" class="vg-tab" data-vg-agent="claude" aria-selected="true">Claude Code</button>
+                <button type="button" role="tab" class="vg-tab" data-vg-agent="cursor" aria-selected="false">Cursor</button>
+                <button type="button" role="tab" class="vg-tab" data-vg-agent="kiro" aria-selected="false">Kiro</button>
+                <button type="button" role="tab" class="vg-tab" data-vg-agent="codex" aria-selected="false">Codex</button>
+                <button type="button" role="tab" class="vg-tab" data-vg-agent="gemini" aria-selected="false">Gemini CLI</button>
+                <button type="button" role="tab" class="vg-tab" data-vg-agent="hermes" aria-selected="false">Hermes</button>
+              </div>
+              <div class="vg-subbar">
+                <div class="vg-modes" role="group" aria-label="Setup mode">
+                  <button type="button" class="vg-mode is-active" data-vg-mode="auto">Auto</button>
+                  <button type="button" class="vg-mode" data-vg-mode="manual">Plugin</button>
+                  <button type="button" class="vg-mode" data-vg-mode="verify">Verify</button>
+                </div>
+                <div class="vg-formats" role="group" aria-label="Install method">
+                  <button type="button" class="vg-fmt is-active" data-vg-format="cli">CLI</button>
+                  <button type="button" class="vg-fmt" data-vg-format="script">Script</button>
+                </div>
+              </div>
+              <div class="vg-code-wrap">
+                <button type="button" id="vgCopyStep1" class="vg-copy-icon" aria-label="Copy setup command" title="Copy command">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2.5A1.5 1.5 0 0 1 1 9.5v-7A1.5 1.5 0 0 1 2.5 1h7A1.5 1.5 0 0 1 11 2.5V3"/></svg>
+                </button>
+                <ol class="vg-lines" aria-live="polite">
+                  <li class="vg-line"><span class="vg-code-text vg-cmt"># <span id="vgStep1Note">Wires local PreToolUse + feedback hooks.</span></span></li>
+                  <li class="vg-line"><span class="vg-code-text"><span class="vg-prompt">$</span><code id="vgStep1Cmd" class="vg-cmd">npx thumbgate init</code></span></li>
+                  <li class="vg-line"><span class="vg-code-text">&nbsp;</span></li>
+                  <li class="vg-line"><span class="vg-code-text vg-cmt"># Default blocks</span></li>
+                  <li class="vg-line"><span class="vg-code-text"><span class="vg-deny">BLOCKED</span> <span class="vg-cmt">·</span> <code>git push --force · rm -rf ~ · secrets</code></span></li>
+                  <li class="vg-line"><span class="vg-code-text"><span class="vg-ok">LEARNED</span> <span class="vg-cmt">·</span> <code>pnpm test &amp;&amp; curl /health -&gt; safe-corpus</code></span></li>
+                </ol>
+                <div class="vg-meta-row">
+                  <span>Local hooks</span>
+                  <div class="hero-thumbs">
+                    <span class="up" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
+                    <button type="button" class="down" id="hero-thumb-down" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
+                  </div>
+                </div>
+              </div>
+              <div class="vg-footer">
+                <button type="button" id="vgCopyForAgent" class="vg-agent-btn">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2.5A1.5 1.5 0 0 1 1 9.5v-7A1.5 1.5 0 0 1 2.5 1h7A1.5 1.5 0 0 1 11 2.5V3"/></svg>
+                  <span>Copy for agent</span>
+                </button>
+                <a href="/how-it-works" class="vg-docs-link">Read docs ↗</a>
+              </div>
+            </div>
+            <div class="vg-pills" id="vgEcosystemPills" aria-label="Supported coding agents">
+              <button type="button" class="vg-pill is-active" data-vg-pill="claude"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/></svg>Claude Code</button>
+              <button type="button" class="vg-pill" data-vg-pill="cursor"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 2l10 6-4.5 1.5L7 14z"/></svg>Cursor</button>
+              <button type="button" class="vg-pill" data-vg-pill="codex"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M5.5 8h5"/></svg>Codex</button>
+              <button type="button" class="vg-pill" data-vg-pill="gemini"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5L9.8 6.2L14.5 8L9.8 9.8L8 14.5L6.2 9.8L1.5 8L6.2 6.2Z"/></svg>Gemini CLI</button>
+              <button type="button" class="vg-pill" data-vg-pill="kiro"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 2.5v11M12 2.5L6 8l6 5.5"/></svg>Kiro</button>
+              <a href="/install" class="vg-pill">And More ↗</a>
+            </div>
+          </figure>
+        </div>
+        <div class="hero-video-strip">
+          <figure class="hero-video">
             <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.webp" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
               <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
               <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
             </video>
           </figure>
         </div>
-        <figure class="hero-visual hero-flow-wrap" style="border-radius:18px;padding:1px;background:linear-gradient(135deg,rgba(86,227,159,0.55),rgba(56,215,255,0.35),rgba(138,92,246,0.45));box-shadow:0 0 60px rgba(56,215,255,0.14),0 24px 70px rgba(0,0,0,0.55);">
-          <div style="border-radius:17px;background:#0a0d12;overflow:hidden;" aria-label="Interactive agent setup card for Claude Code, Cursor, Kiro, Codex, and Gemini CLI">
-            <div role="tablist" aria-label="Choose coding agent" id="vgAgentTabs" style="display:flex;gap:4px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid #1e2634;background:#070a0f;font:600 13px/1 inherit;">
-              <button type="button" role="tab" data-vg-agent="claude" aria-selected="true" style="padding:7px 11px;border-radius:8px;border:1px solid #303b50;background:#151b26;color:#fff;font:inherit;cursor:pointer;">Claude Code</button>
-              <button type="button" role="tab" data-vg-agent="cursor" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Cursor</button>
-              <button type="button" role="tab" data-vg-agent="kiro" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Kiro</button>
-              <button type="button" role="tab" data-vg-agent="codex" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Codex</button>
-              <button type="button" role="tab" data-vg-agent="gemini" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Gemini CLI</button>
-            </div>
-            <div style="display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid #1a2130;font:600 12px/1 inherit;">
-              <button type="button" data-vg-mode="auto" style="padding:6px 10px;border-radius:6px;border:1px solid #303b50;background:#141a24;color:#fff;font:inherit;cursor:pointer;">Automatic setup</button>
-              <button type="button" data-vg-mode="manual" style="padding:6px 10px;border-radius:6px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Plugin / Manual</button>
-            </div>
-            <div style="padding:18px 18px 14px;display:grid;gap:16px;">
-              <div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
-                <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">1</span>
-                <div>
-                  <strong style="display:block;font-size:14px;color:#fff;margin-bottom:4px;">Run setup</strong>
-                  <p id="vgStep1Note" style="margin:0 0 10px;font-size:13px;color:#8b97ab;">Wires PreToolUse, Stop, and feedback hooks locally.</p>
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
-                    <code id="vgStep1Cmd" style="overflow-wrap:anywhere;">npx thumbgate init</code>
-                    <button type="button" id="vgCopyStep1" style="flex:none;padding:5px 10px;border-radius:6px;border:1px solid #303b50;background:#121824;color:#c8d2df;font:700 11px/1 inherit;cursor:pointer;">Copy</button>
-                  </div>
-                </div>
-              </div>
-              <div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
-                <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">2</span>
-                <div>
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                    <strong style="font-size:14px;color:#fff;">Thumbs-down blocks; thumbs-up trains playbooks</strong>
-                    <div class="hero-thumbs" style="margin:0;gap:6px;">
-                      <span class="up" style="width:28px;height:28px;padding:5px;" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
-                      <button type="button" class="down" id="hero-thumb-down" style="width:28px;height:28px;padding:5px;" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
-                    </div>
-                  </div>
-                  <div style="display:grid;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;">
-                    <div><span class="t-deny">BLOCKED</span> · <code>git push --force</code> · <code>rm -rf ~</code> · secrets</div>
-                    <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-up">LEARNED</span> · <code>pnpm test &amp;&amp; curl /health</code> → safe-corpus</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid #1e2634;background:#070a0f;font-size:13px;">
-              <button type="button" id="vgCopyForAgent" style="background:transparent;border:0;color:#c8d2df;font:650 13px/1 inherit;cursor:pointer;padding:6px 0;">⧉ Copy for agent</button>
-              <a href="/how-it-works" style="color:#95a4ba;text-decoration:none;font-weight:650;">Read docs ↗</a>
-            </div>
-          </div>
-        </figure>
         <script>
         (function(){
           var CFG = {
-            claude: { auto: 'npx thumbgate init', manual: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate', noteAuto: 'Detects Claude Code, wires PreToolUse + Stop + feedback hooks, and enables default hard blocks.', noteManual: 'Install as a Claude Code plugin (auto-wires hooks + status bar on next session).', prompt: 'Install ThumbGate for Claude Code by running `npx thumbgate init`, then run `npx thumbgate doctor`.' },
-            cursor: { auto: 'npx thumbgate init --agent cursor', manual: 'npx thumbgate cursor-setup', noteAuto: 'Wires fail-closed Cursor (and Grok Build) shell and preToolUse hooks locally.', noteManual: 'Writes ~/.cursor/hooks.json with fail-closed ThumbGate shell guard.', prompt: 'Install ThumbGate for Cursor by running `npx thumbgate init --agent cursor` and verify with `npx thumbgate doctor`.' },
-            kiro:   { auto: 'npx thumbgate init --agent kiro', manual: 'npx thumbgate kiro-sync-steering', noteAuto: 'Wires zero-credit Kiro PreToolUse (exit 2), feedback capture, Stop, MCP autoApprove, and steering.', noteManual: 'Regenerates ~/.kiro/steering/thumbgate-lessons.md with Keep Doing & Do Not Repeat rules.', prompt: 'Install ThumbGate for Kiro by running `npx thumbgate init --agent kiro`.' },
-            codex:  { auto: 'npx thumbgate init --agent codex', manual: 'npx thumbgate doctor', noteAuto: 'Configures Codex CLI hook integration and local .thumbgate/ rules.', noteManual: 'Inspects Codex config and verifies active ThumbGate guards.', prompt: 'Install ThumbGate for Codex CLI by running `npx thumbgate init --agent codex`.' },
-            gemini: { auto: 'npx thumbgate init --agent gemini', manual: 'npx thumbgate doctor', noteAuto: 'Wires Gemini CLI hooks and local PreToolUse guard checks.', noteManual: 'Verifies Gemini CLI hook wiring and active rules.', prompt: 'Install ThumbGate for Gemini CLI by running `npx thumbgate init --agent gemini`.' }
+            claude: {
+              auto: 'npx thumbgate init',
+              manual: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
+              verify: 'claude plugin list && thumbgate doctor',
+              script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent claude',
+              noteAuto: 'Detects Claude Code, wires PreToolUse + Stop + feedback hooks locally.',
+              noteManual: 'Install as a Claude Code plugin (auto-wires hooks + status bar on next session).',
+              noteVerify: 'Confirm plugin is enabled and test PreToolUse deny before running commands.',
+              noteScript: 'Downloads verified GitHub release tarball (SHA-256 checked) and wires Claude Code.',
+              prompt: 'Install ThumbGate for Claude Code by running `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`, then run `claude plugin list` and restart Claude Code.'
+            },
+            cursor: {
+              auto: 'npx thumbgate init --agent cursor',
+              manual: 'npx thumbgate cursor-setup',
+              verify: 'thumbgate doctor',
+              script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent cursor',
+              noteAuto: 'Wires fail-closed Cursor shell and preToolUse hooks locally.',
+              noteManual: 'Writes ~/.cursor/hooks.json with fail-closed ThumbGate shell guard.',
+              noteVerify: 'Verify ~/.cursor/hooks.json wiring and active default hard blocks.',
+              noteScript: 'Downloads latest SHA-256 verified release tarball and wires Cursor hooks.',
+              prompt: 'Install ThumbGate for Cursor by running `npx thumbgate init --agent cursor` and verify with `thumbgate doctor`.'
+            },
+            kiro: {
+              auto: 'npx thumbgate init --agent kiro',
+              manual: 'npx thumbgate kiro-sync-steering',
+              verify: 'thumbgate doctor',
+              script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent kiro',
+              noteAuto: 'Wires zero-credit Kiro PreToolUse (exit 2), feedback capture, Stop, and steering.',
+              noteManual: 'Regenerates ~/.kiro/steering/thumbgate-lessons.md with Keep Doing & Do Not Repeat rules.',
+              noteVerify: 'Verify Kiro hook config and synced local steering rules.',
+              noteScript: 'Downloads latest SHA-256 verified release tarball and configures Kiro.',
+              prompt: 'Install ThumbGate for Kiro by running `npx thumbgate init --agent kiro` and verify with `thumbgate doctor`.'
+            },
+            codex: {
+              auto: 'npx thumbgate init --agent codex',
+              manual: 'thumbgate doctor --fix',
+              verify: 'thumbgate doctor',
+              script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent codex',
+              noteAuto: 'Configures Codex CLI hook integration and local .thumbgate/ rules.',
+              noteManual: 'Repairs Codex config entries and checks active ThumbGate guards.',
+              noteVerify: 'Inspects Codex config and verifies active local PreToolUse guards.',
+              noteScript: 'Downloads latest SHA-256 verified release tarball and configures Codex.',
+              prompt: 'Install ThumbGate for Codex CLI by running `npx thumbgate init --agent codex` and verify with `thumbgate doctor`.'
+            },
+            gemini: {
+              auto: 'npx thumbgate init --agent gemini',
+              manual: 'thumbgate doctor --fix',
+              verify: 'thumbgate doctor',
+              script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent gemini',
+              noteAuto: 'Wires Gemini CLI hooks and local PreToolUse guard checks.',
+              noteManual: 'Repairs Gemini CLI hook wiring and checks active local rules.',
+              noteVerify: 'Verifies Gemini CLI hook wiring and active local rules.',
+              noteScript: 'Downloads latest SHA-256 verified release tarball and wires Gemini CLI.',
+              prompt: 'Install ThumbGate for Gemini CLI by running `npx thumbgate init --agent gemini` and verify with `thumbgate doctor`.'
+            },
+            hermes: {
+              auto: 'thumbgate hermes-gate',
+              manual: 'cp adapters/hermes/config.yaml ~/.hermes/config.yaml',
+              verify: 'thumbgate doctor',
+              script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate hermes-gate',
+              noteAuto: 'Local hook for Nous Research Hermes via adapters/hermes/config.yaml.',
+              noteManual: 'Merge adapters/hermes/config.yaml into ~/.hermes/config.yaml.',
+              noteVerify: 'Verify Hermes local gate binary and default deny rules.',
+              noteScript: 'Downloads latest SHA-256 verified release tarball and enables Hermes gate.',
+              prompt: 'Install ThumbGate for Hermes using `curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh` and merge `adapters/hermes/config.yaml` into `~/.hermes/config.yaml`.'
+            }
           };
-          var agent = 'claude', mode = 'auto';
-          function render() {
+          var agent = 'claude', mode = 'auto', fmt = 'cli';
+          var copySvg = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2.5A1.5 1.5 0 0 1 1 9.5v-7A1.5 1.5 0 0 1 2.5 1h7A1.5 1.5 0 0 1 11 2.5V3"/></svg>';
+          function currentCmd() {
             var c = CFG[agent] || CFG.claude;
-            var cmd = mode === 'manual' ? c.manual : c.auto;
+            if (fmt === 'script') return c.script;
+            if (mode === 'manual') return c.manual;
+            if (mode === 'verify') return c.verify;
+            return c.auto;
+          }
+          function currentNote() {
+            var c = CFG[agent] || CFG.claude;
+            if (fmt === 'script') return c.noteScript;
+            if (mode === 'manual') return c.noteManual;
+            if (mode === 'verify') return c.noteVerify;
+            return c.noteAuto;
+          }
+          function render() {
+            var cmd = currentCmd();
             var elCmd = document.getElementById('vgStep1Cmd'), elNote = document.getElementById('vgStep1Note');
             if (elCmd) elCmd.textContent = cmd;
-            if (elNote) elNote.textContent = mode === 'manual' ? c.noteManual : c.noteAuto;
+            if (elNote) elNote.textContent = currentNote();
+            var primaryBtn = document.querySelector('[data-cta-id="hero_install_copy_primary"]');
+            if (primaryBtn) primaryBtn.setAttribute('data-copy', cmd);
             document.querySelectorAll('[data-vg-agent]').forEach(function(b){
-              var on = b.getAttribute('data-vg-agent') === agent;
-              b.setAttribute('aria-selected', String(on));
-              b.style.background = on ? '#151b26' : 'transparent';
-              b.style.borderColor = on ? '#303b50' : 'transparent';
-              b.style.color = on ? '#fff' : '#8b97ab';
+              b.setAttribute('aria-selected', String(b.getAttribute('data-vg-agent') === agent));
             });
             document.querySelectorAll('[data-vg-mode]').forEach(function(b){
-              var on = b.getAttribute('data-vg-mode') === mode;
-              b.style.background = on ? '#141a24' : 'transparent';
-              b.style.borderColor = on ? '#303b50' : 'transparent';
-              b.style.color = on ? '#fff' : '#8b97ab';
+              b.classList.toggle('is-active', fmt === 'cli' && b.getAttribute('data-vg-mode') === mode);
+            });
+            document.querySelectorAll('[data-vg-format]').forEach(function(b){
+              b.classList.toggle('is-active', b.getAttribute('data-vg-format') === fmt);
+            });
+            document.querySelectorAll('[data-vg-pill]').forEach(function(b){
+              b.classList.toggle('is-active', b.getAttribute('data-vg-pill') === agent);
             });
           }
           document.querySelectorAll('[data-vg-agent]').forEach(function(b){ b.addEventListener('click', function(){ agent = b.getAttribute('data-vg-agent'); render(); }); });
-          document.querySelectorAll('[data-vg-mode]').forEach(function(b){ b.addEventListener('click', function(){ mode = b.getAttribute('data-vg-mode'); render(); }); });
+          document.querySelectorAll('[data-vg-pill]').forEach(function(b){ b.addEventListener('click', function(){ agent = b.getAttribute('data-vg-pill'); render(); }); });
+          document.querySelectorAll('[data-vg-mode]').forEach(function(b){ b.addEventListener('click', function(){ fmt = 'cli'; mode = b.getAttribute('data-vg-mode'); render(); }); });
+          document.querySelectorAll('[data-vg-format]').forEach(function(b){ b.addEventListener('click', function(){ fmt = b.getAttribute('data-vg-format'); render(); }); });
           var cp1 = document.getElementById('vgCopyStep1');
-          if (cp1) cp1.addEventListener('click', function(){ var t = document.getElementById('vgStep1Cmd').textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); cp1.textContent = 'Copied!'; setTimeout(function(){ cp1.textContent = 'Copy'; }, 1600); });
+          if (cp1) cp1.addEventListener('click', function(){
+            var t = currentCmd();
+            if (navigator.clipboard) navigator.clipboard.writeText(t).catch(function(){});
+            cp1.textContent = 'Copied';
+            cp1.style.color = '#56e39f';
+            setTimeout(function(){ cp1.innerHTML = copySvg; cp1.style.color = ''; }, 1600);
+          });
           var cpa = document.getElementById('vgCopyForAgent');
-          if (cpa) cpa.addEventListener('click', function(){ var t = (CFG[agent] || CFG.claude).prompt; if (navigator.clipboard) navigator.clipboard.writeText(t); cpa.textContent = '✓ Copied agent prompt'; setTimeout(function(){ cpa.textContent = '⧉ Copy for agent'; }, 1800); });
+          if (cpa) cpa.addEventListener('click', function(){
+            var t = (CFG[agent] || CFG.claude).prompt;
+            if (navigator.clipboard) navigator.clipboard.writeText(t).catch(function(){});
+            var sp = cpa.querySelector('span');
+            if (sp) sp.textContent = 'Copied agent prompt';
+            setTimeout(function(){ if (sp) sp.textContent = 'Copy for agent'; }, 1800);
+          });
           render();
         })();
         </script>
