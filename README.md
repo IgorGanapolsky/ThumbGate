@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>ThumbGate checks an AI coding agent's actions before they run.</b><br>
-  Catch a costly repeat mistake. Give a 👎 on a recorded command or tool action. For example, flag a migration with “Ask before running this in production.” ThumbGate needs a matching target to create a local check. A reason alone is insufficient. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
+  Catch a costly repeat mistake. Give a 👎 on a recorded command or tool action. For example, flag a migration with “Ask before running this in production.” ThumbGate needs a matching target to create a local check. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -98,7 +98,7 @@ Blocked? Your agent can run `thumbgate dashboard --open`. Only you approve in th
 
 ## Team policy and audit
 
-Team is for when your 👎 corrections should apply to everyone.
+Team applies your 👎 corrections to everyone.
 
 - Shared warn and deny rules that every teammate's machine pulls (`thumbgate team create`, `thumbgate team invite`).
 - Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides.
@@ -126,10 +126,11 @@ The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check 
 ## More
 
 - [Full README](docs/README-DETAILS.md): enforcement, hosts.
-- Risk score: advisory, never blocks, asks when unsure, no unseen-action lift: [evaluations](docs/ML-EVALUATION.md).
+- Risk score: advisory, never blocks, asks when unsure: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md) · [Docs index](docs/README.md) · [Architecture](docs/ARCHITECTURE-SCORECARD.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
-- MCP clients (Glama and others) run `npx -y thumbgate serve`; npm still serves 1.93.0, so use the script above, then `thumbgate serve`. Do **not** use `npm start` for MCP; it starts the HTTP API.
+- MCP clients (Glama, others) run `npx -y thumbgate serve`; npm still serves 1.93.0, so use the script above, then `thumbgate serve`. Do **not** use `npm start` for MCP (it starts the HTTP API).
+- Follow: [YouTube](https://www.youtube.com/@thumbgateai) · [Udemy](https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&utm_source=github&utm_medium=readme&utm_campaign=udemy_course) · [Bluesky](https://bsky.app/profile/iganapolsky.bsky.social) · [X](https://x.com/IgorGanapolsky) · [LinkedIn](https://www.linkedin.com/in/igorganapolsky) · [Substack](https://saasgrowthdispatch.substack.com)
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
 ## License
