@@ -23,6 +23,16 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
 </p>
 
+<p align="center">
+  <a href="https://thumbgate.ai">thumbgate.ai</a> ·
+  <a href="https://thumbgate.ai/tools/agent-rule-linter">Free Agent Rule Linter</a> ·
+  <a href="https://www.youtube.com/@thumbgateai">YouTube</a> ·
+  <a href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/">Udemy course</a> ·
+  <a href="https://www.linkedin.com/in/igorganapolsky">LinkedIn</a> ·
+  <a href="https://medium.com/@iganapolsky_62116">Medium</a> ·
+  <a href="docs/REPO-MAP.md">Repo map</a>
+</p>
+
 ## What is ThumbGate?
 
 <p align="center">
