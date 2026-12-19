@@ -181,6 +181,36 @@ function setGithubVariable({ repo, token, name, value, runner = runGh }) {
   runner(['variable', 'set', name, '--repo', repo, '--body', value], { token });
 }
 
+function normalizeUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  try {
+    const parsed = new URL(trimmed);
+    const pathname = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}${pathname}${parsed.search}`;
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
+}
+
+// Only endpoints that are ALREADY disabled and belong to ThumbGate's billing webhook URLs
+// (the current endpoint URL or a known legacy URL) may be deleted. Enabled endpoints and
+// unrelated URLs are never touched.
+function findDeletableDisabledEndpoints(endpoints, { endpointUrl = DEFAULT_ENDPOINT_URL, legacyEndpointUrls = LEGACY_ENDPOINT_URLS } = {}) {
+  const allowed = new Set([endpointUrl, ...legacyEndpointUrls].map(normalizeUrl).filter(Boolean));
+  return endpoints.filter((endpoint) => endpoint?.id
+    && endpoint.status === 'disabled'
+    && allowed.has(normalizeUrl(endpoint.url)));
+}
+
+async function deleteWebhookEndpoint({ apiKey, endpointId, stripeRequest: requestStripe = stripeRequest }) {
+  return requestStripe({
+    method: 'DELETE',
+    path: `/v1/webhook_endpoints/${encodeURIComponent(endpointId)}`,
+    apiKey,
+  });
+}
+
 function findSameUrlEndpoints(endpoints, endpointUrl, excludeId) {
   return endpoints.filter((endpoint) => endpoint?.id
     && endpoint.id !== excludeId
@@ -311,6 +341,7 @@ async function rotateStripeWebhookSecret(options = {}) {
     listWebhookEndpoints: options.listWebhookEndpoints || listWebhookEndpoints,
     createWebhookEndpoint: options.createWebhookEndpoint || createWebhookEndpoint,
     disableWebhookEndpoint: options.disableWebhookEndpoint || disableWebhookEndpoint,
+    deleteWebhookEndpoint: options.deleteWebhookEndpoint || deleteWebhookEndpoint,
   };
   const github = {
     setGithubSecret: options.setGithubSecret || setGithubSecret,
@@ -329,13 +360,25 @@ async function rotateStripeWebhookSecret(options = {}) {
 
   const before = await stripe.listWebhookEndpoints(stripeKey);
   const replacementCandidates = findSameUrlEndpoints(before, endpointUrl);
+  const legacyEndpointUrls = options.legacyEndpointUrls || LEGACY_ENDPOINT_URLS;
+  const deletableDisabled = findDeletableDisabledEndpoints(before, { endpointUrl, legacyEndpointUrls });
   if (dryRun) {
     return {
       dryRun: true,
       endpointUrl,
       matchingEnabledEndpoints: replacementCandidates.map((endpoint) => endpoint.id),
+      wouldDeleteEndpointIds: deletableDisabled.map((endpoint) => endpoint.id),
       requiredEvents: REQUIRED_EVENTS,
     };
+  }
+
+  // Free Stripe's 16-endpoint cap (disabled endpoints still count) by deleting only
+  // already-disabled ThumbGate billing/legacy endpoints before creating the replacement.
+  const deletedEndpointIds = [];
+  for (const stale of deletableDisabled) {
+    if (stale.status !== 'disabled') continue;
+    await stripe.deleteWebhookEndpoint({ apiKey: stripeKey, endpointId: stale.id });
+    deletedEndpointIds.push(stale.id);
   }
 
   const endpoint = await stripe.createWebhookEndpoint({ apiKey: stripeKey, endpointUrl, timestamp });
@@ -366,6 +409,7 @@ async function rotateStripeWebhookSecret(options = {}) {
     dryRun: false,
     endpointUrl,
     newEndpointId: endpoint.id,
+    deletedEndpointIds,
     disabledEndpointIds,
     requiredEvents: REQUIRED_EVENTS,
     rotatedAt: timestamp,
@@ -406,12 +450,15 @@ module.exports = {
   auditStripeWebhookEndpoints,
   createWebhookEndpoint,
   disableLegacyWebhookEndpoints,
+  deleteWebhookEndpoint,
   disableWebhookEndpoint,
   encodeForm,
+  findDeletableDisabledEndpoints,
   findLegacyEnabledEndpoints,
   findSameUrlEndpoints,
   getSecretUpdatedAt,
   listWebhookEndpoints,
+  normalizeUrl,
   redact,
   resolveGhBinary,
   resolveRequireLiveStripeKey,
