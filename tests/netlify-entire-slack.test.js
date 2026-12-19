@@ -29,6 +29,19 @@ test('formatEntire distinguishes a Trail from its change without rewriting the t
   }
 });
 
+test('formatEntire needs both a Trail label and an Entire change URL to rename a link', async () => {
+  const { formatEntire } = await import(modUrl);
+  const change = 'https://entire.com/gh/team-name/-/trails/123/changes/ThumbGate/45';
+  const trail = 'https://entire.com/gh/team-name/-/trails/123';
+  for (const [label, url] of [
+    ['Review the change', change],
+    ['Trail #123 on Entire', trail],
+  ]) {
+    const card = formatEntire({ conclusion: 'success', summary: `[${label}](${url})` });
+    assert.equal(card.blocks[1].text.text, `<${url}|${label}>`);
+  }
+});
+
 test('formatEntire leaves other links and plain Trail text alone', async () => {
   const { formatEntire } = await import(modUrl);
   const url = 'https://example.com/gh/team/-/trails/10/changes/ThumbGate/22';
