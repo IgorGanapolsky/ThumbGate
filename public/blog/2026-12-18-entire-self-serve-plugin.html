@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Introducing the ThumbGate Self-Serve Plugin for Entire | ThumbGate Blog</title>
+  <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.tagged-events.js"></script>
+  <meta name="description" content="ThumbGate is now available as a self-serve plugin on Entire. Enforce deterministic pre-action safety and secret gates on every Entire Trail with Ed25519 JWT auth, Check Runs, and Trail Findings.">
+  <link rel="canonical" href="https://thumbgate.ai/blog/2026-12-18-entire-self-serve-plugin">
+  <meta property="og:title" content="Introducing the ThumbGate Self-Serve Plugin for Entire">
+  <meta property="og:description" content="Entire shows what coding agents did. ThumbGate blocks what they shouldn't do — now directly inside Entire Trails and Checks gates.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://thumbgate.ai/blog/2026-12-18-entire-self-serve-plugin">
+  <meta property="og:image" content="https://thumbgate.ai/og.png">
+  <link rel="icon" type="image/png" href="/thumbgate-icon.png">
+  <style>
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #0b0f17; color: #e8eef7; line-height: 1.7; }
+    .shell { width: min(760px, calc(100% - 32px)); margin: 0 auto; padding: 48px 0 72px; }
+    a { color: #38d7ff; text-decoration: none; }
+    .eyebrow { color: #34d399; font: 700 12px/1.2 ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; }
+    h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.1; letter-spacing: -.03em; margin: 12px 0 14px; }
+    .meta { color: #94a3b8; font-size: 14px; margin-bottom: 28px; }
+    h2 { margin-top: 34px; font-size: 1.45rem; letter-spacing: -.02em; }
+    pre { background: #131a27; border: 1px solid #243047; border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 13px; }
+    .cta { margin: 32px 0; padding: 22px; border: 1px solid #1f5c47; background: #0f241d; border-radius: 14px; }
+    .btn { display: inline-block; background: #34d399; color: #06130d; font-weight: 800; padding: 10px 18px; border-radius: 10px; margin-right: 10px; }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <p><a href="/blog">← Back to ThumbGate Blog</a></p>
+    <div class="eyebrow">Launch · December 18, 2026</div>
+    <h1>Introducing the ThumbGate Self-Serve Plugin for Entire</h1>
+    <div class="meta">Igor Ganapolsky · 3 min read · Infrastructure Firewall · Entire Trails</div>
+
+    <p>Today Entire launched self-serve plugins, their Go SDK, and project service accounts. Starting today, you can install <strong>ThumbGate</strong> directly on any Entire project to bring deterministic pre-action safety and secret scanning into your Entire Trails and merge gates.</p>
+
+    <h2>Why Entire + ThumbGate belong together</h2>
+    <p>Entire captures the full context behind agent-authored code: Trails, checkpoints, and the exact session transcripts that produced every commit. ThumbGate is the deterministic <strong>Infrastructure Firewall</strong> that blocks destructive shell commands, credential exfiltration, and unsafe tool calls in milliseconds — with zero LLM in the gate.</p>
+    <p>Together, they close both halves of agent governance:</p>
+    <ul>
+      <li><strong>Before execution (local):</strong> <code>npx thumbgate init</code> intercepts catastrophic commands and secret leaks inside Claude Code, Cursor, Codex, and Gemini CLI before they touch your machine.</li>
+      <li><strong>At review &amp; merge (Entire forge):</strong> The ThumbGate Entire plugin inspects every push and Trail change, scans linked Entire checkpoints and commit metadata, reports a blocking <code>thumbgate</code> Check Suite, and publishes redacted Trail Review Findings.</li>
+    </ul>
+
+    <h2>Zero long-lived secrets by design</h2>
+    <p>ThumbGate follows Entire's plugin security model end-to-end: short-lived Ed25519 Plugin JWTs verified via <a href="/entire/.well-known/jwks.json"><code>thumbgate.ai/entire/.well-known/jwks.json</code></a>, repository-scoped installation tokens, raw-body <code>body_sha256</code> webhook verification, and single-use <code>jti</code> replay protection.</p>
+
+    <h2>Need custom CI or Service Account automation?</h2>
+    <p>For internal automation on your own Entire projects, pair Entire's OIDC Service Accounts and Go SDK with our open-source bridge in <code>integrations/entire/thumbgate-entire-bridge.js</code> — no stored secrets required.</p>
+    <pre><code>entire service-account create my-org/thumbgate-ci
+npx thumbgate init</code></pre>
+
+    <div class="cta">
+      <p style="margin-top:0"><strong>Install ThumbGate on your Entire project in 30 seconds:</strong></p>
+      <a class="btn" href="/entire/install">Install on Entire</a>
+      <a href="/entire">Read the Entire integration guide →</a>
+    </div>
+  </main>
+  <script src="/tg-analytics.js"></script>
+</body>
+</html>
