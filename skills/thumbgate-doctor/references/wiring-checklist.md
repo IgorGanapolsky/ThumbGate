@@ -18,16 +18,13 @@ typically include:
 Add `--json` for a machine-readable report when scripting.
 
 ## `check_operational_integrity` MCP tool
-Confirms the **runtime** enforcement path is live — i.e. the MCP server is reachable and the
-server-side check pipeline responds — not just that local config files exist. A green doctor with a
-failing integrity check means config is fine but the server isn't running (`npx thumbgate serve`).
+Checks whether the MCP server can evaluate the requested operation. A response confirms that MCP path answered, not that a particular host invoked its PreToolUse hook.
 
-## Reading the combined result
-- doctor ✅ + integrity ✅ → fully wired; gates will fire.
-- doctor ❌ → apply the printed fix (almost always `npx thumbgate init`).
-- doctor ✅ + integrity ❌ → start/restart the MCP server.
-- everything green but no blocks → not a wiring problem; it's a rules question (thumbgate-rules
-  skill) or an enforcement-history question (thumbgate-blocked skill).
+## After an update: check the files and the behavior independently
+
+- In a source checkout, `npm run enforcement:provenance` compares the bytes of recognized, configured hook scripts inside that checkout with one pinned commit resolved from `origin/main`. Exit 0 means the script references it inspected match. An unresolved ref, no recognized references, unreadable files, or a mismatch is not a pass.
+- This file audit does not certify installed packages outside the checkout, infer which copy an existing session loaded, or prove any hook ran. Use a clean session in the actual host and check that a harmless, explicitly scoped test rule produces an attributable ThumbGate decision receipt. Without a receipt, live enforcement remains unverified. Record which host and version produced it; do not extrapolate to other machines.
+- If local wiring or the MCP check fails, inspect the specific failing check before repairing or reinstalling anything.
 
 ## Scope boundary
 This skill diagnoses **setup only**. It does not list rules, show enforcement stats, or create

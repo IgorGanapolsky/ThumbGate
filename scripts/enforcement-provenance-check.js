@@ -5,8 +5,8 @@
  * Enforcement provenance check.
  *
  * Every registered hook that can DENY a tool call is security control code.
- * This asserts each one resolves to a file tracked in git and reachable from
- * the default branch.
+ * For recognized script references, compare on-disk bytes against a pinned
+ * revision of the default branch. This is not live enforcement evidence.
  *
  * Why this exists (2026-08-03):
  *   A guard was installed into the user runtime from a pull request that had
@@ -28,9 +28,9 @@ const HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'Stop', 'SessionStart', 'UserP
 const SETTINGS_DIR = '.claude';
 const SETTINGS_FILES = ['settings.json', 'settings.local.json'];
 
-function settingsCandidates(repoRoot) {
+function settingsCandidates(repoRoot, home) {
   return [
-    path.join(os.homedir(), SETTINGS_DIR, SETTINGS_FILES[0]),
+    path.join(home, SETTINGS_DIR, SETTINGS_FILES[0]),
     ...SETTINGS_FILES.map((f) => path.join(repoRoot, SETTINGS_DIR, f)),
   ];
 }
@@ -54,31 +54,57 @@ function scriptPathsFrom(command) {
   return out;
 }
 
-function resolvePath(p, repoRoot) {
-  if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2));
+function resolvePath(p, repoRoot, home = os.homedir()) {
+  if (p.startsWith('~/')) return path.join(home, p.slice(2));
   if (path.isAbsolute(p)) return p;
   return path.join(repoRoot, p);
 }
 
+const MAX_SCRIPT_BYTES = 2 * 1024 * 1024;
+
+function git(repoRoot, args) {
+  return execFileSync('/usr/bin/git', args, {
+    cwd: repoRoot, stdio: ['ignore', 'pipe', 'ignore'],
+    env: { PATH: '/usr/bin:/bin' }, timeout: 5000, maxBuffer: MAX_SCRIPT_BYTES,
+  });
+}
+
+function resolveRevision(repoRoot, ref) {
+  try {
+    return git(repoRoot, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]).toString('ascii').trim();
+  } catch {
+    return null;
+  }
+}
+
+function verifyScript(repoRoot, absolute, revision) {
+  const rel = path.relative(repoRoot, absolute);
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    return 'not a regular in-repository file';
+  }
+  try {
+    const stat = fs.lstatSync(absolute);
+    const real = fs.realpathSync(absolute);
+    if (!stat.isFile() || !real.startsWith(fs.realpathSync(repoRoot) + path.sep)) {
+      return 'not a regular in-repository file';
+    }
+    if (stat.size > MAX_SCRIPT_BYTES) return 'script exceeds audit size limit';
+    const treePath = rel.split(path.sep).join('/');
+    const entry = git(repoRoot, ['ls-tree', '-z', revision, '--', `:(literal)${treePath}`]).toString('utf8');
+    const blob = /^100(?:644|755) blob ([0-9a-f]+)\t/.exec(entry)?.[1];
+    if (!blob) return 'no regular-file blob at the reference revision';
+    if (!fs.readFileSync(real).equals(git(repoRoot, ['cat-file', 'blob', blob]))) {
+      return 'on-disk script differs from the reference revision';
+    }
+    return null;
+  } catch (error) {
+    return error.code === 'ENOENT' ? 'registered hook script does not exist' : 'script or reference blob could not be read';
+  }
+}
+
 function trackedOnDefaultBranch(repoRoot, absolute, defaultBranch) {
-  let rel;
-  try {
-    rel = path.relative(repoRoot, absolute);
-  } catch {
-    return false;
-  }
-  if (!rel || rel.startsWith('..')) return false; // lives outside the repository
-  try {
-    // Absolute git path: Sonar S4036 (PATH must not be attacker-writable).
-    execFileSync('/usr/bin/git', ['cat-file', '-e', `${defaultBranch}:${rel}`], {
-      cwd: repoRoot,
-      stdio: 'ignore',
-      env: { ...process.env, PATH: '/usr/bin:/bin' },
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  const revision = resolveRevision(repoRoot, defaultBranch);
+  return Boolean(revision && !verifyScript(repoRoot, absolute, revision));
 }
 
 function collectHooks(settings) {
@@ -96,50 +122,48 @@ function collectHooks(settings) {
   return found;
 }
 
-function audit(repoRoot, defaultBranch) {
+function audit(repoRoot, defaultBranch, { home = os.homedir() } = {}) {
+  const revision = resolveRevision(repoRoot, defaultBranch);
   const problems = [];
   let checked = 0;
-  for (const file of settingsCandidates(repoRoot)) {
+  let verified = 0;
+  if (!revision) return { revision, checked, verified, problems };
+  for (const file of new Set(settingsCandidates(repoRoot, home))) {
     const settings = readJson(file);
     if (!settings) continue;
     for (const hook of collectHooks(settings)) {
       for (const raw of scriptPathsFrom(hook.command)) {
-        const absolute = resolvePath(raw, repoRoot);
         checked += 1;
-        if (!fs.existsSync(absolute)) {
-          problems.push({ ...hook, file, script: raw, why: 'registered hook script does not exist' });
-        } else if (!trackedOnDefaultBranch(repoRoot, absolute, defaultBranch)) {
-          problems.push({
-            ...hook,
-            file,
-            script: raw,
-            why: `not reachable from ${defaultBranch} — unreviewed enforcement code`,
-          });
-        }
+        const why = verifyScript(repoRoot, resolvePath(raw, repoRoot, home), revision);
+        if (why) problems.push({ event: hook.event, matcher: hook.matcher, file, script: raw, why });
+        else verified += 1;
       }
     }
   }
-  return { checked, problems };
+  return { revision, checked, verified, problems };
 }
 
 function main() {
   const repoRoot = process.cwd();
   const defaultBranch = process.env.THUMBGATE_DEFAULT_BRANCH || 'origin/main';
-  const { checked, problems } = audit(repoRoot, defaultBranch);
-
+  const { revision, checked, verified, problems } = audit(repoRoot, defaultBranch);
+  if (!revision) {
+    console.error('Enforcement provenance unverified: could not resolve the reference revision.');
+    return 1;
+  }
+  if (!checked) {
+    console.error('Enforcement provenance unverified: no script references found.');
+    return 1;
+  }
   if (problems.length === 0) {
-    console.log(`enforcement provenance OK — ${checked} reference(s) verified against ${defaultBranch}`);
+    console.log(`Enforcement provenance: ${verified} recognized reference(s) match ${revision} byte-for-byte. Hook invocation not tested.`);
     return 0;
   }
 
-  console.error(`enforcement provenance FAILED — ${problems.length} of ${checked} reference(s) unverified\n`);
+  console.error(`Enforcement provenance failed: ${problems.length} of ${checked} reference(s) unverified against ${revision}.`);
   for (const p of problems) {
-    console.error(`  ${p.event} [${p.matcher}]`);
-    console.error(`    script : ${p.script}`);
-    console.error(`    from   : ${p.file}`);
-    console.error(`    reason : ${p.why}\n`);
+    console.error(`  ${p.event}: ${p.script} in ${p.file}: ${p.why}`);
   }
-  console.error('Enforcement code that is not on the default branch has not been reviewed.');
   return 1;
 }
 
