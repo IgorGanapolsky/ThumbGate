@@ -442,6 +442,9 @@ function isCliAttributed(e) {
 // First release that shows the upgrade line after a block. Activated installs below it can never
 // produce upsellShown, so the funnel reports how many activated installs are on it or later.
 const UPSELL_MIN_VERSION = '1.40.14';
+// First commit shipping full shown + skipped upsell telemetry (#6185, 2026-12-12T17:33:00Z);
+// timestamped events prior to this predated skip instrumentation and would inflate the denominator.
+const UPSELL_INSTRUMENTED_SINCE_MS = Date.parse('2026-12-12T17:33:00Z');
 // First release with the silent runtime updater (PR 5628). Older installs have to be updated by hand.
 const AUTO_UPDATE_MIN_VERSION = '1.73.0';
 
@@ -562,8 +565,9 @@ function summarizeActivationFunnel(entries = []) {
     }
     if (e.installId && type === 'hook_verified') hookVerified.add(e.installId);
     if (e.installId && type === 'real_warn') realWarn.add(e.installId);
+    const eventAt = e.installId ? (Date.parse(e.receivedAt || e.timestamp || '') || 0) : 0;
     if (e.installId) {
-      const at = Date.parse(e.receivedAt || e.timestamp || '') || 0;
+      const at = eventAt;
       if (at) {
         if ((FIRST_BLOCK_EVENT_NAMES.has(type) || type === 'real_warn') && !(firstActivatedAt.get(e.installId) <= at)) firstActivatedAt.set(e.installId, at);
         if (!(lastSeenAt.get(e.installId) >= at)) lastSeenAt.set(e.installId, at);
@@ -585,7 +589,11 @@ function summarizeActivationFunnel(entries = []) {
     // same install id, which says nothing about the hooks. A successful background refresh does.
     const hookVersion = FIRST_BLOCK_EVENT_NAMES.has(type) || type === 'first_block_upsell_shown' || type === 'first_block_upsell_skipped'
       || (type === 'runtime_auto_update' && (e.reasonCode || e.reason) === 'updated');
-    if (e.installId && hookVersion && versionAtLeast(e.version || e.pkgVersion, UPSELL_MIN_VERSION)) upsellCapable.add(e.installId);
+    const upsellTelemetryLive = type === 'first_block_upsell_shown' || type === 'first_block_upsell_skipped'
+      || !eventAt || eventAt >= UPSELL_INSTRUMENTED_SINCE_MS;
+    if (e.installId && hookVersion && upsellTelemetryLive && versionAtLeast(e.version || e.pkgVersion, UPSELL_MIN_VERSION)) {
+      upsellCapable.add(e.installId);
+    }
     if (e.installId && FIRST_BLOCK_EVENT_NAMES.has(type)) activated.add(e.installId);
     if (e.installId && type === 'first_block_upsell_shown') upsellShown.add(e.installId);
     if (e.installId && type === 'first_block_upsell_skipped') {
