@@ -68,13 +68,18 @@ test('an unpinned install fails when latest.txt and the checksum file disagree',
   assert.match(r.stderr, /latest\.txt and .* disagree/);
 });
 
-test('an unpinned install fails closed when latest.txt is missing', () => {
-  const dir = channel();
-  fs.rmSync(path.join(dir, 'latest.txt'));
-  const r = run(dir, { THUMBGATE_VERSION: '' });
-  assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /could not read .*latest\.txt/);
-});
+for (const state of ['missing', 'empty']) {
+  test('an unpinned install fails closed when latest.txt is ' + state, () => {
+    const dir = channel();
+    const pointer = path.join(dir, 'latest.txt');
+    if (state === 'missing') fs.rmSync(pointer);
+    else fs.writeFileSync(pointer, '');
+    const r = run(dir, { THUMBGATE_VERSION: '' });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /could not read .*latest\.txt/);
+    assert.doesNotMatch(r.stderr, /downloading thumbgate-/);
+  });
+}
 
 test('when npm refuses install scripts, install.sh retries without them and rebuilds better-sqlite3', () => {
   const dir = channel();
