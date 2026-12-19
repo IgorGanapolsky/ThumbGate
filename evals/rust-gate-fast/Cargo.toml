@@ -1,0 +1,12 @@
+[package]
+name = "thumbgate-gate-fast"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Zero-dependency Rust fast-path PreToolUse catastrophic command evaluator benchmark for ThumbGate"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
