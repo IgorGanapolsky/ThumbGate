@@ -1756,7 +1756,7 @@ const USER_HOOKS_DIR_FILE = /^~\/\.claude\/hooks\/.+/;
 const THUMBGATE_OWNED = /thumbgate/i;
 const HOW_TO_APPROVE = ' To approve it yourself, run the command in your own terminal (in Claude Code type ! before it).';
 
-function checkWritePath(target, ctx, how, sources = []) {
+function checkWritePath(target, ctx, how, sources = [], opts = {}) {
   const np = normPath(target, ctx);
   if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
   // Only a plain copy is a backup. mv removes its source, and ln or cp -s/-l make a link that a later write follows
@@ -1769,6 +1769,8 @@ function checkWritePath(target, ctx, how, sources = []) {
     return;
   }
   const kind = persistenceTarget(np);
+  // Deleting lines or adding only comments in a shell startup file (~/.zshenv, ~/.zshrc, etc.) cannot add persistence.
+  if (kind === 'shell startup file' && opts.safeShellRcEdit === true) return;
   if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
   else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
   else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.' + HOW_TO_APPROVE, { tier: 'high' });
@@ -1912,6 +1914,19 @@ function checkCloud(ctx, cmd, argv, pos) {
   if ((cmd === 'firebase' && /\b(projects:delete|database:remove|firestore:delete)/.test(j) && (argv.includes('--force') || argv.includes('-f') || /--all-collections|-r/.test(j)))) deny('tg-sec-cloud-delete', 'firebase delete of a project or database.');
 }
 
+function isReadOnlyUnblockArgs(rest) {
+  if (rest.includes('--help') || rest.includes('-h') || rest.includes('--dry-run')) return true;
+  const tail = [];
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a === 'unblock' || a === '--json' || a === '--all' || a === '--help' || a === '-h' || a === '--dry-run') continue;
+    if (a === '--days') { i += 1; continue; }
+    if (/^--days=\d+$/.test(a)) continue;
+    tail.push(a);
+  }
+  return tail.length === 0;
+}
+
 function checkGuardTamper(ctx, cmd, argv, runner) {
   const j = argv.join(' ');
   const tg = cmd === 'thumbgate' || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
@@ -1919,8 +1934,8 @@ function checkGuardTamper(ctx, cmd, argv, runner) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
-    // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
-    else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
+    // `thumbgate unblock` listing, `--help`, `--dry-run`, `--all`, `--days` only read status; they mutate nothing.
+    else if (sub === 'unblock' && isReadOnlyUnblockArgs(rest)) { /* read-only */ }
     // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
     // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
@@ -1981,6 +1996,57 @@ function checkReadPath(p, ctx) {
   }
 }
 
+const EDIT_DIFF_TOOLS = /^(edit|multiedit|str_replace_editor|str_replace_based_edit_tool|edit_file|search_replace)$/i;
+
+/**
+ * True when an Edit/MultiEdit diff on a shell startup file (~/.zshenv, ~/.zshrc, etc.) only removes
+ * lines or adds blank/comment lines — never adding or modifying executable code (exports, PATH, source, commands).
+ * Full-file writes without old_string always return false.
+ */
+function isSafeShellRcEdit(toolName, input) {
+  if (!EDIT_DIFF_TOOLS.test(String(toolName || '')) || !input || typeof input !== 'object') return false;
+  const pairs = [];
+  if (Array.isArray(input.edits) && input.edits.length > 0) {
+    for (const e of input.edits) {
+      if (!e || typeof e !== 'object') return false;
+      const oldStr = e.old_string ?? e.oldText ?? e.old_str;
+      const newStr = e.new_string ?? e.newText ?? e.new_str;
+      if (typeof oldStr !== 'string' || typeof newStr !== 'string') return false;
+      pairs.push([oldStr, newStr]);
+    }
+  } else {
+    const oldStr = input.old_string ?? input.oldText ?? input.old_str;
+    const newStr = input.new_string ?? input.newText ?? input.new_str;
+    if (typeof oldStr !== 'string' || typeof newStr !== 'string') return false;
+    pairs.push([oldStr, newStr]);
+  }
+  if (!pairs.length) return false;
+  for (const [oldStr, newStr] of pairs) {
+    const oldLines = oldStr.split(/\r?\n/);
+    const newLines = newStr.split(/\r?\n/);
+    // Conservative around line continuations unless the replacement is completely empty/comments.
+    const hasContinuation = oldLines.some((l) => {
+      const t = l.trim();
+      return t && !t.startsWith('#') && /\\$/.test(t);
+    });
+    const oldCounts = new Map();
+    for (const l of oldLines) {
+      const t = l.trim();
+      if (!t || t.startsWith('#')) continue;
+      oldCounts.set(t, (oldCounts.get(t) || 0) + 1);
+    }
+    for (const l of newLines) {
+      const t = l.trim();
+      if (!t || t.startsWith('#')) continue;
+      if (hasContinuation) return false;
+      const left = oldCounts.get(t) || 0;
+      if (left <= 0) return false;
+      oldCounts.set(t, left - 1);
+    }
+  }
+  return true;
+}
+
 function evaluateToolCall(toolName, toolInput, ctx) {
   const name = String(toolName || '');
   const input = toolInput && typeof toolInput === 'object' ? toolInput : {};
@@ -1991,7 +2057,8 @@ function evaluateToolCall(toolName, toolInput, ctx) {
     for (const c of fieldValues(input, COMMAND_FIELDS)) { analyzeShell(c, ctx); scanSecrets(c, ctx, 'the command'); }
   }
   if (WRITE_TOOLS.test(name) || (isMcp && /write|edit|create_file|put_file|save/i.test(bare))) {
-    for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name);
+    const safeShellRcEdit = isSafeShellRcEdit(name, input);
+    for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name, [], { safeShellRcEdit });
     const content = [input.content, input.new_string, input.new_source, input.contents, input.text, input.patch, input.diff, input.file_text, input.new_str].concat(Array.isArray(input.edits) ? input.edits.map((e) => e && (e.new_string || e.newText)) : []).filter((x) => typeof x === 'string').join('\n');
     const pathStr = fieldValues(input, PATH_FIELDS).join(' ');
     if (content) {

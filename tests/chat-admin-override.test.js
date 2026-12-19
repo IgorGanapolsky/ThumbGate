@@ -196,3 +196,39 @@ test('two sessions blocked on the same call each keep their own recent block', (
   const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env });
   assert.equal(r.stdout.trim(), '["A","B"]', r.stderr);
 });
+
+test('19 Dec 2026 findings 2, 3 & 4: deny prints exact gate override, un-sessioned block matches, and override notice prints once with expiry', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-finding234-'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_STATE_DIR: path.join(home, 'state'), THUMBGATE_FEEDBACK_DIR: path.join(home, '.thumbgate') };
+  const ao = require('../scripts/admin-override').dashboard;
+  const deny = JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: '[GATE:tg-sec-persistence] Writing a shell startup file (~/.zshenv) via Edit.',
+    },
+  });
+  const firstDeny = JSON.parse(ao.applyPersonOverrides(deny, { tool_name: 'Edit', tool_input: { file_path: '~/.zshenv' } }, env));
+  assert.match(firstDeny.hookSpecificOutput.permissionDecisionReason, /admin override, go ahead/);
+  assert.match(firstDeny.hookSpecificOutput.permissionDecisionReason, /override tg-sec-persistence for 1h: <reason>/);
+
+  // Even when the block was recorded without a session_id, the person typing "admin override, go ahead" in a session succeeds.
+  const out = grantOverrideFromPrompt('admin override, go ahead', {
+    sessionId: 'sess-live',
+    knownGates: () => KNOWN,
+    recentBlocks: () => ao.readRecentBlocks(env),
+    disableRule: (i) => ao.disableRule({ ...i, env }),
+  });
+  assert.equal(out.granted.length, 1);
+  assert.equal(out.granted[0].gateId, 'tg-sec-persistence');
+
+  // First retry shows the expiry once (never "disabled by the person in the override page for now"); second retry in same session stays quiet.
+  const retry1 = JSON.parse(ao.applyPersonOverrides(deny, { session_id: 'sess-live', tool_name: 'Edit', tool_input: { file_path: '~/.zshenv' } }, env));
+  assert.notEqual(retry1.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(retry1.hookSpecificOutput.additionalContext, /overridden until .* UTC \(via chat\)/);
+  assert.doesNotMatch(retry1.hookSpecificOutput.additionalContext, /for now/);
+
+  const retry2 = JSON.parse(ao.applyPersonOverrides(deny, { session_id: 'sess-live', tool_name: 'Edit', tool_input: { file_path: '~/.zshenv' } }, env));
+  assert.notEqual(retry2.hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(retry2.hookSpecificOutput.additionalContext, undefined, 'repeated override notice is suppressed in the same session');
+});
