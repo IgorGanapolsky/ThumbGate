@@ -1793,6 +1793,26 @@ function captureFeedback(params, options = {}) {
       }
     }
   }
+  // Finding 5 (2026-12-19): when negative feedback describes a conversational/behavioral mistake
+  // (e.g. asking the user to paste or do a manual step) and the last tool call was a benign read-only
+  // lookup (find, ls, cat, rg, grep, tcc-read, Read, Glob, Grep) NOT named by the feedback, do not key
+  // auto-block enforcement on that benign read tool.
+  if (signal === "negative" && actedOn) {
+    const sendGate = require("./send-gate");
+    const talk = [submittedContext, params.context, params.whatWentWrong, params.whatToChange].filter(Boolean).join(" ");
+    const BEHAVIORAL_MISTAKE_RE = /\b(?:asked?\s+(?:me|the\s+user|you)\s+to|manual\s+step|paste|copy[- ]?paste|told\s+(?:me|the\s+user)\s+to|instead\s+of\s+doing\s+it|lazy|do\s+it\s+yourself|don'?t\s+ask\s+(?:me|the\s+user))\b/i;
+    const inputObj = actedOn.toolInput && typeof actedOn.toolInput === "object"
+      ? actedOn.toolInput
+      : (typeof actedOn.command === "string" ? { command: actedOn.command } : {});
+    const actedCmd = String(inputObj.command || actedOn.command || "").trim();
+    const firstTok = actedCmd.split(/\s+/)[0] || "";
+    const isBenignRead = sendGate.isReadOnlyCall(actedOn.tool, inputObj)
+      || /^(?:find|ls|cat|rg|grep|head|tail|stat|wc|tcc-read)$/i.test(firstTok);
+    const mentionsTool = firstTok && firstTok.length >= 3 && talk.toLowerCase().includes(firstTok.toLowerCase());
+    if (isBenignRead && BEHAVIORAL_MISTAKE_RE.test(talk) && !mentionsTool) {
+      actedOn = null;
+    }
+  }
   // The person's own correction beats a sentence distilled from older history.
   if (incident && signal === 'negative' && !params.whatToChange) {
     whatToChange = require('./transcript-incident').correctionIn(submittedContext) || whatToChange;
