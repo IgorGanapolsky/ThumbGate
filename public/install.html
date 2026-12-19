@@ -44,75 +44,145 @@ __GA_BOOTSTRAP__
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   :root {
-    --bg: #090b0f;
-    --surface: #11151c;
-    --line: #27313d;
-    --text: #f1f5f9;
-    --muted: #9ba8b6;
+    --bg: #000000;
+    --surface: #0a0a0a;
+    --line: #242424;
+    --text: #ededed;
+    --muted: #888888;
     --cyan: #38d7ff;
     --green: #56e39f;
     --amber: #fbbf24;
-    --red: #fb7185;
-    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    --red: #ff6b81;
+    --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
-  body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.55; }
+  body { margin: 0; font-family: var(--font); background: #000000; color: var(--text); line-height: 1.55; overflow-x: clip; }
   a { color: inherit; }
   .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
-  nav { border-bottom: 1px solid rgba(39, 49, 61, 0.9); background: rgba(9, 11, 15, 0.92); position: sticky; top: 0; z-index: 10; backdrop-filter: blur(12px); }
-  nav .container { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
-  .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 900; }
-  .brand img { width: 31px; height: 31px; }
-  .brand span { color: var(--text); letter-spacing: -0.02em; }
-  .nav-links { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-  .nav-links a { color: var(--muted); text-decoration: none; font-size: 13px; }
-  .nav-links a:hover { color: var(--text); }
-  .nav-links a.nav-cta, .nav-links a.nav-cta:hover { color: #06130d; }
+  nav { border-bottom: 1px solid #1f1f1f; background: rgba(0, 0, 0, 0.9); position: sticky; top: 0; z-index: 20; backdrop-filter: blur(12px); }
+  nav .container { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+  .subnav { border-bottom: 1px solid #1a1a1a; background: #000000; }
+  .subnav .container { min-height: 46px; display: flex; align-items: center; gap: 18px; overflow-x: auto; scrollbar-width: none; font-size: 13.5px; }
+  .subnav .container::-webkit-scrollbar { display: none; }
+  .subnav-title { font-weight: 600; color: #ffffff; margin-right: 4px; white-space: nowrap; }
+  .subnav a { color: #888888; text-decoration: none; white-space: nowrap; padding: 5px 10px; border-radius: 999px; transition: color 0.14s ease, background 0.14s ease; }
+  .subnav a:hover { color: #ededed; }
+  .subnav a.is-current { color: #ffffff; background: #1a1a1a; border: 1px solid #2a2a2a; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; }
+  .brand img { width: 28px; height: 28px; }
+  .brand span { color: #ffffff; letter-spacing: -0.02em; }
+  .nav-links { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  .nav-links a { color: #888888; text-decoration: none; font-size: 13.5px; font-weight: 500; }
+  .nav-links a:hover { color: #ffffff; }
+  .nav-links a.nav-cta, .nav-links a.nav-cta:hover { color: #000000; }
   .nav-cta, .btn-primary, .btn-secondary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 44px;
-    border-radius: 8px;
-    padding: 0 18px;
-    font-weight: 800;
+    min-height: 42px;
+    border-radius: 999px;
+    padding: 0 20px;
+    font-weight: 600;
+    font-size: 14px;
     text-decoration: none;
     border: 1px solid transparent;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
   }
-  .nav-cta, .btn-primary { background: var(--green); color: #06130d; font-weight: 850; }
-  .btn-secondary { background: rgba(17, 21, 28, 0.82); color: var(--text); border-color: var(--line); }
-  header { padding: clamp(20px,4vw,46px) 0 10px; }
-  .eyebrow { display: inline-flex; padding: 7px 11px; border: 1px solid rgba(34, 211, 238, 0.28); border-radius: 999px; color: var(--cyan); background: rgba(34, 211, 238, 0.1); font-size: 12px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; }
-  h1 { margin: 18px 0 16px; max-width: 880px; font-size: clamp(36px, 6vw, 60px); line-height: 1.02; letter-spacing: -0.04em; }
-  .lede { margin: 0; max-width: 760px; color: var(--muted); font-size: 18px; }
+  .nav-cta { min-height: 36px; padding: 0 16px; background: #ffffff; color: #000000; font-size: 13px; }
+  .nav-cta:hover { background: #e5e5e5; }
+  .btn-primary { background: #ffffff; color: #000000; }
+  .btn-primary:hover { background: #e5e5e5; }
+  .btn-secondary { background: #0a0a0a; color: #ededed; border-color: #2e2e2e; }
+  .btn-secondary:hover { background: #141414; border-color: #404040; }
+  .vg-install-hero { padding: clamp(48px, 6.5vw, 88px) 0 56px; background: #000000; }
+  .vg-hero-grid { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(360px, 1.08fr); gap: clamp(32px, 5vw, 68px); align-items: center; }
+  .vg-h1-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 14px 4px;
+    margin: 0 2px;
+    border: 2px solid #ededed;
+    border-radius: 999px;
+    font-size: 0.56em;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    vertical-align: middle;
+    line-height: 1.25;
+    color: #ffffff;
+  }
+  header { padding: 0; }
+  h1 { margin: 0 0 18px; max-width: 540px; font-size: clamp(38px, 4.6vw, 56px); font-weight: 700; line-height: 1.06; letter-spacing: -0.045em; color: #ffffff; }
+  .lede { margin: 0; max-width: 480px; color: #a1a1a1; font-size: 17px; line-height: 1.55; }
   .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+  .hero-micro { margin: 16px 0 0; color: #737373; font-size: 13px; }
+  .hero-micro a { color: #b4b4b4; text-decoration: none; border-bottom: 1px solid #2a2a2a; }
+  .hero-micro a:hover { color: #ffffff; border-bottom-color: #737373; }
+  .vg-card { border: 1px solid #262626; border-radius: 12px; background: #000000; overflow: hidden; }
+  .vg-tabs { display: flex; align-items: center; gap: 2px; padding: 10px 12px; border-bottom: 1px solid #222222; background: #000000; overflow-x: auto; scrollbar-width: none; }
+  .vg-tabs::-webkit-scrollbar { display: none; }
+  .vg-tab { flex: none; padding: 7px 11px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: #888888; font: 500 13px/1.2 inherit; cursor: pointer; }
+  .vg-tab:hover { color: #ededed; }
+  .vg-tab[aria-selected="true"] { background: #1a1a1a; border-color: #2e2e2e; color: #ffffff; }
+  .vg-subbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid #1f1f1f; background: #000000; }
+  .vg-modes, .vg-formats { display: inline-flex; align-items: center; gap: 2px; }
+  .vg-mode, .vg-fmt { padding: 6px 10px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: #888888; font: 500 12.5px/1.2 inherit; cursor: pointer; }
+  .vg-mode:hover, .vg-fmt:hover { color: #ededed; }
+  .vg-mode.is-active, .vg-fmt.is-active { background: #1a1a1a; border-color: #2e2e2e; color: #ffffff; }
+  .vg-code-wrap { position: relative; background: #000000; padding: 18px 52px 20px 14px; min-height: 220px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+  .vg-copy-icon { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; padding: 0 9px; border-radius: 7px; border: 1px solid #262626; background: #0a0a0a; color: #a1a1a1; font: 600 11.5px/1 inherit; cursor: pointer; }
+  .vg-copy-icon:hover, .vg-copy-icon:focus-visible { color: #ffffff; border-color: #404040; background: #141414; outline: none; }
+  .vg-lines{margin:0;padding:0;list-style:none;counter-reset:ivgln;display:grid;gap:4px;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+  .vg-line{counter-increment:ivgln;display:grid;grid-template-columns:22px minmax(0,1fr);gap:12px;align-items:baseline}
+  .vg-line::before{content:counter(ivgln);color:#4a4a4a;text-align:right;user-select:none;font-size:12px}
+  .vg-code-text { color: #e5e5e5; overflow-wrap: anywhere; word-break: break-word; }
+  .vg-cmt { color: #6e7681; }
+  .vg-prompt { color: #56e39f; user-select: none; margin-right: 6px; }
+  .vg-deny { color: #ff6b81; }
+  .vg-ok { color: #56e39f; }
+  .vg-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 14px; border-top: 1px solid #222222; background: #000000; font-size: 13px; }
+  .vg-agent-btn { display: inline-flex; align-items: center; gap: 8px; background: transparent; border: 0; color: #ededed; font: 500 13px/1 inherit; cursor: pointer; padding: 6px 0; min-height: 32px; }
+  .vg-agent-btn:hover { color: #ffffff; }
+  .vg-docs-link { color: #888888; text-decoration: none; font-weight: 500; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; }
+  .vg-docs-link:hover { color: #ededed; }
+  .vg-pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  .vg-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; min-height: 32px; border-radius: 999px; border: 1px solid #242424; background: #0a0a0a; color: #a1a1a1; font: 500 12px/1 inherit; text-decoration: none; cursor: pointer; }
+  .vg-pill:hover, .vg-pill.is-active { color: #ffffff; border-color: #404040; background: #141414; }
+  .vg-pill svg { width: 13px; height: 13px; opacity: 0.85; flex: none; }
+  .eyebrow { display: inline-flex; padding: 5px 11px; border: 1px solid #262626; border-radius: 999px; color: #a1a1a1; background: #0a0a0a; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 18px; }
   .proof-strip { margin-top: 28px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
   .proof { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 13px; }
   .proof strong { display: block; font-size: 14px; }
   .proof span { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
-  section { border-top: 1px solid var(--line); padding: 50px 0; }
-  h2 { margin: 0 0 12px; font-size: 30px; line-height: 1.12; letter-spacing: -0.03em; }
-  .section-lede { margin: 0 0 22px; max-width: 760px; color: var(--muted); }
+  section { border-top: 1px solid #1f1f1f; padding: 52px 0; }
+  h2 { margin: 0 0 12px; font-size: 28px; line-height: 1.15; letter-spacing: -0.03em; color: #ffffff; }
+  .section-lede { margin: 0 0 22px; max-width: 760px; color: #a1a1a1; }
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .card { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 18px; }
-  .card h3 { margin: 0 0 8px; color: var(--cyan); font-size: 17px; }
-  .card p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
-  .card .check { color: var(--text, #e8eef7); }
+  .card { border: 1px solid #242424; border-radius: 10px; background: #0a0a0a; padding: 20px; }
+  .card h3 { margin: 0 0 8px; color: #ffffff; font-size: 16.5px; letter-spacing: -0.02em; }
+  .card p { margin: 0 0 12px; color: #a1a1a1; font-size: 14px; }
+  .card .check { color: #d4d4d4; }
   .card pre + .copy-btn { margin-top: 8px; }
-  .copy-btn { margin: 0 0 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--cyan); font: inherit; font-weight: 800; cursor: pointer; }
-  .card a { color: var(--cyan); text-decoration: none; font-weight: 800; }
-  pre { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: #05070a; padding: 12px; color: #d7f9ff; font-size: 13px; }
+  .copy-btn { margin: 0 0 12px; padding: 6px 12px; border: 1px solid #2e2e2e; border-radius: 8px; background: #111111; color: #ededed; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .copy-btn:hover { background: #1a1a1a; border-color: #444444; }
+  .card a { color: #ededed; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+  pre { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; border: 1px solid #242424; border-radius: 8px; background: #000000; padding: 12px; color: #e5e5e5; font-size: 13px; }
   .status-list { display: grid; gap: 10px; }
-  .status { display: grid; grid-template-columns: 120px 1fr; gap: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 14px; }
-  .badge { display: inline-flex; justify-content: center; align-items: center; height: 28px; border-radius: 999px; font-size: 12px; font-weight: 900; }
-  .live { color: #062112; background: var(--green); }
-  .pending { color: #251802; background: var(--amber); }
-  .blocked { color: #2b080f; background: var(--red); }
-  .status strong { display: block; }
-  .status span { color: var(--muted); font-size: 14px; }
-  .cta-band { border: 1px solid rgba(34, 211, 238, 0.32); border-radius: 8px; background: linear-gradient(180deg, rgba(34, 211, 238, 0.1), rgba(17, 21, 28, 0.95)); padding: 24px; }
-  .cta-band p { color: var(--muted); margin: 0 0 16px; max-width: 760px; }
-  footer { color: var(--muted); padding: 38px 0 70px; text-align: center; font-size: 13px; }
-  footer a { color: var(--cyan); text-decoration: none; }
+  .status { display: grid; grid-template-columns: 120px 1fr; gap: 14px; border: 1px solid #242424; border-radius: 10px; background: #0a0a0a; padding: 14px; }
+  .badge { display: inline-flex; justify-content: center; align-items: center; height: 26px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; }
+  .live { color: #56e39f; background: rgba(86, 227, 159, 0.1); border: 1px solid rgba(86, 227, 159, 0.3); }
+  .pending { color: #fbbf24; background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.3); }
+  .blocked { color: #ff6b81; background: rgba(255, 107, 129, 0.1); border: 1px solid rgba(255, 107, 129, 0.3); }
+  .status strong { display: block; color: #ffffff; }
+  .status span { color: #a1a1a1; font-size: 14px; }
+  .cta-band { border: 1px solid #262626; border-radius: 12px; background: #0a0a0a; padding: 28px; }
+  .cta-band p { color: #a1a1a1; margin: 0 0 18px; max-width: 720px; }
+  footer { color: #737373; padding: 38px 0 70px; text-align: center; font-size: 13px; border-top: 1px solid #1f1f1f; }
+  footer a { color: #b4b4b4; text-decoration: none; }
+  footer a:hover { color: #ffffff; }
+  @media (max-width: 900px) {
+    .vg-hero-grid { grid-template-columns: 1fr; gap: 28px; }
+  }
   @media (max-width: 820px) {
     .proof-strip, .grid { grid-template-columns: minmax(0, 1fr); }
     .status { grid-template-columns: 1fr; }
@@ -120,16 +190,16 @@ __GA_BOOTSTRAP__
   }
   .grid > *, .status, .status > div, .nav-links { min-width: 0; overflow-wrap: anywhere; }
   .container { overflow-wrap: anywhere; }
-  #install { border: 0; padding: 0 0 24px; }
-  #install .container, header .container { max-width: 840px; }
-  #install #connect-panel { margin: 10px 0 16px; }
+  #install { border-top: 1px solid #1f1f1f; padding: 36px 0 40px; }
+  #install .container { max-width: 1120px; }
+  #install #connect-panel { margin: 10px 0 18px; max-width: 840px; }
   #install .tg-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 0; }
   #install .tg-tabs button { padding: 13px 8px; }
-  #install .tg-tabs button[aria-pressed=true] { background: #0d2a20; border-color: var(--green); color: var(--green); }
-  #install summary { cursor: pointer; font-weight: 650; min-height: 44px; padding: 12px 0; }
-  #install .catalog > summary { color: var(--cyan); }
+  #install .tg-tabs button[aria-pressed=true] { background: #141414; border-color: #404040; color: #ffffff; }
+  #install summary { cursor: pointer; font-weight: 600; min-height: 44px; padding: 12px 0; }
+  #install .catalog > summary { color: #ededed; }
   .card .copy-btn { min-height: 44px; text-align: left; }
-  #install .tg-setup a:not([class]) { color: var(--cyan); }
+  #install .tg-setup a:not([class]) { color: #ededed; }
   .status-list > .status { grid-template-columns: 110px minmax(0, 1fr); }
   @media (max-width: 600px) {
     nav .container { gap: 8px; padding: 10px 16px; }
@@ -138,8 +208,8 @@ __GA_BOOTSTRAP__
     nav .nav-links a:not(.nav-cta):not([href="/pricing"]) { display: none; }
     .status-list > .status { grid-template-columns: 1fr; }
     .status-list .badge { justify-self: start; padding: 0 12px; }
-    header { padding: 14px 0 8px; }
-    .actions > a { width: 100%; }
+    .vg-install-hero { padding: 28px 0 36px; }
+    .actions > a, .actions > button { width: 100%; }
   }
   @media (max-width: 355px) { nav .nav-links a[href="/pricing"] { display: none; } }
 </style>
@@ -158,13 +228,222 @@ __GA_BOOTSTRAP__
     </div>
   </div>
 </nav>
-<header>
+<div class="subnav" aria-label="Install sections">
   <div class="container">
-    <span class="eyebrow">Free · Local · No ThumbGate account</span>
-    <h1>Set up ThumbGate.</h1>
-    <p class="lede">Choose Claude Code or Grok Build below. Codex, Cursor and manual setup are under Other ways to install.</p>
+    <span class="subnav-title">Install</span>
+    <a href="#top" class="is-current">Overview</a>
+    <a href="#install">Guided picker</a>
+    <a href="#more-agents">All agents</a>
+    <a href="#sources">Sources</a>
+    <a href="#team">Team</a>
+    <a href="/guide">Docs ↗</a>
+  </div>
+</div>
+<header id="top" class="vg-install-hero">
+  <div class="container">
+    <div class="vg-hero-grid">
+      <div>
+        <span class="eyebrow">Free · Local · No ThumbGate account</span>
+        <h1>The <span class="vg-h1-pill">GUARDRAIL</span> <br>for coding agents</h1>
+        <p class="lede">Choose Claude Code or Grok Build below. Codex, Cursor and manual setup are under Other ways to install.</p>
+        <div class="actions">
+          <button type="button" id="installHeroCopyPrimary" class="btn-primary" data-cta-id="install_hero_copy_primary">Copy install</button>
+          <a class="btn-secondary" href="/guide">Read the docs</a>
+        </div>
+        <p class="hero-micro">MIT local CLI · Runs before execution · <a href="#more-agents">All 12 setup paths</a> · <a href="/pricing">Pricing</a></p>
+      </div>
+      <div>
+        <div class="vg-card" aria-label="Interactive multi-agent installer">
+          <div role="tablist" aria-label="Choose coding agent" id="installVgTabs" class="vg-tabs">
+            <button type="button" role="tab" class="vg-tab" data-ivg-agent="claude" aria-selected="true">Claude Code</button>
+            <button type="button" role="tab" class="vg-tab" data-ivg-agent="grok" aria-selected="false">Grok Build</button>
+            <button type="button" role="tab" class="vg-tab" data-ivg-agent="cursor" aria-selected="false">Cursor</button>
+            <button type="button" role="tab" class="vg-tab" data-ivg-agent="codex" aria-selected="false">Codex</button>
+            <button type="button" role="tab" class="vg-tab" data-ivg-agent="gemini" aria-selected="false">Gemini CLI</button>
+            <button type="button" role="tab" class="vg-tab" data-ivg-agent="hermes" aria-selected="false">Hermes</button>
+          </div>
+          <div class="vg-subbar">
+            <div class="vg-modes" role="group" aria-label="Install step">
+              <button type="button" class="vg-mode is-active" data-ivg-mode="install">Recommended</button>
+              <button type="button" class="vg-mode" data-ivg-mode="verify">Verify</button>
+              <button type="button" class="vg-mode" data-ivg-mode="uninstall">Remove</button>
+            </div>
+            <div class="vg-formats" role="group" aria-label="Install source">
+              <button type="button" class="vg-fmt is-active" data-ivg-fmt="native">Native</button>
+              <button type="button" class="vg-fmt" data-ivg-fmt="script">Script</button>
+            </div>
+          </div>
+          <div class="vg-code-wrap">
+            <button type="button" id="installVgCopy" class="vg-copy-icon" aria-label="Copy install command" title="Copy command">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2.5A1.5 1.5 0 0 1 1 9.5v-7A1.5 1.5 0 0 1 2.5 1h7A1.5 1.5 0 0 1 11 2.5V3"/></svg>
+            </button>
+            <ol class="vg-lines" aria-live="polite">
+              <li class="vg-line"><span class="vg-code-text vg-cmt"># <span id="ivgNote">Installs the Claude Code plugin for all projects (no npm required).</span></span></li>
+              <li class="vg-line"><span class="vg-code-text"><span class="vg-prompt">$</span><code id="ivgCmd">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></span></li>
+              <li class="vg-line"><span class="vg-code-text">&nbsp;</span></li>
+              <li class="vg-line"><span class="vg-code-text vg-cmt"># Verify active PreToolUse guard after restart</span></li>
+              <li class="vg-line"><span class="vg-code-text"><span class="vg-prompt">$</span><code id="ivgCheckCmd">claude plugin list</code></span></li>
+              <li class="vg-line"><span class="vg-code-text"><span class="vg-deny">[GATE:force-push]</span> <span class="vg-cmt">Force push blocked before execution.</span></span></li>
+            </ol>
+          </div>
+          <div class="vg-footer">
+            <button type="button" id="installVgCopyForAgent" class="vg-agent-btn">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2.5A1.5 1.5 0 0 1 1 9.5v-7A1.5 1.5 0 0 1 2.5 1h7A1.5 1.5 0 0 1 11 2.5V3"/></svg>
+              <span>Copy for agent</span>
+            </button>
+            <a href="/guide" class="vg-docs-link">Read docs ↗</a>
+          </div>
+        </div>
+        <div class="vg-pills" id="installVgPills" aria-label="Quick agent switch">
+          <button type="button" class="vg-pill is-active" data-ivg-pill="claude"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/></svg>Claude Code</button>
+          <button type="button" class="vg-pill" data-ivg-pill="grok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 13L13 3M5 3h8v8"/></svg>Grok Build</button>
+          <button type="button" class="vg-pill" data-ivg-pill="cursor"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 2l10 6-4.5 1.5L7 14z"/></svg>Cursor</button>
+          <button type="button" class="vg-pill" data-ivg-pill="codex"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M5.5 8h5"/></svg>Codex</button>
+          <button type="button" class="vg-pill" data-ivg-pill="gemini"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5L9.8 6.2L14.5 8L9.8 9.8L8 14.5L6.2 9.8L1.5 8L6.2 6.2Z"/></svg>Gemini CLI</button>
+          <a href="#more-agents" class="vg-pill" onclick="var d=document.getElementById('more-agents');if(d)d.open=true;">And More ↗</a>
+        </div>
+      </div>
+    </div>
   </div>
 </header>
+<script>
+(function () {
+  var ICFG = {
+    claude: {
+      install: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
+      script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent claude',
+      verify: 'claude plugin list',
+      uninstall: 'claude plugin uninstall thumbgate@thumbgate-marketplace',
+      noteInstall: 'Installs the Claude Code plugin for all projects (no npm required).',
+      noteScript: 'Downloads SHA-256 verified GitHub release tarball and wires Claude Code hooks.',
+      noteVerify: 'Confirm thumbgate is enabled, then test git push --force --dry-run.',
+      noteUninstall: 'Removes the plugin while preserving your local .thumbgate/ lessons.',
+      checkCmd: 'claude plugin list',
+      prompt: 'Install ThumbGate for Claude Code by running `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`, then verify with `claude plugin list` and tell me to restart.'
+    },
+    grok: {
+      install: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
+      script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh',
+      verify: 'grok plugin list',
+      uninstall: 'grok plugin uninstall thumbgate',
+      noteInstall: 'Installs rules, skills, hooks, and MCP server in the Grok Build terminal app.',
+      noteScript: 'Downloads SHA-256 verified GitHub release tarball for CLI & MCP use.',
+      noteVerify: 'Confirm thumbgate is listed in grok plugin list and /plugins.',
+      noteUninstall: 'Removes the ThumbGate plugin from Grok Build; restart grok after.',
+      checkCmd: 'grok plugin list',
+      prompt: "Review IgorGanapolsky/ThumbGate#plugins/cursor-marketplace first, then install ThumbGate in Grok Build with `grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust` and check `grok plugin list`."
+    },
+    cursor: {
+      install: 'thumbgate init --agent cursor',
+      script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent cursor',
+      verify: 'thumbgate doctor',
+      uninstall: 'thumbgate uninstall',
+      noteInstall: 'Wires fail-closed Cursor shell hooks locally.',
+      noteScript: 'Downloads latest SHA-256 verified GitHub release and wires Cursor.',
+      noteVerify: 'Checks ~/.cursor/hooks.json wiring and default hard blocks.',
+      noteUninstall: 'Removes ThumbGate hook entries in your terminal.',
+      checkCmd: 'thumbgate doctor',
+      prompt: 'Install ThumbGate for Cursor via `curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent cursor` and verify with `thumbgate doctor`.'
+    },
+    codex: {
+      install: 'thumbgate init --agent codex',
+      script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent codex',
+      verify: 'thumbgate doctor',
+      uninstall: 'Remove thumbgate entries from ~/.codex/config.toml and ~/.codex/config.json',
+      noteInstall: 'Configures Codex CLI adapter and local .thumbgate/ rules.',
+      noteScript: 'Downloads latest SHA-256 verified GitHub release and configures Codex.',
+      noteVerify: 'Checks Codex config and active local rules.',
+      noteUninstall: 'Delete ThumbGate entries from ~/.codex/config.toml and ~/.codex/config.json.',
+      checkCmd: 'thumbgate doctor',
+      prompt: 'Install ThumbGate for Codex via `curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent codex` and verify with `thumbgate doctor`.'
+    },
+    gemini: {
+      install: 'thumbgate init --agent gemini',
+      script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent gemini',
+      verify: 'thumbgate doctor',
+      uninstall: 'thumbgate uninstall',
+      noteInstall: 'Wires Gemini CLI hooks and local PreToolUse guard checks.',
+      noteScript: 'Downloads latest SHA-256 verified GitHub release and configures Gemini CLI.',
+      noteVerify: 'Verifies Gemini CLI hook wiring and active local rules.',
+      noteUninstall: 'Removes ThumbGate hook entries in your terminal.',
+      checkCmd: 'thumbgate doctor',
+      prompt: 'Install ThumbGate for Gemini CLI via `curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent gemini` and verify with `thumbgate doctor`.'
+    },
+    hermes: {
+      install: 'thumbgate hermes-gate',
+      script: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate hermes-gate',
+      verify: 'thumbgate doctor',
+      uninstall: 'Remove ThumbGate lines from ~/.hermes/config.yaml',
+      noteInstall: 'Local hook for Nous Research Hermes (merge adapters/hermes/config.yaml).',
+      noteScript: 'Downloads latest SHA-256 verified GitHub release and enables Hermes gate.',
+      noteVerify: 'Checks installed binary and default deny rules.',
+      noteUninstall: 'Remove the ThumbGate lines from ~/.hermes/config.yaml.',
+      checkCmd: 'thumbgate doctor',
+      prompt: 'Install ThumbGate for Hermes using `curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh` and merge `adapters/hermes/config.yaml` into `~/.hermes/config.yaml`.'
+    }
+  };
+  var ag = 'claude', md = 'install', fm = 'native';
+  var copySvg = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2.5A1.5 1.5 0 0 1 1 9.5v-7A1.5 1.5 0 0 1 2.5 1h7A1.5 1.5 0 0 1 11 2.5V3"/></svg>';
+  function getCmd() {
+    var c = ICFG[ag] || ICFG.claude;
+    if (fm === 'script' && md === 'install') return c.script;
+    return c[md] || c.install;
+  }
+  function getNote() {
+    var c = ICFG[ag] || ICFG.claude;
+    if (fm === 'script' && md === 'install') return c.noteScript;
+    if (md === 'verify') return c.noteVerify;
+    if (md === 'uninstall') return c.noteUninstall;
+    return c.noteInstall;
+  }
+  function render() {
+    var c = ICFG[ag] || ICFG.claude;
+    var cmdEl = document.getElementById('ivgCmd');
+    var noteEl = document.getElementById('ivgNote');
+    var chkEl = document.getElementById('ivgCheckCmd');
+    if (cmdEl) cmdEl.textContent = getCmd();
+    if (noteEl) noteEl.textContent = getNote();
+    if (chkEl) chkEl.textContent = c.checkCmd;
+    document.querySelectorAll('[data-ivg-agent]').forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-ivg-agent') === ag)); });
+    document.querySelectorAll('[data-ivg-mode]').forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-ivg-mode') === md); });
+    document.querySelectorAll('[data-ivg-fmt]').forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-ivg-fmt') === fm); });
+    document.querySelectorAll('[data-ivg-pill]').forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-ivg-pill') === ag); });
+  }
+  document.querySelectorAll('[data-ivg-agent]').forEach(function (b) { b.addEventListener('click', function () { ag = b.getAttribute('data-ivg-agent'); render(); }); });
+  document.querySelectorAll('[data-ivg-pill]').forEach(function (b) { b.addEventListener('click', function () { ag = b.getAttribute('data-ivg-pill'); render(); }); });
+  document.querySelectorAll('[data-ivg-mode]').forEach(function (b) { b.addEventListener('click', function () { md = b.getAttribute('data-ivg-mode'); render(); }); });
+  document.querySelectorAll('[data-ivg-fmt]').forEach(function (b) { b.addEventListener('click', function () { fm = b.getAttribute('data-ivg-fmt'); md = 'install'; render(); }); });
+  function copyText(text, onDone) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(onDone, onDone);
+    } else { onDone(); }
+  }
+  var cpIcon = document.getElementById('installVgCopy');
+  if (cpIcon) cpIcon.addEventListener('click', function () {
+    copyText(getCmd(), function () {
+      cpIcon.textContent = 'Copied';
+      cpIcon.style.color = '#56e39f';
+      setTimeout(function () { cpIcon.innerHTML = copySvg; cpIcon.style.color = ''; }, 1600);
+    });
+  });
+  var cpHero = document.getElementById('installHeroCopyPrimary');
+  if (cpHero) cpHero.addEventListener('click', function () {
+    copyText(getCmd(), function () {
+      cpHero.textContent = 'Copied command';
+      setTimeout(function () { cpHero.textContent = 'Copy install'; }, 1800);
+    });
+  });
+  var cpAg = document.getElementById('installVgCopyForAgent');
+  if (cpAg) cpAg.addEventListener('click', function () {
+    copyText((ICFG[ag] || ICFG.claude).prompt, function () {
+      var sp = cpAg.querySelector('span');
+      if (sp) sp.textContent = 'Copied agent prompt';
+      setTimeout(function () { if (sp) sp.textContent = 'Copy for agent'; }, 1800);
+    });
+  });
+  render();
+})();
+</script>
 <section id="install" aria-label="Install ThumbGate">
   <div class="container">
     <div id="connect-panel" data-install-picker aria-label="Choose your app"></div>
@@ -190,7 +469,7 @@ __GA_BOOTSTRAP__
     </details>
   </div>
 </section>
-<section>
+<section id="sources">
   <div class="container">
     <span class="eyebrow">Registry versions checked 12 Dec 2026</span>
     <h2>Other download sources</h2>
@@ -206,7 +485,7 @@ __GA_BOOTSTRAP__
     </div>
   </div>
 </section>
-<section>
+<section id="team">
   <div class="container">
     <div class="cta-band">
       <h2>Setting up a team?</h2>
