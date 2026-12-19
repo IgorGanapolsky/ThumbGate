@@ -164,6 +164,39 @@ test('end-to-end plugin server handles verified trail webhook and posts check + 
     assert.equal(out.conclusion, 'failure');
     assert.ok(calls.some((c) => c.url.endsWith('/check-runs') && c.body.check_suite.conclusion === 'failure'));
     assert.ok(calls.some((c) => c.url.endsWith('/trails/7/reviews/rev_01/comments') && c.body.comments.length >= 1));
+
+    // Documented trail.change.updated shape supplies a commit but no commands.
+    const before = calls.filter((c) => c.method !== 'GET').length;
+    for (const [i, commands] of [undefined, [], [' ', { command: ' ' }, null]].entries()) {
+      const event = {
+        ...delivery, delivery_id: `trail_no_evidence_${i}`,
+        event: {
+          id: `evt_no_evidence_${i}`, type: 'trail.change.updated', time: new Date().toISOString(),
+          payload: {
+            actor: { account: { id: 'account_demo' } },
+            repository: { id: 'repo_01', path: 'gh/acme/widget' },
+            change: { id: 'change_demo', number: 7, base: 'main', branch: 'feat/test', head_sha: 'd'.repeat(40), title: 'Fixture' },
+            commit: { author: { name: 'Fixture', email: 'fixture@example.invalid' }, subject: 'Fixture' },
+            trail: { id: 'trail_demo', number: 7 },
+            changed_fields: { head_sha: 'd'.repeat(40) },
+            ...(commands === undefined ? {} : { commands }),
+          },
+        },
+      };
+      const data = Buffer.from(JSON.stringify(event), 'utf8');
+      const token = signEdDsaJwt({ kid: whKp.kid }, {
+        iss: mockUrl, aud: 'thumbgate-policy-gate', jti: `jti_no_evidence_${i}`,
+        body_sha256: sha256B64u(data), iat: now, exp: now + 300,
+      }, whKp.privateKeyPem);
+      const res = await fetch(`${pluginUrl}/webhook`, {
+        method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: data,
+      });
+      assert.equal(res.status, 200);
+      assert.deepEqual(await res.json(), {
+        ok: true, evaluated: false, conclusion: 'neutral', skipped: 'no-command-evidence',
+      });
+    }
+    assert.equal(calls.filter((c) => c.method !== 'GET').length, before);
   } finally {
     pluginServer.close();
     mockEntire.close();

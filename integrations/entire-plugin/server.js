@@ -105,7 +105,12 @@ function createPluginApp(config = {}) {
     let branch = 'main';
     let headSha = null;
     let trailNumber = null;
-    const commands = Array.isArray(payload.commands) ? payload.commands : [];
+    const commands = Array.isArray(payload.commands)
+      ? payload.commands.filter((item) => {
+        const command = typeof item === 'string' ? item : item?.command;
+        return typeof command === 'string' && command.trim().length > 0;
+      })
+      : [];
 
     if (type === 'ref.created' || type === 'ref.updated') {
       if (!String(payload.ref || '').startsWith('refs/heads/')) return { skipped: 'non-branch-ref' };
@@ -125,6 +130,10 @@ function createPluginApp(config = {}) {
     }
     if (!repoId || !headSha || !delivery.core_url || !delivery.api_url) return { skipped: 'missing-routing-fields' };
 
+    // The webhook identifies a change, not proof that commands were evaluated.
+    if (!commands.length) {
+      return { evaluated: false, conclusion: 'neutral', skipped: 'no-command-evidence' };
+    }
     const evaluation = evaluateChange({ commands, branch, headSha, detailsUrl });
     const checkToken = await client.mintInstallationToken({
       coreUrl: delivery.core_url, installationId: delivery.installation_id, repositoryId: repoId, permissions: { checks: 'write' },
