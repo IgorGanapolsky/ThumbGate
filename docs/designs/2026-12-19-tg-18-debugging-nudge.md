@@ -1,7 +1,7 @@
 # Debugging nudge after two failed fixes (TG-18)
 
 * **Author:** Antigravity (Elephant)
-* **Status:** Proposed (Revision 2 — resolved Comprehension and Design Critic Goldfish findings)
+* **Status:** Proposed (Revision 3 — resolved Design Critic round-2 Majors and Nits)
 * **Date:** 2026-12-19
 * **Brief:** [concepts_brief.md](reviews/2026-12-19-tg-18-debugging-nudge/concepts_brief.md)
 
@@ -65,7 +65,7 @@ Per session (`ledger[sid]`, referred to below as `sessionState`):
 
 1. **Edit recorded (`recordResult` on `EDIT_TOOLS`)**:
    - If `failed(payload)` is true (e.g., `PostToolUseFailure` on a failed `Edit` where `old_string` was not found), return `null` without setting `pendingEdit`.
-   - Extract `file_path` (or `path`) from `tool_input`. Classify test files via `isTestFile(filePath)` matching `/(^|\/)(?:tests?|__tests__|specs?)\//i` or `/\.(?:test|spec)\.[cm]?[jt]sx?$/i`.
+   - Extract `file_path` (or `path`, or `notebook_path` for `NotebookEdit`) from `tool_input`. Classify test files via `isTestFile(filePath)` matching `/(^|\/)(?:tests?|__tests__|specs?)\//i` or `/\.(?:test|spec)\.[cm]?[jt]sx?$/i`.
    - Set or merge `sessionState.pendingEdit`: append unique `filePath` if non-empty, and set `hasNonTest = Boolean(prev?.hasNonTest || !filePath || !isTestFile(filePath))`.
 
 2. **Command recorded (`recordResult` on `BASH_TOOLS`)**:
@@ -78,10 +78,10 @@ Per session (`ledger[sid]`, referred to below as `sessionState`):
      - `prevFixAttempts = fixFresh ? 0 : Number(existing.fixAttempts || 0)`
    - On **success** (`!failed(payload)`):
      - Delete `sessionState.commands[key]` if present.
-     - Clear `sessionState.fixHold` if `sessionState.fixHold && sessionState.fixHold.command === key`.
-     - Clear `sessionState.pendingEdit` only when `existing` existed (this command had a prior failure) or `fixHold` was cleared. Passing unrelated commands (such as `npm run build` before `npm test`) preserve `pendingEdit`.
+     - Clear `sessionState.fixHold` if `sessionState.fixHold && sessionState.fixHold.command === key` (track `clearedFixHold = true`).
+     - Clear `sessionState.pendingEdit` only when `(existing && !fresh)` (this command had a non-expired prior failure) or `clearedFixHold` is true. Passing unrelated or previously expired commands (such as `npm run build` before `npm test`) preserve `pendingEdit`.
    - On **failure** (`failed(payload)`):
-     - Update `sessionState.commands[key]` with `strikes: prevStrikes + 1`, `lastFailedAt: now`, and `attempts`.
+     - Preserve non-expired `fixAttempts: prevFixAttempts` and `lastFixFailedAt: fixFresh ? undefined : existing.lastFixFailedAt` when updating `sessionState.commands[key]` with `strikes: prevStrikes + 1`, `lastFailedAt: now`, and `attempts`, so repeating a failing command without an intervening edit (or hitting the TDD baseline exemption) does not reset `fixAttempts`.
      - If `sessionState.pendingEdit` is present and `cfg.maxFixAttempts > 0`:
        - **TDD baseline guard**: because `prevStrikes` and `prevFixAttempts` already reflect window expiry (`0` when expired), if `prevFixAttempts === 0 && prevStrikes === 0 && !sessionState.pendingEdit.hasNonTest`, clear `sessionState.pendingEdit` without incrementing `fixAttempts`.
        - Otherwise, set `fixAttempts = prevFixAttempts + 1`, `lastFixFailedAt = now`, store both on `sessionState.commands[key]`, and delete `sessionState.pendingEdit`.
@@ -92,9 +92,9 @@ Per session (`ledger[sid]`, referred to below as `sessionState`):
    - Read `sessionState = readLedger(file)[sid]`. If `!sessionState || !sessionState.fixHold`, return `{ deny: false }`.
    - If `now - Number(sessionState.fixHold.heldAt || 0) > cfg.strikeWindowMinutes * 60 * 1000`, delete `sessionState.fixHold`, write the ledger, and return `{ deny: false }`.
    - Extract post-hold assistant text (`assistantTextSince(payload, sessionState.fixHold)`):
-     - When `payload.transcript_path` exists: `fs.statSync` gets `size`. Read only bytes from `start = Math.max(hold.transcriptByteOffset || 0, size - 65536)` to `size` via `fs.openSync` / `fs.readSync` (never reading the full file from byte 0). Split into lines and parse each JSONL record (`{ type: 'assistant', message: { content: [{ type: 'text', text }] } }`), collecting `text` blocks.
+     - When `payload.transcript_path` exists: `fs.statSync` gets `size`. If `size < (hold.transcriptByteOffset || 0)` (transcript rotated or truncated), set `offset = Math.max(0, size - 524288)`; otherwise `offset = hold.transcriptByteOffset || 0`. Scan forward from `offset` in bounded 64 KiB chunks (up to 512 KiB total, closing `fd` inside `try ... finally` and skipping any partial boundary line) and parse each JSONL record (`{ type: 'assistant', message: { content: [{ type: 'text', text }] } }`), collecting `text` blocks and stopping early once `hasRootCauseStatement` matches.
      - When `payload.transcript_path` is absent: inspect `payload.last_assistant_message` or `payload.assistant_text` ONLY if its SHA-256 differs from `hold.heldMessageHash` (preventing pre-hold text from falsely releasing the hold).
-   - Strip inline/fenced code and quoted strings (`stripQuotedAndCode`) from the extracted text, then run `hasRootCauseStatement(cleaned)`: matches `/\b(?:root\s+cause|(?:actual|underlying)\s+cause|why\s+(?:it|this|the\s+\w+)\s+failed)\b\s*(?:is|was|:|-|—)\s*([^\n]{15,})/i` where the captured tail contains at least 15 non-whitespace characters and at least 3 words.
+   - Strip fenced code blocks and double/curly quoted echoes (`stripQuotedAndCode`, preserving inline backticked identifiers by unwrapping backticks instead of erasing symbol names) from the extracted text, then run `hasRootCauseStatement(cleaned)`: matches `/\b(?:root\s+cause|(?:actual|underlying)\s+cause|why\s+(?:it|this|the\s+\w+)\s+failed)\b\s*(?:is|was|:|-|—)\s*([^\n]{15,})/i` where the captured tail contains at least 15 non-whitespace characters and at least 3 words.
    - If matched: delete `sessionState.fixHold`, reset `fixAttempts = 0` on `sessionState.commands[hold.command]` if present, write the ledger, and return `{ deny: false }`.
    - Otherwise: return `{ deny: true, rule: 'debugging-nudge', reason: 'ThumbGate debugging nudge: ' + hold.attempts + ' fix attempts failed for "' + hold.command.slice(0, 120) + '"' + (hold.lastError ? ' (' + hold.lastError + ')' : '') + '. Hold the next edit until you state the root cause (for example, Root cause: <what actually caused the failure and why earlier edits missed it>).' }` (note: the example omits quotes around `Root cause:` and `stripQuotedAndCode` prevents quoting a prompt string from matching).
 
@@ -114,10 +114,10 @@ Per session (`ledger[sid]`, referred to below as `sessionState`):
 
 ## Risks & Mitigations
 
-- **Large transcript latency**: Reading a multi-megabyte JSONL file on every `Edit` `PreToolUse` would exceed the `<5ms` hook latency budget. **Mitigation**: Store `transcriptByteOffset = fs.statSync(path).size` when `fixHold` is set and read only the newly appended bytes (capped at 64 KiB via `fs.openSync`/`fs.readSync`).
+- **Large transcript latency**: Reading a multi-megabyte JSONL file on every `Edit` `PreToolUse` would exceed the `<5ms` hook latency budget. **Mitigation**: Store `transcriptByteOffset = fs.statSync(path).size` when `fixHold` is set and scan forward in bounded 64 KiB chunks (up to 512 KiB max, resetting to `Math.max(0, size - 524288)` if truncated, closing the file descriptor in `finally`) so post-diagnosis inspection reads do not hide the diagnosis and large transcripts stay bounded.
 - **Missing `transcript_path` deadlock or stale fallback**: A harness omitting `transcript_path` could deadlock edits for `strikeWindowMinutes` if it also omits `last_assistant_message`, or false-release if stale text is trusted. **Mitigation**: Hash `last_assistant_message` at `heldAt` (`heldMessageHash`) so only a *changed* post-hold message qualifies; expired holds auto-clear after `strikeWindowMinutes` (`30` min), and `maxFixAttempts: 0` in `config/pr-discipline.json` disables only the edit hold if a harness lacks transcript support.
 - **Concurrent tool calls on `three-strikes.json`**: Expanding to `EDIT_TOOLS` increases parallel `PostToolUse` / `PreToolUse` invocations in a single turn. **Mitigation**: `writeLedger` writes to a PID-suffixed temp file and atomically renames over `three-strikes.json`, preventing JSON corruption. Last-writer-wins across simultaneous edits in the same millisecond is an accepted trade-off (the gate fails open and at worst under-counts one parallel edit).
-- **Heuristic bypass / tautology**: Deterministic regex matching cannot verify causal truth semantically. **Mitigation**: Require >= 15 non-whitespace chars and >= 3 words after the causal marker, and strip quoted/backticked text (`stripQuotedAndCode`) so echoing the denial message does not self-release.
+- **Heuristic bypass / tautology**: Deterministic regex matching cannot verify causal truth semantically. **Mitigation**: Require >= 15 non-whitespace chars and >= 3 words after the causal marker, and strip fenced blocks and quoted echoes (`stripQuotedAndCode`) while preserving inline backticked identifiers so echoing the denial message does not self-release while real technical diagnoses with backticks succeed.
 
 ## Non-Functional Requirements
 
