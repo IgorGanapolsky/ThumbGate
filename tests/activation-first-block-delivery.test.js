@@ -125,6 +125,17 @@ test('summarizeActivationFunnel reports upgrade-capable activations and hook-run
   assert.equal(funnel.runtimeAutoUpdateFailedInstalls, 1);
 });
 
+test('summarizeActivationFunnel date-gates upsellCapableActivatedInstalls to post-instrumentation events', () => {
+  const funnel = tracker.summarizeActivationFunnel([
+    { eventType: 'first_block', clientType: 'cli', installId: 'pre', pkgVersion: '1.100.0', receivedAt: '2026-12-12T17:32:59Z' },
+    { eventType: 'first_block', clientType: 'cli', installId: 'post', pkgVersion: '1.100.0', receivedAt: '2026-12-12T17:33:00Z' },
+    { eventType: 'first_block', clientType: 'cli', installId: 'shown-pre', pkgVersion: '1.100.0', receivedAt: '2026-12-11T20:00:00Z' },
+    { eventType: 'first_block_upsell_shown', clientType: 'cli', installId: 'shown-pre', pkgVersion: '1.100.0', receivedAt: '2026-12-11T20:00:01Z' },
+  ]);
+  assert.equal(funnel.activatedInstalls, 3);
+  assert.equal(funnel.upsellCapableActivatedInstalls, 2);
+});
+
 test('summarizeFirstBlockEvents keeps a later timing sample for an install already counted', () => {
   const summary = tracker.summarizeFirstBlockEvents([
     { eventType: 'first_block', installId: 'a', visitorType: 'real_user' },
