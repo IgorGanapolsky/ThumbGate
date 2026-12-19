@@ -2616,6 +2616,18 @@ function isCommandPositionPermissionChange(toolName, toolInput = {}) {
 // change that needs a person, even in strict mode. World-writable modes, setuid/setgid, chown/chgrp, recursive changes
 // and absolute or home paths still go to the gate (and the security baseline asks or denies those).
 const ROUTINE_CHMOD_MODE = /^(?:[ugoa]*[+-]x|[ugoa]*\+r|0?(?:644|640|600|755|750|700|444|440|400|555|500))$/;
+function isUserLocalBinTarget(target) {
+  const t = String(target || '').trim();
+  if (!t || t.includes('..') || t.includes('$?')) return false;
+  if (/^(?:~|\$HOME|\$\{HOME\})\/\.local\/bin\/[^/\s]+$/.test(t)) return true;
+  const home = process.env.HOME || os.homedir();
+  if (home) {
+    const prefix = `${home.replace(/\/+$/, '')}/.local/bin/`;
+    if (t.startsWith(prefix) && !t.slice(prefix.length).includes('/') && t.length > prefix.length) return true;
+  }
+  return false;
+}
+
 function isRoutineRepoChmod(toolName, toolInput = {}) {
   if (toolName !== 'Bash') return false;
   let cmds;
@@ -2627,7 +2639,7 @@ function isRoutineRepoChmod(toolName, toolInput = {}) {
     if (rest.some((a) => /^-/.test(a))) return false;
     const [mode, ...targets] = rest;
     return ROUTINE_CHMOD_MODE.test(String(mode || '')) && targets.length > 0
-      && targets.every((t) => !/^[/~]/.test(t) && !t.includes('..') && !t.includes('$?'));
+      && targets.every((t) => ((!(/^[/~]/.test(t)) && !t.includes('..') && !t.includes('$?')) || isUserLocalBinTarget(t)));
   });
 }
 

@@ -189,3 +189,58 @@ test('field report 2026-12-08-status-line: repeats need the same topic within 7 
   assert.match(sh, /inferred by ThumbGate, not yours/);
   assert.doesNotMatch(sh, /\(\$\{ALL_NOT_COUNTED\} not counted\)/);
 });
+
+test('19 Dec 2026 finding 4: cross-domain lessons never fire on unrelated calls, and chmod +x ~/.local/bin passes', () => {
+  const { fitsAction } = require('../scripts/action-lesson-filter');
+  // Teams-send lesson must never fire on chmod
+  assert.equal(
+    fitsAction('Before sending a Teams message, verify the chat target and script mode', {
+      toolName: 'Bash',
+      toolInput: { command: 'chmod +x ~/.local/bin/my-helper && chmod 755 ~/.local/bin/script' },
+    }),
+    false,
+  );
+  // "edit the dev-mods copy" must never fire on a settings read
+  assert.equal(
+    fitsAction('Always edit the dev-mods copy of settings instead of overwriting the live settings', {
+      toolName: 'Read',
+      toolInput: { file_path: '~/.claude/settings.json' },
+    }),
+    false,
+  );
+  // Cursor coordination rule must never fire on grep
+  assert.equal(
+    fitsAction('Check Cursor coordination rules before modifying shared patterns', {
+      toolName: 'Bash',
+      toolInput: { command: 'grep -rn "coordination" scripts/' },
+    }),
+    false,
+  );
+  // Matching domain + action still passes
+  assert.equal(
+    fitsAction('Before sending a Teams message, verify the recipient channel first', {
+      toolName: 'mcp__teams__send_message',
+      toolInput: { channel: 'general', text: 'hello teams recipient' },
+    }),
+    true,
+  );
+
+  // permission-change-approval must not fire on creating/chmodding a script in ~/.local/bin,
+  // while world-writable chmod 777 or /etc paths stay caught.
+  const engine = require('../scripts/gates-engine');
+  const prevStrict = process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  try {
+    const safeBin = engine.evaluateGates('Bash', { command: 'chmod +x ~/.local/bin/my-helper' });
+    assert.notEqual(safeBin && safeBin.gate, 'permission-change-approval');
+    const safeBin755 = engine.evaluateGates('Bash', { command: 'chmod 755 $HOME/.local/bin/my-helper' });
+    assert.notEqual(safeBin755 && safeBin755.gate, 'permission-change-approval');
+    const unsafeWorld = engine.evaluateGates('Bash', { command: 'chmod 777 ~/.local/bin/my-helper' });
+    assert.equal(unsafeWorld && unsafeWorld.gate, 'permission-change-approval');
+    const unsafeEtc = engine.evaluateGates('Bash', { command: 'chmod +x /etc/rc.local' });
+    assert.equal(unsafeEtc && unsafeEtc.gate, 'permission-change-approval');
+  } finally {
+    if (prevStrict === undefined) delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+    else process.env.THUMBGATE_STRICT_ENFORCEMENT = prevStrict;
+  }
+});
