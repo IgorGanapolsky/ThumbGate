@@ -81,3 +81,17 @@ test('high-intent pages carry a tracked pilot link', () => {
     assert.doesNotMatch(html, /\$499|Setup Sprint|managed workflow gate/i, file);
   }
 });
+
+test('the pilot points Claude Code teams to the current plugin setup', () => {
+  const readPage = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+  const pilot = readPage('pilot.html');
+  const steps = pilot.match(/<ol class="steps">([\s\S]*?)<\/ol>/)[1];
+  assert.doesNotMatch(steps, /thumbgate init/i);
+  assert.match(steps, /href="\/install#claude-code-plugin"/);
+  assert.match(steps, /href="\/install">setup for other agents<\/a>/);
+  assert.match(steps, /verify the setup together on the kickoff call/i);
+  const install = readPage('install.html');
+  const plugin = install.match(/<article class="card" id="claude-code-plugin">([\s\S]*?)<\/article>/)[1];
+  assert.match(plugin, /claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate/);
+  assert.match(plugin, /claude plugin list/);
+});
