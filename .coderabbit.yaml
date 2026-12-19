@@ -1,17 +1,22 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# Free LLM review (CodeRabbit is free for public repos). Part of the ship
-# pipeline: ship-gate will not merge while a CodeRabbit thread is unresolved,
-# so keep reviews to real problems. See docs/ops/ship-pipeline.md.
+# CodeRabbit v2 Agentic Change Management config (free for public repos, $0 spend).
+# Part of the ship pipeline: ship-gate holds merge while a CodeRabbit thread is unresolved,
+# so reviews focus on real bugs, security gaps, contract contradictions, and blast radius.
 language: en-US
 reviews:
-  profile: chill
+  profile: assertive
   request_changes_workflow: false
-  high_level_summary: false
+  high_level_summary: true
+  high_level_summary_placeholder: "@coderabbitai summary"
   poem: false
-  review_status: false
+  review_status: true
   collapse_walkthrough: true
-  sequence_diagrams: false
-  changed_files_summary: false
+  sequence_diagrams: true
+  changed_files_summary: true
+  assess_linked_issues: true
+  related_issues: true
+  related_prs: true
+  suggested_labels: true
   auto_review:
     enabled: true
     drafts: false
@@ -27,16 +32,54 @@ reviews:
   path_instructions:
     - path: "**/*.js"
       instructions: >-
-        Flag only bugs, security problems (injection, secret leaks, unsafe
-        shell), missing error handling that loses data, and tests that cannot
-        fail. Skip style and naming. One comment per real problem.
+        Flag real bugs, security issues (injection, secret leaks, unsafe shell,
+        fail-open gates), skill-vs-gate contradictions, context-bloat regressions
+        in PreToolUse hooks, missing error handling that loses data, and tests
+        that cannot fail. Skip style nitpicks. One concrete comment per problem.
+    - path: "skills/**"
+      instructions: >-
+        Verify every documented CLI command and example in skills/ agrees with
+        scripts/security-baseline.js and bin/cli.js so agents following the skill
+        are never blocked by ThumbGate itself.
     - path: "tests/**"
       instructions: >-
         Flag tests that would still pass if the code under test were broken,
-        and any skipped or focused test.
+        weak mocks that bypass the real hook path, and any skipped or focused test.
     - path: ".github/workflows/**"
       instructions: >-
         Flag untrusted input used in run: blocks, pull_request_target that
-        checks out PR code, and missing permissions blocks.
+        checks out PR code, missing permissions blocks, and unpinned actions.
+    - path: "public/**"
+      instructions: >-
+        Verify positioning matches "The guardrail that learns your rules from your
+        thumbs-downs", pricing matches thumbgate.ai/pricing, and no legacy RL/RLHF
+        or unshipped npm claims appear.
+  pre_merge_checks:
+    title:
+      mode: warning
+    description:
+      mode: warning
+    issue_assessment:
+      mode: warning
+    custom_checks:
+      - name: "No skill vs gate contradictions"
+        mode: warning
+        instructions: >-
+          Check if changes modify skills/ or security-baseline.js or unblock.js
+          in a way that causes a documented agent skill command to be blocked by
+          a ThumbGate gate without a matching regression test.
+      - name: "No hook context bloat or secret leaks"
+        mode: error
+        instructions: >-
+          Fail if hook output appends unbounded context on every tool call or
+          logs/prints raw secrets, tokens, or Stripe/API keys.
 chat:
   auto_reply: true
+knowledge_base:
+  opt_out: false
+  learnings:
+    scope: local
+  issues:
+    scope: local
+  pull_requests:
+    scope: local
