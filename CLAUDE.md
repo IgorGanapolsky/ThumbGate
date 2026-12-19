@@ -57,7 +57,7 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 ## When ThumbGate Blocks You (Igor, 2026-12-01)
 
-- **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `thumbgate unblock <id> --reason "<why>" --ttl 1h` then retry. A thumbs-down hold is Igor's own objection: wait on that step and finish the rest (he says go ahead or runs `thumbgate holds release`). For a hard block that truly must run (a force-push), tell him the branch, the expected remote SHA and why, and let him run it in his own terminal. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
+- **Rule:** Agents cannot self-unblock (`tg-sec-agent-self-unblock` refuses mutating `thumbgate unblock <id>`). Run read-only `npx thumbgate unblock` to inspect blocks, rewrite the command for a hard block, or give Igor the exact one-line chat override (`override <id> for 1h: <reason>` or `"admin override, go ahead"`) and retry once he approves. A thumbs-down hold is Igor's own objection: wait on that step and finish the rest (he says go ahead or runs `thumbgate holds release`). For a hard block that truly must run (a force-push), tell him the branch, the expected remote SHA and why, and let him run it in his own terminal. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
 - **Why:** Igor, 2026-12-01: "i shouldn't have to tell you every time".
 
 ## Agent Fan-Out (Igor, 2026-12-04)
