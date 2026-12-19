@@ -157,15 +157,15 @@ describe('buildRecentCorrectiveActionsContext', () => {
       const keyB = resolveLocalProject(projectB).projectKey;
       writeMemoryLog(tempDir, [
         { title: 'MISTAKE: Dayglass release note typo', content: 'How to avoid: check Dayglass changelog', category: 'error', timestamp: now, projectKey: keyA },
-        { title: 'MISTAKE: ECI staging deploy check', content: 'How to avoid: verify alarms before rollout', category: 'error', timestamp: now, projectKey: keyB },
+        { title: 'MISTAKE: Acme staging deploy check', content: 'How to avoid: verify alarms before rollout', category: 'error', timestamp: now, projectKey: keyB },
       ]);
       const ctxB = buildRecentCorrectiveActionsContext({ cwd: projectB });
-      assert.ok(ctxB && ctxB.includes('ECI staging deploy check'), 'keeps active project lesson');
+      assert.ok(ctxB && ctxB.includes('Acme staging deploy check'), 'keeps active project lesson');
       assert.ok(!ctxB.includes('Dayglass release note typo'), 'blocks other project lesson from bleeding in');
 
       const ctxA = buildRecentCorrectiveActionsContext({ projectKey: keyA });
       assert.ok(ctxA && ctxA.includes('Dayglass release note typo'));
-      assert.ok(!ctxA.includes('ECI staging deploy check'));
+      assert.ok(!ctxA.includes('Acme staging deploy check'));
     } finally {
       fs.rmSync(projectA, { recursive: true, force: true });
       fs.rmSync(projectB, { recursive: true, force: true });
