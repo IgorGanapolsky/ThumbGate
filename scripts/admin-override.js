@@ -264,7 +264,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const HINT = 'If the person wants to override, they can just say "admin override, go ahead" in chat (or run `thumbgate dashboard --open` and approve in the browser). An agent cannot approve it.';
+const HINT = 'The person can review the exact blocked action in the ThumbGate dashboard (`thumbgate dashboard --open`). Only the person can approve an eligible action.';
 const ALLOW_ONCE_TTL_MS = 10 * 60 * 1000;
 const DISABLE_TTL_MS = 60 * 60 * 1000;
 const CONFIRM_WORD = 'APPROVE';
@@ -411,10 +411,12 @@ const out = {};
 for (const [id, d] of Object.entries(readDisabled(env))) if (d && Date.parse(d.expiresAt) > now) out[id] = d;
 return out;
 }
+function activeRuleDisable(gateId, env = process.env, now = Date.now()) {
+if (!gateId || !fs.existsSync(files.disabled(env))) return null;
+return activeDisabled(env, now)[gateId] || null;
+}
 function isRuleDisabled(gateId, env = process.env, now = Date.now()) {
-if (!gateId) return false;
-if (!fs.existsSync(files.disabled(env))) return false;
-return Boolean(activeDisabled(env, now)[gateId]);
+return Boolean(activeRuleDisable(gateId, env, now));
 }
 function disableRule({ gateId, ttlMs = DISABLE_TTL_MS, now = Date.now(), env = process.env, source = 'person-browser', reason = '' } = {}) {
 const id = String(gateId || '').trim();
@@ -492,9 +494,10 @@ if (once) {
 audit({ toolName: tool || 'tool', decision: 'allow', gateId: gate, source: 'person-browser', message: 'allow once (approved by the person in the override page) used for ' + gate });
 return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', additionalContext: 'ThumbGate: the person allowed this exact call once in the override page (' + gate + ').' } });
 }
-if (isRuleDisabled(gate, env)) {
+const disabled = activeRuleDisable(gate, env);
+if (disabled) {
 audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: 'person-browser', message: gate + ' is disabled by the person in the override page; not blocked' });
-return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled by the person in the override page for now; logged, not blocked.' } });
+return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled until ' + disabled.expiresAt + ' by the person in the override page; logged, not blocked.' } });
 }
 }
 try { recordRecentBlock({ tool, command, gate, reason, session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }

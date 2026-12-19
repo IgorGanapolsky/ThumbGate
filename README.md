@@ -90,11 +90,9 @@ Ask means the host asks you before the call runs. Warn means the command can sti
 
 Measured with the misses (exact repeats 10 of 10; rewordings written blind 10 of 20 by the lesson; near-miss commands falsely flagged 3 of 19). Full table, method and every miss: [docs/LEARNING-BENCHMARK.md](docs/LEARNING-BENCHMARK.md).
 
-Release a hold with `thumbgate holds release`. Lift one gate for up to 24 hours with `thumbgate unblock <gate-id> --reason "why"` (not catastrophic, secret or self-protect gates).
-
 ## Admin override
 
-Blocked? Your agent can run `thumbgate dashboard --open`. Only you approve in that browser page (type APPROVE): allow that exact command once, disable a rule, remove a learned rule, release holds. Hard blocks stay blocked.
+Review the exact blocked action in the ThumbGate dashboard. Only the person can approve eligible actions or release holds. Hard blocks stay blocked.
 
 ## Team policy and audit
 

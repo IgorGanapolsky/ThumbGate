@@ -113,10 +113,11 @@ An agent holding an owner's credential can do anything the owner can. That is pr
 - **Rule:** Before building a change of 20+ lines to gate logic, release or billing (`config/design-review-policy.json`), run `/design-review` (`.claude/skills/design-review/SKILL.md`): Elephant brainstorm with no code, a design doc in `docs/designs/`, three fresh Goldfish subagent reviews (comprehension, adversarial, readiness), resolve, then `node scripts/design-review-gate.js stamp`. Put `Design-Doc: docs/designs/<doc>.md` in the PR body. The `design-review` check fails without a GO stamp, and the ship gate will not merge while it is red. The doc must be added or edited in the same change (an old GO doc is not a standing pass). There is no label bypass. Never fake a review report and never split a change to dodge the threshold. EGM (Apache-2.0) is vendored at `vendor/elephant-goldfish-model`; `/egm-*` commands run its skills.
 - **Why:** Igor, 2026-12-01: "get to 100/100 and A+" on adopting Google's Elephant-Goldfish Model. A reader without the author's context catches design mistakes before code exists.
 
-## When ThumbGate Blocks You (Igor, 2026-12-01)
+## When ThumbGate Blocks You
 
-- **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `npx thumbgate unblock <id> --reason "<why>" --ttl 1h` then retry. A thumbs-down hold is Igor's own objection: wait on that step and finish the rest (he says go ahead or runs `npx thumbgate holds release`). For a hard block that truly must run (a force-push), tell him the branch, the expected remote SHA and why, and let him run it in his own terminal. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
-- **Why:** Igor, 2026-12-01: "i shouldn't have to tell you every time". Only catastrophic commands block by default; everything else warns, so an override is audited and time-boxed.
+- Record the exact gate and the denied step. If the refusal lists a compliant prerequisite, satisfy it without retrying the same denied action unchanged.
+- Never change ThumbGate policy, release a hold, or approve your own action. For an approval-eligible refusal that cannot be resolved safely, present the exact action and reason for the person's review. Keep working on unaffected steps.
+- Respect hard denials and holds. No alternate tools, shell commands, subagents, or rewritten syntax to perform the same denied action. See [ThumbGate Unblock](skills/thumbgate-unblock/SKILL.md).
 
 ## North Star Mandate
 
