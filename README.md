@@ -23,15 +23,7 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
 </p>
 
-<p align="center">
-  <a href="https://thumbgate.ai">thumbgate.ai</a> ·
-  <a href="https://thumbgate.ai/tools/agent-rule-linter">Free Agent Rule Linter</a> ·
-  <a href="https://www.youtube.com/@thumbgateai">YouTube</a> ·
-  <a href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/">Udemy course</a> ·
-  <a href="https://www.linkedin.com/in/igorganapolsky">LinkedIn</a> ·
-  <a href="https://medium.com/@iganapolsky_62116">Medium</a> ·
-  <a href="docs/REPO-MAP.md">Repo map</a>
-</p>
+<p align="center"><a href="https://thumbgate.ai">thumbgate.ai</a> · <a href="https://thumbgate.ai/tools/agent-rule-linter">Rule Linter</a> · <a href="https://www.youtube.com/@thumbgateai">YouTube</a> · <a href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/">Udemy</a> · <a href="docs/REPO-MAP.md">Repo map</a></p>
 
 ## What is ThumbGate?
 
@@ -131,7 +123,7 @@ Full table: [thumbgate.ai/pricing](https://thumbgate.ai/pricing?utm_source=githu
 
 ## Building a chatbot or personal assistant
 
-The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check in front of your bot's tools: a blocked call never runs and the model is told why, and `guard.feedback('down', {...})` turns your user's thumbs-down into a rule. Node library with TypeScript types; rules stay on the machine that runs it.
+The SDK in [`adapters/chatbot`](adapters/chatbot/README.md) puts the same check in front of your bot's tools: blocked calls never run, the model is told why, and `guard.feedback('down', {...})` turns thumbs-downs into local rules (Node + TypeScript).
 
 ## More
 
