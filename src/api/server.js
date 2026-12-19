@@ -588,6 +588,7 @@ const {
   renderSeoPageHtml,
   THUMBGATE_SEO_SITEMAP_ENTRIES,
 } = require('../../scripts/seo-gsd');
+const { createEntirePluginApp } = require('../integrations/entire-plugin');
 
 const LANDING_PAGE_PATH = path.resolve(__dirname, '../../public/index.html');
 const PRO_PAGE_PATH = path.resolve(__dirname, '../../public/pro.html');
@@ -597,6 +598,7 @@ const GUIDE_PAGE_PATH = path.resolve(__dirname, '../../public/guide.html');
 const UDEMY_PAGE_PATH = path.resolve(__dirname, '../../public/udemy.html');
 const CHATGPT_APP_PAGE_PATH = path.resolve(__dirname, '../../public/chatgpt-app.html');
 const CODEX_PLUGIN_PAGE_PATH = path.resolve(__dirname, '../../public/codex-plugin.html');
+const ENTIRE_PAGE_PATH = path.resolve(__dirname, '../../public/entire.html');
 const COMPARE_PAGE_PATH = path.resolve(__dirname, '../../public/compare.html');
 const LEARN_PAGE_PATH = path.resolve(__dirname, '../../public/learn.html');
 const NUMBERS_PAGE_PATH = path.resolve(__dirname, '../../public/numbers.html');
@@ -5721,6 +5723,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/setup-prompt.md', changefreq: 'monthly', priority: '0.6' },
     { path: '/chatgpt-app', changefreq: 'weekly', priority: '0.85' },
     { path: '/codex-plugin', changefreq: 'weekly', priority: '0.75' },
+    { path: '/entire', changefreq: 'weekly', priority: '0.9' },
     { path: '/codex-enterprise', changefreq: 'weekly', priority: '0.85' },
     { path: '/agents-cost-savings', changefreq: 'weekly', priority: '0.85' },
     { path: '/ai-malpractice-prevention', changefreq: 'weekly', priority: '0.9' },
@@ -8533,6 +8536,10 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
   const eventBus = new EventEmitter();
   eventBus.setMaxListeners(200);
   const publishEvent = (payload) => eventBus.emit('broadcast', { scopeKey: dataScopeKey(), payload });
+  const entirePluginApp = createEntirePluginApp({
+    appOrigin: resolveHostedBillingConfig({}).appOrigin,
+    stateDir: path.join(withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR), 'entire-plugin'),
+  });
 
   return http.createServer(async (req, res) => {
     applySecurityHeaders(res);
@@ -8712,6 +8719,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     // Only allow known PostHog API paths to prevent SSRF (CodeQL js/request-forgery).
     if (isGetLikeRequest && pathname === '/project-switcher.js') { serveStaticFile(res, path.join(__dirname, '../../public/project-switcher.js'), { headOnly: isHeadRequest }); return; }
     if (pathname.startsWith('/ingest')) return proxyPosthog(req, res, parsed);
+
+    if (
+      pathname === '/entire/install'
+      || pathname === '/entire/callback'
+      || pathname === '/entire/webhook'
+      || pathname === '/entire/status'
+      || pathname === '/entire/.well-known/jwks.json'
+    ) {
+      await entirePluginApp.handleRequest(req, res, parsed);
+      return;
+    }
 
     // Public MCP endpoint — responds to Smithery registry scanning and MCP initialize
     // The initialize handshake is unauthenticated; subsequent tool calls require Bearer auth
@@ -10134,6 +10152,23 @@ async function addContext(){
         sendHtml(res, 200, html, {}, { headOnly: isHeadRequest });
       } catch {
         sendJson(res, 404, { error: 'Codex plugin page not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/entire' || pathname === '/entire/' || pathname === '/entire.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: () => fs.readFileSync(ENTIRE_PAGE_PATH, 'utf-8'),
+          extraTelemetry: { pageType: 'entire_plugin' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Entire plugin page not found' });
       }
       return;
     }
