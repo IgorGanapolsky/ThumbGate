@@ -385,6 +385,12 @@ test('the recurring subscription prices agree with the canonical catalog', () =>
   // retainer; its monthly amount is still read from the catalog, never typed in.
   const retainerDollars = wholeDollars(currentOffer('operator_managed_retainer'));
   const extraMonthlyBySurface = { 'public/operator-framework.html': [retainerDollars] };
+  // /team-approval quotes Team per seat ($24/user/month) and the 2, 5 and 10 seat totals, monthly and yearly.
+  // Each amount is the canonical Team seat price times the seat count (and 12 months), never a typed-in price.
+  const teamSeatDollars = wholeDollars(currentOffer('team_seat_monthly'));
+  const teamTotals = (months) => [1, 2, 5, 10].map((seats) => teamSeatDollars * seats * months);
+  if (priceBearingSurfaces().includes('public/team-approval.html')) extraMonthlyBySurface['public/team-approval.html'] = teamTotals(1);
+  const extraAnnualBySurface = { 'public/team-approval.html': teamTotals(12) };
 
   for (const file of priceBearingSurfaces()) {
     const text = claimText(file);
@@ -397,11 +403,11 @@ test('the recurring subscription prices agree with the canonical catalog', () =>
       );
     }
 
+    const allowedAnnual = [annualDollars, ...(extraAnnualBySurface[file] || [])];
     for (const match of text.matchAll(ANNUAL_PRICE)) {
-      assert.equal(
-        Number(match[1]),
-        annualDollars,
-        `${file} advertises $${match[1]}/yr but the canonical catalog says $${annualDollars}/yr`,
+      assert.ok(
+        allowedAnnual.includes(Number(match[1])),
+        `${file} advertises $${match[1]}/yr but the canonical catalog says $${allowedAnnual.join(' or $')}/yr`,
       );
     }
   }
