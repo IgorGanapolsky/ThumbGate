@@ -243,7 +243,30 @@ function isCaptureFragment(text) {
   return isTranscriptShaped(raw);
 }
 
+const BARE_LAST_ACTION_RE = /^Last action:\s*[A-Za-z0-9_.-]+\s*$/i;
+
 function inferNegativeDistillation(messages, params) {
+  const explicitWrong = normalizeText(params && params.whatWentWrong);
+  const explicitChange = normalizeText(params && params.whatToChange);
+  if (explicitWrong || explicitChange) {
+    const summary = explicitWrong || explicitChange;
+    const proposedRule = explicitChange || explicitWrong;
+    return {
+      usedHistory: false,
+      source: 'explicit',
+      inferredFields: {
+        ...(explicitWrong ? { whatWentWrong: explicitWrong } : {}),
+        ...(explicitChange ? { whatToChange: explicitChange } : {}),
+      },
+      lessonProposal: {
+        summary: truncate(summary, 200),
+        proposedRule: truncate(proposedRule, 200),
+        confidence: 0.95,
+      },
+      evidence: [explicitWrong, explicitChange].filter(Boolean).map((t) => truncate(t)),
+    };
+  }
+
   const correctionMessage = chooseMessage(messages, (entry) => {
     const text = normalizeText(entry.text);
     return Boolean(text) && !isCaptureFragment(text) && isFromPerson(entry) && isCorrection(text);
@@ -254,7 +277,8 @@ function inferNegativeDistillation(messages, params) {
     return Boolean(text) && !isCaptureFragment(text) && !AGENT_REPORT.test(text) && matchesAny(text, FAILURE_PATTERNS);
   }) || (() => {
     const fallback = buildLastActionMessage(params.lastAction);
-    return fallback && !isCaptureFragment(fallback.text) ? fallback : null;
+    if (!fallback || isCaptureFragment(fallback.text) || BARE_LAST_ACTION_RE.test(fallback.text)) return null;
+    return fallback;
   })();
 
   if (!correctionMessage && !failureMessage) {
