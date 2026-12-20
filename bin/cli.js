@@ -6048,7 +6048,7 @@ switch (COMMAND) {
       process.stdout.write(reportToText(report));
       if (contextBudget) {
         if (contextBudget.enabled) {
-          process.stdout.write(`\nInjection budget: per-call ${contextBudget.perCallChars} chars, per-session ${contextBudget.perSessionChars} chars (${contextBudget.activeSessions} active session(s), ${contextBudget.totalShownChars}/${contextBudget.totalOfferedChars} chars shown, ${contextBudget.totalDroppedLines} duplicate/over-cap lines dropped)\n`);
+          process.stdout.write(`\nInjection budget: per-call ${contextBudget.perCallChars} chars, per-session ${contextBudget.perSessionChars} chars (${contextBudget.activeSessions} active session(s), ${contextBudget.totalChargedChars}/${contextBudget.totalOfferedChars} chars charged/offered, ${contextBudget.totalDroppedLines} duplicate/over-cap lines dropped)\n`);
         } else {
           process.stdout.write('\nInjection budget: OFF (THUMBGATE_CONTEXT_BUDGET=off)\n');
         }

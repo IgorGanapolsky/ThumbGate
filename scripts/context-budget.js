@@ -233,7 +233,7 @@ function budgetSummary({ env = process.env, now = Date.now() } = {}) {
     perSessionChars,
     activeSessions: 0,
     totalOfferedChars: 0,
-    totalShownChars: 0,
+    totalChargedChars: 0,
     totalDroppedLines: 0,
     stateFile: statePath(env),
   };
@@ -242,7 +242,7 @@ function budgetSummary({ env = process.env, now = Date.now() } = {}) {
     if (!session || !(Number(session.at || 0) >= cutoff)) continue;
     summary.activeSessions++;
     summary.totalOfferedChars += Number(session.offered) || 0;
-    summary.totalShownChars += Number(session.chars) || 0;
+    summary.totalChargedChars += Number(session.chars) || 0;
     summary.totalDroppedLines += Number(session.dropped) || 0;
   }
   return summary;

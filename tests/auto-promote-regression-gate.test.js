@@ -338,3 +338,19 @@ test('regressionCheck passes the whole command to the redactor and withholds pre
   assert.strictEqual(result.falseBlocks, 1);
   assert.strictEqual(result.wouldRefuseSample[0].preview, '[withheld]');
 });
+
+test('quarantine previews withhold API key arguments and name remote fields without their values', () => {
+  const dir = tmpDir();
+  writeAudit(dir, [
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'demo read --api_key=test' } },
+    { decision: 'allow', toolName: 'Http', toolInput: { method: 'GET', url: 'https://example.invalid/demo' } },
+    { decision: 'allow', toolName: 'MCP', toolInput: { action: 'demo', endpoint: 'example.invalid' } },
+  ]);
+  const result = regressionCheck(
+    { id: 'demo-check', pattern: 'demo', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
+  );
+  assert.deepStrictEqual(result.wouldRefuseSample.map(s => s.preview), [
+    '[withheld]', '[method, url]', '[action, endpoint]',
+  ]);
+});

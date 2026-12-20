@@ -8,10 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { resolveFeedbackDir } = require('./feedback-paths');
 
-// Learned rules are never deleted because of the plan. Free stores every rule it learns and enforces the first
-// FREE_TIER_MAX_GATES of them (gates-engine loadGates); Pro enforces all of them, so upgrading brings the rest back with
-// nothing to relearn. This is only a safety bound on the file, far above what one project learns; stale rules still
-// expire after the rule TTL.
+// Storage cap for all plans. Free limits enforcement, so upgrades retain learned rules.
 const MAX_AUTO_GATES = 200;
 
 // The most auto-promoted gates to keep. The same for every plan; `options` is kept so callers need not change.
@@ -26,13 +23,7 @@ const BLOCK_THRESHOLD = 3; // 3+ repeated failures hard-block the action
 const HUMAN_BLOCK_THRESHOLD = 1; // One person's thumbs-down on the command its rated turn ran blocks the next run. Was 2 (AGENT-3667). Why: docs/decisions/2026-12-01-one-thumb-blocks.md.
 const WINDOW_DAYS = 30;
 
-// Default TTL on auto-promoted gates. Reddit reviewer @MomSausageandPeppers
-// (2026-05-13) flagged that without expiry, "accidental dislikes become policy
-// forever." Gates expire 90 days after promotion UNLESS they keep firing —
-// every fire refreshes lastFiredAt, and expireGates() keeps any gate fired
-// within the last TTL window regardless of original promotion date. Manual
-// force-promote bypasses TTL (operator says "permanent"). Override via
-// THUMBGATE_RULE_TTL_DAYS env var.
+// Firing refreshes expiry. Manual force-promotion bypasses THUMBGATE_RULE_TTL_DAYS.
 const DEFAULT_RULE_TTL_DAYS = 90;
 function getRuleTtlDays() {
   const raw = Number(process.env.THUMBGATE_RULE_TTL_DAYS);
@@ -172,11 +163,17 @@ function regressionCheck(gate, options = {}) {
       if (matchesGate(gate, e.toolName, e.toolInput || {}, { projectKey: gate.projectKey })) {
         falseBlocks += 1;
         if (wouldRefuseSample.length < 5) {
-          const raw = (e.toolInput && (e.toolInput.command || e.toolInput.file_path || e.toolInput.path || e.toolInput.pattern)) || '';
+          const input = e.toolInput || {};
+          const raw = input.command || input.file_path || input.path || input.pattern;
           let preview = '[withheld]';
           try {
-            // Redact the complete input before the formatter limits its length.
-            preview = require('./admin-override').dashboard.redactPreview(String(raw), 120);
+            if (!raw) {
+              // Remote field values can contain private query parameters or request details.
+              const fields = ['method', 'url', 'action', 'endpoint'].filter(k => input[k] != null);
+              if (fields.length) preview = '[' + fields.join(', ') + ']';
+            } else if (!/api[-_ ]?key/i.test(raw)) {
+              preview = require('./admin-override').dashboard.redactPreview(String(raw), 120);
+            }
           } catch { /* Never fall back to raw input. */ }
           wouldRefuseSample.push({ toolName: e.toolName, preview });
         }

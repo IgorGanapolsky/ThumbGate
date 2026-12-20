@@ -178,7 +178,7 @@ test('doctor reports the configured character caps and session usage', (t) => {
   assert.equal(summary.perCallChars, 200);
   assert.equal(summary.perSessionChars, 5000);
   assert.equal(summary.activeSessions, 1);
-  assert.ok(summary.totalShownChars > 0 && summary.totalOfferedChars >= summary.totalShownChars);
+  assert.ok(summary.totalChargedChars > 0 && summary.totalOfferedChars >= summary.totalChargedChars);
 
   const { spawnSync } = require('node:child_process');
   const cli = path.join(__dirname, '..', 'bin', 'cli.js');
@@ -190,7 +190,7 @@ test('doctor reports the configured character caps and session usage', (t) => {
 
   const docText = spawnSync(process.execPath, [cli, 'doctor'], { cwd: dir, env: { ...process.env, ...customEnv }, encoding: 'utf8' });
   assert.ok(docText.status === 0 || docText.status === 1, docText.stderr);
-  assert.match(docText.stdout, /Injection budget: per-call 200 chars, per-session 5000 chars/);
+  assert.match(docText.stdout, /Injection budget: per-call 200 chars, per-session 5000 chars.*chars charged\/offered/);
 });
 
 test('budgetSummary uses the same string length as the session cap for non-ASCII text', (t) => {
@@ -202,7 +202,7 @@ test('budgetSummary uses the same string length as the session cap for non-ASCII
   assert.ok(Buffer.byteLength(text) > shown.chars);
   const summary = cb.budgetSummary({ env: customEnv });
   assert.equal(summary.perCallChars, text.length);
-  assert.equal(summary.totalShownChars, shown.chars);
+  assert.equal(summary.totalChargedChars, shown.chars);
   assert.equal(summary.totalOfferedChars, text.length);
   assert.ok(!Object.keys(summary).some(key => key.endsWith('Bytes')));
 });
@@ -221,7 +221,7 @@ test('doctor totals include only active sessions including the expiry boundary',
   } }));
   const report = cb.budgetSummary({ env, now });
   assert.equal(report.activeSessions, 2);
-  assert.equal(report.totalShownChars, 10);
+  assert.equal(report.totalChargedChars, 10);
   assert.equal(report.totalOfferedChars, 14);
   assert.equal(report.totalDroppedLines, 3);
 });
