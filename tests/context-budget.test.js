@@ -206,3 +206,22 @@ test('budgetSummary uses the same string length as the session cap for non-ASCII
   assert.equal(summary.totalOfferedChars, text.length);
   assert.ok(!Object.keys(summary).some(key => key.endsWith('Bytes')));
 });
+
+test('doctor totals include only active sessions including the expiry boundary', (t) => {
+  const { env } = home(t);
+  const now = Date.now();
+  const cutoff = now - 2 * 24 * 60 * 60 * 1000;
+  const file = cb.statePath(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ sessions: {
+    old: { at: cutoff - 1, chars: 100 },
+    invalid: { at: 'unknown', offered: 100 },
+    edge: { at: cutoff, chars: 3, offered: 5, dropped: 1 },
+    current: { at: now, chars: 7, offered: 9, dropped: 2 },
+  } }));
+  const report = cb.budgetSummary({ env, now });
+  assert.equal(report.activeSessions, 2);
+  assert.equal(report.totalShownChars, 10);
+  assert.equal(report.totalOfferedChars, 14);
+  assert.equal(report.totalDroppedLines, 3);
+});

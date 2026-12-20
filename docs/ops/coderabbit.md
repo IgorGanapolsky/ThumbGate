@@ -16,7 +16,9 @@ Validated against `https://coderabbit.ai/integrations/schema.v2.json`:
 | `reviews.auto_review.drafts` | `false` | Keeps work-in-progress draft PRs from consuming the free OSS hourly review allowance. |
 | `reviews.finishing_touches.autofix.enabled` | `true` | Keeps **one-off** `Fix comments` available (`@coderabbitai fix comments` or review-comment checkbox). |
 | `reviews.path_filters` | Excludes lockfile, changelog, skills, changesets | Prevents review noise on `!**/package-lock.json`, `!CHANGELOG.md`, `!.agents/skills/**`, `!.changeset/**`. |
+| `reviews.path_instructions` | `**/*.js`, `skills/**`, `tests/**`, `.github/workflows/**`, `public/**` | Focuses reviews on bugs, security/bypassed blocking gates (aligned with `REVIEW.md`), skill-vs-gate contradictions, weak mocks, unpinned workflow actions, and pricing/claim truth. |
 | `chat.auto_reply` | `true` | Allows direct replies inside CodeRabbit review threads without extra mentions. |
+| `knowledge_base.{learnings,issues,pull_requests}.scope` | `local` | Keeps review learnings and issue/PR context repo-local (omits deprecated `opt_out`; `reviews.pre_merge_checks` stays omitted). |
 
 > **Schema note:** `.coderabbit.yaml` uses V2 keys (`auto_incremental_review`, `auto_pause_after_reviewed_commits`). Do not mix V3 keys (`incremental_review`, `pause_after_reviewed_commits`) into a V2 config.
 
