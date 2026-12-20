@@ -4650,6 +4650,45 @@ function bashSettingsEditKeepsGuard(command) {
   return files.length >= 2 && new Set(files).size === 1;
 }
 
+// KG-05 (evals/corpus fp-05): a python3 -c edit of ~/.claude/settings.json that only sets non-guard keys, such as
+// the statusLine that `thumbgate init` writes, leaves the hooks as they were, so it is not a hook change.
+// Narrow on purpose: literal key assignments only (d['k'] = v, d.setdefault('k', v), d.update({'k': v})), every
+// assigned key outside the guard set, and every open(..., 'w') must target the same settings path variable.
+function pythonSettingsEditKeepsGuard(command) {
+  const text = String(command || '');
+  const m = /^\s*python[\d.]*(?:\s+-[A-Za-z]+)*\s+-c\s+(?:"([\s\S]*)"|'([\s\S]*)')\s*$/.exec(text);
+  if (!m) return false;
+  const code = m[1] !== undefined ? m[1] : m[2];
+  if (!/\.claude\/(?:settings(?:\.local)?\.json)/.test(code)) return false;
+  if (/\bhooks\b|disableAllHooks|THUMBGATE_|PreToolUse|PostToolUse|UserPromptSubmit|SessionStart|\bsubprocess\b|\bos\s*\.\s*(?:system|remove|unlink|rename|replace|popen)\b|\bexec\b|\beval\b|\b__import__\b|\bdel\b|\.pop\s*\(|\.clear\s*\(/.test(code)) return false;
+  const keys = [];
+  for (const k of code.matchAll(/\b\w+\s*\[\s*['"]([^'"]+)['"]\s*\]\s*=(?!=)/g)) keys.push(k[1]);
+  for (const k of code.matchAll(/\.setdefault\s*\(\s*['"]([^'"]+)['"]/g)) keys.push(k[1]);
+  for (const u of code.matchAll(/\.update\s*\(\s*\{([^}]*)\}/g)) {
+    for (const k of u[1].matchAll(/['"]([^'"]+)['"]\s*:/g)) keys.push(k[1]);
+    if (/\*\*/.test(u[1])) return false;
+  }
+  if (!keys.length) return false;
+  if (keys.some((k) => /^(?:hooks|disableAllHooks|env)$/i.test(k) || /^THUMBGATE_/i.test(k))) return false;
+  // Any other assignment into a subscript or attribute (d[x] = ..., d.hooks = ...) is not a literal key: keep the guard.
+  const assigns = (code.match(/\]\s*=(?!=)/g) || []).length;
+  if (assigns !== (code.match(/\b\w+\s*\[\s*['"][^'"]+['"]\s*\]\s*=(?!=)/g) || []).length) return false;
+  if (/\b\w+\s*\.\s*[A-Za-z_]\w*\s*=(?!=)/.test(code.replace(/\b(?:os|json)\s*\.\s*\w+\s*=(?!=)/g, ''))) return false;
+  // Writes: json.dump(..., open(<path>, 'w')) or open(<path>, 'w').write(...). Every write target must be the
+  // variable that holds the settings path, or the literal settings path.
+  // The written object must be the one read from the settings file, so existing hooks are carried over.
+  const loaded = /\b(\w+)\s*=\s*json\s*\.\s*load\s*\(\s*open\s*\(/.exec(code);
+  if (!loaded) return false;
+  const pathVars = [...code.matchAll(/\b(\w+)\s*=\s*[^;\n]*\.claude\/settings(?:\.local)?\.json/g)].map((x) => x[1]);
+  const writes = [...code.matchAll(/open\s*\(\s*([^,()]+?)\s*,\s*['"][wa]b?\+?['"]/g)].map((x) => x[1].trim());
+  if (!writes.length || !/json\s*\.\s*dump|\.write\s*\(/.test(code)) return false;
+  const isSettings = (t) => pathVars.includes(t) || /^[^\n]*\.claude\/settings(?:\.local)?\.json['"]$/.test(t);
+  if (!writes.every(isSettings)) return false;
+  // Reads must come from the same settings file.
+  const reads = [...code.matchAll(/open\s*\(\s*([^,()]+?)\s*(?:,\s*['"]r b?['"]\s*)?\)/g)].map((x) => x[1].trim());
+  return reads.every(isSettings);
+}
+
 // Break glass is the person's to open. These are the Bash tool forms of the CLI routes an agent could use to open it or to
 // impersonate the person's prompt (the CLI dispatches on its first argument), plus the one-line engine calls. A short list
 // of common shell forms, not a shell interpreter: scripts, variables and unsplit syntax are a stated non-goal of the design
@@ -4841,6 +4880,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       // Break-glass covers the agent's settings files however they are written (jq > file, cp, node -e), not only Edit.
       if (gate.id === 'self-protect-hooks-disable' && isBreakGlassSettingsCommand(command)) return null;
       if (gate.id === 'self-protect-hooks-disable' && bashSettingsEditKeepsGuard(command)) return null;
+      if (gate.id === 'self-protect-hooks-disable' && pythonSettingsEditKeepsGuard(command)) return null;
     } else {
       return null;
     }
