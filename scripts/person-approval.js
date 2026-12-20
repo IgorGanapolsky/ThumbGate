@@ -85,7 +85,8 @@ const OVERRIDE_GATE_RE = /\b([a-z][a-z0-9]*(?:[-_.][a-z0-9]+)+)\b/gi;
 const OVERRIDE_ACK = new Set(['it', 'that', 'this', 'the', 'block', 'blocked', 'gate', 'gates', 'all', 'please', 'go', 'ahead', 'now', 'and', 'retry', 'then', 'thanks', 'thank', 'you', 'ok', 'okay', 'so', 'on', 'again', 'rule', 'check', 'one', 'of', 'those', 'these']);
 const OVERRIDE_WITHHELD_RE = /\b(?:not|never|no|don'?t|do\s+not|dont|stop|cancel|revoke|wait|later|unless|until|if|only\s+(?:after|if|when)|after\s+i|once\s+i|when\s+i|before\s+i)\b/i;
 const OVERRIDE_DEFAULT_TTL_MS = 60 * 60 * 1000;
-const OVERRIDE_RECENT_MS = 30 * 60 * 1000;
+const OVERRIDE_RECENT_MS = 60 * 60 * 1000;
+const OVERRIDE_RECENT_MINUTES = Math.round(OVERRIDE_RECENT_MS / 60_000);
 const OVERRIDE_BURST_MS = 2 * 60 * 1000;
 
 /** @returns {{admin: boolean, gate: string|null, ttlMs: number, reason: string, explicit: boolean}|null} */
@@ -144,21 +145,37 @@ function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates
     return { granted: [], refused: [], message: `ThumbGate: no gate named ${parsed.unknownGate}, so nothing was overridden. Name an existing gate, or say "admin override" right after a block.` };
   }
   let gates = [];
+  let oldestVisibleBlock = null;
   if (parsed.gate) gates = [parsed.gate];
   else {
     // The gate(s) that just blocked: the newest block, plus any other gate that fired within two minutes of it.
-    const allRecent = (typeof recentBlocks === 'function' ? recentBlocks() : [])
+    const allBlocks = (typeof recentBlocks === 'function' ? recentBlocks() : [])
       .map((b) => ({ gate: String((b && b.gate) || ''), session: String((b && b.session) || ''), at: Date.parse(b && b.at) }))
-      .filter((b) => b.gate && Number.isFinite(b.at) && now - b.at <= OVERRIDE_RECENT_MS)
+      .filter((b) => b.gate && Number.isFinite(b.at))
       .sort((a, b) => b.at - a.at);
     // Prefer blocks from this session; if PreToolUse did not receive a session_id (b.session === ''), fall back to
-    // sessionless recent blocks, while NEVER borrowing a block recorded for another non-empty session (Finding 2).
-    const sameSession = sessionId ? allRecent.filter((b) => b.session === sessionId) : allRecent;
-    const recent = sameSession.length > 0 ? sameSession : (sessionId ? allRecent.filter((b) => !b.session) : []);
+    // sessionless blocks, while NEVER borrowing a block recorded for another non-empty session (Finding 2).
+    const visibleAll = sessionId
+      ? (allBlocks.some((b) => b.session === sessionId) ? allBlocks.filter((b) => b.session === sessionId) : allBlocks.filter((b) => !b.session))
+      : allBlocks;
+    const recent = visibleAll.filter((b) => now - b.at <= OVERRIDE_RECENT_MS);
     if (recent.length) gates = [...new Set(recent.filter((b) => recent[0].at - b.at <= OVERRIDE_BURST_MS).map((b) => b.gate))].slice(0, 5);
+    else if (visibleAll.length) oldestVisibleBlock = visibleAll[0];
   }
   if (!gates.length) {
-    return { granted: [], refused: [], message: 'ThumbGate: no recent block to override. Name the gate, for example `override <gate> for 1h: <reason>`.' };
+    if (oldestVisibleBlock) {
+      const ageMin = Math.max(OVERRIDE_RECENT_MINUTES + 1, Math.round((now - oldestVisibleBlock.at) / 60_000));
+      return {
+        granted: [],
+        refused: [],
+        message: `ThumbGate: no recent block in the last ${OVERRIDE_RECENT_MINUTES} minutes to override (most recent was ${oldestVisibleBlock.gate} ${ageMin}m ago). Name the gate to override it anytime: \`override ${oldestVisibleBlock.gate} for 1h: <reason>\`.`,
+      };
+    }
+    return {
+      granted: [],
+      refused: [],
+      message: `ThumbGate: no recent block in the last ${OVERRIDE_RECENT_MINUTES} minutes to override. Name the gate to override it anytime, for example \`override <gate> for 1h: <reason>\`.`,
+    };
   }
   const reason = `Authorized by the person in chat${parsed.reason ? `: ${parsed.reason}` : ' (admin override)'}`;
   const granted = [];
