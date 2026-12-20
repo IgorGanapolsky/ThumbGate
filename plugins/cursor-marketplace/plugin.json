@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.102.1",
+  "version": "1.103.0",
   "description": "ThumbGate checks shell commands before they run. Give a command a thumbs-down to flag matching retries. Learned rules warn by default.",
   "author": {
     "name": "Igor Ganapolsky",
