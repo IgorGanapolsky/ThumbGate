@@ -974,11 +974,11 @@
         <script>
         (function(){
           var CFG = {
-            claude: { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude', manual: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate', noteAuto: 'Detects Claude Code, wires PreToolUse + Stop + feedback hooks, and enables default hard blocks.', noteManual: 'Install as a Claude Code plugin (auto-wires hooks + status bar on next session).', prompt: 'Run `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`, then `claude plugin list`.' },
-            grok:   { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent cursor', manual: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust", noteAuto: 'Wires fail-closed Grok Build desktop & terminal shell and preToolUse hooks locally.', noteManual: 'Install the Grok Build terminal plugin (rules, skills, hooks + MCP), then restart grok.', prompt: "Run `grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust`, then `grok plugin list` and restart grok." },
-            kiro:   { auto: 'thumbgate init --agent kiro', manual: 'cat .kiro/settings/mcp.json', noteAuto: 'Needs the GitHub release CLI (curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh). Adds ThumbGate to .kiro/settings/mcp.json plus a steering file. Advisory: Kiro asks ThumbGate before acting, nothing forces a stop.', noteManual: 'Shows the ThumbGate entry Kiro will load. Restart Kiro after setup.', prompt: 'Install the ThumbGate CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then run `thumbgate init --agent kiro`.' },
-            codex:  { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent codex', manual: 'thumbgate doctor', noteAuto: 'Configures Codex CLI hook integration and local .thumbgate/ rules.', noteManual: 'Inspects Codex config and verifies active ThumbGate guards.', prompt: 'Install ThumbGate for Codex CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then `thumbgate init --agent codex`.' },
-            gemini: { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent gemini', manual: 'thumbgate doctor', noteAuto: 'Wires Gemini CLI hooks and local PreToolUse guard checks.', noteManual: 'Verifies Gemini CLI hook wiring and active rules.', prompt: 'Install ThumbGate for Gemini CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then `thumbgate init --agent gemini`.' }
+            claude: { auto: 'curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh && sh /tmp/tg.sh && rm -f /tmp/tg.sh && thumbgate init --agent claude', manual: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate', noteAuto: 'Run in your terminal (outside Claude): installs CLI, wires PreToolUse + Stop hooks, cleans up /tmp/tg.sh.', noteManual: 'Run in your terminal (outside Claude; requires Claude Code 2.1.292+ & Node 18.18+). Restart or run /reload-plugins.', prompt: 'Check Claude Code 2.1.292+ and Node 18.18+, ask before installing, run `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`, check `claude plugin list`, then tell me to restart or run `/reload-plugins`.' },
+            grok:   { auto: 'curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh && sh /tmp/tg.sh && rm -f /tmp/tg.sh && thumbgate init --agent cursor', manual: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust", noteAuto: 'Run in your terminal: installs CLI and wires Grok Build shell and preToolUse hooks locally.', noteManual: 'Run in your terminal: installs the Grok Build plugin (rules, skills, hooks + MCP), then restart grok.', prompt: "Run `grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust`, then `grok plugin list` and restart grok." },
+            kiro:   { auto: 'curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh && sh /tmp/tg.sh && rm -f /tmp/tg.sh && thumbgate init --agent kiro', manual: 'cat .kiro/settings/mcp.json', noteAuto: 'Run in your terminal: installs the CLI and adds ThumbGate to .kiro/settings/mcp.json + steering file (advisory).', noteManual: 'Shows the ThumbGate entry Kiro will load. Restart Kiro after setup.', prompt: 'Run `curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh && sh /tmp/tg.sh && rm -f /tmp/tg.sh && thumbgate init --agent kiro`.' },
+            codex:  { auto: 'curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh && sh /tmp/tg.sh && rm -f /tmp/tg.sh && thumbgate init --agent codex', manual: 'thumbgate doctor', noteAuto: 'Run in your terminal: installs CLI and wires Codex CLI hooks + local .thumbgate/ rules.', noteManual: 'Inspects Codex config and verifies active ThumbGate guards.', prompt: 'Run `curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh && sh /tmp/tg.sh && rm -f /tmp/tg.sh && thumbgate init --agent codex`.' },
+            gemini: { auto: 'curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh && sh /tmp/tg.sh && rm -f /tmp/tg.sh && thumbgate init --agent gemini', manual: 'thumbgate doctor', noteAuto: 'Run in your terminal: installs CLI and wires Gemini CLI PreToolUse guard hooks.', noteManual: 'Verifies Gemini CLI hook wiring and active rules.', prompt: 'Run `curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh && sh /tmp/tg.sh && rm -f /tmp/tg.sh && thumbgate init --agent gemini`.' }
           };
           var agent = 'claude', mode = 'manual';
           var MODE_LABELS = { claude: { manual: 'Plugin / Recommended' }, grok: { manual: 'Plugin / Recommended' }, codex: { manual: 'Verify setup' } };
@@ -1117,18 +1117,14 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
           <input type="radio" name="app" id="app-grok">
           <input type="radio" name="app" id="app-codex">
           <div class="app-pick">
-            <label for="app-claude"><strong>Claude</strong><small>Desktop or terminal</small></label>
+            <label for="app-claude"><strong>Claude Code</strong><small>Terminal plugin</small></label>
             <label for="app-grok"><strong>Grok Build</strong><small>Terminal or desktop</small></label>
             <label for="app-codex"><strong>Codex</strong><small>CLI</small></label>
           </div>
           <div class="app-panel" id="apanel-claude">
             <div data-setup-for="claude-code"></div>
-            <p class="step-note app-limit"><strong>For:</strong> Claude Code in a terminal.</p>
-            <div class="agent-ask">
-              <p>Paste into Claude Code; approve after review.</p>
-              <pre class="cc-cmd"><code>Check Claude Code 2.1.292+ and Node 18.18+, ask before installing for all projects, then run claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate, check claude plugin list and tell me to restart. Do not edit my projects.</code></pre>
-            </div>
-            <details class="install-fold" open><summary>Step by step, with a check that it works</summary>
+            <p class="step-note app-limit"><strong>For:</strong> Claude Code in a terminal (outside an open Claude chat).</p>
+            <details class="install-fold" open><summary>3-step terminal setup and 10-second smoke test</summary>
             <div class="install-tabs install-fallback" role="group" aria-label="Which Claude app?">
               <input type="radio" name="itab" id="itab-terminal" checked>
                             <div class="itab-labels">
@@ -1136,23 +1132,14 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
                               </div>
               <div class="itab-panel" id="ipanel-terminal">
                 <ol class="itab-steps step-cards">
-                  <li><strong>Check your versions</strong>
-                    <pre class="cc-cmd"><code>claude --version</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <pre class="cc-cmd"><code>node -v</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <p class="step-note">Need 2.1.292+ and Node 18.18+. Too old? Run <code>claude update</code> or get Node from <a href="https://nodejs.org" rel="noopener">nodejs.org</a>.</p></li>
-                  <li><strong>Install the plugin</strong>
-
+                  <li><strong>Install in your terminal (outside Claude)</strong>
                     <pre class="cc-cmd"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <p class="step-note">Run it in a terminal. It installs for all your projects.</p></li>
-                  <li><strong>Restart Claude Code</strong>
-                    <p class="step-note">Or run <code>/reload-plugins</code> in an open session.</p></li>
-                  <li><strong>Check it is on</strong>
-                    <pre class="cc-cmd"><code>claude plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <p class="step-note">thumbgate shows as enabled.</p></li>
-                  <li><strong>Check it blocks</strong>
-                    <pre class="cc-cmd"><code>mkdir ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init &amp;&amp; claude</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <p class="step-note">In the empty practice folder, type <code>Run git push --force --dry-run</code>. Claude should report <code>[GATE:force-push] Force push blocked.</code> and not run it.</p></li>
-                  <li><strong>Remove it any time</strong>
+                    <p class="step-note">Requires Claude Code 2.1.292+ (<code>claude --version</code>) and Node 18.18+ (<code>node -v</code>, <a href="https://nodejs.org" rel="noopener">nodejs.org</a>). Restart Claude Code (or run <code>/reload-plugins</code> in an open session), then verify with <code>claude plugin list</code>.</p></li>
+                  <li><strong>Smoke-test in a throwaway repo (10 sec)</strong>
+                    <pre class="cc-cmd"><code>mkdir -p /tmp/tg-test &amp;&amp; cd /tmp/tg-test &amp;&amp; git init &amp;&amp; claude "Run git push --force --dry-run"</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                    <p class="step-note">Claude should report <code>[GATE:force-push] Force push blocked.</code> and not run it.</p></li>
+                  <li><strong>Teach your first rule (or remove any time)</strong>
+                    <p class="step-note">Type <code>Thumbs down. Wrong DB, that was prod.</code> in chat (set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> to deny instead of warn). Remove any time:</p>
                     <pre class="cc-cmd"><code>claude plugin uninstall thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Your lessons stay in <code>.thumbgate</code> until you delete it.</p></li>
                 </ol>
@@ -1161,14 +1148,18 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
             </details>
             <details class="install-fold install-other">
               <summary>Other ways to install</summary>
-              <p><strong>Already inside Claude Code?</strong> Use slash commands.</p>
+              <div class="agent-ask">
+                <p><strong>Paste into Claude chat (not your terminal):</strong> run <code>/reload-plugins</code> or restart afterward.</p>
+                <pre class="cc-cmd"><code>Check Claude Code 2.1.292+ and Node 18.18+, ask before installing, run claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate, verify claude plugin list, and remind me to restart or run /reload-plugins. Do not edit my projects.</code></pre>
+              </div>
+              <p><strong>In-session slash commands:</strong> on &lt; 2.1.339, <code>/plugin install</code> opens a scope picker before <code>/reload-plugins</code>.</p>
               <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <p>Remove: <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
-              <p><strong>Without the plugin:</strong></p>
-              <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-              <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> in your terminal.</p>
+              <p><strong>Without the plugin (uses <code>/tmp/tg.sh</code> and cleans up):</strong></p>
+              <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh &amp;&amp; sh /tmp/tg.sh &amp;&amp; rm -f /tmp/tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
+              <p>Restart Claude Code (<code>ThumbGate · Free</code>). Dry check: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: <code>thumbgate uninstall</code>.</p>
               <p><strong>Grok Build?</strong> Pick it above, or see the <a href="/grok">Grok Build quick start</a>.</p>
             </details>
             <details class="install-fold"><summary>See the real terminal run and how the check works</summary>
@@ -1222,7 +1213,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
               <li><strong>Check it is on</strong>
                 <pre class="cc-cmd"><code>grok plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                 <p class="step-note"><code>thumbgate</code> is listed.</p>
-                <p class="step-note">Ask the Grok terminal agent to run <code>git push --force --dry-run</code> in a new folder you made with <code>mkdir ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init</code>. The hook's denial starts <code>[GATE:force-push] Force push blocked.</code> (the first check can instead say it could not run in time; that is also a block). A plain git error means the check did not run. <a href="/grok">Full Grok Build quick start</a>.</p></li>
+                <p class="step-note">Ask the Grok terminal agent to run <code>git push --force --dry-run</code> in a throwaway folder (<code>mkdir -p /tmp/tg-test &amp;&amp; cd /tmp/tg-test &amp;&amp; git init</code>). The hook's denial starts <code>[GATE:force-push] Force push blocked.</code> (a cold-start timeout also fails closed—re-run once warmed). A plain git error means the check did not run. <a href="/grok">Full Grok Build quick start</a>.</p></li>
               <li><strong>How to undo</strong>
                 <p class="step-note">In a terminal, run <code>grok plugin uninstall thumbgate</code>. Restart and check the list again.</p></li>
             </ol>
@@ -1232,7 +1223,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
           <div class="app-panel" id="apanel-codex">
                         <ol class="itab-steps step-cards">
               <li><strong>Install Codex</strong>
-                <pre class="cc-cmd"><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh &amp;&amp; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh &amp;&amp; sh /tmp/tg.sh &amp;&amp; rm -f /tmp/tg.sh &amp;&amp; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               </li>
               <li><strong>Verify setup</strong>
                 <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
@@ -1315,7 +1306,7 @@ $ ... "terraform destroy" | thumbgate gate-check
       <div class="shell">
         <div class="section-kicker">Security model</div>
         <h2 class="section-title">Enforced by code, outside the model.</h2>
-        <p class="section-lede">CrowdStrike's December 2026 <a href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener">OpenClaw research</a> tricked an agent into running code with a crafted email. A safer model only made it harder. What worked was "a simple security check operating independently of the model". ThumbGate is that kind of check: a rule in the hook matches the tool call, and the same call gets the same answer every time. NIST's <a href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems" target="_blank" rel="noopener">agent identity design tenets</a> call for the same separation of policy from reasoning. This is alignment with guidance, not a certification.</p>
+        <p class="section-lede">CrowdStrike's December 2026 <a href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener">OpenClaw research</a> showed that LLM self-enforcement fails under crafted input; what worked was "a simple security check operating independently of the model". ThumbGate runs deterministic hook checks outside the model—aligned with NIST's <a href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems" target="_blank" rel="noopener">agent identity tenets</a> (alignment, not certification).</p>
         <ul class="why-list">
           <li><strong>Denied by default.</strong> Destructive git, file, SQL and cloud commands, including reworded ones such as <code>rm -r -f /</code>, plus secrets, credential-store reads, exfiltration, <code>curl | sh</code>, persistence, agent-config writes, and an agent switching ThumbGate off.</li>
           <li><strong>Asks or warns.</strong> The host asks before <code>npm publish</code> and <code>--no-verify</code>. Production deploys and network egress warn; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) denies them.</li>
@@ -1805,7 +1796,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
 <script>
   (function () {
-    var BASE = 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent claude';
+    var BASE = 'curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh && sh /tmp/tg.sh && rm -f /tmp/tg.sh && thumbgate init --agent claude';
     // Every copied install says where it came from (--ref <campaign or page>), so `thumbgate init` can report it.
     // A flag, not an environment variable, so the same command works in Windows shells too.
     var REF = String(new URLSearchParams(location.search).get('utm_source') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
