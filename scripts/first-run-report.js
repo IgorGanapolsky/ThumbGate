@@ -26,6 +26,30 @@ function trackedFiles(dir) {
   } catch { return null; }
 }
 
+/** True when git's own ignore rules (all patterns, negations, parent files) exclude `rel`. */
+function isIgnored(dir, rel) {
+  try {
+    execFileSync('git', ['check-ignore', '-q', rel], { cwd: dir, stdio: 'ignore', timeout: 10000 });
+    return true;
+  } catch (e) {
+    if (e && e.status === 1) return false;
+    return /^\s*\.env\b/m.test(read(dir, '.gitignore')); // not a git repo or git missing: fall back to the file
+  }
+}
+
+/** True when a project or user-wide Claude Code settings file wires a PreToolUse hook. */
+function hasPreToolUseHook(dir) {
+  const files = [path.join(dir, '.claude', 'settings.json'), path.join(dir, '.claude', 'settings.local.json')];
+  const home = process.env.HOME || process.env.USERPROFILE;
+  if (home) files.push(path.join(home, '.claude', 'settings.json'));
+  return files.some((file) => {
+    try {
+      const hooks = JSON.parse(fs.readFileSync(file, 'utf8')).hooks;
+      return Boolean(hooks && Array.isArray(hooks.PreToolUse) && hooks.PreToolUse.length);
+    } catch { return false; }
+  });
+}
+
 /** Returns [{ id, severity, title, why, fix }] sorted high first. Never throws. */
 function scanRepo(dir = process.cwd()) {
   const findings = [];
@@ -33,12 +57,13 @@ function scanRepo(dir = process.cwd()) {
   const tracked = trackedFiles(dir);
 
   if (tracked) {
-    const envFiles = tracked.filter((f) => /(^|\/)\.env(\.(?!example|sample|template)[\w-]+)?$/.test(f));
+    const envFiles = tracked.filter((f) => /(^|\/)\.env(\.[\w-]+)*$/.test(f) && !/\.(example|sample|template)(\.|$)/.test(f));
     if (envFiles.length) {
       add('tracked-env', 'high', `${envFiles.length} .env file(s) are committed to git`,
         `An agent can read and echo secrets from ${envFiles[0]}.`, `git rm --cached ${envFiles[0]} and add it to .gitignore`);
     }
-    const keys = tracked.filter((f) => /\.(pem|key|p12)$/.test(f));
+    // .pem can be a public certificate, so only count files whose content holds a private key (.p12 is always private).
+    const keys = tracked.filter((f) => /\.p12$/.test(f) || (/\.(pem|key)$/.test(f) && /PRIVATE KEY-----/.test(read(dir, f).slice(0, 4096))));
     if (keys.length) {
       add('tracked-key', 'high', `${keys.length} private key file(s) are committed`, `Found ${keys[0]}.`, 'Remove from git history and rotate the key');
     }
@@ -46,7 +71,7 @@ function scanRepo(dir = process.cwd()) {
     add('not-git', 'low', 'Not a git repository', 'ThumbGate cannot link blocks to commits here.', 'Run git init so recap and rollbacks work');
   }
 
-  if (exists(dir, '.env') && !/^\s*\.env\s*$/m.test(read(dir, '.gitignore'))) {
+  if (exists(dir, '.env') && !isIgnored(dir, '.env')) {
     add('env-not-ignored', 'high', '.env exists but is not in .gitignore', 'One careless git add . commits your secrets.', 'Add .env to .gitignore');
   }
 
@@ -62,7 +87,7 @@ function scanRepo(dir = process.cwd()) {
   if (!exists(dir, 'CLAUDE.md') && !exists(dir, 'AGENTS.md')) {
     add('no-agent-rules', 'medium', 'No CLAUDE.md or AGENTS.md', 'Your agent has no written rules, so every session starts blind.', 'Run thumbgate init to add starter rules');
   }
-  if (!exists(dir, '.claude/settings.json') && !exists(dir, '.claude/settings.local.json')) {
+  if (!hasPreToolUseHook(dir)) {
     add('no-hooks', 'medium', 'No Claude Code hook settings in this project', 'Nothing checks tool calls before they run.', 'Run thumbgate init so the PreToolUse check is installed');
   }
 

@@ -475,6 +475,7 @@
     "scripts/known-bad-install-check.js",
     "scripts/block-notify.js",
     "scripts/recap.js",
+    "scripts/first-run-report.js",
     "scripts/brief.js",
     "scripts/block-log.js",
     "scripts/read-only-fast-path.js",
