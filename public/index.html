@@ -14,7 +14,7 @@
   <meta property="og:image" content="https://thumbgate.ai/og.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://thumbgate.ai/og.png">
-  <title>ThumbGate — The guardrail and learning layer for Claude Code</title>
+  <title>ThumbGate — The guardrail and learning layer for Claude Code, Grok Build &amp; Codex (Beta)</title>
   <meta name="description" content="ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.">
   <meta property="og:title" content="ThumbGate — The guardrail and learning layer for Claude Code">
   <meta property="og:description" content="ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.">
@@ -691,9 +691,9 @@
     .app-pick label { cursor: pointer; flex: 1 1 260px; max-width: 360px; min-height: 64px; padding: 14px 20px; display: flex; flex-direction: column; justify-content: center; gap: 2px; border: 2px solid var(--line); border-radius: 14px; color: var(--muted); }
     .app-pick label strong { font-size: 18px; color: var(--text); } .app-pick label small { font-size: 13px; }
     .app-panel { display: none; max-width: 860px; }
-    #app-claude:checked ~ #apanel-claude, #app-grok:checked ~ #apanel-grok, #app-cursor:checked ~ #apanel-cursor, #app-codex:checked ~ #apanel-codex { display: block; }
-    #app-claude:checked ~ .app-pick label[for=app-claude], #app-grok:checked ~ .app-pick label[for=app-grok], #app-cursor:checked ~ .app-pick label[for=app-cursor], #app-codex:checked ~ .app-pick label[for=app-codex] { border-color: var(--green); background: #0d2a20; }
-    #app-claude:focus-visible ~ .app-pick [for=app-claude], #app-grok:focus-visible ~ .app-pick [for=app-grok], #app-cursor:focus-visible ~ .app-pick [for=app-cursor], #app-codex:focus-visible ~ .app-pick [for=app-codex] { outline: 2px solid var(--green); outline-offset: 3px; }
+    #app-claude:checked ~ #apanel-claude, #app-grok:checked ~ #apanel-grok, #app-kiro:checked ~ #apanel-kiro, #app-gemini:checked ~ #apanel-gemini, #app-codex:checked ~ #apanel-codex { display: block; }
+    #app-claude:checked ~ .app-pick label[for=app-claude], #app-grok:checked ~ .app-pick label[for=app-grok], #app-kiro:checked ~ .app-pick label[for=app-kiro], #app-gemini:checked ~ .app-pick label[for=app-gemini], #app-codex:checked ~ .app-pick label[for=app-codex] { border-color: var(--green); background: #0d2a20; }
+    #app-claude:focus-visible ~ .app-pick [for=app-claude], #app-grok:focus-visible ~ .app-pick [for=app-grok], #app-kiro:focus-visible ~ .app-pick [for=app-kiro], #app-gemini:focus-visible ~ .app-pick [for=app-gemini], #app-codex:focus-visible ~ .app-pick [for=app-codex] { outline: 2px solid var(--green); outline-offset: 3px; }
     #install .app-pick { margin: 20px 0 14px; max-width: 760px; }
     #install .app-pick label { flex: 1 1 0; min-width: 0; padding: 14px; }
     #install .app-panel { max-width: 760px; }
@@ -910,14 +910,15 @@
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <p class="hero-kicker" style="margin:0 0 12px;font:700 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Cursor &amp; Codex.</p>
+          <p class="hero-kicker" style="margin:0 0 12px;font:700 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Grok Build &amp; Codex (Beta).</p>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
-          <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session.</p>
+          <p class="hero-lede">Catastrophic commands are <strong>blocked before they run</strong>. Thumbs-down a mistake once and its next match is caught before execution in any session — hard-block it with one setting (<code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>; warned until you flip it).</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:#ffffff;color:#05080c;font:750 15px/1 inherit;cursor:pointer;">Copy Claude plugin install</button>
             <a href="#session-replay" data-cta-id="hero_replay_sessions" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:1px solid #303b50;background:rgba(255,255,255,0.03);color:var(--text);font:700 15px/1 inherit;text-decoration:none;">Replay Session 1 → 12</a>
           </div>
-          <p class="hero-note" style="margin:0 0 18px;">Free MIT local CLI · Force-push and rm -rf ~ are denied. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="/tools" data-cta-id="hero_browser_tools">Browser tools</a> · <a href="#coverage">Coverage</a> · <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
+          <p class="hero-note" style="margin:0 0 18px;">Free MIT local CLI · Force-push and rm -rf ~ are denied. Prod table drops and secret leaks too. <strong>Never returns “allow” by default</strong> — native Auto Mode denials stand; auto-approve is opt-in. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="/tools" data-cta-id="hero_browser_tools">Browser tools</a> · <a href="#coverage">Coverage</a> · <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
+          <p class="hero-note" data-trust-bar style="margin:0 0 14px;">MIT, local-first · <a href="https://github.com/IgorGanapolsky/ThumbGate" rel="noopener">Open source on GitHub</a> · Never returns “allow” by default — native denials stand · <a href="#security">Security model</a></p>
           <figure class="hero-video" style="margin:0;">
             <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.webp" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
               <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
@@ -926,12 +927,12 @@
           </figure>
         </div>
         <figure class="hero-visual hero-flow-wrap" style="border-radius:18px;padding:1px;background:linear-gradient(135deg,rgba(86,227,159,0.55),rgba(56,215,255,0.35),rgba(138,92,246,0.45));box-shadow:0 0 60px rgba(56,215,255,0.14),0 24px 70px rgba(0,0,0,0.55);">
-          <div style="border-radius:17px;background:#0a0d12;overflow:hidden;" aria-label="Interactive agent setup card for Claude Code, Cursor, Kiro, Codex, and Gemini CLI">
+          <div style="border-radius:17px;background:#0a0d12;overflow:hidden;" aria-label="Interactive agent setup card for Claude Code, Grok Build, Kiro, Codex (Beta), and Gemini CLI">
             <div role="tablist" aria-label="Choose coding agent" id="vgAgentTabs" style="display:flex;gap:4px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid #1e2634;background:#070a0f;font:600 13px/1 inherit;">
               <button type="button" role="tab" data-vg-agent="claude" aria-selected="true" style="padding:7px 11px;border-radius:8px;border:1px solid #303b50;background:#151b26;color:#fff;font:inherit;cursor:pointer;">Claude Code</button>
-              <button type="button" role="tab" data-vg-agent="cursor" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Cursor</button>
+              <button type="button" role="tab" data-vg-agent="grok" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Grok Build</button>
               <button type="button" role="tab" data-vg-agent="kiro" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Kiro</button>
-              <button type="button" role="tab" data-vg-agent="codex" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Codex</button>
+              <button type="button" role="tab" data-vg-agent="codex" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Codex (Beta)</button>
               <button type="button" role="tab" data-vg-agent="gemini" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Gemini CLI</button>
             </div>
             <div style="display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid #1a2130;font:600 12px/1 inherit;">
@@ -954,7 +955,7 @@
                 <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">2</span>
                 <div>
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                    <strong style="font-size:14px;color:#fff;">First rule in 10s: type &quot;Thumbs down. Wrong DB, that was prod.&quot; The next match is warned by default.</strong>
+                    <strong style="font-size:14px;color:#fff;">First rule in 10s: type &quot;Thumbs down. Wrong DB, that was prod.&quot; Next match: caught before execution — flip one setting and it is hard-blocked.</strong>
                     <div class="hero-thumbs" style="margin:0;gap:6px;">
                       <span class="up" style="width:28px;height:28px;padding:5px;" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
                       <button type="button" class="down" id="hero-thumb-down" style="width:28px;height:28px;padding:5px;" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
@@ -976,11 +977,11 @@
         <script>
         (function(){
           var CFG = {
-            claude: { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude', manual: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate', noteAuto: 'Detects Claude Code, wires PreToolUse + Stop + feedback hooks, and enables default hard blocks.', noteManual: 'Install as a Claude Code plugin (auto-wires hooks + status bar on next session).', prompt: 'Run `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`, then `claude plugin list`.' },
-            cursor: { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent cursor', manual: 'thumbgate cursor-setup', noteAuto: 'Wires fail-closed Cursor (and Grok Build) shell and preToolUse hooks locally.', noteManual: 'Writes ~/.cursor/hooks.json with fail-closed ThumbGate shell guard.', prompt: 'Install ThumbGate for Cursor with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then `thumbgate init --agent cursor` and verify with `thumbgate doctor`.' },
-            kiro:   { auto: 'thumbgate init --agent kiro', manual: 'cat .kiro/settings/mcp.json', noteAuto: 'Needs the GitHub release CLI (curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh). Adds ThumbGate to .kiro/settings/mcp.json plus a steering file. Advisory: Kiro asks ThumbGate before acting, nothing forces a stop.', noteManual: 'Shows the ThumbGate entry Kiro will load. Restart Kiro after setup.', prompt: 'Install the ThumbGate CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then run `thumbgate init --agent kiro`.' },
-            codex:  { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent codex', manual: 'thumbgate doctor', noteAuto: 'Configures Codex CLI hook integration and local .thumbgate/ rules.', noteManual: 'Inspects Codex config and verifies active ThumbGate guards.', prompt: 'Install ThumbGate for Codex CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then `thumbgate init --agent codex`.' },
-            gemini: { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent gemini', manual: 'thumbgate doctor', noteAuto: 'Wires Gemini CLI hooks and local PreToolUse guard checks.', noteManual: 'Verifies Gemini CLI hook wiring and active rules.', prompt: 'Install ThumbGate for Gemini CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then `thumbgate init --agent gemini`.' }
+            claude: { auto: 'curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh && sh /tmp/thumbgate-install.sh && thumbgate init --agent claude', manual: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate', noteAuto: 'Detects Claude Code, wires PreToolUse + Stop + feedback hooks, and enables default hard blocks.', noteManual: 'Install as a Claude Code plugin (auto-wires hooks + status bar on next session).', prompt: 'Run `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`, then `claude plugin list`.' },
+            grok: { auto: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust", manual: 'grok plugin list', noteAuto: 'Installs the Grok Build plugin hook; shell commands are denied by the hook (checked by calling the hook directly).', noteManual: 'Verify thumbgate is listed, then restart grok.', prompt: 'Install ThumbGate for Grok Build, explain --trust first, then verify with grok plugin list.' },
+            kiro:   { auto: 'thumbgate init --agent kiro', manual: 'cat .kiro/settings/mcp.json', noteAuto: 'Needs the GitHub release CLI (curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh && sh /tmp/thumbgate-install.sh). Adds ThumbGate to .kiro/settings/mcp.json plus a steering file. Advisory: Kiro asks ThumbGate before acting, nothing forces a stop.', noteManual: 'Shows the ThumbGate entry Kiro will load. Restart Kiro after setup.', prompt: 'Install the ThumbGate CLI with `curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh && sh /tmp/thumbgate-install.sh`, then run `thumbgate init --agent kiro`.' },
+            codex:  { auto: 'curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh && sh /tmp/thumbgate-install.sh && thumbgate init --agent codex', manual: 'thumbgate doctor', noteAuto: 'Configures Codex CLI hook integration and local .thumbgate/ rules.', noteManual: 'Inspects Codex config and verifies active ThumbGate guards.', prompt: 'Install ThumbGate for Codex CLI with `curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh && sh /tmp/thumbgate-install.sh`, then `thumbgate init --agent codex`.' },
+            gemini: { auto: 'curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh && sh /tmp/thumbgate-install.sh && thumbgate init --agent gemini', manual: 'thumbgate doctor', noteAuto: 'Wires Gemini CLI hooks and local PreToolUse guard checks.', noteManual: 'Verifies Gemini CLI hook wiring and active rules.', prompt: 'Install ThumbGate for Gemini CLI with `curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh && sh /tmp/thumbgate-install.sh`, then `thumbgate init --agent gemini`.' }
           };
           var agent = 'claude', mode = 'manual';
           var MODE_LABELS = { claude: { manual: 'Plugin / Recommended' }, codex: { manual: 'Verify setup' } };
@@ -1077,6 +1078,20 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
       </div>
     </section>
 
+
+    <section id="why-not-claude-md">
+      <div class="shell">
+        <div class="section-kicker">Why not just CLAUDE.md?</div>
+        <h2 class="section-title">Memory advises. ThumbGate enforces.</h2>
+        <table class="ladder"><tbody>
+          <tr><th><code>CLAUDE.md</code> / Auto Memory</th><td>Advisory prompt context. The model can forget or ignore it, especially after context compaction. Nothing stops the command.</td></tr>
+          <tr><th><code>settings.json</code> deny rules</th><td>Deterministic, but static: you hand-write and maintain JSON/regex for every rule, and there is no learning loop or deploy-proof check.</td></tr>
+          <tr><th>ThumbGate</th><td>Learns from chat feedback (“thumbs down, wrong DB”), compiles it into a deterministic PreToolUse check, and proves with <code>thumbgate effect --receipts</code> whether repeats actually dropped.</td></tr>
+        </tbody></table>
+        <p class="hero-note">Keep your <code>CLAUDE.md</code>. ThumbGate is the enforcement layer underneath it — local, MIT, no model asked at gate time.</p>
+      </div>
+    </section>
+
     <section id="try">
       <div class="shell">
         <div class="section-kicker">Try your own commands</div>
@@ -1103,17 +1118,20 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
       <div class="shell">
         <div class="section-kicker">Install</div>
         <h2 class="section-title">Install ThumbGate.</h2>
-        <details class="install-fold install-all" open><summary>Setup for each app</summary>
+        <p class="section-lede">One command: <code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code>, restart Claude Code, done. Every other agent, version check, uninstall and troubleshooting flow lives in <a href="/install">/install</a> and the <a href="/guide">guide</a>.</p>
+        <details class="install-fold install-all"><summary>Setup for each app</summary>
 <div class="app-tabs" role="group" aria-label="Choose your coding app">
           <input type="radio" name="app" id="app-claude" checked>
           <input type="radio" name="app" id="app-grok">
-          <input type="radio" name="app" id="app-cursor">
+          <input type="radio" name="app" id="app-kiro">
+          <input type="radio" name="app" id="app-gemini">
           <input type="radio" name="app" id="app-codex">
           <div class="app-pick">
-            <label for="app-claude"><strong>Claude</strong><small>Desktop or terminal</small></label>
+            <label for="app-claude"><strong>Claude Code</strong><small>Terminal</small></label>
             <label for="app-grok"><strong>Grok Build</strong><small>Terminal</small></label>
-            <label for="app-cursor"><strong>Cursor</strong><small>Editor</small></label>
-            <label for="app-codex"><strong>Codex</strong><small>CLI</small></label>
+            <label for="app-kiro"><strong>Kiro</strong><small>Advisory</small></label>
+            <label for="app-gemini"><strong>Gemini CLI</strong><small>Experimental</small></label>
+            <label for="app-codex"><strong>Codex (Beta)</strong><small>CLI</small></label>
           </div>
           <div class="app-panel" id="apanel-claude">
             <div data-setup-for="claude-code"></div>
@@ -1122,7 +1140,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
               <p>Paste into Claude Code; approve after review.</p>
               <pre class="cc-cmd"><code>Check Claude Code 2.1.292+ and Node 18.18+, ask before installing for all projects, then run claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate, check claude plugin list and tell me to restart. Do not edit my projects.</code></pre>
             </div>
-            <details class="install-fold" open><summary>Step by step, with a check that it works</summary>
+            <details class="install-fold"><summary>Step by step, with a check that it works</summary>
             <div class="install-tabs install-fallback" role="group" aria-label="Which Claude app?">
               <input type="radio" name="itab" id="itab-terminal" checked>
                             <div class="itab-labels">
@@ -1161,7 +1179,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
               <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <p>Remove: <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
               <p><strong>Without the plugin:</strong></p>
-              <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
+              <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o /tmp/thumbgate-install.sh &amp;&amp; sh /tmp/thumbgate-install.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
               <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> in your terminal.</p>
               <p><strong>Grok Build?</strong> Pick it above, or see the <a href="/grok">Grok Build quick start</a>.</p>
             </details>
@@ -1196,7 +1214,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
               <figcaption>Real run, clean machine, 11 Dec 2026: terminal install, then the installed hook called directly. Not a desktop-app run.</figcaption>
             </figure>
             </details>
-            <details class="install-fold" open>
+            <details class="install-fold">
               <summary>What changes, and your first lesson</summary>
               <p><strong>What this changes:</strong> Claude Code settings for every project: hooks that stop risky commands before they run. Free local CLI, MIT, no account, no cloud required for the enforcement path.</p>
               <p><strong>First lesson:</strong> when Claude runs a command you did not want, type <code>Thumbs down. Wrong database, that was prod.</code> into the Claude chat (your own words work too). Next time Claude tries a matching command, ThumbGate warns it first. A warning does not stop the command; to make it stop, set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>.</p>
@@ -1209,7 +1227,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
               <p>Paste into Grok Build to set up the terminal only.</p>
               <pre class="cc-cmd"><code>Check grok and Node 18.18+, explain --trust, ask before installing, then run grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust, check grok plugin list and tell me to restart grok. Do not edit my projects.</code></pre>
             </div>
-            <details class="install-fold" open><summary>Step by step in the Grok terminal</summary>
+            <details class="install-fold"><summary>Step by step in the Grok terminal</summary>
             <ol class="itab-steps step-cards">
               <li><strong>Install the plugin</strong>
                 <pre class="cc-cmd"><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
@@ -1223,20 +1241,26 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
             </ol>
             </details>
           </div>
-          <div class="app-panel" id="apanel-cursor">
-                        <ol class="itab-steps step-cards">
-              <li><strong>Install Cursor</strong>
-                <pre class="cc-cmd"><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh &amp;&amp; thumbgate init --agent cursor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-              </li>
+          <div class="app-panel" id="apanel-kiro">
+            <ol class="itab-steps step-cards">
+              <li><strong>Step 1 (TERMINAL): install the CLI</strong>
+                <pre class="cc-cmd"><code>curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh /tmp/thumbgate-install.sh</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+              <li><strong>Step 2 (TERMINAL): wire Kiro (Advisory)</strong>
+                <pre class="cc-cmd"><code>thumbgate init --agent kiro &amp;&amp; thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+            </ol>
+          </div>
+          <div class="app-panel" id="apanel-gemini">
+            <ol class="itab-steps step-cards">
+              <li><strong>Install Gemini CLI (Experimental)</strong>
+                <pre class="cc-cmd"><code>curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh /tmp/thumbgate-install.sh &amp;&amp; thumbgate init --agent gemini</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
               <li><strong>Verify setup</strong>
-                <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-              </li>
+                <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
             </ol>
           </div>
           <div class="app-panel" id="apanel-codex">
                         <ol class="itab-steps step-cards">
-              <li><strong>Install Codex</strong>
-                <pre class="cc-cmd"><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh &amp;&amp; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+              <li><strong>Install Codex (Beta — wired, not yet tested end to end with Codex's own payload)</strong>
+                <pre class="cc-cmd"><code>curl -fsSL -o /tmp/thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh /tmp/thumbgate-install.sh &amp;&amp; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               </li>
               <li><strong>Verify setup</strong>
                 <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
@@ -1351,8 +1375,9 @@ $ ... "terraform destroy" | thumbgate gate-check
             <div class="section-kicker">ThumbGate Pro</div>
             <p><strong>$__PRO_PRICE_DOLLARS__/month</strong></p>
             <h3 class="section-title" id="pro-plan-title">Pro is about memory.</h3>
-            <p><strong>Every learned rule stays active.</strong> Free keeps your first 3. A fourth thumbs-down is saved, but nothing checks it: in our replay, free kept 3 of 10 lessons. If you correct your agent every week, that is where Pro starts to pay. Recall and lesson search let you ask what you already taught it.</p>
-            <p><strong>Where Pro starts to pay:</strong> when you correct your agent every week. Free checks the first three corrections; the fourth is saved but not checked. Pro keeps all of them active.</p>
+            <p><strong>Pro compounds.</strong> <strong>Every learned rule stays active.</strong> Free keeps your first 3. Every correction you ever made stays active and searchable across repos — unlimited learned rules, recall and lesson search, and <code>thumbgate effect --receipts</code> proof that repeats dropped. One avoided prod migration or two-hour agent rollback pays for years of Pro.</p>
+            <p><strong>Why $19 pays:</strong> Free forgets after 3 active rules; Pro keeps every correction active across repos, so the 4th, 10th and 50th lesson still block repeats. One prevented prod incident covers years — catastrophic blocks stay free either way.</p>
+            <p><strong>For teams:</strong> shared <code>.thumbgate/</code> rule packs committed to the repo, so one engineer’s thumbs-down protects every teammate’s agent. Team seats $24/user/month below.</p>
 <!-- product-facts:pro-charge:start -->
 <ul class="pro-charge">
 <li><strong>Price:</strong> __PRO_PRICE_LABEL__. Without a promotion code, that is also the renewal price. Cancel any time.</li>
@@ -1363,7 +1388,7 @@ $ ... "terraform destroy" | thumbgate gate-check
             <p class="offer-links"><a href="/install">Start with the free CLI</a> · <a href="/pricing">Free vs Pro table</a> · <a href="/guides/founder-30-day-proof">Our own 30 days with it (founder, not a customer)</a> · <a href="/pricing#team-seats" data-cta-id="home_team_seats">Team: $24/user/month, 14-day free trial</a></p>
           </aside>
         </div>
-        <p class="hero-note" style="margin:18px 0 0;"><strong>The $__PRO_PRICE_DOLLARS__ math:</strong> one blocked <code>git push --force</code> ($250+), leaked <code>.env</code> ($600+), or prod wipe ($5,000+) pays for years of Pro—with unlimited active rules beyond Free's 3-rule cap.</p>
+        <p class="hero-note" style="margin:18px 0 0;"><strong>The $__PRO_PRICE_DOLLARS__ math:</strong> one blocked prod migration, leaked <code>.env</code>, or two-hour agent rollback pays for years of Pro. Free keeps the catastrophic blocks forever; Pro keeps everything you taught it.</p>
       </div>
     </section>
 
@@ -1809,7 +1834,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
 <script>
   (function () {
-    var BASE = 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent claude';
+    var BASE = 'curl -fsSL https://thumbgate.ai/install.sh -o /tmp/thumbgate-install.sh && sh /tmp/thumbgate-install.sh && thumbgate init --agent claude';
     // Every copied install says where it came from (--ref <campaign or page>), so `thumbgate init` can report it.
     // A flag, not an environment variable, so the same command works in Windows shells too.
     var REF = String(new URLSearchParams(location.search).get('utm_source') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
