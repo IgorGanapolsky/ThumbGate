@@ -11,7 +11,8 @@ test('home explains the terminal install and offers a route for other apps', () 
   const hero = home.slice(home.indexOf('<section class="hero">'), home.indexOf('<section id="try">'));
   assert.match(hero, /data-cta-id="hero_install_copy_primary"[^>]*>Copy Claude plugin install/);
   assert.match(hero, /id="vgAgentTabs"/);
-  assert.match(hero, /npx thumbgate init/);
+  assert.match(hero, /thumbgate init --agent claude/);
+  assert.doesNotMatch(hero, /npx thumbgate init/);
   assert.match(hero, /id="vgCopyForAgent"/);
 });
 
