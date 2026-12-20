@@ -117,8 +117,8 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
     <h2 id="runs-title">How the pilot runs</h2>
     <p>Your agent proposes actions. Your team decides which ones it may repeat. Every decision is written down, so at the end you have a record, not an impression.</p>
     <ol class="steps">
-      <li><strong>Start with one repo and one agent.</strong>Use the <a href="/install#claude-code-plugin">Claude Code plugin</a> or see <a href="/install">setup for other agents</a>. We’ll verify the setup together on the kickoff call before you use it on your repo.</li>
-      <li><strong>Your team decides.</strong>When the agent does something wrong, give it a thumbs-down. That becomes a prevention rule, and ThumbGate warns or blocks the next repeat before it runs.</li>
+      <li><strong>Start with one repo and one agent.</strong> Use the <a href="/install#claude-code-plugin">Claude Code plugin</a> or see <a href="/install">setup for other agents</a>. Kiro is advisory only. It cannot capture thumbs-down feedback or enforce a block. For this pilot, choose an agent that supports both. We’ll verify the setup together on the kickoff call before you use it on your repo.</li>
+      <li><strong>Your team decides.</strong> When the agent does something wrong, give it a thumbs-down. Once a matching rule is active, ThumbGate warns before the next repeat. You can configure it to block instead.</li>
       <li><strong>Evidence for every decision.</strong>Each allow, warn and block is logged on your machine. <code>thumbgate inventory</code> turns the log into a report: decisions per tool, the gates that blocked most, activity per day and the false-block rate.</li>
       <li><strong>Decide at day 14.</strong>Review the report with us. Add more repos, keep it on one, or stop. The rules and the log stay with you.</li>
     </ol>

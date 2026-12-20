@@ -90,6 +90,9 @@ test('the pilot points Claude Code teams to the current plugin setup', () => {
   assert.match(steps, /href="\/install#claude-code-plugin"/);
   assert.match(steps, /href="\/install">setup for other agents<\/a>/);
   assert.match(steps, /verify the setup together on the kickoff call/i);
+  const limit = 'Kiro is advisory only. It cannot capture thumbs-down feedback or enforce a block.';
+  assert.ok(steps.includes(limit));
+  assert.ok(steps.indexOf(limit) < steps.indexOf('Your team decides.'));
   const install = readPage('install.html');
   const plugin = install.match(/<article class="card" id="claude-code-plugin">([\s\S]*?)<\/article>/)[1];
   assert.match(plugin, /claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate/);
