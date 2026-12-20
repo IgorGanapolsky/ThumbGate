@@ -171,3 +171,61 @@ test('POST /v1/billing/portal ignores a caller-supplied returnUrl', async () => 
   const json = await res.json();
   assert.doesNotMatch(json.url, /evil\.example/);
 });
+
+test('billing portal errors match the form identifier prompt (no Stripe customer ID cus_... prompt)', async () => {
+  await assert.rejects(
+    async () => {
+      await createBillingPortalSession({});
+    },
+    (err) => {
+      assert.equal(err.statusCode, 400);
+      assert.match(err.message, /License Key \(tg_live_\.\.\.\) or Checkout Session ID \(cs_live_\.\.\.\)/);
+      assert.doesNotMatch(err.message, /Stripe customer ID \(cus_/i);
+      return true;
+    }
+  );
+
+  // Exercise non-local error branch (live Stripe configured, unknown key supplied)
+  const billing = require('../scripts/billing');
+  const prevKey = billing.CONFIG.STRIPE_SECRET_KEY;
+  billing.CONFIG.STRIPE_SECRET_KEY = 'sk_test_portal_error_message_check';
+  try {
+    const htmlRes = await fetch(apiUrl('/portal?key=tg_live_nonexistent_test_key'));
+    assert.equal(htmlRes.status, 400);
+    const html = await htmlRes.text();
+    assert.match(html, /License Key \(tg_live_\.\.\.\) or Checkout Session ID \(cs_live_\.\.\.\)/);
+    assert.doesNotMatch(html, /Stripe customer ID \(cus_/i);
+
+    const apiRes = await fetch(apiUrl('/v1/billing/portal'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: 'tg_live_nonexistent_test_key' }),
+    });
+    assert.equal(apiRes.status, 400);
+    const apiJson = await apiRes.json();
+    assert.match(String(apiJson.detail || ''), /License Key \(tg_live_\.\.\.\) or Checkout Session ID \(cs_live_\.\.\.\)/);
+    assert.doesNotMatch(String(apiJson.detail || ''), /Stripe customer ID \(cus_/i);
+  } finally {
+    billing.CONFIG.STRIPE_SECRET_KEY = prevKey;
+  }
+});
+
+test('GET /portal?key=cs_test_... and POST /v1/billing/portal route checkout session IDs cleanly', async () => {
+  const getRes = await fetch(apiUrl('/portal?key=cs_test_checkout_session_123&format=json'), {
+    headers: { Accept: 'application/json' },
+  });
+  assert.equal(getRes.status, 200);
+  const getJson = await getRes.json();
+  assert.match(getJson.url, /billing=portal/);
+  assert.equal(getJson.customerId, 'cus_mock_local');
+
+  const postRes = await fetch(apiUrl('/v1/billing/portal'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: 'cs_test_checkout_session_456' }),
+  });
+  assert.equal(postRes.status, 200);
+  const postJson = await postRes.json();
+  assert.match(postJson.url, /billing=portal/);
+  assert.equal(postJson.customerId, 'cus_mock_local');
+});

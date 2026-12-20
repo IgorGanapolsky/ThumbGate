@@ -4384,7 +4384,7 @@ async function createBillingPortalSession({ customerId, apiKey, sessionId, custo
       resolvedCustomerId = 'cus_mock_local';
     }
     if (!resolvedCustomerId) {
-      const err = new Error('A valid license key, session ID, or customer ID is required to access the billing portal.');
+      const err = new Error('No billing record matched that License Key (tg_live_...) or Checkout Session ID (cs_live_...). Check your activation email or ~/.thumbgate/license.json.');
       err.statusCode = 400;
       throw err;
     }
@@ -4397,7 +4397,7 @@ async function createBillingPortalSession({ customerId, apiKey, sessionId, custo
   }
 
   if (!resolvedCustomerId || !resolvedCustomerId.startsWith('cus_')) {
-    const err = new Error('A valid Stripe customer ID (cus_...) is required to access the billing portal.');
+    const err = new Error('No billing record matched that License Key (tg_live_...) or Checkout Session ID (cs_live_...). Check your activation email or ~/.thumbgate/license.json.');
     err.statusCode = 400;
     throw err;
   }

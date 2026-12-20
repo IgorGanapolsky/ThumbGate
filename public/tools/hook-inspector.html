@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Settings &amp; Hook Config Inspector — ThumbGate Tools</title>
-  <meta name="description" content="Audit Claude Code settings.json, .mcp.json, Cursor hooks.json, or Kiro hook configs locally in your browser for duplicate MCP servers, broken hook commands, and fail-open traps.">
+  <meta name="description" content="Audit Claude Code settings.json, .mcp.json, Grok Build hooks.json, or Kiro hook configs locally in your browser for duplicate MCP servers, broken hook commands, and fail-open traps.">
   <style>
     :root { --bg:#080c12; --panel:#101722; --line:#253145; --text:#eef3f9; --muted:#95a4ba; --green:#56e39f; --cyan:#38d7ff; --red:#ff7a8c; --yellow:#ffd166; }
     * { box-sizing:border-box; }
@@ -31,7 +31,7 @@
       <span style="font:700 12px/1 ui-monospace,monospace;color:var(--green);">100% local · secrets never uploaded</span>
     </div>
     <h1>Agent Settings &amp; Hook Config Inspector</h1>
-    <p style="color:var(--muted);margin:0 0 20px;">Paste Claude Code <code>~/.claude/settings.json</code>, <code>~/.claude.json</code>, Cursor <code>hooks.json</code>, or Kiro <code>thumbgate.json</code>. Checks for common misconfigurations, broken commands, duplicate MCP registrations, and fail-open risks.</p>
+    <p style="color:var(--muted);margin:0 0 20px;">Paste Claude Code <code>~/.claude/settings.json</code>, <code>~/.claude.json</code>, Grok Build <code>hooks.json</code>, or Kiro <code>thumbgate.json</code>. Checks for common misconfigurations, broken commands, duplicate MCP registrations, and fail-open risks.</p>
     <div class="grid">
       <div class="panel">
         <label for="cfg" style="display:block;font-weight:700;margin-bottom:6px;font-size:13px;">Config JSON</label>
@@ -70,13 +70,22 @@
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
     function audit() {
       const raw = document.getElementById('cfg').value.trim();
+      const outEl = document.getElementById('out');
       const findings = [];
-      let obj;
-      try { obj = JSON.parse(raw); } catch (e) {
-        document.getElementById('out').innerHTML = `<div class="item"><span class="sev err">PARSE ERROR</span>${esc(e.message)}</div>`;
+      if (!raw) {
+        outEl.innerHTML = '<div class="item"><div style="margin-bottom:4px;"><span class="sev warn">EMPTY</span><b>No config pasted</b></div><div style="font-size:13px;color:var(--muted);">Paste a JSON object such as Claude Code <code>settings.json</code>, <code>.mcp.json</code>, or Grok Build <code>hooks.json</code> to inspect it.</div></div>';
         return;
       }
-      if (!obj || typeof obj !== 'object') return;
+      let obj;
+      try { obj = JSON.parse(raw); } catch (e) {
+        outEl.innerHTML = `<div class="item"><span class="sev err">PARSE ERROR</span>${esc(e.message)}</div>`;
+        return;
+      }
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        const kind = obj === null ? 'null' : Array.isArray(obj) ? 'array' : typeof obj;
+        outEl.innerHTML = `<div class="item"><div style="margin-bottom:4px;"><span class="sev err">INVALID CONFIG</span><b>Expected a JSON object</b></div><div style="font-size:13px;color:var(--muted);">Got JSON <code>${esc(kind)}</code>. Paste a config object such as <code>settings.json</code>, <code>.mcp.json</code>, or <code>hooks.json</code>.</div></div>`;
+        return;
+      }
       if (obj.disableAllHooks === true) {
         findings.push({ sev: 'err', title: 'disableAllHooks is true', detail: 'Every PreToolUse and Stop safety hook is globally disabled.' });
       }

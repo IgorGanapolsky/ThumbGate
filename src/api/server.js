@@ -11351,15 +11351,18 @@ async function addContext(){
       const authHeader = req.headers['authorization'] || '';
       const bearerKey = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
       const effectiveKey = apiKeyParam || bearerKey;
+      const keyLooksLikeCheckoutSession = /^cs_(?:live|test)_/i.test(effectiveKey);
+      const routedSessionId = sessionIdParam || (keyLooksLikeCheckoutSession ? effectiveKey : '');
+      const routedApiKey = keyLooksLikeCheckoutSession ? '' : effectiveKey;
 
       const wantsJson = (req.headers['accept'] && req.headers['accept'].includes('application/json'))
         || parsed.searchParams.get('format') === 'json';
 
-      if (effectiveKey || sessionIdParam) {
+      if (routedApiKey || routedSessionId) {
         try {
           const portalSession = await createBillingPortalSession({
-            apiKey: effectiveKey,
-            sessionId: sessionIdParam,
+            apiKey: routedApiKey,
+            sessionId: routedSessionId,
             returnUrl: hostedConfig.appOrigin ? `${hostedConfig.appOrigin}/` : undefined,
           });
 
@@ -13269,9 +13272,11 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         const authHeader = req.headers['authorization'] || '';
         const bearerKey = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
+        const rawApiKey = body.apiKey || body.key || bearerKey || '';
+        const keyLooksLikeCheckoutSession = /^cs_(?:live|test)_/i.test(rawApiKey);
         const portalSession = await createBillingPortalSession({
-          apiKey: body.apiKey || body.key || bearerKey,
-          sessionId: body.sessionId || body.session_id,
+          apiKey: keyLooksLikeCheckoutSession ? '' : rawApiKey,
+          sessionId: body.sessionId || body.session_id || (keyLooksLikeCheckoutSession ? rawApiKey : ''),
           // customerId/email are not proof of ownership and returnUrl is caller-controlled:
           // accept neither from an unauthenticated public route.
           returnUrl: hostedConfig.appOrigin ? `${hostedConfig.appOrigin}/` : undefined,

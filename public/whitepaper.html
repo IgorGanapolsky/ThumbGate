@@ -142,7 +142,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 @media (max-width:980px){.wrap{grid-template-columns:1fr;gap:1rem;padding-top:1.5rem}.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:0 0 1rem}
 .toc details summary{cursor:pointer;color:var(--text);font-weight:600}.toc h2{display:none}header.paper h1{font-size:1.8rem}body{font-size:16px}}
 @media (min-width:981px){.toc details summary{display:none}}
-@media (max-width:560px){.lb-tools button[data-a="fit"]{display:none}.lb-zoom{display:none}.tbl table{min-width:560px}figure.dg figcaption{padding-right:0;padding-bottom:2.2rem}}
+@media (max-width:560px){.lb-tools{gap:.25rem}.lb button{min-width:2.1rem;height:2.2rem;padding:0 .5rem;font-size:.82rem}.lb-zoom{display:none}.lb-panel{left:.6rem;right:.6rem;bottom:2.6rem;max-width:none;padding:.8rem 2.4rem .8rem .85rem}.tbl table{min-width:560px}figure.dg{overflow-x:auto;-webkit-overflow-scrolling:touch}figure.dg svg{min-width:600px}figure.dg figcaption{position:sticky;left:0;padding-right:0;padding-bottom:.35rem}figure.dg .expand{position:sticky;left:0;bottom:auto;right:auto;margin-top:.45rem}}
 @media print{
  :root{--bg:#fff;--panel:#fff;--panel2:#f6f8fa;--text:#111;--muted:#444;--line:#ccc;--cyan:#0b5f8a;--green:#1b7f4b;--yellow:#8a6100;--red:#b4232f}
  body{font-size:10.5pt;line-height:1.5;background:#fff;color:#111}
@@ -917,7 +917,7 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
     stage.classList.remove('drag');
-    if (gesture && gesture.type === 'pan' && gesture.moved <= 4 && e.type === 'pointerup') {
+    if (gesture && gesture.type === 'pan' && gesture.moved <= 12 && e.type === 'pointerup') {
       var part = gesture.target && gesture.target.closest ? gesture.target.closest('.part') : null;
       select(part);
     }

@@ -110,4 +110,14 @@ describe('whitepaper page', () => {
     assert.ok(listed.length >= 10);
     for (const id of listed) assert.ok(html.includes('href="#' + id + '"'), id + ' is listed but never cited');
   });
+
+  it('keeps diagrams readable and touch-friendly on narrow phone screens', () => {
+    const mobileBlock = html.match(/@media \(max-width:560px\)\{[^\n]+\}/);
+    assert.ok(mobileBlock, 'missing <=560px mobile media query');
+    assert.doesNotMatch(mobileBlock[0], /button\[data-a="fit"\]\{display:none\}/, 'Fit button must stay accessible on phone');
+    assert.match(mobileBlock[0], /figure\.dg\{overflow-x:auto/);
+    assert.match(mobileBlock[0], /figure\.dg svg\{min-width:600px\}/);
+    assert.match(mobileBlock[0], /\.lb-panel\{left:\.6rem;right:\.6rem;bottom:2\.6rem;max-width:none/);
+    assert.match(html, /gesture\.moved <= 12/, 'touch tap drift tolerance should allow finger taps up to 12px');
+  });
 });
