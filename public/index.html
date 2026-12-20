@@ -306,6 +306,8 @@
     .what-grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 40px; align-items: center; margin: 28px 0 8px; }
     .what-list { margin: 0; padding-left: 20px; display: grid; gap: 22px; font-size: 18px; line-height: 1.5; }
     .what-diagram { margin: 0; } .what-diagram img { width: 100%; height: auto; border-radius: 14px; display: block; }
+    .what-diagram a { display:block; } .what-diagram figcaption { color:var(--muted); font-size:13px; margin-top:8px; }
+    @media (max-width:640px){ .what-diagram{overflow-x:auto;-webkit-overflow-scrolling:touch} .what-diagram img{min-width:560px} .what-list{font-size:16px} .loop-step{min-height:44px;padding:18px} .terminal pre{overflow-x:auto;font-size:12.5px;line-height:1.6} }
     .usecase-nav { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0; }
     .usecase-nav a { padding: 8px 14px; border: 1px solid #2a3340; border-radius: 999px; text-decoration: none; }
     .usecase-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
@@ -1031,7 +1033,7 @@
             <li><strong>Your rules stay yours.</strong> Rules are files you can read, version or delete. Free, MIT.</li>
           </ul>
           <figure class="what-diagram">
-            <img src="/media/thumbgate-how-it-works.svg" width="1200" height="560" loading="lazy" alt="Your coding agent proposes a tool call. The ThumbGate hook on your machine checks it against default gates and your saved rules, then allows, warns or denies. A thumbs-down with a reason becomes a new saved rule.">
+            <a href="/media/thumbgate-how-it-works.svg" aria-label="Open the how-it-works diagram full size"><img src="/media/thumbgate-how-it-works.svg" width="1200" height="560" loading="lazy" alt="Your coding agent proposes a tool call. The ThumbGate hook on your machine checks it against default gates and your saved rules, then allows, warns or denies. A thumbs-down with a reason becomes a new saved rule."></a><figcaption>Tap diagram to open full size. On phones, swipe sideways to read every label.</figcaption>
           </figure>
         </div>
         <p class="hero-note">Not a sandbox: it only checks what it ships with or what you taught it. <a href="#coverage">What it misses</a>.</p>
