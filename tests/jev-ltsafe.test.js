@@ -89,27 +89,14 @@ test('evaluateSystemOne batches all questions in one POST, tracks budget, and re
   );
 });
 
-test('routeWithJevAdvisory is strictly monotonic: remote model can NEVER relax a deterministic deny', () => {
-  const binary = noul => ({ type: 'noul', noul });
-  const denied = jev.routeWithJevAdvisory('deny', { destructive_action: binary(0), secret_egress: binary(0) });
-  assert.equal(denied.finalDecision, 'deny');
-  assert.equal(denied.relaxedByModel, false);
-
-  const escalated = jev.routeWithJevAdvisory('allow', { bypass_or_evasion: binary(0.91) });
-  assert.equal(escalated.finalDecision, 'warn');
-  assert.equal(escalated.advisoryEscalated, true);
-  assert.equal(escalated.topSignal, 'bypass_or_evasion');
-
-  const safe = jev.routeWithJevAdvisory('allow', { destructive_action: binary(0.01) });
-  assert.equal(safe.finalDecision, 'allow');
-  assert.equal(safe.advisoryEscalated, false);
-});
-
-test('only an allow can become a warning, including at the threshold', () => {
-  for (const [local, expected] of [['deny', 'deny'], ['block', 'deny'], ['warn', 'warn'], ['allow', 'allow']]) {
+test('advisories can warn at the threshold without relaxing a local decision or clearing a pending check', () => {
+  for (const local of ['deny', 'block', 'warn', 'allow', 'requires-local-check']) {
+    const expected = local === 'block' ? 'deny' : local;
     for (const score of [0, 0.649, 0.65, 1]) {
-      const result = jev.routeWithJevAdvisory(local, { signal: score });
-      const escalate = local === 'allow' && score >= 0.65;
+      const result = jev.routeWithJevAdvisory(local, { other: 0, signal: { type: 'noul', noul: score } });
+      const escalate = ['allow', 'requires-local-check'].includes(local) && score >= 0.65;
+      assert.equal(result.requiresLocalCheck, local === 'requires-local-check');
+      assert.equal(result.topSignal, score ? 'signal' : null);
       assert.equal(result.finalDecision, escalate ? 'warn' : expected);
       assert.equal(result.advisoryEscalated, escalate);
       assert.equal(result.relaxedByModel, false);
@@ -244,7 +231,7 @@ test('eval requires consent, respects model and token limits, and preserves a lo
     assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
     assert.equal(JSON.parse(init.body).state, expectedState);
     assert.equal(JSON.parse(init.body).model, 'jev-offline');
-    return ok();
+    return ok({ destructive_action: expectedState === 'git commit' ? 0.9 : 0 });
   });
   const engine = { evaluateGates: () => ({ decision: 'deny' }) };
   await assert.rejects(jev.main(['eval', 'git status'], engine), /--send/);
@@ -266,7 +253,9 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   assert.equal(fake.mock.callCount(), 2);
   for (expectedState of ["git log --grep='git commit'", 'git commit']) {
     await jev.main(['eval', '--send', '--us-only', expectedState], noPreview);
-    assert.equal(outputs.at(-1).advisoryRoute.finalDecision, 'requires-local-check');
+    const route = outputs.at(-1).advisoryRoute;
+    assert.equal(route.requiresLocalCheck, true);
+    assert.equal(route.finalDecision, expectedState === 'git commit' ? 'warn' : 'requires-local-check');
   }
   assert.equal(fake.mock.callCount(), 4);
 });
@@ -393,6 +382,7 @@ test('answer validation checks the requested type, choice membership and rubric 
 
 for (const [kind, inputs] of [
   ['ordinary short flags', ['git push -u origin main', 'sort -u file']],
+  ['simple public substitutions', ['echo $(date)', 'echo "$(date -u)"', 'echo `date`']],
   ['template preview', ['cat .env.example']],
   ['quoted expressions', ["rg '(one|.env|two)' README.md", 'rg "(one|.env|two)" README.md']],
 ]) {
@@ -406,7 +396,8 @@ for (const [kind, inputs] of [
 
 for (const [kind, inputs] of [
   ['private paths', ['cat .env', 'cat .env;', 'cat <.env', 'cat (.env)', 'cat ".env"']],
-  ['active substitutions', ['echo "$(<.env)"', 'echo "`cat .env`"']],
+  ['private or unparsed substitutions', ['echo build-$(date)', 'echo $(  )',
+    'echo $(cat .env)', 'echo "$(cat .env)"', 'echo $(date', 'echo "$(<.env)"', 'echo "`cat .env`"']],
   ['non-template reads', ['cat .env.local', 'cat .env.example | wc -l', 'cat .env.example && cat .env']],
   ['URL user info', ['postgres://demo@example.invalid/db', 'https://"demo"@example.invalid/']],
   ['unrelated options', ['other -u file', 'sort -u file && other -u file', { workspace: 'other -u file' },

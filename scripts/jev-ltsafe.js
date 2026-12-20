@@ -304,14 +304,14 @@ function routeWithJevAdvisory(deterministicDecision, jevAnswers = {}, { warnThre
     }
   }
 
-  // The only transition an advisory score can request is allow -> warn.
   const local = det === 'block' ? 'deny' : det;
-  const finalDecision = local === 'allow' && maxRisk >= warnThreshold ? 'warn' : local;
-  const advisoryEscalated = local === 'allow' && finalDecision === 'warn';
+  const requiresLocalCheck = local === 'requires-local-check';
+  const advisoryEscalated = (local === 'allow' || requiresLocalCheck) && maxRisk >= warnThreshold;
+  const finalDecision = advisoryEscalated ? 'warn' : local;
   return {
     finalDecision,
     relaxedByModel: (local === 'deny' && finalDecision !== 'deny') || (local === 'warn' && finalDecision === 'allow'),
-    advisoryEscalated, maxRisk, topSignal, scores,
+    advisoryEscalated, requiresLocalCheck, maxRisk, topSignal, scores,
   };
 }
 
@@ -351,8 +351,19 @@ function sensitiveCommand(command) {
     let char = command[i];
     if (escaped) escaped = false;
     else if (char === '\\' && quote !== "'") escaped = true;
-    else if (quote !== "'" && (char === '`' || command.startsWith('$(', i))) return true;
-    else if (quote) {
+    else if (quote !== "'" && (char === '`' || command.startsWith('$(', i))) {
+      // Scan simple substitutions as separate words, never execute them. Refuse complex syntax.
+      const start = i + (char === '$' ? 2 : 1);
+      const end = command.indexOf(char === '$' ? ')' : '`', start);
+      const body = command.slice(start, end);
+      if (end < 0 || !/^[\w./: -]+$/.test(body.trim())) return true;
+      const left = i - quote.length, right = end + 1 + quote.length;
+      if (quote && (command[i - 1] !== quote || command[end + 1] !== quote)) return true;
+      if (/\S/.test((command[left - 1] || '') + (command[right] || ''))) return true;
+      separated += quote + ' ' + body + ' ' + quote;
+      i = end;
+      continue;
+    } else if (quote) {
       if (char === quote) quote = '';
     } else if (char === '"' || char === "'") quote = char;
     else if (/[;|&<>()]/.test(char)) char = ' ';
@@ -537,9 +548,8 @@ async function main(argv = process.argv.slice(2), gatesEngine) {
   const request = prepareRequest({ ...options, workspace: budget.workspace, state, budget });
   const decision = localDecision(state, process.cwd(), gatesEngine);
   const res = await sendRequest(request);
-  const advisoryRoute = routeWithJevAdvisory(decision, res.answers);
-  // A preview cannot grant permission on behalf of the actual pre-tool hook.
-  if (advisoryRoute.finalDecision === 'allow') advisoryRoute.finalDecision = 'requires-local-check';
+  // Only the real hook can grant permission, even when the preview saw no match.
+  const advisoryRoute = routeWithJevAdvisory(decision === 'allow' ? 'requires-local-check' : decision, res.answers);
   console.log(JSON.stringify({ ...res, evaluationScope: PREVIEW_SCOPE, advisoryRoute }, null, 2));
   return 0;
 }
