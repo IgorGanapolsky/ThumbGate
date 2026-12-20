@@ -385,10 +385,11 @@ test('the recurring subscription prices agree with the canonical catalog', () =>
   // retainer; its monthly amount is still read from the catalog, never typed in.
   const retainerDollars = wholeDollars(currentOffer('operator_managed_retainer'));
   const extraMonthlyBySurface = { 'public/operator-framework.html': [retainerDollars] };
-  // /team-approval quotes Team per seat ($24/user/month) and the 2, 5 and 10 seat totals, monthly and yearly.
+  // Team approval quotes the per-seat price plus the minimum and 10-seat totals.
+  const { TEAM_MIN_SEATS } = require('../scripts/commercial-offer');
   // Each amount is the canonical Team seat price times the seat count (and 12 months), never a typed-in price.
   const teamSeatDollars = wholeDollars(currentOffer('team_seat_monthly'));
-  const teamTotals = (months) => [1, 2, 5, 10].map((seats) => teamSeatDollars * seats * months);
+  const teamTotals = (months) => [1, TEAM_MIN_SEATS, 10].map((seats) => teamSeatDollars * seats * months);
   if (priceBearingSurfaces().includes('public/team-approval.html')) extraMonthlyBySurface['public/team-approval.html'] = teamTotals(1);
   const extraAnnualBySurface = { 'public/team-approval.html': teamTotals(12) };
 
@@ -397,6 +398,17 @@ test('the recurring subscription prices agree with the canonical catalog', () =>
     const allowedMonthly = [monthlyDollars, ...(extraMonthlyBySurface[file] || [])];
 
     for (const match of text.matchAll(MONTHLY_PRICE)) {
+      // Only the two labeled Team totals in the checkout preview and structured
+      // data use the seat minimum. An unlabeled Pro price still has to match Pro.
+      if (file === 'public/pricing.html') {
+        const prefix = text.slice(Math.max(0, match.index - 48), match.index);
+        const total = prefix.match(/(\d+) seats(?: minimum \(|: )$/);
+        if (total) {
+          assert.equal(Number(total[1]), TEAM_MIN_SEATS, 'Team starts at the checkout minimum');
+          assert.equal(Number(match[1]), teamSeatDollars * TEAM_MIN_SEATS, 'Team minimum quote');
+          continue;
+        }
+      }
       assert.ok(
         allowedMonthly.includes(Number(match[1])),
         `${file} advertises $${match[1]}/mo but the canonical catalog says $${allowedMonthly.join(' or $')}/mo`,
