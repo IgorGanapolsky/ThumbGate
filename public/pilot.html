@@ -44,11 +44,11 @@ button[disabled] { opacity:.6; cursor:wait; }
 .runs { padding:0 0 64px; }
 .runs h2 { margin:0 0 6px; font-size:28px; }
 .runs > p { color:var(--muted); margin:0 0 22px; max-width:720px; }
-.steps { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin:0; padding:0; list-style:none; counter-reset:step; }
+.steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin:0; padding:0; list-style:none; counter-reset:step; }
 .steps li { border:1px solid var(--line); border-radius:8px; background:var(--panel); padding:18px; color:var(--muted); font-size:15px; }
 .steps li::before { counter-increment:step; content:"Step " counter(step); display:block; color:var(--cyan); font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; margin-bottom:6px; }
 .steps strong { display:block; color:var(--text); font-size:17px; margin-bottom:6px; }
-.steps code { color:var(--text); background:#080c0f; border:1px solid #35464e; border-radius:4px; padding:1px 5px; font-size:13px; }
+.steps code { overflow-wrap:anywhere; color:var(--text); background:#080c0f; border:1px solid #35464e; border-radius:4px; padding:1px 5px; font-size:13px; }
 @media (max-width:800px) { .steps { grid-template-columns:1fr; } }
 footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--muted); }
 @media (max-width:800px) { .layout { grid-template-columns:1fr; padding-top:36px; } h1 { font-size:36px; } }
@@ -117,10 +117,12 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
     <h2 id="runs-title">How the pilot runs</h2>
     <p>Your agent proposes actions. Your team decides which ones it may repeat. Use the local log to review what your setup captured.</p>
     <ol class="steps">
-      <li><strong>Start with one repo and one agent.</strong> Before setup, add <code>.thumbgate/</code> to <code>.gitignore</code>. Local logs can include command inputs. If Git already tracks those files, stop and check with your team before enabling hooks. Use the <a href="/install#claude-code-plugin">Claude Code plugin</a> or see <a href="/install">setup for other agents</a>. Kiro is advisory only. It cannot capture thumbs-down feedback or enforce a block. For this pilot, choose an agent that supports both. We’ll verify the setup together on the kickoff call before you use it on your repo.</li>
+      <li><strong>Start with one repo and one agent.</strong> Before setup, add <code>.thumbgate/</code> to <code>.gitignore</code>. Local logs can include command inputs. We’ll verify the setup together on the kickoff call.</li>
+      <li><strong>Check that the logs stay local.</strong> From the repo root, run <code>git ls-files .thumbgate/</code>. If Git already tracks those files, stop and check with your team. Run <code>git check-ignore .thumbgate/feedback-log.jsonl</code> and continue only if it prints the path.</li>
+      <li><strong>Test direct shell commands only.</strong> Leave inline skill commands and web or MCP results out of the report. Use the <a href="/install#claude-code-plugin">Claude Code plugin</a> or see <a href="/install">setup for other agents</a>. Choose an agent that supports feedback and blocking. Kiro is advisory only. It cannot capture thumbs-down feedback or enforce a block.</li>
       <li><strong>Your team decides.</strong> When the agent does something wrong, give it a thumbs-down. Once a matching rule is active, ThumbGate warns before the next repeat. You can configure it to block instead.</li>
-      <li><strong>Check what was recorded.</strong> The Claude Code plugin records shell results. Limit this pilot to direct shell commands. Leave inline skill commands and web or MCP results out of the report. For a report, use a machine with the <a href="/install#github-tarball">standalone CLI</a> already installed. The plugin alone does not install it. Run <code>thumbgate inventory</code> there to review the decisions in that repo’s log.</li>
-      <li><strong>Decide at day 14.</strong>Review the report with us. Add more repos, keep it on one, or stop. The rules and the log stay with you.</li>
+      <li><strong>Check what was recorded.</strong> On the same machine and in the same repo, run <code>thumbgate inventory</code> if you already have the standalone CLI. A successful command can leave no entry. Without the CLI, review the local log with us at kickoff. The plugin works on its own. Avoid installing a second set of hooks.</li>
+      <li><strong>Decide at day 14.</strong> Review the report with us. Add more repos, keep it on one, or stop. The rules and the log stay with you.</li>
     </ol>
   </section>
 </main>

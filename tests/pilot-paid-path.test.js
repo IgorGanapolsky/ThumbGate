@@ -86,7 +86,9 @@ test('the pilot points Claude Code teams to the current plugin setup', () => {
   const readPage = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
   const pilot = readPage('pilot.html');
   const steps = pilot.match(/<ol class="steps">([\s\S]*?)<\/ol>/)[1];
-  assert.doesNotMatch(steps, /thumbgate init/i);
+  assert.match(steps, /Start with one repo and one agent\./);
+  assert.match(steps, /Decide at day 14\./);
+  assert.doesNotMatch(steps, /thumbgate init|\/install#github-tarball/i);
   assert.match(steps, /href="\/install#claude-code-plugin"/);
   assert.match(steps, /href="\/install">setup for other agents<\/a>/);
   assert.match(steps, /verify the setup together on the kickoff call/i);
@@ -95,10 +97,14 @@ test('the pilot points Claude Code teams to the current plugin setup', () => {
   assert.ok(ignore >= 0 && ignore < setup, 'protect local logs before enabling the plugin');
   assert.match(steps, /already tracks (?:these|those) files/i);
   assert.match(steps, /logs can include command inputs/i);
-  assert.match(steps, /plugin records shell results/i);
+  const check = steps.indexOf('git check-ignore .thumbgate/feedback-log.jsonl');
+  assert.ok(check > ignore && check < setup, 'verify local log exclusion before installing');
+  assert.match(steps, /git ls-files .thumbgate\//);
+  assert.match(steps, /direct shell commands/i);
   assert.match(steps, /inline skill commands and web or MCP results out of the report/);
-  assert.match(steps, /href="\/install#github-tarball">standalone CLI[\s\S]*thumbgate inventory/);
-  assert.match(readPage('install.html'), /id="github-tarball"/);
+  assert.doesNotMatch(steps, /records shell results/i);
+  assert.match(steps, /same machine and in the same repo[\s\S]*thumbgate inventory[\s\S]*standalone CLI/i);
+  assert.match(steps, /without the CLI[\s\S]*kickoff/i);
   assert.doesNotMatch(steps, /every decision|each allow, warn and block is logged/i);
   const limit = 'Kiro is advisory only. It cannot capture thumbs-down feedback or enforce a block.';
   assert.ok(steps.includes(limit));
