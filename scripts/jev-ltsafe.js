@@ -91,25 +91,71 @@ function tokenEstimate(payload) {
   return Math.ceil(Buffer.byteLength(payload) / 3);
 }
 
+const isMap = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isProbability = value => Number.isFinite(value) && value >= 0 && value <= 1;
+
+// This text-only client supports three question types. Check the wire representation
+// before reserving budget, then use that same snapshot to validate the reply.
+function checkQuestions(questions) {
+  if (!isMap(questions) || !Object.keys(questions).length) {
+    throw new Error('evaluateSystemOne requires a non-empty questions map.');
+  }
+  for (const question of Object.values(questions)) {
+    const { type, criteria } = question ?? {};
+    if (type === 'noul') continue;
+    if (type === 'choice' && isMap(criteria) && Object.keys(criteria).length >= 1
+      && Object.keys(criteria).length <= 255) continue;
+    if (type === 'score' && Array.isArray(criteria) && criteria.length >= 1 && criteria.length <= 10) continue;
+    throw new Error('Unsupported question type or invalid question criteria.');
+  }
+}
+
 function checkedAnswers(questions, answers) {
   const checked = Object.create(null);
-  for (const name of Object.keys(questions)) {
-    const answer = answers?.[name];
-    const score = typeof answer === 'number' ? answer : answer?.noul;
-    if (!Number.isFinite(score) || score < 0 || score > 1) {
-      throw new InvalidAnswerError('TypeSafe returned a missing or invalid answer.');
+  const invalid = () => { throw new InvalidAnswerError('TypeSafe returned a missing or invalid answer.'); };
+  if (!isMap(answers)) invalid();
+  for (const [name, { type, criteria }] of Object.entries(questions)) {
+    if (!Object.hasOwn(answers, name)) invalid();
+    const answer = answers[name];
+    if (type === 'noul') {
+      // Preserve the legacy numeric and untagged binary answers.
+      if (isProbability(answer)) checked[name] = answer;
+      else if (isMap(answer) && (answer.type === undefined || answer.type === type)
+        && isProbability(answer.noul)) checked[name] = { type, noul: answer.noul };
+      else invalid();
+      continue;
     }
-    checked[name] = typeof answer === 'number' ? score : { type: 'noul', noul: score };
+    if (answer?.type !== type || !isProbability(answer.confidence)) invalid();
+    const { confidence, probabilities } = answer;
+    const keys = Object.keys(criteria);
+    if (!isMap(probabilities) || Object.keys(probabilities).length !== keys.length
+      || !keys.every(key => isProbability(probabilities[key]))) invalid();
+    // Expose only the selected result. No provider metadata or binary risk signal.
+    if (type === 'choice') {
+      if (typeof answer.choice !== 'string' || !Object.hasOwn(criteria, answer.choice)) invalid();
+      checked[name] = { type, choice: answer.choice, confidence };
+    } else {
+      if (!Number.isFinite(answer.score) || answer.score < 0 || answer.score > criteria.length - 1
+        || !isMap(answer.legend) || !keys.every(key => Object.hasOwn(answer.legend, key))) invalid();
+      checked[name] = { type, score: answer.score, confidence };
+    }
   }
   return checked;
 }
 
+// In simple Git push and sort invocations -u means upstream and unique respectively.
+// Keep compound commands and all other options subject to the full check.
+function commandOptionText(state) {
+  return /^(?:git push -u [\w.][\w.-]* [\w.][\w./-]*|sort -u [\w.][\w./-]*)$/.test(state)
+    ? state.replace(' -u ', ' ') : state;
+}
+
 // Use the canonical replacement logic so ordinary URLs are not confused with assignments.
 // Block short literal credentials too. Do not include rejected input in the diagnostic.
-function sensitiveInput(value, key) {
+function sensitiveInput(value, key, optionText = value) {
   return value.includes(key) || redactSecrets(value) !== value || heuristicScanText(value).detected
     || /\b(?:api[_-]?key|access[_-]?token|token|password|passwd|secret|authorization)\s*[:=]\s*\S/i.test(value)
-    || /(?:^|\s)(?:-u|--user|--proxy-user|--password|--token|--api-key)(?:[=\s]|$)/i.test(value)
+    || /(?:^|\s)(?:-u|--user|--proxy-user|--password|--token|--api-key)(?:[=\s]|$)/i.test(optionText)
     || /https?:\/\/[^/\s]+@/i.test(value);
 }
 
@@ -192,9 +238,6 @@ async function evaluateSystemOne({
   if (typeof state !== 'string' || !state.trim()) {
     throw new Error('evaluateSystemOne requires a non-empty string `state`.');
   }
-  if (!questions || typeof questions !== 'object' || Object.keys(questions).length === 0) {
-    throw new Error('evaluateSystemOne requires a non-empty `questions` map (batched in one POST).');
-  }
   if (typeof fetchImpl !== 'function') {
     throw new Error('No fetch implementation available (requires Node.js 18+).');
   }
@@ -207,8 +250,14 @@ async function evaluateSystemOne({
   }
 
   const payload = JSON.stringify({ model: resolvedModel.model, state, questions });
-  const sensitive = value => sensitiveInput(value, resolvedKey.key);
-  if (sensitive(state) || sensitive(payload) || sensitive(String(workspace))) {
+  const sentQuestions = JSON.parse(payload).questions;
+  checkQuestions(sentQuestions);
+  const sensitive = (value, options) => sensitiveInput(value, resolvedKey.key, options);
+  const options = commandOptionText(state);
+  // The state is checked separately. Only the option test on its duplicate in
+  // the serialized payload needs the same treatment. Always scan the raw data.
+  const payloadOptions = options === state ? payload : JSON.stringify({ model: resolvedModel.model, questions: sentQuestions });
+  if (sensitive(state, options) || sensitive(payload, payloadOptions) || sensitive(String(workspace))) {
     throw new Error('Refusing to send sensitive input to TypeSafe.');
   }
   const guard = budget ?? createBudgetGuard({ workspace });
@@ -246,7 +295,7 @@ async function evaluateSystemOne({
     const body = JSON.parse(text);
     if (sensitive(JSON.stringify(body))) throw new SensitiveResponseError();
     settle(body?.usage || {});
-    const answers = checkedAnswers(questions, body?.answers);
+    const answers = checkedAnswers(sentQuestions, body?.answers);
 
     return {
       model: resolvedModel.model,
@@ -513,7 +562,7 @@ async function main(argv = process.argv.slice(2), gatesEngine) {
   const budget = createBudgetGuard(options);
   const key = resolveApiKey().key;
   if (!key) throw new Error('TYPESAFE_API_KEY is not set.');
-  if (sensitiveInput(state, key) || tokenizeCommand(state).some(part => classifySecretPath(part))) {
+  if (sensitiveInput(state, key, commandOptionText(state)) || tokenizeCommand(state).some(part => classifySecretPath(part))) {
     throw new Error('Refusing to send sensitive input to TypeSafe.');
   }
   const decision = localDecision(state, process.cwd(), gatesEngine);

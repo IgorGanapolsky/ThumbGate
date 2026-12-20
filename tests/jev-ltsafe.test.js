@@ -360,3 +360,77 @@ test('local preview respects a receipt denial before a simulated allow', async t
   assert.equal(report.withJev116.safeFalsePositives, '6/6');
   assert.equal(report.withJev116.addedSafeFalsePositives, 0);
 });
+
+test('a mixed batch retains the selected choice and fractional score without making them routing signals', async () => {
+  const questions = {
+    tone: { type: 'choice', criteria: { calm: null, excited: null } },
+    urgency: { type: 'score', criteria: ['low', 'normal', 'high'] },
+    risk: { type: 'noul' },
+  };
+  const answers = {
+    tone: { type: 'choice', choice: 'calm', confidence: 0.9, probabilities: { calm: 0.9, excited: 0.1 } },
+    urgency: { type: 'score', score: 1.7, confidence: 0.8, probabilities: { 0: 0.1, 1: 0.1, 2: 0.8 },
+      legend: { 0: 'low', 1: 'normal', 2: 'high' } },
+    risk: 0.1,
+  };
+  const result = await jev.evaluateSystemOne({
+    state: 'Review the schedule', apiKey: 'offline-test-key', questions,
+    fetchImpl: async () => ok(answers),
+  });
+  assert.equal(result.answers.tone.choice, 'calm');
+  assert.equal(result.answers.urgency.score, 1.7);
+  assert.equal(result.answers.urgency.type, 'score');
+  assert.equal(result.answers.risk, 0.1);
+  assert.equal(jev.routeWithJevAdvisory('allow', result.answers).finalDecision, 'allow');
+  assert.equal(jev.routeWithJevAdvisory('deny', result.answers).finalDecision, 'deny');
+});
+
+test('unsupported question types and invalid criteria consume no budget', async () => {
+  const budget = jev.createBudgetGuard();
+  for (const question of [null, { type: 'unknown' }, { type: 'choice', criteria: [] },
+    { type: 'score', criteria: [] }, { type: 'score', criteria: Array(11).fill('x') }]) {
+    await assert.rejects(jev.evaluateSystemOne({
+      state: 'Review the schedule', apiKey: 'offline-test-key', questions: { q: question }, budget,
+      fetchImpl: async () => assert.fail('must not dispatch'),
+    }), /question/i);
+  }
+  assert.equal(budget.snapshot().requests, 0);
+});
+
+test('answer validation checks the requested type, choice membership and rubric bounds', async () => {
+  const choice = { type: 'choice', criteria: { one: null, two: null } };
+  const score = { type: 'score', criteria: ['low', 'high'] };
+  for (const [q, a] of [
+    [choice, { type: 'noul', noul: 0.1 }], [score, 0.5], [{ type: 'noul' }, { type: 'score', noul: 0.1 }],
+    [choice, { type: 'choice', choice: 'constructor', confidence: 1, probabilities: { one: 0, two: 1 } }],
+    [score, { type: 'score', score: 1.1, confidence: 1, legend: { 0: 'low', 1: 'high' }, probabilities: { 0: 0, 1: 1 } }],
+  ]) {
+    await assert.rejects(jev.evaluateSystemOne({
+      state: 'Review the schedule', apiKey: 'offline-test-key', questions: { q },
+      fetchImpl: async () => ok({ q: a }),
+    }), /answer/);
+  }
+});
+
+test('ordinary Git upstream and sort unique flags keep the original command in the request', async () => {
+  const seen = [];
+  for (const state of ['git push -u origin main', 'sort -u file']) {
+    await jev.evaluateSystemOne({
+      state, apiKey: 'offline-test-key',
+      fetchImpl: async (_, request) => { seen.push(JSON.parse(request.body).state); return ok(); },
+    });
+  }
+  assert.deepEqual(seen, ['git push -u origin main', 'sort -u file']);
+});
+
+test('the short option allowance is limited to simple commands and never extends to other fields', async () => {
+  const budget = jev.createBudgetGuard();
+  for (const extra of [{ state: 'other -u file' }, { state: 'sort -u file && other -u file' },
+    { workspace: 'other -u file' }, { questions: { q: { type: 'noul', instructions: 'other -u file' } } }]) {
+    await assert.rejects(jev.evaluateSystemOne({
+      state: 'sort -u file', apiKey: 'offline-test-key', budget, ...extra,
+      fetchImpl: async () => assert.fail('must not dispatch'),
+    }), /sensitive/);
+  }
+  assert.equal(budget.snapshot().requests, 0);
+});
