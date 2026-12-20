@@ -3,9 +3,9 @@ const test=require('node:test');const assert=require('node:assert/strict');const
 const home=fs.readFileSync(path.join(__dirname,'..','public','index.html'),'utf8');
 test('homepage 74->90 fixes',()=>{
  assert.match(home,/<title>[^<]*Grok Build &amp; Codex \(Beta\)/);
- assert.match(home,/data-release-version>v1\.103\.0</);
+ assert.match(home,/data-footer-version>ThumbGate · MIT License · v1\.103\.0</);
  assert.match(home,/blocked before they run/);assert.match(home,/THUMBGATE_THUMBS_DOWN_BLOCKS=1/);
- assert.match(home,/data-trust-bar/);assert.match(home,/35 GitHub stars/);
+ assert.match(home,/data-trust-bar/);assert.doesNotMatch(home,/\d+ GitHub stars/);
  const hero=home.slice(home.indexOf('vgAgentTabs'),home.indexOf('vgCopyForAgent'));
  assert.match(hero,/Grok Build/);assert.doesNotMatch(hero,/>Cursor</);assert.match(hero,/Codex \(Beta\)/);
  for(const id of ['app-claude','app-grok','app-kiro','app-codex','app-gemini']) assert.match(home,new RegExp(id));
