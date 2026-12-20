@@ -323,18 +323,20 @@ const FIRST_THUMB_EVERY_MS = 24 * 60 * 60 * 1000;
 const FIRST_THUMB_MAX_SHOWS = 3;
 
 function hasCapturedFeedback(env = process.env) {
-  try {
-    const { FEEDBACK_LOG_PATH } = require('./feedback-paths').getFeedbackPaths();
-    return fs.statSync(FEEDBACK_LOG_PATH).size > 0;
-  } catch {
-    try {
-      return fs.statSync(path.join(home(env), '.thumbgate', 'feedback-log.jsonl')).size > 0;
-    } catch { return false; }
-  }
+  const sizeOf = (file) => { try { return fs.statSync(file).size; } catch { return 0; } };
+  let projectLog = '';
+  try { projectLog = require('./feedback-paths').getFeedbackPaths().FEEDBACK_LOG_PATH; } catch { /* fall through to home log */ }
+  // Either the project log or the home log counts, so feedback captured in another project still silences the nudge.
+  return (projectLog && sizeOf(projectLog) > 0) || sizeOf(path.join(home(env), '.thumbgate', 'feedback-log.jsonl')) > 0;
 }
 
 // Nudge people who installed but never gave a thumbs-down (1 of 183 active installs did in the week to 19 Dec 2026).
 // Shown at session start at most 3 times, a day apart, never once any feedback exists. Off with THUMBGATE_VALUE_NOTICE=0.
+function quoteForShell(value) {
+  if (process.platform === 'win32') return `"${String(value).replace(/"/g, '')}"`;
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
 function firstThumbNotice({ env = process.env, now = Date.now(), cliPath = null, hasFeedback = () => hasCapturedFeedback(env) } = {}) {
   if (env.THUMBGATE_VALUE_NOTICE === '0') return null;
   try {
@@ -347,8 +349,8 @@ function firstThumbNotice({ env = process.env, now = Date.now(), cliPath = null,
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ shown: shown + 1, shownAt: now }));
     // Plugin-only installs have no `thumbgate` on PATH: name the CLI file that is running when we know it.
-    const cmd = cliPath ? `node "${cliPath}"` : 'thumbgate';
-    return `ThumbGate has not learned a rule from you yet. When your agent does something wrong, run: ${cmd} capture --feedback=down --context="what went wrong". The next repeat of it gets caught.`;
+    const cmd = cliPath ? `node ${quoteForShell(cliPath)}` : 'thumbgate';
+    return `ThumbGate has not learned a rule from you yet. When your agent does something wrong, run: ${cmd} capture --feedback=down --context="what went wrong". Name the command or file involved so the lesson can become a check.`;
   } catch {
     return null;
   }

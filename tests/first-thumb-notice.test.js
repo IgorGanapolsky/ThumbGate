@@ -22,7 +22,13 @@ test('nudges an install with no feedback, then waits a day', () => {
 
 test('names the running CLI file for plugin-only installs with no thumbgate on PATH', () => {
   const msg = firstThumbNotice({ env: env(), now: NOW, cliPath: '/plug/bin/cli.js', hasFeedback: none });
-  assert.match(msg, /run: node "\/plug\/bin\/cli\.js" capture --feedback=down/);
+  assert.match(msg, /run: node ('|")\/plug\/bin\/cli\.js\1 capture --feedback=down/);
+  assert.doesNotMatch(msg, /next repeat of it gets caught/);
+});
+
+test('quotes a CLI path with shell metacharacters', () => {
+  const msg = firstThumbNotice({ env: env(), now: NOW, cliPath: "/a b/$x'y/cli.js", hasFeedback: none });
+  if (process.platform !== 'win32') assert.ok(msg.includes(`node '/a b/$x'\\''y/cli.js'`));
 });
 
 test('stops after three showings', () => {
