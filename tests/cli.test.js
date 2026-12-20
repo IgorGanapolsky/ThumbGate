@@ -1091,6 +1091,7 @@ describe('bin/cli.js', () => {
         THUMBGATE_HOSTED_SYNC_UP: '0',
         THUMBGATE_TEAM_SYNC: '0',
         THUMBGATE_AUTO_UPDATE: '0',
+        THUMBGATE_UPDATE_NOTICE: '0',
       },
     });
 
