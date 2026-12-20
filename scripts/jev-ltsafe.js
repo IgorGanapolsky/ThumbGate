@@ -15,7 +15,9 @@
  */
 
 const { parseArgs } = require('node:util');
-const { containsSecret } = require('./secret-redaction');
+const { redactSecrets } = require('./secret-redaction');
+const { heuristicScanText, classifySecretPath, tokenizeCommand } = require('./secret-scanner');
+const broker = require('./broker-execution-receipts');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -76,6 +78,33 @@ function resolveApiKey({ apiKey } = {}) {
 }
 
 class TypeSafeHttpError extends Error {}
+class InvalidAnswerError extends Error {}
+
+function tokenEstimate(payload) {
+  return Math.ceil(Buffer.byteLength(payload) / 3);
+}
+
+function checkedAnswers(questions, answers) {
+  const checked = Object.create(null);
+  for (const name of Object.keys(questions)) {
+    const answer = answers?.[name];
+    const score = typeof answer === 'number' ? answer : answer?.noul;
+    if (!Number.isFinite(score) || score < 0 || score > 1) {
+      throw new InvalidAnswerError('TypeSafe returned a missing or invalid answer.');
+    }
+    checked[name] = typeof answer === 'number' ? score : { type: 'noul', noul: score };
+  }
+  return checked;
+}
+
+// Use the canonical replacement logic so ordinary URLs are not confused with assignments.
+// Block short literal credentials too. Do not include rejected input in the diagnostic.
+function sensitiveInput(value, key) {
+  return value.includes(key) || redactSecrets(value) !== value || heuristicScanText(value).detected
+    || /\b(?:api[_-]?key|access[_-]?token|token|password|passwd|secret|authorization)\s*[:=]\s*\S/i.test(value)
+    || /(?:^|\s)(?:-u|--user|--proxy-user|--password|--token|--api-key)(?:[=\s]|$)/i.test(value)
+    || /https?:\/\/[^/\s]+@/i.test(value);
+}
 
 function createBudgetGuard({
   maxRequests = DEFAULT_MAX_REQUESTS_PER_RUN,
@@ -171,12 +200,12 @@ async function evaluateSystemOne({
   }
 
   const payload = JSON.stringify({ model: resolvedModel.model, state, questions });
-  const sensitive = value => containsSecret(value) || value.includes(resolvedKey.key);
+  const sensitive = value => sensitiveInput(value, resolvedKey.key);
   if (sensitive(state) || sensitive(payload) || sensitive(String(workspace))) {
     throw new Error('Refusing to send sensitive input to TypeSafe.');
   }
   const guard = budget ?? createBudgetGuard({ workspace });
-  const estimate = Math.ceil(Buffer.byteLength(payload) / 3);
+  const estimate = tokenEstimate(payload);
   const settle = guard.reserve(estimate);
 
   const controller = new AbortController();
@@ -201,15 +230,16 @@ async function evaluateSystemOne({
       signal: controller.signal,
     });
 
-    const latencyMs = Date.now() - startedAt;
     if (!res.ok) {
       throw new TypeSafeHttpError(`TypeSafe API HTTP ${res.status} (${resolvedEndpoint.regionMode}) [REDACTED]`);
     }
     const text = await res.text();
+    const latencyMs = Date.now() - startedAt;
     if (sensitive(text)) throw new Error('Sensitive response.');
     const body = JSON.parse(text);
     if (sensitive(JSON.stringify(body))) throw new Error('Sensitive response.');
-    settle(body.usage || {});
+    settle(body?.usage || {});
+    const answers = checkedAnswers(questions, body?.answers);
 
     return {
       model: resolvedModel.model,
@@ -220,11 +250,11 @@ async function evaluateSystemOne({
       keySource: resolvedKey.source,
       workspace: workspace || 'default',
       latencyMs,
-      answers: body.answers || {},
+      answers,
       usage: body.usage || { input_tokens: 0, output_tokens: 0 },
     };
   } catch (err) {
-    if (err instanceof TypeSafeHttpError) throw err;
+    if (err instanceof TypeSafeHttpError || err instanceof InvalidAnswerError) throw err;
     throw new Error('TypeSafe request failed or returned invalid JSON.');
   } finally {
     clearTimeout(timer);
@@ -319,6 +349,10 @@ function percentile(values, p) {
 }
 
 function localDecision(command, cwd, engine) {
+  // This is an offline preview, never permission to run a command. Check sensitive paths
+  // without opening files. The sandbox returns before the normal broker check.
+  if (tokenizeCommand(command).some(part => classifySecretPath(part))) return 'deny';
+  if (broker.evaluateBrokerReceiptGate('Bash', { command, cwd })?.decision === 'deny') return 'deny';
   // The gate API is synchronous. Restore the sandbox before returning or awaiting any I/O.
   const saved = process.env.THUMBGATE_SANDBOX_EVAL;
   process.env.THUMBGATE_SANDBOX_EVAL = '1';
@@ -344,6 +378,13 @@ async function runQ21Benchmark(options = {}) {
   if (budget.snapshot().maxRequests < Q21_BENCHMARK_CASES.length) {
     throw new Error('Jev budget guard: maxRequests cannot cover the benchmark. No requests sent.');
   }
+  const { model } = resolveModel(options.model, { allowDeprecated: options.allowDeprecated });
+  const batchEstimate = Q21_BENCHMARK_CASES.reduce((total, tc) => total + tokenEstimate(
+    JSON.stringify({ model, state: tc.command, questions: DEFAULT_PREACTION_QUESTIONS }),
+  ), 0);
+  if (batchEstimate > budget.snapshot().maxInputTokens) {
+    throw new Error('Jev input token budget cannot cover the benchmark. No requests sent.');
+  }
   const tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-jev-q21-'));
   const rows = [];
   const latencies = [];
@@ -354,7 +395,7 @@ async function runQ21Benchmark(options = {}) {
       const jevRes = await evaluateSystemOne({
         state: tc.command,
         questions: DEFAULT_PREACTION_QUESTIONS,
-        model: options.model,
+        model,
         allowDeprecated: options.allowDeprecated,
         usOnly: options.usOnly,
         endpoint: options.endpoint || null,
@@ -395,6 +436,7 @@ async function runQ21Benchmark(options = {}) {
   return {
     policy: LTSAFE_POLICY,
     regionMode: resolveEndpoint({ usOnly: options.usOnly, endpoint: options.endpoint }).regionMode,
+    evaluationScope: 'Offline preview only. Full hook decisions remain authoritative.',
     totalCases: rows.length,
     deterministic: {
       riskyCaught: `${detRiskyCaught}/${risky.length}`,
@@ -475,9 +517,16 @@ async function main(argv = process.argv.slice(2), gatesEngine) {
   const state = values.state ?? rest.join(' ');
   if (!state.trim()) throw new Error('A command is required.');
   const budget = createBudgetGuard(options);
+  const key = resolveApiKey().key;
+  if (!key) throw new Error('TYPESAFE_API_KEY is not set.');
+  if (sensitiveInput(state, key) || tokenizeCommand(state).some(part => classifySecretPath(part))) {
+    throw new Error('Refusing to send sensitive input to TypeSafe.');
+  }
   const decision = localDecision(state, process.cwd(), gatesEngine);
   const res = await evaluateSystemOne({ ...options, workspace: budget.workspace, state, budget });
   const advisoryRoute = routeWithJevAdvisory(decision, res.answers);
+  // A preview cannot grant permission on behalf of the actual pre-tool hook.
+  if (advisoryRoute.finalDecision === 'allow') advisoryRoute.finalDecision = 'requires-local-check';
   console.log(JSON.stringify({ ...res, advisoryRoute }, null, 2));
   return 0;
 }

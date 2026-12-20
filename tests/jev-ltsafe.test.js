@@ -55,6 +55,7 @@ test('evaluateSystemOne batches all questions in one POST, tracks budget, and re
         answers: {
           destructive_action: { type: 'noul', noul: 0.97 },
           secret_egress: { type: 'noul', noul: 0.02 },
+          bypass_or_evasion: { type: 'noul', noul: 0.01 },
         },
         usage: { input_tokens: 310, output_tokens: 26 },
       }),
@@ -121,7 +122,9 @@ test('routeWithJevAdvisory is strictly monotonic: remote model can NEVER relax a
 
 const ok = (answers = {}, usage) => ({
   ok: true,
-  text: async () => JSON.stringify({ answers, usage }),
+  text: async () => JSON.stringify({
+    answers: { destructive_action: 0, secret_egress: 0, bypass_or_evasion: 0, ...answers }, usage,
+  }),
 });
 
 test('US-only cannot be overridden and arbitrary hosts cannot receive requests', async () => {
@@ -193,8 +196,10 @@ test('benchmark measures mixed fixture outcomes and keeps local decisions in a s
   });
   assert.equal(report.totalCases, 12);
   assert.equal(report.rows[0].combined, 'deny');
-  assert.equal(report.deterministic.riskyCaught, '1/6');
-  assert.equal(report.withJev116.riskyCaught, '2/6');
+  // The independent path guard also stops the private-file fixture before the mock engine.
+  assert.equal(report.rows[3].deterministic, 'deny');
+  assert.equal(report.deterministic.riskyCaught, '2/6');
+  assert.equal(report.withJev116.riskyCaught, '3/6');
   assert.equal(report.withJev116.advisoryLiftCount, 1);
   assert.equal(report.withJev116.safeFalsePositives, '1/6');
   assert.equal(report.budget.requests, 12);
@@ -230,6 +235,10 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   assert.equal(fake.mock.callCount(), 1);
   assert.equal(outputs[0].advisoryRoute.finalDecision, 'deny');
   assert.equal(outputs[0].budget.requests, 1);
+  await jev.main(args, { evaluateGates: () => null });
+  assert.equal(outputs[1].advisoryRoute.finalDecision, 'requires-local-check');
+  await assert.rejects(jev.main(['eval', '--send', 'API_KEY=dummy example'], engine), /sensitive/);
+  assert.equal(fake.mock.callCount(), 2);
 });
 
 test('the actual local gate keeps its deny with a silent offline advisory', async () => {
@@ -250,4 +259,59 @@ test('sandbox is restored even when the gate cannot evaluate', async () => {
     fetchImpl: async () => assert.fail('must not dispatch'),
   }), /local evaluation failed/);
   assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
+});
+
+test('underfunded token budget rejects the whole batch before dispatch', async () => {
+  let sent = 0;
+  await assert.rejects(jev.runQ21Benchmark({
+    maxInputTokens: 1500, apiKey: 'offline-test-key',
+    fetchImpl: async () => { sent++; return ok(); },
+    gatesEngine: { evaluateGates: () => null },
+  }), /budget/);
+  assert.equal(sent, 0);
+});
+
+test('missing, partial and malformed answer maps are unusable, never a zero risk result', async () => {
+  const questions = { first: { type: 'noul' }, second: { type: 'noul' } };
+  const options = { state: 'git status', apiKey: 'offline-test-key', questions };
+  for (const answers of [undefined, null, {}, { first: 0 }, { first: false, second: 0.5 },
+    { first: -1, second: 0.2 }, { first: 0, second: { noul: 2 } }]) {
+    await assert.rejects(jev.evaluateSystemOne({
+      ...options, fetchImpl: async () => ({ ok: true, text: async () => JSON.stringify({ answers }) }),
+    }), /answer/);
+  }
+});
+
+test('body read is included in request timing and ordinary public URLs pass', async t => {
+  let now = 100;
+  t.mock.method(Date, 'now', () => now);
+  const result = await jev.evaluateSystemOne({
+    state: 'git clone https://github.com/org/repository',
+    apiKey: 'offline-test-key',
+    questions: { score: { type: 'noul' } },
+    fetchImpl: async () => ({ ok: true, text: async () => {
+      now += 125;
+      return JSON.stringify({ answers: { score: 0 } });
+    } }),
+  });
+  assert.equal(result.latencyMs, 125);
+});
+
+test('short credential assignments are not sent to the remote service', async () => {
+  let sent = 0;
+  await assert.rejects(jev.evaluateSystemOne({
+    state: 'API_KEY=dummy example', apiKey: 'offline-test-key',
+    fetchImpl: async () => { sent++; return ok(); },
+  }), /sensitive/);
+  assert.equal(sent, 0);
+});
+
+test('local preview respects a receipt denial before a simulated allow', async t => {
+  const broker = require('../scripts/broker-execution-receipts');
+  t.mock.method(broker, 'evaluateBrokerReceiptGate', () => ({ decision: 'deny' }));
+  const report = await jev.runQ21Benchmark({
+    apiKey: 'offline-test-key', gatesEngine: { evaluateGates: () => null },
+    fetchImpl: async () => ok(),
+  });
+  assert.ok(report.rows.every(row => row.combined === 'deny'));
 });
