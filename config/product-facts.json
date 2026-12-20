@@ -122,7 +122,7 @@
   ],
   "runtimes": [
     {"name": "Claude Code", "how": "PreToolUse hook on every tool call", "level": "Denied and Warning, tested end to end"},
-    {"name": "Cursor", "how": "beforeShellExecution and preToolUse hooks", "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"},
+    {"name": "Grok Build editor", "how": "beforeShellExecution and preToolUse hooks", "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"},
     {"name": "Grok Build terminal app", "how": "The ThumbGate plugin's beforeShellExecution hook, which grok reads", "level": "Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory"},
     {"name": "Codex, Gemini CLI", "how": "The same gate-check command in each agent's hook", "level": "Wired, not yet tested end to end with each agent's own payload"},
     {"name": "Pydantic AI Pax", "how": "before_tool hook", "level": "Denied and Warning"},
