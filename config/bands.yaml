@@ -1,0 +1,6 @@
+# Control bands (Stage 6). Deterministic detection; model never detects.
+metrics:
+  ci_failure_rate: {window_days: 30, tiers: {1sigma: log, 2sigma: diagnose-readonly, 3sigma: pr-only}}
+  post_deploy_5xx_rate: {window_days: 30, tiers: {1sigma: log, 2sigma: diagnose-readonly, 3sigma: pr-only}}
+  pr_cycle_time_hours: {window_days: 30, tiers: {1sigma: log, 2sigma: diagnose-readonly, 3sigma: pr-only}}
+  checkout_completion_rate: {window_days: 30, tiers: {1sigma: log, 2sigma: diagnose-readonly, 3sigma: pr-only}}
