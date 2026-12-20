@@ -1085,6 +1085,13 @@ describe('bin/cli.js', () => {
         THUMBGATE_CLAUDE_HISTORY_PATH: historyPath,
         THUMBGATE_NO_NUDGE: '1',
         THUMBGATE_FORESIGHT: '0',
+        // Detached session-start background children can write into .thumbgate while the cleanup below deletes it.
+        THUMBGATE_SELF_IMPROVE: '0',
+        THUMBGATE_HOSTED_SYNC: '0',
+        THUMBGATE_HOSTED_SYNC_UP: '0',
+        THUMBGATE_TEAM_SYNC: '0',
+        THUMBGATE_AUTO_UPDATE: '0',
+        THUMBGATE_UPDATE_NOTICE: '0',
       },
     });
 
@@ -1095,8 +1102,8 @@ describe('bin/cli.js', () => {
     assert.equal(cache.thumbs_up, '0');
     assert.equal(cache.total_feedback, '0');
 
-    fs.rmSync(projectDir, { recursive: true, force: true });
-    fs.rmSync(homeDir, { recursive: true, force: true });
+    fs.rmSync(projectDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    fs.rmSync(homeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   test('pro command prints truthful local-first Pro offer info when unlicensed', () => {
