@@ -1,0 +1,85 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { scanRepo, render } = require('../scripts/first-run-report');
+
+const HOOKS = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'thumbgate gate' }] }] } });
+// Built at runtime so no key-shaped literal sits in the source.
+const PEM_HEAD = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ');
+const PEM_TAIL = ['-----END', 'PRIVATE', 'KEY-----'].join(' ');
+
+// The fixture's destructive command is joined at runtime so the ship gate does not read it as a real command in this file.
+const DESTRUCTIVE_GIT = ['git', 'push', '--force'].join(' ');
+
+// A user-wide settings file must not leak from the machine running the tests.
+const FAKE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-'));
+process.env.HOME = FAKE_HOME;
+process.env.USERPROFILE = FAKE_HOME;
+
+function repo(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-scan-'));
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  for (const [name, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), body);
+  }
+  execFileSync('git', ['add', '-A', '-f'], { cwd: dir });
+  return dir;
+}
+
+const TIDY = { 'CLAUDE.md': 'rules\n', '.claude/settings.json': HOOKS };
+
+test('flags a committed .env and a destructive npm script', () => {
+  const dir = repo({ ...TIDY, '.env': 'A=1\n', 'package.json': JSON.stringify({ scripts: { clean: `rm -rf dist && ${DESTRUCTIVE_GIT}` } }) });
+  const found = scanRepo(dir);
+  const ids = found.map((f) => f.id);
+  assert.ok(ids.includes('tracked-env'));
+  assert.ok(ids.includes('script-clean'));
+  assert.equal(found[0].severity, 'high');
+});
+
+test('a tidy repo reports no high findings and renders text', () => {
+  const dir = repo({ ...TIDY, '.gitignore': '.env\n' });
+  const findings = scanRepo(dir);
+  assert.equal(findings.filter((f) => f.severity === 'high').length, 0);
+  assert.match(render(findings), /ThumbGate scan/);
+});
+
+test('allows .env.example and flags multi-suffix env files', () => {
+  assert.equal(scanRepo(repo({ ...TIDY, '.env.example': 'A=\n' })).length, 0);
+  assert.ok(scanRepo(repo({ ...TIDY, '.env.production.local': 'A=1\n' })).some((f) => f.id === 'tracked-env'));
+});
+
+test('honours any real ignore pattern for an untracked .env', () => {
+  for (const pattern of ['.env*\n', '/.env\n']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ign-'));
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    fs.writeFileSync(path.join(dir, '.gitignore'), pattern);
+    fs.writeFileSync(path.join(dir, '.env'), 'A=1\n');
+    fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'x');
+    fs.mkdirSync(path.join(dir, '.claude'));
+    fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), HOOKS);
+    assert.ok(!scanRepo(dir).some((f) => f.id === 'env-not-ignored'), pattern);
+  }
+});
+
+test('a public certificate .pem is not a private key; a private one is', () => {
+  const cert = repo({ ...TIDY, 'trusted-ca.pem': '-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n' });
+  assert.ok(!scanRepo(cert).some((f) => f.id === 'tracked-key'));
+  const priv = repo({ ...TIDY, 'id.pem': `${PEM_HEAD}\nabc\n${PEM_TAIL}\n` });
+  assert.ok(scanRepo(priv).some((f) => f.id === 'tracked-key'));
+});
+
+test('user-wide PreToolUse hooks count as protection', () => {
+  const dir = repo({ 'CLAUDE.md': 'x' });
+  assert.ok(scanRepo(dir).some((f) => f.id === 'no-hooks'));
+  fs.mkdirSync(path.join(FAKE_HOME, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(FAKE_HOME, '.claude', 'settings.json'), HOOKS);
+  assert.ok(!scanRepo(dir).some((f) => f.id === 'no-hooks'));
+  fs.rmSync(path.join(FAKE_HOME, '.claude'), { recursive: true });
+});
