@@ -110,6 +110,21 @@ const V2_ALLOWED_CHAT_KEYS = new Set([
   'integrations',
 ]);
 
+const V2_ALLOWED_KNOWLEDGE_BASE_KEYS = new Set([
+  'opt_out',
+  'web_search',
+  'code_guidelines',
+  'learnings',
+  'issues',
+  'jira',
+  'linear',
+  'pull_requests',
+  'mcp',
+  'automatic_linking_mode',
+  'automatic_repository_linking',
+  'linked_repositories',
+]);
+
 const REQUIRED_PATH_EXCLUSIONS = [
   '!**/package-lock.json',
   '!CHANGELOG.md',
@@ -119,8 +134,10 @@ const REQUIRED_PATH_EXCLUSIONS = [
 
 const REQUIRED_INSTRUCTION_PATHS = [
   '**/*.js',
+  'skills/**',
   'tests/**',
   '.github/workflows/**',
+  'public/**',
 ];
 
 function isPlainObject(value) {
@@ -185,6 +202,9 @@ function validateCodeRabbitConfig(rawText) {
     }
     if (reviews.auto_approvals !== undefined) {
       errors.push('reviews.auto_approvals is forbidden (preserves independent review)');
+    }
+    if (reviews.pre_merge_checks !== undefined) {
+      errors.push('reviews.pre_merge_checks is forbidden (avoids custom-check wait noise)');
     }
 
     const autoReview = reviews.auto_review;
@@ -256,6 +276,28 @@ function validateCodeRabbitConfig(rawText) {
   if (checkAllowedKeys(chat, V2_ALLOWED_CHAT_KEYS, 'chat', errors)) {
     if (chat.auto_reply !== true) {
       errors.push('chat.auto_reply must be true');
+    }
+  }
+
+  const kb = parsed.knowledge_base;
+  if (checkAllowedKeys(kb, V2_ALLOWED_KNOWLEDGE_BASE_KEYS, 'knowledge_base', errors)) {
+    if (kb.opt_out !== undefined) {
+      errors.push('knowledge_base.opt_out is deprecated and must be omitted');
+    }
+    if (checkAllowedKeys(kb.learnings, new Set(['scope', 'approval_delay']), 'knowledge_base.learnings', errors)) {
+      if (kb.learnings.scope !== 'local') {
+        errors.push('knowledge_base.learnings.scope must be local');
+      }
+    }
+    if (checkAllowedKeys(kb.issues, new Set(['scope']), 'knowledge_base.issues', errors)) {
+      if (kb.issues.scope !== 'local') {
+        errors.push('knowledge_base.issues.scope must be local');
+      }
+    }
+    if (checkAllowedKeys(kb.pull_requests, new Set(['scope']), 'knowledge_base.pull_requests', errors)) {
+      if (kb.pull_requests.scope !== 'local') {
+        errors.push('knowledge_base.pull_requests.scope must be local');
+      }
     }
   }
 
@@ -347,15 +389,42 @@ test('validator rejects schema header drift, invalid YAML, missing finishing_tou
   assert.ok(validateCodeRabbitConfig(badPathInstructionKey).errors.some((e) => e.includes('reviews.path_instructions[0].instruction')));
 
   const emptyPathInstruction = raw.replace(
-    '    - path: "tests/**"\n      instructions: >-\n        Flag tests that would still pass if the code under test were broken,\n        and any skipped or focused test.',
+    '    - path: "tests/**"\n      instructions: >-\n        Flag tests that would still pass if the code under test were broken,\n        weak mocks that bypass the real hook path, and any skipped or focused\n        test.',
     '    - path: "tests/**"\n      instructions: ""'
   );
-  assert.ok(validateCodeRabbitConfig(emptyPathInstruction).errors.some((e) => e.includes('reviews.path_instructions[1].instructions')));
+  assert.ok(validateCodeRabbitConfig(emptyPathInstruction).errors.some((e) => e.includes('reviews.path_instructions[2].instructions')));
 
-  const unknownChatKey = `${raw}\n  unknown_chat_key: true\n`;
+  const withPreMergeChecks = raw.replace('  profile: chill', '  profile: chill\n  pre_merge_checks:\n    title:\n      mode: warning');
+  assert.ok(validateCodeRabbitConfig(withPreMergeChecks).errors.some((e) => e.includes('reviews.pre_merge_checks')));
+
+  const emptyPathInstructions = raw.replace(/  path_instructions:[\s\S]*?(?=chat:)/, '  path_instructions: []\n');
+  const emptyPathsResult = validateCodeRabbitConfig(emptyPathInstructions);
+  assert.equal(emptyPathsResult.ok, false);
+  assert.ok(emptyPathsResult.errors.some((e) => e.includes('skills/**')));
+  assert.ok(emptyPathsResult.errors.some((e) => e.includes('public/**')));
+
+  const unknownChatKey = raw.replace('chat:\n  auto_reply: true', 'chat:\n  auto_reply: true\n  unknown_chat_key: true');
   assert.ok(validateCodeRabbitConfig(unknownChatKey).errors.some((e) => e.includes('chat.unknown_chat_key')));
 
-  const arrayContainer = `${EXPECTED_SCHEMA_HEADER}\nlanguage: en-US\nreviews: []\nchat:\n  auto_reply: true\n`;
+  const deprecatedOptOut = raw.replace('knowledge_base:\n', 'knowledge_base:\n  opt_out: false\n');
+  assert.ok(validateCodeRabbitConfig(deprecatedOptOut).errors.some((e) => e.includes('knowledge_base.opt_out')));
+
+  const globalLearnings = raw.replace('  learnings:\n    scope: local', '  learnings:\n    scope: global');
+  assert.ok(validateCodeRabbitConfig(globalLearnings).errors.some((e) => e.includes('knowledge_base.learnings.scope')));
+
+  const globalIssues = raw.replace('  issues:\n    scope: local', '  issues:\n    scope: global');
+  assert.ok(validateCodeRabbitConfig(globalIssues).errors.some((e) => e.includes('knowledge_base.issues.scope')));
+
+  const globalPullRequests = raw.replace('  pull_requests:\n    scope: local', '  pull_requests:\n    scope: global');
+  assert.ok(validateCodeRabbitConfig(globalPullRequests).errors.some((e) => e.includes('knowledge_base.pull_requests.scope')));
+
+  const missingKb = raw.replace(/knowledge_base:[\s\S]*$/, '');
+  assert.ok(validateCodeRabbitConfig(missingKb).errors.some((e) => e.includes('knowledge_base must be a YAML mapping')));
+
+  const unknownKbKey = raw.replace('knowledge_base:\n', 'knowledge_base:\n  unknown_kb_key: true\n');
+  assert.ok(validateCodeRabbitConfig(unknownKbKey).errors.some((e) => e.includes('knowledge_base.unknown_kb_key')));
+
+  const arrayContainer = `${EXPECTED_SCHEMA_HEADER}\nlanguage: en-US\nreviews: []\nchat:\n  auto_reply: true\nknowledge_base:\n  learnings:\n    scope: local\n  issues:\n    scope: local\n  pull_requests:\n    scope: local\n`;
   assert.ok(validateCodeRabbitConfig(arrayContainer).errors.some((e) => e.includes('reviews must be a YAML mapping')));
 });
 
@@ -366,6 +435,8 @@ test('CodeRabbit operator guide documents boundaries, UI warnings, and zero-spen
   assert.match(doc, /auto_incremental_review/);
   assert.match(doc, /auto_pause_after_reviewed_commits/);
   assert.match(doc, /finishing_touches\.autofix\.enabled/);
+  assert.match(doc, /path_instructions/);
+  assert.match(doc, /knowledge_base/);
   assert.match(doc, /Fix comments/i);
   assert.match(doc, /PR Automations/i);
   assert.match(doc, /Team plan or higher/i);
