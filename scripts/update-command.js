@@ -319,4 +319,48 @@ function valueNotice({ env = process.env, now = Date.now(), report = (at) => req
   }
 }
 
-module.exports = { detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, valueNotice, stateFile, compare };
+const FIRST_THUMB_EVERY_MS = 24 * 60 * 60 * 1000;
+const FIRST_THUMB_MAX_SHOWS = 3;
+
+// True when any known feedback log (this project's, the home fallback and ~/.thumbgate) holds a thumbs-down.
+function hasCapturedFeedback(env = process.env) {
+  const files = [path.join(home(env), '.thumbgate', 'feedback-log.jsonl')];
+  try { files.push(...require('./feedback-paths').listFeedbackArtifactPaths('feedback-log.jsonl')); } catch { /* home log only */ }
+  const isDown = (line) => {
+    try {
+      const e = JSON.parse(line);
+      return [e.signal, e.feedback, e.type].some((v) => ['down', 'negative', 'thumbs_down', 'thumbs-down'].includes(String(v || '').toLowerCase()));
+    } catch { return false; }
+  };
+  return [...new Set(files)].some((file) => {
+    try { return fs.readFileSync(file, 'utf8').split('\n').some((line) => line.trim() && isDown(line)); } catch { return false; }
+  });
+}
+
+// Nudge people who installed but never gave a thumbs-down (1 of 183 active installs did in the week to 19 Dec 2026).
+// Shown at session start at most 3 times, a day apart, never once any feedback exists. Off with THUMBGATE_VALUE_NOTICE=0.
+function quoteForShell(value) {
+  if (process.platform === 'win32') return `"${String(value).replace(/"/g, '')}"`;
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+function firstThumbNotice({ env = process.env, now = Date.now(), cliPath = null, hasFeedback = () => hasCapturedFeedback(env) } = {}) {
+  if (env.THUMBGATE_VALUE_NOTICE === '0') return null;
+  try {
+    if (hasFeedback()) return null;
+    const file = path.join(home(env), '.thumbgate', 'first-thumb-notice.json');
+    const state = readJson(file);
+    const shown = Number(state.shown) || 0;
+    if (shown >= FIRST_THUMB_MAX_SHOWS) return null;
+    if (state.shownAt && now - state.shownAt < FIRST_THUMB_EVERY_MS) return null;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ shown: shown + 1, shownAt: now }));
+    // Plugin-only installs have no `thumbgate` on PATH: name the CLI file that is running when we know it.
+    const cmd = cliPath ? `node ${quoteForShell(cliPath)}` : 'thumbgate';
+    return `ThumbGate has not learned a rule from you yet. When your agent does something wrong, run: ${cmd} capture --feedback=down --context="what went wrong". Name the command or file involved so the lesson can become a check.`;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { hasCapturedFeedback, detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };
