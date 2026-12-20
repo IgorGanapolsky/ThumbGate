@@ -108,3 +108,15 @@ test('a dead Slack token is reported with a fixed code the workflow warns on, ne
   assert.match(yml, /\*slack_token_dead\*/);
   assert.doesNotMatch(fn, /new Response\([^)]*err\.message/);
 });
+
+test('the relay skips neutral events and retries only its read before posting', () => {
+  const fs = require('node:fs');
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/entire-to-slack.yml'), 'utf8');
+  const [beforePost, post] = workflow.split('code=$(curl');
+  assert.match(beforePost, /github\.event\.check_run\.conclusion != 'neutral'/);
+  assert.match(beforePost, /github\.event\.check_run\.conclusion != 'skipped'/);
+  assert.match(beforePost, /curl -fsS --retry 2 --retry-max-time 25/);
+  assert.match(beforePost, /OIDC request failed/);
+  assert.match(post, /-X POST/);
+  assert.doesNotMatch(post, /--retry/);
+});
