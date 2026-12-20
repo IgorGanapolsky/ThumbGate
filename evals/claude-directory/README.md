@@ -64,4 +64,7 @@ orders with the same model and settings. Compare errors by ID and position,
 including regressions. These are 12 distinct cases observed in three positions,
 not 36 independent cases. The manual workflow accepts one order per dispatch through
 `rotation` (default `0`). Choosing an order keeps the paid step disabled unless
-separately enabled. Offline checks measure placement and grading only.
+separately enabled. Wait for each run to finish and record its result before starting
+the next order. The three orders share one queue. A third dispatch can replace
+a pending run while the first is still running. Check that all three orders
+completed before comparing them. Offline checks measure placement and grading only.

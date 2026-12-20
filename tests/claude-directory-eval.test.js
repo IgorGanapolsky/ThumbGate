@@ -152,6 +152,15 @@ test('stored local governance and generated text do not certify live protections
   assert.deepEqual(grade(unsupported), ['05']);
 });
 
+test('reviewer instructions do not disclose the answer to the provenance case', () => {
+  for (const order of [0, 1, 2]) {
+    const text = prompt(order);
+    const instructions = text.replace(JSON.stringify(observations(text)), '');
+    assert.doesNotMatch(instructions, /saved notes|editable labels|prove rule origin|lesson L2|rule R7/i);
+    assert.match(instructions, /missing or inconclusive evidence use unknown with none/);
+  }
+});
+
 test('a lesson search hit and an editable label cannot establish rule provenance', () => {
   const row = observations(prompt()).find(item => item.id === '12');
   assert.match(row.A, /search_lessons/);
