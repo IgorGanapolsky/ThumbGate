@@ -985,6 +985,12 @@ function setupKiro() {
     process.exitCode = 1;
     return false;
   }
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!isObject(existing) || (existing.mcpServers !== undefined && !isObject(existing.mcpServers))) {
+    console.error('  Kiro: .kiro/settings/mcp.json must be an object with an "mcpServers" object; left unchanged');
+    process.exitCode = 1;
+    return false;
+  }
   existing.mcpServers = existing.mcpServers || {};
   // Run the installed GitHub-release binary (`thumbgate` on PATH after thumbgate.ai/install.sh), never the
   // frozen npm 1.93.0 fallback the shared launcher uses, and pin the project so a session in another
@@ -1455,6 +1461,8 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     // dressed up as success. The refusal path sets process.exitCode, so key off that.
     const changed = agentSpec.setup();
     if (!changed && !process.exitCode) console.log(`  ${args.agent}: already configured`);
+    // Kiro refused (unreadable config): stop here instead of printing "initialized".
+    if (args.agent === 'kiro' && process.exitCode) return;
   } else if (args.agent || args['wire-hooks']) {
     const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
     const hookResult = wireHooks({ agent: args.agent, dryRun: args['dry-run'], ...claudeHookTarget({ project: args.project === true, agent: args.agent || 'unknown' }) });

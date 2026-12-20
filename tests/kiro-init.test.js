@@ -51,6 +51,17 @@ test('init --agent kiro keeps other servers and any steering file already there'
   assert.equal(fs.readFileSync(path.join(dir, '.kiro', 'steering', 'thumbgate.md'), 'utf8'), 'my own notes\n');
 });
 
+test('init --agent kiro rejects a wrongly shaped config without claiming success', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, '.kiro', 'settings'), { recursive: true });
+  const file = path.join(dir, '.kiro', 'settings', 'mcp.json');
+  fs.writeFileSync(file, '{"mcpServers":[]}');
+  const run = init(dir);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"mcpServers":[]}');
+  assert.notEqual(run.status, 0);
+  assert.doesNotMatch(run.stdout, /initialized/);
+});
+
 test('init --agent kiro leaves invalid JSON unchanged and fails', () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, '.kiro', 'settings'), { recursive: true });
