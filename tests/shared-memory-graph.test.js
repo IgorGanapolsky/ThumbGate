@@ -53,6 +53,15 @@ test('preflight tells an agent who already touched a person and whether they are
   assert.strictEqual(preflight(g, 'nobody').priorActions, 0);
 });
 
+test('preflight flags do-not-contact by partial name (Byron matches Byron Acohido)', () => {
+  const g = { nodes: new Map(), adjacency: new Map() };
+  addSharedMemory(g, { logText: '', ledger: { contacts: [{ name: 'Byron Acohido (The Last Watchdog)', doNotContact: true }] } });
+  const r = preflight(g, 'Byron');
+  assert.strictEqual(r.doNotContact, true);
+  assert.deepStrictEqual(r.doNotContactMatches, ['Byron Acohido (The Last Watchdog)']);
+  assert.strictEqual(preflight(g, 'Kiwi').doNotContact, false);
+});
+
 test('splits entries joined on one doc line by a literal \\n (regression: 17 entries swallowed)', () => {
   const joined = '\\[2026-12-17 11:12 AM ET\\] \\[Claude\\] ACTION: verified only | WHO: none | RECEIPT: a\\n\\[2026-12-17 11:13 AM ET\\] \\[Dot\\] ACTION: opened draft | WHO: n/a | RECEIPT: b';
   const e = parseSharedMemoryLog(joined);
