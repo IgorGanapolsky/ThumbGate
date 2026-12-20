@@ -3521,6 +3521,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
 .trust-item{font-size:13px;color:#cbd5e1;padding:4px 0;display:flex;gap:8px}.trust-item::before{content:"✓";color:var(--green);font-weight:700}
 .choice-note,.email-note,.objection-note{font-size:13px;color:var(--muted);margin-top:10px}
 .gate-note{font-size:13px;color:#ffd166}
+.cta-reassure{font-size:13px;color:#cbd5e1;text-align:center;margin:0 0 6px}
 .objection-grid{display:grid;gap:8px;margin-top:12px}
 .objection-grid button{border:1px solid var(--line);background:#0b1018;color:#e5e7eb;border-radius:10px;padding:10px 12px;text-align:left;cursor:pointer}
 .objection-grid button:hover,.objection-grid button:focus{border-color:var(--cyan);outline:none}
@@ -3537,7 +3538,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
 <div class="price">${planView.team
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
   : `${planView.price}<small>${planView.unit}</small>`}</div>
-${planView.team ? renderTeamSeatControls(planView.team) : renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}
+${planView.team ? renderTeamSeatControls(planView.team) : ''}
 <p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
@@ -3548,6 +3549,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
+${planView.team ? '' : `<p class="cta-reassure">Cancel anytime · 7-day full refund · Instant Pro key</p>${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
 ${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
 <p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
