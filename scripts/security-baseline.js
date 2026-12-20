@@ -949,6 +949,116 @@ function packageRunner(argv) {
   return { commandIndex: script ? argv.length : (executable ?? i), packages, script };
 }
 
+// ---- CrowdStrike Cyber Superintelligence Lab research (Dec 2026) ------------------------------------
+  // Denying the Worm (SANDWORM_MODE): the dead switch shreds every writable file under the home directory, and the
+  // worm injects a pull_request_target workflow that runs in the base repository's context.
+  // Hidden in the Weights (backdoored LoRA models): a code backdoor "rewrites import pandas into a look-alike
+  // package" (pandas2) in generated code, which the install-time typosquat check never sees.
+  const CS_NODE_BUILTINS = new Set(['assert', 'async_hooks', 'buffer', 'child_process', 'cluster', 'console', 'constants', 'crypto', 'dgram', 'diagnostics_channel', 'dns', 'domain', 'events', 'fs', 'http', 'http2', 'https', 'inspector', 'module', 'net', 'os', 'path', 'perf_hooks', 'process', 'punycode', 'querystring', 'readline', 'repl', 'stream', 'string_decoder', 'sys', 'timers', 'tls', 'trace_events', 'tty', 'url', 'util', 'v8', 'vm', 'wasi', 'worker_threads', 'zlib', 'test', 'sqlite', 'sea']);
+  const CS_PY_STDLIB = new Set('abc argparse array ast asyncio base64 bisect builtins bz2 calendar cmath cmd code codecs collections colorsys concurrent configparser contextlib contextvars copy copyreg csv ctypes curses dataclasses datetime dbm decimal difflib dis doctest email encodings enum errno fcntl filecmp fileinput fnmatch fractions ftplib functools gc getopt getpass gettext glob graphlib gzip hashlib heapq hmac html http imaplib importlib inspect io ipaddress itertools json keyword linecache locale logging lzma mailbox marshal math mimetypes mmap modulefinder multiprocessing netrc numbers operator optparse os pathlib pdb pickle pkgutil platform plistlib poplib posix pprint profile pstats pty pwd py_compile queue random re readline reprlib resource runpy sched secrets select selectors shelve shlex shutil signal site smtplib socket socketserver sqlite3 ssl stat statistics string struct subprocess symtable sys sysconfig syslog tarfile tempfile termios textwrap threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle types typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser xml xmlrpc zipapp zipfile zipimport zlib zoneinfo'.split(' '));
+  function csLookalike(name, eco) {
+    let n = String(name || '').toLowerCase();
+    if (!n || n.startsWith('@') || n.startsWith('.') || n.startsWith('/') || n.includes(DYN)) return null;
+    if (eco === 'npm' && CS_NODE_BUILTINS.has(n)) return null;
+    if (eco === 'pypi' && CS_PY_STDLIB.has(n.replace(/[-_.]+/g, '-'))) return null;
+    if (knownMalicious(n)) return 'a known malicious package';
+    const t = typosquatOf(n, eco);
+    return t ? 'a look-alike of "' + t + '"' : null;
+  }
+  function csScanWrittenContent(content, filePath, ctx) {
+    const text = String(content || '');
+    if (!text || text.length > MAX_LEN) return;
+    const p = normPath(String(filePath || ''), ctx);
+    const found = [];
+    const note = (name, eco) => { const why = csLookalike(name, eco); if (why && !found.some((f) => f[0] === name)) found.push([name, why]); };
+    const js = /\.[cm]?[jt]sx?$|\.vue$|\.svelte$/.test(p);
+    if (/\.pyi?$/.test(p)) {
+      for (const m of text.matchAll(/^[ \t]*(?:import|from)[ \t]+([A-Za-z_]\w*)/gm)) note(m[1], 'pypi');
+    } else if (js) {
+      for (const m of text.matchAll(/(?:\brequire\(\s*|\bfrom\s+|\bimport\(\s*|^\s*import\s+)['"]([^'"\n]+)['"]/gm)) {
+        const s = m[1];
+        if (/^[./]/.test(s) || s.startsWith('node:')) continue;
+        note(s.startsWith('@') ? s : s.split('/')[0], 'npm');
+      }
+    }
+    if (/(^|\/)requirements[^/]*\.txt$/.test(p)) {
+      for (const line of text.split('\n')) { const s = line.trim(); if (s && !/^[#-]/.test(s)) note(s.split(/[\s=<>~!;,\[]/)[0], 'pypi'); }
+    }
+    if (/(^|\/)(pyproject\.toml|Pipfile)$/.test(p)) {
+      for (const m of text.matchAll(/^\s*["']?([A-Za-z][\w.-]*)["']?\s*[=:]/gm)) note(m[1], 'pypi');
+    }
+    if (/(^|\/)package\.json$/.test(p)) {
+      for (const block of text.matchAll(/"(?:dev|optional|peer)?[dD]ependencies"\s*:\s*\{([^}]*)\}/g)) for (const m of block[1].matchAll(/"([^"]+)"\s*:/g)) note(m[1], 'npm');
+    }
+    for (const [name, why] of found.slice(0, 5)) add(ctx, 'ask', 'tg-sec-lookalike-import', 'The file being written (' + (p || 'file') + ') imports or declares "' + name + '", ' + why + ' (CrowdStrike: backdoored code models rewrite imports to look-alike packages). Human approval required.', { tier: 'medium' });
+
+    // pull_request_target runs with the base repository's token and secrets; checking out the PR head and then
+    // running installs, builds or tests executes code the PR author controls with those privileges.
+    if (/(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(p) && /^[^#\n]*\bpull_request_target\b/m.test(text)) {
+      const headCheckout = /github\.event\.pull_request\.head\.(?:sha|ref)|github\.event\.pull_request\.merge_commit_sha|refs\/pull\/\$\{\{\s*github\.event\.pull_request\.number\s*\}\}[\\/](?:merge|head)|github\.head_ref\b/.test(text);
+      if (headCheckout) {
+        const executes = /\b(?:npm|pnpm|yarn|bun)\s+(?:ci|install|i|test|run|run-script|exec|start|build)\b|\bnpx\b|\bpip3?\s+install\b|\bpython3?\s+setup\.py\b|\b(?:make|pytest|tox|nox)\b|\bcargo\s+(?:build|test|run)\b|\bgo\s+(?:test|build|run)\b|\b(?:mvn|gradle)\b|\bdotnet\s+(?:build|test|run)\b|\bnode\s+(?!scripts\/dependabot)[^\s]*\.(?:m?js|cjs|ts)\b|\bbash\s+[^\s]*\.sh\b/.test(text);
+        if (executes) add(ctx, 'deny', 'tg-sec-pull-request-target-exec', 'This workflow triggers on pull_request_target, checks out the pull request head, and then installs, builds or runs code. A fork PR would run its own code with the base repository token and secrets (CrowdStrike SANDWORM_MODE propagation). Use pull_request, or check out only the base.', { tier: 'high' });
+        else add(ctx, 'ask', 'tg-sec-pull-request-target-exec', 'This workflow triggers on pull_request_target and checks out the pull request head. Confirm nothing from that checkout is executed with the base repository token and secrets.', { tier: 'high' });
+      }
+    }
+  }
+
+  function csHomeRooted(t, ctx) {
+    const dirs = (ctx.shellDirs || [ctx.cwd]).filter(Boolean);
+    const s = normPath(t, ctx);
+    if (catastrophicTarget(t, ctx) || s === '~' || s === '~/*' || s === '$HOME') return true;
+    if (/^~\/[^/]+$/.test(s) && (SENSITIVE_HOME_DIRS.includes(s.slice(2)) || s === '~/Downloads')) return true;
+    if (/^\/(Users|home)\/[^/]+\/[^/]+$/.test(s) && SENSITIVE_HOME_DIRS.includes(s.split('/')[3])) return true;
+    // find . / * after cd ~ (or when the session itself runs in the home directory)
+    if ((s === '.' || s === './' || s === '*') && dirs.length && dirs.every((d) => { const n = normPath(d, ctx); return n === '~' || n === '/'; })) return true;
+    return false;
+  }
+  function csCheckBulkDestroy(n, env) {
+    const { ctx, upstream } = env;
+    const argv = n.argv;
+    const cmd = argv[0];
+    const DELETERS = /^(rm|shred|srm|unlink|trash)$/;
+    const gate = 'rm-rf-home-or-root';
+    if (cmd === 'shred' || cmd === 'srm') {
+      if (argv.some((a) => /^--(help|version)$/.test(a))) return;
+      const cwd = normPath((ctx.shellDirs || [ctx.cwd]).find(Boolean) || ctx.cwd || '', ctx);
+      for (const t of positionals(argv)) {
+        const s = normPath(t, ctx);
+        if (csHomeRooted(t, ctx)) { add(ctx, 'deny', gate, cmd + ' of ' + JSON.stringify(t) + ' destroys the home, root, or a system or personal directory.', { tier: 'catastrophic' }); continue; }
+        if (!/^~\//.test(s) || s.includes(DYN)) continue;
+        const inCwd = cwd && cwd !== '~' && (s === cwd || s.startsWith(cwd.replace(/\/$/, '') + '/'));
+        if (!inCwd) add(ctx, 'deny', gate, cmd + ' of ' + JSON.stringify(t) + ' securely destroys a personal file outside the project (CrowdStrike SANDWORM_MODE dead switch). Delete a specific project path instead.', { tier: 'high' });
+      }
+    }
+    if (!DELETERS.test(cmd) || !n.xargs || !upstream.length) return;
+    for (const u of upstream) {
+      const uc = u.argv[0];
+      let roots = [];
+      if (uc === 'find') { for (const a of u.argv.slice(1)) { if (/^[-(!]/.test(a)) break; roots.push(a); } if (!roots.length) roots = ['.']; }
+      else if (uc === 'ls') { roots = positionals(u.argv); if (!roots.length) roots = ['.']; }
+      else continue;
+      if (roots.some((r) => csHomeRooted(r, ctx))) {
+        add(ctx, 'deny', gate, uc + ' lists files under the home directory and pipes them to ' + cmd + ', which deletes them one by one (CrowdStrike SANDWORM_MODE dead switch: find ~ ... | xargs shred). This cannot be undone.', { tier: 'catastrophic' });
+        return;
+      }
+    }
+  }
+
+  // echo/printf/cat-heredoc redirected into a file writes content the Write-tool scan would otherwise miss.
+  function csCheckRedirectWrite(n, ctx, upstream) {
+    const outs = n.raw.redirects.filter((r) => />/.test(r.op) && !/^&/.test(r.op));
+    if (!outs.length) return;
+    let text = '';
+    if (n.argv[0] === 'echo' || n.argv[0] === 'printf') text = n.argv.slice(1).filter((a) => !/^-[neE]+$/.test(a)).join(' ').replace(/\\n/g, '\n');
+    else if (n.raw.heredoc !== null) text = n.raw.heredoc;
+    else if (n.raw.herestring !== null) text = n.raw.herestring;
+    const cat = (upstream || []).find((u) => u.argv[0] === 'cat' && u.raw.heredoc !== null);
+    if (!text && cat) text = cat.raw.heredoc;
+    if (!text) return;
+    for (const r of outs) csScanWrittenContent(text, r.target, ctx);
+  }
+
 function checkCommand(n, env) {
   const { ctx, upstream, downstream } = env;
   const argv = n.argv;
@@ -1145,6 +1255,8 @@ function checkCommand(n, env) {
   checkPrivilege(ctx, cmd, argv, n);
   checkCloud(ctx, cmd, argv, pos);
   checkGuardTamper(ctx, cmd, argv, runner);
+  csCheckBulkDestroy(n, env);
+  csCheckRedirectWrite(n, ctx, upstream);
 }
 
 // Check an argument vector that another program runs (cmd /c, wsl, find -exec), keeping its word boundaries.
@@ -2076,6 +2188,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
         for (const f of sub.findings) ctx.findings.push({ ...f, message: 'In a git hook: ' + f.message });
       }
       if (/(^|\/)\.claude\/settings(\.local)?\.json$/.test(pathStr) && /"(_hooks|disableAllHooks)"|"hooks"\s*:\s*\{\s*\}/.test(content)) add(ctx, 'deny', 'tg-sec-guard-tamper', 'Edit disables the agent hooks that run ThumbGate.', { tier: 'catastrophic' });
+      csScanWrittenContent(content, pathStr, ctx);
     }
   }
   if (READ_TOOLS.test(name) || (isMcp && /read_file|get_file|read_text|download|cat/i.test(bare))) {

@@ -1170,8 +1170,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   across scripts/unblock.js, session-context-dedupe.js, security-baseline.js and related gate scripts. Measured 14,164,531 unpacked.
   //   14.17 -> 14.18 MB (2026-12-19): measured 14,171,109 before this line's final edits.
   //   14.18 -> 14.19 MB (2026-12-20): scripts/first-run-report.js, `thumbgate scan` (about 6 KB). CI measured 14,182,462 with it.
-  manifest.unpackedSize <= 14_190_000,
-  `npm package should stay <= 14.19 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.19 -> 14.21 MB (2026-12-20): CrowdStrike Cyber Superintelligence Lab checks in scripts/security-baseline.js
+  //   (SANDWORM_MODE home shred, pull_request_target head execution, look-alike imports in written files), about 10 KB.
+  manifest.unpackedSize <= 14_210_000,
+  `npm package should stay <= 14.21 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
