@@ -44,7 +44,7 @@ test('security-baseline deny records first_block activation marker and attaches 
         cwd: dir,
         session_id: 'sess-baseline-1',
       },
-      { env },
+      { env, upsellOptions: { exempt: () => 'under-cap', stateDir } },
     );
     const parsed = JSON.parse(out);
     assert.equal(parsed.hookSpecificOutput.permissionDecision, 'deny');
@@ -79,7 +79,7 @@ test('security-baseline deny respects THUMBGATE_NO_UPSELL=1 while still recordin
         cwd: dir,
         session_id: 'sess-baseline-2',
       },
-      { env },
+      { env, upsellOptions: { exempt: () => 'under-cap', stateDir } },
     );
     const parsed = JSON.parse(out);
     assert.equal(parsed.hookSpecificOutput.permissionDecision, 'deny');
