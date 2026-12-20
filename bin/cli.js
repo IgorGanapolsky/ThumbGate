@@ -969,8 +969,7 @@ const KIRO_STEERING = [
   '# ThumbGate',
   '',
   'ThumbGate is connected to this project over MCP. Before a risky shell command, force-push, deploy or secret read,',
-  'call the ThumbGate `gate_check` tool and follow its answer. When the person says "thumbs down" or "thumbs up" about',
-  'something you did, record it with the `capture_feedback` tool so the next session starts with that lesson.',
+  'call the ThumbGate `gate_check` tool and follow its answer.',
   '',
   'ThumbGate in Kiro is advisory: it cannot stop a command on its own. Treat a denied check as a stop.',
 ].join('\n') + '\n';
@@ -986,7 +985,9 @@ function setupKiro() {
     return false;
   }
   const dest = path.join(CWD, '.kiro', 'steering', 'thumbgate.md');
-  if (!fs.existsSync(dest)) {
+  // Refresh our own file when the text changes; a file the person rewrote (no ThumbGate heading) is left alone.
+  const current = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
+  if (current === null || (current !== KIRO_STEERING && /^# ThumbGate$/m.test(current))) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, KIRO_STEERING);
     console.log('  Kiro: wrote .kiro/steering/thumbgate.md');

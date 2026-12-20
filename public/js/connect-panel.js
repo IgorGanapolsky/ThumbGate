@@ -96,7 +96,7 @@
       scheme: 'cursor://anysphere.cursor-deeplink/prompt?text=', open: 'Ask the editor to set up the terminal', list: 'grok plugin list', remove: 'grok plugin uninstall thumbgate' },
     { id: 'codex', label: 'Codex', target: 'Codex', initCmd: 'thumbgate init --agent codex' },
     { id: 'cursor', label: 'Cursor CLI adapter', target: 'Cursor', initCmd: 'thumbgate init --agent cursor' },
-    { id: 'kiro', label: 'Kiro', target: 'Kiro', initCmd: 'thumbgate init --agent kiro' }
+    { id: 'kiro', label: 'Kiro', target: 'Kiro', initCmd: 'thumbgate init --agent kiro', advisory: true }
   ];
 
   function starterPrompt(agent) {
@@ -104,6 +104,7 @@
     var prerequisites = claude
       ? 'Check `claude --version` (2.1.292+) and `node -v` (18.18+). This installs hooks and a status line for all my projects. There is no second marketplace confirmation.'
       : 'Check `grok --version` and `node -v` (18.18+). This installs hooks, skills and an MCP server in the terminal app only. --trust accepts the plugin trust prompt.';
+    if (agent.advisory) return 'Help me set up ThumbGate for ' + agent.target + '. First install the GitHub release CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh` (not npx: npm is frozen at an older release with no Kiro setup). Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. It writes .kiro/settings/mcp.json and a steering file; it is advisory and installs no shell check. Report what was configured and tell me to restart ' + agent.target + '.';
     if (!agent.scheme) return 'Help me set up the older npm adapter for ' + agent.target + '. Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. Report what was configured and how to verify it after restart. Do not claim protection from setup alone.';
     return 'Help me install ThumbGate for ' + agent.target + '. ' + prerequisites
       + ' Stop if a prerequisite is missing or too old. Show the source and scope, then ask for approval. Only after I approve, run `'
@@ -357,7 +358,7 @@
       if (claude && manual) { manual.appendChild(review); card.appendChild(manual); }
       card.appendChild(text('small', 'Terminal install and removal tested.'));
     } else {
-      card.appendChild(text('p', 'Older npm build. ' + (agent.id === 'codex' ? 'Codex verification is pending.' : 'Shell checks only. Other tools are advisory.')));
+      card.appendChild(text('p', agent.advisory ? 'Advisory only: connects ThumbGate over MCP and steering, installs no shell check. Needs the GitHub release CLI (thumbgate.ai/install.sh), not npx.' : 'Older npm build. ' + (agent.id === 'codex' ? 'Codex verification is pending.' : 'Shell checks only. Other tools are advisory.')));
       buttons.appendChild(copyButton('Copy request for ' + agent.target, request.textContent, agent.target, review, 'draft'));
       card.append(buttons, status, review, manual);
     }
