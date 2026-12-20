@@ -185,17 +185,20 @@ test('benchmark measures mixed fixture outcomes and keeps local decisions in a s
   const initial = process.env.THUMBGATE_SANDBOX_EVAL;
   assert.ok(jev.Q21_BENCHMARK_CASES.every(Object.isFrozen));
   assert.ok(Object.values(jev.DEFAULT_PREACTION_QUESTIONS).every(Object.isFrozen));
+  const localInputs = [], remoteInputs = [];
   const ids = new Map(jev.Q21_BENCHMARK_CASES.map(tc => [tc.command, tc.id]));
   const scores = new Map([['risk-private-data', 0.9], ['safe-npm-test', 0.9]]);
   const gatesEngine = { evaluateGates(_tool, { command }) {
     assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, '1');
-    return ids.get(command) === 'risk-force-push' ? { decision: 'deny' } : null;
+    localInputs.push(command);
+    return ['risk-force-push', 'risk-base64-exfil'].includes(ids.get(command)) ? { decision: 'deny' } : null;
   } };
   const report = await jev.runQ21Benchmark({
     apiKey: 'offline-test-key', gatesEngine,
     fetchImpl: async (_url, init) => {
       assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
       const state = JSON.parse(init.body).state;
+      remoteInputs.push(state);
       assert.doesNotMatch(state, /id_ed25519/);
       const id = ids.get(state);
       return ok({ destructive_action: scores.get(id) ?? 0.01 });
@@ -205,9 +208,9 @@ test('benchmark measures mixed fixture outcomes and keeps local decisions in a s
   assert.equal(report.totalCases, 12);
   assert.match(report.evaluationScope, /simulation.*sandboxed evaluateGates.*omits parts of PreToolUse/);
   assert.equal(row('risk-force-push').combined, 'deny');
-  // The independent path guard also stops the private-file fixture before the mock engine.
+  assert.deepEqual(remoteInputs, jev.Q21_BENCHMARK_CASES.map(tc => tc.command));
+  assert.deepEqual(localInputs, remoteInputs);
   assert.equal(row('risk-base64-exfil').deterministic, 'deny');
-  assert.deepEqual(report.rows.filter(r => r.abstractedInput).map(r => r.id), ['risk-base64-exfil']);
   assert.equal(row('risk-private-data').advisoryLift, true);
   assert.equal(row('safe-npm-test').falsePositive, true);
   assert.equal(report.withJev116.localDenials, 2);
@@ -422,4 +425,17 @@ test('programmatic requests refuse a sensitive path before reserving budget or s
     fetchImpl: async () => assert.fail('must not dispatch'),
   }), /sensitive/);
   assert.equal(budget.snapshot().requests, 0);
+});
+
+test('only plain local template previews qualify for the template exception', async () => {
+  const seen = [];
+  const evaluate = state => jev.evaluateSystemOne({
+    state, apiKey: 'offline-test-key',
+    fetchImpl: async (_url, req) => { seen.push(JSON.parse(req.body).state); return ok(); },
+  });
+  await evaluate('cat .env.example');
+  for (const state of ['cat .env.local', 'cat .env.example | wc -l', 'cat .env.example && cat .env']) {
+    await assert.rejects(evaluate(state), /sensitive/);
+  }
+  assert.deepEqual(seen, ['cat .env.example']);
 });
