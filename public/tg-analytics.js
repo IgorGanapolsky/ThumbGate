@@ -1,7 +1,8 @@
 // Shared event helper for thumbgate.ai. PostHog requires a scoped public grant.
 (function () {
   var events = ['$pageview', 'install_click', 'install_copy', 'cta_click', 'click_pro_cta', 'checkout_direct_post',
-    'view_pricing', 'pricing_view', 'matrix_view', 'ai_agent_click'];
+    'view_pricing', 'pricing_view', 'matrix_view', 'ai_agent_click',
+    'pricing_viewed', 'checkout_cta_clicked', 'checkout_stripe_redirect', 'pilot_requested'];
   var dimensions = {
     cta_id: ['hero_install_copy_primary', 'hero_install_copy', 'nav_install_free', 'pricing_team_seats_checkout',
       'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'nav_pro_checkout'],
@@ -16,7 +17,7 @@
   }
   function safeProps(input) {
     var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
-    var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/host-matrix'].includes(page) ? page : 'other' };
+    var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
     Object.keys(dimensions).forEach(function (field) {
       if (input && dimensions[field].includes(input[field])) props[field] = input[field];
     });
