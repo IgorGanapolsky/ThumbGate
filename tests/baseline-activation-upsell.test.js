@@ -1,8 +1,6 @@
 'use strict';
 
-// Regression test for Skydive 2026-12-20 PostHog/Clarity audit finding:
-// Security-baseline denies (tg-sec-*) were bypassing reportFirstBlockActivation() and withFirstBlockUpsell(),
-// causing 0 joined first_block events and 0 upsell lines on modern v1.102+/v1.103+ installs.
+// Verify security-baseline denies emit first_block activation and Pro/Team upsells without false fires on overrides or warn-only skill scans.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -85,6 +83,63 @@ test('security-baseline deny respects THUMBGATE_NO_UPSELL=1 while still recordin
     assert.equal(parsed.hookSpecificOutput.permissionDecision, 'deny');
     assert.equal(parsed.systemMessage, undefined);
     assert.ok(fs.existsSync(path.join(stateDir, 'activation-recorded.json')));
+  } finally {
+    cleanup();
+  }
+});
+
+test('publicGateId keeps baseline tg-sec-* IDs for PostHog attribution instead of collapsing to custom', () => {
+  const { publicGateId } = require('../scripts/cli-telemetry');
+  assert.equal(publicGateId('tg-sec-infra-destroy'), 'tg-sec-infra-destroy');
+  assert.equal(publicGateId('tg-sec-agent-self-unblock'), 'tg-sec-agent-self-unblock');
+  assert.equal(publicGateId('tg-sec-custom-user-gate'), 'custom');
+});
+
+test('overridden baseline rule does not write first_block activation or consume upsell cooldown', async () => {
+  const { dir, stateDir, env, cleanup } = mkEnv('tg-base-override-');
+  const { disableRule } = require('../scripts/admin-override').dashboard;
+  disableRule({ gateId: 'tg-sec-infra-apply', ttlMs: 60 * 60 * 1000, env });
+  try {
+    const out = await evaluateGateCheck(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Bash',
+        tool_input: { command: 'tofu apply -auto-approve' },
+        cwd: dir,
+        session_id: 'sess-baseline-3',
+      },
+      { env, upsellOptions: { exempt: () => 'under-cap', stateDir } },
+    );
+    const parsed = JSON.parse(out);
+    assert.notEqual(parsed.hookSpecificOutput.permissionDecision, 'deny');
+    assert.equal(parsed.systemMessage, undefined);
+    assert.equal(fs.existsSync(path.join(stateDir, 'activation-recorded.json')), false);
+    assert.equal(fs.existsSync(path.join(stateDir, 'first-block-upsell.json')), false);
+  } finally {
+    cleanup();
+  }
+});
+
+test('warn-only skill-shell-gate evaluation does not emit first_block or consume upsell cooldown', async () => {
+  const { dir, stateDir, env, cleanup } = mkEnv('tg-base-skillwarn-');
+  const { runSkillShellGate } = require('../scripts/skill-shell-gate');
+  try {
+    const res = await runSkillShellGate(
+      {
+        hook_event_name: 'PreSkillShellCommand',
+        command_name: 'test-skill',
+        tool_input: { command: 'pulumi destroy --yes' },
+        cwd: dir,
+      },
+      {
+        env,
+        logPath: path.join(stateDir, 'skill-shell.jsonl'),
+        evaluate: (preInput, evalOpts) => evaluateGateCheck(preInput, { ...evalOpts, upsellOptions: { exempt: () => 'under-cap', stateDir } }),
+      },
+    );
+    assert.match(res.systemMessage || '', /warn-only/i);
+    assert.equal(fs.existsSync(path.join(stateDir, 'activation-recorded.json')), false);
+    assert.equal(fs.existsSync(path.join(stateDir, 'first-block-upsell.json')), false);
   } finally {
     cleanup();
   }

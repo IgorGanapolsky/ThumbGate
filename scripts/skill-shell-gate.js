@@ -85,7 +85,7 @@ async function runSkillShellGate(input = {}, options = {}) {
   let verdict;
   try {
     const evaluate = options.evaluate || require('./gate-check-core').evaluateGateCheck;
-    verdict = readVerdict(await evaluate(toPreToolUseInput(input), { env }));
+    verdict = readVerdict(await evaluate(toPreToolUseInput(input), { env, skipBaselineUpsell: mode !== 'enforce' }));
   } catch {
     // A broken check must not break every skill load. Warn-only surface: fail open.
     return {};

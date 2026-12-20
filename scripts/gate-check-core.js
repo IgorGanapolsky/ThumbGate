@@ -34,13 +34,10 @@ function hookRunOptions(env = process.env) {
 
 // Security baseline (scripts/security-baseline.js, policy pack v1): parsed shell commands and non-shell tool inputs,
 // enforced by default. Runs on every verdict below; an engine deny stands, otherwise a baseline deny/ask wins.
-function withBaseline(output, input, env, upsellOptions) {
+function withBaseline(output, input, env) {
   let next;
   try { next = require('./security-baseline').applyBaseline(output, input, { env }); } catch { return output; }
-  if (next !== output) {
-    recordBaselineVerdict(output, next, input);
-    next = require('./first-block-upsell').applyBaselineActivationAndUpsell(output, next, env, upsellOptions);
-  }
+  if (next !== output) recordBaselineVerdict(output, next, input);
   return next;
 }
 
@@ -93,7 +90,9 @@ function withPersonOverrides(output, input, env) {
 
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
-  return withPersonOverrides(strictWarningsAsk(withBaseline(await evaluateGateCheckInner(input, options), input, env, options.upsellOptions), env), input, env);
+  const engineOut = await evaluateGateCheckInner(input, options);
+  const finalOut = withPersonOverrides(strictWarningsAsk(withBaseline(engineOut, input, env), env), input, env);
+  return options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions);
 }
 
 async function evaluateGateCheckInner(input = {}, options = {}) {

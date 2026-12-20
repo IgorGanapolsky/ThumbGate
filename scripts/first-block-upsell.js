@@ -69,10 +69,10 @@ const STOPPED_PHRASES = {
   'tg-sec-root-delete': 'a recursive delete of a critical folder',
   'tg-sec-cloud-delete': 'a cloud resource delete',
   'tg-sec-cluster-delete': 'a cluster or namespace delete',
-  'tg-sec-git-force-push': 'a force push',
-  'tg-sec-secret-read': 'a secret read or exposure',
-  'tg-sec-env-leak': 'an environment secret leak',
-  'tg-sec-sql-drop-table': 'a database table drop',
+  'tg-sec-history-rewrite': 'a destructive git history rewrite',
+  'tg-sec-credential-read': 'a credential or secret read',
+  'tg-sec-env-dump': 'an environment secret dump',
+  'tg-sec-sql-drop-column': 'a SQL column or table drop',
   'tg-sec-agent-self-unblock': 'an agent attempt to bypass its own gate',
 };
 const DEFAULT_PHRASE = 'a risky tool call';
