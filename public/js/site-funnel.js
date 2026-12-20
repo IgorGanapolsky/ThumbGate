@@ -269,6 +269,7 @@
       });
       document.body.appendChild(form);
       track('checkout_direct_post', { cta_id: clean(fields.cta_id), plan_id: 'pro', billing_cycle: fields.billing_cycle, value: annual ? 149 : 19, currency: 'USD', route: 'direct' });
+      try { if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('checkout_stripe_redirect', { plan_id: 'pro', billing_cycle: fields.billing_cycle }); } catch (_) {}
       form.submit();
     });
   }
@@ -304,11 +305,19 @@
     if (label) track('ai_agent_click', { ai_source: label, landing_page: location.pathname, page_path: location.pathname });
     if (/^\/pricing\/?$/.test(location.pathname)) {
       track('view_pricing', { page_location: location.pathname, source: refHost() || 'direct' });
+      // PostHog funnel step name; PostHog only, so GA, Plausible and first-party counts stay unchanged.
+      try { if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('pricing_viewed', {}); } catch (_) {}
     }
   })();
   document.addEventListener('click', function (ev) {
     var link = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
     if (!link || !checkoutUrlOf(link)) return;
-    track('click_pro_cta', { plan_id: checkoutUrlOf(link).searchParams.get('plan_id') === 'team' ? 'team' : 'pro', cta_id: clean(link.getAttribute('data-cta-id') || 'pro_link'), source: refHost() || 'direct' });
+    var planId = checkoutUrlOf(link).searchParams.get('plan_id') === 'team' ? 'team' : 'pro';
+    track('click_pro_cta', { plan_id: planId, cta_id: clean(link.getAttribute('data-cta-id') || 'pro_link'), source: refHost() || 'direct' });
+    try {
+      if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('checkout_cta_clicked', {
+        plan_id: planId, billing_cycle: checkoutUrlOf(link).searchParams.get('billing_cycle') === 'annual' ? 'annual' : 'monthly'
+      });
+    } catch (_) {}
   }, true);
 })();
