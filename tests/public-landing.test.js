@@ -1081,7 +1081,12 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
 
 test('homepage has one install path with a check and a way to remove it', () => {
   const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
-  assert.equal((install.match(/<code>curl -fsSL https:\/\/thumbgate\.ai\/install\.sh -o tg\.sh &amp;&amp; sh tg\.sh &amp;&amp; thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  const cliCommands = [...install.matchAll(/<code>([^<]*thumbgate init --agent \w+)<\/code>/g)].map(m => m[1]);
+  assert.deepEqual(cliCommands.map(s => s.split(' ').pop()), ['claude', 'kiro', 'codex', 'gemini']);
+  for (const cmd of cliCommands) {
+    assert.match(cmd, /mktemp -d \/tmp\/thumbgate\.X+/);
+    assert.match(cmd, /-o "\$d\/thumbgate-install\.sh" &amp;&amp; sh "\$d\/thumbgate-install\.sh"/);
+  }
   assert.match(install, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /<code>claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate<\/code>/, 'terminal command is the first action');
