@@ -141,3 +141,56 @@ test('both helpers fan out once and preserve legacy destinations, respecting GPC
     assert.equal(sent.length, 5);
   }
 });
+
+test('PostHog funnel steps fire PostHog-only with allowlisted plan and billing cycle, never UTM values', () => {
+  const helper = fs.readFileSync(path.join(__dirname, '../public/tg-analytics.js'), 'utf8');
+  const run = (pathname) => {
+    const listeners = {};
+    const beacons = [];
+    const gtag = [];
+    const storage = { thumbgate_analytics_consent: 'granted', thumbgate_posthog_consent: 'granted' };
+    const context = {
+      navigator: { sendBeacon: () => true },
+      localStorage: { getItem: (k) => storage[k] || null },
+      location: { search: '?utm_source=private&utm_campaign=private', pathname, href: `https://thumbgate.ai${pathname}`, origin: 'https://thumbgate.ai' },
+      document: { addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); } },
+      sessionStorage: { getItem: () => null },
+      addEventListener: () => {},
+      URLSearchParams, URL, JSON, Blob,
+      fetch: () => Promise.reject(new Error('offline')),
+    };
+    context.window = context;
+    vm.runInNewContext(helper, context);
+    context.posthog = { capture: (name, props) => beacons.push({ name, props }) };
+    context.gtag = (...args) => gtag.push(args);
+    vm.runInNewContext(SCRIPT, context);
+    const click = (href) => {
+      const el = { getAttribute: (k) => (k === 'href' ? href : null), hasAttribute: () => false };
+      el.closest = () => el;
+      for (const fn of listeners.click || []) fn({ target: el, button: 0, isTrusted: false });
+    };
+    return { context, beacons, gtag, click };
+  };
+  const pricing = run('/pricing');
+  const names = pricing.beacons.map((b) => b.name);
+  assert.ok(names.includes('pricing_viewed'), 'pricing view step');
+  assert.ok(!run('/install').beacons.some((b) => b.name === 'pricing_viewed'), 'only on /pricing');
+  pricing.click('/checkout/pro?billing_cycle=annual&utm_source=private');
+  const cta = pricing.beacons.find((b) => b.name === 'checkout_cta_clicked');
+  assert.ok(cta, 'checkout CTA step');
+  assert.equal(cta.props.plan_id, 'pro');
+  assert.equal(cta.props.billing_cycle, 'annual');
+  assert.equal(cta.props.page, '/pricing');
+  pricing.context.tgPostHogCapture('checkout_stripe_redirect', { plan_id: 'pro', billing_cycle: 'monthly' });
+  pricing.context.tgPostHogCapture('pilot_requested', {});
+  pricing.context.tgPostHogCapture('checkout_page_viewed', {});
+  const all = pricing.beacons.map((b) => b.name);
+  assert.ok(all.includes('checkout_stripe_redirect') && all.includes('pilot_requested'));
+  assert.ok(!all.includes('checkout_page_viewed'), 'events outside the allowlist stay dropped');
+  assert.doesNotMatch(JSON.stringify(pricing.beacons), /private/);
+  assert.ok(!pricing.gtag.some((g) => /pricing_viewed|checkout_cta_clicked/.test(String(g[1]))), 'GA counts unchanged');
+  // The direct Stripe posts report the redirect step.
+  assert.match(SCRIPT, /tgPostHogCapture\('checkout_stripe_redirect'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/pricing.html'), 'utf8'), /tgPostHogCapture\('checkout_stripe_redirect'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/pilot.html'), 'utf8'), /tgPostHogCapture\('pilot_requested'/);
+});

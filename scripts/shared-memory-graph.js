@@ -111,8 +111,9 @@ function preflight(graph, name) {
   const touched = whoTouched(graph, name).concat(actionsFor(graph, name));
   const seen = new Set();
   const actions = touched.filter((n) => n && !seen.has(n.id) && seen.add(n.id)).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt }));
-  const person = graph.nodes.get(`person:${String(name).toLowerCase()}`);
-  return { name, doNotContact: Boolean(person && person.doNotContact), priorActions: actions.length, actions };
+  const needle = String(name || '').toLowerCase();
+  const dncPeople = needle ? [...graph.nodes.values()].filter((n) => n.type === 'PERSON' && n.doNotContact && String(n.label || '').toLowerCase().includes(needle)) : [];
+  return { name, doNotContact: dncPeople.length > 0, doNotContactMatches: dncPeople.map((n) => n.label), priorActions: actions.length, actions };
 }
 
 module.exports.preflight = preflight;
@@ -124,5 +125,6 @@ if (require.main === module) {
   const stats = loadAndAdd(g, docPath, ledgerPath);
   const q = query.toLowerCase();
   const hits = q ? actionsFor(g, q) : [];
-  console.log(JSON.stringify({ stats, agentsWritten: [...g.nodes.values()].filter((n) => n.type === 'AGENT').map((n) => n.label), hits: hits.slice(0, 5).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt })) }, null, 2));
+  const pf = q ? preflight(g, query) : null;
+  console.log(JSON.stringify({ stats, doNotContact: pf ? pf.doNotContact : false, doNotContactMatches: pf ? pf.doNotContactMatches : [], agentsWritten: [...g.nodes.values()].filter((n) => n.type === 'AGENT').map((n) => n.label), hits: hits.slice(0, 5).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt })) }, null, 2));
 }
