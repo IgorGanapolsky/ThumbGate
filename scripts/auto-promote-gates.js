@@ -89,9 +89,34 @@ function getAuditTrailPath() {
   return assertScopedDataPath(path.join(path.dirname(getFeedbackLogPath()), 'audit-trail.jsonl'));
 }
 
-// Returns { falseBlocks, allowSampleSize, falseFireUpper95, evidence } or null when there is no history /
-// matcher available — in which case the caller promotes as usual (fail-open to
-// existing behavior, since regression gating is an enhancement, not a hard gate).
+function refusalPreview(tool, input) {
+  const raw = input.command || input.file_path || input.path || input.pattern;
+  if (raw) {
+    // Render one known shape from fixed labels and a query-free target.
+    // Never try to guess which other curl options contain private data.
+    let text = String(raw);
+    if (/\bcurl\b/i.test(text)) {
+      const header = /^curl -H (?:"[^"\\\r\n]*"|'[^'\\\r\n]*') (https?:\/\/[\w.-]+(?:\/[\w./-]*)?)(?:[?#]\S*)?$/.exec(text);
+      if (!header) return 'curl [masked]';
+      text = 'curl -H [masked] ' + header[1];
+    } else if (/[?#]|api[-_ ]?key|authorization|cookie|:\/\/\S*@|--(?:proxy-)?user\b/i.test(text)) {
+      return '[withheld]';
+    }
+    if (/(?:^|\s)["']?-[a-z]*u/i.test(text) && !/^git push -u [\w./-]+ [\w./-]+$/.test(text)) return '[withheld]';
+    return require('./admin-override').dashboard.redactPreview(text, 120);
+  } else {
+    // Distinguish remote calls without storing URLs, arguments or bodies.
+    const fields = ['method', 'url', 'action', 'endpoint'].filter(k => input[k] != null);
+    if (fields.length) {
+      const verb = /^(GET|HEAD|POST|PUT|DELETE|PATCH|OPTIONS)$/.test(input.method) ? input.method + ' ' : '';
+      const id = callDigest(tool, fields.map(k => String(input[k]).split(/[?#]/, 1)[0])).slice(0, 10);
+      const label = fields.filter(k => !verb || k !== 'method').join(', ');
+      return verb + '[' + (label ? label + ' ' : '') + '#' + id + ']';
+    }
+  }
+  return '[withheld]';
+}
+
 // Shell steps split on ; && || | outside quotes and backslash escapes.
 function shellSteps(command) {
   const text = String(command || '');
@@ -166,12 +191,20 @@ function regressionCheck(gate, options = {}) {
   }
 
   let falseBlocks = 0;
+  const wouldRefuseSample = [];
   for (const e of allowed) {
     try {
-      if (matchesGate(gate, e.toolName, e.toolInput || {}, { projectKey: gate.projectKey })) falseBlocks += 1;
+      if (matchesGate(gate, e.toolName, e.toolInput || {}, { projectKey: gate.projectKey })) {
+        falseBlocks += 1;
+        if (wouldRefuseSample.length < 5) {
+          let preview = '[withheld]';
+          try { preview = refusalPreview(e.toolName, e.toolInput || {}); } catch { /* Never display raw input. */ }
+          wouldRefuseSample.push({ toolName: e.toolName, preview });
+        }
+      }
     } catch { /* a bad pattern/entry never counts as a false block */ }
   }
-  return { falseBlocks, allowSampleSize: allowed.length, ...triggerEvidence(falseBlocks, allowed.length) };
+  return { falseBlocks, allowSampleSize: allowed.length, wouldRefuseSample, ...triggerEvidence(falseBlocks, allowed.length) };
 }
 
 // --- Trigger audit: how much a "0 false blocks" result is worth -------------
@@ -987,7 +1020,7 @@ function promoteGroups(groups, logPath, opts, write) {
         const regression = opts.skipRegression ? null : safeRegressionCheck(buildGateRule(group, 'block'), regressionOpts);
         if (regression && regression.falseBlocks > REGRESSION_FALSE_BLOCK_LIMIT) {
           // Would block prior safe actions — hold at warn instead of upgrading.
-          promotions.push({ type: 'upgrade-quarantined', gateId, from: existing.action, occurrences: group.count, falseBlocks: regression.falseBlocks });
+          promotions.push({ type: 'upgrade-quarantined', gateId, from: existing.action, occurrences: group.count, falseBlocks: regression.falseBlocks, wouldRefuseSample: regression.wouldRefuseSample || [] });
         } else {
           // Upgrade from warn to block
           data.gates[existingIdx] = {
@@ -1010,7 +1043,7 @@ function promoteGroups(groups, logPath, opts, write) {
         && Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) {
         const regression = opts.skipRegression ? null : safeRegressionCheck(buildGateRule(group, 'block'), regressionOpts);
         if (regression && regression.falseBlocks > REGRESSION_FALSE_BLOCK_LIMIT) {
-          promotions.push({ type: 'hard-deny-quarantined', gateId, humanCount: Number(group.humanCount), falseBlocks: regression.falseBlocks });
+          promotions.push({ type: 'hard-deny-quarantined', gateId, humanCount: Number(group.humanCount), falseBlocks: regression.falseBlocks, wouldRefuseSample: regression.wouldRefuseSample || [] });
         } else {
           data.gates[existingIdx].hardDeny = true;
           promotions.push({ type: 'hard-deny', gateId, humanCount: Number(group.humanCount) });
@@ -1087,7 +1120,7 @@ function promoteGroups(groups, logPath, opts, write) {
       gateId: gate.id,
       action: gate.action,
       occurrences: group.count,
-      ...(gate.quarantined ? { falseBlocks: regression.falseBlocks, allowSampleSize: regression.allowSampleSize } : {}),
+      ...(gate.quarantined ? { falseBlocks: regression.falseBlocks, allowSampleSize: regression.allowSampleSize, wouldRefuseSample: regression.wouldRefuseSample || [] } : {}),
       ...(gate.triggerAudit ? { evidence: gate.triggerAudit.evidence, allowSampleSize: gate.triggerAudit.allowSampleSize } : {}),
     });
 
@@ -1140,6 +1173,11 @@ function runCli(argv = process.argv.slice(2)) {
         console.log(`NEW gate: ${promotion.gateId} (${promotion.action}, ${promotion.occurrences} occurrences${audit})`);
       } else if (promotion.type === 'upgrade') {
         console.log(`UPGRADE: ${promotion.gateId} ${promotion.from} -> ${promotion.to} (${promotion.occurrences} occurrences)`);
+      } else if (promotion.type.endsWith('-quarantined')) {
+        console.log(promotion.type, promotion.gateId, 'prior allows affected:', promotion.falseBlocks);
+        for (const {toolName, preview} of promotion.wouldRefuseSample) {
+          console.log(' ', JSON.stringify(toolName), JSON.stringify(preview));
+        }
       } else if (promotion.type === 'rotated') {
         console.log(`ROTATED out: ${promotion.removedGateId}`);
       }
