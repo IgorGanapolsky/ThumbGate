@@ -21,7 +21,7 @@ function read(dir, name) {
 
 function trackedFiles(dir) {
   try {
-    return execFileSync('git', ['ls-files', '-z'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 })
+    return execFileSync('git', ['ls-files', '-z'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 256 * 1024 * 1024 })
       .split('\0').filter(Boolean);
   } catch { return null; }
 }
