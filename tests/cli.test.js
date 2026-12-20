@@ -3097,6 +3097,52 @@ describe('thumbgate audit', () => {
     assert.ok(result.stderr.includes('not found') || result.stderr.includes('File not found'));
   });
 
+  test('audit --surface inventories advisory files, MCP servers, hook gaps, and HIGH blast-radius paths', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-surface-audit-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'CLAUDE.md'), '# Never touch prod\n');
+      fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Team rules\n');
+      fs.mkdirSync(path.join(dir, 'infra'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'infra', 'main.tf'), 'resource "aws_ecs_cluster" "prod" {}\n');
+      fs.mkdirSync(path.join(dir, 'prisma'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'prisma', 'schema.prisma'), 'model User { id Int @id }\n');
+      fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { postgres: { command: 'pg-mcp' } } }));
+
+      const jsonRes = runCliSync(['audit', '--surface', dir, '--json']);
+      assert.strictEqual(jsonRes.status, 0, jsonRes.stderr);
+      const report = JSON.parse(jsonRes.stdout);
+      assert.strictEqual(report.riskTier, 'HIGH');
+      assert.ok(report.advisoryFiles.includes('CLAUDE.md'));
+      assert.ok(report.advisoryFiles.includes('AGENTS.md'));
+      assert.strictEqual(report.mcpServers.length, 1);
+      assert.strictEqual(report.mcpServers[0].name, 'postgres');
+      assert.ok(report.blastRadius.highCount >= 2);
+      assert.ok(report.findings.some((f) => f.category === 'advisory-only-gap'));
+      assert.ok(report.findings.some((f) => f.category === 'ungated-high-blast-radius'));
+      assert.ok(report.findings.some((f) => f.category === 'multi-harness-fragmentation'));
+
+      const mdRes = runCliSync(['audit', dir, '--markdown']);
+      assert.strictEqual(mdRes.status, 0, mdRes.stderr);
+      assert.ok(mdRes.stdout.includes('ThumbGate Agent Surface & Blast-Radius Audit'));
+      assert.ok(mdRes.stdout.includes('Overall Risk Tier:** `HIGH`'));
+
+      // Wiring a deterministic PreToolUse hook + .thumbgate dir drops the risk tier to LOW
+      fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+      fs.mkdirSync(path.join(dir, '.thumbgate'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, '.claude', 'settings.json'),
+        JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'thumbgate-hook' }] }] } })
+      );
+      const gatedRes = runCliSync(['audit', '--surface', dir, '--json']);
+      assert.strictEqual(gatedRes.status, 0, gatedRes.stderr);
+      const gatedReport = JSON.parse(gatedRes.stdout);
+      assert.strictEqual(gatedReport.riskTier, 'LOW');
+      assert.strictEqual(gatedReport.harnesses.enforcedPreToolUse.length, 1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('setup-vertex CLI command exits 0 and falls back gracefully when gcloud is absent', () => {
     // Run setup-vertex with a mocked PATH to ensure gcloud is not found
     const result = runCliSync(['setup-vertex'], {

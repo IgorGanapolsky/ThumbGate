@@ -1120,10 +1120,13 @@ const CLI_COMMANDS = [
   },
   {
     name: 'audit',
-    description: 'Audit an agent transcript for repeat-mistake patterns and estimated token waste',
+    description: 'Audit an agent transcript for repeat mistakes or run a read-only Agent Surface & Blast-Radius Audit on a repository',
     group: 'ops',
     flags: [
-      { name: 'file', type: 'string', description: 'Path to the agent transcript to audit' },
+      { name: 'file', type: 'string', description: 'Path to the agent transcript or repo directory to audit' },
+      { name: 'surface', type: 'boolean', description: 'Run read-only repository Agent Surface & Blast-Radius Audit' },
+      { name: 'json', type: 'boolean', description: 'Output surface audit report as JSON' },
+      { name: 'markdown', type: 'boolean', description: 'Output 1-page executive surface audit as Markdown' },
     ],
   },
   {

@@ -7008,12 +7008,37 @@ switch (COMMAND) {
     break;
   }
   case 'audit': {
-    const auditFile = process.argv[3];
-    if (!auditFile) {
-      console.error('Usage: npx thumbgate audit <path-to-transcript.txt>');
+    const auditArgs = process.argv.slice(3);
+    if (auditArgs.length === 0) {
+      console.error('Usage: npx thumbgate audit <path-to-transcript.txt> | thumbgate audit --surface [dir] [--json|--markdown]');
       process.exit(1);
     }
-    const { runAudit } = require(path.join(PKG_ROOT, 'scripts', 'audit'));
+    const { runAudit, runSurfaceAudit, formatSurfaceAuditReport } = require(path.join(PKG_ROOT, 'scripts', 'audit'));
+    const surfaceFlag = auditArgs.includes('--surface') || auditArgs.includes('--blast-radius');
+    const asJson = auditArgs.includes('--json');
+    const asMarkdown = auditArgs.includes('--markdown') || auditArgs.includes('--md');
+    const positional = auditArgs.find((a) => !a.startsWith('-'));
+    const targetIsDir = positional && fs.existsSync(positional) && fs.statSync(positional).isDirectory();
+
+    if (surfaceFlag || targetIsDir) {
+      const report = runSurfaceAudit(positional || process.cwd());
+      if (report.error) {
+        console.error(report.error);
+        process.exit(1);
+      }
+      if (asJson) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        console.log(formatSurfaceAuditReport(report, { markdown: asMarkdown }));
+      }
+      break;
+    }
+
+    const auditFile = positional;
+    if (!auditFile) {
+      console.error('Usage: npx thumbgate audit <path-to-transcript.txt> | thumbgate audit --surface [dir] [--json|--markdown]');
+      process.exit(1);
+    }
     const { results, totalWaste, error } = runAudit(auditFile);
     if (error) {
       console.error(error);

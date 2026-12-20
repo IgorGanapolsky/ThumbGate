@@ -1171,8 +1171,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.17 -> 14.18 MB (2026-12-19): measured 14,171,109 before this line's final edits.
   //   14.18 -> 14.19 MB (2026-12-20): scripts/first-run-report.js, `thumbgate scan` (about 6 KB). CI measured 14,182,462 with it.
   //   14.19 -> 14.20 MB (2026-12-20): baseline first_block activation and upsell attribution helpers (~12 KB).
-  manifest.unpackedSize <= 14_200_000,
-  `npm package should stay <= 14.20 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.20 -> 14.21 MB (2026-12-20): read-only Agent Surface & Blast-Radius Audit in scripts/audit.js + bin/cli.js (~6 KB, zero new packed files; measured 14,202,607 unpacked).
+  manifest.unpackedSize <= 14_210_000,
+  `npm package should stay <= 14.21 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
