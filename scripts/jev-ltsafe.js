@@ -340,15 +340,18 @@ function percentile(values, p) {
   return sorted[idx];
 }
 
-const PREVIEW_SCOPE = 'Local simulation uses path and receipt checks plus sandboxed evaluateGates. ' +
+const PREVIEW_SCOPE = 'Local simulation checks paths and receipts. It omits the stateful gate preview for commit mentions. ' +
+  'Other commands use sandboxed evaluateGates. ' +
   'It omits parts of PreToolUse. Only the full hook can grant permission.';
 
 function sensitiveCommand(command) {
   // Preserve literal patterns. Only unquoted shell operators separate path arguments.
   let quote = '', escaped = false, separated = '';
-  for (let char of command) {
+  for (let i = 0; i < command.length; i++) {
+    let char = command[i];
     if (escaped) escaped = false;
     else if (char === '\\' && quote !== "'") escaped = true;
+    else if (quote !== "'" && (char === '`' || command.startsWith('$(', i))) return true;
     else if (quote) {
       if (char === quote) quote = '';
     } else if (char === '"' || char === "'") quote = char;
@@ -366,8 +369,8 @@ function localDecision(command, cwd, engine) {
   // without opening files. The sandbox returns before the normal broker check.
   if (sensitiveCommand(command)) return 'deny';
   if (broker.evaluateBrokerReceiptGate('Bash', { command, cwd })?.decision === 'deny') return 'deny';
-  // The real engine registers a PR claim for commits even during a simulation.
-  if (/\bgit\s+commit\b/i.test(command)) throw new Error('A commit preview could register a live PR claim.');
+  // Even quoted commit mentions can arm a live claim. Defer the decision to the real hook.
+  if (/\bgit\s+commit\b/i.test(command)) return 'requires-local-check';
   // The gate API is synchronous. Restore the sandbox before returning or awaiting any I/O.
   const saved = process.env.THUMBGATE_SANDBOX_EVAL;
   process.env.THUMBGATE_SANDBOX_EVAL = '1';

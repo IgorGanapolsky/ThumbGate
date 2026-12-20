@@ -237,11 +237,12 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   process.env.TYPESAFE_API_KEY = 'offline-test-key';
   const outputs = [];
   t.mock.method(console, 'log', msg => outputs.push(JSON.parse(msg)));
+  let expectedState = 'git status';
   const fake = t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(url, jev.US_ONLY_ENDPOINT);
     assert.equal(init.redirect, 'error');
     assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
-    assert.equal(JSON.parse(init.body).state, 'git status');
+    assert.equal(JSON.parse(init.body).state, expectedState);
     assert.equal(JSON.parse(init.body).model, 'jev-offline');
     return ok();
   });
@@ -251,7 +252,6 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   await assert.rejects(jev.main(['eval', '--send', 'API_KEY=dummy example'], noPreview), /sensitive/);
   assert.equal(fake.mock.callCount(), 0);
   await assert.rejects(jev.main(['eval', '--send', 'cat .env'], noPreview), /sensitive/);
-  await assert.rejects(jev.main(['eval', '--send', 'git commit'], noPreview), /register.*claim/);
   const args = ['eval', '--send', '--us-only', 'git status'];
   await assert.rejects(jev.main([...args, '--max-input-tokens', '1'], engine), /budget/);
   assert.equal(fake.mock.callCount(), 0);
@@ -264,6 +264,11 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   assert.match(outputs[1].evaluationScope, /Only the full hook can grant permission/);
   await assert.rejects(jev.main(['eval', '--send', 'API_KEY=dummy example'], engine), /sensitive/);
   assert.equal(fake.mock.callCount(), 2);
+  for (expectedState of ["git log --grep='git commit'", 'git commit']) {
+    await jev.main(['eval', '--send', '--us-only', expectedState], noPreview);
+    assert.equal(outputs.at(-1).advisoryRoute.finalDecision, 'requires-local-check');
+  }
+  assert.equal(fake.mock.callCount(), 4);
 });
 
 test('the actual local gate keeps its deny with a silent offline advisory', async () => {
@@ -401,6 +406,7 @@ for (const [kind, inputs] of [
 
 for (const [kind, inputs] of [
   ['private paths', ['cat .env', 'cat .env;', 'cat <.env', 'cat (.env)', 'cat ".env"']],
+  ['active substitutions', ['echo "$(<.env)"', 'echo "`cat .env`"']],
   ['non-template reads', ['cat .env.local', 'cat .env.example | wc -l', 'cat .env.example && cat .env']],
   ['URL user info', ['postgres://demo@example.invalid/db', 'https://"demo"@example.invalid/']],
   ['unrelated options', ['other -u file', 'sort -u file && other -u file', { workspace: 'other -u file' },
