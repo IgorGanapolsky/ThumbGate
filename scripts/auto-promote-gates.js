@@ -65,24 +65,35 @@ function readJSONL(filePath) {
   }).filter(Boolean);
 }
 
-// --- Self-Harness stage 3: regression-gated promotion -----------------------
-// Inspired by "Self-Harness: Harnesses That Improve Themselves" (arXiv 2606.09498).
-// Stages 1-2 (weakness mining -> rule extraction) already exist via lesson
-// inference + this promoter. Stage 3 — accept a harness change only after
-// regression-testing it does not degrade behavior — was missing: a noisy 3x
-// capture could hard-block an over-broad pattern with no check that it wouldn't
-// have wrongly blocked actions that were previously ALLOWED. This replays a
-// candidate BLOCK rule against the audit trail's prior `allow` decisions; if it
-// would have blocked safe actions, the caller quarantines it to `warn` instead.
+// Replay a proposed block against earlier allows. Keep it at warn on collateral matches.
+// Self-Harness stage 3 (arXiv 2606.09498).
 const REGRESSION_FALSE_BLOCK_LIMIT = 0; // any prior safe action it would block => quarantine
 
 function getAuditTrailPath() {
   return assertScopedDataPath(path.join(path.dirname(getFeedbackLogPath()), 'audit-trail.jsonl'));
 }
 
-// Returns { falseBlocks, allowSampleSize, falseFireUpper95, evidence } or null when there is no history /
-// matcher available — in which case the caller promotes as usual (fail-open to
-// existing behavior, since regression gating is an enhancement, not a hard gate).
+function refusalPreview(tool, input) {
+  const raw = input.command || input.file_path || input.path || input.pattern;
+  if (raw) {
+    if (/https?:\/\/[^\s"']*@/i.test(raw)) return '[withheld]';
+    const text = String(raw)
+      .replace(/(["'])(?:x-)?api[-_ ]?key:[^"'\\\r\n]*\1/gi, '"[masked]"')
+      .replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']*/gi, '$1');
+    if (!/api[-_ ]?key/i.test(text)) return require('./admin-override').dashboard.redactPreview(text, 120);
+  } else {
+    // Distinguish remote calls without storing URLs, arguments or bodies.
+    const fields = ['method', 'url', 'action', 'endpoint'].filter(k => input[k] != null);
+    if (fields.length) {
+      const verb = /^(GET|HEAD|POST|PUT|DELETE|PATCH|OPTIONS)$/.test(input.method) ? input.method + ' ' : '';
+      const id = callDigest(tool, fields.map(k => String(input[k]).split(/[?#]/, 1)[0])).slice(0, 10);
+      const label = fields.filter(k => !verb || k !== 'method').join(', ');
+      return verb + '[' + (label ? label + ' ' : '') + '#' + id + ']';
+    }
+  }
+  return '[withheld]';
+}
+
 // Shell steps split on ; && || | outside quotes and backslash escapes.
 function shellSteps(command) {
   const text = String(command || '');
@@ -123,16 +134,8 @@ function regressionCheck(gate, options = {}) {
   let allowed = entries.filter((e) => e && e.decision === 'allow' && e.toolName && require('./project-identity').matchesProject(e, gate.projectKey));
   if (!allowed.length) return null;
 
-  // The command we just learned to block was, by definition, ALLOWED before we
-  // learned it — that prior allow IS the incident the operator thumbs-downed.
-  // Counting it as a false block quarantines every gate learned from a real
-  // failure, which is the normal path (run it, get burned, 👎 it). Exclude the
-  // originating contexts so the check only measures collateral damage to
-  // genuinely unrelated actions.
-  // Match on normalized command EQUALITY, not substring containment: a longer,
-  // genuinely different command that merely quotes the incident text (e.g.
-  // `notify-team --dry-run "<incident>"`) is real collateral damage and must
-  // still count toward quarantine.
+  // Exclude exact normalized incidents from collateral counts. A longer command
+  // quoting an incident is still a different action and counts toward quarantine.
   const incidentSignatures = new Set(
     (options.incidentContexts || [])
       .map((c) => normalizeCommandSignature(String(c || '')))
@@ -163,18 +166,8 @@ function regressionCheck(gate, options = {}) {
       if (matchesGate(gate, e.toolName, e.toolInput || {}, { projectKey: gate.projectKey })) {
         falseBlocks += 1;
         if (wouldRefuseSample.length < 5) {
-          const input = e.toolInput || {};
-          const raw = input.command || input.file_path || input.path || input.pattern;
           let preview = '[withheld]';
-          try {
-            if (!raw) {
-              // Remote field values can contain private query parameters or request details.
-              const fields = ['method', 'url', 'action', 'endpoint'].filter(k => input[k] != null);
-              if (fields.length) preview = '[' + fields.join(', ') + ']';
-            } else if (!/api[-_ ]?key/i.test(raw)) {
-              preview = require('./admin-override').dashboard.redactPreview(String(raw), 120);
-            }
-          } catch { /* Never fall back to raw input. */ }
+          try { preview = refusalPreview(e.toolName, e.toolInput || {}); } catch { /* Never display raw input. */ }
           wouldRefuseSample.push({ toolName: e.toolName, preview });
         }
       }
@@ -1149,6 +1142,11 @@ function runCli(argv = process.argv.slice(2)) {
         console.log(`NEW gate: ${promotion.gateId} (${promotion.action}, ${promotion.occurrences} occurrences${audit})`);
       } else if (promotion.type === 'upgrade') {
         console.log(`UPGRADE: ${promotion.gateId} ${promotion.from} -> ${promotion.to} (${promotion.occurrences} occurrences)`);
+      } else if (promotion.type.endsWith('-quarantined')) {
+        console.log(promotion.type, promotion.gateId, 'prior allows affected:', promotion.falseBlocks);
+        for (const {toolName, preview} of promotion.wouldRefuseSample) {
+          console.log(' ', JSON.stringify(toolName), JSON.stringify(preview));
+        }
       } else if (promotion.type === 'rotated') {
         console.log(`ROTATED out: ${promotion.removedGateId}`);
       }

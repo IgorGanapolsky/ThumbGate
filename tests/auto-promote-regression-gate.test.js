@@ -14,6 +14,7 @@ const path = require('node:path');
 const {
   regressionCheck,
   promote,
+  runCli,
   groupNegativeFeedback,
   buildGateRule,
 } = require('../scripts/auto-promote-gates.js');
@@ -74,7 +75,7 @@ test('regressionCheck: only ALLOWed actions count as the safe sample (prior bloc
   assert.strictEqual(res, null); // no allowed entries => no safe sample
 });
 
-test('promote: quarantines a would-be BLOCK to warn when it would block prior safe actions', () => {
+test('promote: quarantines a would-be BLOCK to warn when it would block prior safe actions', (t) => {
   const dir = tmpDir();
   process.env.THUMBGATE_FEEDBACK_DIR = dir;
   try {
@@ -113,6 +114,17 @@ test('promote: quarantines a would-be BLOCK to warn when it would block prior sa
     assert.strictEqual(promotion.wouldRefuseSample.length, 1);
     assert.strictEqual(promotion.wouldRefuseSample[0].toolName, 'Bash');
     assert.match(promotion.wouldRefuseSample[0].preview, /echomarker/);
+    // Exercise the same new quarantine in a clean feedback store through the CLI.
+    const fresh = tmpDir();
+    for (const file of ['feedback-log.jsonl', 'audit-trail.jsonl']) {
+      fs.copyFileSync(path.join(dir, file), path.join(fresh, file));
+    }
+    process.env.THUMBGATE_FEEDBACK_DIR = fresh;
+    const output = t.mock.method(console, 'log', () => {});
+    assert.strictEqual(runCli([path.join(fresh, 'feedback-log.jsonl')]), 0);
+    const lines = output.mock.calls.map(c => c.arguments.join(' ')).join('\n');
+    assert.match(lines, /new-quarantined/);
+    assert.match(lines, /Bash.*echomarker/);
   } finally {
     delete process.env.THUMBGATE_FEEDBACK_DIR;
   }
@@ -339,7 +351,7 @@ test('regressionCheck passes the whole command to the redactor and withholds pre
   assert.strictEqual(result.wouldRefuseSample[0].preview, '[withheld]');
 });
 
-test('quarantine previews withhold API key arguments and name remote fields without their values', () => {
+test('quarantine previews withhold API key arguments and distinguish remote calls without their values', () => {
   const dir = tmpDir();
   writeAudit(dir, [
     { decision: 'allow', toolName: 'Bash', toolInput: { command: 'demo read --api_key=test' } },
@@ -350,7 +362,42 @@ test('quarantine previews withhold API key arguments and name remote fields with
     { id: 'demo-check', pattern: 'demo', action: 'block' },
     { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
   );
-  assert.deepStrictEqual(result.wouldRefuseSample.map(s => s.preview), [
-    '[withheld]', '[method, url]', '[action, endpoint]',
-  ]);
+  const [flag, http, mcp] = result.wouldRefuseSample.map(s => s.preview);
+  assert.strictEqual(flag, '[withheld]');
+  assert.match(http, /^GET \[url #[a-f0-9]{10}\]$/);
+  assert.match(mcp, /^\[action, endpoint #[a-f0-9]{10}\]$/);
+  assert.doesNotMatch(http + mcp, /example|demo/);
+});
+
+test('quoted key headers keep command context and never include header values or query strings', () => {
+  const dir = tmpDir();
+  const rows = ['$API_KEY', 'demo value'].map(value => ({
+    decision: 'allow', toolName: 'Bash',
+    toolInput: { command: 'curl -H "X-API-KEY: ' + value + '" https://example.invalid/demo?private' },
+  }));
+  writeAudit(dir, rows);
+  const result = regressionCheck(
+    { id: 'demo-check', pattern: 'demo', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
+  );
+  assert.strictEqual(result.falseBlocks, 2);
+  for (const {preview} of result.wouldRefuseSample) {
+    assert.match(preview, /^curl -H .*masked.*example\.invalid\/demo/);
+    assert.doesNotMatch(preview, /API_KEY|demo value|private/);
+  }
+});
+
+test('remote previews identify a call consistently across query changes and distinguish paths', () => {
+  const dir = tmpDir();
+  writeAudit(dir, ['demo?first', 'demo?second', 'demo/next'].map(route => ({
+    decision: 'allow', toolName: 'Http', toolInput: {method: 'GET', url: 'https://example.invalid/' + route},
+  })));
+  const {wouldRefuseSample} = regressionCheck(
+    { id: 'demo-check', pattern: 'demo', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
+  );
+  const [a, b, c] = wouldRefuseSample.map(s => s.preview);
+  assert.strictEqual(a, b);
+  assert.notStrictEqual(a, c);
+  assert.doesNotMatch(a + b + c, /example|first|second|next/);
 });
