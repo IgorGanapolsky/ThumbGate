@@ -177,7 +177,10 @@ function hookBudgetMs(env = process.env) {
 }
 
 function timeoutVerdict(input, limit, env, error = null) {
-  return withPersonOverrides(withBaseline(timeoutVerdictInner(input, limit, env, error), input, env || process.env), input, env || process.env);
+  const useEnv = env || process.env;
+  const innerOut = timeoutVerdictInner(input, limit, useEnv, error);
+  const finalOut = withPersonOverrides(withBaseline(innerOut, input, useEnv), input, useEnv);
+  return require('./first-block-upsell').applyBaselineActivationAndUpsell(innerOut, finalOut, useEnv);
 }
 
 function timeoutVerdictInner(input, limit, env, error = null) {

@@ -23,11 +23,9 @@ function mkEnv(prefix, extra = {}) {
     THUMBGATE_NO_TELEMETRY: '1',
     ...extra,
   };
-  delete env.CI;
-  delete env.GITHUB_ACTIONS;
-  delete env.THUMBGATE_API_KEY;
-  delete env.THUMBGATE_NO_RATE_LIMIT;
-  delete env.THUMBGATE_NO_UPSELL;
+  for (const key of ['CI', 'GITHUB_ACTIONS', 'GITLAB_CI', 'TRAVIS', 'CIRCLECI', 'JENKINS_URL', 'CODEBUILD_BUILD_ID', 'THUMBGATE_API_KEY', 'THUMBGATE_NO_RATE_LIMIT', 'THUMBGATE_NO_UPSELL']) {
+    delete env[key];
+  }
   return { dir, stateDir, env, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -143,4 +141,35 @@ test('warn-only skill-shell-gate evaluation does not emit first_block or consume
   } finally {
     cleanup();
   }
+});
+
+test('enforced skill-shell-gate preserves the evaluator upsell systemMessage', async () => {
+  const { dir, stateDir, env, cleanup } = mkEnv('tg-base-skillenforce-', { THUMBGATE_SKILL_SHELL_GATE: 'enforce' });
+  const { runSkillShellGate } = require('../scripts/skill-shell-gate');
+  try {
+    const res = await runSkillShellGate(
+      {
+        hook_event_name: 'PreSkillShellCommand',
+        command_name: 'test-skill',
+        tool_input: { command: 'pulumi destroy --yes' },
+        cwd: dir,
+      },
+      {
+        env,
+        logPath: path.join(stateDir, 'skill-shell.jsonl'),
+        evaluate: (preInput, evalOpts) => evaluateGateCheck(preInput, { ...evalOpts, upsellOptions: { exempt: () => 'under-cap', stateDir } }),
+      },
+    );
+    assert.equal(res.hookSpecificOutput.permissionDecision, 'deny');
+    assert.match(res.systemMessage || '', /https:\/\/thumbgate\.ai\/checkout\/pro/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('postActivationEvent refuses cleartext remote http:// when an account key is present', async () => {
+  const { postActivationEvent } = require('../scripts/activation-tracker');
+  const refused = await postActivationEvent('http://example.com/v1/activation/event', 'tg_live_secret_key', { event: 'first_block' }, true);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error, 'refused_insecure_api_url');
 });
