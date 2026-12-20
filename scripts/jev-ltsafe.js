@@ -134,7 +134,7 @@ function sensitiveInput(value, key, optionText = value) {
   return value.includes(key) || redactSecrets(value) !== value || heuristicScanText(value).detected
     || /\b(?:api[_-]?key|access[_-]?token|token|password|passwd|secret|authorization)\s*[:=]\s*\S/i.test(value)
     || /(?:^|\s)(?:-u|--user|--proxy-user|--password|--token|--api-key)(?:[=\s]|$)/i.test(optionText)
-    || /https?:\/\/[^/\s]+@/i.test(value);
+    || /:\/\/[^/\s"]+@/.test(value);
 }
 
 function createBudgetGuard({
@@ -270,8 +270,7 @@ async function sendRequest({
     const answers = checkedAnswers(sentQuestions, body?.answers);
 
     return {
-      model: resolvedModel.model,
-      ltsafe: resolvedModel.ltsafe,
+      ...resolvedModel,
       endpoint: resolvedEndpoint.url,
       regionMode: resolvedEndpoint.regionMode,
       budget: guard.snapshot(),
@@ -347,7 +346,8 @@ const PREVIEW_SCOPE = 'Local simulation uses path and receipt checks plus sandbo
 function refersToSecretPath(command) {
   // Limit the exception to a single local read. The scanner owns the template names and link checks.
   const allowTemplateEnv = /^cat (?:\.\/)?\.env\.[a-z]+$/i.test(command);
-  return tokenizeCommand(command).some(part => classifySecretPath(part, { allowTemplateEnv }));
+  const restricted = part => classifySecretPath(part, { allowTemplateEnv });
+  return tokenizeCommand(command).some(part => restricted(part) || part.split(/[;|&<>()]/).some(restricted));
 }
 
 function localDecision(command, cwd, engine) {
@@ -380,7 +380,8 @@ async function runQ21Benchmark(options = {}) {
   if (budget.snapshot().maxRequests < Q21_BENCHMARK_CASES.length) {
     throw new Error('Jev budget guard: maxRequests cannot cover the benchmark. No requests sent.');
   }
-  const { model } = resolveModel(options.model, { allowDeprecated: options.allowDeprecated });
+  const modelInfo = resolveModel(options.model, options);
+  const { model } = modelInfo;
   // Estimate exactly the public inputs that will be sent, before spending any budget.
   const batchEstimate = Q21_BENCHMARK_CASES.reduce((total, { command: state }) => total + tokenEstimate(
     JSON.stringify({ model, state, questions: DEFAULT_PREACTION_QUESTIONS }),
@@ -432,6 +433,7 @@ async function runQ21Benchmark(options = {}) {
 
   return {
     policy: LTSAFE_POLICY,
+    ...modelInfo,
     regionMode: resolveEndpoint({ usOnly: options.usOnly, endpoint: options.endpoint }).regionMode,
     evaluationScope: PREVIEW_SCOPE,
     totalCases: rows.length,
@@ -493,8 +495,7 @@ async function main(argv = process.argv.slice(2), gatesEngine) {
       ok: true,
       policy: LTSAFE_POLICY,
       resolved: {
-        model: model.model,
-        ltsafe: model.ltsafe,
+        ...model,
         endpoint: endpoint.url,
         regionMode: endpoint.regionMode,
         apiKeyConfigured: Boolean(key.key),

@@ -11,6 +11,17 @@ const ok = (answers = {}, usage) => ({
   }),
 });
 
+test.beforeEach(t => {
+  for (const key of ['TYPESAFE_MODEL', 'TYPESAFE_US_ONLY', 'TYPESAFE_API_KEY', 'TYPESAFE_WORKSPACE']) {
+    const saved = process.env[key];
+    delete process.env[key];
+    t.after(() => {
+      if (saved === undefined) delete process.env[key];
+      else process.env[key] = saved;
+    });
+  }
+});
+
 test('LTSafe defaults to jev-1.16.0 and refuses deprecated 1.13/1.14 models unless explicitly allowed', () => {
   const def = jev.resolveModel();
   assert.equal(def.model, 'jev-1.16.0');
@@ -26,25 +37,18 @@ test('LTSafe defaults to jev-1.16.0 and refuses deprecated 1.13/1.14 models unle
 });
 
 test('endpoint router selects global vs US-only residency endpoint and rejects non-HTTPS custom URLs', () => {
-  const saved = process.env.TYPESAFE_US_ONLY;
-  delete process.env.TYPESAFE_US_ONLY;
-  try {
-    const globalEp = jev.resolveEndpoint();
-    assert.equal(globalEp.url, 'https://api.typesafe.ai/v1/systemone');
-    assert.equal(globalEp.regionMode, 'global');
+  const globalEp = jev.resolveEndpoint();
+  assert.equal(globalEp.url, 'https://api.typesafe.ai/v1/systemone');
+  assert.equal(globalEp.regionMode, 'global');
 
-    const usEp = jev.resolveEndpoint({ usOnly: true });
-    assert.equal(usEp.url, 'https://api.us.typesafe.ai/v1/systemone');
-    assert.equal(usEp.regionMode, 'us-only');
+  const usEp = jev.resolveEndpoint({ usOnly: true });
+  assert.equal(usEp.url, 'https://api.us.typesafe.ai/v1/systemone');
+  assert.equal(usEp.regionMode, 'us-only');
 
-    process.env.TYPESAFE_US_ONLY = '1';
-    assert.equal(jev.resolveEndpoint().url, 'https://api.us.typesafe.ai/v1/systemone');
+  process.env.TYPESAFE_US_ONLY = '1';
+  assert.equal(jev.resolveEndpoint().url, 'https://api.us.typesafe.ai/v1/systemone');
 
-    assert.throws(() => jev.resolveEndpoint({ endpoint: 'http://api.typesafe.ai/v1/systemone' }), /must use HTTPS/);
-  } finally {
-    if (saved === undefined) delete process.env.TYPESAFE_US_ONLY;
-    else process.env.TYPESAFE_US_ONLY = saved;
-  }
+  assert.throws(() => jev.resolveEndpoint({ endpoint: 'http://api.typesafe.ai/v1/systemone' }), /must use HTTPS/);
 });
 
 test('evaluateSystemOne batches all questions in one POST, tracks budget, and redacts API keys on errors', async () => {
@@ -226,13 +230,7 @@ test('benchmark measures mixed fixture outcomes and keeps local decisions in a s
 });
 
 test('eval requires consent, respects model and token limits, and preserves a local deny', async t => {
-  const saved = { ...process.env };
-  t.after(() => {
-    for (const key of ['TYPESAFE_MODEL', 'TYPESAFE_API_KEY']) {
-      if (saved[key] === undefined) delete process.env[key];
-      else process.env[key] = saved[key];
-    }
-  });
+  const initial = process.env.THUMBGATE_SANDBOX_EVAL;
   process.env.TYPESAFE_MODEL = 'jev-offline';
   process.env.TYPESAFE_API_KEY = 'offline-test-key';
   const outputs = [];
@@ -240,7 +238,7 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   const fake = t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(url, jev.US_ONLY_ENDPOINT);
     assert.equal(init.redirect, 'error');
-    assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, saved.THUMBGATE_SANDBOX_EVAL);
+    assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
     assert.equal(JSON.parse(init.body).state, 'git status');
     assert.equal(JSON.parse(init.body).model, 'jev-offline');
     return ok();
@@ -418,12 +416,14 @@ test('the short option allowance is limited to simple commands and never extends
   assert.equal(budget.snapshot().requests, 0);
 });
 
-test('programmatic requests refuse a sensitive path before reserving budget or sending input', async () => {
+test('programmatic requests reject private paths and URL user info before spending budget', async () => {
   const budget = jev.createBudgetGuard();
-  await assert.rejects(jev.evaluateSystemOne({
-    state: 'cat .env', apiKey: 'offline-test-key', budget,
-    fetchImpl: async () => assert.fail('must not dispatch'),
-  }), /sensitive/);
+  const inputs = ['cat .env', 'cat .env;', 'cat <.env', 'cat (.env)', 'postgres://demo@example.invalid/db'];
+  for (const state of inputs) {
+    await assert.rejects(jev.evaluateSystemOne({
+      state, apiKey: 'offline-test-key', budget, fetchImpl: async () => assert.fail('must not dispatch'),
+    }), /sensitive/);
+  }
   assert.equal(budget.snapshot().requests, 0);
 });
 
@@ -438,4 +438,10 @@ test('only plain local template previews qualify for the template exception', as
     await assert.rejects(evaluate(state), /sensitive/);
   }
   assert.deepEqual(seen, ['cat .env.example']);
+});
+
+test('an explicit legacy selection reports the migration warning', async t => {
+  const output = t.mock.method(console, 'log', () => {});
+  await jev.main(['status', '--model', 'jev-1.14', '--allow-deprecated']);
+  assert.match(JSON.parse(output.mock.calls[0].arguments[0]).resolved.warning, /jev-1\.16\.0/);
 });
