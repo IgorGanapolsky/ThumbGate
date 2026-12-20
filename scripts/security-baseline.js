@@ -1979,6 +1979,37 @@ function checkCloud(ctx, cmd, argv, pos) {
   if ((cmd === 'firebase' && /\b(projects:delete|database:remove|firestore:delete)/.test(j) && (argv.includes('--force') || argv.includes('-f') || /--all-collections|-r/.test(j)))) deny('tg-sec-cloud-delete', 'firebase delete of a project or database.');
 }
 
+// A read-only `thumbgate unblock` is one lone command whose every argument is an inspection flag or word.
+// `--help`/`-h`/`help` count only as a flag of that lone command: a chained, piped or substituted command
+// (`--help && thumbgate unblock x`, `;`, `| sh`, `$(...)`), or a gate/--reason/--revoke argument, is a real
+// unblock attempt and stays refused. `--help` that is the value of `--reason` is not a help request.
+const UNBLOCK_READONLY_FLAGS = new Set(['--help', '-h', '--dry-run', '--json', '--all']);
+const UNBLOCK_READONLY_WORDS = new Set(['help', 'list', 'status']);
+// Viewers/filters that cannot run or write anything: no -i/--in-place, no -e scripts that could exec.
+const UNBLOCK_PIPE_VIEWER = /^(?:head|tail|cat|less|more|wc|grep|egrep|fgrep|column|cut)(?:\s+[^;&|`$<>]*)?$|^sed\s+(?:-n\s+)?(?:'[^']*'|"[^"]*"|[\w,./$]+)(?:\s+[^;&|`$<>]*)?$|^jq(?:\s+[^;&|`$<>]*)?$/;
+const UNBLOCK_VALUE_FLAGS = /^(?:--reason|--ttl|--revoke)(?:=|$)/;
+function isReadOnlyUnblock(rest, rawCommand) {
+  // `2>&1`, `>&2` and `&>/dev/null` only move the help text; they run nothing else.
+  let raw = String(rawCommand || '').replace(/\d?>&\d|&>\s*\/dev\/null/g, '');
+  // A pipe is inspection only when every later stage just displays or filters text (head, sed -n, grep...).
+  const stages = raw.split(/\|(?!\|)/);
+  if (!stages.slice(1).every((st) => UNBLOCK_PIPE_VIEWER.test(st.trim()))) return false;
+  raw = stages[0];
+  // Any other shell operator, substitution, background job or newline means more than one thing can run.
+  if (/[;&\n\r\x60]|\$\(|[<>]\(/.test(raw)) return false;
+  const i = rest.findIndex((a) => !/^-/.test(a));
+  if (i < 0 || rest[i] !== 'unblock') return false;
+  const tail = rest.slice(0, i).concat(rest.slice(i + 1));
+  for (const a of tail) {
+    if (UNBLOCK_VALUE_FLAGS.test(a)) return false;
+    if (UNBLOCK_READONLY_FLAGS.has(a) || UNBLOCK_READONLY_WORDS.has(a)) continue;
+    // `--dry-run <gate>` previews and changes nothing; any other positional argument names a gate to clear.
+    if (!/^-/.test(a) && tail.includes('--dry-run')) continue;
+    return false;
+  }
+  return true;
+}
+
 function checkGuardTamper(ctx, cmd, argv, runner, n) {
   const j = argv.join(' ');
   const tg = cmd === 'thumbgate' || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
@@ -1988,10 +2019,7 @@ function checkGuardTamper(ctx, cmd, argv, runner, n) {
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
     // Read-only `thumbgate unblock` invocations (no-arg list, --help/-h, --dry-run, --all, --json, list, status)
     // change nothing and are always allowed for agents (2026-12-19 Finding 1).
-    else if (sub === 'unblock' && (
-      rest.includes('--help') || rest.includes('-h') || rest.includes('--dry-run')
-      || rest.filter((a) => a !== 'unblock' && a !== '--json' && a !== '--all' && a !== 'list' && a !== 'status').length === 0
-    )) { /* read-only inspection only */ }
+    else if (sub === 'unblock' && isReadOnlyUnblock(rest, ctx.rawCommand)) { /* read-only inspection only */ }
     // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
     // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
