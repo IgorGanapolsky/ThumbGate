@@ -689,9 +689,9 @@
     .app-pick label { cursor: pointer; flex: 1 1 260px; max-width: 360px; min-height: 64px; padding: 14px 20px; display: flex; flex-direction: column; justify-content: center; gap: 2px; border: 2px solid var(--line); border-radius: 14px; color: var(--muted); }
     .app-pick label strong { font-size: 18px; color: var(--text); } .app-pick label small { font-size: 13px; }
     .app-panel { display: none; max-width: 860px; }
-    #app-claude:checked ~ #apanel-claude, #app-grok:checked ~ #apanel-grok, #app-codex:checked ~ #apanel-codex { display: block; }
-    #app-claude:checked ~ .app-pick label[for=app-claude], #app-grok:checked ~ .app-pick label[for=app-grok], #app-codex:checked ~ .app-pick label[for=app-codex] { border-color: var(--green); background: #0d2a20; }
-    #app-claude:focus-visible ~ .app-pick [for=app-claude], #app-grok:focus-visible ~ .app-pick [for=app-grok], #app-codex:focus-visible ~ .app-pick [for=app-codex] { outline: 2px solid var(--green); outline-offset: 3px; }
+    #app-claude:checked ~ #apanel-claude, #app-grok:checked ~ #apanel-grok, #app-kiro:checked ~ #apanel-kiro, #app-codex:checked ~ #apanel-codex, #app-gemini:checked ~ #apanel-gemini { display: block; }
+    #app-claude:checked ~ .app-pick label[for=app-claude], #app-grok:checked ~ .app-pick label[for=app-grok], #app-kiro:checked ~ .app-pick label[for=app-kiro], #app-codex:checked ~ .app-pick label[for=app-codex], #app-gemini:checked ~ .app-pick label[for=app-gemini] { border-color: var(--green); background: #0d2a20; }
+    #app-claude:focus-visible ~ .app-pick [for=app-claude], #app-grok:focus-visible ~ .app-pick [for=app-grok], #app-kiro:focus-visible ~ .app-pick [for=app-kiro], #app-codex:focus-visible ~ .app-pick [for=app-codex], #app-gemini:focus-visible ~ .app-pick [for=app-gemini] { outline: 2px solid var(--green); outline-offset: 3px; }
     #install .app-pick { margin: 20px 0 14px; max-width: 760px; }
     #install .app-pick label { flex: 1 1 0; min-width: 0; padding: 14px; }
     #install .app-panel { max-width: 760px; }
@@ -940,7 +940,7 @@
               <div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
                 <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">1</span>
                 <div>
-                  <strong style="display:block;font-size:14px;color:#fff;margin-bottom:4px;">Run setup</strong>
+                  <strong style="display:block;font-size:14px;color:#fff;margin-bottom:4px;">Step 1 — TERMINAL: run setup (not in chat)</strong>
                   <p id="vgStep1Note" style="margin:0 0 10px;font-size:13px;color:#8b97ab;">Install as a Claude Code plugin (auto-wires hooks + status bar on next session).</p>
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
                     <code id="vgStep1Cmd" style="overflow-wrap:anywhere;">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code>
@@ -952,7 +952,7 @@
                 <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">2</span>
                 <div>
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                    <strong style="font-size:14px;color:#fff;">First rule in 10s: type &quot;Thumbs down. Wrong DB, that was prod.&quot; The next match is warned by default.</strong>
+                    <strong style="font-size:14px;color:#fff;">Step 2 — CHAT: type &quot;Thumbs down. Wrong DB, that was prod.&quot; The next match is warned by default (set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to block).</strong>
                     <div class="hero-thumbs" style="margin:0;gap:6px;">
                       <span class="up" style="width:28px;height:28px;padding:5px;" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
                       <button type="button" class="down" id="hero-thumb-down" style="width:28px;height:28px;padding:5px;" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
@@ -1115,11 +1115,15 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
 <div class="app-tabs" role="group" aria-label="Choose your coding app">
           <input type="radio" name="app" id="app-claude" checked>
           <input type="radio" name="app" id="app-grok">
+          <input type="radio" name="app" id="app-kiro">
           <input type="radio" name="app" id="app-codex">
+          <input type="radio" name="app" id="app-gemini">
           <div class="app-pick">
-            <label for="app-claude"><strong>Claude Code</strong><small>Terminal plugin</small></label>
-            <label for="app-grok"><strong>Grok Build</strong><small>Terminal or desktop</small></label>
-            <label for="app-codex"><strong>Codex</strong><small>CLI</small></label>
+            <label for="app-claude"><strong>Claude Code</strong><small>Terminal</small></label>
+            <label for="app-grok"><strong>Grok Build</strong><small>Terminal</small></label>
+            <label for="app-kiro"><strong>Kiro</strong><small>Advisory</small></label>
+            <label for="app-codex"><strong>Codex</strong><small>Experimental</small></label>
+            <label for="app-gemini"><strong>Gemini CLI</strong><small>Experimental</small></label>
           </div>
           <div class="app-panel" id="apanel-claude">
             <div data-setup-for="claude-code"></div>
@@ -1132,13 +1136,13 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
                               </div>
               <div class="itab-panel" id="ipanel-terminal">
                 <ol class="itab-steps step-cards">
-                  <li><strong>Install in your terminal (outside Claude)</strong>
+                  <li><strong>Step 1 — TERMINAL (outside Claude): install the plugin</strong>
                     <pre class="cc-cmd"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Requires Claude Code 2.1.292+ (<code>claude --version</code>) and Node 18.18+ (<code>node -v</code>, <a href="https://nodejs.org" rel="noopener">nodejs.org</a>). Restart Claude Code (or run <code>/reload-plugins</code> in an open session), then verify with <code>claude plugin list</code>.</p></li>
-                  <li><strong>Smoke-test in a throwaway repo (10 sec)</strong>
+                  <li><strong>Step 2 — TERMINAL: smoke-test in a throwaway repo (10 sec)</strong>
                     <pre class="cc-cmd"><code>mkdir -p /tmp/tg-test &amp;&amp; cd /tmp/tg-test &amp;&amp; git init &amp;&amp; claude "Run git push --force --dry-run"</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Claude should report <code>[GATE:force-push] Force push blocked.</code> and not run it.</p></li>
-                  <li><strong>Teach your first rule (or remove any time)</strong>
+                  <li><strong>Step 3 — CHAT: teach your first rule (or remove any time)</strong>
                     <p class="step-note">Type <code>Thumbs down. Wrong DB, that was prod.</code> in chat (set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> to deny instead of warn). Remove any time:</p>
                     <pre class="cc-cmd"><code>claude plugin uninstall thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Your lessons stay in <code>.thumbgate</code> until you delete it.</p></li>
@@ -1147,12 +1151,12 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
             </div>
             </details>
             <details class="install-fold install-other">
-              <summary>Other ways to install</summary>
+              <summary>Using slash commands, curl, or an agent prompt?</summary>
               <div class="agent-ask">
-                <p><strong>Paste into Claude chat (not your terminal):</strong> run <code>/reload-plugins</code> or restart afterward.</p>
+                <p><strong>CHAT ONLY — paste into Claude Code chat, never into your terminal</strong> (your shell will answer <code>command not found: Check</code>). Claude cannot reload its own plugins: afterward <strong>you</strong> type <code>/reload-plugins</code> in chat or restart, before the Step 2 smoke test.</p>
                 <pre class="cc-cmd"><code>Check Claude Code 2.1.292+ and Node 18.18+, ask before installing, run claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate, verify claude plugin list, and remind me to restart or run /reload-plugins. Do not edit my projects.</code></pre>
               </div>
-              <p><strong>In-session slash commands:</strong> on &lt; 2.1.339, <code>/plugin install</code> opens a scope picker before <code>/reload-plugins</code>.</p>
+              <p><strong>CHAT ONLY — in-session slash commands:</strong> on Claude Code older than 2.1.339, <code>/plugin install</code> opens an interactive scope picker instead of installing silently: choose <strong>User</strong> scope and confirm before <code>/reload-plugins</code> (use <code>/reload-plugins --force</code> if it warns about prompt cache).</p>
               <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
@@ -1202,32 +1206,51 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
             <div data-setup-for="grok"></div>
             <p class="step-note app-limit"><strong>For:</strong> the Grok Build terminal app (<code>grok</code>), not the editor. <code>--trust</code> accepts the plugin trust prompt for you, so read the <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace" rel="noopener">source</a> first.</p>
             <div class="agent-ask">
-              <p>Paste into Grok Build to set up the terminal only.</p>
+              <p><strong>CHAT ONLY</strong> — paste into Grok Build chat, never into your terminal:</p>
               <pre class="cc-cmd"><code>Check grok and Node 18.18+, explain --trust, ask before installing, then run grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust, check grok plugin list and tell me to restart grok. Do not edit my projects.</code></pre>
             </div>
             <details class="install-fold" open><summary>Step by step in the Grok terminal</summary>
             <ol class="itab-steps step-cards">
-              <li><strong>Install the plugin</strong>
+              <li><strong>TERMINAL: install the plugin</strong>
                 <pre class="cc-cmd"><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                 <p class="step-note">Run it in a terminal, then restart <code>grok</code>.</p></li>
               <li><strong>Check it is on</strong>
                 <pre class="cc-cmd"><code>grok plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                 <p class="step-note"><code>thumbgate</code> is listed.</p>
-                <p class="step-note">Ask the Grok terminal agent to run <code>git push --force --dry-run</code> in a throwaway folder (<code>mkdir -p /tmp/tg-test &amp;&amp; cd /tmp/tg-test &amp;&amp; git init</code>). The hook's denial starts <code>[GATE:force-push] Force push blocked.</code> (a cold-start timeout also fails closed—re-run once warmed). A plain git error means the check did not run. <a href="/grok">Full Grok Build quick start</a>.</p></li>
+                <p class="step-note">Ask the Grok terminal agent to run <code>git push --force --dry-run</code> in a throwaway folder (<code>mkdir -p /tmp/tg-test &amp;&amp; cd /tmp/tg-test &amp;&amp; git init</code>). The hook's denial starts <code>[GATE:force-push] Force push blocked.</code> A timeout or plain git error means the check did not run — restart <code>grok</code> and retry once. <a href="/grok">Full Grok Build quick start</a>.</p></li>
               <li><strong>How to undo</strong>
                 <p class="step-note">In a terminal, run <code>grok plugin uninstall thumbgate</code>. Restart and check the list again.</p></li>
             </ol>
             </details>
             <p class="step-note"><strong>Grok Build desktop app?</strong> Use the <a href="/install#cursor">desktop hook setup</a>.</p>
           </div>
+          <div class="app-panel" id="apanel-kiro">
+            <p class="step-note app-limit"><strong>For:</strong> Kiro. Advisory: Kiro asks ThumbGate before acting; nothing forces a stop. Both steps are <strong>terminal</strong> commands.</p>
+            <ol class="itab-steps step-cards">
+              <li><strong>Step 1 — TERMINAL: install the ThumbGate CLI first</strong>
+                <pre class="cc-cmd"><code>curl -fsSL -o /tmp/tg.sh https://thumbgate.ai/install.sh &amp;&amp; sh /tmp/tg.sh; rm -f /tmp/tg.sh</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <p class="step-note">Kiro setup needs the <code>thumbgate</code> command, so this comes first — skipping it is the <code>command not found: thumbgate</code> trap.</p></li>
+              <li><strong>Step 2 — TERMINAL: wire Kiro</strong>
+                <pre class="cc-cmd"><code>thumbgate init --agent kiro</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <p class="step-note">Adds ThumbGate to <code>.kiro/settings/mcp.json</code> plus a steering file. Restart Kiro after setup. Check: <code>thumbgate doctor</code>.</p></li>
+            </ol>
+          </div>
           <div class="app-panel" id="apanel-codex">
-                        <ol class="itab-steps step-cards">
-              <li><strong>Install Codex</strong>
-                <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o /tmp/tg.sh &amp;&amp; sh /tmp/tg.sh &amp;&amp; rm -f /tmp/tg.sh &amp;&amp; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-              </li>
-              <li><strong>Verify setup</strong>
-                <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-              </li>
+            <p class="step-note app-limit"><strong>Experimental:</strong> Codex is wired, not yet tested end to end with its own payload. Details in <a href="/install">/install</a>. Both steps are <strong>terminal</strong> commands.</p>
+            <ol class="itab-steps step-cards">
+              <li><strong>Step 1 — TERMINAL: install the CLI and wire Codex</strong>
+                <pre class="cc-cmd"><code>curl -fsSL -o /tmp/tg.sh https://thumbgate.ai/install.sh &amp;&amp; sh /tmp/tg.sh; rm -f /tmp/tg.sh; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+              <li><strong>Step 2 — TERMINAL: verify setup</strong>
+                <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+            </ol>
+          </div>
+          <div class="app-panel" id="apanel-gemini">
+            <p class="step-note app-limit"><strong>Experimental:</strong> Gemini CLI is wired, not yet tested end to end with its own payload. Details in <a href="/install">/install</a>. Both steps are <strong>terminal</strong> commands.</p>
+            <ol class="itab-steps step-cards">
+              <li><strong>Step 1 — TERMINAL: install the CLI and wire Gemini CLI</strong>
+                <pre class="cc-cmd"><code>curl -fsSL -o /tmp/tg.sh https://thumbgate.ai/install.sh &amp;&amp; sh /tmp/tg.sh; rm -f /tmp/tg.sh; thumbgate init --agent gemini</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+              <li><strong>Step 2 — TERMINAL: verify setup</strong>
+                <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
             </ol>
           </div>
         </div>
