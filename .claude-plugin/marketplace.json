@@ -1,6 +1,6 @@
 {
   "name": "thumbgate-marketplace",
-  "version": "1.102.1",
+  "version": "1.102.2",
   "owner": {
     "name": "Igor Ganapolsky",
     "email": "ig5973700@gmail.com"
@@ -15,7 +15,7 @@
         "repo": "IgorGanapolsky/ThumbGate",
         "ref": "claude-plugin-dist"
       },
-      "version": "1.102.1",
+      "version": "1.102.2",
       "author": {
         "name": "Igor Ganapolsky",
         "email": "ig5973700@gmail.com",

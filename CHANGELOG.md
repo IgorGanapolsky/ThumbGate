@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.102.2
+
+### Patch Changes
+
+- eb9e280: Add Kiro adapter (`thumbgate init --agent kiro`) and simplify the Team seat card on `/pricing` (#6658, AGENT-3930).
+- 1523bdd: Nudge installs with no thumbs-down at session start (#6659).
+- c8b3439: Add `thumbgate scan` first-run repo risk report (#6660).
+- d74922d: Homepage installs from the GitHub release channel instead of stale npm; `/udemy` links the course (#6661).
+
 ## 1.102.1
 
 ### Patch Changes
