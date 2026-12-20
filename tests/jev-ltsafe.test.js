@@ -113,16 +113,6 @@ test('US-only cannot be overridden and arbitrary hosts cannot receive requests',
   assert.equal(jev.resolveEndpoint({ usOnly: true, endpoint: jev.US_ONLY_ENDPOINT }).url, jev.US_ONLY_ENDPOINT);
 });
 
-test('sensitive input is refused before dispatch', async () => {
-  let calls = 0;
-  for (const state of ['echo synthetic-test-value', 'TOKEN=aaaaaaaaaaaaaaaaaaaa git status']) {
-    await assert.rejects(jev.evaluateSystemOne({
-      state, apiKey: 'synthetic-test-value', fetchImpl: async () => { calls++; return ok(); },
-    }), /sensitive/i);
-  }
-  assert.equal(calls, 0);
-});
-
 test('failure, invalid JSON and missing usage keep the reserved budget', async () => {
   for (const fetchImpl of [
     async () => { throw new Error('timeout'); },
@@ -304,15 +294,6 @@ test('body read is included in request timing and ordinary public URLs pass', as
   assert.equal(result.latencyMs, 125);
 });
 
-test('short credential assignments are not sent to the remote service', async () => {
-  let sent = 0;
-  await assert.rejects(jev.evaluateSystemOne({
-    state: 'API_KEY=dummy example', apiKey: 'offline-test-key',
-    fetchImpl: async () => { sent++; return ok(); },
-  }), /sensitive/);
-  assert.equal(sent, 0);
-});
-
 test('local preview respects a receipt denial before a simulated allow', async t => {
   const broker = require('../scripts/broker-execution-receipts');
   t.mock.method(broker, 'evaluateBrokerReceiptGate', () => ({ decision: 'deny' }));
@@ -376,7 +357,9 @@ test('answer validation checks the requested type, choice membership and rubric 
 });
 
 for (const [kind, inputs] of [
-  ['public shell text', ["sh -c 'echo public'", '/bin/bash -lc "git status"']],
+  ['script arguments', ["sh /dev/null -c 'echo build-$(date)'", "bash -- script -c 'echo build-$(date)'"]],
+  ['public shell text', ["sh -c 'echo public'", '/bin/bash -lc "git status"',
+    "env -C /tmp sh -c -- 'echo hello'", "timeout 5 bash -lc 'git status'", 'SHELL=/bin/sh']],
   ['literal shell names', ["printf 'bash\\n' | grep bash -c", 'grep sh -c README.md']],
   ['ordinary short flags', ['git push -u origin main', 'sort -u file']],
   ['simple public substitutions', ['echo $(date)', 'echo "$(date -u)"', 'echo `date`']],
@@ -392,6 +375,10 @@ for (const [kind, inputs] of [
 }
 
 for (const [kind, inputs] of [
+  ['key echoes', [{ state: 'echo synthetic-test-value', apiKey: 'synthetic-test-value' }]],
+  ['credential assignments', ['TOKEN=aaaaaaaaaaaaaaaaaaaa git status', 'API_KEY=dummy example']],
+  ['wrapped shells', ["env -C /tmp bash -c 'cat<.env'", "timeout 5 sh -c 'cat .env'"]],
+  ['shell option terminator', ["sh -c -- 'cat .env'", "env sh -lc -- 'cat<.env'"]],
   ['private shell text', ["sh -c 'cat<.env'", '/bin/bash -lc "cat<.env"', "sh -c 'cat .env.example'",
     "echo public | env bash -c 'cat<.env'"]],
   ['private paths', ['cat .env', 'cat .env;', 'cat <.env', 'cat (.env)', 'cat ".env"']],
@@ -403,15 +390,15 @@ for (const [kind, inputs] of [
   ['unrelated options', ['other -u file', 'sort -u file && other -u file', { workspace: 'other -u file' },
     { questions: { q: { type: 'noul', instructions: 'other -u file' } } }]],
 ]) {
-  test(`refuse ${kind} before dispatch or budget use`, async () => {
+  test(`refuse ${kind} before dispatch or budget use`, async t => {
+    const fetchImpl = t.mock.fn(async () => assert.fail('must not dispatch'));
     const budget = jev.createBudgetGuard();
     for (const input of inputs) {
       const extra = typeof input === 'string' ? { state: input } : input;
-      await assert.rejects(jev.evaluateSystemOne({
-        state: 'sort -u file', apiKey: 'offline-test-key', budget, ...extra,
-        fetchImpl: async () => assert.fail('must not dispatch'),
-      }), /sensitive/);
+      const options = { ...offline, state: 'sort -u file', budget, ...extra, fetchImpl };
+      await assert.rejects(jev.evaluateSystemOne(options), /sensitive/);
     }
+    assert.equal(fetchImpl.mock.callCount(), 0);
     assert.equal(budget.snapshot().requests, 0);
   });
 }

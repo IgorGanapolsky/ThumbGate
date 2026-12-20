@@ -378,11 +378,22 @@ function sensitiveCommand(command, depth = 0) {
   return [...segments, separated].some(segment => {
     const words = tokenizeCommand(segment);
     if (words.some(w => classifySecretPath(w, { allowTemplateEnv }) || /:\/\/[^/]+@/.test(w))) return true;
-    const cmd = words.findIndex(w => !/^(?:[A-Za-z_]\w*=|-)/.test(w)
-      && !/^(?:env|exec|command|sudo|time|nohup|nice)$/.test(path.basename(w)));
-    if (cmd < 0 || !/^(?:sh|bash|dash|ksh|zsh|ash)$/.test(path.basename(words[cmd]))) return false;
-    const flag = words.findIndex((w, i) => i > cmd && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(w));
-    return flag >= 0 && (!words[flag + 1] || sensitiveCommand(words[flag + 1], depth + 1));
+    // Wrapper options may consume values. Locate the shell without treating those values as commands.
+    const first = words.findIndex(w => !/^[A-Za-z_]\w*=/.test(w));
+    if (first < 0) return false;
+    const wrapped = /^(?:env|exec|command|sudo|time|timeout|nohup|nice)$/.test(path.basename(words[first]));
+    const shell = words.findIndex((w, i) => i >= first && /^(?:sh|bash|dash|ksh|zsh|ash)$/.test(path.basename(w)));
+    if (shell < 0 || (shell !== first && !wrapped)) return false;
+    // Only options before the script name can select a command string.
+    let inline = false;
+    for (let i = shell + 1; i < words.length; i++) {
+      const word = words[i];
+      if (word === '--') return inline && (!words[i + 1] || sensitiveCommand(words[i + 1], depth + 1));
+      if (!/^[-+]./.test(word)) return inline && sensitiveCommand(word, depth + 1);
+      if (/^(?:[-+][oO]|--rcfile|--init-file)$/.test(word)) i++;
+      else if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(word)) inline = true;
+    }
+    return inline;
   });
 }
 
