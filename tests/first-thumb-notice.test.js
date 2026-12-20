@@ -42,3 +42,36 @@ test('silent once any feedback exists, with the off switch, or on error', () => 
   assert.equal(firstThumbNotice({ env: { ...env(), THUMBGATE_VALUE_NOTICE: '0' }, now: NOW, hasFeedback: none }), null);
   assert.equal(firstThumbNotice({ env: env(), now: NOW, hasFeedback: () => { throw new Error('x'); } }), null);
 });
+
+test('hasCapturedFeedback counts only a thumbs-down, read from the real log files', () => {
+  const { hasCapturedFeedback } = require('../scripts/update-command');
+  const e = env();
+  const dir = path.join(e.HOME, '.thumbgate');
+  fs.mkdirSync(dir, { recursive: true });
+  const log = path.join(dir, 'feedback-log.jsonl');
+  const saved = process.env.THUMBGATE_FEEDBACK_DIR;
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  try {
+    assert.equal(hasCapturedFeedback(e), false); // no log
+    fs.writeFileSync(log, '');
+    assert.equal(hasCapturedFeedback(e), false); // empty log
+    fs.writeFileSync(log, JSON.stringify({ signal: 'positive' }) + '\n');
+    assert.equal(hasCapturedFeedback(e), false); // thumbs-up only
+    fs.appendFileSync(log, JSON.stringify({ signal: 'negative' }) + '\n');
+    assert.equal(hasCapturedFeedback(e), true); // a thumbs-down
+  } finally {
+    if (saved === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = saved;
+  }
+});
+
+test('session-start shows the nudge once through bin/cli.js, then stays quiet', () => {
+  const { spawnSync } = require('node:child_process');
+  const e = env();
+  const run = () => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'session-start'], {
+    env: { ...process.env, HOME: e.HOME, USERPROFILE: e.HOME, THUMBGATE_FEEDBACK_DIR: path.join(e.HOME, '.thumbgate'), THUMBGATE_NO_UPDATE_CHECK: '1' },
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  assert.match(run().stdout, /not learned a rule/);
+  assert.doesNotMatch(run().stdout, /not learned a rule/);
+});

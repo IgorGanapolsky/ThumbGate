@@ -322,12 +322,19 @@ function valueNotice({ env = process.env, now = Date.now(), report = (at) => req
 const FIRST_THUMB_EVERY_MS = 24 * 60 * 60 * 1000;
 const FIRST_THUMB_MAX_SHOWS = 3;
 
+// True when any known feedback log (this project's, the home fallback and ~/.thumbgate) holds a thumbs-down.
 function hasCapturedFeedback(env = process.env) {
-  const sizeOf = (file) => { try { return fs.statSync(file).size; } catch { return 0; } };
-  let projectLog = '';
-  try { projectLog = require('./feedback-paths').getFeedbackPaths().FEEDBACK_LOG_PATH; } catch { /* fall through to home log */ }
-  // Either the project log or the home log counts, so feedback captured in another project still silences the nudge.
-  return (projectLog && sizeOf(projectLog) > 0) || sizeOf(path.join(home(env), '.thumbgate', 'feedback-log.jsonl')) > 0;
+  const files = [path.join(home(env), '.thumbgate', 'feedback-log.jsonl')];
+  try { files.push(...require('./feedback-paths').listFeedbackArtifactPaths('feedback-log.jsonl')); } catch { /* home log only */ }
+  const isDown = (line) => {
+    try {
+      const e = JSON.parse(line);
+      return [e.signal, e.feedback, e.type].some((v) => ['down', 'negative', 'thumbs_down', 'thumbs-down'].includes(String(v || '').toLowerCase()));
+    } catch { return false; }
+  };
+  return [...new Set(files)].some((file) => {
+    try { return fs.readFileSync(file, 'utf8').split('\n').some((line) => line.trim() && isDown(line)); } catch { return false; }
+  });
 }
 
 // Nudge people who installed but never gave a thumbs-down (1 of 183 active installs did in the week to 19 Dec 2026).
@@ -356,4 +363,4 @@ function firstThumbNotice({ env = process.env, now = Date.now(), cliPath = null,
   }
 }
 
-module.exports = { detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };
+module.exports = { hasCapturedFeedback, detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };
