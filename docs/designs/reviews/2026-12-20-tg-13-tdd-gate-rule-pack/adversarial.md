@@ -2,29 +2,45 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-20-tg-13-tdd-gate-rule-pack.md
-doc_sha256: 150f21b89c86b7c5bfce6cc7b0da61cd49a2f867f68907ece22d315478702a8b
-reviewer_run: f279f95f-38dd-4a87-8f93-41beb2500297
-verdict: NO-GO
-blockers: 5
+doc_sha256: d26348ea57350a27bb4870f9a1f34dde6395e7b8562e40dfe92e2a4a0afcf1ff
+reviewer_run: 9e31a6dc-5ed7-4d03-a796-3ae5bb9fef53
+verdict: GO
+blockers: 0
 ---
 
-# Adversarial Review (Round 1) — TG-13 TDD Gate Rule Pack
+# Adversarial Design Review Report (`egm-design`)
 
-## Blockers (5)
+* **Doc:** `docs/designs/2026-12-20-tg-13-tdd-gate-rule-pack.md`
+* **Commit:** `a47ff1c1e050c930c79748bfe242b4d288adfe80`
+* **doc_sha256:** `d26348ea57350a27bb4870f9a1f34dde6395e7b8562e40dfe92e2a4a0afcf1ff`
 
-1. **Blocker — `scripts/auto-wire-hooks.js` matcher upgrade**: `pruneLegacyHookEntries` and `hookAlreadyPresent` check `command` without updating `entry.matcher` when `observe-tool-result` already exists, leaving upgraded users stuck on the old Bash-only matcher.
-2. **Blocker — Unlocked read-modify-write race & cross-repo session collisions**: Copying `three-strikes-gate.js`'s unlocked `readLedger`/`renameSync` risks lost updates under concurrent tool calls, and falling back to `'unknown'` causes cross-repo leakage. Must lock via `scripts/file-ledger-lock.js` and key by `${projectKey}::${resolveSessionKey(...)}`.
-3. **Blocker — `skill-packs.js` `cwd`/`feedbackDir` split-brain & missing CLI/deactivation**: `installSkillPackRules` lacked `{ cwd, env, feedbackDir }`, no CLI exposed it, and deactivation left `contextfs` rules intact.
-4. **Blocker — Harness canonicalization, standalone overrides, and Cursor/MCP bypasses**: `gate-check-core.js` ran pre-canonicalization (missing `write_file`/`edit_file`/`path`), standalone `hook-pre-tool-use.js` bypassed `adminOverride.dashboard.applyPersonOverrides`, Cursor/MCP bypassed `gate-check-core.js`, and `THUMBGATE_HOTFIX_BYPASS` ordering was unspecified.
-5. **Blocker — Missing Risks & Mitigations section & incomplete Alternatives**: Violated `feature-spec-standard.md` by omitting Risks & Mitigations and failing to compare `gates-engine.js` integration vs split hook wiring and locked vs unlocked ledger storage.
+## Cross-Check Verification Summary
 
-## Majors (3)
+1. **Skill Packs & Substring Match Precision (`scripts/skill-packs.js`, `tests/metaclaw-features.test.js`)**: Verified. `matchSkillPacks()` (`scripts/skill-packs.js:43-65`) only performs bidirectional substring matching when `Math.min(queryToken.length, triggerToken.length) >= 4` (line 55). Using `triggers: ['tdd']` (length 3) prevents substring collisions on `'gate'`, `'green'`, `'test'`, or `'driven'` while preserving existing `BUILTIN_PACKS` assertions (`tests/metaclaw-features.test.js:104-122`) and RAG eval baselines (`scripts/eval-rag.js`, `scripts/eval-harness.js`).
+2. **Packaging & Ratchets (`package.json`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js`, `tests/package-boundary.test.js`)**: Verified. `scripts/skill-packs.js` is already listed in `package.json:554`. Existing standalone discipline gates (`scripts/three-strikes-gate.js`, `scripts/pr-discipline-gates.js`, `scripts/reply-discipline-gates.js`) are omitted from `package.json:files`, so keeping `scripts/tdd-gate.js` repo-only preserves `BASELINE_FILE_COUNT = 870` (`tests/public-bundle-ratchet.test.js:341`) and `CEILING = 870` (`tests/public-core-boundary.test.js:352`).
+3. **Payload Normalization & Lossless Extraction (`scripts/harness-tool-names.js`)**: Verified. `TOOL_NAME_MAP` (`scripts/harness-tool-names.js:16-41`) lacks `multi_edit` and `notebook_edit`, and `canonicalizeToolInput` (`scripts/harness-tool-names.js:75`) skips alias keys (`path`, `filePath`, `target_file`, `diff`) when the canonical key exists even as `""`. Mapping `multi_edit`/`notebook_edit` pre-canonicalization and reading `firstNonEmptyString` across `[toolInput, rawToolInput]` (and `[item, rawItem, toolInput, rawToolInput]` for `MultiEdit.edits[]`) closes empty-canonical shadowing and preserves lossless `PreToolUse` evaluation while restricting `isChangedEditPayload` (`nonNoop`) strictly to `PostToolUse`.
+4. **Repo Root & Project Identity Resolution (`scripts/project-identity.js`)**: Verified. `outsideAnyRepo()` (`scripts/project-identity.js:275-287`) and `resolveGitToplevelFast()` (`scripts/project-identity.js:291-323`) already short-circuit out-of-repo paths without spawning `git` and return `null` on bare repos (`looksLikeBareRepo`) or `.git` internal paths, cleanly falling back to `try/catch`-wrapped `git -C <existingDir> rev-parse --show-toplevel`. `existingRealPath` handles dangling symlinks with cycle/depth guards, and `resolveRepoRootForDir` isolates `loadConfig(targetRepoRoot)` per target repo.
+5. **Tamper Protection & Override Contracts (`scripts/admin-override.js`, `scripts/unblock.js`)**: Verified.
+   * Global runtime files (`realLedgerDir/tdd-*.json(.lock)`, `admin-overrides.json(.lock)`, `override-*.json`, `cache/project-identity.json`, `cache/platform-uuid`, `cache/machine-id`, `machine-id` across `realFeedbackDir` and `dashboardPage.stateDir(env)` at `scripts/admin-override.js:33-37,272-274,547`) are checked before per-repo `!config.enabled` and `THUMBGATE_HOTFIX_BYPASS=1`.
+   * Repo configs (`<repo>/.thumbgate/tdd-gate.json`, `<repo>/config/pr-discipline.json`) are checked after `config.enabled === true` and before `THUMBGATE_HOTFIX_BYPASS=1`, case-folded on `darwin`/`win32`.
+   * Tamper hits emit `[GATE:self-protect-tdd-gate]` and short-circuit `warn` mode, `isAdminOverrideActive`, and `applyPersonOverrides`; `isSelfProtectGate` (`scripts/admin-override.js:48-58`) and `refusalFor` (`scripts/unblock.js:45-58`) already treat `self-protect-*` as non-overridable.
+   * Non-tamper `MultiEdit` overrides attach `files: r.violatingPaths` and strip `command`/`cmd`/`file_path`/`path`/`url` so `callOf()` (`scripts/admin-override.js:313-318`) hashes `files + edits`; `Edit`/`Write`/`NotebookEdit` populate non-empty `file_path` so alias-key calls align with `callOf()`; `isAdminOverrideActive(env)` respects custom `THUMBGATE_FEEDBACK_DIR` / `HOME` / `USERPROFILE` when `env !== process.env` (`adminOverride.grantStorePath()` at `scripts/admin-override.js:33-37` reads `process.env` directly).
+6. **Locking & Rotated GC (`scripts/file-ledger-lock.js`)**: Verified. `withJsonStore(file, edit)` (`scripts/file-ledger-lock.js:136-146`) passes the `write` callback into `edit`, throws `THUMBGATE_LEDGER_BUSY` (`scripts/file-ledger-lock.js:132`), and `withFileLedgerLock(candidate + '.lock', ..., { waitForWriter: false })` (`scripts/file-ledger-lock.js:18-28,49-56`) skips busy live locks immediately while reclaiming crashed `.lock` dirs via `recoverStaleLock` (`scripts/file-ledger-lock.js:62-78`).
+7. **POSIX Shell Parsing, Runner Flags & `resolveBashRepoRoot`**: Verified. Single-pass recursive lexer handles POSIX `'...'` (no backslash escape), `"..."` with nested `$(...)`/`\`...\`` quote isolation, depth-0 redirection/pipe tokens (`2>&1`, `&>`, `|&`, `<<<`, `<<`/`<<-`), whole-command depth-0 control-flow rejection, `failureMasked` propagation across `;`/`\n`/`||`/`|`/subshells/brace-groups/`sh -c`, `-n`/`--noexec` rejection, iterative `VAR=val` / `env` / `timeout` prefix stripping, package-manager-only `run <script>` stripping, Priority 1 target validation (`--rootDir`, `--dir`, `--cwd`, `--roots`, `--root`, `--prefix`, `--manifest-path`, and non-flag path tokens), Priority 2 `cd`/`env -C`, and Priority 3 `CLAUDE_PROJECT_DIR` ancestor-gated fallback.
+8. **Docs & Policy Compliance (`docs/guides/anti-babysitting-gates.md`, `scripts/docs-reference-check.js`, `config/design-review-policy.json`)**: Verified. Matches `docs/guides/anti-babysitting-gates.md:13,20` (`<!-- docs-ref-ignore -->` for `config/pr-discipline.json`) and satisfies `config/design-review-policy.json` (`requiredSections` and `areas.gate-logic` coverage of `scripts/tdd-gate.js` in `## Files`).
 
-6. **Major — Path and command classification edge cases**: Unanchored path checks on absolute paths (`/tmp/build-123/...`), blocking test-runner configs (`vitest.config.ts`, `jest.config.js`), missing `.ipynb`, and unquoted compound shell parsing (`git commit -m "fix; npm test"`).
-7. **Major — `observeToolResult` startup cost**: Unconditionally `require()`s `gates-engine.js` on every `Edit`/`Write` even when `tdd-gate` is disabled. Short-circuit edit tools before loading `gates-engine.js`.
-8. **Major — Missing test file & `[GATE:tdd-gate]` prefix**: `tests/auto-wire-hooks.test.js` asserts the exact old `PostToolUse[1].matcher` and must be updated and listed in `Files`; `reason` must include `[GATE:tdd-gate]` for `admin-override.js` and `block-log.js`.
+## Findings
 
-## Nits (2)
+### Blockers
+None.
 
-9. **Nit — Config precedence & `docs-reference-check.js`**: Clarify precedence when config sources disagree and add `<!-- docs-ref-ignore -->` for `config/pr-discipline.json` in `docs/guides/anti-babysitting-gates.md`.
-10. **Nit — Reject `PostToolUseFailure` on edit tools**: Explicitly reject `hook_event_name === 'PostToolUseFailure'` for edit tools in `recordResult`.
+### Majors
+None.
+
+### Nits
+1. **Escaped `\$` and `` \` `` inside double-quoted strings (`docs/designs/2026-12-20-tg-13-tdd-gate-rule-pack.md:148`)**: Also consuming `\$` and `` \` `` inside `"..."` avoids treating an escaped `\$` with an unbalanced `(` (e.g., `echo "\$(literal" && npm test`) as an unclosed command substitution (fails closed).
+2. **`yarn --cwd` and `pnpm --dir` in Step 3 runner regex (`docs/designs/2026-12-20-tg-13-tdd-gate-rule-pack.md:162`)**: Allowing optional `--cwd(?:=|\s+)\S+` (`yarn`) and `--dir(?:=|\s+)\S+` (`pnpm`) aligns Step 3 with `resolveBashRepoRoot`.
+3. **Explicit `Number.isFinite` guard on `lastTestActivityAt` / `expiresAt` in GC (`docs/designs/2026-12-20-tg-13-tdd-gate-rule-pack.md:175`)**: Match the `winMins` finite guard cleanly.
+4. **Case-insensitive `\.d\.ts$` in `isSourceFile` (`docs/designs/2026-12-20-tg-13-tdd-gate-rule-pack.md:142`)**: Use `/\.d\.ts$/i`.
+
+Verdict: GO

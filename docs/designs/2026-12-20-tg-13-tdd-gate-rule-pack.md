@@ -233,3 +233,17 @@ Exact repository paths touched by this change:
 *   `tests/tdd-gate.test.js`
 *   `tests/metaclaw-features.test.js`
 *   `.changeset/tg-13-tdd-gate-rule-pack.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: d26348ea57350a27bb4870f9a1f34dde6395e7b8562e40dfe92e2a4a0afcf1ff
+author_run: 11402406-4562-4db8-9e3f-46c4c173ddc7
+stamped_at: 2026-12-20T13:12:25Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-20-tg-13-tdd-gate-rule-pack/comprehension.md
+report_sha256 comprehension: 120c663f1d3fca655f431343377b2c8cc8c1c1ce82bb0369811874ba0cf1a872
+review adversarial: docs/designs/reviews/2026-12-20-tg-13-tdd-gate-rule-pack/adversarial.md
+report_sha256 adversarial: 5863f5cef1c4c749c2098e8306d1011a5a55e98aa410322059fb1f1b41aefcc7
+review readiness: docs/designs/reviews/2026-12-20-tg-13-tdd-gate-rule-pack/readiness.md
+report_sha256 readiness: 8ca9b4f7644852f3092d9ae3a36427d257c7d341d763cf2e29259359372666c4
+-->

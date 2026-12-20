@@ -27,6 +27,23 @@ const BUILTIN_PACKS = {
       queryPrefix: 'database postgres mysql sql migration production drop truncate rollback backup explain',
     },
   },
+  'tdd-gate': {
+    name: 'tdd-gate',
+    description: 'TDD gate: require a test write or test run before editing production source files (Red before Green). Installs advisory rules via contextfs; pair with scripts/tdd-gate.js in a ThumbGate checkout for PreToolUse enforcement.',
+    triggers: ['tdd'],
+    rules: [
+      'NEVER edit or write production source files before writing or running a test in the current task (Red before Green).',
+      'ALWAYS write a failing test or run the relevant test suite first so test evidence exists in the session ledger.',
+      'ALWAYS re-run tests after editing production source files to verify Green before claiming completion (the hook enforces initial Red-before-Green task evidence within the configured window).',
+      'NEVER bypass TDD enforcement by deleting or skipping failing tests; fix the implementation or update the test honestly.',
+    ],
+    packTemplate: {
+      namespaces: ['memoryError', 'memoryLearning', 'rules'],
+      maxItems: 8,
+      maxChars: 6000,
+      queryPrefix: 'tdd red-green failing test before source edit',
+    },
+  },
 };
 const registry = new Map(); for (const [id, p] of Object.entries(BUILTIN_PACKS)) registry.set(id, p);
 function ensurePacksDir() { if (!fs.existsSync(SKILL_PACKS_DIR)) fs.mkdirSync(SKILL_PACKS_DIR, { recursive: true }); }

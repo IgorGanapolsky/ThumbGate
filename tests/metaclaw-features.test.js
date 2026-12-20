@@ -101,13 +101,31 @@ test('createDailyDigestSchedule works', () => {
 });
 
 // === Skill Packs ===
-test('4 built-in packs include database agent safety', () => {
+test('built-in packs include database agent safety and tdd-gate', () => {
   assert.ok(packs.BUILTIN_PACKS['stripe-integration']);
   assert.ok(packs.BUILTIN_PACKS['railway-deploy']);
   assert.ok(packs.BUILTIN_PACKS['database-migration']);
   assert.ok(packs.BUILTIN_PACKS['database-agent-safety']);
+  assert.ok(packs.BUILTIN_PACKS['tdd-gate']);
 });
-test('listSkillPacks', () => { const l = packs.listSkillPacks(); assert.ok(l.length >= 3); l.forEach((p) => assert.ok(p.ruleCount > 0)); });
+test('tdd-gate pack matches tdd without colliding on gate/green/test', () => {
+  const positive = packs.matchSkillPacks('Enforce strict tdd before coding');
+  assert.ok(positive.some((p) => p.name === 'tdd-gate'), 'expected tdd-gate to match tdd query');
+
+  for (const query of ['run unit test', 'fix gate', 'green deploy', 'check red green flow']) {
+    const matched = packs.matchSkillPacks(query);
+    assert.equal(
+      matched.some((p) => p.name === 'tdd-gate'),
+      false,
+      `did not expect "${query}" to match tdd-gate`
+    );
+  }
+});
+test('installSkillPackRules registers tdd-gate pack', () => {
+  const res = packs.installSkillPackRules('tdd-gate');
+  assert.ok(res.id);
+});
+test('listSkillPacks', () => { const l = packs.listSkillPacks(); assert.ok(l.length >= 5); l.forEach((p) => assert.ok(p.ruleCount > 0)); });
 test('getSkillPack by name', () => { assert.ok(packs.getSkillPack('stripe-integration')); });
 test('getSkillPack null for unknown', () => { assert.equal(packs.getSkillPack('nope'), null); });
 test('matchSkillPacks stripe', () => { assert.equal(packs.matchSkillPacks('stripe payment')[0].name, 'stripe-integration'); });
