@@ -90,6 +90,16 @@ test('the pilot points Claude Code teams to the current plugin setup', () => {
   assert.match(steps, /href="\/install#claude-code-plugin"/);
   assert.match(steps, /href="\/install">setup for other agents<\/a>/);
   assert.match(steps, /verify the setup together on the kickoff call/i);
+  const setup = steps.indexOf('href="/install#claude-code-plugin"');
+  const ignore = steps.indexOf('<code>.thumbgate/</code> to <code>.gitignore</code>');
+  assert.ok(ignore >= 0 && ignore < setup, 'protect local logs before enabling the plugin');
+  assert.match(steps, /already tracks (?:these|those) files/i);
+  assert.match(steps, /logs can include command inputs/i);
+  assert.match(steps, /plugin records shell results/i);
+  assert.match(steps, /inline skill commands and web or MCP results out of the report/);
+  assert.match(steps, /href="\/install#github-tarball">standalone CLI[\s\S]*thumbgate inventory/);
+  assert.match(readPage('install.html'), /id="github-tarball"/);
+  assert.doesNotMatch(steps, /every decision|each allow, warn and block is logged/i);
   const limit = 'Kiro is advisory only. It cannot capture thumbs-down feedback or enforce a block.';
   assert.ok(steps.includes(limit));
   assert.ok(steps.indexOf(limit) < steps.indexOf('Your team decides.'));
