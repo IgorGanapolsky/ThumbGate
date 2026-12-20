@@ -64,6 +64,16 @@ const STOPPED_PHRASES = {
   'security-vuln-scan': 'code with a critical security finding',
   'slopsquat-guard': 'an install of a package name that looks made up',
   'learned-lesson': 'a repeat of a mistake you told ThumbGate about',
+  'tg-sec-persistence': 'a shell or startup persistence change',
+  'tg-sec-infra-destroy': 'an infrastructure destroy command',
+  'tg-sec-root-delete': 'a recursive delete of a critical folder',
+  'tg-sec-cloud-delete': 'a cloud resource delete',
+  'tg-sec-cluster-delete': 'a cluster or namespace delete',
+  'tg-sec-git-force-push': 'a force push',
+  'tg-sec-secret-read': 'a secret read or exposure',
+  'tg-sec-env-leak': 'an environment secret leak',
+  'tg-sec-sql-drop-table': 'a database table drop',
+  'tg-sec-agent-self-unblock': 'an agent attempt to bypass its own gate',
 };
 const DEFAULT_PHRASE = 'a risky tool call';
 
