@@ -335,7 +335,7 @@ function hasCapturedFeedback(env = process.env) {
 
 // Nudge people who installed but never gave a thumbs-down (1 of 183 active installs did in the week to 19 Dec 2026).
 // Shown at session start at most 3 times, a day apart, never once any feedback exists. Off with THUMBGATE_VALUE_NOTICE=0.
-function firstThumbNotice({ env = process.env, now = Date.now(), hasFeedback = () => hasCapturedFeedback(env) } = {}) {
+function firstThumbNotice({ env = process.env, now = Date.now(), cliPath = null, hasFeedback = () => hasCapturedFeedback(env) } = {}) {
   if (env.THUMBGATE_VALUE_NOTICE === '0') return null;
   try {
     if (hasFeedback()) return null;
@@ -346,7 +346,9 @@ function firstThumbNotice({ env = process.env, now = Date.now(), hasFeedback = (
     if (state.shownAt && now - state.shownAt < FIRST_THUMB_EVERY_MS) return null;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ shown: shown + 1, shownAt: now }));
-    return 'ThumbGate has not learned a rule from you yet. When your agent does something wrong, run: thumbgate capture --feedback=down --context="what went wrong". The next repeat of it gets caught.';
+    // Plugin-only installs have no `thumbgate` on PATH: name the CLI file that is running when we know it.
+    const cmd = cliPath ? `node "${cliPath}"` : 'thumbgate';
+    return `ThumbGate has not learned a rule from you yet. When your agent does something wrong, run: ${cmd} capture --feedback=down --context="what went wrong". The next repeat of it gets caught.`;
   } catch {
     return null;
   }

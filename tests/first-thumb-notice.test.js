@@ -20,6 +20,11 @@ test('nudges an install with no feedback, then waits a day', () => {
   assert.match(firstThumbNotice({ env: e, now: NOW + DAY, hasFeedback: none }), /not learned a rule/);
 });
 
+test('names the running CLI file for plugin-only installs with no thumbgate on PATH', () => {
+  const msg = firstThumbNotice({ env: env(), now: NOW, cliPath: '/plug/bin/cli.js', hasFeedback: none });
+  assert.match(msg, /run: node "\/plug\/bin\/cli\.js" capture --feedback=down/);
+});
+
 test('stops after three showings', () => {
   const e = env();
   for (let i = 0; i < 3; i++) assert.ok(firstThumbNotice({ env: e, now: NOW + i * DAY, hasFeedback: none }));
