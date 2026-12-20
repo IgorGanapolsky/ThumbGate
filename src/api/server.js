@@ -11342,7 +11342,7 @@ async function addContext(){
         || parsed.searchParams.get('apiKey')
         || parsed.searchParams.get('license_key')
         || '';
-      const sessionIdParam = parsed.searchParams.get('session_id')
+      let sessionIdParam = parsed.searchParams.get('session_id')
         || parsed.searchParams.get('sessionId')
         || '';
       // Only proof of ownership opens the portal: an API key or a Stripe checkout
@@ -11350,7 +11350,13 @@ async function addContext(){
       // anyone manage someone else's subscription, so those params are ignored.
       const authHeader = req.headers['authorization'] || '';
       const bearerKey = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      const effectiveKey = apiKeyParam || bearerKey;
+      let effectiveKey = apiKeyParam || bearerKey;
+      // The form has one field ("License Key or Checkout Session ID"), so a checkout
+      // session id typed there arrives as ?key=cs_...; look it up as a session id.
+      if (!sessionIdParam && /^cs_(live|test)_/.test(effectiveKey)) {
+        sessionIdParam = effectiveKey;
+        effectiveKey = '';
+      }
 
       const wantsJson = (req.headers['accept'] && req.headers['accept'].includes('application/json'))
         || parsed.searchParams.get('format') === 'json';
@@ -13269,9 +13275,16 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         const authHeader = req.headers['authorization'] || '';
         const bearerKey = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
+        let bodyApiKey = body.apiKey || body.key || bearerKey;
+        let bodySessionId = body.sessionId || body.session_id;
+        // Same single-field rule as GET /portal: a checkout session id sent as the key is a session id.
+        if (!bodySessionId && typeof bodyApiKey === 'string' && /^cs_(live|test)_/.test(bodyApiKey)) {
+          bodySessionId = bodyApiKey;
+          bodyApiKey = '';
+        }
         const portalSession = await createBillingPortalSession({
-          apiKey: body.apiKey || body.key || bearerKey,
-          sessionId: body.sessionId || body.session_id,
+          apiKey: bodyApiKey,
+          sessionId: bodySessionId,
           // customerId/email are not proof of ownership and returnUrl is caller-controlled:
           // accept neither from an unauthenticated public route.
           returnUrl: hostedConfig.appOrigin ? `${hostedConfig.appOrigin}/` : undefined,

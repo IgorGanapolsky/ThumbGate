@@ -70,13 +70,24 @@
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
     function audit() {
       const raw = document.getElementById('cfg').value.trim();
+      const out = document.getElementById('out');
       const findings = [];
-      let obj;
-      try { obj = JSON.parse(raw); } catch (e) {
-        document.getElementById('out').innerHTML = `<div class="item"><span class="sev err">PARSE ERROR</span>${esc(e.message)}</div>`;
+      if (!raw) {
+        out.innerHTML = '<div class="item"><span class="sev warn">EMPTY</span>Paste a config JSON above to audit it.</div>';
         return;
       }
-      if (!obj || typeof obj !== 'object') return;
+      let obj;
+      try { obj = JSON.parse(raw); } catch (e) {
+        out.innerHTML = `<div class="item"><span class="sev err">PARSE ERROR</span>${esc(e.message)}</div>`;
+        return;
+      }
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        // `null`, numbers, strings, booleans and arrays are valid JSON but not a settings object:
+        // replace any earlier findings instead of leaving them on screen.
+        const kind = obj === null ? 'null' : Array.isArray(obj) ? 'an array' : `a ${typeof obj}`;
+        out.innerHTML = `<div class="item"><span class="sev err">NOT A CONFIG</span>Expected a JSON object like <code>{ "hooks": ... }</code>, but got ${esc(kind)}.</div>`;
+        return;
+      }
       if (obj.disableAllHooks === true) {
         findings.push({ sev: 'err', title: 'disableAllHooks is true', detail: 'Every PreToolUse and Stop safety hook is globally disabled.' });
       }

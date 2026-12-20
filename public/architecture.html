@@ -53,6 +53,18 @@
   a.secondary { color:var(--cyan); }
   .footer-note { color:var(--muted); font-size:0.85rem; margin-top:2.5rem; text-align:center; }
   .footer-note a { color:var(--cyan); text-decoration:none; }
+  /* Phone readability: wide diagrams shrink to ~330px and their labels become unreadable.
+     On small screens keep each diagram at a legible width inside a swipeable, keyboard-focusable
+     scroller, and let a tap open the full-size image (works without hover). */
+  .diagram-scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; border-radius:8px; }
+  .diagram-scroll:focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
+  .diagram-link { display:block; cursor:zoom-in; }
+  .diagram-hint { display:none; color:var(--muted); font-size:0.85rem; margin:0.35rem 0 0; }
+  @media (max-width:760px) {
+    figure { padding:0.6rem; }
+    .diagram-scroll img { width:760px; max-width:none; min-width:760px; height:auto; }
+    .diagram-hint { display:block; }
+  }
 </style>
 </head>
 <body>
@@ -86,31 +98,46 @@
 
   <h2>System architecture</h2>
   <figure>
-    <img src="/assets/diagrams/thumbgate-architecture.png" alt="ThumbGate architecture: agent layer, hooks, MCP tools, gate engine, governance, security, feedback memory, and orchestration" width="1200" height="800" loading="eager">
+    <div class="diagram-scroll" tabindex="0" role="region" aria-label="ThumbGate architecture: agent layer, hooks, MCP tools, gate engine, governance, security, feedback memory, and orchestration (scrollable diagram)">
+      <a class="diagram-link" href="/assets/diagrams/thumbgate-architecture.png" target="_blank" rel="noopener" aria-label="Open full-size diagram: ThumbGate architecture: agent layer, hooks, MCP tools, gate engine, governance, security, feedback memory, and orchestration"><img src="/assets/diagrams/thumbgate-architecture.png" alt="ThumbGate architecture: agent layer, hooks, MCP tools, gate engine, governance, security, feedback memory, and orchestration" width="1200" height="800" loading="eager"></a>
+    </div>
+    <p class="diagram-hint">Swipe sideways to read the diagram, or tap it to open the full-size image.</p>
     <figcaption>Agents → hooks → MCP tools → gate engine (match / verdict / reasoning / stats), with governance, secret scanning, feedback promotion, and orchestration around the decision path.</figcaption>
   </figure>
 
   <h2>Feedback pipeline (session 1 → session 2)</h2>
   <figure>
-    <img src="/assets/diagrams/feedback-pipeline.png" alt="Sequence diagram: agent mistake, thumbs-down capture, rule promotion, next session blocked" width="1200" height="700" loading="lazy">
+    <div class="diagram-scroll" tabindex="0" role="region" aria-label="Sequence diagram: agent mistake, thumbs-down capture, rule promotion, next session blocked (scrollable diagram)">
+      <a class="diagram-link" href="/assets/diagrams/feedback-pipeline.png" target="_blank" rel="noopener" aria-label="Open full-size diagram: Sequence diagram: agent mistake, thumbs-down capture, rule promotion, next session blocked"><img src="/assets/diagrams/feedback-pipeline.png" alt="Sequence diagram: agent mistake, thumbs-down capture, rule promotion, next session blocked" width="1200" height="700" loading="lazy"></a>
+    </div>
+    <p class="diagram-hint">Swipe sideways to read the diagram, or tap it to open the full-size image.</p>
     <figcaption>Session 1 captures a thumbs-down; the lesson is promoted; session 2 blocks the repeat before execution.</figcaption>
   </figure>
 
   <h2>Pre-action gate loop</h2>
   <figure>
-    <img src="/assets/diagrams/pre-action-gate-loop.svg" alt="Pre-action gate loop: capture, remember, rank, gate" width="900" height="400" loading="lazy">
+    <div class="diagram-scroll" tabindex="0" role="region" aria-label="Pre-action gate loop: capture, remember, rank, gate (scrollable diagram)">
+      <a class="diagram-link" href="/assets/diagrams/pre-action-gate-loop.svg" target="_blank" rel="noopener" aria-label="Open full-size diagram: Pre-action gate loop: capture, remember, rank, gate"><img src="/assets/diagrams/pre-action-gate-loop.svg" alt="Pre-action gate loop: capture, remember, rank, gate" width="900" height="400" loading="lazy"></a>
+    </div>
+    <p class="diagram-hint">Swipe sideways to read the diagram, or tap it to open the full-size image.</p>
     <figcaption>Capture feedback → remember locally → rank and promote → gate the next tool call.</figcaption>
   </figure>
 
   <h2>Agent integration</h2>
   <figure>
-    <img src="/assets/diagrams/agent-integration.png" alt="ThumbGate agent integration map across coding agents and MCP" width="1200" height="700" loading="lazy">
+    <div class="diagram-scroll" tabindex="0" role="region" aria-label="ThumbGate agent integration map across coding agents and MCP (scrollable diagram)">
+      <a class="diagram-link" href="/assets/diagrams/agent-integration.png" target="_blank" rel="noopener" aria-label="Open full-size diagram: ThumbGate agent integration map across coding agents and MCP"><img src="/assets/diagrams/agent-integration.png" alt="ThumbGate agent integration map across coding agents and MCP" width="1200" height="700" loading="lazy"></a>
+    </div>
+    <p class="diagram-hint">Swipe sideways to read the diagram, or tap it to open the full-size image.</p>
     <figcaption>How ThumbGate attaches to coding agents and MCP tool surfaces without putting a remote model on the enforcement path.</figcaption>
   </figure>
 
   <h2>Plugin topology</h2>
   <figure>
-    <img src="/assets/diagrams/plugin-topology.png" alt="ThumbGate plugin topology across IDE and CLI surfaces" width="1200" height="700" loading="lazy">
+    <div class="diagram-scroll" tabindex="0" role="region" aria-label="ThumbGate plugin topology across IDE and CLI surfaces (scrollable diagram)">
+      <a class="diagram-link" href="/assets/diagrams/plugin-topology.png" target="_blank" rel="noopener" aria-label="Open full-size diagram: ThumbGate plugin topology across IDE and CLI surfaces"><img src="/assets/diagrams/plugin-topology.png" alt="ThumbGate plugin topology across IDE and CLI surfaces" width="1200" height="700" loading="lazy"></a>
+    </div>
+    <p class="diagram-hint">Swipe sideways to read the diagram, or tap it to open the full-size image.</p>
     <figcaption>Where plugins and marketplace packages sit relative to the local gate runtime.</figcaption>
   </figure>
 

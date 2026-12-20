@@ -4332,6 +4332,10 @@ async function getCheckoutSessionStatus(sessionId) {
   }
 }
 
+// Shown to buyers on /portal. Must name exactly what the form asks for ("License Key or Checkout Session ID"),
+// never an internal Stripe customer ID, which the public portal deliberately does not accept.
+const BILLING_PORTAL_IDENTIFIER_ERROR = 'We could not find a subscription for that license key or checkout session ID. Check the license key from your activation email (or ~/.thumbgate/license.json), or the checkout session ID (cs_...) from your receipt, and try again.';
+
 async function createBillingPortalSession({ customerId, apiKey, sessionId, customerEmail, returnUrl } = {}) {
   let resolvedCustomerId = normalizeText(customerId);
 
@@ -4384,7 +4388,7 @@ async function createBillingPortalSession({ customerId, apiKey, sessionId, custo
       resolvedCustomerId = 'cus_mock_local';
     }
     if (!resolvedCustomerId) {
-      const err = new Error('A valid license key, session ID, or customer ID is required to access the billing portal.');
+      const err = new Error(BILLING_PORTAL_IDENTIFIER_ERROR);
       err.statusCode = 400;
       throw err;
     }
@@ -4397,7 +4401,7 @@ async function createBillingPortalSession({ customerId, apiKey, sessionId, custo
   }
 
   if (!resolvedCustomerId || !resolvedCustomerId.startsWith('cus_')) {
-    const err = new Error('A valid Stripe customer ID (cus_...) is required to access the billing portal.');
+    const err = new Error(BILLING_PORTAL_IDENTIFIER_ERROR);
     err.statusCode = 400;
     throw err;
   }

@@ -101,6 +101,13 @@ mark{background:#fbbf24;color:#000;font-weight:700;border-radius:2px;padding:0 3
 .gate-card{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;margin-bottom:8px;overflow:hidden}
 .gate-toggle{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:16px 20px;background:transparent;border:0;color:var(--text);text-align:left;cursor:pointer;font:inherit}
 .gate-toggle:focus-visible,.flow-details [role=button]:focus-visible{outline:2px solid var(--cyan);outline-offset:-3px}
+.flow-diagram-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.flow-diagram-scroll:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.flow-diagram-hint{margin:14px 0 0;color:var(--text-muted);font-size:13px;text-align:center}
+.flow-details [data-flow-step]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.flow-details [data-flow-step][aria-expanded="true"] .flow-node{stroke:var(--cyan);stroke-width:3;fill:rgba(34,211,238,.10)}
+@media (max-width:760px){.flow-details{padding:12px !important}.flow-diagram-scroll{text-align:left !important}.flow-diagram-scroll .flow-diagram{min-width:800px;width:800px;max-width:none !important}}
+@media (hover:none){.flow-node:hover{fill:#1c1c1f}}
 .gate-detail{padding:0 20px 16px;line-height:1.6;font-size:13px;color:var(--text-muted)}
 .gate-detail p{margin:8px 0}.gate-pattern{overflow-wrap:anywhere;white-space:pre-wrap}
 .gate-name{font-size:14px;font-weight:600}
@@ -412,8 +419,9 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
       </div>
       <details class="flow-details" style="margin-bottom:24px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);padding:16px" open>
         <summary style="font-weight:600;cursor:pointer;color:var(--cyan);display:flex;align-items:center;gap:8px;user-select:none"><span>🛡️ How Pre-Action Gating Works (Interactive Flow Diagram)</span></summary>
-        <div style="margin-top:20px;text-align:center">
-          <svg viewBox="0 0 800 220" width="100%" height="auto" style="max-width:800px;font-family:var(--font);font-size:11px">
+        <p class="flow-diagram-hint" id="flowDiagramHint">Tap a step to see what it does. On a small screen, swipe sideways to see the whole diagram.</p>
+        <div class="flow-diagram-scroll" tabindex="0" role="region" aria-labelledby="flowDiagramHint" style="margin-top:12px;text-align:center">
+          <svg class="flow-diagram" viewBox="0 0 800 220" width="100%" height="auto" style="max-width:800px;font-family:var(--font);font-size:11px">
             <style>.flow-node{fill:#1c1c1f;stroke:var(--border);stroke-width:1.5;rx:8px;transition:stroke .2s,fill .2s}.flow-node:hover{fill:rgba(34,211,238,.06);stroke:var(--cyan);cursor:help}.flow-text{fill:var(--text);font-weight:600;pointer-events:none}.flow-subtext{fill:var(--text-muted);font-size:10px;pointer-events:none}.flow-arrow{fill:none;stroke:var(--border);stroke-width:1.5;marker-end:url(#arrow-head)}  .ob-card { margin-bottom:20px; background:radial-gradient(ellipse at top left,rgba(34,211,238,0.12),transparent 70%),var(--bg-card); border:1px solid rgba(34,211,238,0.3); border-radius:12px; padding:18px; }
   .ob-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin:12px 0; }
   .ob-btn { text-align:left; padding:10px 12px; font-size:12px; display:flex; flex-direction:column; gap:4px; border-color:rgba(239,68,68,0.35); background:rgba(239,68,68,0.04); }
