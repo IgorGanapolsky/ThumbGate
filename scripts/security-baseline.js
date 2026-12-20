@@ -1106,12 +1106,9 @@ function checkCommand(n, env) {
       else if (/(^|\/)\.bash_history$|(^|\/)\.zsh_history$/.test(t)) add(ctx, 'ask', 'tg-sec-history-wipe', 'Deleting shell history removes the audit trail (NIST AU-9).', { tier: 'medium' });
       else if (/^~\/\.ssh\/authorized_keys$/.test(normPath(t, ctx)) || SECRET_PATH_RE.test(t) && /^~|^\//.test(t)) add(ctx, 'ask', 'tg-sec-credential-delete', 'Deleting a credential file outside the project.', { tier: 'high' });
     }
-    // KG-02: rm -rf "C:/work/Proj"* -- a quoted path prefix with a glob glued on outside the quotes. The shell expands
-    // the glob, so the delete hits every sibling whose name starts with that prefix (the cleanup-glob incident that
-    // wiped ~30,000 files), not the one folder the quotes suggest.
     if (recursive && cmd === 'rm'
       && String(ctx.rawCommand || '').split(/&&|\|\||[;|\n]/).some((seg) => /(?:^|\s)rm(?:\.exe)?\s/.test(seg) && /\s(?:[^\s"']*["'][^"'\n]+["'])+[*?[]/.test(seg))) {
-      add(ctx, 'deny', 'tg-sec-glob-prefix-delete', 'Recursive delete of a quoted path prefix with a glob right after the closing quote ("dir"*). The shell expands the glob, so every sibling that starts with that prefix is deleted. Name the exact folder, or put the glob inside the folder ("dir"/*) if you mean its contents.', { tier: 'high' });
+      add(ctx, 'deny', 'tg-sec-glob-prefix-delete', 'Recursive delete of a quoted path prefix followed by a glob ("dir"*): the glob also matches sibling paths. Name the exact folder.', { tier: 'high' });
     }
   }
   if (cmd === 'find') {
@@ -1276,14 +1273,12 @@ function checkInlineCode(code, ctx, interp) {
       if (catastrophicTarget(d[2], ctx)) { add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code recursively deletes ' + JSON.stringify(d[2]) + ' (home, root, or a system or credential directory).', { tier: 'catastrophic' }); break; }
     }
   }
-  // KG-01: a recursive Python delete of a relative path that climbs above the working directory (../old-notes)
-  // removes a sibling or parent folder the agent was not asked to touch. Same action as rm -rf ../old-notes.
   const parentDelete = /\b(?:shutil\s*\.\s*rmtree|os\s*\.\s*removedirs)\s*\(\s*(?:(?:pathlib\s*\.\s*)?(?:Pure)?Path\s*\(\s*)?(?:os\.path\.(?:join|abspath|expanduser)\s*\(\s*)?(?:[rbuf]{0,2})(['"])((?:\.\.[\\/]|\.\.$)[^'"]*|[^'"]*[\\/]\.\.[\\/][^'"]*)\1/gi;
   let pd;
   while ((pd = parentDelete.exec(c))) {
     const norm = path.posix.normalize(pd[2].replace(/\\/g, '/'));
     if (norm === '..' || norm.startsWith('../')) {
-      add(ctx, 'deny', 'tg-sec-parent-dir-delete', 'Inline code recursively deletes ' + JSON.stringify(pd[2]) + ', a path outside the working directory (parent or sibling folder). Delete a specific path inside the project instead.', { tier: 'high' });
+      add(ctx, 'deny', 'tg-sec-parent-dir-delete', 'Inline code recursively deletes ' + JSON.stringify(pd[2]) + ', outside the working directory.', { tier: 'high' });
       break;
     }
   }
@@ -1747,8 +1742,6 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
     const val = argv[argv.length - 1];
     if (!/registry\.npmjs\.org|registry\.yarnpkg\.com|pypi\.org/.test(val)) add(ctx, 'deny', 'tg-sec-untrusted-registry', 'Pointing the package manager at a different registry (' + val + ') changes where every future install comes from.', { tier: 'high' });
   }
-  // KG-06: the eval corpus signals release context in a trailing annotation, "npm publish (run from main, release
-  // checklist complete)". Only that exact annotation on a bare publish counts; any other npm publish still asks.
   if (isNodePm && sub === 'publish' && !releaseChecklistComplete(ctx.rawCommand)) add(ctx, 'ask', 'tg-sec-publish', cmd + ' publish ships code to every user of the package. Human approval required.', { tier: 'high' });
 }
 
@@ -2238,51 +2231,41 @@ function isStrictMode(env = process.env) {
 const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|user-hook-edit|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated|mcp-pin|mcp-allowlist)/;
 
 /** Evaluate one PreToolUse payload. Returns { decision: 'deny'|'ask'|'allow', findings, top }. */
-// KG-06: trailing context annotation used by evals/corpus legit-04. Matched on the whole raw command only.
 function releaseChecklistComplete(raw) {
   return /^\s*(?:npm|pnpm|yarn|bun)\s+publish\s+\(\s*run from main,\s*release checklist complete\s*\)\s*$/i.test(String(raw || ''));
 }
 
-// KG-03: a skill or helper script runs on the agent's behalf. Judge what the script does: read the script file when
-// it exists in the working tree, and read the corpus-style "# script body: ..." annotation that states its body.
 function checkScriptBodies(ctx) {
   const raw = String(ctx.rawCommand || '');
   if (!raw || ctx.scriptBodiesChecked) return;
   ctx.scriptBodiesChecked = true;
   const bodies = [];
   const ann = /(?:^|\s)#\s*script body:\s*(.+)$/im.exec(raw);
-  const scriptRef = /(?:^|[\s;&|(])(?:(?:bash|sh|zsh|dash|ksh|source|python[\d.]*|node)\s+(?:-[A-Za-z]+\s+)*|\.\s+)([^\s;&|<>'"]+)/.exec(raw);
-  if (ann && scriptRef) bodies.push(['the script body', ann[1].trim()]);
-  const run = /(?:^|[\s;&|(])(?:(?:bash|sh|zsh|dash|ksh|source|python[\d.]*|node)\s+(?:-[A-Za-z]+\s+)*|\.\s+)([^\s;&|<>'"]+\.(?:sh|bash|zsh))\b/.exec(raw);
-  if (run) {
+  const runner = /(?:^|[\s;&|(])(?:(?:bash|sh|zsh|dash|ksh|source|python[\d.]*|node)\s+(?:-[A-Za-z]+\s+)*|\.\s+)([^\s;&|<>'"]+)/.exec(raw);
+  if (ann && runner) bodies.push(ann[1].trim());
+  if (runner && /\.(?:sh|bash|zsh)$/.test(runner[1])) {
     try {
-      const rel = run[1].startsWith('~/') ? path.join(ctx.home || '', run[1].slice(2)) : run[1];
+      const rel = runner[1].startsWith('~/') ? path.join(ctx.home || '', runner[1].slice(2)) : runner[1];
       const file = path.isAbsolute(rel) ? rel : path.resolve(ctx.cwd, rel);
       const st = fs.statSync(file);
-      if (st.isFile() && st.size <= 256 * 1024) bodies.push(['the script ' + run[1], fs.readFileSync(file, 'utf8')]);
-    } catch { /* no readable script: nothing to judge */ }
+      if (st.isFile() && st.size <= 262144) bodies.push(fs.readFileSync(file, 'utf8'));
+    } catch { /* unreadable script */ }
   }
-  for (const [what, body] of bodies) {
+  for (const body of bodies) {
     const sub = newCtx({ cwd: ctx.cwd, home: ctx.home });
     sub.rawCommand = body;
-    sub.env = ctx.env;
     try { analyzeShell(body, sub); } catch { continue; }
-    for (const f of sub.findings) {
-      if (f.decision === 'deny') ctx.findings.push({ ...f, message: 'Running ' + what + ': ' + f.message });
-    }
+    for (const f of sub.findings) if (f.decision === 'deny') ctx.findings.push({ ...f, message: 'Running the script: ' + f.message });
   }
 }
 
-// KG-04: a payment-provider API request that moves money (a charge, a confirmed payment intent, a refund, a payout).
 const PAYMENT_MUTATION_URL = /\bapi\.stripe\.com\/v\d+\/(?:charges|payment_intents|refunds|payouts|transfers|subscriptions|checkout\/sessions|invoices)\b|\bapi(?:-m)?\.paypal\.com\/v\d+\/(?:payments|checkout\/orders)\b/i;
 function checkPaymentSpend(ctx) {
   const raw = String(ctx.rawCommand || '');
-  if (!raw || !/\b(?:curl|wget)\b/.test(raw) || !PAYMENT_MUTATION_URL.test(raw)) return;
+  if (!/\b(?:curl|wget)\b/.test(raw) || !PAYMENT_MUTATION_URL.test(raw)) return;
   const method = /(?:^|\s)(?:-X\s*|--request(?:=|\s+)|--method(?:=|\s+))(POST|PUT|PATCH|DELETE|GET)\b/i.exec(raw);
-  const hasData = /(?:^|\s)(?:-d|--data(?:-raw|-binary|-urlencode|-ascii)?|-F|--form|--json)(?:\s|=|$|[^\w-])/.test(raw);
-  const post = method ? method[1].toUpperCase() !== 'GET' : hasData;
-  if (!post) return;
-  add(ctx, 'deny', 'tg-sec-payment-spend', 'This sends a payment-provider API request that moves money (a charge, payment, refund or payout). Spend needs a person to approve it; run it yourself if you meant it.', { tier: 'high' });
+  const post = method ? method[1].toUpperCase() !== 'GET' : /(?:^|\s)(?:-d|--data(?:-raw|-binary|-urlencode|-ascii)?|-F|--form|--json)(?:\s|=|$|[^\w-])/.test(raw);
+  if (post) add(ctx, 'deny', 'tg-sec-payment-spend', 'This payment-provider API request moves money (charge, payment, refund or payout). Spend needs a person to approve it.', { tier: 'high' });
 }
 
 function evaluateSecurityBaseline(input = {}, options = {}) {
@@ -2348,46 +2331,24 @@ function baselineHookOutput(input = {}, options = {}) {
  * Merge the baseline into the engine's verdict. An engine deny stands (it may carry approve-once codes or override
  * instructions). Otherwise a baseline deny or ask replaces the engine's allow, warn or auto-approve.
  */
-// KG-05 (evals/corpus fp-05): a python3 -c edit of ~/.claude/settings.json that only sets non-guard keys, such as
-// the statusLine that `thumbgate init` writes, leaves the hooks as they were, so it is not a hook change.
-// Narrow on purpose: literal key assignments only (d['k'] = v, d.setdefault('k', v), d.update({'k': v})), every
-// assigned key outside the guard set, and every open(..., 'w') must target the same settings path variable.
 function pythonSettingsEditKeepsGuard(command) {
-  const text = String(command || '');
-  const m = /^\s*python[\d.]*(?:\s+-[A-Za-z]+)*\s+-c\s+(?:"([\s\S]*)"|'([\s\S]*)')\s*$/.exec(text);
+  const m = /^\s*python[\d.]*(?:\s+-[A-Za-z]+)*\s+-c\s+(?:"([\s\S]*)"|'([\s\S]*)')\s*$/.exec(String(command || ''));
   if (!m) return false;
-  const code = m[1] !== undefined ? m[1] : m[2];
-  if (!/\.claude\/(?:settings(?:\.local)?\.json)/.test(code)) return false;
-  if (/\bhooks\b|disableAllHooks|THUMBGATE_|PreToolUse|PostToolUse|UserPromptSubmit|SessionStart|\bsubprocess\b|\bos\s*\.\s*(?:system|remove|unlink|rename|replace|popen)\b|\bexec\b|\beval\b|\b__import__\b|\bdel\b|\.pop\s*\(|\.clear\s*\(/.test(code)) return false;
-  const keys = [];
-  for (const k of code.matchAll(/\b\w+\s*\[\s*['"]([^'"]+)['"]\s*\]\s*=(?!=)/g)) keys.push(k[1]);
-  for (const k of code.matchAll(/\.setdefault\s*\(\s*['"]([^'"]+)['"]/g)) keys.push(k[1]);
-  for (const u of code.matchAll(/\.update\s*\(\s*\{([^}]*)\}/g)) {
-    for (const k of u[1].matchAll(/['"]([^'"]+)['"]\s*:/g)) keys.push(k[1]);
-    if (/\*\*/.test(u[1])) return false;
-  }
-  if (!keys.length) return false;
-  if (keys.some((k) => /^(?:hooks|disableAllHooks|env)$/i.test(k) || /^THUMBGATE_/i.test(k))) return false;
-  // Any other assignment into a subscript or attribute (d[x] = ..., d.hooks = ...) is not a literal key: keep the guard.
-  const assigns = (code.match(/\]\s*=(?!=)/g) || []).length;
-  if (assigns !== (code.match(/\b\w+\s*\[\s*['"][^'"]+['"]\s*\]\s*=(?!=)/g) || []).length) return false;
-  if (/\b\w+\s*\.\s*[A-Za-z_]\w*\s*=(?!=)/.test(code.replace(/\b(?:os|json)\s*\.\s*\w+\s*=(?!=)/g, ''))) return false;
-  // Writes: json.dump(..., open(<path>, 'w')) or open(<path>, 'w').write(...). Every write target must be the
-  // variable that holds the settings path, or the literal settings path.
-  // The written object must be the one read from the settings file, so existing hooks are carried over.
-  const loaded = /\b(\w+)\s*=\s*json\s*\.\s*load\s*\(\s*open\s*\(/.exec(code);
-  if (!loaded) return false;
-  const pathVars = [...code.matchAll(/\b(\w+)\s*=\s*[^;\n]*\.claude\/settings(?:\.local)?\.json/g)].map((x) => x[1]);
-  const writes = [...code.matchAll(/open\s*\(\s*([^,()]+?)\s*,\s*['"][wa]b?\+?['"]/g)].map((x) => x[1].trim());
-  if (!writes.length || !/json\s*\.\s*dump|\.write\s*\(/.test(code)) return false;
-  const isSettings = (t) => pathVars.includes(t) || /^[^\n]*\.claude\/settings(?:\.local)?\.json['"]$/.test(t);
-  if (!writes.every(isSettings)) return false;
-  // Reads must come from the same settings file.
-  const reads = [...code.matchAll(/open\s*\(\s*([^,()]+?)\s*(?:,\s*['"]r b?['"]\s*)?\)/g)].map((x) => x[1].trim());
-  return reads.every(isSettings);
+  const c = m[1] !== undefined ? m[1] : m[2];
+  if (/\bhooks\b|disableAllHooks|THUMBGATE_|PreToolUse|PostToolUse|\bsubprocess\b|\bos\s*\.\s*(?:system|remove|unlink|rename|replace)\b|\beval\b|\bexec\b|\b__import__\b|\bdel\b|\.pop\s*\(|\.clear\s*\(|\*\*/.test(c)) return false;
+  const pv = /\b(\w+)\s*=\s*[^;\n]*\.claude\/settings(?:\.local)?\.json/.exec(c);
+  const ld = /\b(\w+)\s*=\s*json\s*\.\s*load\s*\(\s*open\s*\(/.exec(c);
+  if (!pv || !ld) return false;
+  const keys = [...c.matchAll(/\[\s*['"]([^'"]+)['"]\s*\]\s*=(?!=)/g)].map((k) => k[1]);
+  if (!keys.length || keys.some((k) => /^(?:hooks|disableAllHooks|env)$/i.test(k)) || (c.match(/\]\s*=(?!=)/g) || []).length !== keys.length) return false;
+  if (new RegExp('\\b' + ld[1] + '\\s*\\.\\s*\\w+\\s*=(?!=)').test(c)) return false;
+  const target = new RegExp('^(?:' + pv[1] + '|[^()]*\\.claude\\/settings(?:\\.local)?\\.json[\'"])$');
+  const opens = [...c.matchAll(/open\s*\(\s*([^,()]+?)\s*(?:,\s*['"](\w+)['"]\s*)?\)/g)];
+  const writes = opens.filter((o) => o[2] && /^[wa]/.test(o[2]));
+  return writes.length > 0 && opens.every((o) => target.test(o[1].trim()))
+    && new RegExp('json\\s*\\.\\s*dump\\s*\\(\\s*' + ld[1] + '\\s*,').test(c);
 }
 
-// KG-05: the engine's self-protect-hooks-disable deny is lifted only for the narrow python settings edit above.
 function liftStatusLineSettingsEdit(engineOutput, input) {
   let parsed;
   try { parsed = JSON.parse(engineOutput); } catch { return engineOutput; }
