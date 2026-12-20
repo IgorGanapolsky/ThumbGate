@@ -64,6 +64,16 @@ const STOPPED_PHRASES = {
   'security-vuln-scan': 'code with a critical security finding',
   'slopsquat-guard': 'an install of a package name that looks made up',
   'learned-lesson': 'a repeat of a mistake you told ThumbGate about',
+  'tg-sec-persistence': 'a shell or startup persistence change',
+  'tg-sec-infra-destroy': 'an infrastructure destroy command',
+  'tg-sec-root-delete': 'a recursive delete of a critical folder',
+  'tg-sec-cloud-delete': 'a cloud resource delete',
+  'tg-sec-cluster-delete': 'a cluster or namespace delete',
+  'tg-sec-history-rewrite': 'a destructive git history rewrite',
+  'tg-sec-credential-read': 'a credential or secret read',
+  'tg-sec-env-dump': 'an environment secret dump',
+  'tg-sec-sql-drop-column': 'a SQL column or table drop',
+  'tg-sec-agent-self-unblock': 'an agent attempt to bypass its own gate',
 };
 const DEFAULT_PHRASE = 'a risky tool call';
 
@@ -505,6 +515,25 @@ async function maybeAskProValue({
   return { asked: true, outcome: sent ? 'answered' : 'answer_not_sent', sent };
 }
 
+/**
+ * When security-baseline turns an allow into a new deny, record first_block activation
+ * (sharing the install's ~/.thumbgate/install-id with cli_init) and attach the Pro/Team upsell line.
+ */
+function applyBaselineActivationAndUpsell(previous, next, env = process.env, upsellOptions = {}) {
+  try {
+    const hso = JSON.parse(next)?.hookSpecificOutput;
+    if (hso?.permissionDecision !== 'deny') return next;
+    if (previous && JSON.parse(previous)?.hookSpecificOutput?.permissionDecision === 'deny') return next;
+    const gateId = String(hso.permissionDecisionReason || '').match(/^\[GATE:([\w:.-]{1,128})\]/)?.[1] || null;
+    if (env?.THUMBGATE_SANDBOX_EVAL !== '1') {
+      try { require('./activation-tracker').reportFirstBlockActivation({ gateId, env }); } catch { /* best-effort */ }
+    }
+    return withFirstBlockUpsell(next, { env, ...(upsellOptions || {}) });
+  } catch {
+    return next;
+  }
+}
+
 module.exports = {
   COOLDOWN_MS,
   FIRST_SHOW_BLOCKS,
@@ -524,6 +553,7 @@ module.exports = {
   learnedRuleCount,
   attachUpsell,
   withFirstBlockUpsell,
+  applyBaselineActivationAndUpsell,
   noteFloorDeny,
   gateIdFromReason,
   PRO_ASK_QUESTION,
