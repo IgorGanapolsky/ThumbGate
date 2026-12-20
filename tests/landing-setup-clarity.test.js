@@ -30,7 +30,7 @@ test('pricing gives direct choices and explains when Pro adds value', () => {
 
 test('setup explains where other apps are and works without JavaScript', () => {
   const install = read('install.html');
-  assert.match(install, /Codex, Cursor and manual setup are under Other ways to install/);
+  assert.match(install, /Codex, Gemini CLI and manual setup are under Other ways to install/);
   const fallback = install.match(/<noscript>([\s\S]*?)<\/noscript>/)[1];
   assert.match(fallback, /claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate/);
   assert.match(fallback, /claude plugin list/);
