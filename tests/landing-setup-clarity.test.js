@@ -61,8 +61,8 @@ test('the upgrade path avoids hook rewrites, launcher side effects and rollback 
   assert.doesNotMatch(guide, /--wire-hooks|thumbgate init|thumbgate-hook version|update --version/);
   assert.match(guide, /check-update<\/code>[^<]*npm only[^<]*<a href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"/);
   const start = commands.indexOf(cli + ' version');
+  assert.ok(start >= 0, 'The upgrade guide must include the CLI version check');
   assert.deepEqual(commands.slice(start - 2, start), ['npm prefix -g', 'bin/thumbgate']);
-  assert.ok(start >= 0);
   const steps = commands.slice(start).filter(c => !['thumbgate check-update', 'thumbgate self-update'].includes(c));
   assert.deepEqual(steps, [
     cli + ' version',
