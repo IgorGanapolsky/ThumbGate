@@ -32,3 +32,29 @@ Report time to first token only if separately instrumented. Keep any unsupported
 For every incident, add a sanitized regression and a positive control.
 Follow the [Academy CI lesson](https://academy.claude.com/courses/ai-native-sdlc-playbook/continuous-evals-in-ci)
 and the [Cookbook latency experiment](https://platform.claude.com/cookbook/latency-optimization-latency-optimization).
+
+## Check whether position affects the answer
+
+The [brief-writing article](https://medium.com/@svnkrmkr/ai-hacks-that-actually-work-in-2026-a0109dea1408)
+suggests repeating the most important constraint after long inputs. The
+[Lost in the Middle study](https://aclanthology.org/2024.tacl-1.9/) motivates
+testing position effects. Whether the reminder helps this task is an open question.
+
+Generate any of the three input orders offline. The default remains order 0.
+
+```sh
+node evals/claude-directory/evaluate.cjs prompt 0
+node evals/claude-directory/evaluate.cjs prompt 1
+node evals/claude-directory/evaluate.cjs prompt 2
+```
+
+Each order advances by four rows. Every case appears in each third of the
+case list once. The skill excerpts, IDs, evidence and answer key stay fixed.
+The input ends with a request to check coverage and correct unsupported
+answers before returning the required JSON object.
+
+For an authorized model comparison, run both prompt variants on all three
+orders with the same model and settings. Compare errors by ID and position,
+including regressions. These are 12 distinct cases observed in three positions,
+not 36 independent cases. The manual workflow still submits only order 0
+when explicitly enabled. The offline tests check placement and grading only.

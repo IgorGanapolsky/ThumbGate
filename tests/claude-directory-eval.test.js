@@ -25,7 +25,7 @@ function run(command, result = '') {
 
 test('prompt includes all six workflows and only blinded questions and observations', () => {
   const text = prompt();
-  const rows = JSON.parse(text.slice(text.indexOf('[{"id":"01"')));
+  const rows = observations(text);
   assert.deepEqual(rows.map(r => r.id), control().answers.map(a => a.id));
   for (const item of rows) assert.deepEqual(Object.keys(item), ['id', 'question', 'A', 'B']);
   for (const { skill } of control().answers) assert.ok(text.includes(skill + ' — 1. '));
@@ -77,4 +77,59 @@ test('CLI never echoes untrusted responses, including parse errors', () => {
     assert.equal(out.status, 1);
     assert.doesNotMatch(out.stdout + out.stderr, /synthetic-text/);
   }
+});
+
+function observations(text) {
+  const begin = text.indexOf('[{"id":');
+  const end = text.lastIndexOf('}]');
+  assert.ok(begin > 0 && end > begin);
+  return JSON.parse(text.slice(begin, end + 2));
+}
+
+test('the same evidence rule frames every batch, with one output and no review prose', () => {
+  const rule = 'Use only the supplied evidence. Return one JSON object in the required format with one answer per ID.';
+  for (const rotation of [0, 1, 2]) {
+    const text = prompt(rotation);
+    assert.ok(text.startsWith(rule + ' '));
+    assert.ok(text.endsWith(' ' + rule));
+    assert.ok(text.lastIndexOf('Check each ID') > text.lastIndexOf('}]'));
+    assert.ok(Buffer.byteLength(text) <= 12000);
+    assert.doesNotMatch(text, /[\r\n]|::|##\[/);
+  }
+});
+
+test('each case moves through all three batch regions without changing its data or key', () => {
+  const original = observations(prompt());
+  assert.equal(original.length, 12);
+  const byId = new Map(control().answers.map(a => [a.id, a]));
+  const regions = new Map(original.map(({ id }) => [id, new Set()]));
+  for (const rotation of [0, 1, 2]) {
+    const rows = observations(prompt(rotation));
+    assert.deepEqual(rows.slice().sort((a, b) => a.id.localeCompare(b.id)), original);
+    rows.forEach(({ id }, i) => regions.get(id).add(Math.floor(i / 4)));
+    const answers = rows.map(({ id }) => byId.get(id));
+    assert.deepEqual(grade({ answers }), []);
+    for (const index of [0, 4, 8]) {
+      const edited = answers.slice();
+      const answer = edited[index];
+      edited[index] = { ...answer, evidence: answer.evidence === 'A' ? 'B' : 'A' };
+      assert.deepEqual(grade({ answers: edited }), [answer.id]);
+    }
+  }
+  for (const seen of regions.values()) assert.equal(seen.size, 3);
+  assert.equal(prompt(), prompt(0));
+});
+
+test('CLI rotates only on an explicit supported value', () => {
+  for (const arg of ['0', '1', '2', '3', '', '-1', '1.5', 'abc']) {
+    const out = spawnSync(process.execPath, [script, 'prompt', arg], { encoding: 'utf8' });
+    if (/^[012]$/.test(arg)) {
+      assert.equal(out.status, 0);
+      assert.equal(out.stdout, prompt(Number(arg)) + '\n');
+    } else {
+      assert.equal(out.status, 1);
+      assert.equal(out.stdout, '');
+    }
+  }
+  for (const invalid of ['1', -1, 3, null, 0.5]) assert.throws(() => prompt(invalid));
 });
