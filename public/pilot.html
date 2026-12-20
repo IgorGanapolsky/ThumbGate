@@ -146,6 +146,7 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
         if (result.ok && result.json && result.json.ok) {
           status.className = 'status ok';
           status.textContent = 'Request received (' + result.json.id + '). We will email you.';
+          try { if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('pilot_requested', {}); } catch (_) {}
           form.reset();
         } else {
           status.className = 'status err';
