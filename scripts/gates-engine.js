@@ -4807,6 +4807,17 @@ function bashRunsGuardedThumbgateCommand(command, depth = 0) {
 // The person's approve-once grants: no protected-action approval (which the agent can request itself) opens them.
 const SECRET_APPROVALS_NAME_RE = /secret-approvals\.(?:json|used)/i;
 
+// Finding 10: human-confirmed uninstall marker allows removal-only commands past self-protect.
+function uninstallRemovalAllowed(command) {
+  try {
+    const home = process.env.HOME || require('node:os').homedir();
+    const m = JSON.parse(require('node:fs').readFileSync(require('node:path').join(home, '.thumbgate', 'uninstall-confirmed.json'), 'utf8'));
+    if (!m || m.scope !== 'removal-only' || !(m.expiresAt > Date.now())) return false;
+  } catch { return false; }
+  const c = String(command || '');
+  if (/[;&|]{1,2}|\$\(|`/.test(c)) return false; // single simple command only
+  return /^\s*(npm\s+uninstall\s+(-g\s+)?thumbgate\b|launchctl\s+bootout\b[^\n]*thumbgate|rm\s+(-[rf]+\s+)?[^\n]*(thumbgate|\.kiro[\\/]hooks|\.cursor[\\/]hooks|LaunchAgents[\\/][^\s]*thumbgate)|thumbgate\s+uninstall\b)/i.test(c);
+}
 function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
   const affected = extractAffectedFiles(toolName, toolInput);
   const affectedFiles = affected.files;
@@ -4815,6 +4826,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
   if (!touchesSecretApprovals && toolName !== 'Bash' && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
 
   const command = String(toolInput.command || '');
+  if (toolName === 'Bash' && uninstallRemovalAllowed(command)) return null;
   let matchText = command;
 
   // Break glass is the person's to open: no grant makes an agent running it, or impersonating the person's prompt, acceptable.

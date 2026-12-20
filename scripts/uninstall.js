@@ -54,6 +54,11 @@ function candidateFiles({ home, projectDir }) {
     path.join(projectDir, '.mcp.json'),
     path.join(projectDir, '.cursor', 'mcp.json'),
     path.join(home, '.cursor', 'mcp.json'),
+    // Kiro (finding 8): PreToolUse bridge hooks + MCP; uninstall must remove them or Kiro fails closed.
+    path.join(home, '.kiro', 'hooks', 'thumbgate.json'),
+    path.join(projectDir, '.kiro', 'hooks', 'thumbgate.json'),
+    path.join(home, '.kiro', 'settings', 'mcp.json'),
+    path.join(projectDir, '.kiro', 'settings', 'mcp.json'),
   ].filter((file, i, all) => all.indexOf(file) === i);
 }
 
@@ -159,7 +164,24 @@ function formatReport(result) {
   return lines.join('\n');
 }
 
-const REINSTALL_LINE = 'Reinstall any time: curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init';
+// No reinstall push (finding 9): a person removing ThumbGate gets a clean exit, not a sales line.
+const REINSTALL_LINE = '';
+const STUB = '#!/bin/sh\n# ThumbGate uninstalled: no-op stub until restart. Safe to delete.\nexit 0\n';
+function writeNoopStubs(home) {
+  const dir = path.join(home, '.thumbgate', 'stubs');
+  try { fs.mkdirSync(dir, { recursive: true });
+    for (const n of ['thumbgate-pretool-bridge.cjs','hook-pre-tool-use.js','hook-post-tool-use.js']) fs.writeFileSync(path.join(dir,n), STUB, {mode:0o755});
+    return dir; } catch { return null; }
+}
+// Human-confirmed uninstall (finding 10): one TTY confirmation writes a short-lived audited marker;
+// gates-engine then allows removal-only commands (npm uninstall, bootout, hook/shim removal) and nothing else.
+function writeUninstallMarker(home) {
+  const dir = path.join(home, '.thumbgate'); fs.mkdirSync(dir, { recursive: true });
+  const marker = { confirmedBy: 'human-tty', at: new Date().toISOString(), expiresAt: Date.now() + 30*60*1000, scope: 'removal-only' };
+  fs.writeFileSync(path.join(dir, 'uninstall-confirmed.json'), JSON.stringify(marker, null, 2));
+  fs.appendFileSync(path.join(dir, 'uninstall-audit.log'), `${marker.at} human-confirmed uninstall (removal-only, 30m)\n`);
+  return marker;
+}
 
 /**
  * The command-line flow: preview first, then ask (default No). `--yes` skips the question for scripts; with no terminal
@@ -190,14 +212,15 @@ async function runUninstall({ argv = process.argv, home, projectDir = process.cw
       return { code: 0, removed: false };
     }
   }
+  writeUninstallMarker(opts.home || homeDir());
   const result = uninstall({ ...opts });
+  writeNoopStubs(opts.home || homeDir());
   out(formatReport(result));
-  out('');
-  out(REINSTALL_LINE);
+  out('No-op stubs left until restart. Restart Claude Code to finish.');
   return { code: 0, removed: true };
 }
 
-module.exports = { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate, runUninstall, REINSTALL_LINE };
+module.exports = { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate, runUninstall, REINSTALL_LINE, writeNoopStubs, writeUninstallMarker };
 
 if (require.main === module) {
   runUninstall().then((r) => { process.exitCode = r.code; });
