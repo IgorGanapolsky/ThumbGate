@@ -21,19 +21,19 @@ function read(dir, name) {
 
 function trackedFiles(dir) {
   try {
-    return execFileSync('git', ['ls-files'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 })
-      .split('\n').filter(Boolean);
+    return execFileSync('git', ['ls-files', '-z'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 })
+      .split('\0').filter(Boolean);
   } catch { return null; }
 }
 
 /** True when git's own ignore rules (all patterns, negations, parent files) exclude `rel`. */
 function isIgnored(dir, rel) {
   try {
-    execFileSync('git', ['check-ignore', '-q', rel], { cwd: dir, stdio: 'ignore', timeout: 10000 });
+    execFileSync('git', ['check-ignore', '--no-index', '-q', rel], { cwd: dir, stdio: 'ignore', timeout: 10000 });
     return true;
   } catch (e) {
     if (e && e.status === 1) return false;
-    return /^\s*\.env\b/m.test(read(dir, '.gitignore')); // not a git repo or git missing: fall back to the file
+    return true; // git cannot evaluate it (not a repo or git missing): coverage unknown, so no finding
   }
 }
 
@@ -45,7 +45,9 @@ function hasPreToolUseHook(dir) {
   return files.some((file) => {
     try {
       const hooks = JSON.parse(fs.readFileSync(file, 'utf8')).hooks;
-      return Boolean(hooks && Array.isArray(hooks.PreToolUse) && hooks.PreToolUse.length);
+      const filled = (v) => typeof v === 'string' && v.trim() !== '';
+      return Boolean(hooks && Array.isArray(hooks.PreToolUse) && hooks.PreToolUse.some((group) => group && Array.isArray(group.hooks)
+        && group.hooks.some((h) => h && ((h.type === 'command' && filled(h.command)) || (h.type === 'prompt' && filled(h.prompt))))));
     } catch { return false; }
   });
 }
@@ -77,6 +79,7 @@ function scanRepo(dir = process.cwd()) {
 
   let pkg = {};
   try { pkg = JSON.parse(read(dir, 'package.json') || '{}'); } catch { pkg = {}; }
+  if (!pkg || typeof pkg !== 'object') pkg = {};
   for (const [name, cmd] of Object.entries(pkg.scripts || {})) {
     if (DESTRUCTIVE.test(String(cmd))) {
       add(`script-${name}`, 'medium', `npm script "${name}" runs a destructive command`, `An agent running npm run ${name} triggers it.`, 'Confirm the script, or let ThumbGate hold it for approval');
@@ -85,7 +88,7 @@ function scanRepo(dir = process.cwd()) {
   }
 
   if (!exists(dir, 'CLAUDE.md') && !exists(dir, 'AGENTS.md')) {
-    add('no-agent-rules', 'medium', 'No CLAUDE.md or AGENTS.md', 'Your agent has no written rules, so every session starts blind.', 'Run thumbgate init to add starter rules');
+    add('no-agent-rules', 'medium', 'No CLAUDE.md or AGENTS.md', 'Your agent has no written rules, so every session starts blind.', 'Create a CLAUDE.md or AGENTS.md with your rules (commands to run, files never to touch)');
   }
   if (!hasPreToolUseHook(dir)) {
     add('no-hooks', 'medium', 'No Claude Code hook settings in this project', 'Nothing checks tool calls before they run.', 'Run thumbgate init so the PreToolUse check is installed');
