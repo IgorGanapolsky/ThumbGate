@@ -125,6 +125,11 @@ function publicGateId(gateId) {
         const { gates } = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
         for (const gate of Array.isArray(gates) ? gates : []) if (gate && gate.id) shippedGateIds.add(gate.id);
       }
+      // Security baseline gate IDs live in security-baseline.js rather than config/gates/*.json.
+      const baselineSrc = fs.readFileSync(path.join(__dirname, 'security-baseline.js'), 'utf8');
+      for (const match of baselineSrc.matchAll(/'((?:tg-sec-|db-drop-)[a-z0-9-]+|force-push)'/g)) {
+        shippedGateIds.add(match[1]);
+      }
     } catch (_) { /* unreadable files: fewer ids pass, never more */ }
   }
   if (shippedGateIds.has(id)) return id;
