@@ -52,7 +52,8 @@ function readVerdict(outputText) {
   const decision = specific.permissionDecision || (parsed.decision === 'block' ? 'deny' : '');
   const blocked = decision === 'deny' || decision === 'ask';
   const reason = String(specific.permissionDecisionReason || parsed.reason || '').trim();
-  return { blocked, decision, reason };
+  const systemMessage = typeof parsed.systemMessage === 'string' ? parsed.systemMessage : '';
+  return { blocked, decision, reason, systemMessage };
 }
 
 function defaultLogPath() {
@@ -85,7 +86,7 @@ async function runSkillShellGate(input = {}, options = {}) {
   let verdict;
   try {
     const evaluate = options.evaluate || require('./gate-check-core').evaluateGateCheck;
-    verdict = readVerdict(await evaluate(toPreToolUseInput(input), { env }));
+    verdict = readVerdict(await evaluate(toPreToolUseInput(input), { env, skipBaselineUpsell: mode !== 'enforce' }));
   } catch {
     // A broken check must not break every skill load. Warn-only surface: fail open.
     return {};
@@ -102,7 +103,10 @@ async function runSkillShellGate(input = {}, options = {}) {
   }, options.logPath);
 
   if (mode === 'enforce') {
-    return { hookSpecificOutput: { hookEventName: HOOK_EVENT, permissionDecision: 'deny', permissionDecisionReason: `ThumbGate: ${reason}` } };
+    return {
+      ...(verdict.systemMessage ? { systemMessage: verdict.systemMessage } : {}),
+      hookSpecificOutput: { hookEventName: HOOK_EVENT, permissionDecision: 'deny', permissionDecisionReason: `ThumbGate: ${reason}` },
+    };
   }
   return {
     systemMessage: `ThumbGate (warn-only) would block a shell command that ${skillLabel(input)} runs while loading: ${reason}. It ran anyway. Set THUMBGATE_SKILL_SHELL_GATE=enforce to block it.`,
