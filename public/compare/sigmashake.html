@@ -6,7 +6,7 @@
 <title>ThumbGate vs SigmaShake — AI Agent Guardrail Comparison (2026)</title>
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
 <meta name="description" content="SigmaShake alternative? Honest comparison of ThumbGate, SigmaShake, APort, and agent-guardrails for gating AI coding agents. ThumbGate learns rules from your thumbs-down; SigmaShake ships a large ruleset hub and FORCE-substitution. Pick by what you need.">
-<meta name="keywords" content="SigmaShake alternative, AI agent guardrail comparison, PreToolUse gating, Claude Code guardrails, Cursor agent safety, ThumbGate vs SigmaShake, APort, agent-guardrails, AI agent firewall">
+<meta name="keywords" content="SigmaShake alternative, AI agent guardrail comparison, PreToolUse gating, Claude Code guardrails, Grok Build agent safety, ThumbGate vs SigmaShake, APort, agent-guardrails, AI agent firewall">
 <meta property="og:title" content="ThumbGate vs SigmaShake — AI Agent Guardrail Comparison (2026)">
 <meta property="og:description" content="Four ways to gate an AI coding agent before it acts. SigmaShake is the polished ruleset-hub product; ThumbGate learns the rule from your correction. Honest side-by-side.">
 <meta property="og:type" content="article">
@@ -39,7 +39,7 @@
       "name": "What's the difference between ThumbGate and SigmaShake?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Both gate an AI coding agent's tool calls before they run, across Claude Code, Cursor, Codex and others. The core difference is where the rules come from. SigmaShake gives you a hub of ready-made signed community rulesets and a three-tier enforcement model (DENY / ASK / FORCE-substitute-a-safe-command). ThumbGate captures your correction, accumulates repeat evidence for the same mistake, and turns that pattern into an auditable pre-action rule. SigmaShake is the broader, more mature catalog; ThumbGate is the learning loop for the mistakes no catalog has a rule for yet."
+        "text": "Both gate an AI coding agent's tool calls before they run, across Claude Code, Grok Build, Codex and others. The core difference is where the rules come from. SigmaShake gives you a hub of ready-made signed community rulesets and a three-tier enforcement model (DENY / ASK / FORCE-substitute-a-safe-command). ThumbGate captures your correction, accumulates repeat evidence for the same mistake, and turns that pattern into an auditable pre-action rule. SigmaShake is the broader, more mature catalog; ThumbGate is the learning loop for the mistakes no catalog has a rule for yet."
       }
     },
     {
@@ -139,9 +139,9 @@
       </tr>
       <tr>
         <td>Multi-agent support</td>
-        <td class="yes">Claude Code, Cursor, Codex, Gemini, Amp, Cline, OpenCode</td>
-        <td class="yes">Claude Code, Cursor, Codex, Copilot, Gemini</td>
-        <td class="yes">Claude, LangChain, CrewAI, Cursor</td>
+        <td class="yes">Claude Code, Grok Build, Codex, Gemini, Amp, Cline, OpenCode</td>
+        <td class="yes">Claude Code, Grok Build, Codex, Copilot, Gemini</td>
+        <td class="yes">Claude, LangChain, CrewAI, Grok Build</td>
         <td class="partial">Claude Code (settings.json hooks)</td>
       </tr>
       <tr>
@@ -199,7 +199,7 @@
   </ul>
 
   <h2>And APort and agent-guardrails?</h2>
-  <p><strong>APort</strong> isn't really a head-to-head. It's an organizational authorization layer — agent "passports," scoped permissions, central policy and audit across Claude, LangChain, CrewAI, and Cursor. It positions as an <em>additional</em> authz layer for orgs and is at design-partner stage. If your problem is "which agents in my org are allowed to do what," APort solves a different problem than a tool-call gate. You could run APort for identity and ThumbGate for behavior.</p>
+  <p><strong>APort</strong> isn't really a head-to-head. It's an organizational authorization layer — agent "passports," scoped permissions, central policy and audit across Claude, LangChain, CrewAI, and Grok Build. It positions as an <em>additional</em> authz layer for orgs and is at design-partner stage. If your problem is "which agents in my org are allowed to do what," APort solves a different problem than a tool-call gate. You could run APort for identity and ThumbGate for behavior.</p>
   <p><strong>roboticforce/agent-guardrails</strong> is a free, MIT set of hand-written deny rules plus PreToolUse hooks for terraform/db/k8s/cloud/git. A fine zero-cost starting point. No dashboard, audit, team management, or learning — if you outgrow a static deny list, that's the moment to look at ThumbGate or SigmaShake.</p>
 
   <h2>When to pick which</h2>

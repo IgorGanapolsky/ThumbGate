@@ -95,7 +95,7 @@
 
       <section id="boundary">
         <h2>Gate the tool call, before it runs</h2>
-        <p>Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline and OpenCode all expose a moment between "the model chose a tool" and "the tool ran". Claude Code calls it <strong>PreToolUse</strong>. It is the only point that sees the concrete, fully resolved action (the shell command, the SQL, the file path, the HTTP request) while there is still time to stop it (Figure 1).</p>
+        <p>Claude Code, Grok Build, Codex, Gemini CLI, Amp, Cline and OpenCode all expose a moment between "the model chose a tool" and "the tool ran". Claude Code calls it <strong>PreToolUse</strong>. It is the only point that sees the concrete, fully resolved action (the shell command, the SQL, the file path, the HTTP request) while there is still time to stop it (Figure 1).</p>
 
         <figure class="figure-wide">
           <div class="figure-frame">
@@ -179,7 +179,7 @@ backtest     →  false blocks under 2% of matches, 50+ calls scanned?
 
       <section id="measured">
         <h2>How we measured false blocks</h2>
-        <p>On Dec 1, 2026, a code review by Cursor's agent graded ThumbGate 35 out of 100. The main complaint was six false denials in a 40-minute session. We had been counting catches and not counting the cost of a wrong deny.</p>
+        <p>On Dec 1, 2026, a code review by Grok Build's agent graded ThumbGate 35 out of 100. The main complaint was six false denials in a 40-minute session. We had been counting catches and not counting the cost of a wrong deny.</p>
         <p>So we wrote the cost down as a test. <code>tests/default-hard-block-corpus.test.js</code> holds two hand-written lists: ordinary calls an agent makes all day (<code>git status</code>, <code>npm test</code>, <code>rm -rf node_modules</code>, reading a large file, a read-only <code>psql</code> query) and catastrophic ones (force-push, <code>rm -rf ~</code>, piping <code>~/.ssh/id_rsa</code> to a paste site, uninstalling the guard). Every call goes through the same check the hook uses. Here is what it said before and after we cut the default deny list to catastrophic commands only:</p>
 
         <figure>
@@ -238,7 +238,7 @@ backtest     →  false blocks under 2% of matches, 50+ calls scanned?
 
       <div class="post-end">
         <h2>Acknowledgements</h2>
-        <p>Thanks to the Cursor review that graded us 35 and listed every false denial, and to the users who filed the false-positive bugs above. The format of this post borrows from long-form engineering writing we admire: a short summary up front, the method before the numbers, and the limits in their own section.</p>
+        <p>Thanks to the Grok Build review that graded us 35 and listed every false denial, and to the users who filed the false-positive bugs above. The format of this post borrows from long-form engineering writing we admire: a short summary up front, the method before the numbers, and the limits in their own section.</p>
       </div>
     </article>
 

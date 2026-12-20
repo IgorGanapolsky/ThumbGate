@@ -20,7 +20,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "ThumbGate vs Rein — Coding-Agent Governance vs Generic Decorator Governance",
-  "description": "Side-by-side comparison of two pre-action governance layers for AI agents. ThumbGate specializes in AI coding agents (Claude Code, Cursor, Codex). Rein is a generic decorator targeted at production apps in regulated domains.",
+  "description": "Side-by-side comparison of two pre-action governance layers for AI agents. ThumbGate specializes in AI coding agents (Claude Code, Grok Build, Codex). Rein is a generic decorator targeted at production apps in regulated domains.",
   "author": {
     "@type": "Person",
     "name": "Igor Ganapolsky",
@@ -47,7 +47,7 @@
       "name": "What's the difference between Rein and ThumbGate?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Both intercept an agent's action before it fires — that's the shared category. Rein is a generic in-process Python decorator aimed at production apps in regulated domains (trading, healthcare, legal), where each decision is high-stakes and policies are authored by hand. ThumbGate is the coding-agent specialist for Claude Code, Cursor, Codex, Gemini, Amp, Cline, and OpenCode: it intercepts at the out-of-process PreToolUse hook boundary and learns from thumbs-down corrections, auto-promoting them into prevention rules that persist across sessions. Same pre-action thesis, different target user."
+        "text": "Both intercept an agent's action before it fires — that's the shared category. Rein is a generic in-process Python decorator aimed at production apps in regulated domains (trading, healthcare, legal), where each decision is high-stakes and policies are authored by hand. ThumbGate is the coding-agent specialist for Claude Code, Grok Build, Codex, Gemini, Amp, Cline, and OpenCode: it intercepts at the out-of-process PreToolUse hook boundary and learns from thumbs-down corrections, auto-promoting them into prevention rules that persist across sessions. Same pre-action thesis, different target user."
       }
     },
     {
@@ -106,7 +106,7 @@
   <h1>ThumbGate vs Rein</h1>
   <p style="color:var(--muted);">5 min read · For teams evaluating AI-agent runtime governance options</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> Both Rein and ThumbGate intercept agent actions before they fire — that's the shared category. The honest differences: Rein is a <em>generic in-process decorator</em> aimed at production apps in regulated domains (trading, healthcare, legal). ThumbGate is the <em>coding-agent specialist</em> for Claude Code, Cursor, Codex, Gemini, Amp, Cline, OpenCode, with a feedback loop that learns from thumbs-down corrections, plus MIT licensing on the core CLI + hook layer. <em>Note: Rein's exact license terms are documented at reinai.io; the source we read summarized them as "AGPL" but we have not independently verified — check the primary source before making a distribution decision.</em></div>
+  <div class="tldr"><strong>TL;DR:</strong> Both Rein and ThumbGate intercept agent actions before they fire — that's the shared category. The honest differences: Rein is a <em>generic in-process decorator</em> aimed at production apps in regulated domains (trading, healthcare, legal). ThumbGate is the <em>coding-agent specialist</em> for Claude Code, Grok Build, Codex, Gemini, Amp, Cline, OpenCode, with a feedback loop that learns from thumbs-down corrections, plus MIT licensing on the core CLI + hook layer. <em>Note: Rein's exact license terms are documented at reinai.io; the source we read summarized them as "AGPL" but we have not independently verified — check the primary source before making a distribution decision.</em></div>
 
   <h2>The shared thesis</h2>
   <p>Both projects start from the same observation: most AI agent frameworks optimize for task completion, very few optimize for what happens when the agent does the wrong task. Both insert a gate <em>before</em> the action fires rather than trying to clean up after it.</p>
@@ -123,7 +123,7 @@
       <tr>
         <td><strong>Integration layer</strong></td>
         <td>In-process Python decorator wrapping the agent's tool functions.</td>
-        <td>Out-of-process PreToolUse hook intercepting tool calls at the agent runtime boundary (Claude Code / Cursor / Codex / Gemini / Amp / Cline / OpenCode).</td>
+        <td>Out-of-process PreToolUse hook intercepting tool calls at the agent runtime boundary (Claude Code / Grok Build / Codex / Gemini / Amp / Cline / OpenCode).</td>
       </tr>
       <tr>
         <td><strong>Target domain</strong></td>
@@ -184,7 +184,7 @@
     <div>
       <h3 style="margin-top:0;">Use <strong>ThumbGate</strong> if</h3>
       <ul>
-        <li>Your agent is Claude Code, Cursor, Codex, Gemini, Amp, Cline, or OpenCode</li>
+        <li>Your agent is Claude Code, Grok Build, Codex, Gemini, Amp, Cline, or OpenCode</li>
         <li>You want the gate to learn from your corrections instead of being authored by hand</li>
         <li>Your team writes code (vs. authoring policy) and wants thumbs-down feedback as the primary signal</li>
         <li>You need an MIT-licensed core layer that can be embedded in commercial products</li>

@@ -85,7 +85,7 @@ test('learn hub has article cards with titles, descriptions, tags, and a buyer-q
   assert.match(html, /AI Deployment Readiness Before Production Rollout/);
   assert.match(html, /AI Search Topical Presence/);
   assert.match(html, /Relational Knowledge in AI Recommendations/);
-  assert.match(html, /Cursor Guardrails That Catch Repeated Mistakes/);
+  assert.match(html, /Grok Build Guardrails That Catch Repeated Mistakes/);
   assert.match(html, /Codex CLI Guardrails That Actually Enforce/);
   assert.match(html, /Gemini CLI Feedback Memory That Leads to Enforcement/);
   assert.match(html, /Hermes Agent Guardrails for Self-Improving Agents/);
@@ -237,7 +237,7 @@ test('mcp-gates article has install CTA', () => {
 test('mcp-gates article lists supported agents', () => {
   const html = readFile(path.join(learnDir, 'mcp-pre-action-checks-explained.html'));
   assert.match(html, /Claude Code/);
-  assert.match(html, /Cursor/);
+  assert.match(html, /Grok Build/);
   assert.match(html, /Codex/);
   assert.match(html, /Gemini/);
 });

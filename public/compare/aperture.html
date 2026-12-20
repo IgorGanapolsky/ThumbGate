@@ -76,7 +76,7 @@
       "name": "Is Tailscale Aperture a ThumbGate competitor?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Adjacent, not a substitute. Aperture is Tailscale's identity-aware AI gateway: which people and machines on a tailnet may reach which models and connectors, with audit, and no API keys handed to agents. ThumbGate intercepts the tool call a coding agent is about to run (Claude Code, Cursor, Codex) with allow, warn, or deny before execute. One governs model access on the network; the other governs actions at the tool boundary."
+        "text": "Adjacent, not a substitute. Aperture is Tailscale's identity-aware AI gateway: which people and machines on a tailnet may reach which models and connectors, with audit, and no API keys handed to agents. ThumbGate intercepts the tool call a coding agent is about to run (Claude Code, Grok Build, Codex) with allow, warn, or deny before execute. One governs model access on the network; the other governs actions at the tool boundary."
       }
     },
     {
@@ -113,7 +113,7 @@
       <h1>ThumbGate vs Tailscale Aperture</h1>
       <p><a href="https://tailscale.com/blog/aperture-ga" target="_blank" rel="noopener">Tailscale Aperture</a> (GA August 2026) is an identity-aware AI gateway that lives on your tailnet: users and agents reach models and connectors through Tailscale identity instead of distributed API keys, with per-project tool permissions and audit trails. ThumbGate is not a gateway and not a network product. It evaluates the tool call a coding agent is about to run, blocks the unsafe ones, and leaves a reviewable record.</p>
       <div class="pill-row">
-        <div class="pill good">ThumbGate: PreToolUse allow / warn / deny on Claude Code, Cursor, Codex</div>
+        <div class="pill good">ThumbGate: PreToolUse allow / warn / deny on Claude Code, Grok Build, Codex</div>
         <div class="pill warn">Aperture: identity-aware model access on the tailnet (their layer, not ours)</div>
       </div>
     </section>
@@ -195,7 +195,7 @@
         <div class="detail-section">
           <h2>When to use ThumbGate</h2>
           <ul>
-            <li>Claude Code, Cursor, or Codex is about to run Bash, Write, or git on a sensitive repo.</li>
+            <li>Claude Code, Grok Build, or Codex is about to run Bash, Write, or git on a sensitive repo.</li>
             <li>You need secret-exfil deny locally, with a log you can show a security owner.</li>
             <li>Network identity is not a substitute for a hook: a fully authenticated agent can still propose a destructive local action.</li>
           </ul>

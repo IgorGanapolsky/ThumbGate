@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>How to Give Your AI Coding Agent Persistent Memory Across Sessions — ThumbGate</title>
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
-<meta name="description" content="AI coding agents forget everything when a session ends. Learn how to give Claude Code, Cursor, Codex, and Gemini persistent memory using an MCP memory server that survives restarts.">
-<meta name="keywords" content="ai agent memory, persistent memory, claude code memory, cursor agent memory, MCP memory server, session persistence, agent context, episodic memory, semantic memory">
+<meta name="description" content="AI coding agents forget everything when a session ends. Learn how to give Claude Code, Grok Build, Codex, and Gemini persistent memory using an MCP memory server that survives restarts.">
+<meta name="keywords" content="ai agent memory, persistent memory, claude code memory, grok build agent memory, MCP memory server, session persistence, agent context, episodic memory, semantic memory">
 <meta property="og:title" content="How to Give Your AI Coding Agent Persistent Memory Across Sessions">
 <meta property="og:description" content="Context windows are ephemeral. Real memory persists. Here is how to build durable memory for any MCP-compatible AI coding agent.">
 <meta property="og:type" content="article">
@@ -20,7 +20,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "How to Give Your AI Coding Agent Persistent Memory Across Sessions",
-  "description": "AI coding agents forget everything when a session ends. Learn how to give Claude Code, Cursor, Codex, and Gemini persistent memory using an MCP memory server that survives restarts.",
+  "description": "AI coding agents forget everything when a session ends. Learn how to give Claude Code, Grok Build, Codex, and Gemini persistent memory using an MCP memory server that survives restarts.",
   "author": {
     "@type": "Person",
     "name": "Igor Ganapolsky",
@@ -64,14 +64,14 @@
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / AI Agent Persistent Memory</div>
   <h1>How to Give Your AI Coding Agent Persistent Memory Across Sessions</h1>
-  <p style="color:var(--muted);">6 min read &middot; For developers using Claude Code, Cursor, Codex, or Gemini who are tired of re-explaining context every session</p>
+  <p style="color:var(--muted);">6 min read &middot; For developers using Claude Code, Grok Build, Codex, or Gemini who are tired of re-explaining context every session</p>
 
   <div class="tldr"><strong>TL;DR:</strong> Your AI agent forgets everything between sessions. Give it a SQLite+FTS5 memory that stores lessons, retrieves relevant context, and flags known-bad actions automatically — hard-blocking the catastrophic ones.</div>
 
   <h2>The problem: agents forget everything when you close the tab</h2>
   <p>You spend twenty minutes explaining your codebase to your AI coding agent. You tell it about the monorepo structure, the deployment conventions, the one branch it must never force-push to. The session ends. You come back tomorrow and it has no memory of any of it.</p>
   <p>You are not doing anything wrong. This is how context windows work. Every session starts with a blank slate. The agent has no continuity of experience — no record of past mistakes, no accumulated knowledge of your project, no recollection of the rules you established last week.</p>
-  <p>The frustration is real and widespread. Developers using Claude Code, Cursor, Codex, and Gemini all hit the same wall. The agents are capable — they just cannot remember.</p>
+  <p>The frustration is real and widespread. Developers using Claude Code, Grok Build, Codex, and Gemini all hit the same wall. The agents are capable — they just cannot remember.</p>
 
   <div class="callout">
     <strong>The distinction that matters:</strong> A context window holds information for one session. Memory holds information across sessions. Most agents have the former. Almost none have the latter by default.
@@ -159,7 +159,7 @@ node .claude/scripts/feedback/capture-feedback.js \
   <p>A thumbs-up does not lift a rule that is already in place. In the current release it is saved as a success lesson, and the rule keeps checking matching calls.</p>
 
   <h2>Setup: persistent memory in two minutes</h2>
-  <p>ThumbGate ships as an MCP server. Any agent that speaks MCP — Claude Code, Cursor, Codex, Gemini, Amp, OpenCode — can connect to it. You initialize once and the memory layer is active for every subsequent session.</p>
+  <p>ThumbGate ships as an MCP server. Any agent that speaks MCP — Claude Code, Grok Build, Codex, Gemini, Amp, OpenCode — can connect to it. You initialize once and the memory layer is active for every subsequent session.</p>
 
   <pre><code>thumbgate init</code></pre>
 
@@ -181,7 +181,7 @@ node .claude/scripts/feedback/capture-feedback.js \
 
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Give your agent memory that survives restarts</h2>
-    <p>One command. Works with Claude Code, Cursor, Codex, Gemini, Amp, and any MCP-compatible agent.</p>
+    <p>One command. Works with Claude Code, Grok Build, Codex, Gemini, Amp, and any MCP-compatible agent.</p>
     <div class="cta-install">$ thumbgate init</div>
     <div class="cta-actions" aria-label="Managed ThumbGate service">
       <a class="cta-link" href="/pilot?utm_source=learn&amp;utm_medium=persistent_memory_article&amp;utm_campaign=managed_workflow_gate&amp;cta_id=learn_persistent_memory_managed_gate&amp;cta_placement=article_cta">Request a team pilot</a>

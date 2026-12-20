@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ThumbGate vs Dirac | Coding-Agent Firewall vs Token-Efficient Agent</title>
-  <meta name="description" content="Dirac is a token-efficient open-source coding agent. ThumbGate is the PreToolUse firewall for Claude Code, Cursor, and Codex. Adjacent layers, not substitutes." />
+  <meta name="description" content="Dirac is a token-efficient open-source coding agent. ThumbGate is the PreToolUse firewall for Claude Code, Grok Build, and Codex. Adjacent layers, not substitutes." />
   <meta property="og:title" content="ThumbGate vs Dirac | Tool-call gate vs cheaper coding agent" />
   <meta property="og:description" content="They cut token cost with hash-anchored edits and AST batching. We evaluate the tool call before it runs. Their 64.8% cheaper figure is their eval table, not ours." />
   <meta property="og:type" content="article" />
@@ -76,7 +76,7 @@
       "name": "Is Dirac a ThumbGate competitor?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Adjacent, not a substitute. Dirac is a coding agent (hash-anchored edits, AST batching, no MCP). ThumbGate intercepts coding-agent tool calls (Claude Code, Cursor, Codex) with allow, warn, or deny before execute."
+        "text": "Adjacent, not a substitute. Dirac is a coding agent (hash-anchored edits, AST batching, no MCP). ThumbGate intercepts coding-agent tool calls (Claude Code, Grok Build, Codex) with allow, warn, or deny before execute."
       }
     },
     {
@@ -92,7 +92,7 @@
       "name": "When should I use ThumbGate instead of Dirac?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "When Claude Code, Cursor, or Codex is about to run a tool and you need a local PreToolUse block. Dirac is a cheaper coding agent with its own approval and yolo modes. thumbgate init has no --agent dirac path; Dirac's native tools do not go through ThumbGate hooks."
+        "text": "When Claude Code, Grok Build, or Codex is about to run a tool and you need a local PreToolUse block. Dirac is a cheaper coding agent with its own approval and yolo modes. thumbgate init has no --agent dirac path; Dirac's native tools do not go through ThumbGate hooks."
       }
     }
   ]
@@ -113,7 +113,7 @@
       <h1>ThumbGate vs Dirac</h1>
       <p><a href="https://dirac.run/">Dirac</a> is an Apache-2.0 coding agent focused on token cost: hash-anchored edits, AST-native refactoring, multi-file batching, native tools and no MCP. ThumbGate is not a coding agent. It evaluates a tool call before it runs, blocks the unsafe ones, and leaves a reviewable record.</p>
       <div class="pill-row">
-        <div class="pill good">ThumbGate: PreToolUse allow / warn / deny on Claude Code, Cursor, Codex</div>
+        <div class="pill good">ThumbGate: PreToolUse allow / warn / deny on Claude Code, Grok Build, Codex</div>
         <div class="pill warn">Dirac: cheaper coding agent (their eval, not ours)</div>
       </div>
     </section>
@@ -168,7 +168,7 @@
             <tr>
               <td>MCP / intercept</td>
               <td>Native tools only. They advertise no MCP.</td>
-              <td>MCP + PreToolUse on Claude Code, Cursor, Codex. No <code>--agent dirac</code>. Dirac calls are not intercepted today.</td>
+              <td>MCP + PreToolUse on Claude Code, Grok Build, Codex. No <code>--agent dirac</code>. Dirac calls are not intercepted today.</td>
             </tr>
             <tr>
               <td>Cost claim</td>
@@ -195,7 +195,7 @@
         <div class="detail-section">
           <h2>When to use ThumbGate</h2>
           <ul>
-            <li>Claude Code, Cursor, or Codex is about to run Bash, Write, or git on a sensitive repo.</li>
+            <li>Claude Code, Grok Build, or Codex is about to run Bash, Write, or git on a sensitive repo.</li>
             <li>You need secret-exfil deny locally, with a log you can show a security owner.</li>
             <li>An agent’s yolo / auto-approve mode is not a substitute for a hook. Token efficiency is not an allow verdict.</li>
           </ul>
@@ -213,7 +213,7 @@
           </details>
           <details class="faq-item">
             <summary>Can ThumbGate block Dirac tool calls today?</summary>
-            <p>No. <code>thumbgate init --agent dirac</code> is not a supported path. Dirac uses native tools and no MCP, so our PreToolUse hooks do not see those calls. Use ThumbGate on Claude Code, Cursor, or Codex. A Dirac adapter is not shipped.</p>
+            <p>No. <code>thumbgate init --agent dirac</code> is not a supported path. Dirac uses native tools and no MCP, so our PreToolUse hooks do not see those calls. Use ThumbGate on Claude Code, Grok Build, or Codex. A Dirac adapter is not shipped.</p>
           </details>
         </div>
       </div>

@@ -90,7 +90,7 @@
   <div class="tldr"><strong>TL;DR:</strong> Both tools stop an AI coding agent's unsafe tool call before it runs. Stacktrace is built for a security or platform team watching a fleet: a sidecar on each machine, a hosted console, an inline gateway, and org allow and block lists. ThumbGate is built for the developer at the keyboard: a local hook that turns your thumbs-down into a rule the agent hits next time. If you need one console across many machines, look at Stacktrace. If you want your agent to stop repeating your team's specific mistakes, start with ThumbGate.</div>
 
   <h2>What Stacktrace says it does</h2>
-  <p>In its own words, Stacktrace "steers AI agents in real time. It reads every tool call Claude Code, Codex, Cursor and Devin make, and blocks unsafe ones before they run." The launch post names credential exposure, infrastructure deletes and data loss as examples, and says it can "block an unsafe action before it executes, require approval or steer the agent." It also flags stalled sessions and token overuse, and inventories MCP servers, skills and plugins.</p>
+  <p>In its own words, Stacktrace "steers AI agents in real time. It reads every tool call Claude Code, Codex, Grok Build and Devin make, and blocks unsafe ones before they run." The launch post names credential exposure, infrastructure deletes and data loss as examples, and says it can "block an unsafe action before it executes, require approval or steer the agent." It also flags stalled sessions and token overuse, and inventories MCP servers, skills and plugins.</p>
   <p>It runs in two places: a sidecar on the endpoint, CI runner or cloud session that reads each agent's own session log ("Transcripts stay there"), and a gateway in front of MCP servers, listed for LiteLLM, Envoy and Tetrate Agent Router. Policies are org "allow and block lists, compiled locally," each rule set to Off, Detect or Block.</p>
 
   <h2>Side-by-side</h2>
@@ -101,7 +101,7 @@
     </thead>
     <tbody>
       <tr><td>Blocks before the call runs</td><td>Yes, "in agent hooks and at the gateway"</td><td>Yes, at the PreToolUse hook. The most dangerous classes hard-block by default; others warn unless strict mode is on</td></tr>
-      <tr><td>Agents named</td><td>Claude Code, Codex, Cursor, Devin; "controls depend on the agent and integration"</td><td>Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and MCP-compatible agents</td></tr>
+      <tr><td>Agents named</td><td>Claude Code, Codex, Grok Build, Devin; "controls depend on the agent and integration"</td><td>Claude Code, Grok Build, Codex, Gemini CLI, Amp, Cline, OpenCode, and MCP-compatible agents</td></tr>
       <tr><td>Where rules come from</td><td>Org allow and block lists, set per rule to Off, Detect or Block</td><td>Thumbs-down feedback promoted into prevention rules, plus built-in gates and rules you write</td></tr>
       <tr><td>Where it runs</td><td>Endpoint sidecar plus hosted fleet console (app.stacktrace.ai); optional inline MCP gateway</td><td>Local hook and CLI on your machine; hosted dashboard is optional</td></tr>
       <tr><td>Data that leaves the machine</td><td>Launch post: raw prompts, responses and tool data stay in your environment; usage counts and package lookups go out</td><td>Gate checks run locally. The CLI sends anonymous usage pings, off with <code>THUMBGATE_NO_TELEMETRY=1</code> or <code>DO_NOT_TRACK=1</code></td></tr>

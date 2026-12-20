@@ -114,7 +114,7 @@
 
   <h2>The layer the article didn't name</h2>
 
-  <p>Here's the gap. The article frames the buy decision as <em>platform vs. no platform</em>. But even after you buy GitLab's agentic platform, or Claude Code's, or Cursor's, or any vendor's — the agent still issues tool calls against your real systems. Real git pushes. Real production database connections. Real Stripe API keys. Real file deletions.</p>
+  <p>Here's the gap. The article frames the buy decision as <em>platform vs. no platform</em>. But even after you buy GitLab's agentic platform, or Claude Code's, or Grok Build's, or any vendor's — the agent still issues tool calls against your real systems. Real git pushes. Real production database connections. Real Stripe API keys. Real file deletions.</p>
 
   <p>The orchestration layer the article describes decides <em>which tool</em>. The layer underneath decides whether that tool call actually executes.</p>
 
@@ -161,7 +161,7 @@
 
   <h2>What an execution boundary actually does at runtime</h2>
 
-  <p>Concretely, on a Claude Code or Cursor PreToolUse hook, a pre-action gate fires before each privileged tool call. It runs the planned call through a learned rule set — rules generated from past human feedback on past agent failures in the same codebase — and returns one of: allow, flag-and-log, allow with confirmation, or block-with-reason (hard blocks in strict mode).</p>
+  <p>Concretely, on a Claude Code or Grok Build PreToolUse hook, a pre-action gate fires before each privileged tool call. It runs the planned call through a learned rule set — rules generated from past human feedback on past agent failures in the same codebase — and returns one of: allow, flag-and-log, allow with confirmation, or block-with-reason (hard blocks in strict mode).</p>
 
   <p>This is not a memory layer. Memory layers help the agent remember <em>what you told it</em>. An execution boundary enforces <em>what you wouldn't accept</em>. The two compose; they don't substitute.</p>
 
@@ -175,7 +175,7 @@
 
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Skip the $1.4M. Install the execution boundary.</h2>
-    <p>ThumbGate ships as a pre-action gate for Claude Code and Cursor shell commands, and as an advisory check (the agent has to call it) for other MCP agents. Amp is feedback capture only. MIT-licensed, permissive core. Enforcement-proof export on Pro. DORA/EU AI Act evidence packaging is on the roadmap, available on request.</p>
+    <p>ThumbGate ships as a pre-action gate for Claude Code and Grok Build shell commands, and as an advisory check (the agent has to call it) for other MCP agents. Amp is feedback capture only. MIT-licensed, permissive core. Enforcement-proof export on Pro. DORA/EU AI Act evidence packaging is on the roadmap, available on request.</p>
     <div class="cta-install">$ thumbgate init</div>
   </div>
 

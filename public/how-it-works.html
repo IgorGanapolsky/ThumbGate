@@ -6,7 +6,7 @@
 <meta name="generator" content="ThumbGate">
 <meta name="author" content="Igor Ganapolsky">
 <title>How ThumbGate works and where it runs: hooks, MCP, rules, data</title>
-<meta name="description" content="How ThumbGate's hooks, MCP server and local gate fit together, where the data lives, and where it runs: Claude Code, Cursor, Claude Desktop, CI and teams.">
+<meta name="description" content="How ThumbGate's hooks, MCP server and local gate fit together, where the data lives, and where it runs: Claude Code, Grok Build, Claude Desktop, CI and teams.">
 <meta property="og:title" content="How ThumbGate works and where it runs">
 <meta property="og:description" content="Hooks, the MCP server, the local gate, where your data lives, and every place ThumbGate runs, with setup steps and honest enforcement levels.">
 <meta property="og:type" content="article">
@@ -142,7 +142,7 @@
 
         <rect x="200" y="40" width="190" height="400" rx="12" fill="#111823" stroke="#1e2a3a"/>
         <text x="295" y="72" text-anchor="middle" font-weight="700">Your agent</text>
-        <text x="295" y="96" text-anchor="middle" fill="#9aa7b4" font-size="12.5">Claude Code, Cursor,</text>
+        <text x="295" y="96" text-anchor="middle" fill="#9aa7b4" font-size="12.5">Claude Code, Grok Build,</text>
         <text x="295" y="114" text-anchor="middle" fill="#9aa7b4" font-size="12.5">Codex, Gemini CLI…</text>
         <rect x="222" y="150" width="146" height="64" rx="8" fill="#0d1520" stroke="#1e2a3a"/>
         <text x="295" y="177" text-anchor="middle" font-size="13">Tool call</text>
@@ -219,7 +219,7 @@
         <text x="180" y="192" font-weight="700" fill="#39c5cf">Hooks</text>
         <text x="180" y="220" font-size="14">PreToolUse: asks the gate before each call</text>
         <text x="180" y="246" font-size="14">UserPromptSubmit: records the thumb you typed</text>
-        <text x="180" y="272" fill="#9aa7b4" font-size="13">Claude Code, Cursor, Codex, Gemini CLI</text>
+        <text x="180" y="272" fill="#9aa7b4" font-size="13">Claude Code, Grok Build, Codex, Gemini CLI</text>
         <rect x="10" y="340" width="340" height="160" rx="12" fill="#111823" stroke="#39c5cf"/>
         <text x="180" y="372" font-weight="700" fill="#39c5cf">Gate engine (local)</text>
         <text x="180" y="398" fill="#9aa7b4" font-size="14">Rules match the call. No model decides.</text>
@@ -274,7 +274,7 @@
   <p>Use <code>serve</code> (or <code>mcp</code>), not <code>npm start</code>: <code>npm start</code> launches the hosted HTTP API, not the agent-facing server. The server needs Node and, the first time, access to the npm registry.</p>
   <ul>
     <li><strong>Claude Code:</strong> <code>thumbgate init --agent claude-code</code> writes the MCP entry to <code>&lt;repo&gt;/.mcp.json</code> and the hooks to <code>~/.claude/settings.json</code>. <code>thumbgate install-mcp</code> adds only the MCP entry.</li>
-    <li><strong>Cursor:</strong> <code>thumbgate init --agent cursor</code> writes the MCP entry to <code>.cursor/mcp.json</code> and the hooks to <code>~/.cursor/hooks.json</code>.</li>
+    <li><strong>Grok Build:</strong> <code>thumbgate init --agent cursor</code> writes the MCP entry to <code>.cursor/mcp.json</code> and the hooks to <code>~/.cursor/hooks.json</code>.</li>
     <li><strong>Claude Desktop:</strong> add the block above to <code>claude_desktop_config.json</code> (Settings, Developer, Edit Config) and restart the app. The packaged <code>.mcpb</code> extension is coming once its fix is verified.</li>
   </ul>
   <p>Check the wiring any time with <code>thumbgate doctor</code>. It prints <code>Overall: READY</code> when the hooks are in place.</p>
@@ -298,12 +298,12 @@
     <tbody>
       <tr><td>Claude Code (terminal)</td><td><code>thumbgate init --agent claude-code</code>, then <code>thumbgate doctor</code></td><td><span class="tag hard">Hard</span> PreToolUse; denies and warns, tested end to end</td></tr>
       <tr><td>Grok Build (terminal)</td><td><code>grok plugin install</code>, see the <a href="/grok">quick start</a></td><td><span class="tag hard">Hard</span> for shell commands (denial text checked by calling the plugin hook directly; the Grok editor is not covered)</td></tr>
-      <tr><td>Cursor</td><td><code>thumbgate init --agent cursor</code></td><td><span class="tag hard">Hard</span> for shell commands (denied or warned, tested end to end). <span class="tag adv">Advisory</span> for other tools</td></tr>
+      <tr><td>Grok Build</td><td><code>thumbgate init --agent cursor</code></td><td><span class="tag hard">Hard</span> for shell commands (denied or warned, tested end to end). <span class="tag adv">Advisory</span> for other tools</td></tr>
       <tr><td>Codex, Gemini CLI</td><td><code>thumbgate init --agent codex</code> or <code>--agent gemini</code></td><td><span class="tag wired">Wired</span> the same <code>gate-check</code> command is in each agent's hook; not yet tested end to end with each agent's own payload</td></tr>
       <tr><td>Claude Desktop and other MCP-only apps</td><td>The MCP config above</td><td><span class="tag adv">Advisory</span> through <code>gate_check</code>; no hook to stop a call</td></tr>
       <tr><td>Cline, OpenCode, Amp</td><td><code>thumbgate init --agent cline|opencode|amp</code></td><td><span class="tag adv">Advisory</span> over MCP (Amp: feedback capture)</td></tr>
       <tr><td>Pydantic AI Pax</td><td><code>thumbgate init --agent pax</code></td><td><span class="tag hard">Hard</span> <code>before_tool</code> hook</td></tr>
-      <tr><td>Claude Code on the web, Cursor cloud agents</td><td><code>thumbgate cloud-setup</code> in the environment's setup script; <code>--cursor</code> writes <code>.cursor/hooks.json</code> and <code>.cursor/mcp.json</code> to commit</td><td><span class="tag hard">Hard</span> for Claude hooks; Cursor <code>preToolUse</code> denies catastrophic shell calls. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/guides/cloud-agents.md">Details</a></td></tr>
+      <tr><td>Claude Code on the web, Grok Build cloud agents</td><td><code>thumbgate cloud-setup</code> in the environment's setup script; <code>--cursor</code> writes <code>.cursor/hooks.json</code> and <code>.cursor/mcp.json</code> to commit</td><td><span class="tag hard">Hard</span> for Claude hooks; Grok Build <code>preToolUse</code> denies catastrophic shell calls. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/guides/cloud-agents.md">Details</a></td></tr>
       <tr><td>CI</td><td><code>uses: IgorGanapolsky/ThumbGate@v1</code></td><td>Checks only: runs <code>doctor</code> and an AI inventory in your pipeline</td></tr>
     </tbody>
   </table></div>
@@ -334,7 +334,7 @@ Feedback captured. Stats: 0 up, 1 down, 1 lessons
 $ thumbgate gate-check   # ./deploy.sh --env prod, again
 [GATE:auto-deploy-sh-env-prod-&hellip;] WARNING: [&hellip;] [thumbs-down-hold] The person gave a thumbs-down
 right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hellip;]</code></pre>
-  <p>What this shows: force-push is denied from the first run; a thumbs-down turns the command you rejected into a warning that carries your reason. In the default mode that warning is shown once and the agent can continue, so it is advice, not a lock. Strict mode turns more warnings into denies. We did not record a Claude Desktop or Cursor window; Claude Desktop is advisory because it has no hook point, as the table above says.</p>
+  <p>What this shows: force-push is denied from the first run; a thumbs-down turns the command you rejected into a warning that carries your reason. In the default mode that warning is shown once and the agent can continue, so it is advice, not a lock. Strict mode turns more warnings into denies. We did not record a Claude Desktop or Grok Build window; Claude Desktop is advisory because it has no hook point, as the table above says.</p>
 
   <h2 id="hosted">Local dashboard vs hosted dashboard</h2>
   <div class="grid">
@@ -353,7 +353,7 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
 
   <h2 id="limits">What it does not do</h2>
   <ul>
-    <li>Outside Claude Code and Cursor shell commands, enforcement is advisory or not yet tested end to end. The table above says which.</li>
+    <li>Outside Claude Code and Grok Build shell commands, enforcement is advisory or not yet tested end to end. The table above says which.</li>
     <li>A learned rule matches the command it was learned from, so a reworded command can slip past it. Many checks only warn by default; <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> turns more of those warnings into denies.</li>
     <li><code>claude --safe-mode</code> and <code>claude --bare</code> start without hooks, so ThumbGate does not run on those paths.</li>
     <li>It does not retrain the model, and it does not run your commands for you.</li>

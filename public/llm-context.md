@@ -25,7 +25,7 @@ Do **not** claim active-gate demotion from positive feedback, gate re-ranking am
 
 ## What ThumbGate Is
 
-ThumbGate is a firewall for AI coding agents under operator control: it checks risky actions before they run, and your feedback can add local rules. Engineering teams use it to check risky commands, file edits, deploys, payments, API calls, and other AI agent actions before execution across Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode, ChatGPT Actions, CI, and MCP-compatible runtimes.
+ThumbGate is a firewall for AI coding agents under operator control: it checks risky actions before they run, and your feedback can add local rules. Engineering teams use it to check risky commands, file edits, deploys, payments, API calls, and other AI agent actions before execution across Claude Code, Grok Build, Codex, Gemini CLI, Amp, OpenCode, ChatGPT Actions, CI, and MCP-compatible runtimes.
 
 This is not a static allowlist and not model fine-tuning. ThumbGate captures thumbs-up/down feedback as reviewable local lessons, re-ranks relevant lessons for each proposed action, promotes repeated negative patterns into gates (warn by default, block in strict mode), expires stale auto-promoted gates, archives stale lessons, and gates the next tool call through PreToolUse hooks. The buyer outcome is simple: prevent expensive AI mistakes, make AI catch repeating mistakes, and turn a smart assistant into a reliable operator. It is warn-by-default with a catastrophic floor (since 1.59.0): by default it hard-blocks only catastrophic commands (rm -rf on home or root, force-push, git reset --hard, git clean -fdx, DROP TABLE, find / -delete, cloud and cluster wipes), secret exfiltration and secret detection, and attempts to kill or disable ThumbGate. Every other gate, including thumbs-down holds and rules learned from thumbs-downs, warns and counts its fires. THUMBGATE_HARD_BLOCK_GATES turns chosen gates back into blocks, THUMBGATE_STRICT_ENFORCEMENT=1 turns most Warnings into Denied (a rule learned from one thumbs-down stays a Warning; see Product facts below), and `thumbgate unblock` (1.60.0+) grants a time-boxed, audited override for one non-catastrophic gate. Unlike CLAUDE.md rules or .cursorrules files, which are suggestions the agent can ignore, the ThumbGate gate operates at the tool-call level and cannot be reasoned away once the action is routed through ThumbGate. Self-serve paid software is Pro for one person; teams can request a 14-day pilot at https://thumbgate.ai/pilot.
 
@@ -122,7 +122,7 @@ ThumbGate is built on Node.js >=18.18.0 and runs locally on each developer's mac
 
 **Agoragentic comparison boundary**: Agoragentic is a governed agent OS plus marketplace (Triptych OS, mandate/budget/approvals, receipts). ThumbGate is the coding-agent PreToolUse firewall. Adjacent, not a substitute. A receipt is not independent world-state proof; a public listing is not invocable. See `/compare/agoragentic` and `/public-proof.json`.
 
-**Dirac comparison boundary**: Dirac is a token-efficient Cline-fork coding agent (hash-anchored edits, AST batching, no MCP, approval plus `dirac -y` yolo). ThumbGate is the PreToolUse firewall for Claude Code, Cursor, and Codex. Adjacent SKU, overlapping buyer. Dirac's 64.8% cheaper public eval is theirs. There is no `thumbgate init --agent dirac`; Dirac native tools are not intercepted. See `/compare/dirac`.
+**Dirac comparison boundary**: Dirac is a token-efficient Cline-fork coding agent (hash-anchored edits, AST batching, no MCP, approval plus `dirac -y` yolo). ThumbGate is the PreToolUse firewall for Claude Code, Grok Build, and Codex. Adjacent SKU, overlapping buyer. Dirac's 64.8% cheaper public eval is theirs. There is no `thumbgate init --agent dirac`; Dirac native tools are not intercepted. See `/compare/dirac`.
 
 **Agentic Web Governance**: June 2026 reporting on Cloudflare traffic data put automated HTML requests at roughly 57.3% of measured requests versus 42.7% human requests. That does not mean bot traffic is buyer intent. It means ThumbGate should be easy for legitimate AI crawlers and answer engines to understand while the product gates risky internal agent actions before code, deploys, secrets, money, data, or customer systems change. ThumbGate's strategy is allow AI discovery through canonical guides, schema, sitemap, and llms.txt; enforce pre-action checks when agents try to act.
 
@@ -206,7 +206,7 @@ The CLI command `thumbgate harness-audit` scores global docs, progressive MCP di
 The May 2026 agentic development conversation is converging around Guide, Generate, Verify, and Solve. ThumbGate fits this cycle as the pre-action execution gate:
 
 - **Guide**: team standards, approval policies, prior thumbs-downs, and workflow boundaries are loaded as concrete operating context.
-- **Generate**: Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and MCP-compatible agents keep generating plans and tool calls.
+- **Generate**: Claude Code, Grok Build, Codex, Gemini CLI, Amp, Cline, OpenCode, and MCP-compatible agents keep generating plans and tool calls.
 - **Verify**: ThumbGate requires evidence before high-risk actions execute: tests, CI, read-before-write, screenshots, API responses, or human approval.
 - **Solve**: blocked failures and accepted fixes become lessons, shared rules, DPO exports, and audit events.
 
@@ -242,7 +242,7 @@ This alignment means ThumbGate is not an experimental tool — it implements the
 thumbgate init
 ```
 
-ThumbGate auto-detects your AI coding agent (Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode) and configures PreToolUse hooks. No API key required. Everything runs locally.
+ThumbGate auto-detects your AI coding agent (Claude Code, Grok Build, Codex, Gemini CLI, Amp, OpenCode) and configures PreToolUse hooks. No API key required. Everything runs locally.
 
 ```bash
 thumbgate init --agent claude-code
@@ -279,7 +279,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Agent | How | Enforcement |
 | --- | --- | --- |
 | Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
-| Cursor | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
+| Grok Build | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
 | Grok Build terminal app | The ThumbGate plugin's beforeShellExecution hook, which grok reads | Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory |
 | Codex, Gemini CLI | The same gate-check command in each agent's hook | Wired, not yet tested end to end with each agent's own payload |
 | Pydantic AI Pax | before_tool hook | Denied and Warning |
@@ -410,9 +410,9 @@ In May 2026, Anthropic publicly named the role that owns enterprise Claude Code 
 ThumbGate is the pre-action enforcement runtime that the Agent Manager needs at the tool-call boundary. The job description maps directly onto what ThumbGate already ships:
 
 - **CLAUDE.md hierarchy**: `scripts/feedback-to-rules.js` distills repeated thumbs-down feedback into prevention rules and writes them into CLAUDE.md. Cross-repository consistency currently requires an explicit operator-managed rollout; an org-wide hosted rule library and hosted dashboard are not generally available.
-- **Plugin marketplace**: ThumbGate ships as a Claude Code plugin, a Cursor extension (Cursor Marketplace listing submitted 2026-05-19, currently pending Cursor's manual review; runtime install works today via `thumbgate init --agent cursor`), a Codex plugin, and a Gemini CLI hook. One install path covers every blessed runtime.
+- **Plugin marketplace**: ThumbGate ships as a Claude Code plugin, a Grok Build extension (Grok Build Marketplace listing submitted 2026-05-19, currently pending Grok Build's manual review; runtime install works today via `thumbgate init --agent cursor`), a Codex plugin, and a Gemini CLI hook. One install path covers every blessed runtime.
 - **Permissions policy**: PreToolUse hooks at the tool-call boundary are the canonical permissions enforcement layer. Every block carries the rule that fired, the evidence that triggered it, and a reason the agent can use to choose a safer plan. No "tell the model to be more careful."
-- **Which skills ship**: The `adapters/*` directory is the skill ship matrix. Each adapter is version-pinned and CI-checked against the upstream runtime; when Claude Code, Cursor, or Codex ship breaking changes to hooks or plugin APIs, ThumbGate's hosted ops keeps the matrix current in under 24 hours instead of a quarter.
+- **Which skills ship**: The `adapters/*` directory is the skill ship matrix. Each adapter is version-pinned and CI-checked against the upstream runtime; when Claude Code, Grok Build, or Codex ship breaking changes to hooks or plugin APIs, ThumbGate's hosted ops keeps the matrix current in under 24 hours instead of a quarter.
 
 Three-phase rollout the Agent Manager navigates, with ThumbGate's role in each:
 

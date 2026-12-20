@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Universal Multi-Agent Onboarding & 1-Click Install | ThumbGate</title>
-<meta name="description" content="1-Click install ThumbGate into Cursor, VS Code, Claude Code, Windsurf, Codex, and 16 coding agents. Local-first PreToolUse firewall with zero latency and prompt-time security rewriter.">
+<meta name="description" content="1-Click install ThumbGate into Grok Build, VS Code, Claude Code, Windsurf, Codex, and 16 coding agents. Local-first PreToolUse firewall with zero latency and prompt-time security rewriter.">
 <meta property="og:title" content="Universal Multi-Agent Onboarding & 1-Click Install | ThumbGate">
-<meta property="og:description" content="1-Click install ThumbGate into Cursor, VS Code, Claude Code, Windsurf, Codex, and 16 coding agents. Local-first PreToolUse firewall with zero latency and prompt-time security rewriter.">
+<meta property="og:description" content="1-Click install ThumbGate into Grok Build, VS Code, Claude Code, Windsurf, Codex, and 16 coding agents. Local-first PreToolUse firewall with zero latency and prompt-time security rewriter.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://thumbgate.ai/onboarding">
 <meta property="og:image" content="/og.png">
@@ -22,7 +22,7 @@
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Windows, Linux",
   "softwareVersion": "1.99.0",
-  "description": "1-click deep links and native configs for Cursor, VS Code, Claude Code, and 16 coding agents with local PreToolUse security firewall.",
+  "description": "1-click deep links and native configs for Grok Build, VS Code, Claude Code, and 16 coding agents with local PreToolUse security firewall.",
   "url": "https://thumbgate.ai/onboarding",
   "offers": {
     "@type": "Offer",
@@ -324,7 +324,7 @@
         <p>Direct deep-link protocol handlers register ThumbGate MCP server immediately.</p>
       </div>
       <div class="quick-actions">
-        <a id="cursor-quick-btn" href="#" class="btn-deeplink">Install in Cursor</a>
+        <a id="cursor-quick-btn" href="#" class="btn-deeplink">Install in Grok Build</a>
         <a id="vscode-quick-btn" href="#" class="btn-primary">Install in VS Code</a>
         <button onclick="copyQuickStdio()" class="btn-secondary">Copy <code>thumbgate</code> Command</button>
       </div>
@@ -456,9 +456,9 @@
 const AGENTS = [
   {
     id: 'cursor',
-    name: 'Cursor',
+    name: 'Grok Build editor',
     category: 'IDE',
-    eyebrow: 'Cursor AI Code Editor',
+    eyebrow: 'Grok Build AI Code Editor',
     supportsDeeplink: true,
     file: '~/.cursor/mcp.json',
     config: JSON.stringify({ mcpServers: { thumbgate: { command: "thumbgate", args: ["mcp"] } } }, null, 2),

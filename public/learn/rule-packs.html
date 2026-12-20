@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Free ThumbGate rule packs: extra deny gates for Claude Code and Cursor</title>
+<title>Free ThumbGate rule packs: extra deny gates for Claude Code and Grok Build</title>
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
 <meta name="description" content="Three free, tested rule packs that deny shell commands the built-in ThumbGate set only warns on: credential and .git deletes, force-push by refspec, cloud and database wipes. How to load them and what they do not cover.">
-<meta name="keywords" content="ThumbGate rule packs, Claude Code guardrails, Cursor guardrails, deny rm -rf .git, database wipe guard, extra gates">
-<meta property="og:title" content="Free ThumbGate rule packs: extra deny gates for Claude Code and Cursor">
+<meta name="keywords" content="ThumbGate rule packs, Claude Code guardrails, Grok Build guardrails, deny rm -rf .git, database wipe guard, extra gates">
+<meta property="og:title" content="Free ThumbGate rule packs: extra deny gates for Claude Code and Grok Build">
 <meta property="og:description" content="Three tested extra-gate files for the free ThumbGate CLI. Load one with an environment variable.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://thumbgate.ai/learn/rule-packs">
@@ -19,7 +19,7 @@
 {
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "headline": "Free ThumbGate rule packs: extra deny gates for Claude Code and Cursor",
+  "headline": "Free ThumbGate rule packs: extra deny gates for Claude Code and Grok Build",
   "description": "What the three ThumbGate rule packs deny, how to load them and what they do not cover.",
   "author": {
     "@type": "Person",
@@ -93,8 +93,8 @@
 
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / Rule packs</div>
-  <h1>Free ThumbGate rule packs: extra deny gates for Claude Code and Cursor</h1>
-  <p style="color:var(--muted);">3 min read &middot; Updated December 10, 2026 &middot; For developers using Claude Code, Cursor or Codex with ThumbGate</p>
+  <h1>Free ThumbGate rule packs: extra deny gates for Claude Code and Grok Build</h1>
+  <p style="color:var(--muted);">3 min read &middot; Updated December 10, 2026 &middot; For developers using Claude Code, Grok Build or Codex with ThumbGate</p>
   <div class="tldr"><strong>Short answer:</strong> three free, tested JSON files that add deny gates to the ThumbGate CLI for commands the built-in set only warns on. Point the <code>THUMBGATE_EXTRA_GATES</code> environment variable at one to load it. Files: <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/marketing/distribution/rule-packs">marketing/distribution/rule-packs</a>.</div>
   <h2>The packs</h2>
   <table>
@@ -106,7 +106,7 @@
     </tbody>
   </table>
   <h2>Load a pack</h2>
-  <p>Install ThumbGate with <code>thumbgate init --agent claude</code> (Cursor and Codex work the same way), then set <code>THUMBGATE_EXTRA_GATES</code> to the pack file path for one session. Or copy the gates into <code>~/.config/thumbgate/extra-gates.json</code> so every session reads them.</p>
+  <p>Install ThumbGate with <code>thumbgate init --agent claude</code> (Grok Build and Codex work the same way), then set <code>THUMBGATE_EXTRA_GATES</code> to the pack file path for one session. Or copy the gates into <code>~/.config/thumbgate/extra-gates.json</code> so every session reads them.</p>
   <h2>What they do not do</h2>
   <ul>
     <li>Bash tool only, matching command text: a command hidden in a script file, an encoded string or another tool is not seen.</li>

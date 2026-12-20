@@ -20,7 +20,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "Back Claude's memory tool with checks on every write",
-  "description": "A copy-paste Messages API loop that uses ThumbGate as the backend for Claude's memory tool, and the same handler as an MCP tool for Claude Code and Cursor.",
+  "description": "A copy-paste Messages API loop that uses ThumbGate as the backend for Claude's memory tool, and the same handler as an MCP tool for Claude Code and Grok Build.",
   "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
   "datePublished": "2026-12-02",
   "dateModified": "2026-12-02",
@@ -98,7 +98,7 @@ async function main() {
 main().then((res) =&gt; console.log(res.content.filter((b) =&gt; b.type === 'text').map((b) =&gt; b.text).join('\n')));</code></pre>
   <p><code>memory.definition</code> is <code>{ type: 'memory_20250818', name: 'memory' }</code>. Results use the wording the memory tool docs give, and errors come back with <code>is_error: true</code>. ThumbGate's test suite runs this exact snippet from the README against a stand-in client on every change.</p>
 
-  <h2>Claude Code, Cursor and other MCP clients</h2>
+  <h2>Claude Code, Grok Build and other MCP clients</h2>
   <ol>
     <li>Run <code>thumbgate init --memory-tool</code>, or answer yes when <code>thumbgate init</code> asks.</li>
     <li>Restart the agent. It now has a <code>claude_memory</code> tool, stored in <code>.thumbgate/memories</code> in the project you selected.</li>

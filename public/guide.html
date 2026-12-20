@@ -121,7 +121,7 @@
       "name": "Which agents does ThumbGate enforce in?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only."
+        "text": "Claude Code: Denied and Warning, tested end to end. Grok Build: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only."
       }
     },
     {
@@ -360,7 +360,7 @@ thumbgate gate-audit    # replays learned gates on past allowed actions: false-f
   <tr><td>Flags mistakes before execution</td><td>Yes — PreToolUse checks (built-in rules deny a short list; other matches warn)</td><td>Yes — Patch Firewall</td><td>No</td></tr>
   <tr><td>Turns feedback into rules</td><td>Yes — thumbs up/down</td><td>Not stated in its README; it reads existing rule files</td><td>Yes — auto-capture</td></tr>
   <tr><td>Auto-generates rules</td><td>Auto-promotes a warning rule from repeated thumbs-downs</td><td>Not compared</td><td>No</td></tr>
-  <tr><td>Agent support</td><td>Claude Code, Codex, Gemini, Amp, Cursor, OpenCode</td><td>Claude Code, Cursor, Windsurf, Cline</td><td>Claude, Cursor</td></tr>
+  <tr><td>Agent support</td><td>Claude Code, Codex, Gemini, Amp, Grok Build, OpenCode</td><td>Claude Code, Grok Build, Windsurf, Cline</td><td>Claude, Grok Build</td></tr>
   <tr><td>Install</td><td><code>thumbgate init</code></td><td><code>npx speclock setup</code></td><td>Cloud signup</td></tr>
 <tr><td>Cost</td><td>Free local CLI; Pro $__PRO_PRICE_DOLLARS__/month</td><td>Free</td><td>Free tier + paid</td></tr>
 </table>
@@ -458,7 +458,7 @@ thumbgate gate-audit    # replays learned gates on past allowed actions: false-f
 <h3>What does strict mode change?</h3>
 <p>THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down. Built-in checks that warn by default, such as npm publish, are Denied.</p>
 <h3>Which agents does ThumbGate enforce in?</h3>
-<p>Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only.</p>
+<p>Claude Code: Denied and Warning, tested end to end. Grok Build: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only.</p>
 <h3>What is free and what does Pro add?</h3>
 <p>Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: saml single sign-on.</p>
 <h3>What leaves my machine?</h3>
@@ -470,7 +470,7 @@ thumbgate gate-audit    # replays learned gates on past allowed actions: false-f
 
 <h2>Get Started</h2>
 <pre><code>thumbgate init</code></pre>
-<p>One command. Works with Claude Code, Cursor, Codex, Gemini, Amp, and OpenCode. Claude Code can also call Codex for review, adversarial review, and second-pass handoffs through the repo-local bridge plugin.</p>
+<p>One command. Works with Claude Code, Grok Build, Codex, Gemini, Amp, and OpenCode. Claude Code can also call Codex for review, adversarial review, and second-pass handoffs through the repo-local bridge plugin.</p>
 <a href="/pilot?utm_source=guide&amp;utm_medium=cta_button&amp;utm_campaign=workflow_diagnostic" class="cta">Request a team pilot</a>
 <a href="https://thumbgate.ai/#workflow-sprint-intake" class="cta cta-secondary">Send workflow first</a>
 <p style="color:var(--muted); font-size:0.85rem;">Free: 2 captures/day, 3 active prevention rules, hook blocking. Pro: recall, lesson search, unlimited captures and rules, DPO export. The local dashboard is free. Enterprise service work is qualified and signed after intake; hosted team sync and a hosted org dashboard are not generally available.</p>

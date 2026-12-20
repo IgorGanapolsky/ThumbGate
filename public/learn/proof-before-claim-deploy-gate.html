@@ -122,7 +122,7 @@
     <li><strong>It blocks once, not forever.</strong> Claude Code gives the agent one correction turn, and ThumbGate allows that retry so a reply can never loop. An agent that ignores the instruction can still repeat the claim on the retry.</li>
     <li><strong>It checks that proof is present, not that it is true.</strong> It does not call your server itself. A pasted health response from the wrong environment passes unless you set your hosts.</li>
     <li><strong>It matches words.</strong> "The new build is up" is not a deploy claim to this hook.</li>
-    <li><strong>Claude Code only.</strong> Cursor, Codex, and other agents do not get this Stop-time check yet.</li>
+    <li><strong>Claude Code only.</strong> Grok Build, Codex, and other agents do not get this Stop-time check yet.</li>
     <li>Other completion claims, such as "done" or "fixed", get a reminder in the agent's context on your next prompt by default, and a block only in strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>).</li>
   </ul>
 

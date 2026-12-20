@@ -108,7 +108,7 @@
           <p>Run compression before model context assembly. Run ThumbGate before execution. That keeps token efficiency out of the enforcement hot path and prevents "cheap context" from becoming unsafe action.</p>
           <ul>
             <li>Context layer: Headroom or similar compressor cleans logs, files, and RAG chunks.</li>
-            <li>Reasoning layer: Claude, Codex, Cursor, OpenCode, or a local model proposes the next step.</li>
+            <li>Reasoning layer: Claude, Codex, Grok Build, OpenCode, or a local model proposes the next step.</li>
             <li>Execution layer: ThumbGate checks the proposed shell, file, git, deploy, API, or customer-system action before it runs.</li>
           </ul>
         </section>

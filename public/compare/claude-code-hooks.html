@@ -121,7 +121,7 @@
     <div class="container">
       <span class="eyebrow">ThumbGate vs claude-code-hooks</span>
       <h1>Copy-paste hooks on one laptop, or the same enforcement model across every agent and machine.</h1>
-      <p><strong>claude-code-hooks</strong> (by <a href="https://github.com/karanb192/claude-code-hooks" target="_blank" rel="noopener">karanb192</a>) is a hand-curated collection of bash hooks you drop into <code>~/.claude/hooks</code>. It's a great free starting point. <strong>ThumbGate</strong> ships the same PreToolUse enforcement idea, but as a runtime that learns from your feedback, syncs lessons across machines, and works across Claude Code, Cursor, Codex, Gemini, Amp, Cline, OpenCode, and Claude Desktop without you maintaining shell scripts.</p>
+      <p><strong>claude-code-hooks</strong> (by <a href="https://github.com/karanb192/claude-code-hooks" target="_blank" rel="noopener">karanb192</a>) is a hand-curated collection of bash hooks you drop into <code>~/.claude/hooks</code>. It's a great free starting point. <strong>ThumbGate</strong> ships the same PreToolUse enforcement idea, but as a runtime that learns from your feedback, syncs lessons across machines, and works across Claude Code, Grok Build, Codex, Gemini, Amp, Cline, OpenCode, and Claude Desktop without you maintaining shell scripts.</p>
       <div class="pill-row">
         <span class="pill">Both free at base tier</span>
         <span class="pill">Both PreToolUse-based</span>
@@ -152,7 +152,7 @@
             <tr>
               <td>Agents supported</td>
               <td>Claude Code only (uses Claude Code's native hooks API)</td>
-              <td>Claude Code, Cursor, OpenAI Codex CLI, Google Gemini CLI, Sourcegraph Amp, Cline, OpenCode, Claude Desktop (via MCP)</td>
+              <td>Claude Code, Grok Build, OpenAI Codex CLI, Google Gemini CLI, Sourcegraph Amp, Cline, OpenCode, Claude Desktop (via MCP)</td>
             </tr>
             <tr>
               <td>Rule format</td>
@@ -208,7 +208,7 @@
         <h2>Pick ThumbGate if</h2>
         <ul>
           <li>You use more than one AI coding agent and you want the same rule to fire across all of them.</li>
-          <li>You don't want to babysit shell scripts when Claude Code, Cursor, or Codex ship a breaking change to their hook API.</li>
+          <li>You don't want to babysit shell scripts when Claude Code, Grok Build, or Codex ship a breaking change to their hook API.</li>
           <li>You want lessons to auto-promote from operator feedback instead of writing every rule by hand.</li>
           <li>You want a dashboard, exports, and the ability to share enforced rules across a team.</li>
           <li>You're a law firm, finance team, or other regulated org that needs an audit trail of every blocked action.</li>
@@ -244,7 +244,7 @@
     <aside class="sidebar">
       <div class="sidebar-card">
         <h3 style="margin: 0 0 8px;">Install ThumbGate free</h3>
-        <p>10 captures/day, 3 active rules, PreToolUse blocking across Claude Code, Cursor, Codex, Gemini, Amp, Cline, OpenCode, Claude Desktop.</p>
+        <p>10 captures/day, 3 active rules, PreToolUse blocking across Claude Code, Grok Build, Codex, Gemini, Amp, Cline, OpenCode, Claude Desktop.</p>
         <pre style="background: var(--bg-raised); border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 13px; overflow: auto;">thumbgate init</pre>
         <a class="cta-button" href="/pricing">See Pro vs Team pricing →</a>
         <p style="font-size: 12px; margin-top: 16px;">MIT licensed. No telemetry without explicit opt-in. <code>THUMBGATE_NO_TELEMETRY=1</code> to disable.</p>

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ThumbGate vs Fencio — Two Firewalls for AI Coding Agents, Compared Honestly</title>
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
-<meta name="description" content="ThumbGate vs Fencio. Both check an AI coding agent's tool calls before they run in Claude Code, Codex and Cursor. Fencio adds a model proxy and plain-English rules behind an account sign-in. ThumbGate is an MIT-licensed local hook that turns your thumbs-down into a check.">
-<meta name="keywords" content="Fencio, Fencio CLI, ThumbGate, AI agent firewall, coding agent guardrails, Claude Code hooks, PreToolUse, Codex hooks, Cursor hooks">
+<meta name="description" content="ThumbGate vs Fencio. Both check an AI coding agent's tool calls before they run in Claude Code, Codex and Grok Build. Fencio adds a model proxy and plain-English rules behind an account sign-in. ThumbGate is an MIT-licensed local hook that turns your thumbs-down into a check.">
+<meta name="keywords" content="Fencio, Fencio CLI, ThumbGate, AI agent firewall, coding agent guardrails, Claude Code hooks, PreToolUse, Codex hooks, Grok Build hooks">
 <meta property="og:title" content="ThumbGate vs Fencio — Two Firewalls for AI Coding Agents">
 <meta property="og:description" content="Same idea, different shape: hooks plus a model proxy with plain-English rules, vs a local open-source hook that learns from thumbs-downs. Fencio claims quoted from its own pages.">
 <meta property="og:type" content="article">
@@ -87,7 +87,7 @@
   <h1>ThumbGate vs Fencio</h1>
   <p style="color:var(--muted);">4 min read · Fencio claims quoted from <a href="https://fencio.dev/" rel="noopener">fencio.dev</a>, <a href="https://fencio.dev/cli" rel="noopener">fencio.dev/cli</a> and its <a href="https://www.producthunt.com/posts/fencio" rel="noopener">Product Hunt page</a>, read December 3, 2026. Fencio ships fast; check its site for anything newer.</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> Fencio is the closest tool to ThumbGate we know of. Both sit in the agent's hooks and stop a risky tool call before it runs, in Claude Code, Codex and Cursor. Fencio adds a model proxy, rules written in plain English, and an enterprise console, behind an account sign-in. ThumbGate is an open-source local hook with no account: a thumbs-down on a command becomes the check. If you want plain-English policies and a path to a central console, look at Fencio. If you want an MIT-licensed hook that learns from your own corrections, start with ThumbGate.</div>
+  <div class="tldr"><strong>TL;DR:</strong> Fencio is the closest tool to ThumbGate we know of. Both sit in the agent's hooks and stop a risky tool call before it runs, in Claude Code, Codex and Grok Build. Fencio adds a model proxy, rules written in plain English, and an enterprise console, behind an account sign-in. ThumbGate is an open-source local hook with no account: a thumbs-down on a command becomes the check. If you want plain-English policies and a path to a central console, look at Fencio. If you want an MIT-licensed hook that learns from your own corrections, start with ThumbGate.</div>
 
   <h2>What Fencio says it does</h2>
   <p>In its own words, "Fencio stops your coding agent before it does something risky." The CLI page describes "Hooks on every prompt and tool call, plus a model proxy," and says it "steps in only when a rule breaks." Each call is "Allowed or Blocked, and logged with the rule that decided."</p>
@@ -102,7 +102,7 @@
     <tbody>
       <tr><td>Checks before the call runs</td><td>Yes, hooks on every prompt and tool call; each call Allowed or Blocked</td><td>Yes, at the PreToolUse hook. Force-push, <code>rm -rf ~</code>, <code>DROP TABLE</code> and secret leaks are denied; other built-in checks warn by default and deny in strict mode</td></tr>
       <tr><td>Model proxy</td><td>Yes</td><td>No. ThumbGate checks tool calls, not model traffic</td></tr>
-      <tr><td>Agents named</td><td>Claude Code, Codex, Cursor, GitHub Copilot</td><td>Claude Code and Cursor tested end to end; Codex and Gemini CLI wired through the same hook command; Cline, OpenCode, Amp and other MCP clients advisory</td></tr>
+      <tr><td>Agents named</td><td>Claude Code, Codex, Grok Build, GitHub Copilot</td><td>Claude Code and Grok Build tested end to end; Codex and Gemini CLI wired through the same hook command; Cline, OpenCode, Amp and other MCP clients advisory</td></tr>
       <tr><td>Where rules come from</td><td>Plain-English rules written by you or your agent; <code>personalise</code> drafts rules from past sessions</td><td>Your thumbs-down on a command becomes a check, plus built-in gates and rules you write</td></tr>
       <tr><td>Where it runs</td><td>CLI with local policy and audit logs; enterprise on-prem, your cloud or Fencio's cloud</td><td>Local hook and CLI; hosted dashboard is optional</td></tr>
       <tr><td>Account needed</td><td>Yes, sign-in with an email code</td><td>No</td></tr>

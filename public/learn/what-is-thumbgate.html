@@ -94,10 +94,10 @@
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / What is ThumbGate</div>
   <h1>What is ThumbGate?</h1>
-  <p style="color:var(--muted);">3 min read &middot; Updated December 10, 2026 &middot; For developers who use Claude Code, Cursor and similar agents</p>
+  <p style="color:var(--muted);">3 min read &middot; Updated December 10, 2026 &middot; For developers who use Claude Code, Grok Build and similar agents</p>
   <div class="tldr"><strong>Short answer:</strong> ThumbGate is an open-source (MIT) local PreToolUse firewall for AI coding agents. You give a bad command a thumbs-down once; the next matching command is flagged with your reason before it runs. Catastrophic commands are denied from the first run. It is not a video thumbnail tool, not a sandbox and not a model.</div>
   <h2>What it does</h2>
-  <p>ThumbGate installs as a hook that runs before each tool call your agent makes (Claude Code's PreToolUse hook; Cursor shell commands are also supported). The hook checks the command against rules in plain local files. A rule match, not a model, decides the verdict: allow, Warning or Denied. Install with <code>thumbgate init</code>; no account is needed for the free CLI.</p>
+  <p>ThumbGate installs as a hook that runs before each tool call your agent makes (Claude Code's PreToolUse hook; Grok Build shell commands are also supported). The hook checks the command against rules in plain local files. A rule match, not a model, decides the verdict: allow, Warning or Denied. Install with <code>thumbgate init</code>; no account is needed for the free CLI.</p>
   <h2>What it is not</h2>
   <ul>
     <li><strong>Not a thumbnail or design tool.</strong> The name comes from thumbs-up and thumbs-down feedback on an agent's actions.</li>

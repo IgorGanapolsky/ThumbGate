@@ -57,7 +57,7 @@
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / Stop AI Agent Force-Push</div>
   <h1>How to Stop AI Agents From Force-Pushing to Main</h1>
-  <p style="color:var(--muted);">2 min read &middot; Works with Claude Code, Cursor, Codex, and any MCP agent</p>
+  <p style="color:var(--muted);">2 min read &middot; Works with Claude Code, Grok Build, Codex, and any MCP agent</p>
 
   <div class="tldr"><strong>TL;DR:</strong> Your AI agent will force-push to main and prompt rules won't stop it. ThumbGate's PreToolUse hook denies <code>git push --force</code> on a default install, before the command runs. Two minutes to wire up.</div>
 
@@ -81,7 +81,7 @@
   <h3>Step 1: Install ThumbGate</h3>
   <pre><code>curl -fsSL https://thumbgate.ai/install.sh | sh
 thumbgate init</code></pre>
-  <p>This auto-detects your agent (Claude Code, Cursor, etc.) and configures the PreToolUse hook.</p>
+  <p>This auto-detects your agent (Claude Code, Grok Build, etc.) and configures the PreToolUse hook.</p>
 
   <h3>Step 2: Give feedback</h3>
   <p>The next time your agent tries a force-push (or anything dangerous), give it a thumbs-down with context:</p>

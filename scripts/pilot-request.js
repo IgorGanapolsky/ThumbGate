@@ -8,7 +8,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const TEAM_SIZES = ['1-5', '6-20', '21-100', '100+'];
-const AGENTS = ['Claude Code', 'Cursor', 'Codex', 'Gemini', 'Other'];
+const AGENTS = ['Claude Code', 'Grok Build', 'Cursor', 'Codex', 'Gemini', 'Other']; // 'Cursor' kept so older cached forms still submit
 const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const FILE_NAME = 'pilot-requests.jsonl';
 

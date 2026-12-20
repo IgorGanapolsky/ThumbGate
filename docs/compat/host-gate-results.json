@@ -8,7 +8,7 @@
     },
     {
       "id": "cursor",
-      "label": "Cursor",
+      "label": "Grok Build",
       "check": "plugins/cursor-marketplace/scripts/gate-check.sh, Cursor beforeShellExecution JSON on stdin; deny = exit 2"
     },
     {
@@ -291,13 +291,13 @@
     },
     {
       "id": "cursor",
-      "label": "Cursor",
+      "label": "Grok Build",
       "hardStops": "yes",
       "gatesDenied": "9 of 9",
       "failMode": "open",
-      "failCheck": "plugin gate-check.sh when the ThumbGate command fails -> exit 0, permission allow. A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.",
+      "failCheck": "plugin gate-check.sh when the ThumbGate command fails -> exit 0, permission allow. A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Grok Build itself, which was not run here.",
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cursor-fail-closed.test.js",
-      "note": "A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here."
+      "note": "A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Grok Build itself, which was not run here."
     },
     {
       "id": "codex",

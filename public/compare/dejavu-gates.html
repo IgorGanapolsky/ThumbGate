@@ -91,7 +91,7 @@
 
   <h2>What dejavu-gates says it does</h2>
   <p>Its README calls it a "memory prosthesis with teeth." It watches tool calls (bash, read, edit, write, glob and grep) and strips the parts that vary, such as paths, numbers and hashes, so the same mistake counts as the same mistake. After "3 failures across 2 distinct sessions" it promotes the call into a gate. The next attempt is aborted with a reminder that shows the evidence. A same-session retry after an ignored reminder is blocked. Its README says "no LLM-based error classification in the hot path."</p>
-  <p>Gates are not permanent. A gate heals after 3 consecutive successes, demotes if the agent keeps fighting it or overrides it with <code>dejavu:proceed</code>, retires once it has taught, and expires after 60 days without a repeat. One store is shared by the ten harnesses it lists: OpenCode, Claude Code, Codex CLI, Gemini CLI, Cursor, Copilot CLI, Crush, Devin CLI, Kiro and Cline.</p>
+  <p>Gates are not permanent. A gate heals after 3 consecutive successes, demotes if the agent keeps fighting it or overrides it with <code>dejavu:proceed</code>, retires once it has taught, and expires after 60 days without a repeat. One store is shared by the ten harnesses it lists: OpenCode, Claude Code, Codex CLI, Gemini CLI, Grok Build, Copilot CLI, Crush, Devin CLI, Kiro and Cline.</p>
   <p>Its README is plain about limits. It does not merge calls that mean the same thing but are written differently, such as <code>pnpm tsc</code> and <code>npm run typecheck</code>. It tracks only failing tool calls, not preferences or conversation. And its published usage numbers come from one developer's store, which the README says is "a sample size of one."</p>
 
   <h2>Side-by-side</h2>
@@ -108,7 +108,7 @@
       <tr><td>Hard blocks by default</td><td>Blocks a repeat after an ignored reminder</td><td>Only catastrophic commands, secret exfiltration and attempts to disable the guard</td></tr>
       <tr><td>Gate lifecycle</td><td>Heals, demotes, retires when taught, expires at 60 days, stops re-promoting after repeated flapping</td><td>Failure gates: heal after 3 successes, retire when taught, demote on repeats or <code>thumbgate:proceed</code>, expire at 60 days. Thumbs-down rules expire at 90 days unless they keep firing</td></tr>
       <tr><td>Same mistake, different wording</td><td>Fuzzy merge of close variants; says it cannot merge true equivalents</td><td>Same limit. Signatures drop paths, numbers, hashes and wrappers, and merge near-identical commands</td></tr>
-      <tr><td>Agents</td><td>Ten harnesses, one shared store</td><td>Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and MCP-compatible agents. Failure learning is wired where the post-tool hook is</td></tr>
+      <tr><td>Agents</td><td>Ten harnesses, one shared store</td><td>Claude Code, Grok Build, Codex, Gemini CLI, Amp, Cline, OpenCode, and MCP-compatible agents. Failure learning is wired where the post-tool hook is</td></tr>
       <tr><td>Captures why you objected</td><td>No. It sees an error, not an opinion</td><td>Yes. A thumbs-down carries what you did not want, including things that succeeded</td></tr>
       <tr><td>Open source</td><td>MIT</td><td>CLI and hook layer are MIT licensed</td></tr>
       <tr><td>Install</td><td><code>npx -y dejavu-gates install</code></td><td><code>thumbgate init</code></td></tr>

@@ -83,7 +83,7 @@
 
       <section id="problem">
         <h2>Agents ask Git more often than people do</h2>
-        <p>Git workflows were built for a person who commits a few times an hour. A coding agent can propose 30 tool calls from one prompt, such as file reads, edits, test runs and commits, and several agents can share one repository. Cursor has written about the storage side of this on <a href="https://cursor.com/blog">its engineering blog</a>. This post is about the other side: the check that runs before each tool call.</p>
+        <p>Git workflows were built for a person who commits a few times an hour. A coding agent can propose 30 tool calls from one prompt, such as file reads, edits, test runs and commits, and several agents can share one repository. Grok Build has written about the storage side of this on <a href="https://cursor.com/blog">its engineering blog</a>. This post is about the other side: the check that runs before each tool call.</p>
         <p>Some checks want to know repository state: is the tree dirty, what is staged, which branch is this. If every check shells out to <code>git</code>, the time adds up across a session, and it is spent before the agent's action even starts.</p>
       </section>
 

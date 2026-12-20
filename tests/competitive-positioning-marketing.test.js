@@ -20,7 +20,7 @@ const deploymentReadinessHtml = read('public', 'guides', 'ai-deployment-readines
 
 test('homepage explains the enforcement point without an orchestration essay', () => {
   assert.match(indexHtml, /id="how-it-works"/);
-  assert.match(indexHtml, /The guardrail and learning layer for Claude Code, Cursor &amp; Codex\./i);
+  assert.match(indexHtml, /The guardrail and learning layer for Claude Code, Grok Build &amp; Codex\./i);
   assert.match(indexHtml, /Capture feedback/i);
   assert.match(indexHtml, /Remember locally/i);
   assert.match(indexHtml, /Rank and refine/i);
@@ -48,7 +48,7 @@ test('orchestration comparison page exists with schema and stack framing', () =>
   assert.match(orchestrationHtml, /AI experience orchestration still needs an enforcement layer/i);
   assert.match(orchestrationHtml, /Use orchestration to decide what should happen next/i);
   assert.match(orchestrationHtml, /Use ThumbGate to decide what is allowed to execute/i);
-  assert.match(orchestrationHtml, /Claude Code, Cursor, Codex, Gemini, Amp, OpenCode/i);
+  assert.match(orchestrationHtml, /Claude Code, Grok Build, Codex, Gemini, Amp, OpenCode/i);
 });
 
 test('Agentix comparison page frames agency services as adjacent competition', () => {

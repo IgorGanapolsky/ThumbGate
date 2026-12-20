@@ -3018,7 +3018,7 @@ async function exportDpo() {
     const pairs = data.records;
     const kto = Array.isArray(data.ktoRecords) ? data.ktoRecords : [];
     if (!pairs.length && !kto.length) {
-      status.textContent = 'Nothing to download yet: none of this project\'s 👍/👎 recorded both the request and the agent\'s command or reply. ' + describeDpoDrops(data) + 'Feedback given from Claude Code, Codex or Cursor with ThumbGate installed records both.';
+      status.textContent = 'Nothing to download yet: none of this project\'s 👍/👎 recorded both the request and the agent\'s command or reply. ' + describeDpoDrops(data) + 'Feedback given from Claude Code, Codex or Grok Build with ThumbGate installed records both.';
       status.style.color = 'var(--text-muted)';
       return;
     }

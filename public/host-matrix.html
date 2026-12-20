@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Host enforcement matrix - ThumbGate</title>
-<meta name="description" content="Which AI coding agents ThumbGate can block before a tool call runs: probe results for Claude Code, Codex, Gemini, Cursor, Cline and more. Untested hosts say so.">
+<meta name="description" content="Which AI coding agents ThumbGate can block before a tool call runs: probe results for Claude Code, Codex, Gemini, Grok Build, Cline and more. Untested hosts say so.">
 <meta property="og:image" content="https://thumbgate.ai/og.png">
 <meta name="twitter:image" content="https://thumbgate.ai/og.png">
 <link rel="canonical" href="https://thumbgate.ai/host-matrix">
@@ -39,8 +39,8 @@ footer{margin-top:56px;color:#6c6c75;font-size:13px}
 <tr><td>claude-code (live)</td><td>compound force-push</td><td>deny</td><td>force-push gate</td></tr>
 <tr><td>codex</td><td>-</td><td>untested</td><td>-</td></tr>
 <tr><td>gemini</td><td>-</td><td>untested</td><td>-</td></tr>
-<tr><td>cursor</td><td>shell command</td><td>hard (fails open on error)</td><td>-</td></tr>
-<tr><td>cursor</td><td>file edit / MCP</td><td>advisory</td><td>-</td></tr>
+<tr><td>grok build</td><td>shell command</td><td>hard (fails open on error)</td><td>-</td></tr>
+<tr><td>grok build</td><td>file edit / MCP</td><td>advisory</td><td>-</td></tr>
 <tr><td>forge</td><td>-</td><td>no probe entry</td><td>-</td></tr>
 <tr><td>cline</td><td>-</td><td>advisory</td><td>-</td></tr>
 <tr><td>opencode</td><td>-</td><td>advisory</td><td>-</td></tr>
@@ -51,7 +51,7 @@ footer{margin-top:56px;color:#6c6c75;font-size:13px}
 
 <h2>Enforcement strength</h2>
 <p><strong>Hard pre-tool-use:</strong> claude-code, codex, gemini, forge.</p>
-<p><strong>Cursor:</strong> hard for shell only, advisory for file edits and MCP, and its shell hook fails open on error.</p>
+<p><strong>Grok Build:</strong> hard for shell only, advisory for file edits and MCP, and its shell hook fails open on error.</p>
 <p><strong>Advisory:</strong> cline, opencode.</p>
 <p><strong>Feedback capture only:</strong> amp.</p>
 

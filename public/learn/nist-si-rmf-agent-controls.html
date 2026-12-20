@@ -50,7 +50,7 @@
     {
       "@type": "Question",
       "name": "What does ThumbGate not cover?",
-      "acceptedAnswer": { "@type": "Answer", "text": "It does not manage identities or grant permissions, it is not a sandbox, it does not measure model accuracy or systematic error, and it does not handle supplier risk or model decommissioning. Enforcement is tested end to end for Claude Code and Cursor shell commands; other hosts are advisory or untested." }
+      "acceptedAnswer": { "@type": "Answer", "text": "It does not manage identities or grant permissions, it is not a sandbox, it does not measure model accuracy or systematic error, and it does not handle supplier risk or model decommissioning. Enforcement is tested end to end for Claude Code and Grok Build shell commands; other hosts are advisory or untested." }
     }
   ]
 }
@@ -113,7 +113,7 @@
       </tr>
       <tr>
         <td><strong>MEASURE 2.6</strong> failing safely</td>
-        <td>On Claude Code, input the hook cannot read is denied. Cursor fails open, except that commands that look catastrophic are still denied. Other hosts are untested.</td>
+        <td>On Claude Code, input the hook cannot read is denied. Grok Build fails open, except that commands that look catastrophic are still denied. Other hosts are untested.</td>
         <td>Partial. See the host table in the repository docs.</td>
       </tr>
       <tr>
@@ -130,7 +130,7 @@
   </table>
 
   <h2>What it does not cover</h2>
-  <p>ThumbGate does not measure model accuracy or systematic error, track which pre-trained model version changed upstream, manage supplier risk, or decommission a model. It decides allow, warn or deny with a rule match, not a model, so it also does not catch failures no rule describes. Enforcement is tested end to end for Claude Code and Cursor shell commands; other hosts are advisory or untested.</p>
+  <p>ThumbGate does not measure model accuracy or systematic error, track which pre-trained model version changed upstream, manage supplier risk, or decommission a model. It decides allow, warn or deny with a rule match, not a model, so it also does not catch failures no rule describes. Enforcement is tested end to end for Claude Code and Grok Build shell commands; other hosts are advisory or untested.</p>
 
   <h2>Our comment to NIST</h2>
   <p>We sent NIST a public comment on December 10, 2026 suggesting the framework say where an agent control sits (before the tool call), treat human corrections as reusable rules, and define a minimum for traceable logging. Comments are open to everyone until February 8, 2027 at siframework@nist.gov.</p>

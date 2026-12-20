@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>ThumbGate vs Cloudflare WriteGuard | Tool-Call Gate vs MCP Portal Gate</title>
-<meta name="description" content="Cloudflare WriteGuard intercepts MCP write requests at Cloudflare's portal and enforces tool-specific policies centrally. ThumbGate gates agent tool calls locally — mandatory PreToolUse hooks where the harness supports them (e.g. Claude Code, Gemini CLI), plus MCP gate_check / advisory rules on Cursor, Amp, Cline, and OpenCode — and learns new rules from operator feedback. Same pre-action philosophy, different layer and different reach." />
+<meta name="description" content="Cloudflare WriteGuard intercepts MCP write requests at Cloudflare's portal and enforces tool-specific policies centrally. ThumbGate gates agent tool calls locally — mandatory PreToolUse hooks where the harness supports them (e.g. Claude Code, Gemini CLI), plus MCP gate_check / advisory rules on Grok Build, Amp, Cline, and OpenCode — and learns new rules from operator feedback. Same pre-action philosophy, different layer and different reach." />
 <meta property="og:title" content="ThumbGate vs Cloudflare WriteGuard | Tool-Call Gate vs MCP Portal Gate" />
 <meta property="og:description" content="WriteGuard gates MCP writes at the network portal. ThumbGate gates every agent tool call at the runtime boundary and learns from your feedback. Complementary layers; a hyperscaler just validated the category." />
 <meta property="og:type" content="article" />
@@ -61,7 +61,7 @@
   "datePublished": "2026-08-20",
   "dateModified": "2026-11-24",
   "headline": "ThumbGate vs Cloudflare WriteGuard",
-  "description": "Cloudflare WriteGuard intercepts MCP requests at Cloudflare's portal, classifies operations from read-only to critical, and enforces tool-specific write policies centrally with agent-labeled audit logs. ThumbGate gates agent tool calls locally: mandatory PreToolUse hooks on hook-capable runtimes (Claude Code, Gemini CLI, and similar), and MCP gate_check plus advisory rules/skills on Cursor, Amp, Cline, and OpenCode. Same pre-action enforcement philosophy at two different layers.",
+  "description": "Cloudflare WriteGuard intercepts MCP requests at Cloudflare's portal, classifies operations from read-only to critical, and enforces tool-specific write policies centrally with agent-labeled audit logs. ThumbGate gates agent tool calls locally: mandatory PreToolUse hooks on hook-capable runtimes (Claude Code, Gemini CLI, and similar), and MCP gate_check plus advisory rules/skills on Grok Build, Amp, Cline, and OpenCode. Same pre-action enforcement philosophy at two different layers.",
   "about": ["thumbgate vs writeguard", "MCP write safety", "pre-action gates for AI agents", "PreToolUse hooks vs network portal enforcement"],
   "url": "https://thumbgate.ai/compare/cloudflare-writeguard",
   "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
@@ -129,7 +129,7 @@
   <div class="container">
     <span class="eyebrow">ThumbGate vs Cloudflare WriteGuard</span>
     <h1>WriteGuard gates MCP writes at the portal. ThumbGate gates tool calls at the runtime. A hyperscaler just validated the category.</h1>
-    <p><strong>WriteGuard</strong> (by <a href="https://www.cloudflare.com/" target="_blank" rel="noopener">Cloudflare</a>, private beta) intercepts MCP requests at Cloudflare's portal, classifies operations from <em>read-only</em> through <em>contained write</em> to <em>critical</em>, and enforces tool-specific policies centrally — reusing existing OAuth identity and labeling agents in the audit trail. <strong>ThumbGate</strong> gates the tool call an AI coding agent is about to execute — bash, SQL, file write, HTTP fetch, MCP tool — <em>locally</em>, before the side effect happens when the harness supports it: mandatory PreToolUse hooks on Claude Code, Google Gemini CLI, and other hook-capable runtimes; MCP <code>gate_check</code> plus advisory rules/skills on Cursor, Sourcegraph Amp, Cline, and OpenCode (enforcement there depends on the agent calling the gate). Rules grow from your own operator feedback.</p>
+    <p><strong>WriteGuard</strong> (by <a href="https://www.cloudflare.com/" target="_blank" rel="noopener">Cloudflare</a>, private beta) intercepts MCP requests at Cloudflare's portal, classifies operations from <em>read-only</em> through <em>contained write</em> to <em>critical</em>, and enforces tool-specific policies centrally — reusing existing OAuth identity and labeling agents in the audit trail. <strong>ThumbGate</strong> gates the tool call an AI coding agent is about to execute — bash, SQL, file write, HTTP fetch, MCP tool — <em>locally</em>, before the side effect happens when the harness supports it: mandatory PreToolUse hooks on Claude Code, Google Gemini CLI, and other hook-capable runtimes; MCP <code>gate_check</code> plus advisory rules/skills on Grok Build, Sourcegraph Amp, Cline, and OpenCode (enforcement there depends on the agent calling the gate). Rules grow from your own operator feedback.</p>
     <div class="pill-row">
       <span class="pill">Both pre-action</span>
       <span class="pill">Both agent-labeled audit</span>
@@ -211,7 +211,7 @@
     <article class="detail-section">
       <h2>The dual-deploy story for larger teams</h2>
       <p>An engineering organization routes its shared MCP servers (issue trackers, deployment tooling, data warehouse connectors) through Cloudflare. <strong>WriteGuard</strong> enforces the central policy: agents may file merge requests (<em>contained write</em>) but production deployments and bulk deletions (<em>critical</em>) require explicit approval, all under existing OAuth identity.</p>
-      <p>The same organization's developers run Claude Code and Cursor locally. <strong>ThumbGate</strong> blocks the classes the portal never sees — destructive shell commands, force-pushes to protected branches, secret-leaking file reads, direct database writes — via PreToolUse hooks on Claude Code (and other hook-capable agents) and via MCP <code>gate_check</code> / advisory wiring on Cursor. It keeps learning, because every operator thumbs-down becomes a candidate rule for the whole team.</p>
+      <p>The same organization's developers run Claude Code and Grok Build locally. <strong>ThumbGate</strong> blocks the classes the portal never sees — destructive shell commands, force-pushes to protected branches, secret-leaking file reads, direct database writes — via PreToolUse hooks on Claude Code (and other hook-capable agents) and via MCP <code>gate_check</code> / advisory wiring on Grok Build. It keeps learning, because every operator thumbs-down becomes a candidate rule for the whole team.</p>
       <p>Portal gate for shared infrastructure. Runtime gate for every keystroke-adjacent action. Full perimeter.</p>
     </article>
 

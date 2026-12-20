@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ThumbGate for the Agent Manager — Pre-Action Checks for Claude Code, Cursor, Codex</title>
+<title>ThumbGate for the Agent Manager — Pre-Action Checks for Claude Code, Grok Build, Codex</title>
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
 <meta name="description" content="Anthropic named the role that owns enterprise Claude Code: the Agent Manager. ThumbGate is the pre-action enforcement layer underneath CLAUDE.md, the plugin marketplace, permissions policy, and which skills ship.">
 <meta property="og:title" content="ThumbGate for the Agent Manager">
@@ -62,7 +62,7 @@
       "name": "Which AI coding agents does ThumbGate cover for an enterprise rollout?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Claude Code, Cursor, Codex, Gemini, Amp, Cline, and OpenCode. One install wires every supported agent, and each adapter is version-pinned and CI-checked against the upstream runtime, so a breaking change to a hook or plugin API does not stall the rollout for a quarter."
+        "text": "Claude Code, Grok Build, Codex, Gemini, Amp, Cline, and OpenCode. One install wires every supported agent, and each adapter is version-pinned and CI-checked against the upstream runtime, so a breaking change to a hook or plugin API does not stall the rollout for a quarter."
       }
     }
   ]
@@ -115,8 +115,8 @@
         <td>Prevention rules distilled from repeated real <code>👎</code> feedback and written into <code>CLAUDE.md</code> by <code>scripts/feedback-to-rules.js</code>. A hosted org-wide rule library is not generally available.</td>
       </tr>
       <tr>
-        <td><strong>Plugin marketplace</strong><br>Deciding which Claude Code / Cursor / Codex plugins are blessed and which are not.</td>
-        <td>ThumbGate ships as a Claude Code plugin, a Cursor extension (Marketplace listing pending Cursor's review since 2026-05-19; runtime install works today via <code>thumbgate init --agent cursor</code>), a Codex plugin, and a Gemini CLI hook. One install, every supported agent. Adapter compatibility matrix kept current as runtimes change.</td>
+        <td><strong>Plugin marketplace</strong><br>Deciding which Claude Code / Grok Build / Codex plugins are blessed and which are not.</td>
+        <td>ThumbGate ships as a Claude Code plugin, a Grok Build extension (Marketplace listing pending Grok Build's review since 2026-05-19; runtime install works today via <code>thumbgate init --agent cursor</code>), a Codex plugin, and a Gemini CLI hook. One install, every supported agent. Adapter compatibility matrix kept current as runtimes change.</td>
       </tr>
       <tr>
         <td><strong>Permissions policy</strong><br>What an agent is allowed to execute, against which surfaces, with which evidence required.</td>
@@ -124,7 +124,7 @@
       </tr>
       <tr>
         <td><strong>Which skills ship</strong><br>The set of in-context skills, prompts, and snippets every developer's agent has access to.</td>
-        <td>Skill ship matrix in <code>adapters/*</code> — Claude, Cursor, Codex, Gemini, Amp, Cline, OpenCode. Each adapter is version-pinned and CI-checked against the upstream runtime.</td>
+        <td>Skill ship matrix in <code>adapters/*</code> — Claude, Grok Build, Codex, Gemini, Amp, Cline, OpenCode. Each adapter is version-pinned and CI-checked against the upstream runtime.</td>
       </tr>
       <tr>
         <td><strong>Keep them current</strong><br>When Claude Code ships a breaking change to hooks or to the plugin API, your rollout cannot wait a quarter.</td>
