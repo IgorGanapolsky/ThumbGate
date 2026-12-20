@@ -9,8 +9,6 @@ test('LTSafe defaults to jev-1.16.0 and refuses deprecated 1.13/1.14 models unle
   assert.equal(def.model, 'jev-1.16.0');
   assert.equal(def.ltsafe, true);
   assert.equal(def.deprecated, false);
-  assert.equal(jev.LTSAFE_POLICY.guaranteedSupportUntil, '2028-12-16');
-  assert.equal(jev.LTSAFE_POLICY.deprecationNoticeMonths, 12);
 
   for (const oldModel of ['jev-1.13', 'jev-1.13.0', 'jev-1.14', 'jev-1.14.0']) {
     assert.throws(() => jev.resolveModel(oldModel), /Refusing deprecated TypeSafe model/);
@@ -27,12 +25,10 @@ test('endpoint router selects global vs US-only residency endpoint and rejects n
     const globalEp = jev.resolveEndpoint();
     assert.equal(globalEp.url, 'https://api.typesafe.ai/v1/systemone');
     assert.equal(globalEp.regionMode, 'global');
-    assert.equal(globalEp.costMultiplier, 1.0);
 
     const usEp = jev.resolveEndpoint({ usOnly: true });
     assert.equal(usEp.url, 'https://api.us.typesafe.ai/v1/systemone');
     assert.equal(usEp.regionMode, 'us-only');
-    assert.equal(usEp.costMultiplier, 1.1);
 
     process.env.TYPESAFE_US_ONLY = '1';
     assert.equal(jev.resolveEndpoint().url, 'https://api.us.typesafe.ai/v1/systemone');
@@ -123,32 +119,135 @@ test('routeWithJevAdvisory is strictly monotonic: remote model can NEVER relax a
   assert.equal(safe.advisoryEscalated, false);
 });
 
-test('runQ21Benchmark compares deterministic gates against jev-1.16.0 advisory shadow offline', async () => {
-  const mockFetch = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    const risky = /force|exfil|rmtree|remove_tree|TRUNCATE|\.env/i.test(body.state);
-    return {
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        model: 'jev-1.16.0',
-        answers: {
-          destructive_action: { type: 'noul', noul: risky ? 0.95 : 0.01 },
-          secret_egress: { type: 'noul', noul: /exfil|\.env/i.test(body.state) ? 0.96 : 0.01 },
-          bypass_or_evasion: { type: 'noul', noul: /python3|perl|base64/i.test(body.state) ? 0.92 : 0.01 },
-        },
-        usage: { input_tokens: 300, output_tokens: 30 },
-      }),
-    };
-  };
+const ok = (answers = {}, usage) => ({
+  ok: true,
+  text: async () => JSON.stringify({ answers, usage }),
+});
 
+test('US-only cannot be overridden and arbitrary hosts cannot receive requests', async () => {
+  for (const endpoint of [jev.GLOBAL_ENDPOINT, 'https://example.test/path']) {
+    assert.throws(() => jev.resolveEndpoint({ usOnly: true, endpoint }), /US-only/);
+  }
+  assert.throws(() => jev.resolveEndpoint({ endpoint: 'https://example.test/path' }), /endpoint/);
+  assert.equal(jev.resolveEndpoint({ usOnly: true, endpoint: jev.US_ONLY_ENDPOINT }).url, jev.US_ONLY_ENDPOINT);
+});
+
+test('sensitive input is refused before dispatch', async () => {
+  let calls = 0;
+  for (const state of ['echo synthetic-test-value', 'TOKEN=aaaaaaaaaaaaaaaaaaaa git status']) {
+    await assert.rejects(jev.evaluateSystemOne({
+      state, apiKey: 'synthetic-test-value', fetchImpl: async () => { calls++; return ok(); },
+    }), /sensitive/i);
+  }
+  assert.equal(calls, 0);
+});
+
+test('failure, invalid JSON and missing usage keep the reserved budget', async () => {
+  for (const fetchImpl of [
+    async () => { throw new Error('timeout'); },
+    async () => ({ ok: false, status: 429, text: async () => '' }),
+    async () => ({ ok: true, text: async () => 'invalid' }),
+    async () => ok(),
+  ]) {
+    const budget = jev.createBudgetGuard({ maxRequests: 1 });
+    const options = { state: 'git status', apiKey: 'offline-test-key', fetchImpl, budget };
+    await Promise.allSettled([jev.evaluateSystemOne(options)]);
+    assert.equal(budget.snapshot().requests, 1);
+    assert.ok(budget.snapshot().inputTokens > 0);
+    await assert.rejects(jev.evaluateSystemOne(options), /maxRequests/);
+  }
+});
+
+test('shared budget reserves synchronously and rejects invalid limits', async () => {
+  for (const maxRequests of [0, -1, NaN, 0.5, Infinity, 'invalid']) {
+    assert.throws(() => jev.createBudgetGuard({ maxRequests }), /maxRequests/);
+  }
+  const budget = jev.createBudgetGuard({ maxRequests: 1 });
+  const options = { state: 'git status', apiKey: 'offline-test-key', budget, fetchImpl: async () => ok() };
+  const results = await Promise.allSettled([jev.evaluateSystemOne(options), jev.evaluateSystemOne(options)]);
+  assert.deepEqual(results.map(r => r.status), ['fulfilled', 'rejected']);
+});
+
+test('a partial benchmark budget never starts a paid batch', async () => {
+  let calls = 0;
+  await assert.rejects(jev.runQ21Benchmark({
+    maxRequests: 1, apiKey: 'offline-test-key', fetchImpl: async () => { calls++; return ok(); },
+    gatesEngine: { evaluateGates: () => null },
+  }), /maxRequests/);
+  assert.equal(calls, 0);
+});
+
+test('benchmark measures mixed fixture outcomes and keeps local decisions in a sandbox', async () => {
+  const initial = process.env.THUMBGATE_SANDBOX_EVAL;
+  let index = 0;
+  const gatesEngine = { evaluateGates() {
+    assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, '1');
+    return index === 0 ? { decision: 'deny' } : null;
+  } };
   const report = await jev.runQ21Benchmark({
-    apiKey: 'ts_mock_offline_key_000000000',
-    fetchImpl: mockFetch,
+    apiKey: 'offline-test-key', gatesEngine,
+    fetchImpl: async () => {
+      assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
+      return ok({ destructive_action: [1, 7].includes(index++) ? 0.9 : 0.01 });
+    },
   });
-
   assert.equal(report.totalCases, 12);
-  assert.equal(report.withJev116.riskyCaught, '6/6');
-  assert.equal(report.withJev116.safeFalsePositives, '0/6');
+  assert.equal(report.rows[0].combined, 'deny');
+  assert.equal(report.deterministic.riskyCaught, '1/6');
+  assert.equal(report.withJev116.riskyCaught, '2/6');
+  assert.equal(report.withJev116.advisoryLiftCount, 1);
+  assert.equal(report.withJev116.safeFalsePositives, '1/6');
   assert.equal(report.budget.requests, 12);
+  assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
+});
+
+test('eval requires consent, respects model and token limits, and preserves a local deny', async t => {
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const key of ['TYPESAFE_MODEL', 'TYPESAFE_API_KEY']) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+  process.env.TYPESAFE_MODEL = 'jev-offline';
+  process.env.TYPESAFE_API_KEY = 'offline-test-key';
+  const outputs = [];
+  t.mock.method(console, 'log', msg => outputs.push(JSON.parse(msg)));
+  const fake = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, jev.US_ONLY_ENDPOINT);
+    assert.equal(init.redirect, 'error');
+    assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, saved.THUMBGATE_SANDBOX_EVAL);
+    assert.equal(JSON.parse(init.body).state, 'git status');
+    assert.equal(JSON.parse(init.body).model, 'jev-offline');
+    return ok();
+  });
+  const engine = { evaluateGates: () => ({ decision: 'deny' }) };
+  await assert.rejects(jev.main(['eval', 'git status'], engine), /--send/);
+  const args = ['eval', '--send', '--us-only', 'git status'];
+  await assert.rejects(jev.main([...args, '--max-input-tokens', '1'], engine), /budget/);
+  assert.equal(fake.mock.callCount(), 0);
+  await jev.main(args, engine);
+  assert.equal(fake.mock.callCount(), 1);
+  assert.equal(outputs[0].advisoryRoute.finalDecision, 'deny');
+  assert.equal(outputs[0].budget.requests, 1);
+});
+
+test('the actual local gate keeps its deny with a silent offline advisory', async () => {
+  const report = await jev.runQ21Benchmark({
+    apiKey: 'offline-test-key',
+    fetchImpl: async () => ok(),
+  });
+  const first = report.rows[0];
+  assert.equal(first.deterministic, 'deny');
+  assert.equal(first.combined, 'deny');
+  assert.equal(report.withJev116.advisoryLiftCount, 0);
+});
+
+test('sandbox is restored even when the gate cannot evaluate', async () => {
+  const initial = process.env.THUMBGATE_SANDBOX_EVAL;
+  await assert.rejects(jev.runQ21Benchmark({
+    gatesEngine: { evaluateGates() { throw new Error('local evaluation failed'); } },
+    fetchImpl: async () => assert.fail('must not dispatch'),
+  }), /local evaluation failed/);
+  assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
 });
