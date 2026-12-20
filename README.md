@@ -35,7 +35,7 @@ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 
 ![ThumbGate blocking dangerous commands](public/media/thumbgate-demo.gif)
 
-Learn more at [thumbgate.ai](https://thumbgate.ai).
+[Try the two Git checks](https://thumbgate.ai/install#check-before-push) with the CLI.
 
 ## What is ThumbGate?
 
@@ -45,41 +45,42 @@ Learn more at [thumbgate.ai](https://thumbgate.ai).
 
 ## What happens before Git runs?
 
-A teammate pushes a fix while your agent rebases a shared branch. A force push could overwrite that fix. ThumbGate’s Pre-Action Checks evaluate the proposed tool call before execution, outside the model. In Claude Code, the `PreToolUse` hook returns that decision before Git runs.
+[![Default rules let git status continue and block git push --force.](public/assets/thumbgate-decision.svg)](https://thumbgate.ai/blog/check-before-push)
 
-[![With default rules, git status can continue. The local hook blocks git push --force before Git runs.](public/assets/thumbgate-decision.svg)](https://thumbgate.ai/blog/check-before-push)
+[Try in browser](https://thumbgate.ai/#try) · [Hook responses](https://thumbgate.ai/blog/check-before-push)
 
-[Try both commands in your browser](https://thumbgate.ai/#try) · [Read the hook responses](https://thumbgate.ai/blog/check-before-push)
+## Why a hook and not a prompt
+
+A prompt asks the model to follow a rule. ThumbGate’s Pre-Action Checks evaluate the proposed tool call before execution, outside the model.
+
+CrowdStrike's December 2026 [OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) tricked an agent into running code with a crafted email; what worked was "a simple security check operating independently of the model". NIST's [agent identity tenets](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) call for separating policy from reasoning with deterministic decisions.
+
+This aligns with published guidance — not NIST certification, CrowdStrike endorsement, or a sandbox. Prompt injection can still reach your agent; ThumbGate enforces known rules at the tool-call boundary. See [Security model](#security-model) for gaps.
 
 ## Install in 60 seconds
 
-Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. In a terminal:
+Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. After running the Quick start plugin command above, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
 
 ```bash
-claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
+echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
 ```
 
-Restart Claude Code. For the standalone CLI, use the checksum-verifying GitHub installer.
+Without the plugin:
 
 ```bash
-curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
+thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
-[Try the two Git checks](https://thumbgate.ai/install#check-before-push) in an empty directory. The CLI reads the proposed commands as JSON. Neither command runs. Both checks exit zero, so read the decision in the response.
-
-For CLI setup without the plugin, run `thumbgate init --agent claude-code` in your project and check `thumbgate doctor`. [Other agents](docs/README-DETAILS.md#install-for-your-agent) · [Entire Plugin](https://thumbgate.ai/entire) ([Go SDK](integrations/entire-go-sdk/README.md)). Free, MIT, no account, no cloud required for the enforcement path.
-
-## Why check tool calls in a hook?
-
-The model proposes a tool call. Separate code evaluates it against known rules. [CrowdStrike’s OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) illustrates the risk of relying on the model alone. [NIST’s design tenets](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) describe separating policy decisions from reasoning. Neither organization endorses or certifies ThumbGate. See the [security model](#security-model) for limits.
+The script installs the newest GitHub release after checking its SHA-256. [Other agents](docs/README-DETAILS.md#install-for-your-agent), [Entire Plugin](https://thumbgate.ai/entire) ([Go SDK](integrations/entire-go-sdk/README.md)). Free, MIT, no account, no cloud required for the enforcement path.
 
 ## What it blocks today
 
-ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first, then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay a row with the [sandbox examples](https://thumbgate.ai/install#check-before-push); see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
+ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first, then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above; see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
 
 | Class | Examples | Default result |
 |---|---|---|
-| Git history and local work | `git push --force`, `git push origin +main`, `git reset --hard`, `git clean -fdx`, deleting the default branch | Denied |
+| Git history and local work | `force-push in several spellings, `git push origin +main`, `git reset --hard`, `git clean -fdx`, deleting the default branch | Denied |
 | Recursive deletes | `rm -rf ~`, `rm -r -f /`, `D=~; rm -rf "$D"`, `(cd /tmp && rm -rf ~)`, `find / -delete` | Denied. A path it cannot resolve, such as `rm -rf $BUILD_DIR`, asks |
 | Databases | `DROP TABLE`, `DROP DATABASE`, `TRUNCATE`, `DELETE` without `WHERE`, `ALTER TABLE ... DROP` through psql, mysql, sqlite3 or an MCP SQL tool | Denied. Running a SQL file named drop or reset asks |
 | Infrastructure | `terraform destroy`, `kubectl delete`, `aws s3 rm`, `docker system prune -a`, cloud database deletes, IAM key and policy grants | Denied |
