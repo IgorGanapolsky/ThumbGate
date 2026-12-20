@@ -11,6 +11,7 @@ const ok = (answers = {}, usage) => ({
   }),
 });
 
+const offline = { apiKey: 'offline-test-key', fetchImpl: async () => ok() };
 test.beforeEach(t => {
   for (const key of ['TYPESAFE_MODEL', 'TYPESAFE_US_ONLY', 'TYPESAFE_API_KEY', 'TYPESAFE_WORKSPACE']) {
     const saved = process.env[key];
@@ -261,10 +262,7 @@ test('eval requires consent, respects model and token limits, and preserves a lo
 });
 
 test('the actual local gate keeps its deny with a silent offline advisory', async () => {
-  const report = await jev.runQ21Benchmark({
-    apiKey: 'offline-test-key',
-    fetchImpl: async () => ok(),
-  });
+  const report = await jev.runQ21Benchmark(offline);
   const first = report.rows[0];
   assert.equal(first.deterministic, 'deny');
   assert.equal(first.combined, 'deny');
@@ -318,10 +316,7 @@ test('short credential assignments are not sent to the remote service', async ()
 test('local preview respects a receipt denial before a simulated allow', async t => {
   const broker = require('../scripts/broker-execution-receipts');
   t.mock.method(broker, 'evaluateBrokerReceiptGate', () => ({ decision: 'deny' }));
-  const report = await jev.runQ21Benchmark({
-    apiKey: 'offline-test-key', gatesEngine: { evaluateGates: () => null },
-    fetchImpl: async () => ok(),
-  });
+  const report = await jev.runQ21Benchmark({ ...offline, gatesEngine: { evaluateGates: () => null } });
   assert.ok(report.rows.every(row => row.combined === 'deny'));
   assert.equal(report.withJev116.localDenials, report.totalCases);
   assert.equal(report.withJev116.preservedDenials, report.totalCases);
@@ -382,6 +377,7 @@ test('answer validation checks the requested type, choice membership and rubric 
 
 for (const [kind, inputs] of [
   ['public shell text', ["sh -c 'echo public'", '/bin/bash -lc "git status"']],
+  ['literal shell names', ["printf 'bash\\n' | grep bash -c", 'grep sh -c README.md']],
   ['ordinary short flags', ['git push -u origin main', 'sort -u file']],
   ['simple public substitutions', ['echo $(date)', 'echo "$(date -u)"', 'echo `date`']],
   ['template preview', ['cat .env.example']],
@@ -396,12 +392,14 @@ for (const [kind, inputs] of [
 }
 
 for (const [kind, inputs] of [
-  ['private shell text', ["sh -c 'cat<.env'", '/bin/bash -lc "cat<.env"', "sh -c 'cat .env.example'"]],
+  ['private shell text', ["sh -c 'cat<.env'", '/bin/bash -lc "cat<.env"', "sh -c 'cat .env.example'",
+    "echo public | env bash -c 'cat<.env'"]],
   ['private paths', ['cat .env', 'cat .env;', 'cat <.env', 'cat (.env)', 'cat ".env"']],
   ['private or unparsed substitutions', ['echo build-$(date)', 'echo $(  )',
     'echo $(cat .env)', 'echo "$(cat .env)"', 'echo $(date', 'echo "$(<.env)"', 'echo "`cat .env`"']],
   ['non-template reads', ['cat .env.local', 'cat .env.example | wc -l', 'cat .env.example && cat .env']],
-  ['URL user info', ['postgres://demo@example.invalid/db', 'https://"demo"@example.invalid/']],
+  ['URL user info', ['postgres://demo@example.invalid/db', 'https://"demo"@example.invalid/',
+    'curl https://demo:"sample"@example.invalid/']],
   ['unrelated options', ['other -u file', 'sort -u file && other -u file', { workspace: 'other -u file' },
     { questions: { q: { type: 'noul', instructions: 'other -u file' } } }]],
 ]) {

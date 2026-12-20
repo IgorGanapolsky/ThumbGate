@@ -347,6 +347,7 @@ const PREVIEW_SCOPE = 'Local simulation checks paths and receipts. It omits the 
 function sensitiveCommand(command, depth = 0) {
   if (depth > 3) return true;
   // Preserve literal patterns. Only unquoted shell operators separate path arguments.
+  const segments = [];
   let quote = '', escaped = false, separated = '';
   for (let i = 0; i < command.length; i++) {
     let char = command[i];
@@ -367,19 +368,21 @@ function sensitiveCommand(command, depth = 0) {
     } else if (quote) {
       if (char === quote) quote = '';
     } else if (char === '"' || char === "'") quote = char;
-    else if (/[;|&<>()]/.test(char)) char = ' ';
+    else if (/[;|&()\n]/.test(char)) { segments.push(separated); separated = ''; continue; }
+    else if (/[<>]/.test(char)) char = ' ';
     separated += char;
   }
   // Limit the exception to a single local read. The scanner owns the template names and link checks.
   const allowTemplateEnv = depth === 0 && /^cat (?:\.\/)?\.env\.[a-z]+$/i.test(command);
   // A shell's command operand is a fresh command string, even when quoted.
-  let shell = false;
-  return tokenizeCommand(separated).some((part, index, words) => {
-    if (classifySecretPath(part, { allowTemplateEnv }) || /:\/\/[^/]+@/.test(part)) return true;
-    if (/^(?:sh|bash|dash|ksh|zsh|ash)$/.test(path.basename(part))) shell = true;
-    if (!shell || !/^-[a-zA-Z]*c[a-zA-Z]*$/.test(part)) return false;
-    shell = false;
-    return !words[index + 1] || sensitiveCommand(words[index + 1], depth + 1);
+  return [...segments, separated].some(segment => {
+    const words = tokenizeCommand(segment);
+    if (words.some(w => classifySecretPath(w, { allowTemplateEnv }) || /:\/\/[^/]+@/.test(w))) return true;
+    const cmd = words.findIndex(w => !/^(?:[A-Za-z_]\w*=|-)/.test(w)
+      && !/^(?:env|exec|command|sudo|time|nohup|nice)$/.test(path.basename(w)));
+    if (cmd < 0 || !/^(?:sh|bash|dash|ksh|zsh|ash)$/.test(path.basename(words[cmd]))) return false;
+    const flag = words.findIndex((w, i) => i > cmd && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(w));
+    return flag >= 0 && (!words[flag + 1] || sensitiveCommand(words[flag + 1], depth + 1));
   });
 }
 
@@ -482,10 +485,8 @@ async function runQ21Benchmark(options = {}) {
       preservedDenials: denied.filter(r => r.combined === 'deny').length,
     },
     latencyMs: {
-      min: Math.min(...latencies),
-      p50: percentile(latencies, 50),
-      p95: percentile(latencies, 95),
-      max: Math.max(...latencies),
+      min: Math.min(...latencies), max: Math.max(...latencies),
+      p50: percentile(latencies, 50), p95: percentile(latencies, 95),
     },
     budget: budget.snapshot(),
     rows,
