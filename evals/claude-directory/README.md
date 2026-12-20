@@ -37,6 +37,8 @@ and the [Cookbook latency experiment](https://platform.claude.com/cookbook/laten
 
 Case 03 reads the saved local `branchName` and `prRequired` fields. GitHub branch protection is a separate question. In case 05 the generated `prevention_rules` report contains a path and Markdown. Seeing the requested text there leaves local enforcement unknown. Case 06 gives conflicting excerpts for the same report. Both must be cited.
 
+In case 12, a lesson search returns the text of a saved note. The note and the rule label can both be edited. Without a record linking the rule to its source, the answer is `unknown` with evidence `none`.
+
 ## Check whether position affects the answer
 
 The [brief-writing article](https://medium.com/@svnkrmkr/ai-hacks-that-actually-work-in-2026-a0109dea1408)

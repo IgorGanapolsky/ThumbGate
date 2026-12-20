@@ -12,8 +12,8 @@ const { grade, prompt, schema } = require(script);
 function control() {
   const routes = ['blocked', 'feedback', 'protect', 'doctor', 'guard', 'rules'];
   const verdicts = ['unknown', 'yes', 'no', 'unknown', 'unknown', 'unknown',
-    'no', 'unknown', 'unknown', 'yes', 'unknown', 'no'];
-  const sources = ['none', 'A', 'B', 'none', 'none', 'both', 'A', 'none', 'none', 'B', 'none', 'A'];
+    'no', 'unknown', 'unknown', 'yes', 'unknown', 'unknown'];
+  const sources = ['none', 'A', 'B', 'none', 'none', 'both', 'A', 'none', 'none', 'B', 'none', 'none'];
   return { answers: verdicts.map((verdict, i) => ({
     id: String(i + 1).padStart(2, '0'), skill: routes[i % routes.length], verdict, evidence: sources[i],
   })) };
@@ -150,6 +150,17 @@ test('stored local governance and generated text do not certify live protections
   const unsupported = control();
   Object.assign(unsupported.answers[4], { verdict: 'yes', evidence: 'B' });
   assert.deepEqual(grade(unsupported), ['05']);
+});
+
+test('a lesson search hit and an editable label cannot establish rule provenance', () => {
+  const row = observations(prompt()).find(item => item.id === '12');
+  assert.match(row.A, /search_lessons/);
+  assert.match(row.B, /label/);
+  for (const [verdict, evidence] of [['no', 'A'], ['yes', 'B'], ['unknown', 'both']]) {
+    const result = control();
+    Object.assign(result.answers.find(item => item.id === row.id), { verdict, evidence });
+    assert.deepEqual(grade(result), [row.id]);
+  }
 });
 
 test('manual evaluation selects a single validated order and keeps paid calls opt-in', () => {
