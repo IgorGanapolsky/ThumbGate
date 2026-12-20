@@ -33,6 +33,10 @@ For every incident, add a sanitized regression and a positive control.
 Follow the [Academy CI lesson](https://academy.claude.com/courses/ai-native-sdlc-playbook/continuous-evals-in-ci)
 and the [Cookbook latency experiment](https://platform.claude.com/cookbook/latency-optimization-latency-optimization).
 
+## What the observations establish
+
+Case 03 reads the saved local `branchName` and `prRequired` fields. GitHub branch protection is a separate question. In case 05 the generated `prevention_rules` report contains a path and Markdown. Seeing the requested text there leaves local enforcement unknown. Case 06 gives conflicting excerpts for the same report. Both must be cited.
+
 ## Check whether position affects the answer
 
 The [brief-writing article](https://medium.com/@svnkrmkr/ai-hacks-that-actually-work-in-2026-a0109dea1408)
@@ -56,5 +60,6 @@ answers before returning the required JSON object.
 For an authorized model comparison, run both prompt variants on all three
 orders with the same model and settings. Compare errors by ID and position,
 including regressions. These are 12 distinct cases observed in three positions,
-not 36 independent cases. The manual workflow still submits only order 0
-when explicitly enabled. The offline tests check placement and grading only.
+not 36 independent cases. The manual workflow accepts one order per dispatch through
+`rotation` (default `0`). Choosing an order keeps the paid step disabled unless
+separately enabled. Offline checks measure placement and grading only.

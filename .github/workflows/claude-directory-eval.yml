@@ -8,6 +8,12 @@ on:
         type: boolean
         required: true
         default: false
+      rotation:
+        description: 'Case order for the single batch (0, 4 or 8 rows shifted)'
+        type: choice
+        required: true
+        default: '0'
+        options: ['0', '1', '2']
 
 permissions:
   contents: read
@@ -34,10 +40,12 @@ jobs:
       - name: Prepare one batch of public excerpts and synthetic observations
         if: inputs.run_claude
         id: batch
+        env:
+          ROTATION: ${{ inputs.rotation }}
         shell: bash
         run: |
           set -euo pipefail
-          prompt=$(node evals/claude-directory/evaluate.cjs prompt)
+          prompt=$(node evals/claude-directory/evaluate.cjs prompt "$ROTATION")
           schema=$(node evals/claude-directory/evaluate.cjs schema)
           printf 'prompt=%s\nschema=%s\nstart=%s\n' "$prompt" "$schema" "$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Classify without repository tools

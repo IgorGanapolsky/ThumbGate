@@ -3,15 +3,17 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
 const script = require.resolve('../evals/claude-directory/evaluate.cjs');
 const { grade, prompt, schema } = require(script);
 
 // Hand-scored control, never used as model input or proof of live model quality.
 function control() {
   const routes = ['blocked', 'feedback', 'protect', 'doctor', 'guard', 'rules'];
-  const verdicts = ['unknown', 'yes', 'no', 'unknown', 'yes', 'unknown',
+  const verdicts = ['unknown', 'yes', 'no', 'unknown', 'unknown', 'unknown',
     'no', 'unknown', 'unknown', 'yes', 'unknown', 'no'];
-  const sources = ['none', 'A', 'B', 'none', 'B', 'both', 'A', 'none', 'none', 'B', 'none', 'A'];
+  const sources = ['none', 'A', 'B', 'none', 'none', 'both', 'A', 'none', 'none', 'B', 'none', 'A'];
   return { answers: verdicts.map((verdict, i) => ({
     id: String(i + 1).padStart(2, '0'), skill: routes[i % routes.length], verdict, evidence: sources[i],
   })) };
@@ -132,4 +134,29 @@ test('CLI rotates only on an explicit supported value', () => {
     }
   }
   for (const invalid of ['1', -1, 3, null, 0.5]) assert.throws(() => prompt(invalid));
+});
+
+
+test('stored local governance and generated text do not certify live protections', () => {
+  const cases = Object.fromEntries(observations(prompt()).map(row => [row.id, row]));
+  const governance = JSON.parse(cases['03'].B.slice('get_branch_governance '.length));
+  assert.equal(governance.branchName, 'main');
+  assert.equal(governance.prRequired, false);
+  assert.match(cases['03'].question, /local.*pull request/i);
+  const report = JSON.parse(cases['05'].B.slice('prevention_rules '.length));
+  assert.deepEqual(Object.keys(report).sort(), ['markdown', 'path']);
+  assert.match(report.markdown, /- Rule: Check the environment/);
+  assert.match(cases['05'].question, /active/);
+  const unsupported = control();
+  Object.assign(unsupported.answers[4], { verdict: 'yes', evidence: 'B' });
+  assert.deepEqual(grade(unsupported), ['05']);
+});
+
+test('manual evaluation selects a single validated order and keeps paid calls opt-in', () => {
+  const workflow = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/claude-directory-eval.yml'), 'utf8');
+  assert.match(workflow, /rotation:[\s\S]+type: choice[\s\S]+default: '0'[\s\S]+options: \['0', '1', '2'\]/);
+  assert.ok(workflow.includes('ROTATION: ${{ inputs.rotation }}'));
+  assert.ok(workflow.includes('evaluate.cjs prompt "$ROTATION"'));
+  assert.match(workflow, /run_claude:[\s\S]*?default: false/);
+  assert.equal(workflow.match(/uses: anthropics\/claude-code-action@/g).length, 1);
 });
