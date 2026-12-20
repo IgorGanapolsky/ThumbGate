@@ -639,8 +639,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 837 -> 839 (2026-12-09): scripts/source-fetch-evidence.js and public/learn/agent-answered-without-opening-the-docs.html.
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
     // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
-    manifest.fileCount <= 849 + labelAssets.length,
-    `npm package should stay <= ${849 + labelAssets.length} files, got ${manifest.fileCount}`
+    // 849 -> 862 (2026-12-18): evals/safety/ (13 files: bench, harness, matrix, mutations, incidents, benign corpora, holdout seal) for thumbgate bench --safety.
+    // 863 -> 865 (2026-12-18): +2 for public/entire.html and public/blog/2026-12-18-entire-self-serve-plugin.html, kept in lockstep with public-core-boundary and public-bundle-ratchet.
+    manifest.fileCount <= 865 + labelAssets.length,
+    `npm package should stay <= ${865 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1161,8 +1163,12 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.74 -> 13.76 MB (2026-12-16, PR #6549): wire observed-failure-learner.evaluate() into hook-pre-tool-use.js + dryRun/commit, sanitization, TTL, and monotonic lifetime totals (no new runtime files). CI measured 13,740,950 unpacked (+950 bytes over old cap).
   // 13.76 -> 13.77 MB (2026-12-17, PR #6489): incident gate fixes in scripts/security-baseline.js (agent bypass flags, aws iam, git discard). Measured 13,761,068 merged with main.
   // 13.77 -> 13.78 MB (2026-12-17, PR #6559): security-baseline alias, GIT_WORK_TREE and cd-tracking fixes, about 15 KB over 13,761,068. Measured 13,775,878.
-  manifest.unpackedSize <= 13_780_000,
-  `npm package should stay <= 13.78 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.80 -> 14.10 MB (2026-12-18): evals/safety/ (~284 KB unpacked, measured 14,055,299 bytes) for thumbgate bench --safety.
+  // 14.13 -> 14.16 MB (2026-12-18): public/entire.html + launch blog post (~22 KB; measured 14,138,326 bytes).
+  // 14.16 -> 14.17 MB (2026-12-19, PR #6648): fixes for the 7 P0 dogfooding findings add ~16 KB of runtime logic
+  //   across scripts/unblock.js, session-context-dedupe.js, security-baseline.js and related gate scripts. Measured 14,164,531 unpacked.
+  manifest.unpackedSize <= 14_170_000,
+  `npm package should stay <= 14.17 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

@@ -326,15 +326,21 @@ try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
 try { if (require('./security-baseline').isCatastrophicBaselineGate(id)) return true; } catch { /* name check below */ }
 return /secret|exfil|canary|self-protect|self-unblock|guard-tamper/i.test(id);
 }
-function appendHint(parsed) {
+function hintForGate(gate) {
+const id = String(gate || '').trim();
+if (!id || id === 'unknown') return HINT;
+return HINT + ' Explicit gate override: `override ' + id + ' for 1h: <reason>`.';
+}
+function appendHint(parsed, gate) {
+const hintText = hintForGate(gate);
 const hso = parsed.hookSpecificOutput;
 if (hso && typeof hso.permissionDecisionReason === 'string') {
-if (!hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + HINT;
+if (!hso.permissionDecisionReason.includes(hintText) && !hso.permissionDecisionReason.includes(HINT)) hso.permissionDecisionReason = hso.permissionDecisionReason.trimEnd() + '\n' + hintText;
 } else if (hso && hso.permissionDecision === 'deny') {
-hso.permissionDecisionReason = HINT;
+hso.permissionDecisionReason = hintText;
 }
-if (typeof parsed.reason === 'string' && !parsed.reason.includes(HINT)) {
-parsed.reason = parsed.reason.trimEnd() + '\n' + HINT;
+if (typeof parsed.reason === 'string' && !parsed.reason.includes(hintText) && !parsed.reason.includes(HINT)) {
+parsed.reason = parsed.reason.trimEnd() + '\n' + hintText;
 }
 return parsed;
 }
@@ -344,6 +350,18 @@ const line = require('./block-log').formatLine({ what: command });
 const m = /"([^]*?)" \| why:/.exec(line);
 return m ? m[1] : String(command).slice(0, 120);
 } catch { return String(command).slice(0, 120); }
+}
+function redactPreview(text, max = 1200) {
+let out = String(text == null ? '' : text);
+try { out = require('./secret-scanner').redactText(out); } catch { /* scanner optional */ }
+out = out
+.replace(/(\s-p)(?=\S)\S+/g, '$1[masked]')
+.replace(/\b((?:PGPASSWORD|MYSQL_PWD|[A-Za-z_]*pass(?:word|wd)?|[A-Za-z_]*secret|[A-Za-z_]*token)\s*[=:]\s*)['"]?[^\s'"]+/gi, '$1[masked]')
+.replace(/(--pass(?:word)?[=\s]+)\S+/gi, '$1[masked]')
+.replace(/(:\/\/[^\s:@/]+:)[^\s@]+@/g, '$1[masked]@')
+.replace(/[A-Za-z0-9_+/=-]{24,}/g, (t) => (/^[a-z]+(?:-[a-z]+)+$/.test(t) ? t : `${t.slice(0, 4)}…[masked]`));
+if (out.length > max) return `${out.slice(0, max - 1).trimEnd()}…`;
+return out;
 }
 function recordRecentBlock({ tool, command, gate, reason, session }, env) {
 const file = files.recent(env);
@@ -473,26 +491,43 @@ if (!isDeny(parsed)) return output;
 const { tool, command } = callOf(input);
 const reason = reasonOf(parsed);
 const gate = gateOf(parsed, reason);
-if (!neverOverridable(gate)) {
+const overridable = !neverOverridable(gate);
+if (overridable) {
 const once = consumeAllowOnce({ tool, command, env });
 if (once) {
 audit({ toolName: tool || 'tool', decision: 'allow', gateId: gate, source: 'person-browser', message: 'allow once (approved by the person in the override page) used for ' + gate });
 return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', additionalContext: 'ThumbGate: the person allowed this exact call once in the override page (' + gate + ').' } });
 }
-if (isRuleDisabled(gate, env)) {
-audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: 'person-browser', message: gate + ' is disabled by the person in the override page; not blocked' });
-return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'ThumbGate warning: ' + gate + ' is disabled by the person in the override page for now; logged, not blocked.' } });
+const disabledEntry = activeDisabled(env)[gate];
+if (disabledEntry) {
+const src = disabledEntry.by || 'person-browser';
+const untilStr = disabledEntry.expiresAt ? ' until ' + disabledEntry.expiresAt : '';
+audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: src, message: gate + ' is overridden' + untilStr + ' (' + src + '); logged, not blocked' });
+const sessId = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+let emitWarning = true;
+if (sessId) {
+  try {
+    const dedupe = require('./session-context-dedupe');
+    emitWarning = dedupe.markOverrideWarned(sessId, gate, env && env.THUMBGATE_CONTEXT_DEDUPE_DIR ? { dir: env.THUMBGATE_CONTEXT_DEDUPE_DIR } : {});
+  } catch { emitWarning = true; }
+}
+const hso = { hookEventName: 'PreToolUse' };
+if (emitWarning) {
+  hso.additionalContext = 'ThumbGate warning: ' + gate + ' is overridden' + untilStr + ' (' + src + '); logged, not blocked.';
+}
+return JSON.stringify({ hookSpecificOutput: hso });
 }
 }
-try { recordRecentBlock({ tool, command, gate, reason, session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
-return JSON.stringify(appendHint(parsed));
+const recSession = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+try { recordRecentBlock({ tool, command, gate, reason, session: recSession }, env); } catch { /* listing is best effort */ }
+return JSON.stringify(overridable ? appendHint(parsed, gate) : parsed);
 } catch {
 return output; // never change a verdict because the override layer failed
 }
 }
 module.exports = {
 HINT, ALLOW_ONCE_TTL_MS, DISABLE_TTL_MS, CONFIRM_WORD,
-applyPersonOverrides, grantAllowOnce, consumeAllowOnce, listAllowOnce, readRecentBlocks,
+applyPersonOverrides, grantAllowOnce, consumeAllowOnce, listAllowOnce, readRecentBlocks, redactPreview,
 disableRule, enableRule, activeDisabled, isRuleDisabled,
 listLearnedRules, editLearnedRule, neverOverridable, commandKey, stateDir,
 };
@@ -604,8 +639,16 @@ table{width:100%;border-collapse:collapse}
 th{font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:8px 12px;border-bottom:1px solid var(--border)}
 td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:top;font-size:13px}
 tr:last-child td{border-bottom:none}
-.cmd{font-family:var(--mono);font-size:12px;word-break:break-all;cursor:pointer;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
-.cmd.open{-webkit-line-clamp:unset}
+.cmd{font-family:var(--mono);font-size:12px;word-break:break-all;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cmd.open{-webkit-line-clamp:unset;white-space:pre-wrap}
+.cmd-full{font-family:var(--mono);font-size:12px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:8px 0 6px;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto;color:#f5f7fb}
+.why{color:var(--text-muted);font-size:12px;margin-top:4px;line-height:1.45}
+.pending-card{background:var(--bg-card);border:1px solid rgba(34,211,238,.35);border-left:3px solid var(--cyan);border-radius:12px;padding:14px 18px;margin:10px 0}
+.pending-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.toggle-link{background:none;border:none;color:var(--cyan);font-size:11px;padding:2px 0;cursor:pointer;font-family:var(--font)}
+.toggle-link:hover{text-decoration:underline}
+.overridable-row{background:rgba(34,211,238,.03)}
+.hard-note{color:var(--text-muted);font-size:11px;margin-top:4px}
 #result{min-height:22px;margin:8px 0;font-size:13px;color:var(--green)}
 #result.err{color:var(--red)}
 .tablewrap{overflow-x:auto;padding:4px 8px}
@@ -615,9 +658,10 @@ tr:last-child td{border-bottom:none}
 <h1>Admin override</h1>
 <p class="muted">Only you, the person, can lift a gate here. An agent can open this page, but it cannot approve.</p>
 ${locked ? `<div class="card"><strong>This page is locked.</strong> <span class="muted">Open it from <code>thumbgate dashboard --open</code>, which hands a one-time link straight to your browser. If this tab was opened from an old link, run <code>thumbgate dashboard --open</code> again.</span></div>` : `
-<div id="confirmBox"><div class="row"><div><strong>Approval</strong><div class="muted">Type APPROVE to enable the action buttons. Nothing runs without it.</div></div>
+<div id="confirmBox"><div class="row"><div><strong>Approval unlock</strong><div class="muted">Step 1: inspect the exact command and block reason below. Step 2: Type APPROVE to enable the action buttons — nothing runs until you click a specific item&rsquo;s button.</div><div id="approvalSummary" class="muted" style="margin-top:4px;color:var(--text)">Loading pending items...</div></div>
 <div><input id="confirm" class="auth-input" type="text" autocomplete="off" placeholder="APPROVE" aria-label="Type APPROVE to confirm"> <span id="armState" class="chip">locked</span></div></div></div>
 <div id="result" role="status" aria-live="polite"></div>
+<div id="pendingWrap" style="display:none"><h2>Waiting for your approval</h2><div id="pending"></div></div>
 <h2>Current holds</h2><div id="holds">Loading...</div>
 <h2>Recent blocks</h2><div id="blocks" class="card tablewrap">Loading...</div>
 <h2>Rules that fired</h2><div id="rules" class="card">Loading...</div>
@@ -631,21 +675,71 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function btn(label, action, attrs, cls){return '<button class="btn '+(cls||'ghost')+'" data-action="'+action+'" '+attrs+(armed()?'':' disabled')+'>'+label+'</button>';}
 function armed(){return document.getElementById('confirm').value.trim()==='APPROVE';}
 function ago(t){var s=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/1000));return s<60?s+'s ago':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':new Date(t).toLocaleDateString();}
-function sync(){var a=armed();document.getElementById('confirmBox').className=a?'armed':'';var st=document.getElementById('armState');st.textContent=a?'armed':'locked';st.className='chip'+(a?' ok':'');document.querySelectorAll('button[data-action]').forEach(function(b){b.disabled=!a;});}
+var lastCounts={holds:0,overridable:0,hard:0};
+function hardBlockHelp(gate){
+var g=String(gate||'').toLowerCase();
+if(/self-protect|guard-tamper/.test(g)) return 'Cannot lift here — protects ThumbGate\u2019s own guard/config. Run it yourself in a terminal (type ! before it in Claude Code).';
+if(/secret|exfil|canary/.test(g)) return 'Cannot lift here — secret/credential protection. Pass credentials via a vault wrapper or run in your own terminal.';
+return 'Cannot lift here — catastrophic/irreversible hard block. Run it yourself in a terminal if intended.';
+}
+function renderSummary(){
+var sumEl=document.getElementById('approvalSummary'); if(!sumEl) return;
+var a=armed();
+if(lastCounts.holds||lastCounts.overridable){
+var parts=[];
+if(lastCounts.holds) parts.push(lastCounts.holds+' hold'+(lastCounts.holds===1?'':'s'));
+if(lastCounts.overridable) parts.push(lastCounts.overridable+' approvable block'+(lastCounts.overridable===1?'':'s'));
+if(lastCounts.hard) parts.push(lastCounts.hard+' hard block'+(lastCounts.hard===1?'':'s')+' (terminal-only)');
+sumEl.textContent=(a?'Armed \u2014 click an action button below (':'Ready to approve: ')+parts.join(' \u00b7 ')+(a?').':'.');
+} else {
+sumEl.textContent=lastCounts.hard ? (a?'Armed, but nothing to allow: 0 holds and 0 overridable blocks. All '+lastCounts.hard+' recent block'+(lastCounts.hard===1?' is a hard block':'s are hard blocks')+' \u2014 see each row for what to do instead.':'Nothing approvable right now (0 holds, 0 overridable blocks). All '+lastCounts.hard+' recent block'+(lastCounts.hard===1?' is a hard block':'s are hard blocks')+' \u2014 run them yourself in a terminal if intended.') : (a?'Armed, but nothing to allow: no holds or overridable blocks.':'Nothing waiting for approval.');
+}
+}
+function sync(){var a=armed();document.getElementById('confirmBox').className=a?'armed':'';var st=document.getElementById('armState');st.textContent=a?'armed':'locked';st.className='chip'+(a?' ok':'');document.querySelectorAll('button[data-action]').forEach(function(b){b.disabled=!a;});renderSummary();}
 function load(){
 fetch('/override/state'+q,{credentials:'same-origin'}).then(function(r){return r.json().then(function(b){return {ok:r.ok,b:b};});}).then(function(x){
 if(!x.ok){document.getElementById('result').textContent=x.b.error||'Could not load.';return;}
 var s=x.b;
+var overridable=(s.recentBlocks||[]).filter(function(b){return b.overridable;});
+var hardCount=(s.recentBlocks||[]).length-overridable.length;
+var holdList=s.holdsOff?[]:(s.holds||[]);
+lastCounts={holds:holdList.length,overridable:overridable.length,hard:hardCount};
+renderSummary();
+var pWrap=document.getElementById('pendingWrap');
+var pEl=document.getElementById('pending');
+if(holdList.length||overridable.length){
+pWrap.style.display='';
+var cards=[];
+holdList.forEach(function(h){
+cards.push('<div class="pending-card"><div class="row"><div><div class="pending-meta"><strong>Hold: '+esc(h.toolName||h.kind||'Action')+'</strong> <span class="chip">'+esc(h.kind||'hold')+'</span> <span class="muted">thumbs-down '+esc(ago(h.createdAt))+'</span></div>'
++(h.reason?'<div class="why"><strong>Why held:</strong> '+esc(h.reason)+'</div>':'')
++'</div>'+btn('Release hold','release-hold','data-id="'+esc(h.id)+'"','')+'</div></div>');
+});
+overridable.forEach(function(b){
+var full=b.detail||b.shown||'';
+cards.push('<div class="pending-card"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:260px"><div class="pending-meta"><span class="chip ok">approvable once</span> <code>'+esc(b.gate)+'</code> <span class="chip">'+esc(b.tool||'tool')+'</span> <span class="muted" title="'+esc(new Date(b.at).toLocaleString())+'">'+esc(ago(b.at))+'</span></div>'
++'<pre class="cmd-full">'+esc(full)+'</pre>'
++(b.reason?'<div class="why"><strong>Why blocked:</strong> '+esc(b.reason)+'</div>':'')
++'<div class="muted" style="font-size:12px;margin-top:4px">Clicking <strong>Allow once</strong> permits this exact '+esc(b.tool||'tool')+' call one time within 10 minutes.</div>'
++'</div>'+btn('Allow once (10 min)','allow-once','data-id="'+esc(b.id)+'"','')+'</div></div>');
+});
+pEl.innerHTML=cards.join('');
+} else { pWrap.style.display='none'; pEl.innerHTML=''; }
 document.getElementById('holds').innerHTML = s.holdsOff ? '<div class="card muted">Holds are off for this project.</div>' : (s.holds.length ?
 s.holds.map(function(h){
 return '<div class="hold"><div><strong>'+esc(h.toolName||h.kind||'Hold')+'</strong> <span class="chip">'+esc(h.kind||'hold')+'</span><div class="muted">'+(h.reason?esc(h.reason)+' &middot; ':'')+'thumbs-down '+esc(ago(h.createdAt))+'</div></div>'
 +btn('Release','release-hold','data-id="'+esc(h.id)+'"')+'</div>';
 }).join('')+(s.holds.length>1?'<div style="text-align:right;margin-top:8px">'+btn('Release all '+s.holds.length,'release-holds','')+'</div>':'')
 : '<div class="card muted">No holds.</div>');
-document.getElementById('blocks').innerHTML = s.recentBlocks.length ? '<table><thead><tr><th>Gate</th><th>When</th><th>Command</th><th>Status</th></tr></thead><tbody>'+s.recentBlocks.map(function(b){
-return '<tr><td><code>'+esc(b.gate)+'</code></td><td class="muted" title="'+esc(new Date(b.at).toLocaleString())+'">'+esc(ago(b.at))+'</td>'
-+'<td style="width:45%"><div class="cmd" title="Click to expand">'+esc(b.shown)+'</div></td>'
-+'<td>'+(b.overridable ? btn('Allow once (10 min)','allow-once','data-id="'+esc(b.id)+'"') : '<span class="chip hard">hard block</span>')+'</td></tr>';
+document.getElementById('blocks').innerHTML = s.recentBlocks.length ? '<table><thead><tr><th>Gate &amp; Tool</th><th>When</th><th>What was blocked &amp; why</th><th>Action</th></tr></thead><tbody>'+s.recentBlocks.map(function(b){
+var full=b.detail||b.shown||'';
+var truncated=full.length>(b.shown||'').length+2 || full.length>90;
+return '<tr class="'+(b.overridable?'overridable-row':'')+'"><td><code>'+esc(b.gate)+'</code><div style="margin-top:4px"><span class="chip">'+esc(b.tool||'tool')+'</span></div></td><td class="muted" title="'+esc(new Date(b.at).toLocaleString())+'">'+esc(ago(b.at))+'</td>'
++'<td style="width:52%"><div class="cmd" data-short="'+esc(b.shown||full)+'" data-full="'+esc(full)+'" title="Click to toggle full command">'+esc(b.shown||full)+'</div>'
++(truncated?'<button type="button" class="toggle-link" data-toggle-cmd="1">Show full command</button>':'')
++(b.reason?'<div class="why"><strong>Why:</strong> '+esc(b.reason)+'</div>':'')
++'</td>'
++'<td>'+(b.overridable ? btn('Allow once (10 min)','allow-once','data-id="'+esc(b.id)+'"') : '<span class="chip hard">hard block</span><div class="hard-note">'+esc(hardBlockHelp(b.gate))+'</div>')+'</td></tr>';
 }).join('')+'</tbody></table>' : '<div class="muted" style="padding:12px">No recent blocks recorded.</div>';
 document.getElementById('rules').innerHTML = s.rules.length ? s.rules.map(function(g){
 return '<div style="margin:6px 0"><code>'+esc(g.gate)+'</code> refused '+Number(g.blocked)+' call(s) '
@@ -658,14 +752,21 @@ return '<div style="margin:6px 0"><code>'+esc(g.id)+'</code> <span class="muted"
 +btn('Remove','remove-learned','data-id="'+esc(g.id)+'"')+'</div>';
 }).join('') : 'No learned rules in this project.';
 var a=[];
-s.allowOnce.forEach(function(g){a.push('<div>Allow once: <code>'+esc(g.shown)+'</code> until '+esc(new Date(g.expiresAt).toLocaleString())+'</div>');});
+s.allowOnce.forEach(function(g){a.push('<div>Allow once: <code>'+esc(g.gate||'')+'</code> ('+esc(g.tool||'tool')+') <code>'+esc(g.shown)+'</code> until '+esc(new Date(g.expiresAt).toLocaleString())+'</div>');});
 document.getElementById('active').innerHTML = a.length ? a.join('') : '<span class="muted">None.</span>';
 sync();
 });
 }
 document.getElementById('confirm').addEventListener('input',sync);
+function toggleCmd(td){
+var el=td.querySelector('.cmd'); if(!el) return;
+var open=el.classList.toggle('open');
+el.textContent=open?(el.getAttribute('data-full')||el.textContent):(el.getAttribute('data-short')||el.textContent);
+var btnEl=td.querySelector('[data-toggle-cmd]');
+if(btnEl) btnEl.textContent=open?'Hide full command':'Show full command';
+}
 document.addEventListener('click',function(ev){
-var c=ev.target.closest('.cmd'); if(c){c.classList.toggle('open');return;}
+var t=ev.target.closest('[data-toggle-cmd], .cmd'); if(t){var td=t.closest('td'); if(td) toggleCmd(td); return;}
 var b=ev.target.closest('button[data-action]'); if(!b) return;
 var confirm=document.getElementById('confirm').value.trim();
 var out=document.getElementById('result');

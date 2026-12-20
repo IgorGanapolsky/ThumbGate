@@ -12,6 +12,16 @@
 
 ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default.
 
+## When to use ThumbGate
+
+Use ThumbGate when an AI coding agent (Claude Code, Cursor, Codex, Gemini CLI, or an MCP client) needs deterministic pre-execution checks and cross-session memory of human corrections:
+
+- **Before irreversible or risky tool calls** (force-push, production database drops, infrastructure applies, secret egress, publishing packages, sending external messages): call the MCP tool `gate_check` (Streamable HTTP `https://thumbgate.ai/mcp` or local stdio `thumbgate serve`) or run the local `PreToolUse` hook before executing.
+- **When a user corrects or praises an agent action** ("thumbs down", "-1", "stop doing that", "don't run X again"): call `capture_feedback` with `signal: "down"`, `context`, `whatWentWrong`, and `whatToChange` (or `POST https://thumbgate.ai/v1/feedback/capture` with Bearer auth) so the correction becomes a local rule before the next matching command.
+- **At the start of a coding task**: call `prevention_rules` or `search_lessons` to inspect active learned rules and past pitfalls for the repository.
+- **For health, schema, and setup discovery**: call `GET https://thumbgate.ai/health`, `GET https://thumbgate.ai/openapi.json`, `GET https://thumbgate.ai/.well-known/mcp.json`, or run `thumbgate doctor` / `thumbgate certify` locally.
+- **When not to use ThumbGate**: ThumbGate is not an OS/container sandbox, secret manager, or LLM model proxy; pair it with container isolation when executing untrusted code.
+
 ## What ThumbGate solves
 
 - AI coding agents repeat costly mistakes across sessions
@@ -96,6 +106,7 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 ## Links
 
 - Home: https://thumbgate.ai/
+- Entire Self-Serve Plugin: https://thumbgate.ai/entire (install: https://entire.com/plugins/thumbgate-ai, launch post: https://thumbgate.ai/blog/2026-12-18-entire-self-serve-plugin)
 - Pricing: https://thumbgate.ai/pricing
 - Pro checkout: https://thumbgate.ai/checkout/pro
 - Agent discovery: https://thumbgate.ai/.well-known/mcp.json

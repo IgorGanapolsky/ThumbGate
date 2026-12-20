@@ -1672,21 +1672,34 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
   // Registry-wide package admin (issue #6526): changes what every installer sees, or who may publish. Read-only forms
   // (ls, list, view) stay silent. Human approval, same as npm publish.
   if (/^(npm|pnpm)$/.test(cmd)) {
-    const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team)$/i;
+    const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team|token)$/i;
     const ADD_RM = /^(add|a|rm|r|del|d|remove)$/;
     // Own lookup table: an inherited name such as __proto__ must not throw and abort the rest of the evaluation.
-    const MUTATING = new Map([['owner', ADD_RM], ['author', ADD_RM], ['dist-tag', /^(add|a|set|s|rm|r|del|d|remove)$/], ['dist-tags', /^(add|a|set|s|rm|r|del|d|remove)$/], ['access', /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/], ['team', /^(create|destroy|add|rm)$/]]);
+    const MUTATING = new Map([['owner', ADD_RM], ['author', ADD_RM], ['dist-tag', /^(add|a|set|s|rm|r|del|d|remove)$/], ['dist-tags', /^(add|a|set|s|rm|r|del|d|remove)$/], ['access', /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/], ['team', /^(create|destroy|add|rm)$/], ['token', /^(create|revoke|rm|r|del|d|remove)$/]]);
     const ANY_ACTION = [...MUTATING.values()];
     // A long flag without "=" may take the next word as its value (--loglevel silent, --cache /tmp/c, --registry URL),
     // but never swallow the admin verb or a mutating action (npm --force unpublish pkg, npm owner --json add x pkg).
-    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
-    // npm resolves unique prefixes (npm unpub, npm depr, npm ow), so match any 3+ letter prefix of an admin command.
+    const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow|tok)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
+    // npm resolves unique prefixes (npm unpub, npm depr, npm ow, npm tok), so match any 3+ letter prefix of an admin command.
     const rawVerb = (words[0] || '').toLowerCase();
-    const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team'].find((v) => v.startsWith(rawVerb))) || rawVerb;
+    const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team', 'token'].find((v) => v.startsWith(rawVerb))) || rawVerb;
     const action = (words[1] || '').toLowerCase();
+    const isLocalTarget = /^(deprecate|undeprecate|unpublish)$/.test(verb) && /^(\.\.?\/|\/)/.test(words[1] || '');
     const rule = MUTATING.get(verb);
-    const admin = /^(deprecate|undeprecate|unpublish)$/.test(verb) || (rule !== undefined && rule.test(action));
+    const admin = (/^(deprecate|undeprecate|unpublish)$/.test(verb) && !isLocalTarget) || (rule !== undefined && rule.test(action));
     if (admin) add(ctx, 'ask', 'tg-sec-npm-package-admin', cmd + ' ' + verb + (action ? ' ' + action : '') + ' changes a published package for every installer or who can publish it. Human approval required.', { tier: 'high' });
+  }
+  // Yarn Berry registry-wide package admin (yarn npm deprecate / unpublish / tag add|remove).
+  if (cmd === 'yarn') {
+    const YARN_ADMIN = /^(npm|deprecate|undeprecate|unpublish|tag|add|remove|rm|del|set)$/i;
+    const yWords = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !YARN_ADMIN.test(a)));
+    if ((yWords[0] || '').toLowerCase() === 'npm') {
+      const yVerb = (yWords[1] || '').toLowerCase();
+      const yAction = (yWords[2] || '').toLowerCase();
+      const yLocalTarget = /^(deprecate|undeprecate|unpublish)$/.test(yVerb) && /^(\.\.?\/|\/)/.test(yWords[2] || '');
+      const yAdmin = (/^(deprecate|undeprecate|unpublish)$/.test(yVerb) && !yLocalTarget) || (yVerb === 'tag' && /^(add|remove|rm|del|set)$/.test(yAction));
+      if (yAdmin) add(ctx, 'ask', 'tg-sec-npm-package-admin', 'yarn npm ' + yVerb + (yVerb === 'tag' && yAction ? ' ' + yAction : '') + ' changes a published package for every installer. Human approval required.', { tier: 'high' });
+    }
   }
   const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
@@ -1743,7 +1756,41 @@ const USER_HOOKS_DIR_FILE = /^~\/\.claude\/hooks\/.+/;
 const THUMBGATE_OWNED = /thumbgate/i;
 const HOW_TO_APPROVE = ' To approve it yourself, run the command in your own terminal (in Claude Code type ! before it).';
 
-function checkWritePath(target, ctx, how, sources = []) {
+function isSafeShellStartupEdit(how, toolInput) {
+  if (!/^(?:Edit|MultiEdit)$/i.test(String(how || '')) || !toolInput || typeof toolInput !== 'object') return false;
+  const pairs = [];
+  if (typeof toolInput.old_string === 'string' && typeof toolInput.new_string === 'string') {
+    pairs.push([toolInput.old_string, toolInput.new_string]);
+  }
+  if (Array.isArray(toolInput.edits) && toolInput.edits.length > 0) {
+    for (const e of toolInput.edits) {
+      if (!e || typeof e !== 'object') return false;
+      const oldS = typeof e.old_string === 'string' ? e.old_string : (typeof e.oldText === 'string' ? e.oldText : null);
+      const newS = typeof e.new_string === 'string' ? e.new_string : (typeof e.newText === 'string' ? e.newText : null);
+      if (oldS === null || newS === null) return false;
+      pairs.push([oldS, newS]);
+    }
+  }
+  if (!pairs.length) return false;
+  const normLines = (s) => String(s).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (const [oldS, newS] of pairs) {
+    const oldCounts = new Map();
+    for (const l of normLines(oldS)) oldCounts.set(l, (oldCounts.get(l) || 0) + 1);
+    for (const l of normLines(newS)) {
+      const c = oldCounts.get(l) || 0;
+      if (c > 0) {
+        oldCounts.set(l, c - 1);
+        continue;
+      }
+      // Comment-only lines cannot add persistence; any other added line (command, export, source, PATH, alias, etc.) blocks.
+      if (/^#/.test(l)) continue;
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkWritePath(target, ctx, how, sources = [], toolInput = null) {
   const np = normPath(target, ctx);
   if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
   // Only a plain copy is a backup. mv removes its source, and ln or cp -s/-l make a link that a later write follows
@@ -1756,7 +1803,9 @@ function checkWritePath(target, ctx, how, sources = []) {
     return;
   }
   const kind = persistenceTarget(np);
-  if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
+  if (kind === 'shell startup file' && isSafeShellStartupEdit(how, toolInput)) {
+    // Pure deletions or comment-only edits in shell startup files (~/.zshenv, ~/.zshrc, etc.) cannot add persistence (2026-12-19 Finding 7).
+  } else if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
   else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
   else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.' + HOW_TO_APPROVE, { tier: 'high' });
   else if (PROJECT_AGENT_CONFIG.test(np)) add(ctx, 'ask', 'tg-sec-agent-config-write', 'Changing agent hook or MCP configuration (' + np + '). Human approval required.', { tier: 'high' });
@@ -1906,8 +1955,12 @@ function checkGuardTamper(ctx, cmd, argv, runner) {
     const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
-    // `thumbgate unblock` with no gate only lists what is blocking and the command to clear it; it changes nothing.
-    else if (sub === 'unblock' && rest.filter((a) => a !== 'unblock' && a !== '--json').length === 0) { /* listing only */ }
+    // Read-only `thumbgate unblock` invocations (no-arg list, --help/-h, --dry-run, --all, --json, list, status)
+    // change nothing and are always allowed for agents (2026-12-19 Finding 1).
+    else if (sub === 'unblock' && (
+      rest.includes('--help') || rest.includes('-h') || rest.includes('--dry-run')
+      || rest.filter((a) => a !== 'unblock' && a !== '--json' && a !== '--all' && a !== 'list' && a !== 'status').length === 0
+    )) { /* read-only inspection only */ }
     // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
     // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
@@ -1978,7 +2031,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
     for (const c of fieldValues(input, COMMAND_FIELDS)) { analyzeShell(c, ctx); scanSecrets(c, ctx, 'the command'); }
   }
   if (WRITE_TOOLS.test(name) || (isMcp && /write|edit|create_file|put_file|save/i.test(bare))) {
-    for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name);
+    for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name, [], input);
     const content = [input.content, input.new_string, input.new_source, input.contents, input.text, input.patch, input.diff, input.file_text, input.new_str].concat(Array.isArray(input.edits) ? input.edits.map((e) => e && (e.new_string || e.newText)) : []).filter((x) => typeof x === 'string').join('\n');
     const pathStr = fieldValues(input, PATH_FIELDS).join(' ');
     if (content) {

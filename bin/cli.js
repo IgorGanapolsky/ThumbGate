@@ -1225,6 +1225,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('  --no-memory-tool         Do not ask about the memory tool');
     console.log('  --dry-run                Show hook changes without writing them');
     console.log('  --project                Write Claude Code hooks to <repo>/.claude/settings.json instead of ~/.claude/settings.local.json');
+    console.log('  --no-demo                Skip the Day-1 demo block and first 👍/👎 question on a terminal');
     return;
   }
 
@@ -2463,6 +2464,17 @@ function modelCandidatesCmd() {
 
 function benchCmd() {
   const args = parseArgs(process.argv.slice(3));
+  if (args.safety) {
+    // Safety bench: labeled matrix, adversarial mutations, public-incident replay and false blocks on real agent
+    // commands, all through the live PreToolUse decision path (evals/safety/bench.js).
+    const benchFile = path.join(PKG_ROOT, 'evals', 'safety', 'bench.js');
+    if (!fs.existsSync(benchFile)) {
+      console.error('Safety bench files are missing from this install. Run it from a clone: git clone https://github.com/IgorGanapolsky/ThumbGate && node evals/safety/bench.js');
+      process.exitCode = 2;
+      return undefined;
+    }
+    return require(benchFile).main(process.argv.slice(3).filter((a) => a !== '--safety'));
+  }
   const { runBenchmark } = require(path.join(PKG_ROOT, 'scripts', 'thumbgate-bench'));
   const minScore = args['min-score'] ? Number(args['min-score']) : undefined;
   const report = runBenchmark({
@@ -4133,7 +4145,7 @@ function hookAutoCapture() {
     try {
       const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
       const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
-        sessionId: promptEnvelope.sessionId || '',
+        sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '',
         disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
         recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),
         knownGates: () => {
@@ -4375,6 +4387,14 @@ function sessionStart() {
   const { analyzeFeedback } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
   const { refreshStatuslineCache } = require(path.join(PKG_ROOT, 'scripts', 'hook-thumbgate-cache-updater'));
   refreshStatuslineCache(analyzeFeedback(undefined, { humanOnly: true }));
+  // Plugin installs cannot declare statusLine in plugin.json: auto-wire or repair it on session start when absent.
+  let pluginStatusLineNotice = null;
+  if (!process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'test') {
+    try {
+      const res = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).ensurePluginStatusLine();
+      if (res && res.changed && res.notice) pluginStatusLineNotice = res.notice;
+    } catch (_) { /* best-effort */ }
+  }
   // Daily self-improvement cycle: tune learned gates from their own evidence and snapshot the repeat-miss rate.
   // The cycle replays the audit trail, so it runs detached; this session reports the latest finished cycle.
   let selfReviewLine = null;
@@ -4415,8 +4435,12 @@ function sessionStart() {
     const carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
     const hookInput = carryover.readHookInput(stdinText);
     sessionSource = hookInput && typeof hookInput.source === 'string' ? hookInput.source : '';
-    // The summary dropped the lessons shown so far: let the lesson budget show them again (scripts/context-budget.js).
-    if (hookInput && hookInput.source === 'compact') require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(hookInput.session_id || hookInput.sessionId);
+    // Compaction and /clear drop prior reminders from context: reset the lesson budget and static-context dedupe so reminders can re-inject.
+    if (hookInput && (hookInput.source === 'compact' || hookInput.source === 'clear')) {
+      const sid = hookInput.session_id || hookInput.sessionId;
+      try { require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(sid); } catch (_) { /* best-effort */ }
+      try { require(path.join(PKG_ROOT, 'scripts', 'session-context-dedupe')).resetSessionContext(sid); } catch (_) { /* best-effort */ }
+    }
     const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
     if (lines.length > 0) reminderLines.push(...lines);
   } catch (_) { /* never blocks a session start */ }
@@ -4493,9 +4517,12 @@ function sessionStart() {
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).dailyNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
   }
-  // Plugin plus older global hooks means every command is checked twice: say so and name the fix.
+  // Plugin plus older global hooks or standalone MCP server means commands/tools run twice: say so and name the fix.
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).duplicateNotice({ projectDir: CWD }); } catch (_) { /* best-effort */ }
+  }
+  if (!updateNotice && pluginStatusLineNotice) {
+    updateNotice = pluginStatusLineNotice;
   }
   // Lowest priority, after the update and duplicate-hook warnings: what ThumbGate held lately, at most every 3 days (local only, valueNotice in scripts/update-command.js).
   if (!updateNotice) {
@@ -5406,18 +5433,29 @@ switch (COMMAND) {
   case 'version':
     console.log(pkgVersion());
     break;
-  case 'init':
+  case 'init': {
     init();
     upgradeNudge();
-    // One-time, skippable "what would make Pro worth $19/mo?" (interactive terminals only).
+    const initArgs = parseArgs(process.argv.slice(3));
+    // Day-1 demo block + first 👍/👎 (interactive terminals only; skipped for pipes, CI, --json,
+    // --quiet, --no-demo). Runs before the Pro question so the two never read stdin at once.
+    let day1 = Promise.resolve();
     try {
-      // Only after a real init: never for --help, -h or a --dry-run preview.
-      const initArgs = parseArgs(process.argv.slice(3));
-      if (!initArgs.help && !initArgs.h && !initArgs['dry-run']) {
-        require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).maybeAskProValue({ source: 'init' }).catch(() => {});
-      }
-    } catch (_) { /* never let the optional question break init */ }
+      day1 = require(path.join(PKG_ROOT, 'scripts', 'activation-quickstart'))
+        .maybeRunInitDay1Feedback({ args: initArgs, trackEvent })
+        .catch(() => {});
+    } catch (_) { /* never let the optional demo break init */ }
+    day1.then(() => {
+      // One-time, skippable "what would make Pro worth $19/mo?" (interactive terminals only).
+      try {
+        // Only after a real init: never for --help, -h or a --dry-run preview.
+        if (!initArgs.help && !initArgs.h && !initArgs['dry-run']) {
+          require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).maybeAskProValue({ source: 'init' }).catch(() => {});
+        }
+      } catch (_) { /* never let the optional question break init */ }
+    });
     break;
+  }
   case 'pro-ask':
     require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell'))
       .maybeAskProValue({ source: 'pro_ask_command', force: true })
@@ -5986,12 +6024,43 @@ switch (COMMAND) {
     try {
       runtime = require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).runtimeReport({ ownVersion: require(path.join(PKG_ROOT, 'package.json')).version });
     } catch { /* copies are advisory; doctor still reports the rest */ }
+    let duplicateMcp = [];
+    let statusLineInfo = null;
+    try {
+      const dd = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe'));
+      if (dd.pluginInstalled()) {
+        duplicateMcp = dd.findDuplicateMcpServers({ projectDir: CWD }).map(({ displayFile, entries }) => ({
+          file: displayFile,
+          entries,
+        }));
+      }
+      const sl = dd.inspectStatusLine();
+      statusLineInfo = { status: sl.status, file: sl.file };
+    } catch { /* advisory */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
+      if (statusLineInfo) {
+        if (statusLineInfo.status === 'thumbgate') {
+          process.stdout.write(`\nStatus line: configured (${statusLineInfo.file})\n`);
+        } else if (statusLineInfo.status === 'custom') {
+          process.stdout.write(`\nStatus line: custom (${statusLineInfo.file}, preserved)\n`);
+        } else if (statusLineInfo.status === 'missing') {
+          process.stdout.write('\nStatus line: missing (restart Claude Code with the ThumbGate plugin or run `npx thumbgate init` to enable 👍/👎 counts + Dashboard link)\n');
+        }
+      }
+      if (duplicateMcp.length > 0) {
+        process.stdout.write('\nDuplicate MCP configuration:\n');
+        for (const item of duplicateMcp) {
+          for (const e of item.entries) {
+            process.stdout.write(`  - plugin:thumbgate:thumbgate is configured alongside standalone mcpServers.${e.key} (${e.scope}, ${e.transport}) in ${item.file}.\n`);
+          }
+        }
+        process.stdout.write('  Configured duplicate entries can load ThumbGate tools twice (possibly from two versions). Remove the standalone entry: `claude mcp remove thumbgate` or `thumbgate migrate-to-plugin`.\n');
+      }
       process.stdout.write(`\n${formatReport(wiring)}\n`);
       if (coexistence) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);

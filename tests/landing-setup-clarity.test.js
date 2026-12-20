@@ -9,10 +9,10 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file
 test('home explains the terminal install and offers a route for other apps', () => {
   const home = read('index.html');
   const hero = home.slice(home.indexOf('<section class="hero">'), home.indexOf('<section id="try">'));
-  assert.match(hero, /data-copy-plugin data-cta-id="hero_install_copy_primary">Copy Claude Code install/);
-  assert.match(hero, /href="\/install" data-cta-id="hero_other_apps">Choose another app/);
-  assert.match(hero, /Paste into a terminal, then restart Claude Code/);
-  assert.match(hero, /Installs for all projects/);
+  assert.match(hero, /data-cta-id="hero_install_copy_primary"[^>]*>Copy Claude plugin install/);
+  assert.match(hero, /id="vgAgentTabs"/);
+  assert.match(hero, /npx thumbgate init/);
+  assert.match(hero, /id="vgCopyForAgent"/);
 });
 
 test('pricing gives direct choices and explains when Pro adds value', () => {
