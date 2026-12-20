@@ -51,14 +51,14 @@ function sessionCap(env = process.env) {
   const raw = String(env.THUMBGATE_CONTEXT_BUDGET || '').trim().toLowerCase();
   if (['off', '0', 'false', 'none'].includes(raw)) return null;
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : SESSION_CAP;
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : SESSION_CAP;
 }
 
 function callCap(env = process.env) {
   if (sessionCap(env) === null) return null;
   const raw = String(env.THUMBGATE_CONTEXT_CALL_BUDGET || '').trim();
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : CALL_CAP;
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : CALL_CAP;
 }
 
 // Different hooks add bullets, labels or scope tags and truncate at different
@@ -152,7 +152,7 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   let staleDropped = 0;
   let overCap = false;
   const keep = new Array(lines.length).fill(false);
-  const perCallLimit = callCap(env) || CALL_CAP;
+  const perCallLimit = callCap(env);
   const charge = (i) => {
     if (callChars + lines[i].length > perCallLimit || session.chars + lines[i].length > cap) {
       overCap = overCap || session.chars + lines[i].length > cap;

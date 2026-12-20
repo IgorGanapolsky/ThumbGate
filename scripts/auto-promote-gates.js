@@ -8,8 +8,10 @@ const fs = require('fs');
 const path = require('path');
 const { resolveFeedbackDir } = require('./feedback-paths');
 
-// This storage bound applies to every plan. Free enforces the first FREE_TIER_MAX_GATES
-// and retains the others until expiry, so an upgrade can enforce them without relearning.
+// Learned rules are never deleted because of the plan. Free stores every rule it learns and enforces the first
+// FREE_TIER_MAX_GATES of them (gates-engine loadGates); Pro enforces all of them, so upgrading brings the rest back with
+// nothing to relearn. This is only a safety bound on the file, far above what one project learns; stale rules still
+// expire after the rule TTL.
 const MAX_AUTO_GATES = 200;
 
 // The most auto-promoted gates to keep. The same for every plan; `options` is kept so callers need not change.
@@ -24,10 +26,13 @@ const BLOCK_THRESHOLD = 3; // 3+ repeated failures hard-block the action
 const HUMAN_BLOCK_THRESHOLD = 1; // One person's thumbs-down on the command its rated turn ran blocks the next run. Was 2 (AGENT-3667). Why: docs/decisions/2026-12-01-one-thumb-blocks.md.
 const WINDOW_DAYS = 30;
 
-// A Reddit reviewer (2026-05-13) noted that an accidental dislike could become
-// permanent policy. Auto-promoted gates expire after 90 days by default, measured
-// from promotion or the last firing (lastFiredAt). THUMBGATE_RULE_TTL_DAYS
-// overrides the interval. Manually force-promoted gates are permanent.
+// Default TTL on auto-promoted gates. Reddit reviewer @MomSausageandPeppers
+// (2026-05-13) flagged that without expiry, "accidental dislikes become policy
+// forever." Gates expire 90 days after promotion UNLESS they keep firing —
+// every fire refreshes lastFiredAt, and expireGates() keeps any gate fired
+// within the last TTL window regardless of original promotion date. Manual
+// force-promote bypasses TTL (operator says "permanent"). Override via
+// THUMBGATE_RULE_TTL_DAYS env var.
 const DEFAULT_RULE_TTL_DAYS = 90;
 function getRuleTtlDays() {
   const raw = Number(process.env.THUMBGATE_RULE_TTL_DAYS);
@@ -69,10 +74,15 @@ function readJSONL(filePath) {
   }).filter(Boolean);
 }
 
-// Self-Harness stage 3 (arXiv 2606.09498). A repeated failure can suggest a rule
-// broad enough to block unrelated work. Replay each candidate against prior allows
-// and quarantine it at warn on collateral matches. Without history or a matcher,
-// regressionCheck returns null and the usual promotion thresholds still apply.
+// --- Self-Harness stage 3: regression-gated promotion -----------------------
+// Inspired by "Self-Harness: Harnesses That Improve Themselves" (arXiv 2606.09498).
+// Stages 1-2 (weakness mining -> rule extraction) already exist via lesson
+// inference + this promoter. Stage 3 — accept a harness change only after
+// regression-testing it does not degrade behavior — was missing: a noisy 3x
+// capture could hard-block an over-broad pattern with no check that it wouldn't
+// have wrongly blocked actions that were previously ALLOWED. This replays a
+// candidate BLOCK rule against the audit trail's prior `allow` decisions; if it
+// would have blocked safe actions, the caller quarantines it to `warn` instead.
 const REGRESSION_FALSE_BLOCK_LIMIT = 0; // any prior safe action it would block => quarantine
 
 function getAuditTrailPath() {
@@ -82,16 +92,18 @@ function getAuditTrailPath() {
 function refusalPreview(tool, input) {
   const raw = input.command || input.file_path || input.path || input.pattern;
   if (raw) {
-    // User arguments can be short, quoted or attached to the option. Omit the
-    // whole argument list instead of guessing where a credential ends.
-    if (/(?:^|\s)["']?(?:-[a-z]*u|--(?:proxy-)?user\b)/i.test(raw)) {
-      return /^\s*curl\s/.test(raw) ? 'curl [masked]' : '[withheld]';
+    // Render one known shape from fixed labels and a query-free target.
+    // Never try to guess which other curl options contain private data.
+    let text = String(raw);
+    if (/\bcurl\b/i.test(text)) {
+      const header = /^curl -H (?:"[^"\\\r\n]*"|'[^'\\\r\n]*') (https?:\/\/[\w.-]+(?:\/[\w./-]*)?)(?:[?#]\S*)?$/.exec(text);
+      if (!header) return 'curl [masked]';
+      text = 'curl -H [masked] ' + header[1];
+    } else if (/[?#]|api[-_ ]?key|authorization|cookie|:\/\/\S*@|--(?:proxy-)?user\b/i.test(text)) {
+      return '[withheld]';
     }
-    if (/https?:\/\/[^\s"']*@/i.test(raw)) return '[withheld]';
-    const text = String(raw)
-      .replace(/(["'])(?:(?:x-)?api[-_ ]?key|(?:proxy-)?authorization|cookie)\s*:[^"'\\\r\n]*\1/gi, '"[masked]"')
-      .replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']*/gi, '$1');
-    if (!/api[-_ ]?key|authorization|cookie/i.test(text)) return require('./admin-override').dashboard.redactPreview(text, 120);
+    if (/(?:^|\s)["']?-[a-z]*u/i.test(text) && !/^git push -u [\w./-]+ [\w./-]+$/.test(text)) return '[withheld]';
+    return require('./admin-override').dashboard.redactPreview(text, 120);
   } else {
     // Distinguish remote calls without storing URLs, arguments or bodies.
     const fields = ['method', 'url', 'action', 'endpoint'].filter(k => input[k] != null);
@@ -145,10 +157,16 @@ function regressionCheck(gate, options = {}) {
   let allowed = entries.filter((e) => e && e.decision === 'allow' && e.toolName && require('./project-identity').matchesProject(e, gate.projectKey));
   if (!allowed.length) return null;
 
-  // The incident itself was allowed before the operator rated it. Counting that
-  // allow would quarantine the very rule we just learned. Compare normalized
-  // commands for equality so a different action quoting the incident as an
-  // argument still counts as collateral.
+  // The command we just learned to block was, by definition, ALLOWED before we
+  // learned it — that prior allow IS the incident the operator thumbs-downed.
+  // Counting it as a false block quarantines every gate learned from a real
+  // failure, which is the normal path (run it, get burned, 👎 it). Exclude the
+  // originating contexts so the check only measures collateral damage to
+  // genuinely unrelated actions.
+  // Match on normalized command EQUALITY, not substring containment: a longer,
+  // genuinely different command that merely quotes the incident text (e.g.
+  // `notify-team --dry-run "<incident>"`) is real collateral damage and must
+  // still count toward quarantine.
   const incidentSignatures = new Set(
     (options.incidentContexts || [])
       .map((c) => normalizeCommandSignature(String(c || '')))

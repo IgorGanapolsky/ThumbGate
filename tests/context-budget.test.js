@@ -225,3 +225,17 @@ test('doctor totals include only active sessions including the expiry boundary',
   assert.equal(report.totalOfferedChars, 14);
   assert.equal(report.totalDroppedLines, 3);
 });
+
+test('doctor reports the limits actually applied after rounding', (t) => {
+  const { env } = home(t);
+  env.THUMBGATE_CONTEXT_CALL_BUDGET = '0.5';
+  env.THUMBGATE_CONTEXT_BUDGET = '0.8';
+  const summary = cb.budgetSummary({ env });
+  assert.equal(summary.perCallChars, cb.CALL_CAP);
+  assert.equal(summary.perSessionChars, cb.SESSION_CAP);
+  const sample = 'A lesson that fits under both default limits';
+  assert.equal(cb.budgetText(sample, { env, sessionId: 'small' }).chars, sample.length);
+  env.THUMBGATE_CONTEXT_CALL_BUDGET = '11.9';
+  assert.equal(cb.budgetSummary({ env }).perCallChars, 11);
+  assert.equal(cb.budgetText(sample, { env, sessionId: 'rounded' }).chars, 0);
+});

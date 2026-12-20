@@ -431,3 +431,32 @@ test('remote previews identify a call consistently across query changes and dist
   assert.notStrictEqual(a, c);
   assert.doesNotMatch(a + b + c, /example|first|second|next/);
 });
+
+test('only simple curl header previews retain a public target, never arbitrary arguments', () => {
+  const dir = tmpDir();
+  const commands = [
+    'curl -E sample.pem:demo https://example.invalid',
+    'curl example.invalid/demo?private',
+    'curl --config demo https://example.invalid',
+    'curl -H "X-Sample: demo" https://example.invalid/public?private',
+  ];
+  writeAudit(dir, commands.map(command => ({ decision: 'allow', toolName: 'Bash', toolInput: { command } })));
+  const res = regressionCheck(
+    { id: 'demo-check', pattern: 'curl', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
+  );
+  assert.equal(res.falseBlocks, commands.length);
+  assert.deepEqual(res.wouldRefuseSample.map(x => x.preview), [
+    'curl [masked]', 'curl [masked]', 'curl [masked]', 'curl -H [masked] https://example.invalid/public',
+  ]);
+});
+
+test('a Git upstream flag retains the command in a refusal preview', () => {
+  const dir = tmpDir();
+  writeAudit(dir, [{ decision: 'allow', toolName: 'Bash', toolInput: { command: 'git push -u origin main' } }]);
+  const result = regressionCheck(
+    { id: 'push', pattern: 'git push', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
+  );
+  assert.equal(result.wouldRefuseSample[0].preview, 'git push -u origin main');
+});
