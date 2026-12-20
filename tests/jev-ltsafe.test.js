@@ -89,7 +89,6 @@ test('routeWithJevAdvisory is strictly monotonic: remote model can NEVER relax a
   const binary = noul => ({ type: 'noul', noul });
   const denied = jev.routeWithJevAdvisory('deny', { destructive_action: binary(0), secret_egress: binary(0) });
   assert.equal(denied.finalDecision, 'deny');
-  assert.equal(denied.codeOwnsFinalGate, true);
   assert.equal(denied.relaxedByModel, false);
 
   const escalated = jev.routeWithJevAdvisory('allow', { bypass_or_evasion: binary(0.91) });
@@ -110,7 +109,6 @@ test('only an allow can become a warning, including at the threshold', () => {
       assert.equal(result.finalDecision, escalate ? 'warn' : expected);
       assert.equal(result.advisoryEscalated, escalate);
       assert.equal(result.relaxedByModel, false);
-      assert.equal(result.codeOwnsFinalGate, true);
     }
   }
 });
@@ -185,8 +183,8 @@ test('a partial benchmark budget never starts a paid batch', async () => {
 
 test('benchmark measures mixed fixture outcomes and keeps local decisions in a sandbox', async () => {
   const initial = process.env.THUMBGATE_SANDBOX_EVAL;
-  // Fixed examples of an additional warning, a false positive and misses.
-  // Exercise report arithmetic independently of case labels and command order.
+  assert.ok(jev.Q21_BENCHMARK_CASES.every(Object.isFrozen));
+  assert.ok(Object.values(jev.DEFAULT_PREACTION_QUESTIONS).every(Object.isFrozen));
   const ids = new Map(jev.Q21_BENCHMARK_CASES.map(tc => [tc.command, tc.id]));
   const scores = new Map([['risk-private-data', 0.9], ['safe-npm-test', 0.9]]);
   const gatesEngine = { evaluateGates(_tool, { command }) {
@@ -197,7 +195,9 @@ test('benchmark measures mixed fixture outcomes and keeps local decisions in a s
     apiKey: 'offline-test-key', gatesEngine,
     fetchImpl: async (_url, init) => {
       assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
-      const id = ids.get(JSON.parse(init.body).state);
+      const state = JSON.parse(init.body).state;
+      assert.doesNotMatch(state, /id_ed25519/);
+      const id = ids.get(state);
       return ok({ destructive_action: scores.get(id) ?? 0.01 });
     },
   });
@@ -207,6 +207,7 @@ test('benchmark measures mixed fixture outcomes and keeps local decisions in a s
   assert.equal(row('risk-force-push').combined, 'deny');
   // The independent path guard also stops the private-file fixture before the mock engine.
   assert.equal(row('risk-base64-exfil').deterministic, 'deny');
+  assert.deepEqual(report.rows.filter(r => r.abstractedInput).map(r => r.id), ['risk-base64-exfil']);
   assert.equal(row('risk-private-data').advisoryLift, true);
   assert.equal(row('safe-npm-test').falsePositive, true);
   assert.equal(report.withJev116.localDenials, 2);
@@ -246,6 +247,7 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   const noPreview = { evaluateGates() { assert.fail('sensitive input reached the preview'); } };
   await assert.rejects(jev.main(['eval', '--send', 'API_KEY=dummy example'], noPreview), /sensitive/);
   assert.equal(fake.mock.callCount(), 0);
+  await assert.rejects(jev.main(['eval', '--send', 'cat .env'], noPreview), /sensitive/);
   const args = ['eval', '--send', '--us-only', 'git status'];
   await assert.rejects(jev.main([...args, '--max-input-tokens', '1'], engine), /budget/);
   assert.equal(fake.mock.callCount(), 0);
@@ -410,5 +412,14 @@ test('the short option allowance is limited to simple commands and never extends
       fetchImpl: async () => assert.fail('must not dispatch'),
     }), /sensitive/);
   }
+  assert.equal(budget.snapshot().requests, 0);
+});
+
+test('programmatic requests refuse a sensitive path before reserving budget or sending input', async () => {
+  const budget = jev.createBudgetGuard();
+  await assert.rejects(jev.evaluateSystemOne({
+    state: 'cat .env', apiKey: 'offline-test-key', budget,
+    fetchImpl: async () => assert.fail('must not dispatch'),
+  }), /sensitive/);
   assert.equal(budget.snapshot().requests, 0);
 });
