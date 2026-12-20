@@ -285,3 +285,34 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.equal(probeRes.status, 410);
   });
 });
+
+// Conversion: the Pay button comes right after the Pro description, with the reassurance line under it,
+// and the monthly/annual switch moves below the button so it no longer competes above the CTA.
+describe('/checkout/pro conversion layout', () => {
+  const { __test__: { renderCheckoutIntentPage } } = require('../src/api/server');
+  const render = (query) => renderCheckoutIntentPage('', new URL('https://thumbgate.ai/checkout/pro' + query));
+
+  it('puts the Pay button above the billing switch and shows reassurance under it (monthly and annual)', () => {
+    for (const [query, label, action] of [['', 'Pay $19/mo with Stripe', '/go/pro-direct'], ['?billing_cycle=annual', 'Pay $149/yr with Stripe', '/go/pro-annual']]) {
+      const html = render(query);
+      const cta = html.indexOf('id="checkout-cta"');
+      const blurb = html.indexOf('Pro keeps all of them active').toString() && html.search(/<p>(Free keeps 3 learned checks active|Every learned rule stays active)/);
+      const reassure = html.indexOf('class="cta-reassure"');
+      const cycleSwitch = html.indexOf('Switch to $');
+      assert.ok(cta > 0 && reassure > cta && cycleSwitch > reassure, query);
+      assert.ok(blurb > 0 && blurb < cta, 'description stays above the button');
+      assert.match(html, new RegExp(`action="${action}"`));
+      assert.ok(html.includes(label));
+      assert.match(html, /Cancel anytime · 7-day full refund · Instant Pro key/);
+      assert.match(html, /name="click_token" value=""/, 'bot-guard click token field stays');
+      assert.match(html, /\/v1\/checkout\/click-token/, 'bot-guard token request stays');
+    }
+  });
+
+  it('leaves the Team confirmation page unchanged (seat controls above the button, no Pro reassurance)', () => {
+    const html = render('?plan_id=team&seat_count=3');
+    assert.ok(html.indexOf('id="team-seat-count"') < html.indexOf('id="checkout-cta"'));
+    assert.doesNotMatch(html, /class="cta-reassure"/);
+    assert.doesNotMatch(html, /Switch to \$/);
+  });
+});

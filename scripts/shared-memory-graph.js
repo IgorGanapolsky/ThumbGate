@@ -19,7 +19,10 @@ const LOG_LINE = /^\[([^\]]+)\]\s*\[([^\]]+)\]\s*ACTION:\s*(.*?)(?:\s*\|\s*WHO:\
 
 function parseSharedMemoryLog(text) {
   const entries = [];
-  for (const raw of String(text || '').split(/\r?\n/)) {
+  // Some agents append several entries on one doc line joined by a literal "\n" before the
+  // next "[date" (seen in section 5); split those so no entry is swallowed by its neighbour.
+  const lines = String(text || '').split(/\r?\n/).flatMap((l) => l.split(/\\n(?=\\?\[\d{4}-\d{2}-\d{2})/));
+  for (const raw of lines) {
     // Drive's markdown export escapes brackets and hashes (\[ \] \#); unescape before matching.
     const m = LOG_LINE.exec(raw.trim().replace(/\\([\[\]#_()<>*])/g, '$1'));
     if (!m) continue;
