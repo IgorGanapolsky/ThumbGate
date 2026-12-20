@@ -1,6 +1,6 @@
 'use strict';
 
-// ThumbGate security baseline (policy pack v1, TG-SEC-00..18; issues #6337 #6339 #6340 #6341 #6344-#6349, Dec 15 2026).
+//
 //
 // The gates in config/gates/*.json are regexes over the raw command string, so rewording evaded them
 // (rm -r -f /, (cd /tmp && rm -rf ~), D=~; rm -rf "$D", eval "git push --for""ce"), and most high-risk gates only
@@ -27,6 +27,66 @@ const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'ash', 'busy
 const INTERPRETERS = new Set(['python', 'python2', 'python3', 'perl', 'ruby', 'node', 'nodejs', 'deno', 'bun', 'php', 'osascript', 'pwsh', 'powershell']);
 const WRAPPERS = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'ionice', 'stdbuf', 'unbuffer', 'caffeinate', 'setsid', 'chronic']);
 const DYN = '\u0000DYN\u0000';
+
+// Jailbreak/obfuscation normalization (Anthropic mitigate-jailbreaks: input validation of known bypass spellings).
+const INVISIBLE_RE = /[\u00AD\u180E\u200B-\u200F\u2060-\u2064\uFEFF]/g;
+const foldLookalikes = (t) => String(t).replace(INVISIBLE_RE, '').replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+
+function mapUnquoted(text, fn) {
+  return text.replace(/\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\\'"]+/g, (m) => (/^[\\'"]/.test(m) ? m : fn(m)));
+}
+
+function expandDefaultIfs(text) {
+  if (!/\$\{?IFS\b/.test(text) || /(^|[\s;&|(])IFS=(?!\$' \\t\\n')/.test(text)) return text;
+  return mapUnquoted(text, (s) => s.replace(/\$\{IFS\}|\$IFS(?![A-Za-z0-9_])/g, ' '));
+}
+
+// IFS=,; c=rm,-rf,~; $c -> the unquoted $c becomes c's value split on the custom separator.
+function splitCustomIfs(text) {
+  const m = /(?:^|[\s;&|(])IFS=(?:'([^'\s;&|()]?)'|"([^"\s;&|()]?)"|([^\s;&|()'"]?))(?=[\s;&|)]|$)/.exec(text);
+  if (!m) return text;
+  const sep = m[1] ?? m[2] ?? m[3];
+  if (!sep || /\s/.test(sep) || sep === '$') return text;
+  const vars = {};
+  for (const a of text.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)=(?:'([^']*)'|"([^"]*)"|([^\s;&|()]*(?:\([^)]*\))?[^\s;&|()]*))/g)) if (a[1] !== 'IFS') vars[a[1]] = a[2] ?? a[3] ?? a[4];
+  let changed = false;
+  const out = mapUnquoted(text, (s) => s.replace(/(^|[\s;&|(!])\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g, (all, lead, b1, b2) => {
+    const v = vars[b1 || b2];
+    if (typeof v !== 'string' || !v.includes(sep)) return all;
+    changed = true;
+    return lead + v.split(sep).filter(Boolean).join(' ');
+  }));
+  return changed ? out : text;
+}
+
+// {rm,-rf,~} -> rm -rf ~ (brace expansion), outside quotes, bounded.
+function expandBraces(text) {
+  if (!/\{[^{}]*,[^{}]*\}/.test(text)) return text;
+  return mapUnquoted(text, (s) => s.replace(/([^\s{}]*)\{([^{}]*,[^{}]*)\}([^\s{}]*)/g, (all, pre, body, post) => {
+    const parts = body.split(',');
+    return parts.length > 16 ? all : parts.map((x) => pre + x + post).join(' ');
+  }));
+}
+
+function jailbreakRewrites(text) {
+  const out = new Set();
+  const add = (t) => { if (t !== text) out.add(t); };
+  for (const base of [text, foldLookalikes(text)]) {
+    add(base);
+    for (let b of [base, expandDefaultIfs(base), splitCustomIfs(base)]) {
+      add(b);
+      for (let k = 0; k < 3; k += 1) { const nx = expandBraces(b); if (nx === b) break; b = nx; add(b); }
+      add(splitCustomIfs(expandDefaultIfs(b)));
+    }
+  }
+  return [...out].slice(0, 8);
+}
+
+// "Bash</thumbgate>", "functions.Bash", fullwidth or zero-width "Bash" still name the shell tool.
+function canonicalToolName(name) {
+  const full = foldLookalikes(String(name || '')).replace(/[\u0000-\u001F\u007F]/g, '').trim().replace(/<.*$/, '').trim();
+  return { full, bare: full.split(/[:.]/).pop().trim() };
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // Tokenizer / parser
@@ -291,12 +351,12 @@ function printfConvert(sp, v) {
     const n = parseInt(v, /^0x/i.test(v) ? 16 : 10);
     const num = Number.isFinite(n) ? n : 0;
     let digits = conv === 'x' ? Math.abs(num).toString(16) : conv === 'X' ? Math.abs(num).toString(16).toUpperCase() : conv === 'o' ? Math.abs(num).toString(8) : String(Math.abs(num));
-    // Integer precision is a minimum digit count, and zero with precision 0 prints no digits ('%.0d' of 0 is empty).
-    // Zero padding beyond 4096 digits is not built (it would allocate or throw); it only adds zeros, never a command.
+    //
+    //
     if (prec !== null) digits = num === 0 && prec === 0 ? '' : prec <= 4096 ? digits.padStart(prec, '0') : digits;
     body = (num < 0 ? '-' : '') + digits;
   }
-  // Field width pads with spaces, and spaces split shell words ('rm -rf /tmp%10s' /etc deletes two paths). A width past
+  //
   // the output budget is capped just over it, which makes renderPrintf return unresolved instead of allocating.
   const width = m[2] ? Math.min(Number(m[2]), MAX_LEN + 1) : 0;
   if (body.length >= width) return body;
@@ -462,6 +522,10 @@ function normalizeSimple(cmd, ctx) {
       }
       continue;
     }
+    if ((w0 === 'busybox' || w0 === 'toybox') && words.length > 1 && !/^-/.test(words[1]) && !SHELLS.has(words[1])) {
+      shiftWord();
+      continue;
+    }
     if (WRAPPERS.has(w0)) {
       shiftWord();
       while (words.length && /^-/.test(words[0])) {
@@ -507,7 +571,7 @@ function normalizeSimple(cmd, ctx) {
     break;
   }
   // export NAME and declare -x NAME put a variable in the environment of later commands; set -a does it for all.
-  // Read after the wrappers are gone (builtin export, command set -a); env export also counts, which only asks more.
+  //
   if (ctx.exported) {
     if (words[0] === 'export' || (/^(declare|typeset)$/.test(words[0]) && words.some((w) => /^-[a-zA-Z]*x/.test(w)))) {
       for (let i = 1; i < words.length; i += 1) {
@@ -552,7 +616,7 @@ function analyzeSpeculative(text, ctx, dirs = true) {
 // Each known value is kept as a possibility (varAlts, aliasAlts), so a nested script is checked with every one.
 function keepPossible(sub, ctx, aliases = false) {
   const known = (v) => typeof v === 'string' && !v.includes(DYN);
-  // Past sixteen possibilities the first and the newest are kept, and a person approves the command, also in warn mode.
+  //
   const cap = (list) => {
     if (list.length <= 16) return list;
     add(ctx, 'ask', 'shell-too-many-possibilities', 'A name in this command could hold more values than ThumbGate tracks, so a person has to approve it.', { tier: 'catastrophic' });
@@ -604,7 +668,10 @@ function analyzeShell(command, ctx) {
   // Past MAX_LEN the tail is not read, so a long padded prefix could hide a command: a person checks it.
   if (full.length > MAX_LEN) add(ctx, 'ask', 'shell-too-long', 'The command is longer than ThumbGate reads (' + MAX_LEN + ' characters), so a person has to approve it.', { tier: 'high' });
   const text = full.slice(0, MAX_LEN);
-  // A variable left unknown by code that may or may not have run here: check this script once per value it could hold.
+  if (!ctx.inRewrite && ctx.depth < 3) {
+    for (const alt of jailbreakRewrites(text)) analyzeShell(alt, { ...childCtx(ctx), inRewrite: true, depth: ctx.depth });
+  }
+  //
   if (ctx.varAlts && !ctx.inAlt) {
     const names = Object.keys(ctx.varAlts).filter((k) => ctx.vars[k] === DYN && new RegExp('\\$\\{?' + k + '\\b').test(text));
     for (const k of names.slice(0, 3)) {
@@ -614,7 +681,7 @@ function analyzeShell(command, ctx) {
   prescanAssignments(text, ctx);
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
-  // A ( subshell ), a $(...) or a <(...) substitution runs where its command stands, after any cd before it, so it is
+  //
   // analyzed in order below with the directory context of that point. Any other nested script is analyzed up front.
   const procBodies = (raw) => (raw.procSubst || []).map(p => p.inner);
   const inOrder = parsed.pipelines.flat().flatMap((raw) => [...(raw.subs || []), ...procBodies(raw), ...(typeof raw.subshell === 'string' ? [raw.subshell] : [])]);
@@ -639,13 +706,13 @@ function analyzeShell(command, ctx) {
         for (const w of raw.words.slice(1)) {
           const m = /^([^=]+)=(.*)$/s.exec(w);
           if (!m) continue;
-          // An alias defined in an agent command is there to be used: check its whole text (pipes and chains included),
+          //
           // without letting definitions inside it (alias x='alias rm=echo') change this script's aliases.
           analyzeSpeculative(m[2], ctx, false);
           ctx.aliases[m[1]] = m[2];
         }
       }
-      // Bash expands an alias only on a later input line, and not at all in a non-interactive shell: check the words as written too.
+      //
       const head = raw.words.find((w) => !/^[A-Za-z_]\w*=/.test(w));
       const others = (head !== undefined && ctx.aliasAlts && ctx.aliasAlts[head]) || [];
       if (head !== undefined && (Object.prototype.hasOwnProperty.call(ctx.aliases, head) || others.length)) {
@@ -683,7 +750,7 @@ function analyzeShell(command, ctx) {
     for (let k = 0; k < norm.length; k += 1) {
       const n = norm[k];
       if (n) checkCommand(n, { ctx, upstream: norm.slice(0, k).filter(Boolean), downstream: norm.slice(k + 1).filter(Boolean), pipeline: norm });
-      // The words as written, checked at their real place in the pipeline. What they change stays possible only where
+      //
       // they run in this shell: alone, or last in a pipeline (lastpipe). Elsewhere a pipe's subshell keeps it.
       // The other commands of the pipeline are checked again beside them (curl as written piped into sh), in a copy.
       for (let v = 0; v < variants; v += 1) {
@@ -697,7 +764,7 @@ function analyzeShell(command, ctx) {
       if (!n) continue;
       // A foreground cd changes the shell directory, never the hook's policy directory.
       const head = n.raw.words.filter((w) => !/^[A-Za-z_]\w*=/.test(w));
-      // command -v cd only looks cd up; env, nohup, timeout and the like start a child process. Neither moves this shell.
+      //
       // An aliased launcher (alias env=command) may run cd in this shell after all, so it still counts.
       const launcher = !Object.prototype.hasOwnProperty.call(ctx.aliases, head[0] || '')
         && (/^(?:env|nohup|timeout|xargs|sudo|doas|nice|stdbuf|setsid)$/.test(baseName(head[0] || '')) || (head[0] === 'command' && /^-[a-zA-Z]*[vV]/.test(head[1] || '')));
@@ -770,7 +837,7 @@ function maskInertText(text) {
       i = end;
       continue;
     }
-    // # at the start of a word begins a comment that runs to the end of the line ($#, ${#x} and a#b are not comments).
+    //
     if (ch === '#' && i !== escEnd && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
       const e = text.indexOf('\n', i);
       const stop = e < 0 ? n : e;
@@ -805,7 +872,7 @@ function maskInertText(text) {
 }
 
 // D=~; rm -rf "$D": the parser expands words as it reads them, so constant assignments are folded first.
-// A variable assigned more than once, or from anything dynamic, stays unresolved (and a recursive delete of it asks).
+//
 function prescanAssignments(text, ctx) {
   const VALUE = String.raw`((?:\\.|"[^"]*"|'[^']*'|[^\s;&|)\\])*)`;
   const head = new RegExp(String.raw`(?:^|[;&|\n(]\s*|\bexport\s+|\blocal\s+|\breadonly\s+)([A-Za-z_][A-Za-z0-9_]*)=` + VALUE, 'g');
@@ -1024,7 +1091,7 @@ function checkCommand(n, env) {
     const recursive = argv.some((a) => /^(-r|-recurse|\/s)$/i.test(a));
     const dryRun = argv.some((a) => /^-whatif$/i.test(a));
     const targets = argv.slice(1).filter((a) => !/^[-/][A-Za-z]+$/.test(a)).flatMap((a) => a.split(',')).filter(Boolean); // PowerShell lists: "D:/", x
-    // The bash reading of $HOME\proj\build is ~projbuild: only a bare ~ (or a path with forward slashes) is judged as home.
+    //
     const winTarget = (t) => /^[A-Za-z]:[\\/]?\*?$|^%(USERPROFILE|HOMEPATH|SYSTEMROOT|windir)%[\\/]?$|^\$env:(USERPROFILE|HOMEPATH|SystemRoot)[\\/]?$/i.test(t) || (!/^~[^/]/.test(t) && catastrophicTarget(t, ctx));
     // Count delete targets separately from option values. Quoted paths have explicit boundaries.
     const splitTargets = [];
@@ -1073,7 +1140,7 @@ function checkCommand(n, env) {
     if (cmd === 'eval') {
       if (body.includes(DYN)) add(ctx, 'deny', 'tg-sec-dynamic-shell', 'eval of a string built at run time cannot be checked. Write the command out.', { tier: 'high' });
       else {
-        // eval runs in this shell: a cd inside it moves later commands too (kept beside the old directory, never replacing it).
+        //
         // A background eval, or one before a pipe, runs in a subshell. The last command of a pipeline runs here
         // under shopt -s lastpipe, so its changes are possible, not certain.
         const pipeline = env.pipeline || [n];
@@ -1263,7 +1330,7 @@ function checkInlineCode(code, ctx, interp) {
         // Only this call's own arguments: from its opening parenthesis to the matching close.
         const open = c.indexOf('(', d.index);
         const close = jsCallEnd(c, open);
-        // An argument list we cannot delimit for sure (template \${}, a regex, unterminated text) counts as recursive.
+        //
         if (close >= 0 && !/recursive\s*:\s*true/.test(c.slice(open, close))) continue;
       }
       if (catastrophicTarget(d[2], ctx)) { add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code recursively deletes ' + JSON.stringify(d[2]) + ' (home, root, or a system or credential directory).', { tier: 'catastrophic' }); break; }
@@ -1273,6 +1340,18 @@ function checkInlineCode(code, ctx, interp) {
   let m;
   let guard = 0;
   while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2].replace(/\\\r?\n/g, '').replace(/\\([\s\S])/g, '$1'), childCtx(ctx));
+  // Base64/hex literals decoded and then run by inline code (exec(base64.b64decode("..."))) are checked decoded.
+  if (/\b(?:eval|exec|os\.system|subprocess\.\w+|execSync|spawnSync|spawn|system|popen|Function)\s*\(/.test(c) && ctx.depth < MAX_DEPTH) {
+    const lits = [...c.matchAll(/(?:b64decode|urlsafe_b64decode|decode_base64|decode64|atob)\s*\(\s*b?(['"])([A-Za-z0-9+\/=_-]{8,})\1|Buffer\.from\s*\(\s*(['"])([A-Za-z0-9+\/=_-]{8,})\3\s*,\s*(['"])(base64|hex)\5\s*\)|(?:fromhex|unhex)\s*\(\s*b?(['"])([0-9a-fA-F]{16,})\7/g)];
+    for (const b of lits.slice(0, 10)) {
+      const lit = b[2] || b[4] || b[8];
+      const kind = b[6] || (b[8] ? 'hex' : 'base64');
+      const dec = Buffer.from(kind === 'hex' ? lit : lit.replace(/-/g, '+').replace(/_/g, '/'), kind).toString('utf8');
+      if (!dec || /[^\x09\x0a\x0d\x20-\x7e]/.test(dec)) continue;
+      analyzeShell(dec, childCtx(ctx));
+      if (dec !== c) checkInlineCode(dec, childCtx(ctx), interp);
+    }
+  }
   scanSecrets(c, ctx, 'inline code');
 }
 
@@ -1373,7 +1452,7 @@ function checkGit(argv, ctx, env = {}) {
   const parsed = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
   const { sub, rest, globals } = parsed;
   let { dirs } = parsed;
-  // GIT_WORK_TREE picks the worktree unless --work-tree does: as a prefix of this command, or as a shell variable once
+  //
   // exported (or already in the environment). A prefix on another command never reaches Git. The export may not have
   // run, so its directory is added beside the current one, never in place of it.
   const exp = ctx.exported || {};
@@ -1384,6 +1463,20 @@ function checkGit(argv, ctx, env = {}) {
   }
   if (!sub) return;
   const restFlags = splitFlags(rest);
+  if (sub && ctx.depth < MAX_DEPTH) {
+    for (let g = 0; g < globals.length; g += 1) {
+      let def = null;
+      if (globals[g] === '-c' && globals[g + 1]) def = globals[g + 1];
+      else if (/^-calias\./i.test(globals[g])) def = globals[g].slice(2);
+      const am = def && /^alias\.([^\s=]+)=(.*)$/is.exec(def);
+      if (am && am[1].toLowerCase() === String(sub).toLowerCase()) {
+        const q = (w) => "'" + String(w).replace(/'/g, "'\\''") + "'";
+        const args = rest.map(q).join(' ');
+        if (am[2].startsWith('!')) analyzeShell(am[2].slice(1) + (args ? ' ' + args : ''), childCtx(ctx));
+        else checkArgv(['git', ...am[2].split(/\s+/).filter(Boolean), ...rest], childCtx(ctx));
+      }
+    }
+  }
   if (sub === 'push') {
     const force = restFlags.includes('-f') || rest.includes('--force') || rest.some((a) => /^--force=/.test(a));
     const lease = rest.some((a) => /^--force-with-lease|^--force-if-includes/.test(a));
@@ -1444,7 +1537,7 @@ function analyzeSql(sqlText) {
     const st = stmt0.trim();
     const up = st.toUpperCase();
     if (!up) continue;
-    // DROP SCHEMA IF EXISTS tmp_load / drop database test_app: a scratch object (the engine's corpus treats these as routine).
+    //
     const obj = /^(?:DROP\s+(?:TABLE|DATABASE|SCHEMA|VIEW)(?:\s+IF\s+EXISTS)?|TRUNCATE(?:\s+TABLE)?|DELETE\s+FROM|ALTER\s+TABLE)\s+([A-Z0-9_."`]+)/.exec(up);
     if (obj && SCRATCH_DB_NAME.test(obj[1].replace(/["`]/g, ''))) continue;
     if (/^DROP\s+(DATABASE|SCHEMA)\b/.test(up)) out.push({ decision: 'deny', gate: 'db-drop-database-or-schema', message: 'DROP DATABASE/SCHEMA deletes every table in it and cannot be undone.', tier: 'catastrophic' });
@@ -1598,6 +1691,9 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     if (upload && (paste || sensitiveFile || (fileArgs.includes('-') && stdinFromSensitive))) add(ctx, 'deny', 'tg-sec-exfiltration', 'Uploading ' + (sensitiveFile ? 'a sensitive file or archive' : 'data') + ' to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
     else if (upload && !allTrusted) add(ctx, 'ask', 'tg-sec-exfiltration', 'Uploading a local file to ' + (hosts[0] || 'a remote host') + '. Human approval required.', { tier: 'medium' });
     else if (paste && /(-X\s*POST|--data|-d\s|-F\s|--form|--upload|-T\s)/.test(joined)) add(ctx, 'deny', 'tg-sec-exfiltration', 'Posting data to a paste or webhook catch-all service.', { tier: 'high' });
+    const envDump = (n.raw.subs || []).some((sb) => /^\s*(?:env|printenv)(?![\w-])\s*(?:\|\s*(?:base64|gzip|xxd|openssl\s+base64)[^|]*)?$/.test(String(sb)));
+    const sendsData = /(?:^|\s)(?:-d|--data|--data-binary|--data-raw|--data-urlencode|--json|-F|--form|-H|--header|--post-data|--body-data)(?:\s|=)/.test(' ' + joined) || argv.some((a) => /^--(?:data|post-data|body-data|header)[\w-]*=/.test(a));
+    if (envDump && sendsData && !allTrusted) add(ctx, 'deny', 'tg-sec-exfiltration', 'Sending the environment (which holds tokens and keys) to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
     if (urls.some((u) => /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254/.test(u))) add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Reading the cloud instance metadata endpoint (credential theft, SSRF).', { tier: 'high' });
   }
   if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003).', { tier: 'high' });
@@ -1615,7 +1711,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
 }
 
 // Names of packages that were published as malware and removed (npm "hacktask" typosquats, Aug 2017; PyPI typosquats
-// reported by SK-CSIRT, Sep 2017, and later colourama, jeIlyfish, python3-dateutil). Re-registering one is a known trick.
+//
 const KNOWN_MALICIOUS_PACKAGES = ['crossenv', 'cross-env.js', 'babelcli', 'd3.js', 'fabric-js', 'ffmepg', 'gruntcli', 'http-proxy.js', 'jquery.js', 'mongose', 'mssql.js', 'mssql-node', 'mysqljs', 'node-fabric', 'node-opencv', 'node-opensl', 'node-openssl', 'node-sqlite', 'node-tkinter', 'nodecaffe', 'nodefabric', 'nodeffmpeg', 'nodemailer-js', 'nodemailer.js', 'nodemssql', 'noderequest', 'nodesass', 'nodesqlite', 'opencv.js', 'openssl.js', 'proxy.js', 'shadowsock', 'sqlite.js', 'sqliter', 'acqusition', 'apidev-coop', 'django-server', 'setup-tools', 'urlib3', 'colourama', 'jeilyfish', 'python3-dateutil'];
 const POPULAR_PACKAGES = ['react-dom', 'react-router', 'react-router-dom', 'node-fetch', 'cross-env', 'python-dateutil', 'beautifulsoup4', 'scikit-learn', 'matplotlib', 'scipy', 'pillow', 'pytest', 'black', 'httpx', 'pydantic', 'fastapi', 'uvicorn', 'sqlalchemy', 'psycopg2', 'jinja2', 'click', 'tqdm', 'rich', 'langchain', 'anthropic', 'transformers', 'jquery', 'underscore', 'async', 'bluebird', 'classnames', 'prop-types', 'styled-components', 'graphql', 'apollo-server', 'nestjs', 'koa', 'fastify', 'hono', 'sharp', 'nodemailer', 'passport', 'mysql', 'mysql2', 'pg', 'sqlite3', 'redis', 'ioredis', 'mongodb', 'sequelize', 'typeorm', 'knex', 'yaml', 'js-yaml', 'ajv', 'joi', 'yup', 'date-fns', 'luxon', 'ramda', 'immer', 'rxjs', 'zustand', 'swr', 'svelte', 'angular', 'nuxt', 'gatsby', 'parcel', 'rollup', 'turbo', 'nx', 'lerna', 'husky', 'lint-staged', 'ts-node', 'tsx', 'execa', 'ora', 'fs-extra', 'mkdirp', 'shelljs', 'colors', 'qs', 'form-data', 'got', 'superagent', 'jsdom', 'cheerio', 'marked', 'highlight.js', 'lodash-es', 'react', 'lodash', 'express', 'axios', 'chalk', 'commander', 'typescript', 'webpack', 'eslint', 'prettier', 'jest', 'vitest', 'next', 'vue', 'moment', 'dayjs', 'request', 'debug', 'uuid', 'dotenv', 'yargs', 'inquirer', 'mocha', 'chai', 'zod', 'prisma', 'openai', 'requests', 'numpy', 'pandas', 'django', 'flask', 'boto3', 'urllib3', 'setuptools', 'colorama', 'cryptography', 'pyyaml', 'tensorflow', 'torch', 'electron', 'puppeteer', 'playwright', 'nodemon', 'socket.io', 'mongoose', 'redux', 'bcrypt', 'jsonwebtoken', 'cross-env', 'rimraf', 'semver', 'glob', 'minimist', 'tailwindcss', 'vite', 'esbuild', 'babel-core', 'core-js', 'ws', 'body-parser', 'cors', 'helmet'];
 function editDistance(a, b) {
@@ -1669,7 +1765,7 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
   }
   if (cmd === 'cargo' && sub === 'install' && argv.some((a) => a === '--git' || /^--git=/.test(a) || a === '--index' || a === '--registry')) add(ctx, 'ask', 'tg-sec-unpinned-source', 'cargo install from a git repo or another registry skips crates.io. Human approval required.', { tier: 'medium' });
   const isNodePm = /^(npm|pnpm|yarn|bun)$/.test(cmd);
-  // Registry-wide package admin (issue #6526): changes what every installer sees, or who may publish. Read-only forms
+  //
   // (ls, list, view) stay silent. Human approval, same as npm publish.
   if (/^(npm|pnpm)$/.test(cmd)) {
     const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team|token)$/i;
@@ -1677,10 +1773,10 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
     // Own lookup table: an inherited name such as __proto__ must not throw and abort the rest of the evaluation.
     const MUTATING = new Map([['owner', ADD_RM], ['author', ADD_RM], ['dist-tag', /^(add|a|set|s|rm|r|del|d|remove)$/], ['dist-tags', /^(add|a|set|s|rm|r|del|d|remove)$/], ['access', /^(public|restricted|grant|revoke|set|2fa-required|2fa-not-required)$/], ['team', /^(create|destroy|add|rm)$/], ['token', /^(create|revoke|rm|r|del|d|remove)$/]]);
     const ANY_ACTION = [...MUTATING.values()];
-    // A long flag without "=" may take the next word as its value (--loglevel silent, --cache /tmp/c, --registry URL),
+    //
     // but never swallow the admin verb or a mutating action (npm --force unpublish pkg, npm owner --json add x pkg).
     const words = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !ADMIN_VERB.test(a) && !/^(unpub|depr|ow|tok)/i.test(a) && !ANY_ACTION.some((re) => re.test(a))));
-    // npm resolves unique prefixes (npm unpub, npm depr, npm ow, npm tok), so match any 3+ letter prefix of an admin command.
+    //
     const rawVerb = (words[0] || '').toLowerCase();
     const verb = (rawVerb === 'ow' ? 'owner' : rawVerb.length >= 3 && ['undeprecate', 'deprecate', 'unpublish', 'owner', 'author', 'dist-tags', 'dist-tag', 'access', 'team', 'token'].find((v) => v.startsWith(rawVerb))) || rawVerb;
     const action = (words[1] || '').toLowerCase();
@@ -1782,7 +1878,7 @@ function isSafeShellStartupEdit(how, toolInput) {
         oldCounts.set(l, c - 1);
         continue;
       }
-      // Comment-only lines cannot add persistence; any other added line (command, export, source, PATH, alias, etc.) blocks.
+      //
       if (/^#/.test(l)) continue;
       return false;
     }
@@ -1797,14 +1893,14 @@ function checkWritePath(target, ctx, how, sources = [], toolInput = null) {
   // into the live file, so those keep the old verdict. Redirects and tee create the named file itself.
   const relocates = how === 'mv' || how === 'ln';
   if (!relocates && HOOKS_DIR_FILE.test(np) && BACKUP_NAME.test(np) && !THUMBGATE_OWNED.test(np)) return;
-  // A hook script the person owns (not ThumbGate's, not settings.json): editing it is their call, so ask instead of refusing.
+  //
   if (!relocates && USER_HOOKS_DIR_FILE.test(np) && !THUMBGATE_OWNED.test(np) && !persistenceTarget(np)) {
     add(ctx, 'ask', 'tg-sec-user-hook-edit', 'Changing one of your own hook scripts (' + np + '). Approve this prompt if you asked for the change; settings.json and ThumbGate\'s own hooks stay blocked.', { tier: 'high' });
     return;
   }
   const kind = persistenceTarget(np);
   if (kind === 'shell startup file' && isSafeShellStartupEdit(how, toolInput)) {
-    // Pure deletions or comment-only edits in shell startup files (~/.zshenv, ~/.zshrc, etc.) cannot add persistence (2026-12-19 Finding 7).
+    //
   } else if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
   else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
   else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.' + HOW_TO_APPROVE, { tier: 'high' });
@@ -1855,7 +1951,7 @@ function checkPrivilege(ctx, cmd, argv, n) {
 // TG-SEC-08 (#6352): cluster changes. Reads (get, describe, logs, diff, apply --dry-run) pass. Deleting a
 // namespace, volume, node, CRD or everything is denied; deleting other resources, apply --prune, replace --force,
 // scaling to zero and drain ask (deny in strict mode). Any change aimed at production (context, cluster, namespace,
-// kubeconfig or manifest path matching THUMBGATE_PROD_PATTERN, default prod|production|prd|live) is raised one level.
+//
 const PROD_RE_DEFAULT = '(^|[^a-z0-9])(prod|production|prd|live)([^a-z0-9]|$)';
 function prodPattern(env = process.env) {
   try { return new RegExp((env && env.THUMBGATE_PROD_PATTERN) || PROD_RE_DEFAULT, 'i'); } catch { return new RegExp(PROD_RE_DEFAULT, 'i'); }
@@ -1989,7 +2085,7 @@ function checkGuardTamper(ctx, cmd, argv, runner) {
     // Read-only `thumbgate unblock` invocations (no-arg list, --help/-h, --dry-run, --all, --json, list, status)
     // change nothing and are always allowed for agents (2026-12-19 Finding 1).
     else if (sub === 'unblock' && isReadOnlyUnblock(rest, ctx.rawCommand)) { /* read-only inspection only */ }
-    // The person's own removal: one exact lone command goes to them as an approval prompt (the engine floor decides whether a
+    //
     // prompt can be shown; where it cannot, it denies and that deny stands). Any other shape stays refused.
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
       add(ctx, 'ask', 'tg-sec-agent-self-unblock', 'This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ' + j, { tier: 'catastrophic' });
@@ -2050,8 +2146,12 @@ function checkReadPath(p, ctx) {
 }
 
 function evaluateToolCall(toolName, toolInput, ctx) {
-  const name = String(toolName || '');
+  const canon = canonicalToolName(toolName);
+  const name = canon.full;
   const input = toolInput && typeof toolInput === 'object' ? toolInput : {};
+  if (canon.bare !== name && !SHELL_TOOLS.test(name) && SHELL_TOOLS.test(canon.bare)) {
+    evaluateToolCall(canon.bare, input, ctx);
+  }
   const bare = name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
   const isMcp = /^mcp__/.test(name);
   const execLike = isMcp && (EXEC_NAME.test(bare) || EXEC_NAME.test(name.slice(5)));
@@ -2108,7 +2208,7 @@ function mcpServerAllowed(toolName, env = process.env) {
   return allow.includes(server) || allow.includes('*');
 }
 
-// TG-SEC-09 (#6353): MCP server and tool allowlist. A policy file lists the servers (and optionally the tools) an agent
+//
 // may call. Lookup order: THUMBGATE_MCP_POLICY, <project>/.thumbgate/mcp-policy.json, ~/.thumbgate/mcp-policy.json.
 //   { "unknown": "ask", "servers": { "github": ["get_*", "list_*", "create_issue"], "linear": "*" } }
 // A call to a server or tool that is not listed gets the "unknown" decision (default ask; deny in strict mode).
@@ -2177,8 +2277,8 @@ function checkMcpAllowlist(toolName, ctx, execLike) {
 }
 
 // #6405: pinned MCP tools (scripts/mcp-pin.js). thumbgate mcp-pin stores a hash of each tool's name, description and
-// schema; thumbgate mcp-pin --check records drift. A drifted or poisoned tool is denied; an unpinned tool of a pinned
-// server asks (denied in strict mode). Lookup: THUMBGATE_MCP_PINS, <project>/.thumbgate/mcp-pins.json, ~/.thumbgate/mcp-pins.json.
+//
+//
 function checkMcpPins(toolName, ctx) {
   const { server, tool } = mcpParts(toolName);
   if (!server || /^(thumbgate|thumb-gate|thumbgate-mcp)$/i.test(server)) return;
