@@ -18,6 +18,7 @@
     "futureagi-bridge": "bin/futureagi-bridge"
   },
   "files": [
+    "!evals/README.md",
     "!config/product-facts.json",
     "!config/design-review-policy.json",
     "!config/main-branch-ruleset.json",
