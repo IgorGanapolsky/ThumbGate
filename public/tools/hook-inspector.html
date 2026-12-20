@@ -76,7 +76,10 @@
         document.getElementById('out').innerHTML = `<div class="item"><span class="sev err">PARSE ERROR</span>${esc(e.message)}</div>`;
         return;
       }
-      if (!obj || typeof obj !== 'object') return;
+      if (!obj || typeof obj !== 'object') {
+        document.getElementById('out').innerHTML = `<div class="item"><span class="sev err">INVALID CONFIG</span>Expected a JSON object, got ${obj === null ? 'null' : typeof obj}. Paste a settings object to audit.</div>`;
+        return;
+      }
       if (obj.disableAllHooks === true) {
         findings.push({ sev: 'err', title: 'disableAllHooks is true', detail: 'Every PreToolUse and Stop safety hook is globally disabled.' });
       }
