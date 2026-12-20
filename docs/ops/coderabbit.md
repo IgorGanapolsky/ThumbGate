@@ -24,7 +24,7 @@ Validated against `https://coderabbit.ai/integrations/schema.v2.json`:
 
 ## What Is Included Free vs. What Requires Paid Entitlement
 
-Verified against official CodeRabbit docs and live personal account settings (inspected 2026-12-19):
+Verified against official CodeRabbit docs and live personal `IgorGanapolsky` org settings (inspected 2026-12-20):
 
 1. **Automatic & incremental PR reviews (Included free for public OSS):**
    - Runs automatically on non-draft PRs to `main` within the free OSS rate limit (observed: **1 included review per hour**).
@@ -37,7 +37,7 @@ Verified against official CodeRabbit docs and live personal account settings (in
 3. **Ongoing `Autofix` (formerly Autopilot) & standing `PR Automations` (Not enabled — paid/metered):**
    - There is **no** `.coderabbit.yaml` key to enable ongoing standing Autofix.
    - Standing `Auto-fix PRs` rules in CodeRabbit Triage (`PR Automations`) require an active **Team plan or higher** (or active pay-per-review plan) plus Coding Agent access, and consume metered Agent credits (estimated 1–2 credits per repair at $1/credit).
-   - Current repository account posture: no active paid plan, no active usage-based reviews, and no active metered `CodeRabbit Agent` billing (`0` saved PR Automations; Triage reports `"New Triage actions require an active Team plan or higher"`).
+   - Current repository account posture: `Free` personal org (prior `Essentials` plan cancelled, `$0.00` accrued usage), `Usage-based reviews`, `Deep Scan`, and metered `CodeRabbit Agent` all disabled (`0` saved automations; `Verify` reports `"Turn on CodeRabbit Agent to use Verify"`; Triage requires a seat and standing Triage actions require a Team plan or higher).
    - Do **not** upgrade plans, activate paid Agent usage, or enable usage-based overages.
 
 ## Troubleshooting: Two Distinct PR UI Signals
@@ -51,11 +51,14 @@ Do not conflate these two separate messages seen on PRs:
 
 ## Reusing Existing Zero-Spend Repair & Protection Workflows
 
-Instead of paid CodeRabbit standing Autofix or Verify:
+**Important boundary:** No active GitHub Actions workflow in this repository repairs CodeRabbit review findings hands-off.
 
-- **PR hygiene & branch updates:** `.github/workflows/pr-stale-sweeper.yml` (`Stale PR Steward`, `scripts/pr-manager.js --sweep-stale`) runs hourly to keep open branches synced with `main`, label `needs-fix` / `needs-rebase` / `stale`, and re-dispatch `ship-gate.yml`.
-- **Deterministic self-healing repairs (manual `workflow_dispatch`):** `.github/workflows/self-healing-auto-fix.yml` and `.github/workflows/self-healing-monitor.yml` (`scripts/self-heal.js`, `scripts/self-healing-check.js`) run repo-local remediation on demand without external AI spend.
-- **CI & merge governance:** `.github/workflows/ci.yml` (`CI full suite`) and `.github/workflows/ship-gate.yml` (`config/ship-policy.json`) enforce tests and require zero open review threads before merge. Never enable `reviews.auto_approvals` or bypass repository rulesets.
+- **Active hands-off PR hygiene & branch sync (no thread repair):** `.github/workflows/pr-stale-sweeper.yml` (`Stale PR Steward`, `scripts/pr-manager.js --sweep-stale`) runs hourly to merge-update open branches 3+ commits behind `main`, label `needs-fix` (required checks red > 24h) / `needs-rebase` / `stale`, and re-dispatch `ship-gate.yml` for open `routine` PRs and trusted contributor forks. It does **not** read, patch, or resolve CodeRabbit review threads.
+- **Active CI & merge gating (blocks on open threads, no thread repair):** `.github/workflows/ci.yml` (`CI full suite`) and `.github/workflows/ship-gate.yml` (`config/ship-policy.json`) enforce tests and refuse to auto-merge `routine` PRs while any GitHub review thread is unresolved (adding `needs-fix`). `CodeRabbit` is listed in `config/ship-policy.json` `optionalChecks`, so `ship-gate.yml` does not stall on a pending or rate-limited CodeRabbit check when no open threads exist. Never enable `reviews.auto_approvals` or bypass repository rulesets.
+- **Repo-level self-healing workflows (`disabled_manually`, not PR review repair):** `.github/workflows/self-healing-auto-fix.yml` and `.github/workflows/self-healing-monitor.yml` (`scripts/self-heal.js`, `scripts/self-healing-check.js`) are `disabled_manually` in GitHub Actions (manual `workflow_dispatch` only if re-enabled). Even when run, `scripts/self-heal.js` only runs repo-level maintenance on `main` (`feedback:rules` and git-at-scale hygiene; `lint:fix`, `format`, and `fix` are not defined in `package.json`) — it does **not** inspect PRs or repair CodeRabbit findings.
+- **Actual $0 extra-spend remediation paths for CodeRabbit findings:**
+  1. **Manual one-off CodeRabbit `Fix comments`:** post `@coderabbitai fix comments` (or check the box on the latest CodeRabbit review comment) for a single free initial repair turn.
+  2. **Agent PR steward / owning PR sessions:** use the scheduled PR steward session and session runbooks documented in `docs/ops/ship-pipeline.md` (`.claude/skills/steward/SKILL.md`, `.claude/skills/pr-event-wakes/SKILL.md`) to inspect `reviewThreads`, push verified fixes, and resolve threads without paid CodeRabbit Agent credits.
 
 ## Verification
 
