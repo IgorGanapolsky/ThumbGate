@@ -149,6 +149,10 @@ test('the featured tutorial links to a canonical post with matching metadata', (
   assert.ok(entry);
   assert.equal(entry.headline, article.headline);
   assert.equal(entry.datePublished, article.datePublished);
+  assert.equal(entry.dateModified, article.dateModified);
+  assert.equal(article.dateModified, '2026-12-19');
+  assert.ok(post.includes('Updated <time datetime="2026-12-19">Dec 19, 2026</time>'));
+  assert.ok(post.includes('property="article:modified_time" content="2026-12-19"'));
   assert.equal(article.mainEntityOfPage, url);
   assert.ok(post.includes(`rel="canonical" href="${url}"`));
   assert.match(post, /src="\/assets\/thumbgate-decision\.svg"[^>]*alt="[^"]+"/);
