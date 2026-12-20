@@ -161,12 +161,12 @@ test('prompt-lessons logs only the lessons the budget let through', (t) => {
   }
 });
 
-test('19 Dec 2026 finding 4: per-call byte budget is configurable and reported by budgetSummary and thumbgate doctor', (t) => {
+test('19 Dec 2026 finding 4: per-call character budget is configurable and reported by budgetSummary and thumbgate doctor', (t) => {
   const { dir, env } = home(t);
   const customEnv = { ...env, THUMBGATE_CONTEXT_CALL_BUDGET: '200', THUMBGATE_CONTEXT_BUDGET: '5000', THUMBGATE_NO_TELEMETRY: '1' };
   const big = [
-    '1. First distinct lesson with enough detail to fit inside a tight per-call byte cap.',
-    '2. Second distinct lesson that pushes well past the two-hundred byte per-call budget ceiling for this test.',
+    '1. First distinct lesson with enough detail to fit inside a tight per-call character cap.',
+    '2. Second distinct lesson that pushes well past the two-hundred character per-call budget ceiling for this test.',
     '3. Third distinct lesson that must also be dropped by the per-call budget cap.',
   ].join('\n');
   const res = cb.budgetText(big, { sessionId: 'doc-s1', env: customEnv });
@@ -175,20 +175,34 @@ test('19 Dec 2026 finding 4: per-call byte budget is configurable and reported b
 
   const summary = cb.budgetSummary({ env: customEnv });
   assert.equal(summary.enabled, true);
-  assert.equal(summary.perCallBytes, 200);
-  assert.equal(summary.perSessionBytes, 5000);
+  assert.equal(summary.perCallChars, 200);
+  assert.equal(summary.perSessionChars, 5000);
   assert.equal(summary.activeSessions, 1);
-  assert.ok(summary.totalShownBytes > 0 && summary.totalOfferedBytes >= summary.totalShownBytes);
+  assert.ok(summary.totalShownChars > 0 && summary.totalOfferedChars >= summary.totalShownChars);
 
   const { spawnSync } = require('node:child_process');
   const cli = path.join(__dirname, '..', 'bin', 'cli.js');
   const docJson = spawnSync(process.execPath, [cli, 'doctor', '--json'], { cwd: dir, env: { ...process.env, ...customEnv }, encoding: 'utf8' });
   assert.ok(docJson.status === 0 || docJson.status === 1, docJson.stderr);
   const parsed = JSON.parse(docJson.stdout);
-  assert.equal(parsed.contextBudget.perCallBytes, 200);
-  assert.equal(parsed.contextBudget.perSessionBytes, 5000);
+  assert.equal(parsed.contextBudget.perCallChars, 200);
+  assert.equal(parsed.contextBudget.perSessionChars, 5000);
 
   const docText = spawnSync(process.execPath, [cli, 'doctor'], { cwd: dir, env: { ...process.env, ...customEnv }, encoding: 'utf8' });
   assert.ok(docText.status === 0 || docText.status === 1, docText.stderr);
-  assert.match(docText.stdout, /Injection budget: per-call 200 bytes, per-session 5000 bytes/);
+  assert.match(docText.stdout, /Injection budget: per-call 200 chars, per-session 5000 chars/);
+});
+
+test('budgetSummary uses the same string length as the session cap for non-ASCII text', (t) => {
+  const { env } = home(t);
+  const text = '1. Vérifier le résumé 🔎';
+  const customEnv = { ...env, THUMBGATE_CONTEXT_CALL_BUDGET: String(text.length) };
+  const shown = cb.budgetText(text, { sessionId: 'doc-accent', env: customEnv });
+  assert.equal(shown.chars, text.length);
+  assert.ok(Buffer.byteLength(text) > shown.chars);
+  const summary = cb.budgetSummary({ env: customEnv });
+  assert.equal(summary.perCallChars, text.length);
+  assert.equal(summary.totalShownChars, shown.chars);
+  assert.equal(summary.totalOfferedChars, text.length);
+  assert.ok(!Object.keys(summary).some(key => key.endsWith('Bytes')));
 });

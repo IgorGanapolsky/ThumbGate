@@ -173,8 +173,11 @@ function regressionCheck(gate, options = {}) {
         falseBlocks += 1;
         if (wouldRefuseSample.length < 5) {
           const raw = (e.toolInput && (e.toolInput.command || e.toolInput.file_path || e.toolInput.path || e.toolInput.pattern)) || '';
-          let preview = String(raw).slice(0, 120);
-          try { preview = require('./admin-override').dashboard.redactPreview(preview, 120); } catch { /* best effort */ }
+          let preview = '[withheld]';
+          try {
+            // Redact the complete input before the formatter limits its length.
+            preview = require('./admin-override').dashboard.redactPreview(String(raw), 120);
+          } catch { /* Never fall back to raw input. */ }
           wouldRefuseSample.push({ toolName: e.toolName, preview });
         }
       }

@@ -242,23 +242,23 @@ function resetSession(sessionId, { env = process.env } = {}) {
   return true;
 }
 
-/** Summary of the per-call and per-session injection budget for `thumbgate doctor`. */
+/** Report the UTF-16 code units charged by budgetText for `thumbgate doctor`. */
 function budgetSummary({ env = process.env, now = Date.now() } = {}) {
-  const perSessionBytes = sessionCap(env);
-  const perCallBytes = callCap(env);
-  const enabled = perSessionBytes !== null;
+  const perSessionChars = sessionCap(env);
+  const perCallChars = callCap(env);
+  const enabled = perSessionChars !== null;
   const state = readState(env);
   const active = Object.values(state.sessions || {}).filter((s) => s && now - (s.at || 0) <= KEEP_SESSIONS_MS);
-  const totalOfferedBytes = active.reduce((sum, s) => sum + (Number(s.offered) || 0), 0);
-  const totalShownBytes = active.reduce((sum, s) => sum + (Number(s.chars) || 0), 0);
+  const totalOfferedChars = active.reduce((sum, s) => sum + (Number(s.offered) || 0), 0);
+  const totalShownChars = active.reduce((sum, s) => sum + (Number(s.chars) || 0), 0);
   const totalDroppedLines = active.reduce((sum, s) => sum + (Number(s.dropped) || 0), 0);
   return {
     enabled,
-    perCallBytes,
-    perSessionBytes,
+    perCallChars,
+    perSessionChars,
     activeSessions: active.length,
-    totalOfferedBytes,
-    totalShownBytes,
+    totalOfferedChars,
+    totalShownChars,
     totalDroppedLines,
     stateFile: statePath(env),
   };

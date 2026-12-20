@@ -316,3 +316,21 @@ test('19 Dec 2026 finding 5: regressionCheck returns redacted wouldRefuseSample 
   assert.match(res.wouldRefuseSample[0].preview, /tcc-read find/);
   assert.strictEqual(res.wouldRefuseSample[1].preview.includes('supersecret1234567890123456'), false, 'secrets in sample are redacted');
 });
+
+test('regressionCheck passes the whole command to the redactor and withholds previews on error', (t) => {
+  const dir = tmpDir();
+  const command = 'demo read ' + 'x'.repeat(130) + ' end';
+  writeAudit(dir, [{ decision: 'allow', toolName: 'Bash', toolInput: { command } }]);
+  const check = () => regressionCheck(
+    { id: 'demo-check', pattern: 'demo read', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
+  );
+  const dashboard = require('../scripts/admin-override').dashboard;
+  const spy = t.mock.method(dashboard, 'redactPreview', () => '[masked]');
+  assert.strictEqual(check().wouldRefuseSample[0].preview, '[masked]');
+  assert.deepStrictEqual(spy.mock.calls[0].arguments, [command, 120]);
+  spy.mock.mockImplementation(() => { throw new Error('redactor unavailable'); });
+  const result = check();
+  assert.strictEqual(result.falseBlocks, 1);
+  assert.strictEqual(result.wouldRefuseSample[0].preview, '[withheld]');
+});
