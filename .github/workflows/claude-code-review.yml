@@ -1,10 +1,13 @@
 name: Claude Code Review
 
 on:
-  # Direct-push policy (Igor, 2026-11-18): no PRs, so test workflows run on a
-  # release tag or by hand only. Pre-push hook runs the fast unit tests.
-  push:
-    tags: ['v*']
+  # Igor override 2026-12-20: use anthropics/claude-code-action.
+  # Cost guardrails: runs ONLY on @claude mention or 'claude-review' PR label.
+  # Never on every PR push. Max turns capped in claude_args below.
+  issue_comment:
+    types: [created]
+  pull_request:
+    types: [labeled]
   workflow_dispatch:
 
 concurrency:
@@ -17,8 +20,9 @@ jobs:
     if: |
       (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]') &&
       !startsWith(github.head_ref, 'trunk-merge/') &&
-      ((github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')))
+      ((github.event_name == 'pull_request' && github.event.label.name == 'claude-review' && !github.event.pull_request.draft) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '@claude')) ||
+      github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -34,6 +38,7 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           trigger_phrase: "@claude"
+          claude_args: "--max-turns 10"
           prompt: |
             Review this PR for:
             1. Security vulnerabilities
