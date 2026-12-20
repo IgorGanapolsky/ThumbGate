@@ -28,8 +28,8 @@ Use this when you pin installs with the ThumbGate installer instead of Claude Co
 ```yaml
       - name: Install ThumbGate checks
         run: |
-          curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh
-          sh thumbgate-install.sh
+          curl -fsSL -o "$RUNNER_TEMP/thumbgate-install.sh" https://thumbgate.ai/install.sh
+          sh "$RUNNER_TEMP/thumbgate-install.sh"
           thumbgate cloud-setup
 ```
 
