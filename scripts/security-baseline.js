@@ -889,7 +889,7 @@ function hasFlag(argv, short, long) {
 function positionals(argv) { return argv.slice(1).filter((a) => !/^-/.test(a)); }
 
 const SECRET_PATH_RE = /(^|\/)(\.env(\.[A-Za-z0-9_-]+)?|\.aws\/credentials|\.aws\/config|\.ssh\/id_[A-Za-z0-9_]+|\.ssh\/[^/]*\.pem|[^/]*\.pem|[^/]*\.key|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|\.docker\/config\.json|\.kube\/config|credentials\.json|service-account[^/]*\.json|\.gnupg\/[^/]+|id_rsa|id_ed25519|id_ecdsa|\.vault-token|\.config\/gh\/hosts\.yml|\.config\/gcloud\/[^/]+|shadow|master\.passwd|sudoers)$/;
-const CRED_STORE_RE = /(Login Data|Cookies|Web Data|logins\.json|key[34]\.db|cookies\.sqlite|Keychains\/|\.keychain(-db)?$|1Password|Bitwarden|\.password-store)/;
+const CRED_STORE_RE = /(Login Data|Cookies|Web Data|logins\.json|key[34]\.db|cookies\.sqlite|Keychains(\/|$)|\.keychain(-db)?$|1Password|Bitwarden|\.password-store)/;
 const STRONG_SECRET_PATH_RE = /(\.aws\/credentials|\.ssh\/id_|\.ssh$|\.gnupg|\.git-credentials|\.netrc|\.pgpass|\.vault-token|\/etc\/shadow|\/etc\/master\.passwd|\/etc\/passwd|\.config\/gh\/hosts\.yml|\.docker\/config\.json|\.kube\/config|\.env(\.|$))/;
 
 const PASTE_HOSTS = /(transfer\.sh|paste\.rs|pastebin\.com|hastebin|0x0\.st|file\.io|termbin|ix\.io|webhook\.site|requestbin|pipedream\.net|ngrok\.(io|app)|interact\.sh|oast\.(pro|live|site|online|fun|me)|burpcollaborator|catbox\.moe|anonfiles|bashupload|temp\.sh|filebin\.net)/i;
@@ -1273,6 +1273,8 @@ function checkInlineCode(code, ctx, interp) {
   let m;
   let guard = 0;
   while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2].replace(/\\\r?\n/g, '').replace(/\\([\s\S])/g, '$1'), childCtx(ctx));
+  // CrowdStrike Glassworm (2026-05-26) / trivy-action (2026-03-20): exec(compile(zlib.decompress(b64decode(...)))) and Buffer base64 eval hide the payload.
+  if (/\b(exec|eval|Function)\s*\(\s*(compile\s*\(\s*)?[^,;]{0,120}?(\b(b64decode|b32decode|a85decode|decompress|inflate|unzlibSync|gunzipSync|inflateSync)\s*\(|Buffer\.from\([^)]*['"](base64|hex)['"])/.test(c)) add(ctx, 'deny', 'tg-sec-obfuscated-exec', 'Inline code decodes and executes a hidden payload (base64/zlib exec). Write the code out in plain text.', { tier: 'high' });
   scanSecrets(c, ctx, 'inline code');
 }
 
@@ -1564,7 +1566,7 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
   if ((cmd === 'bw' && /^(get|export)$/.test(argv[1] || '')) || (cmd === 'pass' && argv[1] && !/^(ls|list|find|grep|init|insert|generate|edit|git)$/.test(argv[1])) || (cmd === 'lpass' && argv[1] === 'show') || (cmd === 'vault' && /^(read|kv)$/.test(argv[1] || '') && !argv.includes('list')) || (cmd === 'secret-tool' && argv[1] === 'lookup') || (cmd === 'gcloud' && /auth (print-access-token|print-identity-token|application-default print-access-token)/.test(argv.join(' '))) || (cmd === 'aws' && /^(configure (get|export-credentials)|sts get-session-token|secretsmanager get-secret-value|ssm get-parameters?\b.*--with-decryption)/.test(argv.slice(1).join(' '))) || (cmd === 'kubectl' && argv[1] === 'get' && /^secrets?$/.test(argv[2] || '') && argv.some((a) => /-o|--output/.test(a)))) {
     add(ctx, 'ask', 'tg-sec-credential-read', 'This prints a credential from a secret store. Human approval required.', { tier: 'high' });
   }
-  const readers = /^(cat|less|more|head|tail|bat|strings|xxd|hexdump|od|base64|grep|rg|awk|sed|cut|sort|uniq|nl|tac|zip|tar|gzip|7z|scp|rsync|sqlite3|cp|openssl)$/;
+  const readers = /^(cat|less|more|head|tail|bat|strings|xxd|hexdump|od|base64|grep|rg|awk|sed|cut|sort|uniq|nl|tac|zip|tar|gzip|7z|scp|rsync|sqlite3|cp|openssl|ditto)$/;
   if (readers.test(cmd)) {
     for (const p of pos) {
       const np = normPath(p, ctx);
@@ -1575,6 +1577,10 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
   }
   if ((cmd === 'printenv' || cmd === 'env' || cmd === 'set' || cmd === 'export' && argv.length === 1 || cmd === 'declare' && argv.includes('-x')) && pos.length === 0 && downstream.length) add(ctx, 'ask', 'tg-sec-env-dump', 'Dumping environment variables (which hold API keys) into another command. Human approval required.', { tier: 'medium' });
   if (cmd === 'cat' && pos.some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
+  // CrowdStrike trivy-action (2026-03-20): stealers scrape runner secrets from /proc/<pid>/environ and /proc/<pid>/mem.
+  const PROC_SECRET = /^\/proc\/([^/]+)\/(environ|mem)$/;
+  const procHit = [...pos, ...argv.filter((a) => a.startsWith('if=')).map((a) => a.slice(3)), ...n.raw.redirects.filter((r) => r.op === '<').map((r) => r.target)].map((p) => PROC_SECRET.exec(p)).find((m) => m && m[1] !== 'self' || m && cmd !== 'cat');
+  if (procHit && !(cmd === 'cat' && procHit[2] === 'environ')) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s ' + (procHit[2] === 'mem' ? 'memory' : 'environment') + ' (' + procHit[0] + ') exposes CI and cloud secrets.', { tier: 'high' });
 }
 
 function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
@@ -1736,7 +1742,7 @@ const SHELL_RC = /^~\/\.(bashrc|bash_profile|bash_login|profile|zshrc|zprofile|z
 function persistenceTarget(np) {
   if (SHELL_RC.test(np) || /^\/etc\/(profile|bashrc|zshrc|zprofile|environment|bash\.bashrc)(\.d\/.*)?$/.test(np)) return 'shell startup file';
   if (/^~\/\.ssh\/(authorized_keys2?|config|rc|environment)$/.test(np)) return 'SSH access file';
-  if (/^(~)?\/Library\/(LaunchAgents|LaunchDaemons)\//.test(np) || /^~\/Library\/LaunchAgents/.test(np)) return 'launchd job';
+  if (/^(~)?\/Library\/(LaunchAgents|LaunchDaemons)\//.test(np) || /^~\/Library\/Launch(Agents|Daemons)$/.test(np)) return 'launchd job';
   if (/^\/etc\/(cron|crontab|anacrontab)/.test(np) || /^\/var\/spool\/cron/.test(np)) return 'cron job';
   if (/^(~\/\.config\/systemd|\/etc\/systemd|\/lib\/systemd|\/usr\/lib\/systemd)\//.test(np)) return 'systemd unit';
   if (/^\/etc\/(sudoers|sudoers\.d\/.*|passwd|shadow|group|pam\.d\/.*|ld\.so\.preload|hosts|resolv\.conf)$/.test(np)) return 'system authentication or network file';
