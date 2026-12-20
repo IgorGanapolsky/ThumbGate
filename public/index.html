@@ -974,11 +974,11 @@
         <script>
         (function(){
           var CFG = {
-            claude: { auto: 'npx thumbgate init', manual: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate', noteAuto: 'Detects Claude Code, wires PreToolUse + Stop + feedback hooks, and enables default hard blocks.', noteManual: 'Install as a Claude Code plugin (auto-wires hooks + status bar on next session).', prompt: 'Run `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`, then `claude plugin list`.' },
-            cursor: { auto: 'npx thumbgate init --agent cursor', manual: 'npx thumbgate cursor-setup', noteAuto: 'Wires fail-closed Cursor (and Grok Build) shell and preToolUse hooks locally.', noteManual: 'Writes ~/.cursor/hooks.json with fail-closed ThumbGate shell guard.', prompt: 'Install ThumbGate for Cursor by running `npx thumbgate init --agent cursor` and verify with `npx thumbgate doctor`.' },
+            claude: { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude', manual: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate', noteAuto: 'Detects Claude Code, wires PreToolUse + Stop + feedback hooks, and enables default hard blocks.', noteManual: 'Install as a Claude Code plugin (auto-wires hooks + status bar on next session).', prompt: 'Run `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`, then `claude plugin list`.' },
+            cursor: { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent cursor', manual: 'thumbgate cursor-setup', noteAuto: 'Wires fail-closed Cursor (and Grok Build) shell and preToolUse hooks locally.', noteManual: 'Writes ~/.cursor/hooks.json with fail-closed ThumbGate shell guard.', prompt: 'Install ThumbGate for Cursor with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then `thumbgate init --agent cursor` and verify with `thumbgate doctor`.' },
             kiro:   { auto: 'thumbgate init --agent kiro', manual: 'cat .kiro/settings/mcp.json', noteAuto: 'Needs the GitHub release CLI (curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh). Adds ThumbGate to .kiro/settings/mcp.json plus a steering file. Advisory: Kiro asks ThumbGate before acting, nothing forces a stop.', noteManual: 'Shows the ThumbGate entry Kiro will load. Restart Kiro after setup.', prompt: 'Install the ThumbGate CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then run `thumbgate init --agent kiro`.' },
-            codex:  { auto: 'npx thumbgate init --agent codex', manual: 'npx thumbgate doctor', noteAuto: 'Configures Codex CLI hook integration and local .thumbgate/ rules.', noteManual: 'Inspects Codex config and verifies active ThumbGate guards.', prompt: 'Install ThumbGate for Codex CLI by running `npx thumbgate init --agent codex`.' },
-            gemini: { auto: 'npx thumbgate init --agent gemini', manual: 'npx thumbgate doctor', noteAuto: 'Wires Gemini CLI hooks and local PreToolUse guard checks.', noteManual: 'Verifies Gemini CLI hook wiring and active rules.', prompt: 'Install ThumbGate for Gemini CLI by running `npx thumbgate init --agent gemini`.' }
+            codex:  { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent codex', manual: 'thumbgate doctor', noteAuto: 'Configures Codex CLI hook integration and local .thumbgate/ rules.', noteManual: 'Inspects Codex config and verifies active ThumbGate guards.', prompt: 'Install ThumbGate for Codex CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then `thumbgate init --agent codex`.' },
+            gemini: { auto: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent gemini', manual: 'thumbgate doctor', noteAuto: 'Wires Gemini CLI hooks and local PreToolUse guard checks.', noteManual: 'Verifies Gemini CLI hook wiring and active rules.', prompt: 'Install ThumbGate for Gemini CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh`, then `thumbgate init --agent gemini`.' }
           };
           var agent = 'claude', mode = 'manual';
           var MODE_LABELS = { claude: { manual: 'Plugin / Recommended' }, codex: { manual: 'Verify setup' } };
@@ -1224,20 +1224,20 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
           <div class="app-panel" id="apanel-cursor">
                         <ol class="itab-steps step-cards">
               <li><strong>Install Cursor</strong>
-                <pre class="cc-cmd"><code>npx thumbgate init --agent cursor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <pre class="cc-cmd"><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh &amp;&amp; thumbgate init --agent cursor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               </li>
               <li><strong>Verify setup</strong>
-                <pre class="cc-cmd"><code>npx thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               </li>
             </ol>
           </div>
           <div class="app-panel" id="apanel-codex">
                         <ol class="itab-steps step-cards">
               <li><strong>Install Codex</strong>
-                <pre class="cc-cmd"><code>npx thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <pre class="cc-cmd"><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh &amp;&amp; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               </li>
               <li><strong>Verify setup</strong>
-                <pre class="cc-cmd"><code>npx thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               </li>
             </ol>
           </div>
@@ -1730,7 +1730,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           line('td-cmd', '$ ' + CMD);
           line('td-deny', '✕ permissionDecision: deny');
           line('td-deny', GATE + ' ' + MSG);
-          line('', 'Approve: npx thumbgate unblock auto-node-scripts-migrate-js-env-prod-force-… --reason "<why>" --ttl 1h, then retry.');
+          line('', 'Approve: thumbgate unblock auto-node-scripts-migrate-js-env-prod-force-… --reason "<why>" --ttl 1h, then retry.');
           line('td-note', '# Strict mode refuses the call instead of warning.');
         },
         inspect: function () {
