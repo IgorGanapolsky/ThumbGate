@@ -80,7 +80,51 @@ test('with no gate named it overrides the gate(s) that just blocked and refuses 
 
 test('no recent block says so instead of guessing', () => {
   const out = grantOverrideFromPrompt('admin override', { knownGates: () => KNOWN, recentBlocks: () => [], disableRule: () => assert.fail('nothing to grant') });
-  assert.match(out.message, /no recent block/);
+  assert.match(out.message, /no recent block in the last 60 minutes/);
+});
+
+test('bare override honors 60-minute window and names expired gate with exact anytime command', () => {
+  const now = Date.now();
+  const iso = (min) => new Date(now - min * 60_000).toISOString();
+
+  // 45 minutes ago is within the 60-minute window -> granted
+  const grantedCalls = [];
+  const within = grantOverrideFromPrompt('admin override, go ahead', {
+    sessionId: 'kiro-s1',
+    now,
+    knownGates: () => KNOWN,
+    recentBlocks: () => [{ gate: 'tg-sec-persistence', at: iso(45), session: 'kiro-s1' }],
+    disableRule: (i) => {
+      grantedCalls.push(i.gateId);
+      return { ok: true, disabled: { gateId: i.gateId, expiresAt: new Date(now + 3600_000).toISOString() } };
+    },
+  });
+  assert.deepEqual(grantedCalls, ['tg-sec-persistence']);
+  assert.equal(within.granted.length, 1);
+
+  // 75 minutes ago is outside the 60-minute window -> tells the user the window + exact gate command
+  const expired = grantOverrideFromPrompt('admin override, go ahead', {
+    sessionId: 'kiro-s1',
+    now,
+    knownGates: () => KNOWN,
+    recentBlocks: () => [{ gate: 'tg-sec-persistence', at: iso(75), session: 'kiro-s1' }],
+    disableRule: () => assert.fail('must not auto-grant outside 60m window'),
+  });
+  assert.equal(expired.granted.length, 0);
+  assert.match(expired.message, /last 60 minutes/);
+  assert.match(expired.message, /tg-sec-persistence 75m ago/);
+  assert.match(expired.message, /override tg-sec-persistence for 1h:/);
+
+  // Never leaks an expired block from another non-empty session
+  const otherSession = grantOverrideFromPrompt('admin override', {
+    sessionId: 'kiro-s2',
+    now,
+    knownGates: () => KNOWN,
+    recentBlocks: () => [{ gate: 'tg-sec-persistence', at: iso(75), session: 'kiro-s1' }],
+    disableRule: () => assert.fail('must not grant across sessions'),
+  });
+  assert.equal(otherSession.granted.length, 0);
+  assert.doesNotMatch(otherSession.message, /tg-sec-persistence/);
 });
 
 function runHook(home, payload) {
