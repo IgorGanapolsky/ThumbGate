@@ -1558,7 +1558,27 @@ function getHybridFeedbackModule() {
   }
 }
 
+const safeExecFileLinesCache = new Map();
+let gitQueryScopeDepth = 0;
 function safeExecFileLines(binary, args, cwd) {
+  if (gitQueryScopeDepth === 0) return safeExecFileLinesUncached(binary, args, cwd);
+  const key = JSON.stringify([binary, args, cwd === undefined ? process.cwd() : cwd]);
+  const hit = safeExecFileLinesCache.get(key);
+  if (hit) return hit.slice();
+  const lines = safeExecFileLinesUncached(binary, args, cwd);
+  safeExecFileLinesCache.set(key, lines);
+  return lines.slice();
+}
+function withGitQueryScope(fn) {
+  if (gitQueryScopeDepth++ === 0) safeExecFileLinesCache.clear();
+  const done = (r) => { if (--gitQueryScopeDepth === 0) safeExecFileLinesCache.clear(); return r; };
+  try {
+    const result = fn();
+    return result && typeof result.then === 'function' ? result.finally(done) : done(result);
+  } catch (err) { done(); throw err; }
+}
+
+function safeExecFileLinesUncached(binary, args, cwd) {
   try {
     const output = execFileSync(binary, args, {
       cwd,
@@ -2972,6 +2992,10 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
  * gate that needs one denies. Skips lesson retrieval. Returns a deny result or null.
  */
 function evaluateBlockingFloor(rawInput = {}, options = {}) {
+  return withGitQueryScope(() => evaluateBlockingFloorInScope(rawInput, options));
+}
+
+function evaluateBlockingFloorInScope(rawInput = {}, options = {}) {
   const input = canonicalizeHookInput(rawInput);
   const { hardFloor } = evaluateUnconditionalHardFloor(input);
   if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
@@ -7071,6 +7095,10 @@ function isBlockingDecision(result) {
 }
 
 function runHardFloor(input, options = {}) {
+  return withGitQueryScope(() => runHardFloorInScope(input, options));
+}
+
+function runHardFloorInScope(input, options = {}) {
   const { hardFloor } = evaluateUnconditionalHardFloor(input, options);
   return hardFloor ? formatOutput(hardFloor) : null;
 }
@@ -7593,6 +7621,10 @@ function rememberAllowedShellCommand(rawInput, output) {
 // Hook-facing entry. The first real block (then at most once per 7 days) carries one upgrade line in
 // the host-shown `systemMessage`; the reason the model reads is untouched. See first-block-upsell.js.
 async function runAsync(rawInput, runOptions = {}) {
+  return withGitQueryScope(() => runAsyncInScope(rawInput, runOptions));
+}
+
+async function runAsyncInScope(rawInput, runOptions = {}) {
   const output = await runAsyncCore(rawInput, runOptions);
   rememberAllowedShellCommand(rawInput, output);
   rememberDeniedCall(rawInput, output);
@@ -7683,6 +7715,10 @@ function run(rawInput) {
 }
 
 function runCore(rawInput, runOptions = {}) {
+  return withGitQueryScope(() => runCoreInScope(rawInput, runOptions));
+}
+
+function runCoreInScope(rawInput, runOptions = {}) {
   const input = canonicalizeHookInput(rawInput);
   const { hardFloor, securityScan, advisories } = evaluateUnconditionalHardFloor(input);
   if (hardFloor) return formatOutput(hardFloor);

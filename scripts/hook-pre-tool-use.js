@@ -523,12 +523,13 @@ function findDominantTag(tags, lossMatrix) {
   return '(unknown)';
 }
 
-const { selfProtectionTarget, evaluateSelfProtection } = require('./self-protection');
-const { finalizeFinancialAuthorization, runHardFloor } = require('./gates-engine');
-const {
-  detectEconomicAction,
-  getFinancialControlRuntimeOptions,
-} = require('./financial-control-plane');
+const lazyExport = (mod, name) => (...args) => require(mod)[name](...args);
+const selfProtectionTarget = lazyExport('./self-protection', 'selfProtectionTarget');
+const evaluateSelfProtection = lazyExport('./self-protection', 'evaluateSelfProtection');
+const finalizeFinancialAuthorization = lazyExport('./gates-engine', 'finalizeFinancialAuthorization');
+const runHardFloor = lazyExport('./gates-engine', 'runHardFloor');
+const detectEconomicAction = lazyExport('./financial-control-plane', 'detectEconomicAction');
+const getFinancialControlRuntimeOptions = lazyExport('./financial-control-plane', 'getFinancialControlRuntimeOptions');
 
 function pairedWithGateCheck(argv = process.argv, env = process.env) {
   if (argv.includes('--with-gate-check')) return true;

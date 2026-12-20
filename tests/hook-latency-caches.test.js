@@ -257,3 +257,125 @@ test('a copied platform UUID cache is not trusted on another machine (PR 5560 re
     assert.equal(readPlatformUuidCache(path.join(dir, 'bare')), null, 'an unbound cache is never trusted');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ---------------------------------------------------------------------------------------------
+// Guardrail latency regression guards (Anthropic, "Reducing latency": measure first, then remove
+// redundant work and keep slow loads off the fast path). The checks below are deterministic counts,
+// so a loaded CI runner cannot flake them; the wall-clock ceiling is deliberately generous and only
+// catches a large regression such as a new synchronous subprocess, network call or heavy import.
+// ---------------------------------------------------------------------------------------------
+
+function latencySandbox() {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-guard-latency-')));
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(repo);
+  const git = (args) => childProcess.execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+  git(['init', '-q']);
+  git(['-c', 'user.email=bench@example.com', '-c', 'user.name=bench', 'commit', '-q', '--allow-empty', '-m', 'init']);
+  fs.writeFileSync(path.join(repo, 'README.md'), '# bench\n');
+  // A fresh install retrains the intervention policy on its first audit write, and that retraining loads the gates
+  // engine. Seed a current policy so the trace shows only what the decision itself loads.
+  fs.mkdirSync(path.join(repo, '.thumbgate'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.thumbgate', 'intervention-policy.json'), '{}\n');
+  const preload = path.join(home, 'trace.cjs');
+  fs.writeFileSync(preload, [
+    "const cp = require('node:child_process');",
+    "const fs = require('node:fs');",
+    "let gitSpawns = 0;",
+    "for (const fn of ['execFileSync', 'spawnSync', 'execSync', 'execFile', 'spawn', 'exec']) {",
+    "  const orig = cp[fn];",
+    "  cp[fn] = function (cmd, ...rest) { if (/(^|[\\\\/])git(\\.exe)?$/.test(String(cmd))) gitSpawns += 1; return orig.call(this, cmd, ...rest); };",
+    "}",
+    "process.on('exit', () => {",
+    "  const loaded = Object.keys(require.cache).map((p) => p.replace(/\\\\/g, '/'));",
+    "  fs.writeFileSync(process.env.TG_LATENCY_TRACE, JSON.stringify({ gitSpawns, gatesEngine: loaded.some((p) => p.endsWith('/scripts/gates-engine.js')), modules: loaded.length }));",
+    "});",
+  ].join('\n'));
+  return { home, repo, preload };
+}
+
+function runTracedHook(box, args, payload) {
+  const trace = path.join(box.home, `trace-${Math.random().toString(16).slice(2)}.json`);
+  const env = {
+    ...process.env,
+    HOME: box.home,
+    THUMBGATE_HOME: path.join(box.home, '.thumbgate'),
+    CLAUDE_PLUGIN_ROOT: path.join(__dirname, '..'),
+    TG_LATENCY_TRACE: trace,
+    NODE_OPTIONS: `--require ${box.preload}`,
+  };
+  delete env.CI;
+  for (const key of Object.keys(env)) if (/API_KEY|TOKEN|SECRET/.test(key)) delete env[key];
+  const started = process.hrtime.bigint();
+  const res = childProcess.spawnSync(process.execPath, args, { cwd: box.repo, env, input: JSON.stringify(payload), encoding: 'utf8' });
+  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  return { status: res.status, stdout: res.stdout, ms, trace: JSON.parse(fs.readFileSync(trace, 'utf8')) };
+}
+
+const LATENCY_ROOT = path.join(__dirname, '..');
+const PLUGIN_HOOK = path.join(LATENCY_ROOT, 'scripts', 'hook-pre-tool-use.js');
+const GATE_CHECK = [path.join(LATENCY_ROOT, 'bin', 'cli.js'), 'gate-check', '--defer-financial'];
+
+test('a read-only call through the plugin hook does not load the gates engine', () => {
+  const box = latencySandbox();
+  try {
+    for (const payload of [
+      { tool_name: 'Read', tool_input: { file_path: path.join(box.repo, 'README.md') } },
+      { tool_name: 'Bash', tool_input: { command: 'ls -la' } },
+    ]) {
+      const run = runTracedHook(box, [PLUGIN_HOOK], { session_id: 'latency', hook_event_name: 'PreToolUse', cwd: box.repo, ...payload });
+      assert.equal(run.status, 0);
+      assert.equal(JSON.parse(run.stdout || '{}').decision, undefined, 'read-only call stays allowed');
+      assert.equal(run.trace.gatesEngine, false, `${payload.tool_name} must be answered before the gates engine loads`);
+    }
+    // A call that is not read-only still runs the hard floor, which needs the gates engine.
+    const write = runTracedHook(box, [PLUGIN_HOOK], { session_id: 'latency', hook_event_name: 'PreToolUse', cwd: box.repo, tool_name: 'Bash', tool_input: { command: 'npm test' } });
+    assert.equal(write.trace.gatesEngine, true, 'non-read-only calls still load the gates engine');
+  } finally {
+    fs.rmSync(box.home, { recursive: true, force: true });
+  }
+});
+
+test('repeated read-only git queries inside one gate-check spawn git once per distinct query', () => {
+  const box = latencySandbox();
+  try {
+    // Before the per-process cache, one `git commit` gate-check in a repository spawned git about 20 times
+    // and a force push about 12 times, mostly the same upstream/branch-diff question asked again.
+    const commit = runTracedHook(box, GATE_CHECK, { session_id: 'latency', hook_event_name: 'PreToolUse', cwd: box.repo, tool_name: 'Bash', tool_input: { command: 'git commit -m x' } });
+    assert.equal(commit.status, 0);
+    assert.ok(commit.trace.gitSpawns <= 12, `git commit gate-check spawned git ${commit.trace.gitSpawns} times (limit 12)`);
+    const push = runTracedHook(box, GATE_CHECK, { session_id: 'latency', hook_event_name: 'PreToolUse', cwd: box.repo, tool_name: 'Bash', tool_input: { command: 'git push --force origin main' } });
+    assert.equal(push.status, 0);
+    assert.match(push.stdout, /"permissionDecision":"deny"/, 'force push stays denied');
+    assert.ok(push.trace.gitSpawns <= 8, `force-push gate-check spawned git ${push.trace.gitSpawns} times (limit 8)`);
+  } finally {
+    fs.rmSync(box.home, { recursive: true, force: true });
+  }
+});
+
+test('PreToolUse hook processes stay under a generous latency ceiling', () => {
+  const box = latencySandbox();
+  try {
+    // Measured medians on main were 90-450 ms per hook process; 3000 ms leaves room for a busy shared CI runner.
+    const ceilingMs = 3000;
+    const payloads = [
+      { tool_name: 'Read', tool_input: { file_path: path.join(box.repo, 'README.md') } },
+      { tool_name: 'Bash', tool_input: { command: 'npm test' } },
+      { tool_name: 'Bash', tool_input: { command: 'git commit -m x' } },
+      { tool_name: 'Bash', tool_input: { command: 'rm -rf /' } },
+    ];
+    for (const args of [[PLUGIN_HOOK], GATE_CHECK]) {
+      for (const payload of payloads) {
+        const full = { session_id: 'latency', hook_event_name: 'PreToolUse', cwd: box.repo, ...payload };
+        runTracedHook(box, args, full); // warm the filesystem cache
+        const samples = [];
+        for (let i = 0; i < 5; i += 1) samples.push(runTracedHook(box, args, full).ms);
+        samples.sort((a, b) => a - b);
+        const median = samples[Math.floor(samples.length / 2)];
+        assert.ok(median < ceilingMs, `${path.basename(args[0])} ${payload.tool_name} ${JSON.stringify(payload.tool_input)} median ${median.toFixed(0)} ms >= ${ceilingMs} ms`);
+      }
+    }
+  } finally {
+    fs.rmSync(box.home, { recursive: true, force: true });
+  }
+});
