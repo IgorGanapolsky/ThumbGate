@@ -667,7 +667,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3080: the hero install box with the visible command, a check button and the overrides note (0da453b, 14 Dec 2026).
   // 3290: the Cursor and Codex tabs install from the GitHub release instead of npm, which still serves 1.93.0 (20 Dec 2026).
   // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
-  assert.ok(words.length <= 3450,`visible homepage is ${words.length} words`);
+  // 3730: the "Standing rules vs. deterministic gates" section for teams running Claude Code and Claude Duet (20 Dec 2026).
+  assert.ok(words.length <= 3730,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -1179,4 +1180,26 @@ test('homepage prevents iOS mobile horizontal layout overflow (Orion rec)', () =
   assert.match(landingPage, /html\s*\{[^}]*overflow-x:\s*clip/);
   assert.match(landingPage, /body\s*\{[^}]*overflow-x:\s*clip/);
   assert.match(landingPage, /<div class="compare-wrap">[\s\S]*?<table class="compare">[\s\S]*?<\/table>[\s\S]*?<\/div>/);
+});
+
+test('standing-rules section keeps the Claude Duet framing and only claims shipped behavior', () => {
+  const start = landingPage.indexOf('<section id="standing-rules"');
+  assert.ok(start > 0, 'standing-rules section exists');
+  const section = landingPage.slice(start, landingPage.indexOf('</section>', start));
+  assert.match(section, /For teams running Claude Code &amp; Claude Duet/);
+  assert.match(section, /standing rules&rdquo; are polite suggestions\. ThumbGate is a hard execution gate\./);
+  assert.match(section, /Probabilistic standing rules \(default agents\)/);
+  assert.match(section, /Deterministic pre-action gates \(ThumbGate\)/);
+  assert.match(section, /href="#install"[^>]*>Install Local Gate \(60s\)</);
+  assert.match(section, /href="#coverage"[^>]*>View PreToolUse Policy Examples</);
+  // Sits between the Why-not-CLAUDE.md comparison and the command tester.
+  assert.ok(landingPage.indexOf('id="why-not-claude-md"') < start && start < landingPage.indexOf('<section id="try">'));
+  // Truthfulness: the Security model says ThumbGate does not prevent prompt injection, mobile batch
+  // approvals are not shipped, and rejections do not rewrite CLAUDE.md / AGENTS.md.
+  assert.match(section, /does not prevent prompt injection/);
+  assert.doesNotMatch(section, /immune to prompt injection|mobile|batch approval|1-tap|zero-latency|milliseconds/i);
+  assert.doesNotMatch(section, /(update|rewrite|propose)[^.]{0,40}(CLAUDE|AGENTS)\.md/i);
+  assert.doesNotMatch(section, /Cursor/);
+  // Default mode: a thumbs-down warns; it denies only with THUMBGATE_THUMBS_DOWN_BLOCKS=1 or strict mode.
+  assert.match(section, /flags the next matching command/);
 });

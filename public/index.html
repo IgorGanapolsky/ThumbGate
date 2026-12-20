@@ -842,6 +842,15 @@
 .ladder{border-collapse:collapse;margin:12px 0;font-size:15px}.ladder{max-width:100%}.ladder code{overflow-wrap:anywhere}.ladder th{text-align:left;padding:6px 14px 6px 0;color:#fff;vertical-align:top}.ladder td{padding:6px 0;color:#c5ceda}
     /* Orion redesign (Dec 14, 2026): the free install control got 0.5% of predicted attention; make it the strongest stop below the video. */
     [data-cta-id="learns_install_copy"] { font-size: 1.25rem; padding: 16px 20px; min-height: 56px; height: auto; max-width: 100%; white-space: normal; border-radius: 10px; }
+    /* Standing rules vs. deterministic gates (Claude Duet positioning, 20 Dec 2026). */
+    .sr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 22px 0 18px; }
+    .sr-card { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: #0c111a; min-width: 0; }
+    .sr-card.sr-gate { border-color: rgba(86, 227, 159, 0.45); }
+    .sr-card p.sr-title { margin: 0 0 8px; font-size: 16px; font-weight: 750; color: var(--text); }
+    .sr-card ul, .sr-pillars { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: #c5ceda; }
+    .sr-pillars { margin-top: 4px; max-width: 820px; }
+    .sr-card li strong, .sr-pillars li strong { color: var(--text); }
+    @media (max-width: 820px) { .sr-grid { grid-template-columns: 1fr; } }
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -1086,6 +1095,40 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
           <tr><th>ThumbGate</th><td>Learns from chat feedback (“thumbs down, wrong DB”), compiles it into a deterministic PreToolUse check, and proves with <code>thumbgate effect --receipts</code> whether repeats actually dropped.</td></tr>
         </tbody></table>
         <p class="hero-note">Keep your <code>CLAUDE.md</code>. ThumbGate is the enforcement layer underneath it — local, MIT, no model asked at gate time.</p>
+      </div>
+    </section>
+
+
+    <section id="standing-rules" aria-labelledby="standing-rules-heading">
+      <div class="shell">
+        <div class="section-kicker">For teams running Claude Code &amp; Claude Duet</div>
+        <p class="section-title" style="color:var(--text);font-weight:700" id="standing-rules-heading" role="heading" aria-level="2">Prompt-level &ldquo;standing rules&rdquo; are polite suggestions. ThumbGate is a hard execution gate.</p>
+        <p class="section-lede">When orchestrators like Claude Duet run Claude Code sessions in the background, a rule in a prompt is still advice the model can ignore. ThumbGate checks each tool call locally in a PreToolUse hook, before a shell command, git push, or cloud wipe runs.</p>
+        <div class="sr-grid">
+          <div class="sr-card">
+            <p class="sr-title">Probabilistic standing rules (default agents)</p>
+            <ul>
+              <li>Rely on model judgment and prompt text such as &ldquo;never drop tables.&rdquo;</li>
+              <li>Can be talked past by instructions hidden in files, PRs, or connector output.</li>
+              <li>Nothing stops the command when nobody is watching the terminal.</li>
+            </ul>
+          </div>
+          <div class="sr-card sr-gate">
+            <p class="sr-title">Deterministic pre-action gates (ThumbGate)</p>
+            <ul>
+              <li>Match the tool call in code on your machine. No model is asked.</li>
+              <li>The same matched call gets the same answer every time, whatever the prompt said.</li>
+              <li>Catastrophic commands are denied by default. Other flagged actions warn, or deny in strict mode.</li>
+            </ul>
+          </div>
+        </div>
+        <ul class="sr-pillars">
+          <li><strong>Local checks that stay quiet.</strong> Safe reads, greps, and test runs pass without a prompt. Force-push, <code>rm -rf</code> on home, <code>DROP TABLE</code>, and cloud wipes are denied.</li>
+          <li><strong>Rules your team can share and audit.</strong> On Team, a thumbs-down becomes a shared rule on every teammate&rsquo;s machine, with owner alerts and a hash-chained rule history.</li>
+          <li><strong>Feedback becomes a rule.</strong> A thumbs-down with a reason becomes a local rule that flags the next matching command. <code>thumbgate effect --receipts</code> shows whether repeats dropped.</li>
+        </ul>
+        <p class="hero-note">Not a sandbox, and it does not prevent prompt injection: it stops the matched command the injected agent tries to run. <a href="#security">Security model</a>.</p>
+        <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><a class="button-primary" href="#install" data-cta-id="standing_rules_install">Install Local Gate (60s)</a><a class="button-pro" style="background:transparent;color:var(--cyan) !important;border:1px solid var(--cyan);box-shadow:none" href="#coverage" data-cta-id="standing_rules_coverage">View PreToolUse Policy Examples</a></p>
       </div>
     </section>
 
