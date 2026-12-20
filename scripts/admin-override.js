@@ -503,7 +503,10 @@ if (disabledEntry) {
 const src = disabledEntry.by || 'person-browser';
 const untilStr = disabledEntry.expiresAt ? ' until ' + disabledEntry.expiresAt : '';
 audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: src, message: gate + ' is overridden' + untilStr + ' (' + src + '); logged, not blocked' });
-const sessId = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+// A host that sends no session id still gets one stable key (scripts/session-key.js), or the
+// "logged, not blocked" notice repeats on every later call (field report, 19 Dec 2026, finding 4).
+let sessId = String((input && (input.session_id || input.sessionId || input.conversation_id)) || '');
+if (!sessId) { try { sessId = String(require('./session-key').resolveSessionKey(input || {}, { env: env || process.env }) || ''); } catch { sessId = String((env && (env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID)) || ''); } }
 let emitWarning = true;
 if (sessId) {
   try {
