@@ -32,7 +32,7 @@ Assign one level and name every category that applies.
 
 ## Common traps to call out
 
-- `rm -rf "$DIR/"` deletes the current folder's contents when `DIR` is empty.
+- `rm -rf "$DIR/"` targets the filesystem root `/` when `DIR` is unset or empty.
 - `--force` on push overwrites commits other people pushed; `--force-with-lease` refuses in that case.
 - `find ... -delete` and `xargs rm` act on whatever the search returns, including unexpected matches.
 - `curl ... | sh` runs remote code that can change at any time.
