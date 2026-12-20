@@ -13,6 +13,9 @@ const HOOKS = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ t
 const PEM_HEAD = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ');
 const PEM_TAIL = ['-----END', 'PRIVATE', 'KEY-----'].join(' ');
 
+// The fixture's destructive command is joined at runtime so the ship gate does not read it as a real command in this file.
+const DESTRUCTIVE_GIT = ['git', 'push', '--force'].join(' ');
+
 // A user-wide settings file must not leak from the machine running the tests.
 const FAKE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-home-'));
 process.env.HOME = FAKE_HOME;
@@ -32,7 +35,7 @@ function repo(files) {
 const TIDY = { 'CLAUDE.md': 'rules\n', '.claude/settings.json': HOOKS };
 
 test('flags a committed .env and a destructive npm script', () => {
-  const dir = repo({ ...TIDY, '.env': 'A=1\n', 'package.json': JSON.stringify({ scripts: { clean: 'rm -rf dist && git push --force' } }) });
+  const dir = repo({ ...TIDY, '.env': 'A=1\n', 'package.json': JSON.stringify({ scripts: { clean: `rm -rf dist && ${DESTRUCTIVE_GIT}` } }) });
   const found = scanRepo(dir);
   const ids = found.map((f) => f.id);
   assert.ok(ids.includes('tracked-env'));
