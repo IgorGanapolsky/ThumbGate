@@ -381,6 +381,7 @@ test('answer validation checks the requested type, choice membership and rubric 
 });
 
 for (const [kind, inputs] of [
+  ['public shell text', ["sh -c 'echo public'", '/bin/bash -lc "git status"']],
   ['ordinary short flags', ['git push -u origin main', 'sort -u file']],
   ['simple public substitutions', ['echo $(date)', 'echo "$(date -u)"', 'echo `date`']],
   ['template preview', ['cat .env.example']],
@@ -395,6 +396,7 @@ for (const [kind, inputs] of [
 }
 
 for (const [kind, inputs] of [
+  ['private shell text', ["sh -c 'cat<.env'", '/bin/bash -lc "cat<.env"', "sh -c 'cat .env.example'"]],
   ['private paths', ['cat .env', 'cat .env;', 'cat <.env', 'cat (.env)', 'cat ".env"']],
   ['private or unparsed substitutions', ['echo build-$(date)', 'echo $(  )',
     'echo $(cat .env)', 'echo "$(cat .env)"', 'echo $(date', 'echo "$(<.env)"', 'echo "`cat .env`"']],

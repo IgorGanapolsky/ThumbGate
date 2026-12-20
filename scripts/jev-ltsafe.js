@@ -344,7 +344,8 @@ const PREVIEW_SCOPE = 'Local simulation checks paths and receipts. It omits the 
   'Other commands use sandboxed evaluateGates. ' +
   'It omits parts of PreToolUse. Only the full hook can grant permission.';
 
-function sensitiveCommand(command) {
+function sensitiveCommand(command, depth = 0) {
+  if (depth > 3) return true;
   // Preserve literal patterns. Only unquoted shell operators separate path arguments.
   let quote = '', escaped = false, separated = '';
   for (let i = 0; i < command.length; i++) {
@@ -370,9 +371,16 @@ function sensitiveCommand(command) {
     separated += char;
   }
   // Limit the exception to a single local read. The scanner owns the template names and link checks.
-  const allowTemplateEnv = /^cat (?:\.\/)?\.env\.[a-z]+$/i.test(command);
-  const restricted = part => classifySecretPath(part, { allowTemplateEnv });
-  return tokenizeCommand(separated).some(part => restricted(part) || /:\/\/[^/]+@/.test(part));
+  const allowTemplateEnv = depth === 0 && /^cat (?:\.\/)?\.env\.[a-z]+$/i.test(command);
+  // A shell's command operand is a fresh command string, even when quoted.
+  let shell = false;
+  return tokenizeCommand(separated).some((part, index, words) => {
+    if (classifySecretPath(part, { allowTemplateEnv }) || /:\/\/[^/]+@/.test(part)) return true;
+    if (/^(?:sh|bash|dash|ksh|zsh|ash)$/.test(path.basename(part))) shell = true;
+    if (!shell || !/^-[a-zA-Z]*c[a-zA-Z]*$/.test(part)) return false;
+    shell = false;
+    return !words[index + 1] || sensitiveCommand(words[index + 1], depth + 1);
+  });
 }
 
 function localDecision(command, cwd, engine) {
@@ -399,11 +407,8 @@ function localDecision(command, cwd, engine) {
 }
 
 async function runQ21Benchmark(options = {}) {
-  const budget = createBudgetGuard({
-    maxRequests: options.maxRequests,
-    maxInputTokens: options.maxInputTokens,
-    workspace: options.workspace || 'thumbgate-q21-bench',
-  });
+  const { maxRequests, maxInputTokens, workspace } = options;
+  const budget = createBudgetGuard({ maxRequests, maxInputTokens, workspace: workspace || 'thumbgate-q21-bench' });
   if (budget.snapshot().maxRequests < Q21_BENCHMARK_CASES.length) {
     throw new Error('Jev budget guard: maxRequests cannot cover the benchmark. No requests sent.');
   }
@@ -488,20 +493,13 @@ async function runQ21Benchmark(options = {}) {
 }
 
 async function main(argv = process.argv.slice(2), gatesEngine) {
+  const flag = { type: 'boolean' }, text = { type: 'string' };
   const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
+    args: argv, allowPositionals: true,
     options: {
-      'us-only': { type: 'boolean' },
-      'allow-deprecated': { type: 'boolean' },
-      send: { type: 'boolean' },
-      benchmark: { type: 'boolean' },
-      state: { type: 'string' },
-      endpoint: { type: 'string' },
-      workspace: { type: 'string' },
-      model: { type: 'string' },
-      'max-requests': { type: 'string' },
-      'max-input-tokens': { type: 'string' },
+      'us-only': flag, 'allow-deprecated': flag, send: flag, benchmark: flag,
+      state: text, endpoint: text, workspace: text, model: text,
+      'max-requests': text, 'max-input-tokens': text,
     },
   });
   const [cmd = values.benchmark ? 'benchmark' : 'status', ...rest] = positionals;
