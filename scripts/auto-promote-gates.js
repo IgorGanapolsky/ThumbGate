@@ -8,7 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const { resolveFeedbackDir } = require('./feedback-paths');
 
-// Storage cap for all plans. Free limits enforcement, so upgrades retain learned rules.
+// This storage bound applies to every plan. Free enforces the first FREE_TIER_MAX_GATES
+// and retains the others until expiry, so an upgrade can enforce them without relearning.
 const MAX_AUTO_GATES = 200;
 
 // The most auto-promoted gates to keep. The same for every plan; `options` is kept so callers need not change.
@@ -23,7 +24,10 @@ const BLOCK_THRESHOLD = 3; // 3+ repeated failures hard-block the action
 const HUMAN_BLOCK_THRESHOLD = 1; // One person's thumbs-down on the command its rated turn ran blocks the next run. Was 2 (AGENT-3667). Why: docs/decisions/2026-12-01-one-thumb-blocks.md.
 const WINDOW_DAYS = 30;
 
-// Firing refreshes expiry. Manual force-promotion bypasses THUMBGATE_RULE_TTL_DAYS.
+// A Reddit reviewer (2026-05-13) noted that an accidental dislike could become
+// permanent policy. Auto-promoted gates expire after 90 days by default, measured
+// from promotion or the last firing (lastFiredAt). THUMBGATE_RULE_TTL_DAYS
+// overrides the interval. Manually force-promoted gates are permanent.
 const DEFAULT_RULE_TTL_DAYS = 90;
 function getRuleTtlDays() {
   const raw = Number(process.env.THUMBGATE_RULE_TTL_DAYS);
@@ -65,8 +69,10 @@ function readJSONL(filePath) {
   }).filter(Boolean);
 }
 
-// Replay a proposed block against earlier allows. Keep it at warn on collateral matches.
-// Self-Harness stage 3 (arXiv 2606.09498).
+// Self-Harness stage 3 (arXiv 2606.09498). A repeated failure can suggest a rule
+// broad enough to block unrelated work. Replay each candidate against prior allows
+// and quarantine it at warn on collateral matches. Without history or a matcher,
+// regressionCheck returns null and the usual promotion thresholds still apply.
 const REGRESSION_FALSE_BLOCK_LIMIT = 0; // any prior safe action it would block => quarantine
 
 function getAuditTrailPath() {
@@ -76,11 +82,16 @@ function getAuditTrailPath() {
 function refusalPreview(tool, input) {
   const raw = input.command || input.file_path || input.path || input.pattern;
   if (raw) {
+    // User arguments can be short, quoted or attached to the option. Omit the
+    // whole argument list instead of guessing where a credential ends.
+    if (/(?:^|\s)["']?(?:-[a-z]*u|--(?:proxy-)?user\b)/i.test(raw)) {
+      return /^\s*curl\s/.test(raw) ? 'curl [masked]' : '[withheld]';
+    }
     if (/https?:\/\/[^\s"']*@/i.test(raw)) return '[withheld]';
     const text = String(raw)
-      .replace(/(["'])(?:x-)?api[-_ ]?key:[^"'\\\r\n]*\1/gi, '"[masked]"')
+      .replace(/(["'])(?:(?:x-)?api[-_ ]?key|(?:proxy-)?authorization|cookie)\s*:[^"'\\\r\n]*\1/gi, '"[masked]"')
       .replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']*/gi, '$1');
-    if (!/api[-_ ]?key/i.test(text)) return require('./admin-override').dashboard.redactPreview(text, 120);
+    if (!/api[-_ ]?key|authorization|cookie/i.test(text)) return require('./admin-override').dashboard.redactPreview(text, 120);
   } else {
     // Distinguish remote calls without storing URLs, arguments or bodies.
     const fields = ['method', 'url', 'action', 'endpoint'].filter(k => input[k] != null);
@@ -134,8 +145,10 @@ function regressionCheck(gate, options = {}) {
   let allowed = entries.filter((e) => e && e.decision === 'allow' && e.toolName && require('./project-identity').matchesProject(e, gate.projectKey));
   if (!allowed.length) return null;
 
-  // Exclude exact normalized incidents from collateral counts. A longer command
-  // quoting an incident is still a different action and counts toward quarantine.
+  // The incident itself was allowed before the operator rated it. Counting that
+  // allow would quarantine the very rule we just learned. Compare normalized
+  // commands for equality so a different action quoting the incident as an
+  // argument still counts as collateral.
   const incidentSignatures = new Set(
     (options.incidentContexts || [])
       .map((c) => normalizeCommandSignature(String(c || '')))

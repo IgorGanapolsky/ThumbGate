@@ -1,7 +1,12 @@
 'use strict';
 
-// Share one lesson budget across hooks (#5623). Drop repeated lessons, stale home paths
-// (#5624) and empty headings. Preserve refusals and warnings. Compaction resets the session.
+// One session carried 673 lesson blocks because each hook deduplicated only its
+// own output (#5623). Budget lesson lines across all hooks after formatting.
+// Drop repeats, stale home paths (#5624), empty headings and empty reminders.
+// Once the session cap is reached, show one notice and keep counting drops.
+// Refusals (deny, block, ask) pass through unchanged. Gate warnings are covered
+// separately by warn-budget.js. SessionStart with source "compact" resets the
+// session so lessons omitted from the summary can be shown again.
 // THUMBGATE_CONTEXT_BUDGET sets the session cap or disables both caps with "off".
 // THUMBGATE_CONTEXT_CALL_BUDGET sets the call cap. See docs/designs/2026-12-02-lesson-budget.md.
 
@@ -56,7 +61,8 @@ function callCap(env = process.env) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : CALL_CAP;
 }
 
-// Hooks vary in formatting and truncation. Compare normalized prefixes.
+// Different hooks add bullets, labels or scope tags and truncate at different
+// lengths. Compare the first KEY_CHARS after stripping that formatting.
 const KEY_CHARS = 80;
 function normalizeLine(line) {
   return String(line || '')

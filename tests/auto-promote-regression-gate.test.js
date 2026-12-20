@@ -369,6 +369,21 @@ test('quarantine previews withhold API key arguments and distinguish remote call
   assert.doesNotMatch(http + mcp, /example|demo/);
 });
 
+test('refusal samples omit short and quoted user arguments before displaying a command', () => {
+  const dir = tmpDir();
+  const args = ['-u sample:x', '--user="sample:a b"', '-usample:y', '--proxy-user sample:z', '-u "$DEMO_USER"'];
+  writeAudit(dir, args.map(arg => ({
+    decision: 'allow', toolName: 'Bash',
+    toolInput: { command: 'curl ' + arg + ' https://example.invalid/demo' },
+  })));
+  const result = regressionCheck(
+    { id: 'demo-check', pattern: 'demo', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
+  );
+  assert.strictEqual(result.falseBlocks, args.length);
+  assert.deepStrictEqual(result.wouldRefuseSample.map(s => s.preview), args.map(() => 'curl [masked]'));
+});
+
 test('quoted key headers keep command context and never include header values or query strings', () => {
   const dir = tmpDir();
   const rows = ['$API_KEY', 'demo value'].map(value => ({
@@ -385,6 +400,21 @@ test('quoted key headers keep command context and never include header values or
     assert.match(preview, /^curl -H .*masked.*example\.invalid\/demo/);
     assert.doesNotMatch(preview, /API_KEY|demo value|private/);
   }
+});
+
+test('authorization header references keep safe context without expanding or displaying the variable', () => {
+  const dir = tmpDir();
+  writeAudit(dir, [{
+    decision: 'allow', toolName: 'Bash',
+    toolInput: { command: 'curl -H "Authorization: Bearer ${DEMO_VALUE}" https://example.invalid/demo#private' },
+  }]);
+  const result = regressionCheck(
+    { id: 'demo-check', pattern: 'demo', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl') },
+  );
+  const { preview } = result.wouldRefuseSample[0];
+  assert.match(preview, /^curl -H .*masked.*example\.invalid\/demo$/);
+  assert.doesNotMatch(preview, /DEMO_VALUE|private|Bearer/);
 });
 
 test('remote previews identify a call consistently across query changes and distinguish paths', () => {

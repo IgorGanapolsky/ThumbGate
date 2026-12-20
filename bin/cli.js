@@ -4591,6 +4591,10 @@ function sessionStart() {
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).valueNotice(); } catch (_) { /* best-effort */ }
   }
+  // Lowest of all: an install that never gave a thumbs-down gets a short nudge (3 times at most, a day apart).
+  if (!updateNotice) {
+    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).firstThumbNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
+  }
   if (updateNotice && reminderLines.length === 0) {
     try { process.stdout.write(JSON.stringify({ systemMessage: updateNotice })); } catch (_) { /* non-critical */ }
   }
