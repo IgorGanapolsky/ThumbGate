@@ -52,9 +52,29 @@ jobs:
         run: |
           # Retry only the read. An ambiguous POST may already have reached Slack.
           set -o pipefail
-          if ! token=$(curl -fsS --retry 2 --retry-max-time 25 --connect-timeout 5 --max-time 10 \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=thumbgate-netlify" | node -e '
+          read_oidc() {
+            local attempt response
+            # A timed-out pipe can retain partial JSON. Forward only a complete GET.
+            for attempt in 1 2 3; do
+              if response=$(curl -sS --connect-timeout 5 --max-time 10 -w '%{http_code}' \
+                -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+                "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=thumbgate-netlify"); then
+                case "${response: -3}" in
+                  200) printf '%s' "${response%???}"; return 0 ;;
+                  408|429|500|502|503|504) ;;
+                  *) return 1 ;;
+                esac
+              else
+                case "$?" in
+                  5|6|7|18|28|52|55|56) ;;
+                  *) return 1 ;;
+                esac
+              fi
+              if [ "$attempt" -lt 3 ]; then sleep "$attempt"; fi
+            done
+            return 1
+          }
+          if ! token=$(read_oidc | node -e '
               try {
                 const { value } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
                 if (typeof value !== "string" || !value.trim()) process.exit(1);

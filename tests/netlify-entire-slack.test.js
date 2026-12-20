@@ -115,8 +115,52 @@ test('the relay skips neutral events and retries only its read before posting', 
   const [beforePost, post] = workflow.split('code=$(curl');
   assert.match(beforePost, /github\.event\.check_run\.conclusion != 'neutral'/);
   assert.match(beforePost, /github\.event\.check_run\.conclusion != 'skipped'/);
-  assert.match(beforePost, /curl -fsS --retry 2 --retry-max-time 25/);
+  assert.match(beforePost, /--connect-timeout 5 --max-time 10/);
   assert.match(beforePost, /OIDC request failed/);
   assert.match(post, /-X POST/);
   assert.doesNotMatch(post, /--retry/);
+});
+
+test('a partial OIDC read is discarded before retry and a failed read cannot post', t => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const yml = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/entire-to-slack.yml'), 'utf8');
+  const start = yml.indexOf('          set -o pipefail');
+  const end = yml.indexOf('          body=$(node', start);
+  assert.ok(start > 0 && end > start);
+  const read = yml.slice(start, end);
+  // Use a synthetic transport and a clean environment. No network or workflow secrets.
+  const script = `set -e
+    sleep() { :; }
+    curl() {
+      echo attempt >&2
+      read -r outcome
+      if [[ "$outcome" == recovery ]]; then
+        printf '{"value":"ok"}200'
+      elif [[ "$outcome" == malformed ]]; then
+        printf 'invalid response200'
+      elif [[ "$outcome" == unavailable ]]; then
+        printf 'temporarily unavailable503'
+      elif [[ "$outcome" == denied ]]; then
+        printf 'denied403'
+      else
+        printf '{"value":"partial'
+        return 28
+      fi
+    }
+    ${read}
+    test "$token" = ok`;
+  const cases = [
+    ['timeout recovery', 0, 2], ['timeout timeout timeout', 1, 3],
+    ['unavailable recovery', 0, 2], ['denied', 1, 1], ['malformed', 1, 1],
+  ];
+  for (const [scenario, status, attempts] of cases) {
+    const result = spawnSync('bash', ['--noprofile', '--norc', '-c', script], {
+      encoding: 'utf8', input: scenario.split(' ').join('\n') + '\n', env: { PATH: process.env.PATH }, timeout: 5000,
+    });
+    if (result.error?.code === 'ENOENT' && process.platform === 'win32') return t.skip('Requires bash');
+    assert.equal(result.status, status, scenario);
+    assert.equal(result.stderr, 'attempt\n'.repeat(attempts));
+    assert.equal(result.stdout, status ? '::error::OIDC request failed before the Entire hook. No POST attempted.\n' : '');
+  }
 });
