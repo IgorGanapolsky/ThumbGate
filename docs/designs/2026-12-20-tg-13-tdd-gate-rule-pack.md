@@ -8,7 +8,7 @@
 
 ## Overview
 
-Agents routinely jump straight to editing production source code without writing or running a test first, producing untested changes and guess-fix loops. ThumbGate already ships built-in rule packs in `scripts/skill-packs.js` (`BUILTIN_PACKS`) and opt-in pre-action discipline gates in `scripts/` documented in `docs/guides/anti-babysitting-gates.md` (such as `scripts/three-strikes-gate.js` and `scripts/reply-discipline-gates.js`). This design adds `tdd-gate` as a built-in rule pack in `scripts/skill-packs.js` paired with a standalone, opt-in hook gate `scripts/tdd-gate.js` (`PreToolUse` + `PostToolUse` / `PostToolUseFailure`) that blocks file-edit tool calls targeting production source files until the current project session has recorded at least one test-file write/edit or test-command run within `windowMinutes` (default `120`, Red before Green).
+Agents routinely jump straight to editing production source code without writing or running a test first, producing untested changes and guess-fix loops. ThumbGate already ships built-in rule packs in `scripts/skill-packs.js` (`BUILTIN_PACKS`) and opt-in pre-action discipline gates in `scripts/` documented in `docs/guides/anti-babysitting-gates.md` (such as `scripts/three-strikes-gate.js` and `scripts/reply-discipline-gates.js`). This design adds `tdd-gate` as a built-in rule pack in `scripts/skill-packs.js` paired with a standalone, opt-in hook gate `scripts/tdd-gate.js` (`PreToolUse` + `PostToolUse` / `PostToolUseFailure`) that blocks file-edit tool calls targeting production source files inside the repository until the current project session has recorded at least one test-file write/edit or test-command run within `windowMinutes` (default `120`, Red before Green).
 
 ## The Problem
 
@@ -17,37 +17,37 @@ Agents routinely jump straight to editing production source code without writing
 
 ## Goals
 
-*   Register `'tdd-gate'` in `BUILTIN_PACKS` (`scripts/skill-packs.js`) so `listSkillPacks()`, `getSkillPack('tdd-gate')`, `matchSkillPacks()`, `installSkillPackRules('tdd-gate')`, and RAG evals expose the TDD rule pack immediately with zero npm bundle file-count growth.
+*   Register `'tdd-gate'` in `BUILTIN_PACKS` (`scripts/skill-packs.js`) so `listSkillPacks()`, `getSkillPack('tdd-gate')`, `matchSkillPacks()`, `installSkillPackRules('tdd-gate')`, and RAG evals expose the TDD rule pack immediately with zero npm bundle file-count growth. (Note explicitly in the pack metadata that `installSkillPackRules('tdd-gate')` installs advisory prevention rules into `contextfs`, while PreToolUse enforcement requires wiring `scripts/tdd-gate.js`.)
 *   Implement `scripts/tdd-gate.js` (`node scripts/tdd-gate.js pre` and `node scripts/tdd-gate.js post`) as a standalone opt-in `PreToolUse` / `PostToolUse` / `PostToolUseFailure` hook gate modeled on `scripts/three-strikes-gate.js`.
-*   Block `Edit`, `Write`, `MultiEdit`, `NotebookEdit` (and canonicalized aliases from `scripts/harness-tool-names.js`) targeting production source files when `tdd-gate` is enabled and the session has no fresh test write (`testsWritten`) or test run (`testsRun`) within `windowMinutes` (default `120`).
-*   Record test proofs in per-session-and-project ledger files (`<ledgerDir>/tdd-<hash16>.json`) protected by `withFileLedgerLock` (`scripts/file-ledger-lock.js`) and atomic writes, preventing cross-session lock contention and cross-repo leakage.
-*   Document `tdd-gate` and its hook configuration in `docs/guides/anti-babysitting-gates.md`, and support `mode: "warn"`, `THUMBGATE_HOTFIX_BYPASS=1`, and `npx thumbgate unblock tdd-gate` (`admin-override.isOverrideActive('tdd-gate')`).
+*   Block `Edit`, `Write`, `MultiEdit`, `NotebookEdit` (and canonicalized aliases from `scripts/harness-tool-names.js`) targeting production source files inside `repoRoot` when `tdd-gate` is enabled and the session has no fresh test write (`testsWritten`) or test run (`testsRun`) within `windowMinutes` (default `120`).
+*   Record test proofs in per-session-and-project ledger files (`<ledgerDir>/tdd-<hash16>.json`) protected by `withFileLedgerLock` (`scripts/file-ledger-lock.js`) and nonce-based atomic writes, preventing cross-session lock contention and cross-repo leakage.
+*   Document `tdd-gate` and its opt-in flags/hook configuration in `docs/guides/anti-babysitting-gates.md`, and support `mode: "warn"`, `THUMBGATE_HOTFIX_BYPASS=1`, `npx thumbgate unblock tdd-gate` (`admin-overrides.json`), and dashboard rule disable (`override-disabled-rules.json`) honoring `options.env`.
 
 ## Non-Goals
 
-*   Modifying `scripts/gates-engine.js`, `scripts/gate-check-core.js`, `scripts/hook-pre-tool-use.js`, `hooks/hooks.json`, `scripts/auto-wire-hooks.js`, `scripts/contextfs.js`, `bin/cli.js`, or `package.json` — kept out of scope so existing default hook pipelines, single-sided harnesses (Cursor/MCP/Gemini/Forge), and npm bundle-size ratchets remain untouched.
+*   Modifying `scripts/gates-engine.js`, `scripts/gate-check-core.js`, `scripts/hook-pre-tool-use.js`, `hooks/hooks.json`, `scripts/auto-wire-hooks.js`, `scripts/contextfs.js`, `scripts/admin-override.js`, `bin/cli.js`, or `package.json` — kept out of scope so existing default hook pipelines, single-sided harnesses (Cursor/MCP/Gemini/Forge), and npm bundle-size ratchets remain untouched.
 *   Parsing `Bash` commands for inline shell file writes (`cat > src/app.js`) — avoided to prevent false blocks on shell diagnostics and test runners.
-*   AST or coverage attribution verifying that a test asserts on the exact edited function; any valid test write or test run within the window unlocks production source edits.
+*   Enforcing `tdd-gate` on out-of-repo scratch files (outside `repoRoot`), or AST/coverage attribution verifying that a test asserts on the exact edited function.
 
 ## Critical User Journeys (CUJs)
 
 ### CUJ 1: Source edit blocked before test, allowed after Red test write or run
 
-*   **Given**: `tdd-gate` is enabled (`THUMBGATE_TDD_GATE=1`, `<cwd>/.thumbgate/tdd-gate.json` `{"enabled": true}`, or `config/pr-discipline.json` `{"enabled": true, "tddGate": {"enabled": true}}`) and wired via `scripts/tdd-gate.js pre|post`, with no prior test activity in the session.
+*   **Given**: `tdd-gate` is enabled (`THUMBGATE_TDD_GATE=1`, `<repoRoot>/.thumbgate/tdd-gate.json` `{"enabled": true}`, or `<repoRoot>/config/pr-discipline.json` `{"enabled": true, "tddGate": {"enabled": true}}`) and wired via `scripts/tdd-gate.js pre|post`, with no prior test activity in the session.
 *   **When**: The agent invokes `Edit` / `Write` / `MultiEdit` / `NotebookEdit` (or a canonical alias like `write_file` / `edit_file`) on `scripts/feature.js`.
-*   **Then**: `scripts/tdd-gate.js pre` denies the call with `[GATE:tdd-gate] ...` instructing the agent to write a failing test or run a test command first. After the agent writes `tests/feature.test.js` (`post` on `PostToolUse` records `testsWritten`) or runs `node --test tests/feature.test.js` (including a failing Red run via `PostToolUseFailure` or non-zero `PostToolUse` exit code, recording `testsRun`), a subsequent edit to `scripts/feature.js` is allowed.
+*   **Then**: `scripts/tdd-gate.js pre` denies the call with `[GATE:tdd-gate] ...` instructing the agent to write a failing test or run a test command first. After the agent writes non-empty `tests/feature.test.js` (`post` on `PostToolUse` records `testsWritten`) or runs `node --test tests/feature.test.js` (including a failing Red run via `PostToolUseFailure` or non-zero `PostToolUse` exit code, excluding `126`/`127` and interrupted runs, recording `testsRun`), a subsequent edit to `scripts/feature.js` is allowed.
 
-### CUJ 2: Docs, configs, test harnesses, and test files remain unblocked (while fixtures do not unlock source edits)
+### CUJ 2: Docs, configs, test helpers, and test files remain unblocked (while fixtures do not unlock source edits)
 
 *   **Given**: `tdd-gate` is enabled with no prior test activity.
-*   **When**: The agent edits `README.md`, `vitest.config.ts`, `config/gates/default.json`, `.changeset/foo.md`, or `tests/feature.test.js`.
-*   **Then**: `pre` allows all of them immediately. Only real test files inside the repository (not `tests/fixtures/*`, `__mocks__/*`, or files outside the repo root) record `testsWritten` on `PostToolUse`; editing `tests/fixtures/data.js` does not unlock `scripts/feature.js`.
+*   **When**: The agent edits `README.md`, `vitest.config.ts`, `config/gates/default.json`, `.changeset/foo.md`, `tests/helpers/setup.js`, `src/helpers/format.test.js`, or `tests/feature.test.js`.
+*   **Then**: `pre` allows all of them immediately. Real test files inside `repoRoot` (`tests/feature.test.js`, `src/helpers/format.test.js`) record `testsWritten` on successful `PostToolUse`, whereas `tests/fixtures/data.js`, `tests/__mocks__/db.js`, empty `Write` payloads, and files outside `repoRoot` do NOT record `testsWritten` and do NOT unlock `scripts/feature.js`.
 
 ### CUJ 3: Escape hatches, tamper resistance, and fail-open behavior
 
 *   **Given**: `tdd-gate` is enabled and blocking a production source edit.
-*   **When**: The operator runs `npx thumbgate unblock tdd-gate --reason "hotfix"`, sets `THUMBGATE_HOTFIX_BYPASS=1`, sets `THUMBGATE_TDD_GATE=0`, or configures `mode: "warn"`; conversely, if an agent tries to edit `.thumbgate/tdd-gate.json`, `config/pr-discipline.json`, or a ledger file `tdd-<hash16>.json`.
-*   **Then**: Overrides/hotfix/warn allow the edit (emitting `additionalContext` when overridden or in `warn` mode); agent edits to `tdd-gate` config or ledger files are denied with `[GATE:tdd-gate]`; and any unexpected I/O or JSON parse error fails open (`{}`).
+*   **When**: The operator runs `npx thumbgate unblock tdd-gate --reason "hotfix"`, disables `tdd-gate` in the dashboard (`override-disabled-rules.json`), sets `THUMBGATE_HOTFIX_BYPASS=1`, sets `THUMBGATE_TDD_GATE=0`, or configures `mode: "warn"`; conversely, if an agent tries to edit `<repoRoot>/.thumbgate/tdd-gate.json`, `<repoRoot>/config/pr-discipline.json`, or `<ledgerDir>/tdd-<hash16>.json`.
+*   **Then**: Overrides/hotfix/warn allow the edit (emitting `{ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext } }` with **no** `permissionDecision` field so other `PreToolUse` denials are never clobbered); agent edits to `tdd-gate` config or ledger files are denied with `[GATE:tdd-gate]`; and any unexpected I/O or JSON parse error fails open (`{}`).
 
 ## Plan (Technical Architecture)
 
@@ -58,12 +58,12 @@ Agents routinely jump straight to editing production source code without writing
   scripts/tdd-gate.js pre
        │
        ├── !config.enabled OR THUMBGATE_HOTFIX_BYPASS=1 ──► allow ({})
-       ├── targets .thumbgate/tdd-gate.json, config/pr-discipline.json, or tdd-*.json ──► deny ([GATE:tdd-gate] tamper guard)
-       ├── targetPaths contains 0 production source files (test/exempt/empty) ──► allow ({})
-       ├── per-session ledger tdd-<hash16>.json has fresh testsWritten or testsRun ──► allow ({})
+       ├── targets <repoRoot>/.thumbgate/tdd-gate.json, <repoRoot>/config/pr-discipline.json, or <ledgerDir>/tdd-*.json ──► deny ([GATE:tdd-gate] tamper guard)
+       ├── targetPaths contains 0 in-repo production source files (test/exempt/out-of-repo/empty) ──► allow ({})
+       ├── per-session ledger <ledgerDir>/tdd-<hash16>.json has fresh testsWritten or testsRun ──► allow ({})
        └── otherwise ──►
-               mode=='warn' or adminOverride.isOverrideActive('tdd-gate') ──► allow with additionalContext warning
-               otherwise ──► deny ("[GATE:tdd-gate] ...")
+               mode=='warn' or env-aware admin-override / dashboard-disable active ──► { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext } }
+               otherwise ──► { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: '[GATE:tdd-gate] ...' } }
 
   PostToolUse (Edit | Write | MultiEdit | NotebookEdit | Bash) / PostToolUseFailure (Bash)
        │
@@ -71,70 +71,81 @@ Agents routinely jump straight to editing production source code without writing
   scripts/tdd-gate.js post
        │
        ├── !config.enabled ──► return {} (zero ledger I/O)
-       ├── hook_event_name !== 'PostToolUseFailure' && !failed(payload) && Edit-like && isTestFile(path, root) ──► locked append testsWritten
-       └── Bash && isTestCommand(cmd, { isFailure }) && !interrupted ──► locked append testsRun
+       ├── !isInterrupted(payload) && hook_event_name !== 'PostToolUseFailure' && !failed(payload) && Edit-like && nonEmptyWrite && isTestFile(path, repoRoot) ──► locked append testsWritten
+       └── !isInterrupted(payload) && Bash && isTestCommand(cmd, { isFailure, exitCode }) ──► locked append testsRun
 ```
 
 ### Detailed Implementation Plan
 
 1. **Add `'tdd-gate'` to `BUILTIN_PACKS` in `scripts/skill-packs.js`**:
-   - Add `'tdd-gate'` entry with `name`, `description`, `triggers` (`['tdd', 'test-driven', 'red before green', 'failing test', 'write test first']`), 4 NEVER/ALWAYS TDD rules, and `packTemplate`.
-   - Zero changes to existing functions (`registerSkillPack`, `listSkillPacks`, `getSkillPack`, `matchSkillPacks`, `installSkillPackRules`, `measureSkillTokens`).
+   - Add `'tdd-gate'` entry with:
+     - `name`: `'tdd-gate'`
+     - `description`: `'TDD gate: require a test write or test run before editing production source files (Red before Green). Advisory rules via contextfs; pair with scripts/tdd-gate.js hooks for PreToolUse enforcement.'`
+     - `triggers`: `['tdd', 'test-driven', 'red before green', 'failing test', 'write test first']`
+     - `rules`: 4 NEVER/ALWAYS TDD rules (`Red before Green`, `write a failing test or run the relevant test suite first`, `re-run tests after editing production source`, `never bypass by deleting/skipping failing tests`).
+     - `packTemplate`: `{ namespaces: ['memoryError', 'memoryLearning', 'rules'], maxItems: 8, maxChars: 6000, queryPrefix: 'tdd test driven red green failing test before source edit' }`.
 
-2. **Create `scripts/tdd-gate.js`** (modeled on `scripts/three-strikes-gate.js` and `scripts/reply-discipline-gates.js`):
-   - **Unified `cwd` & Repo Root Resolution (`resolveTddContext(payload, options)`)**:
-     - `cwd`: `options.projectDir || options.cwd || payload.cwd || (Array.isArray(payload.workspace_roots) && payload.workspace_roots[0]) || env.CLAUDE_PROJECT_DIR || process.cwd()`.
-     - Self-contained `existingRealPath(candidate)`: walks missing path segments up to the deepest existing ancestor, calls `fs.realpathSync`, and appends remaining segments (fixing macOS `/tmp` vs `/private/tmp` symlinks cleanly; falls back to `path.resolve(candidate)` if a symlink error occurs).
+2. **Create `scripts/tdd-gate.js`** (modeled on `scripts/three-strikes-gate.js`):
+   - **Payload Normalization**:
+     - Normalize `toolName = payload.tool_name || payload.toolName || ''` and `toolInput = payload.tool_input || payload.toolInput || {}`, then run `canonicalizeToolCall(toolName, toolInput)` (`scripts/harness-tool-names.js`).
+   - **Unified `cwd` & `repoRoot` Resolution (`resolveTddContext(payload, options)`)**:
+     - `rawCwd = options.projectDir || options.cwd || payload.cwd || (Array.isArray(payload.workspace_roots) && payload.workspace_roots[0]) || env.CLAUDE_PROJECT_DIR || process.cwd()`.
+     - Self-contained `existingRealPath(candidate)`: walks missing path segments up to the deepest existing ancestor, calls `fs.realpathSync`, and appends remaining segments (fixing macOS `/tmp` vs `/private/tmp` and `/var` vs `/private/var` symlinks; falls back safely to `path.resolve(candidate)` on symlink/ENOENT errors).
+     - `cwd = existingRealPath(rawCwd)`.
+     - Resolve git top-level via `resolveGitToplevelFast(cwd)` (`scripts/project-identity.js`), falling back when `null` (worktrees/custom git config) to `execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }).trim()` if valid, else `cwd`; set `repoRoot = existingRealPath(toplevel || cwd)`.
      - Anchor relative `filePath` to `cwd` (`path.resolve(cwd, filePath)`) before calling `existingRealPath`.
-     - Resolve `repoRoot` via `existingRealPath(resolveLocalProject(cwd).gitRoot || cwd)` (`scripts/project-identity.js`) so subdirectory `cwd`s share the same repo root and ledger key.
-   - **Config Precedence (`loadConfig(options = {})`)**:
+   - **Config Precedence & Validation (`loadConfig(payload, options)`)**:
      - `DEFAULTS = { windowMinutes: 120, mode: 'block' }`.
-     - Reuses `reply.loadConfig({ projectDir: options.projectDir, cwd: options.cwd || cwd, env })` (`scripts/reply-discipline-gates.js`) to read `config/pr-discipline.json` (`tddGate` sub-object) and `<cwd>/.thumbgate/tdd-gate.json`.
+     - Explicit candidate roots for `config/pr-discipline.json`: deduplicated `[options.projectDir, repoRoot, cwd]` (never falling back to `process.cwd()` when `payload.cwd` or `options.cwd` is known). Read `.thumbgate/tdd-gate.json` at `[options.projectDir, repoRoot, cwd]`.
      - Precedence for `enabled` (highest to lowest):
        1. `env.THUMBGATE_TDD_GATE`: `'0'|'false'|'off'` forces `enabled: false`; `'1'|'true'|'on'` forces `enabled: true`.
-       2. `<repoRoot>/.thumbgate/tdd-gate.json` (or `<cwd>/.thumbgate/tdd-gate.json`) if `typeof localCfg.enabled === 'boolean'`.
-       3. `config/pr-discipline.json` if `cfg.enabled === true && tddGate.enabled === true`.
-       4. Otherwise `enabled: false` (opt-in by default).
-     - `windowMinutes` and `mode` (`'block' | 'warn'`) merge from `DEFAULTS` -> `config/pr-discipline.json` `tddGate` -> `.thumbgate/tdd-gate.json`, with `env.THUMBGATE_TDD_MODE` (`'warn'|'block'`) taking precedence if set to `'warn'` or `'block'`.
+       2. `<root>/.thumbgate/tdd-gate.json` if `typeof localCfg.enabled === 'boolean'`.
+       3. `<root>/config/pr-discipline.json` if `cfg.enabled === true && tddGate.enabled === true`.
+       4. Otherwise `enabled: false`.
+     - Validate `windowMinutes`: accept `Number.isFinite(Number(v)) && Number(v) > 0` (else default `120`). Validate `mode`: accept `'warn'` or `'block'` (else default `'block'`), with `env.THUMBGATE_TDD_MODE` overriding if `'warn'` or `'block'`.
    - **Session & Project Keying (`sessionLedgerId(payload, options)`)**:
-     - `projectKey = resolveLocalProject(repoRoot).projectKey`.
+     - `projectKey = resolveLocalProject(repoRoot).projectKey` (`scripts/project-identity.js`).
      - Explicit `sessionKey`: `payload.session_id || payload.sessionId || payload.conversation_id || payload.conversationId || (payload.session && payload.session.id) || env.CLAUDE_SESSION_ID || env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || env.CURSOR_SESSION_ID || env.CURSOR_TRACE_ID || env.THUMBGATE_SESSION_ID`.
      - Read-only fallback when absent: `anon-${sha256(projectKey).slice(0, 10)}` (never mutates `anon-session.json`; expires via `windowMinutes`).
-     - Ledger file: `<ledgerDir>/tdd-${sha256(`${projectKey}::${sessionKey}`).slice(0, 16)}.json` where `ledgerDir` is `env.THUMBGATE_TDD_LEDGER_DIR || env.THUMBGATE_PR_LEDGER_DIR || path.join(env.HOME || os.homedir(), '.thumbgate', 'pr-discipline')`.
-   - **Tool & Path Classification**:
-     - Canonicalize `tool_name` / `tool_input` via `canonicalizeToolCall` (`scripts/harness-tool-names.js`).
-     - `extractTargetPaths(toolName, toolInput)`: for `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, extracts `file_path`, `notebook_path`, and `edits[].file_path` (deduplicated).
-     - `isProtectedTddPath(filePath, cwd, ledgerDir)`: true for `.thumbgate/tdd-gate.json`, `config/pr-discipline.json`, or `<ledgerDir>/tdd-*.json`.
-     - `isTestFile(filePath, repoRoot)`: case-insensitive (`/i`); requires path inside `repoRoot` (`relPath` does not start with `..` and is not absolute outside `repoRoot`), requires a code/notebook extension (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, `.tsx`, `.py`, `.go`, `.rs`, `.rb`, `.java`, `.kt`, `.kts`, `.swift`, `.cs`, `.c`, `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.php`, `.scala`, `.ex`, `.exs`, `.dart`, `.ipynb`), excludes `fixtures/`, `__fixtures__/`, `__mocks__/`, `mocks/`, `test-utils/`, `helpers/`, and matches either top-level test roots (`^(?:tests?|__tests__|specs?|e2e)(?:\/|$)/i`) or test filename patterns (`\.(?:test|spec|e2e|integration)\.[a-z0-9]+$`, `_test\.[a-z0-9]+$`, `(?:^|\/)test_[^/]+\.[a-z0-9]+$`, `(?:Test|Tests|Spec)\.(?:java|kt|scala|cs|swift|php)$`).
-     - `isSourceFile(filePath, repoRoot)`: case-insensitive (`/i`); returns `false` if empty, `isTestFile`, inside exempt dirs (`docs/`, `.changeset/`, `.github/`, `.claude/`, `.cursor/`, `.agents/`, `config/`, `node_modules/`, `dist/`, `build/`, `coverage/`, `vendor/`, `proof/`, `evals/`, `__mocks__/`, `fixtures/`, `__fixtures__/`, `test-utils/`, `migrations/`), or matching config filenames (`*.config.{js,mjs,cjs,ts,mts,cts}`, `jest.setup.*`, `vitest.setup.*`). Returns `true` for recognized source extensions (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.astro`, `.py`, `.go`, `.rs`, `.rb`, `.java`, `.kt`, `.kts`, `.swift`, `.cs`, `.c`, `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.php`, `.scala`, `.ex`, `.exs`, `.dart`, `.sh`, `.ipynb`).
-   - **Quote-Aware Test Command Detection (`isTestCommand(command, { isFailure })`)**:
-     - Strips heredoc bodies (`<<['"]?(\w+)['"]?[\s\S]*?\n\1`), tokenizes/splits on `&&`, `||`, `;`, `|`, `&`, `\n` ONLY outside single quotes (`'...'`), double quotes (`"..."`), and backslash escapes (preventing false unlocks from `git commit -m 'fix; npm test'` or `echo "a && pytest"`).
-     - Unwraps `sh -c "..."` / `bash -c "..."`, strips leading `VAR=val` env assignments, `env`, `timeout <dur>`, and `cd <dir>` prefixes.
-     - Recognizes `node [...flags] --test`, `npm test|t`, `npm run test*`, `npx [-y] jest|vitest|mocha|ava|playwright|tsx --test`, `pnpm [exec|run] test*`, `yarn [run] test*`, `bun test`, `deno test`, `pytest`, `uv run pytest`, `python[3] -m pytest|unittest`, `go test`, `cargo test`, `rspec`, `bundle exec rspec`, `rake test`, `mvn test`, `gradle test`, `./gradlew test`, `dotnet test`, `phpunit`, `mix test`, `swift test`, `ctest`, `make test`, `./node_modules/.bin/jest|vitest|mocha`, excluding `--help`/`--version`/`--list` probes.
-     - When `isFailure === true`, requires the first non-env/non-`cd`/non-probe segment to be a test command so `eslint . && npm test` failing during `eslint` does not unlock.
-   - **Locked Ledger & `failed(payload)`**:
-     - `recordResult(payload, options)`: returns `null` immediately when `!cfg.enabled`. Rejects `hook_event_name === 'PostToolUseFailure'` for edit tools; checks `failed(payload)` (`PostToolUseFailure`, `payload.error`, `tool_response.is_error === true`, `tool_response.isError === true`, `tool_response.success === false`, `tool_response.ok === false`, or numeric `exit_code`/`exitCode`/`returnCode`/`code !== 0`).
-     - Acquires `withFileLedgerLock(`${file}.lock`, ..., { waitForWriter: true })` (with bounded retry up to 400ms on `THUMBGATE_LEDGER_BUSY` before failing open), prunes expired records older than `windowMinutes`, writes `${file}.${pid}.tmp`, and calls `fs.renameSync` atomically.
-   - **`evaluatePre(payload, options)`**:
-     - Allows (`{ deny: false }`) when `!cfg.enabled` or `THUMBGATE_HOTFIX_BYPASS === '1'`.
-     - Denies edits to `isProtectedTddPath(...)` with `[GATE:tdd-gate]`.
-     - Allows when `sourcePaths.length === 0`.
-     - Checks per-session ledger for fresh (`now - lastTestActivityAt <= windowMinutes * 60_000`) `testsWritten` or `testsRun`.
-     - If missing: checks `adminOverride.isOverrideActive('tdd-gate')` (if active or `cfg.mode === 'warn'`, returns `{ deny: false, warn: true, rule: 'tdd-gate', reason }`; otherwise `{ deny: true, rule: 'tdd-gate', reason: '[GATE:tdd-gate] ...' }`).
+     - Ledger file: `path.join(realLedgerDir, 'tdd-' + sha256(`${projectKey}::${sessionKey}`).slice(0, 16) + '.json')`, where `realLedgerDir = existingRealPath(env.THUMBGATE_TDD_LEDGER_DIR || env.THUMBGATE_PR_LEDGER_DIR || path.join(env.HOME || os.homedir(), '.thumbgate', 'pr-discipline'))`.
+   - **Target Extraction & Tamper Guard**:
+     - `extractTargetPaths(toolName, toolInput)`: for `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, extracts `file_path`, `notebook_path`, and `edits[].file_path || edits[].path` (deduplicated).
+     - `isProtectedTddPath(filePath, { cwd, repoRoot, realLedgerDir })`: resolves `realTarget = existingRealPath(path.resolve(cwd, filePath))`; returns `true` if `realTarget` equals `<repoRoot>/.thumbgate/tdd-gate.json`, `<cwd>/.thumbgate/tdd-gate.json`, `<repoRoot>/config/pr-discipline.json`, `<cwd>/config/pr-discipline.json`, or sits directly inside `realLedgerDir` matching `/^tdd-[0-9a-f]+\.json(?:\.lock)?$/i`.
+   - **Path Classification (`isTestFile`, `isSourceFile`)**:
+     - Compute `relPath` relative to `repoRoot` (POSIX `/`); `inRepo = relPath !== '' && !relPath.startsWith('..') && !path.isAbsolute(relPath)`. If `!inRepo`, both `isTestFile` and `isSourceFile` return `false`.
+     - `isTestFile(filePath, repoRoot)`: requires `inRepo` and a recognized code/notebook extension (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, `.tsx`, `.py`, `.go`, `.rs`, `.rb`, `.java`, `.kt`, `.kts`, `.swift`, `.cs`, `.c`, `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.php`, `.scala`, `.ex`, `.exs`, `.dart`, `.ipynb`, case-insensitive). Explicitly test-named files (`/\.(?:test|spec|e2e|integration)\.[a-z0-9]+$/i`, `/_test\.[a-z0-9]+$/i`, `/(?:^|\/)test_[^/]+\.[a-z0-9]+$/i`, or **case-sensitive** `/(?:Test|Tests|Spec)\.(?:java|kt|scala|cs|swift|php)$/` — preventing `contest.php`/`latest.java` false positives) always return `true` even inside `src/helpers/format.test.js`. Otherwise, return `true` only if inside a test root (`/(?:^|\/)(?:tests?|__tests__|specs?|e2e)(?:\/|$)/i`) AND NOT inside `/(?:^|\/)(?:fixtures?|__fixtures__|__mocks__|mocks?|test-utils?|helpers?)(?:\/|$)/i`.
+     - `isSourceFile(filePath, repoRoot)`: returns `false` if `!inRepo`, `isTestFile`, inside exempt directories (`/(?:^|\/)(?:tests?|__tests__|specs?|e2e|docs|\.changeset|\.github|\.claude|\.cursor|\.agents|config|node_modules|dist|build|coverage|vendor|proof|evals|__mocks__|fixtures?|__fixtures__|test-utils?|mocks?|migrations)(?:\/|$)/i`), or matching runner/build/lint config filenames (`/(?:^|\/)[^/]+\.config\.(?:js|mjs|cjs|ts|mts|cts)$/i`, `/(?:^|\/)(?:jest|vitest)\.setup\.[a-z0-9]+$/i`). Returns `true` for recognized source extensions (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.astro`, `.py`, `.go`, `.rs`, `.rb`, `.java`, `.kt`, `.kts`, `.swift`, `.cs`, `.c`, `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.php`, `.scala`, `.ex`, `.exs`, `.dart`, `.sh`, `.ipynb`, case-insensitive).
+   - **Quote-Aware Test Command Detection (`isTestCommand(command, { isFailure, exitCode })`)**:
+     - If `isFailure && (exitCode === 126 || exitCode === 127)` ("not executable" / "command not found"), return `false`.
+     - Strip heredocs (`<<-?['"]?(\w+)['"]?` matched up to a full-line `\n\1\b` outside quotes) and scan character-by-character respecting `'...'`, `"..."`, and `\` escapes to split segments on `&&`, `||`, `;`, `|`, `&`, `\n` ONLY outside quotes, preserving the operator before each segment.
+     - On `isFailure === false`, ignore segments preceded by `||` (since on exit 0 the preceding command succeeded and the `|| <test>` branch did not execute).
+     - On `isFailure === true`, evaluate only the first non-env/non-`cd`/non-probe segment (so `eslint . && npm test` failing on `eslint` does not unlock).
+     - Unwrap `(?:\/[\w./-]+\/)?(?:sh|bash|zsh)\s+-(?:[a-z]*c)\s+(['"]...)`, strip leading `VAR=val` assignments, `env`, `timeout (?:-s\s+\S+\s+)?\S+`, `cd <dir>`, and allow runner flags before `test` (`npm (?:--prefix\s+\S+\s+)?(?:test|t|run\s+test\S*)`, `pnpm (?:--filter\s+\S+\s+)?(?:exec\s+|run\s+)?test\S*`, `yarn (?:workspace\s+\S+\s+)?(?:run\s+)?test\S*`, `npx (?:-y\s+)?(?:jest|vitest|mocha|ava|playwright|tsx\s+--test)`, `node (?:\S+\s+)*--test`, `bun test`, `deno test`, `pytest`, `uv run pytest`, `python[3]? -m (?:pytest|unittest)`, `go test`, `cargo test`, `bundle exec rspec`, `rspec`, `rake test`, `mvn test`, `gradle test`, `./gradlew test`, `dotnet test`, `phpunit`, `mix test`, `swift test`, `ctest`, `make test`, `./node_modules/.bin/(?:jest|vitest|mocha)`), excluding `--help`/`--version`/`--list` probes.
+   - **Env-Aware Override Check (`isTddOverrideActive(options)`)**:
+     - Checks `adminOverride.dashboard.isRuleDisabled('tdd-gate', env)` AND reads `path.join(env.THUMBGATE_FEEDBACK_DIR || path.join(env.HOME || os.homedir(), '.thumbgate'), 'admin-overrides.json')` directly so `options.env` (`HOME`, `THUMBGATE_FEEDBACK_DIR`) works deterministically in tests and production.
+   - **Locked Ledger, Empty-Write Guard, and Interrupt-First `failed(payload)`**:
+     - `isInterrupted(payload)`: returns `true` when `payload.is_interrupt === true || payload.tool_response?.interrupted === true`. Checked **before** `PostToolUseFailure` so user-aborted test runs never record `testsRun`.
+     - `failed(payload)`: checks `hook_event_name === 'PostToolUseFailure'`, non-empty `payload.error`, `tool_response.is_error === true`, `tool_response.isError === true`, `tool_response.success === false`, `tool_response.ok === false`, or numeric `exit_code`/`exitCode`/`returnCode`/`code !== 0`.
+     - `recordResult(payload, options)`: returns `null` immediately if `!cfg.enabled` or `isInterrupted(payload)`. For edit tools: rejects `PostToolUseFailure` and `failed(payload)`, rejects `Write` when `String(toolInput.content ?? '').trim().length === 0`, and records `testsWritten` when any extracted path passes `isTestFile(p, repoRoot)`. For `Bash`: records `testsRun` when `isTestCommand(cmd, { isFailure, exitCode })` is true.
+     - Ledger writes use `withFileLedgerLock(`${file}.lock`, ..., { waitForWriter: true })` (retrying up to 400ms on `THUMBGATE_LEDGER_BUSY` before failing open), writing `${file}.${crypto.randomUUID()}.tmp` with `{ flag: 'wx', mode: 0o600 }`, `fs.renameSync` atomically, and `finally` unlink cleanup on error.
+   - **CLI Output (`main(mode, options)`)**:
+     - `deny` -> `{ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.reason } }`
+     - `warn` (from `mode: 'warn'` or active override) -> `{ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: r.reason } }` (no `permissionDecision` field).
+     - `allow` / `post` -> `{}`.
 
 3. **Docs, Tests, and Changeset**:
-   - `docs/guides/anti-babysitting-gates.md`: add `TDD gate (Red before Green)` row and `PreToolUse` / `PostToolUse` / `PostToolUseFailure` wiring snippet alongside `scripts/three-strikes-gate.js` (keeping `<!-- docs-ref-ignore -->` on `config/pr-discipline.json` references).
-   - `tests/tdd-gate.test.js`: unit + CLI (`pre`/`post` stdin/stdout) tests covering path/command classification, macOS `/tmp` realpath handling, `tests/fixtures/` exclusion, multi-path `MultiEdit`, quoted `git commit -m 'fix; npm test'`, `lint && npm test` on `PostToolUseFailure`, config precedence, per-session locked writes, cross-repo isolation, Red test fail unlocking, failed `Edit` NOT unlocking, `warn` mode, `admin-override` (`unblock`), `THUMBGATE_HOTFIX_BYPASS=1`, tamper protection, and fail-open behavior.
-   - `tests/metaclaw-features.test.js`: assert `'tdd-gate'` in `BUILTIN_PACKS` and `matchSkillPacks('tdd red green')` / `installSkillPackRules('tdd-gate')`.
+   - `docs/guides/anti-babysitting-gates.md`: add `TDD gate (Red before Green)` row, hook wiring snippet alongside `scripts/three-strikes-gate.js`, and clarify in "Turn it on" that `tdd-gate` uses `THUMBGATE_TDD_GATE=1`, `.thumbgate/tdd-gate.json`, or `tddGate.enabled: true` in `config/pr-discipline.json` (with `<!-- docs-ref-ignore -->` on non-repo config paths).
+   - `tests/tdd-gate.test.js`: thorough unit + CLI (`pre`/`post` stdin/stdout) tests covering all classification rules (`contest.php`, `tests/helpers/setup.js`, `src/helpers/format.test.js`, `tests/fixtures/data.js`, out-of-repo `/tmp/repro.py`), `resolveGitToplevelFast` subdirectory `cwd`, macOS `/tmp` realpath, quote-aware `isTestCommand` (`true || npm test`, `git commit -m 'fix; npm test'`, `126`/`127`, `eslint && npm test`), `isInterrupted` before `PostToolUseFailure`, empty `Write`, camelCase payloads, `options.env` admin-override & dashboard disable, `THUMBGATE_HOTFIX_BYPASS=1`, tamper guard on `<repoRoot>/.thumbgate/tdd-gate.json` and `<ledgerDir>/tdd-*.json`, invalid `windowMinutes` fallback, locked writes, and fail-open behavior.
+   - `tests/metaclaw-features.test.js`: assert `'tdd-gate'` in `BUILTIN_PACKS`, `matchSkillPacks('tdd red green')`, and `installSkillPackRules('tdd-gate')`.
    - `.changeset/tg-13-tdd-gate-rule-pack.md`: patch changeset.
 
 ## Alternatives Considered
 
-### Alternative A: Standalone discipline gate (`scripts/tdd-gate.js`, same model as `scripts/three-strikes-gate.js`) vs. modifying `scripts/gates-engine.js`, `hooks/hooks.json`, and `auto-wire-hooks.js`
+### Alternative A: Standalone discipline gate (`scripts/tdd-gate.js`) vs. modifying `scripts/gates-engine.js`, `hooks/hooks.json`, and `auto-wire-hooks.js`
 
-*   **Pros of standalone `scripts/tdd-gate.js`**: Opt-in without adding startup cost to `observe-tool-result` on every file edit across all sessions, avoids cross-harness deadlocks on single-sided harnesses (Cursor `--shell-only`, MCP `gate_check`, Gemini, Forge), keeps npm bundle file counts at baseline, and matches `docs/guides/anti-babysitting-gates.md` (`three-strikes-gate.js`).
+*   **Pros of standalone `scripts/tdd-gate.js`**: Opt-in without adding startup cost to `observe-tool-result` across all sessions, avoids cross-harness deadlocks on single-sided harnesses (Cursor `--shell-only`, MCP `gate_check`, Gemini, Forge), keeps npm bundle file counts at baseline, and matches `docs/guides/anti-babysitting-gates.md` (`three-strikes-gate.js`).
 *   **Cons**: Requires explicit hook wiring in user/project `settings.json` (documented in `docs/guides/anti-babysitting-gates.md`), rather than running inside `thumbgate gate-check`.
-*   **Decision**: Follow the proven `three-strikes-gate.js` standalone discipline-gate architecture (`TG-18`) paired with the `'tdd-gate'` entry in `BUILTIN_PACKS` (`scripts/skill-packs.js`).
+*   **Decision**: Follow the `three-strikes-gate.js` standalone discipline-gate architecture (`TG-18`) paired with `'tdd-gate'` in `BUILTIN_PACKS` (`scripts/skill-packs.js`).
 
 ### Alternative B: Per-session locked ledger files (`tdd-<hash16>.json`) vs. single shared JSON ledger
 
@@ -144,17 +155,17 @@ Agents routinely jump straight to editing production source code without writing
 
 ## Risks & Mitigations
 
-*   **Risk — Tampering with `.thumbgate/tdd-gate.json` or ledger files**: An agent could `Write` `{"enabled":false}` to bypass `tdd-gate`. **Mitigation**: `evaluatePre` explicitly denies edits targeting `.thumbgate/tdd-gate.json`, `config/pr-discipline.json`, and `tdd-*.json`.
-*   **Risk — Quoted commit messages or failing compound commands falsely unlocking**: `git commit -m 'fix; npm test'` or `eslint && npm test` failing on `eslint` could unlock source edits. **Mitigation**: Quote-aware shell segmentation and first-segment validation on `isFailure`.
-*   **Risk — Symlink/subdirectory `cwd` split ledgers**: macOS `/tmp` vs `/private/tmp` or nested package `cwd`s could hash to different ledgers. **Mitigation**: Normalize `repoRoot` with self-contained `existingRealPath` + `resolveLocalProject(cwd).gitRoot`.
-*   **Risk — False positives on test fixtures or non-code files**: **Mitigation**: Exempt `.md`, `.json`, configs, `*.config.*`, `docs/`, `.changeset/`, `config/`, and allow test files immediately while excluding `fixtures/`/`__mocks__/` from unlocking production source.
+*   **Risk — Tampering with `.thumbgate/tdd-gate.json` or ledger files**: An agent could `Write` `{"enabled":false}` to bypass `tdd-gate`. **Mitigation**: `evaluatePre` explicitly denies edits targeting `<repoRoot>/.thumbgate/tdd-gate.json`, `<repoRoot>/config/pr-discipline.json`, and `<ledgerDir>/tdd-*.json`.
+*   **Risk — Quoted/OR commands or aborted runs falsely unlocking**: `true || npm test`, `git commit -m 'fix; npm test'`, `eslint && npm test` failing on `eslint`, exit `127`, or user-interrupted runs could unlock source edits. **Mitigation**: Quote-aware segmentation, `||`-success filtering, first-segment check on failure, `126`/`127` exclusion, and `isInterrupted` check before `PostToolUseFailure`.
+*   **Risk — Anonymous cross-run sharing when `session_id` is omitted**: Harnesses that omit `session_id` fall back to `anon-${sha256(projectKey).slice(0, 10)}` for up to `windowMinutes` (120m). **Mitigation**: Explicit trade-off documented here; any harness supplying `session_id` / `conversation_id` is strictly isolated per session.
+*   **Risk — Packaging disconnect between `BUILTIN_PACKS` and standalone hook script**: `scripts/skill-packs.js` ships in npm (`installSkillPackRules` registers advisory rules), while `scripts/tdd-gate.js` is a repo discipline gate like `scripts/three-strikes-gate.js`. **Mitigation**: Stated explicitly in `BUILTIN_PACKS['tdd-gate'].description` and `docs/guides/anti-babysitting-gates.md`.
 *   **Risk — Corrupt ledger or I/O error wedging edits**: **Mitigation**: Fail open (`{}`) on any unexpected ledger read, lock, or parse error.
 
 ## Non-Functional Requirements
 
 *   **Latency**: `tdd-gate` reads one small per-session JSON file (`tdd-<hash16>.json`) synchronously (<2ms).
 *   **Safety & Rollback**: Opt-in by default; `THUMBGATE_TDD_GATE=0`, `THUMBGATE_HOTFIX_BYPASS=1`, or `npx thumbgate unblock tdd-gate` disables/lifts enforcement immediately; fails open on I/O or lock errors.
-*   **Packaging**: `scripts/skill-packs.js` (`BUILTIN_PACKS['tdd-gate']`) is already shipped in `package.json`; `scripts/tdd-gate.js` matches `scripts/three-strikes-gate.js` as a repo-level discipline gate without inflating the npm bundle file count.
+*   **Packaging**: `scripts/skill-packs.js` (`BUILTIN_PACKS['tdd-gate']`) ships in `package.json`; `scripts/tdd-gate.js` matches `scripts/three-strikes-gate.js` as a repo-level discipline gate without inflating the npm bundle file count.
 
 ## Files
 
