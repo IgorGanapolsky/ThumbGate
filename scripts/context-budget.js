@@ -1,25 +1,14 @@
 'use strict';
 
-// context-budget — one cap on the lesson text ThumbGate puts in an agent's context (#5623, 2 Dec 2026).
-//
-// Field report: one Claude Code session carried 673 injected lesson blocks, about 254,000 characters, while the
-// daily review counted 25.1 repeat misses per 100 lessons shown. Each hook (the plugin PreToolUse hook,
-// `thumbgate gate-check`, the prompt hook, session start) deduped only its own text, so the same lesson came back
-// through another path, inside a block whose header or neighbours had changed.
-//
-// Every hook now passes its context through here last. Per session:
-//   - a line already shown this session is dropped, whatever hook or block it came in (once per session);
-//   - at most CALL_CAP characters of lesson text per call, and SESSION_CAP characters for the session; past the cap
-//     one notice says so and the rest is logged, not shown;
-//   - a line that points into a folder under the person's home that no longer exists is dropped (#5624: a lesson
-//     still sent agents to a checkout retired on 27 Nov);
-//   - a header whose lines were all dropped goes too, and so does an empty <system-reminder>.
-// Never touched: refusals (deny, block, ask), and gate warnings ("[GATE:x] WARNING", "ThumbGate warning (x"),
-// which scripts/warn-budget.js already limits. After a compaction (SessionStart "source":"compact") the session
-// starts over, so the lessons the summary dropped can be shown again.
-//
-// THUMBGATE_CONTEXT_BUDGET=off turns this off; a number sets the session cap in characters.
-// Measured with scripts/context-budget-replay.js (a 700-call session): see docs/designs/2026-12-02-lesson-budget.md.
+// One session carried 673 lesson blocks because each hook deduplicated only its
+// own output (#5623). Budget lesson lines across all hooks after formatting.
+// Drop repeats, stale home paths (#5624), empty headings and empty reminders.
+// Once the session cap is reached, show one notice and keep counting drops.
+// Refusals (deny, block, ask) pass through unchanged. Gate warnings are covered
+// separately by warn-budget.js. SessionStart with source "compact" resets the
+// session so lessons omitted from the summary can be shown again.
+// THUMBGATE_CONTEXT_BUDGET sets the session cap or disables both caps with "off".
+// THUMBGATE_CONTEXT_CALL_BUDGET sets the call cap. See docs/designs/2026-12-02-lesson-budget.md.
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -62,12 +51,18 @@ function sessionCap(env = process.env) {
   const raw = String(env.THUMBGATE_CONTEXT_BUDGET || '').trim().toLowerCase();
   if (['off', '0', 'false', 'none'].includes(raw)) return null;
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : SESSION_CAP;
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : SESSION_CAP;
 }
 
-// The same lesson printed by two hooks differs in its bullet, number, arrow, the prompt hook's label
-// ("Do instead [scope: this project; came up 3 times]"), a "MISTAKE:" prefix and where each hook truncates it:
-// compare the words, and only the first KEY_CHARS of them.
+function callCap(env = process.env) {
+  if (sessionCap(env) === null) return null;
+  const raw = String(env.THUMBGATE_CONTEXT_CALL_BUDGET || '').trim();
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : CALL_CAP;
+}
+
+// Different hooks add bullets, labels or scope tags and truncate at different
+// lengths. Compare the first KEY_CHARS after stripping that formatting.
 const KEY_CHARS = 80;
 function normalizeLine(line) {
   return String(line || '')
@@ -157,8 +152,9 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   let staleDropped = 0;
   let overCap = false;
   const keep = new Array(lines.length).fill(false);
+  const perCallLimit = callCap(env);
   const charge = (i) => {
-    if (callChars + lines[i].length > CALL_CAP || session.chars + lines[i].length > cap) {
+    if (callChars + lines[i].length > perCallLimit || session.chars + lines[i].length > cap) {
       overCap = overCap || session.chars + lines[i].length > cap;
       return false;
     }
@@ -234,4 +230,28 @@ function resetSession(sessionId, { env = process.env } = {}) {
   return true;
 }
 
-module.exports = { SESSION_CAP, CALL_CAP, budgetText, applyContextBudget, resetSession, staleHomePath, normalizeLine, statePath, sessionCap };
+/** Report the UTF-16 code units charged by budgetText for `thumbgate doctor`. */
+function budgetSummary({ env = process.env, now = Date.now() } = {}) {
+  const perSessionChars = sessionCap(env);
+  const summary = {
+    enabled: perSessionChars !== null,
+    perCallChars: callCap(env),
+    perSessionChars,
+    activeSessions: 0,
+    totalOfferedChars: 0,
+    totalChargedChars: 0,
+    totalDroppedLines: 0,
+    stateFile: statePath(env),
+  };
+  const cutoff = now - KEEP_SESSIONS_MS;
+  for (const session of Object.values(readState(env).sessions || {})) {
+    if (!session || !(Number(session.at || 0) >= cutoff)) continue;
+    summary.activeSessions++;
+    summary.totalOfferedChars += Number(session.offered) || 0;
+    summary.totalChargedChars += Number(session.chars) || 0;
+    summary.totalDroppedLines += Number(session.dropped) || 0;
+  }
+  return summary;
+}
+
+module.exports = { SESSION_CAP, CALL_CAP, budgetText, applyContextBudget, resetSession, staleHomePath, normalizeLine, statePath, sessionCap, callCap, budgetSummary };
