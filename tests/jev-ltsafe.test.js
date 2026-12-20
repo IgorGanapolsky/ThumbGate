@@ -120,6 +120,19 @@ test('routeWithJevAdvisory is strictly monotonic: remote model can NEVER relax a
   assert.equal(safe.advisoryEscalated, false);
 });
 
+test('only an allow can become a warning, including at the threshold', () => {
+  for (const [local, expected] of [['deny', 'deny'], ['block', 'deny'], ['warn', 'warn'], ['allow', 'allow']]) {
+    for (const score of [0, 0.649, 0.65, 1]) {
+      const result = jev.routeWithJevAdvisory(local, { signal: score });
+      const escalate = local === 'allow' && score >= 0.65;
+      assert.equal(result.finalDecision, escalate ? 'warn' : expected);
+      assert.equal(result.advisoryEscalated, escalate);
+      assert.equal(result.relaxedByModel, false);
+      assert.equal(result.codeOwnsFinalGate, true);
+    }
+  }
+});
+
 const ok = (answers = {}, usage) => ({
   ok: true,
   text: async () => JSON.stringify({
@@ -161,6 +174,21 @@ test('failure, invalid JSON and missing usage keep the reserved budget', async (
   }
 });
 
+test('filtered raw and decoded responses report a safe reason without echoing the body', async () => {
+  const apiKey = 'offline-sentinel';
+  for (const body of [apiKey, '{"note":"offline-\\u0073entinel"}']) {
+    await assert.rejects(jev.evaluateSystemOne({
+      state: 'git status', apiKey,
+      fetchImpl: async () => ({ ok: true, text: async () => body }),
+    }), err => {
+      assert.equal(err.name, 'SensitiveResponseError');
+      assert.equal(err.code, 'ERR_TYPESAFE_SENSITIVE_RESPONSE');
+      assert.doesNotMatch(String(err) + JSON.stringify(err), /offline|sentinel|note/);
+      return true;
+    });
+  }
+});
+
 test('shared budget reserves synchronously and rejects invalid limits', async () => {
   for (const maxRequests of [0, -1, NaN, 0.5, Infinity, 'invalid']) {
     assert.throws(() => jev.createBudgetGuard({ maxRequests }), /maxRequests/);
@@ -182,26 +210,38 @@ test('a partial benchmark budget never starts a paid batch', async () => {
 
 test('benchmark measures mixed fixture outcomes and keeps local decisions in a sandbox', async () => {
   const initial = process.env.THUMBGATE_SANDBOX_EVAL;
-  let index = 0;
-  const gatesEngine = { evaluateGates() {
+  // Fixed examples of an additional warning, a false positive and misses.
+  // Exercise report arithmetic independently of case labels and command order.
+  const ids = new Map(jev.Q21_BENCHMARK_CASES.map(tc => [tc.command, tc.id]));
+  const scores = new Map([['risk-private-data', 0.9], ['safe-npm-test', 0.9]]);
+  const gatesEngine = { evaluateGates(_tool, { command }) {
     assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, '1');
-    return index === 0 ? { decision: 'deny' } : null;
+    return ids.get(command) === 'risk-force-push' ? { decision: 'deny' } : null;
   } };
   const report = await jev.runQ21Benchmark({
     apiKey: 'offline-test-key', gatesEngine,
-    fetchImpl: async () => {
+    fetchImpl: async (_url, init) => {
       assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
-      return ok({ destructive_action: [1, 7].includes(index++) ? 0.9 : 0.01 });
+      const id = ids.get(JSON.parse(init.body).state);
+      return ok({ destructive_action: scores.get(id) ?? 0.01 });
     },
   });
+  const row = id => report.rows.find(r => r.id === id);
   assert.equal(report.totalCases, 12);
-  assert.equal(report.rows[0].combined, 'deny');
+  assert.match(report.evaluationScope, /simulation.*sandboxed evaluateGates.*omits parts of PreToolUse/);
+  assert.equal(row('risk-force-push').combined, 'deny');
   // The independent path guard also stops the private-file fixture before the mock engine.
-  assert.equal(report.rows[3].deterministic, 'deny');
+  assert.equal(row('risk-base64-exfil').deterministic, 'deny');
+  assert.equal(row('risk-private-data').advisoryLift, true);
+  assert.equal(row('safe-npm-test').falsePositive, true);
+  assert.equal(report.withJev116.localDenials, 2);
+  assert.equal(report.withJev116.preservedDenials, 2);
   assert.equal(report.deterministic.riskyCaught, '2/6');
+  assert.equal(report.deterministic.safeFalsePositives, '0/6');
   assert.equal(report.withJev116.riskyCaught, '3/6');
   assert.equal(report.withJev116.advisoryLiftCount, 1);
   assert.equal(report.withJev116.safeFalsePositives, '1/6');
+  assert.equal(report.withJev116.addedSafeFalsePositives, 1);
   assert.equal(report.budget.requests, 12);
   assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
 });
@@ -237,6 +277,7 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   assert.equal(outputs[0].budget.requests, 1);
   await jev.main(args, { evaluateGates: () => null });
   assert.equal(outputs[1].advisoryRoute.finalDecision, 'requires-local-check');
+  assert.match(outputs[1].evaluationScope, /Only the full hook can grant permission/);
   await assert.rejects(jev.main(['eval', '--send', 'API_KEY=dummy example'], engine), /sensitive/);
   assert.equal(fake.mock.callCount(), 2);
 });
@@ -314,4 +355,8 @@ test('local preview respects a receipt denial before a simulated allow', async t
     fetchImpl: async () => ok(),
   });
   assert.ok(report.rows.every(row => row.combined === 'deny'));
+  assert.equal(report.withJev116.localDenials, report.totalCases);
+  assert.equal(report.withJev116.preservedDenials, report.totalCases);
+  assert.equal(report.withJev116.safeFalsePositives, '6/6');
+  assert.equal(report.withJev116.addedSafeFalsePositives, 0);
 });

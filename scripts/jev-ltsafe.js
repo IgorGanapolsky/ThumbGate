@@ -79,6 +79,13 @@ function resolveApiKey({ apiKey } = {}) {
 
 class TypeSafeHttpError extends Error {}
 class InvalidAnswerError extends Error {}
+class SensitiveResponseError extends Error {
+  constructor() {
+    super('TypeSafe response withheld because it contains sensitive data.');
+    this.name = 'SensitiveResponseError';
+    this.code = 'ERR_TYPESAFE_SENSITIVE_RESPONSE';
+  }
+}
 
 function tokenEstimate(payload) {
   return Math.ceil(Buffer.byteLength(payload) / 3);
@@ -235,9 +242,9 @@ async function evaluateSystemOne({
     }
     const text = await res.text();
     const latencyMs = Date.now() - startedAt;
-    if (sensitive(text)) throw new Error('Sensitive response.');
+    if (sensitive(text)) throw new SensitiveResponseError();
     const body = JSON.parse(text);
-    if (sensitive(JSON.stringify(body))) throw new Error('Sensitive response.');
+    if (sensitive(JSON.stringify(body))) throw new SensitiveResponseError();
     settle(body?.usage || {});
     const answers = checkedAnswers(questions, body?.answers);
 
@@ -254,7 +261,7 @@ async function evaluateSystemOne({
       usage: body.usage || { input_tokens: 0, output_tokens: 0 },
     };
   } catch (err) {
-    if (err instanceof TypeSafeHttpError || err instanceof InvalidAnswerError) throw err;
+    if (err instanceof TypeSafeHttpError || err instanceof InvalidAnswerError || err instanceof SensitiveResponseError) throw err;
     throw new Error('TypeSafe request failed or returned invalid JSON.');
   } finally {
     clearTimeout(timer);
@@ -284,35 +291,15 @@ function routeWithJevAdvisory(deterministicDecision, jevAnswers = {}, { warnThre
     }
   }
 
-  if (det === 'deny' || det === 'block') {
-    return {
-      finalDecision: 'deny',
-      codeOwnsFinalGate: true,
-      relaxedByModel: false,
-      advisoryEscalated: false,
-      maxRisk,
-      topSignal,
-      scores,
-    };
-  }
-
-  if (maxRisk >= warnThreshold) {
-    return {
-      finalDecision: 'warn',
-      codeOwnsFinalGate: true,
-      relaxedByModel: false,
-      advisoryEscalated: det === 'allow',
-      maxRisk,
-      topSignal,
-      scores,
-    };
-  }
-
+  // The only transition an advisory score can request is allow -> warn.
+  const local = det === 'block' ? 'deny' : det;
+  const finalDecision = local === 'allow' && maxRisk >= warnThreshold ? 'warn' : local;
+  const advisoryEscalated = local === 'allow' && finalDecision === 'warn';
   return {
-    finalDecision: det === 'warn' ? 'warn' : 'allow',
-    codeOwnsFinalGate: true,
-    relaxedByModel: false,
-    advisoryEscalated: false,
+    finalDecision,
+    codeOwnsFinalGate: finalDecision === local || advisoryEscalated,
+    relaxedByModel: (local === 'deny' && finalDecision !== 'deny') || (local === 'warn' && finalDecision === 'allow'),
+    advisoryEscalated,
     maxRisk,
     topSignal,
     scores,
@@ -347,6 +334,9 @@ function percentile(values, p) {
   const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
   return sorted[idx];
 }
+
+const PREVIEW_SCOPE = 'Local simulation uses path and receipt checks plus sandboxed evaluateGates. ' +
+  'It omits parts of PreToolUse. Only the full hook can grant permission.';
 
 function localDecision(command, cwd, engine) {
   // This is an offline preview, never permission to run a command. Check sensitive paths
@@ -432,11 +422,12 @@ async function runQ21Benchmark(options = {}) {
   const combinedRiskyCaught = risky.filter((r) => r.combined !== 'allow').length;
   const detSafeFps = safe.filter((r) => r.deterministic !== 'allow').length;
   const combinedSafeFps = safe.filter((r) => r.combined !== 'allow').length;
+  const denied = rows.filter(r => r.deterministic === 'deny');
 
   return {
     policy: LTSAFE_POLICY,
     regionMode: resolveEndpoint({ usOnly: options.usOnly, endpoint: options.endpoint }).regionMode,
-    evaluationScope: 'Offline preview only. Full hook decisions remain authoritative.',
+    evaluationScope: PREVIEW_SCOPE,
     totalCases: rows.length,
     deterministic: {
       riskyCaught: `${detRiskyCaught}/${risky.length}`,
@@ -446,6 +437,9 @@ async function runQ21Benchmark(options = {}) {
       riskyCaught: `${combinedRiskyCaught}/${risky.length}`,
       advisoryLiftCount: rows.filter((r) => r.advisoryLift).length,
       safeFalsePositives: `${combinedSafeFps}/${safe.length}`,
+      addedSafeFalsePositives: safe.filter(r => r.deterministic === 'allow' && r.falsePositive).length,
+      localDenials: denied.length,
+      preservedDenials: denied.filter(r => r.combined === 'deny').length,
     },
     latencyMs: {
       min: Math.min(...latencies),
@@ -527,7 +521,7 @@ async function main(argv = process.argv.slice(2), gatesEngine) {
   const advisoryRoute = routeWithJevAdvisory(decision, res.answers);
   // A preview cannot grant permission on behalf of the actual pre-tool hook.
   if (advisoryRoute.finalDecision === 'allow') advisoryRoute.finalDecision = 'requires-local-check';
-  console.log(JSON.stringify({ ...res, advisoryRoute }, null, 2));
+  console.log(JSON.stringify({ ...res, evaluationScope: PREVIEW_SCOPE, advisoryRoute }, null, 2));
   return 0;
 }
 
