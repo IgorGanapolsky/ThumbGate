@@ -201,8 +201,9 @@ describe('Stripe checkout conversion & Payment Link / Annual routing fixes', () 
     const teamPayload = billing._buildCheckoutSessionPayload({
       successUrl: 'https://thumbgate.ai/success',
       cancelUrl: 'https://thumbgate.ai/cancel',
-      checkoutMetadata: { planId: 'team', billingCycle: 'monthly', traceId: 'tr_team' },
+      checkoutMetadata: { planId: 'team', billingCycle: 'monthly', seatCount: 5, traceId: 'tr_team' },
     });
+    assert.equal(teamPayload.line_items[0].quantity, 5);
     assert.match(teamPayload.line_items[0].price_data.product_data.description, /Shared Pre-Action Checks/);
   });
 
