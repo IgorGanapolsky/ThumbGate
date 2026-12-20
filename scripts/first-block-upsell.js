@@ -515,6 +515,25 @@ async function maybeAskProValue({
   return { asked: true, outcome: sent ? 'answered' : 'answer_not_sent', sent };
 }
 
+/**
+ * When security-baseline turns an allow into a new deny, record first_block activation
+ * (sharing the install's ~/.thumbgate/install-id with cli_init) and attach the Pro/Team upsell line.
+ */
+function applyBaselineActivationAndUpsell(previous, next, env = process.env, upsellOptions = {}) {
+  try {
+    const hso = JSON.parse(next)?.hookSpecificOutput;
+    if (hso?.permissionDecision !== 'deny') return next;
+    if (previous && JSON.parse(previous)?.hookSpecificOutput?.permissionDecision === 'deny') return next;
+    const gateId = String(hso.permissionDecisionReason || '').match(/^\[GATE:([\w:.-]{1,128})\]/)?.[1] || null;
+    if (env?.THUMBGATE_SANDBOX_EVAL !== '1') {
+      try { require('./activation-tracker').reportFirstBlockActivation({ gateId, env }); } catch { /* best-effort */ }
+    }
+    return withFirstBlockUpsell(next, { env, ...(upsellOptions || {}) });
+  } catch {
+    return next;
+  }
+}
+
 module.exports = {
   COOLDOWN_MS,
   FIRST_SHOW_BLOCKS,
@@ -534,6 +553,7 @@ module.exports = {
   learnedRuleCount,
   attachUpsell,
   withFirstBlockUpsell,
+  applyBaselineActivationAndUpsell,
   noteFloorDeny,
   gateIdFromReason,
   PRO_ASK_QUESTION,

@@ -38,23 +38,21 @@ function withBaseline(output, input, env, upsellOptions) {
   let next;
   try { next = require('./security-baseline').applyBaseline(output, input, { env }); } catch { return output; }
   if (next !== output) {
-    const decision = recordBaselineVerdict(output, next, input, env);
-    if (decision === 'deny') {
-      try { next = require('./first-block-upsell').withFirstBlockUpsell(next, { env, ...(upsellOptions || {}) }); } catch { /* upsell never changes verdict */ }
-    }
+    recordBaselineVerdict(output, next, input);
+    next = require('./first-block-upsell').applyBaselineActivationAndUpsell(output, next, env, upsellOptions);
   }
   return next;
 }
 
 // The engine may already have logged an allow. Append the baseline decision as a
 // separate stage, before browser overrides, without copying commands or reasons.
-function recordBaselineVerdict(previous, output, input = {}, env = process.env) {
+function recordBaselineVerdict(previous, output, input = {}) {
   try {
     const hso = JSON.parse(output)?.hookSpecificOutput;
     const decision = hso?.permissionDecision;
-    if (decision !== 'deny' && decision !== 'ask') return null;
+    if (decision !== 'deny' && decision !== 'ask') return;
     // Warning enrichment may change the JSON while preserving an existing ask.
-    if (previous && JSON.parse(previous)?.hookSpecificOutput?.permissionDecision === decision) return null;
+    if (previous && JSON.parse(previous)?.hookSpecificOutput?.permissionDecision === decision) return;
     const reason = String(hso.permissionDecisionReason || '');
     const gateId = reason.match(/^\[GATE:([\w:.-]{1,128})\]/)?.[1] || null;
     const sessionId = input.session_id || input.sessionId || input.conversation_id;
@@ -67,14 +65,7 @@ function recordBaselineVerdict(previous, output, input = {}, env = process.env) 
       message: 'Security baseline decision before person overrides.',
       source: 'security-baseline',
     });
-    if (decision === 'deny' && env?.THUMBGATE_SANDBOX_EVAL !== '1') {
-      try {
-        require('./activation-tracker').reportFirstBlockActivation({ gateId, env });
-      } catch { /* activation report is best-effort */ }
-    }
-    return decision;
   } catch { /* audit logging never changes the verdict */ }
-  return null;
 }
 
 // Strict mode (#6343): a high-risk warning (destructive delete, data loss, secret, high-risk action) no longer passes as
