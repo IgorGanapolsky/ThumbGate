@@ -147,6 +147,16 @@
     #team-seats { scroll-margin-top:92px; }
     .team-note { margin-top:18px; color:var(--muted); font-size:.92rem; }
     .team-note a { color:var(--cyan); }
+    .team-card { display:grid; gap:12px; padding:18px; border:1px solid rgba(255,255,255,.12); border-radius:14px; }
+    .team-card h3 { margin:0; font-size:1.05rem; color:var(--text, #fff); }
+    .team-card p { margin:0; }
+    .team-seat-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; }
+    .team-seat-row input { width:5em; min-height:44px; padding:6px 10px; border-radius:8px; border:1px solid rgba(255,255,255,.28); background:#fff; color:#0b1220; font:inherit; }
+    .team-primary { width:100%; justify-content:center; min-height:48px; }
+    .team-link { background:none; border:0; padding:10px 0; min-height:44px; color:var(--cyan); font:inherit; text-decoration:underline; cursor:pointer; }
+    .team-link:disabled { opacity:.55; cursor:not-allowed; }
+    .team-more summary { cursor:pointer; color:var(--cyan); min-height:44px; display:flex; align-items:center; }
+    .team-more ul { margin:4px 0 0; padding-left:18px; display:grid; gap:6px; }
     footer { border-top:1px solid var(--line); padding:28px 0; color:var(--muted); font-size:.85rem; }
     .footer-inner { display:flex; flex-wrap:wrap; justify-content:space-between; gap:24px; }
     .footer-links { display:flex; flex-wrap:wrap; min-width:0; gap:12px 18px; }
@@ -235,8 +245,21 @@
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local checks.</strong> Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Team, $24/user/month, 14-day free trial:</strong> shared warn and deny rules on every teammate's machine, Slack and webhook alerts, and a tamper-evident owner audit log. Card at checkout, cancel anytime before day 14, two seats minimum.</span></div>
         </div>
-        <form class="team-note" id="team-seats" action="/checkout/pro" method="get" data-team-seats-form><input type="hidden" name="plan_id" value="team"><strong>Rolling this out to a team?</strong> Team is $24/user/month after a 14-day free trial (card at checkout, cancel anytime before day 14). <label for="team-seat-count">Seats</label> <input id="team-seat-count" name="seat_count" type="number" min="2" max="100" value="2" required style="width:4.5em"> <span id="team-seat-total" aria-live="polite">Seats × $24/user/month after the trial, $0 today.</span> <button class="button" type="submit" data-offer-link data-revenue-cta data-cta-id="pricing_team_seats_checkout" data-cta-placement="team_note" data-plan-id="team">Start free trial</button>. <button class="button" type="button" id="team-copy-quote" data-team-copy-quote>Copy quote for approval</button> <span id="team-copy-status" role="status" aria-live="polite"></span> Want a guided rollout instead? <a href="/pilot?utm_source=pricing&amp;utm_medium=team_note" data-pilot-link="pricing" data-cta-id="pricing_team_note_pilot">Request a 14-day pilot</a>. Questions first? <a href="https://calendly.com/igorganapolsky/thumbgate-team-pilot-kickoff?utm_source=thumbgate&amp;utm_medium=pricing_team_note" data-cta-id="pricing_team_note_book_call" rel="noopener">Book 20 minutes with the founder</a>.</form>
-        <p class="team-note" id="team-approval-link">Need manager sign-off? <a href="/team-approval?utm_source=pricing&amp;utm_medium=team_note" data-cta-id="pricing_team_approval_kit">Copy the 1-page Team ROI email &rarr;</a></p>
+        <form class="team-note team-card" id="team-seats" action="/checkout/pro" method="get" data-team-seats-form>
+          <input type="hidden" name="plan_id" value="team">
+          <h3>Rolling this out to a team?</h3>
+          <p class="team-price">Team is $24/user/month after a 14-day free trial. Card at checkout, cancel anytime before day 14.</p>
+          <div class="team-seat-row"><label for="team-seat-count">Seats</label> <input id="team-seat-count" name="seat_count" type="number" min="2" max="100" value="2" required inputmode="numeric"> <span id="team-seat-total" aria-live="polite">Seats × $24/user/month after the trial, $0 today.</span></div>
+          <button class="button team-primary" type="submit" data-offer-link data-revenue-cta data-cta-id="pricing_team_seats_checkout" data-cta-placement="team_note" data-plan-id="team">Start free trial</button>
+          <p class="team-secondary"><button class="team-link" type="button" id="team-copy-quote" data-team-copy-quote>Copy quote for approval</button> <span id="team-copy-status" role="status" aria-live="polite"></span></p>
+          <details class="team-more"><summary>Other ways to start</summary>
+            <ul>
+              <li><a href="/pilot?utm_source=pricing&amp;utm_medium=team_note" data-pilot-link="pricing" data-cta-id="pricing_team_note_pilot">Request a 14-day pilot</a></li>
+              <li><a href="https://calendly.com/igorganapolsky/thumbgate-team-pilot-kickoff?utm_source=thumbgate&amp;utm_medium=pricing_team_note" data-cta-id="pricing_team_note_book_call" rel="noopener">Book 20 minutes with the founder</a></li>
+              <li><a href="/team-approval?utm_source=pricing&amp;utm_medium=team_note" data-cta-id="pricing_team_approval_kit">Copy the 1-page Team ROI email</a></li>
+            </ul>
+          </details>
+        </form>
       </div>
 
       <div id="connect-panel" aria-label="Connect ThumbGate to your agent"><noscript><a href="/install#claude-code-plugin">Manual plugin setup</a></noscript></div>
@@ -451,6 +474,7 @@
         const n = seatsOf();
         if (!n || privacySignalOptOut()) return;
         if (window.tgTrack) window.tgTrack('click_pro_cta', { plan_id: 'team', cta_id: 'pricing_team_seats_checkout' }, true);
+        try { if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('checkout_cta_clicked', { plan_id: 'team', billing_cycle: 'monthly' }); } catch (_) {}
         const props = offerProps('pricing_team_seats_checkout', 'team_note', 'team', String(n * 24), 'team_rollout');
         window.plausible('checkout_start', { props: props });
         sendFirstPartyTelemetry('checkout_start', props);
@@ -577,6 +601,11 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!data || !data.token) throw new Error('no token');
       var form = buildForm(root.document, link, resolved, data.token);
       root.document.body.appendChild(form);
+      try {
+        if (typeof root.tgPostHogCapture === 'function') {
+          root.tgPostHogCapture('checkout_stripe_redirect', { plan_id: 'pro', billing_cycle: resolved.route === ROUTES.annual ? 'annual' : 'monthly' });
+        }
+      } catch (_) {}
       form.submit();
     }).catch(function () {
       link.removeAttribute('data-direct-busy');
