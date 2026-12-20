@@ -863,6 +863,7 @@ const SUPPORTED_AGENTS = {
   opencode: { hookAgent: false, setup: () => setupOpenCode() },
   pax: { hookAgent: false, setup: () => setupPax() },
   freehand: { hookAgent: false, setup: () => setupFreehand() },
+  kiro: { hookAgent: false, setup: () => setupKiro() },
 };
 
 function setupCursor() {
@@ -958,6 +959,66 @@ function setupFreehand() {
     return refuse(`could not be written (${err.message})`);
   }
   return true;
+}
+
+const KIRO_STEERING = [
+  '---',
+  'inclusion: always',
+  '---',
+  '',
+  '# ThumbGate',
+  '',
+  'ThumbGate is connected to this project over MCP. Before a risky shell command, force-push, deploy or secret read,',
+  'call the ThumbGate `gate_check` tool and follow its answer.',
+  '',
+  'ThumbGate in Kiro is advisory: it cannot stop a command on its own. Treat a denied check as a stop.',
+].join('\n') + '\n';
+
+// Kiro IDE and kiro-cli: project MCP config plus an always-on steering file. Advisory (no blocking hook).
+function setupKiro() {
+  const file = path.join(CWD, '.kiro', 'settings', 'mcp.json');
+  let existing = { mcpServers: {} };
+  try {
+    if (fs.existsSync(file)) existing = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    console.error(`  Kiro: .kiro/settings/mcp.json is not valid JSON (${err.message}); left unchanged`);
+    process.exitCode = 1;
+    return false;
+  }
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!isObject(existing) || (existing.mcpServers !== undefined && !isObject(existing.mcpServers))) {
+    console.error('  Kiro: .kiro/settings/mcp.json must be an object with an "mcpServers" object; left unchanged');
+    process.exitCode = 1;
+    return false;
+  }
+  existing.mcpServers = existing.mcpServers || {};
+  // Run the installed GitHub-release binary (`thumbgate` on PATH after thumbgate.ai/install.sh), never the
+  // frozen npm 1.93.0 fallback the shared launcher uses, and pin the project so a session in another
+  // folder cannot read this one's lessons. The pin is this machine's path: keep the file out of git.
+  const previous = existing.mcpServers[MCP_SERVER_NAME];
+  const entry = {
+    command: 'thumbgate',
+    args: ['serve'],
+    env: { ...((previous && previous.env) || {}), THUMBGATE_PROJECT_DIR: CWD },
+  };
+  let wrote = false;
+  if (JSON.stringify(previous) !== JSON.stringify(entry)) {
+    existing.mcpServers[MCP_SERVER_NAME] = entry;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(existing, null, 2) + '\n');
+    console.log("  Kiro: wrote .kiro/settings/mcp.json (holds this machine's path; do not commit it)");
+    wrote = true;
+  }
+  const dest = path.join(CWD, '.kiro', 'steering', 'thumbgate.md');
+  // Never overwrite a steering file that already exists: the person may have edited it.
+  if (!fs.existsSync(dest)) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, KIRO_STEERING);
+    console.log('  Kiro: wrote .kiro/steering/thumbgate.md');
+    wrote = true;
+  }
+  console.log('  Kiro: advisory (MCP + steering). Restart Kiro to load it.');
+  return wrote;
 }
 
 function setupForge() {
@@ -1400,6 +1461,8 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     // dressed up as success. The refusal path sets process.exitCode, so key off that.
     const changed = agentSpec.setup();
     if (!changed && !process.exitCode) console.log(`  ${args.agent}: already configured`);
+    // Kiro refused (unreadable config): stop here instead of printing "initialized".
+    if (args.agent === 'kiro' && process.exitCode) return;
   } else if (args.agent || args['wire-hooks']) {
     const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
     const hookResult = wireHooks({ agent: args.agent, dryRun: args['dry-run'], ...claudeHookTarget({ project: args.project === true, agent: args.agent || 'unknown' }) });
@@ -4145,7 +4208,7 @@ function hookAutoCapture() {
     try {
       const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
       const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
-        sessionId: promptEnvelope.sessionId || '',
+        sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '',
         disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
         recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),
         knownGates: () => {
@@ -4527,6 +4590,10 @@ function sessionStart() {
   // Lowest priority, after the update and duplicate-hook warnings: what ThumbGate held lately, at most every 3 days (local only, valueNotice in scripts/update-command.js).
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).valueNotice(); } catch (_) { /* best-effort */ }
+  }
+  // Lowest of all: an install that never gave a thumbs-down gets a short nudge (3 times at most, a day apart).
+  if (!updateNotice) {
+    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).firstThumbNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
   }
   if (updateNotice && reminderLines.length === 0) {
     try { process.stdout.write(JSON.stringify({ systemMessage: updateNotice })); } catch (_) { /* non-critical */ }
