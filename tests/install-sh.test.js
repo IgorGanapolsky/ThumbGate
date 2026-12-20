@@ -50,7 +50,7 @@ test('install.sh rejects a version string that is not x.y.z', () => {
 
 test('install page offers the installer and does not claim npm has the newest build', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'install.html'), 'utf8');
-  assert.match(html, /curl -fsSL https:\/\/thumbgate\.ai\/install\.sh -o tg\.sh &amp;&amp; sh tg\.sh/);
+  assert.match(html, /curl -fsSL https:\/\/thumbgate\.ai\/install\.sh -o \/tmp\/thumbgate-install\.sh &amp;&amp; sh \/tmp\/thumbgate-install\.sh/);
   assert.doesNotMatch(html, /is the canonical runtime install/);
 });
 

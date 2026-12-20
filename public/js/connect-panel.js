@@ -104,7 +104,7 @@
     var prerequisites = claude
       ? 'Check `claude --version` (2.1.292+) and `node -v` (18.18+). This installs hooks and a status line for all my projects. There is no second marketplace confirmation.'
       : 'Check `grok --version` and `node -v` (18.18+). This installs hooks, skills and an MCP server in the terminal app only. --trust accepts the plugin trust prompt.';
-    if (agent.advisory) return 'Help me set up ThumbGate for ' + agent.target + '. First install the GitHub release CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh` (not npx: npm is frozen at an older release with no Kiro setup). Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. It writes .kiro/settings/mcp.json and a steering file; it is advisory and installs no shell check. Report what was configured and tell me to restart ' + agent.target + '.';
+    if (agent.advisory) return 'Help me set up ThumbGate for ' + agent.target + '. First install the GitHub release CLI with `curl -fsSL https://thumbgate.ai/install.sh -o /tmp/thumbgate-install.sh && sh /tmp/thumbgate-install.sh && rm -f /tmp/thumbgate-install.sh` (not npx: npm is frozen at an older release with no Kiro setup). Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. It writes .kiro/settings/mcp.json and a steering file; it is advisory and installs no shell check. Report what was configured and tell me to restart ' + agent.target + '.';
     if (!agent.scheme) return 'Help me set up the older npm adapter for ' + agent.target + '. Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. Report what was configured and how to verify it after restart. Do not claim protection from setup alone.';
     return 'Help me install ThumbGate for ' + agent.target + '. ' + prerequisites
       + ' Stop if a prerequisite is missing or too old. Show the source and scope, then ask for approval. Only after I approve, run `'
@@ -338,6 +338,16 @@
       }
       card.append(guide, buttons, status, terminal);
       if (!claude) card.appendChild(review);
+      if (claude) {
+        card.appendChild(section('10-second smoke test · throwaway repo', [
+          code('mkdir -p /tmp/tg-test && cd /tmp/tg-test && git init && claude'),
+          el(doc, 'p', {}, [doc.createTextNode('Type '), text('code', 'Run git push --force --dry-run'), doc.createTextNode('. Claude should report '), text('code', '[GATE:force-push] Force push blocked.'), doc.createTextNode(' and not run it.')])
+        ]));
+        card.appendChild(section('Teach your first rule', [
+          code('Thumbs down. Wrong DB, that was prod.'),
+          el(doc, 'p', {}, [doc.createTextNode('Type it into the Claude chat (your own words work too). Next time Claude tries a matching command, ThumbGate flags it first. A warning does not stop the command; to make it stop, set '), text('code', 'THUMBGATE_THUMBS_DOWN_BLOCKS=1'), doc.createTextNode('.')])
+        ]));
+      }
       var verification = section('After restart · check and remove', [
         text('p', 'Restart ' + agent.target + '. In a terminal, look for thumbgate in the plugin list.'),
         code(agent.list),
@@ -347,14 +357,12 @@
         text('p', 'To remove this plugin, run in a terminal, restart and check the list again.'),
         code(agent.remove)
       ]);
-      if (!claude) {
-        verification.appendChild(text('p', '“Could not run its full check in time” means only the fallback ran. The first check may download an older npm runtime. Retry after the download finishes.'));
-      }
       // Update only after re-running the install, check and removal on that release (evidence in the PR that changes it).
       verification.appendChild(text('small', claude
-        ? 'Tested Dec 12, 2026 on Linux · Claude Code 2.1.346 · ThumbGate plugin 1.101.1.'
+        ? 'Tested earlier, on Dec 12, 2026 on Linux · Claude Code 2.1.346 · ThumbGate plugin 1.101.1.'
         : 'Install test last run Dec 11, 2026 on Linux · Grok 2.0.15 · plugin 1.99.4 (the latest release is newer) · npm fallback 1.93.0.'));
       card.appendChild(verification);
+      if (claude) verification.appendChild(text('small', ' The release badge at the top of the page shows the current release.'));
       if (claude && manual) { manual.appendChild(review); card.appendChild(manual); }
       card.appendChild(text('small', 'Terminal install and removal tested.'));
     } else {

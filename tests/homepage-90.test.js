@@ -11,5 +11,6 @@ test('homepage 74->90 fixes',()=>{
  for(const id of ['app-claude','app-grok','app-kiro','app-codex','app-gemini']) assert.match(home,new RegExp(id));
  assert.doesNotMatch(home,/o tg\.sh|o thumbgate-install\.sh/);
  assert.match(home,/\/tmp\/thumbgate-install\.sh/);
- assert.match(home,/Why \$19 pays/);
+ // 20 Dec 2026: the hard-coded $19 is banned on the homepage (tests/version-metadata.test.js); the ROI line uses the price placeholder.
+ assert.match(home,/The \$__PRO_PRICE_DOLLARS__ math/); assert.doesNotMatch(home,/\$19/);
 });
