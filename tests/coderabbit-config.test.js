@@ -442,9 +442,14 @@ test('CodeRabbit operator guide documents boundaries, UI warnings, and zero-spen
   assert.match(doc, /Team plan or higher/i);
   assert.match(doc, /Stale GitHub checkbox/i);
   assert.match(doc, /Verify needs a billing update/i);
+  assert.match(doc, /No active GitHub Actions workflow in this repository repairs CodeRabbit review findings hands-off/i);
   assert.match(doc, /pr-stale-sweeper\.yml/);
   assert.match(doc, /self-healing-auto-fix\.yml/);
+  assert.match(doc, /self-healing-monitor\.yml/);
+  assert.match(doc, /disabled_manually/);
   assert.match(doc, /workflow_dispatch/);
+  assert.match(doc, /optionalChecks/);
+  assert.match(doc, /docs\/ops\/ship-pipeline\.md/);
   assert.doesNotMatch(doc, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   assert.match(shipDoc, /docs\/ops\/coderabbit\.md/);
 });
