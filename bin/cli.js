@@ -6104,11 +6104,22 @@ switch (COMMAND) {
       const sl = dd.inspectStatusLine();
       statusLineInfo = { status: sl.status, file: sl.file };
     } catch { /* advisory */ }
+    let contextBudget = null;
+    try {
+      contextBudget = require(path.join(PKG_ROOT, 'scripts', 'context-budget')).budgetSummary();
+    } catch { /* advisory */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
+      if (contextBudget) {
+        if (contextBudget.enabled) {
+          process.stdout.write(`\nInjection budget: per-call ${contextBudget.perCallChars} chars, per-session ${contextBudget.perSessionChars} chars (${contextBudget.activeSessions} active session(s), ${contextBudget.totalChargedChars}/${contextBudget.totalOfferedChars} chars charged/offered, ${contextBudget.totalDroppedLines} duplicate/over-cap lines dropped)\n`);
+        } else {
+          process.stdout.write('\nInjection budget: OFF (THUMBGATE_CONTEXT_BUDGET=off)\n');
+        }
+      }
       if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
       if (statusLineInfo) {
         if (statusLineInfo.status === 'thumbgate') {
