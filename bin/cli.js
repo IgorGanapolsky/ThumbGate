@@ -976,18 +976,36 @@ const KIRO_STEERING = [
 
 // Kiro IDE and kiro-cli: project MCP config plus an always-on steering file. Advisory (no blocking hook).
 function setupKiro() {
-  let wrote = false;
+  const file = path.join(CWD, '.kiro', 'settings', 'mcp.json');
+  let existing = { mcpServers: {} };
   try {
-    wrote = mergeMcpJson(path.join(CWD, '.kiro', 'settings', 'mcp.json'), 'Kiro', 'project');
+    if (fs.existsSync(file)) existing = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (err) {
     console.error(`  Kiro: .kiro/settings/mcp.json is not valid JSON (${err.message}); left unchanged`);
     process.exitCode = 1;
     return false;
   }
+  existing.mcpServers = existing.mcpServers || {};
+  // Run the installed GitHub-release binary (`thumbgate` on PATH after thumbgate.ai/install.sh), never the
+  // frozen npm 1.93.0 fallback the shared launcher uses, and pin the project so a session in another
+  // folder cannot read this one's lessons. The pin is this machine's path: keep the file out of git.
+  const previous = existing.mcpServers[MCP_SERVER_NAME];
+  const entry = {
+    command: 'thumbgate',
+    args: ['serve'],
+    env: { ...((previous && previous.env) || {}), THUMBGATE_PROJECT_DIR: CWD },
+  };
+  let wrote = false;
+  if (JSON.stringify(previous) !== JSON.stringify(entry)) {
+    existing.mcpServers[MCP_SERVER_NAME] = entry;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(existing, null, 2) + '\n');
+    console.log("  Kiro: wrote .kiro/settings/mcp.json (holds this machine's path; do not commit it)");
+    wrote = true;
+  }
   const dest = path.join(CWD, '.kiro', 'steering', 'thumbgate.md');
-  // Refresh our own file when the text changes; a file the person rewrote (no ThumbGate heading) is left alone.
-  const current = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
-  if (current === null || (current !== KIRO_STEERING && /^# ThumbGate$/m.test(current))) {
+  // Never overwrite a steering file that already exists: the person may have edited it.
+  if (!fs.existsSync(dest)) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, KIRO_STEERING);
     console.log('  Kiro: wrote .kiro/steering/thumbgate.md');

@@ -28,14 +28,17 @@ test('init --agent kiro writes the MCP entry and the steering file', () => {
   const run = init(dir);
   assert.equal(run.status, 0, run.stderr);
   const mcp = JSON.parse(fs.readFileSync(path.join(dir, '.kiro', 'settings', 'mcp.json'), 'utf8'));
-  assert.ok(mcp.mcpServers.thumbgate, 'thumbgate server registered');
+  assert.equal(mcp.mcpServers.thumbgate.command, 'thumbgate');
+  assert.deepEqual(mcp.mcpServers.thumbgate.args, ['serve']);
+  assert.equal(fs.realpathSync(mcp.mcpServers.thumbgate.env.THUMBGATE_PROJECT_DIR), fs.realpathSync(dir));
+  assert.doesNotMatch(JSON.stringify(mcp), /npm|latest/);
   const steering = fs.readFileSync(path.join(dir, '.kiro', 'steering', 'thumbgate.md'), 'utf8');
   assert.match(steering, /^inclusion: always$/m);
   assert.match(steering, /gate_check/);
   assert.doesNotMatch(steering, /capture_feedback/);
 });
 
-test('init --agent kiro keeps other servers and a steering file the person rewrote', () => {
+test('init --agent kiro keeps other servers and any steering file already there', () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, '.kiro', 'settings'), { recursive: true });
   fs.mkdirSync(path.join(dir, '.kiro', 'steering'), { recursive: true });

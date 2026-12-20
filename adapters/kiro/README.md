@@ -16,6 +16,9 @@ Advisory only: ThumbGate in Kiro is an MCP server plus steering, so the agent as
 command it chooses to skip. No Kiro PreToolUse hook is installed because Kiro does not document how a hook's exit code
 blocks a call.
 
-Limits: the MCP entry starts through `sh`, so native Windows needs WSL. Until a cached runtime exists (`~/.thumbgate/runtime`),
-that entry resolves ThumbGate through npm, which is the same shared launcher every ThumbGate MCP adapter uses.
-Feedback thumbs are not captured from Kiro. ThumbGate is not affiliated with or endorsed by AWS or Kiro.
+The MCP entry runs the installed `thumbgate serve` (on PATH after the installer) and pins this folder with
+`THUMBGATE_PROJECT_DIR`, so a session in another project cannot read this project's lessons. That pin is this machine's
+path: do not commit `.kiro/settings/mcp.json`. If `thumbgate` is not on PATH, Kiro shows the server as failed to start;
+it never falls back to npm. Re-running init keeps an existing steering file as it is.
+
+Limits: the installer supports macOS, Linux and WSL, so native Windows is not covered. Feedback thumbs are not captured from Kiro. ThumbGate is not affiliated with or endorsed by AWS or Kiro.
