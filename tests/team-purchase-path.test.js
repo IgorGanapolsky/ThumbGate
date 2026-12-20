@@ -23,8 +23,8 @@ test('home, install and pricing all send Team to the same seat picker', () => {
   const pricing = read('pricing.html');
   // The stage card no longer skips the seat picker with a fixed two-seat checkout link.
   assert.doesNotMatch(pricing, /href="\/checkout\/pro\?plan_id=team/);
-  assert.match(pricing, /href="#team-seats"[^>]*data-cta-id="pricing_stage_team_seats"[^>]*>Choose Team seats: \$24\/user\/month, 2 seats minimum</);
-  assert.match(pricing, /id="team-seat-count"[^>]*value="2"/);
+  assert.match(pricing, /href="#team-seats"[^>]*data-cta-id="pricing_stage_team_seats"[^>]*>Choose Team seats: \$24\/user\/month, 5 seats minimum</);
+  assert.match(pricing, /id="team-seat-count"[^>]*value="5"/);
   assert.match(pricing, /searchParams|URLSearchParams\(window\.location\.search\)\.get\('seat_count'\)/);
 });
 
@@ -40,12 +40,12 @@ test('Pro checkout gives the local trial limit and activation step without chang
   assert.doesNotMatch(teamPage('plan_id=team&seat_count=3'), /local Pro trial|activate your Pro key on the same computer/i);
 });
 
-test('the Team confirmation page defaults to 2 seats ($48/month), not more', () => {
+test('the Team confirmation page defaults to 5 seats ($120/month), not less', () => {
   const html = teamPage('plan_id=team');
-  assert.match(html, /id="team-price">\$48</);
-  assert.match(html, /\/mo for 2 seats/);
-  assert.match(html, /name="seat_count" value="2"/);
-  assert.match(html, /id="team-seat-count"[^>]*min="2"[^>]*value="2"/);
+  assert.match(html, /id="team-price">\$120</);
+  assert.match(html, /\/mo for 5 seats/);
+  assert.match(html, /name="seat_count" value="5"/);
+  assert.match(html, /id="team-seat-count"[^>]*min="5"[^>]*value="5"/);
 });
 
 test('the Team confirmation page shows the chosen seats and links Back to pricing with them', () => {
@@ -81,7 +81,7 @@ test('Pro billing switches retain journey IDs in both directions without copying
 
 test('the Pro confirmation page points Team buyers to the Team page, which has the seat picker', () => {
   const html = teamPage('plan_id=pro');
-  assert.match(html, /href="\/checkout\/pro\?plan_id=team&amp;seat_count=2"[^>]*>choose your seats</);
+  assert.match(html, /href="\/checkout\/pro\?plan_id=team&amp;seat_count=5"[^>]*>choose your seats</);
   assert.doesNotMatch(html, /id="team-seat-count"/);
   assert.doesNotMatch(html, /Copy quote for approval/);
 });
@@ -122,16 +122,16 @@ function runTeamScript(html, startUrl) {
 }
 
 test('changing seats on the confirmation page updates price, the Stripe field, the URL and Back', async () => {
-  const html = teamPage('plan_id=team&seat_count=2');
-  const page = runTeamScript(html, 'https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2');
-  assert.equal(page.ids['team-price'].textContent, '$48');
+  const html = teamPage('plan_id=team&seat_count=5');
+  const page = runTeamScript(html, 'https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=5');
+  assert.equal(page.ids['team-price'].textContent, '$120');
   page.ids['team-seat-count'].value = '7';
   page.ids['team-seat-count'].listeners.input.forEach((fn) => fn());
   assert.equal(page.ids['team-price'].textContent, '$168');
   assert.equal(page.hidden.value, '7');
   assert.match(page.url(), /seat_count=7/);
   assert.equal(page.ids['team-back'].attrs.href, '/pricing?seat_count=7#team-seats');
-  for (const invalid of ['1', '', '3.5', '101', '0', '-2']) {
+  for (const invalid of ['1', '4', '', '5.5', '101', '0', '-2']) {
     page.ids['team-seat-count'].value = invalid;
     page.ids['team-seat-count'].listeners.input.forEach((fn) => fn());
     assert.equal(page.hidden.value, '');
@@ -150,23 +150,23 @@ test('changing seats on the confirmation page updates price, the Stripe field, t
 });
 
 test('Copy quote for approval copies plain text and opens nothing', async () => {
-  const html = teamPage('plan_id=team&seat_count=3');
-  const page = runTeamScript(html, 'https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=3');
+  const html = teamPage('plan_id=team&seat_count=6');
+  const page = runTeamScript(html, 'https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=6');
   page.ids['team-copy-quote'].listeners.click.forEach((fn) => fn());
   await new Promise((r) => setImmediate(r));
   assert.equal(page.copied.length, 1);
-  assert.match(page.copied[0], /^ThumbGate Team quote: 3 seats x \$24\/user\/month = \$72\/month /);
-  assert.match(page.copied[0], /https:\/\/thumbgate\.ai\/checkout\/pro\?plan_id=team&seat_count=3$/);
+  assert.match(page.copied[0], /^ThumbGate Team quote: 6 seats x \$24\/user\/month = \$144\/month /);
+  assert.match(page.copied[0], /https:\/\/thumbgate\.ai\/checkout\/pro\?plan_id=team&seat_count=6$/);
   if (page.copied[0].includes('14-day free trial')) assert.match(page.copied[0], /card required/);
   assert.doesNotMatch(page.copied[0], /<|>/, 'plain text only');
   assert.equal(page.ids['team-copy-status'].textContent, 'Quote copied. Nothing was charged.');
 });
 
 test('changing seats clears a pending copy result even after returning to the original value', async () => {
-  const page = runTeamScript(teamPage('plan_id=team&seat_count=3'), 'https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=3');
+  const page = runTeamScript(teamPage('plan_id=team&seat_count=6'), 'https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=6');
   const input = page.ids['team-seat-count'];
   page.ids['team-copy-quote'].listeners.click.forEach((fn) => fn());
-  for (const value of ['4', '3']) {
+  for (const value of ['7', '6']) {
     input.value = value;
     input.listeners.input.forEach((fn) => fn());
   }

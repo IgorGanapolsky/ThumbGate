@@ -115,7 +115,7 @@ test('E2E: public checkout -> paid local session -> usable dashboard key -> admi
     headers: await checkoutHeaders(port),
     body: JSON.stringify({
       planId: 'team',
-      seatCount: 4,
+      seatCount: 5,
       customerEmail: 'team@example.com',
       source: 'youtube',
       utmSource: 'youtube',
@@ -128,8 +128,8 @@ test('E2E: public checkout -> paid local session -> usable dashboard key -> admi
   const checkoutBody = await checkoutRes.json();
   assert.equal(checkoutBody.localMode, true);
   assert.equal(checkoutBody.planId, 'team');
-  assert.equal(checkoutBody.seatCount, 4);
-  assert.equal(checkoutBody.price, 96);
+  assert.equal(checkoutBody.seatCount, 5);
+  assert.equal(checkoutBody.price, 120);
   assert.equal(checkoutBody.priceLabel, '$24/seat/mo');
   assert.ok(checkoutBody.sessionId);
   assert.ok(checkoutBody.traceId);

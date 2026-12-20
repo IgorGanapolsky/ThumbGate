@@ -4103,10 +4103,19 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
         quantity: 1,
       }]
     : [activePriceId
-        ? { price: activePriceId, quantity: checkoutSelection.quantity }
+        ? {
+            price: activePriceId,
+            quantity: checkoutSelection.quantity,
+            ...(checkoutSelection.planId === 'team'
+              ? { adjustable_quantity: { enabled: true, minimum: TEAM_MIN_SEATS, maximum: 100 } }
+              : {}),
+          }
         : {
             price_data: buildSubscriptionPriceData(checkoutSelection, appOrigin),
             quantity: checkoutSelection.quantity,
+            ...(checkoutSelection.planId === 'team'
+              ? { adjustable_quantity: { enabled: true, minimum: TEAM_MIN_SEATS, maximum: 100 } }
+              : {}),
           }];
 
   const explicitTrialDays = normalizeInteger(

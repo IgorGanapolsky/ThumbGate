@@ -1,26 +1,26 @@
 const { test, expect } = require('@playwright/test');
 
 // One Team purchase path (Dec 12, 2026), checked at five screen widths: home -> /pricing seat picker -> Team
-// confirmation page, 2 seats ($48/month) by default, seat changes kept on Back, and a quote copied without Stripe.
+// confirmation page, 5 seats ($120/month) by default, seat changes kept on Back, and a quote copied without Stripe.
 const WIDTHS = [360, 414, 768, 1024, 1440];
 
 for (const width of WIDTHS) {
   test.describe(`Team purchase path at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
 
-    test('home Team link lands on the seat picker with 2 seats and $48', async ({ page }) => {
+    test('home Team link lands on the seat picker with 5 seats and $120', async ({ page }) => {
       await page.goto('/');
       const link = page.locator('a[data-cta-id="home_team_seats"]');
       await expect(link).toHaveAttribute('href', '/pricing#team-seats');
       await page.goto('/pricing#team-seats');
-      await expect(page.locator('#team-seat-count')).toHaveValue('2');
-      await expect(page.locator('#team-seat-total')).toContainText('2 seats: $48/month');
+      await expect(page.locator('#team-seat-count')).toHaveValue('5');
+      await expect(page.locator('#team-seat-total')).toContainText('5 seats: $120/month');
       await expect(page.locator('#team-copy-quote')).toBeVisible();
     });
 
     test('confirmation page: change seats, copy the quote, go Back and keep the seats', async ({ page, context }) => {
       await page.goto('/checkout/pro?plan_id=team');
-      await expect(page.locator('#team-price')).toHaveText('$48');
+      await expect(page.locator('#team-price')).toHaveText('$120');
       await expect(page.locator('#team-seat-count')).toBeVisible();
       // Nothing on the confirmation page is cut off at this width.
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

@@ -204,6 +204,10 @@ describe('Stripe checkout conversion & Payment Link / Annual routing fixes', () 
       checkoutMetadata: { planId: 'team', billingCycle: 'monthly', traceId: 'tr_team' },
     });
     assert.match(teamPayload.line_items[0].price_data.product_data.description, /Shared Pre-Action Checks/);
+    assert.equal(teamPayload.line_items[0].quantity, 5);
+    assert.deepEqual(teamPayload.line_items[0].adjustable_quantity, { enabled: true, minimum: 5, maximum: 100 });
+    assert.equal(monthlyPayload.line_items[0].adjustable_quantity, undefined);
+    assert.equal(annualPayload.line_items[0].adjustable_quantity, undefined);
   });
 
   it('creates dynamic $19/mo and $149/yr Stripe Checkout Sessions with /success and /cancel URLs on human /go/pro-direct and /go/pro-annual', async () => {

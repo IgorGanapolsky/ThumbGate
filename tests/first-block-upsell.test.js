@@ -45,7 +45,7 @@ test('shown once on the first real block, naming what was stopped, with the chec
   const stateDir = freshDir();
   const result = maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir, exempt: notExempt });
   assert.equal(result.show, true);
-  assert.match(result.line, /^ThumbGate just stopped a force push\. That check is free and stays on\. Pro \(\$19\/mo\) keeps every learned check active \(Free keeps 3\) and adds recall of every lesson - https:\/\/thumbgate\.ai\/checkout\/pro\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell&utm_content=force-push \| Protecting a whole team\? Team is \$24\/user\/month, 2 seats minimum - https:\/\/thumbgate\.ai\/pricing\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_team#team-seats$/);
+  assert.match(result.line, /^ThumbGate just stopped a force push\. That check is free and stays on\. Pro \(\$19\/mo\) keeps every learned check active \(Free keeps 3\) and adds recall of every lesson - https:\/\/thumbgate\.ai\/checkout\/pro\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell&utm_content=force-push \| Protecting a whole team\? Team is \$24\/user\/month, 5 seats minimum - https:\/\/thumbgate\.ai\/pricing\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_team#team-seats$/);
   assert.ok(result.line.includes(PRICING_URL));
   assert.ok(!result.line.includes('\n'), 'one line');
   const again = maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 1000, stateDir, exempt: notExempt });
@@ -306,7 +306,7 @@ test('the post-block line offers Pro and Team, links Team to the /pricing seat p
   const r = maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir: freshDir(), exempt: notExempt, track: (type, meta) => sent.push({ type, meta }) });
   assert.equal(r.show, true);
   assert.match(r.line, /Pro \(\$19\/mo\)/);
-  assert.match(r.line, /Team is \$24\/user\/month, 2 seats minimum - https:\/\/thumbgate\.ai\/pricing\?[^ ]*#team-seats$/);
+  assert.match(r.line, /Team is \$24\/user\/month, 5 seats minimum - https:\/\/thumbgate\.ai\/pricing\?[^ ]*#team-seats$/);
   assert.doesNotMatch(r.line, /trial/i, 'no trial is promised in the terminal');
   assert.ok(!r.line.includes('\n'), 'still one line');
   assert.equal(TEAM_URL, 'https://thumbgate.ai/pricing?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_team#team-seats');

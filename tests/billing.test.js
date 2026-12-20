@@ -493,17 +493,18 @@ describe('billing.js — funnel ledger', () => {
         traceId: 'trace_checkout_payload_team',
         planId: 'team',
         billingCycle: 'monthly',
-        seatCount: 2,
+        seatCount: 5,
       },
     });
     assert.equal(team.metadata.priceId, billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY);
     assert.equal(team.line_items[0].price_data.unit_amount, 2400);
     assert.equal(team.line_items[0].price_data.recurring.interval, 'month');
-    assert.equal(team.line_items[0].quantity, 2);
+    assert.equal(team.line_items[0].quantity, 5);
+    assert.deepEqual(team.line_items[0].adjustable_quantity, { enabled: true, minimum: 5, maximum: 100 });
     assert.equal(team.payment_method_collection, 'always');
     assert.equal(team.subscription_data.trial_period_days, 14);
     assert.equal(team.metadata.planId, 'team');
-    assert.equal(team.metadata.seatCount, '2');
+    assert.equal(team.metadata.seatCount, '5');
 
     // Regression guard: each tier must ship its own product image so the
     // Stripe product catalog, checkout, and dashboard never render twins.
