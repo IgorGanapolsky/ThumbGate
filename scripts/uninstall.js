@@ -18,8 +18,13 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const cp = require('node:child_process');
 
 const MENTIONS_THUMBGATE = /thumbgate/i;
+const NOOP_STUB_MARKER = '# thumbgate-uninstalled-noop-stub';
+const NOOP_HOOK_STUB = `#!/bin/sh\n${NOOP_STUB_MARKER}\n# Placed by \`thumbgate uninstall\` so running agent sessions do not fail until restarted.\nexit 0\n`;
+const THUMBGATE_LAUNCHAGENT_RE = /^com\.(?:thumbgate|iganapolsky\.thumbgate)\..+\.plist$/i;
+const KIRO_HOOK_FILE_RE = /^thumbgate(?:\.json|-[\w.-]+\.(?:c?js|mjs|sh))$/i;
 
 // What launches ThumbGate's MCP server: the thumbgate package or CLI as its own word (npx thumbgate serve,
 // thumbgate@latest, .bin/thumbgate), the ~/.thumbgate runtime, or the repo's adapters/mcp/server-stdio.js.
@@ -54,7 +59,46 @@ function candidateFiles({ home, projectDir }) {
     path.join(projectDir, '.mcp.json'),
     path.join(projectDir, '.cursor', 'mcp.json'),
     path.join(home, '.cursor', 'mcp.json'),
+    path.join(projectDir, '.kiro', 'settings', 'mcp.json'),
+    path.join(home, '.kiro', 'settings', 'mcp.json'),
   ].filter((file, i, all) => all.indexOf(file) === i);
+}
+
+function kiroArtifactFiles({ home, projectDir }) {
+  const found = [];
+  for (const dir of [path.join(home, '.kiro', 'hooks'), path.join(projectDir, '.kiro', 'hooks')]) {
+    try {
+      for (const entry of fs.readdirSync(dir)) {
+        if (KIRO_HOOK_FILE_RE.test(entry)) found.push(path.join(dir, entry));
+      }
+    } catch { /* directory absent */ }
+  }
+  for (const steering of [
+    path.join(projectDir, '.kiro', 'steering', 'thumbgate.md'),
+    path.join(home, '.kiro', 'steering', 'thumbgate.md'),
+  ]) {
+    if (fs.existsSync(steering)) found.push(steering);
+  }
+  return found.filter((file, i, all) => all.indexOf(file) === i);
+}
+
+function thumbgateLaunchAgents({ home }) {
+  const dir = path.join(home, 'Library', 'LaunchAgents');
+  try {
+    return fs.readdirSync(dir)
+      .filter((name) => THUMBGATE_LAUNCHAGENT_RE.test(name))
+      .map((name) => path.join(dir, name));
+  } catch {
+    return [];
+  }
+}
+
+function isNoopStub(filePath) {
+  try {
+    return fs.readFileSync(filePath, 'utf8').includes(NOOP_STUB_MARKER);
+  } catch {
+    return false;
+  }
 }
 
 function hookCommands(entry) {
@@ -137,22 +181,61 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
     if (!dryRun) fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
     changes.push({ file, removed });
   }
+
+  // Finding 8: remove Kiro hook definitions, bridge scripts, and steering files cleanly.
+  for (const kiroFile of kiroArtifactFiles({ home, projectDir })) {
+    if (!dryRun) {
+      try { fs.unlinkSync(kiroFile); } catch { continue; }
+    }
+    changes.push({ file: kiroFile, removed: ['kiro-hook-or-steering'] });
+  }
+
+  // Finding 10: unload & remove ThumbGate-owned macOS LaunchAgents in one step.
+  const isRealHome = path.resolve(home) === path.resolve(os.homedir());
+  for (const plist of thumbgateLaunchAgents({ home })) {
+    if (!dryRun) {
+      if (process.platform === 'darwin' && isRealHome && typeof process.getuid === 'function') {
+        try { cp.spawnSync('launchctl', ['bootout', `gui/${process.getuid()}`, plist], { stdio: 'ignore', timeout: 5000 }); } catch { /* best-effort */ }
+      }
+      try { fs.unlinkSync(plist); } catch { continue; }
+    }
+    changes.push({ file: plist, removed: ['launchagent'] });
+  }
+
+  // Finding 9: replace the local hook runner with an executable no-op stub so an already-running
+  // Claude Code / Cursor / Kiro session (which caches hook paths in memory) does not fail every tool call before restart.
+  const hookRunner = path.join(home, '.thumbgate', 'bin', 'thumbgate-hook');
+  let noopStubPlaced = false;
+  if (fs.existsSync(hookRunner) && !isNoopStub(hookRunner)) {
+    if (!dryRun) {
+      fs.writeFileSync(hookRunner, NOOP_HOOK_STUB, { mode: 0o755 });
+      try { fs.chmodSync(hookRunner, 0o755); } catch { /* best-effort */ }
+    }
+    noopStubPlaced = true;
+    changes.push({ file: hookRunner, removed: ['hook-runner (replaced with no-op exit-0 stub until agent restart)'] });
+  }
+
   const leftovers = [path.join(projectDir, '.thumbgate'), path.join(home, '.thumbgate')].filter((p) => fs.existsSync(p));
-  return { dryRun, changes, leftovers };
+  return { dryRun, changes, leftovers, noopStubPlaced };
 }
 
 function formatReport(result) {
   const lines = [];
   const verb = result.dryRun ? 'Would remove' : 'Removed';
-  if (!result.changes.length) lines.push('No ThumbGate hooks or status line found in Claude Code or Cursor settings.');
+  if (!result.changes.length) lines.push('No ThumbGate hooks, Kiro files, LaunchAgents, or status line found.');
   for (const change of result.changes) {
     if (change.error) { lines.push(`${change.file}: ${change.error}`); continue; }
     lines.push(`${verb} from ${change.file}:`);
     for (const item of change.removed) lines.push(`  - ${item}`);
   }
   lines.push('');
-  lines.push('Restart Claude Code (or Cursor) so it reloads its settings.');
-  lines.push('If you installed the Claude Code plugin, also run inside Claude Code: /plugin uninstall thumbgate@thumbgate-marketplace');
+  lines.push('Restart Claude Code (or Cursor / Kiro) so running sessions drop cached hook paths.');
+  if (result.noopStubPlaced) {
+    lines.push(result.dryRun
+      ? 'A no-op exit-0 stub would be placed at ~/.thumbgate/bin/thumbgate-hook so running sessions do not error before restart.'
+      : 'Placed a no-op exit-0 stub at ~/.thumbgate/bin/thumbgate-hook so your running session will not error before you restart.');
+  }
+  lines.push('If you installed the Claude Code plugin, run inside Claude Code: /plugin uninstall thumbgate@thumbgate-marketplace (do not delete the plugin cache folder while a session is open).');
   if (result.leftovers.length) {
     lines.push(`Your lessons and logs are still in: ${result.leftovers.join(', ')}. Delete those folders to remove them.`);
   }
