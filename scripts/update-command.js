@@ -319,4 +319,37 @@ function valueNotice({ env = process.env, now = Date.now(), report = (at) => req
   }
 }
 
-module.exports = { detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, valueNotice, stateFile, compare };
+const FIRST_THUMB_EVERY_MS = 24 * 60 * 60 * 1000;
+const FIRST_THUMB_MAX_SHOWS = 3;
+
+function hasCapturedFeedback(env = process.env) {
+  try {
+    const { FEEDBACK_LOG_PATH } = require('./feedback-paths').getFeedbackPaths();
+    return fs.statSync(FEEDBACK_LOG_PATH).size > 0;
+  } catch {
+    try {
+      return fs.statSync(path.join(home(env), '.thumbgate', 'feedback-log.jsonl')).size > 0;
+    } catch { return false; }
+  }
+}
+
+// Nudge people who installed but never gave a thumbs-down (1 of 183 active installs did in the week to 19 Dec 2026).
+// Shown at session start at most 3 times, a day apart, never once any feedback exists. Off with THUMBGATE_VALUE_NOTICE=0.
+function firstThumbNotice({ env = process.env, now = Date.now(), hasFeedback = () => hasCapturedFeedback(env) } = {}) {
+  if (env.THUMBGATE_VALUE_NOTICE === '0') return null;
+  try {
+    if (hasFeedback()) return null;
+    const file = path.join(home(env), '.thumbgate', 'first-thumb-notice.json');
+    const state = readJson(file);
+    const shown = Number(state.shown) || 0;
+    if (shown >= FIRST_THUMB_MAX_SHOWS) return null;
+    if (state.shownAt && now - state.shownAt < FIRST_THUMB_EVERY_MS) return null;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ shown: shown + 1, shownAt: now }));
+    return 'ThumbGate has not learned a rule from you yet. When your agent does something wrong, run: thumbgate capture --feedback=down --context="what went wrong". The next repeat of it gets caught.';
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };
