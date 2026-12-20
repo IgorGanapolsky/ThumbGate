@@ -225,7 +225,7 @@ function prepareRequest({
   const sensitive = (value, options) => sensitiveInput(value, resolvedKey.key, options);
   const options = commandOptionText(state);
   const payloadOptions = options === state ? payload : JSON.stringify({ model: resolvedModel.model, questions: sentQuestions });
-  if (refersToSecretPath(state) || sensitive(state, options) || sensitive(payload, payloadOptions) || sensitive(String(workspace))) {
+  if (sensitiveCommand(state) || sensitive(state, options) || sensitive(payload, payloadOptions) || sensitive(String(workspace))) {
     throw new Error('Refusing to send sensitive input to TypeSafe.');
   }
   const guard = budget ?? createBudgetGuard({ workspace });
@@ -343,18 +343,31 @@ function percentile(values, p) {
 const PREVIEW_SCOPE = 'Local simulation uses path and receipt checks plus sandboxed evaluateGates. ' +
   'It omits parts of PreToolUse. Only the full hook can grant permission.';
 
-function refersToSecretPath(command) {
+function sensitiveCommand(command) {
+  // Preserve literal patterns. Only unquoted shell operators separate path arguments.
+  let quote = '', escaped = false, separated = '';
+  for (let char of command) {
+    if (escaped) escaped = false;
+    else if (char === '\\' && quote !== "'") escaped = true;
+    else if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") quote = char;
+    else if (/[;|&<>()]/.test(char)) char = ' ';
+    separated += char;
+  }
   // Limit the exception to a single local read. The scanner owns the template names and link checks.
   const allowTemplateEnv = /^cat (?:\.\/)?\.env\.[a-z]+$/i.test(command);
   const restricted = part => classifySecretPath(part, { allowTemplateEnv });
-  return tokenizeCommand(command).some(part => restricted(part) || part.split(/[;|&<>()]/).some(restricted));
+  return tokenizeCommand(separated).some(part => restricted(part) || /:\/\/[^/]+@/.test(part));
 }
 
 function localDecision(command, cwd, engine) {
   // This is an offline preview, never permission to run a command. Check sensitive paths
   // without opening files. The sandbox returns before the normal broker check.
-  if (refersToSecretPath(command)) return 'deny';
+  if (sensitiveCommand(command)) return 'deny';
   if (broker.evaluateBrokerReceiptGate('Bash', { command, cwd })?.decision === 'deny') return 'deny';
+  // The real engine registers a PR claim for commits even during a simulation.
+  if (/\bgit\s+commit\b/i.test(command)) throw new Error('A commit preview could register a live PR claim.');
   // The gate API is synchronous. Restore the sandbox before returning or awaiting any I/O.
   const saved = process.env.THUMBGATE_SANDBOX_EVAL;
   process.env.THUMBGATE_SANDBOX_EVAL = '1';

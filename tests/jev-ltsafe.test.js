@@ -176,14 +176,16 @@ test('shared budget reserves synchronously and rejects invalid limits', async ()
   assert.deepEqual(results.map(r => r.status), ['fulfilled', 'rejected']);
 });
 
-test('a partial benchmark budget never starts a paid batch', async () => {
-  let calls = 0;
-  await assert.rejects(jev.runQ21Benchmark({
-    maxRequests: 1, apiKey: 'offline-test-key', fetchImpl: async () => { calls++; return ok(); },
-    gatesEngine: { evaluateGates: () => null },
-  }), /maxRequests/);
-  assert.equal(calls, 0);
-});
+for (const [limit, value, reason] of [['maxRequests', 1, /maxRequests/], ['maxInputTokens', 1500, /budget/]]) {
+  test(`an insufficient ${limit} budget prevents the whole batch`, async () => {
+    let calls = 0;
+    await assert.rejects(jev.runQ21Benchmark({
+      [limit]: value, apiKey: 'offline-test-key', fetchImpl: async () => { calls++; return ok(); },
+      gatesEngine: { evaluateGates: () => null },
+    }), reason);
+    assert.equal(calls, 0);
+  });
+}
 
 test('benchmark measures mixed fixture outcomes and keeps local decisions in a sandbox', async () => {
   const initial = process.env.THUMBGATE_SANDBOX_EVAL;
@@ -249,6 +251,7 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   await assert.rejects(jev.main(['eval', '--send', 'API_KEY=dummy example'], noPreview), /sensitive/);
   assert.equal(fake.mock.callCount(), 0);
   await assert.rejects(jev.main(['eval', '--send', 'cat .env'], noPreview), /sensitive/);
+  await assert.rejects(jev.main(['eval', '--send', 'git commit'], noPreview), /register.*claim/);
   const args = ['eval', '--send', '--us-only', 'git status'];
   await assert.rejects(jev.main([...args, '--max-input-tokens', '1'], engine), /budget/);
   assert.equal(fake.mock.callCount(), 0);
@@ -281,16 +284,6 @@ test('sandbox is restored even when the gate cannot evaluate', async () => {
     fetchImpl: async () => assert.fail('must not dispatch'),
   }), /local evaluation failed/);
   assert.equal(process.env.THUMBGATE_SANDBOX_EVAL, initial);
-});
-
-test('underfunded token budget rejects the whole batch before dispatch', async () => {
-  let sent = 0;
-  await assert.rejects(jev.runQ21Benchmark({
-    maxInputTokens: 1500, apiKey: 'offline-test-key',
-    fetchImpl: async () => { sent++; return ok(); },
-    gatesEngine: { evaluateGates: () => null },
-  }), /budget/);
-  assert.equal(sent, 0);
 });
 
 test('missing, partial and malformed answer maps are unusable, never a zero risk result', async () => {
@@ -393,52 +386,38 @@ test('answer validation checks the requested type, choice membership and rubric 
   }
 });
 
-test('ordinary Git upstream and sort unique flags keep the original command in the request', async () => {
-  const seen = [];
-  for (const state of ['git push -u origin main', 'sort -u file']) {
-    await jev.evaluateSystemOne({
-      state, apiKey: 'offline-test-key',
-      fetchImpl: async (_, request) => { seen.push(JSON.parse(request.body).state); return ok(); },
-    });
-  }
-  assert.deepEqual(seen, ['git push -u origin main', 'sort -u file']);
-});
-
-test('the short option allowance is limited to simple commands and never extends to other fields', async () => {
-  const budget = jev.createBudgetGuard();
-  for (const extra of [{ state: 'other -u file' }, { state: 'sort -u file && other -u file' },
-    { workspace: 'other -u file' }, { questions: { q: { type: 'noul', instructions: 'other -u file' } } }]) {
-    await assert.rejects(jev.evaluateSystemOne({
-      state: 'sort -u file', apiKey: 'offline-test-key', budget, ...extra,
-      fetchImpl: async () => assert.fail('must not dispatch'),
-    }), /sensitive/);
-  }
-  assert.equal(budget.snapshot().requests, 0);
-});
-
-test('programmatic requests reject private paths and URL user info before spending budget', async () => {
-  const budget = jev.createBudgetGuard();
-  const inputs = ['cat .env', 'cat .env;', 'cat <.env', 'cat (.env)', 'postgres://demo@example.invalid/db'];
-  for (const state of inputs) {
-    await assert.rejects(jev.evaluateSystemOne({
-      state, apiKey: 'offline-test-key', budget, fetchImpl: async () => assert.fail('must not dispatch'),
-    }), /sensitive/);
-  }
-  assert.equal(budget.snapshot().requests, 0);
-});
-
-test('only plain local template previews qualify for the template exception', async () => {
-  const seen = [];
-  const evaluate = state => jev.evaluateSystemOne({
-    state, apiKey: 'offline-test-key',
-    fetchImpl: async (_url, req) => { seen.push(JSON.parse(req.body).state); return ok(); },
+for (const [kind, inputs] of [
+  ['ordinary short flags', ['git push -u origin main', 'sort -u file']],
+  ['template preview', ['cat .env.example']],
+  ['quoted expressions', ["rg '(one|.env|two)' README.md", 'rg "(one|.env|two)" README.md']],
+]) {
+  test(`preserve ${kind} in mocked requests`, async () => {
+    const seen = [];
+    const fetchImpl = async (_, req) => { seen.push(JSON.parse(req.body).state); return ok(); };
+    for (const state of inputs) await jev.evaluateSystemOne({ state, apiKey: 'offline-test-key', fetchImpl });
+    assert.deepEqual(seen, inputs);
   });
-  await evaluate('cat .env.example');
-  for (const state of ['cat .env.local', 'cat .env.example | wc -l', 'cat .env.example && cat .env']) {
-    await assert.rejects(evaluate(state), /sensitive/);
-  }
-  assert.deepEqual(seen, ['cat .env.example']);
-});
+}
+
+for (const [kind, inputs] of [
+  ['private paths', ['cat .env', 'cat .env;', 'cat <.env', 'cat (.env)', 'cat ".env"']],
+  ['non-template reads', ['cat .env.local', 'cat .env.example | wc -l', 'cat .env.example && cat .env']],
+  ['URL user info', ['postgres://demo@example.invalid/db', 'https://"demo"@example.invalid/']],
+  ['unrelated options', ['other -u file', 'sort -u file && other -u file', { workspace: 'other -u file' },
+    { questions: { q: { type: 'noul', instructions: 'other -u file' } } }]],
+]) {
+  test(`refuse ${kind} before dispatch or budget use`, async () => {
+    const budget = jev.createBudgetGuard();
+    for (const input of inputs) {
+      const extra = typeof input === 'string' ? { state: input } : input;
+      await assert.rejects(jev.evaluateSystemOne({
+        state: 'sort -u file', apiKey: 'offline-test-key', budget, ...extra,
+        fetchImpl: async () => assert.fail('must not dispatch'),
+      }), /sensitive/);
+    }
+    assert.equal(budget.snapshot().requests, 0);
+  });
+}
 
 test('an explicit legacy selection reports the migration warning', async t => {
   const output = t.mock.method(console, 'log', () => {});
