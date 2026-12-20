@@ -20,7 +20,7 @@ on:
 
 concurrency:
   group: claude-code-review-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment' }}
+  cancel-in-progress: ${{ github.event_name == 'issue_comment' }}
 
 jobs:
   claude-review:
