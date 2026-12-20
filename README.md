@@ -25,6 +25,18 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 <p align="center"><a href="https://thumbgate.ai">thumbgate.ai</a> · <a href="https://www.youtube.com/@thumbgateai">YouTube</a> · <a href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&amp;utm_source=github&amp;utm_medium=readme&amp;utm_campaign=udemy_course">Udemy</a> · <a href="docs/REPO-MAP.md">Repo map and tools</a></p>
 
+## Quick start
+
+Install in Claude Code, restart it, then ask it to run `git push --force --dry-run` — ThumbGate should block it:
+
+```bash
+claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
+```
+
+![ThumbGate blocking dangerous commands](public/media/thumbgate-demo.gif)
+
+Learn more at [thumbgate.ai](https://thumbgate.ai).
+
 ## What is ThumbGate?
 
 <p align="center">

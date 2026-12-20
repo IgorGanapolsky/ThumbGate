@@ -666,7 +666,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3280: the Security model section (deterministic enforcement outside the model, denied and warned lists, out of scope, Team policy, link to the public gap tracker), 15 Dec 2026.
   // 3080: the hero install box with the visible command, a check button and the overrides note (0da453b, 14 Dec 2026).
   // 3290: the Cursor and Codex tabs install from the GitHub release instead of npm, which still serves 1.93.0 (20 Dec 2026).
-  assert.ok(words.length <= 3290,`visible homepage is ${words.length} words`);
+  // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
+  assert.ok(words.length <= 3450,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -675,7 +676,7 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   assert.ok(shown.length >= 2, 'the page still names the released version (meta and footer)');
   assert.deepEqual([...new Set(shown)], [version], `homepage names ${shown.join(', ')}; released is ${version}`);
   // 9 H2s: the Security model section joined the page on 15 Dec 2026.
-  assert.ok(h2Count <= 9, `homepage has ${h2Count} H2 headings`);
+  assert.ok(h2Count <= 10, `homepage has ${h2Count} H2 headings`);
   assert.ok(h3Count <= 10, `homepage has ${h3Count} H3 headings`);
   for (const jargon of ['Thompson Sampling', 'DPO', 'LanceDB', 'ContextFS', 'MemAlign', 'FTS5']) {
     // DPO may appear in Pro bullets intentionally — only ban heavy infra jargon
