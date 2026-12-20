@@ -9,7 +9,7 @@ on:
         required: true
         default: false
       rotation:
-        description: 'Case order for the single batch (0, 4 or 8 rows shifted)'
+        description: 'Case order index (0 = original, 1 = shift by one third, 2 = shift by two thirds)'
         type: choice
         required: true
         default: '0'
