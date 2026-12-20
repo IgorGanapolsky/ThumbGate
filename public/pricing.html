@@ -474,6 +474,7 @@
         const n = seatsOf();
         if (!n || privacySignalOptOut()) return;
         if (window.tgTrack) window.tgTrack('click_pro_cta', { plan_id: 'team', cta_id: 'pricing_team_seats_checkout' }, true);
+        try { if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('checkout_cta_clicked', { plan_id: 'team', billing_cycle: 'monthly' }); } catch (_) {}
         const props = offerProps('pricing_team_seats_checkout', 'team_note', 'team', String(n * 24), 'team_rollout');
         window.plausible('checkout_start', { props: props });
         sendFirstPartyTelemetry('checkout_start', props);
@@ -600,6 +601,11 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!data || !data.token) throw new Error('no token');
       var form = buildForm(root.document, link, resolved, data.token);
       root.document.body.appendChild(form);
+      try {
+        if (typeof root.tgPostHogCapture === 'function') {
+          root.tgPostHogCapture('checkout_stripe_redirect', { plan_id: 'pro', billing_cycle: resolved.route === ROUTES.annual ? 'annual' : 'monthly' });
+        }
+      } catch (_) {}
       form.submit();
     }).catch(function () {
       link.removeAttribute('data-direct-busy');
