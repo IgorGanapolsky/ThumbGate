@@ -1099,7 +1099,7 @@ function promoteGroups(groups, logPath, opts, write) {
       gateId: gate.id,
       action: gate.action,
       occurrences: group.count,
-      ...(gate.quarantined ? { falseBlocks: regression.falseBlocks, allowSampleSize: regression.allowSampleSize } : {}),
+      ...(gate.quarantined ? { falseBlocks: regression.falseBlocks, allowSampleSize: regression.allowSampleSize, wouldRefuseSample: regression.wouldRefuseSample || [] } : {}),
       ...(gate.triggerAudit ? { evidence: gate.triggerAudit.evidence, allowSampleSize: gate.triggerAudit.allowSampleSize } : {}),
     });
 

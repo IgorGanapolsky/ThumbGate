@@ -109,6 +109,10 @@ test('promote: quarantines a would-be BLOCK to warn when it would block prior sa
     assert.ok(gate, 'gate should be created');
     assert.strictEqual(gate.action, 'warn', 'must be quarantined to warn, not block');
     assert.strictEqual(gate.quarantined, true);
+    const promotion = result.promotions.find(p => p.type === 'new-quarantined' && p.gateId === gate.id);
+    assert.strictEqual(promotion.wouldRefuseSample.length, 1);
+    assert.strictEqual(promotion.wouldRefuseSample[0].toolName, 'Bash');
+    assert.match(promotion.wouldRefuseSample[0].preview, /echomarker/);
   } finally {
     delete process.env.THUMBGATE_FEEDBACK_DIR;
   }
@@ -301,7 +305,7 @@ test('regressionCheck: a multi-step incident is not reduced to its first step', 
   assert.strictEqual(res.falseBlocks, 1);
 });
 
-test('19 Dec 2026 finding 5: regressionCheck returns redacted wouldRefuseSample of past non-mistake calls', () => {
+test('regressionCheck redacts previously allowed calls in the refusal preview', () => {
   const dir = tmpDir();
   writeAudit(dir, [
     { decision: 'allow', toolName: 'Bash', toolInput: { command: 'tcc-read find ~/desktop --name "shot.png"' } },

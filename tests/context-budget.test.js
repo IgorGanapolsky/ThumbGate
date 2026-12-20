@@ -161,7 +161,7 @@ test('prompt-lessons logs only the lessons the budget let through', (t) => {
   }
 });
 
-test('19 Dec 2026 finding 4: per-call character budget is configurable and reported by budgetSummary and thumbgate doctor', (t) => {
+test('doctor reports the configured character caps and session usage', (t) => {
   const { dir, env } = home(t);
   const customEnv = { ...env, THUMBGATE_CONTEXT_CALL_BUDGET: '200', THUMBGATE_CONTEXT_BUDGET: '5000', THUMBGATE_NO_TELEMETRY: '1' };
   const big = [
