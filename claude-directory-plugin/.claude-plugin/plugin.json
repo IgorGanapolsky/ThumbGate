@@ -1,0 +1,28 @@
+{
+  "name": "thumbgate",
+  "displayName": "ThumbGate",
+  "description": "Read-only guardrail reviews for Claude Code: audit a repo's agent guardrails, check a command for destructive risk before it runs, and inspect Claude Code hooks and permissions. Runs nothing and installs nothing.",
+  "version": "1.103.0",
+  "author": {
+    "name": "Igor Ganapolsky",
+    "url": "https://thumbgate.ai"
+  },
+  "homepage": "https://thumbgate.ai",
+  "repository": "https://github.com/IgorGanapolsky/ThumbGate",
+  "license": "MIT",
+  "privacyPolicyUrl": "https://thumbgate.ai/privacy",
+  "termsOfServiceUrl": "https://thumbgate.ai/terms",
+  "supportUrl": "https://thumbgate.ai/support",
+  "documentationUrl": "https://thumbgate.ai/guide",
+  "keywords": [
+    "guardrails",
+    "agent-safety",
+    "pre-action-checks",
+    "code-review",
+    "claude-code",
+    "permissions",
+    "hooks",
+    "destructive-commands"
+  ],
+  "icon": "./.claude-plugin/icon.png"
+}

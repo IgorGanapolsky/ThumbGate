@@ -315,13 +315,13 @@ thumbgate break-glass --reason="ThumbGate over-fired"   # 5-min recovery, yours 
 ```bash
 # Portable lessons
 curl -X POST http://localhost:3456/v1/lessons/export \
-  -H "Authorization: Bearer $THUMBGATE_API_KEY" \
+  -H "Authorization: Bearer YOUR_THUMBGATE_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"outputPath": "./lessons-export.json"}'
 
 # DPO pairs for fine-tuning
 curl -X POST http://localhost:3456/v1/dpo/export \
-  -H "Authorization: Bearer $THUMBGATE_API_KEY" \
+  -H "Authorization: Bearer YOUR_THUMBGATE_API_KEY" \
   -o dpo-pairs.jsonl
 ```
 

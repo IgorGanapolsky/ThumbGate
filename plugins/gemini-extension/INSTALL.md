@@ -60,7 +60,7 @@ async function callThumbGateTool(name, params) {
 
   const res = await fetch(url.toString(), {
     method,
-    headers: { Authorization: `Bearer ${THUMBGATE_API_KEY}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer YOUR_THUMBGATE_API_KEY`, 'Content-Type': 'application/json' },
     body: method === 'POST' ? JSON.stringify(params) : undefined,
   });
   return res.json();

@@ -59,7 +59,7 @@ To inventory or prove live agents, use the Dialogflow CX REST API rather than a 
 
 ```bash
 ACCESS_TOKEN="$(gcloud auth print-access-token)"
-curl -sS -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+curl -sS -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   "https://dialogflow.googleapis.com/v3/projects/PROJECT_ID/locations/LOCATION_ID/agents"
 ```
 

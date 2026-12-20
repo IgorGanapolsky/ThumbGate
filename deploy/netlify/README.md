@@ -27,7 +27,7 @@ Netlify environment variables (set on the project, never in this repo):
 - `functions/nemotron.mjs` (`/hooks/nemotron`): the `/nemotron <question>` slash
   command (verified with `SLACK_SIGNING_SECRET`; acks at once, then replaces the
   "thinking" line through Slack's `response_url`), or a Slack-side agent POSTing
-  `{prompt, model?}` with `Authorization: Bearer $NEMOTRON_RELAY_TOKEN` to get `{reply}`.
+  `{prompt, model?}` with `Authorization: Bearer YOUR_NEMOTRON_RELAY_TOKEN` to get `{reply}`.
 - `functions/nemotron-mcp.mjs` (`/hooks/nemotron-mcp`): a remote MCP server
   (streamable HTTP) with one tool, `ask_nemotron`, for agents that accept a custom
   MCP URL. Same bearer token.

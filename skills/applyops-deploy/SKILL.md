@@ -51,7 +51,7 @@ Every ApplyOps HTML file must have these three providers before `</head>`:
 
 **PostHog:**
 ```html
-<script>!function(t,e){...posthog snippet...}(document,window.posthog||[]);posthog.init("$POSTHOG_API_KEY",{api_host:"https://us.i.posthog.com"})</script>
+<script>!function(t,e){...posthog snippet...}(document,window.posthog||[]);posthog.init("YOUR_POSTHOG_API_KEY",{api_host:"https://us.i.posthog.com"})</script>
 ```
 > Get the PostHog project API key from `.env` (`POSTHOG_API_KEY`) or the PostHog dashboard.
 
@@ -72,7 +72,7 @@ cd /Users/igorganapolsky/workspace/git/igor/IgorGanapolsky.github.io
 git checkout -b feat/applyops-update
 git add applyops/
 git commit -m "feat(applyops): update pages"
-GIT_ASKPASS="" GH_TOKEN=$(gh auth token) git -c credential.helper='!f(){ echo "username=x-access-token"; echo "password=$GH_TOKEN"; }; f' push -u origin feat/applyops-update
+GIT_ASKPASS="" GH_TOKEN=$(gh auth token) git -c credential.helper='!f(){ echo "username=x-access-token"; echo "password=YOUR_GH_TOKEN"; }; f' push -u origin feat/applyops-update
 gh pr create --repo IgorGanapolsky/IgorGanapolsky.github.io --title "update applyops pages" --body "..."
 gh pr merge <PR#> --repo IgorGanapolsky/IgorGanapolsky.github.io --squash
 ```
@@ -91,7 +91,7 @@ curl -sL -o /dev/null -w '%{http_code}' 'https://buy.stripe.com/3cIaEX1M80aO9G1f
 
 # Plausible collecting data
 source /Users/igorganapolsky/workspace/git/igor/ThumbGate/repo/.env
-curl -s -H "Authorization: Bearer $PLAUSIBLE_API_KEY" \
+curl -s -H "Authorization: Bearer YOUR_PLAUSIBLE_API_KEY" \
   'https://plausible.io/api/v1/stats/aggregate?site_id=igorganapolsky.github.io&period=7d&metrics=visitors'
 
 # Subpages

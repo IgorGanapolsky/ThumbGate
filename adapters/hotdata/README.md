@@ -72,7 +72,7 @@ node scripts/demo-hotdata-eddie.js
 ```bash
 HOTDATA_API_KEY="$(security find-generic-password -a thumbgate -s HOTDATA_API_KEY -w)"
 curl -s \
-  -H "Authorization: Bearer $HOTDATA_API_KEY" \
+  -H "Authorization: Bearer YOUR_HOTDATA_API_KEY" \
   -H "X-Workspace-Id: work3kgcef3w9om5zsxbmkz77ndwh7" \
   https://api.hotdata.dev/v1/databases | jq .
 ```

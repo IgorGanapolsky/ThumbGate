@@ -1,7 +1,7 @@
 ---
 tracker:
   kind: linear
-  api_key: $LINEAR_API_KEY
+  api_key: YOUR_LINEAR_API_KEY
   project_slug: 'thumbgate'
   active_states:
     - 'Ready for Agent'
