@@ -46,7 +46,8 @@ const {
   TEAM_MIN_SEATS,
   normalizePlanId,
   normalizeBillingCycle,
-  normalizeSeatCount,
+  validTeamSeats,
+  TEAM_MAX_SEATS,
 } = require('./commercial-offer');
 const {
   eventOccursInWindow,
@@ -1838,7 +1839,10 @@ function resolveSubscriptionCheckoutSelection(checkoutMetadata = {}) {
   const billingCycle = normalizeBillingCycle(checkoutMetadata.billingCycle);
 
   if (planId === 'team') {
-    const seatCount = normalizeSeatCount(checkoutMetadata.seatCount, TEAM_MIN_SEATS);
+    if (!validTeamSeats(checkoutMetadata.seatCount)) {
+      throw new RangeError('Select ' + TEAM_MIN_SEATS + ' to ' + TEAM_MAX_SEATS + ' Team seats before checkout.');
+    }
+    const seatCount = Number(checkoutMetadata.seatCount);
     return {
       planId: 'team',
       billingCycle: 'monthly',

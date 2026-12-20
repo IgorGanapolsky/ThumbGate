@@ -24,6 +24,8 @@ const buy = (sub, seats) => billing.appendRevenueEvent({
 test('the ledger records the purchased seats and subscription; seats and entitlement follow it and end on cancellation', () => {
   assert.equal(__test__.teamSeatsFor(buyer), 5, 'no purchase: default');
   assert.equal(__test__.teamPlanAllows(buyer), false);
+  buy('sub_a', 2);
+  assert.equal(__test__.teamSeatsFor(buyer), 2, 'existing paid seats keep their original count');
   buy('sub_a', 12);
   assert.equal(__test__.teamSeatsFor(buyer), 12);
   assert.equal(__test__.teamPlanAllows(buyer), true);

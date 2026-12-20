@@ -478,7 +478,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 
 **Not shipped in any plan:** SAML single sign-on.
 
-**Teams:** Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2 (two seats minimum, pick your seat count at checkout, enter a card, charged on day 14, cancel anytime before day 14, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot.
+**Teams:** Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=5 (five seats minimum, pick your seat count at checkout, enter a card, charged on day 14, cancel anytime before day 14, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot.
 
 **What leaves your machine:** Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.
 <!-- product-facts:facts-md:end -->
@@ -496,7 +496,7 @@ Free tier: **2 feedback captures/day** and **up to 3 active auto-promoted preven
 | Hosted team lesson sync | — | — | Not general availability |
 | Hosted org dashboard | — | — | Not general availability |
 
-**Team path:** request a **14-day team pilot**. Tell us your team size and coding agent, and a person replies by email with how the pilot would run. You can also start the self-serve Team trial ($24 per user per month, 14-day trial, 2 seats minimum) at https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2. **[Request a team pilot →](https://thumbgate.ai/pilot?utm_source=github&utm_medium=readme&utm_campaign=team_rollout)**
+**Team path:** request a **14-day team pilot**. Tell us your team size and coding agent, and a person replies by email with how the pilot would run. You can also start the self-serve Team trial ($24 per user per month, 14-day trial, 5 seats minimum) at https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=5. **[Request a team pilot →](https://thumbgate.ai/pilot?utm_source=github&utm_medium=readme&utm_campaign=team_rollout)**
 
 **Local technical path:** install the CLI and use `init` plus the documented setup so Pre-Action Checks evaluate tool calls where the agent actually runs.
 

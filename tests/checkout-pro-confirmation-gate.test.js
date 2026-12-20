@@ -77,16 +77,16 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
   });
 
   it('a Team link keeps the Team plan, seat count and trial through the confirmation page', async () => {
-    const res = await fetch(`${origin}/checkout/pro?plan_id=team&seat_count=4`, {
+    const res = await fetch(`${origin}/checkout/pro?plan_id=team&seat_count=8`, {
       redirect: 'manual',
       headers: { 'user-agent': BROWSER_UA, accept: BROWSER_ACCEPT },
     });
     assert.equal(res.status, 200);
     const body = await res.text();
     assert.match(body, /Start ThumbGate Team, 14-day free trial/);
-    assert.match(body, /\$96/);
+    assert.match(body, /\$192/);
     assert.match(body, /name="plan_id" value="team"/);
-    assert.match(body, /name="seat_count" value="4"/);
+    assert.match(body, /name="seat_count" value="8"/);
     assert.doesNotMatch(body, /Pay \$19\/mo with Stripe/);
     assert.match(body, /Your card is charged on day 14/);
     assert.doesNotMatch(body, /Your Pro key appears/);
@@ -156,6 +156,19 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
       0,
       'a GET must not reach the bootstrap path',
     );
+  });
+
+  it('requires a fresh quote for a stale two-seat Team form before a Stripe redirect', async () => {
+    clearTelemetry();
+    const res = await fetch(origin + '/checkout/pro', {
+      method: 'POST', redirect: 'manual',
+      headers: { 'user-agent': BROWSER_UA, accept: BROWSER_ACCEPT, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ confirm: '1', customer_email: 'buyer@example.com', plan_id: 'team', seat_count: '2' }),
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.headers.get('location'), null);
+    assert.ok((await res.text()).includes('id="team-price">$120<'));
+    assert.equal(readTelemetry().some((e) => e.eventType === 'checkout_bootstrap'), false);
   });
 
   it('real-browser form POST with email and a click token creates an attributable checkout', async () => {

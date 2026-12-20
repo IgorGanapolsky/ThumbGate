@@ -21,12 +21,12 @@ const PRO_MONTHLY_PRICE_DOLLARS = 19;
 const PRO_ANNUAL_PRICE_DOLLARS = 149;
 const TEAM_MONTHLY_PRICE_DOLLARS = 24;
 const TEAM_ANNUAL_PRICE_DOLLARS = 288;
-const TEAM_MIN_SEATS = 2;
+// Acquisition only. Keep the actual quantity on existing subscriptions and grants.
+const TEAM_MIN_SEATS = 5;
+const TEAM_MAX_SEATS = 100;
 
 const PRO_PRICE_LABEL = '$19/mo or $149/yr (individual)';
-// Teams request the 14-day pilot; the $499 Setup Sprint is retired. The
-// dormant TEAM_* Stripe constants below remain only as inert billing plumbing
-// pending a dedicated cleanup; they are no longer a customer-facing tier.
+// The assisted pilot is separate from self-serve Team checkout.
 const ENTERPRISE_PRICE_LABEL = '14-day team pilot, request only';
 const ENTERPRISE_ENTRY_URL = 'https://thumbgate.ai/pilot';
 
@@ -41,12 +41,19 @@ function normalizeBillingCycle(value) {
   return text || 'monthly';
 }
 
+// Quotes may display a default. A purchase always needs an explicit, valid quantity.
+function validTeamSeats(value) {
+  if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+$/.test(value))) return false;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= TEAM_MIN_SEATS && n <= TEAM_MAX_SEATS;
+}
+
 function normalizeSeatCount(value, fallback = TEAM_MIN_SEATS) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return fallback;
   }
-  return Math.min(100, Math.max(TEAM_MIN_SEATS, Math.round(parsed)));
+  return Math.min(TEAM_MAX_SEATS, Math.max(TEAM_MIN_SEATS, Math.round(parsed)));
 }
 
 function trackedProUrl(source = 'cli_receipt', content = 'value_receipt') {
@@ -132,6 +139,8 @@ module.exports = {
   TEAM_MONTHLY_PRICE_DOLLARS,
   TEAM_ANNUAL_PRICE_DOLLARS,
   TEAM_MIN_SEATS,
+  TEAM_MAX_SEATS,
+  validTeamSeats,
   PRO_PRICE_LABEL,
   ENTERPRISE_PRICE_LABEL,
   ENTERPRISE_ENTRY_URL,

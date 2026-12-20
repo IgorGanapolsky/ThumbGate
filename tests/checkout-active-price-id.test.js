@@ -74,7 +74,7 @@ test('an active matching price is charged by id, not as an inline ad hoc price',
 
   const nonTrialTeam = await open(fakeStripe({
     price: { id: billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY, active: true, currency: 'usd', unit_amount: 2400, recurring: { interval: 'month' } },
-  }), { planId: 'team', seatCount: 3, trial: '0' });
+  }), { planId: 'team', seatCount: 6, trial: '0' });
   assert.match(nonTrialTeam.custom_text.submit.message, /per seat per month/);
   assert.match(nonTrialTeam.custom_text.submit.message, /Cancel anytime/);
   assert.doesNotMatch(nonTrialTeam.custom_text.submit.message, /Pro key|7-day no-questions-asked refund/);
@@ -139,17 +139,17 @@ test('annual: active matching price is charged by id; wrong interval refuses and
 });
 
 test('team: active matching price is charged by id with the seat quantity; inactive refuses and names TEAM', async () => {
-  const meta = { planId: 'team', seatCount: 3 };
+  const meta = { planId: 'team', seatCount: 6 };
   const id = billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY;
   const unit = billing._buildCheckoutSessionPayload({ successUrl: 'https://thumbgate.ai/s', cancelUrl: 'https://thumbgate.ai/c', checkoutMetadata: meta, appOrigin: 'https://thumbgate.ai' }).line_items[0].price_data.unit_amount;
   const good = { id, active: true, currency: 'usd', unit_amount: unit, recurring: { interval: 'month', interval_count: 1 } };
   const ok = await open(fakeStripe({ price: good }), meta);
   assert.equal(ok.line_items[0].price, id);
-  assert.equal(ok.line_items[0].quantity, 3);
+  assert.equal(ok.line_items[0].quantity, 6);
 });
 
 test('team: a configured price that fails validation falls back to the $24 lookup-key price; a transient lookup error still refuses', async () => {
-  const meta = { planId: 'team', seatCount: 4 };
+  const meta = { planId: 'team', seatCount: 8 };
   const old = { id: billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY, active: true, currency: 'usd', unit_amount: 4900, recurring: { interval: 'month' } };
   const made = [];
   const stripe = fakeStripe({ price: old });
@@ -158,7 +158,7 @@ test('team: a configured price that fails validation falls back to the $24 looku
   stripe.prices.create = async (args) => { made.push(args); return { id: 'price_team_24' }; };
   const payload = await open(stripe, meta);
   assert.equal(payload.line_items[0].price, 'price_team_24');
-  assert.equal(payload.line_items[0].quantity, 4);
+  assert.equal(payload.line_items[0].quantity, 8);
   assert.equal(payload.metadata.priceId, 'price_team_24');
   assert.equal(payload.subscription_data.trial_period_days, 14);
   assert.equal(payload.subscription_data.trial_settings.end_behavior.missing_payment_method, 'cancel');
@@ -169,4 +169,12 @@ test('team: a configured price that fails validation falls back to the $24 looku
   const flaky = fakeStripe({ priceError: Object.assign(new Error('stripe is down'), { statusCode: 500 }) });
   flaky.prices.create = async () => { throw new Error('must not be called'); };
   await rejects(flaky, meta, /lookup failed/);
+});
+
+test('a Team subscription requires an explicit whole quantity from 5 to 100 before Stripe', async () => {
+  for (const seatCount of [undefined, '', null, 0, 2, 4, 5.5, 101, '5 seats', [5]]) {
+    const stripe = fakeStripe();
+    await assert.rejects(open(stripe, { planId: 'team', seatCount }), /Select 5 to 100 Team seats/);
+    assert.equal(stripe.created.length, 0);
+  }
 });

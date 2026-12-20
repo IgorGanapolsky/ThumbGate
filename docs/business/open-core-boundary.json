@@ -178,7 +178,7 @@
   ],
   "currentOffer": {
     "$comment": "What /pricing sells today (checked 2026-12-16). Keep in step with public/pricing.html and docs/COMMERCIAL_TRUTH.md.",
-    "team": "$24 per seat per month, two seats minimum, 14-day free trial with a card at checkout: team-rule-sync, team-alerts and team-audit-log above.",
+    "team": "$24 per seat per month, five seats minimum, 14-day free trial with a card at checkout: team-rule-sync, team-alerts and team-audit-log above.",
     "pro": "$19/mo or $149/yr for one developer: every learned rule stays active (Free keeps 3), plus recall, lesson search and exports. These are checked by scripts/license.js and scripts/entitlement.js in MIT code, so Pro is a convenience tier, not the moat. personal-cloud-sync is the planned server-enforced Pro surface and is not generally available."
   }
 }

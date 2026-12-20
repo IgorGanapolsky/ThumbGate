@@ -1,6 +1,6 @@
 // Site-wide funnel helpers for thumbgate.ai, added to public pages by scripts/site-funnel-tag.js.
 //
-// 1. "Get Pro" goes straight to Stripe. A click on any same-site link to /checkout/pro asks the server for a
+// 1. "Get Pro" goes straight to Stripe. A click on a same-site Pro link to /checkout/pro asks the server for a
 //    single-use click token (the same human-click gate the checkout page uses) and posts to /go/pro-direct
 //    (or /go/pro-annual), which answers with a redirect to Stripe Checkout. Crawlers never run this, so a bare
 //    GET of /checkout/pro still only shows the one-button page and never opens a Stripe session.
@@ -195,6 +195,13 @@
     } catch (_) { return null; }
   }
 
+  // Team links must reach the seat confirmation page. The direct Stripe path always posts Pro.
+  function isTeamCheckout(link, url) {
+    return [url.searchParams.get('plan_id'), link.getAttribute('data-plan-id')].some(function (plan) {
+      return String(plan || '').trim().toLowerCase() === 'team';
+    });
+  }
+
   function storedUtm() {
     try { return JSON.parse(sessionStorage.getItem('tg_utm') || '{}') || {}; } catch (_) { return {}; }
   }
@@ -285,7 +292,7 @@
     var link = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
     if (!link || link.hasAttribute('data-no-direct-checkout') || (link.target && link.target !== '_self')) return;
     var url = checkoutUrlOf(link);
-    if (!url) return;
+    if (!url || isTeamCheckout(link, url)) return;
     if (!window.fetch || link.getAttribute('data-busy') === '1') return;
     ev.preventDefault();
     link.setAttribute('data-busy', '1');
@@ -311,12 +318,13 @@
   })();
   document.addEventListener('click', function (ev) {
     var link = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
-    if (!link || !checkoutUrlOf(link)) return;
-    var planId = checkoutUrlOf(link).searchParams.get('plan_id') === 'team' ? 'team' : 'pro';
+    var url = link && checkoutUrlOf(link);
+    if (!url) return;
+    var planId = isTeamCheckout(link, url) ? 'team' : 'pro';
     track('click_pro_cta', { plan_id: planId, cta_id: clean(link.getAttribute('data-cta-id') || 'pro_link'), source: refHost() || 'direct' });
     try {
       if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('checkout_cta_clicked', {
-        plan_id: planId, billing_cycle: checkoutUrlOf(link).searchParams.get('billing_cycle') === 'annual' ? 'annual' : 'monthly'
+        plan_id: planId, billing_cycle: planId === 'pro' && url.searchParams.get('billing_cycle') === 'annual' ? 'annual' : 'monthly'
       });
     } catch (_) {}
   }, true);

@@ -2200,6 +2200,13 @@ function buildOpenAiAdsCheckoutMetadata(body = {}) {
   return out;
 }
 
+function requireTeamSelection(value) {
+  const { validTeamSeats, TEAM_MIN_SEATS, TEAM_MAX_SEATS } = getCommercialOfferModule();
+  if (!validTeamSeats(value)) {
+    throw createHttpError(400, 'Select ' + TEAM_MIN_SEATS + ' to ' + TEAM_MAX_SEATS + ' Team seats and confirm your new total.');
+  }
+}
+
 function buildCheckoutAttributionMetadata(body, req, traceId) {
   const rawMetadata = body && body.metadata && typeof body.metadata === 'object' ? body.metadata : {};
   const utmSource = pickFirstText(rawMetadata.utmSource, body.utmSource, rawMetadata.source, body.source);
@@ -3391,7 +3398,7 @@ function checkoutGateNoticeCode(reason) {
 }
 
 // Team confirmation page: the seat count can be changed here (it used to be fixed by the link, and the only
-// "choose your seats" link reset it to 2), it is written back to the URL so Back and refresh keep it, and the
+// "choose your seats" link reset it to the minimum), it is written back to the URL so Back and refresh keep it, and the
 // quote can be copied as plain text for a manager's approval without opening Stripe.
 function renderTeamSeatControls(team) {
   const unit = Number(team.unitPrice);
@@ -3555,7 +3562,7 @@ ${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local
 ${planView.team
     ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/pricing?seat_count=${planView.team.seats}#team-seats" id="team-back">← Back to pricing</a></p>`
-    : `<p class="choice-note">The free CLI keeps working either way. Buying for a team? Team is $24/user/month after a 14-day free trial: <a href="/checkout/pro?plan_id=team&amp;seat_count=2" style="display:inline;color:#22d3ee">choose your seats</a>. Pro is for one developer; a hosted org dashboard is not generally available.</p>
+    : `<p class="choice-note">The free CLI keeps working either way. Buying for a team? Team is $24/user/month after a 14-day free trial: <a href="/checkout/pro?plan_id=team&amp;seat_count=${getCommercialOfferModule().TEAM_MIN_SEATS}" style="display:inline;color:#22d3ee">choose your seats</a>. Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/">← Back to thumbgate.ai</a></p>`}
 </main>
 <script>
@@ -4027,6 +4034,7 @@ async function tryCreateDirectProCheckoutRedirect({
   if (!parsed.searchParams.get('cta_placement') && target.ctaPlacement) bootstrapBody.ctaPlacement = target.ctaPlacement;
   // The buyer chose Team on /pricing (plan_id=team): keep the plan and the seat count the bootstrap body already read.
   const isTeamCheckout = bootstrapBody.planId === 'team';
+  if (isTeamCheckout) requireTeamSelection(parsed.searchParams.get('seat_count'));
   bootstrapBody.planId = isTeamCheckout ? 'team' : 'pro';
   bootstrapBody.billingCycle = isTeamCheckout ? 'monthly' : billingCycle;
   const analyticsMetadata = {
@@ -11012,6 +11020,13 @@ async function addContext(){
         return;
       }
 
+      if (bootstrapBody.planId === 'team' && !getCommercialOfferModule().validTeamSeats(parsed.searchParams.get('seat_count'))) {
+        // A stale form must show the current quote and get fresh consent before reaching Stripe.
+        sendHtml(res, 400, renderCheckoutIntentPage(normalizedCheckoutEmail || '', parsed), {
+          ...responseHeaders, 'Cache-Control': 'no-store',
+        });
+        return;
+      }
       const checkoutAdmission = admitCheckoutClick(req, postedClickToken);
       if (!checkoutAdmission.ok) {
         appendBestEffortTelemetry(FEEDBACK_DIR, {
@@ -13160,6 +13175,10 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           ...buildCheckoutAttributionMetadata(body, req, traceId),
           entryRoute: 'api_billing_checkout',
         };
+        if (analyticsMetadata.planId === 'team') {
+          const raw = body.metadata || {};
+          requireTeamSelection(raw.seatCount ?? raw.seat_count ?? body.seatCount ?? body.seat_count);
+        }
         const offerSummary = resolveCheckoutOfferSummary(analyticsMetadata);
         // A session without an email can't be followed up and almost always
         // expires unpaid; most of the 30-day emailless sessions came from here.

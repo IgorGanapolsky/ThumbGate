@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const pricingHtml = fs.readFileSync(path.resolve(__dirname, '../public/pricing.html'), 'utf8');
 
@@ -83,7 +84,85 @@ test('pricing Team seat form sends checkout_start on a valid submit and shows se
   assert.doesNotMatch(pricingHtml, /shared guardrails/i);
 });
 
-test('pricing Team seat form defaults to two seats, requires a quantity and clears the sticky nav', () => {
-  assert.match(pricingHtml, /name="seat_count" type="number" min="2" max="100" value="2" required/);
+test('pricing Team seat form defaults to five seats, requires a quantity and clears the sticky nav', () => {
+  assert.match(pricingHtml, /name="seat_count" type="number" min="5" max="100" value="5" required/);
+  assert.match(pricingHtml, /5 seats: \$120\/month after the trial, \$0 today/);
   assert.match(pricingHtml, /#team-seats \{ scroll-margin-top:92px; \}/);
+});
+
+test('Team seat selection preserves the campaign and quotes only valid quantities', () => {
+  const script = [...pricingHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .find(([, body]) => body.includes('[data-team-seats-form]'))[1];
+  const location = new URL('https://thumbgate.ai/pricing?seat_count=8&utm_source=cli&utm_medium=cli&customer_email=private#team-seats');
+  const listeners = {};
+  const listen = (name, fn) => { listeners[name] = fn; };
+  const input = {
+    min: '5', max: '100', value: '5', addEventListener: listen,
+    get valueAsNumber() { return Number(this.value); },
+    get validity() {
+      const n = this.valueAsNumber;
+      return { valid: Number.isInteger(n) && n >= this.min && n <= this.max };
+    },
+  };
+  const total = {}, status = {}, copy = { addEventListener: listen }, checkout = { dataset: {} };
+  const controls = {
+    '#team-seat-count': input, '#team-seat-total': total, '[data-team-copy-quote]': copy,
+    '#team-copy-status': status, 'button[type="submit"]': checkout,
+  };
+  const form = {
+    action: '/checkout/pro', addEventListener: listen, querySelector: selector => controls[selector],
+  };
+  const document = {
+    querySelector: selector => selector === '[data-team-seats-form]' ? form : null,
+    querySelectorAll: () => [], getElementById: () => null,
+  };
+  const history = { replaceState: (_, __, url) => { location.href = url.href; } };
+  const window = { location, history, addEventListener: listen };
+  vm.runInNewContext(script, { document, window, navigator: { doNotTrack: '1' }, URL, URLSearchParams });
+  assert.match(total.textContent, /8 seats: \$192\/month/);
+  for (const invalid of ['4', '', '5.5', '101']) {
+    input.value = invalid;
+    listeners.input();
+    assert.equal(copy.disabled, true);
+    assert.equal(checkout.disabled, true);
+    assert.match(total.textContent, /5 to 100/);
+  }
+  input.value = '100';
+  listeners.input();
+  assert.equal(checkout.disabled, false);
+  assert.equal(checkout.dataset.value, '2400');
+  assert.equal(location.searchParams.get('seat_count'), '100');
+  assert.equal(location.hash, '#team-seats');
+  listeners.click(); // No browser clipboard. The fallback displays the quote inline.
+  assert.match(status.textContent, /100 seats x \$24\/user\/month = \$2400\/month after a 14-day free trial \(card required/);
+  assert.match(status.textContent, /checkout\/pro\?plan_id=team&seat_count=100$/);
+  const formData = new URLSearchParams('plan_id=team&seat_count=100');
+  listeners.formdata({ formData });
+  assert.equal(formData.toString(), 'plan_id=team&seat_count=100&utm_source=cli&utm_medium=cli');
+});
+
+test('site-wide direct checkout leaves a trusted Team click on the seat confirmation path', () => {
+  const script = fs.readFileSync(path.resolve(__dirname, '../public/js/site-funnel.js'), 'utf8');
+  const location = new URL('https://thumbgate.ai/pricing');
+  const handlers = {};
+  const document = { addEventListener: (event, fn) => (handlers[event] ||= []).push(fn) };
+  const captures = [];
+  const context = {
+    document, location, URL, URLSearchParams, Blob, addEventListener: () => {},
+    navigator: { sendBeacon: () => true }, fetch: () => assert.fail('unexpected checkout request'),
+    tgPostHogCapture: (name, props) => captures.push({ name, props }),
+  };
+  context.window = context;
+  vm.runInNewContext(script, context);
+  const link = {
+    closest: () => link, hasAttribute: () => false,
+    getAttribute: key => key === 'href' ? '/checkout/pro?plan_id=team&seat_count=7' : null,
+  };
+  handlers.pointerdown.forEach(fn => fn({ isTrusted: true }));
+  handlers.click.forEach(fn => fn({
+    target: link, button: 0, isTrusted: true, preventDefault: () => assert.fail('intercepted Team link'),
+  }));
+  const { props } = captures.find(event => event.name === 'checkout_cta_clicked');
+  assert.equal(props.plan_id, 'team');
+  assert.equal(props.billing_cycle, 'monthly');
 });

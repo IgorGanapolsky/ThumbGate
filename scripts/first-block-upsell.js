@@ -7,7 +7,7 @@
  * Under the cap the line says the check that fired stays free, so it never implies the block needs Pro.
  * Under the cap a first warning shows it too (flagged, never counted as a stop).
  *
- * Shape: "ThumbGate just stopped <what>. You have N useful checks; Free keeps 3 active. Pro keeps all N active - https://thumbgate.ai/checkout/pro?utm_source=cli&... | Protecting a whole team? Team is $24/user/month, 2 seats minimum - https://thumbgate.ai/pricing?...#team-seats"
+ * Shape: "ThumbGate just stopped <what>. You have N useful checks; Free keeps 3 active. Pro keeps all N active - https://thumbgate.ai/checkout/pro?utm_source=cli&... | Protecting a whole team? Team is $24/user/month, 5 seats minimum - https://thumbgate.ai/pricing?...#team-seats"
  *
  * The link carries a scheme so terminals make it clickable, and it opens the checkout page (one click
  * to Stripe) instead of /pricing (two). Each showing sends a `first_block_upsell_shown` ping so the
@@ -101,7 +101,7 @@ const TEAM_URL = 'https://thumbgate.ai/pricing?utm_source=cli&utm_medium=first_b
 
 function teamSentence() {
   let unit = 24;
-  let min = 2;
+  let min = 5;
   try { const offer = require('./commercial-offer'); unit = offer.TEAM_MONTHLY_PRICE_DOLLARS || unit; min = offer.TEAM_MIN_SEATS || min; } catch { /* keep defaults */ }
   return `Protecting a whole team? Team is $${unit}/user/month, ${min} seats minimum - ${TEAM_URL}`;
 }

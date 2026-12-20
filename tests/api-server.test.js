@@ -4069,21 +4069,28 @@ test('billing checkout supports annual Pro and Team seat selection', async () =>
   assert.equal(annualBody.price, 149);
   assert.equal(annualBody.type, 'subscription');
 
+  const underMinimum = await fetch(apiUrl('/v1/billing/checkout'), {
+    method: 'POST',
+    headers: await checkoutHeaders(),
+    body: JSON.stringify({ customerEmail: 'buyer@example.com', planId: 'team', seatCount: 2 }),
+  });
+  assert.equal(underMinimum.status, 400, 'do not turn a two-seat request into a larger order');
+
   const teamRes = await fetch(apiUrl('/v1/billing/checkout'), {
     method: 'POST',
     headers: await checkoutHeaders(),
     body: JSON.stringify({
       customerEmail: 'buyer@example.com',
       planId: 'team',
-      seatCount: 2,
+      seatCount: 5,
     }),
   });
   assert.equal(teamRes.status, 200);
   const teamBody = await teamRes.json();
   assert.equal(teamBody.planId, 'team');
   assert.equal(teamBody.billingCycle, 'monthly');
-  assert.equal(teamBody.seatCount, 2);
-  assert.equal(teamBody.price, 48);
+  assert.equal(teamBody.seatCount, 5);
+  assert.equal(teamBody.price, 120);
   assert.equal(teamBody.type, 'subscription');
 });
 
