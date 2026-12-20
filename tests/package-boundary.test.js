@@ -640,9 +640,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
     // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
     // 849 -> 862 (2026-12-18): evals/safety/ (13 files: bench, harness, matrix, mutations, incidents, benign corpora, holdout seal) for thumbgate bench --safety.
+    // 865 -> 866 (2026-12-20): +1 for scripts/first-run-report.js, `thumbgate scan` (public shell CLI), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 863 -> 865 (2026-12-18): +2 for public/entire.html and public/blog/2026-12-18-entire-self-serve-plugin.html, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    manifest.fileCount <= 865 + labelAssets.length,
-    `npm package should stay <= ${865 + labelAssets.length} files, got ${manifest.fileCount}`
+    manifest.fileCount <= 866 + labelAssets.length,
+    `npm package should stay <= ${866 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1168,8 +1169,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 14.16 -> 14.17 MB (2026-12-19, PR #6648): fixes for the 7 P0 dogfooding findings add ~16 KB of runtime logic
   //   across scripts/unblock.js, session-context-dedupe.js, security-baseline.js and related gate scripts. Measured 14,164,531 unpacked.
   //   14.17 -> 14.18 MB (2026-12-19): measured 14,171,109 before this line's final edits.
-  manifest.unpackedSize <= 14_180_000,
-  `npm package should stay <= 14.18 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.18 -> 14.19 MB (2026-12-20): scripts/first-run-report.js, `thumbgate scan` (about 6 KB). CI measured 14,182,462 with it.
+  manifest.unpackedSize <= 14_190_000,
+  `npm package should stay <= 14.19 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
