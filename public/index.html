@@ -1089,6 +1089,26 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
       </div>
     </section>
 
+
+    <section id="standing-rules-vs-hard-gates">
+      <div class="shell">
+        <div class="section-kicker">For teams running Claude Code &amp; Claude Duet</div>
+        <h2 class="section-title">Prompt-level &ldquo;standing rules&rdquo; are polite suggestions. ThumbGate is a hard execution gate.</h2>
+        <p class="section-lede">When a proactive orchestrator like Claude Duet spins up background tasks across connectors and parallel Claude Code sessions, probabilistic guardrails are not enough on their own. ThumbGate intercepts covered high-blast-radius tool calls locally via <code>PreToolUse</code> hooks &mdash; enforcing deterministic policy-as-code before a shell command, git push, or production API write executes.</p>
+        <table class="ladder"><tbody>
+          <tr><th>Probabilistic standing rules</th><td>Relies on model judgment and prompt text (&ldquo;never auto-send or drop tables&rdquo;). Indirect prompt injection from connectors, untrusted PRs, or remote browser sessions can talk the model past them, and they can fail silently in background runs while nobody is watching the terminal.</td></tr>
+          <tr><th>Deterministic pre-action gates</th><td>Evaluates the raw tool payload against policy outside the model, before execution &mdash; so prompt injection and context drift do not get a vote on covered commands. Safe reads and tests pass without noisy pings; destructive mutations are warned on or denied, per your setting.</td></tr>
+        </tbody></table>
+        <ul class="what-list">
+          <li><strong>Low-latency local interception.</strong> No model or network round trip at gate time: the check runs on your machine inside the harness hook, so safe file reads, greps, and local test runs are not slowed by an approval queue.</li>
+          <li><strong>Batch review, not intern pings.</strong> High-risk diffs and shell mutations surface with their blast-radius context for a human decision, instead of a stream of low-risk interruptions.</li>
+          <li><strong>1-tap feedback learning.</strong> Thumb-down a risky command once and ThumbGate captures the reason and proposes a deterministic rule (and a <code>CLAUDE.md</code> / <code>AGENTS.md</code> update) for you to confirm, so the same class of mistake gets caught next time.</li>
+        </ul>
+        <p class="hero-note">Honest limits: ThumbGate only checks the commands its gates cover &mdash; it is not a sandbox. <a href="#coverage">What it misses</a>.</p>
+        <p><a href="#install" data-cta-id="duet_install">Install the local gate</a> &middot; <a href="#try" data-cta-id="duet_policy_examples">Try the policy examples on your own commands</a></p>
+      </div>
+    </section>
+
     <section id="try">
       <div class="shell">
         <div class="section-kicker">Try your own commands</div>
