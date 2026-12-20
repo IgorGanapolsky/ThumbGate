@@ -7198,8 +7198,11 @@ function formatOutput(result, behavioralContext) {
     return JSON.stringify({});
   }
 
-  const reasoningSuffix = Array.isArray(result.reasoning) && result.reasoning.length
-    ? '\n  Reasoning:\n  • ' + result.reasoning.join('\n  • ')
+  const shownReasoning = Array.isArray(result.reasoning) && process.env.THUMBGATE_SHOW_GATE_PATTERNS !== '1'
+    ? result.reasoning.map((step) => String(step).replace(/^Pattern \/[\s\S]*\/ matched "/, 'Matched "'))
+    : result.reasoning;
+  const reasoningSuffix = Array.isArray(shownReasoning) && shownReasoning.length
+    ? '\n  Reasoning:\n  • ' + shownReasoning.join('\n  • ')
     : '';
 
   if (result.decision === 'deny') {

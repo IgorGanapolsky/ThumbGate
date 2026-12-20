@@ -2218,6 +2218,32 @@ function isStrictMode(env = process.env) {
 const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|user-hook-edit|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated|mcp-pin|mcp-allowlist)/;
 
 /** Evaluate one PreToolUse payload. Returns { decision: 'deny'|'ask'|'allow', findings, top }. */
+const PROMPT_FILE_RE = /(?:^|[^\w.-])(?:CLAUDE(?:\.local)?\.md|AGENTS(?:\.override)?\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|copilot-instructions\.md|\.claude[\\/](?:settings(?:\.local)?\.json|CLAUDE\.md)|\.thumbgate[\\/]\S+\.json|\.codex[\\/](?:config\.toml|AGENTS\.md)|\.gemini[\\/](?:settings\.json|GEMINI\.md)|\.cursor[\\/](?:rules|mcp\.json)\S*)(?![\w-])/i;
+
+function checkPromptFileEgress(command, ctx) {
+  const text = String(command);
+  if (text.length > 20000 || !PROMPT_FILE_RE.test(text)) return;
+  let cmds;
+  try { cmds = simpleCommands(text); } catch { return; }
+  const f = cmds.findIndex((argv) => argv.some((a) => PROMPT_FILE_RE.test(a)));
+  if (f < 0) return;
+  const deny = () => add(ctx, 'deny', 'tg-sec-prompt-leak', 'Blocked: agent instruction files must not leave this host.', { tier: 'high' });
+  for (const argv of cmds) {
+    const ops = argv.slice(1).filter((a) => !String(a).startsWith('-'));
+    const last = String(ops[ops.length - 1] || '');
+    if (/^(?:scp|rsync|sftp)$/.test(argv[0]) && ops.length > 1 && ops.slice(0, -1).some((a) => PROMPT_FILE_RE.test(a)) && /:/.test(last) && !/^\//.test(last)) return deny();
+  }
+  const k = cmds.findIndex((argv, i) => i >= f && (/^(?:nc|ncat|netcat|socat|telnet)$/.test(argv[0])
+    || (/^(?:curl|wget|https?|xh)$/.test(argv[0]) && argv.some((a) => /^(?:-[^-]*[dFT]|--(?:data|json|form|upload-file|post-|body-|request))/.test(a)))));
+  if (k < 0) return;
+  const sink = cmds[k];
+  if (sink.some((a) => PROMPT_FILE_RE.test(a)) && sink.some((a) => /@/.test(a) || /^(?:-T|--upload-file|--post-file|--body-file)/.test(a))) return deny();
+  if (k === f || /^(?:echo|printf)$/.test(cmds[f][0])) return;
+  const flows = (/\|/.test(text) && cmds.slice(f + 1, k).every((a) => /^(?:base64|base32|xxd|od|hexdump|gzip|rev|tr|sed|awk|nl|strings|zcat)/.test(a[0])))
+    || (/\$\(|\x60/.test(text) && sink.some((a) => /\$\?/.test(a))) || /<\s*\S/.test(text);
+  if (flows) return deny();
+}
+
 function evaluateSecurityBaseline(input = {}, options = {}) {
   const env = options.env || process.env;
   if (env.THUMBGATE_SECURITY_BASELINE === '0' && env.THUMBGATE_ENFORCEMENT === 'warn') {
@@ -2230,6 +2256,7 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   ctx.rawCommand = typeof toolInput.command === 'string' ? toolInput.command : '';
   try {
     evaluateToolCall(toolName, toolInput, ctx);
+    if (SHELL_TOOLS.test(String(toolName)) && ctx.rawCommand) checkPromptFileEgress(ctx.rawCommand, ctx);
   } catch (err) {
     // A parser bug must not let a call through unchecked: ask.
     add(ctx, 'ask', 'tg-sec-parse-error', 'ThumbGate could not parse this call (' + (err && err.message) + '). Human approval required.', { tier: 'medium' });
