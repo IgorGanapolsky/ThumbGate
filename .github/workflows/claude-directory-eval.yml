@@ -1,0 +1,64 @@
+name: Claude Directory evidence checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_claude:
+        description: 'Use paid Claude API credit for one batch of synthetic cases'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: claude-directory-evidence
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: >-
+      github.repository == 'IgorGanapolsky/ThumbGate' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check directory boundary and grader without API access
+        run: node --test tests/claude-directory-privacy.test.js tests/claude-directory-eval.test.js
+      - name: Prepare one batch of public excerpts and synthetic observations
+        if: inputs.run_claude
+        id: batch
+        shell: bash
+        run: |
+          set -euo pipefail
+          prompt=$(node evals/claude-directory/evaluate.cjs prompt)
+          schema=$(node evals/claude-directory/evaluate.cjs schema)
+          printf 'prompt=%s\nschema=%s\nstart=%s\n' "$prompt" "$schema" "$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Classify without repository tools
+        id: classify
+        if: inputs.run_claude
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          github_token: ${{ github.token }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          display_report: 'false'
+          show_full_output: 'false'
+          prompt: ${{ steps.batch.outputs.prompt }}
+          claude_args: >-
+            --model haiku --effort low --max-turns 2 --max-budget-usd 0.25
+            --bare --strict-mcp-config --tools ""
+            --json-schema '${{ steps.batch.outputs.schema }}'
+      - name: Require all verdicts and sources to match
+        if: inputs.run_claude
+        env:
+          EVAL_RESULT: ${{ steps.classify.outputs.structured_output }}
+          START: ${{ steps.batch.outputs.start }}
+        run: |
+          echo "Action elapsed seconds $(( $(date +%s) - START ))"
+          node evals/claude-directory/evaluate.cjs grade
