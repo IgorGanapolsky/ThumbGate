@@ -7177,6 +7177,29 @@ function holdJsonLine(result) {
   } catch { return ''; }
 }
 
+const HISTORY_REASONING_LINE = /^History: blocked \d+×, warned \d+×$/;
+// Repeatable hook replies (docs/GUARDRAIL-CONSISTENCY.md): history line dropped, Pro nudge moved to systemMessage.
+let LAST_DENY_CTA_ELIGIBLE = false;
+
+function withBlockActionProCta(output) {
+  const eligible = LAST_DENY_CTA_ELIGIBLE;
+  LAST_DENY_CTA_ELIGIBLE = false;
+  if (!eligible || typeof output !== 'string') return output;
+  try {
+    const cta = String(buildBlockActionProCta() || '').trim();
+    if (!cta) return output;
+    const parsed = JSON.parse(output);
+    const hso = parsed && parsed.hookSpecificOutput;
+    if (!hso || hso.permissionDecision !== 'deny') return output;
+    const existing = typeof parsed.systemMessage === 'string' ? parsed.systemMessage.trim() : '';
+    if (existing.includes(cta)) return output;
+    parsed.systemMessage = existing ? `${existing}\n\n${cta}` : cta;
+    return JSON.stringify(parsed);
+  } catch {
+    return output;
+  }
+}
+
 function formatOutput(result, behavioralContext) {
   notifySlackForResult(result);
   if (result && result.decision === 'ask') {
@@ -7198,19 +7221,22 @@ function formatOutput(result, behavioralContext) {
     return JSON.stringify({});
   }
 
-  const reasoningSuffix = Array.isArray(result.reasoning) && result.reasoning.length
-    ? '\n  Reasoning:\n  • ' + result.reasoning.join('\n  • ')
+  const stableReasoning = Array.isArray(result.reasoning)
+    ? result.reasoning.filter((step) => !HISTORY_REASONING_LINE.test(String(step)))
+    : [];
+  const reasoningSuffix = stableReasoning.length
+    ? '\n  Reasoning:\n  • ' + stableReasoning.join('\n  • ')
     : '';
 
   if (result.decision === 'deny') {
     const reminder = behavioralContext ? buildReminderOutput(behavioralContext) : {};
     const reminderSuffix = behavioralContext ? `\n\nSystem reminder:\n${behavioralContext}` : '';
-    const proCta = result.gate === 'financial-control' ? '' : (buildBlockActionProCta() || '');
+    LAST_DENY_CTA_ELIGIBLE = result.gate !== 'financial-control';
     const hookSpecificOutput = {
       hookEventName: 'PreToolUse',
       ...reminder,
       permissionDecision: 'deny',
-      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}${reasoningSuffix}${reminderSuffix}${proCta}${holdJsonLine(result)}`,
+      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}${reasoningSuffix}${reminderSuffix}${holdJsonLine(result)}`,
     };
     const payload = { hookSpecificOutput };
     if (result.personMessage) payload.systemMessage = result.personMessage; // shown to the person, not the model
@@ -7596,11 +7622,13 @@ async function runAsync(rawInput, runOptions = {}) {
   const output = await runAsyncCore(rawInput, runOptions);
   rememberAllowedShellCommand(rawInput, output);
   rememberDeniedCall(rawInput, output);
+  let withUpsell = output;
   try {
-    return require('./first-block-upsell').withFirstBlockUpsell(output);
+    withUpsell = require('./first-block-upsell').withFirstBlockUpsell(output);
   } catch {
-    return output;
+    withUpsell = output;
   }
+  return withBlockActionProCta(withUpsell);
 }
 
 // Advisory hard-floor findings (warn-only precision fixes) never block. They surface as
@@ -7679,7 +7707,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
 function run(rawInput) {
   const output = runCore(rawInput);
   rememberDeniedCall(rawInput, output);
-  return output;
+  return withBlockActionProCta(output);
 }
 
 function runCore(rawInput, runOptions = {}) {

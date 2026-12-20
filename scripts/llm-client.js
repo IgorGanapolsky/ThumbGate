@@ -157,6 +157,7 @@ function buildClaudeRequest({
   metadata,
   temperature,
   effort,
+  jsonSchema,
 } = {}) {
   const cacheOptions = normalizeCacheOptions(cache);
   const request = {
@@ -181,8 +182,8 @@ function buildClaudeRequest({
       : toolChoice;
   }
   if (metadata && typeof metadata === 'object') request.metadata = metadata;
-  if (Number.isFinite(temperature) && !NO_SAMPLING_PARAMS_RE.test(requestModel)) {
-    request.temperature = temperature;
+  if (!NO_SAMPLING_PARAMS_RE.test(requestModel)) {
+    request.temperature = Number.isFinite(temperature) ? temperature : 0;
   }
   if (typeof effort === 'string' && EFFORT_LEVELS.has(effort) && /^claude-(?:haiku|sonnet|opus|fable|mythos)-5|^claude-opus-4-[678]|^claude-sonnet-4-6/.test(requestModel)) {
     request.output_config = { effort };
@@ -193,6 +194,9 @@ function buildClaudeRequest({
     request.max_tokens = THINKING_HEADROOM_MIN_TOKENS;
   }
 
+  if (jsonSchema && typeof jsonSchema === 'object') {
+    request.output_config = { ...(request.output_config || {}), format: { type: 'json_schema', schema: jsonSchema } };
+  }
   if (cacheOptions && cacheOptions.mode === 'request') {
     request.cache_control = cacheOptions.control;
   }
@@ -498,8 +502,10 @@ async function callGeminiInternal(options = {}) {
     if (options.systemPrompt) {
       config.systemInstruction = options.systemPrompt;
     }
-    if (Number.isFinite(options.temperature)) {
-      config.temperature = options.temperature;
+    config.temperature = Number.isFinite(options.temperature) ? options.temperature : 0;
+    if (options.jsonSchema && typeof options.jsonSchema === 'object') {
+      config.responseMimeType = 'application/json';
+      config.responseJsonSchema = options.jsonSchema;
     }
     if (options.maxTokens) {
       config.maxOutputTokens = options.maxTokens;
