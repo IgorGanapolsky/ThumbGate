@@ -4591,6 +4591,10 @@ function sessionStart() {
   if (!updateNotice) {
     try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).valueNotice(); } catch (_) { /* best-effort */ }
   }
+  // Lowest of all: an install that never gave a thumbs-down gets a short nudge (3 times at most, a day apart).
+  if (!updateNotice) {
+    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).firstThumbNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
+  }
   if (updateNotice && reminderLines.length === 0) {
     try { process.stdout.write(JSON.stringify({ systemMessage: updateNotice })); } catch (_) { /* non-critical */ }
   }
@@ -6894,6 +6898,10 @@ switch (COMMAND) {
     process.exitCode = code;
     break;
   }
+  case 'scan':
+    // Read-only "what we found in your repo" first-run report: scripts/first-run-report.js.
+    require(path.join(PKG_ROOT, 'scripts', 'first-run-report')).scanCmd(process.argv.slice(3));
+    break;
   case 'recap':
     // Shareable markdown summary of blocks, false blocks, lessons and the commit each block happened around: scripts/recap.js.
     require(path.join(PKG_ROOT, 'scripts', 'recap')).recapCmd(process.argv.slice(3));
