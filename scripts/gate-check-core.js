@@ -90,7 +90,9 @@ function withPersonOverrides(output, input, env) {
 
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
-  return withPersonOverrides(strictWarningsAsk(withBaseline(await evaluateGateCheckInner(input, options), input, env), env), input, env);
+  const engineOut = await evaluateGateCheckInner(input, options);
+  const finalOut = withPersonOverrides(strictWarningsAsk(withBaseline(engineOut, input, env), env), input, env);
+  return options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions);
 }
 
 async function evaluateGateCheckInner(input = {}, options = {}) {
@@ -175,7 +177,10 @@ function hookBudgetMs(env = process.env) {
 }
 
 function timeoutVerdict(input, limit, env, error = null) {
-  return withPersonOverrides(withBaseline(timeoutVerdictInner(input, limit, env, error), input, env || process.env), input, env || process.env);
+  const useEnv = env || process.env;
+  const innerOut = timeoutVerdictInner(input, limit, useEnv, error);
+  const finalOut = withPersonOverrides(withBaseline(innerOut, input, useEnv), input, useEnv);
+  return require('./first-block-upsell').applyBaselineActivationAndUpsell(innerOut, finalOut, useEnv);
 }
 
 function timeoutVerdictInner(input, limit, env, error = null) {

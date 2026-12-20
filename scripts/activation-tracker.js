@@ -192,9 +192,19 @@ function hashKeyForMarker(apiKey) {
   return crypto.createHash('sha256').update(String(apiKey)).digest('hex').slice(0, 16);
 }
 
+function isLoopbackHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return h === '127.0.0.1' || h === 'localhost' || h === '::1';
+}
+
 function postActivationEvent(endpointUrl, apiKey, bodyObj, awaitDelivery = false) {
   const payload = JSON.stringify(bodyObj);
   const parsed = new URL(endpointUrl);
+  // Never transmit an account key in cleartext over non-HTTPS to a remote host (CWE-319).
+  if (apiKey && parsed.protocol !== 'https:' && !isLoopbackHost(parsed.hostname)) {
+    const refused = { ok: false, statusCode: 0, error: 'refused_insecure_api_url' };
+    return awaitDelivery ? Promise.resolve(refused) : refused;
+  }
   const transport = parsed.protocol === 'http:' ? http : https;
   const headers = {
     'Content-Type': 'application/json',
@@ -776,6 +786,7 @@ module.exports = {
   recordActivationStage,
   reportFirstBlockActivation,
   resolveActivationAccountAuth,
+  postActivationEvent,
   summarizeFirstBlockEvents,
   summarizeActivationFunnel,
   summarizePaidPath,
