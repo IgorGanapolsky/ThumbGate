@@ -171,3 +171,70 @@ test('the self-protection gate exempts only the exact --dry-run argument', () =>
   assert.ok(re.test('npx thumbgate uninstall --dry-runx'));
   assert.ok(!re.test('npx thumbgate uninstall --dry-run'));
 });
+
+test('Findings 8-10: uninstall removes Kiro hooks/MCP/steering, removes ThumbGate LaunchAgents, and places a no-op exit-0 hook stub', () => {
+  const w = world();
+  try {
+    // Seed Kiro hooks, MCP (with a non-ThumbGate server preserved), and steering
+    const kiroHooksDir = path.join(w.home, '.kiro', 'hooks');
+    const kiroMcpPath = path.join(w.project, '.kiro', 'settings', 'mcp.json');
+    const kiroSteeringPath = path.join(w.project, '.kiro', 'steering', 'thumbgate.md');
+    fs.mkdirSync(kiroHooksDir, { recursive: true });
+    fs.mkdirSync(path.dirname(kiroMcpPath), { recursive: true });
+    fs.mkdirSync(path.dirname(kiroSteeringPath), { recursive: true });
+    fs.writeFileSync(path.join(kiroHooksDir, 'thumbgate.json'), '{}');
+    fs.writeFileSync(path.join(kiroHooksDir, 'thumbgate-pretool-bridge.cjs'), '// bridge');
+    fs.writeFileSync(path.join(kiroHooksDir, 'other-hook.json'), '{}');
+    fs.writeFileSync(kiroMcpPath, JSON.stringify({
+      mcpServers: {
+        thumbgate: { command: 'npx', args: ['-y', 'thumbgate', 'serve'] },
+        keepme: { command: 'node', args: ['other.js'] },
+      },
+    }));
+    fs.writeFileSync(kiroSteeringPath, '# ThumbGate steering');
+
+    // Seed ThumbGate + unrelated LaunchAgents
+    const laDir = path.join(w.home, 'Library', 'LaunchAgents');
+    fs.mkdirSync(laDir, { recursive: true });
+    const tgPlist = path.join(laDir, 'com.thumbgate.daily-publish.plist');
+    const otherPlist = path.join(laDir, 'com.example.other.plist');
+    fs.writeFileSync(tgPlist, '<plist/>');
+    fs.writeFileSync(otherPlist, '<plist/>');
+
+    // Seed local hook runner
+    const hookRunner = path.join(w.home, '.thumbgate', 'bin', 'thumbgate-hook');
+    fs.mkdirSync(path.dirname(hookRunner), { recursive: true });
+    fs.writeFileSync(hookRunner, '#!/bin/sh\nexit 2\n', { mode: 0o755 });
+
+    // Dry run previews everything without mutating
+    const dry = uninstall({ dryRun: true, home: w.home, projectDir: w.project });
+    assert.ok(dry.noopStubPlaced);
+    assert.ok(dry.changes.some((c) => c.file === path.join(kiroHooksDir, 'thumbgate.json')));
+    assert.ok(dry.changes.some((c) => c.file === tgPlist));
+    assert.ok(dry.changes.some((c) => c.file === hookRunner));
+    assert.ok(fs.existsSync(path.join(kiroHooksDir, 'thumbgate.json')));
+    assert.ok(fs.existsSync(tgPlist));
+
+    // Real uninstall removes Kiro files, ThumbGate plist, strips Kiro MCP, preserves unrelated files, and stubs hook runner
+    const res = uninstall({ home: w.home, projectDir: w.project });
+    assert.ok(res.noopStubPlaced);
+    assert.ok(!fs.existsSync(path.join(kiroHooksDir, 'thumbgate.json')));
+    assert.ok(!fs.existsSync(path.join(kiroHooksDir, 'thumbgate-pretool-bridge.cjs')));
+    assert.ok(fs.existsSync(path.join(kiroHooksDir, 'other-hook.json')), 'unrelated Kiro hook preserved');
+    assert.ok(!fs.existsSync(kiroSteeringPath));
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(kiroMcpPath, 'utf8')).mcpServers), ['keepme']);
+    assert.ok(!fs.existsSync(tgPlist));
+    assert.ok(fs.existsSync(otherPlist), 'unrelated LaunchAgent preserved');
+
+    // Running the no-op stub exits 0 so active sessions never fail before restart
+    const stubRun = cp.spawnSync(hookRunner, ['gate-check'], { encoding: 'utf8' });
+    assert.equal(stubRun.status, 0);
+    assert.match(formatReport(res), /no-op exit-0 stub/);
+
+    // Second run is idempotent (finds nothing)
+    const second = uninstall({ home: w.home, projectDir: w.project });
+    assert.equal(second.changes.length, 0);
+  } finally {
+    w.done();
+  }
+});
