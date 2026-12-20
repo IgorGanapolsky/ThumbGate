@@ -276,8 +276,10 @@ const CLI_COMMANDS = [
     description: 'Map code-graph risk signals to Knowledge Graph Safety pre-action gates',
     flags: [
       jsonFlag(),
-      { name: 'graph-tool', type: 'string', description: 'Graph tool name, such as understand-anything or code-graph-mcp' },
+      { name: 'graph-tool', type: 'string', description: 'Graph tool name, such as spannercg, understand-anything, or code-graph-mcp' },
       { name: 'graph-path', type: 'string', description: 'Path to generated graph output or cache directory' },
+      { name: 'scan-root', type: 'string', description: 'Repository directory to scan locally for multi-hop blast radius, affected tests, and token savings' },
+      { name: 'target-files', type: 'string', description: 'Comma-separated relative file paths being edited for local blast-radius analysis' },
       { name: 'central-files', type: 'string', description: 'Comma-separated high-centrality files' },
       { name: 'layers', type: 'string', description: 'Comma-separated architecture layers touched, such as api,data,ui' },
       { name: 'generated-artifacts', type: 'string', description: 'Comma-separated generated graph artifacts to protect' },
