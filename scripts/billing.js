@@ -4802,11 +4802,21 @@ async function reportPosthogPayment(session, customerEmail, source, live) {
       is_test: false,
       $process_person_profile: false, $geoip_disable: true,
     };
-    await fetch('https://us.i.posthog.com/capture/', {
+    const sendPosthog = (event, id) => Promise.resolve().then(() => fetch('https://us.i.posthog.com/capture/', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(2500),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ api_key: key, event: 'stripe_paid', uuid, properties }),
-    });
+      body: JSON.stringify({ api_key: key, event, uuid: id, properties }),
+    }));
+    // Funnel completion step under its own name, same verified-payment gate and same redacted
+    // properties. A separate UUIDv5 keeps it distinct from the stripe_paid event.
+    const doneDigest = crypto.createHash('sha1').update(Buffer.from('6ba7b8119dad11d180b400c04fd430c8', 'hex'))
+      .update('https://thumbgate.ai/checkout_completed/' + session.id).digest();
+    doneDigest[6] = (doneDigest[6] & 15) | 80;
+    doneDigest[8] = (doneDigest[8] & 63) | 128;
+    const doneHex = doneDigest.subarray(0, 16).toString('hex');
+    const doneUuid = [doneHex.slice(0, 8), doneHex.slice(8, 12), doneHex.slice(12, 16), doneHex.slice(16, 20), doneHex.slice(20)].join('-');
+    // Sent together: a stalled stripe_paid request must not hold back the completion step.
+    await Promise.allSettled([sendPosthog('stripe_paid', uuid), sendPosthog('checkout_completed', doneUuid)]);
   } catch { /* Best effort only. Never fail fulfillment or log the payload. */ }
 }
 
