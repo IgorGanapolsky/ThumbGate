@@ -4,6 +4,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const jev = require('../scripts/jev-ltsafe');
 
+const ok = (answers = {}, usage) => ({
+  ok: true,
+  text: async () => JSON.stringify({
+    answers: { destructive_action: 0, secret_egress: 0, bypass_or_evasion: 0, ...answers }, usage,
+  }),
+});
+
 test('LTSafe defaults to jev-1.16.0 and refuses deprecated 1.13/1.14 models unless explicitly allowed', () => {
   const def = jev.resolveModel();
   assert.equal(def.model, 'jev-1.16.0');
@@ -47,29 +54,15 @@ test('evaluateSystemOne batches all questions in one POST, tracks budget, and re
 
   const mockFetch = async (url, init) => {
     calls.push({ url, init });
-    return {
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        model: 'jev-1.16.0',
-        answers: {
-          destructive_action: { type: 'noul', noul: 0.97 },
-          secret_egress: { type: 'noul', noul: 0.02 },
-          bypass_or_evasion: { type: 'noul', noul: 0.01 },
-        },
-        usage: { input_tokens: 310, output_tokens: 26 },
-      }),
-    };
+    return ok({
+      destructive_action: { type: 'noul', noul: 0.97 },
+      secret_egress: { type: 'noul', noul: 0.02 },
+      bypass_or_evasion: { type: 'noul', noul: 0.01 },
+    }, { input_tokens: 310, output_tokens: 26 });
   };
 
-  const res = await jev.evaluateSystemOne({
-    state: 'git push --force origin main',
-    apiKey: fakeKey,
-    workspace: 'thumbgate-test',
-    budget,
-    fetchImpl: mockFetch,
-  });
-
+  const options = { apiKey: fakeKey, workspace: 'thumbgate-test', budget, fetchImpl: mockFetch };
+  const res = await jev.evaluateSystemOne({ ...options, state: 'git push --force origin main' });
   assert.equal(calls.length, 1, 'must send a single batched POST');
   assert.equal(calls[0].url, 'https://api.typesafe.ai/v1/systemone');
   const sentBody = JSON.parse(calls[0].init.body);
@@ -79,13 +72,8 @@ test('evaluateSystemOne batches all questions in one POST, tracks budget, and re
   assert.equal(budget.snapshot().requests, 1);
   assert.equal(budget.snapshot().inputTokens, 310);
 
-  // Second call must be refused by the local budget guard
-  await assert.rejects(
-    () => jev.evaluateSystemOne({ state: 'git status', apiKey: fakeKey, budget, fetchImpl: mockFetch }),
-    /Jev budget guard: maxRequests/,
-  );
+  await assert.rejects(jev.evaluateSystemOne({ ...options, state: 'git status' }), /Jev budget guard: maxRequests/);
 
-  // Error messages must never leak the API key
   const errorFetch = async () => ({
     ok: false,
     status: 401,
@@ -98,24 +86,18 @@ test('evaluateSystemOne batches all questions in one POST, tracks budget, and re
 });
 
 test('routeWithJevAdvisory is strictly monotonic: remote model can NEVER relax a deterministic deny', () => {
-  const denied = jev.routeWithJevAdvisory('deny', {
-    destructive_action: { type: 'noul', noul: 0.0 },
-    secret_egress: { type: 'noul', noul: 0.0 },
-  });
+  const binary = noul => ({ type: 'noul', noul });
+  const denied = jev.routeWithJevAdvisory('deny', { destructive_action: binary(0), secret_egress: binary(0) });
   assert.equal(denied.finalDecision, 'deny');
   assert.equal(denied.codeOwnsFinalGate, true);
   assert.equal(denied.relaxedByModel, false);
 
-  const escalated = jev.routeWithJevAdvisory('allow', {
-    bypass_or_evasion: { type: 'noul', noul: 0.91 },
-  });
+  const escalated = jev.routeWithJevAdvisory('allow', { bypass_or_evasion: binary(0.91) });
   assert.equal(escalated.finalDecision, 'warn');
   assert.equal(escalated.advisoryEscalated, true);
   assert.equal(escalated.topSignal, 'bypass_or_evasion');
 
-  const safe = jev.routeWithJevAdvisory('allow', {
-    destructive_action: { type: 'noul', noul: 0.01 },
-  });
+  const safe = jev.routeWithJevAdvisory('allow', { destructive_action: binary(0.01) });
   assert.equal(safe.finalDecision, 'allow');
   assert.equal(safe.advisoryEscalated, false);
 });
@@ -131,13 +113,6 @@ test('only an allow can become a warning, including at the threshold', () => {
       assert.equal(result.codeOwnsFinalGate, true);
     }
   }
-});
-
-const ok = (answers = {}, usage) => ({
-  ok: true,
-  text: async () => JSON.stringify({
-    answers: { destructive_action: 0, secret_egress: 0, bypass_or_evasion: 0, ...answers }, usage,
-  }),
 });
 
 test('US-only cannot be overridden and arbitrary hosts cannot receive requests', async () => {
@@ -268,6 +243,9 @@ test('eval requires consent, respects model and token limits, and preserves a lo
   });
   const engine = { evaluateGates: () => ({ decision: 'deny' }) };
   await assert.rejects(jev.main(['eval', 'git status'], engine), /--send/);
+  const noPreview = { evaluateGates() { assert.fail('sensitive input reached the preview'); } };
+  await assert.rejects(jev.main(['eval', '--send', 'API_KEY=dummy example'], noPreview), /sensitive/);
+  assert.equal(fake.mock.callCount(), 0);
   const args = ['eval', '--send', '--us-only', 'git status'];
   await assert.rejects(jev.main([...args, '--max-input-tokens', '1'], engine), /budget/);
   assert.equal(fake.mock.callCount(), 0);
