@@ -89,7 +89,7 @@ test('cursor plugin docs explain runtime updates versus listing updates', () => 
   const opsDocPath = path.join(root, 'docs/CURSOR_PLUGIN_OPERATIONS.md');
   const opsDoc = fs.readFileSync(opsDocPath, 'utf-8');
 
-  assert.match(readme, /Cursor Directory/i);
+  assert.match(readme, /Grok Build Directory/i);
   assert.match(readme, /does not refresh|does not auto-refresh/i);
   assert.match(readme, /ThumbGate/);
   assert.match(readme, /thumbgate/);

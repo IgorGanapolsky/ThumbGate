@@ -7,7 +7,7 @@
 <!-- Privacy-friendly analytics by Plausible -->
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
 <meta name="description" content="Compare pre-action check tools that prevent AI coding agents from making costly mistakes. ThumbGate vs manual review vs post-hoc fixes.">
-<meta name="keywords" content="AI agent safety, pre-action checks, AI coding agent comparison, ThumbGate vs manual review, AI agent guardrails, PreToolUse hooks, Claude Code safety, Codex safety, Gemini safety, Cursor rules alternative">
+<meta name="keywords" content="AI agent safety, pre-action checks, AI coding agent comparison, ThumbGate vs manual review, AI agent guardrails, PreToolUse hooks, Claude Code safety, Codex safety, Gemini safety, Grok Build rules alternative">
 <meta property="og:title" content="Best Pre-Action Check Tools for AI Coding Agents (2026 Comparison)">
 <meta property="og:description" content="Compare pre-action check tools that prevent AI coding agents from making costly mistakes. ThumbGate vs manual review vs post-hoc fixes.">
 <meta property="og:type" content="article">
@@ -21,7 +21,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "Best Pre-Action Check Tools for AI Coding Agents (2026 Comparison)",
-  "description": "Compare pre-action check tools that prevent AI coding agents from making costly mistakes. ThumbGate vs manual review vs post-hoc fixes vs Cursor rules vs linters.",
+  "description": "Compare pre-action check tools that prevent AI coding agents from making costly mistakes. ThumbGate vs manual review vs post-hoc fixes vs Grok Build rules vs linters.",
   "author": {
     "@type": "Person",
     "name": "Igor Ganapolsky",
@@ -64,7 +64,7 @@
       "name": "Does ThumbGate work with Claude Code?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. ThumbGate works with Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and any MCP-compatible agent. Run thumbgate init --agent claude-code to auto-configure PreToolUse hooks in your .claude/settings.json."
+        "text": "Yes. ThumbGate works with Claude Code, Grok Build, Codex, Gemini CLI, Amp, Cline, OpenCode, and any MCP-compatible agent. Run thumbgate init --agent claude-code to auto-configure PreToolUse hooks in your .claude/settings.json."
       }
     },
     {
@@ -80,7 +80,7 @@
       "name": "How is ThumbGate different from .cursorrules or CLAUDE.md rules?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Cursor rules and CLAUDE.md are prompt-level instructions that the AI agent can read, forget, or override. ThumbGate enforces rules at the tool-call level via PreToolUse hooks. When a tool call matches a known failure pattern, it is flagged and logged, and hard-blocked before execution for the most dangerous classes or under strict enforcement mode. Additionally, ThumbGate auto-generates prevention rules from feedback, so you never have to write rules manually."
+        "text": "Grok Build rules and CLAUDE.md are prompt-level instructions that the AI agent can read, forget, or override. ThumbGate enforces rules at the tool-call level via PreToolUse hooks. When a tool call matches a known failure pattern, it is flagged and logged, and hard-blocked before execution for the most dangerous classes or under strict enforcement mode. Additionally, ThumbGate auto-generates prevention rules from feedback, so you never have to write rules manually."
       }
     },
     {
@@ -167,7 +167,7 @@
     <th>ThumbGate</th>
     <th>Manual Code Review</th>
     <th>Post-hoc Git Revert</th>
-    <th>Cursor Rules / .cursorrules</th>
+    <th>Grok Build Rules / .cursorrules</th>
     <th>ESLint / Linters</th>
   </tr>
   <tr>
@@ -191,7 +191,7 @@
     <td class="yes">Yes -- all MCP-compatible agents</td>
     <td class="yes">Yes -- agent-agnostic</td>
     <td class="yes">Yes -- agent-agnostic</td>
-    <td class="partial">Cursor only</td>
+    <td class="partial">Grok Build only</td>
     <td class="partial">Partial -- code-level only</td>
   </tr>
   <tr>
@@ -253,9 +253,9 @@
   <tr><td>ThumbGate</td><td class="yes">Yes -- a thumbs-down becomes a lesson; repeats become checks (warn by default)</td><td class="yes">Yes -- <code>effect</code>, <code>effect --receipts</code>, <code>stats</code>; <code>improve</code> proposes, you apply</td><td>--</td></tr>
   <tr><td>HOL Guard (<a href="https://hol.org/guard" rel="noopener">hol.org/guard</a>)</td><td class="no">No -- you choose allow once, always or block; rules and extensions are written or approved by people</td><td class="partial">Receipts for each decision</td><td>Large vetted extension catalog, package-install and MCP-server checks across several agents, a paid team policy tier. Local runtime is Apache-2.0.</td></tr>
   <tr><td>SpecLock</td><td class="partial">Not from feedback. It extracts constraints from your docs and suggests missing ones with an LLM</td><td class="no">Not a feedback measure</td><td>Semantic matching of paraphrased violations, spec-to-lock extraction, CI merge blocking. Claude Code integration is a plugin and MCP server, plus a git pre-commit hook.</td></tr>
-  <tr><td>Pillar Security</td><td class="no">No -- policy detections; it also learns a per-agent behavioral baseline, not from your thumbs</td><td class="partial">Enterprise audit</td><td>Shadow-AI discovery, configuration posture, enterprise coverage across Claude Code, Cursor, Codex and Copilot. Commercial, demo only.</td></tr>
+  <tr><td>Pillar Security</td><td class="no">No -- policy detections; it also learns a per-agent behavioral baseline, not from your thumbs</td><td class="partial">Enterprise audit</td><td>Shadow-AI discovery, configuration posture, enterprise coverage across Claude Code, Grok Build, Codex and Copilot. Commercial, demo only.</td></tr>
   <tr><td>NVIDIA NeMo Guardrails hooks server</td><td class="no">No -- policy you write</td><td class="no">No</td><td>Policy as config with regex, CEL or an LLM-judged check per tool. It puts a model in the path when you choose that; ThumbGate's gate is deterministic.</td></tr>
-  <tr><td>Hand-written hooks and rules (Claude Code, Cursor)</td><td class="no">No -- hand-written</td><td class="no">No</td><td>Total control and no dependency; prompt-only rules can still be ignored.</td></tr>
+  <tr><td>Hand-written hooks and rules (Claude Code, Grok Build)</td><td class="no">No -- hand-written</td><td class="no">No</td><td>Total control and no dependency; prompt-only rules can still be ignored.</td></tr>
   <tr><td>Mem0</td><td class="partial">Remembers facts; does not enforce</td><td class="no">No</td><td>Cross-session memory and an SDK and framework ecosystem. It does not block tool calls.</td></tr>
 </table>
 </div>
@@ -266,7 +266,7 @@
   <li><strong>The rules are yours, and they grow with use.</strong> Built-in permission prompts, endpoint security and policy engines ship one rule set for everyone. ThumbGate adds a layer they do not have: the checks come from your own thumbs-downs, you can preview a rule's pattern against your past calls before you trust it, and a check that holds up is promoted from a warning to a deny. It does not retrain a model and it is not a replacement for those tools. Keep them; ThumbGate covers what is specific to your repos and habits. The measured limits are on the benchmark page above.</li>
   <li><strong>Enforcement, not suggestions.</strong> Prompt rules in CLAUDE.md or .cursorrules are instructions the agent can ignore. ThumbGate intercepts tool calls at the PreToolUse hook level, flags and logs risky actions, and hard-blocks the most dangerous classes (secret exfiltration, supply-chain installs, rm -rf-class deletes) before they execute — with force-push, off-scope edits, and skip-tests escalated to hard blocks under strict enforcement mode.</li>
   <li><strong>Learns from your corrections.</strong> Every thumbs-down is saved as a lesson. After repeated failures with the same pattern, ThumbGate promotes the pattern into a check, and stale automatically learned checks expire. <code>thumbgate stats</code> and <code>thumbgate effect</code> show whether corrections stuck; <code>thumbgate improve</code> proposes loosening or tightening checks and changes nothing until you run it with <code>--apply</code>. It learns from your feedback and does not retrain the model.</li>
-  <li><strong>Works across all major AI coding agents.</strong> One install command covers Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, and OpenCode. No per-agent configuration needed.</li>
+  <li><strong>Works across all major AI coding agents.</strong> One install command covers Claude Code, Grok Build, Codex, Gemini CLI, Amp, Cline, and OpenCode. No per-agent configuration needed.</li>
   <li><strong>Prevention is cheaper than recovery.</strong> Manual code review catches mistakes after the PR. Git revert catches them after the push. ThumbGate catches them before the tool call executes -- saving the time, context switches, and cleanup cost of undoing damage.</li>
 </ul>
 
@@ -403,7 +403,7 @@
 
 <div class="card">
   <h3>Does ThumbGate work with Claude Code?</h3>
-  <p>Yes. ThumbGate works with Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and any MCP-compatible agent. Run <code>thumbgate init --agent claude-code</code> to auto-configure PreToolUse hooks.</p>
+  <p>Yes. ThumbGate works with Claude Code, Grok Build, Codex, Gemini CLI, Amp, Cline, OpenCode, and any MCP-compatible agent. Run <code>thumbgate init --agent claude-code</code> to auto-configure PreToolUse hooks.</p>
 </div>
 
 <div class="card">
@@ -413,7 +413,7 @@
 
 <div class="card">
   <h3>How is ThumbGate different from .cursorrules or CLAUDE.md rules?</h3>
-  <p>Cursor rules and CLAUDE.md are prompt-level instructions that the AI agent can read, forget, or override. ThumbGate enforces rules at the tool-call level via PreToolUse hooks. When a tool call matches a known failure pattern, it is flagged and logged, and hard-blocked before execution for the most dangerous classes or under strict enforcement mode. Additionally, ThumbGate auto-generates prevention rules from feedback -- no manual rule writing.</p>
+  <p>Grok Build rules and CLAUDE.md are prompt-level instructions that the AI agent can read, forget, or override. ThumbGate enforces rules at the tool-call level via PreToolUse hooks. When a tool call matches a known failure pattern, it is flagged and logged, and hard-blocked before execution for the most dangerous classes or under strict enforcement mode. Additionally, ThumbGate auto-generates prevention rules from feedback -- no manual rule writing.</p>
 </div>
 
 <div class="card">

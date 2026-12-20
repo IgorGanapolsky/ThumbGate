@@ -12,7 +12,7 @@
 </p>
 
 <!-- product-facts:listing-coverage:start -->
-Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
+Claude Code and Grok Build shell gates tested. Codex and Gemini CLI hooks wired, untested end to end. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
 <!-- product-facts:listing-coverage:end -->
 
 <p align="center">

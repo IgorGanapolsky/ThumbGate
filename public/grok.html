@@ -78,7 +78,7 @@ __GA_BOOTSTRAP__
         <li><strong>Tested:</strong> the plugin's own shell-command hook (<code>scripts/gate-check.sh</code>), run directly on Linux with Node 22 and fed the same input grok passes for a shell command. It blocked <code>git push --force --dry-run</code> and allowed <code>git status</code>. The texts in step 4 are what it printed.</li>
         <li><strong>Tested:</strong> the plugin's prompt hook, fed the message <code>Thumbs down. Wrong database, that was prod.</code> It saved the thumbs-down in the project's <code>.thumbgate/</code> folder.</li>
         <li><strong>Earlier (release 1.99.1):</strong> the install command was run against a clean home folder, and grok loaded the plugin's skills, hooks and MCP server.</li>
-        <li><strong>Not yet recorded:</strong> a full run inside grok with the Grok agent asking for the force push, so how grok words the denial on screen is not shown here. This page does not cover the Grok Build desktop app (formerly Cursor).</li>
+        <li><strong>Not yet recorded:</strong> a full run inside grok with the Grok agent asking for the force push, so how grok words the denial on screen is not shown here. This page does not cover the Grok Build desktop app (formerly Grok Build).</li>
       </ul>
     </div>
   </div>
@@ -115,7 +115,7 @@ git --version</code></pre>
     <p>Then quit and restart <code>grok</code> so it loads the plugin.</p>
     <h3>What the parts mean</h3>
     <ul>
-      <li><code>IgorGanapolsky/ThumbGate#plugins/cursor-marketplace</code> is the GitHub repository and the folder inside it. The folder is named <code>cursor-marketplace</code> because Grok Build was called Cursor until 30 Nov 2026, and grok reads the same plugin format. There is no separate Grok copy.</li>
+      <li><code>IgorGanapolsky/ThumbGate#plugins/cursor-marketplace</code> is the GitHub repository and the folder inside it. The folder is named <code>cursor-marketplace</code> because it keeps its legacy folder name from before the 30 Nov 2026 rename to Grok Build, and grok reads the same plugin format. There is no separate Grok copy.</li>
       <li><code>--trust</code> accepts grok's plugin trust prompt for you. The plugin runs scripts before every shell command, so <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace" rel="noopener">read the source</a> first if you want to see what runs: <code>hooks/hooks.json</code> lists the hooks and <code>scripts/</code> holds them. Leave <code>--trust</code> off to answer the prompt yourself.</li>
     </ul>
     <h3>What gets installed</h3>

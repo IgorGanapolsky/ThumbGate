@@ -104,7 +104,7 @@ This lane is for Claude Code users who want Codex review, adversarial review, an
 
 The standalone Codex bundle ships `.codex-plugin/plugin.json`, `.mcp.json`, `.agents/plugins/marketplace.json`, `config.toml`, and install docs in one zip. Stable releases publish `thumbgate-codex-plugin.zip`; prereleases publish `thumbgate-codex-plugin-next.zip`. The bundle metadata remains versioned for marketplace review, while the runtime follows the latest npm release for active Codex installs.
 
-## Cursor Plugins
+## Grok Build Plugins
 
 - Public/team marketplace manifests: `.cursor-plugin/marketplace.json`
 - Plugin source directory: `plugins/cursor-marketplace/`
@@ -112,16 +112,16 @@ The standalone Codex bundle ships `.codex-plugin/plugin.json`, `.mcp.json`, `.ag
 - Transport: local stdio MCP server launched via `npx -y thumbgate@latest serve`
 - Public submission path: `https://cursor.com/dashboard/plugins`
 - Team fallback: import the GitHub repo through `Dashboard -> Settings -> Plugins -> Team Marketplaces`
-- Cursor Directory: treat as a discovery surface, not the install/update surface
-- Current evidence: public Cursor Marketplace availability is not yet proven. As of 2026-06-24, `npm run cursor:marketplace:doctor:json` reports `publicStatus: not_live` and the public listing title is `Marketplace Plugin Not Found | Cursor Plugins`; local Cursor metadata is aligned to package `1.27.15`.
+- Grok Build Directory: treat as a discovery surface, not the install/update surface
+- Current evidence: public Grok Build Marketplace availability is not yet proven. As of 2026-06-24, `npm run cursor:marketplace:doctor:json` reports `publicStatus: not_live` and the public listing title is `Marketplace Plugin Not Found | Grok Build Plugins`; local Grok Build metadata is aligned to package `1.27.15`.
 
-Cursor update rules:
+Grok Build update rules:
 
 1. `npm publish` can update the runtime path because the plugin launcher requests `thumbgate@latest`.
 2. `npm publish` does not update marketplace metadata, screenshots, README copy, or directory descriptions.
 3. Republish or refresh the plugin bundle when marketplace-facing assets change.
-4. For repo-backed Team Marketplaces, enable Auto Refresh when the Cursor admin UI exposes it.
-5. Say "Cursor plugin bundle" or "Cursor Team Marketplace import path" until a public listing is visibly live.
+4. For repo-backed Team Marketplaces, enable Auto Refresh when the Grok Build admin UI exposes it.
+5. Say "Grok Build plugin bundle" or "Grok Build Team Marketplace import path" until a public listing is visibly live.
 
 Promotion and release operations are tracked in [CURSOR_PLUGIN_OPERATIONS.md](CURSOR_PLUGIN_OPERATIONS.md).
 

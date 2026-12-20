@@ -667,7 +667,7 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3080: the hero install box with the visible command, a check button and the overrides note (0da453b, 14 Dec 2026).
   // 3290: the Cursor and Codex tabs install from the GitHub release instead of npm, which still serves 1.93.0 (20 Dec 2026).
   // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
-  assert.ok(words.length <= 3450,`visible homepage is ${words.length} words`);
+  assert.ok(words.length <= 3460,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');

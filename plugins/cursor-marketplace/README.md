@@ -1,6 +1,6 @@
-# ThumbGate — for Cursor
+# ThumbGate — for Grok Build
 
-`ThumbGate` is the human-facing plugin name in Cursor listings.
+`ThumbGate` is the human-facing plugin name in Grok Build listings.
 `thumbgate` stays the plugin slug, npm package, and launcher target.
 
 The canonical short description is:
@@ -65,9 +65,9 @@ How it works:
 
 ## Install
 
-### Cursor Marketplace Status
+### Grok Build Marketplace Status
 
-ThumbGate has a Cursor plugin bundle in this repo, but do not claim public Cursor Marketplace availability until the Cursor dashboard shows the listing live. As of 2026-06-24, `npm run cursor:marketplace:doctor:json` reports `publicStatus: not_live`; the public listing page title is `Marketplace Plugin Not Found | Cursor Plugins`.
+ThumbGate has a Grok Build plugin bundle in this repo, but do not claim public Grok Build Marketplace availability until the Grok Build dashboard shows the listing live. As of 2026-06-24, `npm run cursor:marketplace:doctor:json` reports `publicStatus: not_live`; the public listing page title is `Marketplace Plugin Not Found | Grok Build Plugins`.
 
 Use this path when publishing or refreshing the public listing:
 
@@ -75,17 +75,17 @@ Use this path when publishing or refreshing the public listing:
 2. Click **Add Plugin** or **Browse Marketplace**.
 3. Submit/import `plugins/cursor-marketplace/`.
 4. Use `ThumbGate` as the display name and `thumbgate` as the slug.
-5. Verify the listing appears in the dashboard before saying "available in the Cursor Marketplace."
+5. Verify the listing appears in the dashboard before saying "available in the Grok Build Marketplace."
 
 ### Team Marketplace
 
-Cursor Teams and Enterprise can import this repository through `Dashboard -> Settings -> Plugins -> Team Marketplaces`. If Cursor exposes `Enable Auto Refresh`, turn it on so repo-backed plugin updates refresh automatically.
+Grok Build Teams and Enterprise can import this repository through `Dashboard -> Settings -> Plugins -> Team Marketplaces`. If Grok Build exposes `Enable Auto Refresh`, turn it on so repo-backed plugin updates refresh automatically.
 
 This is the most honest install path for a buyer before public marketplace approval: repo-backed, controlled by the team admin, and easy to refresh after ThumbGate releases.
 
-### Cursor Directory
+### Grok Build Directory
 
-Treat Cursor Directory as a discoverability surface, not the runtime distribution channel. It helps people find the plugin, but npm releases do not rewrite directory copy on their own. The Cursor Directory does not auto-refresh from npm.
+Treat Grok Build Directory as a discoverability surface, not the runtime distribution channel. It helps people find the plugin, but npm releases do not rewrite directory copy on their own. The Grok Build Directory does not auto-refresh from npm.
 
 If a manual submission form asks for `Name`, use `ThumbGate` instead of the slug.
 
@@ -125,11 +125,11 @@ Full setup guide: https://thumbgate.ai/guide
 
 Use the `/capture-feedback` command or the `capture_feedback` MCP tool to send structured feedback directly to the ThumbGate memory system. Feedback drives prevention rule generation — repeated failure patterns are auto-promoted into enforceable gates.
 
-When the user only gives a quick `thumbs_down`, `wrong`, or `correct`, the Cursor plugin should include up to 8 prior recorded entries and the failed tool call in `chatHistory` so ThumbGate can propose the lesson automatically. If the explanation comes later, reuse the earlier event with `relatedFeedbackId` so the linked 60-second follow-up session refines the same feedback record instead of creating an isolated duplicate.
+When the user only gives a quick `thumbs_down`, `wrong`, or `correct`, the Grok Build plugin should include up to 8 prior recorded entries and the failed tool call in `chatHistory` so ThumbGate can propose the lesson automatically. If the explanation comes later, reuse the earlier event with `relatedFeedbackId` so the linked 60-second follow-up session refines the same feedback record instead of creating an isolated duplicate.
 
-## What makes this useful in Cursor
+## What makes this useful in Grok Build
 
-ThumbGate gives Cursor agents a practical guardrail layer:
+ThumbGate gives Grok Build agents a practical guardrail layer:
 
 - **Pre-Action Gates** block known-bad actions before tool use
 - **Prevention rules** auto-generated from repeated failures

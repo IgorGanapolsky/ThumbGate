@@ -31,9 +31,9 @@
   ],
   "logo": "assets/logo-400x400.png",
   "interface": {
-    "displayName": "ThumbGate for Cursor",
+    "displayName": "ThumbGate for Grok Build",
     "shortDescription": "Pre-action agent firewall + reliability memory + hosted API (thumbgate.ai).",
-    "longDescription": "ThumbGate is the infrastructure firewall for AI coding agents. Capture thumbs-up/down feedback, promote repeated failures into prevention rules, evaluate tool-calls before they run (local MCP + hosted API at https://thumbgate.ai), and write idempotent execution receipts for enterprise audit. Works in Cursor, Grok Bot, Claude Code, and other agent runtimes.",
+    "longDescription": "ThumbGate is the infrastructure firewall for AI coding agents. Capture thumbs-up/down feedback, promote repeated failures into prevention rules, evaluate tool-calls before they run (local MCP + hosted API at https://thumbgate.ai), and write idempotent execution receipts for enterprise audit. Works in Grok Build, Grok Bot, Claude Code, and other agent runtimes.",
     "developerName": "Igor Ganapolsky",
     "category": "Developer Tools",
     "capabilities": [

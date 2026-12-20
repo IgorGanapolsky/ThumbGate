@@ -2,7 +2,7 @@
 
 Five phases, each with a check you can run before you move on. Every command below was run against ThumbGate 1.101.3 on 15 Dec 2026. If a check does not match, see [Troubleshooting](#troubleshooting).
 
-**Who this is for:** people running Claude Code, Cursor, Codex, Gemini CLI or another MCP-capable coding agent who want the agent stopped before a destructive command runs, and want a thumbs-down to turn into a rule. Which agents get a real block and which only get advice is in [host-compatibility.md](host-compatibility.md).
+**Who this is for:** people running Claude Code, Grok Build, Codex, Gemini CLI or another MCP-capable coding agent who want the agent stopped before a destructive command runs, and want a thumbs-down to turn into a rule. Which agents get a real block and which only get advice is in [host-compatibility.md](host-compatibility.md).
 
 Everything here runs on your machine. The package is MIT licensed.
 

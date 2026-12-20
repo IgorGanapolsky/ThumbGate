@@ -1,6 +1,6 @@
 # You are setting up ThumbGate in this project
 
-Paste this page into your coding agent (Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode) and it will install
+Paste this page into your coding agent (Claude Code, Grok Build, Codex, Gemini CLI, Amp, OpenCode) and it will install
 and check ThumbGate for you. Source: https://thumbgate.ai/setup-prompt.md
 
 ThumbGate is a pre-action firewall for AI coding agents. When the person gives a thumbs-down on something the agent
