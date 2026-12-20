@@ -27,15 +27,13 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 ## Quick start
 
-Install in Claude Code, restart it, then ask it to run `git push --force --dry-run` — ThumbGate should block it:
+Install in Claude Code, restart, and test `git push --force --dry-run`:
 
 ```bash
 claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 ```
 
 ![ThumbGate blocking dangerous commands](public/media/thumbgate-demo.gif)
-
-Learn more at [thumbgate.ai](https://thumbgate.ai).
 
 ## What is ThumbGate?
 
@@ -53,13 +51,7 @@ This is alignment with published guidance, not certification. ThumbGate holds no
 
 ## Install in 60 seconds
 
-Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. In a terminal:
-
-```bash
-claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
-```
-
-Restart Claude Code and ask it to run `git push --force --dry-run`. It should answer `[GATE:force-push] Force push blocked.`
+Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. After installing above and restarting, `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
 
 
 ```bash
@@ -119,7 +111,7 @@ Team applies your 👎 corrections to everyone.
 - An owner-only history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected.
 - Every gate decision on a machine can be exported as JSON lines for a log shipper with `thumbgate audit-export` and checked with `thumbgate audit-verify`.
 
-Team is $24 per user per month, 5 seats minimum, with a 14-day free trial (card at checkout, cancel any time before day 14). A hosted org dashboard is not generally available. [Start a Team trial](https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=5&utm_source=github&utm_medium=readme) or [request a pilot](https://thumbgate.ai/pilot).
+Team is $24/user/month, 5 seats minimum, 14-day free trial (card at checkout, cancel before day 14). No hosted org dashboard. [Start a Team trial](https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=5&utm_source=github&utm_medium=readme) or [request a pilot](https://thumbgate.ai/pilot).
 
 ## Security model
 
