@@ -660,10 +660,10 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const supportEmail = process.env.THUMBGATE_SUPPORT_EMAIL || CONFIG.TRIAL_EMAIL_REPLY_TO || 'igor.ganapolsky@gmail.com';
   const command = `npx thumbgate pro --activate --key=${apiKey || ''}`;
   const isTeamTrial = planId === 'team';
-  // A Pro session that was charged up front (pay-now after an opt-out) is not a card trial.
-  const isCardTrial = isTeamTrial || (planId === 'pro' && trialing !== false);
+  // Team trials start with no card (#6777). A Pro session charged up front (pay-now after an opt-out) is not a card trial.
+  const isCardTrial = planId === 'pro' && trialing !== false;
   const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live' : 'Your 7-day ThumbGate Pro trial is live');
-  const preheader = isCardTrial ? 'Your card is charged on day 14. Cancel anytime before then from the dashboard billing link.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
+  const preheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : (isCardTrial ? 'Your card is charged on day 14. Cancel anytime before then from the dashboard billing link.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.');
   const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live.' : 'Your 7-day ThumbGate Pro trial is live.');
   const intro = 'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes before the next tool call. It keeps lessons local and turns repeated mistakes into Reliability Gateway blocks.';
   const exampleFeedback = 'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
@@ -4125,7 +4125,7 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     ?? checkoutMetadata?.trial_days
   );
   const trialFlag = (normalizeText(checkoutMetadata?.trial) || '').toLowerCase();
-  // Team starts with a 14-day trial; the card is taken at checkout and charged on day 14.
+  // Team starts with a 14-day trial and no card. Stripe asks for one before day 14; without one the trial ends (trial_settings below).
   const teamTrial = !pack && checkoutSelection.planId === 'team' && process.env.THUMBGATE_TEAM_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   // Pro starts with the same 14-day card trial (Igor, 2026-12-21): 38 Pro checkouts reached Stripe in 30 days and none paid, so $0 today replaces "pay $19 now".
   const proTrial = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
@@ -4167,13 +4167,13 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       credits: pack ? pack.credits : null,
     }),
     ...(pack ? {} : {
-      payment_method_collection: 'always',
+      payment_method_collection: teamTrial ? 'if_required' : 'always',
       ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...((teamTrial || proTrial) ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
       custom_text: {
         submit: {
           message: checkoutSelection.planId === 'team'
             ? (teamTrial
-                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.`
+                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends.`
                 : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
             : (proTrial
                 ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. Your card is charged on day 14. Cancel anytime before then; a full refund within 7 days of that first charge is in our terms. Your Pro key appears on the next screen.`
