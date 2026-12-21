@@ -45,14 +45,13 @@ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 
 A prompt asks the model to follow a rule. ThumbGate’s Pre-Action Checks evaluate the proposed tool call before execution, outside the model.
 
-CrowdStrike's December 2026 [OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) tricked an agent into running code on its host with a crafted email. A safer model did not stop it. What worked was "a simple security check operating independently of the model". NIST's [design tenets for agent identity management](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) list "architectural separation of policy from reasoning" and "deterministic access decisions". ThumbGate follows that shape: a rule matches the tool call, and the same call gets the same answer every time.
+CrowdStrike's December 2026 [OpenClaw research](https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/) tricked an agent into running code with a crafted email; what worked was "a simple security check operating independently of the model". NIST's [agent identity tenets](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems) call for separating policy from reasoning with deterministic decisions.
 
-This is alignment with published guidance, not certification. ThumbGate holds no NIST certification and no CrowdStrike endorsement, it is not a sandbox, and prompt injection can still reach your agent. It limits what a hijacked agent can do at the tool-call boundary, for the patterns it knows. [Security model](#security-model) below lists what it misses.
+This aligns with published guidance — not NIST certification, CrowdStrike endorsement, or a sandbox. Prompt injection can still reach your agent; ThumbGate enforces known rules at the tool-call boundary. See [Security model](#security-model) for gaps.
 
 ## Install in 60 seconds
 
-Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. After installing above and restarting, `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
-
+Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. After running the Quick start plugin command above, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
