@@ -3,6 +3,12 @@
 
 const STRIPE_TIMEOUT_MS = 5000;
 const STRIPE_RECONCILIATION_SUMMARY_TIMEOUT_MS = 3500;
+// Shared live budget for reconciliation + checkout-depth. Dec 21 2026 prod
+// 502s: depth was awaited unbounded after reconciliation, so a stalled
+// Stripe read held /v1/billing/summary until the Railway proxy gave up.
+const STRIPE_LIVE_SUMMARY_BUDGET_MS = 4000;
+const BILLING_SUMMARY_CACHE_TTL_MS = 30_000;
+const billingSummariesLiveCache = new Map();
 function withTimeout(promise, ms = STRIPE_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`Stripe API timeout after ${ms}ms`)), ms);
@@ -3454,36 +3460,58 @@ function buildBillingSummaryFailure(error) {
   };
 }
 
-async function getBillingSummariesLive(optionsByWindow = {}, {
-  listStripeReconciledRevenueEventsFn = listStripeReconciledRevenueEvents,
-  listStripeCheckoutSessionDepthFn = listStripeCheckoutSessionDepth,
+async function collectBillingSummariesLive(entries, {
+  listStripeReconciledRevenueEventsFn,
+  listStripeCheckoutSessionDepthFn,
   signal,
-} = {}) {
-  const entries = Object.entries(optionsByWindow || {});
-  if (!entries.length) return {};
+}) {
   const reconciliationTimeoutMs = entries.map(([, options]) => normalizeInteger(options?.stripeReconciliationTimeoutMs))
     .find((value) => value !== null) || STRIPE_RECONCILIATION_SUMMARY_TIMEOUT_MS;
+  const liveBudgetMs = entries.map(([, options]) => normalizeInteger(options?.stripeLiveBudgetMs))
+    .find((value) => value !== null && value > 0)
+    || Math.min(STRIPE_LIVE_SUMMARY_BUDGET_MS, reconciliationTimeoutMs + 100);
+  const deadline = Date.now() + liveBudgetMs;
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) abort();
+  // Abort on budget expiry itself, not only in a finally after the awaited
+  // work resolves — abort cannot cancel the thing it is waiting on.
+  const budgetTimer = setTimeout(abort, liveBudgetMs);
+  if (typeof budgetTimer.unref === 'function') budgetTimer.unref();
   let extraRevenueEvents = [];
   let reconciliation = { status: 'ok', complete: true };
   const depthPromise = Promise.resolve()
     .then(() => listStripeCheckoutSessionDepthFn({ signal: controller.signal }))
     .catch(() => null);
   try {
+    const remainingMs = Math.max(1, Math.min(reconciliationTimeoutMs, deadline - Date.now()));
     extraRevenueEvents = await withTimeout(listStripeReconciledRevenueEventsFn({
-      signal: controller.signal, deadline: Date.now() + reconciliationTimeoutMs,
-    }), reconciliationTimeoutMs);
+      signal: controller.signal, deadline: Date.now() + remainingMs,
+    }), remainingMs);
     reconciliation = extraRevenueEvents.reconciliation || reconciliation;
   } catch (error) {
     reconciliation = { status: /timeout/i.test(error?.message || '') ? 'timeout' : 'unavailable', complete: false };
   }
   let checkoutSessionDepth = null;
   try {
-    checkoutSessionDepth = await depthPromise;
+    const remainingMs = deadline - Date.now();
+    if (remainingMs > 0) {
+      // Race depth against the remaining shared budget; on expiry abort the
+      // underlying Stripe reads and return partial (null) depth instead of
+      // holding the response until the proxy 502s.
+      checkoutSessionDepth = await Promise.race([
+        depthPromise,
+        new Promise((resolve) => {
+          const timer = setTimeout(() => { abort(); resolve(null); }, remainingMs);
+          if (typeof timer.unref === 'function') timer.unref();
+        }),
+      ]);
+    } else {
+      abort();
+    }
   } finally {
+    clearTimeout(budgetTimer);
     controller.abort();
     signal?.removeEventListener('abort', abort);
   }
@@ -3495,6 +3523,41 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
   } catch (error) {
     return Object.fromEntries(entries.map(([key]) => [key, { ...buildBillingSummaryFailure(error), reconciliation }]));
   }
+}
+
+async function getBillingSummariesLive(optionsByWindow = {}, {
+  listStripeReconciledRevenueEventsFn = listStripeReconciledRevenueEvents,
+  listStripeCheckoutSessionDepthFn = listStripeCheckoutSessionDepth,
+  signal,
+} = {}) {
+  const entries = Object.entries(optionsByWindow || {});
+  if (!entries.length) return {};
+  const runtime = { listStripeReconciledRevenueEventsFn, listStripeCheckoutSessionDepthFn, signal };
+  // Cache + coalesce only the default-runtime path (injected fns in tests
+  // and caller signals bypass), so concurrent operator/dashboard/metrics
+  // reads share one Stripe pass instead of starving the 2 read slots.
+  const cacheable = !signal
+    && listStripeReconciledRevenueEventsFn === listStripeReconciledRevenueEvents
+    && listStripeCheckoutSessionDepthFn === listStripeCheckoutSessionDepth;
+  const cacheTtlMs = normalizeInteger(process.env.THUMBGATE_BILLING_SUMMARY_CACHE_MS);
+  const ttlMs = cacheTtlMs === null ? BILLING_SUMMARY_CACHE_TTL_MS : cacheTtlMs;
+  if (!cacheable || ttlMs <= 0) return collectBillingSummariesLive(entries, runtime);
+  let cacheKey;
+  try {
+    cacheKey = JSON.stringify(entries);
+  } catch {
+    return collectBillingSummariesLive(entries, runtime);
+  }
+  const cached = billingSummariesLiveCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+  const promise = collectBillingSummariesLive(entries, runtime);
+  billingSummariesLiveCache.set(cacheKey, { promise, expiresAt: Date.now() + ttlMs });
+  promise.catch(() => {
+    if (billingSummariesLiveCache.get(cacheKey)?.promise === promise) {
+      billingSummariesLiveCache.delete(cacheKey);
+    }
+  });
+  return promise;
 }
 
 async function getBillingSummaryLive(options = {}, runtime = {}) {

@@ -2537,6 +2537,34 @@ function resolveBillingSummaryOptionsOrRespondProblem(res, parsed, invalidTitle)
   }
 }
 
+// /v1/billing/summary deadline + local fallback (Dec 21 2026 prod 502s:
+// the route awaited live Stripe reads with no try/catch and no deadline).
+// 200 degraded beats a proxy 502; mirror the dashboard path below.
+async function loadBillingSummariesWithDeadline(summaryOptionsByWindow) {
+  const liveTimeoutMs = Number(process.env.THUMBGATE_BILLING_SUMMARY_TIMEOUT_MS || 5000);
+  try {
+    return await Promise.race([
+      getBillingSummariesLive(summaryOptionsByWindow),
+      new Promise((_, reject) => {
+        const timer = setTimeout(() => reject(new Error('billing_summary_timeout')), liveTimeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+      }),
+    ]);
+  } catch (err) {
+    const reconciliation = {
+      status: /timeout/i.test(err?.message || '') ? 'timeout' : 'unavailable',
+      complete: false,
+    };
+    return Object.fromEntries(Object.entries(summaryOptionsByWindow).map(([key, options]) => {
+      try {
+        return [key, { ...getBillingSummary(options), reconciliation }];
+      } catch {
+        return [key, { error: 'billing_summary_error', reconciliation }];
+      }
+    }));
+  }
+}
+
 async function buildLiveDashboardData(parsed, feedbackDir) {
   const summaryOptions = resolveBillingSummaryOptions(parsed);
   if (tenantDataScope()) {
@@ -15052,7 +15080,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             sendInvalidAnalyticsWindowProblem(res, 'Invalid billing summary query', err);
             return;
           }
-          const summaries = await getBillingSummariesLive(summaryOptionsByWindow);
+          const summaries = await loadBillingSummariesWithDeadline(summaryOptionsByWindow);
           sendJson(res, 200, {
             generatedAt: new Date().toISOString(),
             windows: BILLING_SUMMARY_BATCH_WINDOWS,
@@ -15072,7 +15100,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
 
-        const summary = await getBillingSummaryLive(summaryOptions);
+        const { summary } = await loadBillingSummariesWithDeadline({ summary: summaryOptions });
         sendJson(res, 200, {
           ...summary,
           runtimePresence,

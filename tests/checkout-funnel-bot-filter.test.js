@@ -143,3 +143,36 @@ test('billing summary counts a checkout start only after the session got past ra
   });
   assert.equal(unreachable.summary.trafficMetrics.checkoutStartsBasis, 'telemetry_heuristic');
 });
+
+test('hanging checkout depth returns partial within live budget and aborts', async () => {
+  let depthSignal = null;
+  const started = Date.now();
+  const summaries = await getBillingSummariesLive(
+    { summary: { stripeLiveBudgetMs: 60 } },
+    {
+      listStripeReconciledRevenueEventsFn: async () => Object.defineProperty([], 'reconciliation', { value: { status: 'ok', complete: true } }),
+      listStripeCheckoutSessionDepthFn: ({ signal }) => {
+        depthSignal = signal;
+        return new Promise(() => {}); // hangs forever, ignores abort
+      },
+    },
+  );
+  assert.ok(Date.now() - started < 2000, 'must not hold response on hanging depth');
+  assert.equal(summaries.summary.reconciliation.status, 'ok');
+  assert.equal(depthSignal.aborted, true, 'budget expiry aborts underlying reads');
+});
+
+test('hanging reconciliation times out within budget with local summary', async () => {
+  const started = Date.now();
+  const summaries = await getBillingSummariesLive(
+    { summary: { stripeLiveBudgetMs: 60, stripeReconciliationTimeoutMs: 60 } },
+    {
+      listStripeReconciledRevenueEventsFn: () => new Promise(() => {}),
+      listStripeCheckoutSessionDepthFn: () => new Promise(() => {}),
+    },
+  );
+  assert.ok(Date.now() - started < 2000, 'must not hold response on hanging reconciliation');
+  assert.equal(summaries.summary.reconciliation.status, 'timeout');
+  assert.equal(summaries.summary.reconciliation.complete, false);
+  assert.ok(summaries.summary.revenue, 'local summary still returned (200 degraded, never hang)');
+});
