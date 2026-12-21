@@ -685,7 +685,7 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to the tester', () => {
+test('hero is headline, one sentence and one CTA, with the BLOCKED replay, a Pro reason and the setup card right below', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
@@ -698,7 +698,13 @@ test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Force-push and rm -rf ~ are denied\./i);
+  assert.match(hero, /stops force-push, rm -rf ~ and secret leaks before they run/i, 'the default denies are named once, in the lede');
+  assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
+  assert.doesNotMatch(hero, /Replay Session 1|Browser tools|Copy for agent|BLOCKED<\/span> ·/, 'the hero carries no setup card, replay button or repeated deny list');
+  assert.match(hero, /<figure class="hero-demo"[\s\S]*id="hero-video"/, 'the BLOCKED replay is the hero visual');
+  assert.match(hero, /id="hero-pro"[\s\S]*every rule you teach stays active \(Free keeps 3\)/, 'one above-the-fold reason to choose Pro');
+  assert.doesNotMatch(hero, /Never returns|One setting makes them block/, 'defensive fine print sits under the coverage table, not in the hero');
+  assert.match(landingPage, /id="never-allow"><strong>Never returns “allow” by default\.<\/strong>/);
   assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
   assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
   const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
@@ -709,10 +715,11 @@ test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(landingPage, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
   assert.match(landingPage, /default install, no strict mode/);
-  assert.match(hero, /id="vgAgentTabs"/);
-  assert.match(hero, /id="vgCopyForAgent"/);
+  const setup = landingPage.slice(landingPage.indexOf('id="quick-setup"'), landingPage.indexOf('data-trust-bar'));
+  assert.ok(landingPage.indexOf('id="quick-setup"') > landingPage.indexOf('<!-- HERO -->'), 'the setup card sits right under the hero');
+  assert.match(setup, /id="vgAgentTabs"/);
+  assert.match(setup, /id="vgCopyForAgent"/);
   assert.doesNotMatch(hero, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/, 'raw hook JSON and env var names stay out of the hero');
-  assert.match(hero, /href="#coverage"/);
   assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement/i);
   assert.match(landingPage, /data-recorded-deny/);
   assert.match(landingPage, /permissionDecision":"deny/);
