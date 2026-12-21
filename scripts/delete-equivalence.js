@@ -148,7 +148,7 @@ function pythonDeleteTargets(text) {
 // Only a literal path counts, as above.
 const SHELL_OUT_STRING = /\b(?:system|exec|execSync|execFileSync|spawnSync|spawn|popen|shell_exec|passthru|capture2e?|capture3)\s*\(\s*(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1/gi;
 const SHELL_OUT_LIST = /\b(?:system|exec|execFileSync|spawnSync|spawn)\s*\(\s*(['"])(?:\/\S*\/)?rm\1\s*,\s*(?:\[\s*)?((?:(['"])(?:(?!\3)[^\\\n]|\\.)*\3\s*,?\s*)+)/gi;
-const OTHER_LANG_CALL = /\b(?:FileUtils\s*\.\s*(?:rm_rf|rm_r|rm_f|remove_dir|remove_entry(?:_secure)?|rmtree)|(?:File::Path::)?(?:remove_tree|rmtree))\s*\(?\s*(['"])((?:(?!\1)[^\\\n]|\\.)*)\1/gi;
+const OTHER_LANG_CALL = /\b(?:FileUtils\s*\.\s*(?:rm_rf|rm_r|rm_f|remove_dir|remove_entry(?:_secure)?|rmtree)|(?:File::Path::)?(?:remove_tree|rmtree))\s*(?:\(\s*)?(['"])((?:(?!\1)[^\\\n]|\\.)*)\1/gi;
 
 function otherLanguageDeleteTargets(text) {
   const source = String(text || '');
