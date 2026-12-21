@@ -861,7 +861,9 @@ thumbgate doctor   # prints "Overall: READY" when the hooks are wired</code></pr
     svg.classList.add('dim');
     pTitle.textContent = part.getAttribute('data-title') || '';
     pDesc.textContent = part.getAttribute('data-desc') || '';
-    var href = part.getAttribute('data-href') || '#';
+    // Only same-page fragment links (#id) are accepted, so data-href can never become a javascript: or external URL.
+    var rawHref = part.getAttribute('data-href') || '#';
+    var href = /^#[A-Za-z][\w:.-]*$/.test(rawHref) ? rawHref : '#';
     pLink.setAttribute('href', href);
     var target = document.querySelector(href);
     var h = target && (target.matches('h2,h3') ? target : target.querySelector('h2,h3'));
