@@ -375,7 +375,7 @@ const {
   getBillingSummariesLive,
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
-const { billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
+const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
@@ -2545,7 +2545,7 @@ const billingSummaryRunner = createBillingSummaryRunner();
 function loadBillingSummaries(summaryOptionsByWindow, parsed) {
   if (!billingSummaryWorkerEnabled() || tenantDataScope()) return getBillingSummariesLive(summaryOptionsByWindow);
   const [first] = Object.values(summaryOptionsByWindow);
-  return billingSummaryRunner.get(summaryOptionsByWindow, `${first.timeZone}|${parsed.searchParams.get('now') || ''}`);
+  return billingSummaryRunner.get(summaryOptionsByWindow, billingSummaryScopeKey(first, parsed.searchParams.get('now')));
 }
 
 function sendBillingSummaryBusy(res, err) {

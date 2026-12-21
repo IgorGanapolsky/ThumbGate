@@ -27,7 +27,7 @@ const ENV = {
 const savedEnv = Object.fromEntries(Object.keys(ENV).map((key) => [key, process.env[key]]));
 Object.assign(process.env, ENV);
 
-const { billingSummaryWorkerEnabled, computeInChild, createBillingSummaryRunner } = require('../scripts/billing-summary-worker');
+const { billingSummaryScopeKey, billingSummaryWorkerEnabled, computeInChild, createBillingSummaryRunner } = require('../scripts/billing-summary-worker');
 
 const summaryFor = (options, n) => ({ window: options.window, n, reconciliation: { complete: true } });
 const ask = (...windows) => Object.fromEntries(windows.map((window) => [window, { window }]));
@@ -128,7 +128,7 @@ describe('billing summary runner', () => {
     assert.equal(calls.length, 1);
   });
 
-  it('keeps partial answers briefly, never keeps failures, and recovers after one', async () => {
+  it('keeps partial answers briefly, never keeps failures, and cools down after a failed job', async () => {
     let clock = 0;
     let next = { n: 1, reconciliation: { complete: false } };
     let calls = 0;
@@ -137,7 +137,7 @@ describe('billing summary runner', () => {
       if (next instanceof Error) throw next;
       return Object.fromEntries(Object.keys(options).map((key) => [key, next]));
     };
-    const runner = createBillingSummaryRunner({ compute, now: () => clock, ttlMs: 1000, partialTtlMs: 100 });
+    const runner = createBillingSummaryRunner({ compute, now: () => clock, ttlMs: 1000, partialTtlMs: 100, failureCooldownMs: 50 });
     await runner.get(ask('today'));
     clock = 100;
     next = { error: 'billing_summary_error' };
@@ -145,8 +145,27 @@ describe('billing summary runner', () => {
     next = new Error('child died');
     await assert.rejects(runner.get(ask('today')), { statusCode: 503 });
     next = { n: 4 };
+    await assert.rejects(runner.get(ask('today')), { statusCode: 503 });
+    assert.equal(calls, 3, 'a failed job is not repeated during the cooldown');
+    clock = 150;
     assert.equal((await runner.get(ask('today'))).today.n, 4);
-    assert.equal(calls, 4);
+
+    clock = 2000;
+    next = { n: 5, checkoutSessionDepth: { lookupStatus: 'partial' } };
+    await runner.get(ask('today'));
+    clock = 2100;
+    next = { n: 6 };
+    assert.equal((await runner.get(ask('today'))).today.n, 6, 'a partial checkout lookup is also kept only briefly');
+  });
+
+  it('gives each time zone, local date and explicit now its own key, but not each request', () => {
+    const { resolveAnalyticsWindow } = require('../scripts/analytics-window');
+    const key = (now, timeZone = 'America/New_York', explicit) => billingSummaryScopeKey(resolveAnalyticsWindow({ window: 'today', timeZone, now }), explicit);
+    const beforeMidnight = '2026-12-22T04:59:30.000Z';
+    assert.equal(key(beforeMidnight), key('2026-12-22T04:58:00.000Z'));
+    assert.notEqual(key(beforeMidnight), key('2026-12-22T05:00:30.000Z'), 'today changes at local midnight');
+    assert.notEqual(key(beforeMidnight), key(beforeMidnight, 'America/Chicago'));
+    assert.notEqual(key(beforeMidnight), key(beforeMidnight, 'America/New_York', beforeMidnight));
   });
 
   it('is on for the hosted service only, with an override both ways', () => {
