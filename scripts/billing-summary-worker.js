@@ -3,7 +3,7 @@
 
 // Runs the hosted billing summary outside the web server's process.
 //
-// WHY: on 2026-12-21 thumbgate.ai crashed and restarted 12 times in four hours. GET /v1/billing/summary parses
+// WHY: on 2026-12-21 thumbgate.ai crashed and restarted 15 times in four hours. GET /v1/billing/summary parses
 // the hosted telemetry and funnel ledgers synchronously, so one call froze every page for 20 to 90 seconds,
 // and a few overlapping calls ended the process. Timeouts cannot help inside that process: a frozen event
 // loop fires no timers. Here one child process at a time computes the summary; callers share its answer,

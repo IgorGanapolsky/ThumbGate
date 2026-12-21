@@ -23,7 +23,7 @@ Reviewer verdict: GO, no Blocker; "Fix Majors 1 and 2 before merge; both are sma
 - "Up to 2 minutes old" understates staleness. **Resolved:** reworded in Behaviour.
 - Partial checkout depth was reused for 2 minutes. **Resolved:** it now gets the short reuse time; test added.
 - The Stripe read limit is per process. **Resolved:** stated in Risks.
-- Restart counts disagreed (15 in the code comment, 12 in the doc). **Resolved:** 12 in both.
+- Restart counts disagreed (15 in the code comment, 12 in the doc). **Resolved:** a recount of the Railway log gives 15, now in both.
 - `/v1/dashboard` can still block the server; the changeset was too broad. **Resolved:** the changeset now speaks of this route's callers; the dashboard stays a declared non-goal.
 
 ## Verified by the reviewer

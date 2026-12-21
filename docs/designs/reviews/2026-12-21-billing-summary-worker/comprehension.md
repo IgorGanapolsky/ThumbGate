@@ -19,7 +19,7 @@ Reviewer verdict: GO. "An engineer new to this could restate the problem, plan a
 
 ## Nit
 
-- 12 restarts against a limit of 10: **resolved** (seven deployments that day each started a new count).
+- 12 restarts against a limit of 10: **resolved** (the recounted 15 restarts were spread over six deployments, at most 3 on one).
 - `window=all` was not defined: **resolved** (the three windows are listed).
 - Production heap limit not given; the server's 1 GB baseline against 4.5 GB peaks: left. The limit was not read from production, and the peaks came from the work that moves out.
 - Undefined project terms (funnel ledger, telemetry tail, reconciliation, `runtimePresence`, `intakeQueue`); PR #6769 has no link: left, they are the names in the code.
