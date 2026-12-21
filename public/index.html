@@ -937,7 +937,7 @@
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-lede">ThumbGate blocks force pushes before Git runs. Give a command a thumbs-down and catch the next match across sessions. Learned rules warn by default. One setting makes them block.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
-            <button type="button" class="button-primary" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:#ffffff;color:#05080c;font:750 15px/1 inherit;cursor:pointer;">Copy Claude plugin install</button>
+            <button type="button" class="button-primary" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:#ffffff;color:#05080c;font:750 15px/1 inherit;cursor:pointer;">Copy install command</button>
             <a href="#session-replay" data-cta-id="hero_replay_sessions" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:1px solid #303b50;background:rgba(255,255,255,0.03);color:var(--text);font:700 15px/1 inherit;text-decoration:none;">Replay Session 1 → 12</a>
           </div>
           <p class="hero-note" style="margin:0 0 18px;">Free MIT local CLI · Force-push and rm -rf ~ are denied. Prod table drops and secret leaks too. <strong>Never returns “allow” by default</strong> — native Auto Mode denials stand; auto-approve is opt-in. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="/tools" data-cta-id="hero_browser_tools">Browser tools</a> · <a href="#coverage">Coverage</a> · <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
@@ -958,15 +958,15 @@
               <button type="button" role="tab" data-vg-agent="gemini" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Gemini CLI (Beta)</button>
             </div>
             <div style="display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid #1a2130;font:600 12px/1 inherit;">
-              <button type="button" data-vg-mode="auto" style="padding:6px 10px;border-radius:6px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Automatic setup</button>
               <button type="button" data-vg-mode="manual" style="padding:6px 10px;border-radius:6px;border:1px solid #303b50;background:#141a24;color:#fff;font:inherit;cursor:pointer;">Plugin / Recommended</button>
+              <button type="button" data-vg-mode="auto" style="padding:6px 10px;border-radius:6px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">CLI alternative</button>
             </div>
             <div style="padding:18px 18px 14px;display:grid;gap:16px;">
               <div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
                 <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">1</span>
                 <div>
                   <strong style="display:block;font-size:14px;color:#fff;margin-bottom:4px;">Run setup</strong>
-                  <p id="vgStep1Note" style="margin:0 0 10px;font-size:13px;color:#8b97ab;">Install as a Claude Code plugin (auto-wires hooks + status bar on next session).</p>
+                  <p id="vgStep1Note" style="margin:0 0 10px;font-size:13px;color:#8b97ab;">Run in your terminal, then run /reload-plugins (or restart Claude Code) and verify with claude plugin list.</p>
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
                     <code id="vgStep1Cmd" style="overflow-wrap:anywhere;">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code>
                     <button type="button" id="vgCopyStep1" style="flex:none;padding:5px 10px;border-radius:6px;border:1px solid #303b50;background:#121824;color:#c8d2df;font:700 11px/1 inherit;cursor:pointer;">Copy</button>
@@ -977,7 +977,7 @@
                 <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">2</span>
                 <div>
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                    <strong style="font-size:14px;color:#fff;">Try “Thumbs down. Wrong DB, that was prod.” <a href="#learned-blocks">Choose a warning or a block</a> for the next match.</strong>
+                    <strong style="font-size:14px;color:#fff;">Try “Thumbs down. Wrong DB, that was prod.” It is saved to <code>.thumbgate/</code>; <a href="#learned-blocks">choose a warning or a block</a> for the next match, and a warning shows <code>[GATE:...]</code>.</strong>
                     <div class="hero-thumbs" style="margin:0;gap:6px;">
                       <span class="up" style="width:28px;height:28px;padding:5px;" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
                       <button type="button" class="down" id="hero-thumb-down" style="width:28px;height:28px;padding:5px;" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
@@ -986,6 +986,7 @@
                   <div style="display:grid;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;">
                     <div><span class="t-deny">BLOCKED</span> · <code>git push --force</code> · <code>rm -rf ~</code> · secrets</div>
                     <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-up">LEARNED</span> · <code>pnpm test &amp;&amp; curl /health</code> → safe-corpus</div>
+                    <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-deny">WARNED</span> · <code>[GATE:...] migrate --env prod</code> · next match after your thumbs-down</div>
                   </div>
                 </div>
               </div>
@@ -1003,7 +1004,7 @@
               auto: "(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent claude",
               manual: "claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate",
               noteAuto: "Use the release CLI instead of the plugin. Requires a macOS or Linux shell.",
-              noteManual: "Install the plugin, then restart Claude Code.",
+              noteManual: "Run in your terminal, then run /reload-plugins (or restart Claude Code) and verify with claude plugin list.",
               prompt: "Review the setup with me. Ask before installing. Run only after approval: claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate"
             },
             grok: {
@@ -1036,7 +1037,7 @@
             },
           };
           var agent = 'claude', mode = 'manual';
-          var MODE_LABELS = { claude: { manual: 'Plugin / Recommended', auto: 'CLI alternative' }, grok: { auto: 'Install plugin', manual: 'Verify setup' } };
+          var MODE_LABELS = { claude: { manual: 'Plugin / Recommended', auto: 'CLI alternative' }, grok: { auto: 'Install plugin', manual: 'Verify setup' }, kiro: { auto: 'Install CLI', manual: 'Verify setup' }, codex: { auto: 'Install CLI', manual: 'Verify setup' }, gemini: { auto: 'Install CLI', manual: 'Verify setup' } };
           function render() {
             var c = CFG[agent] || CFG.claude;
             var example = document.getElementById('vgClaudeExample');
@@ -1047,6 +1048,8 @@
             var elCmd = document.getElementById('vgStep1Cmd'), elNote = document.getElementById('vgStep1Note');
             if (elCmd) elCmd.textContent = cmd;
             if (elNote) elNote.textContent = mode === 'manual' ? c.noteManual : c.noteAuto;
+            var heroCopy = document.querySelector('[data-cta-id="hero_install_copy_primary"]');
+            if (heroCopy) heroCopy.setAttribute('data-copy', cmd);
             document.querySelectorAll('[data-vg-mode]').forEach(function(b){
               var m = b.getAttribute('data-vg-mode');
               var labels = MODE_LABELS[agent] || {};
