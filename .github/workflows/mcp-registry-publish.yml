@@ -67,12 +67,18 @@ jobs:
           fi
           NAME="$(node -p "require('./server.json').packages[0].identifier")"
           VER="$(node -p "require('./server.json').packages[0].version")"
-          if npm view "${NAME}@${VER}" version >/dev/null 2>&1; then
+          # Only a confirmed E404 means the version is missing. Any other npm error (network, TLS,
+          # registry outage) falls through to the existing wait loop instead of skipping.
+          if OUT="$(npm view "${NAME}@${VER}" version 2>&1)"; then
             echo "npm staging paused, but ${NAME}@${VER} is on npm; continuing"
             echo "skip=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "npm staging paused (THUMBGATE_NPM_STAGING_ENABLED='${NPM_STAGING_ENABLED}') and ${NAME}@${VER} is not on npm; skipping MCP Registry publish"
+          elif printf '%s' "$OUT" | grep -q 'E404'; then
+            echo "npm staging paused (THUMBGATE_NPM_STAGING_ENABLED='${NPM_STAGING_ENABLED}') and ${NAME}@${VER} is not on npm (E404); skipping MCP Registry publish"
             echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "npm lookup for ${NAME}@${VER} failed without E404; continuing to the wait loop:"
+            printf '%s\n' "$OUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Wait for the npm package version to be live on npm
