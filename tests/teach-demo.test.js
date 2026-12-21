@@ -180,5 +180,6 @@ test('the demo is labelled illustrative and sits right after the hero', () => {
   assert.match(demo, /Illustrative replay:/);
   assert.match(demo, /Nothing runs in your browser\./);
   assert.ok(html.indexOf('id="teach-demo"') > html.indexOf('<section id="see-it"'));
-  assert.doesNotMatch(html, /@media \(max-width: 520px\) \{ \.hero-visual \{ display: none; \}/, 'phones keep the hero terminal and install row (21 Dec 2026)');
+  const compact = html.replace(/\s+/g, '');
+  assert.doesNotMatch(compact, /\.hero-visual(\.hero-flow-wrap)?\{[^}]*display:none/, 'phones keep the hero terminal and install row (21 Dec 2026)');
 });
