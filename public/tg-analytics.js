@@ -5,7 +5,7 @@
     'pricing_viewed', 'checkout_cta_clicked', 'checkout_stripe_redirect', 'pilot_requested'];
   var dimensions = {
     cta_id: ['hero_install_copy_primary', 'hero_install_copy', 'nav_install_free', 'pricing_team_seats_checkout',
-      'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'nav_pro_checkout'],
+      'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'hero_pro_checkout', 'nav_pro_checkout'],
     plan_id: ['pro', 'team'], route: ['plugin', 'script'], billing_cycle: ['monthly', 'annual']
   };
   function consented() {
