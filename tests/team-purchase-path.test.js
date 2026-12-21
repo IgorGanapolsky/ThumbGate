@@ -157,7 +157,7 @@ test('Copy quote for approval copies plain text and opens nothing', async () => 
   assert.equal(page.copied.length, 1);
   assert.match(page.copied[0], /^ThumbGate Team quote: 3 seats x \$24\/user\/month = \$72\/month /);
   assert.match(page.copied[0], /https:\/\/thumbgate\.ai\/checkout\/pro\?plan_id=team&seat_count=3$/);
-  if (page.copied[0].includes('14-day free trial')) assert.match(page.copied[0], /card required/);
+  if (page.copied[0].includes('14-day free trial')) assert.match(page.copied[0], /no card needed to start/);
   assert.doesNotMatch(page.copied[0], /<|>/, 'plain text only');
   assert.equal(page.ids['team-copy-status'].textContent, 'Quote copied. Nothing was charged.');
 });
@@ -174,11 +174,11 @@ test('changing seats clears a pending copy result even after returning to the or
   assert.equal(page.ids['team-copy-status'].textContent, '');
 });
 
-test('pricing validates quantities before copying and discloses the card requirement', () => {
+test('pricing validates quantities before copying and discloses that no card is needed to start', () => {
   const html = read('pricing.html');
   const source = html.slice(html.indexOf('// Team seat form:'), html.indexOf("form.addEventListener('submit'", html.indexOf('// Team seat form:')));
   assert.match(source, /input.validity.valid/);
   assert.match(source, /copyBtn.disabled = !n/);
-  assert.match(source, /card required/);
+  assert.match(source, /no card needed to start/);
   assert.doesNotMatch(source, /Math\.round|seatsOf\(\) \|\| 2/);
 });
