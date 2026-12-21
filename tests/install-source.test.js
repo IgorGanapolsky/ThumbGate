@@ -26,22 +26,22 @@ test('npm and clone installs are told apart, and the guess is never saved', () =
   assert.deepEqual(installSourceFields({ THUMBGATE_INSTALL_SOURCE: 'bluesky' }, npm), { source: 'bluesky', utmSource: 'bluesky' });
 });
 
-test('the homepage install command names its source with --ref, on every OS', () => {
+test('the homepage install command names its source with --ref in POSIX shells', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const block = html.match(/var BASE = 'curl -fsSL [^']*';[\s\S]*?(?=\n    function legacyCopy)/)[0];
+  const block = html.match(/var BASE = "[^\n]+";[\s\S]*?(?=\n    function legacyCopy)/)[0];
   const run = (search) => {
-    const code = { textContent: 'curl -fsSL https://thumbgate.ai/install.sh -o /tmp/thumbgate-install.sh && sh /tmp/thumbgate-install.sh && rm -f /tmp/thumbgate-install.sh && thumbgate init --agent claude' };
+    const code = { textContent: shown };
     const context = { URLSearchParams, location: { search }, document: { querySelectorAll: () => [code] } };
     vm.runInNewContext(`${block}\nresult = CMD;`, context);
     return [context.result, code.textContent];
   };
-  const cmd = (ref) => `curl -fsSL https://thumbgate.ai/install.sh -o /tmp/thumbgate-install.sh && sh /tmp/thumbgate-install.sh && rm -f /tmp/thumbgate-install.sh && thumbgate init --agent claude --ref ${ref}`;
-  const shown = 'curl -fsSL https://thumbgate.ai/install.sh -o /tmp/thumbgate-install.sh && sh /tmp/thumbgate-install.sh && rm -f /tmp/thumbgate-install.sh && thumbgate init --agent claude';
+  const shown = '(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" && sh "$d/thumbgate-install.sh" && rm "$d/thumbgate-install.sh" && rmdir "$d") && thumbgate init --agent claude';
+  const cmd = (ref) => shown + ' --ref ' + ref;
   // One command is displayed; only the copied text carries --ref.
   assert.deepEqual(run('?utm_source=bluesky'), [cmd('bluesky'), shown]);
   assert.deepEqual(run(''), [cmd('home'), shown]);
   assert.deepEqual(run('?utm_source=x%3Brm%20-rf'), [cmd('xrm-rf'), shown]);
-  assert.match(html, /<code>curl -fsSL https:\/\/thumbgate\.ai\/install\.sh -o \/tmp\/thumbgate-install\.sh &amp;&amp; sh \/tmp\/thumbgate-install\.sh &amp;&amp; rm -f \/tmp\/thumbgate-install\.sh &amp;&amp; thumbgate init --agent claude<\/code>/);
+  assert.ok(html.includes('<code>' + shown.replaceAll('&', '&amp;') + '</code>'));
 });
 
 test('init --ref is saved as the install source', () => {

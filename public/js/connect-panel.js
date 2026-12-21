@@ -104,7 +104,7 @@
     var prerequisites = claude
       ? 'Check `claude --version` (2.1.292+) and `node -v` (18.18+). This installs hooks and a status line for all my projects. There is no second marketplace confirmation.'
       : 'Check `grok --version` and `node -v` (18.18+). This installs hooks, skills and an MCP server in the terminal app only. --trust accepts the plugin trust prompt.';
-    if (agent.advisory) return 'Help me set up ThumbGate for ' + agent.target + '. First install the GitHub release CLI with `curl -fsSL https://thumbgate.ai/install.sh -o /tmp/thumbgate-install.sh && sh /tmp/thumbgate-install.sh && rm -f /tmp/thumbgate-install.sh` (not npx: npm is frozen at an older release with no Kiro setup). Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. It writes .kiro/settings/mcp.json and a steering file; it is advisory and installs no shell check. Report what was configured and tell me to restart ' + agent.target + '.';
+    if (agent.advisory) return 'Help me set up ThumbGate for ' + agent.target + '. First install the GitHub release CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh` (not npx: npm is frozen at an older release with no Kiro setup). Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. It writes .kiro/settings/mcp.json and a steering file; it is advisory and installs no shell check. Report what was configured and tell me to restart ' + agent.target + '.';
     if (!agent.scheme) return 'Help me set up the older npm adapter for ' + agent.target + '. Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. Report what was configured and how to verify it after restart. Do not claim protection from setup alone.';
     return 'Help me install ThumbGate for ' + agent.target + '. ' + prerequisites
       + ' Stop if a prerequisite is missing or too old. Show the source and scope, then ask for approval. Only after I approve, run `'
@@ -357,6 +357,9 @@
         text('p', 'To remove this plugin, run in a terminal, restart and check the list again.'),
         code(agent.remove)
       ]);
+      if (!claude) {
+        verification.appendChild(text('p', '“Could not run its full check in time” means only the fallback ran. The first check may download an older npm runtime. Retry after the download finishes.'));
+      }
       // Update only after re-running the install, check and removal on that release (evidence in the PR that changes it).
       verification.appendChild(text('small', claude
         ? 'Tested earlier, on Dec 12, 2026 on Linux · Claude Code 2.1.346 · ThumbGate plugin 1.101.1.'
