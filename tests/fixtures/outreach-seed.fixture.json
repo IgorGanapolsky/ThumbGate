@@ -4,28 +4,28 @@
     {
       "name": "fixture-a",
       "domains": [
-        "securitist.com"
+        "dnc-alpha.example.invalid"
       ],
       "doNotContact": true
     },
     {
       "name": "fixture-b",
       "addresses": [
-        "partnersupport@openai.com"
+        "partner-dnc@example.invalid"
       ],
       "doNotContact": true
     },
     {
       "name": "fixture-c",
       "domains": [
-        "marblism.com"
+        "dnc-beta.example.invalid"
       ],
       "doNotContact": true
     },
     {
       "name": "fixture-d",
       "domains": [
-        "whsproperty.com"
+        "dnc-gamma.example.invalid"
       ],
       "doNotContact": true
     }

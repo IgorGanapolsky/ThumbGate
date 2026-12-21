@@ -9,10 +9,10 @@ const path = require('node:path');
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 
 function gitLsFiles(patterns = []) {
-  return execFileSync('git', ['ls-files', ...patterns], {
+  return execFileSync('git', ['ls-files', '-z', ...patterns], {
     cwd: PROJECT_ROOT,
     encoding: 'utf8',
-  }).split('\n').filter(Boolean);
+  }).split('\0').filter(Boolean);
 }
 
 test('public repo excludes agent scratchpads and local runtime state', () => {
@@ -80,10 +80,25 @@ test('public repo does not track sales lead lists, outreach targets, or the do-n
 });
 
 test('outreach generators do not write lead lists back into tracked public docs', () => {
-  const githubOutreach = fs.readFileSync(path.join(PROJECT_ROOT, 'scripts', 'github-outreach.js'), 'utf8');
-  assert.doesNotMatch(
-    githubOutreach,
-    /DEFAULT_DOCS_PATH = path\.join\(__dirname, '\.\.', 'docs', 'business', 'OUTREACH_TARGETS\.md'\)/,
-    'github-outreach.js must not regenerate docs/business/OUTREACH_TARGETS.md in the public tree',
+  const { DEFAULT_DOCS_PATH } = require('../scripts/github-outreach');
+  const resolvedDefault = path.resolve(DEFAULT_DOCS_PATH);
+  const publicDocsDir = path.join(PROJECT_ROOT, 'docs') + path.sep;
+  assert.equal(
+    resolvedDefault.startsWith(publicDocsDir),
+    false,
+    `github-outreach DEFAULT_DOCS_PATH must stay outside public docs/: ${resolvedDefault}`,
   );
+
+  // Also ensure the synthetic DNC fixture uses only RFC-2606 reserved example/invalid domains.
+  const fixture = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'tests', 'fixtures', 'outreach-seed.fixture.json'), 'utf8'));
+  const reserved = /(?:^|\.)(?:example|invalid|example\.(?:com|org|net))$/i;
+  for (const contact of fixture.contacts || []) {
+    for (const d of contact.domains || []) {
+      assert.match(d, reserved, `fixture domain must be synthetic RFC-2606 reserved: ${d}`);
+    }
+    for (const addr of contact.addresses || []) {
+      const host = String(addr).split('@')[1] || '';
+      assert.match(host, reserved, `fixture address must be synthetic RFC-2606 reserved: ${addr}`);
+    }
+  }
 });

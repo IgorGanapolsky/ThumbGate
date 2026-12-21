@@ -50,12 +50,13 @@ const LEGACY_SEED = path.join(__dirname, '..', 'config', 'outreach-seed.json');
 const TEST_FIXTURE_SEED = path.join(__dirname, '..', 'tests', 'fixtures', 'outreach-seed.fixture.json');
 function seedPath({ env = process.env, home = os.homedir() } = {}) {
   if (env.THUMBGATE_OUTREACH_SEED) return env.THUMBGATE_OUTREACH_SEED;
+  // Unit tests (node --test sets NODE_TEST_CONTEXT) prefer the synthetic fixture before
+  // any private local seed so suite results never depend on operator files. Production
+  // never sets NODE_TEST_CONTEXT.
+  if (env.NODE_TEST_CONTEXT && fs.existsSync(TEST_FIXTURE_SEED)) return TEST_FIXTURE_SEED;
   const local = path.join(home, '.thumbgate', 'outreach-seed.json');
   if (fs.existsSync(local)) return local;
   if (fs.existsSync(LEGACY_SEED)) return LEGACY_SEED;
-  // Unit tests (node --test sets NODE_TEST_CONTEXT) use a synthetic fixture so the suite
-  // never depends on the private seed. Production never takes this branch.
-  if (env.NODE_TEST_CONTEXT && fs.existsSync(TEST_FIXTURE_SEED)) return TEST_FIXTURE_SEED;
   return local;
 }
 const SEED = seedPath();
@@ -188,7 +189,7 @@ function loadLedger(file = ledgerPath()) {
   return shapeLedger(readJson(file), file);
 }
 
-function loadSeed(file = seedPath()) { return readJson(file); }
+function loadSeed(file = seedPath()) { return shapeLedger(readJson(file), file); }
 
 /** Addresses and domains of every seeded do-not-contact entry, for other senders (the inbox sentinel). */
 function seedDoNotContact(file = seedPath()) {

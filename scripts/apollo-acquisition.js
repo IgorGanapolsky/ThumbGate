@@ -68,6 +68,7 @@ function parseArgs(argv = process.argv.slice(2)) {
     input: DEFAULT_INPUT,
     output: null,
     execute: false,
+    configExplicit: false,
     inputExplicit: false,
     maxTargets: null,
     perPage: 25,
@@ -84,7 +85,10 @@ function parseArgs(argv = process.argv.slice(2)) {
       options.input = argv[++index];
       options.inputExplicit = true;
     }
-    else if (arg === '--config') options.config = argv[++index];
+    else if (arg === '--config') {
+      options.config = argv[++index];
+      options.configExplicit = true;
+    }
     else if (arg === '--output') options.output = argv[++index];
     else if (arg === '--max-targets') options.maxTargets = Number.parseInt(argv[++index], 10);
     else if (arg === '--per-page') options.perPage = Number.parseInt(argv[++index], 10);
@@ -442,7 +446,7 @@ function runCli(argv = process.argv.slice(2), dependencies = {}) {
   const options = parseArgs(argv);
   if (options.help) return { help: usage() };
   const configPath = path.resolve(options.config);
-  const config = (!fs.existsSync(configPath) && configPath === path.resolve(DEFAULT_CONFIG) && !fs.existsSync(QUARANTINED_CONFIG))
+  const config = (!options.configExplicit && !fs.existsSync(configPath) && configPath === path.resolve(DEFAULT_CONFIG) && !fs.existsSync(QUARANTINED_CONFIG))
     ? {}
     : JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const inputPath = path.resolve(options.inputExplicit ? options.input : (dependencies.defaultInput || options.input));
