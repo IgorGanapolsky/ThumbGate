@@ -7,7 +7,7 @@
 #
 # Runs entirely in the customer's GCP tenant. No conversational data leaves the VPC.
 
-FROM node:20-slim
+FROM node:22-bookworm-slim
 
 WORKDIR /app
 
