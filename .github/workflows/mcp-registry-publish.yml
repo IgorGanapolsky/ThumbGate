@@ -51,8 +51,19 @@ jobs:
           echo "registry latest: ${LATEST:-none}, server.json: ${VER}"
           if [ "$LATEST" = "$VER" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
 
-      - name: Wait for the npm package version to be live on npm
+      - name: Skip cleanly when npm publishing is paused and this version is not on npm
+        id: paused
         if: steps.current.outputs.skip != 'true'
+        env:
+          NPM_STAGING_ENABLED: ${{ vars.THUMBGATE_NPM_STAGING_ENABLED }}
+        # Paused staging: skip only on a confirmed npm E404; other npm errors fall through to the wait loop.
+        run: |
+          skip=false
+          if [ "${NPM_STAGING_ENABLED}" != "true" ] && ! OUT="$(npm view "$(node -p "require('./server.json').packages[0].identifier")@$(node -p "require('./server.json').packages[0].version")" version 2>&1)" && printf '%s' "$OUT" | grep -q 'E404'; then skip=true; echo "npm staging paused and version not on npm (E404); skipping MCP Registry publish"; fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the npm package version to be live on npm
+        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
         # The registry validates that the npm package+version in server.json
         # already exists on npmjs.org. On release the npm publish can lag, and a
         # version bump can land before npm has it — both 404 the registry publish.
@@ -70,13 +81,13 @@ jobs:
           echo "✗ ${NAME}@${VER} never appeared on npm after 10 min — aborting"; exit 1
 
       - name: Validate server.json
-        if: steps.current.outputs.skip != 'true'
+        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
         run: ./mcp-publisher validate
 
       - name: Login via GitHub OIDC
-        if: steps.current.outputs.skip != 'true'
+        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish to registry
-        if: steps.current.outputs.skip != 'true'
+        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
         run: ./mcp-publisher publish
