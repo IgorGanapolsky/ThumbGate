@@ -2,4 +2,4 @@
 "thumbgate": patch
 ---
 
-Homepage hero: the gradient frame wraps only the BLOCKED replay video, so its caption sits on the page background.
+Homepage hero: engineering subhead (local PreToolUse guardrails; corrections become rules that flag the next matching call), the install command shown inline beside its Copy button, a clean HTML BLOCKED terminal with the 30-second replay one click away, and the eyebrow lists the same five agents as the setup tabs.
