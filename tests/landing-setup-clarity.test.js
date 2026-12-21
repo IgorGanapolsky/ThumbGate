@@ -9,7 +9,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file
 test('home explains the terminal install and offers a route for other apps', () => {
   const home = read('index.html');
   const hero = home.slice(home.indexOf('<section class="hero">'), home.indexOf('<section id="try">'));
-  assert.match(hero, /data-cta-id="hero_install_copy_primary"[^>]*>Copy Claude plugin install/);
+  assert.match(hero, /data-cta-id="hero_install_copy_primary"[^>]*>Copy install command/);
   assert.match(hero, /id="vgAgentTabs"/);
   assert.match(hero, /thumbgate init --agent claude/);
   assert.doesNotMatch(hero, /npx thumbgate init/);
