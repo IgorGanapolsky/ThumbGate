@@ -62,3 +62,28 @@ test('public repo blocks reputation-damaging internal scratchpad phrases', () =>
 
   assert.deepEqual(hits, [], `public repo contains internal scratchpad phrasing: ${hits.join('; ')}`);
 });
+
+test('public repo does not track sales lead lists, outreach targets, or the do-not-contact seed', () => {
+  // 2026-12-20 IP moat fix: these name leads, target companies, buyers and
+  // do-not-contact people. They live in private storage, never in public main.
+  const forbidden = [
+    'docs/business/OUTREACH_TARGETS.md',
+    'docs/commercial/sales/apollo-buyer-search.json',
+    'config/outreach-seed.json',
+  ];
+  const tracked = new Set(gitLsFiles());
+  const leaked = forbidden.filter((file) => tracked.has(file));
+  assert.deepEqual(leaked, [], `commercial/lead data must not be tracked in the public repo: ${leaked.join(', ')}`);
+
+  const salesDir = [...tracked].filter((file) => file.startsWith('docs/commercial/sales/'));
+  assert.deepEqual(salesDir, [], `docs/commercial/sales/ must stay private: ${salesDir.join(', ')}`);
+});
+
+test('outreach generators do not write lead lists back into tracked public docs', () => {
+  const githubOutreach = fs.readFileSync(path.join(PROJECT_ROOT, 'scripts', 'github-outreach.js'), 'utf8');
+  assert.doesNotMatch(
+    githubOutreach,
+    /DEFAULT_DOCS_PATH = path\.join\(__dirname, '\.\.', 'docs', 'business', 'OUTREACH_TARGETS\.md'\)/,
+    'github-outreach.js must not regenerate docs/business/OUTREACH_TARGETS.md in the public tree',
+  );
+});

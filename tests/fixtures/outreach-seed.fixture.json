@@ -1,0 +1,33 @@
+{
+  "$comment": "Synthetic do-not-contact floor used ONLY by the node --test runner. The real seed is private (~/.thumbgate/outreach-seed.json or THUMBGATE_OUTREACH_SEED) and is not tracked in the public repo.",
+  "contacts": [
+    {
+      "name": "fixture-a",
+      "domains": [
+        "securitist.com"
+      ],
+      "doNotContact": true
+    },
+    {
+      "name": "fixture-b",
+      "addresses": [
+        "partnersupport@openai.com"
+      ],
+      "doNotContact": true
+    },
+    {
+      "name": "fixture-c",
+      "domains": [
+        "marblism.com"
+      ],
+      "doNotContact": true
+    },
+    {
+      "name": "fixture-d",
+      "domains": [
+        "whsproperty.com"
+      ],
+      "doNotContact": true
+    }
+  ]
+}
