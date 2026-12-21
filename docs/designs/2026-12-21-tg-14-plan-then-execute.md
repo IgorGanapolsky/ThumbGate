@@ -86,21 +86,21 @@ Add the following constants and functions to `scripts/plan-gate.js` while leavin
     *   `resolveMinFiles(options = {}, env = process.env)`: reads `options.minFiles ?? env.THUMBGATE_PLAN_MIN_FILES`; parses integer `>= 2`, else defaults to `3`.
     *   `planThenExecuteLedgerPath(options = {}, env = options.env || process.env)`: returns `env.THUMBGATE_PLAN_LEDGER_FILE || path.join(env.HOME || env.USERPROFILE || os.homedir(), '.thumbgate', 'plan-then-execute.json')`.
     *   `isPlanArtifactPath(filePath, cwd = process.cwd())`: computes `rel = path.relative(path.resolve(cwd), path.resolve(cwd, filePath)).replaceAll('\\', '/')` (when inside `cwd`) and `base = path.basename(filePath)`. Returns `true` if `base` matches `/^(?:plan|prd|implementation[-_]?plan)\.md$/i` OR `rel` matches `/^(?:docs\/(?:plans|designs)|\.thumbgate\/plans)\/[^/]+\.md$/i`.
-    *   `extractEditedFiles(toolName, toolInput = {}, cwd = process.cwd())`: when `WRITE_EDIT_TOOLS.has(toolName)`, collects unique resolved paths from `toolInput.file_path`, `toolInput.notebook_path`, `toolInput.target_file`, `toolInput.filePath`, `toolInput.path`, and `toolInput.edits[].file_path|path`.
+    *   `extractEditedFiles(toolName, toolInput = {}, cwd = process.cwd())`: when `WRITE_EDIT_TOOLS.has(toolName)`, collects non-empty trimmed string paths (skipping non-string or whitespace-only values so `path.resolve(cwd, '')` can never record `cwd`) from `toolInput.file_path`, `toolInput.notebook_path`, `toolInput.target_file`, `toolInput.filePath`, `toolInput.path`, and `toolInput.edits[].file_path|path`, resolving each via `path.resolve(cwd, p)` and deduplicating.
     *   `sessionKeyOf(payload = {}, cwd = process.cwd())`: reads `payload.session_id || payload.sessionId || payload.conversation_id || payload.conversationId`; returns `''` if empty or `'unknown'`, else `${sid}::${path.resolve(cwd)}`.
 *   **Plan Detection Helpers:**
-    *   `hasRepoPlanFile(cwd, options = {})`: if `options.checkRepoPlan === false`, returns `false`. Checks `PLAN.md` and `plan.md` in `cwd`; returns `true` only if at least one exists, has non-whitespace content, and `getStatus(content) !== 'COMPLETE'`.
+    *   `hasRepoPlanFile(cwd, options = {})`: if `options.checkRepoPlan === false`, returns `false`. Checks `PLAN.md` and `plan.md` in `cwd`; returns `true` only if at least one exists, has non-whitespace content, `getStatus(content) !== 'COMPLETE'`, and does not match inline `/^\s*\*{0,2}status\*{0,2}\s*:\s*complete\b/im`.
     *   `stripSystemReminders(text)` and `stripFencedCode(text)`: remove `/<system-reminder>[\s\S]*?<\/system-reminder>/gi` and `` /```[\s\S]*?```/g `` before plan matching so prior reminders and code examples never self-satisfy.
     *   `hasStatedPlanInText(text)`: applies `stripSystemReminders()` and `stripFencedCode()`, then returns `true` only if the text contains:
-        1. An explicit plan heading/prefix (`/^\s*(?:#{1,4}\s*(?:short\s+|implementation\s+)?(?:plan|approach|steps)\b|(?:my\s+|short\s+|implementation\s+)?(?:plan|approach|steps)\s*:)/im`), OR
+        1. An explicit plan heading/prefix followed by at least 8 non-whitespace body characters on the same line after `:` or on the next non-empty line (`/^\s*(?:#{1,4}\s*(?:short\s+|implementation\s+)?(?:plan|approach|steps)\b[^\n]*\n+\s*\S.{7,}|(?:my\s+|short\s+|implementation\s+)?(?:plan|approach|steps)\s*:\s*(?:\S.{7,}|[^\n]*\n+\s*\S.{7,}))/im`), OR
         2. An explicit planning-intent lead-in followed immediately by 2+ structured step lines (`/(?:^|\n)\s*(?:here(?:'s| is)\s+(?:the|a|my)\s+(?:short\s+)?plan|i(?:'ll| will)\s+(?:proceed|implement|update|make\s+these\s+changes)\s*(?:in\s+(?:this\s+order|steps)|as\s+follows)?|steps\s+to\s+fix)[^\n]*\n(?:\s*(?:\d+[.)]|[-*])\s+\S.{5,}\n?){2,}/im`).
-        Arbitrary bulleted lists (e.g., search hits or compiler errors) without a plan heading/intent cue return `false`.
-    *   `readTranscriptTail(transcriptPath, maxBytes)`: uses `fs.openSync` / `fs.fstatSync` / `fs.readSync` to read up to the last `maxBytes` (256 KiB) of `transcriptPath`. When truncated (`size > maxBytes`), slices past the first `\n` so no partial leading line is parsed. Returns `''` on missing/unreadable files.
-    *   **Expected Transcript JSONL Schema & Human Prompt Boundary:** Each JSONL line is parsed with `JSON.parse` (malformed lines skipped). Claude Code / agent transcripts emit `{ type: 'user' | 'assistant', isMeta?: boolean, message?: { role?: string, content: string | Array<Block> } }`. A `user` entry is treated as a **human prompt boundary** only when `entry.isMeta !== true` and either:
+        Arbitrary bulleted lists (e.g., search hits or compiler errors) and bare headings with no body text return `false`.
+    *   `readTranscriptTail(transcriptPath, maxBytes)`: uses `fs.openSync` / `fs.fstatSync` / `fs.readSync` to read up to the last `maxBytes` (256 KiB) of `transcriptPath` starting at `tailStartOffset = Math.max(0, size - maxBytes)`. When truncated (`size > maxBytes`), slices past the first `\n` (advancing `tailStartOffset` accordingly) so no partial leading line is parsed. Returns `{ text: '', startOffset: 0 }` on missing/unreadable files.
+    *   **Expected Transcript JSONL Schema & Human Prompt Boundary:** Each JSONL line is parsed with `JSON.parse` (malformed lines skipped). Claude Code / agent transcripts emit `{ type: 'user' | 'assistant', uuid?: string, timestamp?: string, isMeta?: boolean, message?: { role?: string, content: string | Array<Block> } }`. A `user` entry is treated as a **human prompt boundary** only when `entry.isMeta !== true` and either:
         - `typeof content === 'string'` with `stripSystemReminders(content).trim().length > 0`, or
         - `Array.isArray(content)` containing at least one block `b` where `b && b.type !== 'tool_result'` and (`b.type !== 'text'` || `stripSystemReminders(b.text || '').trim().length > 0`).
         This ensures `tool_result` turns carrying injected `<system-reminder>` text blocks do not terminate the scan prematurely.
-    *   `inspectTranscriptSinceHumanPrompt(transcriptPath, maxBytes)`: scans lines in reverse from the tail until the first human prompt boundary, collecting assistant `tool_use` blocks matching `PLAN_TOOL_NAMES`, assistant `text` blocks matching `hasStatedPlanInText()`, and computing `turnAnchor` (16-char SHA-256 hex digest of the human prompt's stripped text, or `''` if no human prompt was found in the tail). Returns `{ stated: boolean, source: 'planning-tool' | 'assistant-plan' | null, turnAnchor: string }`.
+    *   `inspectTranscriptSinceHumanPrompt(transcriptPath, maxBytes)`: scans lines in reverse from the tail until the first human prompt boundary, collecting assistant `tool_use` blocks matching `PLAN_TOOL_NAMES` and assistant `text` blocks matching `hasStatedPlanInText()`. Extracts `promptText` from the human prompt (`stripSystemReminders(content).trim()` for strings, or joined non-`tool_result` `text` blocks after `stripSystemReminders()`, falling back to `'[non-text-prompt]'` for image-only prompts) and computes `turnAnchor` as the 16-char SHA-256 hex digest of `${entry.uuid || entry.timestamp || absLineOffset}::${promptText}` (where `absLineOffset` is the line's byte offset from file start, invariant as lines are appended; empty `''` if no human prompt was found in the tail). Returns `{ stated: boolean, source: 'planning-tool' | 'assistant-plan' | null, turnAnchor: string }`.
 *   **Ledger JSON Schema (`~/.thumbgate/plan-then-execute.json`):**
     ```json
     {
@@ -125,7 +125,7 @@ Add the following constants and functions to `scripts/plan-gate.js` while leavin
     4. Inspect transcript once (`inspectTranscriptSinceHumanPrompt(payload.transcript_path, cfg.transcriptMaxBytes)`) and inline text (`hasStatedPlanInText(payload.assistant_text || payload.last_assistant_message || '')`).
     5. Define `evaluateAgainstStore(store)` (pure transition logic over `store.sessions[key]`):
        - Prune entries where `now - Date.parse(entry.updatedAt) > ttlDays * 86400000` and cap `Object.keys(store.sessions)` at `maxSessions = 100` (oldest `updatedAt` evicted first).
-       - If `key` is non-empty and `transcript.turnAnchor` is non-empty and `existing.turnAnchor && existing.turnAnchor !== transcript.turnAnchor`, reset `existing` (`files: []`, `planArtifactWritten: false`, `planConfirmed: false`, `lastWarnedCount: 0`, `turnAnchor: transcript.turnAnchor`).
+       - If `key` is non-empty and `transcript.turnAnchor` is non-empty and `existing.turnAnchor && existing.turnAnchor !== transcript.turnAnchor`, reset `existing` (`files: []`, `planArtifactWritten: false`, `planConfirmed: false`, `lastWarnedCount: 0`). Always update `entry.turnAnchor = transcript.turnAnchor || existing.turnAnchor || ''`.
        - If any edited file satisfies `isPlanArtifactPath(f, cwd)`, set `planArtifactWritten = true`, `warn = false`, `dirty = Boolean(key)`.
        - Otherwise merge `existing.files` + `files` (unique, capped at `maxFilesPerSession = 100`) into `projectedFiles`.
        - Check stated plan: `existing.planArtifactWritten || existing.planConfirmed || hasRepoPlanFile(cwd, options) || transcript.stated || inlineStated`. If stated, set `planConfirmed = true`, `warn = false`.
@@ -134,7 +134,7 @@ Add the following constants and functions to `scripts/plan-gate.js` while leavin
        - Update `entry.updatedAt = new Date(now).toISOString()`.
     6. **Execution modes:**
        - When `options.dryRun === true` (testing/inspection mode): read ledger without locking, run `evaluateAgainstStore(copy)` in memory, and return `{ warn, deny: false, message, distinctFiles, commit }`, where `commit()` runs the full locked `withJsonStore(ledgerFile, ...)` update once.
-       - Default (`options.dryRun !== true`, used by `hook-pre-tool-use.js`): when `key` is non-empty, run `withJsonStore(ledgerFile, ...)` from `scripts/file-ledger-lock.js` (which holds `${ledgerFile}.lock` from read through atomic `mode: 0o600` `flag: 'wx'` temp write + `renameSync` + `finally` cleanup, with `waitForWriter: true`) so evaluation and persistence execute in one atomic critical section. When `key` is empty (sessionless call), evaluate in memory without touching disk (so only a single `MultiEdit` spanning `>= minFiles` paths warns).
+       - Default (`options.dryRun !== true`, used by `hook-pre-tool-use.js`): when `key` is non-empty, run `withJsonStore(ledgerFile, (write) => { ... })` from `scripts/file-ledger-lock.js`. Because `withJsonStore` passes only the `write(data)` callback, the callback reads and parses `ledgerFile` itself (treating `ENOENT` or corrupt JSON as `{ version: 1, sessions: {} }`), runs `evaluateAgainstStore(store)`, and invokes `write(store)` when dirty — all under `${ledgerFile}.lock` with atomic `mode: 0o600` `flag: 'wx'` temp write + `renameSync` + `finally` cleanup (`waitForWriter: true`). When `key` is empty (sessionless call), evaluate in memory without touching disk (so only a single `MultiEdit` spanning `>= minFiles` paths warns).
     7. Fail open: wrap evaluation and `withJsonStore` in `try/catch`; on any error, return `{ warn: false, deny: false, message: '', distinctFiles: [], commit: noop }`.
 
 ### 2. Hook Integration (`scripts/hook-pre-tool-use.js`)
@@ -148,9 +148,9 @@ Relevant existing helpers in `scripts/hook-pre-tool-use.js`:
 *   `contextParts` & `context-budget`: `contextParts` holds all `PreToolUse` reminder strings emitted via `allowWithContext(contextParts.join('\n\n'))`. Only passive `lessons` pass through `scripts/context-budget.js` (`budgetText()`); active per-call warnings (`observedEval.message`, `autogate`, and now `planEval.message`) are pushed directly onto `contextParts` so passive-lesson budgets never suppress them.
 
 **Exact wiring in `main()`:**
-After `finalizeFinancialAuthorization(...)` succeeds (no `deny`) and strictly inside `if (!pendingAsk)` (right alongside `maybeRegisterPrCommitGate` and `observedEval.commit()`):
+After `finalizeFinancialAuthorization(...)` succeeds (no `deny`) and strictly inside `if (!pendingAsk && ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName))` (right alongside `maybeRegisterPrCommitGate` and `observedEval.commit()`):
 ```js
-if (!pendingAsk) {
+if (!pendingAsk && ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName)) {
   try {
     const planEval = require('./plan-gate').evaluatePlanThenExecute({
       tool_name: toolName,
@@ -170,7 +170,7 @@ if (!pendingAsk) {
   }
 }
 ```
-Running `evaluatePlanThenExecute()` once post-authorization inside `withJsonStore` eliminates any Phase 1/Phase 2 TOCTOU race across parallel `Edit`/`Write` calls, avoids reading the ledger or transcript twice, and still ensures blocked or `pendingAsk`-deferred calls never touch the ledger.
+Guarding on `['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName)` avoids loading `plan-gate.js` and `file-ledger-lock.js` on `Bash` and MCP calls, and running `evaluatePlanThenExecute()` once post-authorization inside `withJsonStore` eliminates any Phase 1/Phase 2 TOCTOU race across parallel `Edit`/`Write` calls while ensuring blocked or `pendingAsk`-deferred calls never touch the ledger.
 
 ### 3. Documentation (`docs/guides/anti-babysitting-gates.md`)
 
@@ -224,7 +224,7 @@ In `docs/guides/anti-babysitting-gates.md` (ThumbGate's guide to hook-enforced a
     *   Preserve all existing exports (`validatePlan`, `formatReport`, `countTableRows`, `countContracts`, `countValidationScenarios`, `getStatus`, `evaluatePlanGate`, `extractAssumptions`) and export the new functions.
 2.  **`scripts/hook-pre-tool-use.js`:**
     *   Update header comment to list the TG-14 plan-then-execute check.
-    *   Inside `main()`, after `finalizeFinancialAuthorization(...)` succeeds and inside `if (!pendingAsk)` (alongside `maybeRegisterPrCommitGate`), call `require('./plan-gate').evaluatePlanThenExecute(...)` (forwarding `session_id`, `conversation_id`, `transcript_path`, `assistant_text`, `last_assistant_message`, and `cwd`) inside `try/catch { failOpen(err); }`, pushing `planEval.message` onto `contextParts` when `planEval.warn && planEval.message`.
+    *   Inside `main()`, after `finalizeFinancialAuthorization(...)` succeeds and inside `if (!pendingAsk && ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName))` (alongside `maybeRegisterPrCommitGate`), call `require('./plan-gate').evaluatePlanThenExecute(...)` (forwarding `session_id`, `conversation_id`, `transcript_path`, `assistant_text`, `last_assistant_message`, and `cwd`) inside `try/catch { failOpen(err); }`, pushing `planEval.message` onto `contextParts` when `planEval.warn && planEval.message`.
 3.  **`docs/guides/anti-babysitting-gates.md`:**
     *   Add the `Plan before 3+ file edits` table row documenting `scripts/plan-gate.js`, `scripts/hook-pre-tool-use.js`, warn-only behavior, and env controls.
 4.  **`tests/plan-gate.test.js`:**
