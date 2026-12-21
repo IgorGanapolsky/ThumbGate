@@ -368,3 +368,14 @@ test('built-in agent-safety eval suite loads and passes against built-in specs',
   assert.equal(metrics.falsePositives, 0);
   assert.equal(metrics.falseNegatives, 0);
 });
+
+test('computeEffectivenessMetrics reports macroF1 and flags imbalance', () => {
+  const { computeEffectivenessMetrics } = require('../scripts/gate-eval');
+  const caseResults = [{ expected: 'block', actual: 'pass' }];
+  for (let i = 0; i < 99; i++) caseResults.push({ expected: 'pass', actual: 'pass' });
+  const m = computeEffectivenessMetrics({ caseResults, totalCases: 100 });
+  const assert = require('node:assert');
+  assert.strictEqual(m.accuracy, 0.99);
+  assert.ok(m.macroF1 < 0.6, 'macroF1 must expose the missed block');
+  assert.strictEqual(m.imbalanced, true);
+});
