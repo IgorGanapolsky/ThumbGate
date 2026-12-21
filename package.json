@@ -1099,6 +1099,7 @@
     "test:principle-extractor": "node --test tests/principle-extractor.test.js",
     "test:analytics-window": "node --test tests/analytics-window.test.js",
     "test:funnel-analytics": "node --test tests/funnel-analytics.test.js",
+    "test:funnel-fix": "node --test tests/funnel-fix.test.js",
     "test:experiment-tracker": "node --test tests/experiment-tracker.test.js",
     "test:build-metadata": "node --test tests/build-metadata.test.js",
     "test:context-engine": "node --test tests/context-engine.test.js tests/context-manager.test.js",
