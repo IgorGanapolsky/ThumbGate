@@ -128,6 +128,22 @@ describe('billing summary runner', () => {
     assert.equal(calls.length, 1);
   });
 
+  it('logs a job that fails after its callers gave up, once', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const { calls, compute } = heldCompute();
+    const runner = createBillingSummaryRunner({ compute, waitMs: 10 });
+    const keepAlive = setInterval(() => {}, 5);
+    try {
+      await Promise.all([1, 2].map(() => assert.rejects(runner.get(ask('30d')), { code: 'BILLING_SUMMARY_BUSY' })));
+    } finally {
+      clearInterval(keepAlive);
+    }
+    calls[0].fail(new Error('exceeded 120000 ms'));
+    await turn();
+    assert.equal(logged.mock.callCount(), 1);
+    assert.match(logged.mock.calls[0].arguments.join(' '), /exceeded 120000 ms/);
+  });
+
   it('keeps partial answers briefly, never keeps failures, and cools down after a failed job', async () => {
     let clock = 0;
     let next = { n: 1, reconciliation: { complete: false } };

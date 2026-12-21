@@ -85,3 +85,17 @@ Status: revised 2026-12-21 after the comprehension and adversarial reviews (no B
 - `.changeset/billing-summary-worker.md`
 - `docs/designs/2026-12-21-billing-summary-worker.md`
 - `docs/designs/reviews/2026-12-21-billing-summary-worker/` (`concepts_brief.md`, `comprehension.md`, `adversarial.md`, `readiness.md`)
+
+<!-- design-review
+verdict: GO
+doc_sha256: b9bc5442e49176c7ac2880c26565b9b802f983da969da3c21de3602259e6cef3
+author_run: claude-session-01XTbxEYYZfTggcnu3ijJxvX
+stamped_at: 2026-12-21T20:55:49Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-21-billing-summary-worker/comprehension.md
+report_sha256 comprehension: 530893ad05390a80c26ef8bebb7459afc62d7dd8f906a53ab26296cd7b7675ce
+review adversarial: docs/designs/reviews/2026-12-21-billing-summary-worker/adversarial.md
+report_sha256 adversarial: 1ed1d20d9511f4ff5cc79688e8a75e52f50150b974053a20e8fe013910f5cb11
+review readiness: docs/designs/reviews/2026-12-21-billing-summary-worker/readiness.md
+report_sha256 readiness: fcd4a96e73cbf9cdcd45e55378f2479c2bf1a020bfb097440922104c13f22efd
+-->

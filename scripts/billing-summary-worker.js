@@ -94,6 +94,8 @@ function createBillingSummaryRunner(overrides = {}) {
       for (const { key } of missing) store(key, values[key]);
       return values;
     }).catch((error) => {
+      // Logged here, once, because the callers may all have given up by now.
+      console.error('[billing-summary] worker failed:', error?.message || error);
       for (const { key } of missing) failedUntil.set(key, settings.now() + settings.failureCooldownMs);
       throw error;
     }).finally(() => {
@@ -135,7 +137,6 @@ function createBillingSummaryRunner(overrides = {}) {
       return result;
     } catch (error) {
       if (error?.code === 'BILLING_SUMMARY_BUSY') throw error;
-      console.error('[billing-summary] worker failed:', error?.message || error);
       throw busyError('Billing summary could not be computed. Try again shortly.');
     } finally {
       clearTimeout(timer);
