@@ -1455,8 +1455,11 @@ function buildHostedTenantIdentity(validation = {}) {
   const tenantSeed = validation.customerId;
   const principalSeed = validation.installId || tenantSeed;
   const tenantId = hashDataIdentity('tenant', tenantSeed);
+  const rawTier = String(validation.tier || validation.plan || '').trim().toLowerCase();
+  const tier = rawTier === 'free' ? 'free' : 'pro';
   return {
     partition: tenantId,
+    authContext: { tier },
     accessContext: {
       tenantId,
       principalId: hashDataIdentity('principal', principalSeed),
@@ -14196,7 +14199,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
 
       if (req.method === 'GET' && pathname === '/v1/lessons/search') {
-        const lessonLimit = checkLimit('search_lessons');
+        const lessonLimit = checkLimit('search_lessons', requestDataIdentity.authContext);
         if (!lessonLimit.allowed) {
           sendJson(res, 429, { error: 'Free tier: lesson search requires Pro. Upgrade at /pricing', code: 'PRO_REQUIRED' });
           return;
@@ -14222,7 +14225,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
 
       if (req.method === 'GET' && pathname === '/v1/search') {
-        const searchLimit = checkLimit('search_thumbgate');
+        const searchLimit = checkLimit('search_thumbgate', requestDataIdentity.authContext);
         if (!searchLimit.allowed) {
           sendJson(res, 429, { error: 'Free tier: search requires Pro. Upgrade at /pricing', code: 'PRO_REQUIRED' });
           return;
@@ -14257,7 +14260,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
 
       if (req.method === 'POST' && pathname === '/v1/search') {
-        const searchLimit = checkLimit('search_thumbgate');
+        const searchLimit = checkLimit('search_thumbgate', requestDataIdentity.authContext);
         if (!searchLimit.allowed) {
           sendJson(res, 429, { error: 'Free tier: search requires Pro. Upgrade at /pricing', code: 'PRO_REQUIRED' });
           return;
@@ -14320,7 +14323,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 
       if (req.method === 'POST' && pathname === '/v1/feedback/capture') {
         const body = await readProjectBody(req);
-        const captureLimit = checkLimit('capture_feedback');
+        const captureLimit = checkLimit('capture_feedback', requestDataIdentity.authContext);
         if (!captureLimit.allowed) {
           const sentence = proWouldHaveBlockedSentence(body.whatWentWrong || body.context || '');
           sendProblem(res, {
@@ -14483,7 +14486,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
 
       if (req.method === 'POST' && pathname === '/v1/dpo/export') {
-        const dpoLimit = checkLimit('export_dpo');
+        const dpoLimit = checkLimit('export_dpo', requestDataIdentity.authContext);
         if (!dpoLimit.allowed) {
           sendJson(res, 429, { error: 'Free plan: DPO export is a Pro feature.', code: 'PRO_REQUIRED', upgradeUrl: 'https://thumbgate.ai/checkout/pro' });
           return;
