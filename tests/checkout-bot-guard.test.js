@@ -1,4 +1,6 @@
 'use strict';
+// These assertions describe the default 14-day trial offer; an inherited THUMBGATE_PRO_TRIAL=0 kill switch would render the pay-now copy.
+delete process.env.THUMBGATE_PRO_TRIAL;
 
 /**
  * Integration tests: GET /checkout/pro must not create Stripe sessions for
