@@ -51,8 +51,32 @@ jobs:
           echo "registry latest: ${LATEST:-none}, server.json: ${VER}"
           if [ "$LATEST" = "$VER" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
 
-      - name: Wait for the npm package version to be live on npm
+      - name: Skip cleanly when npm publishing is paused and this version is not on npm
+        id: paused
         if: steps.current.outputs.skip != 'true'
+        env:
+          NPM_STAGING_ENABLED: ${{ vars.THUMBGATE_NPM_STAGING_ENABLED }}
+        # npm staging is gated by vars.THUMBGATE_NPM_STAGING_ENABLED (see publish-npm.yml). While it is
+        # paused, "Publish to NPM" still finishes successfully without uploading, so this workflow ran
+        # and waited 10 min for a version npm does not have (server.json 1.103.0 vs npm 1.93.0 on
+        # 2026-12-20). Skip with success in that case. If the version is already on npm, still publish.
+        # When staging is enabled the wait loop below is unchanged, so npm lag is still tolerated.
+        run: |
+          if [ "${NPM_STAGING_ENABLED}" = "true" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          NAME="$(node -p "require('./server.json').packages[0].identifier")"
+          VER="$(node -p "require('./server.json').packages[0].version")"
+          if npm view "${NAME}@${VER}" version >/dev/null 2>&1; then
+            echo "npm staging paused, but ${NAME}@${VER} is on npm; continuing"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "npm staging paused (THUMBGATE_NPM_STAGING_ENABLED='${NPM_STAGING_ENABLED}') and ${NAME}@${VER} is not on npm; skipping MCP Registry publish"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait for the npm package version to be live on npm
+        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
         # The registry validates that the npm package+version in server.json
         # already exists on npmjs.org. On release the npm publish can lag, and a
         # version bump can land before npm has it — both 404 the registry publish.
@@ -70,13 +94,13 @@ jobs:
           echo "✗ ${NAME}@${VER} never appeared on npm after 10 min — aborting"; exit 1
 
       - name: Validate server.json
-        if: steps.current.outputs.skip != 'true'
+        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
         run: ./mcp-publisher validate
 
       - name: Login via GitHub OIDC
-        if: steps.current.outputs.skip != 'true'
+        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish to registry
-        if: steps.current.outputs.skip != 'true'
+        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
         run: ./mcp-publisher publish
