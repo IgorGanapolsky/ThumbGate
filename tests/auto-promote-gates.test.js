@@ -339,7 +339,7 @@ test('promote: 11 learned rules under a Pro license are all kept and all enforce
   const logPath = path.join(tmpDir, 'feedback-log.jsonl');
   process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
   const savedKey = process.env.THUMBGATE_API_KEY;
-  process.env.THUMBGATE_API_KEY = 'synthetic-pro-credential';
+  process.env.THUMBGATE_API_KEY = 'tg_pro_synthetic_credential'; // license-format key
   t.after(() => {
     delete process.env.THUMBGATE_FEEDBACK_DIR;
     if (savedKey === undefined) delete process.env.THUMBGATE_API_KEY; else process.env.THUMBGATE_API_KEY = savedKey;

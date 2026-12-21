@@ -82,9 +82,8 @@ function isPaidPro(authContext) {
   // 2026-12-20 IP moat fix: a THUMBGATE_API_KEY of any value, or THUMBGATE_NO_RATE_LIMIT=1,
   // used to unlock Pro. Pro now requires a verified license (signed Ed25519 entitlement,
   // or a legacy key format that scripts/license.js still accepts while entitlement
-  // enforcement is off). The env bypass survives only inside the node --test runner
-  // (NODE_TEST_CONTEXT is set by node itself), never in a user's production install.
-  if (process.env.NODE_TEST_CONTEXT && process.env.THUMBGATE_NO_RATE_LIMIT === '1') return true;
+  // enforcement is off). No env flag and no test-runner exception grants Pro here;
+  // tests that need Pro set a license-format key.
   // Creator/dogfooding bypass: when the owner has the dev secret + bypass
   // configured (env or ~/.config/thumbgate/dev.json), treat the install as Pro
   // so marketing nudges and rate limits stop firing on the maintainer's own

@@ -214,3 +214,22 @@ describe('rate-limiter', () => {
     assert.equal(fs.existsSync(getLicensePath(tempHomeDir)), false);
   });
 });
+
+describe('rate-limiter: no test-only Pro bypass in runtime code', () => {
+  it('THUMBGATE_NO_RATE_LIMIT=1 does not unlock Pro inside the node --test runner', () => {
+    const { moduleExports, restore } = require('./helpers/license-env').loadWithIsolatedLicenseEnv(
+      require.resolve('../scripts/rate-limiter'),
+      [require.resolve('../scripts/license')]
+    );
+    try {
+      process.env.THUMBGATE_NO_RATE_LIMIT = '1';
+      assert.ok(process.env.NODE_TEST_CONTEXT, 'this test runs under node --test');
+      assert.equal(moduleExports.isPaidPro(), false);
+      process.env.THUMBGATE_PRO_KEY = 'tg_pro_test_fixture';
+      assert.equal(moduleExports.isPaidPro(), true, 'a license-format key is Pro');
+    } finally {
+      delete process.env.THUMBGATE_PRO_KEY;
+      restore();
+    }
+  });
+});

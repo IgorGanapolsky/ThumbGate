@@ -38,6 +38,8 @@ delete process.env.GOOGLE_API_KEY;
 process.env.THUMBGATE_FEEDBACK_DIR = tmpFeedbackDir;
 process.env.THUMBGATE_PROOF_DIR = tmpProofDir;
 process.env.THUMBGATE_API_KEY = 'test-api-key';
+// Pro fixture: a license-format key, since env flags no longer unlock Pro.
+process.env.THUMBGATE_PRO_KEY = 'tg_pro_test_fixture';
 // Many tests share one server and one address, so lift the human-click gate's per-minute burst limit.
 process.env.THUMBGATE_CHECKOUT_BURST_MAX = '10000';
 process.env.THUMBGATE_CHECKOUT_GLOBAL_MAX = '10000';

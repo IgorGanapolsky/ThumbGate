@@ -21,6 +21,8 @@ const tmpProofDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-job-api-pro
 process.env.THUMBGATE_FEEDBACK_DIR = tmpFeedbackDir;
 process.env.THUMBGATE_PROOF_DIR = tmpProofDir;
 process.env.THUMBGATE_API_KEY = 'test-api-key';
+// Pro fixture: a license-format key, since env flags no longer unlock Pro.
+process.env.THUMBGATE_PRO_KEY = 'tg_pro_test_fixture';
 process.env.THUMBGATE_HOSTED_JOB_LAUNCH_MODE = 'inline';
 process.env.THUMBGATE_BUILD_METADATA_PATH = path.join(tmpFeedbackDir, 'build-metadata.json');
 fs.writeFileSync(
