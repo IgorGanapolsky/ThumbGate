@@ -77,7 +77,7 @@ test('an active matching price is charged by id, not as an inline ad hoc price',
   }), { planId: 'team', seatCount: 3, trial: '0' });
   assert.match(nonTrialTeam.custom_text.submit.message, /per seat per month/);
   assert.match(nonTrialTeam.custom_text.submit.message, /Cancel anytime/);
-  assert.doesNotMatch(nonTrialTeam.custom_text.submit.message, /Pro key|7-day no-questions-asked refund/);
+  assert.doesNotMatch(nonTrialTeam.custom_text.submit.message, /Pro key|no-questions-asked/);
 });
 
 

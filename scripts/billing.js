@@ -4174,8 +4174,8 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
                 ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.`
                 : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
             : (proTrial
-                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. Your card is charged on day 14. Cancel anytime before then. Your Pro key appears on the next screen.`
-                : 'Cancel anytime. 7-day no-questions-asked refund on your first payment. Your Pro key appears on the next screen right after payment.'),
+                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. Your card is charged on day 14. Cancel anytime before then; a full refund within 7 days of that first charge is in our terms. Your Pro key appears on the next screen.`
+                : 'Cancel anytime. Full refund within 7 days of your first charge, as in our terms. Your Pro key appears on the next screen right after payment.'),
         },
       },
     }),
