@@ -190,7 +190,7 @@ test('whsproperty.com (seed) and subdomains are do-not-contact; bcc and raw addr
   const q = lib.historyQuery('a@corp.example', 'a+tag@corp.example');
   assert.match(q, /bcc:corp\.example/);
   assert.match(q, /to:a\+tag@corp\.example/);
-  assert.deepStrictEqual(lib.seedDoNotContact().includes('whsproperty.com'), true);
+  assert.ok(lib.seedDoNotContact().some((entry) => entry === 'whsproperty.com'));
 });
 
 test('default ledger path: env override, then a writable shared folder, else the home dir (exact paths)', () => {
