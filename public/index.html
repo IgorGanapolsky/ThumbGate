@@ -200,6 +200,18 @@
     .hero-grid > * { min-width: 0; }
     .hero-visual { position: sticky; top: 24px; }
     .hero-copy .button-primary { white-space: normal; text-align: left; text-wrap: balance; }
+    .feedback-paths {
+      display: flex; flex-wrap: wrap;
+      gap: 1px; margin-bottom: 18px; border: 1px solid var(--line); border-radius: 14px;
+      overflow: hidden; background: var(--line);
+    }
+    .feedback-paths > div { flex: 1 1 100%; display: flex; align-items: center; gap: 6px; padding: 10px; background: #081614; }
+    .feedback-paths svg { flex: none; color: var(--green); }
+    .feedback-paths code { color: var(--text); font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
+    .feedback-paths a { flex: 1 1 205px; background: #0a0d12; padding: 12px 16px; min-height: 44px; color: var(--muted); font-size: 14px; line-height: 1.45; text-decoration: none; }
+    .feedback-paths strong { display: block; margin-bottom: 4px; color: var(--cyan); font-size: 16px; }
+    .feedback-paths a:hover, .feedback-paths a:focus-visible { background: #111e29; color: var(--text); }
+    .feedback-paths a:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
     .hero-copy .actions .button-pro { background: transparent; color: var(--cyan) !important; border: 1px solid var(--cyan); box-shadow: none; }
     @media (max-width: 900px) { .hero-visual { position: static; } }
     #also-works-with { padding: 40px 0 8px; }
@@ -940,6 +952,20 @@
             <button type="button" class="button-primary" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:#ffffff;color:#05080c;font:750 15px/1 inherit;cursor:pointer;">Copy install command</button>
             <a href="#session-replay" data-cta-id="hero_replay_sessions" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:1px solid #303b50;background:rgba(255,255,255,0.03);color:var(--text);font:700 15px/1 inherit;text-decoration:none;">Replay Session 1 → 12</a>
           </div>
+          <aside class="feedback-paths" aria-label="Try typed feedback">
+            <div>
+              <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg>
+              <code>thumbs up: Keep showing test results before each merge.</code>
+            </div>
+            <a href="/chatgpt-app" data-cta-id="hero_chatgpt_app">
+              <strong>ChatGPT setup <span aria-hidden="true">→</span></strong>
+              Type this in the ThumbGate GPT and ask for the saved lesson. Built-in ratings don’t save ThumbGate feedback.
+            </a>
+            <a href="/codex-plugin" data-cta-id="hero_codex_plugin">
+              <strong>Codex plugin (Beta) <span aria-hidden="true">→</span></strong>
+              Use the CLI or import the portable plugin where supported. Send the example in Codex and verify the saved project lesson.
+            </a>
+          </aside>
           <p class="hero-note" style="margin:0 0 18px;">Free MIT local CLI · Force-push and rm -rf ~ are denied. Prod table drops and secret leaks too. <strong>Never returns “allow” by default</strong> — native Auto Mode denials stand; auto-approve is opt-in. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="/tools" data-cta-id="hero_browser_tools">Browser tools</a> · <a href="#coverage">Coverage</a> · <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
           <figure class="hero-video" style="margin:0;">
             <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.webp" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
@@ -965,7 +991,7 @@
               <div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
                 <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">1</span>
                 <div>
-                  <strong style="display:block;font-size:14px;color:#fff;margin-bottom:4px;">Run setup</strong>
+                  <strong id="vgStep1Title" style="display:block;font-size:14px;color:#fff;margin-bottom:4px;">Run setup</strong>
                   <p id="vgStep1Note" style="margin:0 0 10px;font-size:13px;color:#8b97ab;">Run in your terminal, then run /reload-plugins (or restart Claude Code) and verify with claude plugin list.</p>
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
                     <code id="vgStep1Cmd" style="overflow-wrap:anywhere;">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code>
@@ -1024,8 +1050,8 @@
             codex: {
               auto: "(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent codex",
               manual: "thumbgate doctor",
-              noteAuto: "Beta. Sets up the Codex CLI hooks. End-to-end testing is pending.",
-              noteManual: "Check configuration. This does not prove a live denial.",
+              noteAuto: "Set up the CLI hooks, then restart Codex. Live enforcement tests are pending.",
+              noteManual: "This checks configuration only. Type the thumbs-up example in Codex, then ask for the matching record from your project.",
               prompt: "Review the setup with me. Ask before installing. Run only after approval: (d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent codex"
             },
             gemini: {
@@ -1049,7 +1075,18 @@
             if (elCmd) elCmd.textContent = cmd;
             if (elNote) elNote.textContent = mode === 'manual' ? c.noteManual : c.noteAuto;
             var heroCopy = document.querySelector('[data-cta-id="hero_install_copy_primary"]');
-            if (heroCopy) heroCopy.setAttribute('data-copy', cmd);
+            var verifying = mode === 'manual' && agent !== 'claude';
+            var title = document.getElementById('vgStep1Title');
+            if (title) title.textContent = verifying ? 'Verify setup' : 'Run setup';
+            var manual = document.getElementById('hero-manual-install');
+            if (manual) manual.textContent = cmd;
+            if (heroCopy) {
+              var names = { claude: 'Claude', grok: 'Grok', kiro: 'Kiro', codex: 'Codex', gemini: 'Gemini' };
+              var plugin = agent === 'grok' || (agent === 'claude' && mode === 'manual');
+              if (heroCopy.getAttribute('data-copy') !== cmd) delete heroCopy.dataset.copyBusy;
+              heroCopy.setAttribute('data-copy', cmd);
+              if (!heroCopy.dataset.copyBusy) heroCopy.textContent = 'Copy ' + names[agent] + (verifying ? ' check' : plugin ? ' plugin install' : ' CLI setup');
+            }
             document.querySelectorAll('[data-vg-mode]').forEach(function(b){
               var m = b.getAttribute('data-vg-mode');
               var labels = MODE_LABELS[agent] || {};
@@ -1064,6 +1101,7 @@
             });
             document.querySelectorAll('[data-vg-mode]').forEach(function(b){
               var on = b.getAttribute('data-vg-mode') === mode;
+              b.setAttribute('aria-pressed', String(on));
               b.style.background = on ? '#141a24' : 'transparent';
               b.style.borderColor = on ? '#303b50' : 'transparent';
               b.style.color = on ? '#fff' : '#8b97ab';
@@ -1952,6 +1990,7 @@ $ ... "terraform destroy" | thumbgate gate-check
       return 'Copied. Paste into a terminal';
     }
     var PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate';
+    var copySequence = 0;
     document.querySelectorAll('[data-copy-install], [data-copy-code], [data-copy-plugin], [data-copy-plain]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var shownCode = btn.closest('pre.cc-cmd') && btn.closest('pre.cc-cmd').querySelector('code');
@@ -1965,16 +2004,21 @@ $ ... "terraform destroy" | thumbgate gate-check
         else if (shownCode) text = shownCode.textContent;
         text = String(text || '').trim();
         if (btn.dataset.copyBusy) return;
-        btn.dataset.copyBusy = '1';
+        var attempt = String(++copySequence);
+        btn.dataset.copyBusy = attempt;
         var prev = btn.textContent;
         var done = false;
         // Every tap gets a visible answer: Orion saw a phone visitor (iOS Firefox) tap Copy repeatedly with no change,
         // so a clipboard promise that never settles falls back after 1 s instead of leaving the button silent.
         var flash = function (msg) {
-          if (done) return;
+          if (done || btn.dataset.copyBusy !== attempt) return;
           done = true;
           btn.textContent = msg;
-          setTimeout(function () { btn.textContent = prev; delete btn.dataset.copyBusy; }, 2600);
+          setTimeout(function () {
+            if (btn.dataset.copyBusy !== attempt) return;
+            btn.textContent = prev;
+            delete btn.dataset.copyBusy;
+          }, 2600);
         };
         // A button with nothing to copy never reports a copy: the hero "Copy check" used to
         // hand the clipboard an empty string and still say it had copied (14 Dec 2026 review).
@@ -1983,7 +2027,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           return;
         }
         var fallback = function () {
-          if (done) return;
+          if (done || btn.dataset.copyBusy !== attempt) return;
           if (legacyCopy(text)) return flash(copiedMsg(text));
           if (!shownCode) {
             var manual = document.getElementById('hero-manual-install');

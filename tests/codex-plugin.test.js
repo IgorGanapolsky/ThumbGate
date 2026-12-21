@@ -62,6 +62,7 @@ test('codex plugin manifest uses ThumbGate branding and local MCP config', () =>
   assert.equal(plugin.interface.websiteURL, 'https://thumbgate.ai');
   assert.equal(plugin.interface.privacyPolicyURL, 'https://thumbgate.ai/privacy');
   assert.equal(plugin.repository, 'https://github.com/IgorGanapolsky/ThumbGate');
+  assert.equal(plugin.skills, './skills/');
   assert.equal(plugin.mcpServers, './.mcp.json');
   assert.match(plugin.description, /thumbs-down/i);
   assert.match(plugin.description, /repeat-blocking pre-action check/i);
@@ -146,6 +147,11 @@ test('codex plugin staging writes a standalone bundle with self-contained market
 
     assert.equal(path.basename(stageDir), BUNDLE_ROOT_NAME);
     assert.equal(fs.existsSync(pluginPath), true);
+    const { skills } = JSON.parse(fs.readFileSync(pluginPath, 'utf8'));
+    const guide = fs.readFileSync(path.join(stageDir, skills, 'thumbgate-feedback', 'SKILL.md'), 'utf8');
+    assert.match(guide, /^---\nname: thumbgate-feedback\n/);
+    assert.ok(guide.includes('(`up` or `down`)'));
+    assert.match(guide, /feedbackEvent\.id/);
     assert.equal(fs.existsSync(mcpConfigPath), true);
     assert.equal(fs.existsSync(marketplacePath), true);
     assert.equal(fs.existsSync(configTomlPath), true);

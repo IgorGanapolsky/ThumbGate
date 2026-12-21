@@ -78,6 +78,7 @@ function stageCodexPluginBundle(outputDir = DEFAULT_OUTPUT_DIR) {
   fs.mkdirSync(stageDir, { recursive: true });
 
   copyEntry('plugins/codex-profile/.codex-plugin', '.codex-plugin', stageDir);
+  copyEntry('plugins/codex-profile/skills', 'skills', stageDir);
   copyEntry('plugins/codex-profile/.mcp.json', '.mcp.json', stageDir);
   copyEntry('plugins/codex-profile/README.md', 'README.md', stageDir);
   copyEntry('plugins/codex-profile/INSTALL.md', 'INSTALL.md', stageDir);

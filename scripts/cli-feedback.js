@@ -170,10 +170,10 @@ function formatCliOutput(result) {
     lines.push(`${D}  Link: ${result.recentLesson.link}${RST}`);
   }
 
-  // Stats
+  // The total counts human ratings. Confidence belongs to the separate lesson log.
   if (result.stats && result.stats.total > 0) {
     lines.push('');
-    lines.push(`${D}Stats: ${result.stats.positive}👍 ${result.stats.negative}👎 · ${result.stats.total} lessons · ${result.stats.avgConfidence}% avg confidence${RST}`);
+    lines.push(`${D}Stats: ${result.stats.positive}👍 ${result.stats.negative}👎 · ${result.stats.total} ${result.stats.total === 1 ? 'rating' : 'ratings'}${RST}`);
   }
 
   return lines.join('\n');

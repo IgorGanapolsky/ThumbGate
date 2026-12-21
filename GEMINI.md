@@ -1,5 +1,7 @@
 # GEMINI.md - ThumbGate Source
 
+Follow the [feedback rules](plugins/codex-profile/skills/thumbgate-feedback/SKILL.md) for explicit ratings. Verify a saved ID before claiming capture.
+
 See CLAUDE.md and AGENTS.md.
 
 When using Gemini inside this repo, use the local dev ThumbGate wiring defined in `.mcp.json`.

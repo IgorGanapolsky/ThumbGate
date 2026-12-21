@@ -49,7 +49,7 @@ function rowTime(row) {
 // The UserPromptSubmit hook writes this row the moment the person types a thumb: the strongest evidence there is.
 function isTypedThumb(row) {
   const tags = Array.isArray(row.tags) ? row.tags : [];
-  return Boolean(row.sourceEvent && row.sourceEvent.source === 'claude-user-prompt') || tags.includes('user-prompt-thumbs');
+  return Boolean(row.sourceEvent && ['claude-user-prompt', 'codex-user-prompt'].includes(row.sourceEvent.source)) || tags.includes('user-prompt-thumbs');
 }
 
 function isScrapedHumanThumb(row) {

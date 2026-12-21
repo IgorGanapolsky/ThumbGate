@@ -244,7 +244,7 @@ function buildProjectCatalog(root, options = {}) {
         project.counts.feedback++;
         // A thumb is a person's up or down; automated rows are feedback entries but not thumbs.
         // Rows the agent labelled automated are not thumbs, unless the person typed the thumb (the same rule the human counter starts from).
-        const typed = (row.sourceEvent && row.sourceEvent.source === 'claude-user-prompt') || (Array.isArray(row.tags) && row.tags.includes('user-prompt-thumbs'));
+        const typed = (row.sourceEvent && ['claude-user-prompt', 'codex-user-prompt'].includes(row.sourceEvent.source)) || (Array.isArray(row.tags) && row.tags.includes('user-prompt-thumbs'));
         const automated = String(row.reviewOrigin || '').toLowerCase() === 'automated' && !typed;
         if (!automated && /^(positive|up|thumbs_up|negative|down|thumbs_down)$/i.test(String(row.signal || row.feedback || ''))) project.counts.thumbs++;
       }

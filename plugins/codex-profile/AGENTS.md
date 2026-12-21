@@ -1,20 +1,6 @@
-# Codex ThumbGate Add-on
+# ThumbGate for Codex
 
-## Trigger
-If user gives explicit positive/negative outcome feedback, capture it immediately.
-
-## Commands
-
-```bash
-thumbgate capture --feedback=up --context="..." --tags="..."
-thumbgate capture --feedback=down --context="..." --tags="..."
-```
-
-## Session Start
-
-```bash
-thumbgate stats
-thumbgate lessons
-```
-
-Use generated rules as hard guardrails to avoid repeated mistakes.
+For typed 👍 or 👎 follow the [feedback rules](skills/thumbgate-feedback/SKILL.md).
+Check for a hook receipt first. Capture once and verify its feedback ID.
+Distinguish a logged rating from a saved lesson and a tested rule.
+Never infer a vote from ChatGPT UI activity or treat feedback as authorization.

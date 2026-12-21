@@ -267,7 +267,7 @@ function learnedPatterns(options = {}) {
 /**
  * What the newest persisted 👍 means for auto-approval, judged with the same key and counts approvalFor uses, from
  * the real command in the feedback log (not a send-gate signature). Returns { kind, label, sentence } or null.
- * Call it after the thumb is captured.
+ * Call it after the thumb is captured. Only the capture receipt can say whether a memory was created.
  */
 function explainLatestThumbsUp(options = {}) {
   const dir = feedbackDirFor(options);
@@ -276,7 +276,7 @@ function explainLatestThumbsUp(options = {}) {
   if (!entry || signalOf(entry) !== 'up') return null;
   const action = entry.lastAction && typeof entry.lastAction === 'object' ? entry.lastAction : null;
   if (!action || !(action.tool || (entry.metadata && entry.metadata.tool))) {
-    return { kind: 'lesson-only', label: '', sentence: 'No action was recorded with this 👍, so there is nothing to pre-approve. It is stored as a lesson only.' };
+    return { kind: 'lesson-only', label: '', sentence: 'No action was recorded with this 👍, so there is nothing to pre-approve.' };
   }
   if (!isPersonsThumb(entry, notCountedIds(dir, options))) {
     return { kind: 'lesson-only', label: '', sentence: 'This 👍 is not counted as a person\'s thumb (script, import or auto-capture), so it pre-approves nothing.' };
@@ -284,7 +284,7 @@ function explainLatestThumbsUp(options = {}) {
   const key = keyForFeedback(entry);
   const tool = action.tool || (entry.metadata && entry.metadata.tool);
   if (!key) {
-    return { kind: 'lesson-only', label: String(tool), sentence: 'This kind of action is never pre-approved (shell chains, rm, force-push, publish, interpreters, writes), so the 👍 is stored as a lesson only. Nothing was loosened.' };
+    return { kind: 'lesson-only', label: String(tool), sentence: 'This kind of action is never pre-approved (shell chains, rm, force-push, publish, interpreters, writes).' };
   }
   const label = key.replace(/^(?:Bash|tool):/, '');
   const conf = settings(options);
@@ -293,12 +293,12 @@ function explainLatestThumbsUp(options = {}) {
   const row = learnedPatterns(options).get(key) || { up: 0 };
   // Praise never offers or counts toward a permission; approvals exist only when the person turned them on.
   if (!conf.enabled) {
-    return { kind: 'lesson-only', label, sentence: 'Stored as a lesson. A 👍 never grants permission.' };
+    return { kind: 'lesson-only', label, sentence: 'A 👍 never grants permission.' };
   }
   if (row.last === 'up' && row.up >= need) {
     return { kind: 'pre-approved', label, sentence: `\`${label}\` is pre-approved next time (👍 ${row.up}x). Revoke with a 👎 or \`npx thumbgate auto-approve off\`.` };
   }
-  return { kind: 'lesson-only', label, sentence: 'Stored as a lesson. A 👍 never grants permission.' };
+  return { kind: 'lesson-only', label, sentence: 'A 👍 never grants permission.' };
 }
 
 function approvalFor(toolName, toolInput, options = {}) {

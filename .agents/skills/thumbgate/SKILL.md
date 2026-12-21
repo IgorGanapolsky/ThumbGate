@@ -11,9 +11,8 @@ description: >-
 
 # ThumbGate — Pre-Action Checks for AI Agents
 
-ThumbGate turns thumbs-up/down feedback into hard enforcement checks that block
-known-bad agent actions before they execute. Think of it as an immune system
-for your AI agent.
+ThumbGate records feedback and checks supported actions before they run.
+Enforcement depends on the host and the active rule settings.
 
 **npm package:** `thumbgate`
 **Docs:** https://github.com/IgorGanapolsky/ThumbGate
@@ -27,30 +26,15 @@ npx thumbgate init
 ```
 
 This bootstraps `.thumbgate/` data directory and `.mcp.json` config. Works with
-Codex, Cursor, Codex, Gemini CLI, Amp, OpenCode, and any MCP-compatible agent.
+Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode, and any MCP-compatible agent.
 
 ## Core Commands
 
 ### Capture feedback
 
-When an agent action succeeds or fails, capture it:
-
-```bash
-# Thumbs down — something went wrong
-node .Codex/scripts/feedback/capture-feedback.js \
-  --feedback=down \
-  --context="what happened" \
-  --what-went-wrong="specific failure" \
-  --what-to-change="specific fix" \
-  --tags="tag1,tag2"
-
-# Thumbs up — something worked
-node .Codex/scripts/feedback/capture-feedback.js \
-  --feedback=up \
-  --context="what happened" \
-  --what-worked="specific thing that worked" \
-  --tags="tag1,tag2"
-```
+For explicit typed ratings, follow the [feedback rules](../../../plugins/codex-profile/skills/thumbgate-feedback/SKILL.md).
+Check for an existing hook receipt before using `capture_feedback` or the local CLI.
+Verify the feedback ID and distinguish a saved memory from a rating alone.
 
 ### View active gates and rules
 
@@ -74,12 +58,8 @@ npm run feedback:export:dpo  # Export DPO preference pairs for fine-tuning
 
 ## How Gates Work
 
-1. **Feedback** — You give thumbs-up or thumbs-down on agent actions
-2. **Rules** — Repeated failures auto-promote into prevention rules via Thompson Sampling
-3. **Gates** — Rules become PreToolUse hooks that **block** the agent before it repeats the mistake
-
-Gates are enforced via MCP PreToolUse hooks — the agent literally cannot execute
-a blocked action. This is hard enforcement, not a soft suggestion.
+An actionable correction can become a lesson. Learned rules warn by default.
+Only a supported enforcing hook can block an action. MCP alone is advisory.
 
 ## Architecture
 

@@ -226,7 +226,7 @@ Permanent (not auto-generated; do not dilute into generic "investigate"). Applie
 - Always use git worktrees for branch management.
 - Follow Conventional Commits for all messages.
 - Never report unverified metrics or fake ROI.
-- Maintain 100% reliability in the feedback-to-enforcement pipeline.
+- Verify typed thumbs once per [feedback rules](plugins/codex-profile/skills/thumbgate-feedback/SKILL.md).
 - Archive or delete stale local-only branches after verifying whether they still carry unique commits.
 
 ## Production Architecture Regression Gates

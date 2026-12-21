@@ -22,6 +22,7 @@
     "agentic-os",
     "workflow-governance"
   ],
+  "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "ThumbGate for Codex",

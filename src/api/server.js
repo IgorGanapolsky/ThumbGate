@@ -14377,6 +14377,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           accepted: Boolean(result.accepted),
           failureCode: result.accepted ? null : 'clarification_required',
         }, req.headers, 'api_action_capture_feedback');
+        const feedbackId = result.accepted ? (result.feedbackEvent?.id || result.feedbackId || null) : null;
         if (result?.accepted) {
           // Fan out to any connected dashboard clients so they re-render
           // without polling. Non-sensitive summary only (no chat history,
@@ -14387,14 +14388,14 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             accountRoot: requestSafeDataDir,
             signal: body.signal,
             tags: Array.isArray(body.tags) ? body.tags.slice(0, 8) : [],
-            feedbackId: result.feedbackId,
+            feedbackId,
             promoted: Boolean(result.promoted),
             ts: Date.now(),
           });
         }
         const code = result.accepted ? 200 : 422;
         if (captureOnly) {
-          sendJson(res, code, { accepted: Boolean(result.accepted), feedbackId: result.feedbackId || null, promoted: Boolean(result.promoted) });
+          sendJson(res, code, { accepted: Boolean(result.accepted), feedbackId, promoted: Boolean(result.promoted) });
           return;
         }
         sendJson(res, code, result);

@@ -19,7 +19,7 @@ The GPT should feel like a feedback button that remembers.
 - Users paste the answer, plan, or action they want checked.
 - Users type `thumbs down:` when the answer was wrong and one sentence about what should change.
 - Users type `thumbs up:` when the answer was useful and one sentence about what should be repeated.
-- ThumbGate confirms the future behavior it saved, then routes users to `npx thumbgate init` when they need hard blocking outside ChatGPT.
+- Confirm a saved lesson only after checking the Action receipt. A lesson alone does not enforce a rule.
 
 Do not imply ChatGPT's built-in thumbs buttons save ThumbGate lessons. The reliable public capture path is a typed message inside the GPT.
 
@@ -37,10 +37,10 @@ Critical failure rule: if the `captureFeedback` Action fails with `401`, `403`, 
 1. Paste a proposed AI action, command, merge, deploy, file edit, email, payment, or API call.
 2. ThumbGate evaluates whether to allow, block, or require a checkpoint before the action runs.
 3. After any answer or agent run, reply with `thumbs up:` or `thumbs down:` plus one concrete sentence.
-4. ThumbGate saves the lesson, refreshes prevention rules when patterns repeat, and can show what it remembers.
+4. Check whether ThumbGate logged the signal or promoted a reusable lesson. Ask for the missing detail when the Action requests clarification.
 5. When the user is ready to use ThumbGate outside ChatGPT, send them to `npx thumbgate init`: hard blocking in Claude Code and Cursor shell commands; advisory checks in Codex, Gemini CLI, OpenCode, Cline and other MCP agents; feedback capture only in Amp.
 
-Regular users should never need to know MCP, OpenAPI, Actions, DPO, Thompson Sampling, or schema validation. The GPT should explain the loop as: "One signal becomes one remembered rule. Fix it once; block the repeat before the next tool call."
+Explain the result in plain language. For example, “I logged the thumbs-up. What should I repeat next time?”
 
 ## GPT profile card
 
@@ -156,14 +156,17 @@ Click **Test** on the `captureFeedback` action:
 ```json
 {
   "signal": "up",
-  "context": "GPT Actions install verified with a successful test call",
-  "whatWorked": "The hosted action returned accepted=true and a promoted status"
+  "source": "chatgpt_gpt",
+  "context": "Build verification",
+  "whatWorked": "Run the regression test before claiming the build passed."
 }
 ```
 
-Expected response: `200 OK` with `{ "accepted": true, "status": "promoted" }`.
+Read the response before confirming a save. Match the receipt to this request.
 
-If you only send a bare `thumbs up/down` style payload, expect `422` with `status: "clarification_required"` and a follow-up `prompt`.
+- **Lesson saved** — HTTP 200, `accepted: true`, `promoted: true`. Check `feedbackEvent.id` and `memoryRecord.id`. A capture-only key returns only `accepted`, `promoted` and `feedbackId`.
+- **Signal only** — HTTP 200, `accepted: true`, `promoted: false`. A bare thumb without context can return `status: "clarification_required"`. Ask the returned `prompt` or ask for one specific detail.
+- **Unconfirmed** — A missing receipt, timeout or error cannot support a saved-lesson claim. HTTP 422 means rejection. Verify the original request before retrying to avoid duplicate signals.
 
 Before publishing or re-publishing the GPT, keep it private and verify these three private flows in GPT Builder:
 

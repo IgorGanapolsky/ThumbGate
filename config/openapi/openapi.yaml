@@ -1059,9 +1059,12 @@ paths:
               $ref: '#/components/schemas/CaptureFeedbackRequest'
       responses:
         '200':
-          description: Feedback accepted and promoted to memory
+          description: |
+            Feedback logged. Confirm a reusable lesson only when promoted is true.
+            For clarification_required, ask the returned prompt. A logged thumb alone
+            does not create a rule. Use feedbackEvent.id or the limited feedbackId as the receipt.
         '422':
-          description: Feedback logged only; clarification required or promotion rejected
+          description: Request or promotion rejected. Do not claim a lesson was saved.
         '401':
           description: Unauthorized
   /v1/feedback/stats:

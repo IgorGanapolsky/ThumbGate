@@ -31,12 +31,12 @@ function log(dir, entries) {
 const up = (command, tool = 'Bash') => ({ signal: 'positive', reviewOrigin: 'human', lastAction: { tool, ...(command ? { command } : {}) } });
 const explain = (dir) => auto.explainLatestThumbsUp({ feedbackDir: dir, cwd: dir });
 
-test('with faster approvals off, the 👍 says what to run to make it pre-approve', () => withDir((dir) => {
+test('with faster approvals off, the 👍 neither offers permission nor claims a lesson was stored', () => withDir((dir) => {
   log(dir, [up('git status')]);
   const e = explain(dir);
   assert.equal(e.kind, 'lesson-only');
   assert.match(e.sentence, /never grants permission/);
-  assert.doesNotMatch(e.sentence, /auto-approve on|pre-approves it/, 'praise never offers a permission');
+  assert.doesNotMatch(e.sentence, /auto-approve on|pre-approves it|stored as a lesson/i);
 }));
 
 test('with faster approvals on, a 👍 on a safe command pre-approves it next time (same predicate as approvalFor)', () => withDir((dir) => {
@@ -50,7 +50,7 @@ test('a command that needs more 👍 never offers a count, then pre-approves onc
   auto.runCli(['on', '--min', '2'], { feedbackDir: dir, log: () => {} });
   log(dir, [up('npm test a')]);
   assert.equal(explain(dir).kind, 'lesson-only');
-  assert.doesNotMatch(explain(dir).sentence, /needs 1 more|before it is pre-approved/, 'praise is never counted toward a permission');
+  assert.doesNotMatch(explain(dir).sentence, /needs 1 more|before it is pre-approved|stored as a lesson/i);
   log(dir, [up('npm test a'), up('npm test b')]);
   const e = explain(dir);
   assert.equal(e.kind, 'pre-approved');
@@ -64,6 +64,7 @@ test('a never-auto action is lesson-only even with the feature on, judged on the
     const e = explain(dir);
     assert.equal(e.kind, 'lesson-only', command);
     assert.match(e.sentence, /never pre-approved/);
+    assert.doesNotMatch(e.sentence, /stored as a lesson/i);
     assert.equal(auto.approvalFor('Bash', { command }, { feedbackDir: dir, cwd: dir }), null, `${command}: the gate agrees`);
   }
 }));

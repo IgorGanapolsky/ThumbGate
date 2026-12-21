@@ -1,5 +1,7 @@
 # CLAUDE.md — ThumbGate (`thumbgate`)
 
+Follow the [feedback rules](plugins/codex-profile/skills/thumbgate-feedback/SKILL.md) for explicit ratings. Verify a saved ID before claiming capture.
+
 ## Constants
 
 ```

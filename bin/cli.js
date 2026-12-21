@@ -1738,11 +1738,19 @@ function capture() {
         ok: true,
         signal: normalized,
         feedbackId: ev.id,
-        memoryId: mem.id,
+        memoryId: mem?.id || null,
+        promoted: Boolean(result.promoted && mem?.id),
         actionType: ev.actionType,
         source: who.actor,
         ...(result.goldfish && { goldfish: result.goldfish }),
       }, null, 2));
+      return;
+    }
+
+    if (!mem?.id) {
+      console.log(`Rating recorded [${normalized.toUpperCase()}] (source: ${who.actor})`);
+      console.log(`Feedback ID: ${ev.id}`);
+      console.log('No reusable memory was created. Include a specific behavior to repeat or change.');
       return;
     }
 
@@ -4153,6 +4161,10 @@ function hookAutoCapture() {
   const rawStdin = readStdinText();
   // Only the local hold lookup needs the transcript path. Never persist this envelope.
   const promptEnvelope = extractPromptEnvelope(rawStdin, { includeTranscriptPath: true });
+  const isCodex = process.env.THUMBGATE_HOST
+    ? process.env.THUMBGATE_HOST === 'codex'
+    : Boolean(process.env.CODEX_THREAD_ID && !process.env.CLAUDE_CODE_SESSION_ID);
+  const feedbackSessionId = promptEnvelope.sessionId || (isCodex ? process.env.CODEX_THREAD_ID : process.env.CLAUDE_SESSION_ID);
   // stdin on a UserPromptSubmit hook is the JSON payload
   // {session_id, transcript_path, cwd, prompt, ...}. Persist ONLY the human
   // `.prompt` field — never the whole stdin object — so session metadata blobs
@@ -4245,13 +4257,13 @@ function hookAutoCapture() {
     recordConversationEntry({
       author: 'user',
       text: prompt,
-      source: 'claude_user_prompt',
+      source: isCodex ? 'codex_user_prompt' : 'claude_user_prompt',
     });
     // Before the agent's first tool call, show the top three stored lessons that match this prompt's topic.
     try {
       const reminder = require(path.join(PKG_ROOT, 'scripts', 'prompt-lessons')).run({
         prompt,
-        sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '',
+        sessionId: feedbackSessionId || '',
         cwd: promptEnvelope.projectDir || CWD,
       });
       // run() applies the session's context budget itself, before it logs which lessons were shown.
@@ -4275,11 +4287,11 @@ function hookAutoCapture() {
   const sourceEvent = buildFeedbackSourceIdentity({
     signal,
     promptText: prompt,
-    sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID,
+    sessionId: feedbackSessionId,
     promptId: promptEnvelope.promptId,
     projectDir: promptEnvelope.projectDir || CWD,
     timestamp: promptEnvelope.timestamp,
-    source: 'claude-user-prompt',
+    source: isCodex ? 'codex-user-prompt' : 'claude-user-prompt',
   });
   // The turn this thumb rates: the person's last request and the agent's reply to it, from the transcript.
   // null when there is no transcript (another agent): then the capture works as before.
@@ -4287,8 +4299,11 @@ function hookAutoCapture() {
   let transcriptPath = null;
   let rated = null;
   try {
-    transcriptPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH
-      || thumbsUpPattern.findTranscript({ sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID, projectDir: promptEnvelope.projectDir || CWD });
+    transcriptPath = JSON.parse(rawStdin || '{}').transcript_path || null;
+    if (!transcriptPath && !isCodex) {
+      transcriptPath = process.env.CLAUDE_TRANSCRIPT_PATH
+        || thumbsUpPattern.findTranscript({ sessionId: feedbackSessionId, projectDir: promptEnvelope.projectDir || CWD });
+    }
     rated = thumbsUpPattern.ratedTurn(transcriptPath, { signal });
   } catch { /* no transcript: the thumb is still logged */ }
   // A thumbs-down is about the shell command the agent just ran. Attach it so repeated thumbs-downs on one command
@@ -4304,7 +4319,7 @@ function hookAutoCapture() {
       const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       failedCommand = require(path.join(PKG_ROOT, 'scripts', 'recent-commands')).lastCommand({
         feedbackDir: resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }),
-        sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '',
+        sessionId: feedbackSessionId || '',
       }) || undefined;
     } catch { /* no recent command is fine */ }
     // Only a command from the rated turn: a 👎 on a reply is not about a shell command from an older turn.
@@ -4331,14 +4346,14 @@ function hookAutoCapture() {
     sourceEvent,
     ratedTurn: rated ? { request: rated.request, reply: rated.reply, replyId: rated.replyId || undefined } : undefined,
     // Which session and reply this thumb is about, so nobody has to match it to a reply by time.
-    sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || (rated && rated.sessionId) || undefined,
+    sessionId: feedbackSessionId || (rated && rated.sessionId) || undefined,
     replyId: (rated && rated.replyId) || undefined,
   });
   if (!result.feedbackResult || !result.feedbackResult.duplicate) {
     recordConversationEntry({
       author: 'user',
       text: prompt,
-      source: 'claude_user_prompt',
+      source: isCodex ? 'codex_user_prompt' : 'claude_user_prompt',
     });
   }
   // In a cloud session (Claude Code cloud, Cursor cloud) the local store is thrown away with the container:
