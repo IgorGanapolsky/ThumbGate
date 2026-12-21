@@ -375,6 +375,7 @@ const {
   getBillingSummariesLive,
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
+const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
@@ -2538,6 +2539,25 @@ function resolveBillingSummaryOptionsOrRespondProblem(res, parsed, invalidTitle)
     sendInvalidAnalyticsWindowProblem(res, invalidTitle, err);
     return null;
   }
+}
+
+// Hosted: one child process computes the summary and callers share it, so a slow or repeated caller cannot
+// freeze or crash the site (2026-12-21). Local servers have small ledgers and compute it in place as before.
+const billingSummaryRunner = createBillingSummaryRunner();
+
+function loadBillingSummaries(summaryOptionsByWindow, parsed) {
+  if (!billingSummaryWorkerEnabled() || tenantDataScope()) return getBillingSummariesLive(summaryOptionsByWindow);
+  const [first] = Object.values(summaryOptionsByWindow);
+  return billingSummaryRunner.get(summaryOptionsByWindow, billingSummaryScopeKey(first, parsed.searchParams.get('now')));
+}
+
+function sendBillingSummaryBusy(res, err) {
+  sendProblem(res, {
+    type: PROBLEM_TYPES.INTERNAL,
+    title: 'Billing summary busy',
+    status: 503,
+    detail: err.message,
+  }, { 'Retry-After': String(err.retryAfterSeconds) });
 }
 
 async function buildLiveDashboardData(parsed, feedbackDir) {
@@ -15067,7 +15087,14 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             sendInvalidAnalyticsWindowProblem(res, 'Invalid billing summary query', err);
             return;
           }
-          const summaries = await getBillingSummariesLive(summaryOptionsByWindow);
+          let summaries;
+          try {
+            summaries = await loadBillingSummaries(summaryOptionsByWindow, parsed);
+          } catch (err) {
+            if (err?.code !== 'BILLING_SUMMARY_BUSY') throw err;
+            sendBillingSummaryBusy(res, err);
+            return;
+          }
           sendJson(res, 200, {
             generatedAt: new Date().toISOString(),
             windows: BILLING_SUMMARY_BATCH_WINDOWS,
@@ -15087,7 +15114,14 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
 
-        const summary = await getBillingSummaryLive(summaryOptions);
+        let summary;
+        try {
+          ({ summary } = await loadBillingSummaries({ summary: summaryOptions }, parsed));
+        } catch (err) {
+          if (err?.code !== 'BILLING_SUMMARY_BUSY') throw err;
+          sendBillingSummaryBusy(res, err);
+          return;
+        }
         sendJson(res, 200, {
           ...summary,
           runtimePresence,
