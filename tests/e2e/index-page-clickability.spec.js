@@ -10,8 +10,8 @@ test.describe('/ free and Pro conversion path', () => {
     const price = '$' + (process.env.THUMBGATE_PRO_PRICE_DOLLARS || '19');
     await page.goto('/');
     await expect(page.locator('.hero h1')).toHaveText('Your coding agent shouldn\'t need the same correction twice.');
-    await expect(page.locator('.hero [data-cta-id="hero_pro_checkout"]')).toHaveAttribute('href', '/checkout/pro');
-    await expect(page.locator('.hero [data-cta-id="hero_pro_checkout"]')).toContainText(price);
+    await expect(page.locator('.hero [data-cta-id="hero_pro_link"]')).toHaveAttribute('href', '#why-pro');
+    await expect(page.locator('.hero [data-cta-id="hero_pro_link"]')).toContainText(price);
     await expect(page.locator('[data-primary-checkout]')).toBeVisible();
     await expect(page.locator('[data-primary-checkout] a.button-primary')).toHaveAttribute('href', '/checkout/pro');
     await expect(page.locator('[data-primary-checkout] a.button-primary')).toContainText(price);

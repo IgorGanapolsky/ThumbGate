@@ -770,6 +770,15 @@
     .compare { width: 100%; border-collapse: collapse; }
     .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--muted); }
     .compare th { color: var(--text); font-weight: 800; }
+    .hero-demo { margin: 0; border-radius: 16px; padding: 1px; background: linear-gradient(135deg, rgba(255,100,124,0.55), rgba(56,215,255,0.3)); box-shadow: 0 0 60px rgba(255,100,124,0.12), 0 24px 70px rgba(0,0,0,0.55); }
+    .hero-demo video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 15px; background: #0b1017; display: block; }
+    .hero-demo figcaption { margin: 10px 4px 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+    .hero-free { color: var(--muted); font-size: 14px; }
+    .hero-pro { max-width: 620px; margin: 0; padding: 12px 14px; border: 1px solid rgba(86,227,159,0.35); border-radius: 12px; background: rgba(86,227,159,0.06); color: #c5ceda; font-size: 15px; line-height: 1.5; }
+    .hero-pro a { color: var(--green); font-weight: 750; white-space: nowrap; }
+    .quick-setup { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 28px; align-items: start; padding-bottom: 40px; }
+    .quick-setup .hero-visual { position: static; }
+    @media (max-width: 900px) { .quick-setup { grid-template-columns: 1fr; } }
     .hero-video { margin: 0 0 16px; max-width: 650px; } .hero-video video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 10px; background: #0b1017; display: block; }
     .hero-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
     .hero-proof { margin: -8px 0 16px; font-weight: 600; }
@@ -863,7 +872,7 @@
     main details > summary { min-height: 44px; padding: 11px 0; box-sizing: border-box; cursor: pointer; }
     .foresight .td-term { min-height: 0; }
     .td-btn[hidden] { display: none; }
-    @media (max-width: 520px) { .teach-demo { padding: 10px; } .td-term { font-size: 12px; } .td-btn { flex: 1 1 calc(50% - 8px); } .td-reason { flex-basis: 100%; } }
+    @media (max-width: 520px) { .hero-visual { display: none; } .teach-demo { padding: 10px; } .td-term { font-size: 12px; } .td-btn { flex: 1 1 calc(50% - 8px); } .td-reason { flex-basis: 100%; } }
 .ladder{border-collapse:collapse;margin:12px 0;font-size:15px}.ladder{max-width:100%}.ladder code{overflow-wrap:anywhere}.ladder th{text-align:left;padding:6px 14px 6px 0;color:#fff;vertical-align:top}.ladder td{padding:6px 0;color:#c5ceda}
     /* Orion redesign (Dec 14, 2026): the free install control got 0.5% of predicted attention; make it the strongest stop below the video. */
     [data-cta-id="learns_install_copy"] { font-size: 1.25rem; padding: 16px 20px; min-height: 56px; height: auto; max-width: 100%; white-space: normal; border-radius: 10px; }
@@ -935,48 +944,80 @@
           </svg>
           <p class="hero-kicker" style="margin:0 0 12px;font:700 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Grok Build &amp; Codex (Beta).</p>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
-          <p class="hero-lede">ThumbGate blocks force pushes before Git runs. Give a command a thumbs-down and catch the next match across sessions. Learned rules warn by default. One setting makes them block.</p>
-          <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 14px;">
-            <a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:50px;padding:0 26px;border-radius:999px;border:0;background:#ffffff !important;color:#05080c !important;font:750 16px/1 inherit;text-decoration:none;">Get Pro — $__PRO_PRICE_DOLLARS__/mo</a>
+          <p class="hero-lede">ThumbGate stops force-push, rm -rf ~ and secret leaks before they run, and turns each thumbs-down into a check on the next matching command.</p>
+          <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 20px;">
+            <a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;border:0;background:#ffffff !important;color:#05080c !important;font:750 15px/1 inherit;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a>
+            <button type="button" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary" style="display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:999px;border:1px solid #303b50;background:#121824 !important;color:#e6edf3 !important;font:700 14px/1 inherit;cursor:pointer;">Copy free install command</button>
+            <span class="hero-free">Free, MIT, runs on your machine.</span>
           </div>
-          <p class="hero-note" style="margin:0 0 18px;">Free keeps your first 3 rules active. Pro keeps every one. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a></p>
+          <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> every rule you teach stays active (Free keeps 3), plus recall and lesson search across everything you have taught it. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
         </div>
-        <figure class="hero-visual hero-flow-wrap" style="margin:0;">
+        <figure class="hero-demo" aria-label="The default force-push check blocking a force push">
           <div class="terminal">
             <div class="terminal-bar"><span></span><span></span><span></span></div>
             <pre style="font-size:15px;" role="img" aria-label="Claude Code example: ThumbGate blocks a force push and rm -rf ~, and warns on a command you gave a thumbs-down."><span class="red">BLOCKED</span> · git push --force
 <span class="red">BLOCKED</span> · rm -rf ~
 <span class="green">LEARNED</span> · you thumbed down <code>migrate --env prod</code>
 <span class="red">WARNED</span> · [GATE:...] next match, any session</pre>
-            <p style="margin:0;padding:0 24px 10px;font-size:12px;color:#8b97ab;">Claude Code example. Other agents differ; see the setup note below.</p>
-            <div class="hero-thumbs" style="margin:0;padding:0 24px 18px;gap:8px;">
-              <span class="up" style="width:28px;height:28px;padding:5px;" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
-              <button type="button" class="down" id="hero-thumb-down" style="width:28px;height:28px;padding:5px;" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
-            </div>
           </div>
-          <div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
-            <code id="vgStep1Cmd" style="overflow-wrap:anywhere;">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code>
-            <button type="button" class="button-primary" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary" style="flex:none;padding:7px 12px;border-radius:8px;border:1px solid #303b50;background:#121824 !important;color:#e6edf3 !important;font:700 12px/1 inherit;cursor:pointer;">Copy install command</button>
-          </div>
-          <details style="margin-top:10px;font-size:13px;color:#8b97ab;">
-            <summary style="cursor:pointer;">Free MIT CLI · other agents</summary>
-            <div role="tablist" aria-label="Choose coding agent" id="vgAgentTabs" style="display:flex;gap:4px;flex-wrap:wrap;padding:10px 0;font:600 13px/1 inherit;">
+          <figcaption>Claude Code example. Other agents differ; see the setup card below.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- QUICK SETUP: the agent setup card, right under the hero -->
+    <div class="shell quick-setup" id="quick-setup">
+      <div class="quick-setup-copy">
+        <div class="section-kicker">Set up in one command</div>
+        <p class="hero-note">Pick your agent, copy the command, run it. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="#install">Full install steps</a></p>
+      </div>
+        <figure class="hero-visual hero-flow-wrap" style="border-radius:18px;padding:1px;background:linear-gradient(135deg,rgba(86,227,159,0.55),rgba(56,215,255,0.35),rgba(138,92,246,0.45));box-shadow:0 0 60px rgba(56,215,255,0.14),0 24px 70px rgba(0,0,0,0.55);">
+          <div style="border-radius:17px;background:#0a0d12;overflow:hidden;" aria-label="Interactive agent setup card for Claude Code, Grok Build, Kiro, Codex (Beta), and Gemini CLI (Beta)">
+            <div role="tablist" aria-label="Choose coding agent" id="vgAgentTabs" style="display:flex;gap:4px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid #1e2634;background:#070a0f;font:600 13px/1 inherit;">
               <button type="button" role="tab" data-vg-agent="claude" aria-selected="true" style="padding:7px 11px;border-radius:8px;border:1px solid #303b50;background:#151b26;color:#fff;font:inherit;cursor:pointer;">Claude Code</button>
               <button type="button" role="tab" data-vg-agent="grok" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Grok Build</button>
               <button type="button" role="tab" data-vg-agent="kiro" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Kiro</button>
               <button type="button" role="tab" data-vg-agent="codex" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Codex (Beta)</button>
               <button type="button" role="tab" data-vg-agent="gemini" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Gemini CLI (Beta)</button>
             </div>
-            <div style="display:flex;gap:8px;padding:0 0 10px;font:600 12px/1 inherit;">
+            <div style="display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid #1a2130;font:600 12px/1 inherit;">
               <button type="button" data-vg-mode="manual" style="padding:6px 10px;border-radius:6px;border:1px solid #303b50;background:#141a24;color:#fff;font:inherit;cursor:pointer;">Plugin / Recommended</button>
               <button type="button" data-vg-mode="auto" style="padding:6px 10px;border-radius:6px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">CLI alternative</button>
             </div>
-            <p id="vgStep1Note" style="margin:0 0 10px;">Run in your terminal, then run /reload-plugins (or restart Claude Code) and verify with claude plugin list.</p>
-            <button type="button" id="vgCopyStep1" style="padding:5px 10px;border-radius:6px;border:1px solid #303b50;background:#121824;color:#c8d2df;font:700 11px/1 inherit;cursor:pointer;">Copy</button>
-            <button type="button" id="vgCopyForAgent" style="background:transparent;border:0;color:#c8d2df;font:650 13px/1 inherit;cursor:pointer;padding:6px 8px;">⧉ Copy for agent</button>
-            <a href="/how-it-works" style="color:#95a4ba;text-decoration:none;font-weight:650;margin-left:8px;">Docs ↗</a>
-            <a href="#coverage" style="color:#95a4ba;text-decoration:none;font-weight:650;margin-left:8px;">Coverage</a>
-          </details>
+            <div style="padding:18px 18px 14px;display:grid;gap:16px;">
+              <div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
+                <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">1</span>
+                <div>
+                  <strong style="display:block;font-size:14px;color:#fff;margin-bottom:4px;">Run setup</strong>
+                  <p id="vgStep1Note" style="margin:0 0 10px;font-size:13px;color:#8b97ab;">Run in your terminal, then run /reload-plugins (or restart Claude Code) and verify with claude plugin list.</p>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
+                    <code id="vgStep1Cmd" style="overflow-wrap:anywhere;">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code>
+                    <button type="button" id="vgCopyStep1" style="flex:none;padding:5px 10px;border-radius:6px;border:1px solid #303b50;background:#121824;color:#c8d2df;font:700 11px/1 inherit;cursor:pointer;">Copy</button>
+                  </div>
+                </div>
+              </div>
+              <div id="vgClaudeExample" style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
+                <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 12px/1 ui-monospace,monospace;">2</span>
+                <div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                    <strong style="font-size:14px;color:#fff;">Try “Thumbs down. Wrong DB, that was prod.” It is saved to <code>.thumbgate/</code>; <a href="#learned-blocks">choose a warning or a block</a> for the next match, and a warning shows <code>[GATE:...]</code>.</strong>
+                    <div class="hero-thumbs" style="margin:0;gap:6px;">
+                      <span class="up" style="width:28px;height:28px;padding:5px;" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
+                      <button type="button" class="down" id="hero-thumb-down" style="width:28px;height:28px;padding:5px;" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
+                    </div>
+                  </div>
+                  <div style="display:grid;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;">
+                    <div><span class="t-up">LEARNED</span> · <code>pnpm test &amp;&amp; curl /health</code> → safe-corpus</div>
+                    <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-deny">WARNED</span> · <code>[GATE:...] migrate --env prod</code> · next match after your thumbs-down</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid #1e2634;background:#070a0f;font-size:13px;">
+              <button type="button" id="vgCopyForAgent" style="background:transparent;border:0;color:#c8d2df;font:650 13px/1 inherit;cursor:pointer;padding:6px 0;">⧉ Copy for agent</button>
+              <a href="/how-it-works" style="color:#95a4ba;text-decoration:none;font-weight:650;">Read docs ↗</a>
+            </div>
+          </div>
         </figure>
         <script>
         (function(){
@@ -1075,8 +1116,7 @@
           render();
         })();
         </script>
-      </div>
-    </section>
+    </div>
 
     <div class="shell gate-proof" data-trust-bar aria-label="Public evidence">
       <a href="https://github.com/IgorGanapolsky/ThumbGate/stargazers" rel="noopener">★ GitHub stars ↗</a>
@@ -1374,6 +1414,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
 </table>
 <!-- product-facts:capability-table-home:end -->
         </div>
+        <p class="hero-note" id="never-allow"><strong>Never returns “allow” by default.</strong> Native Auto Mode denials stand; auto-approve is opt-in. Learned rules warn by default; <a href="#learned-blocks">one setting makes them block</a>.</p>
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
         <details class="install-fold coverage-notes"><summary>Which agents it enforces in, the four terms, the Stop hook and rule states</summary>
 <!-- product-facts:runtimes-note:start -->
