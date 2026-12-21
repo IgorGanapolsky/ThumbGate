@@ -680,6 +680,8 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
     text: [
       headline,
       '',
+      isCardTrial ? 'Your card is charged on day 14 unless you cancel before then. Cancel any time from the billing link in your dashboard.' : null,
+      isCardTrial ? '' : null,
       intro,
       '',
       'Next 3 minutes:',
@@ -4134,7 +4136,8 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     || trialFlag === 'true'
     || trialFlag === 'yes'
   );
-  const trialPeriodDays = explicitTrialDays > 0
+  // The page and Stripe text promise 14 days for Pro, so a metadata trial length never changes it.
+  const trialPeriodDays = proTrial ? 14 : explicitTrialDays > 0
     ? Math.min(explicitTrialDays, 30)
     : ((teamTrial || proTrial) ? 14 : 7);
 
