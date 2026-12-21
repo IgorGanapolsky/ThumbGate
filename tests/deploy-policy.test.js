@@ -212,6 +212,12 @@ test('Stripe secret key past the 90-day calendar age warns but does not block de
   assert.equal(badStamp.ok, false);
   assert.ok(badStamp.errors.some((entry) => entry.type === 'invalid_rotation_timestamp'));
 
+  for (const looseStamp of ['2024', 'March 5']) {
+    const loose = evaluateDeployPolicy({ ...env, STRIPE_SECRET_KEY_ROTATED_AT: looseStamp }, { profiles: ['billing', 'deploy'] });
+    assert.equal(loose.ok, false, `expected ${looseStamp} to fail strict ISO check`);
+    assert.ok(loose.errors.some((entry) => entry.type === 'invalid_rotation_timestamp'));
+  }
+
   const future = evaluateDeployPolicy({ ...env, STRIPE_SECRET_KEY_ROTATED_AT: isoDaysAgo(-5) }, { profiles: ['billing', 'deploy'] });
   assert.equal(future.ok, false);
   assert.ok(future.errors.some((entry) => entry.type === 'future_rotation_timestamp'));
