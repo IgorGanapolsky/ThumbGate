@@ -14398,7 +14398,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           sendJson(res, code, { accepted: Boolean(result.accepted), feedbackId, promoted: Boolean(result.promoted) });
           return;
         }
-        sendJson(res, code, result);
+        sendJson(res, code, { ...result, feedbackId });
         return;
       }
 

@@ -73,8 +73,9 @@ test('ChatGPT captureFeedback distinguishes a logged thumb, a promoted lesson an
   assert.equal(bare.body.accepted, true);
   assert.equal(bare.body.promoted, false);
   assert.ok(bare.body.prompt);
-  assert.equal(rows('feedback-log')[0].id, bare.body.feedbackEvent.id);
-
+  assert.ok(bare.body.feedbackId);
+  assert.equal(bare.body.feedbackId, bare.body.feedbackEvent.id);
+  assert.equal(rows('feedback-log')[0].id, bare.body.feedbackId);
   for (const values of [
     { signal: 'up', context: 'Build verification', whatWorked: 'Run the regression test before claiming the build passed.' },
     { signal: 'down', context: 'Incomplete documentation', whatWentWrong: 'The guide omitted the install command.',
@@ -85,8 +86,8 @@ test('ChatGPT captureFeedback distinguishes a logged thumb, a promoted lesson an
     assert.equal(body.status, 'promoted');
     assert.equal(body.promoted, true);
     assert.equal(body.accepted, true);
-    const id = body.feedbackEvent.id;
-    assert.ok(id);
+    const id = body.feedbackId;
+    assert.ok(id && id === body.feedbackEvent.id);
     const saved = rows('feedback-log').filter(row => row.id === id);
     assert.equal(saved.length, 1);
     assert.equal(saved[0].signal, values.signal === 'up' ? 'positive' : 'negative');
@@ -99,6 +100,7 @@ test('ChatGPT captureFeedback distinguishes a logged thumb, a promoted lesson an
   const invalid = await submit({ signal: 'unknown' });
   assert.equal(invalid.status, 422);
   assert.equal(invalid.body.accepted, false);
+  assert.equal(invalid.body.feedbackId, null);
 
   const denied = await submit({ signal: 'down', context: 'Missing source evidence.' }, null);
   assert.equal(denied.status, 401);
