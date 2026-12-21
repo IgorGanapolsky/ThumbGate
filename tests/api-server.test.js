@@ -1021,7 +1021,7 @@ test('root serves the landing page by default', async () => {
 
   const body = await res.text();
   assert.match(body, /ThumbGate/);
-  assert.match(body, /The guardrail and learning layer for Claude Code, Grok Build &amp; Codex \(Beta\)\./i);
+  assert.match(body, /The guardrail and learning layer for Claude Code, Grok Build, Kiro, Codex \(Beta\) &amp; Gemini CLI \(Beta\)/i);
   assert.match(body, /warn by default/i);
   assert.match(body, /strict mode/i);
   assert.doesNotMatch(body, /learns from every mistake/i);
