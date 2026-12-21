@@ -4246,13 +4246,33 @@ function hookAutoCapture() {
   // releases it (scripts/send-gate.js).
   const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
   if (holdNote) process.stdout.write(`${holdNote}\n`);
-  // Kiro thumbs loop wiring: typed/implicit signal -> .thumbgate/feedback-log.jsonl with behavior tags + 1-line ack.
+  // Kiro thumbs loop wiring: typed/implicit signal -> dedicated .thumbgate/thumbs-loop.jsonl with behavior tags + 1-line ack.
   // Explicit thumbs also flow through processInlineFeedback below (lessons); this store feeds per-tag decay scores.
   try {
     const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
-    const rec = loop.captureFromHook({ prompt, agent: process.env.THUMBGATE_AGENT || 'claude-code', projectDir: promptEnvelope.projectDir || CWD });
-    if (rec && rec.ack && !detected) process.stdout.write(`${rec.ack}\n`);
-    else if (rec && rec.ack && !rec.duplicate) process.stdout.write(`${rec.ack}\n`);
+    const loopSignal = loop.classifyPrompt(prompt);
+    if (loopSignal) {
+      let loopReply = '';
+      let loopToolCalls = [];
+      try {
+        const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+        const tPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH
+          || tp.findTranscript({ sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID, projectDir: promptEnvelope.projectDir || CWD });
+        const turn = tp.ratedTurn(tPath, { signal: loopSignal.signal });
+        if (turn) {
+          loopReply = turn.reply || '';
+          loopToolCalls = (turn.calls || []).map((c) => ({ name: c.name, command: c.summary || c.command || '' }));
+        }
+      } catch { /* no transcript: still capture the thumb */ }
+      const rec = loop.captureFromHook({
+        prompt,
+        agent: process.env.THUMBGATE_AGENT || 'claude-code',
+        projectDir: promptEnvelope.projectDir || CWD,
+        lastReply: loopReply,
+        toolCalls: loopToolCalls,
+      });
+      if (rec && rec.ack && (!detected || !rec.duplicate)) process.stdout.write(`${rec.ack}\n`);
+    }
   } catch { /* learning loop never blocks a prompt */ }
   if (!detected) {
     recordConversationEntry({

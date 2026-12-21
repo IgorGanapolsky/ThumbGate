@@ -770,7 +770,8 @@
     "scripts/feedback-actor.js",
     "scripts/block-proposals.js",
     "scripts/store-retention.js",
-    "scripts/session-key.js"
+    "scripts/session-key.js",
+    "scripts/kiro-thumbs-loop.js"
   ],
   "scripts": {
     "migrate:project-scope": "node scripts/migrate-project-scope.js",

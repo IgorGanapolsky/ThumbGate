@@ -22,13 +22,21 @@ test('holdout + guardrails + override msg + honest refused',()=>{
  const s=m.honestStats([{decision:'block',gate:'g',command:'x',agent:'kiro'},{decision:'block',gate:'g',command:'x',agent:'kiro'},{decision:'warn',gate:'g'}]);
  assert.equal(s.refused,2);assert.equal(s.warned,1);assert.equal(s.repeats,1);
  assert.ok('rate' in m.holdoutReplay([{id:'a',signal:'down',tags:['x']}], [{tags:['x']}]));});
-test('hook wiring: captureFromHook dedupes + sessionContextFromDir',()=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'tg-'));
- const a=m.captureFromHook({prompt:'👎',agent:'claude-code',projectDir:d,lastReply:'done?'});
+test('hook wiring: captureFromHook dedupes, uses dedicated thumbs-loop.jsonl, and produces sessionContextFromDir',()=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'tg-'));
+ const existingLog=path.join(d,'.thumbgate','feedback-log.jsonl');
+ fs.mkdirSync(path.dirname(existingLog),{recursive:true});
+ fs.writeFileSync(existingLog,JSON.stringify({signal:'positive',timestamp:new Date().toISOString(),context:'ok'})+'\n');
+ const a=m.captureFromHook({prompt:'👎',agent:'claude-code',projectDir:d,lastReply:'done?',toolCalls:[{name:'Bash',summary:'git push origin main'}]});
  assert.equal(a.agent,'claude-code');assert.match(a.ack,/stored a thumbs down/);
+ assert.ok(a.tags.includes('reply:asked-question'));assert.ok(a.tags.includes('cmd:git-push'));
  assert.equal(m.captureFromHook({prompt:'👎',agent:'claude-code',projectDir:d}).duplicate,true);
  assert.equal(m.readRecords(d).length,1);
- assert.ok(m.sessionContextFromDir(d).length<=5);});
-test('cli wiring present: hook, session-start, kiro steering, cursor agent',()=>{
+ assert.equal(fs.readFileSync(existingLog,'utf8').trim().split('\n').length,1,'hook loop must not corrupt feedback-log.jsonl');
+ assert.ok(m.sessionContextFromDir(d).length>=1&&m.sessionContextFromDir(d).length<=5);});
+test('cli wiring present: hook passes transcript turn, session-start, kiro steering, cursor agent, and packaged in npm',()=>{
  const cli=fs.readFileSync(path.join(__dirname,'..','bin','cli.js'),'utf8');
  assert.match(cli,/captureFromHook/);assert.match(cli,/sessionContextFromDir/);
- assert.match(cli,/thumbgate capture --feedback=up\|down/);assert.match(cli,/THUMBGATE_AGENT.*cursor/);});
+ assert.match(cli,/lastReply:\s*loopReply/);assert.match(cli,/toolCalls:\s*loopToolCalls/);
+ assert.match(cli,/thumbgate capture --feedback=up\|down/);assert.match(cli,/THUMBGATE_AGENT.*cursor/);
+ const pkg=JSON.parse(fs.readFileSync(path.join(__dirname,'..','package.json'),'utf8'));
+ assert.ok(pkg.files.includes('scripts/kiro-thumbs-loop.js'),'scripts/kiro-thumbs-loop.js must be in package.json files');});

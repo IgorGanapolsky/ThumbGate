@@ -13,17 +13,17 @@ function classifyPrompt(text=''){const t=String(text);
  return null;}
 function behaviorTags({toolCalls=[],reply=''}={}){const tags=new Set();
  for(const c of toolCalls){const n=typeof c==='string'?c:(c.name||'');if(n)tags.add('tool:'+n.toLowerCase());
-  const cmd=String(c.command||c.input?.command||'');if(/\bgit push\b/.test(cmd))tags.add('cmd:git-push');
+  const cmd=String(c.command||c.summary||c.input?.command||'');if(/\bgit push\b/.test(cmd))tags.add('cmd:git-push');
   if(/\brm\s+-rf\b/.test(cmd))tags.add('cmd:rm-rf');}
  if(/\?\s*$/.test(String(reply).trim()))tags.add('reply:asked-question');
  if(/\b(done|shipped|fixed)\b/i.test(reply)&&!/(https?:|#\d+|verified|test)/i.test(reply))tags.add('reply:claimed-done-no-proof');
  return[...tags];}
-function captureSignal({prompt,agent='kiro',projectDir=process.cwd(),lastReply='',toolCalls=[],now=new Date()}={}){
+function captureSignal({prompt,agent='kiro',projectDir=process.cwd(),lastReply='',toolCalls=[],now=new Date(),logFile='feedback-log.jsonl'}={}){
  const c=classifyPrompt(prompt);if(!c)return null;
  const rec={id:crypto.randomUUID(),ts:now.toISOString(),agent,...c,tags:behaviorTags({toolCalls,reply:lastReply}),
   context:String(lastReply).slice(0,500),prompt:String(prompt).slice(0,200)};
  const dir=path.join(projectDir,'.thumbgate');fs.mkdirSync(dir,{recursive:true});
- fs.appendFileSync(path.join(dir,'feedback-log.jsonl'),JSON.stringify(rec)+'\n');
+ fs.appendFileSync(path.join(dir,logFile),JSON.stringify(rec)+'\n');
  return{...rec,ack:`ThumbGate stored a thumbs ${c.signal} for ${rec.tags.join(', ')||'last reply'}`};}
 /** Per-tag decayed score: 7-day half-life, up +, down -. */
 function tagScores(records=[],now=new Date()){const s={};
@@ -63,12 +63,13 @@ function honestStats(events=[]){const by={};let refused=0,warned=0,repeats=0;con
   if(e.signal)by[k].signals++;
   const sig=e.gate+':'+(e.command||'');if(e.decision==='block'){if(seen.has(sig))repeats++;seen.add(sig);}}
  return{refused,warned,repeats,repeatRate:refused?repeats/refused:0,by};}
-/** Hook wiring (2026-12-20): read stored signals, dedupe duplicate hook delivery. */
-function readRecords(projectDir=process.cwd()){try{return fs.readFileSync(path.join(projectDir,'.thumbgate','feedback-log.jsonl'),'utf8').split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);}catch{return[];}}
+/** Hook wiring (2026-12-20): use dedicated thumbs-loop.jsonl so feedback-log.jsonl schema stays pure, and dedupe duplicate hook delivery. */
+const LOOP_LOG_FILE='thumbs-loop.jsonl';
+function readRecords(projectDir=process.cwd(),logFile=LOOP_LOG_FILE){try{return fs.readFileSync(path.join(projectDir,'.thumbgate',logFile),'utf8').split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);}catch{return[];}}
 function captureFromHook({prompt,agent='claude-code',projectDir=process.cwd(),lastReply='',toolCalls=[],now=new Date()}={}){
  const c=classifyPrompt(prompt);if(!c)return null;
- const dup=readRecords(projectDir).some(r=>r.agent===agent&&r.prompt===String(prompt).slice(0,200)&&Math.abs(now-new Date(r.ts))<120000);
+ const dup=readRecords(projectDir,LOOP_LOG_FILE).some(r=>r.agent===agent&&r.prompt===String(prompt).slice(0,200)&&Math.abs(now-new Date(r.ts))<120000);
  if(dup)return{duplicate:true,ack:`ThumbGate already stored that thumbs ${c.signal}.`};
- return captureSignal({prompt,agent,projectDir,lastReply,toolCalls,now});}
-function sessionContextFromDir(projectDir=process.cwd(),now=new Date()){return sessionContext(readRecords(projectDir),now);}
-module.exports={classifyPrompt,behaviorTags,captureSignal,captureFromHook,readRecords,sessionContextFromDir,tagScores,sessionContext,kbDraft,retireFlags,holdoutReplay,isReadOnlyCall,overrideFailMessage,honestStats};
+ return captureSignal({prompt,agent,projectDir,lastReply,toolCalls,now,logFile:LOOP_LOG_FILE});}
+function sessionContextFromDir(projectDir=process.cwd(),now=new Date()){return sessionContext(readRecords(projectDir,LOOP_LOG_FILE),now);}
+module.exports={LOOP_LOG_FILE,classifyPrompt,behaviorTags,captureSignal,captureFromHook,readRecords,sessionContextFromDir,tagScores,sessionContext,kbDraft,retireFlags,holdoutReplay,isReadOnlyCall,overrideFailMessage,honestStats};
