@@ -770,6 +770,15 @@
     .compare { width: 100%; border-collapse: collapse; }
     .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--muted); }
     .compare th { color: var(--text); font-weight: 800; }
+    .hero-demo { margin: 0; border-radius: 16px; padding: 1px; background: linear-gradient(135deg, rgba(255,100,124,0.55), rgba(56,215,255,0.3)); box-shadow: 0 0 60px rgba(255,100,124,0.12), 0 24px 70px rgba(0,0,0,0.55); }
+    .hero-demo video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 15px; background: #0b1017; display: block; }
+    .hero-demo figcaption { margin: 10px 4px 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+    .hero-free { color: var(--muted); font-size: 14px; }
+    .hero-pro { max-width: 620px; margin: 0; padding: 12px 14px; border: 1px solid rgba(86,227,159,0.35); border-radius: 12px; background: rgba(86,227,159,0.06); color: #c5ceda; font-size: 15px; line-height: 1.5; }
+    .hero-pro a { color: var(--green); font-weight: 750; white-space: nowrap; }
+    .quick-setup { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 28px; align-items: start; padding-bottom: 40px; }
+    .quick-setup .hero-visual { position: static; }
+    @media (max-width: 900px) { .quick-setup { grid-template-columns: 1fr; } }
     .hero-video { margin: 0 0 16px; max-width: 650px; } .hero-video video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 10px; background: #0b1017; display: block; }
     .hero-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
     .hero-proof { margin: -8px 0 16px; font-weight: 600; }
@@ -933,21 +942,31 @@
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <p class="hero-kicker" style="margin:0 0 12px;font:700 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Grok Build &amp; Codex (Beta).</p>
+          <p class="hero-kicker" style="margin:0 0 12px;font:700 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Grok Build, Kiro, Codex (Beta) &amp; Gemini CLI (Beta)</p>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
-          <p class="hero-lede">ThumbGate blocks force pushes before Git runs. Give a command a thumbs-down and catch the next match across sessions. Learned rules warn by default. One setting makes them block.</p>
-          <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
+          <p class="hero-lede">Local <code>PreToolUse</code> guardrails for coding agents. Block destructive tool calls out of the box, and turn every correction into an enforceable rule across sessions.</p>
+          <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 20px;">
             <button type="button" class="button-primary" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:#ffffff;color:#05080c;font:750 15px/1 inherit;cursor:pointer;">Copy install command</button>
-            <a href="#session-replay" data-cta-id="hero_replay_sessions" style="display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;border:1px solid #303b50;background:rgba(255,255,255,0.03);color:var(--text);font:700 15px/1 inherit;text-decoration:none;">Replay Session 1 → 12</a>
+            <code style="font:600 13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c5ceda;word-break:break-all;">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code><span class="hero-free">Free, MIT, runs on your machine.</span>
           </div>
-          <p class="hero-note" style="margin:0 0 18px;">Free MIT local CLI · Force-push and rm -rf ~ are denied. Prod table drops and secret leaks too. <strong>Never returns “allow” by default</strong> — native Auto Mode denials stand; auto-approve is opt-in. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="/tools" data-cta-id="hero_browser_tools">Browser tools</a> · <a href="#coverage">Coverage</a> · <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
-          <figure class="hero-video" style="margin:0;">
-            <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.webp" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
-              <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
-              <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
-            </video>
-          </figure>
+          <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> every rule you teach stays active (Free keeps 3), plus recall and lesson search across everything you have taught it. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
         </div>
+        <figure class="hero-demo" aria-label="The default force-push check blocking a force push">
+          <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.webp" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
+            <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
+            <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
+          </video>
+          <figcaption>Live <code>PreToolUse</code> block in Claude Code (30s).</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- QUICK SETUP: the agent setup card, right under the hero -->
+    <div class="shell quick-setup" id="quick-setup">
+      <div class="quick-setup-copy">
+        <div class="section-kicker">Set up in one command</div>
+        <p class="hero-note">Pick your agent, copy the command, run it. <a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="#install">Full install steps</a></p>
+      </div>
         <figure class="hero-visual hero-flow-wrap" style="border-radius:18px;padding:1px;background:linear-gradient(135deg,rgba(86,227,159,0.55),rgba(56,215,255,0.35),rgba(138,92,246,0.45));box-shadow:0 0 60px rgba(56,215,255,0.14),0 24px 70px rgba(0,0,0,0.55);">
           <div style="border-radius:17px;background:#0a0d12;overflow:hidden;" aria-label="Interactive agent setup card for Claude Code, Grok Build, Kiro, Codex (Beta), and Gemini CLI (Beta)">
             <div role="tablist" aria-label="Choose coding agent" id="vgAgentTabs" style="display:flex;gap:4px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid #1e2634;background:#070a0f;font:600 13px/1 inherit;">
@@ -984,8 +1003,7 @@
                     </div>
                   </div>
                   <div style="display:grid;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;">
-                    <div><span class="t-deny">BLOCKED</span> · <code>git push --force</code> · <code>rm -rf ~</code> · secrets</div>
-                    <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-up">LEARNED</span> · <code>pnpm test &amp;&amp; curl /health</code> → safe-corpus</div>
+                    <div><span class="t-up">LEARNED</span> · <code>pnpm test &amp;&amp; curl /health</code> → safe-corpus</div>
                     <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-deny">WARNED</span> · <code>[GATE:...] migrate --env prod</code> · next match after your thumbs-down</div>
                   </div>
                 </div>
@@ -1094,8 +1112,7 @@
           render();
         })();
         </script>
-      </div>
-    </section>
+    </div>
 
     <div class="shell gate-proof" data-trust-bar aria-label="Public evidence">
       <a href="https://github.com/IgorGanapolsky/ThumbGate/stargazers" rel="noopener">★ GitHub stars ↗</a>
@@ -1393,6 +1410,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
 </table>
 <!-- product-facts:capability-table-home:end -->
         </div>
+        <p class="hero-note" id="never-allow"><strong>Never returns “allow” by default.</strong> Native Auto Mode denials stand; auto-approve is opt-in. Learned rules warn by default; <a href="#learned-blocks">one setting makes them block</a>.</p>
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
         <details class="install-fold coverage-notes"><summary>Which agents it enforces in, the four terms, the Stop hook and rule states</summary>
 <!-- product-facts:runtimes-note:start -->
