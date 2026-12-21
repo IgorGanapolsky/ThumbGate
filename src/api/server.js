@@ -3370,7 +3370,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
         utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'pro_annual_149', utm_content: 'skip_form',
         cta_id: 'pro_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
       }, parsed, includeAttribution),
-      ctaLabel: 'Start 14-day free trial, then $149/yr →',
+      ctaLabel: process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Pay $149/yr with Stripe →' : 'Start 14-day free trial, then $149/yr →',
     };
   }
   return {
@@ -3383,7 +3383,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
       utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'pro_upgrade', utm_content: 'skip_form',
       cta_id: 'pro_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
     }, parsed, includeAttribution),
-    ctaLabel: 'Start 14-day free trial, then $19/mo →',
+    ctaLabel: process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Pay $19/mo with Stripe →' : 'Start 14-day free trial, then $19/mo →',
   };
 }
 
@@ -3566,7 +3566,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-${planView.team ? '' : `<p class="cta-reassure">14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key</p>${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
+${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
 ${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
 <p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team

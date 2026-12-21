@@ -553,6 +553,10 @@ describe('billing.js — funnel ledger', () => {
     try {
       const off = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_env' } });
       assert.equal(Object.prototype.hasOwnProperty.call(off, 'subscription_data'), false);
+      const stillOff = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_env2', trial: 'true', trial_period_days: '7' } });
+      assert.equal(Object.prototype.hasOwnProperty.call(stillOff, 'subscription_data'), false);
+      const payNow = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: false });
+      assert.equal(payNow.subject, 'Your 7-day ThumbGate Pro trial is live');
     } finally {
       if (prev === undefined) delete process.env.THUMBGATE_PRO_TRIAL; else process.env.THUMBGATE_PRO_TRIAL = prev;
     }

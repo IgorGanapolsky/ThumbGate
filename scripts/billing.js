@@ -637,7 +637,8 @@ function appendTrialEmailRecord(payload) {
 
 function computeTrialEndAt(session) {
   const sessionPlan = String(session && session.metadata && session.metadata.planId || '').toLowerCase();
-  const trialDays = (sessionPlan === 'team' || sessionPlan === 'pro') ? 14 : 7;
+  const realTrial = !session || session.payment_status === 'no_payment_required' || session.payment_status === undefined;
+  const trialDays = (sessionPlan === 'team' || (sessionPlan === 'pro' && realTrial)) ? 14 : 7;
   const TRIAL_DAYS_MS = trialDays * 24 * 60 * 60 * 1000;
   if (session && session.subscription && typeof session.subscription === 'object') {
     const trialEndUnix = session.subscription.trial_end;
@@ -651,7 +652,7 @@ function computeTrialEndAt(session) {
   return new Date(Date.now() + TRIAL_DAYS_MS);
 }
 
-function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, appOrigin } = {}) {
+function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, appOrigin, trialing } = {}) {
   const email = normalizeEmail(customerEmail);
   const origin = resolvePublicAppOrigin(appOrigin);
   const dashboardUrl = joinPublicUrl(origin, '/dashboard');
@@ -659,7 +660,8 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const supportEmail = process.env.THUMBGATE_SUPPORT_EMAIL || CONFIG.TRIAL_EMAIL_REPLY_TO || 'igor.ganapolsky@gmail.com';
   const command = `npx thumbgate pro --activate --key=${apiKey || ''}`;
   const isTeamTrial = planId === 'team';
-  const isCardTrial = isTeamTrial || planId === 'pro';
+  // A Pro session that was charged up front (pay-now after an opt-out) is not a card trial.
+  const isCardTrial = isTeamTrial || (planId === 'pro' && trialing !== false);
   const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live' : 'Your 7-day ThumbGate Pro trial is live');
   const preheader = isCardTrial ? 'Your card is charged on day 14. Cancel anytime before then from the dashboard billing link.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
   const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live.' : 'Your 7-day ThumbGate Pro trial is live.');
@@ -892,6 +894,7 @@ async function sendTrialActivationEmail(params = {}, options = {}) {
         apiKey,
         sessionId,
         planId,
+        trialing: params.trialing,
         appOrigin: params.appOrigin,
       });
       message.idempotencyKey = idempotencyKey;
@@ -4122,7 +4125,8 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
   const teamTrial = !pack && checkoutSelection.planId === 'team' && process.env.THUMBGATE_TEAM_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   // Pro starts with the same 14-day card trial (Igor, 2026-12-21): 38 Pro checkouts reached Stripe in 30 days and none paid, so $0 today replaces "pay $19 now".
   const proTrial = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
-  const shouldStartTrial = !pack && (
+  const proTrialKilled = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL === '0';
+  const shouldStartTrial = !pack && !proTrialKilled && (
     teamTrial
     || proTrial
     || explicitTrialDays > 0
@@ -4228,6 +4232,7 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         customerName,
         trialEndAt,
+        trialing: session.payment_status === 'no_payment_required',
         apiKey: provisioned.key,
         planId: session.metadata?.planId || session.metadata?.packId || null,
         appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
@@ -4305,6 +4310,7 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         customerName,
         trialEndAt,
+        trialing: session.payment_status === 'no_payment_required',
         apiKey: provisioned.key,
         planId: session.metadata?.planId || session.metadata?.packId || null,
         appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
@@ -4930,6 +4936,7 @@ async function handleWebhook(rawBody, signature) {
           customerEmail,
           customerName,
           trialEndAt,
+          trialing: session.payment_status === 'no_payment_required',
           apiKey: result.key,
           planId: session.metadata?.planId || packId || null,
           appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
