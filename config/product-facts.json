@@ -9,7 +9,7 @@
   "positioning": {
     "headline": "Your coding agent shouldn't need the same correction twice.",
     "title": "ThumbGate — The guardrail and learning layer for Claude Code, Grok Build & Codex (Beta)",
-    "lede": "ThumbGate blocks force pushes before Git runs. Give a command a thumbs-down and catch the next match across sessions. Learned rules warn by default. One setting makes them block.",
+    "lede": "ThumbGate stops force-push, rm -rf ~ and secret leaks before they run, and turns each thumbs-down into a check on the next matching command.",
     "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },

@@ -10893,6 +10893,18 @@ async function addContext(){
     // whose forms land via POST. Audit: 69 emails submitted → 0 paid because
     // POST hit the auth gate. Form bodies are now allowlisted into the same
     // attribution path as query parameters before checkout evaluation.
+    // Funnel fix 2026-12-21: /checkout/team 404'd (38 checkout opens/0 paid audit).
+    // Team checkout lives on /checkout/pro?plan_id=team — redirect, preserving query.
+    if (isGetLikeRequest && pathname === '/checkout/team') {
+      const teamUrl = new URL('/checkout/pro', 'https://thumbgate.invalid');
+      for (const [k, v] of parsed.searchParams.entries()) teamUrl.searchParams.set(k, v);
+      if (!teamUrl.searchParams.has('plan_id')) teamUrl.searchParams.set('plan_id', 'team');
+      if (!teamUrl.searchParams.has('seat_count')) teamUrl.searchParams.set('seat_count', '2');
+      res.writeHead(302, { Location: teamUrl.pathname + teamUrl.search, 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+
     if ((isGetLikeRequest || req.method === 'POST') && pathname === '/checkout/pro') {
       if (isHeadRequest) {
         sendHtml(res, 200, '', {}, {
