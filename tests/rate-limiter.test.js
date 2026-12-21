@@ -95,8 +95,15 @@ describe('rate-limiter', () => {
     assert.ok(result.message.includes('Pro') || result.message.includes('Upgrade'), 'blocked message should mention Pro');
   });
 
-  it('THUMBGATE_API_KEY marks pro tier', () => {
+  it('an arbitrary THUMBGATE_API_KEY does not unlock pro tier (needs a verified license)', () => {
     process.env.THUMBGATE_API_KEY = 'test-key-123';
+    assert.equal(rateLimiter.isPaidPro(), false);
+    process.env.THUMBGATE_API_KEY = 'tg_pro_test_xyz';
+    assert.equal(rateLimiter.isPaidPro(), true, 'a license-format key verified by scripts/license.js is Pro');
+  });
+
+  it('THUMBGATE_API_KEY with a license format marks pro tier', () => {
+    process.env.THUMBGATE_API_KEY = 'tg_pro_test_xyz';
     assert.equal(rateLimiter.isProTier(), true);
     for (let i = 0; i < 10; i++) {
       const result = rateLimiter.checkLimit('capture_feedback');
@@ -140,7 +147,7 @@ describe('rate-limiter', () => {
   });
 
   it('pro tier bypasses export_dpo limit', () => {
-    process.env.THUMBGATE_API_KEY = 'test-key-for-dpo';
+    process.env.THUMBGATE_API_KEY = 'tg_pro_test_key_for_dpo';
     for (let i = 0; i < 5; i++) {
       assert.equal(rateLimiter.checkLimit('export_dpo').allowed, true);
     }
