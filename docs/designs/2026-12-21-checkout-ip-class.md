@@ -12,18 +12,22 @@ The gate already knows the caller's IP (`clientIpKey`) but throws that informati
 
 ## Plan
 
+Vocabulary used here. The *gate* is `scripts/checkout-human-gate.js`: the code that decides whether a click on the Pay button may create a Stripe Checkout Session (a single-use token, a browser-class user agent and rate limits). `clientIpKey(headers, remoteAddress, env)` returns the caller's address as a plain string: behind Railway it is the `x-real-ip` header (the ingress overwrites it, so callers cannot set it); anywhere else it is the socket's remote address; with neither it is the sentinel `no-ip`. It is not hashed. `CLICK_METADATA_KEYS` in `scripts/billing.js` is the list of click facts copied into Stripe session metadata. `nonCrawlerStarted` is the headline "real starts" number printed by `scripts/checkout-session-count.js` and reused by the owner admin page.
+
 Add one tag, `metadata.ipClass`, to every checkout session our server creates, and make the counter use it. Tag only: the gate never refuses a click because of the IP class.
 
-1. New module `scripts/requester-ip-class.js` exports `classifyIp(ip, { env })` returning one of `agent`, `datacenter`, `internal`, `unknown`.
-   - `agent`: IPv4 inside `160.79.104.0/21` (Anthropic's published outbound range for Claude browsing).
-   - `datacenter`: IPv4 inside `20.0.0.0/8` (Microsoft Azure space; source of the Dec 18 burst).
-   - `internal`: IPv4 listed (exact address or CIDR) in the comma-separated env var `THUMBGATE_INTERNAL_IPS`. Checked first, so an owner on a datacenter address is `internal`.
-   - `unknown`: anything else, including IPv6, malformed input or an empty value. `unknown` means no known non-human range matched; it does not prove a person.
-2. `buildClickMetadata` in `scripts/checkout-human-gate.js` takes the IP key it already computes and adds `ipClass`. `admit` passes `clientIpKey(...)` through; behaviour of admission, tokens and limits is unchanged.
-3. `CLICK_METADATA_KEYS` in `scripts/billing.js` gains `ipClass` so the value reaches Stripe metadata. A missing value becomes the word `unknown`, like the other keys.
-4. `classifySession` in `scripts/checkout-session-count.js` returns `agent` for `ipClass = agent`, `datacenter` for `datacenter`, and `internal` for `internal`, before the `uaClass` check. `countSessions` adds `agent` and `datacenter` to `excluded` and the printed summary names them. Sessions without `ipClass` (created before this change) keep their current classification.
+1. New module `scripts/requester-ip-class.js` exports `classifyIp(ip, { env })` returning one of `internal`, `agent`, `datacenter`, `unknown`, `unparsed`.
+   - `unparsed`: the value is not a dotted IPv4 (IPv6, `no-ip`, empty, a `host:port` string, malformed). We cannot say anything about it, so it is never counted as a verified start. An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is unwrapped and classified as its IPv4.
+   - `internal`: the IPv4 matches an exact address or CIDR in the comma-separated env var `THUMBGATE_INTERNAL_IPS` (set in Railway variables by the owner; unset by default). Checked first. It is evaluated at click time and never re-tags old sessions.
+   - `agent`: IPv4 inside `160.79.104.0/21`, Anthropic's published outbound range (https://docs.claude.com/en/api/ip-addresses, as of 2026-12-21).
+   - `datacenter`: IPv4 inside `20.14.0.0/16`, a Microsoft Azure block (Microsoft publishes Azure ranges as "Azure IP Ranges and Service Tags", https://www.microsoft.com/en-us/download/details.aspx?id=56519). Narrow on purpose: it is the block that produced the Dec 18 burst of 6 clicks in 10 minutes; wider Azure space holds Codespaces, Dev Box and corporate desktops whose users may be buyers. More blocks are added as bursts are observed.
+   - `unknown`: a valid IPv4 that matched none of the above. It means "no known non-human range matched", not "a person".
+   The classifier never throws.
+2. `buildClickMetadata({ headers, claims, ipKey, env })` in the gate gains `ipKey` and `env` and adds `ipClass`, computed inside a `try/catch` that falls back to `unparsed`, so a classifier bug can never break checkout. `admit` passes the `ipKey` it already computes and the `env` in scope in `createHumanGate`. Admission, tokens and limits are unchanged. The doc comment that says the function returns "four keys" is updated to five.
+3. `CLICK_METADATA_KEYS` gains `ipClass` (one line); a missing value is written as `unknown` like the other keys. A session that reaches Stripe without passing the gate cannot exist: `createCheckoutSession` refuses when `humanClick.admitted` is not true, so a missing tag only means a session created before this change.
+4. `classifySession` in `scripts/checkout-session-count.js` currently returns, in order: `internal` (source `internal_audit`, a QA-style tag in source/utmSource/utmMedium, or an owner email), `human` (`uaClass = browser`), `bot`, `unknownUa`, else `unclassified`. After the existing `internal` checks and before the `uaClass` check it also returns `internal` for `ipClass = internal`, `agent`, `datacenter`, or `ipUnparsed` for `ipClass = unparsed`; for a session with `uaClass = browser` and no `ipClass` at all (created before this change) it returns `noIpClass`. Only `uaClass = browser` with `ipClass = unknown` is `human`. `countSessions` adds `agent`, `datacenter`, `ipUnparsed` and `noIpClass` to `excluded` and to the printed summary, and prints `nonCrawlerStarted` under the name "not known non-human (unverified)". `scripts/owner-admin.js` (line 830) skips the same new kinds when it builds the checkout log, because it calls `classifySession`.
 
-Reporting rule: after this ships, "real checkout starts" means sessions with `ipClass = unknown` and `uaClass = browser`. Earlier sessions are reported with their count marked unverifiable.
+Reporting rule: after this ships, a "checkout start" counts toward buyers only when `ipClass = unknown` and `uaClass = browser`. That number is an upper bound on real buyers, never a count of them: an agent on a residential, mobile, IPv6 or other-cloud address, or one driving the user's own browser, still lands in `unknown`. Sessions before the change are reported as unverified (`noIpClass`), never as human. Every other reader of `metadata.uaClass` is listed under Files; none outside the counter and the owner admin page makes its own human decision.
 
 ## Alternatives
 
@@ -39,25 +43,29 @@ Edited:
 - `scripts/checkout-human-gate.js`
 - `scripts/checkout-session-count.js`
 - `scripts/billing.js`
+- `scripts/owner-admin.js`
 
 Added:
 - `scripts/requester-ip-class.js`
 - `tests/requester-ip-class.test.js`
 - `.changeset/checkout-ip-class.md`
 
-Tests extended: `tests/checkout-human-gate.test.js`, `tests/checkout-session-count.test.js`.
+Tests extended: `tests/checkout-human-gate.test.js` (its `deepEqual` checks on the four click keys at lines 177, 186 and 242 become five), `tests/checkout-session-count.test.js`, `tests/admin-checkout-log.test.js`. Other readers of `uaClass` are `tests/admin-board.test.js` and `tests/owner-checkout-panel.test.js` (fixtures only); `scripts/owner-admin.js:825` only picks sessions that carry the class for its before/after split and is not changed beyond the skip list above.
 
 ## Detailed Implementation Plan
 
-1. `scripts/requester-ip-class.js`: parse a dotted IPv4 into an unsigned 32-bit integer (reject anything that is not four 0-255 decimal parts); parse `a.b.c.d/n` (n 0-32) into base and mask; `matches(ip, cidr)` compares `(ip & mask) === (base & mask)`. Ranges are a constant array of `{ cidr, class, source }`. `classifyIp(ip, { env = process.env } = {})` strips a leading `::ffff:` IPv4-mapped prefix, checks `THUMBGATE_INTERNAL_IPS` entries first, then the constant ranges in order, else returns `unknown`. It never throws; malformed env entries are ignored.
-2. `scripts/checkout-human-gate.js`: `buildClickMetadata({ headers, claims, ipKey, env })` adds `ipClass: classifyIp(ipKey, { env })`. In `admit`, call it with the `ipKey` already computed. `clientIpKey` returns `no-ip` when there is no address; that classifies as `unknown`.
-3. `scripts/billing.js`: append `'ipClass'` to `CLICK_METADATA_KEYS` (one line).
-4. `scripts/checkout-session-count.js`: in `classifySession`, after the `internal_audit` and QA-tag checks, return `agent`, `datacenter` or `internal` from `metadata.ipClass`; add the two new buckets to `excluded` in `countSessions` and to the summary string.
-5. Tests: `classifyIp` table (Anthropic edge addresses 160.79.104.0 and 160.79.111.255 are `agent`, 160.79.112.0 is `unknown`; 20.14.51.42 is `datacenter`; owner env override beats datacenter; IPv6, empty, `no-ip`, malformed CIDR in env are `unknown`; IPv4-mapped IPv6 is classified by its IPv4). Gate test: an admitted click from 160.79.106.146 returns `ipClass: agent` and is still admitted. Counter test: sessions with `ipClass` agent, datacenter, internal are excluded and not counted as `nonCrawlerStarted`; a session with no `ipClass` is unchanged.
-6. Changeset `.changeset/checkout-ip-class.md` (patch) describing the tag.
-7. Verify: run the three test files, `npm test`, then after deploy confirm that the next Stripe Checkout Session created by the site carries `metadata.ipClass`.
+1. `scripts/requester-ip-class.js`: `parseIpv4(text)` returns an unsigned 32-bit integer or `null` (exactly four decimal parts, each 0-255, no port, no spaces). `parseCidr('a.b.c.d/n')` returns `{ base, mask }` for n 0-32 or `null`. `inRange(ip, cidr)` is `(ip & mask) >>> 0 === (base & mask) >>> 0`. Ranges are a constant array of `{ cidr, class, source, asOf }`. `classifyIp(ip, { env = process.env } = {})`: coerce to string and trim; strip a leading `::ffff:`; `parseIpv4` null gives `unparsed`; then `THUMBGATE_INTERNAL_IPS` entries (exact IPv4 or CIDR; malformed entries ignored) give `internal`; then the constant ranges in order; else `unknown`. Wrap the body in `try/catch` returning `unparsed`.
+2. `scripts/checkout-human-gate.js`: `buildClickMetadata({ headers, claims, ipKey, env })` adds `ipClass` via `safeIpClass(ipKey, env)` (the try/catch wrapper). `admit` passes `ipKey` and `env`. Update the "four keys" comment.
+3. `scripts/billing.js`: append `'ipClass'` to `CLICK_METADATA_KEYS`.
+4. `scripts/checkout-session-count.js`: new branches in `classifySession` as in Plan step 4; new buckets in `countSessions().excluded` and in the summary string; rename the printed headline to "not known non-human (unverified)". `scripts/owner-admin.js`: extend the skip list at line 830 to `['bot', 'internal', 'agent', 'datacenter', 'ipUnparsed', 'noIpClass']`.
+5. Tests: `tests/requester-ip-class.test.js` covers the table below. Committed fixtures use documentation addresses (203.0.113.x) and the range boundaries, not a real visitor's address: `160.79.104.0` and `160.79.111.255` are `agent`, `160.79.103.255` and `160.79.112.0` are `unknown`; `20.14.0.1` and `20.14.255.255` are `datacenter`, `20.15.0.1` is `unknown`; `203.0.113.7` is `unknown`; with `THUMBGATE_INTERNAL_IPS=203.0.113.0/24,20.14.51.42` both `203.0.113.7` and `20.14.51.42` are `internal` (internal beats datacenter); IPv6, empty, `no-ip`, `1.2.3.4:5678`, `999.1.1.1`, a non-string and `undefined` are `unparsed`; `::ffff:160.79.106.1` is `agent`; a malformed env entry does not change results. Gate tests: an admitted click from an `agent` address is still admitted and carries `ipClass: 'agent'`; `buildClickMetadata` returns five keys; a classifier that throws (stubbed) still yields `unparsed` and an admitted click. Counter tests: `agent`, `datacenter`, `internal`, `ipUnparsed` and `noIpClass` sessions are excluded from `nonCrawlerStarted`; `uaClass = browser` with `ipClass = unknown` counts; the summary names the new buckets. Update the existing `deepEqual` key-set assertions listed under Files.
+6. Changeset `.changeset/checkout-ip-class.md` (patch).
+7. Verification: run the three test files and `npm test`. After deploy, read the next 5 or more Stripe Checkout Sessions the site creates (`GetCheckoutSessions`, filter `metadata.planId`) and the Railway log of `/go/pro-direct` POSTs for the same window: each session's `ipClass` must agree with its source address (a `unknown` for a plain residential address is expected; all sessions `unparsed` means the IP source is untrusted and is a defect to fix before reporting any number).
 
 ## Accepted trade-offs
 
-- `20.0.0.0/8` is broad: it also holds some Microsoft-hosted corporate desktops. Those buyers would be counted as `datacenter` in reports but can still pay, because nothing is blocked.
-- IPv6 callers are always `unknown`, so an agent on IPv6 is still counted. Acceptable for now: all observed bursts were IPv4.
+- `datacenter` is one observed /16, so most Azure-hosted agents are still counted as `unknown`. Accepted: the count is an upper bound on buyers and the cost of a wrong exclusion is only a wrong report.
+- Agents on residential, mobile, IPv6 or other-cloud addresses, and agents driving the owner's own browser, are counted as `unknown`. Nothing in this change can see them; the number must keep being described as an upper bound.
+- A client that can set `x-real-ip` outside Railway could pick `unknown` for itself; inside Railway the header is overwritten by the ingress. A dynamic owner IP reassigned to someone else would tag that stranger `internal`; the owner reviews `THUMBGATE_INTERNAL_IPS` when their address changes.
+- `internal` and `datacenter` are inferences about a network, not about a person. `THUMBGATE_INTERNAL_IPS` lives only in Railway variables, never in the repository or tests, and the raw IP is never stored in Stripe.
+- OpenAI and other vendors' agent ranges are deferred because they cannot be verified offline; adding one is a one-line change to the range array with a source and date.
