@@ -1174,9 +1174,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.19 -> 14.20 MB (2026-12-20): baseline first_block activation and upsell attribution helpers (~12 KB).
   //   14.20 -> 14.21 MB (2026-12-20, PR #6587): security-baseline corpus hardening (curl secret provenance, HTTPS-only vendor allowlist, inline guard tamper, Stripe POST guard). Measured 14,202,571 unpacked on merged main (99901cd).
   //   14.21 -> 14.23 MB (2026-12-21): scripts/rule-replay-auditor.js (~18 KB) and its default-off hook in auto-promote-gates.js. Measured 14,226,596 unpacked with the change.
-  //   14.23 -> 14.24 MB (2026-12-21): macroF1/eval-leakage-check/lesson-keep-guard scripts merged after #6772; measured 14,232,469 unpacked on the hero follow-up branch.
-  manifest.unpackedSize <= 14_240_000,
-  `npm package should stay <= 14.24 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 14_230_000,
+  `npm package should stay <= 14.23 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
