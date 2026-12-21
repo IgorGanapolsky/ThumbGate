@@ -699,7 +699,8 @@ test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Force-push and rm -rf ~ are denied\./i);
-  assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
+  assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|Auto Mode/i, 'no caveats in the hero; one Pro reason line is allowed (21 Dec 2026)');
+  assert.match(hero, /Pro keeps every one/);
   assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
   const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
   assert.match(freePlan, /On your machine the first 7 days are full Pro, automatic, no card; then 2 thumbs a day/, 'free limits stay in the Free pricing card');
@@ -719,7 +720,7 @@ test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to
   assert.doesNotMatch(hero, /Illustrative example|0\.5ms|0\.4ms/);
   assert.doesNotMatch(hero, /Cline|OpenCode|Amp\b/);
   assert.match(hero, /data-cta-id="hero_install_copy_primary"/);
-  assert.match(hero, /Pro \(\$__PRO_PRICE_DOLLARS__\/mo\)/);
+  assert.match(hero, /href="\/checkout\/pro" data-cta-id="hero_pro_checkout"[^>]*>Get Pro — \$__PRO_PRICE_DOLLARS__\/mo/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);

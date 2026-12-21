@@ -16,8 +16,8 @@ test('hero links the demo right after the buttons, and the tester comes before t
   const install = html.indexOf('<section id="install">');
   assert.ok(actions > 0 && demo > actions && demo < tester, 'demo link sits right under the hero buttons');
   assert.ok(tester < install, 'the command tester is the first thing after the hero');
-  assert.match(html, /class="button-primary"[^>]*data-cta-id="hero_install_copy_primary"/, 'the main button copies the free install');
-  assert.match(html, /href="#session-replay" data-cta-id="hero_replay_sessions"/, 'the secondary CTA jumps to Session 1 vs 12 replay');
+  assert.match(html, /href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the one primary hero CTA is Get Pro (21 Dec 2026)');
+  assert.match(html, /class="button-primary"[^>]*data-cta-id="hero_install_copy_primary"/, 'the free install copy button sits under the terminal demo');
   // 14 Dec 2026 re-review: the paste test sat 4,000px down, behind a 1,800px replay. It is now the first section
   // after the hero, and the replay moved below the offers.
   assert.ok(tester < html.indexOf('<section id="see-it"'), 'the tester comes before the teach replay');
