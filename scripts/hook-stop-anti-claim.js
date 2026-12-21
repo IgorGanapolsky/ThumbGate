@@ -249,6 +249,21 @@ function logClaimDecision(gate, reason, payload) {
   try { require('./block-log').appendBlockLine({ host: 'stop', gate, tool: 'Stop', what: 'reply', reason, cwd: payload && payload.cwd }); } catch { /* logging never blocks */ }
 }
 
+/** Audit numeric claims in the reply against tool outputs in the transcript; null when off or on any error. */
+function metricGroundingVerdict(text, transcriptPath, env = process.env) {
+  try {
+    const auditor = require('./metric-grounding-auditor');
+    if (!auditor.enabled(env)) return null;
+    return auditor.auditMetricGrounding({ text, evidence: auditor.readTranscriptEvidence(transcriptPath) });
+  } catch {
+    return null;
+  }
+}
+
+function formatGroundingReminder(ungrounded) {
+  try { return require('./metric-grounding-auditor').formatGroundingReminder(ungrounded); } catch { return ''; }
+}
+
 function findClaim(rawText) {
   const text = String(rawText || '');
   const commercialClaim = findTokenListClaim(
@@ -430,9 +445,19 @@ function main() {
   // Starter reply rules (soft): a score reached by loosening the rubric, asking what we work on without reading, an
   // outside action claimed without a receipt.
   const starter = evaluateStarterReplyRules(text, calls);
-  const starterReminder = starter.length
+  const starterRules = starter.length
     ? ['⚠️ ThumbGate starter rules:', ...starter.map((line) => `   ${line}`)].join('\n')
     : '';
+
+  // Metric auditor (Model Specializer idea): every reported number must appear in real tool output.
+  const grounding = metricGroundingVerdict(text, transcriptPath);
+  if (grounding && grounding.ungrounded.length && process.env.THUMBGATE_STRICT_ENFORCEMENT === '1') {
+    const reason = `${formatGroundingReminder(grounding.ungrounded)} (strict: run the check and quote its output before ending the turn)`;
+    logClaimDecision('metric-grounding', reason, payload);
+    process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
+    return;
+  }
+  const starterReminder = [starterRules, grounding ? formatGroundingReminder(grounding.ungrounded) : ''].filter(Boolean).join('\n');
 
   // Completion claims ("fixed", "verified", "all green") only count in a turn that ran no command at all.
   const ranCommand = calls.some((call) => !NON_CHECK_TOOLS.has(call.name));
@@ -493,6 +518,7 @@ module.exports = {
   extractToolUseSummary,
   readCurrentTurn,
   factualClaimBlock,
+  metricGroundingVerdict,
   main,
   pendingReminderPath,
   takePendingReminder,

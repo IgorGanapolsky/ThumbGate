@@ -648,9 +648,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 871 -> 873 (2026-12-22): +2 for scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (`thumbgate kiro-gate`, `kiro-capture`), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 873 -> 876 (2026-12-22): +2 for scripts/metrics-real.js and scripts/child-job.js, the public metrics computation and the hosted child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 876 -> 878 (2026-12-22): +2 for scripts/contact-guard.js (`thumbgate contacts`, required by gates-engine) and config/dnc-domain-hashes.json (hashed do-not-contact domains, so the public repo names no one), kept in lockstep with the other two file-count ceilings.
-    manifest.fileCount <= 881 + labelAssets.length, // 880 -> 881 (2026-12-23): scripts/live-dashboard.js, the hosted dashboard's child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 879 -> 880 (2026-12-23): scripts/google-agent-hooks.js, the Gemini CLI and Antigravity payload adapter that gate-check requires
+    // 881 -> 882 (2026-12-23): +1 for scripts/metric-grounding-auditor.js, which the shipped hook-stop-anti-claim Stop hook loads, kept in lockstep with public-core-boundary and public-bundle-ratchet.
+    manifest.fileCount <= 882 + labelAssets.length, // 880 -> 881 (2026-12-23): scripts/live-dashboard.js, the hosted dashboard's child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 879 -> 880 (2026-12-23): scripts/google-agent-hooks.js, the Gemini CLI and Antigravity payload adapter that gate-check requires
     // 869 -> 870 (2026-12-22): +1 for scripts/license-file.js, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    `npm package should stay <= ${881 + labelAssets.length} files, got ${manifest.fileCount}`
+    `npm package should stay <= ${882 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1193,6 +1194,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.40 -> 14.42 MB (2026-12-22): the contact guard's Slack, draft and own-review checks (about 9 KB) on top of the people-only metrics and learning loop from main. Measured 14,404,974.
   //   14.42 -> 14.45 MB (2026-12-22): public/for-business.html (owner page, about 24 KB) on top of main. Measured under this ceiling locally.
   //   14.45 -> 14.47 MB (2026-12-23): scripts/live-dashboard.js (hosted dashboard child process) and the open requests in the stall log, about 5 KB. Measured 14,450,067.
+  //   scripts/metric-grounding-auditor.js and its Stop-hook wiring add ~9 KB inside the same 14.47 MB ceiling (measured 14,462,568 unpacked).
   manifest.unpackedSize <= 14_470_000,
   `npm package should stay <= 14.47 MB unpacked, got ${manifest.unpackedSize}`
 );
