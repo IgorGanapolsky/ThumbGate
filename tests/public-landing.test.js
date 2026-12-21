@@ -698,7 +698,7 @@ test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Force-push and rm -rf ~ are denied\./i);
+  assert.match(hero, /BLOCKED<\/span> · rm -rf ~/, 'the terminal demo shows the built-in denials');
   assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|Auto Mode/i, 'no caveats in the hero; one Pro reason line is allowed (21 Dec 2026)');
   assert.match(hero, /Pro keeps every one/);
   assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
