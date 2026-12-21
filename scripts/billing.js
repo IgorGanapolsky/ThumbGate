@@ -636,7 +636,8 @@ function appendTrialEmailRecord(payload) {
 }
 
 function computeTrialEndAt(session) {
-  const trialDays = String(session && session.metadata && session.metadata.planId || '').toLowerCase() === 'team' ? 14 : 7;
+  const sessionPlan = String(session && session.metadata && session.metadata.planId || '').toLowerCase();
+  const trialDays = (sessionPlan === 'team' || sessionPlan === 'pro') ? 14 : 7;
   const TRIAL_DAYS_MS = trialDays * 24 * 60 * 60 * 1000;
   if (session && session.subscription && typeof session.subscription === 'object') {
     const trialEndUnix = session.subscription.trial_end;
@@ -658,9 +659,10 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const supportEmail = process.env.THUMBGATE_SUPPORT_EMAIL || CONFIG.TRIAL_EMAIL_REPLY_TO || 'igor.ganapolsky@gmail.com';
   const command = `npx thumbgate pro --activate --key=${apiKey || ''}`;
   const isTeamTrial = planId === 'team';
-  const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : 'Your 7-day ThumbGate Pro trial is live';
-  const preheader = isTeamTrial ? 'Your card is charged on day 14. Cancel anytime before then from the dashboard billing link.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
-  const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : 'Your 7-day ThumbGate Pro trial is live.';
+  const isCardTrial = isTeamTrial || planId === 'pro';
+  const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live' : 'Your 7-day ThumbGate Pro trial is live');
+  const preheader = isCardTrial ? 'Your card is charged on day 14. Cancel anytime before then from the dashboard billing link.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
+  const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live.' : 'Your 7-day ThumbGate Pro trial is live.');
   const intro = 'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes before the next tool call. It keeps lessons local and turns repeated mistakes into Reliability Gateway blocks.';
   const exampleFeedback = 'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
   const safeDashboardUrl = escapeHtml(dashboardUrl);
@@ -4118,8 +4120,11 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
   const trialFlag = (normalizeText(checkoutMetadata?.trial) || '').toLowerCase();
   // Team starts with a 14-day trial; the card is taken at checkout and charged on day 14.
   const teamTrial = !pack && checkoutSelection.planId === 'team' && process.env.THUMBGATE_TEAM_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
+  // Pro starts with the same 14-day card trial (Igor, 2026-12-21): 38 Pro checkouts reached Stripe in 30 days and none paid, so $0 today replaces "pay $19 now".
+  const proTrial = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   const shouldStartTrial = !pack && (
     teamTrial
+    || proTrial
     || explicitTrialDays > 0
     || trialFlag === '1'
     || trialFlag === 'true'
@@ -4127,7 +4132,7 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
   );
   const trialPeriodDays = explicitTrialDays > 0
     ? Math.min(explicitTrialDays, 30)
-    : (teamTrial ? 14 : 7);
+    : ((teamTrial || proTrial) ? 14 : 7);
 
   const sessionPayload = {
     success_url: successUrl,
@@ -4154,14 +4159,16 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     }),
     ...(pack ? {} : {
       payment_method_collection: 'always',
-      ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...(teamTrial ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
+      ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...((teamTrial || proTrial) ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
       custom_text: {
         submit: {
           message: checkoutSelection.planId === 'team'
             ? (teamTrial
                 ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.`
                 : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
-            : 'Cancel anytime. 7-day no-questions-asked refund on your first payment. Your Pro key appears on the next screen right after payment.',
+            : (proTrial
+                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. Your card is charged on day 14. Cancel anytime before then. Your Pro key appears on the next screen.`
+                : 'Cancel anytime. 7-day no-questions-asked refund on your first payment. Your Pro key appears on the next screen right after payment.'),
         },
       },
     }),

@@ -456,7 +456,7 @@ describe('billing.js — funnel ledger', () => {
         allow_promotion_codes: true,
       },
     });
-    assert.equal(Object.prototype.hasOwnProperty.call(withoutEmail, 'subscription_data'), false);
+    assert.deepEqual(withoutEmail.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
     assert.equal(withoutEmail.metadata.priceId, billing.CONFIG.STRIPE_PRICE_ID_PRO_MONTHLY);
     assert.equal(withoutEmail.line_items[0].price_data.unit_amount, 1900);
     assert.equal(withoutEmail.line_items[0].price_data.recurring.interval, 'month');
@@ -483,7 +483,7 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(annual.line_items[0].price_data.recurring.interval, 'year');
     assert.equal(annual.line_items[0].quantity, 1);
     assert.equal(annual.payment_method_collection, 'always');
-    assert.equal(Object.prototype.hasOwnProperty.call(annual, 'subscription_data'), false);
+    assert.deepEqual(annual.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
     assert.equal(annual.metadata.billingCycle, 'annual');
 
     const team = billing._buildCheckoutSessionPayload({
@@ -526,7 +526,7 @@ describe('billing.js — funnel ledger', () => {
     });
 
     assert.equal(trial.payment_method_collection, 'always');
-    assert.deepEqual(trial.subscription_data, { trial_period_days: 7 });
+    assert.deepEqual(trial.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
 
     const customTrial = billing._buildCheckoutSessionPayload({
       successUrl: 'https://example.com/success',
@@ -537,7 +537,25 @@ describe('billing.js — funnel ledger', () => {
       },
     });
 
-    assert.deepEqual(customTrial.subscription_data, { trial_period_days: 14 });
+    assert.deepEqual(customTrial.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
+  });
+
+  test('Pro starts a 14-day card trial unless trial=0 or THUMBGATE_PRO_TRIAL=0 opts out', () => {
+    const billing = require('../scripts/billing');
+    const base = { successUrl: 'https://example.com/success', cancelUrl: 'https://example.com/cancel' };
+    const optOut = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_optout', trial: '0' } });
+    assert.equal(Object.prototype.hasOwnProperty.call(optOut, 'subscription_data'), false);
+    assert.match(optOut.custom_text.submit.message, /refund/i);
+    const on = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_on' } });
+    assert.match(on.custom_text.submit.message, /14-day free trial, then \$19 per month/);
+    const prev = process.env.THUMBGATE_PRO_TRIAL;
+    process.env.THUMBGATE_PRO_TRIAL = '0';
+    try {
+      const off = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_env' } });
+      assert.equal(Object.prototype.hasOwnProperty.call(off, 'subscription_data'), false);
+    } finally {
+      if (prev === undefined) delete process.env.THUMBGATE_PRO_TRIAL; else process.env.THUMBGATE_PRO_TRIAL = prev;
+    }
   });
 
   test('checkout session status preserves trace id for cross-service lookup', async () => {
@@ -575,7 +593,7 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(result.status, 'sent');
     assert.equal(result.customerEmail, 'buyer@example.com');
     assert.equal(delivered.length, 1);
-    assert.equal(delivered[0].subject, 'Your 7-day ThumbGate Pro trial is live');
+    assert.equal(delivered[0].subject, 'Your 14-day ThumbGate Pro trial is live');
     assert.match(delivered[0].text, /npx thumbgate pro --activate --key=tg_test_activation_key/);
     assert.match(delivered[0].text, /Pre-Action Checks/);
     assert.match(delivered[0].text, /Give one concrete thumbs up or thumbs down/);
@@ -718,7 +736,7 @@ describe('billing.js — funnel ledger', () => {
       assert.equal(sent.providerId, 'resend_email_001');
       assert.equal(acceptedBodies.length, 1);
       assert.deepEqual(acceptedBodies[0].to, ['buyer@example.com']);
-      assert.equal(acceptedBodies[0].subject, 'Your 7-day ThumbGate Pro trial is live');
+      assert.equal(acceptedBodies[0].subject, 'Your 14-day ThumbGate Pro trial is live');
       assert.match(acceptedBodies[0].text, /npx thumbgate pro --activate --key=tg_resend_success/);
       assert.match(acceptedBodies[0].html, /Pre-Action Checks/);
     } finally {

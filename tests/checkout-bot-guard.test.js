@@ -164,7 +164,7 @@ describe('/checkout/pro bot guard', () => {
       });
       assert.equal(res.status, 200);
       const body = await res.text();
-      assert.match(body, /Pay \$19\/mo with Stripe/);
+      assert.match(body, /Start 14-day free trial, then \$19\/mo/);
       assert.doesNotMatch(body, /Not sure yet\? Send the workflow first/);
       assert.doesNotMatch(body, /https:\/\/buy\.stripe\.com\/28E00j3Uge1E2dzgWL3sI2J/);
       assert.doesNotMatch(body, /https:\/\/buy\.stripe\.com\/6oU00j8aw2iWdWh9uj3sI2K/);
