@@ -667,7 +667,9 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3080: the hero install box with the visible command, a check button and the overrides note (0da453b, 14 Dec 2026).
   // 3290: the Cursor and Codex tabs install from the GitHub release instead of npm, which still serves 1.93.0 (20 Dec 2026).
   // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
-  assert.ok(words.length <= 3450,`visible homepage is ${words.length} words`);
+  // 21 Dec 2026: the hero's BLOCKED terminal is HTML text (was a video still), so it counts; the cap stays at 3450.
+  // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026).
+  assert.ok(words.length <= 3460,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -698,10 +700,15 @@ test('hero is headline, one sentence and one CTA, with the BLOCKED replay, a Pro
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /stops force-push, rm -rf ~ and secret leaks before they run/i, 'the default denies are named once, in the lede');
+  assert.match(hero, /Local PreToolUse guardrails for coding agents\. Destructive tool calls are blocked out of the box/, 'the lede speaks in hooks and rules');
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
+  assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the primary CTA is Get Pro');
   assert.doesNotMatch(hero, /Replay Session 1|Browser tools|Copy for agent|BLOCKED<\/span> ·/, 'the hero carries no setup card, replay button or repeated deny list');
   assert.match(hero, /<figure class="hero-demo"[\s\S]*id="hero-video"/, 'the BLOCKED replay is the hero visual');
+  assert.match(hero, /class="hero-term-stamp">BLOCKED<\/span>[\s\S]*\[GATE:force-push\] Force push blocked\./, 'the BLOCKED terminal is real markup, not a video still');
+  assert.match(hero, /id="heroInstallText">claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate</, 'the copied command is visible next to its button');
+  assert.doesNotMatch(hero, /flags? the next matching call[^.]*\b(?:can't|cannot|never) (?:violate|repeat)/i, 'learned rules warn by default; no never-again promise');
+  assert.match(hero, /Claude Code, Grok Build, Kiro, Codex \(Beta\) &amp; Gemini CLI \(Beta\)<\/p>/, 'the eyebrow lists the same five agents as the setup tabs, with no trailing period');
   assert.match(hero, /id="hero-pro"[\s\S]*every rule you teach stays active \(Free keeps 3\)/, 'one above-the-fold reason to choose Pro');
   assert.doesNotMatch(hero, /Never returns|One setting makes them block/, 'defensive fine print sits under the coverage table, not in the hero');
   assert.match(landingPage, /id="never-allow"><strong>Never returns “allow” by default\.<\/strong>/);
