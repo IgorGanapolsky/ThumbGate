@@ -635,9 +635,15 @@ function appendTrialEmailRecord(payload) {
   });
 }
 
+// A Pro card trial is marked at creation; Stripe may report payment_status 'paid' once the $0 trial invoice settles, so never infer it from payment_status alone.
+function isProCardTrialSession(session) {
+  if (!session) return false;
+  return session.payment_status === 'no_payment_required' || (session.metadata && session.metadata.proCardTrial === 'true') === true;
+}
+
 function computeTrialEndAt(session) {
   const sessionPlan = String(session && session.metadata && session.metadata.planId || '').toLowerCase();
-  const realTrial = !session || session.payment_status === 'no_payment_required' || session.payment_status === undefined;
+  const realTrial = !session || isProCardTrialSession(session) || session.payment_status === undefined;
   const trialDays = (sessionPlan === 'team' || (sessionPlan === 'pro' && realTrial)) ? 14 : 7;
   const TRIAL_DAYS_MS = trialDays * 24 * 60 * 60 * 1000;
   if (session && session.subscription && typeof session.subscription === 'object') {
@@ -663,10 +669,11 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   // Team trials start with no card (#6777). A Pro session charged up front (pay-now after an opt-out) is not a card trial.
   const isCardTrial = planId === 'pro' && trialing !== false;
   const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live' : 'Your 7-day ThumbGate Pro trial is live');
-  const preheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : (isCardTrial ? 'Your card is charged on day 14. Cancel anytime before then from the dashboard billing link.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.');
+  const preheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : (isCardTrial ? 'Your card is charged on day 14. Cancel anytime before then from your billing portal.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.');
   const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live.' : 'Your 7-day ThumbGate Pro trial is live.');
   const intro = 'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes before the next tool call. It keeps lessons local and turns repeated mistakes into Reliability Gateway blocks.';
   const exampleFeedback = 'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
+  const portalUrl = joinPublicUrl(origin, '/portal');
   const safeDashboardUrl = escapeHtml(dashboardUrl);
   const safeDocsUrl = escapeHtml(docsUrl);
   const safeSupportEmail = escapeHtml(supportEmail);
@@ -680,7 +687,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
     text: [
       headline,
       '',
-      isCardTrial ? 'Your card is charged on day 14 unless you cancel before then. Cancel any time from the billing link in your dashboard.' : null,
+      isCardTrial ? `Your card is charged on day 14 unless you cancel before then. Cancel any time from your billing portal: ${portalUrl}` : null,
       isCardTrial ? '' : null,
       intro,
       '',
@@ -718,7 +725,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
             </tr>
             <tr>
               <td style="padding:26px;">
-                ${isCardTrial ? '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;font-weight:600;">Your card is charged on day 14 unless you cancel before then. Cancel any time from the billing link in your dashboard.</p>' : ''}
+                ${isCardTrial ? '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;font-weight:600;">Your card is charged on day 14 unless you cancel before then. Cancel any time from your <a href="' + escapeHtml(portalUrl) + '" style="color:#087a91;">billing portal</a>.</p>' : ''}
                 <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;">Run one command, open the dashboard, then give one concrete thumb signal. ThumbGate keeps the lesson local and turns repeated mistakes into Reliability Gateway blocks.</p>
                 <p style="margin:0 0 24px;">
                   <a href="${safeDashboardUrl}" style="display:inline-block;background:#45bfd8;color:#061015;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:6px;">Open your dashboard</a>
@@ -4165,6 +4172,7 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       priceId: pack ? checkoutMetadata.priceId : (activePriceId || priceGuard.activePriceIdOrNull(checkoutSelection.priceId)),
       packId: pack ? pack.id : null,
       credits: pack ? pack.credits : null,
+      proCardTrial: (!pack && proTrial && shouldStartTrial) ? 'true' : null,
     }),
     ...(pack ? {} : {
       payment_method_collection: teamTrial ? 'if_required' : 'always',
@@ -4237,7 +4245,7 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         customerName,
         trialEndAt,
-        trialing: session.payment_status === 'no_payment_required',
+        trialing: isProCardTrialSession(session),
         apiKey: provisioned.key,
         planId: session.metadata?.planId || session.metadata?.packId || null,
         appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
@@ -4271,7 +4279,7 @@ async function getCheckoutSessionStatus(sessionId) {
 
   try {
     const stripe = getStripeClient();
-    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ['subscription'] });
     const diagnosticOrder = isDiagnosticCheckoutSession(session);
     const provisioningGrant = resolveCheckoutProvisioningGrant(session);
     const isPaid = session.payment_status === 'paid'
@@ -4315,7 +4323,7 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         customerName,
         trialEndAt,
-        trialing: session.payment_status === 'no_payment_required',
+        trialing: isProCardTrialSession(session),
         apiKey: provisioned.key,
         planId: session.metadata?.planId || session.metadata?.packId || null,
         appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
@@ -4941,7 +4949,7 @@ async function handleWebhook(rawBody, signature) {
           customerEmail,
           customerName,
           trialEndAt,
-          trialing: session.payment_status === 'no_payment_required',
+          trialing: isProCardTrialSession(session),
           apiKey: result.key,
           planId: session.metadata?.planId || packId || null,
           appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,

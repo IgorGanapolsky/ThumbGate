@@ -552,6 +552,10 @@ describe('billing.js — funnel ledger', () => {
     const email = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: true });
     assert.match(email.text, /charged on day 14 unless you cancel/);
     assert.match(email.html, /<p[^>]*>Your card is charged on day 14 unless you cancel/);
+    // Cancellation must point at the working billing portal, not a dashboard link that does not exist.
+    assert.match(email.text, /billing portal: https?:\/\/[^\s]+\/portal/);
+    assert.match(email.html, /<a href="https?:\/\/[^"]+\/portal"[^>]*>billing portal<\/a>/);
+    assert.equal(longer.metadata.proCardTrial, 'true');
     const payNow = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: false });
     assert.doesNotMatch(payNow.text, /charged on day 14/);
     assert.doesNotMatch(payNow.html, /charged on day 14 unless/);
