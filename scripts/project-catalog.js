@@ -36,12 +36,20 @@ function signalPaths(root, filename) {
     return fs.statSync(file).isFile();
   });
 }
-function *iterateRows(file) {
+function *iterateRows(file, onMalformedRow) {
   const fd = fs.openSync(file, 'r');
   const buffer = Buffer.alloc(64 * 1024);
   const decoder = new (require('node:string_decoder').StringDecoder)('utf8');
   let pending = '';
-  const parse = (line) => { try { const row = JSON.parse(line); return row && typeof row === 'object' && !Array.isArray(row) ? row : null; } catch { return null; } };
+  const parse = (line) => {
+    if (!line.trim()) return null;
+    try {
+      const row = JSON.parse(line);
+      if (row && typeof row === 'object' && !Array.isArray(row)) return row;
+    } catch { /* Skip unreadable records without passing their contents to callers. */ }
+    onMalformedRow?.();
+    return null;
+  };
   try {
     let n;
     while ((n = fs.readSync(fd, buffer, 0, buffer.length, null))) {
@@ -182,7 +190,7 @@ function readProjectRows(root, filename, options = {}) {
     // One attribution view per file: it copies the account-wide id maps, so building it per row made a 5,000-lesson
     // read cost about 3.9 s on every prompt (the hook) instead of tens of milliseconds.
     const fileAttribution = attributionForFile(attribution, file);
-    for (const record of iterateRows(file)) {
+    for (const record of iterateRows(file, options.onMalformedRow)) {
       const row = { ...record, ...projectForRecord(record, fileAttribution) };
       if (row.projectKey && skipKey(row.projectKey)) continue;
       if (!matchesProject(row, options.projectKey)) continue;
@@ -197,6 +205,10 @@ function readProjectRows(root, filename, options = {}) {
   // One thumb, one row: the same thumb written to two logs counts once (field report, 9 Dec 2026).
   return filename === 'feedback-log.jsonl' && options.dedupe !== false ? require('./feedback-actor').dedupeThumbRows(rows, { sources }) : rows;
 }
+// Record the file provenance outside the gate payload. An operator-defined gate
+// cannot mark its own id as a public, shipped id by setting a source field.
+const gateFiles = new WeakMap();
+function gateFileOrigin(gate) { return gateFiles.get(gate); }
 function readProjectGates(root, options = {}) {
   const attribution = options.attribution || accountAttribution(root, options);
   const defaultFile = path.join(__dirname, '..', 'config', 'gates', 'default.json');
@@ -221,6 +233,7 @@ function readProjectGates(root, options = {}) {
       if (options.projectKey != null && !gateAppliesToProject(gate, options.projectKey)) continue;
       // A learned gate of an excluded project (kept in a shared store) is never shown: it carries the incident text.
       if (file !== primaryFile && gate.projectKey && skipKey(gate.projectKey)) continue;
+      gateFiles.set(gate, file === defaultFile ? 'built-in' : learnedFile ? 'unknown' : 'custom');
       gates.set(`${gate.projectKey || 'global'}\0${gate.id}`, gate);
     }
   }
@@ -273,4 +286,4 @@ function buildProjectCatalog(root, options = {}) {
   const withActivity = (project) => ({ ...project, empty: Object.values(project.counts).every((count) => !count) });
   return { projects: [...projects.values()].map(withActivity).sort((a, b) => a.projectName.localeCompare(b.projectName)), globalGateCount: gates.filter((gate) => gate.scope === 'global' && gate.active !== false && gate.enabled !== false).length };
 }
-module.exports = { attributionForFile, uniqueSourceIndex, iterateRows, SIGNAL_FILES, accountDirectories, signalPaths, readRows, accountAttribution, readProjectRows, readProjectGates, buildProjectCatalog };
+module.exports = { attributionForFile, uniqueSourceIndex, iterateRows, SIGNAL_FILES, accountDirectories, signalPaths, readRows, accountAttribution, readProjectRows, readProjectGates, gateFileOrigin, buildProjectCatalog };

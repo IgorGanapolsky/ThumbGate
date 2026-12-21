@@ -113,21 +113,26 @@ function readJSONL(filePath, options = {}) {
   const maxEntries = requestedEntries > 0 ? requestedEntries : DEFAULT_JSONL_MAX_ENTRIES;
   let text;
   try {
-    text = readTextTail(filePath, maxBytes).text;
+    const tail = readTextTail(filePath, maxBytes);
+    text = tail.text;
+    if (tail.truncated) options.onIncomplete?.();
   } catch (err) {
+    options.onIncomplete?.();
     return [];
   }
   if (!text?.trim()) return [];
   const lines = text.split('\n');
   const start = Math.max(0, lines.length - maxEntries);
+  if (start > 0) options.onIncomplete?.();
   const entries = [];
   for (let i = start; i < lines.length; i += 1) {
     const line = lines[i];
-    if (!line) continue;
+    if (!line.trim()) continue;
     try {
       const parsed = JSON.parse(line);
       if (parsed) entries.push(parsed);
-    } catch {  }
+      else options.onIncomplete?.();
+    } catch { options.onIncomplete?.(); }
   }
   return entries;
 }
@@ -541,6 +546,104 @@ function computeGateAuditSeries(feedbackDir, options = {}) {
     totals,
     activeDays: days.filter((day) => day.total > 0).length,
   };
+}
+
+const TRACE_TOOLS = new Set([
+  'Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep',
+  'WebFetch', 'WebSearch', 'Task', 'Agent', 'Shell', 'exec_command', 'apply_patch',
+]);
+const TRACE_OVERRIDES = new Set(['admin-override', 'person-chat', 'person-browser', 'secret-approve-once']);
+const TRACE_DECISIONS = new Set(['deny', 'block', 'warn']);
+const TRACE_LIMIT = 20;
+// Mirror audit-trail's recorded hosts without defaulting to the dashboard process.
+const TRACE_HOSTS = new Set(['claude-code', 'cursor', 'codex', 'gemini-cli']);
+
+function traceOrigin(gate) {
+  if (!gate) return 'unknown';
+  const file = require('./project-catalog').gateFileOrigin(gate);
+  if (file === 'built-in') return file;
+  if ((typeof gate.sourceLessonId === 'string' && gate.sourceLessonId.trim()) || gate.source === 'lesson-synthesis') return 'lesson';
+  if ((typeof gate.sourceFeedbackId === 'string' && gate.sourceFeedbackId.trim()) || ['human-feedback', 'auto-promote'].includes(gate.source)) return 'feedback';
+  if (['custom', 'force-promote'].includes(gate.source)) return 'custom';
+  return file || 'unknown';
+}
+
+// Match only a single currently applicable rule. Its provenance and configured
+// action describe today's catalog, not what caused the historical decision.
+function traceGateIndex(row, gates) {
+  const { validProjectKey } = require('./project-identity');
+  if (!validProjectKey(row.projectKey) || row.projectKey === 'unassigned'
+    || typeof row.gateId !== 'string' || !row.gateId.trim()) return null;
+  let index = null;
+  for (const [i, gate] of gates.entries()) {
+    if (!gate || gate.id !== row.gateId || gate.active === false || gate.enabled === false || gate.disabled === true) continue;
+    const applies = gate.scope === 'global' ? !gate.projectKey : gate.scope === 'project' && gate.projectKey === row.projectKey;
+    if (!applies) continue;
+    if (index !== null) return null;
+    index = i;
+  }
+  return index;
+}
+
+/** Project already-scoped records into a bounded list. Never copy audit payloads or private rule ids. */
+function computeDecisionTrace(auditEntries, gates, options = {}) {
+  const end = new Date(options.now ?? Date.now()).getTime();
+  if (!Array.isArray(auditEntries) || !Number.isFinite(end)) return { items: [], incomplete: true };
+  let incomplete = options.incomplete === true;
+  const start = end - 30 * 86400000;
+  const displayed = [];
+  // A project can span multiple unsorted stores. Keep only the newest 20 in
+  // memory and count earlier matches from the same in-memory input below.
+  for (const row of auditEntries) {
+    const time = typeof row?.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
+    if (!Number.isFinite(time)) { incomplete = true; continue; }
+    if (time < start || time > end) continue;
+    if (['allow', 'approve', 'ask', 'log', 'override', 'override-ended'].includes(row.decision)) continue;
+    if (!TRACE_DECISIONS.has(row.decision)) { incomplete = true; continue; }
+    if (displayed.length === TRACE_LIMIT && time <= displayed.at(-1).time) continue;
+    let at = displayed.length;
+    while (at > 0 && time > displayed[at - 1].time) at--;
+    displayed.splice(at, 0, { row, time });
+    if (displayed.length > TRACE_LIMIT) displayed.pop();
+  }
+  const sameRule = (a, b) => a.projectKey === b.projectKey && a.gateId === b.gateId;
+  const items = displayed.map(({ row, time }, i) => {
+    const gateIndex = Array.isArray(gates) ? traceGateIndex(row, gates) : null;
+    const gate = gateIndex === null ? null : gates[gateIndex];
+    const origin = traceOrigin(gate);
+    const action = gate?.action === 'block' ? 'deny' : gate?.action;
+    let nextIndex = null;
+    if (gate) {
+      for (let j = i - 1; j >= 0; j--) {
+        if (displayed[j].time > time && sameRule(row, displayed[j].row)) { nextIndex = j; break; }
+      }
+    }
+    return {
+      decision: row.decision === 'block' ? 'deny' : row.decision,
+      timestamp: new Date(time).toISOString(),
+      gateId: origin === 'built-in' ? gate.id : null,
+      gateIndex,
+      tool: TRACE_TOOLS.has(row.toolName) ? row.toolName : null,
+      host: TRACE_HOSTS.has(row.host) ? row.host : null,
+      stage: ['security-baseline', 'gates-engine'].includes(row.source) ? row.source : null,
+      severity: ['critical', 'high', 'medium', 'low'].includes(row.severity) ? row.severity : null,
+      origin,
+      scope: gate?.scope ?? null,
+      action: ['deny', 'warn'].includes(action) ? action : null,
+      overridden: row.decision === 'warn' && TRACE_OVERRIDES.has(row.source),
+      prior: gate ? 0 : null,
+      nextIndex,
+    };
+  });
+  for (const row of auditEntries) {
+    if (!TRACE_DECISIONS.has(row?.decision) || typeof row.timestamp !== 'string') continue;
+    const time = Date.parse(row.timestamp);
+    if (!Number.isFinite(time) || time < start || time > end) continue;
+    for (let i = 0; i < displayed.length && displayed[i].time > time; i++) {
+      if (items[i].prior !== null && sameRule(row, displayed[i].row)) items[i].prior++;
+    }
+  }
+  return { items, incomplete };
 }
 
 function listActiveGates() {
@@ -2244,7 +2347,10 @@ function generateDashboard(feedbackDir, options = {}) {
   const entries = selectDashboardFeedback(collectAllFeedbackEntries(feedbackDir), options.humanOnly).filter(keep);
   const diagnosticEntries = readJSONL(diagnosticLogPath).filter(keep);
   const memoryEntries = readJSONL(path.join(feedbackDir, 'memory-log.jsonl')).filter(keep);
-  const auditEntries = readJSONL(path.join(feedbackDir, AUDIT_LOG_FILENAME)).filter(keep);
+  let auditIncomplete = false;
+  const auditEntries = readJSONL(path.join(feedbackDir, AUDIT_LOG_FILENAME), {
+    onIncomplete: () => { auditIncomplete = true; },
+  }).filter(keep);
   const reviewBaseline = options.reviewBaseline === undefined
     ? readDashboardReviewState(feedbackDir)
     : options.reviewBaseline;
@@ -2304,7 +2410,8 @@ function generateDashboard(feedbackDir, options = {}) {
   };
   const diagnostics = aggregateFailureDiagnostics([...entries, ...diagnosticEntries]);
   const secretGuard = computeSecretGuardStats(diagnosticEntries);
-  const gates = require('./project-catalog').readProjectGates(feedbackDir).filter((gate) => gate.active !== false).map((gate) => ({ ...gate, name: gate.name || gate.id || 'Gate', pattern: gate.pattern || '', action: gate.action || 'warn', severity: gate.severity || 'medium', layer: gate.layer || 'Execution', message: gate.message || null, source: gate.source || null, sourceLessonId: gate.sourceLessonId || null, sourceFeedbackId: gate.sourceFeedbackId || null, createdAt: gate.createdAt || null, promotedAt: gate.promotedAt || null, scopeLabel: gate.scope === 'global' ? 'Global' : 'Project' }));
+  const currentGates = require('./project-catalog').readProjectGates(feedbackDir).filter((gate) => gate.active !== false);
+  const gates = currentGates.map((gate) => ({ ...gate, name: gate.name || gate.id || 'Gate', pattern: gate.pattern || '', action: gate.action || 'warn', severity: gate.severity || 'medium', layer: gate.layer || 'Execution', message: gate.message || null, source: gate.source || null, sourceLessonId: gate.sourceLessonId || null, sourceFeedbackId: gate.sourceFeedbackId || null, createdAt: gate.createdAt || null, promotedAt: gate.promotedAt || null, scopeLabel: gate.scope === 'global' ? 'Global' : 'Project' }));
   const analytics = computeAnalyticsSummary(feedbackDir, {
     analyticsWindow,
     billingSummary,
@@ -2472,6 +2579,7 @@ function generateDashboard(feedbackDir, options = {}) {
     health,
     gateAudit,
     gateFlowStats,
+    decisionTrace: computeDecisionTrace(auditEntries, currentGates, { now: options.now, incomplete: auditIncomplete }),
     actionLabels: tenantDataScope() ? null : (() => { try { const labels = require('./action-labels'); labels.syncOverrideLabels({ feedbackDir }); return labels.labelProgress({ feedbackDir }); } catch { return null; } })(),
     diagnostics,
     delegation,
@@ -2779,6 +2887,7 @@ module.exports = {
   computeApprovalStats,
   summarizeReviewDelta,
   computeDecisionMetrics,
+  computeDecisionTrace,
   computeGateStats,
   computeTodayOverview,
   isPaidSetupTier,

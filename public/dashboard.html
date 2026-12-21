@@ -197,6 +197,31 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
   .ob-btn { text-align:left; padding:10px 12px; font-size:12px; display:flex; flex-direction:column; gap:4px; border-color:rgba(239,68,68,0.35); background:rgba(239,68,68,0.04); }
   .ob-btn.safe { border-color:rgba(74,222,128,0.35); background:rgba(74,222,128,0.04); }
   .ob-btn code { font-family:var(--mono); font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.decision-trace{margin-bottom:20px;font-size:13px;overflow-wrap:anywhere;scroll-margin-top:90px}
+.trace-heading,.trace-actions,.trace-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.trace-heading h2{font-size:19px;letter-spacing:-.02em}
+.decision-trace small,.trace-meta,.trace-note{color:#a9a9b6;font-size:12px}
+.decision-trace button,.decision-trace select{cursor:pointer;color:var(--text);background:var(--bg-raised);font:inherit;border:1px solid #40404b;border-radius:8px;padding:8px 12px;min-height:40px;max-width:100%}
+.decision-trace :focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.decision-trace button:hover,.decision-trace select:hover{border-color:var(--cyan)}
+.trace-body{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px;margin-top:14px}
+.trace-list{overflow:auto;max-height:272px;overscroll-behavior:contain}
+.trace-list button{display:block;width:100%;text-align:left;margin-bottom:6px;line-height:1.6;border-color:var(--border)}
+.trace-list button[aria-pressed=true]{background:var(--cyan-dim);border-color:var(--cyan)}
+.trace-meta{font-variant-numeric:tabular-nums;justify-content:start}
+.trace-meta time{margin-left:auto}
+.trace-list strong{display:block;margin-top:3px;font:13px/1.5 var(--mono)}
+.trace-path{list-style:none;padding:0 0 0 7px}
+.trace-path li{position:relative;padding:0 0 12px 19px;border-left:1px solid #41414d;color:#c3c3ce}
+.trace-path li:last-child{border-color:transparent}
+.trace-path li:before{content:"";position:absolute;left:-5px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 4px var(--bg-card)}
+.trace-path b{display:block;color:var(--text);font-size:14px}
+.trace-actions{justify-content:start;gap:16px}
+.trace-actions summary{cursor:pointer;color:var(--cyan);padding:8px 0}
+.trace-actions pre{white-space:pre-wrap;user-select:all;font:12px/1.7 var(--mono)}
+.trace-note:not(:empty){margin-top:10px}
+@media(max-width:700px){.trace-body{grid-template-columns:minmax(0,1fr)}.trace-list{max-height:169px}.decision-trace{padding:14px}}
+@media(forced-colors:active){.trace-list button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-4px}}
 </style>
 <script src="/project-switcher.js?v=20261207"></script>
 </head>
@@ -297,6 +322,39 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <a class="stat-card" data-card-action="down" onclick="selectCard(this,'down')" href="/lessons?signal=down" style="cursor:pointer;text-decoration:none;color:inherit;display:block;" title="Click to view negative feedback → Lessons page"><div class="stat-label">👎 Negative <span class="tooltip-trigger" onclick="event.stopPropagation(); event.preventDefault();">?<span class="tooltip-content">Unsuccessful runs or errors that we need to learn from to prevent repeat failures (thumbs-down).</span></span></div><div class="stat-value red" id="statNegative">—</div></a>
     <a class="stat-card" data-card-action="gates" onclick="selectCard(this,'gates');return false;" href="#" style="cursor:pointer;text-decoration:none;color:inherit;display:block;" title="Click to view active checks"><div class="stat-label">Active Gates <span class="tooltip-trigger" onclick="event.stopPropagation(); event.preventDefault();">?<span class="tooltip-content">Configured pre-action rules available to check tool calls. This count does not mean feedback has been recorded.</span></span></div><div class="stat-value cyan" id="statGates">—</div></a>
   </div>
+
+  <section class="panel decision-trace" id="decision-trace" aria-labelledby="traceTitle" hidden>
+    <div class="trace-heading">
+      <div>
+        <h2 id="traceTitle">Decision trace</h2>
+        <small id="traceWindow"></small>
+      </div>
+      <select id="traceFilter" aria-label="Filter recent decisions">
+        <option value="all">All results</option>
+        <option value="deny">Blocks</option>
+        <option value="warn">Warnings</option>
+        <option value="override">Warnings with overrides</option>
+      </select>
+    </div>
+    <p class="trace-note" id="traceNote" role="status"></p>
+    <div id="traceBody" hidden>
+      <div class="trace-body">
+        <div class="trace-list" id="traceList" role="group" aria-label="Recent checks"></div>
+        <div>
+          <ol class="trace-path" id="tracePath" aria-live="polite" aria-atomic="true"></ol>
+          <div class="trace-actions">
+            <button type="button" id="traceRule" hidden>Inspect current rule →</button>
+            <button type="button" id="traceNext" hidden>Next block or warning →</button>
+            <details id="traceReceipt">
+              <summary>Preview redacted summary</summary>
+              <pre id="traceText" tabindex="0"></pre>
+              <small>Excludes names, times, commands, paths and IDs.</small>
+            </details>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <div class="panel" id="selfImprovePanel" style="display:none;margin-bottom:20px;">
     <h3 style="margin:0 0 8px 0;font-size:14px;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-muted);">Self-improvement</h3>
@@ -1042,6 +1100,8 @@ function disconnectKey() {
   API_KEY = '';
   HAS_COOKIE_SESSION = false;
   isDemo = false;
+  dashboardSnapshot = null;
+  renderDecisionTrace(null);
   var disconnectEl = document.getElementById('disconnectBtn');
   if (disconnectEl) disconnectEl.disabled = true;
   var input = document.getElementById('apiKey');
@@ -1650,6 +1710,7 @@ async function loadGates() {
     const data = await res.json();
     renderDashboardData(data);
   } catch (e) {
+    renderDecisionTrace(null);
     var gatesEl = document.getElementById('statGates');
     if (gatesEl && (gatesEl.textContent === '—' || gatesEl.textContent === '' || gatesEl.textContent == null)) {
       gatesEl.textContent = 'Unavailable';
@@ -1878,6 +1939,120 @@ async function markReviewed() {
   }
 }
 
+// The timeline uses a bounded projection, never raw audit rows or rule descriptions.
+function renderDecisionTrace(trace, sample, project) {
+  const el = id => document.getElementById(id);
+  const panel = el('decision-trace');
+  if (!panel) return;
+  const list = el('traceList'), path = el('tracePath'), filter = el('traceFilter');
+  const inspect = el('traceRule'), next = el('traceNext'), summary = el('traceText');
+  const items = trace && Array.isArray(trace.items) ? trace.items.slice(0, 20) : [];
+  const hosts = new Map([['codex','Codex'], ['claude-code','Claude Code'], ['cursor','Cursor'], ['gemini-cli','Gemini CLI']]);
+  const origins = new Map([['feedback', 'Feedback-linked'], ['lesson', 'Lesson-linked'],
+    ['built-in', 'Built-in'], ['custom', 'Custom']]);
+  const ruleNumber = row => Number.isInteger(row.gateIndex) && row.gateIndex >= 0 ? row.gateIndex + 1 : 0;
+  const label = row => row.decision === 'deny' ? 'Blocked' : 'Warning';
+  const create = (tag, text, cls) => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  const step = (heading, detail) => {
+    const point = create('li', '');
+    point.append(create('b', heading), detail);
+    path.append(point);
+  };
+  function select(row, button) {
+    for (const node of list.children) node.setAttribute('aria-pressed', String(node === button));
+    const denied = row.decision === 'deny';
+    const overridden = !denied && row.overridden === true;
+    const origin = origins.get(row.origin) || 'Origin unknown';
+    const scope = row.scope === 'global' ? 'Global' : row.scope === 'project' ? 'Project' : '';
+    const action = row.action === 'deny' ? 'Block' : row.action === 'warn' ? 'Warn' : '';
+    const description = [origin, scope, action].filter(Boolean).join(' · ');
+    const host = hosts.get(row.host);
+    const stage = row.stage === 'security-baseline' ? 'Security baseline' : row.stage === 'gates-engine' ? 'Gate engine' : '';
+    const risk = ['critical', 'high', 'medium', 'low'].includes(row.severity) ? row.severity + ' severity' : '';
+    const evidence = [stage, risk].filter(Boolean).join(' · ');
+    const previous = Number.isSafeInteger(row.prior) && row.prior >= 0
+      ? (row.prior ? ' Earlier blocks or warnings for this rule in this project total ' + row.prior + '.' : ' No earlier block or warning for this rule was found in this project.') : '';
+    const index = row.gateIndex;
+    const rule = ruleNumber(row) && document.querySelector('.gate-toggle[aria-controls="gate-detail-' + index + '"]');
+    path.replaceChildren();
+    step([label(row), host || 'Host unknown', overridden && 'Override recorded'].filter(Boolean).join(' · '),
+      (evidence ? evidence + '. ' : '') + (denied ? 'The gate denied this call.' : 'A warning can still let the call proceed.') + ' Execution is unconfirmed.' + previous);
+    step('Current rule', rule ? description + (action && row.action !== row.decision
+      ? '. This setting differs from the recorded decision.' : '') : 'No unique active rule could be linked to this check.');
+    step('Next step', overridden ? 'Review the exception and confirm it still applies.'
+      : denied && row.gateId === 'force-push' ? 'Compare the histories with the remote branch before proposing an update.'
+      : denied && row.gateId === 'protected-branch-push' ? 'Push a topic branch and open a pull request for review.' : denied
+      ? 'Check the intended target and choose a permitted alternative before retrying.'
+      : 'Check the target and review the risk before proceeding.');
+    inspect.hidden = !rule;
+    inspect.onclick = rule ? function() {
+      switchTab('gates');
+      if (rule.getAttribute('aria-expanded') !== 'true') rule.click();
+      rule.focus();
+      rule.scrollIntoView({ block: 'center' });
+    } : null;
+    const later = Number.isInteger(row.nextIndex) && row.nextIndex >= 0 && row.nextIndex < items.indexOf(row)
+      ? items[row.nextIndex] : null;
+    next.hidden = !later;
+    next.onclick = later ? function() {
+      filter.value = 'all';
+      draw(later);
+    } : null;
+    el('traceReceipt').open = false;
+    summary.textContent = [sample ? 'ThumbGate · Sample' : 'ThumbGate · Decision summary',
+      label(row) + (overridden ? ' · Override recorded' : ''), 'Current rule · ' + (rule ? description : 'Unlinked'),
+      evidence, 'Execution unconfirmed' + (trace.incomplete ? ' · Partial history' : '')].filter(Boolean).join('\n');
+  }
+  function draw(target) {
+    list.replaceChildren();
+    path.replaceChildren();
+    summary.textContent = '';
+    inspect.onclick = next.onclick = null;
+    el('traceReceipt').open = false;
+    const partial = trace && trace.incomplete;
+    let selected;
+    for (const row of items) {
+      if (!row || !['deny','warn'].includes(row.decision) || !Number.isFinite(Date.parse(row.timestamp))) continue;
+      if (filter.value === 'override' ? row.overridden !== true || row.decision !== 'warn'
+          : filter.value !== 'all' && row.decision !== filter.value) continue;
+      const button = create('button', '');
+      button.type = 'button';
+      const meta = create('span', '', 'trace-meta');
+      const date = new Date(row.timestamp);
+      const time = create('time', date.toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}));
+      time.dateTime = time.title = date.toISOString();
+      meta.append(create('span', label(row), 'gate-action ' + (row.decision === 'deny' ? 'block' : 'warn')),
+        row.tool || 'Tool unknown', time);
+      button.append(meta, create('strong', row.gateId || (ruleNumber(row) ? 'Rule #' + ruleNumber(row) : 'Unlinked check')));
+      button.onclick = () => select(row, button);
+      list.append(button);
+      if (row === target || !selected) selected = { row, button };
+    }
+    el('traceBody').hidden = !selected;
+    el('traceNote').textContent = (partial ? 'History is incomplete. Counts may be lower than actual activity. ' : '') +
+      (selected ? '' : items.length ? 'No matches in the latest checks. Choose another filter.'
+        : partial ? 'No usable checks in this window.' : project ? 'No blocks or warnings recorded here. Run thumbgate doctor to check your setup.'
+          : 'No blocks or warnings in the primary log. Select a project to include its separate logs.');
+    if (selected) {
+      select(selected.row, selected.button);
+      if (target) selected.button.focus();
+    }
+  }
+  panel.hidden = !trace;
+  el('traceWindow').textContent = sample ? 'Sample decisions · Illustrative data' :
+    (project ? 'Selected project' : 'Primary log only') + ' · Latest 20 blocks and warnings in 30 days · Loaded ' +
+    new Date().toLocaleTimeString() + '. Reload to update.';
+  filter.hidden = !items.length;
+  filter.value = 'all';
+  filter.onchange = trace ? () => draw() : null;
+  draw();
+}
+
 function renderGateCards(gates) {
   document.getElementById('gatesList').innerHTML = gates.length ? gates.map(function(g, index) {
     var action = g.action || 'block';
@@ -2006,6 +2181,7 @@ function renderDashboardData(data) {
     return Object.assign({}, g, { name: (g.name || g.id || 'Gate') + ' · ' + (g.scopeLabel || (g.scope === 'project' ? 'Project' : 'Global')) });
   }));
 
+  renderDecisionTrace(data.decisionTrace, false, Boolean(data.projectKey));
   renderTeam(data.team || {}, data.analytics || {});
   renderAgentInventory(data.agentSurfaceInventory || {});
   renderAgentRegister(data.agentRegister || {});
@@ -2759,6 +2935,11 @@ function loadDemo() {
   ];
   dashboardSnapshot = { gates: demoGates };
   renderGateCards(demoGates);
+  renderDecisionTrace({ items: [
+    { timestamp: '2026-05-22T13:42:00Z', decision: 'deny', host: 'claude-code', stage: 'gates-engine', severity: 'high', tool: 'Send', gateId: 'block-privileged-egress', gateIndex: 2, origin: 'feedback', scope: 'project', action: 'deny', prior: 1 },
+    { timestamp: '2026-05-22T12:18:00Z', decision: 'warn', host: 'cursor', tool: 'Edit', gateId: 'require-attorney-review', gateIndex: 5, origin: 'custom', scope: 'global', action: 'warn', prior: 0 },
+    { timestamp: '2026-05-21T11:04:00Z', decision: 'warn', host: 'codex', tool: 'Send', gateId: 'block-privileged-egress', gateIndex: 2, origin: 'feedback', scope: 'project', action: 'deny', prior: 0, overridden: true, nextIndex: 0 }
+  ] }, true);
   renderTeam({
     totalAgents: 4,
     activeAgents: 3,

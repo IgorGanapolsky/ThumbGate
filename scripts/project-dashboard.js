@@ -24,8 +24,12 @@ function generateProjectDashboard(feedbackDir, options = {}) {
   const rows = (file) => readProjectRows(feedbackDir, file, options);
   const feedback = projectFeedback(rows('feedback-log.jsonl'), options);
   const memories = rows('memory-log.jsonl');
-  const audit = rows('audit-trail.jsonl');
-  const gates = readProjectGates(feedbackDir, options).filter((gate) => gate.active !== false && gate.enabled !== false).map((gate) => ({ ...gate, name: gate.name || gate.id, scopeLabel: gate.scope === 'global' ? 'Global' : 'Project' }));
+  let auditIncomplete = false;
+  const audit = readProjectRows(feedbackDir, 'audit-trail.jsonl', {
+    ...options, onMalformedRow: () => { auditIncomplete = true; },
+  });
+  const currentGates = readProjectGates(feedbackDir, options).filter((gate) => gate.active !== false && gate.enabled !== false);
+  const gates = currentGates.map((gate) => ({ ...gate, name: gate.name || gate.id, scopeLabel: gate.scope === 'global' ? 'Global' : 'Project' }));
   const byGate = {};
   const gateStats = { totalGates: gates.length, manualCount: gates.filter((g) => g.scope === 'global').length, autoCount: gates.filter((g) => g.scope === 'project').length, blocked: 0, warned: 0, passed: 0, byGate };
   for (const row of audit) {
@@ -61,6 +65,7 @@ function generateProjectDashboard(feedbackDir, options = {}) {
   return {
     ...data, projectKey: options.projectKey, project, unavailableMetrics,
     operational: { source: 'project-records' }, approval: dashboard.computeApprovalStats(feedback), gateStats, gates,
+    decisionTrace: dashboard.computeDecisionTrace(audit, currentGates, { now, incomplete: auditIncomplete }),
     trend: dashboard.computeSessionTrend(feedback, 10),
     gateAudit: { dayCount: 14, days: auditDays, totals: auditDays.reduce((sum, row) => { for (const key of ['allow', 'deny', 'warn', 'total', 'intercepted']) sum[key] += row[key]; return sum; }, { allow: 0, deny: 0, warn: 0, total: 0, intercepted: 0 }) },
     diagnostics: require('./failure-diagnostics').aggregateFailureDiagnostics([...feedback, ...rows('diagnostic-log.jsonl')]),

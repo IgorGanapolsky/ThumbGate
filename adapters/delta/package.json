@@ -1,0 +1,10 @@
+{
+  "name": "thumbgate-delta",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "delta": {
+    "apiVersion": "0.1",
+    "extension": "./index.js"
+  }
+}

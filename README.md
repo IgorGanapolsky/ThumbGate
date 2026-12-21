@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>ThumbGate checks an AI coding agent's actions before they run.</b><br>
-  Catch a costly repeat mistake. Give a 👎 on a recorded command or tool action. For example, flag a migration with “Ask before running this in production.” ThumbGate needs a matching target to create a local check. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
+  Catch a costly repeat mistake. Give a recorded command or tool action a 👎 with a reason like “Ask before running this migration in production.” ThumbGate creates a local check when it can identify the target. The PreToolUse hook warns by default on matching retries. The free plan keeps up to three learned checks active. Measure repeats with <code>thumbgate effect</code>.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -35,7 +35,7 @@ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 
 ![ThumbGate blocking dangerous commands](public/media/thumbgate-demo.gif)
 
-Learn more at [thumbgate.ai](https://thumbgate.ai).
+**[ThumbGate vs Delta](https://thumbgate.ai/compare#delta)** · Use [Delta’s Agent Blame](https://delta.dev/docs/agents/agent-blame) to understand a code change. Use ThumbGate to flag a matching command before Claude Code repeats it. [Replay the migration check](https://thumbgate.ai/learn/learning-replay) or [test the experimental Delta adapter](adapters/delta/README.md).
 
 ## What is ThumbGate?
 

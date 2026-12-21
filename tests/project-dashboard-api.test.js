@@ -28,7 +28,15 @@ test('all project views have positive selected evidence and exclude other projec
       const result = await request(route + (route.includes('?') ? '&' : '?') + 'project=' + project.projectKey);
       assert.equal(result.status, 200, route); assert(!result.text.includes(other), route);
       if (route === '/v1/feedback/stats') assert.equal(result.body.total, 1);
-      else if (route === '/v1/dashboard') { assert.equal(result.body.approval.total, 1); assert.equal(result.body.decisions, null); assert(result.body.unavailableMetrics.includes('decisions')); }
+      else if (route === '/v1/dashboard') {
+        assert.equal(result.body.approval.total, 1);
+        assert.equal(result.body.decisions, null);
+        assert(result.body.unavailableMetrics.includes('decisions'));
+        const trace = result.body.decisionTrace;
+        assert.equal(trace.incomplete, false);
+        assert.deepEqual(trace.items.map(row => [row.decision, row.tool]), project === A ? [['deny', 'Read']] : []);
+        assert.doesNotMatch(JSON.stringify(trace), /a-gate|audit-a|repo_/);
+      }
       else { assert(result.body.results.length > 0); assert(result.text.includes(own)); }
     }
   }
