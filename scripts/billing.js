@@ -864,6 +864,7 @@ async function sendTrialActivationEmail(params = {}, options = {}) {
         customerName: params.customerName,
         trialEndAt: params.trialEndAt,
         planId,
+        trialing: params.trialing,
         idempotencyKey,
       });
       if (!response || response.sent !== true) {
