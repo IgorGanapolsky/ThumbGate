@@ -770,7 +770,8 @@
     .compare { width: 100%; border-collapse: collapse; }
     .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--muted); }
     .compare th { color: var(--text); font-weight: 800; }
-    .hero-demo { margin: 0; border-radius: 16px; padding: 1px; background: linear-gradient(135deg, rgba(255,100,124,0.55), rgba(56,215,255,0.3)); box-shadow: 0 0 60px rgba(255,100,124,0.12), 0 24px 70px rgba(0,0,0,0.55); }
+    .hero-demo { margin: 0; }
+    .hero-demo-frame { border-radius: 16px; padding: 1px; background: linear-gradient(135deg, rgba(255,100,124,0.55), rgba(56,215,255,0.3)); box-shadow: 0 0 60px rgba(255,100,124,0.12), 0 24px 70px rgba(0,0,0,0.55); }
     .hero-demo video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 15px; background: #0b1017; display: block; }
     .hero-demo figcaption { margin: 10px 4px 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
     .hero-free { color: var(--muted); font-size: 14px; }
@@ -952,10 +953,12 @@
           <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> every rule you teach stays active (Free keeps 3), plus recall and lesson search across everything you have taught it. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
         </div>
         <figure class="hero-demo" aria-label="The default force-push check blocking a force push">
+          <div class="hero-demo-frame">
           <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.webp" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
             <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
             <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
           </video>
+          </div>
           <figcaption>30-second replay with captions. The red text is the default force-push check's real message.</figcaption>
         </figure>
       </div>
