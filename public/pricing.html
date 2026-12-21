@@ -228,7 +228,7 @@
             <a class="button" href="/checkout/pro" data-offer-link data-stage-cta data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_stage_repeats_pro" data-cta-placement="stage_picker" data-plan-id="pro" data-segment="repeats_mistakes">Get Pro</a>
           </div>
           <div class="stage-answer" data-stage-answer="team_rollout" hidden>
-            <p>Team is $24 per user per month with a 14-day free trial. Pick your seat count and enter a card; you are charged on day 14 and can cancel anytime before then. Shared warn and deny rules sync to every machine, the owner gets Slack or webhook alerts for secret-leak blocks and break-glass overrides, and a hash-chained audit log shows who changed what.</p>
+            <p>Team is $24 per user per month with a 14-day free trial. Pick your seat count and start with no card. Add one by day 14 to keep Team; without one the trial simply ends. Shared warn and deny rules sync to every machine, the owner gets Slack or webhook alerts for secret-leak blocks and break-glass overrides, and a hash-chained audit log shows who changed what.</p>
             <a class="button" href="#team-seats" data-stage-cta data-cta-id="pricing_stage_team_seats" data-cta-placement="stage_picker" data-plan-id="team" data-segment="team_rollout">Choose Team seats: $24/user/month, 2 seats minimum</a>
           </div>
         </div>
@@ -243,12 +243,12 @@
         <div class="outcome">
           <div class="outcome-row"><span class="tick">✓</span><span>Pro: every learned rule stays active, plus recall, lesson search and exports.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local checks.</strong> Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
-          <div class="outcome-row"><span class="tick">✓</span><span><strong>Team, $24/user/month, 14-day free trial:</strong> shared warn and deny rules on every teammate's machine, Slack and webhook alerts, and a tamper-evident owner audit log. Card at checkout, cancel anytime before day 14, two seats minimum.</span></div>
+          <div class="outcome-row"><span class="tick">✓</span><span><strong>Team, $24/user/month, 14-day free trial:</strong> shared warn and deny rules on every teammate's machine, Slack and webhook alerts, and a tamper-evident owner audit log. No card needed to start, add one by day 14 to keep Team, two seats minimum.</span></div>
         </div>
         <form class="team-note team-card" id="team-seats" action="/checkout/pro" method="get" data-team-seats-form>
           <input type="hidden" name="plan_id" value="team">
           <h3>Rolling this out to a team?</h3>
-          <p class="team-price">Team is $24/user/month after a 14-day free trial. Card at checkout, cancel anytime before day 14.</p>
+          <p class="team-price">Team is $24/user/month after a 14-day free trial. No card needed today; add one by day 14 to keep Team.</p>
           <div class="team-seat-row"><label for="team-seat-count">Seats</label> <input id="team-seat-count" name="seat_count" type="number" min="2" max="100" value="2" required inputmode="numeric"> <span id="team-seat-total" aria-live="polite">Seats × $24/user/month after the trial, $0 today.</span></div>
           <button class="button team-primary" type="submit" data-offer-link data-revenue-cta data-cta-id="pricing_team_seats_checkout" data-cta-placement="team_note" data-plan-id="team">Start free trial</button>
           <p class="team-secondary"><button class="team-link" type="button" id="team-copy-quote" data-team-copy-quote>Copy quote for approval</button> <span id="team-copy-status" role="status" aria-live="polite"></span></p>
@@ -308,9 +308,24 @@
 <tr><th>DPO and training-data exports</th><td>No</td><td>Yes</td></tr>
 </tbody>
 </table>
-<p>Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Not shipped in any plan: saml single sign-on. Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&amp;seat_count=2 (two seats minimum, pick your seat count at checkout, enter a card, charged on day 14, cancel anytime before day 14, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot.</p>
+<p>Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Not shipped in any plan: saml single sign-on. Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&amp;seat_count=2 (two seats minimum, pick your seat count at checkout, no card needed to start, add a card by day 14 to keep Team or the trial simply ends, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot.</p>
 <!-- product-facts:plans:end -->
       <p>On both plans, a learned rule matches the command you thumbed down, not its purpose, so some reworded commands are not caught. <a href="/#coverage">What it catches and what it misses</a>.</p>
+    </section>
+
+    <section id="plans-by-stage"><h2>Every plan, and what ships today</h2>
+      <p>Each line says whether it ships now or is planned. Planned items are not part of any plan you can buy today.</p>
+      <table class="compare">
+        <caption>Free, Pro, Team and Enterprise (status checked against docs/business/open-core-boundary.json)</caption>
+        <thead><tr><th scope="col">Plan</th><th scope="col">For</th><th scope="col">Ships today</th><th scope="col">Planned, not in any plan yet</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Free, MIT</th><td>One developer, one machine</td><td>Local PreToolUse gates with default denies, starter rules, thumbs capture, your first 3 learned rules, the local dashboard, and every supported agent (Claude Code, Cursor, Codex, Gemini CLI and more) from one config</td><td></td></tr>
+          <tr><th scope="row">Pro, $19/month or $149/year</th><td>One developer who keeps teaching it</td><td>Every learned rule stays active, recall and lesson search, unlimited thumbs, DPO and training-data exports</td><td>Personal sync and backup across machines</td></tr>
+          <tr><th scope="row">Team, $24 per user per month</th><td>Two or more people on coding agents</td><td>14-day trial with no card to start. Shared warn and deny rules on every teammate's machine, Slack or webhook alerts for secret-leak blocks and break-glass overrides, and a hash-chained owner audit log of rule changes</td><td>Locked org policy bundles, reviewed team-wide promotion of learned rules, an org dashboard of blocks, signed per-action receipts, managed rule packs</td></tr>
+          <tr><th scope="row">Enterprise, by proposal</th><td>Security and platform teams</td><td>A paid 30-day governance pilot for up to three workflows, scoped with you</td><td>SAML SSO, SCIM and roles, SIEM export, compliance rule packs, private deployment</td></tr>
+        </tbody>
+      </table>
+      <p><a href="#team-seats">Start a Team trial, no card</a> &middot; <a href="/pilot">Request an Enterprise pilot</a></p>
     </section>
 
     <section id="value"><h2>Free local protection. Pro recall.</h2>
@@ -460,7 +475,7 @@
         const n = seatsOf();
         if (!n) { render(); input.reportValidity(); return; }
         const version = ++revision;
-        const text = 'ThumbGate Team quote: ' + n + ' seats x $24/user/month = $' + (n * 24) + '/month after a 14-day free trial (card required, $0 today, cancel anytime before day 14). Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n;
+        const text = 'ThumbGate Team quote: ' + n + ' seats x $24/user/month = $' + (n * 24) + '/month after a 14-day free trial (no card needed to start, $0 today, add a card by day 14 to keep Team). Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n;
         const done = function (msg) {
           if (version === revision && n === seatsOf()) copyStatus.textContent = msg;
         };
