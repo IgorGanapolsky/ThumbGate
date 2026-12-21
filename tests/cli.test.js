@@ -62,6 +62,12 @@ function assertDurableCodexCommand(command, subcommand) {
 }
 
 function assertDurableCodexTomlEntry(content, sectionName, subcommand) {
+  if (sectionName.startsWith('hooks.')) {
+    const command = JSON.stringify(publishedCliShellCommand('latest', [subcommand]));
+    const block = `[[${sectionName}]]\n[[${sectionName}.hooks]]\ntype = "command"\ncommand = ${command}`;
+    assert.equal(content.split(block).length, 2, `expected one ${sectionName} handler`);
+    return;
+  }
   const sectionPattern = new RegExp(
     `^\\[${escapeRegExp(sectionName)}\\]\\n(?:^(?!\\[).*(?:\\n|$))*`,
     'm'
@@ -2832,8 +2838,8 @@ describe('bin/cli.js', () => {
     const configPath = path.join(codexHome, 'config.toml');
     const content = fs.readFileSync(configPath, 'utf8');
     assertDurableCodexTomlEntry(content, 'mcp_servers.thumbgate', 'serve');
-    assertDurableCodexTomlEntry(content, 'hooks.pre_tool_use', 'gate-check');
-    assertDurableCodexTomlEntry(content, 'hooks.user_prompt_submit', 'hook-auto-capture');
+    assertDurableCodexTomlEntry(content, 'hooks.PreToolUse', 'gate-check');
+    assertDurableCodexTomlEntry(content, 'hooks.UserPromptSubmit', 'hook-auto-capture');
     assert.doesNotMatch(content, /\/tmp\/disposable-worktree\/adapters\/mcp\/server-stdio\.js/);
     const hooksPath = path.join(codexHome, 'config.json');
     const hooksConfig = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
@@ -2853,7 +2859,7 @@ describe('bin/cli.js', () => {
     fs.mkdirSync(codexHome, { recursive: true });
     fs.writeFileSync(
       configPath,
-      '[hooks.pre_tool_use]\ncommand = "sh"\nargs = ["-lc", "npx --yes --package thumbgate@1.4.6 thumbgate gate-check"]\n\n[mcp_servers.thumbgate]\ncommand = "node"\nargs = ["/tmp/disposable-worktree/adapters/mcp/server-stdio.js"]\n'
+      '[hooks.pre_tool_use]\ncommand = "sh"\nargs = ["-lc", "npx --yes --package thumbgate@1.4.6 thumbgate gate-check"]\n\n[mcp_servers.thumbgate]\ncommand = "node"\nargs = ["/tmp/disposable-worktree/adapters/mcp/server-stdio.js"]\nenabled = false\n'
     );
 
     const result = runCliSync(['init'], {
@@ -2870,10 +2876,11 @@ describe('bin/cli.js', () => {
 
     const content = fs.readFileSync(configPath, 'utf8');
     assertDurableCodexTomlEntry(content, 'mcp_servers.thumbgate', 'serve');
-    assertDurableCodexTomlEntry(content, 'hooks.pre_tool_use', 'gate-check');
-    assertDurableCodexTomlEntry(content, 'hooks.user_prompt_submit', 'hook-auto-capture');
+    assertDurableCodexTomlEntry(content, 'hooks.PreToolUse', 'gate-check');
+    assertDurableCodexTomlEntry(content, 'hooks.UserPromptSubmit', 'hook-auto-capture');
     assert.doesNotMatch(content, /disposable-worktree/);
     assert.doesNotMatch(content, /thumbgate@1\.4\.6/);
+    assert.match(content, /enabled = false/);
     const hooksPath = path.join(codexHome, 'config.json');
     const hooksConfig = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
     assertDurableCodexCommand(hooksConfig.statusLine.command, 'statusline-render');

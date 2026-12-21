@@ -845,38 +845,34 @@ function codexTomlConfigPath(configPath = codexConfigPath()) {
   return path.join(path.dirname(configPath), 'config.toml');
 }
 
-function escapeRegexLiteral(value) {
-  return String(value).replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-}
-
-function tomlSectionRegex(name) {
-  const sectionName = escapeRegexLiteral(name);
-  return new RegExp(String.raw`^\[${sectionName}\]\n(?:^(?!\[).*(?:\n|$))*`, 'm');
-}
-
-function codexUserPromptTomlBlock() {
-  const hookCommand = codexUserPromptHookCommand();
-  return `[hooks.user_prompt_submit]\ncommand = "sh"\nargs = ["-lc", ${JSON.stringify(hookCommand)}]\n`;
-}
-
-function upsertCodexUserPromptToml(configPath, dryRun = false) {
+// Codex 0.179 reads arrays of event groups and nested command handlers. The
+// old snake_case tables are silently ignored. Only remove our generated pair
+// of fields, preserving other tools' tables, matchers, comments and trust state.
+function upsertCodexHooksToml(configPath, dryRun = false) {
   const tomlPath = codexTomlConfigPath(configPath);
   const current = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : '';
-  const canonicalBlock = codexUserPromptTomlBlock();
-  const sectionRegex = tomlSectionRegex('hooks.user_prompt_submit');
-  const existingMatch = sectionRegex.exec(current);
-  let next;
-
-  if (existingMatch) {
-    const existingBlock = existingMatch[0];
-    if (existingBlock === canonicalBlock) {
-      return { changed: false, settingsPath: tomlPath };
-    }
-    next = current.replace(sectionRegex, canonicalBlock);
-  } else {
-    const prefix = current.trimEnd();
-    next = `${prefix}${prefix ? '\n\n' : ''}${canonicalBlock}`;
+  const existing = loadJsonFile(path.join(path.dirname(configPath), 'hooks.json'))?.hooks;
+  let next = current;
+  for (const [event, legacy, action] of [
+    ['PreToolUse', 'pre_tool_use', 'gate-check'],
+    ['UserPromptSubmit', 'user_prompt_submit', 'hook-auto-capture'],
+  ]) {
+    const command = CODEX_HOOKS[event].hooks[0].command;
+    const old = new RegExp(String.raw`^\[hooks\.${legacy}\]\r?\ncommand = "(sh|node)"\r?\nargs = (\[.*\])(?:\r?\n|$)(?=\s*(?:\[|#|$))`, 'gm');
+    next = next.replace(old, (block, runtime, raw) => {
+      let args;
+      try { args = JSON.parse(raw); } catch { return block; }
+      if (args.length !== 2) return block;
+      if (runtime === 'node') return args[0] === path.resolve(__dirname, '../bin/cli.js') && args[1] === action ? '' : block;
+      const pinned = new RegExp(String.raw`^npx --yes --package thumbgate@[\w.-]+ thumbgate ${action}$`);
+      return args[0] === '-lc' && (args[1] === command || pinned.test(args[1])) ? '' : block;
+    });
+    const handler = `[[hooks.${event}.hooks]]\ntype = "command"\ncommand = ${JSON.stringify(command)}`;
+    if (next.replaceAll('\r\n', '\n').includes(handler) || hookAlreadyPresent(existing?.[event], command)) continue;
+    const prefix = next.trimEnd();
+    next = `${prefix}${prefix ? '\n\n' : ''}[[hooks.${event}]]\n${handler}\n`;
   }
+  if (next === current) return { changed: false, settingsPath: tomlPath };
 
   if (!dryRun) {
     const dir = path.dirname(tomlPath);
@@ -935,7 +931,7 @@ function wireCodexHooks(options) {
   const configPath = options.settingsPath || codexConfigPath();
   const dryRun = options.dryRun || false;
   const desiredStatusLine = codexStatuslineCommand();
-  const tomlResult = upsertCodexUserPromptToml(configPath, dryRun);
+  const tomlResult = upsertCodexHooksToml(configPath, dryRun);
 
   let config = loadJsonFile(configPath) || {};
   config.hooks = config.hooks || {};
@@ -1162,7 +1158,7 @@ module.exports = {
   claudeProjectSettingsPath,
   codexConfigPath,
   codexTomlConfigPath,
-  upsertCodexUserPromptToml,
+  upsertCodexUserPromptToml: upsertCodexHooksToml,
   geminiSettingsPath,
   syncClaudeStatusLine,
   forgeConfigPath,

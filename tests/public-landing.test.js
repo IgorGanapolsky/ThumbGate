@@ -685,7 +685,7 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to the tester', () => {
+test('hero makes one promise and shows the block before the separate setup', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
@@ -693,12 +693,17 @@ test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to
   const lede = normalizeHtmlText((hero.match(/<p class="hero-lede"[^>]*>([\s\S]*?)<\/p>/) || [])[1]);
 
   // A learned warning is distinct from a built-in denial.
-  assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
+  const setup = landingPage.split('<section id="quick-setup"')[1].split('</section>')[0];
+  assert.match(landingPage, /<title>ThumbGate — Stop costly coding agent mistakes before they run/);
   assert.match(hero, /Your coding agent shouldn't need the same correction twice/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
-  assert.match(hero, /The guardrail and learning layer for Claude Code/);
+  assert.equal((hero.match(/<(?:a|button)\b/g) || []).length, 1);
+  assert.match(hero, /href="#quick-setup"[^>]*>Install ThumbGate free/);
+  assert.doesNotMatch(hero, /data-vg-|data-copy|href="#coverage"|<details|<video|<script|<aside/);
+  assert.equal(lede.split(/[.!?]+/).filter(Boolean).length, 1);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Force-push and rm -rf ~ are denied\./i);
+  assert.match(hero, /git push --force --dry-run[\s\S]*<strong>BLOCKED<\/strong>/);
+  assert.match(setup, /Free keeps three learned rules active[\s\S]*keeps them all/);
   assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
   assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
   const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
@@ -709,24 +714,24 @@ test('hero makes one promise, shows the tabbed setup + dual tracks, and leads to
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(landingPage, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
   assert.match(landingPage, /default install, no strict mode/);
-  assert.match(hero, /id="vgAgentTabs"/);
-  assert.match(hero, /id="vgCopyForAgent"/);
+  assert.match(setup, /id="vgAgentTabs"/);
+  assert.match(setup, /id="vgCopyForAgent"/);
   assert.doesNotMatch(hero, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/, 'raw hook JSON and env var names stay out of the hero');
-  assert.match(hero, /href="#coverage"/);
+  assert.match(setup, /href="#coverage"/);
   assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement/i);
   assert.match(landingPage, /data-recorded-deny/);
   assert.match(landingPage, /permissionDecision":"deny/);
   assert.doesNotMatch(hero, /Illustrative example|0\.5ms|0\.4ms/);
   assert.doesNotMatch(hero, /Cline|OpenCode|Amp\b/);
-  assert.match(hero, /data-cta-id="hero_install_copy_primary"/);
-  assert.match(hero, /Pro \(\$__PRO_PRICE_DOLLARS__\/mo\)/);
+  assert.match(setup, /data-cta-id="hero_install_copy_primary"/);
+  assert.match(setup, /Pro \(\$__PRO_PRICE_DOLLARS__\/mo\)/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
   assert.match(landingPage, /thumbgate dashboard --open/);
   assert.match(landingPage, /<code>THUMBGATE_STRICT_ENFORCEMENT=1<\/code>/);
-  assert.ok(lede.split(/\s+/).length <= 45, `hero lede is ${lede.split(/\s+/).length} words`);
+  assert.ok(lede.split(/\s+/).length <= 20, `hero lede is ${lede.split(/\s+/).length} words`);
 });
 
 test('homepage explains the product in four short steps', () => {
@@ -1139,8 +1144,8 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });
 
-test('the hero shows the release the Claude Code plugin installs, read live from /v1/version/release', () => {
-  const hero = landingPage.slice(landingPage.indexOf('<!-- HERO -->'), landingPage.indexOf('<h1>'));
+test('setup shows the release the Claude Code plugin installs, read live from /v1/version/release', () => {
+  const hero = landingPage.split('<section id="quick-setup"')[1].split('</section>')[0];
   assert.match(hero, /href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"[^>]*data-release-badge>Latest release<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
   assert.match(landingPage, /fetch\('\/v1\/version\/release'/);
   assert.doesNotMatch(landingPage, /fetch\('\/v1\/version\/latest'/, 'not npm, which lags the plugin');

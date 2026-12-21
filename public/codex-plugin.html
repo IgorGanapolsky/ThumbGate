@@ -8,7 +8,7 @@
 <meta name="description" content="Install ThumbGate for Codex with CLI setup first, plus a portable Codex plugin bundle for review, marketplace, and offline workflows. Includes Pre-Action Checks and thumbs-up/down feedback memory.">
 <meta name="keywords" content="ThumbGate Codex plugin, Codex MCP server, Codex pre-action checks, Codex guardrails, thumbgate latest, AI coding agent reliability">
 <meta property="og:title" content="ThumbGate for Codex">
-<meta property="og:description" content="CLI-first Codex setup with auto-updating MCP, hooks, and a portable plugin bundle for review or marketplace workflows.">
+<meta property="og:description" content="Set up ThumbGate for Codex, verify a typed rating, and review command hooks before relying on them.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://thumbgate.ai/codex-plugin">
 <meta property="og:image" content="https://thumbgate.ai/og.png">
@@ -23,7 +23,7 @@
   "name": "ThumbGate for Codex",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Linux, Windows with Node.js",
-  "description": "ThumbGate for Codex installs an MCP server and hook launcher that resolves thumbgate@latest at startup, captures thumbs-up/down feedback, and enforces Pre-Action Checks before risky agent actions run. The supported fast path is thumbgate init --agent codex; the zip is a portable plugin bundle, not a double-click desktop installer.",
+  "description": "ThumbGate for Codex provides local MCP feedback tools. Command blocking is in beta and requires trusted hooks. Start with thumbgate init --agent codex or review the portable plugin bundle.",
   "url": "https://thumbgate.ai/codex-plugin",
   "downloadUrl": "https://github.com/IgorGanapolsky/ThumbGate/releases/latest/download/thumbgate-codex-plugin.zip",
   "installUrl": "https://thumbgate.ai/codex-plugin",
@@ -57,7 +57,7 @@
       "name": "Does the ThumbGate Codex MCP server update automatically?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "The Codex MCP and hook launcher resolves thumbgate@latest when Codex starts. After a new npm release is published, restarting Codex lets the launcher install the latest runtime into the local ThumbGate runtime cache before it serves MCP or checks gates."
+        "text": "The launcher reuses the installed runtime. It resolves thumbgate@latest if the runtime is missing."
       }
     },
     {
@@ -65,7 +65,7 @@
       "name": "Do Codex thumbs-up and thumbs-down signals work by default?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "ThumbGate works when the MCP server and hooks are enabled in Codex settings. The Codex settings page should show the thumbgate MCP server toggled on. Typed thumbs-up/down feedback with concrete context can then be captured and promoted into prevention rules."
+        "text": "Type your feedback with ThumbGate enabled and check the saved rating ID. A separate memory ID confirms a lesson. Native votes are separate."
       }
     },
     {
@@ -228,7 +228,7 @@
       <div class="eyebrow">Codex MCP plugin + Pre-Action Checks</div>
       <h1>Give Codex a thumbs-down once. Catch the repeat before it runs again.</h1>
       <p class="sub" style="font-size:13px;opacity:0.85;">Updated: <time datetime="2026-04-20">2026-04-20</time> · by <a href="https://github.com/IgorGanapolsky" style="color:inherit;">Igor Ganapolsky</a></p>
-      <p class="sub">ThumbGate wires Codex into local-first feedback memory, MCP tools, and hook enforcement. The launcher resolves <code>thumbgate@latest</code> when Codex starts, so published npm fixes reach your active MCP server after a restart.</p>
+      <p class="sub">Type a correction and check the saved feedback ID. A separate memory ID confirms a lesson. Command blocking is in beta and still needs a live end-to-end test.</p>
       <div class="actions">
         <a class="button primary" href="/guide" onclick="if(typeof plausible==='function')plausible('codex_cli_setup')">Install with CLI setup</a>
         <a class="button secondary" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/plugins/codex-profile/INSTALL.md" target="_blank" rel="noopener">Read install docs</a>
@@ -243,22 +243,22 @@
       <pre class="terminal">$ thumbgate init --agent codex
 $ thumbgate feedback-self-test
 # Writes ~/.codex/config.toml and ~/.codex/config.json
-# Restart Codex, then confirm ThumbGate is enabled in Plugins or MCP settings</pre>
+# Restart Codex and review both ThumbGate hooks in /hooks</pre>
     </div>
   </section>
 
   <section class="wrap grid" aria-label="Codex install promises">
     <div class="tile">
-      <h3>Always-on when enabled</h3>
-      <p>If Codex settings show the <code>thumbgate</code> MCP server toggled on, Codex can call the local ThumbGate tools. Typed feedback still needs useful context before it becomes a durable rule.</p>
+      <h3>Verify a rating</h3>
+      <p>With ThumbGate enabled, type “Thumbs up. Run targeted tests before reporting success.” Ask for the saved record in this project. Built-in votes are separate.</p>
     </div>
     <div class="tile">
-      <h3>Latest runtime on restart</h3>
-      <p>The Codex launcher installs <code>thumbgate@latest</code> into <code>~/.thumbgate/runtime</code> before running MCP or gate checks. A new npm publish reaches Codex after the app restarts.</p>
+      <h3>Local runtime</h3>
+      <p>ThumbGate reuses the installed runtime in <code>~/.thumbgate/runtime</code>. If missing, the launcher resolves <code>thumbgate@latest</code>.</p>
     </div>
     <div class="tile">
       <h3>Checks before action</h3>
-      <p>Pre-Action Checks evaluate commands, file edits, publishes, merges, and other high-risk actions before execution. Bad repeats are flagged and logged before they burn time or tokens — and hard-blocked by default for catastrophic commands (force-push, git reset --hard, rm -rf on home or root, DROP TABLE, cloud wipes), secret exfiltration and guardrail-tampering. Everything else, supply-chain risks included, warns by default and hard-blocks when strict enforcement is enabled.</p>
+      <p>In Codex CLI, open <code>/hooks</code> and inspect the ThumbGate commands under <code>PreToolUse</code> and <code>UserPromptSubmit</code>. Codex skips untrusted hooks. Enabling the MCP server alone does not confirm command blocking.</p>
     </div>
   </section>
 
@@ -287,11 +287,11 @@ $ thumbgate feedback-self-test
       <div class="eyebrow">What Codex gets</div>
       <h2>MCP memory, hook checks, and a dashboard lane in the same install path.</h2>
       <p>Use <code>thumbgate init --agent codex</code> when you want the shortest path on this machine. Use the standalone zip only when you need a portable plugin folder for audit, offline handoff, marketplace wiring, or a Codex build that exposes local plugin import.</p>
-      <p class="status">The Codex launcher checks npm on startup. Restart Codex after a ThumbGate publish to let the MCP server and hook bundle pick up the latest runtime.</p>
+      <p class="status">A successful setup confirms configuration. Check hook trust and test the behavior in your own project before relying on command blocking.</p>
     </div>
     <figure class="proof">
-      <img src="/assets/codex-thumbgate-statusbar-test.svg" alt="Codex terminal footer test lane with ThumbGate status and enforcement proof.">
-      <figcaption class="caption">Codex test lane after ThumbGate writes MCP, PreToolUse, UserPromptSubmit, PostToolUse, SessionStart, and the status line target.</figcaption>
+      <img src="/assets/codex-thumbgate-statusbar-test.svg" alt="Example of the ThumbGate status line in a terminal.">
+      <figcaption class="caption">Status line example. A visible status line cannot confirm a live block.</figcaption>
     </figure>
   </section>
 

@@ -35,7 +35,7 @@ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 
 ![ThumbGate blocking dangerous commands](public/media/thumbgate-demo.gif)
 
-**[ChatGPT Action](https://thumbgate.ai/chatgpt-app) · [Codex plugin (beta)](https://thumbgate.ai/codex-plugin)**
+**[ChatGPT Action](https://thumbgate.ai/chatgpt-app) · [Codex plugin](https://thumbgate.ai/codex-plugin)** — Review `/hooks`. Command blocking remains in beta.
 
 Type “thumbs up: Run targeted tests before reporting success.” Check the feedback ID. A memory ID confirms a saved lesson. ChatGPT’s built-in vote is separate.
 

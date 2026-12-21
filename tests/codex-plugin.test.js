@@ -85,7 +85,7 @@ test('codex plugin manifest uses ThumbGate branding and local MCP config', () =>
   assert.match(readme, /Fastest supported path: CLI setup/i);
   assert.match(readme, /Codex plugin directory or marketplace/i);
   assert.match(readme, /not a double-click macOS installer/i);
-  assert.match(readme, /auto-refreshes the Codex MCP\/hook runtime/i);
+  for (const guide of [readme, install]) assert.match(guide, /\/hooks[\s\S]*untrusted hooks[\s\S]*blocking .*beta/i);
   assert.match(readme, new RegExp(getCodexPluginLatestDownloadUrl(root).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(readme, /build:codex-plugin/i);
   assert.match(readme, /Pre-Action Checks/i);
@@ -147,8 +147,8 @@ test('codex plugin staging writes a standalone bundle with self-contained market
 
     assert.equal(path.basename(stageDir), BUNDLE_ROOT_NAME);
     assert.equal(fs.existsSync(pluginPath), true);
-    const { skills } = JSON.parse(fs.readFileSync(pluginPath, 'utf8'));
-    const guide = fs.readFileSync(path.join(stageDir, skills, 'thumbgate-feedback', 'SKILL.md'), 'utf8');
+    const plugin = JSON.parse(fs.readFileSync(pluginPath, 'utf8'));
+    const guide = fs.readFileSync(path.join(stageDir, plugin.skills, 'thumbgate-feedback', 'SKILL.md'), 'utf8');
     assert.match(guide, /^---\nname: thumbgate-feedback\n/);
     assert.ok(guide.includes('(`up` or `down`)'));
     assert.match(guide, /feedbackEvent\.id/);
@@ -162,7 +162,6 @@ test('codex plugin staging writes a standalone bundle with self-contained market
     assert.equal(fs.existsSync(outputFile), false);
     assert.equal(path.basename(outputFile), getCodexPluginVersionedAssetName(packageJson.version));
 
-    const plugin = JSON.parse(fs.readFileSync(pluginPath, 'utf8'));
     const mcpConfig = JSON.parse(fs.readFileSync(mcpConfigPath, 'utf8'));
     const marketplace = JSON.parse(fs.readFileSync(marketplacePath, 'utf8'));
     const readme = fs.readFileSync(readmePath, 'utf8');
@@ -175,8 +174,8 @@ test('codex plugin staging writes a standalone bundle with self-contained market
     assert.match(readme, /thumbgate-codex-plugin\.zip/i);
     assert.match(readme, /build:codex-plugin/i);
     assert.match(readme, /self-contained plugin root/i);
-    assert.match(readme, /auto-updating manual MCP profile/i);
-    assert.match(readme, /CLI setup path for normal users/i);
+    assert.match(readme, /launcher reuses the local runtime/i);
+    for (const event of ['PreToolUse', 'UserPromptSubmit']) assert.ok(configToml.includes(`[[hooks.${event}.hooks]]`));
     assert.match(install, /Portable release bundle/i);
     assert.match(install, /not a double-click macOS installer/i);
     assert.match(configToml, /thumbgate@latest/);

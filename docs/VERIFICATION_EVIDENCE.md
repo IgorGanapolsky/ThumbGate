@@ -4,6 +4,12 @@
 
 > Revenue note: dated log entries below record what the admin billing endpoint returned on specific dates, including a historical `$20.00 / 2 paid orders` figure. Those charges are internal/test Stripe charges and do **not** represent external customer revenue. As of this audit there are **0 external paying customers and 0 external paid orders**. See [`COMMERCIAL_TRUTH.md`](./COMMERCIAL_TRUTH.md) for the authoritative commercial state.
 
+## December 21, 2026 — Codex registration and typed feedback
+
+In isolated homes, Codex CLI 0.179.0 returned no handlers for the legacy tables. After `init --agent codex`, `hooks/list` returned PreToolUse and UserPromptSubmit on fresh setup and legacy migration. Repeating setup preserved the file byte for byte. Both handlers were untrusted. Live command blocking remains unverified.
+
+Local MCP calls returned one rating with no lesson for a bare thumbs-up and a linked memory for specific feedback. Static force-push input produced a denial in the local checker. These checks cover neither native ChatGPT votes nor live Codex enforcement.
+
 ## December 9, 2026 — Claude Code coverage on npm 1.93.0
 
 The npm `latest` tag was `1.93.0` when these probes ran. The installed package received Claude Code hook payloads in fresh projects with isolated home folders. The probes exercised the hook decisions without executing the proposed commands.

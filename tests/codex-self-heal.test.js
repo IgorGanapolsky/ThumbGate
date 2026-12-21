@@ -58,11 +58,30 @@ describe('codex self-heal', () => {
       assert.equal(config.hooks.SessionStart[0].hooks[0].command, codexSessionStartHookCommand());
       assert.equal(config.statusLine.command, codexStatuslineCommand());
       const toml = fs.readFileSync(path.join(homeDir, '.codex', 'config.toml'), 'utf8');
-      assert.match(toml, /\[hooks\.user_prompt_submit\]/);
+      assert.match(toml, /\[\[hooks\.UserPromptSubmit\.hooks\]\]/);
       assert.match(toml, /hook-auto-capture/);
     } finally {
       fs.rmSync(homeDir, { recursive: true, force: true });
     }
+  });
+
+  test('migrates old TOML once while preserving unrelated hook groups', (t) => {
+    const homeDir = makeTmpDir();
+    t.after(() => fs.rmSync(homeDir, { recursive: true, force: true }));
+    const dir = path.dirname(codexConfigPath(homeDir));
+    const tomlPath = path.join(dir, 'config.toml');
+    fs.mkdirSync(dir);
+    const other = '[[hooks.PreToolUse]]\n[[hooks.PreToolUse.hooks]]\ntype = "command"\ncommand = "other"\n';
+    const old = `[hooks.user_prompt_submit]\ncommand = "sh"\nargs = ["-lc", ${JSON.stringify(codexUserPromptHookCommand())}]\n`;
+    fs.writeFileSync(tomlPath, old + other);
+    assert.equal(repairCodexHooks({ homeDir }).changed, true);
+    const migrated = fs.readFileSync(tomlPath, 'utf8');
+    assert.ok(migrated.includes(other));
+    assert.doesNotMatch(migrated, /hooks\.user_prompt_submit/);
+    const adapter = fs.readFileSync(path.join(__dirname, '../adapters/codex/config.toml'), 'utf8');
+    assert.ok(migrated.endsWith(adapter.slice(adapter.indexOf('[[hooks.PreToolUse]]'))));
+    assert.equal(repairCodexHooks({ homeDir }).changed, false);
+    assert.equal(fs.readFileSync(tomlPath, 'utf8'), migrated);
   });
 
   test('skips self-heal when the feature is disabled by env', () => {

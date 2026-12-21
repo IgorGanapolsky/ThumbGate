@@ -465,34 +465,15 @@ function codexMcpSectionBlock(name = MCP_SERVER_NAME) {
   return `[mcp_servers.${name}]\ncommand = "${entry.command}"\nargs = ${formatTomlStringArray(entry.args)}\n`;
 }
 
-function codexPreToolHookSectionBlock() {
-  const entry = canonicalCodexCliEntry(['gate-check']);
-  return `[hooks.pre_tool_use]\ncommand = "${entry.command}"\nargs = ${formatTomlStringArray(entry.args)}\n`;
-}
-
-function codexUserPromptHookSectionBlock() {
-  const entry = canonicalCodexCliEntry(['hook-auto-capture']);
-  return `[hooks.user_prompt_submit]\ncommand = "${entry.command}"\nargs = ${formatTomlStringArray(entry.args)}\n`;
-}
-
 function mcpSectionRegex(name) {
   return new RegExp(
-    `^\\[mcp_servers\\.${escapeRegExp(name)}\\]\\n(?:^(?!\\[).*(?:\\n|$))*`,
-    'm'
-  );
-}
-
-function tomlSectionRegex(name) {
-  return new RegExp(
-    `^\\[${escapeRegExp(name)}\\]\\n(?:^(?!\\[).*(?:\\n|$))*`,
+    String.raw`^[ \t]*\[mcp_servers\.${escapeRegExp(name)}\][ \t]*\r?\n(?:^(?![ \t]*\[)[^\r\n]*(?:\r?\n|$))*`,
     'm'
   );
 }
 
 function upsertCodexServerConfig(content) {
   const canonicalBlock = codexMcpSectionBlock(MCP_SERVER_NAME);
-  const canonicalHookBlock = codexPreToolHookSectionBlock();
-  const canonicalUserPromptHookBlock = codexUserPromptHookSectionBlock();
   const sections = MCP_SERVER_NAMES.map((name) => ({
     name,
     regex: mcpSectionRegex(name),
@@ -505,7 +486,7 @@ function upsertCodexServerConfig(content) {
     const prefix = content.trimEnd();
     return {
       changed: true,
-      content: `${prefix}${prefix ? '\n\n' : ''}${canonicalBlock}\n${canonicalHookBlock}\n${canonicalUserPromptHookBlock}`,
+      content: `${prefix}${prefix ? '\n\n' : ''}${canonicalBlock}`,
     };
   }
 
@@ -514,13 +495,15 @@ function upsertCodexServerConfig(content) {
   let canonicalPresent = false;
 
   for (const section of matches) {
-    const normalized = canonicalBlock;
     const current = section.match[0];
 
     if (section.name === MCP_SERVER_NAME) {
       canonicalPresent = true;
-      if (current !== normalized) {
-        nextContent = nextContent.replace(section.regex, normalized);
+      // Keep user options, including enabled = false, when refreshing the generated launcher.
+      const launcher = /^command = "(?:sh|node|npx)"\r?\nargs = \[.*\]$/m;
+      const updated = current.replace(launcher, () => canonicalBlock.slice(canonicalBlock.indexOf('\n') + 1).trimEnd());
+      if (current !== updated) {
+        nextContent = nextContent.replace(section.regex, () => updated);
         changed = true;
       }
       continue;
@@ -533,32 +516,6 @@ function upsertCodexServerConfig(content) {
   if (!canonicalPresent) {
     const prefix = nextContent.trimEnd();
     nextContent = `${prefix}${prefix ? '\n\n' : ''}${canonicalBlock}`;
-    changed = true;
-  }
-
-  const hookRegex = tomlSectionRegex('hooks.pre_tool_use');
-  if (hookRegex.test(nextContent)) {
-    const current = nextContent.match(hookRegex)[0];
-    if (current !== canonicalHookBlock) {
-      nextContent = nextContent.replace(hookRegex, canonicalHookBlock);
-      changed = true;
-    }
-  } else {
-    const prefix = nextContent.trimEnd();
-    nextContent = `${prefix}${prefix ? '\n\n' : ''}${canonicalHookBlock}`;
-    changed = true;
-  }
-
-  const userPromptHookRegex = tomlSectionRegex('hooks.user_prompt_submit');
-  if (userPromptHookRegex.test(nextContent)) {
-    const current = nextContent.match(userPromptHookRegex)[0];
-    if (current !== canonicalUserPromptHookBlock) {
-      nextContent = nextContent.replace(userPromptHookRegex, canonicalUserPromptHookBlock);
-      changed = true;
-    }
-  } else {
-    const prefix = nextContent.trimEnd();
-    nextContent = `${prefix}${prefix ? '\n\n' : ''}${canonicalUserPromptHookBlock}`;
     changed = true;
   }
 
@@ -732,7 +689,7 @@ function setupCodex() {
   const { wireCodexHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireCodexHooks({});
   if (hookResult.changed) {
-    console.log('  Codex: updated ~/.codex/config.json with hooks and status line');
+    console.log('  Codex: hook configuration updated. Review untrusted hooks in Codex before relying on them.');
   }
 
   return configChanged || hookResult.changed;

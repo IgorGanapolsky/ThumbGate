@@ -11,7 +11,7 @@ test('the two setup menus offer the same agents in order and lead with the Claud
   const lower = [...landingPage.matchAll(/<label for="app-(\w+)"><strong>([^<]+)<\/strong>/g)].map(m => m.slice(1));
   assert.deepEqual(lower, hero);
   assert.deepEqual(hero.map(([key]) => key), ['claude', 'grok', 'kiro', 'codex', 'gemini']);
-  assert.deepEqual(hero[3], ['codex', 'Codex (Beta)']);
+  assert.deepEqual(hero[3], ['codex', 'Codex']);
   assert.deepEqual(hero[4], ['gemini', 'Gemini CLI (Beta)']);
   for (const [key] of hero) {
     assert.ok(landingPage.includes('id="apanel-' + key + '"'));
@@ -38,7 +38,8 @@ test('static and rendered release markers and copied commands do not drift', () 
   const version = require('../package.json').version;
   assert.ok(landingPage.includes('<meta name="thumbgate-version" content="' + version + '">'));
   assert.ok(landingPage.includes('data-footer-version>ThumbGate · MIT License · v' + version + '<'));
-  assert.match(landingPage, /<title>[^<]*Grok Build &amp; Codex \(Beta\)<\/title>/);
+  assert.ok(landingPage.includes('<title>' + require('../config/product-facts.json').positioning.title + '</title>'));
+  assert.match(landingPage, /id="apanel-codex">\s*<p>Codex CLI .*Command blocking is in beta/);
   assert.doesNotMatch(landingPage, / -o (tg|thumbgate-install)\.sh\b/);
   assert.match(landingPage, /<div id="vgClaudeExample"/);
   assert.match(landingPage, /example\.style\.display = agent === 'claude' \? 'grid' : 'none'/);

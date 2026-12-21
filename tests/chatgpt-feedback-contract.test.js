@@ -27,8 +27,7 @@ test('ChatGPT captureFeedback distinguishes a logged thumb, a promoted lesson an
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-gpt-'));
   t.mock.method(os, 'homedir', () => dir);
-  const key = randomUUID();
-  const captureKey = randomUUID();
+  const [key, captureKey] = [randomUUID(), randomUUID()];
   const originalEnv = process.env;
   process.env = {
     HOME: dir, USERPROFILE: dir, PATH: originalEnv.PATH, NODE_ENV: 'test',

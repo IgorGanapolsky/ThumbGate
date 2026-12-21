@@ -359,7 +359,7 @@ describe('auto-wire-hooks', () => {
         assert.equal(config.hooks.SessionStart[0].hooks[0].command, require('../scripts/hook-runtime').codexSessionStartHookCommand());
         assert.equal(config.statusLine.command, require('../scripts/hook-runtime').codexStatuslineCommand());
         const toml = fs.readFileSync(path.join(tmpDir, '.codex', 'config.toml'), 'utf8');
-        assert.match(toml, /\[hooks\.user_prompt_submit\]/);
+        assert.match(toml, /\[\[hooks\.UserPromptSubmit\.hooks\]\]/);
         assert.match(toml, /hook-auto-capture/);
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });

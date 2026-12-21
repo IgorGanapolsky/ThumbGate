@@ -8,23 +8,16 @@ const vm = require('node:vm');
 
 const root = path.join(__dirname, '..', 'public');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const hero = html.split('<section class="hero">')[1].split('</section>')[0];
+const setup = html.split('<section id="quick-setup"')[1].split('</section>')[0];
 
-test('ChatGPT and Codex guides and a typed example remain outside the hidden phone setup card', () => {
-  const copy = hero.split('<figure class="hero-visual')[0];
-  const paths = copy.match(/<aside class="feedback-paths"[^>]*>([\s\S]*?)<\/aside>/)[1];
+test('ChatGPT and Codex guides and a typed example are available beside setup for all screen sizes', () => {
+  const paths = setup.match(/<aside class="feedback-paths"[^>]*>([\s\S]*?)<\/aside>/)[1];
   assert.match(paths, /<code>thumbs up: [^<]+<\/code>/);
   for (const route of ['chatgpt-app', 'codex-plugin']) {
-    const link = paths.split('href="/' + route + '"')[1].split('</a>')[0];
     assert.ok(fs.statSync(path.join(root, route + '.html')).isFile());
-    if (route === 'chatgpt-app') {
-      assert.match(link, /ChatGPT[\s\S]*Type this in the ThumbGate GPT[\s\S]*saved lesson/i);
-      assert.match(link, /Built-in ratings don’t save ThumbGate feedback/i);
-    } else {
-      assert.match(link, /Codex plugin \(Beta\)[\s\S]*CLI[\s\S]*portable plugin/i);
-      assert.match(link, /verify the saved project lesson/i);
-    }
   }
+  assert.match(paths, /href="\/chatgpt-app"[^>]*>.*?Type this in the ThumbGate GPT.*?feedback ID.*?Built-in ratings stay in ChatGPT/is);
+  assert.match(paths, /href="\/codex-plugin"[^>]*>.*?Codex plugin.*?CLI.*?portable plugin.*?saved memory ID/is);
 });
 
 test('switching to Codex changes the displayed command, primary action and verification guidance together', () => {
@@ -45,7 +38,7 @@ test('switching to Codex changes the displayed command, primary action and verif
     querySelectorAll: key => ({ '[data-vg-agent]': agents, '[data-vg-mode]': modes })[key] || [],
     getElementById: id => fields[id] || null, addEventListener() {},
   };
-  const script = hero.match(/<script>\s*(\(function\(\)\{\s*var CFG = [\s\S]+?)<\/script>/)[1];
+  const script = setup.match(/<script>\s*(\(function\(\)\{\s*var CFG = [\s\S]+?)<\/script>/)[1];
   vm.runInNewContext(script, { document }, { timeout: 1000 });
   function check(label, command) {
     assert.equal(button.textContent, label);
@@ -61,7 +54,7 @@ test('switching to Codex changes the displayed command, primary action and verif
   check('Copy Codex CLI setup', /thumbgate init --agent codex$/);
   assert.equal(button.dataset.copyBusy, undefined);
   assert.equal(fields['hero-manual-install'].textContent, fields.vgStep1Cmd.textContent);
-  assert.match(fields.vgStep1Note.textContent, /restart Codex.*pending/i);
+  assert.match(fields.vgStep1Note.textContent, /restart Codex.*\/hooks.*blocking is in beta.*pending/i);
   modes[0].click();
   check('Copy Codex check', /^thumbgate doctor$/);
   assert.equal(modes[0].getAttribute('aria-pressed'), 'true');

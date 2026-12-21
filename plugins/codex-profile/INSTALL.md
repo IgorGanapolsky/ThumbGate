@@ -1,6 +1,6 @@
 # ThumbGate for Codex
 
-ThumbGate now ships an auto-updating Codex MCP profile, a repo-local Codex app plugin surface, and a standalone plugin bundle.
+ThumbGate now ships a Codex MCP profile, a repo-local Codex app plugin surface, and a standalone plugin bundle.
 
 ## Fastest supported path: CLI setup
 
@@ -12,8 +12,8 @@ npx thumbgate init --agent codex
 
 That installs:
 
-- the ThumbGate MCP server in `~/.codex/config.toml`
-- Codex hooks plus the ThumbGate status line target in `~/.codex/config.json`
+- the ThumbGate MCP server and command hooks in `~/.codex/config.toml`
+- a compatibility copy and the status line target in `~/.codex/config.json`
 
 Immediately verify the feedback loop:
 
@@ -23,7 +23,7 @@ npx thumbgate feedback-self-test
 
 This is the dogfood check: it captures a synthetic thumbs signal and verifies the local feedback + lesson files. Use `npx thumbgate feedback-self-test --persist` only when you want the self-test stored in the active ThumbGate project memory.
 
-Restart Codex after setup. In the Codex app, open **Plugins** or MCP settings and confirm ThumbGate is enabled before expecting tools or hooks to fire.
+Restart Codex. In the CLI, use `/hooks` to review the exact ThumbGate commands for `PreToolUse` and `UserPromptSubmit`. Untrusted hooks are skipped. Command blocking remains in beta until tested end to end. A feedback self-test only checks storage.
 
 ## Why this matters now
 
@@ -112,18 +112,7 @@ The bundled marketplace catalog points at `./`, so the extracted directory is a 
 
 ## Manual MCP install
 
-If you only want the MCP server block manually, add it to your Codex config:
-
-```bash
-cat adapters/codex/config.toml >> ~/.codex/config.toml
-```
-
-Or create the config file if it does not exist:
-
-```bash
-mkdir -p ~/.codex
-cat adapters/codex/config.toml >> ~/.codex/config.toml
-```
+For MCP only, merge the server section below once. The full adapter includes hooks.
 
 ## What Gets Added
 
@@ -135,11 +124,9 @@ command = "sh"
 args = ["-lc", "[ -x \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" ] && exec \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" \"serve\" || mkdir -p \"$HOME/.thumbgate/runtime\" && exec npm \"exec\" \"--prefix\" \"$HOME/.thumbgate/runtime\" \"--yes\" \"--package\" \"thumbgate@latest\" \"--\" \"thumbgate\" \"serve\""]
 ```
 
-The launcher resolves `thumbgate@latest` each time Codex starts the MCP server instead of reusing a stale installed binary. If you are developing from an unpublished local checkout, `npx thumbgate init --agent codex` falls back to the local `adapters/mcp/server-stdio.js` path so work-in-progress code still runs.
+The plugin and manual profile reuse the installed runtime, falling back to `thumbgate@latest` when absent.
 
-The repo-local Codex app plugin ships the same auto-updating runtime path through `plugins/codex-profile/.mcp.json`, so the manual config and plugin metadata stay aligned.
-
-The Codex status line and hook bundle live in `~/.codex/config.json`. `npx thumbgate init --agent codex` writes:
+ThumbGate also writes a compatibility bundle to `~/.codex/config.json`. `npx thumbgate init --agent codex` writes:
 
 ```json
 {

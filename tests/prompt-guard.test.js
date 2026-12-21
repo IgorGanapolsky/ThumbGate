@@ -282,8 +282,10 @@ test('UserPromptSubmit hook is wired alongside PreToolUse in Claude settings and
   );
   assert.ok(JSON.stringify(codexHooks.hooks.UserPromptSubmit).includes('hook-auto-capture'));
 
+  const codex = fs.readFileSync(path.join(REPO_ROOT, 'adapters/codex/config.toml'), 'utf8');
+  assert.match(codex, /\[\[hooks\.PreToolUse\.hooks\]\][^\n]*\ntype = "command"\ncommand = .*gate-check/);
+  assert.match(codex, /\[\[hooks\.UserPromptSubmit\.hooks\]\][^\n]*\ntype = "command"\ncommand = .*hook-auto-capture/);
   const codexTomlAdapters = [
-    'adapters/codex/config.toml',
     'adapters/claw/config.toml',
     'adapters/hermes/config.toml',
     'adapters/huggingface-context-course/config.toml',
