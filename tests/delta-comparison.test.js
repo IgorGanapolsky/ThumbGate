@@ -9,10 +9,13 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const compare = read('public/compare.html');
 
 test('the homepage and README lead to a sourced Delta comparison and a working replay', () => {
-  assert.ok(read('public/index.html').includes('href="/compare#delta"'));
-  assert.ok(read('README.md').includes('https://thumbgate.ai/compare#delta'));
-  const section = compare.match(/<section\b[^>]*id="delta"[^>]*>([\s\S]*?)<\/section>/)?.[1];
-  assert.ok(section, 'Delta comparison anchor');
+  for (const page of [read('public/index.html'), read('README.md'), compare]) {
+    assert.ok(page.includes('https://thumbgate.ai/compare/delta'));
+  }
+  const page = read('public/compare/delta.html');
+  const section = page.match(/<main[^>]*>([\s\S]*?)<\/main>/)?.[1];
+  assert.ok(section, 'dedicated comparison');
+  for (const [, data] of page.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) JSON.parse(data);
   for (const doc of ['agents/agent-blame', 'extensions/overview', 'extensions/api-reference']) {
     assert.ok(section.includes('https://delta.dev/docs/' + doc), doc);
   }

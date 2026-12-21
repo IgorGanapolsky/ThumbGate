@@ -161,11 +161,8 @@
 
 <section id="delta" aria-labelledby="delta-title">
   <h2 id="delta-title">ThumbGate vs Delta</h2>
-  <p><strong>Why did the agent change this migration?</strong> Use Delta’s <a class="highlight" href="https://delta.dev/docs/agents/agent-blame">Agent Blame</a> to see the context behind the edit. Delta’s <a class="highlight" href="https://delta.dev/docs/extensions/overview">experimental desktop extensions</a> can also <a class="highlight" href="https://delta.dev/docs/extensions/api-reference">block tool calls</a>.</p>
-  <p><strong>What happens if the agent tries to run it in production again?</strong> Give the recorded command a thumbs-down in ThumbGate. In Claude Code, the local PreToolUse hook warns by default before a matching retry. The command can still run.</p>
-  <p>In the recorded example, the hook warned on <code>--env prod</code> and let <code>--env staging</code> pass. Opt-in deny mode stopped the production retry. One rewording slipped through in both modes.</p>
-  <p>In the <a class="highlight" href="/dashboard">ThumbGate dashboard</a>, use Decision trace to inspect recent blocks and warnings, open a linked rule and follow its next block or warning in the same project. The <a class="highlight" href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/adapters/delta">experimental Delta adapter</a> checks terminal commands with baseline policy and a secret scanner. It does not feed this timeline.</p>
-  <a class="cta" href="/learn/learning-replay" data-cta-id="compare_delta_replay">Replay the migration check</a>
+  <p>See how Delta traces an edit back to its conversation and how ThumbGate checks a repeat command before it runs. Try the same migration in production and staging.</p>
+  <a class="cta" href="https://thumbgate.ai/compare/delta" data-cta-id="compare_delta_detail">Compare workflows and replay the check</a>
 </section>
 
 <h2>Comparison Table</h2>

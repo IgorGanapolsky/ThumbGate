@@ -35,7 +35,7 @@ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 
 ![ThumbGate blocking dangerous commands](public/media/thumbgate-demo.gif)
 
-**[ThumbGate vs Delta](https://thumbgate.ai/compare#delta)** · Use [Delta’s Agent Blame](https://delta.dev/docs/agents/agent-blame) to understand a code change. Use ThumbGate to flag a matching command before Claude Code repeats it. [Replay the migration check](https://thumbgate.ai/learn/learning-replay) or [test the experimental Delta adapter](adapters/delta/README.md).
+**[ThumbGate vs Delta](https://thumbgate.ai/compare/delta)** · Use [Delta’s Agent Blame](https://delta.dev/docs/agents/agent-blame) to understand a code change. Use ThumbGate to flag a matching command before Claude Code repeats it. [Replay the migration check](https://thumbgate.ai/learn/learning-replay) or [test the experimental Delta adapter](adapters/delta/README.md).
 
 ## What is ThumbGate?
 
