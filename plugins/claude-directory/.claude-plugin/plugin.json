@@ -2,7 +2,7 @@
   "name": "thumbgate",
   "displayName": "ThumbGate",
   "description": "Review lessons and prevention rules in Claude Code. Confirm the feedback you want ThumbGate to store, request a rule and check what it covers. Blocking requires a separate local hook.",
-  "version": "1.50.1",
+  "version": "1.50.2",
   "author": {
     "name": "Igor Ganapolsky",
     "url": "https://thumbgate.ai"
