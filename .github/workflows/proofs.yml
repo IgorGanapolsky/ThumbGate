@@ -1,13 +1,15 @@
 name: Proofs
 
 # Machine-checks the small Isabelle model in tests/proofs/gate-core (a wrapper-invariance property of a catastrophic
-# deny rule). Isabelle runs from the official makarius/isabelle Docker image on a standard GitHub-hosted runner,
-# which is free for this public repository. Not a required check: a red run is a signal to read the proof.
+# deny rule) and the Lean 4 policy invariants in docs/formal plus tests/proofs/gate-core/GateCore.lean. Both run on
+# standard GitHub-hosted runners, which are free for this public repository. Not a required check: a red run is a
+# signal to read the proof. The Lean job also fails when Lean reports a `sorry`, so "0 sorry" stays a checked claim.
 
 on:
   pull_request:
     paths:
       - 'tests/proofs/**'
+      - 'docs/formal/**'
       - '.github/workflows/proofs.yml'
   workflow_dispatch:
 
@@ -28,3 +30,32 @@ jobs:
         run: |
           docker run --rm -v "$PWD/tests/proofs/gate-core:/home/isabelle/gate-core" makarius/isabelle:Isabelle2025 \
             build -v -D /home/isabelle/gate-core
+
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install elan (toolchain pinned in docs/formal/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the invariants and the rule linter
+        working-directory: docs/formal
+        run: |
+          set -o pipefail
+          lake build 2>&1 | tee lake-build.log
+          if grep -q "declaration uses 'sorry'" lake-build.log; then
+            echo "::error::A Lean proof in docs/formal uses sorry"
+            exit 1
+          fi
+      - name: Check GateCore.lean
+        working-directory: docs/formal
+        run: |
+          set -o pipefail
+          lake env lean ../../tests/proofs/gate-core/GateCore.lean 2>&1 | tee gatecore.log
+          if grep -q "declaration uses 'sorry'" gatecore.log; then
+            echo "::error::GateCore.lean uses sorry"
+            exit 1
+          fi
