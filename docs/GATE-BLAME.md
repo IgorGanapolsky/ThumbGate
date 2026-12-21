@@ -19,6 +19,6 @@ For one blocked/warned tool call, `scripts/gate-blame.js` renders:
 No new storage: it reads the existing audit/gate-events and feedback
 logs. Excerpts are length-capped and secret-shaped values redacted.
 
-Status: v0 module + tests. CLI/MCP wiring (`thumbgate blame <gate>`)
+Status: v0 module + tests. CLI/MCP wiring (a blame subcommand)
 is the follow-up; until then this is a library surface, not a shipped
 command — do not market it as one.
