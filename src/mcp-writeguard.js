@@ -340,7 +340,7 @@ const STRIPE_OFFER_CATALOG = Object.freeze({
   compare_plans: Object.freeze({
     offerId: 'compare_plans', productPagePath: '/pricing', priceUsd: null, billingType: 'none', proofPath: '/pricing',
     headline: 'Get warned before Claude Code repeats a mistake you already paid for.', ctaLabel: 'Compare current plans',
-    rationale: 'Team is $24 per user per month with a 14-day free trial. Pick your seat count and enter a card; you are charged on day 14 and can cancel anytime before then.',
+    rationale: 'Team is $24 per user per month with a 14-day free trial. Pick your seat count; no card is needed to start. Add a card by day 14 to keep Team, or the trial simply ends.',
     checkoutPath: '/pricing',
   }),
 });

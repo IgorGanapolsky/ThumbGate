@@ -3345,7 +3345,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
     return {
       title: trialOn ? 'Start ThumbGate Team, 14-day free trial' : 'Start ThumbGate Team',
       blurb: trialOn
-        ? 'Shared warn and deny rules on every teammate\'s machine, Slack and webhook alerts, and a hash-chained audit log. Your card is charged on day 14; cancel anytime before then.'
+        ? 'Shared warn and deny rules on every teammate\'s machine, Slack and webhook alerts, and a hash-chained audit log. No card needed today; add one by day 14 to keep Team.'
         : 'Shared warn and deny rules on every teammate\'s machine, Slack and webhook alerts, and a hash-chained audit log. Your card is charged at checkout.',
       price: `$${monthly}`,
       unit: trialOn ? `/mo for ${seats} seats, after the trial` : `/mo for ${seats} seats`,
