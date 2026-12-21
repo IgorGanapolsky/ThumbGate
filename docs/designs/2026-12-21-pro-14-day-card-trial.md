@@ -71,3 +71,17 @@ Other files: `src/api/server.js` (checkout interstitial button labels and reassu
 ## Rollout and rollback
 
 Ships through the daily deploy. Rollback: set `THUMBGATE_PRO_TRIAL=0` on Railway (no deploy). The variable is authoritative for Pro: no trial starts even if a session asks for one, the `/checkout/pro` button, reassurance line and Stripe submit text all return to pay-now wording, and the activation email says the 7-day wording for sessions that were charged up front. The static copy on `/pricing` (the hero button, the Pro card, the price note) does not read the variable, so a full rollback also needs a revert PR; until it merges, `/pricing` says trial while checkout is pay-now, so the revert PR is opened in the same hour as the variable change. Existing paid Pro subscriptions are untouched. Risks: Stripe trial abuse by repeated cards (bounded: Pro is $19 and the key is the only asset); an unmonitored day-14 charge may surprise a buyer (the page, the Stripe text and the activation email all state it; the 7-day first-charge refund stays); a Pro key issued at trial start stays valid until the subscription ends (the same behaviour as Team). Accepted trade-offs, each with a follow-up: (a) a failed day-14 charge keeps the key until Stripe's retries end and `customer.subscription.deleted` fires, because the code has no `invoice.payment_failed` handler (follow-up PR); (b) Stripe's trial-ending reminder email is a Stripe dashboard setting, not code (operator follow-up; the page, the Stripe submit text and the activation email all state the day-14 charge); (c) the 7-day local trial and the 14-day card trial stack, so a person can have up to 21 days of full Pro, accepted because the local trial needs no key and the card step is the commitment signal; (d) abuse by new email plus new card is bounded only by the $19 price, with no per-card cap, accepted at this volume and revisited if trial starts exceed conversions by 10 to 1; (e) `computeTrialEndAt` mostly uses its 14-day fallback because a plain Checkout Session returns the subscription as an id, which only matters for the email's stated end date, and the fallback is correct for a 14-day trial.
+
+<!-- design-review
+verdict: GO
+doc_sha256: ab1ca90bbf9fa38a94439ad12118e26947b638474ccc16b83f421a9b7a41d562
+author_run: session_01XTbxEYGXFhtjnNdWxsCmxj
+stamped_at: 2026-12-21T18:51:14Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-21-pro-14-day-card-trial/comprehension.md
+report_sha256 comprehension: 3ea0dac08d7cee6b4e46feda749a04aa2c5eb20cf4a9f01df68172d97fa98266
+review adversarial: docs/designs/reviews/2026-12-21-pro-14-day-card-trial/adversarial.md
+report_sha256 adversarial: 41b8b3bddc8cc6289a1b6fb1e752d8d916504bbe695b842aaca6f22802d941b6
+review readiness: docs/designs/reviews/2026-12-21-pro-14-day-card-trial/readiness.md
+report_sha256 readiness: 69132ad7b37de041bb79a949b125b85511b7dce0f3be26bbb6f32f4c1fa237df
+-->
