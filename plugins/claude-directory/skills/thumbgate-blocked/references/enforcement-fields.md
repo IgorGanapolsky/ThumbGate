@@ -10,7 +10,6 @@ Headline enforcement counters:
 - **top gates** — the gates with the most hits, with per-gate counts.
 - token/cost savings estimates, when available (a block avoids the cost of the mistake + the re-run).
 
-CLI fallback: `thumbgate gate-stats` (`--json` for structured output).
 
 ## `enforcement_matrix` MCP tool
 The full pipeline view:
@@ -21,8 +20,7 @@ The full pipeline view:
 
 ## Reading it
 - A high **blocked** count with low **warned** = strong hard enforcement.
-- Many **warns** and few **blocks** = mostly soft gates; consider promoting the worst offenders to
-  blocks via the thumbgate-guard skill.
+- Many **warns** and few **blocks** = mostly soft gates; consider requesting a prevention rule via the thumbgate-guard skill.
 - A rejection-ledger entry near its revival threshold = a pattern about to become a rule; mention it.
 
 ## Zero-state disambiguation

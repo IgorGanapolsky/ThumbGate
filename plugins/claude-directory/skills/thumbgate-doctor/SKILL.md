@@ -1,60 +1,29 @@
 ---
 name: thumbgate-doctor
-description: Health-check whether ThumbGate is actually wired into this agent — PreToolUse/SessionStart hooks installed, MCP server reachable, lesson store present, statusline, and overall agent-readiness — then report exactly what to fix. Runs the existing `thumbgate doctor` audit and the check_operational_integrity MCP tool. Use when the user says "is ThumbGate wired up", "thumbgate doctor", "check my guardrails are installed", "why aren't my gates firing", "is the MCP server connected", or "agent readiness". Do NOT use to view rules (use the thumbgate-rules skill), to view what was blocked (use the thumbgate-blocked skill), or to capture a new rule (use the thumbgate-guard skill) — this skill only diagnoses setup and wiring.
+description: Check whether the hosted ThumbGate server is reachable from this plugin and report what that does and does not prove about local enforcement. Read-only, using the check_operational_integrity MCP tool only. Use when the user says "is ThumbGate wired up", "is the MCP server connected", or "why aren't my gates firing". Do NOT use to view rules (use thumbgate-rules), to view enforcement history (use thumbgate-blocked), or to capture feedback (use thumbgate-feedback).
 ---
 
-# ThumbGate Doctor
+# ThumbGate Doctor (hosted, read-only)
 
-Audit whether ThumbGate is actually wired into this agent — PreToolUse / SessionStart hooks
-installed, MCP server reachable, lesson store present, statusline, overall agent-readiness — then
-tell the user exactly what to fix.
-
-This skill wraps existing ThumbGate capability and adds **no new logic** — it runs the existing
-doctor + integrity checks.
+This plugin connects to the hosted ThumbGate server only. It runs no local commands,
+installs nothing, and changes no configuration.
 
 ## Workflow
 
-1. **Run the wiring/health audit** only if the `thumbgate` command-line tool is already installed
-   on the user's PATH (check with `command -v thumbgate`):
-   ```bash
-   thumbgate doctor
-   ```
-   (Add `--json` for a machine-readable report.) It exits non-zero when the project is not `ready`.
-   If the command is not found, do not download or run anything to get it. Skip this step, say the
-   local audit was not run, and point the user to https://thumbgate.ai/guide to install the CLI.
-   The same applies to the `thumbgate rules` and `thumbgate gate-stats` fallbacks in the other skills.
-2. **Verify the runtime path** with the `check_operational_integrity` MCP tool — this confirms the
-   server-side enforcement path is live, not just the local config.
-3. **Summarize:** ✅ what's wired (hooks, MCP, store, statusline) and ❌ what's missing, each with
-   its exact fix command (usually `thumbgate init`).
-4. **Lead with the fix.** If everything is green, say so plainly with the readiness status; if not,
-   lead with the single highest-impact fix.
+1. Call the `check_operational_integrity` MCP tool once.
+2. Report plainly whether the hosted server responded and what the response says.
+3. State the limit every time: a reachable hosted server does not prove a local
+   PreToolUse hook is installed or that any local action would be blocked. Blocking
+   requires a separately installed local hook and a matching deny rule; see
+   https://thumbgate.ai/guide for that separate setup. Do not run, download, or
+   instruct the user to run package code from this skill.
+4. If the tool is unreachable or errors, say so, do not retry in a loop, and point
+   the user to https://thumbgate.ai/support.
 
-The full readiness checklist (each check, what a failure means, and its fix) is in
-[references/wiring-checklist.md](references/wiring-checklist.md).
+Details are in [references/wiring-checklist.md](references/wiring-checklist.md).
 
-## Example
+## Quality checklist
 
-Input: "why aren't my gates firing? is ThumbGate even wired up?"
-
-Action: run `thumbgate doctor`, then `check_operational_integrity`, then:
-
-> ❌ PreToolUse hook not installed — run `thumbgate init`. ✅ MCP server reachable.
-> ✅ Lesson store present. Check hook wiring and the verdict of a harmless test before claiming enforcement.
-
-## Troubleshooting
-
-- **`thumbgate doctor` exits non-zero:** that's the point — read which checks failed and explain
-  the printed fix (usually `thumbgate init`).
-- **Doctor green but gates still don't fire:** the rule may not be active — check the thumbgate-rules
-  skill — or no gated action has been attempted yet — check the thumbgate-blocked skill.
-- **`check_operational_integrity` unreachable while doctor is green:** local config is fine but the
-  MCP server isn't running — check that https://thumbgate.ai/mcp is reachable.
-
-## Quality checklist (self-verify before delivering)
-
-- [ ] I ran the real `thumbgate doctor` and reported its actual readiness status, not a guess.
-- [ ] I confirmed the runtime path with `check_operational_integrity`, not just local config.
-- [ ] I listed each ❌ with its exact fix command (e.g. `thumbgate init`).
-- [ ] If green, I said so with the readiness status; if not, I led with the single highest-impact fix.
-- [ ] I added no new logic — only ran the existing doctor + integrity checks.
+- [ ] I called `check_operational_integrity` now and reported its actual result.
+- [ ] I did not claim local hooks, local stores, or local blocking were verified.
+- [ ] I ran no local command and changed no configuration.
