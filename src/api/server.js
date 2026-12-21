@@ -3415,7 +3415,7 @@ function renderTeamSeatControls(team) {
   const min = Number(team.minSeats);
   const trialOn = team.trialOn === true;
   const quoteTail = trialOn
-    ? 'after a 14-day free trial (card required, $0 today, cancel anytime before day 14)'
+    ? 'after a 14-day free trial (no card needed to start, $0 today, add a card by day 14 to keep Team)'
     : '(charged at checkout)';
   return `<div class="team-seats"><label for="team-seat-count">Seats</label> <input id="team-seat-count" type="number" min="${min}" max="100" value="${Number(team.seats)}" inputmode="numeric" form="team-confirm" required style="width:5em;padding:8px;border:1px solid #374151;border-radius:6px;background:#111827;color:#fff;font-size:15px"> <span class="choice-note" id="team-seat-note">${min} seats minimum, $${unit} per seat per month.</span></div>
 <button type="button" class="secondary" id="team-copy-quote" data-team-copy-quote>Copy quote for approval</button>

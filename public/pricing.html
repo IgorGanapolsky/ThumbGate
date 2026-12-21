@@ -243,7 +243,7 @@
         <div class="outcome">
           <div class="outcome-row"><span class="tick">✓</span><span>Pro: every learned rule stays active, plus recall, lesson search and exports.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local checks.</strong> Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
-          <div class="outcome-row"><span class="tick">✓</span><span><strong>Team, $24/user/month, 14-day free trial:</strong> shared warn and deny rules on every teammate's machine, Slack and webhook alerts, and a tamper-evident owner audit log. Card at checkout, cancel anytime before day 14, two seats minimum.</span></div>
+          <div class="outcome-row"><span class="tick">✓</span><span><strong>Team, $24/user/month, 14-day free trial:</strong> shared warn and deny rules on every teammate's machine, Slack and webhook alerts, and a tamper-evident owner audit log. No card needed to start, add one by day 14 to keep Team, two seats minimum.</span></div>
         </div>
         <form class="team-note team-card" id="team-seats" action="/checkout/pro" method="get" data-team-seats-form>
           <input type="hidden" name="plan_id" value="team">
@@ -475,7 +475,7 @@
         const n = seatsOf();
         if (!n) { render(); input.reportValidity(); return; }
         const version = ++revision;
-        const text = 'ThumbGate Team quote: ' + n + ' seats x $24/user/month = $' + (n * 24) + '/month after a 14-day free trial (card required, $0 today, cancel anytime before day 14). Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n;
+        const text = 'ThumbGate Team quote: ' + n + ' seats x $24/user/month = $' + (n * 24) + '/month after a 14-day free trial (no card needed to start, $0 today, add a card by day 14 to keep Team). Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n;
         const done = function (msg) {
           if (version === revision && n === seatsOf()) copyStatus.textContent = msg;
         };
