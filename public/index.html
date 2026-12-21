@@ -796,7 +796,6 @@
     .quick-setup { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 28px; align-items: start; padding-bottom: 40px; }
     .quick-setup .hero-visual { position: static; }
     @media (max-width: 900px) { .quick-setup { grid-template-columns: 1fr; } }
-    .hero-video { margin: 0 0 16px; max-width: 650px; } .hero-video video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 10px; background: #0b1017; display: block; }
     .hero-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
     .hero-proof { margin: -8px 0 16px; font-weight: 600; }
     .hero-proof { line-height: 1.5; } .hero-proof a { display: inline; padding: 0; }
@@ -979,7 +978,7 @@
                 <div class="hero-term-deny">[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits.</div>
               </div>
             </div>
-            <video id="hero-video" hidden controls preload="none" playsinline width="1920" height="1080" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
+            <video id="hero-video" hidden controls preload="none" playsinline width="1920" height="1080" aria-label="30-second replay with voice and captions: a force push blocked in Claude Code.">
               <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
               <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
             </video>
