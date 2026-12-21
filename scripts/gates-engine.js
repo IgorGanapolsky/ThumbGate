@@ -4421,7 +4421,7 @@ function textWithoutInertForcePushMentions(command, env = process.env) {
   if (lines.slice(end + 1).some((line) => !/^[ \t]*$/.test(line))) return original;
   const body = lines.slice(1, end).join('\n');
   if (!header[2] && /[$`\\]/.test(body)) return original;
-  return lines[0].replace(/\s*<<\s*['"]?\w+['"]?$/, '');
+  return lines[0].replace(/(?<!\s)\s*<<\s*['"]?\w+['"]?$/, '');
 }
 
 function isInertGitPushText(gate, toolName, toolInput) {
