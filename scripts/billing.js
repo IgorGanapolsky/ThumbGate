@@ -665,7 +665,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const command = `npx thumbgate pro --activate --key=${apiKey || ''}`;
   const isTeamTrial = planId === 'team';
   const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : 'Your 7-day ThumbGate Pro trial is live';
-  const preheader = isTeamTrial ? 'Your card is charged on day 14. Cancel anytime before then from the dashboard billing link.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
+  const preheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
   const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : 'Your 7-day ThumbGate Pro trial is live.';
   const intro = 'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes before the next tool call. It keeps lessons local and turns repeated mistakes into Reliability Gateway blocks.';
   const exampleFeedback = 'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
@@ -4179,7 +4179,7 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     ?? checkoutMetadata?.trial_days
   );
   const trialFlag = (normalizeText(checkoutMetadata?.trial) || '').toLowerCase();
-  // Team starts with a 14-day trial; the card is taken at checkout and charged on day 14.
+  // Team starts with a 14-day trial and no card. Stripe asks for one before day 14; without one the trial ends (trial_settings below).
   const teamTrial = !pack && checkoutSelection.planId === 'team' && process.env.THUMBGATE_TEAM_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   const shouldStartTrial = !pack && (
     teamTrial
@@ -4216,13 +4216,13 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       credits: pack ? pack.credits : null,
     }),
     ...(pack ? {} : {
-      payment_method_collection: 'always',
+      payment_method_collection: teamTrial ? 'if_required' : 'always',
       ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...(teamTrial ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
       custom_text: {
         submit: {
           message: checkoutSelection.planId === 'team'
             ? (teamTrial
-                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.`
+                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends.`
                 : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
             : 'Cancel anytime. 7-day no-questions-asked refund on your first payment. Your Pro key appears on the next screen right after payment.',
         },
