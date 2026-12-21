@@ -214,230 +214,135 @@ function extractAssumptions(content) {
 // ---------------------------------------------------------------------------
 
 function isPlanThenExecuteEnabled(env = process.env) {
-  const flag = String((env && env.THUMBGATE_PLAN_THEN_EXECUTE) || '').trim().toLowerCase();
-  return !['off', '0', 'false', 'no'].includes(flag);
+  return !['off', '0', 'false', 'no'].includes(String((env && env.THUMBGATE_PLAN_THEN_EXECUTE) || '').trim().toLowerCase());
 }
 
 function resolveMinFiles(options = {}, env = process.env) {
-  const raw = options.minFiles ?? (env && env.THUMBGATE_PLAN_MIN_FILES);
-  const parsed = Number(raw);
-  if (Number.isInteger(parsed) && parsed >= 2) return parsed;
-  return PLAN_THEN_EXECUTE_DEFAULTS.minFiles;
+  const parsed = Number(options.minFiles ?? (env && env.THUMBGATE_PLAN_MIN_FILES));
+  return Number.isInteger(parsed) && parsed >= 2 ? parsed : PLAN_THEN_EXECUTE_DEFAULTS.minFiles;
 }
 
 function planThenExecuteLedgerPath(options = {}, env = options.env || process.env) {
   if (env && env.THUMBGATE_PLAN_LEDGER_FILE) return env.THUMBGATE_PLAN_LEDGER_FILE;
-  const home = (env && (env.HOME || env.USERPROFILE)) || os.homedir();
-  return path.join(home, '.thumbgate', 'plan-then-execute.json');
+  return path.join((env && (env.HOME || env.USERPROFILE)) || os.homedir(), '.thumbgate', 'plan-then-execute.json');
 }
 
 function isPlanArtifactPath(filePath, cwd = process.cwd()) {
   if (typeof filePath !== 'string' || !filePath.trim()) return false;
-  const base = path.basename(filePath.trim());
-  if (/^(?:plan|prd|implementation[-_]?plan)\.md$/i.test(base)) return true;
-  const resolvedRoot = path.resolve(cwd || process.cwd());
-  const resolvedFile = path.resolve(resolvedRoot, filePath.trim());
-  const rel = path.relative(resolvedRoot, resolvedFile).replaceAll('\\', '/');
-  const candidate = (!rel.startsWith('..') && !path.isAbsolute(rel)) ? rel : filePath.trim().replaceAll('\\', '/');
+  const file = filePath.trim();
+  if (/^(?:plan|prd|implementation[-_]?plan)\.md$/i.test(path.basename(file))) return true;
+  const root = path.resolve(cwd || process.cwd());
+  const rel = path.relative(root, path.resolve(root, file)).replaceAll('\\', '/');
+  const candidate = (!rel.startsWith('..') && !path.isAbsolute(rel)) ? rel : file.replaceAll('\\', '/');
   return /(?:^|\/)(?:docs\/(?:plans|designs)|\.thumbgate\/plans)\/[^/]+\.md$/i.test(candidate);
 }
 
+/** Non-empty string paths a write/edit call touches, resolved against cwd (blank values never become cwd). */
 function extractEditedFiles(toolName, toolInput = {}, cwd = process.cwd()) {
   if (!WRITE_EDIT_TOOLS.has(toolName) || !toolInput || typeof toolInput !== 'object') return [];
+  const pick = (obj, keys) => keys.map((k) => obj[k]).filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim());
+  const raw = pick(toolInput, ['file_path', 'notebook_path', 'target_file', 'filePath', 'path']);
+  for (const edit of Array.isArray(toolInput.edits) ? toolInput.edits : []) {
+    if (edit && typeof edit === 'object') raw.push(...pick(edit, ['file_path', 'path', 'target_file', 'filePath']).slice(0, 1));
+  }
   const root = path.resolve(cwd || process.cwd());
-  const rawPaths = [];
-  for (const key of ['file_path', 'notebook_path', 'target_file', 'filePath', 'path']) {
-    if (typeof toolInput[key] === 'string' && toolInput[key].trim()) {
-      rawPaths.push(toolInput[key].trim());
-    }
-  }
-  if (Array.isArray(toolInput.edits)) {
-    for (const edit of toolInput.edits) {
-      if (!edit || typeof edit !== 'object') continue;
-      for (const key of ['file_path', 'path', 'target_file', 'filePath']) {
-        if (typeof edit[key] === 'string' && edit[key].trim()) {
-          rawPaths.push(edit[key].trim());
-          break;
-        }
-      }
-    }
-  }
-  const seen = new Set();
-  const out = [];
-  for (const raw of rawPaths) {
-    const resolved = path.resolve(root, raw);
-    if (!seen.has(resolved)) {
-      seen.add(resolved);
-      out.push(resolved);
-    }
-  }
-  return out;
+  return [...new Set(raw.map((p) => path.resolve(root, p)))];
 }
 
 function sessionKeyOf(payload = {}, cwd = process.cwd()) {
-  const sid = String(
-    payload.session_id
-    || payload.sessionId
-    || payload.conversation_id
-    || payload.conversationId
-    || ''
-  ).trim();
-  if (!sid || sid === 'unknown') return '';
-  return `${sid}::${path.resolve(cwd || process.cwd())}`;
+  const sid = String(payload.session_id || payload.sessionId || payload.conversation_id || payload.conversationId || '').trim();
+  return !sid || sid === 'unknown' ? '' : `${sid}::${path.resolve(cwd || process.cwd())}`;
 }
 
+/** An active PLAN.md/plan.md: present, non-empty, and not marked COMPLETE (heading or inline form). */
 function hasRepoPlanFile(cwd, options = {}) {
   if (options.checkRepoPlan === false) return false;
-  const root = path.resolve(cwd || process.cwd());
   for (const name of ['PLAN.md', 'plan.md']) {
-    const full = path.join(root, name);
     try {
+      const full = path.join(path.resolve(cwd || process.cwd()), name);
       if (!fs.existsSync(full)) continue;
       const content = fs.readFileSync(full, 'utf8');
-      if (!content || !content.trim()) continue;
-      const headingStatus = getStatus(content);
-      if (headingStatus && headingStatus.toUpperCase() === 'COMPLETE') continue;
+      if (!content.trim() || String(getStatus(content) || '').toUpperCase() === 'COMPLETE') continue;
       if (/^\s*\*{0,2}status\*{0,2}\s*:\s*complete\b/im.test(content)) continue;
       return true;
-    } catch {
-      // Fail open on unreadable PLAN.md
-    }
+    } catch { /* unreadable PLAN.md: fail open */ }
   }
   return false;
 }
 
-function stripSystemReminders(text) {
-  return String(text || '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '');
-}
+const stripSystemReminders = (text) => String(text || '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '');
+const stripFencedCode = (text) => String(text || '').replace(/```[\s\S]*?```/g, '');
 
-function stripFencedCode(text) {
-  return String(text || '').replace(/```[\s\S]*?```/g, '');
-}
+const PLAN_TEXT_PATTERNS = [
+  /^\s*#{1,4}\s*(?:short\s+|implementation\s+)?(?:plan|approach|steps)\b[^\n]*\n+\s*\S.{7,}/im,
+  /^\s*(?:my\s+|short\s+|implementation\s+)?(?:plan|approach|steps)\s*:\s*(?:\S.{7,}|[^\n]*\n+\s*\S.{7,})/im,
+  /(?:^|\n)\s*(?:here(?:'s| is)\s+(?:the|a|my)\s+(?:short\s+)?plan|i(?:'ll| will)\s+(?:proceed|implement|update|make\s+these\s+changes)\s*(?:in\s+(?:this\s+order|steps)|as\s+follows)?|steps\s+to\s+fix)[^\n]*\n(?:\s*(?:\d+[.)]|[-*])\s+\S.{5,}\n?){2,}/im,
+];
 
+/** A stated plan needs a plan heading/prefix with a body, or an intent lead-in plus 2+ steps; bare bullet lists do not count. */
 function hasStatedPlanInText(text) {
   const cleaned = stripFencedCode(stripSystemReminders(text));
-  if (!cleaned.trim()) return false;
-  if (/^\s*#{1,4}\s*(?:short\s+|implementation\s+)?(?:plan|approach|steps)\b[^\n]*\n+\s*\S.{7,}/im.test(cleaned)) {
-    return true;
-  }
-  if (/^\s*(?:my\s+|short\s+|implementation\s+)?(?:plan|approach|steps)\s*:\s*(?:\S.{7,}|[^\n]*\n+\s*\S.{7,})/im.test(cleaned)) {
-    return true;
-  }
-  if (/(?:^|\n)\s*(?:here(?:'s| is)\s+(?:the|a|my)\s+(?:short\s+)?plan|i(?:'ll| will)\s+(?:proceed|implement|update|make\s+these\s+changes)\s*(?:in\s+(?:this\s+order|steps)|as\s+follows)?|steps\s+to\s+fix)[^\n]*\n(?:\s*(?:\d+[.)]|[-*])\s+\S.{5,}\n?){2,}/im.test(cleaned)) {
-    return true;
-  }
-  return false;
+  return Boolean(cleaned.trim()) && PLAN_TEXT_PATTERNS.some((re) => re.test(cleaned));
 }
 
+/** Last maxBytes of the transcript, starting on a whole line; startOffset is that line's byte offset in the file. */
 function readTranscriptTail(transcriptPath, maxBytes = PLAN_THEN_EXECUTE_DEFAULTS.transcriptMaxBytes) {
-  if (!transcriptPath || typeof transcriptPath !== 'string') return { text: '', startOffset: 0 };
+  const empty = { text: '', startOffset: 0 };
+  if (!transcriptPath || typeof transcriptPath !== 'string' || !fs.existsSync(transcriptPath)) return empty;
   let fd;
   try {
-    if (!fs.existsSync(transcriptPath)) return { text: '', startOffset: 0 };
     fd = fs.openSync(transcriptPath, 'r');
-    const stat = fs.fstatSync(fd);
-    const size = Number(stat.size) || 0;
-    if (size === 0) return { text: '', startOffset: 0 };
-    const rawOffset = Math.max(0, size - maxBytes);
-    const length = size - rawOffset;
-    const buf = Buffer.allocUnsafe(length);
-    const bytesRead = fs.readSync(fd, buf, 0, length, rawOffset);
-    const slice = buf.subarray(0, bytesRead);
-    if (rawOffset > 0) {
-      const nlIdx = slice.indexOf(0x0a);
-      if (nlIdx === -1) return { text: '', startOffset: size };
-      return {
-        text: slice.subarray(nlIdx + 1).toString('utf8'),
-        startOffset: rawOffset + nlIdx + 1,
-      };
-    }
-    return { text: slice.toString('utf8'), startOffset: 0 };
+    const size = Number(fs.fstatSync(fd).size) || 0;
+    const offset = Math.max(0, size - maxBytes);
+    const buf = Buffer.alloc(size - offset);
+    const slice = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, offset));
+    if (offset === 0) return { text: slice.toString('utf8'), startOffset: 0 };
+    const nl = slice.indexOf(0x0a);
+    return nl === -1 ? { text: '', startOffset: size } : { text: slice.subarray(nl + 1).toString('utf8'), startOffset: offset + nl + 1 };
   } catch {
-    return { text: '', startOffset: 0 };
+    return empty;
   } finally {
-    if (fd !== undefined) {
-      try { fs.closeSync(fd); } catch { /* ignore */ }
-    }
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ }
   }
 }
 
+/** Text of a real human prompt, or null for meta entries and tool_result turns carrying only reminders. */
 function extractHumanPromptText(entry) {
   if (!entry || typeof entry !== 'object' || entry.isMeta === true) return null;
-  const role = entry.type || (entry.message && entry.message.role);
-  if (role !== 'user') return null;
+  if ((entry.type || (entry.message && entry.message.role)) !== 'user') return null;
   const content = entry.message ? entry.message.content : entry.content;
-  if (typeof content === 'string') {
-    const stripped = stripSystemReminders(content).trim();
-    return stripped.length > 0 ? stripped : null;
-  }
-  if (Array.isArray(content)) {
-    const nonToolBlocks = content.filter((b) => b && b.type !== 'tool_result');
-    if (nonToolBlocks.length === 0) return null;
-    const textParts = [];
-    let hasMeaningfulBlock = false;
-    for (const block of nonToolBlocks) {
-      if (block.type === 'text') {
-        const stripped = stripSystemReminders(block.text || '').trim();
-        if (stripped.length > 0) {
-          hasMeaningfulBlock = true;
-          textParts.push(stripped);
-        }
-      } else {
-        hasMeaningfulBlock = true;
-      }
-    }
-    if (!hasMeaningfulBlock) return null;
-    return textParts.length > 0 ? textParts.join('\n') : '[non-text-prompt]';
-  }
-  return null;
+  if (typeof content === 'string') return stripSystemReminders(content).trim() || null;
+  if (!Array.isArray(content)) return null;
+  const blocks = content.filter((b) => b && b.type !== 'tool_result');
+  const texts = blocks.filter((b) => b.type === 'text').map((b) => stripSystemReminders(b.text).trim()).filter(Boolean);
+  if (texts.length) return texts.join('\n');
+  return blocks.some((b) => b.type !== 'text') ? '[non-text-prompt]' : null;
 }
 
+/** Scan back to the latest human prompt: did the assistant plan since then, and which turn is this (turnAnchor)? */
 function inspectTranscriptSinceHumanPrompt(transcriptPath, maxBytes = PLAN_THEN_EXECUTE_DEFAULTS.transcriptMaxBytes) {
   const result = { stated: false, source: null, turnAnchor: '' };
   const { text, startOffset } = readTranscriptTail(transcriptPath, maxBytes);
   if (!text) return result;
-  const rawLines = text.split('\n');
-  const offsets = new Array(rawLines.length);
-  let cursor = startOffset;
-  for (let i = 0; i < rawLines.length; i += 1) {
-    offsets[i] = cursor;
-    cursor += Buffer.byteLength(rawLines[i], 'utf8') + 1;
-  }
-  for (let i = rawLines.length - 1; i >= 0; i -= 1) {
-    const line = rawLines[i].trim();
-    if (!line) continue;
+  const lines = text.split('\n');
+  const offsets = [];
+  lines.reduce((at, line) => { offsets.push(at); return at + Buffer.byteLength(line, 'utf8') + 1; }, startOffset);
+  const mark = (source) => { result.stated = true; if (!result.source || source === 'planning-tool') result.source = source; };
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
     let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    const promptText = extractHumanPromptText(entry);
-    if (promptText !== null) {
+    try { entry = JSON.parse(lines[i]); } catch { continue; }
+    const prompt = extractHumanPromptText(entry);
+    if (prompt !== null) {
       const id = entry.uuid || entry.timestamp || String(offsets[i]);
-      result.turnAnchor = crypto.createHash('sha256').update(`${id}::${promptText}`).digest('hex').slice(0, 16);
+      result.turnAnchor = crypto.createHash('sha256').update(`${id}::${prompt}`).digest('hex').slice(0, 16);
       break;
     }
-    const role = entry.type || (entry.message && entry.message.role);
-    if (role === 'assistant') {
-      const content = entry.message ? entry.message.content : entry.content;
-      if (typeof content === 'string') {
-        if (hasStatedPlanInText(content)) {
-          result.stated = true;
-          if (!result.source) result.source = 'assistant-plan';
-        }
-      } else if (Array.isArray(content)) {
-        for (const block of content) {
-          if (!block || typeof block !== 'object') continue;
-          if (block.type === 'tool_use' && PLAN_TOOL_NAMES.has(block.name)) {
-            result.stated = true;
-            result.source = 'planning-tool';
-          } else if (block.type === 'text' && hasStatedPlanInText(block.text)) {
-            result.stated = true;
-            if (!result.source) result.source = 'assistant-plan';
-          }
-        }
-      }
+    if ((entry.type || (entry.message && entry.message.role)) !== 'assistant') continue;
+    const content = entry.message ? entry.message.content : entry.content;
+    if (typeof content === 'string') { if (hasStatedPlanInText(content)) mark('assistant-plan'); continue; }
+    for (const b of Array.isArray(content) ? content : []) {
+      if (b && b.type === 'tool_use' && PLAN_TOOL_NAMES.has(b.name)) mark('planning-tool');
+      else if (b && b.type === 'text' && hasStatedPlanInText(b.text)) mark('assistant-plan');
     }
   }
   return result;
@@ -445,59 +350,46 @@ function inspectTranscriptSinceHumanPrompt(transcriptPath, maxBytes = PLAN_THEN_
 
 function readPlanLedger(file) {
   try {
-    if (!fs.existsSync(file)) return { version: 1, sessions: {} };
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (parsed && typeof parsed === 'object' && parsed.sessions && typeof parsed.sessions === 'object') {
-      return { version: parsed.version || 1, sessions: { ...parsed.sessions } };
-    }
-  } catch {
-    // Missing or corrupt ledger: start clean
-  }
+    if (parsed && parsed.sessions && typeof parsed.sessions === 'object') return { version: parsed.version || 1, sessions: { ...parsed.sessions } };
+  } catch { /* missing or corrupt ledger: start clean */ }
   return { version: 1, sessions: {} };
 }
 
+/** Drop sessions idle past ttlDays, then keep the newest maxSessions. */
 function prunePlanSessions(sessions, now, cfg) {
-  const entries = Object.entries(sessions || {}).filter(([, entry]) => {
-    if (!entry || typeof entry !== 'object') return false;
-    const updated = Date.parse(entry.updatedAt || '');
-    if (!Number.isFinite(updated)) return true;
-    return now - updated <= cfg.ttlDays * DAY_MS;
-  });
-  entries.sort((a, b) => (Date.parse(b[1].updatedAt || '') || 0) - (Date.parse(a[1].updatedAt || '') || 0));
-  return Object.fromEntries(entries.slice(0, cfg.maxSessions));
+  const at = (e) => Date.parse(e.updatedAt || '') || 0;
+  return Object.fromEntries(Object.entries(sessions || {})
+    .filter(([, e]) => e && typeof e === 'object' && (!Number.isFinite(Date.parse(e.updatedAt || '')) || now - at(e) <= cfg.ttlDays * DAY_MS))
+    .sort((a, b) => at(b[1]) - at(a[1]))
+    .slice(0, cfg.maxSessions));
 }
 
-function formatPlanWarningMessage(projectedFiles) {
-  const sample = projectedFiles.slice(0, 4).map((f) => path.basename(f)).join(', ');
-  const more = projectedFiles.length > 4 ? ` (+${projectedFiles.length - 4} more)` : '';
-  return [
-    '<system-reminder>',
-    `[THUMBGATE:plan-then-execute] This task is about to touch ${projectedFiles.length} files (${sample}${more}) with no stated plan.`,
+function formatPlanWarningMessage(files) {
+  const more = files.length > 4 ? ` (+${files.length - 4} more)` : '';
+  return ['<system-reminder>',
+    `[THUMBGATE:plan-then-execute] This task is about to touch ${files.length} files (${files.slice(0, 4).map((f) => path.basename(f)).join(', ')}${more}) with no stated plan.`,
     'Pause and state a short 2 to 5 step plan naming the target files and verification check before continuing multi-file edits to avoid rework.',
-    '</system-reminder>',
-  ].join('\n');
+    '</system-reminder>'].join('\n');
 }
 
+const NO_WARN = Object.freeze({ warn: false, deny: false, message: '', distinctFiles: [], commit: NOOP });
+
+/**
+ * TG-14: warn (never deny) when a task reaches minFiles distinct edited files with no stated plan.
+ * Default mode reads, evaluates and writes the ledger in one withJsonStore critical section, so parallel
+ * edits cannot race. dryRun previews without writing and returns a once-only commit(). Fails open.
+ */
 function evaluatePlanThenExecute(payload = {}, options = {}) {
   try {
     const env = options.env || process.env;
-    if (!isPlanThenExecuteEnabled(env)) {
-      return { warn: false, deny: false, message: '', distinctFiles: [], commit: NOOP };
-    }
-    const rawName = payload.tool_name || payload.toolName || '';
-    const rawInput = payload.tool_input || payload.toolInput || {};
-    const { toolName, toolInput } = canonicalizeToolCall(rawName, rawInput);
+    if (!isPlanThenExecuteEnabled(env)) return { ...NO_WARN };
+    const { toolName, toolInput } = canonicalizeToolCall(payload.tool_name || payload.toolName || '', payload.tool_input || payload.toolInput || {});
     const cwd = path.resolve(payload.cwd || options.cwd || process.cwd());
     const files = extractEditedFiles(toolName, toolInput, cwd);
-    if (files.length === 0) {
-      return { warn: false, deny: false, message: '', distinctFiles: [], commit: NOOP };
-    }
+    if (files.length === 0) return { ...NO_WARN };
 
-    const cfg = {
-      ...PLAN_THEN_EXECUTE_DEFAULTS,
-      ...(options.config || {}),
-      minFiles: resolveMinFiles(options, env),
-    };
+    const cfg = { ...PLAN_THEN_EXECUTE_DEFAULTS, ...(options.config || {}), minFiles: resolveMinFiles(options, env) };
     const key = sessionKeyOf(payload, cwd);
     const ledgerFile = planThenExecuteLedgerPath(options, env);
     const now = options.now || Date.now();
@@ -507,112 +399,62 @@ function evaluatePlanThenExecute(payload = {}, options = {}) {
 
     const evaluateAgainstStore = (store) => {
       store.sessions = prunePlanSessions(store.sessions, now, cfg);
-      const prior = (key && store.sessions[key]) ? store.sessions[key] : null;
-      const shouldReset = Boolean(
-        prior
-        && prior.turnAnchor
-        && transcript.turnAnchor
-        && prior.turnAnchor !== transcript.turnAnchor
-      );
-      const base = (!prior || shouldReset)
-        ? {
-            files: [],
-            turnAnchor: '',
-            planArtifactWritten: false,
-            planConfirmed: false,
-            lastWarnedCount: 0,
-            updatedAt: new Date(now).toISOString(),
-          }
-        : {
-            files: Array.isArray(prior.files) ? [...prior.files] : [],
-            turnAnchor: prior.turnAnchor || '',
-            planArtifactWritten: Boolean(prior.planArtifactWritten),
-            planConfirmed: Boolean(prior.planConfirmed),
-            lastWarnedCount: Number(prior.lastWarnedCount) || 0,
-            updatedAt: prior.updatedAt || new Date(now).toISOString(),
-          };
-
-      base.turnAnchor = transcript.turnAnchor || base.turnAnchor || '';
-      base.updatedAt = new Date(now).toISOString();
-
-      if (isPlanEdit) {
-        base.planArtifactWritten = true;
-        if (key) store.sessions[key] = base;
-        return { warn: false, deny: false, message: '', distinctFiles: base.files, dirty: Boolean(key) };
-      }
-
-      const fileSet = new Set(base.files);
-      for (const f of files) {
-        if (fileSet.size >= cfg.maxFilesPerSession) break;
-        fileSet.add(f);
-      }
-      const projectedFiles = Array.from(fileSet);
-      base.files = projectedFiles;
-
+      const prior = key ? store.sessions[key] : null;
+      // A new human prompt (turnAnchor) starts a new task: earlier files and plan state no longer apply.
+      const fresh = !prior || Boolean(prior.turnAnchor && transcript.turnAnchor && prior.turnAnchor !== transcript.turnAnchor);
+      const entry = {
+        files: fresh || !Array.isArray(prior.files) ? [] : [...prior.files],
+        turnAnchor: transcript.turnAnchor || (fresh ? '' : prior.turnAnchor || ''),
+        planArtifactWritten: !fresh && Boolean(prior.planArtifactWritten),
+        planConfirmed: !fresh && Boolean(prior.planConfirmed),
+        lastWarnedCount: fresh ? 0 : Number(prior.lastWarnedCount) || 0,
+        updatedAt: new Date(now).toISOString(),
+      };
       let warn = false;
       let message = '';
-      if (projectedFiles.length >= cfg.minFiles) {
-        const stated = Boolean(
-          base.planArtifactWritten
-          || base.planConfirmed
-          || hasRepoPlanFile(cwd, options)
-          || transcript.stated
-          || inlineStated
-        );
-        if (stated) {
-          base.planConfirmed = true;
-        } else if (base.lastWarnedCount === 0 || projectedFiles.length >= base.lastWarnedCount + cfg.rewarnStep) {
-          warn = true;
-          base.lastWarnedCount = projectedFiles.length;
-          message = formatPlanWarningMessage(projectedFiles);
+      if (isPlanEdit) {
+        entry.planArtifactWritten = true;
+      } else {
+        const set = new Set(entry.files);
+        for (const f of files) if (set.size < cfg.maxFilesPerSession) set.add(f);
+        entry.files = [...set];
+        if (entry.files.length >= cfg.minFiles) {
+          if (entry.planArtifactWritten || entry.planConfirmed || hasRepoPlanFile(cwd, options) || transcript.stated || inlineStated) {
+            entry.planConfirmed = true;
+          } else if (entry.lastWarnedCount === 0 || entry.files.length >= entry.lastWarnedCount + cfg.rewarnStep) {
+            warn = true;
+            entry.lastWarnedCount = entry.files.length;
+            message = formatPlanWarningMessage(entry.files);
+          }
         }
       }
-
-      if (key) store.sessions[key] = base;
-      return { warn, deny: false, message, distinctFiles: projectedFiles, dirty: Boolean(key) };
+      if (key) store.sessions[key] = entry;
+      return { warn, deny: false, message, distinctFiles: entry.files, dirty: Boolean(key) };
+    };
+    const lockedUpdate = () => {
+      let outcome = null;
+      withJsonStore(ledgerFile, (write) => {
+        const store = readPlanLedger(ledgerFile);
+        outcome = evaluateAgainstStore(store);
+        if (outcome.dirty) write(store);
+      });
+      return outcome;
     };
 
     if (options.dryRun === true || !key) {
-      const previewStore = key ? readPlanLedger(ledgerFile) : { version: 1, sessions: {} };
-      const preview = evaluateAgainstStore(previewStore);
+      const { dirty, ...preview } = evaluateAgainstStore(key ? readPlanLedger(ledgerFile) : { version: 1, sessions: {} });
       let committed = false;
       const commit = !key ? NOOP : () => {
         if (committed) return;
         committed = true;
-        try {
-          withJsonStore(ledgerFile, (write) => {
-            const liveStore = readPlanLedger(ledgerFile);
-            const liveOutcome = evaluateAgainstStore(liveStore);
-            if (liveOutcome.dirty) write(liveStore);
-          });
-        } catch {
-          // Fail open on lock contention or disk error
-        }
+        try { lockedUpdate(); } catch { /* lock contention or disk error: fail open */ }
       };
-      return {
-        warn: preview.warn,
-        deny: false,
-        message: preview.message,
-        distinctFiles: preview.distinctFiles,
-        commit,
-      };
+      return { ...preview, commit };
     }
-
-    let outcome = { warn: false, deny: false, message: '', distinctFiles: [] };
-    withJsonStore(ledgerFile, (write) => {
-      const liveStore = readPlanLedger(ledgerFile);
-      outcome = evaluateAgainstStore(liveStore);
-      if (outcome.dirty) write(liveStore);
-    });
-    return {
-      warn: outcome.warn,
-      deny: false,
-      message: outcome.message,
-      distinctFiles: outcome.distinctFiles,
-      commit: NOOP,
-    };
+    const { dirty, ...outcome } = lockedUpdate();
+    return { ...outcome, commit: NOOP };
   } catch {
-    return { warn: false, deny: false, message: '', distinctFiles: [], commit: NOOP };
+    return { ...NO_WARN };
   }
 }
 
