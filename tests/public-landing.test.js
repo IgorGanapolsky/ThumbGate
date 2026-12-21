@@ -698,7 +698,7 @@ test('hero is headline, one sentence and one CTA, with the BLOCKED replay, a Pro
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /stops force-push, rm -rf ~ and secret leaks before they run/i, 'the default denies are named once, in the lede');
+  assert.match(hero, /Local PreToolUse guardrails for coding agents\. Block destructive tool calls out of the box/, 'the lede states the PreToolUse guardrail promise');
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
   assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"[^>]*>Get Pro &mdash; \$__PRO_PRICE_DOLLARS__\/mo/, 'the primary hero CTA is Get Pro');
   assert.doesNotMatch(hero, /Replay Session 1|Browser tools|Copy for agent/, 'the hero carries no setup card or replay button');
