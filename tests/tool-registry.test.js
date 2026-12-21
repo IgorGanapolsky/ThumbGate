@@ -247,3 +247,14 @@ test('inferWriteRiskTier maps annotations to WriteGuard-style tiers', () => {
     );
   }
 });
+
+test('every tool input property declares a type (Claude directory connector validation)', () => {
+  for (const tool of TOOLS) {
+    for (const [key, def] of Object.entries(tool.inputSchema.properties || {})) {
+      assert.ok(def && def.type, `${tool.name}.inputSchema.properties.${key} is missing a type`);
+    }
+  }
+  const sentinelTool = TOOLS.find((tool) => tool.name === 'workflow_sentinel');
+  assert.equal(sentinelTool.inputSchema.properties.input.type, 'object');
+  assert.equal(sentinelTool.inputSchema.properties.arguments.type, 'object');
+});
