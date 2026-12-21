@@ -550,8 +550,10 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(longer.subscription_data.trial_period_days, 14);
     const email = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: true });
     assert.match(email.text, /charged on day 14 unless you cancel/);
+    assert.match(email.html, /<p[^>]*>Your card is charged on day 14 unless you cancel/);
     const payNow = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: false });
     assert.doesNotMatch(payNow.text, /charged on day 14/);
+    assert.doesNotMatch(payNow.html, /charged on day 14 unless/);
   });
 
   test('Pro starts a 14-day card trial unless trial=0 or THUMBGATE_PRO_TRIAL=0 opts out', () => {

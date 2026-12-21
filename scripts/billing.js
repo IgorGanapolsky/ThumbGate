@@ -718,6 +718,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
             </tr>
             <tr>
               <td style="padding:26px;">
+                ${isCardTrial ? '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;font-weight:600;">Your card is charged on day 14 unless you cancel before then. Cancel any time from the billing link in your dashboard.</p>' : ''}
                 <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;">Run one command, open the dashboard, then give one concrete thumb signal. ThumbGate keeps the lesson local and turns repeated mistakes into Reliability Gateway blocks.</p>
                 <p style="margin:0 0 24px;">
                   <a href="${safeDashboardUrl}" style="display:inline-block;background:#45bfd8;color:#061015;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:6px;">Open your dashboard</a>
