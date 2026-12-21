@@ -40,7 +40,7 @@ test('static and rendered release markers and copied commands do not drift', () 
   assert.ok(landingPage.includes('data-footer-version>ThumbGate · MIT License · v' + version + '<'));
   assert.match(landingPage, /<title>[^<]*Grok Build &amp; Codex \(Beta\)<\/title>/);
   assert.doesNotMatch(landingPage, / -o (tg|thumbgate-install)\.sh\b/);
-  assert.match(landingPage, /<div id="vgClaudeExample"/);
+  assert.match(landingPage, /id="vgStep1Cmd"/);
   assert.match(landingPage, /example\.style\.display = agent === 'claude' \? 'grid' : 'none'/);
   assert.match(landingPage, /data-trust-bar[\s\S]*\/actions\?query=branch%3Amain/);
 });
