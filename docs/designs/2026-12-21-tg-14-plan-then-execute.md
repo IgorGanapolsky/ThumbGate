@@ -244,3 +244,17 @@ In `docs/guides/anti-babysitting-gates.md` (ThumbGate's guide to hook-enforced a
 *   `docs/designs/reviews/2026-12-21-tg-14-plan-then-execute/comprehension.md`
 *   `docs/designs/reviews/2026-12-21-tg-14-plan-then-execute/adversarial.md`
 *   `docs/designs/reviews/2026-12-21-tg-14-plan-then-execute/readiness.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: beb53ba5658162bb5187f5529f51790fe033a0fbcbe2282ff6e220f42f5cf0bf
+author_run: ea0f981a-628d-452e-bef8-ae7f61895bb9
+stamped_at: 2026-12-21T12:09:08Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-21-tg-14-plan-then-execute/comprehension.md
+report_sha256 comprehension: c0ab288de7595820c4b66ca871f4ae8770f7958303ef34d54bf92330277e221b
+review adversarial: docs/designs/reviews/2026-12-21-tg-14-plan-then-execute/adversarial.md
+report_sha256 adversarial: 303081646c082eb65e421ae2ab22c2606499cbf3db00448c6bfcce5d83a21bcc
+review readiness: docs/designs/reviews/2026-12-21-tg-14-plan-then-execute/readiness.md
+report_sha256 readiness: 1adc2665ed0627358b1351d3a1b91b87328c903f116cb1d9a42a1e479971b4fc
+-->

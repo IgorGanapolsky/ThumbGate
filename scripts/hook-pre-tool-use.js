@@ -20,6 +20,10 @@
 //      observed-failure patterns on Bash calls via scripts/observed-failure-learner.js:
 //      emits pre-action reminders on allow, supports `# thumbgate:proceed`, and
 //      enforces opt-in same-session retry deny when THUMBGATE_OBSERVED_FAILURE_BLOCK=1.
+//   6. (Always unless THUMBGATE_PLAN_THEN_EXECUTE=off) Tracks multi-file edits
+//      (Edit, Write, MultiEdit, NotebookEdit) per task via scripts/plan-gate.js
+//      and warns via additionalContext when 3+ distinct files are touched with
+//      no stated plan.
 //
 // Hook I/O contract (Claude Code):
 //   stdin  : JSON { session_id, tool_name, tool_input, hook_event_name, cwd }
@@ -831,6 +835,25 @@ function main() {
     }
     if (observedEval.message) {
       contextParts.push(observedEval.message);
+    }
+  }
+  if (!pendingAsk && ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName)) {
+    try {
+      const planEval = require('./plan-gate').evaluatePlanThenExecute({
+        tool_name: toolName,
+        tool_input: effectiveInput,
+        session_id: input.session_id || input.sessionId || '',
+        conversation_id: input.conversation_id || input.conversationId || '',
+        transcript_path: input.transcript_path || '',
+        assistant_text: input.assistant_text || '',
+        last_assistant_message: input.last_assistant_message || '',
+        cwd: hookCwd,
+      });
+      if (planEval && planEval.warn && planEval.message) {
+        contextParts.push(planEval.message);
+      }
+    } catch (err) {
+      failOpen(err);
     }
   }
   if (autogate) {
