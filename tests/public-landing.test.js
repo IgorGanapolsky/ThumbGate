@@ -668,7 +668,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3290: the Cursor and Codex tabs install from the GitHub release instead of npm, which still serves 1.93.0 (20 Dec 2026).
   // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
   // 21 Dec 2026: the hero's BLOCKED terminal is HTML text (was a video still), so it counts; the cap stays at 3450.
-  assert.ok(words.length <= 3450,`visible homepage is ${words.length} words`);
+  // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026).
+  assert.ok(words.length <= 3460,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -701,6 +702,7 @@ test('hero is headline, one sentence and one CTA, with the BLOCKED replay, a Pro
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Local PreToolUse guardrails for coding agents\. Destructive tool calls are blocked out of the box/, 'the lede speaks in hooks and rules');
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
+  assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the primary CTA is Get Pro');
   assert.doesNotMatch(hero, /Replay Session 1|Browser tools|Copy for agent|BLOCKED<\/span> ·/, 'the hero carries no setup card, replay button or repeated deny list');
   assert.match(hero, /<figure class="hero-demo"[\s\S]*id="hero-video"/, 'the BLOCKED replay is the hero visual');
   assert.match(hero, /class="hero-term-stamp">BLOCKED<\/span>[\s\S]*\[GATE:force-push\] Force push blocked\./, 'the BLOCKED terminal is real markup, not a video still');

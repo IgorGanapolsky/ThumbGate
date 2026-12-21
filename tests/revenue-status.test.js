@@ -951,3 +951,23 @@ test('default hosted fetch timeout covers the ~32s lifetime summary', () => {
   assert.ok(DEFAULT_FETCH_TIMEOUT_MS >= 40000);
   assert.ok(DEFAULT_COMMAND_TIMEOUT_MS > DEFAULT_FETCH_TIMEOUT_MS);
 });
+
+test('the Railway audit snippet fails on an error answer instead of printing it as zero revenue', async () => {
+  const { buildRailwayAuditSnippet } = require('../scripts/revenue-status');
+  const server = require('node:http').createServer((req, res) => {
+    res.writeHead(503, { 'Content-Type': 'application/problem+json', 'Retry-After': '30' });
+    res.end(JSON.stringify({ title: 'Billing summary busy', status: 503 }));
+  });
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  try {
+    const snippet = buildRailwayAuditSnippet({ appOrigin: `http://127.0.0.1:${server.address().port}`, timeZone: 'UTC' });
+    const run = await new Promise((resolve) => {
+      require('node:child_process').execFile(process.execPath, ['-e', snippet], (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+    });
+    assert.equal(run.error?.code, 1);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /returned 503/);
+  } finally {
+    server.close();
+  }
+});
