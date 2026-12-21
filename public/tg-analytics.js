@@ -8,6 +8,26 @@
       'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'nav_pro_checkout'],
     plan_id: ['pro', 'team'], route: ['plugin', 'script'], billing_cycle: ['monthly', 'annual']
   };
+  dimensions.cta_id = dimensions.cta_id.concat(['udemy_course_link', 'udemy_npm', 'udemy_github', 'udemy_pro_checkout']);
+  // Campaign attribution kept on $pageview only: utm_* values must be short plain tokens, and the
+  // referrer is reduced to its http(s) hostname so no path, query or other URL data is sent.
+  var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign'];
+  function attribution(input) {
+    var out = {};
+    if (!input) return out;
+    UTM_KEYS.forEach(function (k) {
+      var v = input[k];
+      if (typeof v === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(v)) out[k] = v;
+    });
+    var ref = input.$referrer || input.referrer;
+    if (typeof ref === 'string' && ref) {
+      try {
+        var u = new URL(ref);
+        if ((u.protocol === 'https:' || u.protocol === 'http:') && u.hostname && u.hostname !== location.hostname) out.referrer = u.hostname.toLowerCase().slice(0, 100);
+      } catch (_) {}
+    }
+    return out;
+  }
   function consented() {
     try {
       return navigator.globalPrivacyControl !== true && navigator.doNotTrack !== '1' && window.doNotTrack !== '1'
@@ -37,6 +57,10 @@
     function beforeSend(data) {
       if (!consented() || !events.includes(data.event)) return null;
       var props = safeProps(data.properties);
+      if (data.event === '$pageview') {
+        var attr = attribution(data.properties);
+        Object.keys(attr).forEach(function (k) { props[k] = attr[k]; });
+      }
       props.token = key;
       props.is_test = false;
       props.$process_person_profile = false;
