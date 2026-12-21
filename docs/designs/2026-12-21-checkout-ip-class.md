@@ -66,3 +66,17 @@ Tests extended (no new test file, so the suite manifest is unchanged): `tests/ch
 - A client that can set `x-real-ip` outside Railway could pick `unknown` for itself; inside Railway the header is overwritten by the ingress. A dynamic owner IP reassigned to someone else would tag that stranger `internal`; the owner reviews `THUMBGATE_INTERNAL_IPS` when their address changes.
 - `internal` and `datacenter` are inferences about a network, not about a person. `THUMBGATE_INTERNAL_IPS` lives only in Railway variables, never in the repository or tests, and the raw IP is never stored in Stripe.
 - OpenAI and other vendors' agent ranges are deferred because they cannot be verified offline; adding one is a one-line change to the range array with a source and date.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 0638a3040baf832938de6a726254cfdfad81173b83260925928335aee2e6342e
+author_run: session_01XTbxEaqVhpboifpDNyJQyj
+stamped_at: 2026-12-21T19:02:51Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-21-checkout-ip-class/comprehension.md
+report_sha256 comprehension: 69374cab12b97e5c9c902d77488c1e8893a1dfb727b60ebab9f0f860d72d4188
+review adversarial: docs/designs/reviews/2026-12-21-checkout-ip-class/adversarial.md
+report_sha256 adversarial: 7df423466dd884c7bf6ee6a9b9dfce7a4914563d1f2889a71aacf4763ff4a497
+review readiness: docs/designs/reviews/2026-12-21-checkout-ip-class/readiness.md
+report_sha256 readiness: bd06ccf919cb9e24bacdf9733876f9284e4513d6ff212c308540e2a490566605
+-->
