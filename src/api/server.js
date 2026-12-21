@@ -3556,7 +3556,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
   : `${planView.price}<small>${planView.unit}</small>`}</div>
 ${planView.team ? renderTeamSeatControls(planView.team) : ''}
-<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
+<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}

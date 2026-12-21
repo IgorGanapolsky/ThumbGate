@@ -540,6 +540,20 @@ describe('billing.js — funnel ledger', () => {
     assert.deepEqual(customTrial.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
   });
 
+  test('Pro trial length cannot be changed by metadata, and the email states the day-14 charge', () => {
+    const billing = require('../scripts/billing');
+    const longer = billing._buildCheckoutSessionPayload({
+      successUrl: 'https://example.com/success',
+      cancelUrl: 'https://example.com/cancel',
+      checkoutMetadata: { traceId: 't_len', trial_days: '30' },
+    });
+    assert.equal(longer.subscription_data.trial_period_days, 14);
+    const email = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: true });
+    assert.match(email.text, /charged on day 14 unless you cancel/);
+    const payNow = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: false });
+    assert.doesNotMatch(payNow.text, /charged on day 14/);
+  });
+
   test('Pro starts a 14-day card trial unless trial=0 or THUMBGATE_PRO_TRIAL=0 opts out', () => {
     const billing = require('../scripts/billing');
     const base = { successUrl: 'https://example.com/success', cancelUrl: 'https://example.com/cancel' };
