@@ -290,7 +290,7 @@ describe('Stripe checkout conversion & Payment Link / Annual routing fixes', () 
     assert.equal(annualIntent.status, 200);
     assert.match(annualIntent.body, /Start ThumbGate Pro Annual/);
     assert.match(annualIntent.body, /\$149<small>\/yr<\/small>/);
-    assert.match(annualIntent.body, /Pay \$149\/yr with Stripe/);
+    assert.match(annualIntent.body, /Start 14-day free trial, then \$149\/yr/);
     assert.match(annualIntent.body, /<form action="\/go\/pro-annual" method="POST"/);
     // #5606 made /checkout/pro one Pay button: the "not buying today?" survey is gone on purpose.
     assert.doesNotMatch(annualIntent.body, /<details class="objection-box"/);
