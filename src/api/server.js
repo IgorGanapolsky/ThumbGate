@@ -215,12 +215,29 @@ function injectSiteFunnelScript(html, { pathname = '/', scriptAvailable = isSite
   if (!/<\/body>/i.test(html)) return html;
   return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `<script src="${SITE_FUNNEL_SCRIPT_SRC}" defer></script>\n</body>`);
 }
-const POSTHOG_TAG = /<script data-tg-posthog>[\s\S]*?<\/script>/g;
+const POSTHOG_TAG_OPEN = '<script data-tg-posthog>';
+const POSTHOG_TAG_CLOSE = '<\/script>';
+// Same result as html.replace(/<script data-tg-posthog>[\s\S]*?<\/script>/g, ''), but linear: each indexOf
+// resumes after the previous match, so repeated unclosed openers cannot cause quadratic rescanning.
+function stripPosthogTags(html) {
+  const source = String(html);
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const start = source.indexOf(POSTHOG_TAG_OPEN, from);
+    if (start === -1) break;
+    const end = source.indexOf(POSTHOG_TAG_CLOSE, start + POSTHOG_TAG_OPEN.length);
+    if (end === -1) break;
+    out += source.slice(from, start);
+    from = end + POSTHOG_TAG_CLOSE.length;
+  }
+  return out + source.slice(from);
+}
 function injectPosthog(html, pathname, headers, env = process.env) {
   const key = resolvePosthogKey(env);
   if (!key || clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
     || isSiteFunnelSkippedPath(pathname) || /^\/(?:r|receipts?|sign-in|owner)(?:[/.]|$)/i.test(pathname)) {
-    return html.replace(POSTHOG_TAG, '');
+    return stripPosthogTags(html);
   }
   if (html.includes('data-tg-posthog')) return html.replaceAll('__POSTHOG_API_KEY__', key);
   if (!html.includes(SITE_FUNNEL_SCRIPT_SRC) && !html.includes('/tg-analytics.js')) return html;
@@ -4505,7 +4522,7 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   }
   const allowAnalytics = options.clarity !== false && statusCode < 400 && res.req
     && !Object.keys(extraHeaders).some((key) => key.toLowerCase() === 'content-security-policy');
-  html = allowAnalytics ? injectPosthog(html, requestPath, res.req.headers || {}) : html.replace(POSTHOG_TAG, '');
+  html = allowAnalytics ? injectPosthog(html, requestPath, res.req.headers || {}) : stripPosthogTags(html);
   // Microsoft Clarity on public pages only; scripts/clarity.js skips private paths and GPC/DNT visitors.
   if (options.clarity !== false && statusCode < 400 && res.req) {
     // Clarity and Orion share one consent-gated tag: nothing loads until the visitor accepts.
