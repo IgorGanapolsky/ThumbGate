@@ -1172,8 +1172,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.18 -> 14.19 MB (2026-12-20): scripts/first-run-report.js, `thumbgate scan` (about 6 KB). CI measured 14,182,462 with it.
   //   14.19 -> 14.20 MB (2026-12-20): baseline first_block activation and upsell attribution helpers (~12 KB).
   //   14.20 -> 14.21 MB (2026-12-20, PR #6587): security-baseline corpus hardening (curl secret provenance, HTTPS-only vendor allowlist, inline guard tamper, Stripe POST guard). Measured 14,202,571 unpacked on merged main (99901cd).
-  manifest.unpackedSize <= 14_210_000,
-  `npm package should stay <= 14.21 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.21 -> 14.22 MB (2026-12-21): checkout click network-class stamp (classifyIp, IP range table, ipClass bucket mapping in checkout-human-gate.js, billing.js, checkout-session-count.js). Measured 14,210,526 unpacked on the PR head, 526 over the old cap.
+  manifest.unpackedSize <= 14_220_000,
+  `npm package should stay <= 14.22 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
