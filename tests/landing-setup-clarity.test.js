@@ -21,7 +21,7 @@ test('pricing gives direct choices and explains when Pro adds value', () => {
   assert.match(pricing, /href="\/install" data-cta-id="pricing_hero_free"/);
   assert.match(pricing, /href="\/checkout\/pro"[^>]*data-cta-id="pricing_hero_pro"/);
   assert.match(pricing, /I need more than 3 active rules/);
-  assert.match(pricing, /7-day local Pro trial, no card required/);
+  assert.match(pricing, /7 days of full Pro on your machine, no card/);
   const video = pricing.match(/<video id="gate-demo-video"[^>]*>/)[0];
   assert.match(video, /controls/);
   assert.match(video, /preload="none"/);
