@@ -1605,7 +1605,19 @@ $ ... "terraform destroy" | thumbgate gate-check
         </script>
       </div>
     </section>
-  </main>
+  
+<section id="thompson-sampling">
+  <h2>Deterministic gates. Bayesian learning.</h2>
+  <p>Catastrophic commands are blocked by code, every time. Around those hard
+  gates, ThumbGate learns from your thumbs-up/down feedback with
+  <strong>Thompson Sampling</strong>: a Beta posterior per failure category,
+  decay-weighted so recent evidence counts more, with honest calibration when
+  data is thin. Sampling explores under-tested categories; production ranking
+  stays deterministic. It tunes sensitivity — it never rolls dice on a
+  destructive command.</p>
+  <p><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THOMPSON-SAMPLING.md">How the learning layer works</a></p>
+</section>
+</main>
 
   <footer>
     <div class="shell footer-inner">

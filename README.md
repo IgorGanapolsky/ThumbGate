@@ -25,6 +25,19 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 <p align="center"><a href="https://thumbgate.ai">thumbgate.ai</a> · <a href="https://www.youtube.com/@thumbgateai">YouTube</a> · <a href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&amp;utm_source=github&amp;utm_medium=readme&amp;utm_campaign=udemy_course">Udemy</a> · <a href="docs/REPO-MAP.md">Repo map and tools</a></p>
 
+
+## The learning layer: Thompson Sampling
+
+Hard gates are deterministic — catastrophic commands are denied every time.
+Around them, ThumbGate learns with **Beta-Bernoulli Thompson Sampling**
+(`scripts/thompson-sampling.js`): every thumbs-up/down updates a per-category
+Beta posterior with 7-day-half-life decay, reliability is the posterior mean
+with an explicit calibration report, sampling explores under-tested
+categories, and a deterministic exploit mode ranks on the hot path. It tunes
+soft-gate sensitivity and ranking — it never decides hard blocks, and it is
+a Bayesian bandit, not Bayesian optimization. Full write-up:
+[docs/THOMPSON-SAMPLING.md](docs/THOMPSON-SAMPLING.md).
+
 ## Quick start
 
 Install in Claude Code, restart it, then ask it to run `git push --force --dry-run` — ThumbGate should block it:
