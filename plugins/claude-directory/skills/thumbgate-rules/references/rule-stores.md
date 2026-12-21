@@ -7,7 +7,6 @@ Returns the auto-promoted prevention rules currently active for the project. Eac
 carries the rule text (an absolute NEVER/ALWAYS statement), the tool-call shape it gates, the
 source feedback/lesson id, and its state (`active` / `archived`).
 
-CLI fallback: `thumbgate rules` (add `--json` for structured output).
 
 ## `get_reliability_rules` MCP tool
 Returns the reliability-layer rules — the lower-level gating of specific tool-call shapes (which
@@ -21,7 +20,7 @@ fill the "From lesson" column so the user understands the rule's provenance.
 
 ## Mapping rules → lessons
 1. A repeated `down` capture becomes a lesson in the FTS5 store.
-2. The auto-promotion (or `force-gate`) turns that lesson into a prevention rule + reliability gate.
+2. Promotion turns that lesson into a prevention rule. Verify promotion separately; a saved correction alone is not an active rule.
 3. `prevention_rules` shows the rule; `search_lessons` retrieves the lesson it came from.
 
 So a complete answer pairs each row from `prevention_rules` / `get_reliability_rules` with its
@@ -29,5 +28,4 @@ So a complete answer pairs each row from `prevention_rules` / `get_reliability_r
 
 ## Empty-store behavior
 If all three return nothing, the project simply has no promoted rules yet. Do not fabricate
-examples — point the user to the thumbgate-guard skill (or `thumbgate quickstart`) to create
-the first one.
+examples — point the user to the thumbgate-guard skill to request the first one.
