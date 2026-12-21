@@ -162,12 +162,12 @@ test('deploy policy warns when Stripe secret rotation passes the 30-day target',
   assert.match(formatReport(report), /Result: PASS[\s\S]*Warnings: 2[\s\S]*- WARNING: STRIPE_SECRET_KEY rotation is due/);
 });
 
-test('deploy policy fails Stripe secret timestamps beyond the hard maximum', () => {
+test('deploy policy fails Stripe webhook secret timestamps beyond the hard maximum', () => {
   const report = evaluateDeployPolicy({
     STRIPE_SECRET_KEY: 'sk_live_example',
-    STRIPE_SECRET_KEY_ROTATED_AT: isoDaysAgo(120),
+    STRIPE_SECRET_KEY_ROTATED_AT: isoDaysAgo(3),
     STRIPE_WEBHOOK_SECRET: 'whsec_example',
-    STRIPE_WEBHOOK_SECRET_ROTATED_AT: isoDaysAgo(3),
+    STRIPE_WEBHOOK_SECRET_ROTATED_AT: isoDaysAgo(120),
     THUMBGATE_PUBLIC_APP_ORIGIN: 'https://thumbgate-production.up.railway.app',
     THUMBGATE_BILLING_API_BASE_URL: 'https://billing.example.com',
   }, {
@@ -175,7 +175,55 @@ test('deploy policy fails Stripe secret timestamps beyond the hard maximum', () 
   });
 
   assert.equal(report.ok, false);
-  assert.ok(report.errors.some((entry) => entry.type === 'stale_secret' && entry.name === 'STRIPE_SECRET_KEY'));
+  assert.ok(report.errors.some((entry) => entry.type === 'stale_secret' && entry.name === 'STRIPE_WEBHOOK_SECRET'));
   assert.equal(report.warnings.length, 0);
-  assert.match(formatReport(report), /Result: FAIL[\s\S]*STRIPE_SECRET_KEY is stale/);
+  assert.match(formatReport(report), /Result: FAIL[\s\S]*STRIPE_WEBHOOK_SECRET is stale/);
+});
+
+test('Stripe secret key past the 90-day calendar age warns but does not block deploy (#6637)', () => {
+  const env = {
+    STRIPE_SECRET_KEY: 'sk_live_example',
+    STRIPE_SECRET_KEY_ROTATED_AT: isoDaysAgo(120),
+    STRIPE_WEBHOOK_SECRET: 'whsec_example',
+    STRIPE_WEBHOOK_SECRET_ROTATED_AT: isoDaysAgo(3),
+    RAILWAY_TOKEN: 'railway_token',
+    RAILWAY_TOKEN_ROTATED_AT: isoDaysAgo(10),
+    RAILWAY_PROJECT_ID: 'proj_123',
+    RAILWAY_ENVIRONMENT_ID: 'env_123',
+    RAILWAY_HEALTHCHECK_URL: 'https://thumbgate-production.up.railway.app/health',
+    THUMBGATE_PUBLIC_APP_ORIGIN: 'https://thumbgate-production.up.railway.app',
+    THUMBGATE_BILLING_API_BASE_URL: 'https://billing.example.com',
+  };
+  const report = evaluateDeployPolicy(env, { profiles: ['billing', 'deploy'] });
+  assert.equal(report.ok, true, JSON.stringify(report.errors));
+  assert.ok(!report.errors.some((entry) => entry.type === 'stale_secret' && entry.name === 'STRIPE_SECRET_KEY'));
+  assert.ok(report.warnings.some((entry) => entry.type === 'secret_rotation_overdue' && entry.name === 'STRIPE_SECRET_KEY'));
+
+  // Real checks stay fail-closed.
+  const missing = evaluateDeployPolicy({ ...env, STRIPE_SECRET_KEY: '' }, { profiles: ['billing', 'deploy'] });
+  assert.equal(missing.ok, false);
+  assert.ok(missing.errors.some((entry) => entry.type === 'missing_secret' && entry.name === 'STRIPE_SECRET_KEY'));
+
+  const noStamp = evaluateDeployPolicy({ ...env, STRIPE_SECRET_KEY_ROTATED_AT: '' }, { profiles: ['billing', 'deploy'] });
+  assert.equal(noStamp.ok, false);
+  assert.ok(noStamp.errors.some((entry) => entry.type === 'missing_rotation_timestamp'));
+
+  const badStamp = evaluateDeployPolicy({ ...env, STRIPE_SECRET_KEY_ROTATED_AT: 'not-a-date' }, { profiles: ['billing', 'deploy'] });
+  assert.equal(badStamp.ok, false);
+  assert.ok(badStamp.errors.some((entry) => entry.type === 'invalid_rotation_timestamp'));
+
+  for (const looseStamp of ['2024', 'March 5']) {
+    const loose = evaluateDeployPolicy({ ...env, STRIPE_SECRET_KEY_ROTATED_AT: looseStamp }, { profiles: ['billing', 'deploy'] });
+    assert.equal(loose.ok, false, `expected ${looseStamp} to fail strict ISO check`);
+    assert.ok(loose.errors.some((entry) => entry.type === 'invalid_rotation_timestamp'));
+  }
+
+  const future = evaluateDeployPolicy({ ...env, STRIPE_SECRET_KEY_ROTATED_AT: isoDaysAgo(-5) }, { profiles: ['billing', 'deploy'] });
+  assert.equal(future.ok, false);
+  assert.ok(future.errors.some((entry) => entry.type === 'future_rotation_timestamp'));
+
+  // Other credentials keep their calendar hard max.
+  const staleRailway = evaluateDeployPolicy({ ...env, RAILWAY_TOKEN_ROTATED_AT: isoDaysAgo(120) }, { profiles: ['billing', 'deploy'] });
+  assert.equal(staleRailway.ok, false);
+  assert.ok(staleRailway.errors.some((entry) => entry.type === 'stale_secret' && entry.name === 'RAILWAY_TOKEN'));
 });
