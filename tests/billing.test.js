@@ -916,6 +916,43 @@ describe('billing.js — funnel ledger', () => {
     }
   });
 
+  test('status lookup expands the subscription yet stores only its id and reports Stripe trial_end', async () => {
+    let retrieveArgs = null;
+    const restoreStripe = installStripeMock(function Stripe() {
+      return {
+        checkout: {
+          sessions: {
+            retrieve: async (sessionId, opts) => {
+              retrieveArgs = opts;
+              return {
+                id: sessionId,
+                customer: 'cus_expanded_sub',
+                customer_details: { email: 'buyer@example.com' },
+                payment_status: 'paid',
+                status: 'complete',
+                mode: 'subscription',
+                subscription: { id: 'sub_expanded_1', trial_end: 1893456000 },
+                metadata: { planId: 'pro', proCardTrial: 'true', traceId: 'trace_expanded_sub' },
+              };
+            },
+          },
+        },
+      };
+    });
+    try {
+      setupTempStore();
+      const billing = requireFreshBilling('sk_test_expanded_sub');
+      const status = await billing.getCheckoutSessionStatus('cs_expanded_sub');
+      assert.deepEqual(retrieveArgs, { expand: ['subscription'] });
+      assert.equal(status.paid, true);
+      const stored = fs.readFileSync(testApiKeysPath, 'utf8');
+      assert.match(stored, /sub_expanded_1/);
+      assert.doesNotMatch(stored, /\[object Object\]/);
+    } finally {
+      restoreStripe();
+    }
+  });
+
   test('hosted diagnostic status never provisions a Pro key', async () => {
     const restoreStripe = installStripeMock(function Stripe() {
       return {

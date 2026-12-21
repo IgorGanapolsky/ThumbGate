@@ -4299,7 +4299,8 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         credits: provisioningGrant.credits,
         orderId: session.id,
-        subscriptionId: session.subscription,
+        // The status lookup expands `subscription` to read trial_end, so pass only its id on.
+        subscriptionId: (session.subscription && typeof session.subscription === 'object') ? session.subscription.id : session.subscription,
         orderCreatedAt: session.created,
         enforceCancellationHistory: provisioningGrant.kind === 'subscription',
         entitlementKind: provisioningGrant.kind,
