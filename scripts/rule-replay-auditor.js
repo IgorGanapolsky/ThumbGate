@@ -124,7 +124,7 @@ function buildReplayDataset({ gate, patternKey, cutoff, feedbackEntries = [], au
   // Every action anyone thumbs-downed is not "known-good", even if the gate let it through.
   const badSignatures = new Set();
   for (const e of feedbackEntries) {
-    if (!e || !apg().isNegative(e)) continue;
+    if (!e || !apg().isNegative(e) || !matchesProject(e, projectKey)) continue; // another project's thumbs-down says nothing here
     const call = feedbackCall(e);
     if (call) badSignatures.add(callSignature(call));
   }
@@ -350,11 +350,13 @@ function auditStoredGates(options = {}) {
   const dir = path.dirname(feedbackLogPath);
   const feedbackEntries = readJSONL(feedbackLogPath);
   const auditEntries = readJSONL(options.auditTrailPath || path.join(dir, 'audit-trail.jsonl'));
-  const data = options.data || apg().loadAutoGates({ ...options, feedbackDir: dir });
+  const data = options.data || apg().loadAutoGates({ ...options, feedbackDir: dir }, false); // no migration: read-only
   return (data.gates || [])
     .filter((g) => g && gatePatternKey(g) && (!options.gateId || g.id === options.gateId))
     .map((gate) => {
-      const { summary } = auditPromotion({ gate, cutoff: gate.promotedAt, feedbackEntries, auditEntries, thresholds: options.thresholds, env: options.env });
+      // Reuse the cutoff the promotion audit used, so the report can reproduce its verdict.
+      const cutoff = (gate.replayAudit && gate.replayAudit.cutoff) || gate.promotedAt;
+      const { summary } = auditPromotion({ gate, cutoff, feedbackEntries, auditEntries, thresholds: options.thresholds, env: options.env });
       return { gateId: gate.id, action: gate.action, summary };
     });
 }

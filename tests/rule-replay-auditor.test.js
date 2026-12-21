@@ -241,3 +241,39 @@ test('report: read-only CLI audit of stored rules prints the confusion matrix an
   assert.match(text, /auditor re-ran 14 rows: agrees/);
   assert.strictEqual(fs.readFileSync(path.join(dir, 'auto-promoted-gates.json'), 'utf8'), before, 'CLI audit is read-only');
 }));
+
+test('dataset: a thumbs-down in another project does not hide a known-good action here', () => {
+  const gate = ruleFor();
+  const other = { projectKey: 'repo_' + 'a'.repeat(64), projectName: 'someone/else', identitySource: 'remote' };
+  const otherDown = { ...other, signal: 'negative', context: 'npm run deploy', timestamp: at(5) };
+  assert.strictEqual(require('../scripts/project-identity').matchesProject(otherDown, gate.projectKey), false, 'fixture must be another project');
+  const ds = auditor.buildReplayDataset({ gate, cutoff: at(0), feedbackEntries: [otherDown], auditEntries: [allowed(at(10), 'npm run deploy')] });
+  assert.deepStrictEqual(ds.rows.map((r) => [r.label, r.source]), [['good', 'allowed-call']]);
+  assert.strictEqual(ds.dropped.unlabeledBad, 0);
+});
+
+test('report: reuses the promotion audit cutoff, so a new rule that passed still reports pass', (t) => withStore((dir) => {
+  process.env.THUMBGATE_REPLAY_AUDIT = '1';
+  const logPath = path.join(dir, 'feedback-log.jsonl');
+  writeJsonl(logPath, [thumbsDown(soon(-1200)), thumbsDown(soon(-600)), thumbsDown(soon(-30))]);
+  writeJsonl(path.join(dir, 'audit-trail.jsonl'), Array.from({ length: 12 }, (_, i) => allowed(soon(-1100 + i), `ls -la dir${i}`)));
+  const result = apg.promote(logPath);
+  assert.ok(result.promotions.find((x) => x.type === 'new' && x.verdict === 'pass'), JSON.stringify(result.promotions));
+  const out = t.mock.method(console, 'log', () => {});
+  assert.strictEqual(auditor.runCli([logPath]), 0);
+  assert.match(out.mock.calls.map((c) => c.arguments.join(' ')).join('\n'), /verdict: pass -> may block/);
+}));
+
+test('report: never rewrites the rule store, even when a stored message needs migration', (t) => withStore((dir) => {
+  const logPath = path.join(dir, 'feedback-log.jsonl');
+  writeJsonl(logPath, [thumbsDown(soon(-600))]);
+  apg.promote(logPath);
+  const storePath = path.join(dir, 'auto-promoted-gates.json');
+  const store = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+  store.gates[0].message += '. Last time the person said: "legacy reason"';
+  fs.writeFileSync(storePath, JSON.stringify(store, null, 2));
+  const before = fs.readFileSync(storePath, 'utf8');
+  t.mock.method(console, 'log', () => {});
+  assert.strictEqual(auditor.runCli([logPath]), 0);
+  assert.strictEqual(fs.readFileSync(storePath, 'utf8'), before);
+}));
