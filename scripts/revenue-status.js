@@ -612,6 +612,8 @@ function buildRailwayAuditSnippet({
             accept: 'application/json',
           },
         });
+        // An error answer is JSON too. Read as a summary it would print as $0.00 of hosted revenue.
+        if (!response.ok) throw new Error('Hosted billing summary ' + window + ' returned ' + response.status);
         const payload = await response.json();
         summaries[window] = {
           status: response.status,
