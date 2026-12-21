@@ -88,4 +88,45 @@ function runCapture({ cli, stdin, env = process.env, budgetMs = captureBudgetMs(
   });
 }
 
-module.exports = { captureBudgetMs, runCapture, DEFAULT_BUDGET_MS };
+// The capture child prints this in front of the one line meant for the person; hookAnswer() takes it out again.
+const PERSON_MARK = '[[thumbgate:person]] ';
+
+function shortCommand(command) {
+  const flat = require('./secret-scanner').redactText(String(command || '')).replace(/[\x00-\x1f\x7f`\s]+/g, ' ').trim();
+  return flat.length > 80 ? `${flat.slice(0, 77)}...` : flat;
+}
+
+/** What to tell the person after a typed thumbs-down, or null. Names a command only when an active check for it exists. */
+function personNote({ feedbackResult, failedCommand, loadGates = () => require('./auto-promote-gates').loadAutoGates().gates } = {}) {
+  if (!feedbackResult || feedbackResult.accepted !== true || feedbackResult.duplicate) return null;
+  let learned = null;
+  if (failedCommand) {
+    try {
+      learned = (loadGates() || []).find((g) => g && g.active !== false && Number(g.humanCount) > 0
+        && Array.isArray(g.incidentContexts) && g.incidentContexts.includes(failedCommand)) || null;
+    } catch { learned = null; }
+  }
+  if (learned) return `ThumbGate learned from your thumbs-down. It will flag \`${shortCommand(failedCommand)}\` the next time your agent tries it in this project, in later sessions too.`;
+  if (feedbackResult.promoted === false || !(feedbackResult.memoryRecord || feedbackResult.memoryId)) {
+    return 'ThumbGate recorded your thumbs-down but has nothing to learn from yet. Add the reason: thumbs down: <what it did wrong>.';
+  }
+  return 'ThumbGate saved your thumbs-down as a lesson for later sessions.';
+}
+
+/**
+ * The hook's final answer. Plain UserPromptSubmit output is read by the model and never shown to the person, so a
+ * thumbs-down looked like nothing happened. In Claude Code the line for the person goes out as `systemMessage` and the
+ * model's text, unchanged, as `additionalContext`. Any other host gets the plain text it always got.
+ */
+function hookAnswer(output, env = process.env) {
+  const lines = String(output || '').split('\n');
+  const at = lines.findIndex((line) => line.startsWith(PERSON_MARK));
+  if (at < 0) return output;
+  const note = lines[at].slice(PERSON_MARK.length);
+  lines.splice(at, 1);
+  const forModel = lines.join('\n');
+  if (!env.CLAUDE_PROJECT_DIR) return forModel;
+  return JSON.stringify({ systemMessage: note, hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: forModel } });
+}
+
+module.exports = { PERSON_MARK, personNote, hookAnswer, captureBudgetMs, runCapture, DEFAULT_BUDGET_MS };
