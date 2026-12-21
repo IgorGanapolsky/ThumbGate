@@ -1379,7 +1379,7 @@
     "test:tiktok-short-link": "node --test tests/tiktok-short-link.test.js",
     "test:cli-agent-experience": "node --test tests/cli-agent-experience.test.js",
     "test:gate-coherence": "node --test tests/gate-coherence.test.js",
-    "test:gate-eval": "node --test tests/gate-eval.test.js",
+    "test:gate-eval": "node --test tests/gate-eval.test.js tests/model-specializer-auditor.test.js",
     "gate-eval:ci": "node scripts/gate-eval.js run",
     "test:ai-engineering-stack-guardrails": "node --test tests/ai-engineering-stack-guardrails.test.js",
     "test:ai-component-inventory": "node --test tests/ai-component-inventory.test.js",
