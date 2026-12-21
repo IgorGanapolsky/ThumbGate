@@ -159,7 +159,7 @@ function extractPromptEnvelope(rawStdin, { includeTranscriptPath = false } = {})
     const parsed = parsedResult.value;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return {
-        prompt: typeof parsed.prompt === 'string' ? parsed.prompt.trim() : '',
+        prompt: firstStringField(parsed, ['prompt', 'user_prompt', 'userPrompt', 'message']) || '',
         // Cursor sends conversation_id and workspace_roots instead of session_id and cwd.
         sessionId: firstStringField(parsed, ['session_id', 'sessionId', 'conversation_id']),
         promptId: firstStringField(parsed, ['prompt_id', 'promptId']),

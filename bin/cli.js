@@ -4148,11 +4148,18 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
 }
 
 function hookAutoCapture() {
-  syncActiveProjectContext();
   const { extractPromptEnvelope } = require(path.join(PKG_ROOT, 'scripts', 'feedback-sanitizer'));
   const rawStdin = readStdinText();
   // Only the local hold lookup needs the transcript path. Never persist this envelope.
   const promptEnvelope = extractPromptEnvelope(rawStdin, { includeTranscriptPath: true });
+  // When Kiro/Cursor launches the hook from $HOME with an explicit project cwd in the payload, bind
+  // THUMBGATE_PROJECT_DIR before syncActiveProjectContext so the thumb writes to that project's store.
+  if (promptEnvelope.projectDir && !process.env.THUMBGATE_FEEDBACK_DIR && !process.env.THUMBGATE_PROJECT_DIR) {
+    try {
+      if (fs.statSync(promptEnvelope.projectDir).isDirectory()) process.env.THUMBGATE_PROJECT_DIR = promptEnvelope.projectDir;
+    } catch { /* ignore nonexistent cwd */ }
+  }
+  syncActiveProjectContext();
   // stdin on a UserPromptSubmit hook is the JSON payload
   // {session_id, transcript_path, cwd, prompt, ...}. Persist ONLY the human
   // `.prompt` field — never the whole stdin object — so session metadata blobs
@@ -4191,8 +4198,8 @@ function hookAutoCapture() {
     });
     if (granted) process.stdout.write(`${granted.message}\n`);
   } catch { /* an approval never blocks a prompt */ }
-  // "break glass: <reason>" typed by the person (Claude Code's JSON prompt payload only, never raw text) opens the audited recovery window.
-  if (promptEnvelope.hookEventName === 'UserPromptSubmit') {
+  // "break glass: <reason>" typed by the person (Claude Code / Kiro / Cursor JSON prompt payload only, never raw text) opens the audited recovery window.
+  if (/^(?:UserPromptSubmit|userPromptSubmit|beforeSubmitPrompt)$/.test(String(promptEnvelope.hookEventName || ''))) {
     try {
       const { grantBreakGlassFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
       const opened = grantBreakGlassFromPrompt(promptEnvelope.prompt, {
@@ -4333,6 +4340,7 @@ function hookAutoCapture() {
     // Which session and reply this thumb is about, so nobody has to match it to a reply by time.
     sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || (rated && rated.sessionId) || undefined,
     replyId: (rated && rated.replyId) || undefined,
+    cwd: promptEnvelope.projectDir || CWD,
   });
   if (!result.feedbackResult || !result.feedbackResult.duplicate) {
     recordConversationEntry({
@@ -4373,6 +4381,16 @@ function hookAutoCapture() {
         require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects')).recordEffect({ feedbackDir: resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), ...effect });
       }
     } catch { /* describing a thumbs-up never breaks capture */ }
+  }
+  // Emit a 1-line plain-text confirmation in agent context so Kiro/Claude Code/Cursor knows the typed thumb counted
+  // and does not need to run `thumbgate capture` by hand.
+  const storedSummary = String(
+    (signal === 'up' ? (approved && approved.whatWorked) : null)
+    || prompt
+    || (signal === 'down' ? 'last action' : 'last reply')
+  ).replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
+    process.stdout.write(`ThumbGate stored a thumbs ${signal === 'down' ? 'down' : 'up'} for "${storedSummary}" (counted; no need to run thumbgate capture again).\n`);
   }
   // The same grade echoed in full on every prompt is noise: the first two per session show the whole block, later ones one line.
   // A duplicate delivery of one prompt (parallel hook registrations) is not a new grade: it skips the counter and says "already captured".

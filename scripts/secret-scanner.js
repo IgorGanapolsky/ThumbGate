@@ -825,7 +825,80 @@ function commandTextFindings(inlineScan, command = '') {
   });
 }
 
+// Pure count-only commands (`grep -c ... .env`, `rg -c ... .env`, `cat .env | wc -l`) can only emit integers,
+// never secret values. Require a single local command (or one pipe into count-only `wc`), no chaining,
+// no command substitution, no writing redirects, and no flags that can print matching text or read pattern files.
+const COUNT_ONLY_UNSAFE_SHELL_RE = /(?:;|&&|\|\||&|\n|\r|\$\(|<\(|`)/;
+const COUNT_GREP_CMDS = new Set(['grep', 'egrep', 'fgrep', 'rg']);
+const COUNT_PIPE_READ_CMDS = new Set(['cat', 'grep', 'egrep', 'fgrep', 'rg']);
+const COUNT_GREP_SAFE_LONG_RE = /^--(?:count|ignore-case|fixed-strings|extended-regexp|basic-regexp|perl-regexp|invert-match|word-regexp|line-regexp|no-filename|with-filename|no-messages|quiet|silent|hidden|no-ignore)$/;
+const COUNT_GREP_SAFE_SHORT_RE = /^-[cEFGPiqnhHvwxsIla]+$/;
+const COUNT_WC_SAFE_FLAG_RE = /^(?:-[lwcmL]+|--(?:lines|words|bytes|chars|max-line-length))$/;
+
+function isSafeGrepCountTokens(tokens) {
+  const cmd = String(tokens[0] || '').toLowerCase();
+  if (!COUNT_GREP_CMDS.has(cmd)) return false;
+  let hasCount = false;
+  let sawDoubleDash = false;
+  for (let i = 1; i < tokens.length; i += 1) {
+    const t = String(tokens[i] || '');
+    if (sawDoubleDash) continue;
+    if (t === '--') { sawDoubleDash = true; continue; }
+    if (t === '-c' || t === '--count') { hasCount = true; continue; }
+    if (t === '-e' || t === '--regexp') { i += 1; continue; }
+    if (t.startsWith('--')) {
+      if (!COUNT_GREP_SAFE_LONG_RE.test(t)) return false;
+      continue;
+    }
+    if (t.startsWith('-') && t.length > 1) {
+      if (!COUNT_GREP_SAFE_SHORT_RE.test(t)) return false;
+      if (t.includes('c')) hasCount = true;
+    }
+  }
+  return hasCount;
+}
+
+function isSafeSecretCountOnlyCommand(command) {
+  const raw = String(command || '').trim();
+  if (!raw || COUNT_ONLY_UNSAFE_SHELL_RE.test(raw) || hasWritingRedirect(raw) || !commandStaysLocal(raw)) return false;
+  // Strip benign stderr-to-/dev/null or 2>&1 before tokenizing.
+  const cleaned = raw.replace(/\b2>>?\s*\/dev\/null\b/g, '').replace(/\b2>&1\b/g, '').trim();
+  // Split on unquoted single `|` (at most one pipe).
+  const stages = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+    if (quote) {
+      cur += ch;
+      if (ch === quote && cleaned[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '\'' || ch === '"') { quote = ch; cur += ch; continue; }
+    if (ch === '|') { stages.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  if (quote) return false;
+  stages.push(cur.trim());
+  if (stages.length === 1) {
+    return isSafeGrepCountTokens(tokenizeCommand(stages[0]));
+  }
+  if (stages.length === 2) {
+    const left = tokenizeCommand(stages[0]);
+    const right = tokenizeCommand(stages[1]);
+    const leftCmd = String(left[0] || '').toLowerCase();
+    const rightCmd = String(right[0] || '').toLowerCase();
+    if (!COUNT_PIPE_READ_CMDS.has(leftCmd) || rightCmd !== 'wc') return false;
+    // Left stage cannot read pattern files (`-f` / `--file`).
+    if (left.some((t) => t === '-f' || /^--file(?:=|$)/.test(t))) return false;
+    // Right stage `wc` may take only count flags (no extra file paths).
+    return right.slice(1).every((t) => COUNT_WC_SAFE_FLAG_RE.test(t));
+  }
+  return false;
+}
+
 function scanCommandReadFiles(command, cwd, provider) {
+  if (isSafeSecretCountOnlyCommand(command)) return [];
   const tokens = tokenizeCommand(command);
   const verb = String(tokens[0] || '').toLowerCase();
   if (!BASH_SECRET_READ_PREFIXES.includes(verb)) return [];

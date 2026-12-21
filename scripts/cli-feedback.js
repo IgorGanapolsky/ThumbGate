@@ -44,7 +44,7 @@ const RST = '\x1b[0m';
  * @param {Object} [opts.sourceEvent] - Hashed source identity for idempotent hook capture
  * @returns {Object} Result with feedback + lesson + stats
  */
-function processInlineFeedback({ signal, context, chatHistory, whatWentWrong, whatWorked, sourceEvent, failedCommand, ratedTurn, sessionId, replyId } = {}) {
+function processInlineFeedback({ signal, context, chatHistory, whatWentWrong, whatWorked, sourceEvent, failedCommand, ratedTurn, sessionId, replyId, cwd } = {}) {
   const isDown = signal === 'down' || signal === 'negative';
 
   // 1. Capture the feedback
@@ -80,7 +80,7 @@ function processInlineFeedback({ signal, context, chatHistory, whatWentWrong, wh
   const recentLesson = getRecentLesson();
   const lessonStats = getLessonStats();
   // The same counter the status line and the dashboard headline use, so the three surfaces cannot disagree.
-  const counts = computeHumanCounts({ cwd: process.cwd() });
+  const counts = computeHumanCounts({ cwd: cwd || process.cwd() });
   const stats = {
     ...lessonStats,
     total: counts.up + counts.down,

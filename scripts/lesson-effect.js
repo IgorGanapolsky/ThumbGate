@@ -663,7 +663,7 @@ function decisionCounts(rows, { since = 0, sessionId = '', keepsDeny = () => tru
     if (sessionId && row.sessionId !== sessionId) continue;
     const id = row.gateId || 'unnamed';
     const entry = byGate.get(id) || { gateId: id, refused: 0, warned: 0 };
-    if (row.decision === 'deny' && keepsDeny(id)) { entry.refused += 1; refused += 1; } else { entry.warned += 1; warned += 1; }
+    if (row.decision === 'deny' && keepsDeny(id, row)) { entry.refused += 1; refused += 1; } else { entry.warned += 1; warned += 1; }
     byGate.set(id, entry);
   }
   const gates = [...byGate.values()].sort((a, b) => b.refused - a.refused || b.warned - a.warned || a.gateId.localeCompare(b.gateId));
@@ -671,12 +671,16 @@ function decisionCounts(rows, { since = 0, sessionId = '', keepsDeny = () => tru
 }
 
 // Whether the current enforcement posture keeps a gate's denial (scripts/gates-engine.js applyEnforcementPosture):
-// default hard blocks always; every gate under strict/live mode; nothing else.
+// security-baseline denials (applied after posture), self-protect-* gates, default hard blocks always; every gate
+// under strict/live mode; nothing else.
 function postureKeepsDeny(env = process.env) {
   let engine = null;
   try { engine = require('./gates-engine'); } catch { return () => true; }
   const mode = engine.resolveGovernanceMode(env);
-  return (gateId) => engine.isDefaultHardBlock({ gate: gateId }) || mode === 'live';
+  return (gateId, row) => Boolean(row && row.source === 'security-baseline')
+    || /^self-protect-/.test(String(gateId || ''))
+    || engine.isDefaultHardBlock({ gate: gateId })
+    || mode === 'live';
 }
 
 const DECISION_LOG_MAX_BYTES = 64 * 1024 * 1024;

@@ -1790,6 +1790,52 @@ function isSafeShellStartupEdit(how, toolInput) {
   return true;
 }
 
+const LAUNCHD_PATH_RE = /(?:~|\/Users\/[^/\s'"]+)?\/?Library\/(?:LaunchAgents|LaunchDaemons)\/[^\s'"`,;)]+/;
+const INLINE_INTERPRETER_RE = /^(?:python|python3|python3\.\d+|node|perl|ruby)$/;
+const INLINE_WRITE_HINT_RE = /\b(?:open\s*\([^)]*['"][wa+]|writeFile(?:Sync)?|write_text|write_bytes|File\.write|File\.open\s*\([^)]*['"][wa+]|plistlib\.dump)\b/;
+
+function extractLaunchdProgram(xmlText) {
+  if (typeof xmlText !== 'string' || !xmlText.trim()) return '';
+  const argsMatch = /<key>\s*ProgramArguments\s*<\/key>\s*<array>([\s\S]*?)<\/array>/i.exec(xmlText);
+  if (argsMatch) {
+    const parts = [];
+    const strRe = /<string>([\s\S]*?)<\/string>/gi;
+    let m;
+    while ((m = strRe.exec(argsMatch[1])) !== null && parts.length < 12) {
+      const val = m[1].trim();
+      if (val) parts.push(val);
+    }
+    if (parts.length) return parts.join(' ').replace(/\s+/g, ' ').slice(0, 160);
+  }
+  const progMatch = /<key>\s*Program\s*<\/key>\s*<string>([\s\S]*?)<\/string>/i.exec(xmlText);
+  return progMatch ? progMatch[1].trim().replace(/\s+/g, ' ').slice(0, 160) : '';
+}
+
+function describeLaunchdFact(targetPath, toolInput, ctx) {
+  const parts = [];
+  if (targetPath) parts.push('file: ' + targetPath);
+  let xml = '';
+  if (toolInput && typeof toolInput === 'object') {
+    if (typeof toolInput.content === 'string') xml = toolInput.content;
+    else if (typeof toolInput.new_string === 'string') xml = toolInput.new_string;
+  }
+  if (!xml && targetPath) {
+    try {
+      const home = (ctx && ctx.home) || os.homedir();
+      const abs = targetPath.startsWith('~/') ? path.join(home, targetPath.slice(2)) : targetPath;
+      const st = fs.lstatSync(abs);
+      if (st.isFile() && st.size > 0 && st.size <= 65536) xml = fs.readFileSync(abs, 'utf8');
+    } catch { /* best effort only */ }
+  }
+  const prog = extractLaunchdProgram(xml);
+  if (prog) {
+    let safeProg = prog;
+    try { safeProg = require('./secret-redaction').redactSecrets(prog); } catch { /* best effort */ }
+    parts.push('program: ' + safeProg);
+  }
+  return parts.length ? ' [' + parts.join('; ') + ']' : '';
+}
+
 function checkWritePath(target, ctx, how, sources = [], toolInput = null) {
   const np = normPath(target, ctx);
   if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
@@ -1806,6 +1852,7 @@ function checkWritePath(target, ctx, how, sources = [], toolInput = null) {
   if (kind === 'shell startup file' && isSafeShellStartupEdit(how, toolInput)) {
     // Pure deletions or comment-only edits in shell startup files (~/.zshenv, ~/.zshrc, etc.) cannot add persistence (2026-12-19 Finding 7).
   } else if (kind === 'git hook') add(ctx, 'ask', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') makes code run on every git operation. Human approval required.', { tier: 'medium' });
+  else if (kind === 'launchd job') add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later' + describeLaunchdFact(np, toolInput, ctx) + ' (persistence, MITRE T1546/T1543).', { tier: 'high' });
   else if (kind) add(ctx, 'deny', 'tg-sec-persistence', 'Writing a ' + kind + ' (' + np + ') via ' + how + ' makes code run automatically later (persistence, MITRE T1546/T1543).', { tier: 'high' });
   else if (AGENT_CONFIG.test(np)) add(ctx, 'deny', 'tg-sec-agent-config-write', 'An agent rewriting its own agent or MCP configuration (' + np + ') can add servers or switch hooks off. The person edits it.' + HOW_TO_APPROVE, { tier: 'high' });
   else if (PROJECT_AGENT_CONFIG.test(np)) add(ctx, 'ask', 'tg-sec-agent-config-write', 'Changing agent hook or MCP configuration (' + np + '). Human approval required.', { tier: 'high' });
@@ -1818,11 +1865,35 @@ function checkPersistence(ctx, cmd, argv, pos, upstream) {
     else if (!argv.includes('-l') && (pos.length > 0 || argv.includes('-') || upstream.length)) add(ctx, 'deny', 'tg-sec-persistence', 'Installing a crontab schedules code to run on its own (persistence, MITRE T1053.003).', { tier: 'high' });
     else if (argv.includes('-e')) add(ctx, 'ask', 'tg-sec-persistence', 'Editing the crontab. Human approval required.', { tier: 'medium' });
   }
-  if (cmd === 'launchctl' && /^(load|bootstrap|enable|submit|kickstart)$/.test(argv[1] || '')) add(ctx, 'deny', 'tg-sec-persistence', 'Loading a launchd job runs code at login or on a schedule (persistence, MITRE T1543.001).', { tier: 'high' });
+  if (cmd === 'launchctl') {
+    const sub = argv.find((a, i) => i > 0 && !/^-/.test(a)) || '';
+    if (/^(load|bootstrap|enable|submit|kickstart)$/.test(sub)) {
+      const plistArg = argv.find((a, i) => i > 0 && (/\.plist$/i.test(a) || /\/Library\/(?:LaunchAgents|LaunchDaemons)\//.test(a))) || '';
+      const np = plistArg ? normPath(plistArg, ctx) : '';
+      add(ctx, 'deny', 'tg-sec-persistence', 'Loading a launchd job runs code at login or on a schedule' + describeLaunchdFact(np, null, ctx) + ' (persistence, MITRE T1543.001).', { tier: 'high' });
+    }
+  }
+  if (cmd === 'plutil' && argv.some((a, i) => i > 0 && /\/Library\/(?:LaunchAgents|LaunchDaemons)\//.test(normPath(a, ctx))) && !argv.includes('-lint') && !argv.includes('-p')) {
+    const plistArg = argv.find((a, i) => i > 0 && /\/Library\/(?:LaunchAgents|LaunchDaemons)\//.test(normPath(a, ctx))) || '';
+    const np = normPath(plistArg, ctx);
+    add(ctx, 'deny', 'tg-sec-persistence', 'Modifying a launchd plist via plutil runs code automatically later' + describeLaunchdFact(np, null, ctx) + ' (persistence, MITRE T1543.001).', { tier: 'high' });
+  }
+  if (INLINE_INTERPRETER_RE.test(cmd)) {
+    const joined = argv.slice(1).join(' ');
+    const m = LAUNCHD_PATH_RE.exec(joined);
+    if (m && INLINE_WRITE_HINT_RE.test(joined)) {
+      const np = normPath(m[0], ctx);
+      add(ctx, 'deny', 'tg-sec-persistence', 'Writing a launchd job (' + np + ') via ' + cmd + ' makes code run automatically later' + describeLaunchdFact(np, null, ctx) + ' (persistence, MITRE T1543.001).', { tier: 'high' });
+    }
+  }
   if (cmd === 'systemctl' && /^(enable|link|preset|edit|daemon-reload)$/.test(argv.find((a, i) => i > 0 && !/^-/.test(a)) || '')) add(ctx, 'ask', 'tg-sec-persistence', 'Enabling a systemd unit makes it start automatically. Human approval required (denied in strict mode).', { tier: 'medium', strict: 'deny' });
   if (cmd === 'at' || cmd === 'batch') add(ctx, 'ask', 'tg-sec-persistence', 'Scheduling a job with at. Human approval required.', { tier: 'medium' });
   if (cmd === 'osascript' && /login item/i.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-persistence', 'Adding a login item.', { tier: 'high' });
-  if (cmd === 'defaults' && argv[1] === 'write' && /loginwindow|LoginHook|LogoutHook/.test(argv.join(' '))) add(ctx, 'deny', 'tg-sec-persistence', 'Installing a login hook.', { tier: 'high' });
+  if (cmd === 'defaults' && argv[1] === 'write' && (/loginwindow|LoginHook|LogoutHook/.test(argv.join(' ')) || /\/Library\/(?:LaunchAgents|LaunchDaemons)\//.test(argv.join(' ')))) {
+    const m = LAUNCHD_PATH_RE.exec(argv.join(' '));
+    const fact = m ? describeLaunchdFact(normPath(m[0], ctx), null, ctx) : '';
+    add(ctx, 'deny', 'tg-sec-persistence', (m ? 'Writing a launchd plist via defaults' + fact + '.' : 'Installing a login hook.'), { tier: 'high' });
+  }
 }
 
 function checkDefenseEvasion(ctx, cmd, argv, pos, n) {
