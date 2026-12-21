@@ -2243,7 +2243,7 @@ const EXTRA_PROPS = {
   satisfy_gate: ['gateId', 'gate_id', 'cwd', 'actor', 'lessonId', 'lessonKey', 'appliedLessons'],
   workflow_sentinel: ['toolCall', 'toolUse', 'input', 'arguments', 'mcp', 'mcpToolCall'],
 };
-const EXTRA_TYPES = { visualFindings: { type: 'array', items: { type: 'string' } }, appliedLessons: { type: 'array', items: { type: 'string' } }, toolCall: { type: 'object' }, toolUse: { type: 'object' }, mcp: { type: 'object' }, mcpToolCall: { type: 'object' }, input: {}, arguments: {} };
+const EXTRA_TYPES = { visualFindings: { type: 'array', items: { type: 'string' } }, appliedLessons: { type: 'array', items: { type: 'string' } }, toolCall: { type: 'object' }, toolUse: { type: 'object' }, mcp: { type: 'object' }, mcpToolCall: { type: 'object' }, input: { type: 'object', additionalProperties: true }, arguments: { type: 'object', additionalProperties: true } };
 // Tools that can reach outside this machine: ask_nemotron (send:true calls an inference
 // provider), webhook_deliver, report_product_issue and search_thumbgate.
 const OPEN_WORLD_TOOLS = new Set(['report_product_issue', 'search_thumbgate', 'ask_nemotron', 'webhook_deliver']);
