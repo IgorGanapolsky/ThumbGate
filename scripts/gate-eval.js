@@ -244,7 +244,25 @@ function computeEffectivenessMetrics(evalResult) {
     ? Math.round((fp / (fp + tn)) * 100) / 100
     : 0;
 
+  // Model Specializer lesson (Google Research, 2026-12): on imbalanced data raw
+  // accuracy (or block-class F1 alone) flatters a gate suite. Report macro-F1
+  // over both classes and flag imbalance so readers do not trust accuracy.
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const f1Of = (p, r) => ((p + r) > 0 ? (2 * p * r) / (p + r) : 0);
+  const passPrecision = (tn + fn) > 0 ? tn / (tn + fn) : 1;
+  const passRecall = (tn + fp) > 0 ? tn / (tn + fp) : 1;
+  const macroF1 = round2((f1Of(tp + fp > 0 ? tp / (tp + fp) : 1, tp + fn > 0 ? tp / (tp + fn) : 1)
+    + f1Of(passPrecision, passRecall)) / 2);
+  const total = tp + tn + fp + fn;
+  const minority = Math.min(tp + fn, tn + fp);
+  const imbalanced = total > 0 && minority / total < 0.1;
+
   return {
+    macroF1,
+    imbalanced,
+    imbalanceWarning: imbalanced
+      ? 'Minority class is under 10% of cases: trust macroF1, not accuracy.'
+      : null,
     truePositives: tp,
     trueNegatives: tn,
     falsePositives: fp,
