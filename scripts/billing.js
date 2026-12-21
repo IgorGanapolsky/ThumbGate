@@ -4401,7 +4401,7 @@ async function createBillingPortalSession({ customerId, apiKey, sessionId, custo
   }
 
   if (!resolvedCustomerId || !resolvedCustomerId.startsWith('cus_')) {
-    const err = new Error('A valid Stripe customer ID (cus_...) is required to access the billing portal.');
+    const err = new Error('That license key or checkout session ID was not recognized. Enter the tg_live_... license key or cs_live_... checkout session ID from your activation email.');
     err.statusCode = 400;
     throw err;
   }

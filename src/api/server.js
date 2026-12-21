@@ -11365,16 +11365,18 @@ async function addContext(){
       // anyone manage someone else's subscription, so those params are ignored.
       const authHeader = req.headers['authorization'] || '';
       const bearerKey = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      const effectiveKey = apiKeyParam || bearerKey;
+      const entered = apiKeyParam || bearerKey;
+      const effectiveKey = /^cs_(live|test)_/.test(entered) ? '' : entered;
+      const effectiveSessionId = sessionIdParam || (/^cs_(live|test)_/.test(entered) ? entered : '');
 
       const wantsJson = (req.headers['accept'] && req.headers['accept'].includes('application/json'))
         || parsed.searchParams.get('format') === 'json';
 
-      if (effectiveKey || sessionIdParam) {
+      if (effectiveKey || effectiveSessionId) {
         try {
           const portalSession = await createBillingPortalSession({
             apiKey: effectiveKey,
-            sessionId: sessionIdParam,
+            sessionId: effectiveSessionId,
             returnUrl: hostedConfig.appOrigin ? `${hostedConfig.appOrigin}/` : undefined,
           });
 
@@ -11405,7 +11407,7 @@ async function addContext(){
           }
           sendHtml(res, 400, renderManageSubscriptionPage(hostedConfig, {
             error: err.message || 'Unable to locate customer billing record for the provided license key.',
-            enteredKey: effectiveKey,
+            enteredKey: entered,
           }));
           return;
         }
