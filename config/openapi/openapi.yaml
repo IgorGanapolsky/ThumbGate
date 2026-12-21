@@ -1439,6 +1439,8 @@ paths:
           description: Unauthorized
         '403':
           description: Forbidden
+        '503':
+          description: Billing summary is still being computed or could not be computed; retry after the seconds in Retry-After
   /v1/intake/workflow-sprint:
     post:
       operationId: submitWorkflowSprintIntake
