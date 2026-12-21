@@ -643,8 +643,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 865 -> 866 (2026-12-20): +1 for scripts/first-run-report.js, `thumbgate scan` (public shell CLI), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 863 -> 865 (2026-12-18): +2 for public/entire.html and public/blog/2026-12-18-entire-self-serve-plugin.html, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 866 -> 867 (2026-12-21): +1 for scripts/rule-replay-auditor.js, the default-off replay audit that auto-promote-gates requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    manifest.fileCount <= 867 + labelAssets.length,
-    `npm package should stay <= ${867 + labelAssets.length} files, got ${manifest.fileCount}`
+    // 867 -> 868 (2026-12-21): +1 for scripts/billing-summary-worker.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
+    manifest.fileCount <= 868 + labelAssets.length,
+    `npm package should stay <= ${868 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1174,8 +1175,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.19 -> 14.20 MB (2026-12-20): baseline first_block activation and upsell attribution helpers (~12 KB).
   //   14.20 -> 14.21 MB (2026-12-20, PR #6587): security-baseline corpus hardening (curl secret provenance, HTTPS-only vendor allowlist, inline guard tamper, Stripe POST guard). Measured 14,202,571 unpacked on merged main (99901cd).
   //   14.21 -> 14.23 MB (2026-12-21): scripts/rule-replay-auditor.js (~18 KB) and its default-off hook in auto-promote-gates.js. Measured 14,226,596 unpacked with the change.
-  manifest.unpackedSize <= 14_230_000,
-  `npm package should stay <= 14.23 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.23 -> 14.25 MB (2026-12-21): scripts/billing-summary-worker.js (about 9 KB, required by src/api/server.js) and its route code. Measured 14,240,787 unpacked.
+  manifest.unpackedSize <= 14_250_000,
+  `npm package should stay <= 14.25 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
