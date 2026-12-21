@@ -103,7 +103,7 @@ test('Claude Code end to end: the person sees what was learned, then sees their 
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-loop-proj-'));
   spawnSync('git', ['init', '-q'], { cwd: project });
   // A plain person's environment: no test-runner or CI variables, and no way to reach the network.
-  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: root, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_API_URL: 'http://127.0.0.1:1', THUMBGATE_NO_UPDATE_CHECK: '1' };
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: root, THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_API_URL: 'http://127.0.0.1:1', THUMBGATE_NO_UPDATE_CHECK: '1' };
   const hook = (args, payload) => {
     const r = spawnSync(process.execPath, args, { cwd: project, env, input: JSON.stringify({ cwd: project, ...payload }), encoding: 'utf8', timeout: 60000 });
     return String(r.stdout || '').trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).pop() || {};

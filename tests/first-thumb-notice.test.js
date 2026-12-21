@@ -81,7 +81,7 @@ test('the first session of a plugin install shows the status-line notice and how
   // The status-line step is skipped under the test runner's own variables, so the child gets a plain person's environment.
   const run = () => spawnSync(process.execPath, [path.join(root, 'bin', 'cli.js'), 'session-start'], {
     cwd: e.HOME,
-    env: { PATH: process.env.PATH, HOME: e.HOME, USERPROFILE: e.HOME, CLAUDE_PLUGIN_ROOT: root, CLAUDE_PROJECT_DIR: e.HOME, THUMBGATE_NO_UPDATE_CHECK: '1', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_API_URL: 'http://127.0.0.1:1', CI: '1' },
+    env: { PATH: process.env.PATH, HOME: e.HOME, USERPROFILE: e.HOME, CLAUDE_PLUGIN_ROOT: root, CLAUDE_PROJECT_DIR: e.HOME, THUMBGATE_FEEDBACK_DIR: path.join(e.HOME, '.thumbgate'), THUMBGATE_NO_UPDATE_CHECK: '1', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_API_URL: 'http://127.0.0.1:1', CI: '1' },
     encoding: 'utf8',
     timeout: 20000,
   });
