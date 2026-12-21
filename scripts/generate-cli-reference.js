@@ -49,7 +49,7 @@ function knownCommandNames(root = ROOT) {
 }
 
 function esc(text) {
-  return String(text || '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+  return String(text || '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 }
 
 function code(text) {

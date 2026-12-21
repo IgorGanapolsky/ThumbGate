@@ -151,7 +151,10 @@ function parseShell(input, ctx) {
     if (n === '{') {
       const j = s.indexOf('}', i + 2);
       const body = j < 0 ? s.slice(i + 2) : s.slice(i + 2, j);
-      const m = /^([A-Za-z_][A-Za-z0-9_]*)(.*)$/.exec(body);
+      // Same as /^([A-Za-z_][A-Za-z0-9_]*)(.*)$/.exec(body) (in JS the $ anchor matches only at the very end), split
+      // into two linear steps so a newline in the body cannot cause quadratic backtracking between the two groups.
+      const vm = /^[A-Za-z_][A-Za-z0-9_]*/.exec(body);
+      const m = vm && !/[\n\r\u2028\u2029]/.test(body) ? [vm[0], vm[0], body.slice(vm[0].length)] : null;
       if (m && !m[2]) { const r = expandVar(m[1]); append(r.v, r.dyn); } else if (m && /^:?-/.test(m[2])) {
         const r = expandVar(m[1]); if (r.dyn) append(m[2].replace(/^:?-/, ''), false); else append(r.v, false);
       } else { if (m) wordVars.push(m[1]); append(DYN, true); }
