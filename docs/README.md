@@ -42,6 +42,7 @@ The [setup guide](GUIDE.md) walks the same path with a check at each step and a 
 | Reporting a vulnerability | [SECURITY.md](../SECURITY.md) |
 | Troubleshooting | [GUIDE.md](GUIDE.md#troubleshooting) |
 | Claude Desktop extension | [CLAUDE_DESKTOP_EXTENSION.md](CLAUDE_DESKTOP_EXTENSION.md) |
+| Claude Code in GitHub Actions | [guides/claude-code-action.md](guides/claude-code-action.md) |
 | OpenCode, mcp-use, cloud agents | [guides/opencode-integration.md](guides/opencode-integration.md), [guides/mcp-use-integration.md](guides/mcp-use-integration.md), [guides/cloud-agents.md](guides/cloud-agents.md) |
 | How each public claim is tested | [HOW-WE-KNOW-IT-WORKS.md](HOW-WE-KNOW-IT-WORKS.md) |
 | Release history | [CHANGELOG.md](../CHANGELOG.md) |
