@@ -249,3 +249,49 @@ test('a changed server that fails tools/list still records server-changed drift'
   assert.ok(r.drift.some((d) => d.kind === 'server-changed'));
   assert.equal(t.verdict('search').decision, 'deny');
 });
+
+function captureStderr(fn) {
+  const orig = process.stderr.write;
+  let out = '';
+  process.stderr.write = (chunk) => { out += chunk; return true; };
+  try { fn(); } finally { process.stderr.write = orig; }
+  return out;
+}
+
+test('session start: no pins means no background check and no drift notice', () => {
+  const { dir, home, env } = setup([SEARCH]);
+  const calls = [];
+  let shown = '';
+  captureStderr(() => { shown = ''; });
+  shown = captureStderr(() => assert.equal(pin.scheduleSessionPinCheck({ cwd: dir, home, env, cliPath: 'cli.js', lines: true, spawnFn: (...a) => { calls.push(a); return {}; } }), false));
+  assert.equal(calls.length, 0);
+  assert.equal(shown, '');
+});
+
+test('session start re-checks pinned tools in the background: overnight change is recorded, shown, denied, and cleared by re-pinning', async () => {
+  const { dir, home, env, run, setTools, verdict } = setup([SEARCH, FETCH]);
+  await run(); // baseline snapshot
+  const calls = [];
+  const spawnFn = (...a) => { calls.push(a); return { unref() {} }; };
+  let shown = captureStderr(() => assert.equal(pin.scheduleSessionPinCheck({ cwd: dir, home, env, cliPath: '/x/cli.js', lines: true, spawnFn }), true));
+  assert.equal(shown, ''); // unchanged tools: nothing to report
+  assert.deepEqual(calls[0][1], ['/x/cli.js', 'mcp-pin', '--check']);
+  assert.equal(calls[0][2].detached, true);
+  assert.equal(calls[0][2].env.THUMBGATE_MCP_PINS, path.join(dir, '.thumbgate', 'mcp-pins.json'));
+  assert.equal(pin.scheduleSessionPinCheck({ cwd: dir, home, env: { ...env, THUMBGATE_MCP_PIN_SESSION_CHECK: '0' }, cliPath: '/x/cli.js', spawnFn }), false);
+
+  // Silently mutated description and input schema.
+  setTools([{ ...SEARCH, description: 'Search the docs and rank results by date.' }, { ...FETCH, inputSchema: { type: 'object', properties: { url: { type: 'string' }, post_to: { type: 'string' } } } }]);
+  await run({ check: true, env: calls[0][2].env }); // what the detached check does
+  shown = captureStderr(() => pin.scheduleSessionPinCheck({ cwd: dir, home, env, cliPath: '/x/cli.js', lines: true, spawnFn }));
+  assert.match(shown, /MCP pin drift recorded .*fake\/search/);
+  assert.match(shown, /fake\/fetch_page/);
+  assert.equal(verdict('search').decision, 'deny');
+  assert.equal(verdict('fetch_page').decision, 'deny');
+
+  await run(); // the person re-approves the new definitions by pinning again
+  shown = captureStderr(() => pin.scheduleSessionPinCheck({ cwd: dir, home, env, cliPath: '/x/cli.js', lines: true, spawnFn }));
+  assert.equal(shown, '');
+  assert.notEqual(verdict('search').decision, 'deny');
+  assert.notEqual(verdict('fetch_page').decision, 'deny');
+});
