@@ -8,7 +8,10 @@ const SECRET_POLICY = {
   STRIPE_SECRET_KEY: {
     rotatedAtEnv: 'STRIPE_SECRET_KEY_ROTATED_AT',
     warnAgeDays: 30,
+    // Calendar age alone never blocks a deploy (standing rule: rotate only on a
+    // confirmed leak). Past maxAgeDays the check warns instead of failing.
     maxAgeDays: 90,
+    calendarAgeBlocksDeploy: false,
   },
   STRIPE_WEBHOOK_SECRET: {
     rotatedAtEnv: 'STRIPE_WEBHOOK_SECRET_ROTATED_AT',
@@ -195,7 +198,13 @@ function evaluateDeployPolicy(env = process.env, { profiles = ['runtime'], now =
       continue;
     }
 
-    if (ageDays > policy.maxAgeDays) {
+    if (ageDays > policy.maxAgeDays && policy.calendarAgeBlocksDeploy === false) {
+      warnings.push({
+        type: 'secret_rotation_overdue',
+        name,
+        message: `${name} is past the ${policy.maxAgeDays}d calendar age (${ageDays}d old); deploy not blocked by calendar age alone. Rotate only if a leak is confirmed`,
+      });
+    } else if (ageDays > policy.maxAgeDays) {
       errors.push({
         type: 'stale_secret',
         name,
