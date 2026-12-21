@@ -96,8 +96,9 @@ function shortCommand(command) {
   return flat.length > 80 ? `${flat.slice(0, 77)}...` : flat;
 }
 
-/** What to tell the person after a typed thumbs-down, or null. Names a command only when an active check for it exists. */
-function personNote({ feedbackResult, failedCommand, loadGates = () => require('./auto-promote-gates').loadAutoGates().gates } = {}) {
+/** What to tell the person after a typed thumbs-down, or null. Names a command only when
+ * the engine enforces a check for it now: a disabled, expired or over-the-Free-limit rule gets the saved-lesson line. */
+function personNote({ feedbackResult, failedCommand, loadGates = () => require('./gates-engine').loadGatesConfig().gates } = {}) {
   if (!feedbackResult || feedbackResult.accepted !== true || feedbackResult.duplicate) return null;
   let learned = null;
   if (failedCommand) {

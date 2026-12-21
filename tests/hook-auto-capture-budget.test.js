@@ -119,6 +119,14 @@ test('Claude Code end to end: the person sees what was learned, then sees their 
     assert.match(tool('s2').systemMessage, /^ThumbGate just (?:flagged|stopped) a command you gave a thumbs-down\./);
     // The Pro and Team offer rests for 7 days; the person's own rule still says so when it fires.
     assert.match(tool('s3').systemMessage, /^ThumbGate just (?:flagged|stopped) a command you gave a thumbs-down\.$/);
+    // A rule the person switched off no longer fires, so another thumbs-down must not promise that it will.
+    const store = path.join(project, '.thumbgate', 'auto-promoted-gates.json');
+    const learned = JSON.parse(fs.readFileSync(store, 'utf8'));
+    for (const gate of learned.gates) gate.disabled = true;
+    fs.writeFileSync(store, JSON.stringify(learned));
+    tool('s4');
+    const again = hook([cli, 'hook-auto-capture'], { hook_event_name: 'UserPromptSubmit', session_id: 's4', prompt: 'thumbs down: you migrated prod again without asking' });
+    assert.match(again.systemMessage, /^ThumbGate saved your thumbs-down as a lesson/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(project, { recursive: true, force: true });
