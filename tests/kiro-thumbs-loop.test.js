@@ -22,3 +22,13 @@ test('holdout + guardrails + override msg + honest refused',()=>{
  const s=m.honestStats([{decision:'block',gate:'g',command:'x',agent:'kiro'},{decision:'block',gate:'g',command:'x',agent:'kiro'},{decision:'warn',gate:'g'}]);
  assert.equal(s.refused,2);assert.equal(s.warned,1);assert.equal(s.repeats,1);
  assert.ok('rate' in m.holdoutReplay([{id:'a',signal:'down',tags:['x']}], [{tags:['x']}]));});
+test('hook wiring: captureFromHook dedupes + sessionContextFromDir',()=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'tg-'));
+ const a=m.captureFromHook({prompt:'👎',agent:'claude-code',projectDir:d,lastReply:'done?'});
+ assert.equal(a.agent,'claude-code');assert.match(a.ack,/stored a thumbs down/);
+ assert.equal(m.captureFromHook({prompt:'👎',agent:'claude-code',projectDir:d}).duplicate,true);
+ assert.equal(m.readRecords(d).length,1);
+ assert.ok(m.sessionContextFromDir(d).length<=5);});
+test('cli wiring present: hook, session-start, kiro steering, cursor agent',()=>{
+ const cli=fs.readFileSync(path.join(__dirname,'..','bin','cli.js'),'utf8');
+ assert.match(cli,/captureFromHook/);assert.match(cli,/sessionContextFromDir/);
+ assert.match(cli,/thumbgate capture --feedback=up\|down/);assert.match(cli,/THUMBGATE_AGENT.*cursor/);});

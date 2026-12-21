@@ -63,4 +63,12 @@ function honestStats(events=[]){const by={};let refused=0,warned=0,repeats=0;con
   if(e.signal)by[k].signals++;
   const sig=e.gate+':'+(e.command||'');if(e.decision==='block'){if(seen.has(sig))repeats++;seen.add(sig);}}
  return{refused,warned,repeats,repeatRate:refused?repeats/refused:0,by};}
-module.exports={classifyPrompt,behaviorTags,captureSignal,tagScores,sessionContext,kbDraft,retireFlags,holdoutReplay,isReadOnlyCall,overrideFailMessage,honestStats};
+/** Hook wiring (2026-12-20): read stored signals, dedupe duplicate hook delivery. */
+function readRecords(projectDir=process.cwd()){try{return fs.readFileSync(path.join(projectDir,'.thumbgate','feedback-log.jsonl'),'utf8').split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);}catch{return[];}}
+function captureFromHook({prompt,agent='claude-code',projectDir=process.cwd(),lastReply='',toolCalls=[],now=new Date()}={}){
+ const c=classifyPrompt(prompt);if(!c)return null;
+ const dup=readRecords(projectDir).some(r=>r.agent===agent&&r.prompt===String(prompt).slice(0,200)&&Math.abs(now-new Date(r.ts))<120000);
+ if(dup)return{duplicate:true,ack:`ThumbGate already stored that thumbs ${c.signal}.`};
+ return captureSignal({prompt,agent,projectDir,lastReply,toolCalls,now});}
+function sessionContextFromDir(projectDir=process.cwd(),now=new Date()){return sessionContext(readRecords(projectDir),now);}
+module.exports={classifyPrompt,behaviorTags,captureSignal,captureFromHook,readRecords,sessionContextFromDir,tagScores,sessionContext,kbDraft,retireFlags,holdoutReplay,isReadOnlyCall,overrideFailMessage,honestStats};

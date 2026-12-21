@@ -972,6 +972,11 @@ const KIRO_STEERING = [
   'call the ThumbGate `gate_check` tool and follow its answer.',
   '',
   'ThumbGate in Kiro is advisory: it cannot stop a command on its own. Treat a denied check as a stop.',
+  '',
+  'Learning loop: when the person types thumbs up/down, 👍 or 👎, record it at once with',
+  '`thumbgate capture --feedback=up|down` (include what worked or went wrong), then confirm in one line.',
+  'At session start, read `.thumbgate/feedback-log.jsonl` if present and honor its worst-scored behavior tags',
+  '(at most 5 lines). A thumbs up never relaxes a security gate; rule promotion needs the person\'s yes.',
 ].join('\n') + '\n';
 
 // Kiro IDE and kiro-cli: project MCP config plus an always-on steering file. Advisory (no blocking hook).
@@ -4241,6 +4246,14 @@ function hookAutoCapture() {
   // releases it (scripts/send-gate.js).
   const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
   if (holdNote) process.stdout.write(`${holdNote}\n`);
+  // Kiro thumbs loop wiring: typed/implicit signal -> .thumbgate/feedback-log.jsonl with behavior tags + 1-line ack.
+  // Explicit thumbs also flow through processInlineFeedback below (lessons); this store feeds per-tag decay scores.
+  try {
+    const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
+    const rec = loop.captureFromHook({ prompt, agent: process.env.THUMBGATE_AGENT || 'claude-code', projectDir: promptEnvelope.projectDir || CWD });
+    if (rec && rec.ack && !detected) process.stdout.write(`${rec.ack}\n`);
+    else if (rec && rec.ack && !rec.duplicate) process.stdout.write(`${rec.ack}\n`);
+  } catch { /* learning loop never blocks a prompt */ }
   if (!detected) {
     recordConversationEntry({
       author: 'user',
@@ -4516,6 +4529,12 @@ function sessionStart() {
       if (reminderLines.length > 0) reminderLines.push('');
       reminderLines.push(...foresight);
     }
+  } catch (_) { /* never blocks a session start */ }
+
+  // Kiro thumbs loop: worst decayed behavior tags, at most 5 lines.
+  try {
+    const lines = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop')).sessionContextFromDir(CWD);
+    if (lines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lines.slice(0, 5)); }
   } catch (_) { /* never blocks a session start */ }
 
   // Active hard-block rules from gate-program.md
@@ -5561,7 +5580,7 @@ switch (COMMAND) {
     // Cursor beforeSubmitPrompt adapter: a typed thumbs-down is captured exactly as in Claude Code (hook-auto-capture),
     // then Cursor gets {"continue": true}. Capture output is not sent to Cursor, which only accepts its own JSON.
     const { spawnSync } = require('node:child_process');
-    spawnSync(process.execPath, [__filename, 'hook-auto-capture'], { input: require('node:fs').readFileSync(0, 'utf8'), env: process.env, encoding: 'utf8', timeout: 20000 });
+    spawnSync(process.execPath, [__filename, 'hook-auto-capture'], { input: require('node:fs').readFileSync(0, 'utf8'), env: { ...process.env, THUMBGATE_AGENT: process.env.THUMBGATE_AGENT || 'cursor' }, encoding: 'utf8', timeout: 20000 });
     process.stdout.write('{"continue":true}\n');
     process.exit(0);
     break;
