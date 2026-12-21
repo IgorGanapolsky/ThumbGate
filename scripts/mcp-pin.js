@@ -333,18 +333,19 @@ function formatReport(r) {
   return lines.join('\n');
 }
 
-// SessionStart: with pins present, re-check MCP tool definitions detached (lines: also print recorded drift to stderr). THUMBGATE_MCP_PIN_SESSION_CHECK=0 turns it off.
+// SessionStart: re-check pinned MCP tool definitions detached; lines: print recorded drift. Off: THUMBGATE_MCP_PIN_SESSION_CHECK=0.
 function scheduleSessionPinCheck({ cwd = process.cwd(), home = os.homedir(), env = process.env, cliPath, spawnFn = spawn, lines = false } = {}) {
   if (!cliPath || env.THUMBGATE_MCP_PIN_SESSION_CHECK === '0') return false;
   const files = [...new Set([env.THUMBGATE_MCP_PINS, path.join(cwd, '.thumbgate', 'mcp-pins.json'), path.join(home, '.thumbgate', 'mcp-pins.json')])].filter((f) => f && fs.existsSync(f));
   const pins = files.map(readJson);
-  const file = files.find((f, i) => pins[i] && pins[i].servers && Object.keys(pins[i].servers).length);
-  if (!file) return false;
+  const pinned = files.filter((f, i) => pins[i] && pins[i].servers && Object.keys(pins[i].servers).length);
+  if (!pinned.length) return false;
   const drift = Object.keys(Object.assign({}, ...pins.filter(Boolean).map((p) => p.drift || {}))).slice(0, 5);
   if (lines && drift.length) process.stderr.write('[ThumbGate] MCP pin drift recorded (denied until the person runs thumbgate mcp-pin): ' + drift.join(', ') + '\n');
-  // The check reads and writes the pins file it is pointed at (pinsPath).
-  const child = spawnFn(process.execPath, [cliPath, 'mcp-pin', '--check'], { cwd, detached: true, stdio: 'ignore', env: { ...env, THUMBGATE_MCP_PINS: file } });
-  if (child && child.unref) child.unref();
+  for (const file of pinned) {
+    const child = spawnFn(process.execPath, [cliPath, 'mcp-pin', '--check'], { cwd, detached: true, stdio: 'ignore', env: { ...env, THUMBGATE_MCP_PINS: file } });
+    if (child && child.unref) child.unref();
+  }
   return true;
 }
 

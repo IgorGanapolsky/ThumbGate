@@ -295,3 +295,13 @@ test('session start re-checks pinned tools in the background: overnight change i
   assert.notEqual(verdict('search').decision, 'deny');
   assert.notEqual(verdict('fetch_page').decision, 'deny');
 });
+
+test('session start re-checks every pins file that holds pins, project and home', async () => {
+  const { dir, home, env, run } = setup([SEARCH]);
+  await run();
+  fs.mkdirSync(path.join(home, '.thumbgate'), { recursive: true });
+  fs.copyFileSync(path.join(dir, '.thumbgate', 'mcp-pins.json'), path.join(home, '.thumbgate', 'mcp-pins.json'));
+  const targets = [];
+  pin.scheduleSessionPinCheck({ cwd: dir, home, env, cliPath: '/x/cli.js', spawnFn: (_c, _a, o) => { targets.push(o.env.THUMBGATE_MCP_PINS); return {}; } });
+  assert.deepEqual(targets.sort(), [path.join(dir, '.thumbgate', 'mcp-pins.json'), path.join(home, '.thumbgate', 'mcp-pins.json')].sort());
+});
