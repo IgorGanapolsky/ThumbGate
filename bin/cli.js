@@ -4518,6 +4518,18 @@ function sessionStart() {
     }
   } catch (_) { /* never blocks a session start */ }
 
+  // Behavior-tag RLHF loop (Kiro 20 Dec 2026): <=5 lines of top-2 keep-doing + top-3 stop-doing behaviors.
+  try {
+    const { getFeedbackPaths } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
+    const behaviorLines = require(path.join(PKG_ROOT, 'scripts', 'behavior-tag-loop')).sessionBehaviorLines({
+      feedbackDir: getFeedbackPaths().FEEDBACK_DIR,
+    });
+    if (behaviorLines.length > 0) {
+      if (reminderLines.length > 0) reminderLines.push('');
+      reminderLines.push(...behaviorLines);
+    }
+  } catch (_) { /* never blocks a session start */ }
+
   // Active hard-block rules from gate-program.md
   try {
     const { readGateProgram, extractBlockPatterns } = require(path.join(PKG_ROOT, 'scripts', 'meta-agent-loop'));
