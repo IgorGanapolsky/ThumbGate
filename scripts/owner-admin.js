@@ -927,7 +927,7 @@ async function collectMoney(deps, signal) {
     mrr: proRun.value ? proRun.value.mrr : null,
     mrrBasis: proRun.value ? (proRun.value.complete && !proRun.value.unpriced ? 'stripe_active_subscription_list_prices' : 'stripe_active_subscription_list_prices_partial') : 'unavailable',
     cancellingAtPeriodEnd: proRun.value ? proRun.value.cancelling : null,
-    // Team trials (14 days, card on file, charged on day 14): shown apart from revenue and paying customers.
+    // Team trials (14 days, card optional until day 14): shown apart from revenue and paying customers.
     teamTrials: proRun.value && proRun.value.trials ? proRun.value.trials.count : null,
     teamTrialSeats: proRun.value && proRun.value.trials ? proRun.value.trials.seats : null,
     // The trial read stops after 200 trialing subscriptions; past that the Team counts are a lower bound.
