@@ -2347,7 +2347,7 @@ function checkAgyMailboxAndAuth(opts, blockers) {
     blockers.push('repo_file_mailbox_blocked_use_github_issue_mailbox_v1_to_avoid_ci_and_vercel_builds');
   }
   if (!opts.usesAgySessionContinuation) {
-    blockers.push('cold_agy_headless_or_jules_cloud_vm_blocked_require_agy_continue_or_conversation_id');
+    blockers.push('cold_agy_headless_cloud_vm_blocked_require_agy_continue_or_conversation_id');
   }
   if (opts.usesPaidGeminiApiKey) {
     blockers.push('paid_gemini_api_key_blocked_use_zero_cost_google_account_ultra_subscription_login');
