@@ -293,6 +293,38 @@ function safeRegressionCheck(gate, options) {
   try { return regressionCheck(gate, options); } catch { return null; }
 }
 
+// Replay audit (scripts/rule-replay-auditor.js), off unless THUMBGATE_REPLAY_AUDIT=1 or opts.replayAudit.
+// Applies only to blocks inferred from repeated captures: a person's own typed thumbs-down keeps its
+// one-thumb block (docs/decisions/2026-12-01-one-thumb-blocks.md). Returns null when it does not apply,
+// else { allowBlock, summary }. Anything but a verified pass keeps the rule at warn, the baseline.
+function replayAuditFor(gate, group, opts, regressionOpts, cutoff) {
+  const auditor = require('./rule-replay-auditor');
+  const enabled = opts.replayAudit != null ? Boolean(opts.replayAudit) : auditor.isReplayAuditEnabled();
+  if (!enabled || Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) return null;
+  try {
+    const logPath = regressionOpts.feedbackLogPath || path.join(path.dirname(regressionOpts.auditTrailPath), 'feedback-log.jsonl');
+    const cutoffMs = Date.parse(cutoff);
+    const trainingIds = (group.entries || []).filter((e) => e && !(Date.parse(e.timestamp) > cutoffMs)).map((e) => e.id).filter(Boolean);
+    return auditor.auditPromotion({
+      gate,
+      patternKey: group.key,
+      cutoff,
+      feedbackEntries: readJSONL(logPath),
+      auditEntries: readJSONL(regressionOpts.auditTrailPath),
+      trainingIds,
+      thresholds: opts.replayAuditThresholds,
+    });
+  } catch (err) {
+    // The audit could not run: the rule keeps its warning, it never blocks on an unchecked claim.
+    return { allowBlock: false, summary: { verdict: 'audit-error', reasons: [String(err && err.message || err).slice(0, 200)], auditedAt: new Date().toISOString() } };
+  }
+}
+
+// The earliest thumbs-down in a group: the capture that first taught the rule.
+function earliestCapture(group) {
+  return (group.entries || []).map((e) => e && e.timestamp).filter((t) => Number.isFinite(Date.parse(t))).sort()[0] || null;
+}
+
 function loadAutoGates(options = {}, migrate = true) {
   const autoGatesPath = getAutoGatesPath(options);
   if (!fs.existsSync(autoGatesPath)) {
@@ -991,6 +1023,7 @@ function promoteGroups(groups, logPath, opts, write) {
   let upgradeLine;
   for (const group of Object.values(groups)) {
     if (group.count < WARN_THRESHOLD) continue;
+    let replay = null;
 
     const gateId = buildGateRule(group).id;
 
@@ -1002,7 +1035,7 @@ function promoteGroups(groups, logPath, opts, write) {
       group.latestContext,
       ...(group.entries || []).map((e) => e && (e.context || e.whatWentWrong)),
     ].filter(Boolean);
-    const regressionOpts = { ...opts, auditTrailPath: opts.auditTrailPath || path.join(path.dirname(logPath), 'audit-trail.jsonl'), incidentContexts };
+    const regressionOpts = { ...opts, auditTrailPath: opts.auditTrailPath || path.join(path.dirname(logPath), 'audit-trail.jsonl'), incidentContexts, feedbackLogPath: logPath };
 
     // Check for existing gate — possibly upgrade
     const existingIdx = data.gates.findIndex((g) => g.id === gateId);
@@ -1021,6 +1054,10 @@ function promoteGroups(groups, logPath, opts, write) {
         if (regression && regression.falseBlocks > REGRESSION_FALSE_BLOCK_LIMIT) {
           // Would block prior safe actions — hold at warn instead of upgrading.
           promotions.push({ type: 'upgrade-quarantined', gateId, from: existing.action, occurrences: group.count, falseBlocks: regression.falseBlocks, wouldRefuseSample: regression.wouldRefuseSample || [] });
+        } else if ((replay = replayAuditFor(existing, group, opts, regressionOpts, existing.promotedAt || earliestCapture(group))) && !replay.allowBlock) {
+          // Held-out replay did not show the rule catches repeats without false blocks: keep the warning.
+          data.gates[existingIdx].replayAudit = replay.summary;
+          promotions.push({ type: 'upgrade-held-by-replay-audit', gateId, from: existing.action, occurrences: group.count, verdict: replay.summary.verdict, reasons: replay.summary.reasons || [] });
         } else {
           // Upgrade from warn to block
           data.gates[existingIdx] = {
@@ -1030,6 +1067,7 @@ function promoteGroups(groups, logPath, opts, write) {
             occurrences: group.count,
             upgradedAt: new Date().toISOString(),
             ...(Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(group.humanCount) } : {}),
+            ...(replay ? { replayAudit: replay.summary } : {}),
           };
           promotions.push({ type: 'upgrade', gateId, from: existing.action, to: 'block', occurrences: group.count });
         }
@@ -1107,6 +1145,27 @@ function promoteGroups(groups, logPath, opts, write) {
         gate.triggerAudit = { ...regression, auditedAt: new Date().toISOString() };
       }
     }
+    // Replay audit on a brand-new block: score the rule the first capture alone would have produced on
+    // the captures and safe actions that came after it. If that rule differs from this one, there is no
+    // leak-free score yet: keep warn, and the next run audits the frozen rule on the warn -> block path.
+    if (gate.action === 'block' && !opts.gateAction) {
+      const cutoff = earliestCapture(group);
+      const trainGroup = Object.values(groupNegativeFeedback((group.entries || []).filter((e) => e && e.timestamp && e.timestamp <= cutoff), WINDOW_DAYS))
+        .find((g) => g.key === group.key);
+      const trainGate = trainGroup ? buildGateRule(trainGroup, 'block') : null;
+      replay = replayAuditFor(gate, group, opts, regressionOpts, cutoff);
+      if (replay && trainGate && trainGate.pattern !== gate.pattern) {
+        replay = { allowBlock: false, summary: { ...replay.summary, verdict: 'pattern-drift', reasons: ['rule text changed after the first capture; audit the frozen warning rule next run'] } };
+      }
+      if (replay) {
+        gate.replayAudit = replay.summary;
+        if (!replay.allowBlock) {
+          gate.action = 'warn';
+          gate.severity = 'medium';
+          gate.heldByReplayAudit = true;
+        }
+      }
+    }
 
     // Enforce max limit — rotate oldest
     if (data.gates.length >= autoGateLimit(opts)) {
@@ -1116,12 +1175,13 @@ function promoteGroups(groups, logPath, opts, write) {
 
     data.gates.push(gate);
     promotions.push({
-      type: gate.quarantined ? 'new-quarantined' : 'new',
+      type: gate.quarantined ? 'new-quarantined' : gate.heldByReplayAudit ? 'new-held-by-replay-audit' : 'new',
       gateId: gate.id,
       action: gate.action,
       occurrences: group.count,
       ...(gate.quarantined ? { falseBlocks: regression.falseBlocks, allowSampleSize: regression.allowSampleSize, wouldRefuseSample: regression.wouldRefuseSample || [] } : {}),
       ...(gate.triggerAudit ? { evidence: gate.triggerAudit.evidence, allowSampleSize: gate.triggerAudit.allowSampleSize } : {}),
+      ...(gate.replayAudit ? { verdict: gate.replayAudit.verdict, reasons: gate.replayAudit.reasons || [] } : {}),
     });
 
     // Free tier enforces only the first FREE_TIER_MAX_GATES learned rules (see gates-engine
@@ -1178,6 +1238,8 @@ function runCli(argv = process.argv.slice(2)) {
         for (const {toolName, preview} of promotion.wouldRefuseSample) {
           console.log(' ', JSON.stringify(toolName), JSON.stringify(preview));
         }
+      } else if (promotion.type.endsWith('-held-by-replay-audit')) {
+        console.log(`${promotion.type}: ${promotion.gateId} stays warn (${promotion.verdict}${promotion.reasons.length ? ': ' + promotion.reasons.join('; ') : ''})`);
       } else if (promotion.type === 'rotated') {
         console.log(`ROTATED out: ${promotion.removedGateId}`);
       }
