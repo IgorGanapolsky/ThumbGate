@@ -28,13 +28,16 @@ test('classifyInstall detects GitHub Actions', () => {
 test('classifyInstall returns real_user when not CI or owner', () => {
   const origCI = process.env.CI;
   const origGH = process.env.GITHUB_ACTIONS;
+  const origCtx = process.env.NODE_TEST_CONTEXT;
   delete process.env.CI;
   delete process.env.GITHUB_ACTIONS;
+  delete process.env.NODE_TEST_CONTEXT; // the test runner itself counts as an automated run now
   const result = classifyInstall();
   // On a dev machine this might be 'owner' if username is igor, otherwise 'real_user'
   assert.ok(['real_user', 'owner'].includes(result));
   if (origCI) process.env.CI = origCI;
   if (origGH) process.env.GITHUB_ACTIONS = origGH;
+  if (origCtx) process.env.NODE_TEST_CONTEXT = origCtx;
 });
 
 test('trackEvent does not throw with telemetry disabled', () => {
@@ -101,4 +104,14 @@ test('trackEvent with awaitDelivery returns a promise, and false when telemetry 
   } finally {
     if (saved === undefined) delete process.env.THUMBGATE_NO_TELEMETRY; else process.env.THUMBGATE_NO_TELEMETRY = saved;
   }
+});
+
+test('automated runs (build servers, test runners, hosts) classify as ci, not real_user', () => {
+  const { isAutomatedRun } = require('../scripts/cli-telemetry');
+  for (const name of ['BUILDKITE', 'TF_BUILD', 'VERCEL', 'RAILWAY_ENVIRONMENT', 'NODE_TEST_CONTEXT', 'THUMBGATE_TEST']) {
+    assert.strictEqual(isAutomatedRun({ [name]: '1' }), true, name);
+  }
+  assert.strictEqual(isAutomatedRun({ NODE_ENV: 'test' }), true);
+  assert.strictEqual(isAutomatedRun({ CI: 'false' }), false);
+  assert.strictEqual(isAutomatedRun({ HOME: '/home/dev' }), false);
 });

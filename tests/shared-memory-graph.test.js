@@ -69,3 +69,9 @@ test('splits entries joined on one doc line by a literal \\n (regression: 17 ent
   assert.strictEqual(e[0].receipt, 'a');
   assert.strictEqual(e[1].agent, 'Dot');
 });
+
+test('preflightLine names the agent and the prior-action count', () => {
+  const { preflightLine } = require('../scripts/shared-memory-graph');
+  const line = preflightLine('Pally', { name: 'Byron', priorActions: 2, doNotContact: false }, new Date('2026-12-22T15:30:00Z'));
+  assert.match(line, /^\[2026-12-22 10:30 AM ET\] \[Pally\] ACTION: PREFLIGHT Byron \(prior=2, doNotContact=false\) \| WHO: Byron \| RECEIPT: /);
+});

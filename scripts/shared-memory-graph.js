@@ -118,13 +118,26 @@ function preflight(graph, name) {
 
 module.exports.preflight = preflight;
 
+// One line an agent pastes into section 5 of the shared-memory doc to show it ran the preflight before acting.
+function preflightLine(agent, pf, now = new Date()) {
+  const stamp = now.toLocaleString('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/(\d+)\/(\d+)\/(\d+), /, '$3-$1-$2 ');
+  return `[${stamp} ET] [${agent || 'agent'}] ACTION: PREFLIGHT ${pf.name} (prior=${pf.priorActions}, doNotContact=${pf.doNotContact}) | WHO: ${pf.name} | RECEIPT: shared-memory-graph preflight`;
+}
+
+module.exports.preflightLine = preflightLine;
+
 if (require.main === module) {
-  const [docPath, ledgerPath, query = ''] = process.argv.slice(2);
+  // usage: node scripts/shared-memory-graph.js <section5.txt | -> <ledger.json> <name> [--agent <your name>]
+  // "-" reads the section 5 text from stdin. The output includes a ready-to-paste PREFLIGHT log line.
+  const args = process.argv.slice(2);
+  const ai = args.indexOf('--agent');
+  const agent = ai >= 0 ? args.splice(ai, 2)[1] : '';
+  const [docPath, ledgerPath, query = ''] = args;
   const { buildAgenticGraph } = require('./agentic-graph-rag');
   const g = buildAgenticGraph();
-  const stats = loadAndAdd(g, docPath, ledgerPath);
+  const stats = docPath === '-' ? addSharedMemory(g, { logText: require('node:fs').readFileSync(0, 'utf8'), ledger: ledgerPath && require('node:fs').existsSync(ledgerPath) ? JSON.parse(require('node:fs').readFileSync(ledgerPath, 'utf8')) : {} }) : loadAndAdd(g, docPath, ledgerPath);
   const q = query.toLowerCase();
   const hits = q ? actionsFor(g, q) : [];
   const pf = q ? preflight(g, query) : null;
-  console.log(JSON.stringify({ stats, doNotContact: pf ? pf.doNotContact : false, doNotContactMatches: pf ? pf.doNotContactMatches : [], agentsWritten: [...g.nodes.values()].filter((n) => n.type === 'AGENT').map((n) => n.label), hits: hits.slice(0, 5).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt })) }, null, 2));
+  console.log(JSON.stringify({ stats, doNotContact: pf ? pf.doNotContact : false, doNotContactMatches: pf ? pf.doNotContactMatches : [], priorActions: pf ? pf.priorActions : 0, preflightLine: pf ? preflightLine(agent, pf) : null, agentsWritten: [...g.nodes.values()].filter((n) => n.type === 'AGENT').map((n) => n.label), hits: hits.slice(0, 5).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt })) }, null, 2));
 }

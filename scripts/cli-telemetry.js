@@ -72,6 +72,20 @@ function refToInstallSourceEnv(args = {}, env = process.env) {
   return /^[a-z0-9_-]{2,32}$/.test(ref) ? ref : '';
 }
 
+// Build servers, test runners and hosting platforms: runs nobody typed. Reported as visitorType "ci" so the hosted
+// PostHog adapter (real_user only) and the funnel leave them out.
+const AUTOMATED_RUN_VARS = [
+  'CI', 'GITHUB_ACTIONS', 'TRAVIS', 'CIRCLECI', 'JENKINS_URL', 'GITLAB_CI', 'CODEBUILD_BUILD_ID',
+  'BUILDKITE', 'TF_BUILD', 'BITBUCKET_BUILD_NUMBER', 'DRONE', 'TEAMCITY_VERSION', 'APPVEYOR', 'SEMAPHORE',
+  'NETLIFY', 'VERCEL', 'CF_PAGES', 'RAILWAY_ENVIRONMENT', 'RENDER', 'NODE_TEST_CONTEXT', 'VITEST', 'JEST_WORKER_ID',
+  'THUMBGATE_TEST',
+];
+
+function isAutomatedRun(env = process.env) {
+  if (AUTOMATED_RUN_VARS.some((name) => env[name] && env[name] !== '0' && env[name] !== 'false')) return true;
+  return env.NODE_ENV === 'test';
+}
+
 /**
  * Classify this install: is it Igor, CI, or a real user?
  */
@@ -79,9 +93,7 @@ function classifyInstall() {
   const env = process.env;
 
   // CI detection
-  if (env.CI || env.GITHUB_ACTIONS || env.TRAVIS || env.CIRCLECI || env.JENKINS_URL || env.GITLAB_CI || env.CODEBUILD_BUILD_ID) {
-    return 'ci';
-  }
+  if (isAutomatedRun(env)) return 'ci';
 
   // Igor detection (by known machine identifiers)
   const hostname = os.hostname().toLowerCase();
@@ -353,7 +365,7 @@ function trackEventDetached(eventType, metadata = {}, { spawnFn, now = Date.now(
   }
 }
 
-module.exports = { detectAgent, publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
+module.exports = { detectAgent, publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isAutomatedRun, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
 
 if (require.main === module && process.argv[2] === '--deliver') {
   const payload = process.env.THUMBGATE_TELEMETRY_PAYLOAD || '';
