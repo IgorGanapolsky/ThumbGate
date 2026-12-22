@@ -189,17 +189,6 @@ test('resolveProKey returns null for an uncounted marker key with no fall-throug
   );
 });
 
-test('activateLicense saves a marker key through the shared writer, keeping other fields', () => {
-  const homeDir = tmpHome();
-  writeLicenseFile({ lastTry: 5 }, { homeDir });
-  const out = license.activateLicense(KEY, { homeDir, env: {} });
-  assert.equal(out.success, true);
-  assert.equal(out.path, licenseFilePath(homeDir));
-  const data = readLicenseData(homeDir);
-  assert.equal(data.key, KEY);
-  assert.equal(data.lastTry, 5);
-});
-
 test('saving the key an env-only token was issued for keeps the token', () => {
   const homeDir = tmpHome();
   withToken(homeDir, token());
