@@ -156,13 +156,13 @@ const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
  * Prompt Submit: store a typed thumbs up or down exactly like Claude Code's capture, and on a bare thumbs-down
  * add one line to the agent's context asking what to do instead. Returns the text for stdout (may be empty).
  */
-function runKiroCapture({ prompt, cwd = process.cwd(), cli = path.join(PKG_ROOT, 'bin', 'cli.js'), spawn = spawnSync } = {}) {
+function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = path.join(PKG_ROOT, 'bin', 'cli.js'), spawn = spawnSync } = {}) {
   const text = str(prompt);
   if (!text.trim()) return { exitCode: EXIT_ALLOW, stdout: '' };
   const { classifyPrompt } = require('./kiro-thumbs-loop');
   const signal = classifyPrompt(text);
   if (!isExplicitThumb(text, signal)) return { exitCode: EXIT_ALLOW, stdout: '' };
-  const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro' });
+  const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 20000 });
   if (!child || child.error || child.signal || child.status !== 0) {
     return { exitCode: EXIT_ALLOW, stdout: `ThumbGate could not store that thumbs ${signal.signal}. Tell the person it was not saved.\n` };

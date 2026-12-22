@@ -5666,10 +5666,17 @@ switch (COMMAND) {
   case 'kiro-capture': {
     // Kiro Prompt Submit hook: the typed prompt is in USER_PROMPT; stdout on exit 0 is added to the agent's context.
     let promptText = process.env.USER_PROMPT || '';
-    if (!promptText) {
-      try { const raw = require('node:fs').readFileSync(0, 'utf8'); promptText = (JSON.parse(raw) || {}).prompt || raw; } catch { promptText = ''; }
+    let kiroSession = process.env.KIRO_SESSION_ID || '';
+    if (!promptText || !kiroSession) {
+      try {
+        const raw = require('node:fs').readFileSync(0, 'utf8');
+        let env = null;
+        try { env = JSON.parse(raw); } catch { env = null; }
+        if (!promptText) promptText = (env && env.prompt) || raw;
+        if (!kiroSession && env && env.session_id) kiroSession = String(env.session_id);
+      } catch { /* no stdin */ }
     }
-    const captured = require('../scripts/kiro-hook-gate').runKiroCapture({ prompt: promptText, cwd: CWD });
+    const captured = require('../scripts/kiro-hook-gate').runKiroCapture({ prompt: promptText, sessionId: kiroSession, cwd: CWD });
     process.stdout.write(captured.stdout, () => process.exit(captured.exitCode));
     break;
   }

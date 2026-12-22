@@ -143,3 +143,11 @@ test('only a whole-message +1 or -1 counts as a thumb, and a failed capture is n
   const failed = gate.runKiroCapture({ prompt: 'thumbs down', cwd: tmp(), spawn: () => ({ status: 1 }) });
   assert.match(failed.stdout, /could not store/);
 });
+
+test('kiro-capture forwards the Kiro session id to hook-auto-capture', () => {
+  let sent = null;
+  gate.runKiroCapture({ prompt: 'thumbs down', sessionId: 'sess-A', cwd: tmp(), spawn: (_n, _a, o) => { sent = JSON.parse(o.input); return { status: 0 }; } });
+  assert.equal(sent.session_id, 'sess-A');
+  gate.runKiroCapture({ prompt: 'thumbs down', cwd: tmp(), spawn: (_n, _a, o) => { sent = JSON.parse(o.input); return { status: 0 }; } });
+  assert.equal('session_id' in sent, false);
+});
