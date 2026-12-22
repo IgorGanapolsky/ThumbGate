@@ -186,7 +186,11 @@ function stateHash(c) {
 // Do-not-contact
 // ---------------------------------------------------------------------------
 
+// A hosted tenant has its own correspondence: the operator's private seed and shipped hashes never apply to it.
+const inTenantScope = () => Boolean(require('./feedback-scope').tenantDataScope());
+
 function seedDnc() {
+  if (inTenantScope()) return [];
   try {
     const seed = JSON.parse(fs.readFileSync(seedFile(), 'utf8'));
     return (seed.contacts || []).filter((c) => c.doNotContact).map((c) => ({ addresses: c.addresses || [], domains: c.domains || [], reason: c.dncReason || 'seeded do-not-contact' }));
@@ -194,6 +198,7 @@ function seedDnc() {
 }
 
 function hashedDnc() {
+  if (inTenantScope()) return [];
   try { return JSON.parse(fs.readFileSync(hashFile(), 'utf8')).domains || []; } catch { return []; }
 }
 

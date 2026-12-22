@@ -330,3 +330,20 @@ test('a forward destination does not join the source thread, so a later reply ig
   assert.equal(guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10, '14:00'), toolInput: { threadId: 't9', body: 'reply' } }), null);
   assert.equal(guard.readState(dir).contacts[colleague].lastSent.tool, 'mcp__Gmail__forward');
 });
+
+test('the operator private seed and shipped hashes do not apply inside a hosted tenant scope', () => {
+  const scope = require('../scripts/feedback-scope');
+  const seed = path.join(dir, 'seed.json');
+  fs.writeFileSync(seed, JSON.stringify({ contacts: [{ doNotContact: true, addresses: [EDITOR], dncReason: 'operator private reason' }] }));
+  const saved = process.env.THUMBGATE_OUTREACH_SEED;
+  process.env.THUMBGATE_OUTREACH_SEED = seed;
+  try {
+    assert.equal(gateOf(send('a', D(10), 'hi')), 'do-not-contact');
+    const tenant = fs.mkdtempSync(path.join(dir, 'tenant-'));
+    const r = scope.withDataScope({ kind: 'tenant', tenantId: 'acct_b', feedbackDir: tenant }, () => guard.evaluate({ feedbackDir: tenant, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to: EDITOR, body: 'hi' } }));
+    assert.equal(gateOf(r), 'no-history-read');
+    assert.doesNotMatch(r.message, /operator private reason/);
+  } finally {
+    if (saved === undefined) delete process.env.THUMBGATE_OUTREACH_SEED; else process.env.THUMBGATE_OUTREACH_SEED = saved;
+  }
+});
