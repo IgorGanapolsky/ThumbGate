@@ -9,7 +9,7 @@ const OWNERS = ['owner@example.test'];
 const session = (overrides = {}) => ({ id: 'cs_fake', status: 'expired', payment_status: 'unpaid', success_url: 'https://thumbgate.ai/success', metadata: {}, ...overrides });
 
 test('only a browser user agent counts as a real start', () => {
-  assert.equal(classifySession(session({ metadata: { uaClass: 'browser' } }), { ownerEmails: OWNERS }), 'human');
+  assert.equal(classifySession(session({ metadata: { uaClass: 'browser', ipClass: 'unknown' } }), { ownerEmails: OWNERS }), 'human');
   assert.equal(classifySession(session({ metadata: { uaClass: 'bot' } }), { ownerEmails: OWNERS }), 'bot');
   assert.equal(classifySession(session({ metadata: { uaClass: 'unknown' } }), { ownerEmails: OWNERS }), 'unknownUa');
   assert.equal(classifySession(session({ metadata: {} }), { ownerEmails: OWNERS }), 'unclassified');
@@ -27,7 +27,7 @@ test('agent QA walks tagged in the session metadata are internal, ordinary site 
     assert.equal(classifySession(session({ metadata: { uaClass: 'browser', ...metadata } }), { ownerEmails: OWNERS }), 'internal', JSON.stringify(metadata));
   }
   for (const metadata of [{ source: 'website', utmMedium: 'checkout_interstitial' }, { source: 'connect_panel', utmMedium: 'owned_page' }, { source: 'quora' }, { source: 'verifyhub' }]) {
-    assert.equal(classifySession(session({ metadata: { uaClass: 'browser', ...metadata } }), { ownerEmails: OWNERS }), 'human', JSON.stringify(metadata));
+    assert.equal(classifySession(session({ metadata: { uaClass: 'browser', ipClass: 'unknown', ...metadata } }), { ownerEmails: OWNERS }), 'human', JSON.stringify(metadata));
   }
 });
 
@@ -36,10 +36,10 @@ test('the count separates real browsers from crawler-era sessions and reports bo
     ...Array.from({ length: 5 }, () => session({ metadata: {} })),
     session({ metadata: { uaClass: 'bot' } }),
     session({ metadata: { uaClass: 'unknown' } }),
-    session({ customer_email: 'owner@example.test', metadata: { uaClass: 'browser' } }),
-    session({ metadata: { uaClass: 'browser' } }),
-    session({ metadata: { uaClass: 'browser' }, status: 'complete', payment_status: 'paid' }),
-    session({ metadata: { uaClass: 'browser' }, status: 'complete', payment_status: 'no_payment_required' }),
+    session({ customer_email: 'owner@example.test', metadata: { uaClass: 'browser', ipClass: 'unknown' } }),
+    session({ metadata: { uaClass: 'browser', ipClass: 'unknown' } }),
+    session({ metadata: { uaClass: 'browser', ipClass: 'unknown' }, status: 'complete', payment_status: 'paid' }),
+    session({ metadata: { uaClass: 'browser', ipClass: 'unknown' }, status: 'complete', payment_status: 'no_payment_required' }),
   ];
   assert.deepEqual(countSessions(sessions, { ownerEmails: OWNERS }), {
     started: 11,
@@ -81,4 +81,24 @@ test('listSessions asks Stripe for the window and keeps only this product, with 
 test('parseArgs reads --days and --json', () => {
   assert.deepEqual(parseArgs([]), { days: 7, json: false });
   assert.deepEqual(parseArgs(['--days', '14', '--json']), { days: 14, json: true });
+});
+
+test('network class maps onto the existing buckets and only an unmatched IPv4 stays human', () => {
+  const kind = (metadata) => classifySession(session({ metadata: { uaClass: 'browser', ...metadata } }), { ownerEmails: OWNERS });
+  assert.equal(kind({ ipClass: 'unknown' }), 'human');
+  assert.equal(kind({ ipClass: 'agent' }), 'bot');
+  assert.equal(kind({ ipClass: 'datacenter' }), 'bot');
+  assert.equal(kind({ ipClass: 'internal' }), 'internal');
+  assert.equal(kind({ ipClass: 'unparsed' }), 'unclassified');
+  assert.equal(kind({}), 'unclassified', 'created before ipClass existed: unverified, never human');
+  const counts = countSessions([
+    session({ metadata: { uaClass: 'browser', ipClass: 'unknown' } }),
+    session({ metadata: { uaClass: 'browser', ipClass: 'agent' } }),
+    session({ metadata: { uaClass: 'browser', ipClass: 'datacenter' } }),
+    session({ metadata: { uaClass: 'browser' } }),
+  ], { ownerEmails: OWNERS });
+  assert.equal(counts.nonCrawlerStarted, 1);
+  assert.equal(counts.excluded.bot, 2);
+  assert.equal(counts.excluded.unclassified, 1);
+  assert.equal(counts.started, 4);
 });

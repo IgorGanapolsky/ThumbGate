@@ -28,9 +28,9 @@ const rows = [
   // Before the bot check: no class on record.
   session('a1', nowSec - 5 * DAY), session('a2', nowSec - 4 * DAY), session('a3', nowSec - 3 * DAY),
   // After it.
-  session('b1', nowSec - DAY, { uaClass: 'browser' }),
+  session('b1', nowSec - DAY, { uaClass: 'browser', ipClass: 'unknown' }),
   session('b2', nowSec - DAY + 60, { uaClass: 'bot' }),
-  session('b3', nowSec - 3600, { uaClass: 'browser' }, { customer_email: 'owner@example.invalid' }),
+  session('b3', nowSec - 3600, { uaClass: 'browser', ipClass: 'unknown' }, { customer_email: 'owner@example.invalid' }),
 ];
 const stripe = { checkout: { sessions: { list: async (params = {}) => ({ data: rows.filter((row) => !params.status || row.status === params.status), has_more: false }) } }, subscriptions: { list: async () => ({ data: [], has_more: false }) } };
 
