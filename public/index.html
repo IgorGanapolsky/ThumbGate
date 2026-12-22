@@ -907,11 +907,18 @@
                 var text = 'Install ThumbGate (free) on your computer. In a terminal, run:\n' + cmd + '\nMore: ' + url;
                 var method = (navigator.share) ? 'share_sheet' : 'copy';
                 if (typeof window.tgTrack === 'function') window.tgTrack('send_to_computer_tap', { method: method, placement: 'hero' });
-                if (navigator.share) {
-                  navigator.share({ title: 'Install ThumbGate', text: text }).catch(function () {});
-                } else if (navigator.clipboard && navigator.clipboard.writeText) {
-                  navigator.clipboard.writeText(text).then(function () { b.textContent = 'Copied. Paste it into a message to yourself'; }).catch(function () {});
+                function copyText() {
+                  if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(function () { b.textContent = 'Copied. Paste it into a message to yourself'; }).catch(failed);
+                  } else { failed(); }
                 }
+                function failed() { b.textContent = 'Could not send. On your computer run: ' + cmd; }
+                if (navigator.share) {
+                  navigator.share({ title: 'Install ThumbGate', text: text }).catch(function (err) {
+                    if (err && err.name === 'AbortError') return;
+                    copyText();
+                  });
+                } else { copyText(); }
               });
             })();
           </script>

@@ -64,3 +64,36 @@ test('closing band repeats one install call to action and keeps Pro as a quiet l
   assert.match(final, /<a class="final-pro-link" href="\/checkout\/pro" data-offer-link data-cta-id="final_pro_checkout">Or get Pro<\/a>/);
   assert.doesNotMatch(final.slice(0, final.indexOf('launch-list')), /class="nav-buy" href="\/checkout\/pro"/);
 });
+
+test('send-to-computer handler shares, falls back to copy, stays quiet on cancel and shows the command when both fail (22 Dec 2026)', async () => {
+  const vm = require('node:vm');
+  const script = html.match(/<script>\s*\(function \(\) \{\s*var b = document\.getElementById\('heroSend'\);[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g, '');
+  const run = async (nav) => {
+    let click;
+    const button = { textContent: 'Send this to my computer', addEventListener: (_e, fn) => { click = fn; } };
+    const events = [];
+    const ctx = {
+      document: { getElementById: (id) => (id === 'heroSend' ? button : { textContent: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate' }) },
+      navigator: nav,
+      window: { tgTrack: (name, params) => events.push([name, params.method]) },
+    };
+    vm.runInNewContext(script, ctx);
+    click();
+    await new Promise((r) => setImmediate(r));
+    return { button, events };
+  };
+  const shared = [];
+  let r = await run({ share: (d) => { shared.push(d); return Promise.resolve(); } });
+  assert.deepEqual(r.events, [['send_to_computer_tap', 'share_sheet']]);
+  assert.match(shared[0].text, /claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate/);
+  assert.match(shared[0].text, /thumbgate\.ai/);
+  const copied = [];
+  r = await run({ share: () => Promise.reject({ name: 'NotAllowedError' }), clipboard: { writeText: (t) => { copied.push(t); return Promise.resolve(); } } });
+  assert.equal(copied.length, 1, 'a failed share falls back to copy');
+  assert.match(r.button.textContent, /^Copied/);
+  r = await run({ share: () => Promise.reject({ name: 'AbortError' }), clipboard: { writeText: (t) => { copied.push(t); return Promise.resolve(); } } });
+  assert.equal(copied.length, 1, 'cancel is silent');
+  r = await run({});
+  assert.equal(r.events[0][1], 'copy');
+  assert.match(r.button.textContent, /^Could not send\. On your computer run: claude plugin install/);
+});
