@@ -142,6 +142,7 @@ function verifyLicense(token, opts = {}) {
     customerId: payload.customerId || null,
     keyId: header.kid,
     exp: payload.exp || null,
+    iat: payload.iat || null,
   };
 }
 
