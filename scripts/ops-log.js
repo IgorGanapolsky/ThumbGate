@@ -81,18 +81,19 @@ function startHeartbeat(dir) {
   return () => { clearInterval(timer); timer = null; };
 }
 
-// Logs each time the server thread stopped for a second or more, with what the process did meanwhile. Processor time near the
+// Logs each time the server thread stopped for a second or more, with what the process did meanwhile. A stop can begin just after
+// a tick, so the length is up to one tick short and the test allows for that. Processor time near the
 // length of the stop means our own code ran that long. Little of it with many page loads or blocks read means the disk was slow.
-function startStallLog({ everyMs = 500, minMs = 1000, log = console.warn, clock = () => performance.now(), usage = () => process.resourceUsage() } = {}) {
+function startStallLog({ everyMs = 100, minMs = 1000, log = console.warn, clock = () => performance.now(), usage = () => process.resourceUsage() } = {}) {
   let at = clock();
   let before = usage();
   const stallTimer = setInterval(() => {
     const now = clock();
     const after = usage();
     const lateMs = now - at - everyMs;
-    if (lateMs >= minMs) {
+    if (lateMs >= minMs - everyMs) {
       const cpuMs = (after.userCPUTime + after.systemCPUTime - before.userCPUTime - before.systemCPUTime) / 1000;
-      log(`[stall] server thread stopped for ${Math.round(lateMs)} ms: ${Math.round(cpuMs)} ms of processor time, ${after.majorPageFault - before.majorPageFault} page loads from disk, ${after.fsRead - before.fsRead} disk blocks read`);
+      log(`[stall] server thread stopped for about ${Math.round(lateMs)} ms: ${Math.round(cpuMs)} ms of processor time, ${after.majorPageFault - before.majorPageFault} page loads from disk, ${after.fsRead - before.fsRead} disk blocks read`);
     }
     at = now;
     before = after;

@@ -64,6 +64,35 @@ describe('real metrics runner', () => {
     assert.equal(await runner.get(request), 'after');
   });
 
+  it('keeps its limits however often the data changes', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    let clock = 0;
+    const jobs = [];
+    const runner = createRealMetricsRunner({ now: () => clock, compute: () => new Promise((resolve, reject) => { jobs.push({ resolve, reject }); }) });
+    const callers = [runner.get(request)];
+    for (let i = 0; i < 10; i += 1) {
+      await sleep(0);
+      runner.clear();
+      callers.push(runner.get(request));
+    }
+    assert.equal(jobs.length, 1, 'one job runs at a time');
+    jobs[0].resolve('old');
+    await sleep(0);
+    jobs[1].reject(new Error('out of memory'));
+    const answers = await Promise.allSettled(callers);
+    assert.equal(jobs.length, 2, 'the ten later callers share the one waiting job');
+    assert.equal(answers[0].value, 'old');
+    assert.ok(answers.slice(1).every((answer) => answer.reason?.code === 'REAL_METRICS_BUSY'));
+    runner.clear();
+    await assert.rejects(runner.get(request), { code: 'REAL_METRICS_BUSY' }, 'a change does not cancel the pause after a failure');
+    assert.equal(jobs.length, 2);
+    clock = 60_000;
+    const later = runner.get(request);
+    await sleep(0);
+    jobs[2].resolve('new');
+    assert.equal(await later, 'new');
+  });
+
   it('is on for the hosted service only, with an override both ways', () => {
     assert.equal(realMetricsWorkerEnabled({}), false);
     assert.equal(realMetricsWorkerEnabled({ RAILWAY_ENVIRONMENT: 'production' }), true);
@@ -90,17 +119,20 @@ describe('timing that tells a slow disk from slow code', () => {
     const totals = { userCPUTime: 0, systemCPUTime: 0, majorPageFault: 0, fsRead: 0 };
     const lines = [];
     const stop = startStallLog({ clock: () => clock, usage: () => ({ ...totals }), log: (line) => lines.push(line) });
-    clock = 600;
-    t.mock.timers.tick(500);
+    clock = 900;
+    t.mock.timers.tick(100);
     assert.deepEqual(lines, [], 'a short delay is not a stall');
-    clock += 500 + 6600;
+    clock += 100 + 6600;
     Object.assign(totals, { userCPUTime: 30_000, systemCPUTime: 10_000, majorPageFault: 900, fsRead: 7200 });
-    t.mock.timers.tick(500);
-    assert.deepEqual(lines, ['[stall] server thread stopped for 6600 ms: 40 ms of processor time, 900 page loads from disk, 7200 disk blocks read']);
+    t.mock.timers.tick(100);
+    assert.deepEqual(lines, ['[stall] server thread stopped for about 6600 ms: 40 ms of processor time, 900 page loads from disk, 7200 disk blocks read']);
+    clock += 1000;
+    t.mock.timers.tick(100);
+    assert.equal(lines.length, 2, 'a one-second stop that began right after a tick is logged too');
     stop();
     clock += 9000;
     t.mock.timers.tick(5000);
-    assert.equal(lines.length, 1);
+    assert.equal(lines.length, 2);
   });
 });
 

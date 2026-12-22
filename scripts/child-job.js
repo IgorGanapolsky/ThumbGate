@@ -77,41 +77,51 @@ function isChildJob(mainModule, flag) {
 // compute(request, { timeoutMs, heapMb }) -> promise. `name` starts the messages, `code` marks the "busy" error.
 function createChildJobRunner({ name, code, compute, now = Date.now, ...overrides }) {
   const settings = { ...DEFAULTS, ...overrides };
-  const pending = new Map(); // key -> promise of the answer being built or waiting its turn
+  const pending = new Map(); // key -> { promise, started }: the job a new caller can share
   const failedUntil = new Map(); // key -> time before which a failed job is not repeated
   const finished = new Map(); // key -> { value, until }; empty while ttlMs is 0
-  let generation = 0;
+  let open = 0; // jobs running or waiting, those clear() took out of `pending` included
   let tail = Promise.resolve();
   const busy = (message) => Object.assign(new Error(message), { code, statusCode: 503, retryAfterSeconds: 30 });
 
   async function get(request) {
-    const key = `${generation}:${JSON.stringify(request)}`;
+    const key = JSON.stringify(request);
     const at = now();
     for (const [old, entry] of finished) if (entry.until <= at) finished.delete(old);
     if (finished.has(key)) return finished.get(key).value;
-    if (pending.has(key)) return pending.get(key);
+    if (pending.has(key)) return pending.get(key).promise;
     for (const [old, until] of failedUntil) if (until <= at) failedUntil.delete(old);
     if (failedUntil.has(key)) throw busy(`${name} could not be built. Try again shortly.`);
     // One runs, maxQueuedJobs wait; anything past that is told to come back.
-    if (pending.size > settings.maxQueuedJobs) throw busy(`${name} is busy. Try again shortly.`);
-    const job = tail.then(() => compute(request, { timeoutMs: settings.jobTimeoutMs, heapMb: settings.childHeapMb })).then((value) => {
-      if (settings.ttlMs > 0) finished.set(key, { value, until: now() + settings.ttlMs });
+    if (open > settings.maxQueuedJobs) throw busy(`${name} is busy. Try again shortly.`);
+    const entry = { promise: null, started: false };
+    const job = tail.then(() => {
+      entry.started = true;
+      return compute(request, { timeoutMs: settings.jobTimeoutMs, heapMb: settings.childHeapMb });
+    }).then((value) => {
+      if (settings.ttlMs > 0 && pending.get(key) === entry) finished.set(key, { value, until: now() + settings.ttlMs });
       return value;
     }, (error) => {
       // Logged here, once, because the callers may all have given up by now.
       console.error(`[${name.toLowerCase().replaceAll(' ', '-')}] worker failed:`, error?.message || error);
       failedUntil.set(key, now() + settings.failureCooldownMs);
       throw busy(`${name} could not be built. Try again shortly.`);
-    }).finally(() => { pending.delete(key); });
+    }).finally(() => {
+      open -= 1;
+      if (pending.get(key) === entry) pending.delete(key);
+    });
+    open += 1;
+    entry.promise = job;
     tail = job.catch(() => {});
-    pending.set(key, job);
+    pending.set(key, entry);
     return job;
   }
 
-  // The data changed: the next caller gets a new job, even while an older one is still running.
+  // The data changed: the next caller gets an answer built from here on. A job still waiting its turn will read the new data, so
+  // it stays shared, and a failed job keeps its cooldown: however often this is called, at most one job runs and one waits per request.
   function clear() {
-    generation += 1;
     finished.clear();
+    for (const [key, entry] of pending) if (entry.started) pending.delete(key);
   }
 
   return { get, clear };
