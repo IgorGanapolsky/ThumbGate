@@ -1184,8 +1184,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.28 -> 14.30 MB (2026-12-22): scripts/license-issuer.js (signing for the refresh route) plus the marker-key prefix in billing.js and the refresh route in server.js, on top of the checkout network-class stamp.
   //   Hosted /mcp account-key sign-in (tenant scope, tool allowlist, per-call metering, restart-safe sessions) adds about 7 KB inside the same 14.30 MB ceiling. Measured 14,289,996 with both changes.
   //   14.30 -> 14.32 MB (2026-12-22): scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (Kiro hooks), about 14 KB, on top of the hosted /mcp sign-in. Measured 14,314,162.
-  manifest.unpackedSize <= 14_320_000,
-  `npm package should stay <= 14.32 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.32 -> 14.35 MB (2026-12-22): fuller reading of shell scripts in security-baseline.js, about 26 KB, plus the 1.104.0 changelog. Measured 14,340,917.
+  manifest.unpackedSize <= 14_350_000,
+  `npm package should stay <= 14.35 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

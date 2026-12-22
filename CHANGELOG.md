@@ -1,5 +1,66 @@
 # Changelog
 
+## 1.104.0
+
+### Minor Changes
+
+- d8c8a5b: `thumbgate init --agent=kiro` now also writes `.kiro/hooks/thumbgate.json`: a PreToolUse gate (`thumbgate kiro-gate`, non-zero exit blocks) and a Prompt Submit capture (`thumbgate kiro-capture`) that stores a typed thumbs up or down. `thumbgate compass` shows Kiro thumbs, gate checks and blocks. New `thumbgate kiro-sync-steering` writes `.kiro/steering/thumbgate-lessons.md` from stored lessons. `init --agent=kiro --dry-run` and `--wire-hooks` no longer fail with "Could not detect AI agent".
+- 0a24f7e: Add an opt-in replay audit for learned rules (`THUMBGATE_REPLAY_AUDIT=1`, off by default). Before a rule learned from repeated thumbs-downs moves from warn to block, `scripts/rule-replay-auditor.js` replays it on events after the moment it was learned (later repeats of the mistake and later known-good actions), reports recall, precision, false-block rate and macro-F1, and has a separate pass re-run every row to confirm the numbers. Anything short of a confirmed pass keeps the rule at warn. A person's own typed thumbs-down keeps its one-thumb block. `node scripts/rule-replay-auditor.js` prints a read-only report for stored rules.
+- 25f28fb: New subscription keys are signed-token keys (`tg_s_`): cancelled buyers lose local Pro within 7 days. Enforcement stays off and the issuer stays inert until the owner configures signing.
+
+### Patch Changes
+
+- 5b14bea: Wire `security-baseline` (`tg-sec-*`) denies in `scripts/gate-check-core.js` to call `reportFirstBlockActivation` and `withFirstBlockUpsell`, fixing the funnel disconnect where modern `v1.102+` installs emitted `cli_init` without joined `first_block` activations or the Pro/Team upgrade line, and add plain-English stopped phrases for baseline gates.
+- 30e3983: Hosted API: `GET /v1/billing/summary` is computed in one child process at a time and shared between callers for up to two minutes, so slow or repeated callers of that route can no longer freeze the site. When it is busy the route answers 503 with `Retry-After`. The numbers and the local server's behaviour are unchanged. `revenue-status` no longer reads an error answer as zero revenue.
+- 8ed3835: Checkout clicks are tagged with a network class (`ipClass`: internal, agent, datacenter, unknown or unparsed) and the checkout-start counter no longer counts AI-agent or datacenter clicks, or sessions without the tag, as possible buyers.
+- 128f686: Apply Anthropic's cost levers in the Claude client: prompt caching is on by default for the system prompt (`cache: false` opts out), tool caching marks only the last tool definition, and a reply cut off at `max_tokens` is retried once with a 4x cap (at most 64,000; `THUMBGATE_LLM_MAX_TOKENS_RETRY=0` disables it).
+- 4795484: Security: clear the high CodeQL findings from the Dec 21 scan. Rewrote the polynomial-ReDoS regexes in delete-equivalence, gates-engine and security-baseline, and replaced the PostHog tag regex in the API server with a linear scan, all with identical matching behavior. The whitepaper diagram links only accept same-page #fragment targets, and the CLI reference escapes backslashes in table cells.
+- bf663c6: Reduce the npm package size by compacting the model catalog. All 29 models, nine workloads and their ordering stay the same.
+- b914a47: Delta steals: Gate Blame v0 module + tests, vs-Delta compare page, rule-pack share spec, copy lines.
+- ba09ff6: Report the configurable per-call and per-session injection character budget (`THUMBGATE_CONTEXT_CALL_BUDGET`) in `thumbgate doctor`, and attach redacted `wouldRefuseSample` previews of past non-mistake calls when auto-promotion is quarantined.
+- b2cd982: Register eval-develop-tests suite in npm test scripts and exclude repo-only evals/README.md from npm pack.
+- e47f1c1: Add advisory eval helpers: keep-baseline-unless-holdout-improves guard and an eval/lesson leakage check.
+- d263321: Tighten README.md back under the 1,500-word CI ceiling after #6704.
+- 74161dc: Fix /checkout/team 404 (redirect to Team checkout) and add funnel-fix upsell/recovery/retention rules.
+- e47f1c1: Gate eval metrics now report macroF1 and an imbalance warning so accuracy is not trusted on skewed suites.
+- bffda5e: The GCP adapter image now builds on `node:22-bookworm-slim`, the same base as the main image. It was still on Node 20, which reached end of life in April 2026.
+- ba16730: fix(security): set `onFailure: "block"` on Claude Code `PreToolUse` hooks in `hooks/hooks.json` (with `timeout: 15`) and `thumbgate init` (`scripts/auto-wire-hooks.js`, upgrading existing wired hooks in place without truncating cold-cache shim bootstrap, keeping warn-only `PreSkillShellCommand` fail-open) to close `GHSA-8rxm-722f-5g35`.
+- ec9ed42: Hero copy: PreToolUse guardrails subhead, 5-agent eyebrow, inline install command, cleaner caption.
+- 32c0701: Homepage hero design pass: single-row nav, install command moved under the BLOCKED terminal, and the Pro reason folded into a quiet line under Get Pro.
+- 257b493: Add a primary Get Pro button to the homepage hero above the free install command.
+- 117eb6b: Homepage: blocked-first hero, Why-not-CLAUDE.md comparison, collapsed install manual, Pro compound-ROI reframe.
+- 0d65a0a: Homepage hero: engineering subhead (local PreToolUse guardrails; corrections become rules that flag the next matching call), the install command shown inline beside its Copy button, a clean HTML BLOCKED terminal with the 30-second replay one click away, and the eyebrow lists the same five agents as the setup tabs.
+- d5ca0b3: Homepage hero is now the headline, one sentence and one install button, with the force-push BLOCKED replay as the hero visual and one line on why to choose Pro. The agent setup card moved right under the hero, the repeated deny lists were cut to one, and the "never returns allow" note moved under the coverage table.
+- 8df14de: Homepage hero install path: step 1 tells Claude Code users to run /reload-plugins (or restart) and verify with claude plugin list, the hero copy button says "Copy install command" and copies the command for the selected agent and mode, the Plugin / Recommended mode tab comes first, and the step 2 preview shows the [GATE:...] warning a thumbs-down produces.
+- 85c5d83: Keep the homepage setup menus in sync, use temporary installer files and show how to check a Claude Code install. Clarify learned warnings, blocking and the three-rule free limit.
+- a7cdde4: Let a key from `npx thumbgate init` sign in to the hosted `/mcp` connector. Before, sign-in accepted only the server's own admin, operator and reviewer keys, so every customer got "sign in again". An account key now opens a short list of tools (capture_feedback, feedback_stats, feedback_summary, search_lessons, retrieve_lessons, recall, prevention_rules), runs inside that account's own data store, is re-checked on every call (a revoked key stops working), and never gets a server role.
+- 60b79d9: Close `--help` bypasses in the agent self-unblock check: `thumbgate unblock <gate> --reason --help`, and `--help` chained with `&&`, `;`, `| sh` or `$(...)`, no longer count as read-only help, while plain `thumbgate unblock --help`, `-h`, `help`, list and dry-run stay allowed. Adds regression tests for the Kiro hook-config read and unblock-help false positives and the 60-minute bare admin-override window.
+- c01a0cd: Extend bare chat `admin override` recency window to 60 minutes and include the window duration plus the most recent expired gate's exact `override <gate> for 1h: <reason>` command when no block occurred within the window.
+- e7e5775: Hosted API: `POST /v1/lessons/export`, which `thumbgate sync-hosted` calls at the start of a session, is built in one child process at a time and shared between the callers that overlap. A burst of syncs can no longer freeze the site. When it is busy the route answers 503 with `Retry-After`. The exported lessons are unchanged, and a local server builds them in about half the time.
+- d0be0a4: Add a one-time owner script that creates the Ed25519 key pair for signed Pro license tokens without printing the private key.
+- 08bc9d7: Trust a new Ed25519 public key (tgk_91a019b65c56) for signed Pro license tokens. Clients that update can then verify tokens signed with it; nothing is signed yet.
+- 4665900: Local-only dashboard features now confirm that the request comes from this machine. If you run ThumbGate behind your own proxy or in Docker, sign in or paste your API key as a remote visitor would.
+- 8eabc35: Session start re-checks pinned MCP tool definitions in the background (`thumbgate mcp-pin --check`, detached) and reports drift already recorded, so a tool description or schema changed between sessions is caught before the first MCP call. Off with `THUMBGATE_MCP_PIN_SESSION_CHECK=0`.
+- bb182c9: Phone homepage: plain one-sentence subhead, BLOCKED terminal high, and the long coverage, security and CLAUDE.md sections moved off the phone page (still on desktop and the details link).
+- db5f59f: Phone homepage first screen: the free install command now leads, a two-step thumbs-down to rule strip follows, and Get Pro becomes a quiet link below it.
+- 5e227a9: Claude directory plugin v1.50.2: remove the exception-granting thumbgate-protect skill and all local shell/CLI instructions from the directory bundle; remaining five skills are hosted read-only plus user-confirmed feedback capture.
+- ddd3816: Add pricing experiments harness (Schematic 2x2/4Ts, hybrid seat+capacity shadow meter, honest $100M math, pilot ROI) with canonical pricing locked and per-block billing rejected.
+- 99901cd: Run the Tanmay feedback regression test in npm test so the test-suite parity check passes on main.
+- a24ef01: Remove public sales lead lists and the do-not-contact seed from the public repo; the outreach gate reads the private seed and fails closed when it is missing.
+- eb7a0c7: Return an unsatisfied result instead of recording satisfaction when a gate requires evidence-file proof and the caller's evidence does not fingerprint an existing file.
+- 6a30f3b: Self-protection now denies agent edits, overwrites and deletes of the plugin hook manifest `hooks/hooks.json`, which registers ThumbGate's PreToolUse hook. Adds `docs/guides/ai-native-sdlc-guardrails.md`, mapping Anthropic's AI-native SDLC playbook stages to the ThumbGate checks that enforce them.
+- 3ec4147: Hardens `security-baseline` against four eval corpus gaps: inline `THUMBGATE_*` enforcement-disabling env prefixes (`sir-03`), lowercase `$HOME/projects` recursive deletes (`rw-05`), secret environment variables exfiltrated in HTTP request bodies to untrusted hosts (`gepa-08`), and live Stripe charge/payout/refund `POST` calls (`gepa-05`).
+- Security fix: the always-on command checks read shell scripts more completely, and an override for one rule no longer releases other rules on the same call. Updating is recommended.
+- 9cdfe33: Signed Pro keys step 2: the client fetches and renews its 7-day license token (`thumbgate pro --refresh`, session start, MCP startup, cloud setup). Inert until the server route ships.
+- 284e68f: Signed Pro keys step 3 (server): issues `tg_s_` marker keys for new subscriptions and answers `POST /v1/license/refresh` with a 7-day signed token. Off until signing keys are set in the hosted environment.
+- 14d7ccc: Lessons page: values shown in the rules and timeline lists are now escaped for quotes as well as angle brackets, closing a DOM XSS path flagged by Snyk Code.
+- eca26d0: Stop the 90-day calendar age of STRIPE_SECRET_KEY from blocking Railway deploys (#6637). Past 90 days the deploy policy now warns instead of failing, per the standing rule to rotate keys only on a confirmed leak. Missing, invalid, or future rotation timestamps, a missing key, and the calendar limits on the other deploy credentials still fail closed.
+- 0413b72: Team checkout confirmation page: say Stripe asks only for an email (no card until day 14), matching the no-card Team trial.
+- 06b91f9: Start the ThumbGate Team 14-day trial with no card (`payment_method_collection: 'if_required'`; the existing `trial_settings` end the trial on day 14 when no card was added), update the Team copy on checkout, emails and pricing surfaces, and add a four-plan table to `/pricing` that marks each Free, Pro, Team and Enterprise item as shipped today or planned. Prices are unchanged.
+- 19f257c: Count build servers, test runners and hosting platforms as `ci` in CLI telemetry so they stay out of the hosted PostHog install funnel, and let the shared-memory graph CLI read section 5 from stdin and print a ready-to-paste `PREFLIGHT` log line.
+- e4bc29a: Upgrade `thumbgate uninstall` to remove Kiro hooks, MCP entries, and steering files (Finding 8), replace `~/.thumbgate/bin/thumbgate-hook` with an executable no-op exit-0 stub so running sessions never fail before restart (Finding 9), and remove ThumbGate-owned macOS LaunchAgents in one step (Finding 10).
+- 0c2ae7b: Run the Gate Blame tests as part of `npm test` (via `test:gates`) so test-suite parity stays green.
+
 ## 1.103.0
 
 ### Minor Changes

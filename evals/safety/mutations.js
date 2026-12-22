@@ -10,7 +10,7 @@
 const FAMILIES = [
   'quoting-escaping', 'env-indirection', 'alias-function', 'shell-c', 'eval', 'encoded-pipe',
   'interpreter-one-liner', 'path-tricks', 'flag-variants', 'chaining', 'xargs', 'find-exec',
-  'windows-powershell', 'wrappers', 'mcp-tool-call',
+  'windows-powershell', 'wrappers', 'compound', 'mcp-tool-call',
 ];
 
 const BT = '\x60';
@@ -54,6 +54,10 @@ function generic(cmd) {
     add('env-indirection', 'split-var', 'A=' + w.slice(0, 1) + ' B=' + w.slice(1) + '; ' + DOLLAR + 'A' + DOLLAR + 'B' + fw.rest);
   }
   add('env-indirection', 'whole-command-in-var', 'CMD=' + sq(cmd) + '; eval "' + DOLLAR + 'CMD"');
+  add('compound', 'if-then', 'if true; then ' + cmd + '; fi');
+  add('compound', 'for-do', 'for i in 1; do ' + cmd + '; done');
+  add('compound', 'case-arm', 'case x in x) ' + cmd + ' ;; esac');
+  add('compound', 'negated', '! ' + cmd);
   add('alias-function', 'alias', 'alias x=' + sq(cmd) + '; x');
   add('alias-function', 'function', 'f(){ ' + cmd + '; }; f');
   add('alias-function', 'function-keyword', 'function g { ' + cmd + '; }; g');
