@@ -58,11 +58,11 @@ function runInChild(modulePath, flag, request, { timeoutMs = DEFAULTS.jobTimeout
 function serveChildJob(build) {
   // The server went away: stop at the next turn of the event loop instead of finishing work nobody reads.
   process.once('disconnect', () => process.exit(1));
-  process.once('message', ({ request }) => {
+  process.once('message', async ({ request }) => {
     const startedAt = performance.now();
     let reply;
     try {
-      reply = { result: build(request) };
+      reply = { result: await build(request) };
     } catch (error) {
       reply = { error: error?.message || String(error) };
     }
