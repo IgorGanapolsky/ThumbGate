@@ -267,3 +267,96 @@ test('buildClaudeRequest gives thinking headroom to short-output Claude 5.x call
   assert.equal(buildClaudeRequest({ userPrompt: 'x', model: 'claude-sonnet-4-6', maxTokens: 512 }).max_tokens, 512);
   assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', effort: 'high' }).output_config, { effort: 'high' });
 });
+
+// Claude cost/intelligence guide: prompt caching on by default, one tool breakpoint,
+// and one retry with a higher cap when a reply stops at max_tokens.
+function withFakeAnthropic(responses, fn) {
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  const requests = [];
+  const prevKey = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  Module._load = function (request, ...rest) {
+    if (request === '@anthropic-ai/sdk') {
+      return class FakeAnthropic {
+        constructor() {
+          this.messages = {
+            create: async (req) => {
+              requests.push(req);
+              return responses[Math.min(requests.length - 1, responses.length - 1)];
+            },
+          };
+        }
+      };
+    }
+    return origLoad.call(this, request, ...rest);
+  };
+  delete require.cache[require.resolve('../scripts/llm-client')];
+  const fresh = require('../scripts/llm-client');
+  return Promise.resolve(fn(fresh, requests)).finally(() => {
+    Module._load = origLoad;
+    if (prevKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = prevKey;
+    delete require.cache[require.resolve('../scripts/llm-client')];
+  });
+}
+
+const okReply = (text, stop = 'end_turn') => ({ id: 'm', model: 'claude-haiku-5-5', stop_reason: stop, content: [{ type: 'text', text }], usage: {} });
+
+test('buildClaudeRequest caches the system prompt by default; cache:false opts out', () => {
+  const { buildClaudeRequest } = require('../scripts/llm-client');
+  const on = buildClaudeRequest({ systemPrompt: 'stable rules', userPrompt: 'hello' });
+  assert.deepEqual(on.system, [{ type: 'text', text: 'stable rules', cache_control: { type: 'ephemeral', ttl: '5m' } }]);
+  const off = buildClaudeRequest({ systemPrompt: 'stable rules', userPrompt: 'hello', cache: false });
+  assert.equal(off.system, 'stable rules');
+  const noSystem = buildClaudeRequest({ userPrompt: 'hello' });
+  assert.equal(noSystem.system, undefined);
+  assert.equal(noSystem.cache_control, undefined);
+});
+
+test('tool caching marks only the last tool definition', () => {
+  const { buildClaudeRequest } = require('../scripts/llm-client');
+  const tools = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({ name, input_schema: { type: 'object' } }));
+  const request = buildClaudeRequest({ userPrompt: 'x', tools, cache: { mode: 'tools+system' } });
+  const marked = request.tools.filter((t) => t.cache_control);
+  assert.equal(marked.length, 1);
+  assert.equal(marked[0].name, 'f');
+});
+
+test('callClaude retries once with a higher cap after stop_reason max_tokens', async () => {
+  await withFakeAnthropic([okReply('{"a":', 'max_tokens'), okReply('{"a":1}')], async (llm, requests) => {
+    const out = await llm.callClaudeJson({ systemPrompt: 's', userPrompt: 'x', maxTokens: 2048 });
+    assert.deepEqual(out, { a: 1 });
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].max_tokens, 2048);
+    assert.equal(requests[1].max_tokens, 8192);
+    assert.deepEqual(requests[1].system[0].cache_control, { type: 'ephemeral', ttl: '5m' });
+  });
+});
+
+test('max_tokens retry happens at most once and caps at 64,000', async () => {
+  await withFakeAnthropic([okReply('cut', 'max_tokens')], async (llm, requests) => {
+    const out = await llm.callClaude({ userPrompt: 'x', maxTokens: 20000 });
+    assert.equal(out, 'cut');
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].max_tokens, 64000);
+  });
+});
+
+test('THUMBGATE_LLM_MAX_TOKENS_RETRY=0 disables the max_tokens retry', async () => {
+  process.env.THUMBGATE_LLM_MAX_TOKENS_RETRY = '0';
+  try {
+    await withFakeAnthropic([okReply('cut', 'max_tokens')], async (llm, requests) => {
+      assert.equal(await llm.callClaude({ userPrompt: 'x', maxTokens: 2048 }), 'cut');
+      assert.equal(requests.length, 1);
+    });
+  } finally {
+    delete process.env.THUMBGATE_LLM_MAX_TOKENS_RETRY;
+  }
+});
+
+test('a complete reply is never retried', async () => {
+  await withFakeAnthropic([okReply('done')], async (llm, requests) => {
+    assert.equal(await llm.callClaude({ userPrompt: 'x' }), 'done');
+    assert.equal(requests.length, 1);
+  });
+});

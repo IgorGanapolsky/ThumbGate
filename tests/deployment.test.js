@@ -348,6 +348,12 @@ test('runtime Docker image installs git for operational integrity checks', () =>
   assert.match(dockerfile, /apt-get install[^\n]*\bgit\b/);
 });
 
+test('GCP adapter image uses the same supported Node base as the runtime image', () => {
+  const dockerfile = fs.readFileSync(path.join(PROJECT_ROOT, 'adapters', 'gcp', 'Dockerfile'), 'utf8');
+
+  assert.match(dockerfile, /^FROM node:22-bookworm-slim$/m);
+});
+
 test('runtime Docker image copies the canonical OpenAPI spec used by hosted GPT Actions import', () => {
   const dockerfile = fs.readFileSync(path.join(PROJECT_ROOT, 'Dockerfile'), 'utf8');
 
