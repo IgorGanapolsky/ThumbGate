@@ -131,6 +131,21 @@ describe('burst', () => {
     assert.equal(gate.clientIpKey({}, '', {}), 'no-ip');
   });
 
+  it('uses cf-connecting-ip only when the request carries our Cloudflare key', () => {
+    const key = 'example-edge-key';
+    const hash = require('node:crypto').createHash('sha256').update(key).digest('hex');
+    const env = { RAILWAY_ENVIRONMENT_ID: 'env-1', THUMBGATE_EDGE_KEY_SHA256: hash };
+    const headers = { 'x-real-ip': '172.64.0.9', 'cf-connecting-ip': '203.0.113.7', 'x-thumbgate-edge-key': key };
+    assert.equal(gate.clientIpKey(headers, '10.0.0.5', env), '203.0.113.7');
+    assert.equal(gate.clientIpKey({ ...headers, 'cf-connecting-ip': '2001:db8::1' }, '10.0.0.5', env), '2001:db8::1');
+    assert.equal(gate.clientIpKey({ ...headers, 'x-thumbgate-edge-key': 'wrong' }, '10.0.0.5', env), '172.64.0.9', 'wrong key');
+    assert.equal(gate.clientIpKey({ ...headers, 'x-thumbgate-edge-key': hash }, '10.0.0.5', env), '172.64.0.9', 'the stored hash is not the key');
+    assert.equal(gate.clientIpKey({ ...headers, 'x-thumbgate-edge-key': '' }, '10.0.0.5', env), '172.64.0.9', 'no key');
+    assert.equal(gate.clientIpKey({ ...headers, 'cf-connecting-ip': '1.2.3.4, 5.6.7.8' }, '10.0.0.5', env), '172.64.0.9', 'not one address');
+    assert.equal(gate.clientIpKey(headers, '10.0.0.5', { RAILWAY_ENVIRONMENT_ID: 'env-1' }), '172.64.0.9', 'off until configured');
+    assert.equal(gate.clientIpKey(headers, '10.0.0.5', { THUMBGATE_EDGE_KEY_SHA256: hash }), '10.0.0.5', 'off Railway');
+  });
+
   it('a global ceiling of 60 an hour refuses the 61st admission from different IPs', () => {
     const now = makeClock();
     const human = gate.createHumanGate({ secret: SIGNING_A, now, env: {} });
