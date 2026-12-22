@@ -189,7 +189,7 @@ const {
 
 const rapidCheckoutGuard = createRapidCheckoutGuard();
 
-const { createHumanGate } = require('../../scripts/checkout-human-gate');
+const { createHumanGate, edgeClientIp } = require('../../scripts/checkout-human-gate');
 // Adds /js/site-funnel.js (direct-to-Stripe Pro links, data-cta-id and install-copy events) to public HTML pages.
 // Checkout and owner pages are skipped: the checkout page has its own one-button form, and owner pages send no
 // funnel events. Kept here rather than in scripts/ so the npm bundle does not grow; the script itself is not in
@@ -7045,7 +7045,7 @@ function getTrustedClientIp(req, env = process.env) {
   const hasValidRailwayIp = /^[0-9a-f:.]{3,64}$/i.test(railwayRealIp);
   // Railway overwrites X-Real-IP at its ingress. Outside that explicit trust
   // boundary, forwarding headers remain caller-controlled and are ignored.
-  return runningBehindRailway && hasValidRailwayIp ? railwayRealIp : transportPeer;
+  return runningBehindRailway && hasValidRailwayIp ? edgeClientIp(req.headers, env) || railwayRealIp : transportPeer;
 }
 
 function buildIntakeAlertRateLimitKey(req, env = process.env) {
@@ -13382,7 +13382,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         const forwardedList = req.headers['x-forwarded-for']
           ? String(req.headers['x-forwarded-for']).split(',').map((s) => s.trim()).filter(Boolean)
           : [];
-        const clientIp = String(
+        const clientIp = edgeClientIp(req.headers) || String(
           (forwardedList.length > 0 ? forwardedList[forwardedList.length - 1] : '')
           || (req.socket && req.socket.remoteAddress)
           || ''
