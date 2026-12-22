@@ -1,6 +1,7 @@
 {
-  "activeKid": "tgk_fd49d8ab2055",
+  "activeKid": "tgk_91a019b65c56",
   "keys": {
-    "tgk_fd49d8ab2055": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAEBVF8rLha9zsIhuiZ0CCslJK0SuCG6HL/bWXbkYVRiA=\n-----END PUBLIC KEY-----\n"
+    "tgk_fd49d8ab2055": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAEBVF8rLha9zsIhuiZ0CCslJK0SuCG6HL/bWXbkYVRiA=\n-----END PUBLIC KEY-----\n",
+    "tgk_91a019b65c56": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAYovjNqVh9mvX31YYGzte78fzDtkqZf39K8XBnU3LmhQ=\n-----END PUBLIC KEY-----\n"
   }
 }
