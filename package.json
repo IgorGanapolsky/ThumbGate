@@ -373,6 +373,7 @@
     "scripts/lesson-search.js",
     "scripts/lesson-synthesis.js",
     "scripts/license-file.js",
+    "scripts/license-refresh.js",
     "scripts/license.js",
     "scripts/llm-behavior-monitor.js",
     "scripts/llm-client.js",

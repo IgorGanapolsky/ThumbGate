@@ -250,7 +250,26 @@ function setupCloud(options = {}) {
   if (!dryRun && options.rules !== false) report.rules = refreshRules({ projectDir });
   report.feedbackForwarding = forwardingBlocker(env) === null;
   report.feedbackForwardingBlocker = forwardingBlocker(env);
+  if (!dryRun) report.licenseRefresh = refreshMarkerLicense({ env, home, run: options.runLicenseRefresh });
   return report;
+}
+
+// A marker-key buyer's container never renews automatically in CI or short-lived sessions, so
+// fetch the signed token here, in any environment. Bounded, and it never fails the setup.
+function refreshMarkerLicense({ env, home, run }) {
+  try {
+    const { getEffectiveKey, isMarkerKey } = require('./license');
+    if (!isMarkerKey(getEffectiveKey({ env, homeDir: home }).key)) return { attempted: false };
+    const runner = run || (() => require('child_process').spawnSync(
+      process.execPath,
+      [path.join(__dirname, '..', 'bin', 'cli.js'), 'pro', '--refresh', '--quiet'],
+      { env, timeout: 8000, stdio: 'ignore' },
+    ));
+    runner();
+    return { attempted: true };
+  } catch {
+    return { attempted: false };
+  }
 }
 
 function formatReport(report) {
