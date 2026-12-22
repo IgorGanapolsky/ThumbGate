@@ -280,3 +280,28 @@ test('a reply with only CC/BCC still checks the thread correspondent', () => {
   const r = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { threadId: 't9', cc: 'other@elsewhere.example', body: 'hi' } });
   assert.equal(gateOf(r), 'do-not-contact');
 });
+
+test('a forward does not check or claim the original thread correspondents', () => {
+  guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'owner only' });
+  guard.review({ feedbackDir: dir, to: EDITOR, sources: ['inbox', 'sent', 'trash'], threads: ['t9'], now: D(10) });
+  guard.review({ feedbackDir: dir, to: 'colleague@elsewhere.example', sources: ['inbox', 'sent', 'trash'], now: D(10) });
+  const r = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__Gmail__forward', sessionId: 'a', now: D(10, '13:00'), toolInput: { threadId: 't9', to: 'colleague@elsewhere.example', body: 'FYI' } });
+  assert.equal(r, null);
+  assert.equal(guard.readState(dir).contacts[EDITOR].lastSent, undefined);
+});
+
+test('identity comes from the session id or a supported agent variable; with none, no one can own a contact', () => {
+  const names = ['THUMBGATE_AGENT_ID', 'THUMBGATE_SESSION_AGENT', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_SESSION_ID', 'GEMINI_SESSION_ID'];
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  names.forEach((n) => delete process.env[n]);
+  try {
+    read(D(10, '09:00'), ['t1']);
+    assert.equal(gateOf(send('', D(10, '10:00'), 'hello')), 'unknown-agent');
+    process.env.CODEX_SESSION_ID = 'codex-1';
+    assert.equal(send('', D(10, '10:01'), 'hello'), null);
+    process.env.CODEX_SESSION_ID = 'codex-2';
+    assert.equal(gateOf(send('', D(10, '10:02'), 'hello again')), 'other-agent');
+  } finally {
+    names.forEach((n) => { if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n]; });
+  }
+});

@@ -382,17 +382,30 @@ function checkOne({ state, addr, agent, text, now, thread }) {
  * Check one tool call before it runs. Returns a deny result, or null to let it through. An allowed send is recorded
  * (last sent, holder, thread). A check that refuses names the exact command that fixes it.
  */
+const AGENT_ENV = ['THUMBGATE_AGENT_ID', 'THUMBGATE_SESSION_AGENT', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_SESSION_ID', 'GEMINI_SESSION_ID'];
+
+/** Who is calling: the host's session id, else the first supported agent variable. Empty when it cannot be told. */
+function agentIdentity(sessionId = '') {
+  if (sessionId) return String(sessionId);
+  for (const name of AGENT_ENV) if (process.env[name]) return String(process.env[name]);
+  return '';
+}
+
 function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now = Date.now(), record = true }) {
   if (mode() === 'off' || !feedbackDir || !toolName || !isSend(toolName, toolInput)) return null;
-  const agent = String(sessionId || process.env.THUMBGATE_AGENT_ID || process.env.THUMBGATE_SESSION_AGENT || 'unknown-agent');
+  const agent = agentIdentity(sessionId);
+  if (!agent) {
+    return deny('unknown-agent', 'ThumbGate cannot tell which agent is sending, so it cannot give anyone ownership of a contact (two agents would share one name). Set THUMBGATE_AGENT_ID to a name unique to this agent session, then send again.');
+  }
   let state;
   try { state = readState(feedbackDir); } catch {
     return deny('store-unreadable', `ThumbGate cannot read ${statePath(feedbackDir)}. Move that file aside and send again (the guard then starts empty), or set THUMBGATE_CONTACT_GUARD=off.`, { alwaysBlock: true });
   }
   const thread = threadOf(toolInput);
   let addrs = recipientsOf(toolInput);
-  // A reply's implicit correspondent counts even when explicit CC/BCC recipients are present.
-  if (thread) addrs = [...new Set([...addrs, ...(state.threads[thread] || [])])];
+  // A reply's implicit correspondent counts even when explicit CC/BCC recipients are present. A forward does not
+  // deliver to the original correspondents, so they are not checked or claimed.
+  if (thread && !/forward/.test(baseName(toolName))) addrs = [...new Set([...addrs, ...(state.threads[thread] || [])])];
   if (!addrs.length) {
     return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (thread ${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`);
   }
@@ -484,7 +497,7 @@ function runCli(argv, { cwd = process.cwd(), isTTY = Boolean(process.stdin.isTTY
   const [cmd, ...rest] = argv;
   const args = parseArgs(rest);
   const feedbackDir = contactsDir(cwd);
-  const agent = String(process.env.THUMBGATE_AGENT_ID || process.env.THUMBGATE_SESSION_AGENT || '');
+  const agent = agentIdentity();
   const to = typeof args.to === 'string' ? args.to : '';
   let result;
   if (cmd === 'review') result = review({ feedbackDir, to: to.split(','), sources: list(args.sources), threads: list(args.threads), agent });
