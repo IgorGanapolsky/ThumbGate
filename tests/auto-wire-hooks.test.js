@@ -199,10 +199,13 @@ describe('auto-wire-hooks', () => {
         assert.ok(settings.hooks.Stop, 'Stop should exist');
         assert.ok(settings.statusLine, 'statusLine should exist');
 
-        // Check PreToolUse has matcher
+        // Check PreToolUse has matcher and fail-closed onFailure (GHSA-8rxm-722f-5g35)
+        // without a short hook timeout that could abort cold-cache shim bootstrap.
         const preToolEntry = settings.hooks.PreToolUse[0];
         assert.equal(preToolEntry.matcher, '.*');
         assert.equal(preToolEntry.hooks[0].command, preToolHookCommand());
+        assert.equal(preToolEntry.hooks[0].onFailure, 'block');
+        assert.equal(preToolEntry.hooks[0].timeout, undefined);
 
         const promptEntry = settings.hooks.UserPromptSubmit[0];
         assert.equal(promptEntry.hooks[0].command, userPromptHookCommand());
@@ -225,6 +228,37 @@ describe('auto-wire-hooks', () => {
         assert.equal(settings.statusLine.command, require('../scripts/hook-runtime').statuslineCommand());
         const sharedSettings = JSON.parse(fs.readFileSync(sharedSettingsPath, 'utf8'));
         assert.equal(sharedSettings.statusLine.command, require('../scripts/hook-runtime').statuslineCommand());
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    test('upgrades existing PreToolUse hook in place with onFailure="block" (GHSA-8rxm-722f-5g35)', () => {
+      const tmpDir = makeTmpDir();
+      const settingsDir = path.join(tmpDir, '.claude');
+      const settingsPath = path.join(settingsDir, 'settings.json');
+      const sharedSettingsPath = settingsPath;
+      fs.mkdirSync(settingsDir, { recursive: true });
+      const cmd = preToolHookCommand();
+      fs.writeFileSync(settingsPath, JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            { matcher: '.*', hooks: [{ type: 'command', command: cmd }] },
+          ],
+        },
+      }, null, 2));
+
+      try {
+        const first = wireClaudeHooks({ settingsPath, sharedSettingsPath });
+        assert.equal(first.changed, true);
+        const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+        assert.equal(settings.hooks.PreToolUse.length, 1);
+        assert.equal(settings.hooks.PreToolUse[0].hooks[0].onFailure, 'block');
+        assert.equal(settings.hooks.PreToolUse[0].hooks[0].timeout, undefined);
+
+        // Second run must be idempotent
+        const second = wireClaudeHooks({ settingsPath, sharedSettingsPath });
+        assert.equal(second.changed, false);
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
