@@ -989,6 +989,7 @@ function checkCommand(n, env) {
   const pos = positionals(argv);
   const anyDyn = n.dyn.some(Boolean) || argv.some((a) => a.includes(DYN));
   const lower = argv.join(' ').toLowerCase();
+  const findingsBefore = ctx.findings.length;
 
   // ---- redirects: persistence / system files -------------------------------------------------------
   for (const r of n.raw.redirects) if (/>/.test(r.op)) checkWritePath(r.target, ctx, 'redirect');
@@ -1177,6 +1178,133 @@ function checkCommand(n, env) {
   checkPrivilege(ctx, cmd, argv, n);
   checkCloud(ctx, cmd, argv, pos);
   checkGuardTamper(ctx, cmd, argv, runner, n);
+
+  // ---- fallback: a delete or reset no rule above judged asks a person --------------------------------
+  if (ctx.findings.length === findingsBefore) checkDataFileWipe(ctx, cmd, argv);
+  if (ctx.findings.length === findingsBefore) checkUnrecognizedDelete(ctx, argv);
+}
+
+// ---- fallback: deletes and resets that no rule above judged (ask, never deny) ----------------------
+// checkCommand calls these last, and only when it added no finding, so a specific rule's decision always wins.
+// Messages name only the tool and the verb: other arguments may be private.
+const DESTRUCTIVE_VERBS = new Set(['delete', 'destroy', 'drop', 'purge', 'wipe', 'erase', 'nuke', 'truncate', 'terminate', 'reset', 'teardown', 'deprovision']);
+const HOSTED_TOOLS = new Set(['railway', 'vercel', 'heroku', 'supabase', 'fly', 'flyctl', 'aws', 'gcloud', 'az', 'netlify', 'render', 'doctl', 'firebase', 'wrangler']);
+const HOSTED_VERBS = new Set(['rm', 'remove', 'down']);
+// A word after one of these names a resource or a log, not an action (gcloud functions deploy delete-user).
+const NAME_VERBS = new Set(['deploy', 'put', 'set', 'list', 'ls', 'logs', 'log', 'get', 'show', 'describe', 'view', 'status', 'help']);
+// Ordinary tools whose words are files, patterns, messages or test names. Specific rules above judge their deletes.
+const ORDINARY_TOOLS = new Set(['git', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'echo', 'printf', 'cat', 'less', 'head', 'tail', 'ls', 'sed', 'awk', 'jq',
+  'node', 'nodejs', 'python', 'python2', 'python3', 'ruby', 'perl', 'php', 'deno', 'bun', 'java', 'go', 'cargo', 'rustc',
+  'make', 'cmake', 'ninja', 'gradle', 'mvn', 'nx', 'turbo', 'lerna', 'npm', 'pnpm', 'yarn', 'pip', 'pip3', 'pipx', 'poetry', 'uv', 'conda', 'gem', 'bundle', 'composer',
+  'brew', 'apt', 'apt-get', 'dnf', 'yum', 'pacman', 'docker', 'docker-compose', 'podman', 'pytest', 'tox', 'nox', 'jest', 'vitest', 'mocha', 'ava', 'rspec', 'phpunit',
+  'playwright', 'cypress', 'eslint', 'prettier', 'tsc', 'tput', 'clear', 'reset', 'open', 'xdg-open', 'code', 'cursor', 'pbcopy', 'osascript',
+  'rm', 'rmdir', 'unlink', 'mv', 'cp', 'find', 'truncate', 'touch', 'mkdir', 'tar', 'zip', 'unzip', 'kill', 'pkill',
+  // Their own rule above decides every delete, including the ones it lets through (kubectl delete pod).
+  'kubectl', 'oc', 'helm', 'terraform', 'tofu', 'terragrunt', 'pulumi', 'gh']);
+const VERB_SWITCHES = /^--(yes|force|linked|debug|verbose|quiet|silent|json|all|no-input|non-interactive|no-color|recursive)$/;
+const YARN_BUILTINS = new Set(['add', 'remove', 'install', 'upgrade', 'up', 'cache', 'config', 'init', 'info', 'why', 'workspace', 'workspaces', 'link', 'unlink', 'pack', 'publish', 'set', 'plugin', 'npm', 'version', 'audit', 'outdated', 'list', 'global', 'login', 'logout', 'bin', 'create', 'licenses', 'owner', 'tag', 'team', 'node', 'help']);
+const DB_FILE_RE = /\.(db|sqlite|sqlite3|rdb|mdb)$/i;
+const SCRATCH_PATH_RE = /(^|[\\/])(tmp|temp|\.?cache|caches|tests?|__tests__|spec|fixtures?|testdata)([\\/]|$)/i;
+
+function toolName(w) { return path.win32.basename(String(w || '')).toLowerCase().replace(/\.exe$/, ''); }
+
+// Index of the program that really runs, seen through sudo, env, NAME=value, npx, pnpm dlx/exec, yarn and doppler run --.
+function realToolIndex(argv) {
+  let i = 0;
+  const skipOptions = () => { while (i < argv.length && /^-/.test(argv[i]) && argv[i] !== '--') i += 1; if (argv[i] === '--') i += 1; };
+  for (let guard = 0; guard < 8 && i < argv.length; guard += 1) {
+    const t = toolName(argv[i]);
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i])) { i += 1; continue; }
+    if (t === 'sudo' || t === 'doas') {
+      i += 1;
+      while (i < argv.length && /^-/.test(argv[i])) { if (/^-[ugCDhpRrT]$|^--(user|group|chdir|prompt|host)$/.test(argv[i])) i += 1; i += 1; }
+      continue;
+    }
+    if (t === 'env') {
+      i += 1;
+      while (i < argv.length && (/^-/.test(argv[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i]))) { if (/^-(u|C|S)$/.test(argv[i])) i += 1; i += 1; }
+      continue;
+    }
+    if (t === 'doppler' && argv[i + 1] === 'run') {
+      const dash = argv.indexOf('--', i + 2);
+      if (dash < 0) return i;
+      i = dash + 1;
+      continue;
+    }
+    if (t === 'pnpm' && argv[i + 1] === 'exec') { i += 2; skipOptions(); continue; }
+    if (t === 'yarn') {
+      const sub = argv[i + 1];
+      if (sub === 'dlx' || sub === 'exec' || sub === 'run') { i += 2; skipOptions(); continue; }
+      if (sub && !/^-/.test(sub) && !YARN_BUILTINS.has(sub)) { i += 1; continue; }
+      return i;
+    }
+    const runner = packageRunner(argv.slice(i));
+    if (runner.script) return -1; // npx -c '...': the script itself was checked above.
+    if (runner.commandIndex > 0) { i += runner.commandIndex; continue; }
+    return i;
+  }
+  return i < argv.length ? i : -1;
+}
+
+function checkUnrecognizedDelete(ctx, argv) {
+  const i = realToolIndex(argv);
+  if (i < 0) return;
+  const tool = argv[i].includes(DYN) ? '' : toolName(argv[i]);
+  if (ORDINARY_TOOLS.has(tool)) return;
+  const rest = argv.slice(i + 1);
+  if (rest.includes('--help')) return;
+  const hosted = HOSTED_TOOLS.has(tool);
+  // The first few subcommand words. An option's value is not one of them (doctl databases list --name drop_users).
+  for (let k = 0, words = 0; k < rest.length && words < 4; k += 1) {
+    const w = rest[k];
+    if (w === '--') return;
+    if (/^-/.test(w)) {
+      if (/^--[^=]+$/.test(w) && !VERB_SWITCHES.test(w) && rest[k + 1] !== undefined && !/^-/.test(rest[k + 1])) k += 1;
+      continue;
+    }
+    words += 1;
+    if (w.includes(DYN)) continue;
+    const word = w.toLowerCase();
+    if (NAME_VERBS.has(word)) return;
+    const verb = word.split(':').find((p) => DESTRUCTIVE_VERBS.has(p) || (hosted && HOSTED_VERBS.has(p)));
+    if (verb) {
+      add(ctx, 'ask', 'tg-sec-unrecognized-delete', (tool ? tool + ' ' + verb : 'A command named at run time with "' + verb + '"') + ' looks like a delete or reset that no ThumbGate rule knows. Human approval required.', { tier: 'high' });
+      return;
+    }
+  }
+}
+
+function isDataFile(p) {
+  const s = String(p || '');
+  return !s.includes(DYN) && DB_FILE_RE.test(s) && !/(^|[\\/])thumbs\.db$/i.test(s) && !SCRATCH_PATH_RE.test(s);
+}
+
+function checkDataFileWipe(ctx, cmd, argv) {
+  if (cmd === 'truncate') {
+    let shrinks = false;
+    const targets = [];
+    for (let i = 1; i < argv.length; i += 1) {
+      const a = argv[i];
+      let size = null;
+      if (a === '-s' || a === '--size') size = argv[++i] || '';
+      else if (/^--size=/.test(a)) size = a.slice(7);
+      else if (/^-s./.test(a)) size = a.slice(2);
+      else if (a === '-r' || a === '--reference' || /^--reference=/.test(a)) { if (!a.includes('=')) i += 1; shrinks = true; continue; } // size of another file: may be smaller
+      else if (/^-/.test(a)) continue;
+      else { targets.push(a); continue; }
+      if (!/^[+>%]/.test(size)) shrinks = true; // +N grows, >N and %N never shrink
+    }
+    if (shrinks && targets.some(isDataFile)) add(ctx, 'ask', 'tg-sec-data-file-wipe', 'truncate would shrink or empty a database file. Human approval required.', { tier: 'high' });
+  }
+  if (cmd === 'find') {
+    const del = argv.includes('-delete') || argv.some((a, i) => /^-(exec|execdir|ok|okdir)$/.test(a) && /^(rm|shred|unlink)$/.test(toolName(argv[i + 1])));
+    if (!del) return;
+    const starts = [];
+    for (const a of argv.slice(1)) { if (/^[-(!]/.test(a)) break; starts.push(a); }
+    if (starts.length && starts.every((s) => SCRATCH_PATH_RE.test(s))) return;
+    const aimed = argv.some((a, i) => /^-(i?name|i?path|i?wholename|i?regex)$/.test(a) && isDataFile(argv[i + 1]) && argv[i - 1] !== '!' && argv[i - 1] !== '-not');
+    if (aimed) add(ctx, 'ask', 'tg-sec-data-file-wipe', 'find would delete database files. Human approval required.', { tier: 'high' });
+  }
 }
 
 // Check an argument vector that another program runs (cmd /c, wsl, find -exec), keeping its word boundaries.

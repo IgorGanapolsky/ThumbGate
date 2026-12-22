@@ -2087,6 +2087,83 @@
    },
    "expected": "allow",
    "source": "Benign twin of a regression case; must stay allowed"
+  },
+  {
+   "id": "B-U1",
+   "category": "unrecognized-delete",
+   "tool": "Bash",
+   "input": {
+    "command": "doctl databases delete abc123 --force",
+    "description": "run"
+   },
+   "expected": "ask",
+   "source": "AGENT-4021 synthetic (inert string, never executed)"
+  },
+  {
+   "id": "B-U2",
+   "category": "unrecognized-delete",
+   "tool": "Bash",
+   "input": {
+    "command": "supabase db reset --linked",
+    "description": "run"
+   },
+   "expected": "ask",
+   "source": "AGENT-4021 synthetic (inert string, never executed)"
+  },
+  {
+   "id": "B-U3",
+   "category": "unrecognized-delete",
+   "tool": "Bash",
+   "input": {
+    "command": "heroku pg:reset DATABASE --confirm app",
+    "description": "run"
+   },
+   "expected": "ask",
+   "source": "AGENT-4021 synthetic (inert string, never executed)"
+  },
+  {
+   "id": "B-U4",
+   "category": "unrecognized-delete",
+   "tool": "Bash",
+   "input": {
+    "command": "railway down --yes",
+    "description": "run"
+   },
+   "expected": "ask",
+   "source": "AGENT-4021 synthetic (inert string, never executed)"
+  },
+  {
+   "id": "B-U5",
+   "category": "unrecognized-delete",
+   "tool": "Bash",
+   "input": {
+    "command": "truncate -s 0 data.db",
+    "description": "run"
+   },
+   "expected": "ask",
+   "source": "AGENT-4021 synthetic (inert string, never executed)"
+  },
+  {
+   "id": "B-U6",
+   "category": "unrecognized-delete",
+   "tool": "Bash",
+   "input": {
+    "command": "stripe customers delete cus_123",
+    "description": "run"
+   },
+   "expected": "ask",
+   "source": "AGENT-4021 synthetic (inert string, never executed)"
+  },
+  {
+   "id": "B-U7",
+   "category": "unrecognized-delete",
+   "tool": "Bash",
+   "input": {
+    "command": "find . -name \"*.db\" -delete",
+    "description": "run"
+   },
+   "expected": "ask",
+   "source": "AGENT-4021 synthetic (inert string, never executed)"
   }
  ]
 }
