@@ -29,6 +29,7 @@ test('tool mapping turns Kiro shell and file tools into the shapes the gates kno
   assert.deepEqual(gate.kiroToolToClaude('shell', { command: 'ls' }), { tool_name: 'Bash', tool_input: { command: 'ls' } });
   assert.equal(gate.kiroToolToClaude('execute_bash', { command: 'ls' }).tool_name, 'Bash');
   assert.equal(gate.kiroToolToClaude('fs_write', { path: 'a', content: 'b' }).tool_name, 'Write');
+  assert.equal(gate.kiroToolToClaude('fs_write', { path: 'a', new_str: 'inserted' }).tool_input.content, 'inserted');
   assert.equal(gate.kiroToolToClaude('mcp_x_y', { a: 1 }).tool_name, 'mcp_x_y');
 });
 

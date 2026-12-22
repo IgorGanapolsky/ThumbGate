@@ -5656,11 +5656,16 @@ switch (COMMAND) {
   }
   case 'kiro-gate': {
     // Kiro PreToolUse hook: reads {tool_name, tool_input, cwd}; a non-zero exit blocks, stderr goes to the agent.
-    require('../scripts/kiro-hook-gate').runKiroGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
-      // Kiro adds stdout to the agent's context on exit 0 and sends stderr only on a non-zero exit.
-      if (out.stderr) (out.exitCode === 0 ? process.stdout : process.stderr).write(out.stderr);
-      process.exit(out.exitCode);
-    });
+    // Any crash (module load, stdin read, engine) ends in exit 2, so a failure here never reads as an allow.
+    const kiroGateFail = (err) => { process.stderr.write(`ThumbGate could not check this tool call (${err && err.message ? err.message : err}), so it was blocked.\n`, () => process.exit(2)); };
+    try {
+      const kiroStdin = require('node:fs').readFileSync(0, 'utf8');
+      require('../scripts/kiro-hook-gate').runKiroGate(kiroStdin).then((out) => {
+        // Kiro adds stdout to the agent's context on exit 0 and sends stderr only on a non-zero exit.
+        if (out.stderr) (out.exitCode === 0 ? process.stdout : process.stderr).write(out.stderr);
+        process.exit(out.exitCode);
+      }, kiroGateFail);
+    } catch (err) { kiroGateFail(err); }
     break;
   }
   case 'kiro-capture': {
