@@ -647,9 +647,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 868 -> 869 (2026-12-21): +1 for scripts/lesson-export.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 871 -> 873 (2026-12-22): +2 for scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (`thumbgate kiro-gate`, `kiro-capture`), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 873 -> 875 (2026-12-22): +2 for scripts/metrics-real.js and scripts/child-job.js, the public metrics computation and the hosted child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    manifest.fileCount <= 875 + labelAssets.length,
+    manifest.fileCount <= 876 + labelAssets.length,
     // 869 -> 870 (2026-12-22): +1 for scripts/license-file.js, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    `npm package should stay <= ${875 + labelAssets.length} files, got ${manifest.fileCount}`
+    `npm package should stay <= ${876 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1187,8 +1187,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.30 -> 14.32 MB (2026-12-22): scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (Kiro hooks), about 14 KB, on top of the hosted /mcp sign-in. Measured 14,314,162.
   //   14.32 -> 14.34 MB (2026-12-22): scripts/child-job.js, the note in scripts/metrics-real.js and the stall log in scripts/ops-log.js, about 8 KB. Measured 14,321,885.
   //   14.34 -> 14.36 MB (2026-12-22): fuller reading of shell scripts in security-baseline.js, about 26 KB, and the 1.104.0 changelog.
-  manifest.unpackedSize <= 14_360_000,
-  `npm package should stay <= 14.36 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.36 -> 14.38 MB (2026-12-22): public/for-business.html, the plain-English page for owners, about 7 KB, plus its route in server.js.
+  manifest.unpackedSize <= 14_380_000,
+  `npm package should stay <= 14.38 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
