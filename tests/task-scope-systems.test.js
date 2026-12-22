@@ -1,0 +1,69 @@
+'use strict';
+process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+
+// A task scope can name the MCP servers an agent may reach. Anything else is denied.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const gatesEngine = require('../scripts/gates-engine.js');
+const { setTaskScope, evaluateTaskScopeSystemGate, loadGovernanceState } = gatesEngine;
+
+const ORIGINAL = {
+  GOVERNANCE_STATE_PATH: gatesEngine.GOVERNANCE_STATE_PATH,
+  STATE_PATH: gatesEngine.STATE_PATH,
+  CONSTRAINTS_PATH: gatesEngine.CONSTRAINTS_PATH,
+};
+let sandbox;
+
+test.beforeEach(() => {
+  sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-systems-'));
+  gatesEngine.GOVERNANCE_STATE_PATH = path.join(sandbox, 'governance-state.json');
+  gatesEngine.STATE_PATH = path.join(sandbox, 'gate-state.json');
+  gatesEngine.CONSTRAINTS_PATH = path.join(sandbox, 'session-constraints.json');
+  delete process.env.THUMBGATE_SESSION_AGENT;
+  delete process.env.THUMBGATE_SESSION_ID;
+  delete process.env.CLAUDE_SESSION_ID;
+});
+test.afterEach(() => {
+  Object.assign(gatesEngine, ORIGINAL);
+  fs.rmSync(sandbox, { recursive: true, force: true });
+});
+
+test('no allowedSystems means no system limit (historical behaviour)', () => {
+  setTaskScope({ allowedPaths: ['src/**'] });
+  assert.strictEqual(evaluateTaskScopeSystemGate('mcp__Slack__slack_send_message', loadGovernanceState()), null);
+});
+
+test('a listed system is reachable, an unlisted one is denied', () => {
+  const scope = setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack', 'mcp__Gmail__x', ' slack '] });
+  assert.deepStrictEqual(scope.allowedSystems, ['slack', 'gmail']);
+  const state = loadGovernanceState();
+  assert.strictEqual(evaluateTaskScopeSystemGate('mcp__Slack__slack_send_message', state), null);
+  const denied = evaluateTaskScopeSystemGate('mcp__Stripe__send_money', state);
+  assert.strictEqual(denied.decision, 'deny');
+  assert.strictEqual(denied.gate, 'task-scope-system-not-allowed');
+});
+
+test('built-in tools and ThumbGate\'s own server are never blocked by the system limit', () => {
+  setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
+  const state = loadGovernanceState();
+  for (const name of ['Bash', 'Edit', 'mcp__ThumbGate__set_task_scope', 'mcp__thumbgate__gate_check', 'mcp__remote-devices__thumbgate__set_task_scope']) {
+    assert.strictEqual(evaluateTaskScopeSystemGate(name, state), null, name);
+  }
+});
+
+test('clearing the scope lifts the system limit', () => {
+  setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
+  setTaskScope({ clear: true });
+  assert.strictEqual(evaluateTaskScopeSystemGate('mcp__Stripe__send_money', loadGovernanceState()), null);
+});
+
+test('an expired lease still limits systems: expiry never lifts a boundary', () => {
+  setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'], ttlMs: 60000 });
+  const state = loadGovernanceState();
+  state.taskScope.expiresAt = Date.now() - 1000;
+  assert.strictEqual(evaluateTaskScopeSystemGate('mcp__Stripe__send_money', state).decision, 'deny');
+});

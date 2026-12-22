@@ -1696,6 +1696,7 @@ async function callToolInner(name, args) {
           repoPath: args.repoPath,
           localOnly: args.localOnly === true,
           ttlMs: args.ttlMs,
+          allowedSystems: args.allowedSystems,
           clear: args.clear === true,
         }),
       });

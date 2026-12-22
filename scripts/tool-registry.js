@@ -1152,6 +1152,11 @@ const TOOLS = [
           items: { type: 'string' },
           description: 'Optional protected-file globs that require explicit approval before editing or publishing',
         },
+        allowedSystems: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional MCP servers the agent may call while this scope is active (e.g. ["Slack","Gmail"]). Calls to any other mcp__<server>__ tool are denied; ThumbGate\'s own tools stay reachable. Omit for no system limit.',
+        },
         ttlMs: {
           type: 'number',
           description: 'Optional lease length in milliseconds. With it the scope becomes time-bounded authority (e.g. 90000 for "write under ./src for 90 seconds") and FAILS CLOSED on expiry: a lapsed lease authorises nothing until renewed. Omit for a permanent scope. Clamped to 60s..24h.',

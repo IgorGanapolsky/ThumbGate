@@ -1100,6 +1100,13 @@ function evaluateAdminOverride(gate, toolName, toolInput, options = {}) {
   };
 }
 
+// Systems an agent may reach, named by MCP server ("Slack", "Gmail"). Case-insensitive; the
+// `mcp__<server>__` prefix is accepted too. Empty means the scope does not limit systems.
+function sanitizeSystemList(systems) {
+  if (!Array.isArray(systems)) return [];
+  return [...new Set(systems.map((s) => String(s || '').trim().toLowerCase().replace(/^mcp__/, '').replace(/__.*$/, '')).filter(Boolean))];
+}
+
 function setTaskScope(scopeInput = {}) {
   const explicitSessionId = scopeInput && scopeInput.sessionId ? String(scopeInput.sessionId).trim() : null;
   if (scopeInput && scopeInput.clear === true) {
@@ -1138,6 +1145,7 @@ function setTaskScope(scopeInput = {}) {
     allowedPaths,
     protectedPaths,
     localOnly: scopeInput.localOnly === true,
+    allowedSystems: sanitizeSystemList(scopeInput.allowedSystems),
     repoPath,
     createdAt: new Date().toISOString(),
     timestamp: scopeNow,
@@ -2753,6 +2761,29 @@ function evaluatePendingPrThreadResolutionGate(toolName, toolInput = {}, options
       `Tracked action ${PR_THREAD_RESOLUTION_ACTION} is pending`,
       'Check review threads (e.g. gh pr view --json reviewThreads), then call the satisfy_gate tool with gate="pr_threads_checked" (param name is gate, not gateId) and evidence — running a check command alone does not clear this gate',
     ],
+  };
+}
+
+// A task scope with allowedSystems limits which MCP servers the agent may call: a mistake inside the
+// boundary is still possible, but nothing outside it is reachable. ThumbGate's own server is always
+// reachable so the scope can be inspected and cleared. A lapsed lease still applies the limit:
+// expiry revokes authority, it never lifts a boundary.
+function evaluateTaskScopeSystemGate(toolName, governanceState = {}) {
+  const scope = governanceState && governanceState.taskScope;
+  const allowed = scope && Array.isArray(scope.allowedSystems) ? scope.allowedSystems : [];
+  if (allowed.length === 0) return null;
+  const name = String(toolName || '');
+  const match = /^mcp__(.+?)__/.exec(name);
+  if (!match) return null;
+  const system = match[1].toLowerCase();
+  if (system === 'thumbgate' || /^mcp__remote-devices__thumbgate__/i.test(name)) return null;
+  if (allowed.includes(system)) return null;
+  return {
+    decision: 'deny',
+    gate: 'task-scope-system-not-allowed',
+    message: `Task scope allows only these systems: ${allowed.join(', ')}. "${match[1]}" is outside it; call set_task_scope to widen the scope if this is intended.`,
+    severity: 'critical',
+    reasoning: [`Blocked tool: ${name.slice(0, 120)}`, `Allowed systems: ${allowed.join(', ')}`],
   };
 }
 
@@ -5341,6 +5372,10 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   if (localOnlyRemoteSideEffectGate) {
     return recordStructuralGateBlock(toolName, toolInput, localOnlyRemoteSideEffectGate, execution);
   }
+  const taskScopeSystemGate = evaluateTaskScopeSystemGate(toolName, governanceState);
+  if (taskScopeSystemGate) {
+    return recordStructuralGateBlock(toolName, toolInput, taskScopeSystemGate, execution);
+  }
   const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput);
   if (statefulHelperBypassGate) {
     return recordStructuralGateBlock(toolName, toolInput, statefulHelperBypassGate, execution);
@@ -5702,6 +5737,10 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   );
   if (localOnlyRemoteSideEffectGate) {
     return recordStructuralGateBlock(toolName, toolInput, localOnlyRemoteSideEffectGate, execution);
+  }
+  const taskScopeSystemGate = evaluateTaskScopeSystemGate(toolName, governanceState);
+  if (taskScopeSystemGate) {
+    return recordStructuralGateBlock(toolName, toolInput, taskScopeSystemGate, execution);
   }
   const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput);
   if (statefulHelperBypassGate) {
@@ -8276,6 +8315,7 @@ module.exports = {
   loadGovernanceState,
   saveGovernanceState,
   setTaskScope,
+  evaluateTaskScopeSystemGate,
   isTaskScopeExpired,
   TASK_SCOPE_LEASE_EXPIRED_GATE_ID,
   applyEnforcementPosture,
