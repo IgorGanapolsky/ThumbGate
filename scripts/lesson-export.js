@@ -4,26 +4,20 @@
 // Builds the bundle behind POST /v1/lessons/export and, on the hosted service, builds it outside the web server.
 //
 // WHY: attributing lessons to projects reads every signal log of the account, the telemetry log included. On
-// 2026-12-21 one export held thumbgate.ai for about 4 seconds, and the session-start sync of the CLI
-// (scripts/hosted-feedback-sync.js) sends them in bursts, so every page froze for 8 seconds or more while most syncs
-// hit their own 8 second limit. Here one child process at a time builds the bundle and callers share it. A caller waits a
-// bounded time and then gets "busy" (HTTP 503 with Retry-After). Same approach as scripts/billing-summary-worker.js.
+// 2026-12-21 one export held thumbgate.ai for about 4 seconds (Railway HTTP log), and the session-start sync of the CLI
+// (scripts/hosted-feedback-sync.js) sends them in bursts, so every page froze for 8 seconds or more while most syncs hit
+// their own 8 second limit. Here one child process at a time builds the bundle and callers that overlap share it; past
+// a small queue they get "busy" (HTTP 503 with Retry-After). A finished bundle is never reused: the CLI imports each
+// lesson once, into the checkout it was exported for, so an outdated project or folder exclusion would stick.
 
-const fs = require('node:fs');
 const { fork } = require('node:child_process');
 const { projectForRecord } = require('./project-identity');
-const { SIGNAL_FILES, accountAttribution, readProjectRows, signalPaths } = require('./project-catalog');
-const { excludedRoots } = require('./feedback-store-registry');
+const { accountAttribution, readProjectRows } = require('./project-catalog');
 
-// The telemetry logs change every few seconds on the hosted service, so a change there is picked up by ttlMs instead.
-const VERSIONED_FILES = SIGNAL_FILES.filter((name) => !name.startsWith('telemetry-'));
 const DEFAULTS = Object.freeze({
-  ttlMs: 60 * 1000, // enough for a burst of syncs; bounds how long a project named only in a telemetry log is missed
   failureCooldownMs: 30 * 1000, // after a failed job, the same export is refused this long instead of starting a new child
-  waitMs: 7 * 1000, // below the 8 s timeout of scripts/hosted-feedback-sync.js
-  jobTimeoutMs: 60 * 1000, // the child is killed after this
+  jobTimeoutMs: 120 * 1000, // the child is killed after this; a production export takes about 4 seconds
   maxQueuedJobs: 2, // jobs waiting behind the running one
-  maxCachedExports: 4,
   childHeapMb: 2048,
 });
 
@@ -118,68 +112,29 @@ function exportInChild(request, { timeoutMs = DEFAULTS.jobTimeoutMs, heapMb = DE
   });
 }
 
-// Changes when a lesson or project evidence is recorded, edited or deleted, or the owner excludes a folder, so the very
-// next export has the new thumb and leaves out an excluded project. A wrong project matters: the CLI imports each lesson
-// once, into the checkout it was exported for.
-function exportVersion(feedbackDir) {
-  const files = VERSIONED_FILES.flatMap((name) => signalPaths(feedbackDir, name)).map((file) => {
-    const { size, mtimeMs } = fs.statSync(file);
-    return [file, size, mtimeMs];
-  });
-  return [excludedRoots(process.env), files];
-}
-
 function createLessonExportRunner(overrides = {}) {
-  const settings = { ...DEFAULTS, compute: exportInChild, version: exportVersion, now: Date.now, ...overrides };
-  const cache = new Map(); // key -> { bundle, expiresAt }
-  const pending = new Map(); // key -> promise of the bundle
+  const settings = { ...DEFAULTS, compute: exportInChild, now: Date.now, ...overrides };
+  const pending = new Map(); // key -> promise of the bundle being built or waiting its turn
   const failedUntil = new Map(); // key -> time before which a failed job is not repeated
-  let queuedJobs = 0;
   let tail = Promise.resolve();
 
-  function store(key, bundle) {
-    const now = settings.now();
-    for (const [old, entry] of cache) if (entry.expiresAt <= now) cache.delete(old);
-    while (cache.size >= settings.maxCachedExports) cache.delete(cache.keys().next().value);
-    cache.set(key, { bundle, expiresAt: now + settings.ttlMs });
-  }
-
-  function startJob(key, request) {
+  async function get(request) {
+    const key = JSON.stringify(request);
+    if (pending.has(key)) return pending.get(key);
     const now = settings.now();
     for (const [old, until] of failedUntil) if (until <= now) failedUntil.delete(old);
     if (failedUntil.has(key)) throw busyError('Lesson export could not be built. Try again shortly.');
     // One runs, maxQueuedJobs wait; anything past that is told to come back.
-    if (queuedJobs > settings.maxQueuedJobs) throw busyError('Lesson export is busy. Try again shortly.');
-    queuedJobs += 1;
-    const job = tail.then(() => settings.compute(request, { timeoutMs: settings.jobTimeoutMs, heapMb: settings.childHeapMb })).then((bundle) => {
-      store(key, bundle);
-      return bundle;
-    }).catch((error) => {
+    if (pending.size > settings.maxQueuedJobs) throw busyError('Lesson export is busy. Try again shortly.');
+    const job = tail.then(() => settings.compute(request, { timeoutMs: settings.jobTimeoutMs, heapMb: settings.childHeapMb })).catch((error) => {
       // Logged here, once, because the callers may all have given up by now.
       console.error('[lesson-export] worker failed:', error?.message || error);
       failedUntil.set(key, settings.now() + settings.failureCooldownMs);
       throw busyError('Lesson export could not be built. Try again shortly.');
-    }).finally(() => {
-      queuedJobs -= 1;
-      pending.delete(key);
-    });
+    }).finally(() => { pending.delete(key); });
     tail = job.catch(() => {});
     pending.set(key, job);
     return job;
-  }
-
-  async function get(request) {
-    const key = JSON.stringify([request, settings.version(request.feedbackDir)]);
-    const hit = cache.get(key);
-    if (hit && hit.expiresAt > settings.now()) return hit.bundle;
-    const job = pending.get(key) || startJob(key, request);
-    let timer;
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(busyError('Lesson export is still being built. Try again shortly.', 10)), settings.waitMs);
-      timer.unref?.();
-    });
-    // A caller that gives up leaves the job running, so the next caller finds the bundle ready.
-    try { return await Promise.race([job, timeout]); } finally { clearTimeout(timer); }
   }
 
   return { get };

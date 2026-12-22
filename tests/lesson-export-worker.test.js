@@ -77,35 +77,23 @@ describe('lesson export bundle', () => {
 });
 
 describe('lesson export runner', () => {
-  it('shares one job between overlapping callers and reuses it until the version changes or it expires', async () => {
-    let clock = 0;
-    let version = 1;
+  it('shares one job between overlapping callers and builds again for the next one', async () => {
     const { calls, compute } = heldCompute();
-    const runner = createLessonExportRunner({ compute, version: () => version, now: () => clock, ttlMs: 1000 });
+    const runner = createLessonExportRunner({ compute });
     const callers = Array.from({ length: 5 }, () => runner.get(ask()));
     await turn();
     assert.equal(calls.length, 1);
     calls[0].release();
     assert.deepEqual((await Promise.all(callers)).map((bundle) => bundle.n), [1, 1, 1, 1, 1]);
-    clock = 999;
-    assert.equal((await runner.get(ask())).n, 1);
-
-    version = 2;
-    const changed = runner.get(ask());
+    const next = runner.get(ask());
     await turn();
     calls[1].release();
-    assert.equal((await changed).n, 2, 'a new lesson is exported at once');
-
-    clock = 1999;
-    const expired = runner.get(ask());
-    await turn();
-    calls[2].release();
-    assert.equal((await expired).n, 3);
+    assert.equal((await next).n, 2, 'a finished bundle is never reused');
   });
 
   it('never shares a bundle across projects, filters or stores', async () => {
     const { calls, compute } = heldCompute();
-    const runner = createLessonExportRunner({ compute, version: () => 1, maxQueuedJobs: 9 });
+    const runner = createLessonExportRunner({ compute, maxQueuedJobs: 9 });
     const requests = [ask(), ask({ projectKey: 'a' }), ask({ projectKey: 'b' }), ask({ tags: ['a'] }), ask({ signal: 'up' }), ask({ feedbackDir: '/other' })];
     const answers = requests.map((request) => runner.get(request));
     for (let i = 0; i < requests.length; i += 1) {
@@ -117,22 +105,22 @@ describe('lesson export runner', () => {
     }
   });
 
-  it('turns extra jobs and long waits away with a retry hint, then serves the finished bundle', async () => {
+  it('turns jobs past the queue away with a retry hint, then has room again', async () => {
     const { calls, compute } = heldCompute();
-    const runner = createLessonExportRunner({ compute, version: () => 1, maxQueuedJobs: 0, waitMs: 20 });
-    // The wait timer is unref'd in the server; keep this process alive while it runs.
-    const keepAlive = setInterval(() => {}, 5);
-    try {
-      const waiting = assert.rejects(runner.get(ask()), (error) => error.statusCode === 503 && error.retryAfterSeconds > 0);
-      await assert.rejects(runner.get(ask({ projectKey: 'a' })), { code: 'LESSON_EXPORT_BUSY' });
-      await waiting;
-    } finally {
-      clearInterval(keepAlive);
-    }
-    calls[0].release();
+    const runner = createLessonExportRunner({ compute, maxQueuedJobs: 1 });
+    const first = runner.get(ask());
+    const second = runner.get(ask({ projectKey: 'a' }));
+    await assert.rejects(runner.get(ask({ projectKey: 'b' })), (error) => error.code === 'LESSON_EXPORT_BUSY' && error.statusCode === 503 && error.retryAfterSeconds > 0);
     await turn();
-    assert.equal((await runner.get(ask())).n, 1);
-    assert.equal(calls.length, 1);
+    calls[0].release();
+    await first;
+    const third = runner.get(ask({ projectKey: 'b' }));
+    await turn();
+    calls[1].release();
+    await second;
+    await turn();
+    calls[2].release();
+    assert.equal((await third).n, 3);
   });
 
   it('logs a failed job once and does not repeat it during the cooldown', async (t) => {
@@ -141,7 +129,7 @@ describe('lesson export runner', () => {
     let calls = 0;
     let fail = true;
     const compute = async () => { calls += 1; if (fail) throw new Error('child died'); return { n: calls }; };
-    const runner = createLessonExportRunner({ compute, version: () => 1, now: () => clock, failureCooldownMs: 50 });
+    const runner = createLessonExportRunner({ compute, now: () => clock, failureCooldownMs: 50 });
     await Promise.all([1, 2].map(() => assert.rejects(runner.get(ask()), { statusCode: 503 })));
     fail = false;
     await assert.rejects(runner.get(ask()), { statusCode: 503 });
@@ -272,7 +260,6 @@ describe('POST /v1/lessons/export with the worker on', () => {
     t.mock.method(console, 'error', () => {});
     const file = path.join(tmpDir, 'telemetry-log.jsonl');
     fs.symlinkSync(path.join(tmpDir, 'memory-log.jsonl'), file); // the catalog refuses symlinked logs
-    fs.appendFileSync(path.join(tmpDir, 'memory-log.jsonl'), `${JSON.stringify({ ...A, id: 'mem_2', title: 'changes the version' })}\n`);
     try {
       const res = await post();
       assert.equal(res.status, 503);

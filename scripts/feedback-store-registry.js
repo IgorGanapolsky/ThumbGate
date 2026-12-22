@@ -188,6 +188,6 @@ function registerStore(dir, env = process.env) {
 }
 
 module.exports = {
-  registerStore, listStores, registryPath, excludedRoots, isExcludedStore, excludedProjectKeys, isExcludedProjectKey, projectKeyFilter, isExcludedTranscriptDir,
+  registerStore, listStores, registryPath, isExcludedStore, excludedProjectKeys, isExcludedProjectKey, projectKeyFilter, isExcludedTranscriptDir,
   recordProjectOrigin, knownOrigins,
 };
