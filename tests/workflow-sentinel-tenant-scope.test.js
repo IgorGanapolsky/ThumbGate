@@ -48,4 +48,8 @@ test('scoped sentinel writes nothing outside the tenant folder', () => {
   scoped(() => evaluateWorkflowSentinel('Bash', { command: 'ls' }, {}));
   const added = fs.readdirSync(dir).filter((name) => !before.includes(name) && name !== 'tenants');
   assert.deepEqual(added, []);
+  // The tenants folder may only hold this tenant's own store, never a sibling or server-wide path.
+  const tenantsDir = path.join(dir, 'tenants');
+  const siblings = fs.existsSync(tenantsDir) ? fs.readdirSync(tenantsDir).filter((name) => name !== 't1') : [];
+  assert.deepEqual(siblings, []);
 });

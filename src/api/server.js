@@ -8898,7 +8898,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // An account key (from `npx thumbgate init`) is a third kind of credential: it opens only the
               // account tool list, inside that account's own data scope, and never a server role. It is
               // re-checked on every call so a revoked key stops working even with a live OAuth token.
-              const callerKey = oauthSession ? String(oauthSession.boundKey || '') : bearer;
+              const callerKey = oauthSession ? String(oauthSession.boundKey || '').trim() : bearer;
               const serverKeysConfigured = Boolean(adminKey || operatorKey || reviewerKey);
               const accountIdentity = isServerLevelKey(callerKey) ? null : resolveAccountKeyIdentity(callerKey);
               const oauthKeyRevoked = Boolean(oauthSession) && serverKeysConfigured
@@ -11653,7 +11653,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           // are configured (production) the key MUST match a configured admin /
           // operator / reviewer key — otherwise OAuth would authenticate nobody.
           // In insecure/dev mode (no keys configured) any non-empty key is accepted.
-          const presentedKey = form.get('api_key') || '';
+          const presentedKey = String(form.get('api_key') || '').trim();
           const keyRole = resolveKeyRole(presentedKey) || (resolveAccountKeyIdentity(presentedKey) ? 'account' : null);
           if (!keyRole) {
             sendJson(res, 400, { error: 'access_denied', error_description: 'invalid ThumbGate API key' });

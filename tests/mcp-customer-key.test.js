@@ -216,7 +216,8 @@ test('account calls spend credits like the REST routes do', async () => {
   assert.equal((await rpc(key, 'feedback_stats')).status, 200);
   const after = billing.validateApiKey(key);
   assert.equal(after.usageCount, used + 1);
-  if (left !== undefined && left !== null) assert.equal(after.metadata.remainingCredits, left - 1);
+  assert.equal(left, 3);
+  assert.equal(after.metadata.remainingCredits, left - 1);
 });
 
 test('a rotated key stops working even with a live OAuth token', async () => {
