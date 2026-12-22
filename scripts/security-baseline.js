@@ -32,13 +32,26 @@ const DYN = '\u0000DYN\u0000';
 // Tokenizer / parser
 // ---------------------------------------------------------------------------------------------------------
 
+// Index of the ' that ends the string opened at k, or the end of the text. In bash's $'...' a \' does not end it.
+// A $ counts only when nothing before it uses it up: \$ is a plain $, and $$ is the process id.
+function quoteEnd(s, k) {
+  let from = k;
+  while (s[from - 1] === '$') from -= 1;
+  let slashes = 0;
+  while (s[from - 1 - slashes] === '\\') slashes += 1;
+  if ((k - from - (slashes % 2)) % 2 !== 1) { const e = s.indexOf("'", k + 1); return e < 0 ? s.length : e; }
+  let e = k + 1;
+  while (e < s.length && s[e] !== "'") e += s[e] === '\\' ? 2 : 1;
+  return Math.min(e, s.length);
+}
+
 function findClosing(s, start, open, close) {
   // s[start] is just after the opening char. Returns index of the matching close, honoring quotes.
   let depth = 1;
   for (let i = start; i < s.length; i += 1) {
     const c = s[i];
     if (c === '\\') { i += 1; continue; }
-    if (c === "'") { const j = s.indexOf("'", i + 1); if (j < 0) return -1; i = j; continue; }
+    if (c === "'") { const j = quoteEnd(s, i); if (j >= s.length) return -1; i = j; continue; }
     if (c === '"') {
       for (i += 1; i < s.length && s[i] !== '"'; i += 1) if (s[i] === '\\') i += 1;
       continue;
@@ -164,10 +177,10 @@ function parseShell(input, ctx) {
     if (m) { const r = expandVar(m[0]); append(r.v, r.dyn); return i + 1 + m[0].length; }
     if (n && /[0-9@*#?$!-]/.test(n)) { append(DYN, true); return i + 2; }
     if (n === "'" && !inDouble) { // $'...' ANSI-C quoting
-      const j = s.indexOf("'", i + 2);
-      const body = j < 0 ? s.slice(i + 2) : s.slice(i + 2, j);
+      const j = quoteEnd(s, i + 1);
+      const body = s.slice(i + 2, j);
       append(body.replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\([0-7]{1,3})/g, (_, o) => String.fromCharCode(parseInt(o, 8))).replace(/\\(.)/g, '$1'), false);
-      return j < 0 ? s.length : j + 1;
+      return Math.min(s.length, j + 1);
     }
     append('$', false); return i + 1;
   }
@@ -645,8 +658,10 @@ function analyzeShell(command, ctx) {
       for (const v of ctx.varAlts[k]) analyzeShell(text, { ...ctx, inAlt: true, findings: ctx.findings, vars: { ...ctx.vars, [k]: v }, aliases: { ...ctx.aliases } });
     }
   }
-  if (!ctx.cmdBody) analyzeCompounds(text, ctx);
   prescanAssignments(text, ctx);
+  if (!ctx.cmdBody && !ctx.plainQuotes) analyzeCompounds(text, ctx);
+  // bash and zsh read \' inside $'...' as a quote; plain sh ends the string there. Both readings are judged.
+  if (!ctx.plainQuotes && /\$'[^']*\\'/.test(text)) analyzeShell(text.replace(/\$'/g, "'"), { ...ctx, plainQuotes: true, findings: ctx.findings, vars: { ...ctx.vars }, aliases: { ...ctx.aliases } });
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
   // A ( subshell ), a $(...) or a <(...) substitution runs where its command stands, after any cd before it, so it is
@@ -820,7 +835,7 @@ function scanScript(text, work) {
     while (k < n && !failed && !/[\s;&|()<>]/.test(text[k])) {
       const c = text[k];
       if (c === '\\') k += 2;
-      else if (c === "'") { const e = text.indexOf("'", k + 1); const stop = e < 0 ? n : e; blank(k + 1, stop); k = stop + 1; } else if (c === '"') { const e = stringEnd(k + 1, level); blank(k + 1, e); k = e + 1; } else if (c === '\x60') k = backtickEnd(k + 1);
+      else if (c === "'") { const stop = quoteEnd(text, k); blank(k + 1, stop); k = stop + 1; } else if (c === '"') { const e = stringEnd(k + 1, level); blank(k + 1, e); k = e + 1; } else if (c === '\x60') k = backtickEnd(k + 1);
       else if (c === '$' && text[k + 1] === '(') k = substitution(k + 1, level);
       else k += 1;
     }
@@ -890,7 +905,7 @@ function scanScript(text, work) {
     while (i < n && !failed) {
       const c = text[i];
       if (c === '\\') { if (text[i + 1] === '\n') joins.push(i); else cmd = false; i += 2; continue; }
-      if (c === "'") { const e = text.indexOf("'", i + 1); const stop = e < 0 ? n : e; blank(i + 1, stop); i = stop + 1; cmd = false; continue; }
+      if (c === "'") { const stop = quoteEnd(text, i); blank(i + 1, stop); i = stop + 1; cmd = false; continue; }
       if (c === '"') {
         const k = stringEnd(i + 1, level);
         blank(i + 1, k); i = k + 1; cmd = false; continue;
@@ -1141,7 +1156,7 @@ function flattenCompounds(source, work) {
   const texts = choices.map((choice) => parts.map((p) => {
     if (typeof p === 'string') return p;
     const v = p.values[choice.get(p) || 0];
-    return v === null ? ';' : ';' + p.name + '=' + v;
+    return ';' + p.name + '=' + (v === null ? '$(:)' : v); // $(:) stands for a value that is not known
   }).join(''));
   if (lost) return { ...none, tooDeep: true };
   // Blank lines carry no commands.

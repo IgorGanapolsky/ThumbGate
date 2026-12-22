@@ -509,6 +509,7 @@ const disabledEntry = activeDisabled(env)[gate];
 const rest = disabledEntry && remainingBaseline(reason, input, env);
 if (rest) {
 const restGate = gateOf(rest, reasonOf(rest));
+audit({ toolName: tool || 'tool', decision: isDeny(rest) ? 'deny' : 'ask', gateId: restGate, source: 'person-browser', message: 'still applies while ' + gate + ' is overridden' });
 if (!isDeny(rest)) return JSON.stringify(rest);
 try { recordRecentBlock({ tool, command, gate: restGate, reason: reasonOf(rest), session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
 return JSON.stringify(neverOverridable(restGate) ? rest : appendHint(rest, restGate));

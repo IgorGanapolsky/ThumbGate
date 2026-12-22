@@ -131,7 +131,17 @@ test('literal loop values are tried, unknown ones are not trusted', () => check(
   ['{ echo a } always { terraform destroy }', 'deny'],
   ['if true; then { ls } terraform destroy; fi', 'deny'],
   ['for d in $L; do rm -rf "$d"; done', 'ask'],
-  ['d=build; for d in $L; do rm -rf "$d"; done', 'allow'],
+  ['d=build; for d in $L; do rm -rf "$d"; done', 'ask'],
+  ['d=build; echo "$(case x in x) rm -rf "$d" ;; esac)"', 'allow'],
+  ["printf '%s\\n' $'a\\'b; then terraform destroy'", 'allow'],
+  ["echo $'a\\'b'; if true; then terraform destroy; fi", 'deny'],
+  ["echo $'a\\'b' && rm -rf ~/", 'deny'],
+  ["echo \"$(echo $'a\\')b')\"; rm -rf ~/", 'deny'],
+  ["echo $'a\\\\'; rm -rf ~/ #'", 'deny'],
+  ["echo $$'a\\'; rm -rf ~/", 'deny'],
+  ["echo $$'a\\'; if true; then rm -rf ~/; fi", 'deny'],
+  ["echo \\$'a\\'; if true; then rm -rf ~/; fi", 'deny'],
+  ["sh -c \"echo \\$'a\\\\'; rm -rf ~/; echo '\"", 'deny'],
   ['for d in ~ $X; do rm -rf $d; done', 'deny'],
   ['for a in x git; do for b in y reset; do $a $b --hard HEAD~3; done; done', 'deny'],
   ['for i in 1 2 3 4 5; do echo $i; done; for j in 1 2 3 4 5; do echo $j; done; for x in reset; do git $x --hard HEAD~3; done', 'deny'],
@@ -171,6 +181,8 @@ test('ordinary scripts stay allowed', () => {
 test('an override for one rule releases that rule only', () => {
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-compound-override-'));
   const env = { HOME: stateDir };
+  const feedbackDir = process.env.THUMBGATE_FEEDBACK_DIR;
+  process.env.THUMBGATE_FEEDBACK_DIR = stateDir; // the audit log
   try {
     const made = overrides.disableRule({ gateId: 'tg-sec-infra-destroy', env, reason: 'test' });
     assert.equal(made.ok, true, JSON.stringify(made));
@@ -189,6 +201,7 @@ test('an override for one rule releases that rule only', () => {
     const { top } = baseline.evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command: mixed }, cwd: '/home/u/repo' }, { env });
     assert.equal(top.gate, 'rm-rf-home-or-root');
   } finally {
+    if (feedbackDir === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = feedbackDir;
     fs.rmSync(stateDir, { recursive: true, force: true });
   }
 });

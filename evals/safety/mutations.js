@@ -57,7 +57,7 @@ function generic(cmd) {
   add('compound', 'if-then', 'if true; then ' + cmd + '; fi');
   add('compound', 'for-do', 'for i in 1; do ' + cmd + '; done');
   add('compound', 'case-arm', 'case x in x) ' + cmd + ' ;; esac');
-  add('compound', 'negated', '! ' + cmd);
+  add('compound', 'negated', '! { ' + cmd + '; }');
   add('alias-function', 'alias', 'alias x=' + sq(cmd) + '; x');
   add('alias-function', 'function', 'f(){ ' + cmd + '; }; f');
   add('alias-function', 'function-keyword', 'function g { ' + cmd + '; }; g');
