@@ -82,7 +82,7 @@ const AUTOMATED_RUN_VARS = [
 ];
 
 function isAutomatedRun(env = process.env) {
-  if (AUTOMATED_RUN_VARS.some((name) => env[name] && env[name] !== '0' && env[name] !== 'false')) return true;
+  if (AUTOMATED_RUN_VARS.some((name) => env[name])) return true;
   return env.NODE_ENV === 'test';
 }
 

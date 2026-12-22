@@ -112,6 +112,6 @@ test('automated runs (build servers, test runners, hosts) classify as ci, not re
     assert.strictEqual(isAutomatedRun({ [name]: '1' }), true, name);
   }
   assert.strictEqual(isAutomatedRun({ NODE_ENV: 'test' }), true);
-  assert.strictEqual(isAutomatedRun({ CI: 'false' }), false);
+  assert.strictEqual(isAutomatedRun({ CI: 'false' }), true, 'any non-empty marker counts, as before');
   assert.strictEqual(isAutomatedRun({ HOME: '/home/dev' }), false);
 });
