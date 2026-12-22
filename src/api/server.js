@@ -7212,8 +7212,8 @@ function isAuthorized(req, expected) {
 
   if (token) {
     const result = validateApiKey(token);
-    // A free key is for the hosted /mcp connector only, where its tool list and daily allowance apply.
-    return result.valid === true && !isFreePlan(result.metadata);
+    // A key from `thumbgate connect` is for the hosted /mcp connector only, where its tool list and daily allowance apply.
+    return result.valid === true && !isConnectorOnlyKey(result.metadata);
   }
 
   return false;
@@ -8481,7 +8481,7 @@ const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
  * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
  * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
  */
-const { isFreePlan, issueFreeKey, checkFreeAllowance, FREE_ACCOUNT_TOOLS } = require('../../scripts/free-account-key');
+const { isFreePlan, isConnectorOnlyKey, issueFreeKey, checkFreeAllowance, FREE_ACCOUNT_TOOLS } = require('../../scripts/free-account-key');
 
 function resolveAccountKeyIdentity(key) {
   const k = String(key || '').trim();

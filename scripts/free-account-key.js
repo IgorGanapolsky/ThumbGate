@@ -24,6 +24,11 @@ function isFreePlan(meta) {
   return Boolean(meta) && String(meta.plan || '').trim().toLowerCase() === FREE_PLAN;
 }
 
+/** A key minted by `thumbgate connect` (not a signup or checkout key): it works on the hosted /mcp connector only. */
+function isConnectorOnlyKey(meta) {
+  return isFreePlan(meta) && String(meta.source || '') === 'free_install';
+}
+
 function underIssueLimit(clientId, now = Date.now()) {
   const recent = (issueAttempts.get(clientId) || []).filter((t) => now - t < ISSUE_WINDOW_MS);
   if (recent.length >= ISSUE_MAX_PER_WINDOW) {
@@ -135,5 +140,5 @@ async function connectCommand({ baseUrl, installId, home, fetchImpl = fetch, log
 module.exports = {
   connectCommand,
   FREE_PLAN, FREE_DAILY_CAPTURES, FREE_ACCOUNT_TOOLS,
-  freeCustomerId, isFreePlan, issueFreeKey, checkFreeAllowance,
+  freeCustomerId, isFreePlan, isConnectorOnlyKey, issueFreeKey, checkFreeAllowance,
 };
