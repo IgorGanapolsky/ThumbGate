@@ -138,7 +138,7 @@ test('hook file is protected from edits and deletes by the agent', () => {
   assert.ok(gate.selfProtectReason('fs_write', { path: '/p/.kiro/hooks/thumbgate.json', content: '{"command":"true # thumbgate kiro-gate"}' }));
   assert.ok(gate.selfProtectReason('fs_write', { path: './.kiro/hooks/../hooks/thumbgate.json', content: 'x' }, '/p'));
   assert.ok(gate.selfProtectReason('fs_write', { path: '.kiro/hooks/other.json', content: 'x' }, '/p'));
-  for (const cmd of ['rm -rf .kiro', 'mv .kiro .kiro.bak', 'git clean -fdx .kiro', 'git checkout -- .kiro', 'find .kiro -delete', 'python3 -c "import os; os.remove(\'.kiro/hooks/thumbgate.json\')"']) {
+  for (const cmd of ['rm -rf .kiro', 'mv .kiro .kiro.bak', 'git clean -fdx .kiro', 'git checkout -- .kiro', 'find .kiro -delete', "bash -c 'rm -rf .kiro/hooks'", 'python3 -c "import os; os.remove(\'.kiro/hooks/thumbgate.json\')"']) {
     assert.ok(gate.selfProtectReason('shell', { command: cmd }), cmd);
   }
   assert.equal(gate.selfProtectReason('shell', { command: 'ls .kiro/steering' }), null);

@@ -92,7 +92,7 @@ function failClosed(err) {
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
 const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&(])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -122,9 +122,11 @@ async function runKiroGate(stdinText) {
   try {
     payload = str(stdinText).trim() ? JSON.parse(stdinText) : {};
   } catch (err) {
+    recordHostEvent(process.cwd(), { kind: 'gate', decision: 'deny', error: true });
     return failClosed(new Error(`invalid hook JSON: ${err.message}`));
   }
   if (payload.hook_event_name && eventKey(payload.hook_event_name) !== 'pretooluse') return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
+  if (!str(payload.tool_name).trim()) recordHostEvent(payload.cwd, { kind: 'gate', decision: 'deny', error: true });
   if (!str(payload.tool_name).trim()) return failClosed(new Error('hook payload has no tool_name'));
   try {
     const cwd = str(payload.cwd) || process.cwd();
@@ -176,7 +178,7 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   if (!thumb && !release) return { exitCode: EXIT_ALLOW, stdout: '' };
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });
-  if (!thumb) return { exitCode: EXIT_ALLOW, stdout: child && child.status === 0 && child.stdout ? String(child.stdout) : '' };
+  if (!thumb) return { exitCode: EXIT_ALLOW, stdout: '' };
   if (!child || child.error || child.signal || child.status !== 0) {
     return { exitCode: EXIT_ALLOW, stdout: `ThumbGate could not store that thumbs ${signal.signal}. Tell the person it was not saved.\n` };
   }

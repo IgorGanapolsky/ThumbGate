@@ -24,4 +24,4 @@ The MCP entry runs the installed `thumbgate serve` (on PATH after the installer)
 path: do not commit `.kiro/settings/mcp.json`. If `thumbgate` is not on PATH, Kiro shows the server as failed to start;
 it never falls back to npm. Re-running init keeps an existing steering file as it is.
 
-Limits: the installer supports macOS, Linux and WSL, so native Windows is not covered. Hooks call `thumbgate` from PATH, so a Kiro that cannot find it skips them. ThumbGate is not affiliated with or endorsed by AWS or Kiro.
+Limits: the installer supports macOS, Linux and WSL, so native Windows is not covered. Hooks call `thumbgate` from PATH; whether a Kiro that cannot find it skips or blocks the call is not verified, so after your first session run `thumbgate compass` and confirm it shows a Kiro line with gate checks (no Kiro line means the hooks never fired). ThumbGate is not affiliated with or endorsed by AWS or Kiro.

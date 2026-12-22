@@ -92,3 +92,17 @@ The hook file is `{"version":"v1","hooks":[{"name":"ThumbGate gate check","trigg
 *   **Hook file overwrite.** `init` rewrites `.kiro/hooks/thumbgate.json` if its text differs, which replaces a person's edits to that file.
 *   **Counts.** `host-events.jsonl` grows by one line per gate check and is not rotated; `compass` reads it whole. `blocks` counts gate-check lines whose decision is deny, including self-protect and engine-error blocks.
 *   **Windows.** `thumbgate` on PATH is a `.cmd` shim there; not supported.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 1c979395bfd317282e3e424ee80bdc53c543f0de7e4f861d1d15ab297462f55b
+author_run: session_01XTbxEaSJge7JiiZNMoTyWE
+stamped_at: 2026-12-22T14:59:16Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-22-kiro-hooks/comprehension.md
+report_sha256 comprehension: bc89f0ffe478d75172ff5e6fcac4b20ee58831503dc9c93875840aac78d68d5a
+review adversarial: docs/designs/reviews/2026-12-22-kiro-hooks/adversarial.md
+report_sha256 adversarial: c694164f93745172386ea93cbad66fc1cb5ceac8bb9b8581f36619bdbd21d78f
+review readiness: docs/designs/reviews/2026-12-22-kiro-hooks/readiness.md
+report_sha256 readiness: ea09d7ac520fb8efee94faf396cd87fb80043b9b3ab2066c038dba1411d9345f
+-->
