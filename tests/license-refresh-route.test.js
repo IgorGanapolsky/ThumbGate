@@ -84,6 +84,11 @@ test('getTrustedClientIp returns the raw address and honors X-Real-IP only behin
   assert.equal(__test__.getTrustedClientIp(req('10.0.0.1', '203.0.113.9'), { RAILWAY_PROJECT_ID: 'x' }), '203.0.113.9');
   assert.equal(__test__.getTrustedClientIp(req('10.0.0.1', 'not an ip!'), { RAILWAY_ENVIRONMENT_ID: 'x' }), '10.0.0.1');
   assert.equal(__test__.getTrustedClientIp({ headers: {} }, {}), 'unknown');
+  const viaEdge = req('10.0.0.1', '172.64.0.9');
+  Object.assign(viaEdge.headers, { 'cf-connecting-ip': '203.0.113.7', 'x-thumbgate-edge-key': 'example-edge-key' });
+  const hash = require('node:crypto').createHash('sha256').update('example-edge-key').digest('hex');
+  assert.equal(__test__.getTrustedClientIp(viaEdge, { RAILWAY_PROJECT_ID: 'x', THUMBGATE_EDGE_KEY_SHA256: hash }), '203.0.113.7');
+  assert.equal(__test__.getTrustedClientIp(viaEdge, { RAILWAY_PROJECT_ID: 'x' }), '172.64.0.9', 'ignored until the key is configured');
   // The intake alert key stays the hash of the same raw address.
   assert.equal(
     __test__.buildIntakeAlertRateLimitKey(req('10.0.0.1'), {}),
