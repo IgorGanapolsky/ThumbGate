@@ -8,7 +8,8 @@
  * gate, scripts/checkout-human-gate.js) a crawler opening a payment link created one. Sessions made
  * since then carry `metadata.uaClass` (browser | bot | unknown), set from the click's user agent.
  *
- *   human         uaClass = browser  -> the only bucket counted as a real start
+ *   human         uaClass = browser and ipClass = unknown -> the only bucket counted, an upper bound on real starts
+ *                 (agent/datacenter ipClass -> bot, internal -> internal, unparsed or missing ipClass -> unclassified)
  *   bot           uaClass = bot      -> excluded
  *   unknownUa     uaClass = unknown  -> excluded (no user agent sent)
  *   unclassified  no uaClass         -> excluded: created before the gate, user agent not recorded,
@@ -36,6 +37,10 @@ function classifySession(session, { ownerEmails = [] } = {}) {
   if ([metadata.source, metadata.utmSource, metadata.utmMedium].some((tag) => QA_TAG_PATTERN.test(String(tag || '')))) return 'internal';
   const email = String((session && (session.customer_email || (session.customer_details && session.customer_details.email))) || '').toLowerCase();
   if (email && ownerEmails.some((owner) => email.includes(owner))) return 'internal';
+  // Network class (gate-stamped since 2026-12-21). Mapped onto existing buckets so every consumer's sums still equal `started`.
+  if (metadata.ipClass === 'internal') return 'internal';
+  if (metadata.ipClass === 'agent' || metadata.ipClass === 'datacenter') return 'bot';
+  if (metadata.uaClass === 'browser' && metadata.ipClass !== 'unknown') return 'unclassified'; // unparsed address, or created before ipClass existed
   if (metadata.uaClass === 'browser') return 'human';
   if (metadata.uaClass === 'bot') return 'bot';
   if (metadata.uaClass === 'unknown') return 'unknownUa';
@@ -107,7 +112,7 @@ async function main(argv = process.argv.slice(2)) {
   }
   const ex = counts.excluded;
   process.stdout.write(
-    `Checkout starts, last ${options.days} days: ${counts.nonCrawlerStarted} from real browsers `
+    `Checkout starts, last ${options.days} days: ${counts.nonCrawlerStarted} not known non-human (unverified) `
     + `(${counts.started} sessions in Stripe; excluded: ${ex.unclassified} before the human-click gate, `
     + `${ex.bot} bot, ${ex.unknownUa} no user agent, ${ex.internal} internal). `
     + `Completed: ${counts.nonCrawlerCompleted} real, ${counts.completedAll} all. Paid: ${counts.nonCrawlerPaid} real.\n`,
