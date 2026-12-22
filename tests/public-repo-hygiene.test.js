@@ -9,10 +9,10 @@ const path = require('node:path');
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 
 function gitLsFiles(patterns = []) {
-  return execFileSync('git', ['ls-files', ...patterns], {
+  return execFileSync('git', ['ls-files', '-z', ...patterns], {
     cwd: PROJECT_ROOT,
     encoding: 'utf8',
-  }).split('\n').filter(Boolean);
+  }).split('\0').filter(Boolean);
 }
 
 test('public repo excludes agent scratchpads and local runtime state', () => {
@@ -61,4 +61,44 @@ test('public repo blocks reputation-damaging internal scratchpad phrases', () =>
   }
 
   assert.deepEqual(hits, [], `public repo contains internal scratchpad phrasing: ${hits.join('; ')}`);
+});
+
+test('public repo does not track sales lead lists, outreach targets, or the do-not-contact seed', () => {
+  // 2026-12-20 IP moat fix: these name leads, target companies, buyers and
+  // do-not-contact people. They live in private storage, never in public main.
+  const forbidden = [
+    'docs/business/OUTREACH_TARGETS.md',
+    'docs/commercial/sales/apollo-buyer-search.json',
+    'config/outreach-seed.json',
+  ];
+  const tracked = new Set(gitLsFiles());
+  const leaked = forbidden.filter((file) => tracked.has(file));
+  assert.deepEqual(leaked, [], `commercial/lead data must not be tracked in the public repo: ${leaked.join(', ')}`);
+
+  const salesDir = [...tracked].filter((file) => file.startsWith('docs/commercial/sales/'));
+  assert.deepEqual(salesDir, [], `docs/commercial/sales/ must stay private: ${salesDir.join(', ')}`);
+});
+
+test('outreach generators do not write lead lists back into tracked public docs', () => {
+  const { DEFAULT_DOCS_PATH } = require('../scripts/github-outreach');
+  const resolvedDefault = path.resolve(DEFAULT_DOCS_PATH);
+  const publicDocsDir = path.join(PROJECT_ROOT, 'docs') + path.sep;
+  assert.equal(
+    resolvedDefault.startsWith(publicDocsDir),
+    false,
+    `github-outreach DEFAULT_DOCS_PATH must stay outside public docs/: ${resolvedDefault}`,
+  );
+
+  // Also ensure the synthetic DNC fixture uses only RFC-2606 reserved example/invalid domains.
+  const fixture = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'tests', 'fixtures', 'outreach-seed.fixture.json'), 'utf8'));
+  const reserved = /(?:^|\.)(?:example|invalid|example\.(?:com|org|net))$/i;
+  for (const contact of fixture.contacts || []) {
+    for (const d of contact.domains || []) {
+      assert.match(d, reserved, `fixture domain must be synthetic RFC-2606 reserved: ${d}`);
+    }
+    for (const addr of contact.addresses || []) {
+      const host = String(addr).split('@')[1] || '';
+      assert.match(host, reserved, `fixture address must be synthetic RFC-2606 reserved: ${addr}`);
+    }
+  }
 });
