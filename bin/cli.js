@@ -2238,7 +2238,7 @@ function pro() {
     console.log('\n✅ Pro license activated!');
     console.log(`   Key saved to: ${licensePath}`);
     console.log(isMarkerKey(license.key)
-      ? '   Fetching your signed Pro license...\n'
+      ? '   Checking your signed Pro license...\n'
       : '   Launching your personal local dashboard...\n');
     return notifyHostedProActivation({
       key: license.key,
@@ -2254,16 +2254,11 @@ function pro() {
           sent: Boolean(notificationResult && notificationResult.alert && notificationResult.alert.sent),
           reason: notificationResult && notificationResult.reason ? notificationResult.reason : null,
         });
-        if (!isMarkerKey(license.key)) return launchDashboard(license.key, 'pro_activate');
-        const { refreshLicense } = require(path.join(PKG_ROOT, 'scripts', 'license-refresh'));
-        return refreshLicense().then((result) => {
-          console.log(result.message);
-          if (!resolveProKey()) {
-            console.log('License not active yet: check your subscription, then run thumbgate pro --activate again.');
-            return undefined;
-          }
-          return launchDashboard(license.key, 'pro_activate');
-        });
+        if (isMarkerKey(license.key) && !resolveProKey()) {
+          console.log('License not active yet: check your subscription, then run thumbgate pro --activate again.');
+          return undefined;
+        }
+        return launchDashboard(license.key, 'pro_activate');
       });
   }
 

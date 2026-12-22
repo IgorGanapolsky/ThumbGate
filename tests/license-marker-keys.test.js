@@ -9,7 +9,6 @@ const path = require('path');
 const { issueLicense } = require('../scripts/entitlement');
 const license = require('../scripts/license');
 const { tokenForKey, writeLicenseFile, readLicenseData, licenseFilePath } = require('../scripts/license-file');
-const refresh = require('../scripts/license-refresh');
 
 const KID = 'tgk_test_marker';
 const KEY = `tg_s_${'a1'.repeat(16)}`;
@@ -186,94 +185,6 @@ test('resolveProKey returns null for an uncounted marker key with no fall-throug
     startLocalProDashboard({ key: KEY, env: {}, homeDir, startServerImpl: async () => ({ server: {}, port: 1 }) }),
     /not active/,
   );
-});
-
-test('refreshLicense stores a token only after it verifies locally', async () => {
-  const homeDir = tmpHome();
-  writeLicenseFile({ key: KEY }, { homeDir });
-  const good = token();
-  const seen = [];
-  const fetchImpl = async (url, init) => {
-    seen.push({ url, init });
-    return { status: 200, json: async () => ({ token: good, exp: NOW + 7 * DAY, tier: 'pro' }) };
-  };
-  const out = await refresh.refreshLicense({ env: {}, homeDir, fetchImpl, now: NOW + 60, trustedKeys: pair.trustedKeys });
-  assert.equal(out.outcome, 'ok');
-  assert.equal(seen[0].url, 'https://thumbgate.ai/v1/license/refresh');
-  assert.equal(seen[0].init.headers.Authorization, `Bearer ${KEY}`);
-  const data = readLicenseData(homeDir);
-  assert.equal(data.token, good);
-  assert.equal(data.tokenFor, tokenForKey(KEY));
-  assert.equal(data.lastOutcome, 'ok');
-
-  // A token signed by someone else never overwrites anything.
-  const home2 = tmpHome();
-  writeLicenseFile({ key: KEY, token: 'keep.me.now', tokenFor: tokenForKey(KEY) }, { homeDir: home2 });
-  const stranger = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
-  const bad = issueLicense(stranger, { tier: 'pro', kid: KID, iat: NOW, exp: NOW + 7 * DAY });
-  const out2 = await refresh.refreshLicense({
-    env: {}, homeDir: home2, now: NOW + 60, trustedKeys: pair.trustedKeys,
-    fetchImpl: async () => ({ status: 200, json: async () => ({ token: bad }) }),
-  });
-  assert.equal(out2.outcome, 'error');
-  assert.match(out2.message, /clock|too old/);
-  assert.equal(readLicenseData(home2).token, 'keep.me.now');
-});
-
-test('refreshLicense env-only: writes the token without writing a key', async () => {
-  const homeDir = tmpHome();
-  const out = await refresh.refreshLicense({
-    env: { THUMBGATE_API_KEY: KEY }, homeDir, now: NOW + 60, trustedKeys: pair.trustedKeys,
-    fetchImpl: async () => ({ status: 200, json: async () => ({ token: token() }) }),
-  });
-  assert.equal(out.outcome, 'ok');
-  const data = readLicenseData(homeDir);
-  assert.equal(data.key, undefined);
-  assert.equal(data.tokenFor, tokenForKey(KEY));
-});
-
-test('refreshLicense: 401 deletes the token, 409 and other statuses and network errors leave it', async () => {
-  const make = (status) => async () => ({ status, json: async () => ({}) });
-  const home401 = tmpHome();
-  writeLicenseFile({ key: KEY }, { homeDir: home401 });
-  withToken(home401, token());
-  const r401 = await refresh.refreshLicense({ env: {}, homeDir: home401, fetchImpl: make(401) });
-  assert.equal(r401.outcome, 'inactive');
-  const after = readLicenseData(home401);
-  assert.equal(after.token, undefined);
-  assert.equal(after.lastOutcome, 'inactive');
-  assert.equal(license.verifyLicense(opts(home401)).valid, false);
-
-  for (const status of [409, 403, 503, 404, 429]) {
-    const home = tmpHome();
-    writeLicenseFile({ key: KEY }, { homeDir: home });
-    const tok = token();
-    withToken(home, tok);
-    const r = await refresh.refreshLicense({ env: {}, homeDir: home, fetchImpl: make(status) });
-    assert.notEqual(r.outcome, 'ok');
-    assert.equal(readLicenseData(home).token, tok, `status ${status} keeps the token`);
-  }
-  const homeNet = tmpHome();
-  writeLicenseFile({ key: KEY }, { homeDir: homeNet });
-  const net = await refresh.refreshLicense({ env: {}, homeDir: homeNet, fetchImpl: async () => { throw new Error('offline'); } });
-  assert.equal(net.outcome, 'error');
-});
-
-test('refreshLicense ignores legacy keys and cannot be redirected by environment variables', async () => {
-  const homeDir = tmpHome();
-  writeLicenseFile({ key: 'tg_legacy' }, { homeDir });
-  let called = false;
-  const r = await refresh.refreshLicense({ env: {}, homeDir, fetchImpl: async () => { called = true; return { status: 200 }; } });
-  assert.equal(r.outcome, 'not_applicable');
-  assert.equal(called, false);
-  const home2 = tmpHome();
-  let url = '';
-  await refresh.refreshLicense({
-    env: { THUMBGATE_API_KEY: KEY, THUMBGATE_API_URL: 'https://evil.example', THUMBGATE_LICENSE_API_URL: 'https://evil.example' },
-    homeDir: home2,
-    fetchImpl: async (u) => { url = u; return { status: 503, json: async () => ({}) }; },
-  });
-  assert.equal(url, 'https://thumbgate.ai/v1/license/refresh');
 });
 
 test('activateLicense saves a marker key through the shared writer, keeping other fields', () => {
