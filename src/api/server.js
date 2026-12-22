@@ -7219,7 +7219,8 @@ function isAuthorized(req, expected) {
 
   if (token) {
     const result = validateApiKey(token);
-    return result.valid === true;
+    // A key from `thumbgate connect` is for the hosted /mcp connector only, where its tool list and daily allowance apply.
+    return result.valid === true && !isConnectorOnlyKey(result.metadata);
   }
 
   return false;
@@ -8487,6 +8488,8 @@ const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
  * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
  * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
  */
+const { isFreePlan, isConnectorOnlyKey, issueFreeKey, releaseFreeCapture, checkFreeAllowance, FREE_ACCOUNT_TOOLS } = require('../../scripts/free-account-key');
+
 function resolveAccountKeyIdentity(key) {
   const k = String(key || '').trim();
   if (!k) return null;
@@ -9009,6 +9012,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                 result: {
                   tools: listAccount
                     ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name)
+                      && (!isFreePlan(validateApiKey(listKey).metadata) || FREE_ACCOUNT_TOOLS.has(tool.name))
                       && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
                     : getPublicMcpTools(),
                 },
@@ -9030,6 +9034,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // An account key (from `npx thumbgate init`) is a third kind of credential: it opens only the
               // account tool list, inside that account's own data scope, and never a server role. It is
               // re-checked on every call so a revoked key stops working even with a live OAuth token.
+              let freeCaptureReservation = null;
               const callerKey = oauthSession ? String(oauthSession.boundKey || '').trim() : String(bearer || '').trim();
               const serverKeysConfigured = Boolean(adminKey || operatorKey || reviewerKey);
               const accountIdentity = isServerLevelKey(callerKey) ? null : resolveAccountKeyIdentity(callerKey);
@@ -9190,17 +9195,51 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       });
                       return;
                     }
+                    // A free account has a small daily allowance and no Pro-only tools.
+                    if (isFreePlan(validateApiKey(callerKey).metadata)) {
+                      const allowance = checkFreeAllowance({
+                        key: callerKey,
+                        toolName: name,
+                        feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR,
+                        count: true, // reserved now (synchronously), so overlapping calls cannot all pass; refunded below if nothing was saved
+                      });
+                      if (allowance.allowed && name === 'capture_feedback') {
+                        freeCaptureReservation = { feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR };
+                      }
+                      if (!allowance.allowed) {
+                        recordToolCall({
+                          toolName: name || 'unknown', serverName: 'mcp-http', latencyMs: 0, success: false,
+                          outcome: 'blocked', blocked: true, agentId: 'account-key',
+                          metadata: { denied: true, deniedReason: 'free_plan_limit' },
+                        });
+                        sendJson(res, 200, {
+                          jsonrpc: '2.0', id: msg.id,
+                          result: { isError: true, content: [{ type: 'text', text: allowance.message }] },
+                        });
+                        return;
+                      }
+                    }
                     // Credit-pack accounts spend one credit per call, as on the REST routes.
                     recordUsage(callerKey);
                   }
-                  const result = accountIdentity
-                    ? await withDataScope({
-                      kind: 'tenant',
-                      feedbackDir: partitionFeedbackPaths(withoutDataScope(() => getFeedbackPaths()), accountIdentity).FEEDBACK_DIR,
-                      tenantId: accountIdentity.partition,
-                      principalId: accountIdentity.accessContext?.principalId,
-                    }, runTool)
-                    : await runTool();
+                  let result;
+                  try {
+                    result = accountIdentity
+                      ? await withDataScope({
+                        kind: 'tenant',
+                        feedbackDir: partitionFeedbackPaths(withoutDataScope(() => getFeedbackPaths()), accountIdentity).FEEDBACK_DIR,
+                        tenantId: accountIdentity.partition,
+                        principalId: accountIdentity.accessContext?.principalId,
+                      }, runTool)
+                      : await runTool();
+                  } catch (toolErr) {
+                    if (freeCaptureReservation) releaseFreeCapture({ key: callerKey, feedbackDir: freeCaptureReservation.feedbackDir });
+                    throw toolErr;
+                  }
+                  // A free thumb is spent only when the capture was accepted; refused or failed calls give it back.
+                  if (freeCaptureReservation && (result?.isError || result?.structuredContent?.accepted === false)) {
+                    releaseFreeCapture({ key: callerKey, feedbackDir: freeCaptureReservation.feedbackDir });
+                  }
                   sendJson(res, 200, {
                     jsonrpc: '2.0', id: msg.id,
                     result,
@@ -13195,6 +13234,29 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       return;
     }
 
+    // POST /v1/keys/free: one free hosted key per install, for the Claude connector sign-in.
+    if (req.method === 'POST' && pathname === '/v1/keys/free') {
+      try {
+        const body = await readProjectBody(req);
+        // The last entry is the one our proxy appended; earlier ones are client-supplied and can be forged.
+        const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+        const issued = issueFreeKey({
+          installId: body && body.installId,
+          clientId: forwarded || (req.socket && req.socket.remoteAddress) || 'unknown',
+          billing: { provisionApiKey },
+        });
+        if (!issued.ok) {
+          sendJson(res, issued.status, { error: issued.error }, getPublicBillingHeaders(''));
+          return;
+        }
+        const { ok, ...payload } = issued;
+        sendJson(res, 200, payload, getPublicBillingHeaders(''));
+      } catch (err) {
+        sendJson(res, err.statusCode || 400, { error: 'Unable to issue a free key.' }, getPublicBillingHeaders(''));
+      }
+      return;
+    }
+
     if (req.method === 'POST' && pathname === '/v1/boost/evaluate') {
       try {
         const body = await readProjectBody(req);
@@ -16042,6 +16104,7 @@ module.exports = {
     buildHostedTenantIdentity,
     partitionFeedbackPaths,
     listActiveStoreKeys,
+    isAuthorized,
     buildLiveDashboardCacheKey,
     loadCachedLiveDashboardData,
     setGoogleOAuthFetchForTests,
