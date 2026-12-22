@@ -7038,17 +7038,124 @@ async function parseFormBody(req, maxBytes = 1024 * 1024) {
   return Object.fromEntries(params.entries());
 }
 
-function buildIntakeAlertRateLimitKey(req, env = process.env) {
+function getTrustedClientIp(req, env = process.env) {
   const transportPeer = String(req.socket?.remoteAddress || 'unknown');
   const railwayRealIp = String(req.headers['x-real-ip'] || '').trim();
   const runningBehindRailway = Boolean(env.RAILWAY_ENVIRONMENT_ID || env.RAILWAY_PROJECT_ID);
   const hasValidRailwayIp = /^[0-9a-f:.]{3,64}$/i.test(railwayRealIp);
   // Railway overwrites X-Real-IP at its ingress. Outside that explicit trust
   // boundary, forwarding headers remain caller-controlled and are ignored.
-  const clientAddress = runningBehindRailway && hasValidRailwayIp
-    ? railwayRealIp
-    : transportPeer;
-  return crypto.createHash('sha256').update(clientAddress).digest('hex');
+  return runningBehindRailway && hasValidRailwayIp ? railwayRealIp : transportPeer;
+}
+
+function buildIntakeAlertRateLimitKey(req, env = process.env) {
+  return crypto.createHash('sha256').update(getTrustedClientIp(req, env)).digest('hex');
+}
+
+// Limiter bucket for one address: IPv4 as is, ::ffff:a.b.c.d as IPv4, IPv6 by its first four groups (a /64).
+// Anything that does not parse is its own bucket.
+function limiterBucket(address) {
+  const raw = String(address);
+  const mapped = raw.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return mapped[1];
+  if (!raw.includes(':')) return raw;
+  const halves = raw.split('::');
+  if (halves.length > 2) return raw;
+  let groups;
+  if (halves.length === 2) {
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves[1] ? halves[1].split(':') : [];
+    const missing = 8 - left.length - right.length;
+    if (missing < 1) return raw;
+    groups = [...left, ...Array(missing).fill('0'), ...right];
+  } else {
+    groups = raw.split(':');
+  }
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return raw;
+  return `v6:${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}`;
+}
+
+const LICENSE_REFRESH_LIMIT_PER_MINUTE = 120;
+const LICENSE_REFRESH_WINDOW_MS = 60_000;
+const LICENSE_REFRESH_MAX_BUCKETS = 10_000;
+const licenseRefreshBuckets = new Map();
+const licenseRefreshCounters = { ok: 0, limited: 0, unauthorized: 0, unknown: 0, rotated: 0, unavailable: 0, other: 0 };
+let legacyKeyCountCache = { at: 0, value: null };
+
+function takeLicenseRefreshSlot(bucket, now = Date.now()) {
+  const entry = licenseRefreshBuckets.get(bucket);
+  if (entry && now - entry.windowStart < LICENSE_REFRESH_WINDOW_MS) {
+    entry.count += 1;
+    return entry.count <= LICENSE_REFRESH_LIMIT_PER_MINUTE;
+  }
+  if (entry) {
+    entry.count = 1;
+    entry.windowStart = now;
+    return true;
+  }
+  if (licenseRefreshBuckets.size >= LICENSE_REFRESH_MAX_BUCKETS) {
+    licenseRefreshBuckets.delete(licenseRefreshBuckets.keys().next().value);
+  }
+  licenseRefreshBuckets.set(bucket, { count: 1, windowStart: now });
+  return true;
+}
+
+function resetLicenseRefreshState() {
+  licenseRefreshBuckets.clear();
+  for (const name of Object.keys(licenseRefreshCounters)) licenseRefreshCounters[name] = 0;
+  legacyKeyCountCache = { at: 0, value: null };
+}
+
+function countLegacySubscriptionKeys(now = Date.now()) {
+  if (now - legacyKeyCountCache.at < 60_000) return legacyKeyCountCache.value;
+  const { store, healthy } = require('../../scripts/billing').loadKeyStoreChecked();
+  const value = healthy
+    ? Object.entries(store.keys).filter(([key, record]) => record && record.active
+      && record.entitlementKind === 'subscription' && !key.startsWith('tg_s_')).length
+    : null;
+  legacyKeyCountCache = { at: now, value };
+  return value;
+}
+
+function getLicenseRefreshMetrics() {
+  return { ...licenseRefreshCounters, legacySubscriptionKeys: countLegacySubscriptionKeys() };
+}
+
+// POST /v1/license/refresh: a marker key (tg_s_...) in, a signed 7-day Pro token out.
+// Design: docs/designs/2026-12-22-signed-pro-keys-server.md. Runs before the global auth gate.
+function handleLicenseRefresh(req, res) {
+  const env = process.env;
+  const reply = (status, counter, body, headers = {}) => {
+    licenseRefreshCounters[counter] += 1;
+    sendJson(res, status, body, { 'Cache-Control': 'no-store', ...headers });
+  };
+  if (!takeLicenseRefreshSlot(limiterBucket(getTrustedClientIp(req, env)))) {
+    return reply(429, 'limited', { error: 'rate_limited' }, { 'Retry-After': '60' });
+  }
+  const key = extractBearerToken(req);
+  if (key.length > 128 || !/^tg_s_[0-9a-f]{32}$/.test(key)) {
+    return reply(403, 'unauthorized', { error: 'not_a_marker_key' });
+  }
+  const { isSigningConfigured, issueProToken } = require('../../scripts/license-issuer');
+  const killed = String(env.THUMBGATE_LICENSE_REFRESH || '').trim().toLowerCase() === 'off';
+  const billing = require('../../scripts/billing');
+  const { store, healthy } = billing.loadKeyStoreChecked();
+  if (killed || !isSigningConfigured(env) || !healthy) {
+    return reply(503, 'unavailable', { error: 'license_unavailable' });
+  }
+  const record = Object.prototype.hasOwnProperty.call(store.keys, key) ? store.keys[key] : null;
+  if (!record || typeof record !== 'object') return reply(404, 'unknown', { error: 'unknown_key' });
+  const accountId = typeof record.customerId === 'string' ? record.customerId : '';
+  const hasOtherActiveKey = !record.active && accountId !== '' && Object.entries(store.keys)
+    .some(([otherKey, other]) => otherKey !== key && other && other.active && other.customerId === accountId);
+  const decision = billing.getRefreshDecision(record, hasOtherActiveKey);
+  if (decision.status !== 200) {
+    const counter = decision.status === 409 ? 'rotated' : decision.status === 401 ? 'unauthorized' : 'other';
+    return reply(decision.status, counter, { error: decision.error });
+  }
+  const issued = issueProToken({ tier: decision.tier, customerId: accountId || undefined }, { env });
+  if (!issued) return reply(503, 'unavailable', { error: 'license_unavailable' });
+  return reply(200, 'ok', { token: issued.token, exp: issued.exp, tier: decision.tier });
 }
 
 function parseOptionalObject(input, name) {
@@ -12043,6 +12150,10 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       await handleOnboardingTryBlock(req, res, expectedApiKey, expectedOperatorKey);
       return;
     }
+    if (req.method === 'POST' && pathname === '/v1/license/refresh') {
+      handleLicenseRefresh(req, res);
+      return;
+    }
     if (req.method === 'GET' && pathname === '/v1/metrics/real') {
       const bd = require('../../scripts/bot-detection');
       const { FEEDBACK_DIR: metricsDir } = getFeedbackPaths();
@@ -12192,6 +12303,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           installVersions: summarizeInstallVersions(recent, pkg.version),
         },
         paidOrders: paidOrderCounts,
+        licenseRefresh: getLicenseRefreshMetrics(),
         byEventType,
         byVisitorType,
       });
@@ -16054,6 +16166,10 @@ module.exports = {
     answerEnterpriseDialogflowChat,
     buildLossAnalyticsResponse,
     buildIntakeAlertRateLimitKey,
+    getTrustedClientIp,
+    limiterBucket,
+    takeLicenseRefreshSlot,
+    resetLicenseRefreshState,
     sanitizeHtmlUnsafeJsonValue,
     buildHostedTenantIdentity,
     partitionFeedbackPaths,
