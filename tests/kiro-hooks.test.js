@@ -114,3 +114,18 @@ test('compass reports Kiro captures and gate checks once the hooks have run', ()
   assert.equal(report.kiro.captures, 1);
   assert.match(run(['compass'], dir).stdout, /Kiro: 1 thumbs captured, 1 gate checks, 0 blocked/);
 });
+
+test('hook file is protected from edits and deletes by the agent', () => {
+  assert.match(gate.selfProtectReason('shell', { command: 'rm .kiro/hooks/thumbgate.json' }) || '', /self-protect-kiro-hooks/);
+  assert.match(gate.selfProtectReason('fs_write', { path: '/p/.kiro/hooks/thumbgate.json', content: '{}' }) || '', /self-protect/);
+  assert.equal(gate.selfProtectReason('shell', { command: 'cat .kiro/hooks/thumbgate.json' }), null);
+  assert.equal(gate.selfProtectReason('fs_write', { path: '/p/src/a.js', content: 'x' }), null);
+});
+
+test('only a whole-message +1 or -1 counts as a thumb, and a failed capture is not reported as stored', () => {
+  const { classifyPrompt } = require('../scripts/kiro-thumbs-loop');
+  assert.equal(gate.isExplicitThumb('-1 is wrong, use index 0', classifyPrompt('-1 is wrong, use index 0')), false);
+  assert.equal(gate.isExplicitThumb('-1', classifyPrompt('-1')), true);
+  const failed = gate.runKiroCapture({ prompt: 'thumbs down', cwd: tmp(), spawn: () => ({ status: 1 }) });
+  assert.match(failed.stdout, /could not store/);
+});

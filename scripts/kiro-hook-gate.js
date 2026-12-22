@@ -87,6 +87,28 @@ function failClosed(err) {
   };
 }
 
+const HOOK_FILE_RE = /(^|[\\/\s'"=])\.kiro[\\/]hooks([\\/]thumbgate[^\s'"]*)?(?=$|[\s'";|&)>])/;
+const SHELL_MUTATION_RE = /(^|[\s;|&(])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.kiro/;
+const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove .kiro/hooks/thumbgate.json, '
+  + 'which holds the ThumbGate hooks. Leave it as it is. If the person wants a change, tell them what to edit.';
+
+/** Deny reason when a Kiro call would rewrite or delete the ThumbGate hook file, else null. */
+function selfProtectReason(toolName, toolInput) {
+  const mapped = kiroToolToClaude(toolName, toolInput);
+  const a = mapped.tool_input;
+  if (mapped.tool_name === 'Bash') {
+    const c = str(a.command);
+    return HOOK_FILE_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
+  }
+  if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
+    const f = str(a.file_path).replace(/\\/g, '/');
+    if (!/(^|\/)\.kiro\/hooks\/thumbgate[^/]*$/.test(f)) return null;
+    if (mapped.tool_name === 'Write') return /thumbgate kiro-gate/.test(str(a.content)) ? null : SELF_PROTECT_REASON;
+    return SELF_PROTECT_REASON;
+  }
+  return null;
+}
+
 /** Run the gate for one Kiro PreToolUse payload (stdin text). Never throws. */
 async function runKiroGate(stdinText) {
   let payload;
@@ -98,6 +120,11 @@ async function runKiroGate(stdinText) {
   if (payload.hook_event_name && payload.hook_event_name !== 'PreToolUse') return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
   try {
     const cwd = str(payload.cwd) || process.cwd();
+    const guard = selfProtectReason(payload.tool_name, payload.tool_input);
+    if (guard) {
+      recordHostEvent(cwd, { kind: 'gate', decision: 'deny', guard: 'self-protect' });
+      return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
+    }
     const input = {
       ...kiroToolToClaude(payload.tool_name, payload.tool_input),
       cwd,
@@ -110,8 +137,17 @@ async function runKiroGate(stdinText) {
     recordHostEvent(cwd, { kind: 'gate', decision: out.decision });
     return out;
   } catch (err) {
+    recordHostEvent(payload && payload.cwd, { kind: 'gate', decision: 'deny', error: true });
     return failClosed(err);
   }
+}
+
+// "+1" and "-1" count only as the whole prompt: "-1 is wrong, use index 0" is a normal message.
+const PLUS_MINUS_ONLY = /^\s*(?:\+1|-1)[\s.!]*$/;
+function isExplicitThumb(text, signal) {
+  if (!signal || !signal.explicit) return false;
+  if (/^\s*[+-]1/.test(text)) return PLUS_MINUS_ONLY.test(text);
+  return true;
 }
 
 const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
@@ -125,9 +161,12 @@ function runKiroCapture({ prompt, cwd = process.cwd(), cli = path.join(PKG_ROOT,
   if (!text.trim()) return { exitCode: EXIT_ALLOW, stdout: '' };
   const { classifyPrompt } = require('./kiro-thumbs-loop');
   const signal = classifyPrompt(text);
-  if (!signal || !signal.explicit) return { exitCode: EXIT_ALLOW, stdout: '' };
+  if (!isExplicitThumb(text, signal)) return { exitCode: EXIT_ALLOW, stdout: '' };
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro' });
-  spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 20000 });
+  const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 20000 });
+  if (!child || child.error || child.signal || child.status !== 0) {
+    return { exitCode: EXIT_ALLOW, stdout: `ThumbGate could not store that thumbs ${signal.signal}. Tell the person it was not saved.\n` };
+  }
   recordHostEvent(cwd, { kind: 'capture', signal: signal.signal });
   const ack = `ThumbGate stored a thumbs ${signal.signal}.`;
   if (BARE_DOWN.test(text)) {
@@ -145,7 +184,7 @@ function buildSteering(results = [], { limit = 20 } = {}) {
   const isDown = (r) => (r.tags || []).includes('negative') || /^MISTAKE/i.test(r.title || '');
   const down = rows.filter(isDown);
   const up = rows.filter((r) => !isDown(r));
-  const line = (r, key) => `- ${str(r.lesson[key] || r.lesson.summary || r.title).replace(/\s+/g, ' ').trim()}`;
+  const line = (r, key) => `- ${str(r.lesson[key] || r.lesson.summary || r.title).replace(/\s+/g, ' ').replace(/^[#>*\-\s]+/, '').trim().slice(0, 200)}`;
   const out = [...STEERING_HEADER];
   out.push('## Do not repeat', '');
   out.push(...(down.length ? down.map((r) => line(r, 'howToAvoid')) : ['- (none yet)']), '');
@@ -173,4 +212,4 @@ const KIRO_HOOKS = {
   ],
 };
 
-module.exports = { hostCounts, recordHostEvent, EXIT_ALLOW, EXIT_BLOCK, KIRO_HOOKS, kiroToolToClaude, runKiroGate, runKiroCapture, buildSteering, syncSteering };
+module.exports = { selfProtectReason, isExplicitThumb, hostCounts, recordHostEvent, EXIT_ALLOW, EXIT_BLOCK, KIRO_HOOKS, kiroToolToClaude, runKiroGate, runKiroCapture, buildSteering, syncSteering };
