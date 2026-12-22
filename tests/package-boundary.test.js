@@ -1183,8 +1183,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.27 -> 14.28 MB (2026-12-21): checkout click network-class stamp (classifyIp, IP range table, ipClass bucket mapping in checkout-human-gate.js, billing.js, checkout-session-count.js), about 8 KB on top of the replay auditor.
   //   14.28 -> 14.30 MB (2026-12-22): scripts/license-issuer.js (signing for the refresh route) plus the marker-key prefix in billing.js and the refresh route in server.js, on top of the checkout network-class stamp.
   //   Hosted /mcp account-key sign-in (tenant scope, tool allowlist, per-call metering, restart-safe sessions) adds about 7 KB inside the same 14.30 MB ceiling. Measured 14,289,996 with both changes.
-  manifest.unpackedSize <= 14_300_000,
-  `npm package should stay <= 14.30 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.30 -> 14.32 MB (2026-12-22): free hosted key (scripts/free-account-key.js, the /v1/keys/free route and `thumbgate connect`). Measured 14,300,194 on the first CI run.
+  manifest.unpackedSize <= 14_320_000,
+  `npm package should stay <= 14.32 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
