@@ -8339,6 +8339,30 @@ function resolveKeyRole(key) {
   return null;
 }
 
+// Tools a paying account's key may call on the hosted connector. Each one reads or writes only the
+// caller's own tenant store (see the withDataScope wrap in the /mcp handler). Everything else, including
+// every governance, approval, escalation and operator tool, needs a server-level key.
+const ACCOUNT_MCP_TOOLS = new Set([
+  'capture_feedback', 'feedback_stats', 'feedback_summary',
+  'search_lessons', 'retrieve_lessons', 'recall', 'prevention_rules',
+]);
+
+/**
+ * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
+ * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
+ */
+function resolveAccountKeyIdentity(key) {
+  const k = String(key || '').trim();
+  if (!k) return null;
+  return buildHostedTenantIdentity(validateApiKey(k));
+}
+
+function isServerLevelKey(key) {
+  const k = String(key || '').trim();
+  return ['THUMBGATE_API_KEY', 'THUMBGATE_OPERATOR_KEY', 'THUMBGATE_REVIEWER_KEY']
+    .some((name) => safeKeyEqual(k, String(process.env[name] || '').trim()));
+}
+
 /**
  * Admin-only guard for static THUMBGATE_API_KEY.
  * Billing keys are intentionally excluded from admin actions.
@@ -8858,9 +8882,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               const operatorKey = String(process.env.THUMBGATE_OPERATOR_KEY || '').trim();
               const reviewerKey = String(process.env.THUMBGATE_REVIEWER_KEY || '').trim();
               const rawKeyValid = Boolean(bearer) && (safeKeyEqual(bearer, adminKey) || safeKeyEqual(bearer, operatorKey) || safeKeyEqual(bearer, reviewerKey));
+              // An account key (from `npx thumbgate init`) is a third kind of credential: it opens only the
+              // account tool list, inside that account's own data scope, and never a server role. It is
+              // re-checked on every call so a revoked key stops working even with a live OAuth token.
+              const callerKey = oauthSession ? String(oauthSession.boundKey || '') : bearer;
+              const serverKeysConfigured = Boolean(adminKey || operatorKey || reviewerKey);
+              const accountIdentity = isServerLevelKey(callerKey) ? null : resolveAccountKeyIdentity(callerKey);
+              const oauthKeyRevoked = Boolean(oauthSession) && serverKeysConfigured
+                && !isServerLevelKey(callerKey) && !accountIdentity;
               const authed = oauthSession
-                ? mcpOauth.tokenAudienceValid(oauthSession, resourceUrl)
-                : rawKeyValid;
+                ? mcpOauth.tokenAudienceValid(oauthSession, resourceUrl) && !oauthKeyRevoked
+                : (rawKeyValid || Boolean(accountIdentity));
               if (!authed) {
                 const deniedName = msg.params?.name || 'unknown';
                 const deniedTool = MCP_TOOLS.find((t) => t.name === deniedName);
@@ -8894,7 +8926,25 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // only invoke tools annotated readOnlyHint:true. This makes a credential
               // safe to share (e.g. with a directory reviewer) without granting the
               // ability to mutate shared server state.
-              const effectiveKey = oauthSession ? String(oauthSession.boundKey || '') : bearer;
+              const effectiveKey = callerKey;
+              if (accountIdentity && !ACCOUNT_MCP_TOOLS.has(msg.params && msg.params.name)) {
+                const name = (msg.params && msg.params.name) || 'unknown';
+                recordToolCall({
+                  toolName: name,
+                  serverName: 'mcp-http',
+                  latencyMs: 0,
+                  success: false,
+                  outcome: 'blocked',
+                  blocked: true,
+                  agentId: 'account-key',
+                  metadata: { denied: true, deniedReason: 'account_key_tool_not_allowed' },
+                });
+                sendJson(res, 200, {
+                  jsonrpc: '2.0', id: msg.id,
+                  error: { code: -32002, message: `Tool "${name}" is not available to account keys.` },
+                });
+                return;
+              }
               const isReviewer = Boolean(reviewerKey) && safeKeyEqual(effectiveKey, reviewerKey);
               if (isReviewer) {
                 const name = msg.params && msg.params.name;
@@ -8968,12 +9018,21 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                   }
                   // Attribution rides as callTool options (not tool args) so KPI
                   // can bind human OAuth client/session without polluting schemas.
-                  const result = await callTool(name, args, {
+                  const runTool = () => callTool(name, args, {
                     clientId: oauthSession?.clientId || null,
                     sessionId: oauthSession?.sessionId || oauthSession?.id || null,
                     agentId: oauthSession?.clientId || (isReviewer ? 'reviewer' : 'mcp-http'),
                     serverName: 'mcp-http',
                   });
+                  // Account keys run inside that account's own tenant store; nothing else is reachable.
+                  const result = accountIdentity
+                    ? await withDataScope({
+                      kind: 'tenant',
+                      feedbackDir: partitionFeedbackPaths(withoutDataScope(() => getFeedbackPaths()), accountIdentity).FEEDBACK_DIR,
+                      tenantId: accountIdentity.partition,
+                      principalId: accountIdentity.accessContext?.principalId,
+                    }, runTool)
+                    : await runTool();
                   sendJson(res, 200, {
                     jsonrpc: '2.0', id: msg.id,
                     result,
@@ -11558,7 +11617,8 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           // are configured (production) the key MUST match a configured admin /
           // operator / reviewer key — otherwise OAuth would authenticate nobody.
           // In insecure/dev mode (no keys configured) any non-empty key is accepted.
-          const keyRole = resolveKeyRole(form.get('api_key') || '');
+          const presentedKey = form.get('api_key') || '';
+          const keyRole = resolveKeyRole(presentedKey) || (resolveAccountKeyIdentity(presentedKey) ? 'account' : null);
           if (!keyRole) {
             sendJson(res, 400, { error: 'access_denied', error_description: 'invalid ThumbGate API key' });
             return;
