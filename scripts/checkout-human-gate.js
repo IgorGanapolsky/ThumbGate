@@ -12,6 +12,7 @@
  */
 
 const crypto = require('node:crypto');
+const net = require('node:net');
 const { classifyRequester } = require('./bot-detection');
 
 const TOKEN_TTL_MS = 120 * 1000;
@@ -34,15 +35,23 @@ function shortHash(value) {
   return crypto.createHash('sha256').update(String(value || '')).digest('base64url').slice(0, 22);
 }
 
+// The visitor address Cloudflare reports, or ''. Anyone can send cf-connecting-ip (a Worker can even send it from a
+// Cloudflare address), so it counts only next to the key our own Cloudflare zone adds. Unset, it is always ignored.
+function edgeClientIp(headers = {}, env = process.env) {
+  const key = headerValue(headers, 'x-thumbgate-edge-key');
+  if (!key || crypto.createHash('sha256').update(key).digest('hex') !== (env && env.THUMBGATE_EDGE_KEY_SHA256)) return '';
+  const ip = headerValue(headers, 'cf-connecting-ip').trim();
+  return net.isIP(ip) ? ip : '';
+}
+
 // Same trust rule the intake alert limiter uses (buildIntakeAlertRateLimitKey in
 // src/api/server.js): behind Railway, x-real-ip is overwritten at the ingress and
 // can be trusted; anywhere else every forwarding header is caller controlled and
-// is ignored. cf-connecting-ip and x-forwarded-for are never used: no Cloudflare
-// fronts this site, so a client can set both.
+// is ignored. x-forwarded-for is never used; cf-connecting-ip only through edgeClientIp.
 function clientIpKey(headers = {}, remoteAddress = '', env = process.env) {
   const behindRailway = Boolean(env && (env.RAILWAY_ENVIRONMENT_ID || env.RAILWAY_PROJECT_ID));
   const realIp = headerValue(headers, 'x-real-ip').trim();
-  if (behindRailway && /^[0-9a-f:.]{3,64}$/i.test(realIp)) return realIp;
+  if (behindRailway && /^[0-9a-f:.]{3,64}$/i.test(realIp)) return edgeClientIp(headers, env) || realIp;
   return String(remoteAddress || '').trim() || 'no-ip';
 }
 
@@ -310,6 +319,7 @@ module.exports = {
   BURST_WINDOW_MS,
   GLOBAL_MAX,
   clientIpKey,
+  edgeClientIp,
   classifyUserAgentClass,
   createTokenService,
   createBurstLimiter,

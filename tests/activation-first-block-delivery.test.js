@@ -79,6 +79,7 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
   assert.deepEqual(funnel, {
     cliInstalls: 2,
     activatedInstalls: 1,
+    versionSweepInstallsExcluded: 0,
     upsellCapableActivatedInstalls: 0,
     upsellShownInstalls: 1,
     upsellSkippedInstalls: 0,
