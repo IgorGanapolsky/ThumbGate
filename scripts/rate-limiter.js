@@ -68,6 +68,16 @@ function isInTrialPeriod() {
   return age < TRIAL_DAYS;
 }
 
+// Marker keys and signed tokens are Pro only after verification (never by presence alone).
+function isVerifiedOnlyKey(value) {
+  try {
+    return require('./license').isVerifiedOnlyKey(value);
+  } catch (_) {
+    const v = String(value || '').trim();
+    return v.startsWith('tg_s_') || v.split('.').length === 3;
+  }
+}
+
 function trialDaysRemaining() {
   const age = getInstallAgeDays();
   if (age === null) return 0;
@@ -79,7 +89,7 @@ function trialDaysRemaining() {
 // trial still leaves isInTrialPeriod() true.
 function isPaidPro(authContext) {
   if (authContext && authContext.tier === 'pro') return true;
-  if (process.env.THUMBGATE_API_KEY) return true;
+  if (process.env.THUMBGATE_API_KEY && !isVerifiedOnlyKey(process.env.THUMBGATE_API_KEY)) return true;
   if (process.env.THUMBGATE_NO_RATE_LIMIT === '1') return true;
   // Creator/dogfooding bypass: when the owner has the dev secret + bypass
   // configured (env or ~/.config/thumbgate/dev.json), treat the install as Pro
