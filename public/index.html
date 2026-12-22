@@ -204,6 +204,7 @@
     h1 { max-width: 760px; margin: 18px 0; font-size: clamp(30px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -0.04em; }
     .why-list { margin: 18px 0 0; padding-left: 20px; display: grid; gap: 10px; max-width: 760px; color: #c5ceda; }
     .why-list li strong { color: var(--text); }
+
     .hero-lede { max-width: 650px; margin: 0 0 24px; color: #c5ceda; font-size: clamp(18px, 2vw, 22px); line-height: 1.5; }
     .spec-chip {
       display: inline-flex;
@@ -751,7 +752,21 @@
 .ladder{border-collapse:collapse;margin:12px 0;font-size:15px}.ladder{max-width:100%}.ladder code{overflow-wrap:anywhere}.ladder th{text-align:left;padding:6px 14px 6px 0;color:#fff;vertical-align:top}.ladder td{padding:6px 0;color:#c5ceda}
     /* Orion redesign (Dec 14, 2026): the free install control got 0.5% of predicted attention; make it the strongest stop below the video. */
     [data-cta-id="learns_install_copy"] { font-size: 1.25rem; padding: 16px 20px; min-height: 56px; height: auto; max-width: 100%; white-space: normal; border-radius: 10px; }
-</style>
+    /* 22 Dec 2026 hero design pass: one nav row, one Pro pitch, balanced columns */
+    .nav-links > a, .nav-links > button, .nav-buy { white-space: nowrap; }
+    .nav-links { gap: 20px; }
+    .nav-links > a.nav-more { display: none; }
+    .hero-grid { align-items: center; }
+    .hero-right { display: grid; gap: 14px; min-width: 0; }
+    .hero-right .hero-demo figcaption { margin-top: 10px; }
+    .hero-right .hero-install { max-width: none; margin: 0; }
+    .hero-right .hero-free { margin: 0; }
+    .hero-term-body { padding: 22px; gap: 14px; font-size: 14.5px; }
+    .hero-lede { font-size: clamp(17px, 1.5vw, 20px); margin-bottom: 22px; }
+    .hero-copy .actions { margin: 0 0 12px !important; }
+    .hero-pro { max-width: 560px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+    .hero-pro strong { color: #c5ceda; }
+  </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
        Renewed 2026-11-11 via developer.chrome.com/origintrials (feature: WebMCP). -->
@@ -773,11 +788,11 @@
       <div class="nav-links">
         <a href="#install" data-cta-id="nav_install_free">Install free</a>
         <a href="#how-it-works">How it works</a>
-        <a href="/tools" data-cta-id="nav_browser_tools">Tools</a>
+        <a class="nav-more" href="/tools" data-cta-id="nav_browser_tools">Tools</a>
         <a href="/how-it-works" data-cta-id="nav_for_engineers">For engineers</a>
         <a href="#offers">Pricing</a>
-        <a href="#coverage">Coverage</a>
-        <a href="#security">Security</a>
+        <a class="nav-more" href="#coverage">Coverage</a>
+        <a class="nav-more" href="#security">Security</a>
         <button type="button" id="navPaidLoginBtn" data-cta-id="nav_paid_login" aria-expanded="false" aria-controls="paidLoginBar" onclick="window.tgTogglePaidLogin()" style="display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:8px 13px;border-radius:8px;border:1px solid rgba(56,215,255,0.45);background:rgba(56,215,255,0.08);color:var(--cyan);font:800 13px/1 inherit;">Log in</button>
         <a id="navPaidDashboardLink" href="/dashboard" data-cta-id="nav_paid_dashboard" style="display:none;align-items:center;min-height:44px;min-width:44px;padding:8px 13px;border-radius:8px;border:1px solid rgba(86,227,159,0.45);background:rgba(86,227,159,0.12);color:var(--green);font:800 13px/1 inherit;text-decoration:none;">Dashboard →</a>
         <a class="nav-buy" href="/checkout/pro" data-cta-id="nav_pro_checkout">Get Pro</a>
@@ -821,13 +836,9 @@
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-lede">Local PreToolUse guardrails for coding agents. Destructive tool calls are blocked out of the box, and each correction you give becomes a local rule that flags the next matching call in any later session.</p>
           <p class="actions" style="margin:0 0 14px;"><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font:750 15px/1 inherit;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
-          <div class="hero-install">
-            <code id="heroInstallCmd"><span aria-hidden="true">$ </span><span id="heroInstallText">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</span></code>
-            <button type="button" class="hero-copy-btn" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary">Copy</button>
-          </div>
-          <p class="hero-free">Free, MIT, runs on your machine. Claude Code shown; <a href="#quick-setup">other agents</a>.</p>
           <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> every rule you teach stays active (Free keeps 3), plus recall and lesson search across everything you have taught it. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
         </div>
+        <div class="hero-right">
         <figure class="hero-demo" aria-label="Claude Code PreToolUse hook blocking a force push">
           <div class="hero-demo-frame">
             <div class="hero-term" id="hero-term">
@@ -845,6 +856,12 @@
           </div>
           <figcaption>Recorded PreToolUse block in Claude Code, default force-push rule. <button type="button" id="hero-play" class="hero-play">▶ Watch the 30s replay</button></figcaption>
         </figure>
+          <div class="hero-install">
+            <code id="heroInstallCmd"><span aria-hidden="true">$ </span><span id="heroInstallText">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</span></code>
+            <button type="button" class="hero-copy-btn" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary">Copy</button>
+          </div>
+          <p class="hero-free">Free, MIT, runs on your machine. Claude Code shown; <a href="#quick-setup">other agents</a>.</p>
+        </div>
       </div>
     </section>
 
