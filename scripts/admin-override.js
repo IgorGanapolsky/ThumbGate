@@ -484,6 +484,13 @@ write(data);
 audit({ toolName: 'admin-override-dashboard', decision: mode === 'enable' ? 'override-ended' : 'override', gateId: id, source: 'person-browser', message: 'learned rule ' + mode + ' by the person in the browser' });
 return { ok: true };
 }
+// An override switches off one baseline rule. Whatever the other baseline rules say about the same call still counts:
+// an override for terraform destroy must not release an rm -rf ~ beside it. Null when nothing else objects.
+function remainingBaseline(reason, input, env) {
+if (!reason.includes('(security baseline; policy pack')) return null; // another gate's block
+const verdict = require('./security-baseline').baselineHookOutput(input, { env, withoutGates: Object.keys(activeDisabled(env)) });
+return verdict && verdict.output ? JSON.parse(verdict.output) : null;
+}
 function applyPersonOverrides(output, input = {}, env = process.env) {
 try {
 const parsed = parseOutput(output);
@@ -499,6 +506,14 @@ audit({ toolName: tool || 'tool', decision: 'allow', gateId: gate, source: 'pers
 return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', additionalContext: 'ThumbGate: the person allowed this exact call once in the override page (' + gate + ').' } });
 }
 const disabledEntry = activeDisabled(env)[gate];
+const rest = disabledEntry && remainingBaseline(reason, input, env);
+if (rest) {
+const restGate = gateOf(rest, reasonOf(rest));
+audit({ toolName: tool || 'tool', decision: isDeny(rest) ? 'deny' : 'ask', gateId: restGate, source: 'person-browser', message: 'still applies while ' + gate + ' is overridden' });
+if (!isDeny(rest)) return JSON.stringify(rest);
+try { recordRecentBlock({ tool, command, gate: restGate, reason: reasonOf(rest), session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
+return JSON.stringify(neverOverridable(restGate) ? rest : appendHint(rest, restGate));
+}
 if (disabledEntry) {
 const src = disabledEntry.by || 'person-browser';
 const untilStr = disabledEntry.expiresAt ? ' until ' + disabledEntry.expiresAt : '';
