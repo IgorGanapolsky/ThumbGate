@@ -3,6 +3,7 @@
  * per-tag decay scores, 5-line session context, kb draft promotion (Igor yes
  * only), holdout replay, false-positive guardrails, honest refused counts. */
 const fs=require('node:fs');const path=require('node:path');const crypto=require('node:crypto');
+const { redactSecrets } = require('./secret-redaction');
 const UP=/^\s*(?:👍|:\+1:|\+1|thumbs?\s*up)/i, DOWN=/^\s*(?:👎|:-1:|-1|thumbs?\s*down)/i;
 const IMPLICIT_NEG=[/are you sure/i,/you are lying/i,/unacceptable/i,/fix this/i];
 function classifyPrompt(text=''){const t=String(text);
@@ -18,11 +19,13 @@ function behaviorTags({toolCalls=[],reply=''}={}){const tags=new Set();
  if(/\?\s*$/.test(String(reply).trim()))tags.add('reply:asked-question');
  if(/\b(done|shipped|fixed)\b/i.test(reply)&&!/(https?:|#\d+|verified|test)/i.test(reply))tags.add('reply:claimed-done-no-proof');
  return[...tags];}
-function captureSignal({prompt,agent='kiro',projectDir=process.cwd(),lastReply='',toolCalls=[],now=new Date(),logFile='feedback-log.jsonl'}={}){
+function captureSignal({prompt,agent='kiro',projectDir=process.cwd(),storeDir=null,lastReply='',toolCalls=[],now=new Date(),logFile='feedback-log.jsonl'}={}){
  const c=classifyPrompt(prompt);if(!c)return null;
+ const safePrompt=redactSecrets(String(prompt??'')).slice(0,200);
+ const safeContext=redactSecrets(String(lastReply??'')).slice(0,500);
  const rec={id:crypto.randomUUID(),ts:now.toISOString(),agent,...c,tags:behaviorTags({toolCalls,reply:lastReply}),
-  context:String(lastReply).slice(0,500),prompt:String(prompt).slice(0,200)};
- const dir=path.join(projectDir,'.thumbgate');fs.mkdirSync(dir,{recursive:true});
+  context:safeContext,prompt:safePrompt};
+ const dir=storeDir||path.join(projectDir,'.thumbgate');fs.mkdirSync(dir,{recursive:true});
  fs.appendFileSync(path.join(dir,logFile),JSON.stringify(rec)+'\n');
  return{...rec,ack:`ThumbGate stored a thumbs ${c.signal} for ${rec.tags.join(', ')||'last reply'}`};}
 /** Per-tag decayed score: 7-day half-life, up +, down -. */
@@ -65,11 +68,12 @@ function honestStats(events=[]){const by={};let refused=0,warned=0,repeats=0;con
  return{refused,warned,repeats,repeatRate:refused?repeats/refused:0,by};}
 /** Hook wiring (2026-12-20): use dedicated thumbs-loop.jsonl so feedback-log.jsonl schema stays pure, and dedupe duplicate hook delivery. */
 const LOOP_LOG_FILE='thumbs-loop.jsonl';
-function readRecords(projectDir=process.cwd(),logFile=LOOP_LOG_FILE){try{return fs.readFileSync(path.join(projectDir,'.thumbgate',logFile),'utf8').split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);}catch{return[];}}
-function captureFromHook({prompt,agent='claude-code',projectDir=process.cwd(),lastReply='',toolCalls=[],now=new Date()}={}){
+function readRecords(projectDir=process.cwd(),logFile=LOOP_LOG_FILE,storeDir=null){try{return fs.readFileSync(path.join(storeDir||path.join(projectDir,'.thumbgate'),logFile),'utf8').split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);}catch{return[];}}
+function captureFromHook({prompt,agent='claude-code',projectDir=process.cwd(),storeDir=null,lastReply='',toolCalls=[],now=new Date()}={}){
  const c=classifyPrompt(prompt);if(!c)return null;
- const dup=readRecords(projectDir,LOOP_LOG_FILE).some(r=>r.agent===agent&&r.prompt===String(prompt).slice(0,200)&&Math.abs(now-new Date(r.ts))<120000);
+ const safePrompt=redactSecrets(String(prompt??'')).slice(0,200);
+ const dup=readRecords(projectDir,LOOP_LOG_FILE,storeDir).some(r=>r.agent===agent&&r.prompt===safePrompt&&Math.abs(now-new Date(r.ts))<120000);
  if(dup)return{duplicate:true,ack:`ThumbGate already stored that thumbs ${c.signal}.`};
- return captureSignal({prompt,agent,projectDir,lastReply,toolCalls,now,logFile:LOOP_LOG_FILE});}
-function sessionContextFromDir(projectDir=process.cwd(),now=new Date()){return sessionContext(readRecords(projectDir,LOOP_LOG_FILE),now);}
+ return captureSignal({prompt,agent,projectDir,storeDir,lastReply,toolCalls,now,logFile:LOOP_LOG_FILE});}
+function sessionContextFromDir(projectDir=process.cwd(),now=new Date(),storeDir=null){return sessionContext(readRecords(projectDir,LOOP_LOG_FILE,storeDir),now);}
 module.exports={LOOP_LOG_FILE,classifyPrompt,behaviorTags,captureSignal,captureFromHook,readRecords,sessionContextFromDir,tagScores,sessionContext,kbDraft,retireFlags,holdoutReplay,isReadOnlyCall,overrideFailMessage,honestStats};

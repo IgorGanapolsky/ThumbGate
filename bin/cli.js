@@ -974,9 +974,9 @@ const KIRO_STEERING = [
   'ThumbGate in Kiro is advisory: it cannot stop a command on its own. Treat a denied check as a stop.',
   '',
   'Learning loop: when the person types thumbs up/down, 👍 or 👎, record it at once with',
-  '`thumbgate capture --feedback=up|down` (include what worked or went wrong), then confirm in one line.',
-  'At session start, read `.thumbgate/feedback-log.jsonl` if present and honor its worst-scored behavior tags',
-  '(at most 5 lines). A thumbs up never relaxes a security gate; rule promotion needs the person\'s yes.',
+  '`thumbgate capture --feedback=up|down` (include what worked or went wrong; writes `.thumbgate/thumbs-loop.jsonl`), then confirm in one line.',
+  'At session start, run `thumbgate session-start` (reads `.thumbgate/thumbs-loop.jsonl` and scores behavior tags with decay)',
+  'and honor its worst-scored reminders (at most 5 lines). A thumbs up never relaxes a security gate; rule promotion needs the person\'s yes.',
 ].join('\n') + '\n';
 
 // Kiro IDE and kiro-cli: project MCP config plus an always-on steering file. Advisory (no blocking hook).
@@ -1737,6 +1737,20 @@ function capture() {
   if (result.accepted) {
     const ev = result.feedbackEvent;
     const mem = result.memoryRecord;
+    // Mirror explicit CLI captures into the decayed behavior-tag loop store so Kiro and other
+    // non-hook agents populate the same .thumbgate/thumbs-loop.jsonl that `thumbgate session-start` reads.
+    try {
+      const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
+      const loopPrompt = context ? `thumbs ${normalized}: ${context}` : `thumbs ${normalized}`;
+      loop.captureFromHook({
+        prompt: loopPrompt,
+        agent: process.env.THUMBGATE_AGENT || who.agentIdentity || 'cli',
+        projectDir: CWD,
+        storeDir: process.env.THUMBGATE_FEEDBACK_DIR || null,
+        lastReply: context || whatWentWrong || '',
+        toolCalls: failedCommand ? [{ name: 'Bash', command: failedCommand }] : [],
+      });
+    } catch { /* learning loop never blocks capture */ }
 
     if (args.json) {
       console.log(JSON.stringify({
@@ -4268,6 +4282,7 @@ function hookAutoCapture() {
         prompt,
         agent: process.env.THUMBGATE_AGENT || 'claude-code',
         projectDir: promptEnvelope.projectDir || CWD,
+        storeDir: process.env.THUMBGATE_FEEDBACK_DIR || null,
         lastReply: loopReply,
         toolCalls: loopToolCalls,
       });
@@ -4553,7 +4568,11 @@ function sessionStart() {
 
   // Kiro thumbs loop: worst decayed behavior tags, at most 5 lines.
   try {
-    const lines = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop')).sessionContextFromDir(CWD);
+    const lines = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop')).sessionContextFromDir(
+      CWD,
+      new Date(),
+      process.env.THUMBGATE_FEEDBACK_DIR || null
+    );
     if (lines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lines.slice(0, 5)); }
   } catch (_) { /* never blocks a session start */ }
 

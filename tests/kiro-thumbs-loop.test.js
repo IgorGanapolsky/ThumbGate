@@ -37,6 +37,28 @@ test('cli wiring present: hook passes transcript turn, session-start, kiro steer
  const cli=fs.readFileSync(path.join(__dirname,'..','bin','cli.js'),'utf8');
  assert.match(cli,/captureFromHook/);assert.match(cli,/sessionContextFromDir/);
  assert.match(cli,/lastReply:\s*loopReply/);assert.match(cli,/toolCalls:\s*loopToolCalls/);
- assert.match(cli,/thumbgate capture --feedback=up\|down/);assert.match(cli,/THUMBGATE_AGENT.*cursor/);
+ assert.match(cli,/thumbgate capture --feedback=up\|down/);assert.match(cli,/thumbgate session-start/);
+ assert.match(cli,/thumbs-loop\.jsonl/);assert.match(cli,/THUMBGATE_AGENT.*cursor/);
  const pkg=JSON.parse(fs.readFileSync(path.join(__dirname,'..','package.json'),'utf8'));
  assert.ok(pkg.files.includes('scripts/kiro-thumbs-loop.js'),'scripts/kiro-thumbs-loop.js must be in package.json files');});
+test('redacts secrets at rest before writing thumbs-loop.jsonl even if prompt secret guard is off',()=>{
+ const d=fs.mkdtempSync(path.join(os.tmpdir(),'tg-redact-'));
+ const fakeKey=['sk','test','51AbCdEfGhIjKlMnOpQrStUvWxYz123456'].join('_');
+ const rec=m.captureFromHook({prompt:`👎 leaked ${fakeKey}`,agent:'claude-code',projectDir:d,lastReply:`done with ${fakeKey}`});
+ assert.ok(rec&&!rec.duplicate);
+ const raw=fs.readFileSync(path.join(d,'.thumbgate','thumbs-loop.jsonl'),'utf8');
+ assert.ok(!raw.includes(fakeKey),'raw secret must never be written to thumbs-loop.jsonl');
+ assert.match(raw,/\[REDACTED:/);});
+test('kiro CLI path: thumbgate capture populates thumbs-loop.jsonl and thumbgate session-start surfaces scored reminder',()=>{
+ const { execFileSync }=require('node:child_process');
+ const d=fs.mkdtempSync(path.join(os.tmpdir(),'tg-kiro-cli-'));
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'tg-kiro-home-'));
+ const cliPath=path.join(__dirname,'..','bin','cli.js');
+ const env={...process.env,HOME:home,THUMBGATE_NO_TELEMETRY:'1',THUMBGATE_NO_NUDGE:'1',THUMBGATE_AGENT:'kiro'};
+ delete env.THUMBGATE_FEEDBACK_DIR;
+ execFileSync('node',[cliPath,'capture','--feedback=down','--context=done without proof','--command=git push origin main'],{cwd:d,env,encoding:'utf8'});
+ const records=m.readRecords(d);
+ assert.equal(records.length,1);assert.equal(records[0].agent,'kiro');
+ assert.ok(records[0].tags.includes('cmd:git-push'));
+ const out=execFileSync('node',[cliPath,'session-start'],{cwd:d,env,encoding:'utf8'});
+ assert.match(out,/Avoid cmd:git-push/);});
