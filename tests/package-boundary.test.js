@@ -644,8 +644,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 863 -> 865 (2026-12-18): +2 for public/entire.html and public/blog/2026-12-18-entire-self-serve-plugin.html, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 866 -> 867 (2026-12-21): +1 for scripts/rule-replay-auditor.js, the default-off replay audit that auto-promote-gates requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 867 -> 868 (2026-12-21): +1 for scripts/billing-summary-worker.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    manifest.fileCount <= 868 + labelAssets.length,
-    `npm package should stay <= ${868 + labelAssets.length} files, got ${manifest.fileCount}`
+    // 868 -> 869 (2026-12-21): +1 for scripts/lesson-export.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
+    manifest.fileCount <= 870 + labelAssets.length,
+    // 869 -> 870 (2026-12-22): +1 for scripts/license-file.js, kept in lockstep with public-core-boundary and public-bundle-ratchet.
+    `npm package should stay <= ${870 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1176,7 +1178,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.20 -> 14.21 MB (2026-12-20, PR #6587): security-baseline corpus hardening (curl secret provenance, HTTPS-only vendor allowlist, inline guard tamper, Stripe POST guard). Measured 14,202,571 unpacked on merged main (99901cd).
   //   14.21 -> 14.23 MB (2026-12-21): scripts/rule-replay-auditor.js (~18 KB) and its default-off hook in auto-promote-gates.js. Measured 14,226,596 unpacked with the change.
   //   14.23 -> 14.25 MB (2026-12-21): scripts/billing-summary-worker.js (about 9 KB, required by src/api/server.js) and its route code. Measured 14,240,787 unpacked.
-  manifest.unpackedSize <= 14_250_000,
+  //   14.25 -> 14.27 MB (2026-12-22): scripts/license-file.js plus the marker-key checks in license.js, pro-local-dashboard.js and cli.js. Measured 14,254,172 unpacked.
+  manifest.unpackedSize <= 14_270_000,
   `npm package should stay <= 14.25 MB unpacked, got ${manifest.unpackedSize}`
 );
 
