@@ -511,12 +511,15 @@ function buildRecallResponse(args = {}) {
     query: args.query || '',
     maxItems: Number(args.limit || 5),
   });
-  const impact = analyzeCodeGraphImpact({
-    intentId: null,
-    context: args.query || '',
-    repoPath: args.repoPath,
-  });
-  const section = formatCodeGraphRecallSection(impact);
+  // Code-graph analysis reads the server's own checkout, so hosted account (tenant) calls skip it.
+  const impact = require('../../scripts/feedback-scope').tenantDataScope()
+    ? null
+    : analyzeCodeGraphImpact({
+      intentId: null,
+      context: args.query || '',
+      repoPath: args.repoPath,
+    });
+  const section = impact ? formatCodeGraphRecallSection(impact) : '';
   let text = section
     ? `${formatContextPack(pack)}\n\n${section}`
     : formatContextPack(pack);
@@ -1236,14 +1239,19 @@ async function callToolInner(name, args) {
       }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }
     case 'feedback_summary':
-      return toTextResult(feedbackSummary(Number(args.recent || 20), { humanOnly: true, projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }));
+      // Inside an authenticated tenant scope the whole store is the caller's own, so read all of it; the
+      // server checkout's project key would hide every record that caller saved.
+      return toTextResult(feedbackSummary(Number(args.recent || 20), {
+        humanOnly: true,
+        ...(require('../../scripts/feedback-scope').tenantDataScope() ? {} : { projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }),
+      }));
     case 'search_lessons': {
       const module = loadPrivateMcpModule('lessonSearch');
       if (!module) return unavailablePrivateMcpFeature('search_lessons');
       // Same route as capture_feedback, so a routed lesson is found where it was written.
       const routedDir = require('../../scripts/feedback-paths').routeForTags(args.tags);
       return toTextResult(module.searchLessons(args.query || '', {
-        projectKey: require('../../scripts/project-identity').resolveLocalProject(routedDir || resolveWorkspaceCwd(args.cwd)).projectKey,
+        ...(require('../../scripts/feedback-scope').tenantDataScope() ? {} : { projectKey: require('../../scripts/project-identity').resolveLocalProject(routedDir || resolveWorkspaceCwd(args.cwd)).projectKey }),
         ...(routedDir ? { feedbackDir: getFeedbackPaths({ projectDir: routedDir, cwd: routedDir }).FEEDBACK_DIR } : {}),
         limit: Number(args.limit || 10),
         category: args.category,
