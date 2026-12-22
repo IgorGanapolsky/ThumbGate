@@ -644,8 +644,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 863 -> 865 (2026-12-18): +2 for public/entire.html and public/blog/2026-12-18-entire-self-serve-plugin.html, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 866 -> 867 (2026-12-21): +1 for scripts/rule-replay-auditor.js, the default-off replay audit that auto-promote-gates requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 867 -> 868 (2026-12-21): +1 for scripts/billing-summary-worker.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    manifest.fileCount <= 868 + labelAssets.length,
-    `npm package should stay <= ${868 + labelAssets.length} files, got ${manifest.fileCount}`
+    // 868 -> 869 (2026-12-21): +1 for scripts/lesson-export.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
+    manifest.fileCount <= 869 + labelAssets.length,
+    `npm package should stay <= ${869 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
