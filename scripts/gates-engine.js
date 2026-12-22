@@ -1341,6 +1341,16 @@ function evidenceFileFingerprint(evidence, cwd) {
   }
 }
 
+function satisfactionEvidenceError(conditionId, evidence, options = {}) {
+  if (typeof conditionId !== 'string' || conditionId.trim().toLowerCase() === BREAK_GLASS_CONDITION) return null;
+  const execution = gateExecution({}, options);
+  const config = loadGatesConfig(undefined, undefined, execution);
+  const requiresEvidenceFile = config.gates.some((gate) => gate && gate.unless === conditionId && gate.unlessEvidenceFile === true && gateAppliesToProject(gate, execution.projectKey));
+  if (!requiresEvidenceFile || evidenceFileFingerprint(evidence, options.cwd)) return null;
+  const resolutionDir = path.resolve(options.cwd || process.cwd());
+  return 'Evidence file not found or invalid in resolution directory ' + resolutionDir + '; pass an absolute path to an existing, non-empty evidence file.';
+}
+
 function satisfiedEntry(conditionId, options = {}) {
   const opts = gateExecution({}, options);
   const state = loadState(opts);
@@ -8282,6 +8292,7 @@ module.exports = {
   getBranchGovernanceState,
   isConditionSatisfied,
   satisfyLocation,
+  satisfactionEvidenceError,
   satisfyCondition,
   loadStats,
   saveStats,
