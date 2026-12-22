@@ -391,7 +391,8 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   }
   const thread = threadOf(toolInput);
   let addrs = recipientsOf(toolInput);
-  if (!addrs.length && thread) addrs = state.threads[thread] || [];
+  // A reply's implicit correspondent counts even when explicit CC/BCC recipients are present.
+  if (thread) addrs = [...new Set([...addrs, ...(state.threads[thread] || [])])];
   if (!addrs.length) {
     return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (thread ${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`);
   }

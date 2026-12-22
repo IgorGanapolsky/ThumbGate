@@ -273,3 +273,10 @@ test('a hosted tenant scope wins over the operator-wide contact store', () => {
   const out = scope.withDataScope({ kind: 'tenant', tenantId: 'acct_a', feedbackDir: a }, () => guard.contactsDir('/work/x'));
   assert.equal(fs.realpathSync(out), fs.realpathSync(a));
 });
+
+test('a reply with only CC/BCC still checks the thread correspondent', () => {
+  guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'owner only' });
+  guard.review({ feedbackDir: dir, to: EDITOR, sources: ['inbox', 'sent', 'trash'], threads: ['t9'], now: D(10) });
+  const r = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { threadId: 't9', cc: 'other@elsewhere.example', body: 'hi' } });
+  assert.equal(gateOf(r), 'do-not-contact');
+});
