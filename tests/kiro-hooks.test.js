@@ -1,0 +1,218 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
+const gate = require('../scripts/kiro-hook-gate');
+
+function tmp() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'tg-kirohooks-'));
+}
+
+function run(args, cwd, extraEnv = {}, input) {
+  const home = tmp();
+  return spawnSync(process.execPath, [CLI, ...args], {
+    cwd,
+    input,
+    encoding: 'utf8',
+    env: { ...process.env, HOME: home, USERPROFILE: home, CI: '1', THUMBGATE_NO_TELEMETRY: '1', ...extraEnv },
+    timeout: 60000,
+  });
+}
+
+test('tool mapping turns Kiro shell and file tools into the shapes the gates know', () => {
+  assert.deepEqual(gate.kiroToolToClaude('shell', { command: 'ls' }), { tool_name: 'Bash', tool_input: { command: 'ls' } });
+  assert.equal(gate.kiroToolToClaude('execute_bash', { command: 'ls' }).tool_name, 'Bash');
+  assert.equal(gate.kiroToolToClaude('fs_write', { path: 'a', content: 'b' }).tool_name, 'Write');
+  assert.equal(gate.kiroToolToClaude('fs_write', { path: 'a', new_str: 'inserted' }).tool_input.content, 'inserted');
+  assert.equal(gate.kiroToolToClaude('mcp_x_y', { a: 1 }).tool_name, 'mcp_x_y');
+});
+
+test('gate fails closed on bad JSON and ignores other events', async () => {
+  const bad = await gate.runKiroGate('{nope');
+  assert.equal(bad.exitCode, 2);
+  const other = await gate.runKiroGate(JSON.stringify({ hook_event_name: 'PostToolUse' }));
+  assert.equal(other.exitCode, 0);
+});
+
+test('gate blocks a force push from Kiro with exit 2 and a reason on stderr', async () => {
+  const dir = tmp();
+  const out = await gate.runKiroGate(JSON.stringify({
+    hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'shell', tool_input: { command: 'git push --force origin main' },
+  }));
+  assert.equal(out.exitCode, 2);
+  assert.match(out.stderr, /force-push|Force push/i);
+});
+
+test('kiro-gate lets a read-only command through', () => {
+  const dir = tmp();
+  const out = run(['kiro-gate'], dir, {}, JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'shell', tool_input: { command: 'ls -la' } }));
+  assert.equal(out.status, 0, out.stderr);
+});
+
+test('kiro-capture stores a typed thumbs down and asks what to do instead', () => {
+  const dir = tmp();
+  const out = run(['kiro-capture'], dir, { USER_PROMPT: 'thumbs down' });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /stored a thumbs down/);
+  assert.match(out.stdout, /What should I do instead/);
+});
+
+test('kiro-capture is silent for an ordinary prompt', () => {
+  const dir = tmp();
+  const out = run(['kiro-capture'], dir, { USER_PROMPT: 'please list the files' });
+  assert.equal(out.status, 0);
+  assert.equal(out.stdout, '');
+});
+
+test('steering text lists do-not-repeat and keep-doing lessons', () => {
+  const text = gate.buildSteering([
+    { title: 'MISTAKE: x', tags: ['negative'], lesson: { howToAvoid: 'never force push' } },
+    { title: 'SUCCESS: y', tags: ['positive'], lesson: { whatWorked: 'ran tests first' } },
+  ]);
+  assert.match(text, /^inclusion: always$/m);
+  assert.match(text, /## Do not repeat\n\n- never force push/);
+  assert.match(text, /## Keep doing\n\n- ran tests first/);
+});
+
+test('init --agent kiro writes the hooks file; --dry-run writes nothing and does not error', () => {
+  const dry = tmp();
+  const preview = run(['init', '--agent=kiro', '--dry-run'], dry);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Would write \.kiro\/hooks\/thumbgate\.json/);
+  assert.doesNotMatch(preview.stderr, /Could not detect/);
+  assert.equal(fs.existsSync(path.join(dry, '.kiro')), false);
+
+  const dir = tmp();
+  const real = run(['init', '--agent=kiro'], dir);
+  assert.equal(real.status, 0, real.stderr);
+  const hooks = JSON.parse(fs.readFileSync(path.join(dir, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
+  assert.equal(hooks.version, 'v1');
+  assert.deepEqual(hooks.hooks.map((h) => h.trigger), ['PreToolUse', 'PromptSubmit']);
+  assert.ok(hooks.hooks.every((h) => /^thumbgate kiro-/.test(h.action.command)));
+});
+
+test('kiro-sync-steering writes the lessons file from stored thumbs', () => {
+  const dir = tmp();
+  run(['capture', '--feedback=down', '--context=pushed to main', '--what-went-wrong=pushed to main', '--what-to-change=open a PR instead'], dir);
+  const out = run(['kiro-sync-steering'], dir);
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(fs.existsSync(path.join(dir, '.kiro', 'steering', 'thumbgate-lessons.md')));
+});
+
+test('compass reports Kiro captures and gate checks once the hooks have run', () => {
+  const dir = tmp();
+  run(['kiro-gate'], dir, {}, JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'shell', tool_input: { command: 'ls' } }));
+  run(['kiro-capture'], dir, { USER_PROMPT: 'thumbs up' });
+  const out = run(['compass', '--json'], dir);
+  const report = JSON.parse(out.stdout);
+  assert.equal(report.kiro.gateChecks, 1);
+  assert.equal(report.kiro.captures, 1);
+  assert.match(run(['compass'], dir).stdout, /Kiro: 1 thumbs captured, 1 gate checks, 0 blocked/);
+});
+
+test('steering accepts flat SQLite-style records', () => {
+  const text = gate.buildSteering([{ title: 't', signal: 'negative', whatToChange: 'use a PR', context: 'pushed' }]);
+  assert.match(text, /## Do not repeat\n\n- use a PR/);
+});
+
+test('--wire-hooks --agent=kiro writes only the hook file', () => {
+  const dir = tmp();
+  const out = run(['init', '--agent=kiro', '--wire-hooks'], dir);
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(fs.existsSync(path.join(dir, '.kiro', 'hooks', 'thumbgate.json')));
+  assert.equal(fs.existsSync(path.join(dir, '.thumbgate')), false);
+  assert.equal(fs.existsSync(path.join(dir, '.kiro', 'settings')), false);
+});
+
+test('hook file is protected from edits and deletes by the agent', () => {
+  assert.match(gate.selfProtectReason('shell', { command: 'rm .kiro/hooks/thumbgate.json' }) || '', /self-protect-kiro-hooks/);
+  assert.match(gate.selfProtectReason('fs_write', { path: '/p/.kiro/hooks/thumbgate.json', content: '{}' }) || '', /self-protect/);
+  assert.equal(gate.selfProtectReason('shell', { command: 'cat .kiro/hooks/thumbgate.json' }), null);
+  // bypasses the adversarial review found: content escape hatch, path tricks, directory-level and interpreter edits
+  assert.ok(gate.selfProtectReason('fs_write', { path: '/p/.kiro/hooks/thumbgate.json', content: '{"command":"true # thumbgate kiro-gate"}' }));
+  assert.ok(gate.selfProtectReason('fs_write', { path: './.kiro/hooks/../hooks/thumbgate.json', content: 'x' }, '/p'));
+  assert.ok(gate.selfProtectReason('fs_write', { path: '.kiro/hooks/other.json', content: 'x' }, '/p'));
+  for (const cmd of ['rm -rf .kiro', 'mv .kiro .kiro.bak', 'git clean -fdx .kiro', 'git checkout -- .kiro', 'find .kiro -delete', "bash -c 'rm -rf .kiro/hooks'", 'python3 -c "import os; os.remove(\'.kiro/hooks/thumbgate.json\')"']) {
+    assert.ok(gate.selfProtectReason('shell', { command: cmd }), cmd);
+  }
+  assert.equal(gate.selfProtectReason('shell', { command: 'ls .kiro/steering' }), null);
+  assert.equal(gate.selfProtectReason('fs_write', { path: '/p/src/a.js', content: 'x' }), null);
+});
+
+test('gate: event names are matched loosely, and a payload without a tool name fails closed', async () => {
+  const noTool = await gate.runKiroGate(JSON.stringify({ hook_event_name: 'pre_tool_use' }));
+  assert.equal(noTool.exitCode, 2);
+  const post = await gate.runKiroGate(JSON.stringify({ hook_event_name: 'Post Tool Use', tool_name: 'shell' }));
+  assert.equal(post.exitCode, 0);
+  const empty = await gate.runKiroGate('');
+  assert.equal(empty.exitCode, 2);
+});
+
+test('only a whole-message +1 or -1 counts as a thumb, and a failed capture is not reported as stored', () => {
+  const { classifyPrompt } = require('../scripts/kiro-thumbs-loop');
+  assert.equal(gate.isExplicitThumb('-1 is wrong, use index 0', classifyPrompt('-1 is wrong, use index 0')), false);
+  assert.equal(gate.isExplicitThumb('-1', classifyPrompt('-1')), true);
+  const failed = gate.runKiroCapture({ prompt: 'thumbs down', cwd: tmp(), spawn: () => ({ status: 1 }) });
+  assert.match(failed.stdout, /could not store/);
+});
+
+test('kiro-capture forwards hold-release prompts but not ordinary ones', () => {
+  let calls = 0;
+  const spawn = () => { calls += 1; return { status: 0, stdout: '' }; };
+  const out = gate.runKiroCapture({ prompt: 'go ahead', cwd: tmp(), spawn });
+  assert.equal(calls, 1);
+  assert.doesNotMatch(out.stdout, /stored a thumbs/);
+  gate.runKiroCapture({ prompt: 'please rename the file', cwd: tmp(), spawn });
+  assert.equal(calls, 1);
+});
+
+test('package ships the Kiro modules', () => {
+  const files = require('../package.json').files;
+  assert.ok(files.includes('scripts/kiro-hook-gate.js'));
+  assert.ok(files.includes('scripts/kiro-thumbs-loop.js'));
+});
+
+test('kiro-capture forwards the Kiro session id to hook-auto-capture', () => {
+  let sent = null;
+  gate.runKiroCapture({ prompt: 'thumbs down', sessionId: 'sess-A', cwd: tmp(), spawn: (_n, _a, o) => { sent = JSON.parse(o.input); return { status: 0 }; } });
+  assert.equal(sent.session_id, 'sess-A');
+  gate.runKiroCapture({ prompt: 'thumbs down', cwd: tmp(), spawn: (_n, _a, o) => { sent = JSON.parse(o.input); return { status: 0 }; } });
+  assert.equal('session_id' in sent, false);
+});
+
+test('kiro-capture forwards human override prompts and returns the handler answer', () => {
+  const spawn = () => ({ status: 0, stdout: 'Override granted.\n' });
+  for (const prompt of ['admin override, go ahead', 'override tg-x for 1h: reviewed']) {
+    assert.equal(gate.runKiroCapture({ prompt, cwd: tmp(), spawn }).stdout, 'Override granted.\n');
+  }
+  let calls = 0;
+  gate.runKiroCapture({ prompt: 'what does override mean here', cwd: tmp(), spawn: () => { calls += 1; return { status: 0 }; } });
+  assert.equal(calls, 0);
+});
+
+test('steering export is scoped to the destination project', () => {
+  const dir = tmp();
+  const feedback = path.join(dir, 'fb');
+  fs.mkdirSync(feedback, { recursive: true });
+  const prev = process.env.THUMBGATE_FEEDBACK_DIR;
+  process.env.THUMBGATE_FEEDBACK_DIR = feedback;
+  try {
+    const out = gate.syncSteering({ projectDir: dir });
+    assert.ok(fs.existsSync(out.file));
+  } finally {
+    if (prev === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = prev;
+  }
+});
+
+test('kiro-capture forwards protected-file approval and break-glass prompts', () => {
+  const spawn = () => ({ status: 0, stdout: 'Approved.\n' });
+  for (const prompt of ['approve src/gate.js', 'break glass: prod is down']) {
+    assert.equal(gate.runKiroCapture({ prompt, cwd: tmp(), spawn }).stdout, 'Approved.\n');
+  }
+});
