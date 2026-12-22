@@ -184,3 +184,17 @@ Three commits, each leaving the build green. Commit 2 can ship marker keys befor
 - An unwritable `~/.thumbgate` means no stored token and so no Pro for a marker key; `THUMBGATE_LICENSE` is the workaround, and `pro --refresh` prints that hint when the write fails. Cloud and CI containers refresh once per container start from shared NAT addresses, which the per-IP limit may throttle; the renewal estimate (a few requests per install per week) holds for desktop installs only, and the cloud path is watched through the `limited` counter.
 - A subscription key minted without a marker because signing was briefly unset is a legacy key for good; the `legacySubscriptionKeys` counter finds it, and the owner can disable and reissue it.
 - The 14-day trial the Team checkout already offers and PR 6779's Pro trial must be switched on only after signing; this is a dependency the PR communicates, not one its code enforces.
+
+<!-- design-review
+verdict: GO
+doc_sha256: c0013f2ccd187755a29bbcb3d3db3f88ee85501df4d59d317cb5dcdd480ba6c2
+author_run: e2a94c48-05b0-5b39-9a6c-be776d0ff40b
+stamped_at: 2026-12-22T01:41:36Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-22-signed-pro-keys-phase1/comprehension.md
+report_sha256 comprehension: 1f8c877b447e411676d497b18961234cf08664d3d0986648afeafe6fb4a20bd4
+review adversarial: docs/designs/reviews/2026-12-22-signed-pro-keys-phase1/adversarial.md
+report_sha256 adversarial: 9e0b4c963816198eb3cdc316d4bb73b211661f68074c04de7971b44aa4e21202
+review readiness: docs/designs/reviews/2026-12-22-signed-pro-keys-phase1/readiness.md
+report_sha256 readiness: 538c4eeff0b2ddbc456f30eee52879eaeb8387ecb822220571ad3313eb3dc42b
+-->
