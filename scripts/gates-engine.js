@@ -6961,6 +6961,14 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   const sendGate = refuses(evaluateSendGate(input));
   if (sendGate) return { hardFloor: sendGate, securityScan, advisories };
 
+  // Emails and messages to a person: history read, one agent per contact, owner saw the reply, promises, do-not-contact
+  // (scripts/contact-guard.js). THUMBGATE_CONTACT_GUARD=warn turns all but do-not-contact into advice; =off disables.
+  const contact = require('./contact-guard').evaluateForHook(input);
+  if (contact) {
+    if (contact.alwaysBlock || require('./contact-guard').mode() === 'block') return { hardFloor: contact, securityScan, advisories };
+    advisories.push(warnOnlyResult(contact));
+  }
+
   // Content warnings, never blocks: a public social post with no hashtags or no link (scripts/social-post-check.js),
   // and every outbound Microsoft Teams message sent through Graph (scripts/teams-send-check.js).
   for (const check of [
