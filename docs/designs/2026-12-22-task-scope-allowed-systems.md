@@ -69,3 +69,17 @@ It is called immediately after the local-only remote-side-effect gate (and befor
 6. Run the new test file, `tests/task-scope-lease.test.js`, `tests/tool-registry.test.js`, `tests/mcp-tools-gates.test.js`, then the full suite in CI.
 
 Rollback: revert the PR. Stored scopes without the field behave as before; the field on scopes stored after this change is ignored.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 761645810e04fc93a62cf77afbd0d4d79517c617e1ead78701ce1d6bca657fba
+author_run: 01XTbxEXdY2JDUZVAYaysknC
+stamped_at: 2026-12-22T18:41:24Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/comprehension.md
+report_sha256 comprehension: 31ed80bbb91d68d9262a45f7bb3be7f751fc67b09a611e22263a55758740e3d3
+review adversarial: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/adversarial.md
+report_sha256 adversarial: 4f9db480faf35a579965b5d253036faf0316fa4091333325c049706f11382058
+review readiness: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/readiness.md
+report_sha256 readiness: 3f3e6423e7e4abb25942b344bec48af305cdf65be3b9afb454a18b3a53c210c0
+-->
