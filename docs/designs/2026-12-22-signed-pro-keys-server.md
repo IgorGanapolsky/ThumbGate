@@ -103,3 +103,17 @@ Sequencing: the 14-day trial of PR 6779 and the existing card-less Team `trial_p
 - Counters reset on deploy (daily); the owner reads them right after any deploy and during the staged trial. Persisting them is out of scope.
 - If thumbgate.ai turns out to sit behind a CDN that hides client addresses, many users share one limiter bucket; the first deploy checks this with one request through the real edge, and the `limited` counter shows it.
 - Anyone holding a marker key can rotate it, as with any key today, so a leaked key can end the owner's other machines' renewals; recovery is the existing key re-send path.
+
+<!-- design-review
+verdict: GO
+doc_sha256: d30aba2b62303d47c43ed2476061533d33dedd60b022466a0add107cf3e263ba
+author_run: e2a94c48-05b0-5b39-9a6c-be776d0ff40b
+stamped_at: 2026-12-22T06:45:47Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-22-signed-pro-keys-server/comprehension.md
+report_sha256 comprehension: 3c182b0ee54ee2c0068adf5d0b7b42b852f14ec6fa9e5ddfe88052539cd3e7d7
+review adversarial: docs/designs/reviews/2026-12-22-signed-pro-keys-server/adversarial.md
+report_sha256 adversarial: 27b59c93eb13623fd28a065e38a8c72d303dc8f05367a4ad8d1e1fa2f36bc9d8
+review readiness: docs/designs/reviews/2026-12-22-signed-pro-keys-server/readiness.md
+report_sha256 readiness: 3d2371fec59799b6e1e265b0ae91b2b16fe0977ad522091292f7060995b6a0cb
+-->
