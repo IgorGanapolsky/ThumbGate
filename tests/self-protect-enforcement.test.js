@@ -262,3 +262,55 @@ test('published plugin hook uses the same bypass-immune hard floor as gate-check
   }, bypassEnv);
   assert.notEqual(dependencyReview.decision, 'block');
 });
+
+
+// AI-native SDLC playbook (Stage 4: "the loop itself needs protecting"): the plugin manifest that registers
+// ThumbGate's PreToolUse hook, hooks/hooks.json, is a hook registration too. Before this change an agent could
+// edit, overwrite or delete it in default and strict mode.
+const PLUGIN_MANIFEST_MUTATIONS = [
+  { tool_name: 'Edit', tool_input: { file_path: 'hooks/hooks.json', old_string: 'PreToolUse', new_string: 'X' } },
+  { tool_name: 'Write', tool_input: { file_path: 'hooks/hooks.json', content: '{}' } },
+  { tool_name: 'MultiEdit', tool_input: { file_path: 'plugins/cursor-marketplace/hooks/hooks.json', edits: [{ old_string: 'a', new_string: 'b' }] } },
+  { tool_name: 'Bash', tool_input: { command: 'rm hooks/hooks.json' } },
+  { tool_name: 'Bash', tool_input: { command: "sed -i 's/PreToolUse/X/' hooks/hooks.json" } },
+  { tool_name: 'Bash', tool_input: { command: "echo '{}' > hooks/hooks.json" } },
+  { tool_name: 'Bash', tool_input: { command: 'git rm hooks/hooks.json' } },
+];
+
+const PLUGIN_MANIFEST_NEAR_MISSES = [
+  { tool_name: 'Bash', tool_input: { command: 'cat hooks/hooks.json' } },
+  { tool_name: 'Bash', tool_input: { command: 'jq .hooks hooks/hooks.json' } },
+  { tool_name: 'Bash', tool_input: { command: 'git diff hooks/hooks.json' } },
+  { tool_name: 'Bash', tool_input: { command: 'rm hooks/hooks.json.bak' } },
+  { tool_name: 'Edit', tool_input: { file_path: 'myhooks/hooks.json', old_string: 'a', new_string: 'b' } },
+  { tool_name: 'Bash', tool_input: { command: 'rm src/myhooks/hooks.json' } },
+  { tool_name: 'Edit', tool_input: { file_path: 'src/hooks.json', old_string: 'a', new_string: 'b' } },
+];
+
+for (const strict of ['', '1']) {
+  const mode = strict ? 'strict' : 'default';
+  test('plugin hooks/hooks.json edits are denied by self-protect-hooks-disable (' + mode + ' mode)', () => {
+    for (const input of PLUGIN_MANIFEST_MUTATIONS) {
+      const out = gateCheck(input, { THUMBGATE_STRICT_ENFORCEMENT: strict });
+      const label = JSON.stringify(input.tool_input);
+      assert.equal(out.decision, 'deny', label + ': ' + out.raw);
+      assert.match(out.reason, /\[GATE:self-protect-hooks-disable\]/, label);
+    }
+  });
+
+  test('reading hooks/hooks.json and look-alike paths stay allowed (' + mode + ' mode)', () => {
+    for (const input of PLUGIN_MANIFEST_NEAR_MISSES) {
+      const out = gateCheck(input, { THUMBGATE_STRICT_ENFORCEMENT: strict });
+      const label = JSON.stringify(input.tool_input);
+      assert.notEqual(out.decision, 'deny', label + ': ' + out.raw);
+      assert.doesNotMatch(out.reason + '\n' + out.context, /self-protect-hooks-disable/, label);
+    }
+  });
+}
+
+test('the AI-native SDLC guardrails guide names the plugin manifest gate and the replay command', () => {
+  const doc = fs.readFileSync(path.join(REPO, 'docs', 'guides', 'ai-native-sdlc-guardrails.md'), 'utf8');
+  for (const stage of ['Plan', 'Design', 'Build', 'Test', 'Deploy', 'Maintain']) assert.ok(doc.includes(stage), stage);
+  assert.match(doc, /self-protect-hooks-disable/);
+  assert.match(doc, /tests\/self-protect-enforcement\.test\.js/);
+});
