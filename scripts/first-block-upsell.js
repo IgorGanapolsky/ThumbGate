@@ -127,8 +127,17 @@ function buildLine(gateId, kind = 'deny', count = learnedRuleCount(), blocksSeen
 
 // A paying, licensed, creator or owner install never sees the line. The 7-day trial is NOT exempt:
 // the first block almost always lands inside it, and that is exactly when this line should show.
+function isVerifiedOnlyKey(value) {
+  try {
+    return require('./license').isVerifiedOnlyKey(value);
+  } catch {
+    const v = String(value || '').trim();
+    return v.startsWith('tg_s_') || v.split('.').length === 3;
+  }
+}
+
 function defaultExempt(env, count = learnedRuleCount()) {
-  if (env.THUMBGATE_API_KEY) return 'paid';
+  if (env.THUMBGATE_API_KEY && !isVerifiedOnlyKey(env.THUMBGATE_API_KEY)) return 'paid';
   if (env.THUMBGATE_NO_RATE_LIMIT === '1') return 'paid';
   try { if (require('./pro-local-dashboard').isCreatorDev()) return 'creator'; } catch { /* unavailable */ }
   try { if (require('./license').isProLicensed()) return 'paid'; } catch { /* unavailable */ }
