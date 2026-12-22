@@ -25,3 +25,13 @@ test('license keygen refuses to write inside a git checkout', () => {
   fs.mkdirSync(path.join(dir, '.git'));
   assert.throws(() => generate({ outDir: path.join(dir, 'keys') }), /git checkout/);
 });
+
+test('license keygen refuses a symlink that leads into a git checkout', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-keygen-link-'));
+  const repo = path.join(dir, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'sub'));
+  fs.symlinkSync(path.join(repo, 'sub'), path.join(dir, 'link'));
+  assert.throws(() => generate({ outDir: path.join(dir, 'link', 'keys') }), /git checkout/);
+  assert.equal(fs.existsSync(path.join(repo, 'sub', 'keys')), false);
+});

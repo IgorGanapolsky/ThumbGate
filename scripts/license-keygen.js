@@ -16,8 +16,21 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-function insideGitCheckout(dir) {
+/** Resolve symlinks in the nearest existing ancestor, then re-append the not-yet-created suffix. */
+function canonicalize(dir) {
+  const suffix = [];
   let current = path.resolve(dir);
+  while (!fs.existsSync(current)) {
+    suffix.unshift(path.basename(current));
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return path.join(fs.realpathSync(current), ...suffix);
+}
+
+function insideGitCheckout(dir) {
+  let current = canonicalize(dir);
   for (;;) {
     if (fs.existsSync(path.join(current, '.git'))) return true;
     const parent = path.dirname(current);
@@ -27,7 +40,7 @@ function insideGitCheckout(dir) {
 }
 
 function generate({ outDir = path.join(os.homedir(), '.thumbgate-private') } = {}) {
-  const dir = path.resolve(outDir);
+  const dir = canonicalize(outDir);
   if (insideGitCheckout(dir)) throw new Error(`Refusing to write a private key inside a git checkout: ${dir}`);
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const der = publicKey.export({ type: 'spki', format: 'der' });
