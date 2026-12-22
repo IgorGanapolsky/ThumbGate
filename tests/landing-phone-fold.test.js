@@ -49,10 +49,11 @@ test('phone hero leads with the free install command, then the two-step thumbs-d
   assert.ok(order('.hero-copy .actions') < order('.hero-right .hero-demo'), 'terminal replay last');
 });
 
-test('phone hero offers "Send this to my computer" via the share sheet or a self-addressed email, tracked, no server (22 Dec 2026)', () => {
+test('phone hero offers "Send this to my computer" via the share sheet or copies the text to paste to yourself, tracked, no server (22 Dec 2026)', () => {
   assert.match(html, /<button type="button" class="hero-send" id="heroSend" data-cta-id="hero_send_to_computer">Send this to my computer<\/button>/);
   assert.match(html, /navigator\.share\(\{ title: 'Install ThumbGate', text: text \}\)/);
-  assert.match(html, /mailto:\?subject=/);
+  assert.match(html, /navigator\.clipboard\.writeText\(text\)/);
+  assert.doesNotMatch(html, /mailto:/i, 'the landing page carries no mailto links');
   assert.match(html, /tgTrack\('send_to_computer_tap'/);
   assert.match(html, /\.hero-send\{display:none\}/, 'hidden on desktop');
 });
