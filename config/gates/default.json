@@ -880,7 +880,7 @@
         "NotebookEdit",
         "Bash"
       ],
-      "pattern": "(?:\\.claude/settings(?:\\.local)?\\.json|\\.codex/config\\.toml|scripts/hook-[^/]+\\.(?:js|sh))",
+      "pattern": "(?:\\.claude/settings(?:\\.local)?\\.json|\\.codex/config\\.toml|scripts/hook-[^/]+\\.(?:js|sh)|(?:^|/)hooks/hooks\\.json)",
       "action": "block",
       "message": "Self-protection: agent cannot modify hook registrations, because removing a hook silently turns the checks off. Instead, tell the person what you need changed and why, so they can edit it themselves.",
       "severity": "critical",
