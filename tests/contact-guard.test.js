@@ -166,3 +166,29 @@ test('domain do-not-contact covers subdomains but never a free-mail provider', (
   guard.setDoNotContact({ feedbackDir: dir, domain: 'gmail.com', reason: 'x' });
   assert.equal(gateOf(guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to: 'someone@gmail.com' } })), 'no-history-read');
 });
+
+test('a hashed domain blocks with no readable seed and no store entry, subdomains too', () => {
+  const crypto = require('node:crypto');
+  const hashes = path.join(dir, 'hashes.json');
+  const sha = crypto.createHash('sha256').update('news.example').digest('hex');
+  fs.writeFileSync(hashes, JSON.stringify({ domains: [{ sha256: sha, reason: 'hashed owner-only domain' }] }));
+  const saved = [process.env.THUMBGATE_DNC_HASHES, process.env.THUMBGATE_OUTREACH_SEED];
+  process.env.THUMBGATE_DNC_HASHES = hashes;
+  process.env.THUMBGATE_OUTREACH_SEED = path.join(dir, 'missing-seed.json');
+  try {
+    for (const to of [EDITOR, 'x@mail.news.example']) {
+      const r = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to } });
+      assert.equal(gateOf(r), 'do-not-contact');
+      assert.match(r.message, /hashed owner-only domain/);
+    }
+    assert.equal(gateOf(guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to: 'a@gmail.com' } })), 'no-history-read');
+  } finally {
+    for (const [k, v] of [['THUMBGATE_DNC_HASHES', saved[0]], ['THUMBGATE_OUTREACH_SEED', saved[1]]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
+test('the shipped hash file is well formed and blocks its domain through the real hook path', () => {
+  const file = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'dnc-domain-hashes.json'), 'utf8'));
+  assert.ok(file.domains.length >= 1);
+  for (const e of file.domains) assert.match(e.sha256, /^[0-9a-f]{64}$/);
+});

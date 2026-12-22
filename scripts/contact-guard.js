@@ -18,11 +18,12 @@
  * through a tool with no ThumbGate hook is invisible to it.
  *
  * Setting THUMBGATE_CONTACT_GUARD: block (default), warn (checks 1-4 become advice), off (everything).
- * State: <feedback dir>/contacts.json. Do-not-contact also reads config/outreach-seed.json when the repo has one.
+ * State: <feedback dir>/contacts.json. Do-not-contact also reads the private outreach seed (THUMBGATE_OUTREACH_SEED or ~/.thumbgate/outreach-seed.json) and config/dnc-domain-hashes.json.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('os');
 const crypto = require('node:crypto');
 
 const FILE_NAME = 'contacts.json';
@@ -32,7 +33,14 @@ const REQUIRED_SOURCES = ['inbox', 'sent', 'trash'];
 const RECIPIENT_KEYS = ['to', 'cc', 'bcc', 'recipient', 'recipients', 'to_email', 'toEmail', 'to_address', 'email', 'emails', 'addresses'];
 const PHONE_KEYS = ['phone', 'to_number', 'toNumber', 'number'];
 const TEXT_KEYS = ['subject', 'body', 'text', 'message', 'content', 'html', 'markdown'];
-const SEED_FILE = path.join(__dirname, '..', 'config', 'outreach-seed.json');
+const LEGACY_SEED = path.join(__dirname, '..', 'config', 'outreach-seed.json');
+const hashFile = () => process.env.THUMBGATE_DNC_HASHES || path.join(__dirname, '..', 'config', 'dnc-domain-hashes.json');
+// Same resolution order as scripts/outreach-ledger.js: the readable seed is private.
+function seedFile() {
+  if (process.env.THUMBGATE_OUTREACH_SEED) return process.env.THUMBGATE_OUTREACH_SEED;
+  const local = path.join(os.homedir(), '.thumbgate', 'outreach-seed.json');
+  return fs.existsSync(local) ? local : LEGACY_SEED;
+}
 
 function mode() {
   const m = String(process.env.THUMBGATE_CONTACT_GUARD || 'block').toLowerCase();
@@ -170,9 +178,13 @@ function stateHash(c) {
 
 function seedDnc() {
   try {
-    const seed = JSON.parse(fs.readFileSync(SEED_FILE, 'utf8'));
+    const seed = JSON.parse(fs.readFileSync(seedFile(), 'utf8'));
     return (seed.contacts || []).filter((c) => c.doNotContact).map((c) => ({ addresses: c.addresses || [], domains: c.domains || [], reason: c.dncReason || 'seeded do-not-contact' }));
   } catch { return []; }
+}
+
+function hashedDnc() {
+  try { return JSON.parse(fs.readFileSync(hashFile(), 'utf8')).domains || []; } catch { return []; }
 }
 
 function dncReason(state, addr) {
@@ -184,6 +196,14 @@ function dncReason(state, addr) {
     const parent = labels.slice(i).join('.');
     if (FREE_MAIL.has(parent)) break;
     if (state.dncDomains[parent]) return state.dncDomains[parent].reason || `domain ${parent} is do-not-contact`;
+  }
+  const hashes = hashedDnc();
+  for (let i = 0; i < labels.length - 1; i++) {
+    const parent = labels.slice(i).join('.');
+    if (FREE_MAIL.has(parent)) break;
+    const h = crypto.createHash('sha256').update(parent).digest('hex');
+    const hit = hashes.find((e) => e.sha256 === h);
+    if (hit) return hit.reason || 'hashed do-not-contact domain';
   }
   for (const entry of seedDnc()) {
     if (entry.addresses.map(normalizeAddress).includes(addr)) return entry.reason;
