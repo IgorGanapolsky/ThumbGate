@@ -144,6 +144,22 @@ test('only a whole-message +1 or -1 counts as a thumb, and a failed capture is n
   assert.match(failed.stdout, /could not store/);
 });
 
+test('kiro-capture forwards hold-release prompts but not ordinary ones', () => {
+  let calls = 0;
+  const spawn = () => { calls += 1; return { status: 0, stdout: '' }; };
+  const out = gate.runKiroCapture({ prompt: 'go ahead', cwd: tmp(), spawn });
+  assert.equal(calls, 1);
+  assert.doesNotMatch(out.stdout, /stored a thumbs/);
+  gate.runKiroCapture({ prompt: 'please rename the file', cwd: tmp(), spawn });
+  assert.equal(calls, 1);
+});
+
+test('package ships the Kiro modules', () => {
+  const files = require('../package.json').files;
+  assert.ok(files.includes('scripts/kiro-hook-gate.js'));
+  assert.ok(files.includes('scripts/kiro-thumbs-loop.js'));
+});
+
 test('kiro-capture forwards the Kiro session id to hook-auto-capture', () => {
   let sent = null;
   gate.runKiroCapture({ prompt: 'thumbs down', sessionId: 'sess-A', cwd: tmp(), spawn: (_n, _a, o) => { sent = JSON.parse(o.input); return { status: 0 }; } });

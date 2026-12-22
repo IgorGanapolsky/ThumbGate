@@ -175,6 +175,8 @@
     "scripts/ai-referrer.js",
     "scripts/adaptive-governance-arena.js",
     "scripts/admin-override.js",
+    "scripts/kiro-hook-gate.js",
+    "scripts/kiro-thumbs-loop.js",
     "scripts/pax-hook-gate.js",
     "scripts/freehand-hook-gate.js",
     "scripts/tool-result-defender.js",

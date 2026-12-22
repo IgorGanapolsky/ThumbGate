@@ -645,9 +645,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 866 -> 867 (2026-12-21): +1 for scripts/rule-replay-auditor.js, the default-off replay audit that auto-promote-gates requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 867 -> 868 (2026-12-21): +1 for scripts/billing-summary-worker.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 868 -> 869 (2026-12-21): +1 for scripts/lesson-export.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    manifest.fileCount <= 871 + labelAssets.length,
+    // 871 -> 873 (2026-12-22): +2 for scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (`thumbgate kiro-gate`, `kiro-capture`), kept in lockstep with public-core-boundary and public-bundle-ratchet.
+    manifest.fileCount <= 873 + labelAssets.length,
     // 869 -> 870 (2026-12-22): +1 for scripts/license-file.js, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    `npm package should stay <= ${871 + labelAssets.length} files, got ${manifest.fileCount}`
+    `npm package should stay <= ${873 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1181,8 +1182,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.25 -> 14.27 MB (2026-12-22): scripts/license-file.js plus the marker-key checks in license.js, pro-local-dashboard.js and cli.js. Measured 14,254,172 unpacked.
   //   14.27 -> 14.28 MB (2026-12-21): checkout click network-class stamp (classifyIp, IP range table, ipClass bucket mapping in checkout-human-gate.js, billing.js, checkout-session-count.js), about 8 KB on top of the replay auditor.
   //   14.28 -> 14.30 MB (2026-12-22): scripts/license-issuer.js (signing for the refresh route) plus the marker-key prefix in billing.js and the refresh route in server.js, on top of the checkout network-class stamp.
-  manifest.unpackedSize <= 14_300_000,
-  `npm package should stay <= 14.30 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.30 -> 14.31 MB (2026-12-22): scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (Kiro hooks), about 14 KB. Measured 14,303,811.
+  manifest.unpackedSize <= 14_310_000,
+  `npm package should stay <= 14.31 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

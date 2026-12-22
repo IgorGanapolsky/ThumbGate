@@ -161,9 +161,14 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   if (!text.trim()) return { exitCode: EXIT_ALLOW, stdout: '' };
   const { classifyPrompt } = require('./kiro-thumbs-loop');
   const signal = classifyPrompt(text);
-  if (!isExplicitThumb(text, signal)) return { exitCode: EXIT_ALLOW, stdout: '' };
+  // "go ahead" and similar release a thumbs-down hold; the shared capture handler owns that, so forward them too.
+  let release = false;
+  try { release = require('./send-gate').isReleasePrompt(text); } catch { release = false; }
+  const thumb = isExplicitThumb(text, signal);
+  if (!thumb && !release) return { exitCode: EXIT_ALLOW, stdout: '' };
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 20000 });
+  if (!thumb) return { exitCode: EXIT_ALLOW, stdout: child && child.status === 0 && child.stdout ? String(child.stdout) : '' };
   if (!child || child.error || child.signal || child.status !== 0) {
     return { exitCode: EXIT_ALLOW, stdout: `ThumbGate could not store that thumbs ${signal.signal}. Tell the person it was not saved.\n` };
   }
