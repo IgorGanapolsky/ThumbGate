@@ -16,6 +16,10 @@ test('hooks/hooks.json runs gate-check on every PreToolUse call', () => {
   const group = hooks.PreToolUse.find((g) => g.matcher === '.*');
   const argLists = group.hooks.map((h) => h.args || []);
   assert.ok(argLists.some((a) => a[0] === '${CLAUDE_PLUGIN_ROOT}/bin/cli.js' && a[1] === 'gate-check' && a.includes('--defer-financial')));
+  for (const hook of group.hooks) {
+    assert.equal(hook.onFailure, 'block', 'GHSA-8rxm-722f-5g35: PreToolUse hook must fail closed');
+    assert.ok(typeof hook.timeout === 'number' && hook.timeout > 0 && hook.timeout <= 30);
+  }
 });
 
 test('--defer-financial leaves the single-use payment reservation to hook-pre-tool-use.js', () => {
