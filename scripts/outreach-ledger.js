@@ -6,7 +6,8 @@
  * a person or company and `record` after. The gate decides from evidence it
  * collects itself, never from flags an agent asserts:
  *
- *  - do-not-contact floor: config/outreach-seed.json (in the repo, always on)
+ *  - do-not-contact floor: private seed (~/.thumbgate/outreach-seed.json or
+ *    THUMBGATE_OUTREACH_SEED; legacy config/outreach-seed.json), always on
  *    plus the working ledger. Domains match their subdomains.
  *  - Gmail history: the gate looks up every thread that mentions the recipient
  *    or its domain (`in:anywhere`, so Trash, Spam, Sent and every alias) through
@@ -41,7 +42,24 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const SEED = path.join(__dirname, '..', 'config', 'outreach-seed.json');
+// 2026-12-20: the do-not-contact floor moved out of the public repo (it names people and
+// companies). Resolution order: THUMBGATE_OUTREACH_SEED env, the private local copy
+// ~/.thumbgate/outreach-seed.json, then the legacy repo path (kept for old checkouts).
+// If none can be read, the gate FAILS CLOSED (exit 3) rather than treating the floor as empty.
+const LEGACY_SEED = path.join(__dirname, '..', 'config', 'outreach-seed.json');
+const TEST_FIXTURE_SEED = path.join(__dirname, '..', 'tests', 'fixtures', 'outreach-seed.fixture.json');
+function seedPath({ env = process.env, home = os.homedir() } = {}) {
+  if (env.THUMBGATE_OUTREACH_SEED) return env.THUMBGATE_OUTREACH_SEED;
+  // Unit tests (node --test sets NODE_TEST_CONTEXT) prefer the synthetic fixture before
+  // any private local seed so suite results never depend on operator files. Production
+  // never sets NODE_TEST_CONTEXT.
+  if (env.NODE_TEST_CONTEXT && fs.existsSync(TEST_FIXTURE_SEED)) return TEST_FIXTURE_SEED;
+  const local = path.join(home, '.thumbgate', 'outreach-seed.json');
+  if (fs.existsSync(local)) return local;
+  if (fs.existsSync(LEGACY_SEED)) return LEGACY_SEED;
+  return local;
+}
+const SEED = seedPath();
 const SHARED_LEDGER = '/mnt/project-files/outreach/ledger.json';
 const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'yahoo.com', 'icloud.com', 'proton.me', 'protonmail.com']);
 
@@ -171,10 +189,10 @@ function loadLedger(file = ledgerPath()) {
   return shapeLedger(readJson(file), file);
 }
 
-function loadSeed(file = SEED) { return readJson(file); }
+function loadSeed(file = seedPath()) { return shapeLedger(readJson(file), file); }
 
 /** Addresses and domains of every seeded do-not-contact entry, for other senders (the inbox sentinel). */
-function seedDoNotContact(file = SEED) {
+function seedDoNotContact(file = seedPath()) {
   return loadSeed(file).contacts.filter((c) => c.doNotContact).flatMap((c) => [...(c.addresses || []), ...(c.domains || [])]);
 }
 
@@ -567,10 +585,10 @@ async function run(o) {
   const agent = o.agent || process.env.THUMBGATE_SESSION_AGENT || 'unknown';
   let seed;
   try { seed = loadSeed(); } catch (e) {
-    console.error(`FAIL CLOSED: cannot read ${SEED}: ${e.message}`);
+    console.error(`FAIL CLOSED: cannot read do-not-contact seed ${seedPath()}: ${e.message}`);
     return 3;
   }
-  shapeLedger(seed, SEED);
+  shapeLedger(seed, seedPath());
   if (cmd === 'check') {
     // The whole check (Gmail read, decision, reservation) runs under the ledger lock.
     return withLock(async () => {
@@ -636,4 +654,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
-module.exports = { seedDoNotContact, rawMailbox, querySafe, parseArgs, MAX_THREADS, splitRecipients, normalizeAddress, normalizeRecipient, normalizePhone, reserve, releaseReservations, withLock, check, record, findContacts, loadLedger, loadSeed, saveLedger, fetchHistory, historyQuery, hashThreads, ledgerPath, main };
+module.exports = { seedDoNotContact, rawMailbox, querySafe, parseArgs, MAX_THREADS, splitRecipients, normalizeAddress, normalizeRecipient, normalizePhone, reserve, releaseReservations, withLock, check, record, findContacts, loadLedger, loadSeed, saveLedger, fetchHistory, historyQuery, hashThreads, ledgerPath, seedPath, main };
