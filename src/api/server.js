@@ -376,6 +376,7 @@ const {
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
+const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
@@ -2555,6 +2556,14 @@ function sendBillingSummaryBusy(res, err) {
     status: 503,
     detail: err.message,
   }, { 'Retry-After': String(err.retryAfterSeconds) });
+}
+
+// Hosted: the CLI's session-start sync calls the export in bursts, so one child process builds it and callers share it
+// (2026-12-21). Tenant scopes and local servers read small stores and build it in place as before.
+const lessonExportRunner = createLessonExportRunner();
+
+function loadLessonExport(request) {
+  return lessonExportWorkerEnabled() && !tenantDataScope() ? lessonExportRunner.get(request) : buildLessonExport(request);
 }
 
 async function buildLiveDashboardData(parsed, feedbackDir) {
@@ -5270,13 +5279,6 @@ function loadLessonsPageHtml(req, expectedApiKey) {
 }
 
 function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-
-function normalizeLessonSignal(signal) {
-  const value = String(signal || '').toLowerCase();
-  if (value === 'up' || value === 'positive' || value === 'thumbs_up') return 'up';
-  if (value === 'down' || value === 'negative' || value === 'thumbs_down') return 'down';
-  return 'down';
-}
 
 function splitLessonTitlePrefix(titleText) {
   const prefixMatch = /^(MISTAKE|SUCCESS|LEARNING|PREFERENCE):\s*(.*)/i.exec(titleText);
@@ -14619,71 +14621,20 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       // --- Team Lesson Export: POST /v1/lessons/export ---
       if (req.method === 'POST' && pathname === '/v1/lessons/export') {
         const body = await readProjectBody(req);
-        const feedbackDir = requestSafeDataDir;
-        const memoryLogPath = path.join(feedbackDir, 'memory-log.jsonl');
-        const feedbackLogPath = path.join(feedbackDir, 'feedback-log.jsonl');
-        const memories = readProjectRows(feedbackDir, 'memory-log.jsonl', projectOptions);
-        const feedbacks = readProjectRows(feedbackDir, 'feedback-log.jsonl', projectOptions);
-
-        // Merge into unified lesson records
-        const lessonMap = new Map();
-        for (const rec of feedbacks) {
-          if (rec.id) lessonMap.set(rec.projectKey + ':' + rec.id, { feedbackEvent: rec, memoryRecord: null });
-        }
-        for (const rec of memories) {
-          if (rec.id) {
-            const existing = lessonMap.get(rec.projectKey + ':' + rec.id);
-            if (existing) { existing.memoryRecord = rec; }
-            else { lessonMap.set(rec.projectKey + ':' + rec.id, { feedbackEvent: null, memoryRecord: rec }); }
-          }
-        }
-
-        // Filter by tags/signal if requested
-        const filterTags = Array.isArray(body.tags) ? body.tags : [];
-        const filterSignal = body.signal || null; // 'up' | 'down' | null
-        let lessons = Array.from(lessonMap.values());
-        if (filterTags.length > 0) {
-          lessons = lessons.filter((l) => {
-            const merged = { ...(l.feedbackEvent || {}), ...(l.memoryRecord || {}) };
-            const tags = Array.isArray(merged.tags) ? merged.tags : [];
-            return filterTags.some((t) => tags.includes(t));
-          });
-        }
-        if (filterSignal) {
-          lessons = lessons.filter((l) => {
-            const merged = { ...(l.feedbackEvent || {}), ...(l.memoryRecord || {}) };
-            return normalizeLessonSignal(merged.signal) === filterSignal;
-          });
-        }
-
-        const bundle = {
-          version: '1.0.0',
-          exportedAt: new Date().toISOString(),
-          source: {
+        let bundle;
+        try {
+          bundle = await loadLessonExport({
+            feedbackDir: requestSafeDataDir,
             projectKey: requestProjectKey,
-            label: requestProjectKey ? 'Project export' : 'Account export',
-          },
-          lessonCount: lessons.length,
-          lessons: lessons.map((l) => {
-            const merged = { ...(l.feedbackEvent || {}), ...(l.memoryRecord || {}) };
-            return {
-              ...projectForRecord(merged),
-              id: merged.id,
-              signal: normalizeLessonSignal(merged.signal),
-              title: merged.title || merged.context || '',
-              context: merged.context || '',
-              whatWentWrong: merged.whatWentWrong || '',
-              whatWorked: merged.whatWorked || '',
-              whatToChange: merged.whatToChange || '',
-              tags: Array.isArray(merged.tags) ? merged.tags : [],
-              timestamp: merged.timestamp || null,
-              failureType: merged.failureType || null,
-              skill: merged.skill || null,
-              structuredRule: merged.structuredRule || merged.rule || null,
-              diagnosis: merged.diagnosis || null,
-            };
-          }),
-        };
+            tags: Array.isArray(body.tags) ? body.tags : [],
+            signal: body.signal || null, // 'up' | 'down' | null
+            localPathEvidence: projectOptions.localPathEvidence,
+          });
+        } catch (err) {
+          if (err?.code !== 'LESSON_EXPORT_BUSY') throw err;
+          sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Lesson export busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
+          return;
+        }
 
         if (body.outputPath) {
           const safePath = resolveSafePath(body.outputPath, { safeDataDir: requestSafeDataDir });
