@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.103.0",
+  "version": "1.104.0",
   "description": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default.",
   "homepage": "https://thumbgate.ai",
   "repository": {
@@ -490,6 +490,7 @@
     "scripts/block-notify.js",
     "scripts/recap.js",
     "scripts/first-run-report.js",
+    "scripts/free-account-key.js",
     "scripts/brief.js",
     "scripts/block-log.js",
     "scripts/read-only-fast-path.js",
@@ -800,7 +801,7 @@
     "embeddinggemma:doctor": "node scripts/embeddinggemma-adapter.js",
     "test:embeddinggemma": "node --test tests/embeddinggemma-adapter.test.js tests/embedding-default.test.js",
     "test:canary": "node --test tests/gate-decision-canary.test.js",
-    "test:security-baseline": "node --test tests/kiro-thumbs-loop.test.js tests/kiro-false-positives.test.js tests/security-baseline.test.js tests/hook-backup-false-block.test.js tests/evasion-gate-fixes.test.js tests/gate-check-baseline-audit.test.js tests/incident-gate-fixes.test.js tests/safety-bench.test.js",
+    "test:security-baseline": "node --test tests/kiro-thumbs-loop.test.js tests/kiro-false-positives.test.js tests/security-baseline.test.js tests/hook-backup-false-block.test.js tests/evasion-gate-fixes.test.js tests/gate-check-baseline-audit.test.js tests/incident-gate-fixes.test.js tests/safety-bench.test.js tests/shell-compound-commands.test.js",
     "test:outreach-ledger": "node --test tests/outreach-ledger.test.js",
     "test:short-publish-check": "node --test tests/short-publish-check.test.js",
     "short:check": "node scripts/short-publish-check.js",
@@ -1731,7 +1732,7 @@
     "test:egm-goldfish-packet": "node --test tests/egm-goldfish-packet.test.js",
     "test:egm-task-wrapper": "node --test tests/egm-task-wrapper.test.js",
     "test:claude-code-value": "node --test tests/claude-code-value.test.js",
-    "test:hosted-tenant-isolation": "node --test tests/feedback-scope.test.js tests/hosted-tenant-isolation.test.js tests/mcp-customer-key.test.js tests/workflow-sentinel-tenant-scope.test.js",
+    "test:hosted-tenant-isolation": "node --test tests/feedback-scope.test.js tests/hosted-tenant-isolation.test.js tests/mcp-customer-key.test.js tests/free-account-key.test.js tests/workflow-sentinel-tenant-scope.test.js",
     "test:project-scope": "node --test tests/trashed-project-scope.test.js tests/static-cache-revalidate.test.js tests/history-distiller-no-fabrication.test.js tests/dashboard-project-clarity.test.js tests/dashboard-open-project.test.js tests/dashboard-open-stale-server.test.js tests/project-attribution-evidence.test.js tests/project-identity.test.js tests/project-migration.test.js tests/project-gates.test.js tests/project-capture.test.js tests/project-dashboard-api.test.js tests/project-dashboard-parity.test.js tests/project-dashboard-browser.test.js tests/project-cards-without-checkout.test.js tests/project-identity-perf.test.js tests/project-catalog-evidence.test.js tests/project-catalog-read-scaling.test.js tests/project-capture-time-key.test.js",
     "test:project-browser": "THUMBGATE_PROJECT_BROWSER_TEST=1 node --test tests/project-dashboard-browser.test.js tests/project-cards-without-checkout.test.js",
     "test:owner-telemetry-visitors": "node --test --test-force-exit tests/owner-telemetry-visitors.test.js",
