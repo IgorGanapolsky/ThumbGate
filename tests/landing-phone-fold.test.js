@@ -69,8 +69,8 @@ test('send-to-computer handler shares, falls back to copy, stays quiet on cancel
   const vm = require('node:vm');
   const script = html.match(/<script>\s*\(function \(\) \{\s*var b = document\.getElementById\('heroSend'\);[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g, '');
   const run = async (nav) => {
-    let click;
-    const button = { textContent: 'Send this to my computer', addEventListener: (_e, fn) => { click = fn; } };
+    let click; const types = [];
+    const button = { textContent: 'Send this to my computer', addEventListener: (type, fn) => { types.push(type); click = fn; } };
     const events = [];
     const ctx = {
       document: { getElementById: (id) => (id === 'heroSend' ? button : { textContent: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate' }) },
@@ -80,6 +80,7 @@ test('send-to-computer handler shares, falls back to copy, stays quiet on cancel
     vm.runInNewContext(script, ctx);
     click();
     await new Promise((r) => setImmediate(r));
+    assert.deepEqual(types, ['click'], 'the handler is registered on click');
     return { button, events };
   };
   const shared = [];
@@ -90,6 +91,8 @@ test('send-to-computer handler shares, falls back to copy, stays quiet on cancel
   const copied = [];
   r = await run({ share: () => Promise.reject({ name: 'NotAllowedError' }), clipboard: { writeText: (t) => { copied.push(t); return Promise.resolve(); } } });
   assert.equal(copied.length, 1, 'a failed share falls back to copy');
+  assert.match(copied[0], /claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate/);
+  assert.match(copied[0], /https:\/\/thumbgate\.ai\//);
   assert.match(r.button.textContent, /^Copied/);
   r = await run({ share: () => Promise.reject({ name: 'AbortError' }), clipboard: { writeText: (t) => { copied.push(t); return Promise.resolve(); } } });
   assert.equal(copied.length, 1, 'cancel is silent');
