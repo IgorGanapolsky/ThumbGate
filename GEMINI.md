@@ -6,7 +6,7 @@ See CLAUDE.md and AGENTS.md.
 
 - npm `thumbgate` is frozen at 1.93.0 (npm holds new publishes). Never tell a user `npx thumbgate` or `npm install thumbgate`.
 - Claude Code: `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`
-- Any agent, latest GitHub release: `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code`
+- Gemini CLI, latest GitHub release: `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent gemini` (other agents: their own `--agent` name).
 - Inside this repo, run the CLI from source: `node bin/cli.js <command>`.
 
 When using Gemini inside this repo, use the local dev ThumbGate wiring defined in `.mcp.json`.
