@@ -89,3 +89,15 @@ test('a lookalike server name is not the ThumbGate exemption', () => {
   const state = loadGovernanceState();
   assert.strictEqual(evaluateTaskScopeSystemGate('mcp__thumbgate-evil__x', state).decision, 'deny');
 });
+
+test('the denial survives the default (warn-by-default) enforcement posture', () => {
+  setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
+  const denied = evaluateTaskScopeSystemGate('mcp__Stripe__send_money', loadGovernanceState());
+  const saved = process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  try {
+    assert.strictEqual(gatesEngine.applyEnforcementPosture(denied).decision, 'deny');
+  } finally {
+    if (saved !== undefined) process.env.THUMBGATE_STRICT_ENFORCEMENT = saved;
+  }
+});

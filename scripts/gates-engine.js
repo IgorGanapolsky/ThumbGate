@@ -283,6 +283,8 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
 // THUMBGATE_THUMBS_DOWN_BLOCKS=1 (docs/decisions/2026-12-01-one-thumb-blocks.md, section 6).
 // THUMBGATE_STRICT_ENFORCEMENT=1 (or THUMBGATE_GOVERNANCE_MODE=live) restores every deny.
 const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
+  // A scope that names allowedSystems is an explicit, opt-in boundary: posture must not turn it into a warning.
+  'task-scope-system-not-allowed',
   // A message posted as a person with no claim-evidence file (critique item 1, 1 Dec 2026). The evidence file lets it through.
   'outbound-message-as-user',
   'force-push',
