@@ -95,4 +95,21 @@ test('loadLedger reports loaded only for a readable, valid ledger', () => {
   assert.strictEqual(loadLedger(bad).loaded, false);
   assert.strictEqual(loadLedger(path.join(dir, 'missing.json')).loaded, false);
   assert.strictEqual(loadLedger('').loaded, false);
+  for (const body of ['null', '{}', '{"contacts":"x"}']) {
+    const f = path.join(dir, 'odd.json'); fs.writeFileSync(f, body);
+    assert.strictEqual(loadLedger(f).loaded, false, body);
+  }
+});
+
+test('a real action that starts with PREFLIGHT but has a real receipt stays an action', () => {
+  const g = buildAgenticGraph({ graphPath: '/nonexistent' });
+  const log = '[2026-12-22 10:00 AM ET] [Pally] ACTION: PREFLIGHT email sent to Byron | WHO: Byron | RECEIPT: https://mail.example/msg/1';
+  addSharedMemory(g, { logText: log });
+  assert.strictEqual(preflight(g, 'byron').priorActions, 1);
+});
+
+test('CLI rejects --agent without a name', () => {
+  const { spawnSync } = require('node:child_process');
+  const r = spawnSync(process.execPath, ['scripts/shared-memory-graph.js', '-', '/nonexistent', 'Byron', '--agent'], { input: '', encoding: 'utf8' });
+  assert.strictEqual(r.status, 2);
 });

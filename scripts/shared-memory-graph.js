@@ -51,8 +51,9 @@ function addSharedMemory(graph, { logText = '', ledger = null } = {}) {
     if (graph.nodes.has(actionId)) continue;
     graph.nodes.set(agentId, { id: agentId, label: e.agent, type: 'AGENT' });
     // A PREFLIGHT line records that an agent looked before acting. It is not outreach: keep it as a CHECK node with no
-    // TARGETED or receipt edge, so it never counts as a prior action against the person it names.
-    if (/^PREFLIGHT\b/i.test(e.action)) {
+    // TARGETED or receipt edge, so it never counts as a prior action against the person it names. Only lines carrying the generator's own receipt
+    // qualify, so a real action whose text happens to start with PREFLIGHT and has a real receipt stays an ACTION.
+    if (/^PREFLIGHT\b/i.test(e.action) && /shared-memory-graph preflight/i.test(e.receipt || '')) {
       graph.nodes.set(actionId, { id: actionId, label: `${e.when} ${e.action}`, type: 'CHECK' });
       add(agentId, actionId, 'CHECKED');
       continue;
@@ -82,7 +83,12 @@ function addSharedMemory(graph, { logText = '', ledger = null } = {}) {
 // ledger can never be mistaken for "checked, nobody is do-not-contact".
 function loadLedger(ledgerPath) {
   if (!ledgerPath || !fs.existsSync(ledgerPath)) return { ledger: null, loaded: false };
-  try { return { ledger: JSON.parse(fs.readFileSync(ledgerPath, 'utf8')), loaded: true }; } catch { return { ledger: null, loaded: false }; }
+  try {
+    const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+    // The outreach ledger always has a contacts array; null or {} is not a ledger and must read as unchecked.
+    if (!ledger || !Array.isArray(ledger.contacts)) return { ledger: null, loaded: false };
+    return { ledger, loaded: true };
+  } catch { return { ledger: null, loaded: false }; }
 }
 
 function loadAndAdd(graph, docPath, ledgerPath) {
@@ -142,6 +148,7 @@ if (require.main === module) {
   const args = process.argv.slice(2);
   const ai = args.indexOf('--agent');
   const agent = ai >= 0 ? args.splice(ai, 2)[1] : '';
+  if (ai >= 0 && (!agent || agent.startsWith('--'))) { console.error('--agent needs your agent name'); process.exit(2); }
   const [docPath, ledgerPath, query = ''] = args;
   const { buildAgenticGraph } = require('./agentic-graph-rag');
   const g = buildAgenticGraph();
