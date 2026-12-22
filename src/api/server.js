@@ -7212,7 +7212,8 @@ function isAuthorized(req, expected) {
 
   if (token) {
     const result = validateApiKey(token);
-    return result.valid === true;
+    // A free key is for the hosted /mcp connector only, where its tool list and daily allowance apply.
+    return result.valid === true && !isFreePlan(result.metadata);
   }
 
   return false;
@@ -16231,6 +16232,7 @@ module.exports = {
     buildHostedTenantIdentity,
     partitionFeedbackPaths,
     listActiveStoreKeys,
+    isAuthorized,
     buildLiveDashboardCacheKey,
     loadCachedLiveDashboardData,
     setGoogleOAuthFetchForTests,

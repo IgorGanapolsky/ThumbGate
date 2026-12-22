@@ -82,6 +82,13 @@ test('an install gets one free key and a second request never hands it out again
   assert.equal(billing.validateApiKey(first.body.key).metadata.plan, 'free');
 });
 
+test('a free key is not accepted by the REST routes, only a paid key is', async () => {
+  const { body } = await post('/v1/keys/free', { installId: 'install-hhhhhhhhhhhhhhhh' });
+  const asReq = (key) => ({ headers: { authorization: `Bearer ${key}` } });
+  assert.equal(__test__.isAuthorized(asReq(body.key), 'server-level-secret'), false);
+  assert.equal(__test__.isAuthorized(asReq(keyA), 'server-level-secret'), true);
+});
+
 test('a bad install id is refused and nothing is minted', async () => {
   const before = Object.keys(billing.loadKeyStore().keys).length;
   assert.equal((await post('/v1/keys/free', { installId: 'short' })).status, 400);
