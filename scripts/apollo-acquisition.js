@@ -7,7 +7,14 @@ const { spawnSync } = require('node:child_process');
 
 const LEGACY_CONFIG = path.join(__dirname, '..', 'sales', 'apollo-buyer-search.json');
 const QUARANTINED_CONFIG = path.join(__dirname, '..', 'docs', 'commercial', 'sales', 'apollo-buyer-search.json');
-const DEFAULT_CONFIG = fs.existsSync(LEGACY_CONFIG) ? LEGACY_CONFIG : QUARANTINED_CONFIG;
+// 2026-12-20: the buyer-search config (target companies, buyer titles) moved out of the
+// public repo. Order: legacy sales/ path, THUMBGATE_APOLLO_CONFIG, private
+// ~/.thumbgate/apollo-buyer-search.json, legacy docs/commercial path (old checkouts).
+// With none present the default config is simply absent and plans as an empty config
+// (no organization scans); an explicit --config that is missing still fails.
+const PRIVATE_CONFIG = process.env.THUMBGATE_APOLLO_CONFIG
+  || path.join(process.env.HOME || '', '.thumbgate', 'apollo-buyer-search.json');
+const DEFAULT_CONFIG = [LEGACY_CONFIG, PRIVATE_CONFIG, QUARANTINED_CONFIG].find((f) => fs.existsSync(f)) || PRIVATE_CONFIG;
 const DEFAULT_INPUT = path.join(
   process.env.HOME || '',
   'Downloads',
@@ -61,6 +68,7 @@ function parseArgs(argv = process.argv.slice(2)) {
     input: DEFAULT_INPUT,
     output: null,
     execute: false,
+    configExplicit: false,
     inputExplicit: false,
     maxTargets: null,
     perPage: 25,
@@ -77,7 +85,10 @@ function parseArgs(argv = process.argv.slice(2)) {
       options.input = argv[++index];
       options.inputExplicit = true;
     }
-    else if (arg === '--config') options.config = argv[++index];
+    else if (arg === '--config') {
+      options.config = argv[++index];
+      options.configExplicit = true;
+    }
     else if (arg === '--output') options.output = argv[++index];
     else if (arg === '--max-targets') options.maxTargets = Number.parseInt(argv[++index], 10);
     else if (arg === '--per-page') options.perPage = Number.parseInt(argv[++index], 10);
@@ -434,7 +445,10 @@ function usage() {
 function runCli(argv = process.argv.slice(2), dependencies = {}) {
   const options = parseArgs(argv);
   if (options.help) return { help: usage() };
-  const config = JSON.parse(fs.readFileSync(path.resolve(options.config), 'utf8'));
+  const configPath = path.resolve(options.config);
+  const config = (!options.configExplicit && !fs.existsSync(configPath) && configPath === path.resolve(DEFAULT_CONFIG) && !fs.existsSync(QUARANTINED_CONFIG))
+    ? {}
+    : JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const inputPath = path.resolve(options.inputExplicit ? options.input : (dependencies.defaultInput || options.input));
   const trackerSource = {
     requested: options.includeTracker,
