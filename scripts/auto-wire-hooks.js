@@ -99,11 +99,7 @@ function claudeSupportsSkillShellHook(env = process.env) {
 }
 
 function skillShellHookDefinition() {
-  return {
-    matcher: '.*',
-    hooks: [{ type: 'command', command: skillShellHookCommand(), onFailure: 'block', timeout: 15 }],
-    legacyPattern: /\bskill-shell-gate\b/,
-  };
+  return { matcher: '.*', hooks: [{ type: 'command', command: skillShellHookCommand() }], legacyPattern: /\bskill-shell-gate\b/ };
 }
 
 function claudeHooks() {
@@ -111,7 +107,10 @@ function claudeHooks() {
     ...(claudeSupportsSkillShellHook() ? { PreSkillShellCommand: skillShellHookDefinition() } : {}),
     PreToolUse: {
       matcher: '.*',
-      hooks: [{ type: 'command', command: preToolHookCommand(), onFailure: 'block', timeout: 15 }],
+      // GHSA-8rxm-722f-5g35: fail closed on crash/missing/invalid output. Omit a short hook timeout here
+      // because ~/.thumbgate/bin/thumbgate-hook may run cold-cache bootstrap (up to 240s npm install in
+      // scripts/install-shim.js) and a short timeout would trip CHANNEL_FAIL for 60 minutes.
+      hooks: [{ type: 'command', command: preToolHookCommand(), onFailure: 'block' }],
     },
     UserPromptSubmit: {
       hooks: [{ type: 'command', command: userPromptHookCommand() }],
@@ -783,22 +782,16 @@ function wireClaudeHooks(options) {
       }
 
       if (hookAlreadyPresent(settings.hooks[lifecycle], hookCommand)) {
-        // GHSA-8rxm-722f-5g35: upgrade existing Claude pre-action hooks in place so crashed, missing,
-        // or invalid-output hooks fail closed ("onFailure": "block") with a bounded timeout.
+        // GHSA-8rxm-722f-5g35: upgrade existing Claude PreToolUse hooks in place so crashed, missing,
+        // or invalid-output hooks fail closed ("onFailure": "block").
         const desiredHook = hookDef.hooks[0];
-        if (desiredHook.onFailure || typeof desiredHook.timeout === 'number') {
+        if (desiredHook.onFailure) {
           let upgraded = false;
           for (const group of settings.hooks[lifecycle] || []) {
             for (const h of group.hooks || []) {
-              if (h && h.command === hookCommand) {
-                if (desiredHook.onFailure && h.onFailure !== desiredHook.onFailure) {
-                  h.onFailure = desiredHook.onFailure;
-                  upgraded = true;
-                }
-                if (typeof desiredHook.timeout === 'number' && typeof h.timeout !== 'number') {
-                  h.timeout = desiredHook.timeout;
-                  upgraded = true;
-                }
+              if (h && h.command === hookCommand && h.onFailure !== desiredHook.onFailure) {
+                h.onFailure = desiredHook.onFailure;
+                upgraded = true;
               }
             }
           }

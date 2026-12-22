@@ -199,12 +199,13 @@ describe('auto-wire-hooks', () => {
         assert.ok(settings.hooks.Stop, 'Stop should exist');
         assert.ok(settings.statusLine, 'statusLine should exist');
 
-        // Check PreToolUse has matcher and fail-closed onFailure + bounded timeout (GHSA-8rxm-722f-5g35)
+        // Check PreToolUse has matcher and fail-closed onFailure (GHSA-8rxm-722f-5g35)
+        // without a short hook timeout that could abort cold-cache shim bootstrap.
         const preToolEntry = settings.hooks.PreToolUse[0];
         assert.equal(preToolEntry.matcher, '.*');
         assert.equal(preToolEntry.hooks[0].command, preToolHookCommand());
         assert.equal(preToolEntry.hooks[0].onFailure, 'block');
-        assert.equal(preToolEntry.hooks[0].timeout, 15);
+        assert.equal(preToolEntry.hooks[0].timeout, undefined);
 
         const promptEntry = settings.hooks.UserPromptSubmit[0];
         assert.equal(promptEntry.hooks[0].command, userPromptHookCommand());
@@ -232,7 +233,7 @@ describe('auto-wire-hooks', () => {
       }
     });
 
-    test('upgrades existing PreToolUse hook in place with onFailure="block" and bounded timeout (GHSA-8rxm-722f-5g35)', () => {
+    test('upgrades existing PreToolUse hook in place with onFailure="block" (GHSA-8rxm-722f-5g35)', () => {
       const tmpDir = makeTmpDir();
       const settingsDir = path.join(tmpDir, '.claude');
       const settingsPath = path.join(settingsDir, 'settings.json');
@@ -253,7 +254,7 @@ describe('auto-wire-hooks', () => {
         const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
         assert.equal(settings.hooks.PreToolUse.length, 1);
         assert.equal(settings.hooks.PreToolUse[0].hooks[0].onFailure, 'block');
-        assert.equal(settings.hooks.PreToolUse[0].hooks[0].timeout, 15);
+        assert.equal(settings.hooks.PreToolUse[0].hooks[0].timeout, undefined);
 
         // Second run must be idempotent
         const second = wireClaudeHooks({ settingsPath, sharedSettingsPath });
