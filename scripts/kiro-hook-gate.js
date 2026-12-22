@@ -51,6 +51,33 @@ function kiroToolToClaude(toolName, toolInput) {
   return { tool_name: name, tool_input: a };
 }
 
+const HOST_EVENTS_FILE = 'host-events.jsonl';
+
+/** One line per Kiro capture or gate check, so `thumbgate compass` can say whether Kiro is wired and firing. Never throws. */
+function recordHostEvent(cwd, event) {
+  try {
+    const { resolveFeedbackDir } = require('./feedback-paths');
+    const dir = resolveFeedbackDir({ cwd: cwd || process.cwd() });
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, HOST_EVENTS_FILE), `${JSON.stringify({ at: new Date().toISOString(), host: 'kiro', ...event })}\n`);
+  } catch { /* counting never changes a decision */ }
+}
+
+/** Counts for one host from host-events.jsonl: { captures, gateChecks, blocks }. */
+function hostCounts(feedbackDir, host = 'kiro') {
+  const counts = { captures: 0, gateChecks: 0, blocks: 0 };
+  let text = '';
+  try { text = fs.readFileSync(path.join(feedbackDir, HOST_EVENTS_FILE), 'utf8'); } catch { return counts; }
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let row; try { row = JSON.parse(line); } catch { continue; }
+    if (row.host !== host) continue;
+    if (row.kind === 'capture') counts.captures += 1;
+    if (row.kind === 'gate') { counts.gateChecks += 1; if (row.decision === 'deny') counts.blocks += 1; }
+  }
+  return counts;
+}
+
 function failClosed(err) {
   const msg = err && err.message ? err.message : String(err || 'error');
   return {
@@ -79,7 +106,9 @@ async function runKiroGate(stdinText) {
     };
     const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     const verdict = await runAsync(input);
-    return require('./pax-hook-gate').verdictToPax(verdict);
+    const out = require('./pax-hook-gate').verdictToPax(verdict);
+    recordHostEvent(cwd, { kind: 'gate', decision: out.decision });
+    return out;
   } catch (err) {
     return failClosed(err);
   }
@@ -99,6 +128,7 @@ function runKiroCapture({ prompt, cwd = process.cwd(), cli = path.join(PKG_ROOT,
   if (!signal || !signal.explicit) return { exitCode: EXIT_ALLOW, stdout: '' };
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro' });
   spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 20000 });
+  recordHostEvent(cwd, { kind: 'capture', signal: signal.signal });
   const ack = `ThumbGate stored a thumbs ${signal.signal}.`;
   if (BARE_DOWN.test(text)) {
     return { exitCode: EXIT_ALLOW, stdout: `${ack} Ask the person one short question: "What should I do instead?" Then save the answer with the ThumbGate capture_feedback tool (what_to_change).\n` };
@@ -143,4 +173,4 @@ const KIRO_HOOKS = {
   ],
 };
 
-module.exports = { EXIT_ALLOW, EXIT_BLOCK, KIRO_HOOKS, kiroToolToClaude, runKiroGate, runKiroCapture, buildSteering, syncSteering };
+module.exports = { hostCounts, recordHostEvent, EXIT_ALLOW, EXIT_BLOCK, KIRO_HOOKS, kiroToolToClaude, runKiroGate, runKiroCapture, buildSteering, syncSteering };

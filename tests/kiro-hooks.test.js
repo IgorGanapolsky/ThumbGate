@@ -103,3 +103,14 @@ test('kiro-sync-steering writes the lessons file from stored thumbs', () => {
   assert.equal(out.status, 0, out.stderr);
   assert.ok(fs.existsSync(path.join(dir, '.kiro', 'steering', 'thumbgate-lessons.md')));
 });
+
+test('compass reports Kiro captures and gate checks once the hooks have run', () => {
+  const dir = tmp();
+  run(['kiro-gate'], dir, {}, JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'shell', tool_input: { command: 'ls' } }));
+  run(['kiro-capture'], dir, { USER_PROMPT: 'thumbs up' });
+  const out = run(['compass', '--json'], dir);
+  const report = JSON.parse(out.stdout);
+  assert.equal(report.kiro.gateChecks, 1);
+  assert.equal(report.kiro.captures, 1);
+  assert.match(run(['compass'], dir).stdout, /Kiro: 1 thumbs captured, 1 gate checks, 0 blocked/);
+});
