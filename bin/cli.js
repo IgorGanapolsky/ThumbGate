@@ -974,6 +974,17 @@ const KIRO_STEERING = [
   'ThumbGate in Kiro is advisory: it cannot stop a command on its own. Treat a denied check as a stop.',
 ].join('\n') + '\n';
 
+// Hooks: gate check before each tool call and typed-thumbs capture. Own file, so other hooks are untouched.
+function writeKiroHooks() {
+  const hooksFile = path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
+  const hooksText = JSON.stringify(require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).KIRO_HOOKS, null, 2) + '\n';
+  if (fs.existsSync(hooksFile) && fs.readFileSync(hooksFile, 'utf8') === hooksText) return false;
+  fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
+  fs.writeFileSync(hooksFile, hooksText);
+  console.log('  Kiro: wrote .kiro/hooks/thumbgate.json (PreToolUse gate check + typed thumbs capture)');
+  return true;
+}
+
 // Kiro IDE and kiro-cli: project MCP config plus an always-on steering file. Advisory (no blocking hook).
 function setupKiro() {
   const file = path.join(CWD, '.kiro', 'settings', 'mcp.json');
@@ -1017,7 +1028,8 @@ function setupKiro() {
     console.log('  Kiro: wrote .kiro/steering/thumbgate.md');
     wrote = true;
   }
-  console.log('  Kiro: advisory (MCP + steering). Restart Kiro to load it.');
+  if (writeKiroHooks()) wrote = true;
+  console.log('  Kiro: MCP + steering + hooks. Restart Kiro to load them. Needs `thumbgate` on PATH.');
   return wrote;
 }
 
@@ -1291,6 +1303,12 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   }
 
   // --wire-hooks only mode: skip scaffolding, just wire hooks
+  if (args['wire-hooks'] && args.agent === 'kiro') {
+    // Hook-only mode for Kiro: write the hook file and nothing else.
+    if (args['dry-run']) console.log('[DRY RUN] Would write .kiro/hooks/thumbgate.json');
+    else if (!writeKiroHooks()) console.log('Hooks already wired for kiro at .kiro/hooks/thumbgate.json');
+    return;
+  }
   if (args['wire-hooks']) {
     const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
     const hookResult = wireHooks({ agent: args.agent, dryRun: args['dry-run'], ...claudeHookTarget({ project: args.project === true, agent: args.agent || 'unknown' }) });
@@ -1313,6 +1331,11 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   // --dry-run previews; it never scaffolds. It used to wire nothing but still wrote .gitignore, .mcp.json and
   // agent folders (2026-11-30 report), so it now prints the hook preview and stops before any project write.
+  if (args['dry-run'] && args.agent === 'kiro') {
+    for (const rel of ['.kiro/settings/mcp.json', '.kiro/steering/thumbgate.md', '.kiro/hooks/thumbgate.json']) console.log(`[DRY RUN] Would write ${rel}`);
+    console.log(`[DRY RUN] Kiro setup in ${CWD}. Nothing was written.`);
+    return;
+  }
   if (args['dry-run']) {
     const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
     const hookResult = wireHooks({ agent: args.agent, dryRun: true, ...claudeHookTarget({ project: args.project === true, agent: args.agent || 'unknown' }) });
@@ -2157,9 +2180,28 @@ function upgradeCmd() {
   console.log(upgradeLines().join('\n'));
 }
 
+function proRefresh(args) {
+  const { refreshLicense, renewalNotice } = require(path.join(PKG_ROOT, 'scripts', 'license-refresh'));
+  return refreshLicense().then((result) => {
+    if (!args.quiet) {
+      console.log(result.message);
+      const notice = renewalNotice();
+      if (notice) console.log(notice);
+    }
+  }).catch((err) => {
+    // a background refresh (--quiet) never fails loudly; an interactive one reports and exits nonzero
+    if (args.quiet) return;
+    console.error(`Could not save the license result: ${err && err.message ? err.message : 'unknown error'}. Try again, or remove a stale ~/.thumbgate/license.json.lock.`);
+    process.exitCode = 1;
+  });
+}
+
 function pro() {
+  const earlyArgs = parseArgs(process.argv.slice(3));
+  // `pro --refresh` runs before the telemetry ping and before any dashboard launch.
+  if (earlyArgs.refresh) return proRefresh(earlyArgs);
   trackEvent('cli_pro_view', { command: 'pro' });
-  const args = parseArgs(process.argv.slice(3));
+  const args = earlyArgs;
   const {
     notifyHostedProActivation,
     resolveProKey,
@@ -2217,11 +2259,11 @@ function pro() {
     }
 
     // Validate key format (signed Ed25519 token, THUMBGATE_API_KEY prefix, or legacy prefix)
-    const { isValidKey } = require(path.join(PKG_ROOT, 'scripts', 'license'));
+    const { isActivatableKey, isMarkerKey } = require(path.join(PKG_ROOT, 'scripts', 'license'));
     const { isEnforced } = require(path.join(PKG_ROOT, 'scripts', 'entitlement'));
     const enforced = isEnforced(process.env);
     const legacyPrefix = String.fromCharCode(114, 108, 104, 102) + '_';
-    if (!isValidKey(key) && (enforced || !key.startsWith(legacyPrefix))) {
+    if (!isActivatableKey(key) && (enforced || !key.startsWith(legacyPrefix))) {
       console.error(enforced
         ? '❌ Invalid license token. A signed Ed25519 entitlement token is required when THUMBGATE_ENFORCE_ENTITLEMENTS=1.'
         : '❌ Invalid license key format. Keys start with "tg_" or must be a valid signed Ed25519 token.');
@@ -2237,7 +2279,9 @@ function pro() {
     const licensePath = saveLicense(license.key, { version: license.version });
     console.log('\n✅ Pro license activated!');
     console.log(`   Key saved to: ${licensePath}`);
-    console.log('   Launching your personal local dashboard...\n');
+    console.log(isMarkerKey(license.key)
+      ? '   Fetching your signed Pro license...\n'
+      : '   Launching your personal local dashboard...\n');
     return notifyHostedProActivation({
       key: license.key,
       source: 'cli_pro_activate',
@@ -2252,7 +2296,16 @@ function pro() {
           sent: Boolean(notificationResult && notificationResult.alert && notificationResult.alert.sent),
           reason: notificationResult && notificationResult.reason ? notificationResult.reason : null,
         });
-        return launchDashboard(license.key, 'pro_activate');
+        if (!isMarkerKey(license.key)) return launchDashboard(license.key, 'pro_activate');
+        const { refreshLicense } = require(path.join(PKG_ROOT, 'scripts', 'license-refresh'));
+        return refreshLicense().then((result) => {
+          console.log(result.message);
+          if (!resolveProKey()) {
+            console.log('License renews at your next session start (or run: thumbgate pro --refresh).');
+            return undefined;
+          }
+          return launchDashboard(license.key, 'pro_activate');
+        });
       });
   }
 
@@ -2301,6 +2354,10 @@ function pro() {
     process.exit(0);
   }
 
+  try {
+    const notice = require(path.join(PKG_ROOT, 'scripts', 'license-refresh')).renewalNotice();
+    if (notice) console.log(notice);
+  } catch { /* the notice is optional */ }
   const resolvedKey = resolveProKey();
   // creator-dev legitimately returns {key: '', source: 'creator-dev', plan: 'enterprise'}
   // when THUMBGATE_DEV_KEY is unset — startLocalProDashboard accepts the empty
@@ -5010,6 +5067,9 @@ function help() {
   console.log('  gate-check            Evaluate PreToolUse payload from stdin -> ALLOW/BLOCK');
   console.log('  cloud-setup           Wire gates + thumbs capture into cloud agents (Claude Code cloud, Cursor cloud)');
   console.log('  pax-gate              Pydantic AI Pax before_tool hook (exit 2 blocks)');
+  console.log('  kiro-gate             Kiro PreToolUse hook (non-zero exit blocks)');
+  console.log('  kiro-capture          Kiro Prompt Submit hook: store a typed thumbs up/down');
+  console.log('  kiro-sync-steering    Write .kiro/steering/thumbgate-lessons.md from stored lessons [--home]');
   console.log('  freehand-gate         Freehand pre_bash hook (exit 2 blocks)');
   console.log('  tool-result-scan      PostToolUse: flag prompt injection in fetched/MCP results (report-only)');
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
@@ -5594,6 +5654,44 @@ switch (COMMAND) {
     });
     break;
   }
+  case 'kiro-gate': {
+    // Kiro PreToolUse hook: reads {tool_name, tool_input, cwd}; a non-zero exit blocks, stderr goes to the agent.
+    // Any crash (module load, stdin read, engine) ends in exit 2, so a failure here never reads as an allow.
+    const kiroGateFail = (err) => { process.stderr.write(`ThumbGate could not check this tool call (${err && err.message ? err.message : err}), so it was blocked.\n`, () => process.exit(2)); };
+    try {
+      const kiroStdin = require('node:fs').readFileSync(0, 'utf8');
+      require('../scripts/kiro-hook-gate').runKiroGate(kiroStdin).then((out) => {
+        // Kiro adds stdout to the agent's context on exit 0 and sends stderr only on a non-zero exit.
+        if (out.stderr) (out.exitCode === 0 ? process.stdout : process.stderr).write(out.stderr);
+        process.exit(out.exitCode);
+      }, kiroGateFail);
+    } catch (err) { kiroGateFail(err); }
+    break;
+  }
+  case 'kiro-capture': {
+    // Kiro Prompt Submit hook: the typed prompt is in USER_PROMPT; stdout on exit 0 is added to the agent's context.
+    let promptText = process.env.USER_PROMPT || '';
+    let kiroSession = process.env.KIRO_SESSION_ID || '';
+    if (!promptText || !kiroSession) {
+      try {
+        const raw = require('node:fs').readFileSync(0, 'utf8');
+        let env = null;
+        try { env = JSON.parse(raw); } catch { env = null; }
+        if (!promptText) promptText = (env && env.prompt) || raw;
+        if (!kiroSession && env && env.session_id) kiroSession = String(env.session_id);
+      } catch { /* no stdin */ }
+    }
+    const captured = require('../scripts/kiro-hook-gate').runKiroCapture({ prompt: promptText, sessionId: kiroSession, cwd: CWD });
+    process.stdout.write(captured.stdout, () => process.exit(captured.exitCode));
+    break;
+  }
+  case 'kiro-sync-steering': {
+    // Write .kiro/steering/thumbgate-lessons.md from stored lessons (read only). --home writes ~/.kiro instead.
+    const syncArgs = parseArgs(process.argv.slice(3));
+    const synced = require('../scripts/kiro-hook-gate').syncSteering({ projectDir: CWD, home: Boolean(syncArgs.home) });
+    console.log(`Kiro steering: wrote ${synced.file} (${synced.count} lessons)`);
+    break;
+  }
   case 'pax-gate': {
     // Pydantic AI Pax before_tool adapter: reads Pax's {event, tool_name, args, cwd} JSON; exit 2 blocks, stderr goes to the model.
     require('../scripts/pax-hook-gate').runPaxGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
@@ -5752,6 +5850,7 @@ switch (COMMAND) {
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedPush(); } catch (_) { /* best-effort */ }
     try { maybeSpawnTeamPull(); } catch (_) { /* best-effort */ }
+    try { require('../scripts/license-refresh').maybeSpawnLicenseRefresh(); } catch (_) { /* best-effort */ }
     try { if (!process.env.NODE_TEST_CONTEXT) require('../scripts/mcp-pin').scheduleSessionPinCheck({ cwd: CWD, cliPath: __filename, lines: true }); } catch (_) { /* best-effort */ }
     sessionStart();
     break;
