@@ -154,6 +154,44 @@ test('handleWebhook invokes mailer.sendTrialWelcomeEmail with license key + cust
   billing._mailer = null;
 });
 
+test('webhook reads trial_end from the Stripe subscription when the session carries only its id', async () => {
+  primeEnv('subid');
+  const billing = freshBilling();
+  const calls = [];
+  billing._mailer = {
+    sendTrialWelcomeEmail: async (args) => {
+      calls.push(args);
+      return { sent: true, id: 'email_fake_subid' };
+    },
+  };
+  const trialEndUnix = Math.floor(Date.UTC(2026, 11, 28) / 1000);
+  const retrieved = [];
+  billing._setStripeClient({
+    subscriptions: {
+      retrieve: async (id) => {
+        retrieved.push(id);
+        return { id, trial_end: trialEndUnix };
+      },
+    },
+  });
+  const event = makeCheckoutCompletedEvent({
+    email: 'subid@example.com',
+    customerId: 'cus_test_subid',
+    sessionId: 'cs_test_subid',
+  });
+  event.data.object.subscription = 'sub_test_subid';
+
+  const res = await billing.handleWebhook(Buffer.from(JSON.stringify(event)), null);
+
+  assert.equal(res.handled, true);
+  assert.deepEqual(retrieved, ['sub_test_subid']);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].trialEndAt.toISOString(), new Date(trialEndUnix * 1000).toISOString());
+
+  billing._setStripeClient(null);
+  billing._mailer = null;
+});
+
 test('a $499 diagnostic payment sends fulfillment emails and never provisions a Pro key', async () => {
   primeEnv('diagnostic');
   process.env.THUMBGATE_OPERATOR_ALERT_EMAIL = 'owner@example.com';

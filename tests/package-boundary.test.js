@@ -1175,7 +1175,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.19 -> 14.20 MB (2026-12-20): baseline first_block activation and upsell attribution helpers (~12 KB).
   //   14.20 -> 14.21 MB (2026-12-20, PR #6587): security-baseline corpus hardening (curl secret provenance, HTTPS-only vendor allowlist, inline guard tamper, Stripe POST guard). Measured 14,202,571 unpacked on merged main (99901cd).
   //   14.21 -> 14.23 MB (2026-12-21): scripts/rule-replay-auditor.js (~18 KB) and its default-off hook in auto-promote-gates.js. Measured 14,226,596 unpacked with the change.
-  //   14.25 -> 14.26 MB (2026-12-21, PR #6779): Pro 14-day card trial (billing, checkout and mailer copy), about 8 KB on top of main's 14.25 MB ceiling.
+  //   14.25 -> 14.26 MB (2026-12-21, PR #6779): Pro 14-day card trial (billing, checkout and mailer copy), measured 14,238,129 bytes unpacked (npm pack --dry-run --json) at f91c7a3 plus this fix, against main's 14.25 MB ceiling.
   manifest.unpackedSize <= 14_260_000,
   `npm package should stay <= 14.26 MB unpacked, got ${manifest.unpackedSize}`
 );

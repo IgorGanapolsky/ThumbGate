@@ -658,6 +658,22 @@ function computeTrialEndAt(session) {
   return new Date(Date.now() + TRIAL_DAYS_MS);
 }
 
+// Webhook sessions carry only a subscription id, so read Stripe's own trial_end before the email names a charge date. A delayed or retried webhook would otherwise date the trial from processing time. Any lookup failure keeps the computed fallback.
+async function resolveWebhookTrialEndAt(session) {
+  const fallback = computeTrialEndAt(session);
+  const subscriptionId = session && typeof session.subscription === 'string' ? session.subscription : null;
+  if (!subscriptionId) return fallback;
+  try {
+    const subscription = await getStripeClient().subscriptions.retrieve(subscriptionId);
+    if (subscription && typeof subscription.trial_end === 'number' && subscription.trial_end > 0) {
+      return new Date(subscription.trial_end * 1000);
+    }
+  } catch (_) {
+    // Stripe unavailable or key missing: the 14-day fallback still applies.
+  }
+  return fallback;
+}
+
 function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, appOrigin, trialing } = {}) {
   const email = normalizeEmail(customerEmail);
   const origin = resolvePublicAppOrigin(appOrigin);
@@ -4892,7 +4908,7 @@ async function handleWebhook(rawBody, signature) {
       const traceId = session.metadata?.traceId || null;
       const packId = session.metadata?.packId || null;
       const customerName = session.customer_details?.name || null;
-      const trialEndAt = computeTrialEndAt(session);
+      const trialEndAt = await resolveWebhookTrialEndAt(session);
       // OpenAI Ads measurement: no-op without its env vars, live mode only, never blocks the webhook.
       void reportCompletedCheckout(session);
 
