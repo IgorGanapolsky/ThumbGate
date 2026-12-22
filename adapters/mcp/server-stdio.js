@@ -2340,6 +2340,8 @@ function registerSessionIdentity() {
 function startStdioServer() {
   acquireLock();
   registerSessionIdentity();
+  // MCP-only setups never run session-start hooks: renew a marker-key license token here too.
+  try { require('../../scripts/license-refresh').maybeSpawnLicenseRefresh(); } catch (_) { /* best-effort */ }
 
   process.stdin.resume();
 
