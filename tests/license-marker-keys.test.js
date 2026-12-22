@@ -113,10 +113,7 @@ test('the decision is re-checked against exp on every call: Pro drops at exp ins
   const homeDir = tmpHome();
   withToken(homeDir, token());
   const key = KEY;
-  const trustedKeys = undefined; // memo path: use the shipped keys? no: inject below
-  assert.equal(trustedKeys, undefined);
-  // The memo is bypassed for injected keysets, so exercise it through findCountedToken with a
-  // spy on the file stamp: same file, advancing clock.
+  // Same file, advancing clock: the memoized decision is re-checked against exp on every call.
   const o = (now) => ({ homeDir, env: {}, trustedKeys: pair.trustedKeys, now });
   assert.ok(license.findCountedToken(key, o(NOW + 60)));
   assert.ok(license.findCountedToken(key, o(NOW + 7 * DAY - 5)));
