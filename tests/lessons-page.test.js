@@ -53,3 +53,11 @@ test('lessons share-feedback dialog asks for a reason before submit', () => {
   assert.match(lessonsPage, /var ready = !feedbackSubmitPending/);
   assert.match(lessonsPage, /var feedbackOpener = null/);
 });
+
+test('lessons page escHtml escapes quotes so values are safe in attributes and handlers', () => {
+  const match = lessonsPage.match(/function escHtml\(s\) \{[\s\S]*?\n\}/);
+  assert.ok(match, 'escHtml must be defined');
+  const escHtml = new Function(`${match[0]}; return escHtml;`)();
+  assert.equal(escHtml(`"><img src=x onerror=alert(1)>'`), '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&#39;');
+  assert.equal(escHtml(null), '');
+});
