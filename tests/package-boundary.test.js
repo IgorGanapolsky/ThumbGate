@@ -645,10 +645,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 866 -> 867 (2026-12-21): +1 for scripts/rule-replay-auditor.js, the default-off replay audit that auto-promote-gates requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 867 -> 868 (2026-12-21): +1 for scripts/billing-summary-worker.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 868 -> 869 (2026-12-21): +1 for scripts/lesson-export.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    manifest.fileCount <= 872 + labelAssets.length,
+    // 871 -> 873 (2026-12-22): +2 for scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (`thumbgate kiro-gate`, `kiro-capture`), kept in lockstep with public-core-boundary and public-bundle-ratchet.
+    // 873 -> 874 (2026-12-22): +1 for scripts/free-account-key.js (free hosted key, required by src/api/server.js and bin/cli.js).
+    manifest.fileCount <= 874 + labelAssets.length,
     // 869 -> 870 (2026-12-22): +1 for scripts/license-file.js, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    // 871 -> 872 (2026-12-22): +1 for scripts/free-account-key.js (free hosted key, required by src/api/server.js and bin/cli.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    `npm package should stay <= ${872 + labelAssets.length} files, got ${manifest.fileCount}`
+    `npm package should stay <= ${874 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1183,9 +1184,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.27 -> 14.28 MB (2026-12-21): checkout click network-class stamp (classifyIp, IP range table, ipClass bucket mapping in checkout-human-gate.js, billing.js, checkout-session-count.js), about 8 KB on top of the replay auditor.
   //   14.28 -> 14.30 MB (2026-12-22): scripts/license-issuer.js (signing for the refresh route) plus the marker-key prefix in billing.js and the refresh route in server.js, on top of the checkout network-class stamp.
   //   Hosted /mcp account-key sign-in (tenant scope, tool allowlist, per-call metering, restart-safe sessions) adds about 7 KB inside the same 14.30 MB ceiling. Measured 14,289,996 with both changes.
-  //   14.30 -> 14.32 MB (2026-12-22): free hosted key (scripts/free-account-key.js, the /v1/keys/free route and `thumbgate connect`). Measured 14,300,194 on the first CI run.
-  manifest.unpackedSize <= 14_320_000,
-  `npm package should stay <= 14.32 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.30 -> 14.34 MB (2026-12-22): Kiro hooks (about 14 KB) plus the free hosted key (scripts/free-account-key.js, /v1/keys/free, `thumbgate connect`, about 11 KB), on top of the hosted /mcp sign-in.
+  manifest.unpackedSize <= 14_340_000,
+  `npm package should stay <= 14.34 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
