@@ -662,13 +662,14 @@ function enrichSweepPr(pr, runner) {
   return out;
 }
 
-function stillNeedsAction(number, verdict, options, runner) {
+function stillNeedsAction(number, verdict, options, runner, sink) {
   const viewResult = runner(['pr', 'view', String(number), '--json', SWEEP_PR_FIELDS]);
   if (viewResult.status !== 0) {
     return false;
   }
   try {
     const fresh = enrichSweepPr(JSON.parse(viewResult.stdout || '{}'), runner);
+    if (sink) sink.fresh = fresh;
     const again = classifyStalePr(fresh, options);
     return fresh.state === 'OPEN' && again.action === verdict.action && again.reason === verdict.reason;
   } catch {
@@ -713,15 +714,16 @@ function isReadyToUpdate(pr = {}) {
   return !checks.some(isRequiredCheckFailing);
 }
 
+// Returns the queued-run count, or null when it cannot be read (the caller then defers updates).
 function queuedRunCount(runner) {
   let res;
   try {
     res = runner(['api', 'repos/{owner}/{repo}/actions/runs?status=queued&per_page=1', '--jq', '.total_count']);
   } catch {
-    return 0;
+    return null;
   }
   const count = Number(String((res && res.stdout) || '').trim());
-  return res && res.status === 0 && Number.isFinite(count) ? count : 0;
+  return res && res.status === 0 && Number.isFinite(count) ? count : null;
 }
 
 function sweepStalePrs(options = {}, runner = runGh) {
@@ -742,6 +744,7 @@ function sweepStalePrs(options = {}, runner = runGh) {
   for (const listed of prs) {
     const pr = isProtectedSweepBranch(listed) ? listed : enrichSweepPr(listed, runner);
     const verdict = classifyStalePr(pr, options);
+    const sink = {};
     const record = {
       number: pr.number,
       title: pr.title || '',
@@ -756,13 +759,13 @@ function sweepStalePrs(options = {}, runner = runGh) {
       skippedCount += 1;
     } else if (verdict.action === 'keep') {
       keptCount += 1;
-    } else if (!dryRun && !stillNeedsAction(pr.number, verdict, options, runner)) {
+    } else if (!dryRun && !stillNeedsAction(pr.number, verdict, options, runner, sink)) {
       record.action = 'keep';
       record.reason = 'eligibility_changed';
       keptCount += 1;
     } else if (verdict.action === 'update_branch') {
       // Updated after the loop, under the per-run cap and queue check.
-      pendingUpdates.push({ pr, verdict, record });
+      pendingUpdates.push({ pr, verdict, record, fresh: sink.fresh });
     } else {
       actedCount += 1;
       if (!dryRun) {
@@ -780,13 +783,15 @@ function sweepStalePrs(options = {}, runner = runGh) {
 
   const maxUpdates = Number.isFinite(options.maxBranchUpdates) ? options.maxBranchUpdates : SWEEP_MAX_BRANCH_UPDATES;
   const busyLimit = Number.isFinite(options.queueBusyLimit) ? options.queueBusyLimit : SWEEP_QUEUE_BUSY_LIMIT;
-  const queueBusy = !dryRun && pendingUpdates.length > 0 && queuedRunCount(runner) >= busyLimit;
+  const queued = !dryRun && pendingUpdates.length > 0 ? queuedRunCount(runner) : 0;
+  const queueUnknown = queued === null;
+  const queueBusy = queueUnknown || queued >= busyLimit;
   pendingUpdates.sort((a, b) => String(a.pr.createdAt || '').localeCompare(String(b.pr.createdAt || '')));
   let updatesStarted = 0;
-  for (const { pr, verdict, record } of pendingUpdates) {
-    if (queueBusy || updatesStarted >= maxUpdates || !isReadyToUpdate(pr)) {
+  for (const { pr, verdict, record, fresh } of pendingUpdates) {
+    if (queueBusy || updatesStarted >= maxUpdates || !isReadyToUpdate(fresh || pr)) {
       record.action = 'keep';
-      record.reason = queueBusy ? 'update_deferred_queue_busy' : (updatesStarted >= maxUpdates ? 'update_deferred_run_cap' : 'update_deferred_not_ready');
+      record.reason = queueUnknown ? 'update_deferred_queue_unknown' : queueBusy ? 'update_deferred_queue_busy' : (updatesStarted >= maxUpdates ? 'update_deferred_run_cap' : 'update_deferred_not_ready');
       keptCount += 1;
       continue;
     }
