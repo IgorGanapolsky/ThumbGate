@@ -646,9 +646,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 867 -> 868 (2026-12-21): +1 for scripts/billing-summary-worker.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 868 -> 869 (2026-12-21): +1 for scripts/lesson-export.js (required by src/api/server.js), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 871 -> 873 (2026-12-22): +2 for scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (`thumbgate kiro-gate`, `kiro-capture`), kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    manifest.fileCount <= 873 + labelAssets.length,
+    // 873 -> 875 (2026-12-22): +2 for scripts/metrics-real.js and scripts/child-job.js, the public metrics computation and the hosted child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
+    manifest.fileCount <= 875 + labelAssets.length,
     // 869 -> 870 (2026-12-22): +1 for scripts/license-file.js, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    `npm package should stay <= ${873 + labelAssets.length} files, got ${manifest.fileCount}`
+    `npm package should stay <= ${875 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1184,8 +1185,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.28 -> 14.30 MB (2026-12-22): scripts/license-issuer.js (signing for the refresh route) plus the marker-key prefix in billing.js and the refresh route in server.js, on top of the checkout network-class stamp.
   //   Hosted /mcp account-key sign-in (tenant scope, tool allowlist, per-call metering, restart-safe sessions) adds about 7 KB inside the same 14.30 MB ceiling. Measured 14,289,996 with both changes.
   //   14.30 -> 14.32 MB (2026-12-22): scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (Kiro hooks), about 14 KB, on top of the hosted /mcp sign-in. Measured 14,314,162.
-  manifest.unpackedSize <= 14_320_000,
-  `npm package should stay <= 14.32 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.32 -> 14.34 MB (2026-12-22): scripts/child-job.js, the note in scripts/metrics-real.js and the stall log in scripts/ops-log.js, about 8 KB. Measured 14,321,885.
+  manifest.unpackedSize <= 14_340_000,
+  `npm package should stay <= 14.34 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
