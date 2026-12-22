@@ -766,6 +766,16 @@
     .hero-copy .actions { margin: 0 0 12px !important; }
     .hero-pro { max-width: 560px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
     .hero-pro strong { color: #c5ceda; }
+    .hero-lede-short, .mobile-note { display: none; }
+    @media (max-width: 700px) {
+      /* 22 Dec 2026: phone page is short and plain; detail sections stay on desktop and /how-it-works */
+      .hero-copy > div:first-child, .hero-kicker, .hero-lede, .hero-pro, .hero-free, .hero-right .hero-demo figcaption { display: none !important; }
+      .hero-lede-short { display: block; margin: 0 0 18px; color: #c5ceda; font-size: 19px; line-height: 1.45; }
+      .nav-links > .nav-buy { display: none; }
+      #why-not-claude-md, #coverage, #security, #see-it { display: none; }
+      .mobile-note { display: block; padding: 4px 0 28px; font-size: 15px; }
+      .hero { padding-top: 24px; }
+    }
   </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -835,6 +845,7 @@
           <p class="hero-kicker" style="margin:0 0 12px;font:700 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Grok Build, Kiro, Codex (Beta) &amp; Gemini CLI (Beta)</p>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-lede">Local PreToolUse guardrails for coding agents. Destructive tool calls are blocked out of the box, and each correction you give becomes a local rule that flags the next matching call in any later session.</p>
+          <p class="hero-lede-short">Blocks destructive commands before they run, and turns your thumbs-down into a rule.</p>
           <p class="actions" style="margin:0 0 14px;"><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font:750 15px/1 inherit;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
           <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> every rule you teach stays active (Free keeps 3), plus recall and lesson search across everything you have taught it. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
         </div>
@@ -1489,6 +1500,8 @@ $ ... "terraform destroy" | thumbgate gate-check
       </details>
       </div>
     </section>
+
+    <p class="shell mobile-note"><a href="/how-it-works">Coverage, security and install details</a></p>
 
     <section id="faq">
       <div class="shell">
