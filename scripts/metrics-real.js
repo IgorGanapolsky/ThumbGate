@@ -70,7 +70,8 @@ function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
 
   const byVisitorType = {};
   classified.forEach(e => {
-    byVisitorType[e.visitorType] = (byVisitorType[e.visitorType] || 0) + 1;
+    const label = e.visitorType === 'real_user' ? 'unflagged' : e.visitorType;
+    byVisitorType[label] = (byVisitorType[label] || 0) + 1;
   });
 
   // ---------------------------------------------------------------
@@ -126,7 +127,7 @@ function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
   return {
     allTime: {
       total: classified.length,
-      real_users: classified.filter(e => e.visitorType === 'real_user').length,
+      unflaggedEvents: classified.filter(e => e.visitorType === 'real_user').length,
       bots: classified.filter(e => e.visitorType === 'bot').length,
       owner: classified.filter(e => e.visitorType === 'owner').length,
       ci: classified.filter(e => e.visitorType === 'ci').length,
@@ -146,7 +147,7 @@ function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
     },
     last7Days: {
       total: recent.length,
-      real_users: recent.filter(e => e.visitorType === 'real_user').length,
+      unflaggedEvents: recent.filter(e => e.visitorType === 'real_user').length,
       bots: recent.filter(e => e.visitorType === 'bot').length,
       owner: recent.filter(e => e.visitorType === 'owner').length,
       ci: recent.filter(e => e.visitorType === 'ci').length,
@@ -161,6 +162,11 @@ function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
     },
     byEventType,
     byVisitorType,
+    definitions: {
+      total: 'Telemetry events, not people.',
+      unflaggedEvents: 'Events not matched to a known bot, CI or owner. Not a count of people: one visitor sends many events, and unrecognized bots are included.',
+      uniqueInstalls: 'Distinct install ids, automated installs included. Not a count of people.',
+    },
   };
 }
 
