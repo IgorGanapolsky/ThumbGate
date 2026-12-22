@@ -2191,8 +2191,15 @@ function gateMatchCandidates(matchText) {
 // `i` flag. A pattern that still fails to compile used to make its gate silently
 // inert, so warn once per gate on stderr instead of failing quietly.
 const warnedInvalidGatePatterns = new Set();
-function compileGatePattern(gate) {
+function compileGatePattern(gate, toolName) {
   let source = String(gate.pattern);
+  // A recorded executable must start at a program boundary: "pnpm test" contains "npm test".
+  // Keep user regexes and cross-runner script families (npm run / pnpm run) as written.
+  const firstToken = gate.intent?.tokens?.[0];
+  if (toolName === 'Bash' && gate.source === 'auto-promote' && gate.fromToolCall === true
+    && gate.intent?.kind === 'command-family' && firstToken && source.startsWith(`${firstToken} `)) {
+    source = '(?<![\\w.-])' + source;
+  }
   let flags = '';
   const inline = /^\(\?([a-z]+)\)/.exec(source);
   if (inline && /^[ims]+$/.test(inline[1])) {
@@ -4073,7 +4080,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
       } else if (isInertEchoOfLearnedCommand(gate, toolName, toolInput)) {
         return { matched: false, matchText, affectedFiles };
       } else {
-        const regex = compileGatePattern(gate);
+        const regex = compileGatePattern(gate, toolName);
         // Match command text, tool name, and light payload surfaces. MCP tools
         // (e.g. Gmail send_message) have no `command` field — without multi-surface
         // matching, every pattern gate against them is permanently inert.
