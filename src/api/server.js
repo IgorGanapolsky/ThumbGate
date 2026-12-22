@@ -8481,7 +8481,7 @@ const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
  * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
  * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
  */
-const { isFreePlan, isConnectorOnlyKey, issueFreeKey, checkFreeAllowance, FREE_ACCOUNT_TOOLS } = require('../../scripts/free-account-key');
+const { isFreePlan, isConnectorOnlyKey, issueFreeKey, releaseFreeCapture, checkFreeAllowance, FREE_ACCOUNT_TOOLS } = require('../../scripts/free-account-key');
 
 function resolveAccountKeyIdentity(key) {
   const k = String(key || '').trim();
@@ -9026,6 +9026,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // An account key (from `npx thumbgate init`) is a third kind of credential: it opens only the
               // account tool list, inside that account's own data scope, and never a server role. It is
               // re-checked on every call so a revoked key stops working even with a live OAuth token.
+              let freeCaptureReservation = null;
               const callerKey = oauthSession ? String(oauthSession.boundKey || '').trim() : String(bearer || '').trim();
               const serverKeysConfigured = Boolean(adminKey || operatorKey || reviewerKey);
               const accountIdentity = isServerLevelKey(callerKey) ? null : resolveAccountKeyIdentity(callerKey);
@@ -9192,7 +9193,11 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                         key: callerKey,
                         toolName: name,
                         feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR,
+                        count: true, // reserved now (synchronously), so overlapping calls cannot all pass; refunded below if nothing was saved
                       });
+                      if (allowance.allowed && name === 'capture_feedback') {
+                        freeCaptureReservation = { feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR };
+                      }
                       if (!allowance.allowed) {
                         recordToolCall({
                           toolName: name || 'unknown', serverName: 'mcp-http', latencyMs: 0, success: false,
@@ -9209,24 +9214,23 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                     // Credit-pack accounts spend one credit per call, as on the REST routes.
                     recordUsage(callerKey);
                   }
-                  const result = accountIdentity
-                    ? await withDataScope({
-                      kind: 'tenant',
-                      feedbackDir: partitionFeedbackPaths(withoutDataScope(() => getFeedbackPaths()), accountIdentity).FEEDBACK_DIR,
-                      tenantId: accountIdentity.partition,
-                      principalId: accountIdentity.accessContext?.principalId,
-                    }, runTool)
-                    : await runTool();
-                  // Spend a free thumb only once the capture was accepted; refused or failed calls cost nothing.
-                  if (accountIdentity && name === 'capture_feedback' && !result?.isError
-                    && result?.structuredContent?.accepted !== false
-                    && isFreePlan(validateApiKey(callerKey).metadata)) {
-                    checkFreeAllowance({
-                      key: callerKey,
-                      toolName: name,
-                      feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR,
-                      count: true,
-                    });
+                  let result;
+                  try {
+                    result = accountIdentity
+                      ? await withDataScope({
+                        kind: 'tenant',
+                        feedbackDir: partitionFeedbackPaths(withoutDataScope(() => getFeedbackPaths()), accountIdentity).FEEDBACK_DIR,
+                        tenantId: accountIdentity.partition,
+                        principalId: accountIdentity.accessContext?.principalId,
+                      }, runTool)
+                      : await runTool();
+                  } catch (toolErr) {
+                    if (freeCaptureReservation) releaseFreeCapture({ key: callerKey, feedbackDir: freeCaptureReservation.feedbackDir });
+                    throw toolErr;
+                  }
+                  // A free thumb is spent only when the capture was accepted; refused or failed calls give it back.
+                  if (freeCaptureReservation && (result?.isError || result?.structuredContent?.accepted === false)) {
+                    releaseFreeCapture({ key: callerKey, feedbackDir: freeCaptureReservation.feedbackDir });
                   }
                   sendJson(res, 200, {
                     jsonrpc: '2.0', id: msg.id,

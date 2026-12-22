@@ -119,6 +119,14 @@ test('a free key allows 2 thumbs a day and then says how to upgrade', async () =
   assert.equal(failed(stats), false, 'reading stats is still allowed');
 });
 
+test('overlapping captures cannot get past the daily cap', async () => {
+  const { body } = await post('/v1/keys/free', { installId: 'install-iiiiiiiiiiiiiiii' });
+  const results = await Promise.all([1, 2, 3, 4, 5].map((n) => call(body.key, 'capture_feedback', {
+    signal: 'up', context: `synthetic parallel thumb ${n}`, whatWorked: `Synthetic parallel ${n}.`,
+  })));
+  assert.equal(results.filter((r) => !failed(r)).length, freeKey.FREE_DAILY_CAPTURES);
+});
+
 test('a free key sees and may call only the free tools', async () => {
   const { body } = await post('/v1/keys/free', { installId: 'install-dddddddddddddddd' });
   const list = await rpc(body.key, 'tools/list', {});

@@ -108,6 +108,21 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
   return { allowed: true };
 }
 
+/** Give back one reserved thumb when the capture was refused or failed. */
+function releaseFreeCapture({ key, feedbackDir, now = new Date() }) {
+  const day = now.toISOString().slice(0, 10);
+  const usage = readUsage(feedbackDir);
+  const digest = crypto.createHash('sha256').update(String(key)).digest('hex').slice(0, 32);
+  const entry = usage[digest];
+  if (!entry || entry.day !== day || entry.captures < 1) return;
+  entry.captures -= 1;
+  try {
+    const tmp = `${usagePath(feedbackDir)}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(usage), { mode: 0o600 });
+    fs.renameSync(tmp, usagePath(feedbackDir));
+  } catch { /* the allowance stays spent; the user can retry tomorrow */ }
+}
+
 /** `thumbgate connect`: get this install's free hosted key and keep a copy (owner-only file) for the Claude sign-in. */
 async function connectCommand({ baseUrl, installId, home, fetchImpl = fetch, log = console.log }) {
   const savedFile = path.join(home, '.thumbgate', 'hosted-key');
@@ -140,5 +155,5 @@ async function connectCommand({ baseUrl, installId, home, fetchImpl = fetch, log
 module.exports = {
   connectCommand,
   FREE_PLAN, FREE_DAILY_CAPTURES, FREE_ACCOUNT_TOOLS,
-  freeCustomerId, isFreePlan, isConnectorOnlyKey, issueFreeKey, checkFreeAllowance,
+  freeCustomerId, isFreePlan, isConnectorOnlyKey, issueFreeKey, releaseFreeCapture, checkFreeAllowance,
 };
