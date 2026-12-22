@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ThumbGate vs CLAUDE.md &amp; AGENTS.md | Advisory Prose vs Fail-Closed PreToolUse Gates</title>
+  <meta name="description" content="CLAUDE.md and AGENTS.md are advisory prompt instructions that coding agents can ignore or compact away. ThumbGate enforces hard rules at the PreToolUse hook — locally, with zero LLM calls in the gate — and learns new rules from your thumbs-downs." />
+  <meta property="og:title" content="ThumbGate vs CLAUDE.md &amp; AGENTS.md | Advisory Prose vs Fail-Closed PreToolUse Gates" />
+  <meta property="og:description" content="Keep CLAUDE.md for style and architecture. Use ThumbGate for rules your coding agent must never break — enforced before execution across Claude Code, Codex, Grok Build, Kiro, and Antigravity." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/compare/claude-md" />
+  <link rel="canonical" href="https://thumbgate.ai/compare/claude-md" />
+  <link rel="llm-context" href="/llm-context.md" type="text/markdown" />
+  <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
+  <link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg" />
+  <meta property="og:image" content="/og.png" />
+  <style>
+    :root { --bg: #0a0a0b; --bg-raised: #111113; --bg-card: #161618; --line: #222225; --text: #e8e8ec; --muted: #8b8b96; --cyan: #22d3ee; --green: #4ade80; --amber: #fbbf24; --red: #f87171; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code { background: #1d1d22; padding: 2px 6px; border-radius: 5px; font-size: 13px; color: var(--cyan); }
+    pre { background: #101014; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font-size: 13px; color: var(--text); }
+    .container { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+    .topbar { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(12px); background: rgba(10, 10, 11, 0.88); border-bottom: 1px solid var(--line); }
+    .topbar .container { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; padding-bottom: 14px; gap: 16px; }
+    .brand { font-weight: 700; color: var(--text); display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+    .nav-links { display: flex; gap: 16px; font-size: 14px; }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--cyan); }
+    .hero { padding: 64px 0 32px; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(34, 211, 238, 0.22); background: rgba(34, 211, 238, 0.1); color: var(--cyan); text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 700; }
+    h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.08; letter-spacing: -0.04em; margin: 16px 0; max-width: 860px; }
+    .hero p { max-width: 760px; color: var(--muted); font-size: 18px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 24px; padding-bottom: 72px; }
+    .detail-section, .sidebar-card { background: var(--bg-card); border: 1px solid var(--line); border-radius: 16px; }
+    .detail-section { padding: 24px; margin-bottom: 18px; }
+    .detail-section h2 { margin: 0 0 12px; font-size: 23px; letter-spacing: -0.03em; }
+    .detail-section p, .detail-section li, .sidebar-card p { color: var(--muted); }
+    .comparison-table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+    .comparison-table th, .comparison-table td { border: 1px solid var(--line); padding: 12px; text-align: left; vertical-align: top; }
+    .comparison-table th { background: var(--bg-raised); color: var(--cyan); }
+    .proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px; }
+    .proof-card { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .proof-meta { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+    .badge-block { color: var(--red); font-weight: 700; }
+    .badge-learn { color: var(--green); font-weight: 700; }
+    .trust-box { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+    .trust-cell { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .trust-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--cyan); margin-bottom: 6px; }
+    .memo-box { background: #101215; border: 1px solid rgba(34, 211, 238, 0.28); border-radius: 14px; padding: 18px; margin-top: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+    .memo-row { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding: 8px 0; }
+    .memo-row:first-of-type { border-top: none; }
+    .sidebar { display: flex; flex-direction: column; gap: 18px; }
+    .sidebar-card { padding: 20px; }
+    .sidebar-card:first-child { position: sticky; top: 84px; }
+    .cta-button { display: inline-flex; align-items: center; justify-content: center; margin-top: 14px; padding: 12px 16px; border-radius: 10px; background: var(--cyan); color: #071116; font-weight: 700; text-decoration: none; width: 100%; }
+    .cta-secondary { display: inline-flex; align-items: center; justify-content: center; margin-top: 10px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-raised); color: var(--text); font-weight: 600; text-decoration: none; width: 100%; }
+    .faq-item { border-top: 1px solid var(--line); padding: 14px 0; }
+    .faq-item summary { cursor: pointer; font-weight: 600; color: var(--text); }
+    .status-strip { border-top: 1px solid var(--line); padding: 24px 0 40px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 860px) { .grid, .trust-box { grid-template-columns: 1fr; } .sidebar-card:first-child { position: static; } }
+  </style>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "datePublished": "2026-12-22",
+  "dateModified": "2026-12-22",
+  "headline": "ThumbGate vs CLAUDE.md and AGENTS.md",
+  "description": "CLAUDE.md and AGENTS.md provide advisory prompt context that models can forget or override after compaction. ThumbGate enforces deterministic PreToolUse hooks before tool execution with zero LLM calls in the gate.",
+  "about": ["thumbgate vs claude.md", "AGENTS.md enforcement", "Claude Code PreToolUse hooks", "AI coding agent guardrails"],
+  "url": "https://thumbgate.ai/compare/claude-md",
+  "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+  "mainEntityOfPage": "https://thumbgate.ai/compare/claude-md"
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Does ThumbGate replace CLAUDE.md or AGENTS.md?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Keep CLAUDE.md and AGENTS.md for architecture notes, code style, and conventions. Use ThumbGate for rules that must not be broken — destructive commands, secret leaks, wrong package managers, and repeat mistakes you thumbs-downed — enforced deterministically at the PreToolUse hook."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Why do coding agents ignore rules written in CLAUDE.md?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Markdown instruction files live inside the model context window. Long sessions, context compaction, multi-file refactors, and competing tool outputs dilute prompt instructions. A PreToolUse hook runs outside the model before the shell or file tool executes, so the model cannot talk itself around it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What happens to my local rules if I cancel ThumbGate Pro?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Your local rules, PreToolUse gates, and hash-chained receipts stay on your computer forever. Free local protection stays free."
+      }
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container">
+      <a class="brand" href="/">ThumbGate</a>
+      <nav class="nav-links">
+        <a href="/install">Install</a>
+        <a href="/guides/import-claude-md-rules">Import CLAUDE.md</a>
+        <a href="/compare">Compare</a>
+        <a href="/pricing">Pricing</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <span class="eyebrow">Comparison · Enforcement vs Advisory Prose</span>
+      <h1>ThumbGate vs <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code></h1>
+      <p><strong>The guardrail that learns your rules from your thumbs-downs.</strong> Markdown instruction files suggest what an agent should remember. ThumbGate intercepts the tool call before it fires — locally, fail-closed, with zero LLM calls in the gate.</p>
+    </section>
+
+    <div class="grid">
+      <div>
+        <section class="detail-section">
+          <h2>What happens in a real session</h2>
+          <p>Prompt rules fade after 40 turns and context compaction. Pre-action gates run outside the model right before the tool executes:</p>
+          <div class="proof-grid">
+            <div class="proof-card">
+              <div class="proof-meta">Claude Code · PreToolUse</div>
+              <p>Tried <code>git push --force origin main</code></p>
+              <p><span class="badge-block">BLOCKED (fail-closed)</span> — hash-chained receipt written locally.</p>
+            </div>
+            <div class="proof-card">
+              <div class="proof-meta">You · Thumbs-Down</div>
+              <p>&ldquo;Never run <code>npm test</code> in this <code>pnpm</code> workspace.&rdquo;</p>
+              <p><span class="badge-learn">RULE LEARNED</span> — promoted into a deterministic pre-action check.</p>
+            </div>
+            <div class="proof-card">
+              <div class="proof-meta">Codex / Kiro / Grok Build · 2h later</div>
+              <p>Tried running <code>npm test</code> or printing <code>.env</code> secrets</p>
+              <p><span class="badge-block">STOPPED BEFORE EXEC</span> — same learned rule enforced across agents.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="detail-section">
+          <h2>Side-by-side comparison</h2>
+          <table class="comparison-table">
+            <thead>
+              <tr>
+                <th>Dimension</th>
+                <th><code>CLAUDE.md</code> / <code>AGENTS.md</code></th>
+                <th>ThumbGate</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Enforcement point</td>
+                <td>Inside the LLM prompt (advisory)</td>
+                <td><code>PreToolUse</code> hook before execution (deterministic, fail-closed)</td>
+              </tr>
+              <tr>
+                <td>Survives context compaction?</td>
+                <td>No — long sessions dilute or drop prose rules</td>
+                <td>Yes — runs outside the model on every tool call</td>
+              </tr>
+              <tr>
+                <td>LLM calls / extra token bill</td>
+                <td>Consumes prompt tokens on every turn</td>
+                <td>0 LLM calls in the gate; runs locally in milliseconds</td>
+              </tr>
+              <tr>
+                <td>Learning from mistakes</td>
+                <td>Manual markdown editing after every repeat mistake</td>
+                <td>Learns from your thumbs-downs and promotes repeated patterns</td>
+              </tr>
+              <tr>
+                <td>Cross-agent portability</td>
+                <td>Split across <code>CLAUDE.md</code>, <code>AGENTS.md</code>, <code>.cursorrules</code></td>
+                <td>Shared rules across Claude Code, Codex, Grok Build, Kiro &amp; MCP agents</td>
+              </tr>
+              <tr>
+                <td>Audit trail</td>
+                <td>None</td>
+                <td>Local hash-chained JSONL receipt for every allow, warn, or block</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="detail-section">
+          <h2>What leaves your machine</h2>
+          <p>ThumbGate enforces rules on your computer with zero LLM calls in the gate.</p>
+          <div class="trust-box">
+            <div class="trust-cell">
+              <div class="trust-label">Sent to ThumbGate cloud</div>
+              <p style="margin:0;">Nothing on Free local installs. Pro only syncs the rules and hosted MCP connector calls you explicitly enable.</p>
+            </div>
+            <div class="trust-cell">
+              <div class="trust-label">Kept on your computer</div>
+              <p style="margin:0;">Your source code, shell commands, secrets, learned rules, and hash-chained gate receipts.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="detail-section">
+          <h2>Inter-office memo: cost of one repeat mistake vs Pro</h2>
+          <div class="memo-box">
+            <div><strong>TO:</strong> Engineering &nbsp;|&nbsp; <strong>FROM:</strong> Security &nbsp;|&nbsp; <strong>RE:</strong> Agent Incident Math</div>
+            <div class="memo-row"><span>1 leaked API key / secret rotation &amp; audit</span><span>Hours lost + breach exposure</span></div>
+            <div class="memo-row"><span>1 force-push or destructive <code>git reset --hard</code></span><span>Lost work + recovery scramble</span></div>
+            <div class="memo-row"><span>Extra LLM API cost inside ThumbGate gates</span><span>$0 (local deterministic check)</span></div>
+            <div class="memo-row"><span><strong>ThumbGate Free (local) / Pro (annual)</strong></span><span><strong>$0 local &nbsp;/&nbsp; $149/yr ($19/mo)</strong></span></div>
+          </div>
+        </section>
+
+        <section class="detail-section">
+          <h2>Questions</h2>
+          <details class="faq-item" open>
+            <summary>Should I delete CLAUDE.md when I install ThumbGate?</summary>
+            <p>No. Keep <code>CLAUDE.md</code> for architecture and style preferences, and let ThumbGate enforce the hard &ldquo;never do this&rdquo; rules where a single slip costs real time or leaks secrets. See our <a href="/guides/import-claude-md-rules">60-second import guide</a>.</p>
+          </details>
+          <details class="faq-item">
+            <summary>What happens if I cancel Pro?</summary>
+            <p>Cancel anytime. Your local rules, PreToolUse gates, and hash-chained receipts stay on your computer forever — free local protection never locks you out.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How does this compare to raw <code>--dangerously-skip-permissions</code>?</summary>
+            <p>Skip-permissions removes every prompt without keeping a safety floor. Read <a href="/compare/dangerously-skip-permissions">ThumbGate vs --dangerously-skip-permissions</a> for how fail-closed hooks keep autonomous runs fast without giving up catastrophic-command protection.</p>
+          </details>
+        </section>
+      </div>
+
+      <aside class="sidebar">
+        <div class="sidebar-card">
+          <h3 style="margin-top:0;">Enforce your rules today</h3>
+          <p>Install the native Claude Code plugin (free locally forever) or upgrade to Pro ($19/mo or $149/yr; Team $24/seat/mo).</p>
+          <a class="cta-button" href="/install">Install ThumbGate free</a>
+          <a class="cta-secondary" href="/pricing">View Pro &amp; Team pricing</a>
+          <a class="cta-secondary" href="/guides/import-claude-md-rules">Import your CLAUDE.md rules</a>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="container">
+    <div class="status-strip">
+      <span><strong>Gates:</strong> Armed &nbsp;·&nbsp; <strong>Fail-Closed:</strong> Active &nbsp;·&nbsp; <strong>LLM Calls in Gate:</strong> 0</span>
+      <span><a href="/">Home</a> · <a href="/pricing">Pricing</a> · <a href="/compare">All Comparisons</a> · <a href="/privacy">Privacy</a></span>
+    </div>
+  </footer>
+</body>
+</html>
