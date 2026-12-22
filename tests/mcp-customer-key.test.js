@@ -237,3 +237,27 @@ test('a rotated key stops working even with a live OAuth token', async () => {
   assert.equal((await rpc(accessToken, 'feedback_stats')).status, 401);
   assert.equal((await rpc(oldKey, 'feedback_stats')).status, 401);
 });
+
+test('an account-key OAuth session survives a restart, and a revoked key does not', () => {
+  const oauth = require('../scripts/mcp-oauth');
+  const key = billing.provisionApiKey('synthetic-mcp-restart').key;
+  assert.ok(__test__.listActiveStoreKeys().includes(key), 'active account keys are offered to the store');
+  const persistPath = path.join(fixture, 'oauth-restart', 'store.json');
+  const store = oauth.createStore({ persistPath });
+  const client = oauth.registerClient(store, { redirect_uris: ['http://127.0.0.1/cb'] });
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const code = oauth.createAuthorizationCode(store, {
+    clientId: client.client_id, redirectUri: 'http://127.0.0.1/cb',
+    codeChallenge: crypto.createHash('sha256').update(verifier).digest('base64url'),
+    codeChallengeMethod: 'S256', scope: 'mcp:read mcp:write', boundKey: key,
+    resource: 'http://127.0.0.1/mcp',
+  }).code;
+  const tok = oauth.exchangeCode(store, {
+    code, codeVerifier: verifier, clientId: client.client_id, redirectUri: 'http://127.0.0.1/cb',
+  });
+  const restarted = oauth.createStore({ persistPath, knownKeys: __test__.listActiveStoreKeys() });
+  assert.equal(oauth.resolveAccessToken(restarted, tok.access_token)?.boundKey, key);
+  assert.equal(billing.rotateApiKey(key).rotated, true);
+  const afterRotation = oauth.createStore({ persistPath, knownKeys: __test__.listActiveStoreKeys() });
+  assert.equal(oauth.resolveAccessToken(afterRotation, tok.access_token), null);
+});

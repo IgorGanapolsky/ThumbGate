@@ -568,9 +568,23 @@ function resolveOauthStorePath(env = process.env) {
   if (env.THUMBGATE_FEEDBACK_DIR) return path.join(env.THUMBGATE_FEEDBACK_DIR, 'mcp-oauth-store.json');
   return null;
 }
+// Active keys from the key store, so key-bound OAuth sessions survive a restart. Every call still
+// re-checks the key against the key store, so a key revoked in the meantime stops working.
+function listActiveStoreKeys() {
+  try {
+    return Object.entries(loadKeyStore().keys || {})
+      .filter(([, meta]) => meta && meta.active)
+      .map(([key]) => key);
+  } catch {
+    return [];
+  }
+}
 const oauthStore = mcpOauth.createStore({
   persistPath: resolveOauthStorePath(),
-  knownKeys: [process.env.THUMBGATE_API_KEY, process.env.THUMBGATE_OPERATOR_KEY, process.env.THUMBGATE_REVIEWER_KEY],
+  knownKeys: [
+    process.env.THUMBGATE_API_KEY, process.env.THUMBGATE_OPERATOR_KEY, process.env.THUMBGATE_REVIEWER_KEY,
+    ...listActiveStoreKeys(),
+  ],
 });
 const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
@@ -16043,6 +16057,7 @@ module.exports = {
     sanitizeHtmlUnsafeJsonValue,
     buildHostedTenantIdentity,
     partitionFeedbackPaths,
+    listActiveStoreKeys,
     buildLiveDashboardCacheKey,
     loadCachedLiveDashboardData,
     setGoogleOAuthFetchForTests,
