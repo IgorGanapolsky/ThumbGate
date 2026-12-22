@@ -39,10 +39,18 @@ function check(w, command, toolName = 'Bash') {
 }
 
 // `thumbgate satisfy`, the path the gate's message names, run from a project outside the repository (review round 2, M4).
-function satisfy(w, evidence) {
+function satisfy(w, evidence, expectedStatus = 0) {
   const args = [CLI, 'satisfy', '--gate', 'outbound_send_evidence'];
   if (evidence !== undefined) args.push('--evidence', evidence);
   const res = cp.spawnSync(process.execPath, args, { cwd: w.project, env: w.env, encoding: 'utf8' });
+  assert.equal(res.status, expectedStatus, res.stderr);
+  return JSON.parse(res.stdout);
+}
+
+// Record a satisfy directly, past the command's own evidence check, to prove the hook refuses it on its own.
+function recordSatisfy(w, evidence) {
+  const script = `require(${JSON.stringify(path.join(__dirname, '..', 'scripts', 'gates-engine.js'))}).satisfyCondition('outbound_send_evidence', process.argv[1], null, { cwd: process.cwd() });`;
+  const res = cp.spawnSync(process.execPath, ['-e', script, evidence], { cwd: w.project, env: w.env, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
 }
 
@@ -56,10 +64,12 @@ test('a Teams or Slack message sent as a person is refused with no evidence file
 
 test('a satisfy with no file, or a missing file, is not proof', (t) => {
   const w = world(t);
-  satisfy(w, 'I checked, it is fine');
+  assert.equal(satisfy(w, 'I checked, it is fine', 1).satisfied, false);
   assert.equal(check(w, TEAMS).denied, true, 'free text is not an evidence file');
-  satisfy(w, path.join(w.home, 'missing.md'));
+  assert.equal(satisfy(w, path.join(w.home, 'missing.md'), 1).satisfied, false);
   assert.equal(check(w, TEAMS).denied, true, 'a file that does not exist is not proof');
+  recordSatisfy(w, 'I checked, it is fine');
+  assert.equal(check(w, TEAMS).denied, true, 'the hook refuses a recorded satisfy that has no evidence file');
 });
 
 test('the send goes through once the claim gate wrote an evidence file', (t) => {
