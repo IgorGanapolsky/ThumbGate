@@ -332,7 +332,22 @@ test('GET /v1/metrics/real exposes byEventType + byVisitorType buckets', async (
   assert.ok(body.byEventType.cli_capture >= 1);
   assert.ok(body.byEventType.cli_recall >= 1);
   assert.equal(typeof body.byVisitorType, 'object');
-  assert.ok((body.byVisitorType.real_user || 0) >= 1);
+  assert.ok((body.byVisitorType.unflagged || 0) >= 1);
+});
+
+test('GET /v1/metrics/real never labels event counts as real users', async (t) => {
+  if (skipIfNoServer(t)) return;
+  delete global._metricsRealCache;
+  const res = await fetch(`${apiOrigin}/v1/metrics/real`);
+  const text = await res.text();
+  const body = JSON.parse(text);
+  assert.doesNotMatch(text, /"real_users?"/);
+  for (const window of ['allTime', 'last7Days']) {
+    const counts = body[window];
+    assert.ok(counts.unflaggedEvents >= 1);
+    assert.equal(counts.unflaggedEvents + counts.bots + counts.owner + counts.ci, counts.total);
+  }
+  assert.match(body.definitions.unflaggedEvents, /Not a count of people/);
 });
 
 test('GET /v1/metrics/real second call hits the 60s response cache (no file re-read)', async (t) => {
