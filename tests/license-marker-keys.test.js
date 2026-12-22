@@ -276,43 +276,6 @@ test('refreshLicense ignores legacy keys and cannot be redirected by environment
   assert.equal(url, 'https://thumbgate.ai/v1/license/refresh');
 });
 
-test('maybeSpawnLicenseRefresh: spawns once per gap for marker keys only, never in CI, not with a fresh token', () => {
-  const calls = [];
-  const spawnImpl = (cmd, args, o) => { calls.push({ cmd, args, o }); return { unref() {} }; };
-  const run = (homeDir, env, now) => refresh.maybeSpawnLicenseRefresh({ env, homeDir, now, spawnImpl, cliPath: '/x/cli.js' });
-
-  const home = tmpHome();
-  writeLicenseFile({ key: KEY }, { homeDir: home });
-  assert.equal(run(home, {}, NOW + 60), true, 'no token yet: refresh');
-  assert.deepEqual(calls[0].args, ['/x/cli.js', 'pro', '--refresh', '--quiet']);
-  assert.equal(calls[0].o.detached, true);
-  assert.equal(calls[0].o.stdio, 'ignore');
-  assert.equal(run(home, {}, NOW + 120), false, 'attempt gap not over');
-  assert.equal(run(home, {}, NOW + 60 + 21600), true, 'gap over');
-
-  const ci = tmpHome();
-  writeLicenseFile({ key: KEY }, { homeDir: ci });
-  assert.equal(run(ci, { CI: 'true' }, NOW + 60), false, 'never in CI');
-
-  const legacy = tmpHome();
-  writeLicenseFile({ key: 'tg_legacy' }, { homeDir: legacy });
-  assert.equal(run(legacy, {}, NOW + 60), false, 'legacy keys never refresh');
-
-  // A token with more than 4 days left does not need renewing. needsRefresh uses the shipped
-  // keyset, so assert the pure decision with an injected-key stub: no token => needs refresh.
-  assert.equal(refresh.needsRefresh({ env: {}, homeDir: tmpHome(), now: NOW }), false, 'no key at all');
-});
-
-test('renewalNotice: marker key without token, legacy early warning, nothing for a healthy token', () => {
-  const home = tmpHome();
-  writeLicenseFile({ key: KEY }, { homeDir: home });
-  assert.match(refresh.renewalNotice({ env: {}, homeDir: home, now: NOW }), /not active/);
-  const legacy = tmpHome();
-  writeLicenseFile({ key: 'tg_legacy' }, { homeDir: legacy });
-  assert.match(refresh.renewalNotice({ env: {}, homeDir: legacy, now: NOW }), /accepted by shape/);
-  assert.equal(refresh.renewalNotice({ env: { THUMBGATE_ENFORCE_ENTITLEMENTS: '1' }, homeDir: legacy, now: NOW }), null);
-});
-
 test('activateLicense saves a marker key through the shared writer, keeping other fields', () => {
   const homeDir = tmpHome();
   writeLicenseFile({ lastTry: 5 }, { homeDir });
@@ -322,18 +285,4 @@ test('activateLicense saves a marker key through the shared writer, keeping othe
   const data = readLicenseData(homeDir);
   assert.equal(data.key, KEY);
   assert.equal(data.lastTry, 5);
-});
-
-test('setupCloud refreshes a marker-key license through the injected runner, not for legacy keys or dry runs', () => {
-  const { setupCloud } = require('../scripts/cloud-setup');
-  const home = tmpHome();
-  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-proj-'));
-  let runs = 0;
-  const base = { home, projectDir: project, claude: false, gitHooks: false, rules: false, runLicenseRefresh: () => { runs += 1; } };
-  setupCloud({ ...base, env: { THUMBGATE_API_KEY: KEY } });
-  assert.equal(runs, 1);
-  setupCloud({ ...base, env: { THUMBGATE_API_KEY: 'tg_legacy' } });
-  assert.equal(runs, 1);
-  setupCloud({ ...base, env: { THUMBGATE_API_KEY: KEY }, dryRun: true });
-  assert.equal(runs, 1);
 });

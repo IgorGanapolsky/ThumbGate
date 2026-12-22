@@ -9,7 +9,6 @@ const {
   readLicenseData,
   tokenForKey,
   writeLicenseFile,
-  claimAttempt,
 } = require('../scripts/license-file');
 
 function tmpHome() {
@@ -57,32 +56,15 @@ test('the file is written with mode 0600 on POSIX', { skip: process.platform ===
   assert.equal(fs.statSync(licenseFilePath(homeDir)).mode & 0o777, 0o600);
 });
 
-test('a stale lock is taken over and a fresh lock makes claimAttempt fail without waiting', () => {
+test('a stale lock is taken over', () => {
   const homeDir = tmpHome();
   const target = licenseFilePath(homeDir);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const lock = `${target}.lock`;
   fs.writeFileSync(lock, '');
-  assert.equal(claimAttempt({ homeDir, gapSeconds: 60, nowSeconds: 1000 }), false, 'fresh lock blocks the claim');
   const old = new Date(Date.now() - 60_000);
   fs.utimesSync(lock, old, old);
   writeLicenseFile({ key: 'tg_x' }, { homeDir });
   assert.equal(readLicenseData(homeDir).key, 'tg_x', 'stale lock is replaced');
   assert.equal(fs.existsSync(lock), false, 'lock released');
-});
-
-test('claimAttempt allows one attempt per gap', () => {
-  const homeDir = tmpHome();
-  assert.equal(claimAttempt({ homeDir, gapSeconds: 21600, nowSeconds: 1_000_000 }), true);
-  assert.equal(claimAttempt({ homeDir, gapSeconds: 21600, nowSeconds: 1_000_100 }), false);
-  assert.equal(claimAttempt({ homeDir, gapSeconds: 21600, nowSeconds: 1_000_000 + 21600 }), true);
-});
-
-test('two sequential writers do not lose each other\'s fields', () => {
-  const homeDir = tmpHome();
-  writeLicenseFile({ token: 't', tokenExp: 1 }, { homeDir });
-  writeLicenseFile({ lastTry: 9 }, { homeDir });
-  const data = readLicenseData(homeDir);
-  assert.equal(data.token, 't');
-  assert.equal(data.lastTry, 9);
 });

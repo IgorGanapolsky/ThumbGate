@@ -2157,23 +2157,9 @@ function upgradeCmd() {
   console.log(upgradeLines().join('\n'));
 }
 
-function proRefresh(args) {
-  const { refreshLicense, renewalNotice } = require(path.join(PKG_ROOT, 'scripts', 'license-refresh'));
-  return refreshLicense().then((result) => {
-    if (!args.quiet) {
-      console.log(result.message);
-      const notice = renewalNotice();
-      if (notice) console.log(notice);
-    }
-  }).catch(() => { /* a background refresh never fails loudly */ });
-}
-
 function pro() {
-  const earlyArgs = parseArgs(process.argv.slice(3));
-  // `pro --refresh` runs before the telemetry ping and before any dashboard launch.
-  if (earlyArgs.refresh) return proRefresh(earlyArgs);
   trackEvent('cli_pro_view', { command: 'pro' });
-  const args = earlyArgs;
+  const args = parseArgs(process.argv.slice(3));
   const {
     notifyHostedProActivation,
     resolveProKey,
@@ -2273,7 +2259,7 @@ function pro() {
         return refreshLicense().then((result) => {
           console.log(result.message);
           if (!resolveProKey()) {
-            console.log('License renews at your next session start (or run: thumbgate pro --refresh).');
+            console.log('License not active yet: check your subscription, then run thumbgate pro --activate again.');
             return undefined;
           }
           return launchDashboard(license.key, 'pro_activate');
@@ -2334,10 +2320,6 @@ function pro() {
     return launchDashboard(resolvedKey.key, 'pro_dashboard_launch');
   }
 
-  try {
-    const notice = require(path.join(PKG_ROOT, 'scripts', 'license-refresh')).renewalNotice();
-    if (notice) console.log(notice);
-  } catch { /* the notice is optional */ }
   printProInfo();
   process.exit(0);
 }
@@ -5781,7 +5763,6 @@ switch (COMMAND) {
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedPush(); } catch (_) { /* best-effort */ }
     try { maybeSpawnTeamPull(); } catch (_) { /* best-effort */ }
-    try { require('../scripts/license-refresh').maybeSpawnLicenseRefresh(); } catch (_) { /* best-effort */ }
     try { if (!process.env.NODE_TEST_CONTEXT) require('../scripts/mcp-pin').scheduleSessionPinCheck({ cwd: CWD, cliPath: __filename, lines: true }); } catch (_) { /* best-effort */ }
     sessionStart();
     break;
