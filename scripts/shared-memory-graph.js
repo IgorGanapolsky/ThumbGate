@@ -50,6 +50,13 @@ function addSharedMemory(graph, { logText = '', ledger = null } = {}) {
     const actionId = `action:${digest}`;
     if (graph.nodes.has(actionId)) continue;
     graph.nodes.set(agentId, { id: agentId, label: e.agent, type: 'AGENT' });
+    // A PREFLIGHT line records that an agent looked before acting. It is not outreach: keep it as a CHECK node with no
+    // TARGETED or receipt edge, so it never counts as a prior action against the person it names.
+    if (/^PREFLIGHT\b/i.test(e.action)) {
+      graph.nodes.set(actionId, { id: actionId, label: `${e.when} ${e.action}`, type: 'CHECK' });
+      add(agentId, actionId, 'CHECKED');
+      continue;
+    }
     graph.nodes.set(actionId, { id: actionId, label: `${e.when} ${e.action}`, type: 'ACTION', receipt: e.receipt });
     add(agentId, actionId, 'PERFORMED');
     if (e.who && e.who.toLowerCase() !== 'n/a') {
@@ -71,13 +78,16 @@ function addSharedMemory(graph, { logText = '', ledger = null } = {}) {
   return { entries: entries.length, agents: new Set(entries.map((e) => e.agent)).size };
 }
 
+// Reads the contact ledger. loaded is true only when the file was read and parsed, so a missing or malformed
+// ledger can never be mistaken for "checked, nobody is do-not-contact".
+function loadLedger(ledgerPath) {
+  if (!ledgerPath || !fs.existsSync(ledgerPath)) return { ledger: null, loaded: false };
+  try { return { ledger: JSON.parse(fs.readFileSync(ledgerPath, 'utf8')), loaded: true }; } catch { return { ledger: null, loaded: false }; }
+}
+
 function loadAndAdd(graph, docPath, ledgerPath) {
   const logText = docPath && fs.existsSync(docPath) ? fs.readFileSync(docPath, 'utf8') : '';
-  let ledger = null;
-  if (ledgerPath && fs.existsSync(ledgerPath)) {
-    try { ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8')); } catch { ledger = null; }
-  }
-  return addSharedMemory(graph, { logText, ledger });
+  return addSharedMemory(graph, { logText, ledger: loadLedger(ledgerPath).ledger });
 }
 
 function actionsFor(graph, query) {
@@ -90,7 +100,7 @@ function actionsFor(graph, query) {
   for (const [src, edges] of graph.adjacency) {
     for (const e of edges) if (e.relation === 'TARGETED' && seeds.some((n) => n.id === e.target)) ids.add(src);
   }
-  return [...ids].map((id) => graph.nodes.get(id)).filter(Boolean);
+  return [...ids].map((id) => graph.nodes.get(id)).filter((n) => n && n.type !== 'CHECK');
 }
 
 function whoTouched(graph, name) {
@@ -104,7 +114,7 @@ function whoTouched(graph, name) {
   return out;
 }
 
-module.exports = { parseSharedMemoryLog, addSharedMemory, loadAndAdd, whoTouched, actionsFor };
+module.exports = { parseSharedMemoryLog, addSharedMemory, loadAndAdd, loadLedger, whoTouched, actionsFor };
 
 // Preflight an agent runs BEFORE acting: who has already touched this person or topic?
 function preflight(graph, name) {
@@ -135,10 +145,12 @@ if (require.main === module) {
   const [docPath, ledgerPath, query = ''] = args;
   const { buildAgenticGraph } = require('./agentic-graph-rag');
   const g = buildAgenticGraph();
-  const stats = docPath === '-' ? addSharedMemory(g, { logText: require('node:fs').readFileSync(0, 'utf8'), ledger: ledgerPath && require('node:fs').existsSync(ledgerPath) ? JSON.parse(require('node:fs').readFileSync(ledgerPath, 'utf8')) : {} }) : loadAndAdd(g, docPath, ledgerPath);
+  const fsx = require('node:fs');
+  const logText = docPath === '-' ? fsx.readFileSync(0, 'utf8') : (docPath && fsx.existsSync(docPath) ? fsx.readFileSync(docPath, 'utf8') : '');
+  const { ledger, loaded: ledgerLoaded } = loadLedger(ledgerPath);
+  const stats = addSharedMemory(g, { logText, ledger });
   const q = query.toLowerCase();
   const hits = q ? actionsFor(g, q) : [];
-  const ledgerLoaded = Boolean(ledgerPath && require('node:fs').existsSync(ledgerPath));
   const pf = q ? { ...preflight(g, query), ledgerLoaded } : null;
-  console.log(JSON.stringify({ stats, doNotContact: pf ? pf.doNotContact : false, ledgerLoaded, doNotContactMatches: pf ? pf.doNotContactMatches : [], priorActions: pf ? pf.priorActions : 0, preflightLine: pf ? preflightLine(agent, pf) : null, agentsWritten: [...g.nodes.values()].filter((n) => n.type === 'AGENT').map((n) => n.label), hits: hits.slice(0, 5).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt })) }, null, 2));
+  console.log(JSON.stringify({ stats, doNotContact: pf ? (ledgerLoaded ? pf.doNotContact : 'unchecked') : false, ledgerLoaded, doNotContactMatches: pf ? pf.doNotContactMatches : [], priorActions: pf ? pf.priorActions : 0, preflightLine: pf ? preflightLine(agent, pf) : null, agentsWritten: [...g.nodes.values()].filter((n) => n.type === 'AGENT').map((n) => n.label), hits: hits.slice(0, 5).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt })) }, null, 2));
 }

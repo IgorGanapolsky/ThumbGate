@@ -75,3 +75,24 @@ test('preflightLine names the agent and the prior-action count', () => {
   const line = preflightLine('Pally', { name: 'Byron', priorActions: 2, doNotContact: false }, new Date('2026-12-22T15:30:00Z'));
   assert.match(line, /^\[2026-12-22 10:30 AM ET\] \[Pally\] ACTION: PREFLIGHT Byron \(prior=2, doNotContact=false\) \| WHO: Byron \| RECEIPT: /);
 });
+
+test('PREFLIGHT lines are checks, not prior actions against the person', () => {
+  const g = buildAgenticGraph({ graphPath: '/nonexistent' });
+  const log = '[2026-12-22 10:00 AM ET] [Pally] ACTION: PREFLIGHT Byron (prior=0, doNotContact=unchecked) | WHO: Byron | RECEIPT: shared-memory-graph preflight';
+  const s = addSharedMemory(g, { logText: log });
+  assert.deepStrictEqual(s, { entries: 1, agents: 1 });
+  assert.strictEqual(preflight(g, 'byron').priorActions, 0);
+  assert.strictEqual(preflight(g, 'pally').priorActions, 0);
+});
+
+test('loadLedger reports loaded only for a readable, valid ledger', () => {
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const { loadLedger } = require('../scripts/shared-memory-graph');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-'));
+  const ok = path.join(dir, 'ok.json'); const bad = path.join(dir, 'bad.json');
+  fs.writeFileSync(ok, '{"contacts":[]}'); fs.writeFileSync(bad, '{nope');
+  assert.strictEqual(loadLedger(ok).loaded, true);
+  assert.strictEqual(loadLedger(bad).loaded, false);
+  assert.strictEqual(loadLedger(path.join(dir, 'missing.json')).loaded, false);
+  assert.strictEqual(loadLedger('').loaded, false);
+});
