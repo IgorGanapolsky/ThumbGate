@@ -2326,6 +2326,10 @@ function pro() {
     process.exit(0);
   }
 
+  try {
+    const notice = require(path.join(PKG_ROOT, 'scripts', 'license-refresh')).renewalNotice();
+    if (notice) console.log(notice);
+  } catch { /* the notice is optional */ }
   const resolvedKey = resolveProKey();
   // creator-dev legitimately returns {key: '', source: 'creator-dev', plan: 'enterprise'}
   // when THUMBGATE_DEV_KEY is unset — startLocalProDashboard accepts the empty
@@ -2334,10 +2338,6 @@ function pro() {
     return launchDashboard(resolvedKey.key, 'pro_dashboard_launch');
   }
 
-  try {
-    const notice = require(path.join(PKG_ROOT, 'scripts', 'license-refresh')).renewalNotice();
-    if (notice) console.log(notice);
-  } catch { /* the notice is optional */ }
   printProInfo();
   process.exit(0);
 }

@@ -263,7 +263,7 @@ function refreshMarkerLicense({ env, home, run }) {
     const runner = run || (() => require('child_process').spawnSync(
       process.execPath,
       [path.join(__dirname, '..', 'bin', 'cli.js'), 'pro', '--refresh', '--quiet'],
-      { env, timeout: 8000, stdio: 'ignore' },
+      { env: { ...env, HOME: home, USERPROFILE: home }, timeout: 8000, stdio: 'ignore' },
     ));
     runner();
     return { attempted: true };

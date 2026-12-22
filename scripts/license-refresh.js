@@ -34,7 +34,10 @@ async function refreshLicense({
   if (!isMarkerKey(key)) return { outcome: 'not_applicable', message: 'This key does not need a signed token.' };
   if (typeof fetchImpl !== 'function') return { outcome: 'error', message: 'No network client available.' };
 
+  // A slow response must not touch state saved for a different key meanwhile (e.g. `pro --activate`).
+  const sameKey = () => getEffectiveKey({ env, homeDir }).key === key;
   let res;
+  let body = null;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -44,6 +47,10 @@ async function refreshLicense({
         headers: { Authorization: `Bearer ${key}`, 'Cache-Control': 'no-store' },
         signal: controller.signal,
       });
+      // the timer stays armed until the body is read, so a stalled body cannot hang the caller
+      if (res.status === 200) {
+        try { body = await res.json(); } catch (err) { if (controller.signal.aborted) throw err; }
+      }
     } finally {
       clearTimeout(timer);
     }
@@ -52,8 +59,6 @@ async function refreshLicense({
   }
 
   if (res.status === 200) {
-    let body = null;
-    try { body = await res.json(); } catch { /* handled below */ }
     const verified = body && verifyCountedToken(key, body.token, { now, trustedKeys });
     if (!verified) {
       return {
@@ -67,16 +72,16 @@ async function refreshLicense({
       tokenExp: verified.exp,
       tokenFor: tokenForKey(key),
       lastOutcome: 'ok',
-    }, { homeDir });
+    }, { homeDir, when: sameKey });
     return { outcome: 'ok', status: 200, exp: verified.exp, tier: verified.tier, message: 'Pro license renewed.' };
   }
   if (res.status === 401) {
     // The subscription ended. A marker key is never Pro by shape, so dropping the token is safe.
-    writeLicenseFile({ token: null, tokenExp: null, tokenFor: null, lastOutcome: 'inactive' }, { homeDir });
+    writeLicenseFile({ token: null, tokenExp: null, tokenFor: null, lastOutcome: 'inactive' }, { homeDir, when: sameKey });
     return { outcome: 'inactive', status: 401, message: 'Subscription inactive: local Pro has ended.' };
   }
   if (res.status === 409) {
-    writeLicenseFile({ lastOutcome: 'rotated' }, { homeDir });
+    writeLicenseFile({ lastOutcome: 'rotated' }, { homeDir, when: sameKey });
     return { outcome: 'rotated', status: 409, message: 'This key was replaced: activate your new key (thumbgate pro --activate <key>).' };
   }
   return { outcome: 'error', status: res.status, message: `License service answered ${res.status}; nothing changed.` };

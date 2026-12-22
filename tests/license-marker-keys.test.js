@@ -295,6 +295,37 @@ test('refreshLicense: 401 deletes the token, 409 and other statuses and network 
   assert.equal(net.outcome, 'error');
 });
 
+test('refreshLicense: a stalled body is bounded by the timeout and counts as a network failure', async () => {
+  const homeDir = tmpHome();
+  writeLicenseFile({ key: KEY }, { homeDir });
+  const started = Date.now();
+  const out = await refresh.refreshLicense({
+    env: {}, homeDir, timeoutMs: 100,
+    fetchImpl: async (url, init) => ({
+      status: 200,
+      json: () => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')))),
+    }),
+  });
+  assert.equal(out.outcome, 'error');
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(readLicenseData(homeDir).token, undefined);
+});
+
+test('refreshLicense never applies a late answer to a key activated meanwhile', async () => {
+  const homeDir = tmpHome();
+  const KEY_B = `tg_s_${'b'.repeat(32)}`;
+  writeLicenseFile({ key: KEY }, { homeDir });
+  const fetchImpl = async () => {
+    writeLicenseFile({ key: KEY_B, token: 'b.token.here', tokenFor: tokenForKey(KEY_B) }, { homeDir });
+    return { status: 401, json: async () => ({}) };
+  };
+  await refresh.refreshLicense({ env: {}, homeDir, fetchImpl });
+  const data = readLicenseData(homeDir);
+  assert.equal(data.key, KEY_B);
+  assert.equal(data.token, 'b.token.here', "key A's 401 must not delete key B's token");
+  assert.notEqual(data.lastOutcome, 'inactive');
+});
+
 test('refreshLicense ignores legacy keys and cannot be redirected by environment variables', async () => {
   const homeDir = tmpHome();
   writeLicenseFile({ key: 'tg_legacy' }, { homeDir });
