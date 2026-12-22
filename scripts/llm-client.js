@@ -19,6 +19,7 @@ const NO_SAMPLING_PARAMS_RE = /^claude-(?:haiku|sonnet|opus|fable|mythos)-5|^cla
 const NO_FORCED_TOOL_CHOICE_RE = /^claude-(?:fable|mythos)-5|^claude-opus-5-5|^claude-sonnet-5-5/;
 // Above this max_tokens the SDK needs streaming to avoid HTTP timeouts.
 const STREAM_ABOVE_MAX_TOKENS = 16000;
+const MAX_TOKENS_RETRY_CEILING = 64000;
 const EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 // Claude 5.x thinks by default and thinking tokens share max_tokens. Short
 // extraction calls (512-token budgets) could stop before any JSON, so give
@@ -98,9 +99,10 @@ function stripCodeFences(text) {
 }
 
 function normalizeCacheOptions(cache) {
-  if (!cache) return null;
-
-  if (cache === true) {
+  // Prompt caching is Anthropic's largest free cost lever: default it on
+  // (5m, system block). `cache: false` opts out.
+  if (cache === false) return null;
+  if (cache === undefined || cache === null || cache === true) {
     return {
       mode: 'system',
       control: { type: 'ephemeral', ttl: DEFAULT_CACHE_TTL },
@@ -139,8 +141,11 @@ function applyCacheToTools(tools, cacheOptions) {
   if (!cacheOptions || (cacheOptions.mode !== 'tools' && cacheOptions.mode !== 'tools+system')) {
     return tools;
   }
-  return tools.map((tool) => {
-    if (!tool || typeof tool !== 'object' || tool.cache_control) return tool;
+  // One breakpoint on the last tool caches the whole tools prefix;
+  // marking every tool wastes breakpoints (max 4 per request).
+  const last = tools.length - 1;
+  return tools.map((tool, i) => {
+    if (i !== last || !tool || typeof tool !== 'object' || tool.cache_control) return tool;
     return { ...tool, cache_control: cacheOptions.control };
   });
 }
@@ -605,6 +610,19 @@ async function callClaudeInternal(options = {}) {
       }
       return client.messages.create(request);
     });
+
+    // Output-cap discipline: a reply cut off at max_tokens is paid for and
+    // unusable (truncated JSON fails to parse). Retry once with 4x the cap,
+    // at most 64,000. THUMBGATE_LLM_MAX_TOKENS_RETRY=0 disables the retry.
+    if (response?.stop_reason === 'max_tokens' && !options.maxTokensRetried
+        && process.env.THUMBGATE_LLM_MAX_TOKENS_RETRY !== '0') {
+      const used = buildClaudeRequest(options).max_tokens;
+      const raised = Math.min(MAX_TOKENS_RETRY_CEILING, used * 4);
+      if (raised > used) {
+        const retried = await callClaudeInternal({ ...options, maxTokens: raised, maxTokensRetried: true });
+        if (retried) return retried;
+      }
+    }
 
     if (response?.stop_reason === 'refusal') {
       // Safety classifiers can decline with HTTP 200. Surface it as its own
