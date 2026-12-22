@@ -4,7 +4,8 @@ const fs = require('fs');
 const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
-const { isValidKey } = require('./license');
+const { isValidKey, isMarkerKey, findCountedToken } = require('./license');
+const { writeLicenseFile } = require('./license-file');
 const { isEnforced } = require('./entitlement');
 const DEFAULT_PRO_API = 'https://thumbgate-production.up.railway.app';
 const DEFAULT_PRO_ACTIVATION_ALERT_EMAIL = 'igor.ganapolsky@gmail.com';
@@ -256,18 +257,11 @@ function readLicense({ homeDir } = {}) {
 }
 
 function saveLicense(key, { homeDir, version } = {}) {
-  const licenseDir = getLicenseDir(homeDir);
-  const licensePath = getLicensePath(homeDir);
-  fs.mkdirSync(licenseDir, { recursive: true });
-  fs.writeFileSync(
-    licensePath,
-    JSON.stringify({
-      key: String(key || '').trim(),
-      savedAt: new Date().toISOString(),
-      version: version || null,
-    }, null, 2) + '\n'
-  );
-  return licensePath;
+  return writeLicenseFile({
+    key: String(key || '').trim(),
+    savedAt: new Date().toISOString(),
+    version: version || null,
+  }, { homeDir });
 }
 
 function resolveProKey({ env = process.env, homeDir } = {}) {
@@ -280,8 +274,10 @@ function resolveProKey({ env = process.env, homeDir } = {}) {
     };
   }
 
-  const envKey = String(env.THUMBGATE_API_KEY || env.THUMBGATE_LICENSE || '').trim();
+  const envKey = String(env.THUMBGATE_API_KEY || env.THUMBGATE_LICENSE || env.THUMBGATE_PRO_KEY || '').trim();
   if (envKey) {
+    // A marker key without a counted token is not Pro: stop here, never fall through to a stored token.
+    if (isMarkerKey(envKey) && !findCountedToken(envKey, { env, homeDir })) return null;
     return {
       key: envKey,
       source: 'env',
@@ -290,6 +286,7 @@ function resolveProKey({ env = process.env, homeDir } = {}) {
 
   const license = readLicense({ homeDir });
   const licenseKey = String(license && license.key ? license.key : '').trim();
+  if (isMarkerKey(licenseKey) && !findCountedToken(licenseKey, { env, homeDir })) return null;
   if (licenseKey) {
     return {
       key: licenseKey,
@@ -298,6 +295,8 @@ function resolveProKey({ env = process.env, homeDir } = {}) {
     };
   }
 
+  // A token written by the refresh flow (tokenFor present) is never a key to export.
+  if (license && license.tokenFor) return null;
   const { resolveLicenseToken } = require('./entitlement');
   const configToken = resolveLicenseToken({}, { homeDir });
   if (configToken) {
@@ -349,6 +348,9 @@ async function startLocalProDashboard({
     && !isValidKey(normalizedKey, { env })
   ) {
     throw new Error('Signed Ed25519 entitlement token required when THUMBGATE_ENFORCE_ENTITLEMENTS=1.');
+  }
+  if (isMarkerKey(normalizedKey) && !findCountedToken(normalizedKey, { env, homeDir })) {
+    throw new Error('Pro license is not active: run `thumbgate pro --refresh` or check your subscription.');
   }
   env.THUMBGATE_PRO_MODE = '1';
   env.THUMBGATE_API_KEY = normalizedKey;

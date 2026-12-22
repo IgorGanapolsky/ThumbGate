@@ -2157,9 +2157,23 @@ function upgradeCmd() {
   console.log(upgradeLines().join('\n'));
 }
 
+function proRefresh(args) {
+  const { refreshLicense, renewalNotice } = require(path.join(PKG_ROOT, 'scripts', 'license-refresh'));
+  return refreshLicense().then((result) => {
+    if (!args.quiet) {
+      console.log(result.message);
+      const notice = renewalNotice();
+      if (notice) console.log(notice);
+    }
+  }).catch(() => { /* a background refresh never fails loudly */ });
+}
+
 function pro() {
+  const earlyArgs = parseArgs(process.argv.slice(3));
+  // `pro --refresh` runs before the telemetry ping and before any dashboard launch.
+  if (earlyArgs.refresh) return proRefresh(earlyArgs);
   trackEvent('cli_pro_view', { command: 'pro' });
-  const args = parseArgs(process.argv.slice(3));
+  const args = earlyArgs;
   const {
     notifyHostedProActivation,
     resolveProKey,
@@ -2217,11 +2231,11 @@ function pro() {
     }
 
     // Validate key format (signed Ed25519 token, THUMBGATE_API_KEY prefix, or legacy prefix)
-    const { isValidKey } = require(path.join(PKG_ROOT, 'scripts', 'license'));
+    const { isActivatableKey, isMarkerKey } = require(path.join(PKG_ROOT, 'scripts', 'license'));
     const { isEnforced } = require(path.join(PKG_ROOT, 'scripts', 'entitlement'));
     const enforced = isEnforced(process.env);
     const legacyPrefix = String.fromCharCode(114, 108, 104, 102) + '_';
-    if (!isValidKey(key) && (enforced || !key.startsWith(legacyPrefix))) {
+    if (!isActivatableKey(key) && (enforced || !key.startsWith(legacyPrefix))) {
       console.error(enforced
         ? '❌ Invalid license token. A signed Ed25519 entitlement token is required when THUMBGATE_ENFORCE_ENTITLEMENTS=1.'
         : '❌ Invalid license key format. Keys start with "tg_" or must be a valid signed Ed25519 token.');
@@ -2237,7 +2251,9 @@ function pro() {
     const licensePath = saveLicense(license.key, { version: license.version });
     console.log('\n✅ Pro license activated!');
     console.log(`   Key saved to: ${licensePath}`);
-    console.log('   Launching your personal local dashboard...\n');
+    console.log(isMarkerKey(license.key)
+      ? '   Fetching your signed Pro license...\n'
+      : '   Launching your personal local dashboard...\n');
     return notifyHostedProActivation({
       key: license.key,
       source: 'cli_pro_activate',
@@ -2252,7 +2268,16 @@ function pro() {
           sent: Boolean(notificationResult && notificationResult.alert && notificationResult.alert.sent),
           reason: notificationResult && notificationResult.reason ? notificationResult.reason : null,
         });
-        return launchDashboard(license.key, 'pro_activate');
+        if (!isMarkerKey(license.key)) return launchDashboard(license.key, 'pro_activate');
+        const { refreshLicense } = require(path.join(PKG_ROOT, 'scripts', 'license-refresh'));
+        return refreshLicense().then((result) => {
+          console.log(result.message);
+          if (!resolveProKey()) {
+            console.log('License renews at your next session start (or run: thumbgate pro --refresh).');
+            return undefined;
+          }
+          return launchDashboard(license.key, 'pro_activate');
+        });
       });
   }
 
@@ -2309,6 +2334,10 @@ function pro() {
     return launchDashboard(resolvedKey.key, 'pro_dashboard_launch');
   }
 
+  try {
+    const notice = require(path.join(PKG_ROOT, 'scripts', 'license-refresh')).renewalNotice();
+    if (notice) console.log(notice);
+  } catch { /* the notice is optional */ }
   printProInfo();
   process.exit(0);
 }
@@ -5752,6 +5781,7 @@ switch (COMMAND) {
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedPush(); } catch (_) { /* best-effort */ }
     try { maybeSpawnTeamPull(); } catch (_) { /* best-effort */ }
+    try { require('../scripts/license-refresh').maybeSpawnLicenseRefresh(); } catch (_) { /* best-effort */ }
     try { if (!process.env.NODE_TEST_CONTEXT) require('../scripts/mcp-pin').scheduleSessionPinCheck({ cwd: CWD, cliPath: __filename, lines: true }); } catch (_) { /* best-effort */ }
     sessionStart();
     break;
