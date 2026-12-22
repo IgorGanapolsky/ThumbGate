@@ -156,7 +156,12 @@ function normalizeDoNotContactSet(doNotContact = [], stateDir = null) {
   const entries = new Set();
   addCleanedAddresses(entries, Array.isArray(doNotContact) ? doNotContact : [...doNotContact]);
   // The repo-wide floor (config/outreach-seed.json) always applies, same as scripts/outreach-ledger.js.
-  for (const item of seedDoNotContact()) entries.add(String(item).toLowerCase());
+  try {
+    for (const item of seedDoNotContact()) entries.add(String(item).toLowerCase());
+  } catch {
+    // Seed missing/unreadable: never read that as "nobody is do-not-contact" -> fail closed.
+    entries.unreadable = 'do-not-contact seed';
+  }
   const dncPath = stateDir ? path.join(stateDir, 'do-not-contact.json') : null;
   if (dncPath && fs.existsSync(dncPath)) {
     try {
