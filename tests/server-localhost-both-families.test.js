@@ -38,3 +38,45 @@ test('a server started on "localhost" answers on 127.0.0.1 as well as ::1', asyn
   t.diagnostic(hasV6 ? 'Checking IPv4 and IPv6 loopback' : 'Host has no IPv6 loopback');
   if (hasV6) assert.equal(await health('::1', port), 200, 'IPv6 loopback must answer');
 });
+
+test('only a request from this machine counts as local', async (t) => {
+  const previous = { ...process.env };
+  const key = crypto.randomUUID();
+  Object.assign(process.env, { THUMBGATE_FEEDBACK_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'local-request-')), THUMBGATE_API_KEY: key, THUMBGATE_PRO_MODE: '1' });
+  t.after(() => { for (const name of Object.keys(process.env)) if (!(name in previous)) delete process.env[name]; Object.assign(process.env, previous); });
+  const { server, port } = await require('../src/api/server').startServer({ host: '127.0.0.1', port: 0 });
+  t.after(async () => { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
+  // The local dashboard fills in this machine's key, so the key in the page shows who the server took for the owner.
+  const pageHasKey = (pathname, headers) => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: pathname, headers }, (res) => {
+      let body = '';
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => resolve(body.includes(key)));
+    }).on('error', reject);
+  });
+  const local = { Host: `localhost:${port}` };
+  const cases = [
+    ['localhost', local, true],
+    ['a local dev proxy', { ...local, 'X-Forwarded-Host': 'localhost:3000', 'X-Forwarded-For': '127.0.0.1' }, true],
+    ['a public host', { Host: 'app.example.com' }, false],
+    ['a public host with a local forwarded host', { Host: 'app.example.com', 'X-Forwarded-Host': 'localhost' }, false],
+    ['a forwarded host list that starts local', { ...local, 'X-Forwarded-Host': 'localhost, app.example.com' }, false],
+    ['a same-machine proxy naming a visitor', { ...local, 'X-Forwarded-For': '203.0.113.9' }, false],
+    ['a visitor list that starts local', { ...local, 'X-Forwarded-For': '127.0.0.1, 203.0.113.9' }, false],
+    ['a same-machine proxy with X-Real-IP', { ...local, 'X-Real-IP': '203.0.113.9' }, false],
+    ['a proxy with the Forwarded header', { ...local, Forwarded: 'for=203.0.113.9' }, false],
+  ];
+  for (const pathname of ['/dashboard', '/lessons']) {
+    for (const [name, headers, expected] of cases) {
+      assert.equal(await pageHasKey(pathname, headers), expected, `${pathname}: ${name}`);
+    }
+  }
+});
+
+test('a connection from another machine is not local, whatever Host it sends', () => {
+  const { isLocalRequest } = require('../src/api/server').__test__;
+  const headers = { host: 'localhost:8787' };
+  for (const remoteAddress of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) assert.equal(isLocalRequest({ headers, socket: { remoteAddress } }), true, remoteAddress);
+  for (const remoteAddress of ['192.168.1.20', '203.0.113.9', '::ffff:10.0.0.4', 'fe80::1', undefined]) assert.equal(isLocalRequest({ headers, socket: { remoteAddress } }), false, String(remoteAddress));
+  assert.equal(isLocalRequest(undefined), false);
+});

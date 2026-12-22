@@ -405,14 +405,14 @@ test('runtime hosted billing config accepts valid analytics tracking identifiers
 });
 
 test('active GTM scripts and reports point to the canonical offer without founding-language drift', () => {
-  const outreachTargets = readText('docs/business/OUTREACH_TARGETS.md');
+  // docs/business/OUTREACH_TARGETS.md moved out of the public repo 2026-12-20 (lead list).
   // docs/X_AUTOMATION_REPORT.md removed 2026-06-07 (X retired 2026-04-20).
   const githubOutreach = readText('scripts/github-outreach.js');
   // const xAutomation removed 2026-06-06: scripts/x-autonomous-marketing.js
   // was deleted (X/Twitter retired from active distribution 2026-04-20).
   const autonomousSales = readText('scripts/autonomous-sales-agent.js');
 
-  for (const artifact of [outreachTargets, githubOutreach, autonomousSales]) {
+  for (const artifact of [githubOutreach, autonomousSales]) {
     assert.doesNotMatch(artifact, /buy\.stripe\.com/);
     assert.doesNotMatch(artifact, /founding users today/i);
     assert.ok(
