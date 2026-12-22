@@ -351,6 +351,9 @@ function checkOne({ state, addr, agent, text, now, thread }) {
   if (!last || now - last.at > reviewTtlMs()) {
     return deny('no-history-read', `You have not read your history with ${addr} (inbox, sent and trash)${last ? ` since ${day(last.at)}` : ''}. Search all three, then run: thumbgate contacts review --to ${addr} --sources inbox,sent,trash --threads <every thread id you found>`);
   }
+  if (c.lastSent && c.lastSent.agent !== agent && last.at <= c.lastSent.at) {
+    return deny('no-history-read', `${c.lastSent.agent} wrote to ${addr} after the last history review (${day(last.at)}). Taking over means reading the history yourself: thumbgate contacts review --to ${addr} --sources inbox,sent,trash --threads <every thread id you found>`);
+  }
   const unlisted = c.threads.filter((t) => !last.threads.includes(t));
   if (unlisted.length || last.stateHash !== stateHash(c)) {
     return deny('history-changed', `The history with ${addr} changed since you read it (${unlisted.length ? `thread ${unlisted.join(', ')} is new to the review` : 'a reply or a promise was added'}). Read it again: thumbgate contacts review --to ${addr} --sources inbox,sent,trash --threads <every thread id>`);
@@ -383,25 +386,35 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
     return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (thread ${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`);
   }
   const text = textOf(toolInput);
-  for (const addr of addrs) {
-    const refusal = checkOne({ state, addr, agent, text, now, thread });
-    if (refusal) return refusal;
+  // Hard blocks win over every soft refusal, whichever recipient they belong to.
+  const judge = (st) => {
+    let first = null;
+    for (const addr of addrs) {
+      const refusal = checkOne({ state: st, addr, agent, text, now, thread });
+      if (refusal && refusal.alwaysBlock) return refusal;
+      if (refusal && !first) first = refusal;
+    }
+    return first;
+  };
+  if (!record) return judge(state);
+  // Validate and claim the contact in one locked transaction, so two agents sending at once cannot both pass.
+  try {
+    return update(feedbackDir, (s) => {
+      const refusal = judge(s);
+      if (refusal) return refusal;
+      for (const addr of addrs) {
+        const c = contactOf(s, addr);
+        c.lastSent = { at: now, agent, subject: String(toolInput.subject || '').slice(0, 120), tool: String(toolName) };
+        c.holder = { agent, at: now };
+        addThread(s, c, thread);
+        const r = c.reviews[c.reviews.length - 1];
+        if (r && thread && !r.threads.includes(thread)) r.threads.push(thread);
+      }
+      return null;
+    });
+  } catch {
+    return deny('store-unreadable', `ThumbGate could not record this send in ${statePath(feedbackDir)} (locked or unwritable), so it cannot tell whether another agent is writing to the same person. Try again in a moment.`, { alwaysBlock: true });
   }
-  if (record) {
-    try {
-      update(feedbackDir, (s) => {
-        for (const addr of addrs) {
-          const c = contactOf(s, addr);
-          c.lastSent = { at: now, agent, subject: String(toolInput.subject || '').slice(0, 120), tool: String(toolName) };
-          c.holder = { agent, at: now };
-          addThread(s, c, thread);
-          const r = c.reviews[c.reviews.length - 1];
-          if (r && thread && !r.threads.includes(thread)) r.threads.push(thread);
-        }
-      });
-    } catch { /* recording never blocks a send that passed */ }
-  }
-  return null;
 }
 
 function evaluateForHook(input = {}) {

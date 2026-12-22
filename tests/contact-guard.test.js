@@ -130,9 +130,12 @@ test('check 2: the same agent can keep writing; another takes over after the hol
   assert.equal(send('agent-a', D(10, '12:01'), 'one'), null);
   assert.equal(send('agent-a', D(10, '12:20'), 'two'), null);
   assert.equal(gateOf(send('agent-b', D(10, '12:30'), 'three')), 'other-agent');
-  assert.equal(send('agent-b', D(10, '13:30'), 'three'), null);
+  assert.equal(gateOf(send('agent-b', D(10, '13:30'), 'three')), 'no-history-read'); // takeover needs its own review
+  read(D(10, '13:30'), []);
+  assert.equal(send('agent-b', D(10, '13:31'), 'three'), null);
   guard.release({ feedbackDir: dir, to: EDITOR });
-  assert.equal(send('agent-a', D(10, '13:31'), 'four'), null);
+  read(D(10, '13:32'), []);
+  assert.equal(send('agent-a', D(10, '13:33'), 'four'), null);
 });
 
 test('non-sends and drafts pass; unrelated tools are untouched', () => {
@@ -191,4 +194,44 @@ test('the shipped hash file is well formed and blocks its domain through the rea
   const file = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'dnc-domain-hashes.json'), 'utf8'));
   assert.ok(file.domains.length >= 1);
   for (const e of file.domains) assert.match(e.sha256, /^[0-9a-f]{64}$/);
+});
+
+test('a do-not-contact recipient wins over an earlier soft refusal, in warn mode too', () => {
+  guard.setDoNotContact({ feedbackDir: dir, to: 'blocked@news.example', reason: 'owner only' });
+  process.env.THUMBGATE_CONTACT_GUARD = 'warn';
+  const r = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to: 'fresh@elsewhere.example', cc: 'blocked@news.example' } });
+  assert.equal(gateOf(r), 'do-not-contact');
+  assert.equal(r.alwaysBlock, true);
+});
+
+test('a new agent must read the history itself after another agent wrote last', () => {
+  assert.equal(read(D(10, '09:00')).ok, true);
+  assert.equal(send('agent-a', D(10, '10:00'), 'hello'), null);
+  const r = send('agent-b', D(10, '12:00'), 'hello again'); // holder idle by then, but the review predates agent-a's send
+  assert.equal(gateOf(r), 'no-history-read');
+  assert.match(r.message, /agent-a wrote/);
+  assert.equal(read(D(10, '12:01')).ok, true);
+  assert.equal(send('agent-b', D(10, '12:02'), 'hello again'), null);
+});
+
+test('the claim is made under the same lock as the check: a stale reader cannot overwrite the holder', () => {
+  assert.equal(read(D(10, '09:00')).ok, true);
+  assert.equal(send('agent-a', D(10, '10:00'), 'one'), null);
+  assert.equal(gateOf(send('agent-b', D(10, '10:01'), 'two')), 'other-agent');
+  const held = JSON.parse(fs.readFileSync(path.join(dir, guard.FILE_NAME), 'utf8')).contacts[EDITOR].holder.agent;
+  assert.equal(held, 'agent-a');
+});
+
+test('the ledger check also blocks a hashed domain', async () => {
+  const crypto = require('node:crypto');
+  const ledger = require('../scripts/outreach-ledger');
+  const hashes = path.join(dir, 'h.json');
+  fs.writeFileSync(hashes, JSON.stringify({ domains: [{ sha256: crypto.createHash('sha256').update('news.example').digest('hex'), reason: 'hashed owner-only domain' }] }));
+  const saved = process.env.THUMBGATE_DNC_HASHES;
+  process.env.THUMBGATE_DNC_HASHES = hashes;
+  try {
+    const r = await ledger.check({ contacts: [] }, { contacts: [] }, ['x@mail.news.example'], { fetchHistory: async () => [] });
+    assert.equal(r.code, 2);
+    assert.match(r.reason, /hashed owner-only domain/);
+  } finally { if (saved === undefined) delete process.env.THUMBGATE_DNC_HASHES; else process.env.THUMBGATE_DNC_HASHES = saved; }
 });
