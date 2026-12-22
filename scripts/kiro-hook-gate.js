@@ -83,31 +83,38 @@ function failClosed(err) {
   return {
     exitCode: EXIT_BLOCK,
     decision: 'deny',
-    stderr: `ThumbGate could not check this tool call (${msg}), so it was blocked. Retry; if it keeps failing run: thumbgate doctor\n`,
+    stderr: `ThumbGate could not check this tool call (${msg}), so it was blocked. Retry once; if it keeps failing, ask the person to run \`thumbgate doctor\` in their own terminal.\n`,
   };
 }
 
-const HOOK_FILE_RE = /(^|[\\/\s'"=])\.kiro[\\/]hooks([\\/]thumbgate[^\s'"]*)?(?=$|[\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&(])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.kiro/;
-const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove .kiro/hooks/thumbgate.json, '
-  + 'which holds the ThumbGate hooks. Leave it as it is. If the person wants a change, tell them what to edit.';
+// Best effort, not a sandbox: the person owns the hook file and the CLI (init) rewrites it; the agent should not.
+// Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
+// content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
+// restore is denied too.
+const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
+const SHELL_MUTATION_RE = /(^|[\s;|&(])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
+  + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
-/** Deny reason when a Kiro call would rewrite or delete the ThumbGate hook file, else null. */
-function selfProtectReason(toolName, toolInput) {
+/** Deny reason when a Kiro call would rewrite or delete the ThumbGate hooks, else null. */
+function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const mapped = kiroToolToClaude(toolName, toolInput);
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    return HOOK_FILE_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
+    return KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
-    const f = str(a.file_path).replace(/\\/g, '/');
-    if (!/(^|\/)\.kiro\/hooks\/thumbgate[^/]*$/.test(f)) return null;
-    if (mapped.tool_name === 'Write') return /thumbgate kiro-gate/.test(str(a.content)) ? null : SELF_PROTECT_REASON;
-    return SELF_PROTECT_REASON;
+    const raw = str(a.file_path).replace(/\\/g, '/');
+    if (!raw) return null;
+    const abs = path.posix.normalize(raw.startsWith('/') ? raw : `${str(cwd).replace(/\\/g, '/')}/${raw}`);
+    return /(^|\/)\.kiro(\/hooks(\/|$)|$)/.test(abs) ? SELF_PROTECT_REASON : null;
   }
   return null;
 }
+
+/** "PreToolUse", "preToolUse", "pre_tool_use" and "Pre Tool Use" all name the same event. */
+function eventKey(name) { return str(name).toLowerCase().replace(/[^a-z]/g, ''); }
 
 /** Run the gate for one Kiro PreToolUse payload (stdin text). Never throws. */
 async function runKiroGate(stdinText) {
@@ -117,10 +124,11 @@ async function runKiroGate(stdinText) {
   } catch (err) {
     return failClosed(new Error(`invalid hook JSON: ${err.message}`));
   }
-  if (payload.hook_event_name && payload.hook_event_name !== 'PreToolUse') return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
+  if (payload.hook_event_name && eventKey(payload.hook_event_name) !== 'pretooluse') return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
+  if (!str(payload.tool_name).trim()) return failClosed(new Error('hook payload has no tool_name'));
   try {
     const cwd = str(payload.cwd) || process.cwd();
-    const guard = selfProtectReason(payload.tool_name, payload.tool_input);
+    const guard = selfProtectReason(payload.tool_name, payload.tool_input, cwd);
     if (guard) {
       recordHostEvent(cwd, { kind: 'gate', decision: 'deny', guard: 'self-protect' });
       return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
@@ -167,7 +175,7 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   const thumb = isExplicitThumb(text, signal);
   if (!thumb && !release) return { exitCode: EXIT_ALLOW, stdout: '' };
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
-  const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 20000 });
+  const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });
   if (!thumb) return { exitCode: EXIT_ALLOW, stdout: child && child.status === 0 && child.stdout ? String(child.stdout) : '' };
   if (!child || child.error || child.signal || child.status !== 0) {
     return { exitCode: EXIT_ALLOW, stdout: `ThumbGate could not store that thumbs ${signal.signal}. Tell the person it was not saved.\n` };

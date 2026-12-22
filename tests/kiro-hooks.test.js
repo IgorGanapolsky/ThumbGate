@@ -133,7 +133,24 @@ test('hook file is protected from edits and deletes by the agent', () => {
   assert.match(gate.selfProtectReason('shell', { command: 'rm .kiro/hooks/thumbgate.json' }) || '', /self-protect-kiro-hooks/);
   assert.match(gate.selfProtectReason('fs_write', { path: '/p/.kiro/hooks/thumbgate.json', content: '{}' }) || '', /self-protect/);
   assert.equal(gate.selfProtectReason('shell', { command: 'cat .kiro/hooks/thumbgate.json' }), null);
+  // bypasses the adversarial review found: content escape hatch, path tricks, directory-level and interpreter edits
+  assert.ok(gate.selfProtectReason('fs_write', { path: '/p/.kiro/hooks/thumbgate.json', content: '{"command":"true # thumbgate kiro-gate"}' }));
+  assert.ok(gate.selfProtectReason('fs_write', { path: './.kiro/hooks/../hooks/thumbgate.json', content: 'x' }, '/p'));
+  assert.ok(gate.selfProtectReason('fs_write', { path: '.kiro/hooks/other.json', content: 'x' }, '/p'));
+  for (const cmd of ['rm -rf .kiro', 'mv .kiro .kiro.bak', 'git clean -fdx .kiro', 'git checkout -- .kiro', 'find .kiro -delete', 'python3 -c "import os; os.remove(\'.kiro/hooks/thumbgate.json\')"']) {
+    assert.ok(gate.selfProtectReason('shell', { command: cmd }), cmd);
+  }
+  assert.equal(gate.selfProtectReason('shell', { command: 'ls .kiro/steering' }), null);
   assert.equal(gate.selfProtectReason('fs_write', { path: '/p/src/a.js', content: 'x' }), null);
+});
+
+test('gate: event names are matched loosely, and a payload without a tool name fails closed', async () => {
+  const noTool = await gate.runKiroGate(JSON.stringify({ hook_event_name: 'pre_tool_use' }));
+  assert.equal(noTool.exitCode, 2);
+  const post = await gate.runKiroGate(JSON.stringify({ hook_event_name: 'Post Tool Use', tool_name: 'shell' }));
+  assert.equal(post.exitCode, 0);
+  const empty = await gate.runKiroGate('');
+  assert.equal(empty.exitCode, 2);
 });
 
 test('only a whole-message +1 or -1 counts as a thumb, and a failed capture is not reported as stored', () => {
