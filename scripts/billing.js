@@ -662,9 +662,18 @@ function computeTrialEndAt(session) {
 async function resolveWebhookTrialEndAt(session) {
   const fallback = computeTrialEndAt(session);
   const subscriptionId = session && typeof session.subscription === 'string' ? session.subscription : null;
-  if (!subscriptionId) return fallback;
+  // Only trial emails name a charge date, and fulfillment must never wait on an email-only read: bound the lookup.
+  const isTrialEmail = session && (isProCardTrialSession(session) || String(session.metadata && session.metadata.planId || '').toLowerCase() === 'team');
+  if (!subscriptionId || !isTrialEmail) return fallback;
   try {
-    const subscription = await getStripeClient().subscriptions.retrieve(subscriptionId);
+    const lookup = getStripeClient().subscriptions.retrieve(subscriptionId);
+    lookup.catch(() => {});
+    let timer;
+    const subscription = await Promise.race([
+      lookup,
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), 2500); }),
+    ]);
+    clearTimeout(timer);
     if (subscription && typeof subscription.trial_end === 'number' && subscription.trial_end > 0) {
       return new Date(subscription.trial_end * 1000);
     }

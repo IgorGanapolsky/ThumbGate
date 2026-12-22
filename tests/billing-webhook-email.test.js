@@ -180,6 +180,7 @@ test('webhook reads trial_end from the Stripe subscription when the session carr
     sessionId: 'cs_test_subid',
   });
   event.data.object.subscription = 'sub_test_subid';
+  event.data.object.metadata = { installId: 'install_test', planId: 'pro', proCardTrial: 'true' };
 
   const res = await billing.handleWebhook(Buffer.from(JSON.stringify(event)), null);
 
@@ -641,6 +642,27 @@ test('out-of-order subscription cancellation blocks delayed checkout fulfillment
   assert.equal(delayed.result.key, null);
   assert.equal(delayed.result.entitlementActive, false);
   assert.equal(Object.values(billing.loadKeyStore().keys).filter((metadata) => metadata.active).length, 0);
+  billing._mailer = null;
+});
+
+test('webhook skips the Stripe subscription lookup for a non-trial subscription', async () => {
+  primeEnv('subid-paid');
+  const billing = freshBilling();
+  billing._mailer = { sendTrialWelcomeEmail: async () => ({ sent: true, id: 'email_paid' }) };
+  const retrieved = [];
+  billing._setStripeClient({ subscriptions: { retrieve: async (id) => { retrieved.push(id); return { id }; } } });
+  const event = makeCheckoutCompletedEvent({
+    email: 'paidsub@example.com',
+    customerId: 'cus_test_paidsub',
+    sessionId: 'cs_test_paidsub',
+  });
+  event.data.object.subscription = 'sub_test_paidsub';
+
+  const res = await billing.handleWebhook(Buffer.from(JSON.stringify(event)), null);
+
+  assert.equal(res.handled, true);
+  assert.deepEqual(retrieved, [], 'fulfillment of a paid subscription never waits on a Stripe read');
+  billing._setStripeClient(null);
   billing._mailer = null;
 });
 
