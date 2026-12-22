@@ -77,3 +77,15 @@ test('re-declaring a scope without allowedSystems keeps the limit; an empty list
   assert.deepStrictEqual(removed.allowedSystems, []);
   assert.strictEqual(evaluateTaskScopeSystemGate('mcp__Stripe__send_money', loadGovernanceState()), null);
 });
+
+test('malformed allowedSystems is an error, never a silent "no limit"', () => {
+  for (const bad of ['Slack', null, [' '], ['Slack', ''], {}]) {
+    assert.throws(() => setTaskScope({ allowedPaths: ['src/**'], allowedSystems: bad }), /allowedSystems/);
+  }
+});
+
+test('a lookalike server name is not the ThumbGate exemption', () => {
+  setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
+  const state = loadGovernanceState();
+  assert.strictEqual(evaluateTaskScopeSystemGate('mcp__thumbgate-evil__x', state).decision, 'deny');
+});

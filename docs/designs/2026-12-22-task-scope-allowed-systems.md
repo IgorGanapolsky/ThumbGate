@@ -23,7 +23,7 @@ Non-goals: no change to path scoping, lease handling or local-only mode. No limi
 
 ## Proposed design
 
-`set_task_scope` accepts `allowedSystems`, an array of server names. `setTaskScope` normalises it with `sanitizeSystemList`: lower-case, trimmed, an `mcp__` prefix and any `__tool` suffix removed, duplicates dropped. The result is stored on the scope as `allowedSystems`. A clear call removes the whole scope, so the limit goes with it. Declaring a new scope without `allowedSystems` keeps the current list; passing `[]` removes it. Without this, changing only the paths would drop the limit without a word.
+`set_task_scope` accepts `allowedSystems`, an array of server names. `setTaskScope` normalises it with `sanitizeSystemList`: lower-case, trimmed, an `mcp__` prefix and any `__tool` suffix removed, duplicates dropped. The result is stored on the scope as `allowedSystems`. A clear call removes the whole scope, so the limit goes with it. Declaring a new scope without `allowedSystems` keeps the current list, read from stored state even if its lease has expired and whatever the new `taskId`; passing `[]` removes it. A value that is not an array, `null`, or an array with a blank entry is an error, so malformed input never means "no limit". A `clear` call ignores the field. Without this, changing only the paths would drop the limit without a word.
 
 `evaluateTaskScopeSystemGate(toolName, governanceState)` returns `null` or a deny result with gate id `task-scope-system-not-allowed`:
 
@@ -33,7 +33,7 @@ Non-goals: no change to path scoping, lease handling or local-only mode. No limi
 4. The server is in the list: return `null`.
 5. Otherwise deny, naming the allowed systems and saying to call `set_task_scope` to widen it.
 
-It is called right after the local-only remote-side-effect gate in both `evaluateGatesAsyncInner` and `evaluateGatesInner`, and its result goes through `recordStructuralGateBlock`, as the local-only gate's does. An expired lease still applies the limit: the scope stays in state, so expiry never lifts a boundary. The path checks treat an expired lease the same way (they deny under their own gate id).
+It is called immediately after the local-only remote-side-effect gate (and before the stateful-helper-bypass gate) in both `evaluateGatesAsyncInner` and `evaluateGatesInner`, and its result goes through `recordStructuralGateBlock`, as the local-only gate's does. An expired lease still applies the limit: the scope stays in state, so expiry never lifts a boundary. The path checks treat an expired lease the same way (they deny under their own gate id).
 
 ## Alternatives considered
 
@@ -55,7 +55,7 @@ It is called right after the local-only remote-side-effect gate in both `evaluat
 - `scripts/gates-engine.js`: `sanitizeSystemList`, the `allowedSystems` field in `setTaskScope`, `evaluateTaskScopeSystemGate`, its two call sites and its export.
 - `adapters/mcp/server-stdio.js`: passes `allowedSystems` from the tool arguments to `setTaskScope`.
 - `scripts/tool-registry.js`: adds `allowedSystems` to the `set_task_scope` input schema.
-- `tests/task-scope-systems.test.js`: six tests.
+- `tests/task-scope-systems.test.js`: eight tests, one per behaviour in step 5 plus the malformed-input error and the lookalike-name case.
 - `.changeset/task-scope-allowed-systems.md`: minor release note.
 - `docs/designs/2026-12-22-task-scope-allowed-systems.md`: this document.
 
@@ -65,7 +65,7 @@ It is called right after the local-only remote-side-effect gate in both `evaluat
 2. Add `evaluateTaskScopeSystemGate` above `getLocalOnlyScopeSources`; export it.
 3. Call it after the local-only gate in both evaluators; return through `recordStructuralGateBlock`.
 4. Pass `allowedSystems` in the `set_task_scope` case of the MCP server; add the property to the tool schema with a description that states the limit is MCP only.
-5. Tests (six): no list means no limit; listed allowed and unlisted denied, with names normalised; built-in, `thumbgate` and `remote-devices` ThumbGate tools never limited; clear lifts the limit; an expired lease still limits; re-declaring without the field keeps the list and `[]` removes it.
+5. Tests (eight): no list means no limit; listed allowed and unlisted denied, with names normalised; built-in, `thumbgate` and `remote-devices` ThumbGate tools never limited; clear lifts the limit; an expired lease still limits; re-declaring without the field keeps the list and `[]` removes it; malformed input throws; a lookalike name such as `thumbgate-evil` is denied.
 6. Run the new test file, `tests/task-scope-lease.test.js`, `tests/tool-registry.test.js`, `tests/mcp-tools-gates.test.js`, then the full suite in CI.
 
 Rollback: revert the PR. Stored scopes without the field behave as before; the field on scopes stored after this change is ignored.

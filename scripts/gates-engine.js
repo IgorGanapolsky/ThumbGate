@@ -1103,8 +1103,12 @@ function evaluateAdminOverride(gate, toolName, toolInput, options = {}) {
 // Systems an agent may reach, named by MCP server ("Slack", "Gmail"). Case-insensitive; the
 // `mcp__<server>__` prefix is accepted too. Empty means the scope does not limit systems.
 function sanitizeSystemList(systems) {
-  if (!Array.isArray(systems)) return [];
-  return [...new Set(systems.map((s) => String(s || '').trim().toLowerCase().replace(/^mcp__/, '').replace(/__.*$/, '')).filter(Boolean))];
+  if (systems === undefined) return [];
+  // Malformed input must not silently mean "no limit": a string, null or a blank entry is an error.
+  if (!Array.isArray(systems)) throw new Error('allowedSystems must be an array of MCP server names');
+  const names = systems.map((s) => String(s == null ? '' : s).trim().toLowerCase().replace(/^mcp__/, '').replace(/__.*$/, ''));
+  if (names.some((n) => !n)) throw new Error('allowedSystems entries must be non-empty MCP server names');
+  return [...new Set(names)];
 }
 
 function setTaskScope(scopeInput = {}) {
