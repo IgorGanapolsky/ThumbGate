@@ -218,6 +218,9 @@ test('account calls spend credits like the REST routes do', async () => {
   assert.equal(after.usageCount, used + 1);
   assert.equal(left, 3);
   assert.equal(after.metadata.remainingCredits, left - 1);
+  // A key sent with stray spaces is the same key: it is metered, not a free pass.
+  assert.equal((await rpc(` ${key} `, 'feedback_stats')).status, 200);
+  assert.equal(billing.validateApiKey(key).metadata.remainingCredits, left - 2);
 });
 
 test('a rotated key stops working even with a live OAuth token', async () => {

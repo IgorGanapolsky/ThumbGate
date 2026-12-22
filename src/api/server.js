@@ -8872,14 +8872,15 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // An account key (or its OAuth token) is offered only the tools it can call.
               const listBearer = extractBearerToken(req);
               const listSession = mcpOauth.resolveAccessToken(oauthStore, listBearer);
-              const listKey = listSession ? String(listSession.boundKey || '') : listBearer;
+              const listKey = listSession ? String(listSession.boundKey || '').trim() : String(listBearer || '').trim();
               const listAccount = !isServerLevelKey(listKey) && resolveAccountKeyIdentity(listKey);
               sendJson(res, 200, {
                 jsonrpc: '2.0',
                 id: msg.id,
                 result: {
                   tools: listAccount
-                    ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name))
+                    ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name)
+                      && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
                     : getPublicMcpTools(),
                 },
               });
@@ -8900,7 +8901,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // An account key (from `npx thumbgate init`) is a third kind of credential: it opens only the
               // account tool list, inside that account's own data scope, and never a server role. It is
               // re-checked on every call so a revoked key stops working even with a live OAuth token.
-              const callerKey = oauthSession ? String(oauthSession.boundKey || '').trim() : bearer;
+              const callerKey = oauthSession ? String(oauthSession.boundKey || '').trim() : String(bearer || '').trim();
               const serverKeysConfigured = Boolean(adminKey || operatorKey || reviewerKey);
               const accountIdentity = isServerLevelKey(callerKey) ? null : resolveAccountKeyIdentity(callerKey);
               const oauthKeyRevoked = Boolean(oauthSession) && serverKeysConfigured
