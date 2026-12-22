@@ -73,6 +73,7 @@ function getPipelineCompass(options = {}) {
     wiring: wiring.overall,
     feedbackRows,
     memoryRows,
+    kiro: require('../scripts/kiro-hook-gate').hostCounts(paths.FEEDBACK_DIR, 'kiro'),
     axes: scores,
     passed,
     total: AXES.length,
@@ -91,6 +92,8 @@ function formatPipelineCompass(report) {
   }
   lines.push('');
   lines.push(`Feedback rows: ${report.feedbackRows}  Memory rows: ${report.memoryRows}  Wiring: ${report.wiring}`);
+  const k = report.kiro;
+  if (k && (k.captures || k.gateChecks)) lines.push(`Kiro: ${k.captures} thumbs captured, ${k.gateChecks} gate checks, ${k.blocks} blocked`);
   if (!report.ready) {
     lines.push('Next: npx thumbgate init && npx thumbgate doctor  (pipeline before more gates)');
   }
