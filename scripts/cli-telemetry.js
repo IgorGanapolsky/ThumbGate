@@ -365,7 +365,7 @@ function trackEventDetached(eventType, metadata = {}, { spawnFn, now = Date.now(
   }
 }
 
-module.exports = { detectAgent, publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isAutomatedRun, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
+module.exports = { detectAgent, publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isAutomatedRun, AUTOMATED_RUN_VARS, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
 
 if (require.main === module && process.argv[2] === '--deliver') {
   const payload = process.env.THUMBGATE_TELEMETRY_PAYLOAD || '';

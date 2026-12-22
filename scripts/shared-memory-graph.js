@@ -121,7 +121,7 @@ module.exports.preflight = preflight;
 // One line an agent pastes into section 5 of the shared-memory doc to show it ran the preflight before acting.
 function preflightLine(agent, pf, now = new Date()) {
   const stamp = now.toLocaleString('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/(\d+)\/(\d+)\/(\d+), /, '$3-$1-$2 ');
-  return `[${stamp} ET] [${agent || 'agent'}] ACTION: PREFLIGHT ${pf.name} (prior=${pf.priorActions}, doNotContact=${pf.doNotContact}) | WHO: ${pf.name} | RECEIPT: shared-memory-graph preflight`;
+  return `[${stamp} ET] [${agent || 'agent'}] ACTION: PREFLIGHT ${pf.name} (prior=${pf.priorActions}, doNotContact=${pf.ledgerLoaded === false ? 'unchecked' : pf.doNotContact}) | WHO: ${pf.name} | RECEIPT: shared-memory-graph preflight`;
 }
 
 module.exports.preflightLine = preflightLine;
@@ -138,6 +138,7 @@ if (require.main === module) {
   const stats = docPath === '-' ? addSharedMemory(g, { logText: require('node:fs').readFileSync(0, 'utf8'), ledger: ledgerPath && require('node:fs').existsSync(ledgerPath) ? JSON.parse(require('node:fs').readFileSync(ledgerPath, 'utf8')) : {} }) : loadAndAdd(g, docPath, ledgerPath);
   const q = query.toLowerCase();
   const hits = q ? actionsFor(g, q) : [];
-  const pf = q ? preflight(g, query) : null;
-  console.log(JSON.stringify({ stats, doNotContact: pf ? pf.doNotContact : false, doNotContactMatches: pf ? pf.doNotContactMatches : [], priorActions: pf ? pf.priorActions : 0, preflightLine: pf ? preflightLine(agent, pf) : null, agentsWritten: [...g.nodes.values()].filter((n) => n.type === 'AGENT').map((n) => n.label), hits: hits.slice(0, 5).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt })) }, null, 2));
+  const ledgerLoaded = Boolean(ledgerPath && require('node:fs').existsSync(ledgerPath));
+  const pf = q ? { ...preflight(g, query), ledgerLoaded } : null;
+  console.log(JSON.stringify({ stats, doNotContact: pf ? pf.doNotContact : false, ledgerLoaded, doNotContactMatches: pf ? pf.doNotContactMatches : [], priorActions: pf ? pf.priorActions : 0, preflightLine: pf ? preflightLine(agent, pf) : null, agentsWritten: [...g.nodes.values()].filter((n) => n.type === 'AGENT').map((n) => n.label), hits: hits.slice(0, 5).map((n) => ({ id: n.id, label: n.label, receipt: n.receipt })) }, null, 2));
 }

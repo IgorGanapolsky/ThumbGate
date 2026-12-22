@@ -26,18 +26,18 @@ test('classifyInstall detects GitHub Actions', () => {
 });
 
 test('classifyInstall returns real_user when not CI or owner', () => {
-  const origCI = process.env.CI;
-  const origGH = process.env.GITHUB_ACTIONS;
-  const origCtx = process.env.NODE_TEST_CONTEXT;
-  delete process.env.CI;
-  delete process.env.GITHUB_ACTIONS;
-  delete process.env.NODE_TEST_CONTEXT; // the test runner itself counts as an automated run now
-  const result = classifyInstall();
-  // On a dev machine this might be 'owner' if username is igor, otherwise 'real_user'
-  assert.ok(['real_user', 'owner'].includes(result));
-  if (origCI) process.env.CI = origCI;
-  if (origGH) process.env.GITHUB_ACTIONS = origGH;
-  if (origCtx) process.env.NODE_TEST_CONTEXT = origCtx;
+  const { AUTOMATED_RUN_VARS } = require('../scripts/cli-telemetry');
+  // The runner and CI hosts set automation markers; clear every classification input, then restore it.
+  const names = [...AUTOMATED_RUN_VARS, 'NODE_ENV'];
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  for (const n of names) delete process.env[n];
+  try {
+    const result = classifyInstall();
+    // On a dev machine this might be 'owner' if username is igor, otherwise 'real_user'
+    assert.ok(['real_user', 'owner'].includes(result));
+  } finally {
+    for (const n of names) if (saved[n] !== undefined) process.env[n] = saved[n];
+  }
 });
 
 test('trackEvent does not throw with telemetry disabled', () => {
