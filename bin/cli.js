@@ -1017,7 +1017,16 @@ function setupKiro() {
     console.log('  Kiro: wrote .kiro/steering/thumbgate.md');
     wrote = true;
   }
-  console.log('  Kiro: advisory (MCP + steering). Restart Kiro to load it.');
+  // Hooks: gate check before each tool call and typed-thumbs capture. Own file, so other hooks are untouched.
+  const hooksFile = path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
+  const hooksText = JSON.stringify(require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).KIRO_HOOKS, null, 2) + '\n';
+  if (!fs.existsSync(hooksFile) || fs.readFileSync(hooksFile, 'utf8') !== hooksText) {
+    fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
+    fs.writeFileSync(hooksFile, hooksText);
+    console.log('  Kiro: wrote .kiro/hooks/thumbgate.json (PreToolUse gate check + typed thumbs capture)');
+    wrote = true;
+  }
+  console.log('  Kiro: MCP + steering + hooks. Restart Kiro to load them. Needs `thumbgate` on PATH.');
   return wrote;
 }
 
@@ -1291,7 +1300,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   }
 
   // --wire-hooks only mode: skip scaffolding, just wire hooks
-  if (args['wire-hooks']) {
+  if (args['wire-hooks'] && args.agent !== 'kiro') {
     const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
     const hookResult = wireHooks({ agent: args.agent, dryRun: args['dry-run'], ...claudeHookTarget({ project: args.project === true, agent: args.agent || 'unknown' }) });
     if (hookResult.error) {
@@ -1313,6 +1322,11 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   // --dry-run previews; it never scaffolds. It used to wire nothing but still wrote .gitignore, .mcp.json and
   // agent folders (2026-11-30 report), so it now prints the hook preview and stops before any project write.
+  if (args['dry-run'] && args.agent === 'kiro') {
+    for (const rel of ['.kiro/settings/mcp.json', '.kiro/steering/thumbgate.md', '.kiro/hooks/thumbgate.json']) console.log(`[DRY RUN] Would write ${rel}`);
+    console.log(`[DRY RUN] Kiro setup in ${CWD}. Nothing was written.`);
+    return;
+  }
   if (args['dry-run']) {
     const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
     const hookResult = wireHooks({ agent: args.agent, dryRun: true, ...claudeHookTarget({ project: args.project === true, agent: args.agent || 'unknown' }) });
@@ -5044,6 +5058,9 @@ function help() {
   console.log('  gate-check            Evaluate PreToolUse payload from stdin -> ALLOW/BLOCK');
   console.log('  cloud-setup           Wire gates + thumbs capture into cloud agents (Claude Code cloud, Cursor cloud)');
   console.log('  pax-gate              Pydantic AI Pax before_tool hook (exit 2 blocks)');
+  console.log('  kiro-gate             Kiro PreToolUse hook (non-zero exit blocks)');
+  console.log('  kiro-capture          Kiro Prompt Submit hook: store a typed thumbs up/down');
+  console.log('  kiro-sync-steering    Write .kiro/steering/thumbgate-lessons.md from stored lessons [--home]');
   console.log('  freehand-gate         Freehand pre_bash hook (exit 2 blocks)');
   console.log('  tool-result-scan      PostToolUse: flag prompt injection in fetched/MCP results (report-only)');
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
@@ -5626,6 +5643,31 @@ switch (COMMAND) {
       process.stdout.write(JSON.stringify({ permission: 'deny', user_message: reason, agent_message: reason }) + '\n');
       process.exit(2);
     });
+    break;
+  }
+  case 'kiro-gate': {
+    // Kiro PreToolUse hook: reads {tool_name, tool_input, cwd}; a non-zero exit blocks, stderr goes to the agent.
+    require('../scripts/kiro-hook-gate').runKiroGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
+      if (out.stderr) process.stderr.write(out.stderr);
+      process.exit(out.exitCode);
+    });
+    break;
+  }
+  case 'kiro-capture': {
+    // Kiro Prompt Submit hook: the typed prompt is in USER_PROMPT; stdout on exit 0 is added to the agent's context.
+    let promptText = process.env.USER_PROMPT || '';
+    if (!promptText) {
+      try { const raw = require('node:fs').readFileSync(0, 'utf8'); promptText = (JSON.parse(raw) || {}).prompt || raw; } catch { promptText = ''; }
+    }
+    const captured = require('../scripts/kiro-hook-gate').runKiroCapture({ prompt: promptText, cwd: CWD });
+    process.stdout.write(captured.stdout, () => process.exit(captured.exitCode));
+    break;
+  }
+  case 'kiro-sync-steering': {
+    // Write .kiro/steering/thumbgate-lessons.md from stored lessons (read only). --home writes ~/.kiro instead.
+    const syncArgs = parseArgs(process.argv.slice(3));
+    const synced = require('../scripts/kiro-hook-gate').syncSteering({ projectDir: CWD, home: Boolean(syncArgs.home) });
+    console.log(`Kiro steering: wrote ${synced.file} (${synced.count} lessons)`);
     break;
   }
   case 'pax-gate': {
