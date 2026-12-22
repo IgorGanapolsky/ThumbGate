@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { tenantDataScope } = require('./feedback-scope');
 
 const fs = require('fs');
 const path = require('path');
@@ -1541,6 +1542,13 @@ function chooseDecision({
   return 'allow';
 }
 
+// Inside an authenticated tenant scope the scope's own store is the only legal directory, so the server-wide
+// THUMBGATE_FEEDBACK_DIR and the repo's .thumbgate folder must not be named; the path layer falls back to the scope.
+function sentinelDefaultFeedbackDir(repoRoot) {
+  if (tenantDataScope()) return undefined;
+  return process.env.THUMBGATE_FEEDBACK_DIR || (repoRoot ? path.join(repoRoot, '.thumbgate') : null);
+}
+
 function evaluateWorkflowSentinel(toolName, toolInput = {}, options = {}) {
   const normalizedAction = options.normalizedAction || normalizeProviderAction({
     provider: options.provider,
@@ -1613,8 +1621,7 @@ function evaluateWorkflowSentinel(toolName, toolInput = {}, options = {}) {
     home: options.home,
     env: options.env,
     feedbackDir: options.feedbackDir
-      || process.env.THUMBGATE_FEEDBACK_DIR
-      || (repoRoot ? path.join(repoRoot, '.thumbgate') : null),
+      || sentinelDefaultFeedbackDir(repoRoot),
   }));
   // The financial detector has additional fail-closed classifiers for opaque
   // browser/computer mutations. Reflect its verdict in the shared action
@@ -1683,8 +1690,7 @@ function evaluateWorkflowSentinel(toolName, toolInput = {}, options = {}) {
     protectedSurface: protectedSurfaceForRisk,
   }, {
     feedbackDir: options.feedbackDir
-      || process.env.THUMBGATE_FEEDBACK_DIR
-      || (repoRoot ? path.join(repoRoot, '.thumbgate') : null),
+      || sentinelDefaultFeedbackDir(repoRoot),
   });
   // Learned deny/warn models exist to constrain execution, not observation.
   // Keeping their prediction in the report preserves diagnostics while making
