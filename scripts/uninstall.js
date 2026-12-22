@@ -76,6 +76,8 @@ function kiroArtifactFiles({ home, projectDir }) {
   for (const steering of [
     path.join(projectDir, '.kiro', 'steering', 'thumbgate.md'),
     path.join(home, '.kiro', 'steering', 'thumbgate.md'),
+    path.join(projectDir, '.kiro', 'steering', 'thumbgate-lessons.md'),
+    path.join(home, '.kiro', 'steering', 'thumbgate-lessons.md'),
   ]) {
     if (fs.existsSync(steering)) found.push(steering);
   }
