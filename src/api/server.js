@@ -8480,6 +8480,8 @@ const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
  * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
  * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
  */
+const { isFreePlan, issueFreeKey, checkFreeAllowance, FREE_ACCOUNT_TOOLS } = require('../../scripts/free-account-key');
+
 function resolveAccountKeyIdentity(key) {
   const k = String(key || '').trim();
   if (!k) return null;
@@ -9001,6 +9003,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                 result: {
                   tools: listAccount
                     ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name)
+                      && (!isFreePlan(validateApiKey(listKey).metadata) || FREE_ACCOUNT_TOOLS.has(tool.name))
                       && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
                     : getPublicMcpTools(),
                 },
@@ -9181,6 +9184,27 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                         error: { code: -32602, message: `Argument "${pathArg}" is not available to account keys; results are kept in your own store.` },
                       });
                       return;
+                    }
+                    // A free account has a small daily allowance and no Pro-only tools.
+                    if (isFreePlan(validateApiKey(callerKey).metadata)) {
+                      const allowance = checkFreeAllowance({
+                        key: callerKey,
+                        toolName: name,
+                        feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR,
+                        count: true,
+                      });
+                      if (!allowance.allowed) {
+                        recordToolCall({
+                          toolName: name || 'unknown', serverName: 'mcp-http', latencyMs: 0, success: false,
+                          outcome: 'blocked', blocked: true, agentId: 'account-key',
+                          metadata: { denied: true, deniedReason: 'free_plan_limit' },
+                        });
+                        sendJson(res, 200, {
+                          jsonrpc: '2.0', id: msg.id,
+                          result: { isError: true, content: [{ type: 'text', text: allowance.message }] },
+                        });
+                        return;
+                      }
                     }
                     // Credit-pack accounts spend one credit per call, as on the REST routes.
                     recordUsage(callerKey);
@@ -13323,6 +13347,29 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           status: err.statusCode || 400,
           detail: err.statusCode ? err.message : 'Unable to process design self-correction request.',
         }, getPublicBillingHeaders(''));
+      }
+      return;
+    }
+
+    // POST /v1/keys/free: one free hosted key per install, for the Claude connector sign-in.
+    if (req.method === 'POST' && pathname === '/v1/keys/free') {
+      try {
+        const body = await readProjectBody(req);
+        // The last entry is the one our proxy appended; earlier ones are client-supplied and can be forged.
+        const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+        const issued = issueFreeKey({
+          installId: body && body.installId,
+          clientId: forwarded || (req.socket && req.socket.remoteAddress) || 'unknown',
+          billing: { provisionApiKey },
+        });
+        if (!issued.ok) {
+          sendJson(res, issued.status, { error: issued.error }, getPublicBillingHeaders(''));
+          return;
+        }
+        const { ok, ...payload } = issued;
+        sendJson(res, 200, payload, getPublicBillingHeaders(''));
+      } catch (err) {
+        sendJson(res, err.statusCode || 400, { error: 'Unable to issue a free key.' }, getPublicBillingHeaders(''));
       }
       return;
     }
