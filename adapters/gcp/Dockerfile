@@ -7,6 +7,7 @@
 #
 # Runs entirely in the customer's GCP tenant. No conversational data leaves the VPC.
 
+# Same base as the main Dockerfile. Node 20 reached end of life in April 2026.
 FROM node:22-bookworm-slim
 
 WORKDIR /app
