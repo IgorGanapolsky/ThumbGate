@@ -644,6 +644,37 @@ test('out-of-order subscription cancellation blocks delayed checkout fulfillment
   billing._mailer = null;
 });
 
+test('a cancelled Pro card trial stops validating its issued key', async () => {
+  primeEnv('pro-trial-cancel');
+  const billing = freshBilling();
+  billing._mailer = { sendTrialWelcomeEmail: async () => ({ sent: true, id: 'email_trial_cancel' }) };
+  const checkout = makeCheckoutCompletedEvent({
+    email: 'trialcancel@example.com',
+    customerId: 'cus_trial_cancel',
+    sessionId: 'cs_trial_cancel',
+    amountTotal: 0,
+    paymentStatus: 'no_payment_required',
+    metadata: { installId: 'install_trial_cancel', planId: 'pro', proCardTrial: 'true' },
+  });
+  checkout.data.object.subscription = 'sub_trial_cancel';
+  checkout.data.object.created = 100;
+
+  const started = await billing.handleWebhook(Buffer.from(JSON.stringify(checkout)), null);
+  const key = started.result.key;
+  assert.equal(billing.validateApiKey(key).valid, true, 'trial key works while the trial runs');
+
+  const cancellation = {
+    id: 'evt_trial_cancel',
+    created: 200,
+    type: 'customer.subscription.deleted',
+    data: { object: { id: 'sub_trial_cancel', customer: 'cus_trial_cancel', canceled_at: 200 } },
+  };
+  const canceled = await billing.handleWebhook(Buffer.from(JSON.stringify(cancellation)), null);
+  assert.equal(canceled.action, 'disabled_customer_keys');
+  assert.equal(billing.validateApiKey(key).valid, false, 'cancelling the trial ends the hosted entitlement');
+  billing._mailer = null;
+});
+
 test('Resend authentication failure remains retryable after payment is recorded', async () => {
   primeEnv('diagnostic-resend-auth');
   const billing = freshBilling();
