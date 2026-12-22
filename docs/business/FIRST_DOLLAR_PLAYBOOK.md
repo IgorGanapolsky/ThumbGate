@@ -58,7 +58,7 @@ The first-dollar motion therefore has one job: move a cold user from curiosity t
 
 - Send the four warm outreach messages from marketing/team-outreach-messages.md (deleted on 2026-06-06).
 - Add ten more qualified targets from consultancies, platform teams, and AI product teams.
-- Use [OUTREACH_TARGETS.md](OUTREACH_TARGETS.md) to reject weak-fit calls early.
+- Use the private outreach targets list (kept out of the public repo) to reject weak-fit calls early.
 
 ### Days 3-7
 
