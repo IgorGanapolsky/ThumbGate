@@ -3788,15 +3788,17 @@ function isLiveStripeKey(key) {
 }
 
 // Where a session came from. Always present on a session our server creates; a
-// missing value is the word "unknown" so the key is never absent.
-const CLICK_METADATA_KEYS = ['landingPage', 'referrer', 'uaClass', 'buttonId'];
+// missing value is the word "unknown" so the key is never absent. The one
+// exception is ipClass: a missing tag is "unparsed", so a caller that did not
+// supply it can never be counted as a possible person.
+const CLICK_METADATA_KEYS = ['landingPage', 'referrer', 'uaClass', 'buttonId', 'ipClass'];
 
 function resolveClickMetadata(humanClick) {
   const given = humanClick && typeof humanClick.metadata === 'object' && humanClick.metadata ? humanClick.metadata : {};
   const resolved = {};
   for (const key of CLICK_METADATA_KEYS) {
     const value = String(given[key] == null ? '' : given[key]).trim();
-    resolved[key] = value ? value.slice(0, 200) : 'unknown';
+    resolved[key] = value ? value.slice(0, 200) : (key === 'ipClass' ? 'unparsed' : 'unknown');
   }
   return resolved;
 }
