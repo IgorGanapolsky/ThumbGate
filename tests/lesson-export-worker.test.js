@@ -77,7 +77,7 @@ describe('lesson export bundle', () => {
 });
 
 describe('lesson export runner', () => {
-  it('shares one job between overlapping callers and reuses it until the lesson files change or it expires', async () => {
+  it('shares one job between overlapping callers and reuses it until the version changes or it expires', async () => {
     let clock = 0;
     let version = 1;
     const { calls, compute } = heldCompute();
@@ -252,9 +252,25 @@ describe('POST /v1/lessons/export with the worker on', () => {
     assert.ok(body.bundle.lessons.some((lesson) => lesson.id === 'fb_new'));
   });
 
+  it('uses project evidence and folder exclusions recorded a moment ago', async () => {
+    const exported = async (id) => (await (await post()).json()).bundle.lessons.find((lesson) => lesson.id === id);
+    fs.appendFileSync(path.join(tmpDir, 'feedback-log.jsonl'), `${JSON.stringify({ id: 'fb_agent', agentId: 'agent-9', signal: 'negative', context: 'by an agent' })}\n`);
+    assert.equal((await exported('fb_agent')).projectKey, 'unassigned');
+    write(tmpDir, 'agent-registry.jsonl', [{ id: 'agent-9', remoteUrl: 'https://github.com/fixture/alpha', registeredAt: '2026-12-01T00:00:00Z' }]);
+    assert.equal((await exported('fb_agent')).projectKey, A.projectKey);
+
+    const store = path.join(tmpDir, 'projects', 'private');
+    fs.mkdirSync(store, { recursive: true });
+    write(store, 'feedback-log.jsonl', [{ ...B, id: 'fb_private', signal: 'negative', context: 'private work' }]);
+    assert.ok(await exported('fb_private'));
+    fs.mkdirSync(path.join(tmpDir, '.thumbgate'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, '.thumbgate', 'excluded-stores.txt'), `${store}\n`);
+    try { assert.equal(await exported('fb_private'), undefined); } finally { fs.unlinkSync(path.join(tmpDir, '.thumbgate', 'excluded-stores.txt')); }
+  });
+
   it('answers 503 with Retry-After when the export cannot be built, and still checks the key first', async (t) => {
     t.mock.method(console, 'error', () => {});
-    const file = path.join(tmpDir, 'gate-events-log.jsonl');
+    const file = path.join(tmpDir, 'telemetry-log.jsonl');
     fs.symlinkSync(path.join(tmpDir, 'memory-log.jsonl'), file); // the catalog refuses symlinked logs
     fs.appendFileSync(path.join(tmpDir, 'memory-log.jsonl'), `${JSON.stringify({ ...A, id: 'mem_2', title: 'changes the version' })}\n`);
     try {

@@ -12,11 +12,13 @@
 const fs = require('node:fs');
 const { fork } = require('node:child_process');
 const { projectForRecord } = require('./project-identity');
-const { accountAttribution, readProjectRows, signalPaths } = require('./project-catalog');
+const { SIGNAL_FILES, accountAttribution, readProjectRows, signalPaths } = require('./project-catalog');
+const { excludedRoots } = require('./feedback-store-registry');
 
-const LESSON_FILES = ['feedback-log.jsonl', 'memory-log.jsonl'];
+// The telemetry logs change every few seconds on the hosted service, so a change there is picked up by ttlMs instead.
+const VERSIONED_FILES = SIGNAL_FILES.filter((name) => !name.startsWith('telemetry-'));
 const DEFAULTS = Object.freeze({
-  ttlMs: 5 * 60 * 1000, // reuse while the lesson files are unchanged; bounds how old the project attribution can be
+  ttlMs: 60 * 1000, // enough for a burst of syncs; bounds how long a project named only in a telemetry log is missed
   failureCooldownMs: 30 * 1000, // after a failed job, the same export is refused this long instead of starting a new child
   waitMs: 7 * 1000, // below the 8 s timeout of scripts/hosted-feedback-sync.js
   jobTimeoutMs: 60 * 1000, // the child is killed after this
@@ -116,16 +118,19 @@ function exportInChild(request, { timeoutMs = DEFAULTS.jobTimeoutMs, heapMb = DE
   });
 }
 
-// Changes whenever a lesson is recorded, edited or deleted, so a new thumb is in the very next export.
-function lessonFilesVersion(feedbackDir) {
-  return LESSON_FILES.flatMap((name) => signalPaths(feedbackDir, name)).map((file) => {
+// Changes when a lesson or project evidence is recorded, edited or deleted, or the owner excludes a folder, so the very
+// next export has the new thumb and leaves out an excluded project. A wrong project matters: the CLI imports each lesson
+// once, into the checkout it was exported for.
+function exportVersion(feedbackDir) {
+  const files = VERSIONED_FILES.flatMap((name) => signalPaths(feedbackDir, name)).map((file) => {
     const { size, mtimeMs } = fs.statSync(file);
     return [file, size, mtimeMs];
   });
+  return [excludedRoots(process.env), files];
 }
 
 function createLessonExportRunner(overrides = {}) {
-  const settings = { ...DEFAULTS, compute: exportInChild, version: lessonFilesVersion, now: Date.now, ...overrides };
+  const settings = { ...DEFAULTS, compute: exportInChild, version: exportVersion, now: Date.now, ...overrides };
   const cache = new Map(); // key -> { bundle, expiresAt }
   const pending = new Map(); // key -> promise of the bundle
   const failedUntil = new Map(); // key -> time before which a failed job is not repeated
