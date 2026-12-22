@@ -160,6 +160,7 @@ function isExplicitThumb(text, signal) {
   return true;
 }
 
+const OVERRIDE_PROMPT = /^\s*(?:admin\s+override\b|override\s+\S+\s+for\s+\d+\s*[mhd]\b)/i;
 const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
 
 /**
@@ -175,9 +176,12 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   let release = false;
   try { release = require('./send-gate').isReleasePrompt(text); } catch { release = false; }
   const thumb = isExplicitThumb(text, signal);
-  if (!thumb && !release) return { exitCode: EXIT_ALLOW, stdout: '' };
+  // "admin override, go ahead" and "override <id> for 1h: <reason>" are recovery prompts the shared handler grants; forward them and show its answer.
+  const override = OVERRIDE_PROMPT.test(text);
+  if (!thumb && !release && !override) return { exitCode: EXIT_ALLOW, stdout: '' };
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });
+  if (override && !thumb) return { exitCode: EXIT_ALLOW, stdout: str(child && child.stdout) };
   if (!thumb) return { exitCode: EXIT_ALLOW, stdout: '' };
   if (!child || child.error || child.signal || child.status !== 0) {
     return { exitCode: EXIT_ALLOW, stdout: `ThumbGate could not store that thumbs ${signal.signal}. Tell the person it was not saved.\n` };
@@ -216,7 +220,9 @@ function buildSteering(results = [], { limit = 20 } = {}) {
 /** Write `.kiro/steering/thumbgate-lessons.md` (project) or the user-level file with `home`. */
 function syncSteering({ projectDir = process.cwd(), home = false, limit = 20 } = {}) {
   const { searchLessons } = require('./lesson-search');
-  const result = searchLessons('', { limit });
+  // A shared feedback store holds several projects: export only this project's lessons into its steering file.
+  const scope = home ? {} : { projectKey: require('./project-identity').resolveLocalProject(projectDir).projectKey };
+  const result = searchLessons('', { limit, ...scope });
   const base = home ? path.join(os.homedir(), '.kiro') : path.join(projectDir, '.kiro');
   const file = path.join(base, 'steering', 'thumbgate-lessons.md');
   fs.mkdirSync(path.dirname(file), { recursive: true });

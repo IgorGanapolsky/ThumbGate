@@ -185,3 +185,27 @@ test('kiro-capture forwards the Kiro session id to hook-auto-capture', () => {
   gate.runKiroCapture({ prompt: 'thumbs down', cwd: tmp(), spawn: (_n, _a, o) => { sent = JSON.parse(o.input); return { status: 0 }; } });
   assert.equal('session_id' in sent, false);
 });
+
+test('kiro-capture forwards human override prompts and returns the handler answer', () => {
+  const spawn = () => ({ status: 0, stdout: 'Override granted.\n' });
+  for (const prompt of ['admin override, go ahead', 'override tg-x for 1h: reviewed']) {
+    assert.equal(gate.runKiroCapture({ prompt, cwd: tmp(), spawn }).stdout, 'Override granted.\n');
+  }
+  let calls = 0;
+  gate.runKiroCapture({ prompt: 'what does override mean here', cwd: tmp(), spawn: () => { calls += 1; return { status: 0 }; } });
+  assert.equal(calls, 0);
+});
+
+test('steering export is scoped to the destination project', () => {
+  const dir = tmp();
+  const feedback = path.join(dir, 'fb');
+  fs.mkdirSync(feedback, { recursive: true });
+  const prev = process.env.THUMBGATE_FEEDBACK_DIR;
+  process.env.THUMBGATE_FEEDBACK_DIR = feedback;
+  try {
+    const out = gate.syncSteering({ projectDir: dir });
+    assert.ok(fs.existsSync(out.file));
+  } finally {
+    if (prev === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = prev;
+  }
+});
