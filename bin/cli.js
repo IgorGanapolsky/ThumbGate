@@ -5752,6 +5752,7 @@ switch (COMMAND) {
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedPush(); } catch (_) { /* best-effort */ }
     try { maybeSpawnTeamPull(); } catch (_) { /* best-effort */ }
+    try { if (!process.env.NODE_TEST_CONTEXT) require('../scripts/mcp-pin').scheduleSessionPinCheck({ cwd: CWD, cliPath: __filename, lines: true }); } catch (_) { /* best-effort */ }
     sessionStart();
     break;
   case 'sync-hosted':
