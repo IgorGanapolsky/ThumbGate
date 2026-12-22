@@ -1461,7 +1461,8 @@ function buildHostedTenantIdentity(validation = {}) {
   const tierName = String(validation.tier || '').trim().toLowerCase();
   const planName = String(validation.plan || '').trim().toLowerCase();
   const keyMeta = validation.metadata || {};
-  const subscribed = keyMeta.entitlementKind === 'subscription' || Boolean(keyMeta.subscriptionId);
+  const creditPack = keyMeta.entitlementKind === 'credit_pack' && Number(keyMeta.remainingCredits) > 0;
+  const subscribed = keyMeta.entitlementKind === 'subscription' || Boolean(keyMeta.subscriptionId) || creditPack;
   const tier = paidNames.has(tierName) || paidNames.has(planName) || subscribed ? 'pro' : 'free';
   return {
     partition: tenantId,
