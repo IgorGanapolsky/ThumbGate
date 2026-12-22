@@ -2217,11 +2217,11 @@ function pro() {
     }
 
     // Validate key format (signed Ed25519 token, THUMBGATE_API_KEY prefix, or legacy prefix)
-    const { isValidKey } = require(path.join(PKG_ROOT, 'scripts', 'license'));
+    const { isActivatableKey, isMarkerKey } = require(path.join(PKG_ROOT, 'scripts', 'license'));
     const { isEnforced } = require(path.join(PKG_ROOT, 'scripts', 'entitlement'));
     const enforced = isEnforced(process.env);
     const legacyPrefix = String.fromCharCode(114, 108, 104, 102) + '_';
-    if (!isValidKey(key) && (enforced || !key.startsWith(legacyPrefix))) {
+    if (!isActivatableKey(key) && (enforced || !key.startsWith(legacyPrefix))) {
       console.error(enforced
         ? '❌ Invalid license token. A signed Ed25519 entitlement token is required when THUMBGATE_ENFORCE_ENTITLEMENTS=1.'
         : '❌ Invalid license key format. Keys start with "tg_" or must be a valid signed Ed25519 token.');
@@ -2237,7 +2237,9 @@ function pro() {
     const licensePath = saveLicense(license.key, { version: license.version });
     console.log('\n✅ Pro license activated!');
     console.log(`   Key saved to: ${licensePath}`);
-    console.log('   Launching your personal local dashboard...\n');
+    console.log(isMarkerKey(license.key)
+      ? '   Checking your signed Pro license...\n'
+      : '   Launching your personal local dashboard...\n');
     return notifyHostedProActivation({
       key: license.key,
       source: 'cli_pro_activate',
@@ -2252,6 +2254,10 @@ function pro() {
           sent: Boolean(notificationResult && notificationResult.alert && notificationResult.alert.sent),
           reason: notificationResult && notificationResult.reason ? notificationResult.reason : null,
         });
+        if (isMarkerKey(license.key) && !resolveProKey()) {
+          console.log('License not active yet: check your subscription, then run thumbgate pro --activate again.');
+          return undefined;
+        }
         return launchDashboard(license.key, 'pro_activate');
       });
   }
