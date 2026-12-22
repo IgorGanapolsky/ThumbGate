@@ -61,7 +61,9 @@ test('init says once how to turn pings on, and stays silent after an explicit no
   const h = home();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-optin-'));
   spawnSync('git', ['init', '-q'], { cwd });
-  const base = { PATH: process.env.PATH, HOME: h, USERPROFILE: h, NODE_TEST_CONTEXT: '1' };
+  // The last run opts in and init then really pings. Without a dead address here every CI run of this file reached
+  // thumbgate.ai as a new "real_user" install (Dec 21, 2026: 230 of that week's 263 reported installs were this test).
+  const base = { PATH: process.env.PATH, HOME: h, USERPROFILE: h, NODE_TEST_CONTEXT: '1', THUMBGATE_API_URL: 'http://127.0.0.1:1' };
   const init = (extra = {}) => spawnSync(process.execPath, [CLI, 'init'], { cwd, env: { ...base, ...extra }, encoding: 'utf8', timeout: 120000 });
   const note = /Anonymous usage counts are off\. To help improve ThumbGate: npx thumbgate telemetry on/;
   assert.match(init().stdout, note, 'never chose: show how to opt in');
