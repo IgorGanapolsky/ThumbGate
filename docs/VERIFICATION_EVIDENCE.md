@@ -4126,3 +4126,14 @@ Artifacts updated:
 - `proof/compatibility/report.md`
 - `proof/automation/report.json`
 - `proof/automation/report.md`
+
+## December 22, 2026 — missing gate evidence result
+
+Synthetic temporary fixtures verify that CLI and MCP satisfaction return `satisfied: false` for a missing required evidence file, name the caller-folder resolution directory, suggest an absolute path, and leave satisfaction state unchanged. Relative evidence paths still resolve from the caller folder, and conditions without a file-evidence requirement continue accepting free text. A malformed gates config does not stop an ordinary satisfy.
+
+| Command | Result |
+| --- | --- |
+| `node --test tests/satisfy-evidence-validation.test.js` before the fix | Expected failure: the CLI returned exit code 0 for missing evidence. |
+| `node --test tests/satisfy-evidence-validation.test.js tests/gate-satisfy.test.js tests/mcp-tools-gates.test.js tests/satisfy-agent-path.test.js` | 35 passed, 0 failed. |
+
+No live gate actions, production data, secrets, or deployments were used.
