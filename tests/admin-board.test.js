@@ -67,19 +67,19 @@ const listCalls = [];
 const session = (id, metadata, extra = {}) => ({ id, success_url: 'https://thumbgate.ai/success', metadata, status: 'open', payment_status: 'unpaid', ...extra });
 const nowSec = Math.floor(Date.now() / 1000);
 const sessions = [
-  session('cs_1', { uaClass: 'browser', utmSource: 'reddit' }, { status: 'complete', payment_status: 'paid', customer: 'cus_a', amount_total: 9900, currency: 'usd', created: nowSec - 3600 }),
-  session('cs_2', { uaClass: 'browser', utmSource: 'reddit' }),
+  session('cs_1', { uaClass: 'browser', ipClass: 'unknown', utmSource: 'reddit' }, { status: 'complete', payment_status: 'paid', customer: 'cus_a', amount_total: 9900, currency: 'usd', created: nowSec - 3600 }),
+  session('cs_2', { uaClass: 'browser', ipClass: 'unknown', utmSource: 'reddit' }),
   session('cs_3', { uaClass: 'bot' }),
   session('cs_4', {}),
-  session('cs_5', { uaClass: 'browser' }, { customer_email: OWNER }),
+  session('cs_5', { uaClass: 'browser', ipClass: 'unknown' }, { customer_email: OWNER }),
   // Older than 7 and 30 days: counted as a paying customer (same person as cs_1, so once), not in revenue.
-  session('cs_7', { uaClass: 'browser' }, { status: 'complete', payment_status: 'paid', customer: 'cus_a', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400 }),
+  session('cs_7', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_a', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400 }),
   // A different person who paid 40 days ago.
-  session('cs_8', { uaClass: 'browser' }, { status: 'complete', payment_status: 'paid', customer: 'cus_b', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400 }),
+  session('cs_8', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_b', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400 }),
   // Paid and then refunded in full: not a paying customer.
-  session('cs_9', { uaClass: 'browser' }, { status: 'complete', payment_status: 'paid', customer: 'cus_refunded', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400, payment_intent: { latest_charge: { refunded: true, amount_refunded: 4900 } } }),
+  session('cs_9', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_refunded', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400, payment_intent: { latest_charge: { refunded: true, amount_refunded: 4900 } } }),
   // The owner's own old purchase never counts.
-  session('cs_6', { uaClass: 'browser' }, { status: 'complete', payment_status: 'paid', customer: 'cus_owner', customer_email: OWNER, amount_total: 100, currency: 'usd', created: nowSec - 40 * 86400 }),
+  session('cs_6', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_owner', customer_email: OWNER, amount_total: 100, currency: 'usd', created: nowSec - 40 * 86400 }),
 ];
 const stripe = {
   // Like Stripe's list: newest first, `limit` rows a page, the next page starts after `starting_after`.
