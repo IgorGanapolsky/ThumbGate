@@ -148,6 +148,24 @@ test('PreToolUse runs the full gate check (same gates as an npm install)', () =>
   );
 });
 
+// GHSA-8rxm-722f-5g35: since Claude Code 2.1.295, a PreToolUse hook that crashes, is missing, or
+// prints invalid JSON fails OPEN unless onFailure is explicitly set to "block".
+test('every PreToolUse plugin hook fails closed with onFailure="block" and bounded timeout', () => {
+  const hooks = collectHooks(loadLifecycles().PreToolUse);
+  assert.ok(hooks.length >= 2, 'PreToolUse must declare both hook-pre-tool-use.js and gate-check');
+  for (const hook of hooks) {
+    assert.equal(
+      hook.onFailure,
+      'block',
+      `PreToolUse hook ${JSON.stringify(hook.args)} must set onFailure: "block"`,
+    );
+    assert.ok(
+      typeof hook.timeout === 'number' && hook.timeout > 0 && hook.timeout <= 30,
+      `PreToolUse hook ${JSON.stringify(hook.args)} must set a bounded timeout <= 30s (got ${hook.timeout})`,
+    );
+  }
+});
+
 test('the plugin copy denies a force push and rm -rf / with no npm and no node_modules', () => {
   const cp = require('node:child_process');
   const os = require('node:os');
