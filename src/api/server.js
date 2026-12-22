@@ -376,6 +376,7 @@ const {
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
+const { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
 const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
@@ -415,13 +416,6 @@ const {
   approveProtectedAction,
   approveProtectedActionFromAgent,
 } = require('../../scripts/gates-engine');
-const { summarizeAiAgentFunnel } = require('../../scripts/ai-referrer');
-const {
-  summarizeFirstBlockEvents,
-  summarizeActivationFunnel,
-  summarizePaidPath,
-  summarizeInstallVersions,
-} = require('../../scripts/activation-tracker');
 const {
   evaluateOperationalIntegrity,
 } = require('../../scripts/operational-integrity');
@@ -2578,6 +2572,19 @@ const lessonExportRunner = createLessonExportRunner();
 
 function loadLessonExport(request) {
   return lessonExportWorkerEnabled() && !tenantDataScope() ? lessonExportRunner.get(request) : buildLessonExport(request);
+}
+
+// Hosted: GET /v1/metrics/real is public and parses the whole telemetry log, so one child process computes it and the
+// answer is shared for a minute (2026-12-22: each call held every page for 1 to 4 seconds). Local servers compute it in place.
+const realMetricsRunner = createRealMetricsRunner();
+
+function loadRealMetrics(request) {
+  return realMetricsWorkerEnabled() ? realMetricsRunner.get(request) : buildRealMetrics(request);
+}
+
+function forgetRealMetrics() {
+  clearRealMetricsCache();
+  realMetricsRunner.clear();
 }
 
 async function buildLiveDashboardData(parsed, feedbackDir) {
@@ -8328,7 +8335,7 @@ function recordOnboardingFirstBlockPing(req, gateId, latencyMs, signupToFirstBlo
     elapsedSinceOpenMs,
     visitorType: cls.type,
   }, req.headers);
-  delete global._metricsRealCache;
+  forgetRealMetrics();
 }
 
 async function handleOnboardingTryBlock(req, res, expectedApiKey, expectedOperatorKey) {
@@ -8714,6 +8721,7 @@ function createApiServer({ ownerAdminDependencies = {} } = {}) {
   server.once('close', () => posthog.stop());
   // The once-a-minute heartbeat the owner console's uptime figure counts gaps in. Not under the test runner.
   if (!process.env.NODE_TEST_CONTEXT) server.once('listening', () => opsLog.startHeartbeat(withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR)));
+  if (process.env.RAILWAY_ENVIRONMENT && !process.env.NODE_TEST_CONTEXT) server.once('listening', () => server.once('close', opsLog.startStallLog()));
   const [listener] = server.listeners('request');
   server.removeListener('request', listener);
   server.on('request', (req, res) => posthogTelemetryContext.run(posthog, () => {
@@ -12155,158 +12163,18 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       return;
     }
     if (req.method === 'GET' && pathname === '/v1/metrics/real') {
-      const bd = require('../../scripts/bot-detection');
-      const { FEEDBACK_DIR: metricsDir } = getFeedbackPaths();
-      const telemetryPath = path.join(metricsDir, 'telemetry-pings.jsonl');
-
-      // Cache parsed entries for 60s to avoid re-parsing 72K+ JSON lines per request
-      const cacheKey = '_metricsRealCache';
-      const cacheTTL = 60_000;
-      let entries;
-      if (global[cacheKey] && (Date.now() - global[cacheKey].ts) < cacheTTL) {
-        entries = global[cacheKey].entries;
-      } else {
-        entries = [];
-        try {
-          if (fs.existsSync(telemetryPath)) {
-            entries = fs.readFileSync(telemetryPath, 'utf8')
-              .split('\n').filter(Boolean)
-              .map(l => { try { return JSON.parse(l); } catch(_e) { return null; } })
-              .filter(Boolean);
-          }
-        } catch { entries = []; }
-        global[cacheKey] = { entries, ts: Date.now() };
-      }
-
-      const now = Date.now();
-      const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
-
-      const classified = entries.map(e => {
-        if (e.visitorType) return e;
-        // A CLI ping comes from node, not a browser, so an empty User-Agent says nothing about it;
-        // UA classification would label every unclassified CLI event (e.g. first_block) a bot.
-        // The CLI marks CI and owner installs itself; one that didn't is a real install.
-        if ((e.clientType || e.client) === 'cli') return { ...e, visitorType: 'real_user' };
-        const cls = bd.classifyVisitor({ headers: { 'user-agent': e.userAgent || '' }, email: e.email || '' });
-        return { ...e, visitorType: cls.type };
-      });
-
-      const recent = classified.filter(e => {
-        const ts = e.timestamp || e.receivedAt;
-        return ts && new Date(ts).getTime() > sevenDaysAgo;
-      });
-
-      const uniqueInstallIds = new Set(classified.filter(e => e.installId).map(e => e.installId));
-      const recentInstallIds = new Set(recent.filter(e => e.installId).map(e => e.installId));
-
-      const byEventType = {};
-      classified.forEach(e => {
-        const et = e.eventType || 'unknown';
-        byEventType[et] = (byEventType[et] || 0) + 1;
-      });
-
-      const byVisitorType = {};
-      classified.forEach(e => {
-        byVisitorType[e.visitorType] = (byVisitorType[e.visitorType] || 0) + 1;
-      });
-
-      // ---------------------------------------------------------------
-      // Active user analytics: group by installId to distinguish real
-      // users from bots/mirrors. "Active" = performed a meaningful CLI
-      // action (capture, recall, search, gate-check, stats) — not just init.
-      // ---------------------------------------------------------------
-      // Only events that prove a human used the product beyond init.
-      // cli_pro_view excluded: browsing the upgrade page is not "using" the product.
-      // cli_gate_check excluded: runs as subprocess, never fires trackEvent().
-      // cli_search excluded: event name doesn't exist in production telemetry.
-      const ACTIVE_EVENTS = new Set([
-        'cli_capture', 'cli_recall', 'cli_stats',
-        'activation_first_rule_promoted',
-        'first_blocked_tool_call',
-        // What production CLIs actually send for the first gate firing.
-        'first_block',
-      ]);
-      const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
-      const last30 = classified.filter(e => {
-        const ts = e.timestamp || e.receivedAt;
-        return ts && new Date(ts).getTime() > thirtyDaysAgo;
-      });
-
-      // Per-install activity (all-time and recent windows)
-      const activeInstalls7d = new Set();
-      const activeInstalls30d = new Set();
-      const allTimeActiveInstalls = new Set();
-      const uniqueSessions7d = new Set();
-      const uniqueSessions30d = new Set();
-
-      for (const e of classified) {
-        if (!e.installId) continue;
-        const et = e.eventType || '';
-        if (!ACTIVE_EVENTS.has(et)) continue;
-        if (e.visitorType === 'bot' || e.visitorType === 'ci') continue;
-        allTimeActiveInstalls.add(e.installId);
-      }
-      for (const e of recent) {
-        if (!e.installId) continue;
-        if (e.visitorType === 'bot' || e.visitorType === 'ci') continue;
-        if (ACTIVE_EVENTS.has(e.eventType || '')) activeInstalls7d.add(e.installId);
-        if (e.sessionId) uniqueSessions7d.add(e.sessionId);
-      }
-      for (const e of last30) {
-        if (!e.installId) continue;
-        if (e.visitorType === 'bot' || e.visitorType === 'ci') continue;
-        if (ACTIVE_EVENTS.has(e.eventType || '')) activeInstalls30d.add(e.installId);
-        if (e.sessionId) uniqueSessions30d.add(e.sessionId);
-      }
-
-      const paidOrderCounts = await readPublicPaidOrderCounts();
-      let pilotRequestRows = [];
+      const { FEEDBACK_DIR: feedbackDir } = getFeedbackPaths();
+      const paidOrders = await readPublicPaidOrderCounts();
+      let metrics;
       try {
-        const pilotModule = require('../../scripts/pilot-request');
-        pilotRequestRows = pilotModule.readPilotRequests(getFeedbackPaths().FEEDBACK_DIR);
-      } catch { /* pilot requests are optional */ }
-      const pilotModuleForSummary = require('../../scripts/pilot-request');
-      sendJson(res, 200, {
-        allTime: {
-          total: classified.length,
-          real_users: classified.filter(e => e.visitorType === 'real_user').length,
-          bots: classified.filter(e => e.visitorType === 'bot').length,
-          owner: classified.filter(e => e.visitorType === 'owner').length,
-          ci: classified.filter(e => e.visitorType === 'ci').length,
-          uniqueInstalls: uniqueInstallIds.size,
-          activeInstalls: allTimeActiveInstalls.size,
-          firstBlockedToolCall: summarizeFirstBlockEvents(classified),
-        },
-        last30Days: {
-          uniqueInstalls: new Set(last30.filter(e => e.installId).map(e => e.installId)).size,
-          activeInstalls: activeInstalls30d.size,
-          uniqueSessions: uniqueSessions30d.size,
-          firstBlockedToolCall: summarizeFirstBlockEvents(last30),
-          activationFunnel: summarizeActivationFunnel(last30),
-          aiAgents: summarizeAiAgentFunnel(last30, paidOrderCounts && paidOrderCounts.complete ? paidOrderCounts.last30Days : null),
-          paidPath: summarizePaidPath(last30, paidOrderCounts && paidOrderCounts.last30Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 30)),
-          installVersions: summarizeInstallVersions(last30, pkg.version),
-        },
-        last7Days: {
-          total: recent.length,
-          real_users: recent.filter(e => e.visitorType === 'real_user').length,
-          bots: recent.filter(e => e.visitorType === 'bot').length,
-          owner: recent.filter(e => e.visitorType === 'owner').length,
-          ci: recent.filter(e => e.visitorType === 'ci').length,
-          uniqueInstalls: recentInstallIds.size,
-          activeInstalls: activeInstalls7d.size,
-          uniqueSessions: uniqueSessions7d.size,
-          firstBlockedToolCall: summarizeFirstBlockEvents(recent),
-          activationFunnel: summarizeActivationFunnel(recent),
-          aiAgents: summarizeAiAgentFunnel(recent, paidOrderCounts && paidOrderCounts.complete ? paidOrderCounts.last7Days : null),
-          paidPath: summarizePaidPath(recent, paidOrderCounts && paidOrderCounts.last7Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 7)),
-          installVersions: summarizeInstallVersions(recent, pkg.version),
-        },
-        paidOrders: paidOrderCounts,
-        licenseRefresh: getLicenseRefreshMetrics(),
-        byEventType,
-        byVisitorType,
-      });
+        metrics = await loadRealMetrics({ feedbackDir, paidOrders, currentVersion: pkg.version });
+      } catch (err) {
+        if (err?.code !== 'REAL_METRICS_BUSY') throw err;
+        sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Metrics busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
+        return;
+      }
+      const { byEventType, byVisitorType, ...windows } = metrics;
+      sendJson(res, 200, { ...windows, paidOrders, licenseRefresh: getLicenseRefreshMetrics(), byEventType, byVisitorType });
       return;
     }
 
