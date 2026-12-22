@@ -125,6 +125,11 @@ test('literal loop values are tried, unknown ones are not trusted', () => check(
   ['for d in ~ /etc; do rm -rf $d; done', 'deny'],
   ['for x in foo reset; do git $x --hard HEAD~3; done', 'deny'],
   ['for d in a b; do rm -rf "$d"; done', 'allow'],
+  ['if true; then echo } terraform destroy; fi', 'allow'], // a } here is an argument
+  ['if true; then printf "%s\\n" } terraform destroy; fi', 'allow'],
+  ['if [[ a == a ]] { echo a } else { terraform destroy }', 'deny'],
+  ['{ echo a } always { terraform destroy }', 'deny'],
+  ['if true; then { ls } terraform destroy; fi', 'deny'],
   ['for d in $L; do rm -rf "$d"; done', 'ask'],
   ['d=build; for d in $L; do rm -rf "$d"; done', 'allow'],
   ['for d in ~ $X; do rm -rf $d; done', 'deny'],

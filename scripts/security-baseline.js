@@ -981,6 +981,7 @@ function flattenCompounds(source, work) {
   let start = true; // the next word is in command position
   let cond = false; // inside if/while/until before its body: zsh allows  if cmd { ... }
   let afterClose = false;
+  let braces = 0; // { groups still open
   let i = 0;
   const top = () => stack[stack.length - 1];
   const copyTo = (e) => { parts.push(text.slice(i, e)); i = e; };
@@ -1043,7 +1044,11 @@ function flattenCompounds(source, work) {
     if ((c === '<' || c === '>') && live[i + 1] !== '(') { copyTo(i + 1); continue; }
     const e = Math.max(wordEnd(i), i + 1);
     const w = live.slice(i, e);
-    if (w === '}' || (w === '{' && (start || cond || afterClose))) { parts.push(';'); i = e; start = true; cond = false; afterClose = false; continue; }
+    // zsh ends a { } group at any }. With no group open, a } after a command's first word is only an argument.
+    if ((w === '}' && (start || afterClose || braces)) || (w === '{' && (start || cond || afterClose))) {
+      braces = w === '{' ? braces + 1 : Math.max(0, braces - 1);
+      parts.push(';'); i = e; start = true; cond = false; afterClose = false; continue;
+    }
     if (!start) {
       if (!afterClose) { copyTo(e); continue; }
       parts.push(';'); start = true; // zsh: if (cond) cmd
