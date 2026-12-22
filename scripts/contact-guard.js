@@ -71,6 +71,14 @@ function flatten(value) {
   try { return JSON.stringify(value); } catch { return ''; }
 }
 
+/** An email address or a phone (tel:digits) as the one identity the store keys on. */
+function normalizeContact(raw) {
+  const email = normalizeAddress(raw);
+  if (email) return email;
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length >= 7 ? `tel:${digits}` : null;
+}
+
 function recipientsOf(toolInput = {}) {
   const out = new Set();
   for (const key of RECIPIENT_KEYS) {
@@ -226,7 +234,7 @@ function dossier(state, c, now) {
   const dnc = dncReason(state, c.address);
   if (dnc) lines.push(`  DO NOT CONTACT: ${dnc}`);
   if (c.holder) lines.push(`  holder: ${c.holder.agent} (last active ${day(c.holder.at)})`);
-  if (c.lastSent) lines.push(`  last sent: ${day(c.lastSent.at)} by ${c.lastSent.agent}${c.lastSent.subject ? ` "${c.lastSent.subject}"` : ''}`);
+  if (c.lastSent) lines.push(`  last send attempt: ${day(c.lastSent.at)} by ${c.lastSent.agent}${c.lastSent.subject ? ` "${c.lastSent.subject}"` : ''}`);
   for (const i of c.inbound) lines.push(`  reply ${day(i.at)}${i.thread ? ` [thread ${i.thread}]` : ''}: ${i.summary || '(no summary)'}${i.seenAt ? '' : '  <- NOT SEEN BY THE OWNER'}`);
   for (const x of openCommitments(c)) lines.push(`  open promise ${x.id}: ${x.text}`);
   lines.push(`  known threads: ${c.threads.length ? c.threads.join(', ') : 'none'}`);
@@ -235,7 +243,7 @@ function dossier(state, c, now) {
 
 /** Record that the history was read. Fails when it is incomplete, so the agent cannot claim a partial read. */
 function review({ feedbackDir, to, sources = [], threads = [], agent = '', now = Date.now() }) {
-  const addrs = (Array.isArray(to) ? to : [to]).map((a) => (String(a).startsWith('tel:') ? a : normalizeAddress(a))).filter(Boolean);
+  const addrs = (Array.isArray(to) ? to : [to]).map(normalizeContact).filter(Boolean);
   if (!addrs.length) return { ok: false, message: 'No valid recipient. Use --to person@example.com.' };
   const got = new Set(sources.map((s) => String(s).toLowerCase()));
   const all = got.has('anywhere') || got.has('all');
@@ -257,7 +265,7 @@ function review({ feedbackDir, to, sources = [], threads = [], agent = '', now =
 }
 
 function recordInbound({ feedbackDir, to, thread = '', summary = '', at = Date.now() }) {
-  const addr = normalizeAddress(to);
+  const addr = normalizeContact(to);
   if (!addr) return { ok: false, message: 'No valid address.' };
   return update(feedbackDir, (state) => {
     const c = contactOf(state, addr);
@@ -269,7 +277,7 @@ function recordInbound({ feedbackDir, to, thread = '', summary = '', at = Date.n
 
 /** Owner only: the person has read the replies. The CLI refuses to run this without a terminal. */
 function ownerSeen({ feedbackDir, to, now = Date.now() }) {
-  const addr = normalizeAddress(to);
+  const addr = normalizeContact(to);
   if (!addr) return { ok: false, message: 'No valid address.' };
   return update(feedbackDir, (state) => {
     const c = contactOf(state, addr);
@@ -280,7 +288,7 @@ function ownerSeen({ feedbackDir, to, now = Date.now() }) {
 }
 
 function addCommitment({ feedbackDir, to, text, contradictedBy = [], blocksAll = false, agent = '', now = Date.now() }) {
-  const addr = normalizeAddress(to);
+  const addr = normalizeContact(to);
   if (!addr || !text) return { ok: false, message: 'Need --to and --text.' };
   for (const p of contradictedBy) { try { new RegExp(p, 'i'); } catch { return { ok: false, message: `contradictedBy is not a valid pattern: ${p}` }; } }
   return update(feedbackDir, (state) => {
@@ -292,7 +300,7 @@ function addCommitment({ feedbackDir, to, text, contradictedBy = [], blocksAll =
 }
 
 function completeCommitment({ feedbackDir, to, id }) {
-  const addr = normalizeAddress(to);
+  const addr = normalizeContact(to);
   return update(feedbackDir, (state) => {
     const x = addr && state.contacts[addr] && state.contacts[addr].commitments.find((k) => k.id === id);
     if (!x) return { ok: false, message: 'No such promise.' };
@@ -306,7 +314,7 @@ function setDoNotContact({ feedbackDir, to, domain, reason = '' }) {
   return update(feedbackDir, (state) => {
     if (domain) state.dncDomains[String(domain).toLowerCase()] = { reason: reason || 'marked do-not-contact' };
     else {
-      const addr = normalizeAddress(to);
+      const addr = normalizeContact(to);
       if (!addr) return { ok: false, message: 'No valid address.' };
       contactOf(state, addr).dnc = { reason: reason || 'marked do-not-contact' };
     }
@@ -316,7 +324,7 @@ function setDoNotContact({ feedbackDir, to, domain, reason = '' }) {
 
 /** Owner only: drop the current holder so another agent can take over now. */
 function release({ feedbackDir, to }) {
-  const addr = normalizeAddress(to);
+  const addr = normalizeContact(to);
   return update(feedbackDir, (state) => {
     if (addr && state.contacts[addr]) delete state.contacts[addr].holder;
     return { ok: true, message: `Released ${addr}.` };
@@ -338,7 +346,7 @@ function checkOne({ state, addr, agent, text, now, thread }) {
 
   const h = c.holder;
   if (h && h.agent !== agent && now - h.at < holderIdleMs()) {
-    return deny('other-agent', `Another agent (${h.agent}) is working with ${addr}: it was last active ${day(h.at)}${c.lastSent ? `, and the last send was ${day(c.lastSent.at)} by ${c.lastSent.agent}${c.lastSent.subject ? ` ("${c.lastSent.subject}")` : ''}` : ''}. Two agents writing to one person is how a reader ends up with three unrelated emails. Hand the work to that agent, or wait until it has been quiet for ${Math.round(holderIdleMs() / 60000)} minutes. The owner can free the contact now with: thumbgate contacts release --to ${addr}`);
+    return deny('other-agent', `Another agent (${h.agent}) is working with ${addr}: it was last active ${day(h.at)}${c.lastSent ? `, and the last send attempt was ${day(c.lastSent.at)} by ${c.lastSent.agent}${c.lastSent.subject ? ` ("${c.lastSent.subject}")` : ''}` : ''}. Two agents writing to one person is how a reader ends up with three unrelated emails. Hand the work to that agent, or wait until it has been quiet for ${Math.round(holderIdleMs() / 60000)} minutes. The owner can free the contact now with: thumbgate contacts release --to ${addr}`);
   }
 
   const unseen = c.inbound.filter((i) => !i.seenAt);
@@ -417,11 +425,22 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   }
 }
 
+/**
+ * Where the contact store lives. One operator has one correspondence, however many worktrees or agents run, so the
+ * default is the user's own ~/.thumbgate, not the checkout. THUMBGATE_CONTACTS_DIR overrides it. Tests and an explicit
+ * THUMBGATE_FEEDBACK_DIR keep the feedback directory so they stay hermetic.
+ */
+function contactsDir(cwd) {
+  const { resolveFeedbackDir } = require('./feedback-paths');
+  if (process.env.THUMBGATE_CONTACTS_DIR) return process.env.THUMBGATE_CONTACTS_DIR;
+  if (process.env.THUMBGATE_FEEDBACK_DIR || process.env.NODE_TEST_CONTEXT) return resolveFeedbackDir({ cwd });
+  return path.join(os.homedir(), '.thumbgate');
+}
+
 function evaluateForHook(input = {}) {
   try {
-    const { resolveFeedbackDir } = require('./feedback-paths');
     return evaluate({
-      feedbackDir: resolveFeedbackDir({ cwd: input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || process.cwd() }),
+      feedbackDir: contactsDir(input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || process.cwd()),
       toolName: input.tool_name || input.toolName || '',
       toolInput: input.tool_input || input.toolInput || {},
       sessionId: input.session_id || input.sessionId || input.conversation_id || '',
@@ -459,8 +478,7 @@ const USAGE = `thumbgate contacts <command> --to person@example.com
 function runCli(argv, { cwd = process.cwd(), isTTY = Boolean(process.stdin.isTTY), log = console.log } = {}) {
   const [cmd, ...rest] = argv;
   const args = parseArgs(rest);
-  const { resolveFeedbackDir } = require('./feedback-paths');
-  const feedbackDir = resolveFeedbackDir({ cwd });
+  const feedbackDir = contactsDir(cwd);
   const agent = String(process.env.THUMBGATE_AGENT_ID || process.env.THUMBGATE_SESSION_AGENT || '');
   const to = typeof args.to === 'string' ? args.to : '';
   let result;
@@ -470,7 +488,7 @@ function runCli(argv, { cwd = process.cwd(), isTTY = Boolean(process.stdin.isTTY
   else if (cmd === 'commit-done') result = completeCommitment({ feedbackDir, to, id: typeof args.id === 'string' ? args.id : '' });
   else if (cmd === 'dnc') result = setDoNotContact({ feedbackDir, to, domain: typeof args.domain === 'string' ? args.domain : '', reason: typeof args.reason === 'string' ? args.reason : '' });
   else if (cmd === 'show') {
-    const addr = normalizeAddress(to);
+    const addr = normalizeContact(to);
     const state = readState(feedbackDir);
     result = addr ? { ok: true, message: dossier(state, contactOf(state, addr), Date.now()) } : { ok: false, message: 'Need --to.' };
   } else if (cmd === 'seen' || cmd === 'release') {
@@ -482,6 +500,6 @@ function runCli(argv, { cwd = process.cwd(), isTTY = Boolean(process.stdin.isTTY
 }
 
 module.exports = {
-  FILE_NAME, normalizeAddress, recipientsOf, isSend, review, recordInbound, ownerSeen, addCommitment, completeCommitment,
+  FILE_NAME, contactsDir, normalizeContact, normalizeAddress, recipientsOf, isSend, review, recordInbound, ownerSeen, addCommitment, completeCommitment,
   setDoNotContact, release, evaluate, evaluateForHook, mode, runCli, readState,
 };

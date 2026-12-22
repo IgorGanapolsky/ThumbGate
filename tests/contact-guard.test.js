@@ -53,7 +53,7 @@ test('regression: the 9-15 December sequence is stopped at every step it went wr
   assert.equal(dossier.ok, true);
   assert.match(dossier.message, /scheduled Wed 16 Dec/);
   assert.match(dossier.message, /open promise c1: Essay 1 is the only essay/);
-  assert.match(dossier.message, /last sent: 2026-12-10 15:42 UTC by agent-a/);
+  assert.match(dossier.message, /last send attempt: 2026-12-10 15:42 UTC by agent-a/);
   assert.equal(send('agent-b', D(14, '10:08'), 'Happy to walk you through a demo.'), null);
 
   // 15 Dec, agent C reads the history and sends the "different essay" anyway: check 4 holds it.
@@ -234,4 +234,28 @@ test('the ledger check also blocks a hashed domain', async () => {
     assert.equal(r.code, 2);
     assert.match(r.reason, /hashed owner-only domain/);
   } finally { if (saved === undefined) delete process.env.THUMBGATE_DNC_HASHES; else process.env.THUMBGATE_DNC_HASHES = saved; }
+});
+
+test('phone contacts work in every owner and agent operation, not just the hook', () => {
+  const phone = '+1 (201) 555-0123';
+  assert.equal(guard.recordInbound({ feedbackDir: dir, to: phone, thread: 't1', summary: 'texted back' }).ok, true);
+  assert.equal(guard.ownerSeen({ feedbackDir: dir, to: phone }).ok, true);
+  assert.equal(guard.addCommitment({ feedbackDir: dir, to: phone, text: 'call Friday' }).ok, true);
+  const state = JSON.parse(fs.readFileSync(path.join(dir, guard.FILE_NAME), 'utf8'));
+  assert.ok(state.contacts['tel:12015550123']);
+  assert.equal(state.contacts['tel:12015550123'].inbound[0].seenAt > 0, true);
+  assert.match(guard.release({ feedbackDir: dir, to: phone }).message, /tel:12015550123/);
+});
+
+test('the contact store is one per operator, not one per worktree, unless overridden', () => {
+  const saved = [process.env.THUMBGATE_CONTACTS_DIR, process.env.THUMBGATE_FEEDBACK_DIR, process.env.NODE_TEST_CONTEXT];
+  delete process.env.THUMBGATE_FEEDBACK_DIR; delete process.env.NODE_TEST_CONTEXT; delete process.env.THUMBGATE_CONTACTS_DIR;
+  try {
+    assert.equal(guard.contactsDir('/work/tree-a'), guard.contactsDir('/work/tree-b'));
+    assert.equal(guard.contactsDir('/work/tree-a'), path.join(os.homedir(), '.thumbgate'));
+    process.env.THUMBGATE_CONTACTS_DIR = '/x/contacts';
+    assert.equal(guard.contactsDir('/work/tree-a'), '/x/contacts');
+  } finally {
+    ['THUMBGATE_CONTACTS_DIR', 'THUMBGATE_FEEDBACK_DIR', 'NODE_TEST_CONTEXT'].forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; });
+  }
 });
