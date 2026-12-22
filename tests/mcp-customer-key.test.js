@@ -192,6 +192,32 @@ test('feedback_summary shows the account its own saved thumbs', async () => {
   assert.doesNotMatch(textOf(other), /Positive: 1/, 'another account does not see it');
 });
 
+test('an account key cannot choose an output path or folder', async () => {
+  const target = path.join(fixture, 'escaped.md');
+  for (const [tool, args] of [
+    ['prevention_rules', { outputPath: target }],
+    ['feedback_summary', { cwd: fixture }],
+    ['search_lessons', { filePath: target }],
+  ]) {
+    const r = await rpc(keyA, tool, args);
+    assert.equal(r.status, 200);
+    assert.ok(r.body.error && /not available to account keys/.test(r.body.error.message), `${tool}: ${textOf(r)}`);
+  }
+  assert.equal(fs.existsSync(target), false, 'nothing was written outside the account store');
+});
+
+test('account calls spend credits like the REST routes do', async () => {
+  const key = billing.provisionApiKey('synthetic-mcp-credits', { credits: 3 }).key;
+  const before = billing.validateApiKey(key);
+  assert.equal(before.valid, true);
+  const used = before.usageCount;
+  const left = before.metadata.remainingCredits;
+  assert.equal((await rpc(key, 'feedback_stats')).status, 200);
+  const after = billing.validateApiKey(key);
+  assert.equal(after.usageCount, used + 1);
+  if (left !== undefined && left !== null) assert.equal(after.metadata.remainingCredits, left - 1);
+});
+
 test('a rotated key stops working even with a live OAuth token', async () => {
   const oldKey = billing.provisionApiKey('synthetic-mcp-rotate').key;
   const { accessToken } = await oauthToken(oldKey);

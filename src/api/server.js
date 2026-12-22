@@ -8347,6 +8347,12 @@ const ACCOUNT_MCP_TOOLS = new Set([
   'search_lessons', 'retrieve_lessons', 'recall', 'prevention_rules',
 ]);
 
+// Arguments that name a file or folder. An account key may not choose where the server reads or writes.
+const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
+  'outputPath', 'output_path', 'path', 'filePath', 'file_path', 'cwd', 'projectDir', 'project_dir',
+  'feedbackDir', 'feedback_dir', 'rootDir', 'root_dir', 'dir', 'directory',
+]);
+
 /**
  * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
  * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
@@ -9032,6 +9038,19 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                     serverName: 'mcp-http',
                   });
                   // Account keys run inside that account's own tenant store; nothing else is reachable.
+                  // A caller-chosen path or folder would point outside it, so those arguments are refused.
+                  if (accountIdentity) {
+                    const pathArg = Object.keys(args).find((key) => ACCOUNT_MCP_BLOCKED_ARGS.has(key));
+                    if (pathArg) {
+                      sendJson(res, 200, {
+                        jsonrpc: '2.0', id: msg.id,
+                        error: { code: -32602, message: `Argument "${pathArg}" is not available to account keys; results are kept in your own store.` },
+                      });
+                      return;
+                    }
+                    // Credit-pack accounts spend one credit per call, as on the REST routes.
+                    recordUsage(callerKey);
+                  }
                   const result = accountIdentity
                     ? await withDataScope({
                       kind: 'tenant',
