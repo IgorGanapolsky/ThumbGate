@@ -1155,7 +1155,7 @@ const TOOLS = [
         allowedSystems: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional MCP servers the agent may call while this scope is active (e.g. ["Slack","Gmail"]). Calls to any other mcp__<server>__ tool are denied; ThumbGate\'s own tools stay reachable. Omit for no system limit.',
+          description: 'Optional MCP servers the agent may call while this scope is active (e.g. ["Slack","Gmail"]). Calls to any other mcp__<server>__ tool are denied; ThumbGate\'s own tools stay reachable. Omit to keep the current list (or no limit); pass [] to remove it.',
         },
         ttlMs: {
           type: 'number',

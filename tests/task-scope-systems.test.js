@@ -67,3 +67,13 @@ test('an expired lease still limits systems: expiry never lifts a boundary', () 
   state.taskScope.expiresAt = Date.now() - 1000;
   assert.strictEqual(evaluateTaskScopeSystemGate('mcp__Stripe__send_money', state).decision, 'deny');
 });
+
+test('re-declaring a scope without allowedSystems keeps the limit; an empty list removes it', () => {
+  setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
+  const kept = setTaskScope({ allowedPaths: ['lib/**'] });
+  assert.deepStrictEqual(kept.allowedSystems, ['slack']);
+  assert.strictEqual(evaluateTaskScopeSystemGate('mcp__Stripe__send_money', loadGovernanceState()).decision, 'deny');
+  const removed = setTaskScope({ allowedPaths: ['lib/**'], allowedSystems: [] });
+  assert.deepStrictEqual(removed.allowedSystems, []);
+  assert.strictEqual(evaluateTaskScopeSystemGate('mcp__Stripe__send_money', loadGovernanceState()), null);
+});

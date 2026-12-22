@@ -1153,6 +1153,11 @@ function setTaskScope(scopeInput = {}) {
     expiresAt: leaseMs == null ? null : scopeNow + leaseMs,
   };
   const state = loadGovernanceState(explicitSessionId);
+  // Re-declaring a scope for new paths must not silently drop the system limit: omit the field to
+  // keep the current list, pass [] to remove it.
+  if (scopeInput.allowedSystems === undefined && state.taskScope && Array.isArray(state.taskScope.allowedSystems)) {
+    taskScope.allowedSystems = state.taskScope.allowedSystems;
+  }
   state.taskScope = taskScope;
   state.workflowContract = scopeInput.workflowContract && typeof scopeInput.workflowContract === 'object'
     ? scopeInput.workflowContract
