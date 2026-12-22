@@ -1379,6 +1379,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
   console.log('Wrote .thumbgate/config.json');
+  console.log('Want ThumbGate in Claude (claude.ai)? Run: npx thumbgate connect  (free key, 2 thumbs a day)');
 
   // Always create .mcp.json (project-level MCP config used by Claude, Codex, Cursor)
   mergeMcpJson(path.join(CWD, '.mcp.json'), 'MCP');
@@ -6852,6 +6853,14 @@ switch (COMMAND) {
   }
   case 'pro':
     pro();
+    break;
+  case 'connect':
+    // Free hosted key for the Claude connector sign-in (one per install).
+    require(path.join(PKG_ROOT, 'scripts', 'free-account-key')).connectCommand({
+      baseUrl: (process.env.THUMBGATE_HOSTED_URL || 'https://thumbgate.ai').replace(/\/+$/, ''),
+      installId: require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry')).getInstallId(),
+      home: process.env.HOME || process.env.USERPROFILE || '.',
+    }).then((code) => process.exit(code), (err) => { console.error(err && err.message ? err.message : err); process.exit(1); });
     break;
   case 'upgrade':
   case 'plan':

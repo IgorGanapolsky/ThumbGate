@@ -90,7 +90,7 @@
         <h2>How we measured</h2>
         <ul>
           <li><strong>Downloads:</strong> the public npm API, <code>api.npmjs.org/downloads/point/last-week/thumbgate</code>, read Dec 1, 2026 (9,628 for Nov 24 to 30; 12,526 for all of November).</li>
-          <li><strong>Everything else:</strong> ThumbGate's public funnel endpoint, <code>thumbgate.ai/v1/metrics/real</code>, read the same day on production 1.63.0. A "CLI install" is a distinct install id that sent at least one CLI telemetry ping; "activated" means that install reported a first gated tool call. Internal, owner and CI entries are filtered out before counting (<code>scripts/activation-tracker.js</code>).</li>
+          <li><strong>Everything else:</strong> ThumbGate's public funnel endpoint, <code>thumbgate.ai/v1/metrics/real</code>, read the same day on production 1.63.0. A "CLI install" is a distinct install id that sent at least one CLI telemetry ping; "activated" means that install reported a first gated tool call. Entries identified as internal, owner or CI are filtered out before counting (<code>scripts/activation-tracker.js</code>).</li>
           <li>Anyone can re-run both reads. The endpoint's numbers move every day, so yours will differ.</li>
         </ul>
       </section>
@@ -112,14 +112,15 @@
             </tbody>
           </table>
         </div>
-        <p>Two things stand out. First, activation is good: 30 of 41 people who ran the CLI reached a real gate. The product is not the bottleneck at that step. Second, almost nobody reaches the point where we ask for money, because most installs run an older version that never asks. Over 30 days, 47 installs reported a hook version, 21 of them on a version that can show the upgrade line, and none on the release we published that day.</p>
+        <p>Two things stand out. First, activation is good: 30 of 41 CLI installs reached a real gate. The product is not the bottleneck at that step. Second, almost nobody reaches the point where we ask for money, because most installs run an older version that never asks. Over 30 days, 47 installs reported a hook version, 21 of them on a version that can show the upgrade line, and none on the release we published that day.</p>
       </section>
 
       <section id="limits">
         <h2>What this does not show</h2>
         <aside class="note">
           <ul>
-            <li><strong>Telemetry undercounts.</strong> People who turn telemetry off, or run ThumbGate where it cannot reach the network, are invisible here. The real number of users is higher than 41; we do not know by how much.</li>
+            <li><strong>Telemetry undercounts.</strong> People who turn telemetry off, or run ThumbGate where it cannot reach the network, are invisible here.</li>
+            <li><strong>An install is not a person.</strong> One person can have several installs, and automated runs that did not identify themselves can be counted. We do not know how many people the 41 installs represent. (Clarified Dec 22, 2026.)</li>
             <li><strong>We cannot split npm downloads by source.</strong> "Mostly our own churn" is an inference from the release count and the gap to telemetry, not a measured share.</li>
             <li><strong>One week is a small sample.</strong> Three checkout views and zero clicks says the path is broken or unused; it does not say why.</li>
           </ul>
