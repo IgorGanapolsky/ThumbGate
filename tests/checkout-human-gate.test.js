@@ -169,21 +169,21 @@ describe('uaClass', () => {
 });
 
 describe('metadata', () => {
-  it('always carries landingPage, referrer, uaClass and buttonId', () => {
+  it('always carries landingPage, referrer, uaClass, buttonId and ipClass', () => {
     const meta = gate.buildClickMetadata({
       headers: { ...BROWSER_HEADERS, referer: 'https://thumbgate.ai/pricing?utm_source=x&email=a@b.co#plans' },
       claims: { btn: 'pricing_pro', lp: '/pricing' },
     });
-    assert.deepEqual(Object.keys(meta).sort(), ['buttonId', 'landingPage', 'referrer', 'uaClass']);
+    assert.deepEqual(Object.keys(meta).sort(), ['buttonId', 'ipClass', 'landingPage', 'referrer', 'uaClass']);
     assert.equal(meta.landingPage, '/pricing');
     assert.equal(meta.buttonId, 'pricing_pro');
     assert.equal(meta.uaClass, 'browser');
     assert.equal(meta.referrer, 'https://thumbgate.ai/pricing', 'query string and fragment are removed');
   });
 
-  it('fills every missing value with unknown, never leaves a key out', () => {
+  it('fills every missing value with unknown (unparsed for ipClass), never leaves a key out', () => {
     const meta = gate.buildClickMetadata({ headers: {}, claims: null });
-    assert.deepEqual(meta, { landingPage: 'unknown', referrer: 'unknown', uaClass: 'unknown', buttonId: 'unknown' });
+    assert.deepEqual(meta, { landingPage: 'unknown', referrer: 'unknown', uaClass: 'unknown', buttonId: 'unknown', ipClass: 'unparsed' });
   });
 
   it('keeps every value inside the Stripe 500 character limit and does not default to /', () => {
@@ -239,7 +239,7 @@ describe('admit', () => {
     const result = admit(issue());
     assert.equal(result.ok, true);
     assert.equal(result.humanClick.admitted, true);
-    assert.deepEqual(Object.keys(result.humanClick.metadata).sort(), ['buttonId', 'landingPage', 'referrer', 'uaClass']);
+    assert.deepEqual(Object.keys(result.humanClick.metadata).sort(), ['buttonId', 'ipClass', 'landingPage', 'referrer', 'uaClass']);
     assert.equal(result.humanClick.metadata.buttonId, 'pricing_pro');
   });
 
@@ -798,5 +798,48 @@ describe('server wiring and session creation', () => {
   it('the interstitial bypass redirect to a payment link is gone', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'api', 'server.js'), 'utf8');
     assert.equal(source.includes('checkout_interstitial_bypass_redirect'), false);
+  });
+});
+
+describe('ipClass (network class, tag only)', () => {
+  const NO_ENV = { env: {} };
+  it('classifies the published agent range, the observed datacenter block and everything else', () => {
+    for (const ip of ['160.79.104.0', '160.79.111.255', '160.79.106.1', '::ffff:160.79.106.1']) assert.equal(gate.classifyIp(ip, NO_ENV), 'agent', ip);
+    for (const ip of ['160.79.103.255', '160.79.112.0', '20.15.0.1', '203.0.113.7']) assert.equal(gate.classifyIp(ip, NO_ENV), 'unknown', ip);
+    for (const ip of ['20.14.0.1', '20.14.255.255']) assert.equal(gate.classifyIp(ip, NO_ENV), 'datacenter', ip);
+  });
+
+  it('says unparsed for anything that is not a dotted IPv4', () => {
+    for (const ip of ['', 'no-ip', '1.2.3.4:5678', '999.1.1.1', '010.1.1.1', '2001:db8::1', undefined, null, 42, {}]) {
+      assert.equal(gate.classifyIp(ip, NO_ENV), 'unparsed', String(ip));
+    }
+  });
+
+  it('lets the owner list addresses and CIDRs from the environment, and that beats a datacenter match', () => {
+    const env = { THUMBGATE_INTERNAL_IPS: ' 203.0.113.0/24, 20.14.51.42 ,198.51.100.9/32, not-an-ip, 1.2.3.4/99 ' };
+    for (const ip of ['203.0.113.7', '20.14.51.42', '198.51.100.9']) assert.equal(gate.classifyIp(ip, { env }), 'internal', ip);
+    assert.equal(gate.classifyIp('20.14.51.43', { env }), 'datacenter');
+    assert.equal(gate.classifyIp('9.9.9.9', { env }), 'unknown');
+    assert.equal(gate.classifyIp('9.9.9.9', { env: { THUMBGATE_INTERNAL_IPS: '0.0.0.0/0' } }), 'internal', '/0 matches every address');
+    assert.equal(gate.classifyIp('203.0.113.200', { env: { THUMBGATE_INTERNAL_IPS: '203.0.113.7/24' } }), 'internal', 'host bits in the base are masked');
+  });
+
+  it('tags a click from an agent address and still admits it', () => {
+    const human = gate.createHumanGate({ secret: SIGNING_A, env: { RAILWAY_ENVIRONMENT_ID: 'test' } });
+    const headers = { ...BROWSER_HEADERS, 'x-real-ip': '160.79.106.146' };
+    const token = human.issueToken({ headers, remoteAddress: '', buttonId: 'pricing_pro', landingPage: '/pricing' });
+    const result = human.admit({ method: 'POST', headers, remoteAddress: '', token });
+    assert.equal(result.ok, true);
+    assert.equal(result.humanClick.metadata.ipClass, 'agent');
+  });
+
+  it('never lets a throwing classifier break the click', () => {
+    const { mock } = require('node:test');
+    const stub = mock.method(gate, 'classifyIp', () => { throw new Error('boom'); });
+    try {
+      assert.equal(gate.buildClickMetadata({ headers: BROWSER_HEADERS, claims: null, ipKey: '1.2.3.4' }).ipClass, 'unparsed');
+    } finally {
+      stub.mock.restore();
+    }
   });
 });
