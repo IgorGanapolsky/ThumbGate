@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+'use strict';
+
+// Computes the numbers behind GET /v1/metrics/real and, on the hosted service, computes them outside the web server.
+//
+// WHY: the endpoint is public and parses the whole telemetry log. On 2026-12-22 each call held thumbgate.ai for 1 to 4
+// seconds (Railway HTTP log), so every page a visitor opened meanwhile waited too. Here one child process at a time does
+// it, callers that overlap share the answer, and the answer is reused for a minute, as the parsed log was before.
+// Past a small queue callers get "busy" (HTTP 503 with Retry-After; scripts/child-job.js).
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { classifyVisitor } = require('./bot-detection');
+const { summarizeAiAgentFunnel } = require('./ai-referrer');
+const { summarizeActivationFunnel, summarizeFirstBlockEvents, summarizeInstallVersions, summarizePaidPath } = require('./activation-tracker');
+const { readPilotRequests, summarizePilotRequests } = require('./pilot-request');
+const { childJobEnabled, createChildJobRunner, isChildJob, runInChild, serveChildJob } = require('./child-job');
+
+const CACHE_KEY = '_metricsRealCache';
+const CACHE_TTL_MS = 60_000;
+
+// Parsed entries are kept for a minute so a local server does not parse the log on every request.
+function readEntries(feedbackDir) {
+  const cached = global[CACHE_KEY];
+  if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) return cached.entries;
+  let entries = [];
+  try {
+    entries = fs.readFileSync(path.join(feedbackDir, 'telemetry-pings.jsonl'), 'utf8')
+      .split('\n').filter(Boolean)
+      .map(l => { try { return JSON.parse(l); } catch { return null; } })
+      .filter(Boolean);
+  } catch { /* no telemetry yet, or unreadable: report zeros */ }
+  global[CACHE_KEY] = { entries, ts: Date.now() };
+  return entries;
+}
+
+function clearRealMetricsCache() {
+  delete global[CACHE_KEY];
+}
+
+// request: { feedbackDir, paidOrders, currentVersion }. paidOrders is the server's own cached Stripe count, or null.
+function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
+  const entries = readEntries(feedbackDir);
+  const now = Date.now();
+  const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
+
+  const classified = entries.map(e => {
+    if (e.visitorType) return e;
+    // A CLI ping comes from node, not a browser, so an empty User-Agent says nothing about it;
+    // UA classification would label every unclassified CLI event (e.g. first_block) a bot.
+    // The CLI marks CI and owner installs itself; one that didn't is a real install.
+    if ((e.clientType || e.client) === 'cli') return { ...e, visitorType: 'real_user' };
+    const cls = classifyVisitor({ headers: { 'user-agent': e.userAgent || '' }, email: e.email || '' });
+    return { ...e, visitorType: cls.type };
+  });
+
+  const recent = classified.filter(e => {
+    const ts = e.timestamp || e.receivedAt;
+    return ts && new Date(ts).getTime() > sevenDaysAgo;
+  });
+
+  const uniqueInstallIds = new Set(classified.filter(e => e.installId).map(e => e.installId));
+  const recentInstallIds = new Set(recent.filter(e => e.installId).map(e => e.installId));
+
+  const byEventType = {};
+  classified.forEach(e => {
+    const et = e.eventType || 'unknown';
+    byEventType[et] = (byEventType[et] || 0) + 1;
+  });
+
+  const byVisitorType = {};
+  classified.forEach(e => {
+    byVisitorType[e.visitorType] = (byVisitorType[e.visitorType] || 0) + 1;
+  });
+
+  // ---------------------------------------------------------------
+  // Active user analytics: group by installId to distinguish real
+  // users from bots/mirrors. "Active" = performed a meaningful CLI
+  // action (capture, recall, search, gate-check, stats) — not just init.
+  // ---------------------------------------------------------------
+  // Only events that prove a human used the product beyond init.
+  // cli_pro_view excluded: browsing the upgrade page is not "using" the product.
+  // cli_gate_check excluded: runs as subprocess, never fires trackEvent().
+  // cli_search excluded: event name doesn't exist in production telemetry.
+  const ACTIVE_EVENTS = new Set([
+    'cli_capture', 'cli_recall', 'cli_stats',
+    'activation_first_rule_promoted',
+    'first_blocked_tool_call',
+    // What production CLIs actually send for the first gate firing.
+    'first_block',
+  ]);
+  const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
+  const last30 = classified.filter(e => {
+    const ts = e.timestamp || e.receivedAt;
+    return ts && new Date(ts).getTime() > thirtyDaysAgo;
+  });
+
+  // Per-install activity (all-time and recent windows)
+  const activeInstalls7d = new Set();
+  const activeInstalls30d = new Set();
+  const allTimeActiveInstalls = new Set();
+  const uniqueSessions7d = new Set();
+  const uniqueSessions30d = new Set();
+
+  for (const e of classified) {
+    if (!e.installId) continue;
+    const et = e.eventType || '';
+    if (!ACTIVE_EVENTS.has(et)) continue;
+    if (e.visitorType === 'bot' || e.visitorType === 'ci') continue;
+    allTimeActiveInstalls.add(e.installId);
+  }
+  for (const e of recent) {
+    if (!e.installId) continue;
+    if (e.visitorType === 'bot' || e.visitorType === 'ci') continue;
+    if (ACTIVE_EVENTS.has(e.eventType || '')) activeInstalls7d.add(e.installId);
+    if (e.sessionId) uniqueSessions7d.add(e.sessionId);
+  }
+  for (const e of last30) {
+    if (!e.installId) continue;
+    if (e.visitorType === 'bot' || e.visitorType === 'ci') continue;
+    if (ACTIVE_EVENTS.has(e.eventType || '')) activeInstalls30d.add(e.installId);
+    if (e.sessionId) uniqueSessions30d.add(e.sessionId);
+  }
+
+  const pilotRequestRows = readPilotRequests(feedbackDir);
+  return {
+    allTime: {
+      total: classified.length,
+      real_users: classified.filter(e => e.visitorType === 'real_user').length,
+      bots: classified.filter(e => e.visitorType === 'bot').length,
+      owner: classified.filter(e => e.visitorType === 'owner').length,
+      ci: classified.filter(e => e.visitorType === 'ci').length,
+      uniqueInstalls: uniqueInstallIds.size,
+      activeInstalls: allTimeActiveInstalls.size,
+      firstBlockedToolCall: summarizeFirstBlockEvents(classified),
+    },
+    last30Days: {
+      uniqueInstalls: new Set(last30.filter(e => e.installId).map(e => e.installId)).size,
+      activeInstalls: activeInstalls30d.size,
+      uniqueSessions: uniqueSessions30d.size,
+      firstBlockedToolCall: summarizeFirstBlockEvents(last30),
+      activationFunnel: summarizeActivationFunnel(last30),
+      aiAgents: summarizeAiAgentFunnel(last30, paidOrders?.complete ? paidOrders.last30Days : null),
+      paidPath: summarizePaidPath(last30, paidOrders && paidOrders.last30Days, paidOrders && paidOrders.complete, summarizePilotRequests(pilotRequestRows, 30)),
+      installVersions: summarizeInstallVersions(last30, currentVersion),
+    },
+    last7Days: {
+      total: recent.length,
+      real_users: recent.filter(e => e.visitorType === 'real_user').length,
+      bots: recent.filter(e => e.visitorType === 'bot').length,
+      owner: recent.filter(e => e.visitorType === 'owner').length,
+      ci: recent.filter(e => e.visitorType === 'ci').length,
+      uniqueInstalls: recentInstallIds.size,
+      activeInstalls: activeInstalls7d.size,
+      uniqueSessions: uniqueSessions7d.size,
+      firstBlockedToolCall: summarizeFirstBlockEvents(recent),
+      activationFunnel: summarizeActivationFunnel(recent),
+      aiAgents: summarizeAiAgentFunnel(recent, paidOrders?.complete ? paidOrders.last7Days : null),
+      paidPath: summarizePaidPath(recent, paidOrders && paidOrders.last7Days, paidOrders && paidOrders.complete, summarizePilotRequests(pilotRequestRows, 7)),
+      installVersions: summarizeInstallVersions(recent, currentVersion),
+    },
+    byEventType,
+    byVisitorType,
+  };
+}
+
+const CHILD_FLAG = '--real-metrics-child';
+
+function createRealMetricsRunner(overrides = {}) {
+  return createChildJobRunner({
+    name: 'Real metrics',
+    code: 'REAL_METRICS_BUSY',
+    ttlMs: CACHE_TTL_MS,
+    compute: (request, options) => runInChild(__filename, CHILD_FLAG, request, options),
+    ...overrides,
+  });
+}
+
+// Hosted deployments only. THUMBGATE_REAL_METRICS_WORKER=1 or 0 overrides.
+function realMetricsWorkerEnabled(env = process.env) {
+  return childJobEnabled('THUMBGATE_REAL_METRICS_WORKER', env);
+}
+
+if (isChildJob(module, CHILD_FLAG)) serveChildJob(buildRealMetrics);
+
+module.exports = { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled };
