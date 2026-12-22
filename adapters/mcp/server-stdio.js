@@ -60,6 +60,7 @@ const {
   evaluateGatesAsync,
   evaluateSecretGuard,
   satisfyCondition,
+  satisfactionEvidenceError,
   loadStats: loadGateStats,
   setTaskScope,
   setBranchGovernance,
@@ -1651,12 +1652,10 @@ async function callToolInner(name, args) {
       // The gate hook reads the satisfy under the session's folder, so that is the default here, not this server's own
       // folder (9 Dec 2026 report: "satisfied": true here, then "not currently satisfied" at the next send).
       const satisfyCwd = args.cwd ? resolveWorkspaceCwd(args.cwd) : (require('../../scripts/feedback-paths').sessionWorkingDir() || undefined);
-      const entry = satisfyCondition(
-        gateName,
-        args.evidence || '',
-        args.structuredReasoning || null,
-        { ...require('../../scripts/project-identity').resolveLocalProject(satisfyCwd), cwd: satisfyCwd, source: 'mcp', actor: args.actor || 'agent' },
-      );
+      const satisfyOptions = { ...require('../../scripts/project-identity').resolveLocalProject(satisfyCwd), cwd: satisfyCwd, source: 'mcp', actor: args.actor || 'agent' };
+      const evidenceError = satisfactionEvidenceError(gateName, args.evidence || '', satisfyOptions);
+      if (evidenceError) return toTextResult({ satisfied: false, gate: gateName, reason: evidenceError });
+      const entry = satisfyCondition(gateName, args.evidence || '', args.structuredReasoning || null, satisfyOptions);
       const result = { satisfied: true, gate: gateName, ...entry };
       // Where it was saved, so a later refusal that looked elsewhere can be matched to it.
       try {
