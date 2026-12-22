@@ -69,3 +69,47 @@ test('splits entries joined on one doc line by a literal \\n (regression: 17 ent
   assert.strictEqual(e[0].receipt, 'a');
   assert.strictEqual(e[1].agent, 'Dot');
 });
+
+test('preflightLine names the agent and the prior-action count', () => {
+  const { preflightLine } = require('../scripts/shared-memory-graph');
+  const line = preflightLine('Pally', { name: 'Byron', priorActions: 2, doNotContact: false }, new Date('2026-12-22T15:30:00Z'));
+  assert.match(line, /^\[2026-12-22 10:30 AM ET\] \[Pally\] ACTION: PREFLIGHT Byron \(prior=2, doNotContact=false\) \| WHO: Byron \| RECEIPT: /);
+});
+
+test('PREFLIGHT lines are checks, not prior actions against the person', () => {
+  const g = buildAgenticGraph({ graphPath: '/nonexistent' });
+  const log = '[2026-12-22 10:00 AM ET] [Pally] ACTION: PREFLIGHT Byron (prior=0, doNotContact=unchecked) | WHO: Byron | RECEIPT: shared-memory-graph preflight';
+  const s = addSharedMemory(g, { logText: log });
+  assert.deepStrictEqual(s, { entries: 1, agents: 1 });
+  assert.strictEqual(preflight(g, 'byron').priorActions, 0);
+  assert.strictEqual(preflight(g, 'pally').priorActions, 0);
+});
+
+test('loadLedger reports loaded only for a readable, valid ledger', () => {
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const { loadLedger } = require('../scripts/shared-memory-graph');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-'));
+  const ok = path.join(dir, 'ok.json'); const bad = path.join(dir, 'bad.json');
+  fs.writeFileSync(ok, '{"contacts":[]}'); fs.writeFileSync(bad, '{nope');
+  assert.strictEqual(loadLedger(ok).loaded, true);
+  assert.strictEqual(loadLedger(bad).loaded, false);
+  assert.strictEqual(loadLedger(path.join(dir, 'missing.json')).loaded, false);
+  assert.strictEqual(loadLedger('').loaded, false);
+  for (const body of ['null', '{}', '{"contacts":"x"}']) {
+    const f = path.join(dir, 'odd.json'); fs.writeFileSync(f, body);
+    assert.strictEqual(loadLedger(f).loaded, false, body);
+  }
+});
+
+test('a real action that starts with PREFLIGHT but has a real receipt stays an action', () => {
+  const g = buildAgenticGraph({ graphPath: '/nonexistent' });
+  const log = '[2026-12-22 10:00 AM ET] [Pally] ACTION: PREFLIGHT email sent to Byron | WHO: Byron | RECEIPT: https://mail.example/msg/1';
+  addSharedMemory(g, { logText: log });
+  assert.strictEqual(preflight(g, 'byron').priorActions, 1);
+});
+
+test('CLI rejects --agent without a name', () => {
+  const { spawnSync } = require('node:child_process');
+  const r = spawnSync(process.execPath, ['scripts/shared-memory-graph.js', '-', '/nonexistent', 'Byron', '--agent'], { input: '', encoding: 'utf8' });
+  assert.strictEqual(r.status, 2);
+});
