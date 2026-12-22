@@ -174,6 +174,7 @@ function parseShell(input, ctx) {
 
   let i = 0;
   while (i < s.length) {
+    keepReading(ctx);
     const c = s[i];
     if (c === '\n') {
       endPipeline();
@@ -561,7 +562,7 @@ function normalizeSimple(cmd, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 function newCtx(opts = {}) {
-  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 } };
+  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 }, flatBudget: { n: 0 }, flatWork: { n: 0, ms: 0, until: 0, stopped: false }, flattened: new Map() };
 }
 
 // A function body or alias value is checked before it runs (if it ever does). It gets its own copy of the variable
@@ -632,6 +633,7 @@ function analyzeShell(command, ctx) {
   }
   if (++ctx.seen > 400) return;
   const full = String(command || '');
+  keepReading(ctx, full.length);
   // Past MAX_LEN the tail is not read, so a long padded prefix could hide a command: a person checks it.
   if (full.length > MAX_LEN) add(ctx, 'ask', 'shell-too-long', 'The command is longer than ThumbGate reads (' + MAX_LEN + ' characters), so a person has to approve it.', { tier: 'high' });
   const text = full.slice(0, MAX_LEN);
@@ -643,6 +645,7 @@ function analyzeShell(command, ctx) {
       for (const v of ctx.varAlts[k]) analyzeShell(text, { ...ctx, inAlt: true, findings: ctx.findings, vars: { ...ctx.vars, [k]: v }, aliases: { ...ctx.aliases } });
     }
   }
+  if (!ctx.cmdBody) analyzeCompounds(text, ctx);
   prescanAssignments(text, ctx);
   for (const body of functionBodies(text)) analyzeSpeculative(body, ctx);
   const parsed = parseShell(text, ctx);
@@ -664,6 +667,7 @@ function analyzeShell(command, ctx) {
     const alts = [];
     const moved = new Set();
     for (const raw of pipeline) {
+      keepReading(ctx);
       for (const inner of [...(raw.subs || []), ...procBodies(raw)]) analyzeShell(inner, childCtx(ctx));
       if (typeof raw.subshell === 'string') analyzeShell(raw.subshell, childCtx(ctx));
       // alias name='value'
@@ -714,6 +718,7 @@ function analyzeShell(command, ctx) {
     const pick = (k, v) => alts[k] && alts[k][Math.min(v, alts[k].length - 1)];
     for (let k = 0; k < norm.length; k += 1) {
       const n = norm[k];
+      keepReading(ctx);
       if (n) checkCommand(n, { ctx, upstream: norm.slice(0, k).filter(Boolean), downstream: norm.slice(k + 1).filter(Boolean), pipeline: norm });
       // The words as written, checked at their real place in the pipeline. What they change stays possible only where
       // they run in this shell: alone, or last in a pipeline (lastpipe). Elsewhere a pipe's subshell keeps it.
@@ -763,6 +768,423 @@ function analyzeShell(command, ctx) {
       failedDirs = null;
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Compound statements: if/then, loops, case arms, ! and function headers
+// ---------------------------------------------------------------------------------------------------------
+
+// Words that stand in front of a command. The parser reads them as the command, so a command that shares a line with
+// one is judged again with the word removed. noglob, nocorrect, always, repeat and foreach are zsh.
+const LEADING_WORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', 'time', 'coproc', 'noglob', 'nocorrect', 'always', 'fi', 'done', 'end']);
+const COMPOUND_HINT = /(?:^|[\s;&|(){}])(?:then|elif|else|do|if|while|until|for|foreach|select|case|repeat|time|coproc|noglob|nocorrect|always|function|!)(?=[\s({]|$)|\)\s*[\w{(]/;
+const MAX_LOOP_VALUES = 16;
+const MAX_LOOP_SCRIPTS = 200; // loop values times the scripts nested in the text
+const MAX_FLATTEN_WORK = 1500000; // characters the second reading may go through for one command
+const MAX_FLATTEN_LIVE = 40000; // unquoted characters in one script
+const MAX_FLATTEN_MS = 1000;
+const MAX_SCAN_NESTING = 200;
+const STOP_READING = new Error('second reading stopped');
+
+// Reads a script once and returns: live, the text with quoted text, comments and heredoc bodies blanked at the same
+// length; ends, the index after the ) that matches each (; joins, the line continuations; scripts, the bodies of
+// substitutions that the parser ends too early because a case pattern holds a ). work counts characters read.
+function scanScript(text, work) {
+  const n = text.length;
+  const out = text.split('');
+  const ends = new Map();
+  const joins = [];
+  const scripts = [];
+  let failed = false;
+  let nesting = 0;
+  work.n += n;
+  const blank = (a, b) => { for (let k = a; k < b && k < n; k += 1) if (out[k] !== '\n') out[k] = ' '; };
+  const isEnd = (k) => k >= n || /[\s;&|()<>'"\\\x60]/.test(text[k]);
+
+  function nested(read) {
+    nesting += 1;
+    if (nesting > MAX_SCAN_NESTING) failed = true;
+    const e = failed ? n : read();
+    nesting -= 1;
+    return e;
+  }
+
+  // Index after the backtick that closes the one before k.
+  function backtickEnd(k) {
+    while (k < n && text[k] !== '\x60') k += text[k] === '\\' ? 2 : 1;
+    return k + 1;
+  }
+
+  // Index after the word at k, with its quoted text blanked.
+  function wordStop(k, level) {
+    while (k < n && !failed && !/[\s;&|()<>]/.test(text[k])) {
+      const c = text[k];
+      if (c === '\\') k += 2;
+      else if (c === "'") { const e = text.indexOf("'", k + 1); const stop = e < 0 ? n : e; blank(k + 1, stop); k = stop + 1; } else if (c === '"') { const e = stringEnd(k + 1, level); blank(k + 1, e); k = e + 1; } else if (c === '\x60') k = backtickEnd(k + 1);
+      else if (c === '$' && text[k + 1] === '(') k = substitution(k + 1, level);
+      else k += 1;
+    }
+    return k;
+  }
+
+  // Index of the " that ends a double-quoted string whose text starts at k. $(...) and ${...} inside it have quotes of
+  // their own.
+  function stringEnd(k, level) {
+    while (k < n && text[k] !== '"' && !failed) {
+      if (text[k] === '\\') k += 2;
+      else if (text[k] === '\x60') k = backtickEnd(k + 1);
+      else if (text[k] === '$' && text[k + 1] === '(') k = substitution(k + 1, level);
+      else if (text[k] === '$' && text[k + 1] === '{') { const from = k + 2; k = nested(() => expansionEnd(from, level)); } else k += 1;
+    }
+    return k;
+  }
+
+  // Index after the } of a ${...} in a double-quoted string. A ' quotes there only in a pattern: ${x%'"'}, not ${x:-it's}.
+  function expansionEnd(k, level) {
+    const pattern = /^!?(?:[\w@*]+|[?$!#-])(?:\[[^\]]*\])?[%#/^,~]/.test(text.slice(k, k + 200));
+    while (k < n && text[k] !== '}' && !failed) {
+      if (text[k] === '\\') k += 2;
+      else if (text[k] === '\x60') k = backtickEnd(k + 1);
+      else if (text[k] === '"') k = stringEnd(k + 1, level) + 1;
+      else if (text[k] === "'" && pattern) { const e = text.indexOf("'", k + 1); k = e < 0 ? n : e + 1; } else if (text[k] === '$' && text[k + 1] === '(') k = substitution(k + 1, level);
+      else if (text[k] === '$' && text[k + 1] === '{') { const from = k + 2; k = nested(() => expansionEnd(from, level)); } else k += 1;
+    }
+    return k + 1;
+  }
+
+  // The substitution whose ( is at open. Only the outermost is recorded: inner ones are read with its body.
+  function substitution(open, level) {
+    const arith = arithmeticEnd(open);
+    if (arith) { ends.set(open, arith); return arith; }
+    if (performance.now() > work.until) failed = true;
+    const e = nested(() => scan(open + 1, level + 1));
+    ends.set(open, e);
+    if (level === 0 && !failed) {
+      // findClosing may read to the end of the text each time, so what it reads counts too.
+      const close = findClosing(text, open + 1, '(', ')');
+      work.n += (close < 0 ? n : close) - open;
+      if (work.n > MAX_FLATTEN_WORK) failed = true;
+      if (close !== e - 1) scripts.push(text.slice(open + 1, Math.min(e - 1, n)));
+    }
+    return e;
+  }
+
+  // (( ... )): 0 unless the first ( that closes back to the outer level is followed directly by the last ).
+  function arithmeticEnd(open) {
+    if (text[open + 1] !== '(') return 0;
+    let depth = 2;
+    for (let k = open + 2; k < n; k += 1) {
+      if ((work.n += 1) > MAX_FLATTEN_WORK) { failed = true; return 0; }
+      if (text[k] === '\\') k += 1;
+      else if (text[k] === '(') depth += 1;
+      else if (text[k] === ')') { depth -= 1; if (depth === 1) return text[k + 1] === ')' ? k + 2 : 0; }
+    }
+    return 0;
+  }
+
+  // From i to the end of the text, or, inside a substitution (level > 0), to the index after its ).
+  function scan(i, level) {
+    const open = []; // indexes of plain ( still open
+    const pending = []; // heredoc delimiters
+    let cases = 0; let pattern = false; let glob = 0; let cmd = true;
+    while (i < n && !failed) {
+      const c = text[i];
+      if (c === '\\') { if (text[i + 1] === '\n') joins.push(i); else cmd = false; i += 2; continue; }
+      if (c === "'") { const e = text.indexOf("'", i + 1); const stop = e < 0 ? n : e; blank(i + 1, stop); i = stop + 1; cmd = false; continue; }
+      if (c === '"') {
+        const k = stringEnd(i + 1, level);
+        blank(i + 1, k); i = k + 1; cmd = false; continue;
+      }
+      if (c === '#' && (i === 0 || (/[\s;&|()]/.test(text[i - 1]) && text[i - 2] !== '\\'))) { const e = text.indexOf('\n', i); const stop = e < 0 ? n : e; blank(i, stop); i = stop; continue; }
+      if (c === '\n' && pending.length) {
+        i += 1;
+        while (pending.length && i < n) {
+          const word = pending.shift();
+          while (i < n) {
+            const e = text.indexOf('\n', i); const stop = e < 0 ? n : e;
+            const line = text.slice(i, stop);
+            blank(i, stop); i = stop + 1;
+            if (line.replace(/^\t+/, '') === word) break;
+          }
+        }
+        cmd = true; continue;
+      }
+      if (c === '<' && text[i + 1] === '<') {
+        const h = text[i + 2] === '<' || /\$\{[^}\s]*$/.test(text.slice(Math.max(0, i - 100), i)) ? null : /^<<-?[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\[^\n]|[^\s;&|()<>'"\\])+)/.exec(text.slice(i, i + 200));
+        if (h) pending.push(h[1].replace(/\\(.)|['"]/g, '$1'));
+        i += h ? h[0].length : text[i + 2] === '<' ? 3 : 2; continue;
+      }
+      if (c === '\x60') { i = backtickEnd(i + 1); cmd = false; continue; }
+      if (/[$<>]/.test(c) && text[i + 1] === '(') { i = substitution(i + 1, level); cmd = false; continue; }
+      if (pattern && c === '(') { if (!/[\s;&|]/.test(text[i - 1] || ' ')) glob += 1; i += 1; continue; }
+      if (pattern && c === ')') { if (glob) glob -= 1; else { pattern = false; cmd = true; } i += 1; continue; }
+      if (c === '(') {
+        const arith = arithmeticEnd(i);
+        if (arith) { ends.set(i, arith); i = arith; cmd = true; continue; }
+        open.push(i); cmd = true; i += 1; continue;
+      }
+      if (c === ')') {
+        i += 1; cmd = false;
+        if (open.length) ends.set(open.pop(), i);
+        else if (level) return i;
+        continue;
+      }
+      if (c === ';' && cases && /[;&|]/.test(text[i + 1] || '')) { pattern = true; i += text[i + 2] === '&' ? 3 : 2; continue; }
+      if (/[;&|\n]/.test(c)) { cmd = true; i += 1; continue; }
+      let e = i;
+      while (!isEnd(e)) e += 1;
+      if (e === i) { i += 1; continue; }
+      const w = text.slice(i, e);
+      if (cases && w === 'esac' && (cmd || pattern)) { cases -= 1; pattern = false; cmd = false; i = e; continue; }
+      if (cmd && w === 'case') {
+        const from = e + /^\s*/.exec(text.slice(e, e + 200))[0].length;
+        i = wordStop(from, level);
+        const m = i > from && /^\s+in(?=\s)/.exec(text.slice(i, i + 200));
+        if (m) { cases += 1; pattern = true; i += m[0].length; } else cmd = false;
+        continue;
+      }
+      cmd = LEADING_WORDS.has(w) || w === '{' || w === '}';
+      i = e;
+    }
+    return level ? n + 1 : n;
+  }
+
+  scan(0, 0);
+  return { live: out.join(''), ends, joins, scripts, failed };
+}
+
+/**
+ * The script with its compound-statement syntax removed, so every inner command stands on its own, as a list of texts
+ * (one per combination of literal loop values). Empty when the text has no such syntax. Quoted text, comments and
+ * heredoc bodies are left alone. Substitutions are copied whole, because the parser checks them as scripts.
+ */
+function flattenCompounds(source, work) {
+  const none = { texts: [], scripts: [], tooDeep: false };
+  if (!COMPOUND_HINT.test(source) && !source.includes('\\\n')) return none;
+  let text = source;
+  let read = scanScript(text, work);
+  if (read.joins.length && !read.failed) {
+    // A backslash at the end of a line joins it to the next one, also right after a keyword.
+    let from = 0;
+    text = read.joins.map((k) => { const piece = source.slice(from, k); from = k + 2; return piece; }).join('') + source.slice(from);
+    read = scanScript(text, work);
+  }
+  if (read.failed || work.n > MAX_FLATTEN_WORK) return { ...none, tooDeep: true };
+  // Quoted text and heredoc bodies do not count, so writing a long file stays quiet.
+  if (read.live.replace(/\s+/g, '').length > MAX_FLATTEN_LIVE) return { ...none, tooDeep: true };
+  const { live, ends, scripts } = read;
+  const n = live.length;
+  const parts = []; // strings, or { name, values } where a loop variable is set
+  const opens = []; // loops whose done is still ahead: the for loop's part, or null for while and until
+  let group = 0; // loops inside one another share a group
+  const stack = []; // 'paren' | 'pattern' | 'body'
+  let start = true; // the next word is in command position
+  let cond = false; // inside if/while/until before its body: zsh allows  if cmd { ... }
+  let afterClose = false;
+  let i = 0;
+  const top = () => stack[stack.length - 1];
+  const copyTo = (e) => { parts.push(text.slice(i, e)); i = e; };
+  const closeParen = (open) => { if (!ends.has(open)) lost = true; return Math.min(ends.get(open) || n, n); };
+  let lost = false; // a bracket the scan did not close: nothing after it can be trusted
+  // Index after an arithmetic (( ... )) that starts at k, else 0. The scan records no end for its inner (.
+  const arithmetic = (k) => (live[k] === '(' && live[k + 1] === '(' && ends.has(k) && !ends.has(k + 1) ? ends.get(k) : 0);
+  const skipSpace = (k) => { while (k < n && /[ \t\r]/.test(live[k])) k += 1; return k; };
+  // End of the shell word that starts at k: quotes, escapes, $(...), \`...\`, \${...} and <(...) belong to it.
+  function wordEnd(k) {
+    while (k < n) {
+      const c = live[k];
+      if (c === '\\') { k += 2; continue; }
+      if (c === '\x60') { k += 1; while (k < n && live[k] !== '\x60') k += live[k] === '\\' ? 2 : 1; k += 1; continue; }
+      if (c === "'" || c === '"') { const e = live.indexOf(c, k + 1); k = e < 0 ? n : e + 1; continue; }
+      if ((c === '$' || c === '<' || c === '>') && live[k + 1] === '(') {
+        k = closeParen(k + 1); continue;
+      }
+      if (c === '$' && live[k + 1] === '{') { const e = live.indexOf('}', k); k = e < 0 ? n : e + 1; continue; }
+      if (/[\s;&|()<>]/.test(c)) break;
+      k += 1;
+    }
+    return Math.min(k, n);
+  }
+
+  while (i < n) {
+    const c = live[i];
+    if (top() === 'pattern') {
+      // Up to the ) that ends the pattern; esac ends the statement.
+      i = skipSpace(i);
+      if (live[i] === '\n') { i += 1; continue; }
+      if (/^esac(?![\w-])/.test(live.slice(i, i + 5))) { stack.pop(); parts.push(';'); i += 4; start = true; continue; }
+      if (live[i] === '(') i += 1;
+      let depth = 0;
+      while (i < n) {
+        const d = live[i];
+        if (d === '(') depth += 1;
+        else if (d === ')') { if (!depth) break; depth -= 1; } else if (d === '\\') { i += 2; continue; }
+        else if (d === '"' || d === "'") { const e = live.indexOf(d, i + 1); i = e < 0 ? n : e + 1; continue; }
+        i += 1;
+      }
+      i += 1; stack[stack.length - 1] = 'body'; parts.push(';'); start = true; continue;
+    }
+    if (c === ';' && top() === 'body' && /[;&|]/.test(live[i + 1] || '')) {
+      i += 2; if (live[i] === '&') i += 1;
+      parts.push(';'); stack[stack.length - 1] = 'pattern'; continue;
+    }
+    if (/[ \t\r]/.test(c)) { copyTo(i + 1); continue; }
+    if (c === '\n' || c === ';' || c === '|' || (c === '&' && live[i + 1] !== '>' && !/[<>]/.test(live[i - 1] || ''))) { copyTo(i + 1); start = true; cond = cond && c !== '\n' && c !== ';'; afterClose = false; continue; }
+    if (c === '(') {
+      if (start && live[i + 1] === '(') {
+        const e = arithmetic(i);
+        if (e) { parts.push('true '); i = e; afterClose = true; start = false; continue; }
+      }
+      copyTo(i + 1);
+      if (start) { stack.push('paren'); start = true; } else stack.push('word');
+      continue;
+    }
+    if (c === ')') { const s = stack.pop(); copyTo(i + 1); start = false; afterClose = s === 'paren'; continue; }
+    if ((c === '<' || c === '>') && live[i + 1] !== '(') { copyTo(i + 1); continue; }
+    const e = Math.max(wordEnd(i), i + 1);
+    const w = live.slice(i, e);
+    if (w === '}' || (w === '{' && (start || cond || afterClose))) { parts.push(';'); i = e; start = true; cond = false; afterClose = false; continue; }
+    if (!start) {
+      if (!afterClose) { copyTo(e); continue; }
+      parts.push(';'); start = true; // zsh: if (cond) cmd
+    }
+    afterClose = false;
+    if (LEADING_WORDS.has(w)) {
+      cond = /^(?:if|elif|while|until)$/.test(w);
+      if (w === 'while' || w === 'until') opens.push(null);
+      if (w === 'done' || w === 'end') opens.pop();
+      i = e;
+      if (w === 'time') { const p = skipSpace(i); if (/^-p(?=\s)/.test(live.slice(p, p + 3))) i = p + 2; }
+      if (w === 'coproc') {
+        const m = /^[ \t]+[A-Za-z_]\w*(?=[ \t]*(?:[{(]|(?:if|while|until|for|select|case)\s))/.exec(live.slice(i, i + 300));
+        if (m && !LEADING_WORDS.has(m[0].trim())) i += m[0].length;
+      }
+      parts.push(' ');
+      continue;
+    }
+    if (w === 'repeat') { i = wordEnd(skipSpace(e)); parts.push(' '); continue; }
+    if (w === 'function') { const k = skipSpace(e); i = wordEnd(k); const m = /^\s*\(\s*\)/.exec(live.slice(i, i + 50)); if (m) i += m[0].length; parts.push(' '); continue; }
+    { const m = /^[ \t]*\([ \t]*\)/.exec(live.slice(e, e + 50)); if (m) { i = e + m[0].length; const nl = /^\s*/.exec(live.slice(i, i + 200)); i += nl[0].length; parts.push(' '); continue; } }
+    if (w === 'case') {
+      const k = /^\s*/.exec(live.slice(e, e + 200))[0].length + e;
+      const we = wordEnd(k);
+      const m = /^\s+in(?=\s|$)/.exec(live.slice(we, we + 200));
+      if (m) { i = we + m[0].length; stack.push('pattern'); continue; }
+    }
+    if (w === 'esac' && top() === 'body') { stack.pop(); parts.push(';'); i = e; continue; }
+    if (w === 'for' || w === 'select' || w === 'foreach') {
+      let k = skipSpace(e);
+      if (arithmetic(k)) { i = arithmetic(k); parts.push(';'); continue; }
+      const ve = wordEnd(k);
+      const name = live.slice(k, ve);
+      k = /^\s*/.exec(live.slice(ve, ve + 200))[0].length + ve;
+      if (!/^[A-Za-z_]\w*$/.test(name)) { copyTo(e); start = false; continue; }
+      const values = [];
+      let fixed = true;
+      if (live[k] === '(') { // zsh: for x (a b) cmd
+        const stop = closeParen(k);
+        for (let j = k + 1; j < stop - 1;) { while (/\s/.test(live[j] || '')) j += 1; const q = Math.max(wordEnd(j), j + 1); if (j < stop - 1) values.push(text.slice(j, Math.min(q, stop - 1))); j = q; }
+        i = stop;
+      } else if (/^in(?=[\s;]|$)/.test(live.slice(k, k + 3))) {
+        let j = skipSpace(k + 2);
+        while (j < n && !/[;\n&|]/.test(live[j])) { const q = Math.max(wordEnd(j), j + 1); values.push(text.slice(j, q)); j = skipSpace(q); }
+        i = j;
+      } else { i = ve; fixed = false; }
+      if (!values.length || values.length > MAX_LOOP_VALUES) fixed = false;
+      // An item that is not literal stands for an unknown value, beside the literal ones.
+      const literal = values.filter((v) => !/[$\x60{*?[]|[<>]\(/.test(v));
+      if (!literal.length) fixed = false;
+      if (!opens.some(Boolean)) group += 1;
+      const loop = { name, group, values: !fixed ? [null] : literal.length < values.length ? [...literal, null] : literal };
+      opens.push(loop);
+      parts.push(loop);
+      parts.push(';');
+      continue;
+    }
+    if (w === '[[') {
+      const m = /\s\]\](?=[\s;&|)]|$)/.exec(live.slice(e));
+      work.n += m ? m.index : n - e;
+      if (work.n > MAX_FLATTEN_WORK) return { ...none, tooDeep: true };
+      if (m) { parts.push('true '); i = e + m.index + m[0].length; start = false; afterClose = true; continue; }
+    }
+    copyTo(e);
+    start = /^[A-Za-z_]\w*\+?=/.test(w);
+  }
+  // A value is tried only where the script uses the variable. Loops inside one another are tried in every combination;
+  // for loops that stand apart, the others keep their first value. Null is a value that is not known.
+  const loops = parts.filter((p) => typeof p === 'object');
+  const groups = new Map();
+  const used = new Set(Array.from(text.matchAll(/\$\{?[#!]?(\w+)/g), (m) => m[1]));
+  for (const l of loops) {
+    if (!used.has(l.name)) l.values = l.values.slice(0, 1);
+    groups.set(l.group, [...(groups.get(l.group) || []), l]);
+  }
+  let choices = [new Map()];
+  for (const members of groups.values()) {
+    const total = members.reduce((a, l) => a * l.values.length, 1);
+    if (total > MAX_LOOP_VALUES) { for (const l of members) l.values = [null]; continue; }
+    for (let k = 1; k < total; k += 1) {
+      let rest = k;
+      choices.push(new Map(members.map((l) => { const at = rest % l.values.length; rest = Math.floor(rest / l.values.length); return [l, at]; })));
+    }
+  }
+  const nested = (text.match(/[$<>]\(|\x60|\bsh\b|\beval\b/g) || []).length + 1;
+  if (choices.length > 1 && (choices.length * nested > MAX_LOOP_SCRIPTS || choices.length * n > MAX_FLATTEN_WORK / 4)) {
+    choices = [new Map()];
+    for (const l of loops) if (l.values.length > 1) l.values = [null];
+  }
+  const texts = choices.map((choice) => parts.map((p) => {
+    if (typeof p === 'string') return p;
+    const v = p.values[choice.get(p) || 0];
+    return v === null ? ';' : ';' + p.name + '=' + v;
+  }).join(''));
+  if (lost) return { ...none, tooDeep: true };
+  // Blank lines carry no commands.
+  const compact = (t) => t.replace(/\n(?:[^\S\n]*\n)+/g, '\n');
+  const squash = (t) => t.replace(/[\s;]+/g, ' ').trim();
+  return { texts: texts.filter((t) => squash(t) !== squash(text)).map(compact), scripts: scripts.map(compact), tooDeep: false };
+}
+
+// Judge the flattened script beside the script as written. It runs on copies of the variables, aliases and directories,
+// so it can add findings and can never change or remove what the script as written gets.
+function analyzeCompounds(text, ctx) {
+  const work = ctx.flatWork || (ctx.flatWork = { n: 0, ms: 0, until: 0, stopped: false });
+  if (work.stopped) return;
+  const outermost = !ctx.flat;
+  const began = performance.now();
+  if (outermost) work.until = began + MAX_FLATTEN_MS - work.ms;
+  try {
+    const { texts, scripts, tooDeep } = flattenCompounds(text, work);
+    if (tooDeep) throw STOP_READING;
+    const state = JSON.stringify([ctx.vars, ctx.aliases, ctx.exported, ctx.varAlts, ctx.aliasAlts, ctx.shellDirs]);
+    const flattened = ctx.flattened || (ctx.flattened = new Map());
+    if (!flattened.has(state)) flattened.set(state, new Set());
+    const seen = flattened.get(state);
+    const budget = ctx.flatBudget || (ctx.flatBudget = { n: 0 });
+    for (const t of [...texts, ...scripts]) {
+      if (seen.has(t)) continue;
+      seen.add(t);
+      const sub = { ...childCtx(ctx), depth: ctx.depth + (scripts.includes(t) ? 1 : 0), budget, flat: true };
+      sub.varAlts = { ...ctx.varAlts }; sub.aliasAlts = { ...ctx.aliasAlts };
+      keepReading(sub); // analyzeShell returns early once its own budget is spent
+      analyzeShell(t, sub);
+    }
+  } catch (err) {
+    // Any error, a bug here included, ends only the second reading: the script as written is still judged.
+    if (!outermost) throw err;
+    work.stopped = true;
+    // Catastrophic tier: what was not read may be a delete warn mode must still stop.
+    add(ctx, 'ask', 'shell-nesting-too-deep', 'The command is larger or more nested than ThumbGate checks, so it needs a person to approve it.', { tier: 'catastrophic' });
+  }
+  if (outermost) work.ms += performance.now() - began;
+}
+
+// Called at every step whose number grows with the script. Ends the second reading, and only that, once it has read
+// too much or taken too long; analyzeCompounds then asks a person.
+function keepReading(ctx, size = 0) {
+  if (!ctx.flat) return;
+  ctx.flatWork.n += size;
+  if (ctx.flatWork.n > MAX_FLATTEN_WORK || performance.now() > ctx.flatWork.until) throw STOP_READING;
 }
 
 // f(){ rm -rf ~; }; f   and   function g { rm -rf ~; }; g: the parser reads a definition as one odd word, so the
@@ -873,7 +1295,7 @@ function prescanAssignments(text, ctx) {
 }
 
 function add(ctx, decision, gate, message, extra = {}) {
-  ctx.findings.push({ decision, gate, message, ...extra });
+  ctx.findings.push({ decision, gate, message, ...extra, ...(ctx.flat ? { second: true } : {}) });
 }
 
 const SENSITIVE_HOME_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config', '.thumbgate', '.claude', '.cursor', '.codex', '.gemini', 'Library', 'Documents', 'Desktop', '.local', '.npm', '.git', 'Projects', 'projects', 'Code', 'code', 'src', 'workspace', 'dev'];
@@ -2144,7 +2566,8 @@ function evaluateToolCall(toolName, toolInput, ctx) {
         const m = /"(?:pre|post)?install"\s*:\s*"([^"]*)"|"prepare"\s*:\s*"([^"]*)"/.exec(content);
         const script = m ? (m[1] || m[2] || '') : '';
         const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); analyzeShell(script, sub);
-        if (sub.findings.some((f) => f.decision === 'deny')) add(ctx, 'deny', 'tg-sec-install-script', 'A package.json install script that ' + sub.findings[0].message.charAt(0).toLowerCase() + sub.findings[0].message.slice(1), { tier: 'high' });
+        const first = sub.findings.find((f) => !f.second) || sub.findings[0];
+        if (sub.findings.some((f) => f.decision === 'deny')) add(ctx, 'deny', 'tg-sec-install-script', 'A package.json install script that ' + first.message.charAt(0).toLowerCase() + first.message.slice(1), { tier: 'high' });
         else add(ctx, 'ask', 'tg-sec-install-script', 'Adding an npm install/postinstall script runs code on every install (supply chain). Human approval required.', { tier: 'medium' });
       }
       if (/(^|\/)\.git\/hooks\//.test(pathStr) || /(^|\/)(\.husky\/)/.test(pathStr) && /curl|wget|nc |\/dev\/tcp/.test(content)) {
@@ -2310,6 +2733,8 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
     // A parser bug must not let a call through unchecked: ask.
     add(ctx, 'ask', 'tg-sec-parse-error', 'ThumbGate could not parse this call (' + (err && err.message) + '). Human approval required.', { tier: 'medium' });
   }
+  // A finding made by both readings counts as the first reading's, so the rule named to the person stays the same.
+  ctx.findings.sort((a, b) => Number(Boolean(a.second)) - Number(Boolean(b.second)));
   const seen = new Set();
   let findings = ctx.findings.filter((f) => { const k = f.decision + f.gate + f.message; if (seen.has(k)) return false; seen.add(k); return true; });
   // The engine's own secret scanner owns any secret it can see (it issues the person an approve-once code, and lets
@@ -2322,6 +2747,8 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   // THUMBGATE_HOTFIX_BYPASS=1 (an operator's own shell setting) skips destructive-command gates, never the security
   // floors: secrets, exfiltration, credential stores, persistence, guard tampering and agent self-unblock.
   if (env.THUMBGATE_HOTFIX_BYPASS === '1') findings = findings.filter((f) => BYPASS_IMMUNE.test(f.gate));
+  // A rule the person switched off: what the other rules say about the call still stands.
+  if (options.withoutGates) findings = findings.filter((f) => !options.withoutGates.includes(f.gate));
   // Strict mode (THUMBGATE_STRICT_ENFORCEMENT=1 or THUMBGATE_GOVERNANCE_MODE=live) turns every ask that names a
   // stricter decision into that decision, for example kubectl delete, gh auth token, systemctl enable.
   if (isStrictMode(env)) findings = findings.map((f) => (f.strict && RANK[f.strict] > (RANK[f.decision] || 0) ? { ...f, decision: f.strict, strictEscalated: true } : f));

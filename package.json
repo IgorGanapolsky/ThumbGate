@@ -795,7 +795,7 @@
     "embeddinggemma:doctor": "node scripts/embeddinggemma-adapter.js",
     "test:embeddinggemma": "node --test tests/embeddinggemma-adapter.test.js tests/embedding-default.test.js",
     "test:canary": "node --test tests/gate-decision-canary.test.js",
-    "test:security-baseline": "node --test tests/kiro-thumbs-loop.test.js tests/kiro-false-positives.test.js tests/security-baseline.test.js tests/hook-backup-false-block.test.js tests/evasion-gate-fixes.test.js tests/gate-check-baseline-audit.test.js tests/incident-gate-fixes.test.js tests/safety-bench.test.js",
+    "test:security-baseline": "node --test tests/kiro-thumbs-loop.test.js tests/kiro-false-positives.test.js tests/security-baseline.test.js tests/hook-backup-false-block.test.js tests/evasion-gate-fixes.test.js tests/gate-check-baseline-audit.test.js tests/incident-gate-fixes.test.js tests/safety-bench.test.js tests/shell-compound-commands.test.js",
     "test:outreach-ledger": "node --test tests/outreach-ledger.test.js",
     "test:short-publish-check": "node --test tests/short-publish-check.test.js",
     "short:check": "node scripts/short-publish-check.js",
