@@ -9,6 +9,7 @@ const {
   readLicenseData,
   tokenForKey,
   writeLicenseFile,
+  claimAttempt,
 } = require('../scripts/license-file');
 
 function tmpHome() {
@@ -67,4 +68,20 @@ test('a stale lock is taken over', () => {
   writeLicenseFile({ key: 'tg_x' }, { homeDir });
   assert.equal(readLicenseData(homeDir).key, 'tg_x', 'stale lock is replaced');
   assert.equal(fs.existsSync(lock), false, 'lock released');
+});
+
+test('claimAttempt allows one attempt per gap', () => {
+  const homeDir = tmpHome();
+  assert.equal(claimAttempt({ homeDir, gapSeconds: 21600, nowSeconds: 1_000_000 }), true);
+  assert.equal(claimAttempt({ homeDir, gapSeconds: 21600, nowSeconds: 1_000_100 }), false);
+  assert.equal(claimAttempt({ homeDir, gapSeconds: 21600, nowSeconds: 1_000_000 + 21600 }), true);
+});
+
+test('two sequential writers do not lose each other\'s fields', () => {
+  const homeDir = tmpHome();
+  writeLicenseFile({ token: 't', tokenExp: 1 }, { homeDir });
+  writeLicenseFile({ lastTry: 9 }, { homeDir });
+  const data = readLicenseData(homeDir);
+  assert.equal(data.token, 't');
+  assert.equal(data.lastTry, 9);
 });
