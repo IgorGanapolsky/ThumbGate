@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-satisfy-evidence-'));
+const fixtureDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-satisfy-evidence-')));
 const callerDir = path.join(fixtureDir, 'caller');
 const gatesConfigPath = path.join(fixtureDir, 'gates.json');
 const extraGatesPath = path.join(fixtureDir, 'extra-gates.json');

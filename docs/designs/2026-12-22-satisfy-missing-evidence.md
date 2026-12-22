@@ -114,3 +114,17 @@ Each caller builds one options object and passes it to both the check and `satis
 5. Run `npm run test:gate-satisfy`, `node --test tests/mcp-tools-gates.test.js tests/satisfy-agent-path.test.js tests/test-suite-parity.test.js`, then the full suite in CI.
 
 Rollback: revert the PR. No stored data changes shape.
+
+<!-- design-review
+verdict: GO
+doc_sha256: a103413a404f4b442781f1e6fbe42fb511d099810af1b81e1a28ff02f1fdb35f
+author_run: session_01XTbxEZmP8Ah26diuKaUeqd
+stamped_at: 2026-12-22T13:32:33Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-22-satisfy-missing-evidence/comprehension.md
+report_sha256 comprehension: 82119390b2d03b228ecea0ff4eed61a1b894f5639c7759b4dbbce6e05c325117
+review adversarial: docs/designs/reviews/2026-12-22-satisfy-missing-evidence/adversarial.md
+report_sha256 adversarial: 5a6a563e9d771f9372fb2f57fab685d72363d7d388c34532bf3ed1662b262538
+review readiness: docs/designs/reviews/2026-12-22-satisfy-missing-evidence/readiness.md
+report_sha256 readiness: 439c6f9be819d8cf6c9ea7bded1231ffdf9507bae348f9ed1bfc0b32530f7455
+-->
