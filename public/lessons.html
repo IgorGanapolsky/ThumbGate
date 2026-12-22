@@ -407,7 +407,10 @@ var currentImprovementSeries = [];
 const BOOTSTRAP_API_KEY = __LESSONS_BOOTSTRAP_KEY__;
 const LOCAL_PRO_BOOTSTRAP = __LESSONS_BOOTSTRAP_ENABLED__;
 
-function escHtml(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function escHtml(s) {
+  // Escape quotes too: values land in attributes and inline handlers, where textContent->innerHTML alone is not enough.
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 function escAttr(s) { return escHtml(String(s || '')).replace(/"/g, '&quot;'); }
 
 let ACTIVE_PROJECT_KEY = '';
@@ -628,7 +631,7 @@ function renderRules(rules) {
     return '<div class="rule-card" data-rule-id="' + escHtml(r.id || '') + '">' +
       '<div class="rule-header">' +
         '<div class="rule-title"><a href="/lessons/' + encodeURIComponent(r.id || '') + '" style="color:inherit;text-decoration:none" onmouseover="this.style.color=\'var(--cyan)\'" onmouseout="this.style.color=\'inherit\'">' + escHtml(r.title || r.id || 'Rule') + '</a></div>' +
-        '<span class="rule-severity ' + sev + '">' + sev + '</span>' +
+        '<span class="rule-severity ' + escHtml(sev) + '">' + escHtml(sev) + '</span>' +
       '</div>' +
       (r.context ? '<div class="rule-context">' + escHtml(r.context) + '</div>' : '') +
       '<div class="rule-meta">' +
@@ -648,10 +651,10 @@ function renderTimeline(items) {
     var emoji = sig === 'up' ? '👍' : '👎';
     var fbId = item.feedbackId || item.id || '';
     return '<div class="timeline-item" data-feedback-id="' + escHtml(fbId) + '">' +
-      '<div class="timeline-dot ' + sig + '"></div>' +
+      '<div class="timeline-dot ' + escHtml(sig) + '"></div>' +
       '<div class="timeline-card">' +
         '<div class="timeline-header">' +
-          '<span class="timeline-signal ' + sig + '">' + emoji + ' ' + (sig === 'up' ? 'Positive' : 'Negative') + '</span>' +
+          '<span class="timeline-signal ' + escHtml(sig) + '">' + emoji + ' ' + (sig === 'up' ? 'Positive' : 'Negative') + '</span>' +
           '<span class="timeline-date">' + escHtml(item.date || '') + '</span>' +
         '</div>' +
         '<div class="timeline-context"><a href="/lessons/' + encodeURIComponent(item.feedbackId || '') + '" style="color:inherit;text-decoration:none" onmouseover="this.style.color=\'var(--cyan)\'" onmouseout="this.style.color=\'inherit\'">' + escHtml(item.context || item.title || '') + '</a></div>' +
