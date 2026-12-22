@@ -10,7 +10,8 @@ const { evaluateRevenueActionEligibility } = require('./revenue-action-eligibili
 
 const DEFAULT_QUEUE_PATH = path.join(__dirname, '..', 'docs', 'marketing', 'gtm-target-queue.jsonl');
 const DEFAULT_REPORT_PATH = path.join(__dirname, '..', 'docs', 'marketing', 'gtm-revenue-loop.json');
-const DEFAULT_DOCS_PATH = path.join(__dirname, '..', 'docs', 'business', 'OUTREACH_TARGETS.md');
+// Lead lists are operator data and stay out of the public repo (gitignored .thumbgate/).
+const DEFAULT_DOCS_PATH = path.join(__dirname, '..', '.thumbgate', 'reports', 'OUTREACH_TARGETS.md');
 const DEFAULT_CORE_LINKS = {
   sprint: 'https://thumbgate-production.up.railway.app/#workflow-sprint-intake',
   guide: 'https://thumbgate-production.up.railway.app/guide',
