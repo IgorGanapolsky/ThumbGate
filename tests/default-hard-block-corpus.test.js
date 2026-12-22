@@ -192,12 +192,13 @@ test('THUMBGATE_HARD_BLOCK_GATES opts a single pre-engine check back in', async 
 test('the default hard-block list stays short and names only catastrophic, secret and opt-in gates', () => {
   const { DEFAULT_HARD_BLOCK_GATE_IDS, isDefaultHardBlock } = require(path.join(ROOT, 'scripts', 'gates-engine'));
   for (const id of ['force-push', 'git-reset-hard', 'git-clean-force', 'rm-rf-home-or-root', 'db-drop-table-production',
-    'find-delete-broad', 'secret-exfiltration', 'self-protect-kill', 'self-protect-hooks-disable']) {
+    'find-delete-broad', 'secret-exfiltration', 'self-protect-kill', 'self-protect-hooks-disable', 'task-scope-system-not-allowed']) {
     assert.ok(DEFAULT_HARD_BLOCK_GATE_IDS.has(id), id);
   }
   for (const id of ['security-vuln-scan', 'slopsquat-guard', 'tailscale-october-access', 'gitlab-sdlc-prompts', 'mabl-failure-honesty',
     'send-raw-url', 'send-second-bubble', 'financial-control', 'outbound-email-send', 'iam-policy-change', 'thumbs-down-hold']) {
     assert.equal(isDefaultHardBlock({ gate: id, decision: 'deny' }), false, id);
   }
-  assert.ok(DEFAULT_HARD_BLOCK_GATE_IDS.size <= 20, `hard-block list grew to ${DEFAULT_HARD_BLOCK_GATE_IDS.size}`);
+  // 21: task-scope-system-not-allowed only fires when the person declared allowedSystems (opt-in).
+  assert.ok(DEFAULT_HARD_BLOCK_GATE_IDS.size <= 21, `hard-block list grew to ${DEFAULT_HARD_BLOCK_GATE_IDS.size}`);
 });
