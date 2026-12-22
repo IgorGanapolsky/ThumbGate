@@ -14614,6 +14614,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             projectKey: requestProjectKey,
             tags: Array.isArray(body.tags) ? body.tags : [],
             signal: body.signal || null, // 'up' | 'down' | null
+            localPathEvidence: projectOptions.localPathEvidence,
           });
         } catch (err) {
           if (err?.code !== 'LESSON_EXPORT_BUSY') throw err;

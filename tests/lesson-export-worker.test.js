@@ -232,6 +232,19 @@ describe('POST /v1/lessons/export with the worker on', () => {
     assert.deepEqual(comparable(hosted), comparable(local));
   });
 
+  it('keeps the project a local server derives from the session, in both modes', async () => {
+    const session = { sessionId: 'local-session-7', source: 'claude' };
+    fs.appendFileSync(path.join(tmpDir, 'feedback-log.jsonl'), [
+      { ...session, id: 'fb_anchor', remoteUrl: 'https://github.com/fixture/alpha', signal: 'negative', context: 'names its repository', timestamp: '2026-12-01T10:00:00Z' },
+      { ...session, id: 'fb_session', signal: 'negative', context: 'only the session', timestamp: '2026-12-01T10:05:00Z' },
+      { ...session, id: 'fb_anchor_2', remoteUrl: 'https://github.com/fixture/alpha', signal: 'negative', context: 'later', timestamp: '2026-12-01T10:10:00Z' },
+    ].map((row) => `${JSON.stringify(row)}\n`).join(''));
+    const projectOf = async () => (await (await post()).json()).bundle.lessons.find((lesson) => lesson.id === 'fb_session')?.projectKey;
+    assert.equal(await projectOf(), A.projectKey);
+    process.env.THUMBGATE_LESSON_EXPORT_WORKER = '0';
+    try { assert.equal(await projectOf(), A.projectKey); } finally { process.env.THUMBGATE_LESSON_EXPORT_WORKER = '1'; }
+  });
+
   it('includes a thumb recorded a moment ago', async () => {
     await (await post()).json();
     fs.appendFileSync(path.join(tmpDir, 'feedback-log.jsonl'), `${JSON.stringify({ ...A, id: 'fb_new', signal: 'negative', context: 'just now' })}\n`);
@@ -241,7 +254,6 @@ describe('POST /v1/lessons/export with the worker on', () => {
 
   it('answers 503 with Retry-After when the export cannot be built, and still checks the key first', async (t) => {
     t.mock.method(console, 'error', () => {});
-    assert.equal((await post({}, 'wrong')).status, 401);
     const file = path.join(tmpDir, 'gate-events-log.jsonl');
     fs.symlinkSync(path.join(tmpDir, 'memory-log.jsonl'), file); // the catalog refuses symlinked logs
     fs.appendFileSync(path.join(tmpDir, 'memory-log.jsonl'), `${JSON.stringify({ ...A, id: 'mem_2', title: 'changes the version' })}\n`);
@@ -249,6 +261,7 @@ describe('POST /v1/lessons/export with the worker on', () => {
       const res = await post();
       assert.equal(res.status, 503);
       assert.ok(Number(res.headers.get('retry-after')) > 0);
+      assert.equal((await post({}, 'wrong')).status, 401, 'the key is still checked first during the cooldown');
       assert.equal((await fetch(`${origin}/health`)).status, 200);
     } finally {
       fs.unlinkSync(file);

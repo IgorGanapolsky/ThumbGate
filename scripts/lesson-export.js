@@ -32,10 +32,11 @@ function normalizeLessonSignal(signal) {
   return 'down';
 }
 
-// request: { feedbackDir, projectKey, tags, signal }
-function buildLessonExport({ feedbackDir, projectKey, tags, signal }) {
+// request: { feedbackDir, projectKey, tags, signal, localPathEvidence }. The last one is set by a local server only and lets
+// rows without a machine id keep the project of their session.
+function buildLessonExport({ feedbackDir, projectKey, tags, signal, localPathEvidence }) {
   // Both files share one attribution: building it is nearly all of the cost.
-  const options = { projectKey };
+  const options = { projectKey, localPathEvidence };
   options.attribution = accountAttribution(feedbackDir, options);
   const feedbacks = readProjectRows(feedbackDir, 'feedback-log.jsonl', options);
   const memories = readProjectRows(feedbackDir, 'memory-log.jsonl', options);
@@ -163,11 +164,10 @@ function createLessonExportRunner(overrides = {}) {
   }
 
   async function get(request) {
-    const { feedbackDir, projectKey, tags, signal } = request;
-    const key = JSON.stringify([feedbackDir, projectKey, tags, signal, settings.version(feedbackDir)]);
+    const key = JSON.stringify([request, settings.version(request.feedbackDir)]);
     const hit = cache.get(key);
     if (hit && hit.expiresAt > settings.now()) return hit.bundle;
-    const job = pending.get(key) || startJob(key, { feedbackDir, projectKey, tags, signal });
+    const job = pending.get(key) || startJob(key, request);
     let timer;
     const timeout = new Promise((_, reject) => {
       timer = setTimeout(() => reject(busyError('Lesson export is still being built. Try again shortly.', 10)), settings.waitMs);
