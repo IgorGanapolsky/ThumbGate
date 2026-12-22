@@ -28,7 +28,7 @@ process.env.THUMBGATE_EXTRA_GATES = extraGatesPath;
 process.env.XDG_STATE_HOME = path.join(fixtureDir, 'xdg-state');
 
 const gatesEngine = require('../scripts/gates-engine');
-const { runCli } = require('../scripts/gate-satisfy');
+const { runCli, satisfyGate } = require('../scripts/gate-satisfy');
 const { handleRequest } = require('../adapters/mcp/server-stdio');
 
 function resetState() {
@@ -108,4 +108,53 @@ test('conditions without file evidence continue accepting free text', async () =
   resetState();
   const mcpPayload = await callMcpSatisfy('fixture_text_proof', 'synthetic free-text proof');
   assert.equal(mcpPayload.satisfied, true);
+});
+
+test('a folder, an empty file, an oversized file and free text are refused with the size limit named', () => {
+  fs.mkdirSync(path.join(callerDir, 'folder'), { recursive: true });
+  fs.writeFileSync(path.join(callerDir, 'empty.txt'), '');
+  fs.writeFileSync(path.join(callerDir, 'large.txt'), Buffer.alloc(1024 * 1024 + 1, 'x'));
+  for (const evidence of ['folder', 'empty.txt', 'large.txt', 'I checked it']) {
+    resetState();
+    const result = satisfyGate('fixture_file_proof', evidence, { cwd: callerDir });
+    assert.equal(result.satisfied, false, evidence);
+    assert.match(result.reason, /non-empty evidence file of 1 MB or less/);
+    assert.equal(gatesEngine.isConditionSatisfied('fixture_file_proof', { cwd: callerDir }), false);
+  }
+});
+
+test('a refused attempt keeps an earlier valid satisfy', () => {
+  resetState();
+  fs.writeFileSync(path.join(callerDir, 'proof.txt'), 'synthetic proof');
+  assert.equal(satisfyGate('fixture_file_proof', 'proof.txt', { cwd: callerDir }).satisfied, true);
+  assert.equal(satisfyGate('fixture_file_proof', 'missing-proof.txt', { cwd: callerDir }).satisfied, false);
+  assert.equal(gatesEngine.isConditionSatisfied('fixture_file_proof', { cwd: callerDir }), true);
+});
+
+test('an unreadable gates config does not stop an ordinary satisfy', () => {
+  resetState();
+  const brokenPath = path.join(fixtureDir, 'broken-gates.json');
+  fs.writeFileSync(brokenPath, '{ not json');
+  process.env.THUMBGATE_GATES_CONFIG = brokenPath;
+  try {
+    assert.equal(satisfyGate('fixture_text_proof', 'synthetic free-text proof', { cwd: callerDir }).satisfied, true);
+  } finally {
+    process.env.THUMBGATE_GATES_CONFIG = gatesConfigPath;
+  }
+});
+
+test('a refused attempt writes no override record', () => {
+  resetState();
+  const overrideAudit = require('../scripts/override-audit');
+  const original = overrideAudit.recordOverride;
+  const recorded = [];
+  overrideAudit.recordOverride = (entry) => { recorded.push(entry.gateId); };
+  try {
+    satisfyGate('fixture_file_proof', 'missing-proof.txt', { cwd: callerDir });
+    assert.deepEqual(recorded, []);
+    satisfyGate('fixture_text_proof', 'synthetic free-text proof', { cwd: callerDir });
+    assert.deepEqual(recorded, ['fixture_text_proof']);
+  } finally {
+    overrideAudit.recordOverride = original;
+  }
 });
