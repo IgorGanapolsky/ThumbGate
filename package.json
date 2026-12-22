@@ -1308,7 +1308,7 @@
     "test:social-quality-gate": "node --test tests/social-quality-gate.test.js tests/validate-social-post.test.js tests/no-real-estate-outbound.test.js tests/own-site-lookup.test.js tests/brand-standards-gate.test.js",
     "test:brand-standards": "node --test tests/brand-standards-gate.test.js",
     "test:a2ui-engine": "node --test tests/a2ui-engine.test.js",
-    "test:gate-satisfy": "node --test tests/gate-satisfy.test.js",
+    "test:gate-satisfy": "node --test tests/gate-satisfy.test.js tests/satisfy-evidence-validation.test.js",
     "test:money-watcher": "node --test tests/money-watcher.test.js tests/install-revenue-truth-automation.test.js",
     "test:quick-start": "node --test tests/quick-start.test.js",
     "test:utm": "node --test tests/utm.test.js",
