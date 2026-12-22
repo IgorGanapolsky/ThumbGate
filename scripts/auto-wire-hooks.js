@@ -99,7 +99,11 @@ function claudeSupportsSkillShellHook(env = process.env) {
 }
 
 function skillShellHookDefinition() {
-  return { matcher: '.*', hooks: [{ type: 'command', command: skillShellHookCommand() }], legacyPattern: /\bskill-shell-gate\b/ };
+  return {
+    matcher: '.*',
+    hooks: [{ type: 'command', command: skillShellHookCommand(), onFailure: 'block', timeout: 15 }],
+    legacyPattern: /\bskill-shell-gate\b/,
+  };
 }
 
 function claudeHooks() {
@@ -107,7 +111,7 @@ function claudeHooks() {
     ...(claudeSupportsSkillShellHook() ? { PreSkillShellCommand: skillShellHookDefinition() } : {}),
     PreToolUse: {
       matcher: '.*',
-      hooks: [{ type: 'command', command: preToolHookCommand() }],
+      hooks: [{ type: 'command', command: preToolHookCommand(), onFailure: 'block', timeout: 15 }],
     },
     UserPromptSubmit: {
       hooks: [{ type: 'command', command: userPromptHookCommand() }],
@@ -779,6 +783,29 @@ function wireClaudeHooks(options) {
       }
 
       if (hookAlreadyPresent(settings.hooks[lifecycle], hookCommand)) {
+        // GHSA-8rxm-722f-5g35: upgrade existing Claude pre-action hooks in place so crashed, missing,
+        // or invalid-output hooks fail closed ("onFailure": "block") with a bounded timeout.
+        const desiredHook = hookDef.hooks[0];
+        if (desiredHook.onFailure || typeof desiredHook.timeout === 'number') {
+          let upgraded = false;
+          for (const group of settings.hooks[lifecycle] || []) {
+            for (const h of group.hooks || []) {
+              if (h && h.command === hookCommand) {
+                if (desiredHook.onFailure && h.onFailure !== desiredHook.onFailure) {
+                  h.onFailure = desiredHook.onFailure;
+                  upgraded = true;
+                }
+                if (typeof desiredHook.timeout === 'number' && typeof h.timeout !== 'number') {
+                  h.timeout = desiredHook.timeout;
+                  upgraded = true;
+                }
+              }
+            }
+          }
+          if (upgraded) {
+            added.push({ lifecycle: `${lifecycle} (onFailure: block set)`, command: hookCommand });
+          }
+        }
         continue;
       }
 
