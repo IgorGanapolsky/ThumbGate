@@ -769,14 +769,29 @@
     .hero-lede-short, .mobile-note { display: none; }
     @media (max-width: 700px) {
       /* 22 Dec 2026: phone page is short and plain; detail sections stay on desktop and /how-it-works */
-      .hero-copy > div:first-child, .hero-kicker, .hero-lede, .hero-pro, .hero-free, .hero-right .hero-demo figcaption { display: none !important; }
+      .hero-copy > div:first-child, .hero-kicker, .hero-lede, .hero-pro, .hero-right .hero-demo figcaption { display: none !important; }
       .hero-lede-short { display: block; margin: 0 0 18px; color: #c5ceda; font-size: 19px; line-height: 1.45; }
       .nav-links > .nav-buy { display: none; }
       #why-not-claude-md, #coverage, #security, #see-it { display: none; }
       #why-not-claude-md:target, #coverage:target, #security:target, #see-it:target { display: block; }
       .mobile-note { display: block; padding: 4px 0 28px; font-size: 15px; }
       .hero { padding-top: 24px; }
+      /* 22 Dec 2026 phone first screen: free install command first, a two-step thumbs-down to rule strip, Pro as a quiet link */
+      .hero-grid { display: flex; flex-direction: column; gap: 14px; }
+      .hero-copy, .hero-right { display: contents; }
+      .hero-copy > h1 { order: 1; margin: 0; }
+      .hero-lede-short { order: 2; margin: 0; }
+      .hero-right .hero-install { order: 3; }
+      .hero-right .hero-free { order: 4; margin: -4px 0 0; font-size: 13px; line-height: 1.4; }
+      .hero-steps { order: 5; display: grid; grid-template-columns: 1fr; gap: 8px; margin: 0; padding: 0; list-style: none; }
+      .hero-steps li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #2a3446; border-radius: 10px; background: #0a0d12; color: #e6edf3; font-size: 14px; line-height: 1.35; }
+      .hero-steps b { flex: none; width: 24px; height: 24px; border-radius: 50%; background: rgba(86,227,159,0.14); color: var(--green); font: 800 13px/24px ui-monospace, Menlo, monospace; text-align: center; }
+      .hero-copy .actions { order: 6; margin: 0 !important; }
+      .hero-copy .actions .button-primary { min-height: 44px !important; padding: 0 !important; background: none !important; color: var(--muted) !important; font: 650 14px/1 inherit !important; text-decoration: underline !important; }
+      .hero-right .hero-demo { order: 7; }
     }
+    .hero-steps { display: none; }
+    @media (max-width: 700px) { .hero-steps { display: grid; } }
   </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -872,6 +887,10 @@
             <code id="heroInstallCmd"><span aria-hidden="true">$ </span><span id="heroInstallText">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</span></code>
             <button type="button" class="hero-copy-btn" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary">Copy</button>
           </div>
+          <ol class="hero-steps" aria-label="How a thumbs-down becomes a rule">
+            <li><b>1</b><span>Thumbs-down a bad command.</span></li>
+            <li><b>2</b><span>It becomes a rule that flags the next match.</span></li>
+          </ol>
           <p class="hero-free">Free, MIT, runs on your machine. Claude Code shown; <a href="#quick-setup">other agents</a>.</p>
         </div>
       </div>
