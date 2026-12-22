@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const diagnosticsChannel = require('node:diagnostics_channel');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -163,7 +164,11 @@ describe('GET /v1/metrics/real with the worker on', () => {
 
   after(() => { handle?.server.close(); });
 
-  it('keeps pages answering while the metrics are computed, and shares one computation', async () => {
+  it('keeps pages answering while the metrics are computed, and shares one computation', async (t) => {
+    const children = []; // announced before their arguments are set, so those are read at the end
+    const count = ({ process: child }) => { children.push(child); };
+    diagnosticsChannel.subscribe('child_process', count);
+    t.after(() => diagnosticsChannel.unsubscribe('child_process', count));
     const started = Date.now();
     let done = false;
     const callers = Promise.all(Array.from({ length: 4 }, load)).finally(() => { done = true; });
@@ -181,6 +186,7 @@ describe('GET /v1/metrics/real with the worker on', () => {
     const responses = await callers;
     const elapsed = Date.now() - started;
     assert.deepEqual(responses.map((res) => res.status), Array(4).fill(200));
+    assert.equal(children.filter((child) => child.spawnargs.includes('--real-metrics-child')).length, 1, 'the four callers share one child process');
     const bodies = await Promise.all(responses.map((res) => res.json()));
     assert.ok(bodies.every((body) => body.allTime.total >= 80000));
     assert.ok(probes >= 3, `expected page loads meanwhile, got ${probes} in ${elapsed} ms`);
