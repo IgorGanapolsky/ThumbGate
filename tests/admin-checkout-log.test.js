@@ -23,7 +23,7 @@ const session = (extra) => ({
   currency: 'usd',
   status: 'expired',
   payment_status: 'unpaid',
-  metadata: { uaClass: 'browser', planId: 'pro', utmSource: 'cli', utmMedium: 'first_block', utmCampaign: 'first_block_upsell', referrer: 'https://github.com/IgorGanapolsky/ThumbGate?tab=readme', landingPage: '/checkout/pro?utm_source=cli' },
+  metadata: { uaClass: 'browser', ipClass: 'unknown', planId: 'pro', utmSource: 'cli', utmMedium: 'first_block', utmCampaign: 'first_block_upsell', referrer: 'https://github.com/IgorGanapolsky/ThumbGate?tab=readme', landingPage: '/checkout/pro?utm_source=cli' },
   ...extra,
 });
 
@@ -55,17 +55,17 @@ test('a row carries source, plan and outcome, and never the email or customer', 
 });
 
 test('a referrer that is not a URL, or the unknown sentinel, is dropped, never echoed', () => {
-  const bad = checkoutLogRow(session({ metadata: { uaClass: 'browser', referrer: 'buyer@example.com', landingPage: 'unknown' } }), 'person');
+  const bad = checkoutLogRow(session({ metadata: { uaClass: 'browser', ipClass: 'unknown', referrer: 'buyer@example.com', landingPage: 'unknown' } }), 'person');
   assert.equal(bad.referrerHost, null);
   assert.equal(bad.landingPath, null);
   assert.ok(!JSON.stringify(bad).includes('buyer@example.com'));
-  const unknown = checkoutLogRow(session({ metadata: { uaClass: 'browser', referrer: 'unknown' } }), 'person');
+  const unknown = checkoutLogRow(session({ metadata: { uaClass: 'browser', ipClass: 'unknown', referrer: 'unknown' } }), 'person');
   assert.equal(unknown.referrerHost, null);
 });
 
 test('collectMoney lists people and unclassified sessions, newest first, and leaves bots and the owner out', async () => {
   const rows = [
-    session({ created: nowSeconds - 7200, status: 'complete', payment_status: 'paid', metadata: { uaClass: 'browser', utmSource: 'website', planId: 'pro' } }),
+    session({ created: nowSeconds - 7200, status: 'complete', payment_status: 'paid', metadata: { uaClass: 'browser', ipClass: 'unknown', utmSource: 'website', planId: 'pro' } }),
     session({ created: nowSeconds - 600 }),
     session({ created: nowSeconds - 300, metadata: { uaClass: 'bot', utmSource: 'website' } }),
     session({ created: nowSeconds - 200, customer_email: 'owner@thumbgate.test' }),
