@@ -43,6 +43,10 @@ function issueFreeKey({ installId, clientId = 'unknown', billing, now = Date.now
   if (!underIssueLimit(clientId, now)) return { ok: false, status: 429, error: 'too many key requests from this network, try again later' };
   const issued = billing.provisionApiKey(freeCustomerId(id), { installId: id, plan: FREE_PLAN, tier: 'Free', source: 'free_install' });
   if (!issued || !issued.key) return { ok: false, status: 403, error: 'a free key is not available for this install' };
+  // The install id is an analytics identifier, not a secret: never hand an issued key out a second time.
+  if (issued.reused) {
+    return { ok: false, status: 409, error: 'a free key was already issued for this install; use the copy saved in ~/.thumbgate/hosted-key' };
+  }
   return {
     ok: true,
     key: issued.key,
@@ -101,6 +105,15 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
 
 /** `thumbgate connect`: get this install's free hosted key and keep a copy (owner-only file) for the Claude sign-in. */
 async function connectCommand({ baseUrl, installId, home, fetchImpl = fetch, log = console.log }) {
+  const savedFile = path.join(home, '.thumbgate', 'hosted-key');
+  let saved = '';
+  try { saved = fs.readFileSync(savedFile, 'utf8').trim(); } catch { /* none yet */ }
+  if (saved) {
+    log('Your free ThumbGate key for the Claude connector:');
+    log(`  ${saved}`);
+    log(`In Claude, add the connector ${baseUrl}/mcp and paste this key when it asks you to sign in.`);
+    return 0;
+  }
   const res = await fetchImpl(`${baseUrl}/v1/keys/free`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ installId }),
   });

@@ -69,13 +69,14 @@ const rpc = (token, method, params) => post('/mcp', { jsonrpc: '2.0', id: 1, met
 const call = (token, name, args = {}) => rpc(token, 'tools/call', { name, arguments: args });
 const failed = (r) => Boolean(r.body.error || r.body.result?.isError);
 
-test('an install gets one free key, the same one every time', async () => {
+test('an install gets one free key and a second request never hands it out again', async () => {
   const first = await post('/v1/keys/free', { installId: installA });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.match(first.body.key, /^tg_/);
   assert.equal(first.body.plan, 'free');
   const again = await post('/v1/keys/free', { installId: installA });
-  assert.equal(again.body.key, first.body.key);
+  assert.equal(again.status, 409, 'the install id is not a secret, so no second copy of the key');
+  assert.equal(again.body.key, undefined);
   const other = await post('/v1/keys/free', { installId: 'install-bbbbbbbbbbbbbbbb' });
   assert.notEqual(other.body.key, first.body.key);
   assert.equal(billing.validateApiKey(first.body.key).metadata.plan, 'free');
@@ -144,7 +145,7 @@ test('thumbgate connect saves the key to an owner-only file and tells the user w
   assert.equal(fs.statSync(file).mode & 0o077, 0, 'key file is owner-only');
   assert.match(lines.join('\n'), /paste this key/);
   const bad = await freeKey.connectCommand({
-    baseUrl: base, installId: 'x', home, log: () => {},
+    baseUrl: base, installId: 'x', home: fs.mkdtempSync(path.join(fixture, 'home-')), log: () => {},
     fetchImpl: (url, init) => fetch(url, { ...init, headers: { ...init.headers, 'x-forwarded-for': '10.9.9.2' } }),
   });
   assert.equal(bad, 1);

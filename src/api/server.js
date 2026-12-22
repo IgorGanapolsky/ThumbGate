@@ -9191,7 +9191,6 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                         key: callerKey,
                         toolName: name,
                         feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR,
-                        count: true,
                       });
                       if (!allowance.allowed) {
                         recordToolCall({
@@ -9217,6 +9216,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       principalId: accountIdentity.accessContext?.principalId,
                     }, runTool)
                     : await runTool();
+                  // Spend a free thumb only once the capture was accepted; refused or failed calls cost nothing.
+                  if (accountIdentity && name === 'capture_feedback' && !result?.isError
+                    && result?.structuredContent?.accepted !== false
+                    && isFreePlan(validateApiKey(callerKey).metadata)) {
+                    checkFreeAllowance({
+                      key: callerKey,
+                      toolName: name,
+                      feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR,
+                      count: true,
+                    });
+                  }
                   sendJson(res, 200, {
                     jsonrpc: '2.0', id: msg.id,
                     result,
