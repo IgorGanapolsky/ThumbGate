@@ -305,3 +305,28 @@ test('identity comes from the session id or a supported agent variable; with non
     names.forEach((n) => { if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n]; });
   }
 });
+
+test('with no agent identity, do-not-contact still blocks, even in warn mode', () => {
+  const names = ['THUMBGATE_AGENT_ID', 'THUMBGATE_SESSION_AGENT', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_SESSION_ID', 'GEMINI_SESSION_ID'];
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  names.forEach((n) => delete process.env[n]);
+  process.env.THUMBGATE_CONTACT_GUARD = 'warn';
+  try {
+    guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'owner only' });
+    const r = send('', D(10), 'hello');
+    assert.equal(gateOf(r), 'do-not-contact');
+    assert.equal(r.alwaysBlock, true);
+  } finally {
+    names.forEach((n) => { if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n]; });
+  }
+});
+
+test('a forward destination does not join the source thread, so a later reply ignores it', () => {
+  const colleague = 'colleague@elsewhere.example';
+  read(D(10), ['t9']);
+  guard.review({ feedbackDir: dir, to: colleague, sources: ['inbox', 'sent', 'trash'], now: D(10) });
+  assert.equal(guard.evaluate({ feedbackDir: dir, toolName: 'mcp__Gmail__forward', sessionId: 'a', now: D(10, '13:00'), toolInput: { threadId: 't9', to: colleague, body: 'FYI' } }), null);
+  assert.deepEqual(guard.readState(dir).threads.t9, [EDITOR]);
+  assert.equal(guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10, '14:00'), toolInput: { threadId: 't9', body: 'reply' } }), null);
+  assert.equal(guard.readState(dir).contacts[colleague].lastSent.tool, 'mcp__Gmail__forward');
+});

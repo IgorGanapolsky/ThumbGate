@@ -394,9 +394,6 @@ function agentIdentity(sessionId = '') {
 function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now = Date.now(), record = true }) {
   if (mode() === 'off' || !feedbackDir || !toolName || !isSend(toolName, toolInput)) return null;
   const agent = agentIdentity(sessionId);
-  if (!agent) {
-    return deny('unknown-agent', 'ThumbGate cannot tell which agent is sending, so it cannot give anyone ownership of a contact (two agents would share one name). Set THUMBGATE_AGENT_ID to a name unique to this agent session, then send again.');
-  }
   let state;
   try { state = readState(feedbackDir); } catch {
     return deny('store-unreadable', `ThumbGate cannot read ${statePath(feedbackDir)}. Move that file aside and send again (the guard then starts empty), or set THUMBGATE_CONTACT_GUARD=off.`, { alwaysBlock: true });
@@ -405,7 +402,8 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   let addrs = recipientsOf(toolInput);
   // A reply's implicit correspondent counts even when explicit CC/BCC recipients are present. A forward does not
   // deliver to the original correspondents, so they are not checked or claimed.
-  if (thread && !/forward/.test(baseName(toolName))) addrs = [...new Set([...addrs, ...(state.threads[thread] || [])])];
+  const isForward = /forward/.test(baseName(toolName));
+  if (thread && !isForward) addrs = [...new Set([...addrs, ...(state.threads[thread] || [])])];
   if (!addrs.length) {
     return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (thread ${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`);
   }
@@ -420,6 +418,12 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
     }
     return first;
   };
+  if (!agent) {
+    // No identity: nobody can own a contact. A hard block (do-not-contact) still wins over this refusal.
+    const hard = judge(state);
+    if (hard && hard.alwaysBlock) return hard;
+    return deny('unknown-agent', 'ThumbGate cannot tell which agent is sending, so it cannot give anyone ownership of a contact (two agents would share one name). Set THUMBGATE_AGENT_ID to a name unique to this agent session, then send again.');
+  }
   if (!record) return judge(state);
   // Validate and claim the contact in one locked transaction, so two agents sending at once cannot both pass.
   try {
@@ -430,9 +434,9 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
         const c = contactOf(s, addr);
         c.lastSent = { at: now, agent, subject: String(toolInput.subject || '').slice(0, 120), tool: String(toolName) };
         c.holder = { agent, at: now };
-        addThread(s, c, thread);
+        if (!isForward) addThread(s, c, thread);
         const r = c.reviews[c.reviews.length - 1];
-        if (r && thread && !r.threads.includes(thread)) r.threads.push(thread);
+        if (r && thread && !isForward && !r.threads.includes(thread)) r.threads.push(thread);
       }
       return null;
     });
