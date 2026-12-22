@@ -98,9 +98,10 @@ function writeAtomic(target, data) {
 
 /**
  * Merge `patch` into the license file and return its path. A null value deletes a field. Setting a
- * different `key` drops token, tokenExp and tokenFor unless the patch supplies them.
+ * different `key` drops token, tokenExp and tokenFor unless the patch supplies them. `when`, if given,
+ * runs under the lock on the stored data; returning false skips the write (the result is null).
  */
-function writeLicenseFile(patch, { homeDir } = {}) {
+function writeLicenseFile(patch, { homeDir, when } = {}) {
   const target = licenseFilePath(homeDir);
   const lockPath = `${target}.lock`;
   const started = Date.now();
@@ -111,11 +112,33 @@ function writeLicenseFile(patch, { homeDir } = {}) {
   }
   if (!locked) throw new Error('license file is busy');
   try {
-    writeAtomic(target, applyPatch(readLicenseData(homeDir), patch || {}));
+    const existing = readLicenseData(homeDir);
+    if (typeof when === 'function' && !when(existing)) return null;
+    writeAtomic(target, applyPatch(existing, patch || {}));
   } finally {
     releaseLock(lockPath);
   }
   return target;
+}
+
+/**
+ * Claim a refresh attempt without waiting: true only when the lock was free and the previous
+ * `lastTry` is older than gapSeconds. The claim itself writes `lastTry`.
+ */
+function claimAttempt({ homeDir, gapSeconds, nowSeconds }) {
+  const target = licenseFilePath(homeDir);
+  const lockPath = `${target}.lock`;
+  if (!tryLock(lockPath, Date.now())) return false;
+  try {
+    const data = readLicenseData(homeDir);
+    if (typeof data.lastTry === 'number' && nowSeconds - data.lastTry < gapSeconds) return false;
+    writeAtomic(target, applyPatch(data, { lastTry: nowSeconds }));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    releaseLock(lockPath);
+  }
 }
 
 module.exports = {
@@ -123,5 +146,6 @@ module.exports = {
   readLicenseData,
   tokenForKey,
   writeLicenseFile,
+  claimAttempt,
   TOKEN_FIELDS,
 };
