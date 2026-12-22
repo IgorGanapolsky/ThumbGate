@@ -31,7 +31,7 @@ const { getFeedbackPaths } = require('../scripts/feedback-paths');
 const { waitForBackgroundSideEffects } = require('../scripts/feedback-loop');
 let handle;
 let origin;
-const credentials = ['synthetic-isolation-a', 'synthetic-isolation-b'].map((id) => billing.provisionApiKey(id).key);
+const credentials = ['synthetic-isolation-a', 'synthetic-isolation-b'].map((id) => billing.provisionApiKey(id, { tier: 'pro' }).key);
 const dirs = credentials.map((key) => __test__.partitionFeedbackPaths(getFeedbackPaths(), __test__.buildHostedTenantIdentity(billing.validateApiKey(key))).FEEDBACK_DIR);
 for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
 const request = async (route, key, body) => {

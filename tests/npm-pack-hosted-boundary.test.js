@@ -41,7 +41,7 @@ const FORBIDDEN_PACKED_PATHS = [
   /^config\/outreach-seed\.json$/,
 ];
 
-// Known hosted surfaces still shipped today (baseline 2026-12-20, main 99901cdda).
+// Known hosted surfaces still shipped today (baseline 2026-12-20).
 // This is a ratchet: the list may shrink, never grow. Removing a surface from the
 // tarball requires deleting it from this list, which keeps the guard honest.
 const KNOWN_HOSTED_SURFACES = {
@@ -81,7 +81,7 @@ test('hosted Team/billing/Stripe-webhook/grant surfaces in the npm tarball do no
 test('hosted-surface detector is live (finds the known baseline markers)', () => {
   const found = detectHostedSurfaces(Object.keys(KNOWN_HOSTED_SURFACES));
   for (const [file, hits] of Object.entries(KNOWN_HOSTED_SURFACES)) {
-    if (!fs.existsSync(path.join(ROOT, file))) continue;
+    assert.ok(fs.existsSync(path.join(ROOT, file)), "baseline file is missing, update KNOWN_HOSTED_SURFACES: " + file);
     for (const hit of hits) {
       assert.ok((found[file] || []).includes(hit), 'detector should find ' + hit + ' in ' + file);
     }

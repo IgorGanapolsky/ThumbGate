@@ -1456,8 +1456,13 @@ function buildHostedTenantIdentity(validation = {}) {
   const tenantSeed = validation.customerId;
   const principalSeed = validation.installId || tenantSeed;
   const tenantId = hashDataIdentity('tenant', tenantSeed);
-  const rawTier = String(validation.tier || validation.plan || '').trim().toLowerCase();
-  const tier = rawTier === 'free' ? 'free' : 'pro';
+  // Fail closed: Pro only on an explicit paid tier or plan. A key with no tier or plan is Free.
+  const paidNames = new Set(['pro', 'team', 'enterprise']);
+  const tierName = String(validation.tier || '').trim().toLowerCase();
+  const planName = String(validation.plan || '').trim().toLowerCase();
+  const keyMeta = validation.metadata || {};
+  const subscribed = keyMeta.entitlementKind === 'subscription' || Boolean(keyMeta.subscriptionId);
+  const tier = paidNames.has(tierName) || paidNames.has(planName) || subscribed ? 'pro' : 'free';
   return {
     partition: tenantId,
     authContext: { tier },
