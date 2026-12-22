@@ -16,6 +16,18 @@ __GOOGLE_SITE_VERIFICATION_META__
 <meta property="og:image" content="https://thumbgate.ai/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://thumbgate.ai/for-business">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "ThumbGate",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Linux, Windows",
+  "url": "https://thumbgate.ai/for-business",
+  "description": "ThumbGate checks an AI helper's action before it runs and learns from your thumbs-down corrections. Today it runs in front of agents inside coding-agent tools such as Claude Code and is set up from a terminal. Pre-send contact checks for email and text (history read, one agent per contact, unseen replies, open promises, do-not-contact) are in review and not yet released.",
+  "author": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://thumbgate.ai/about" }
+}
+</script>
 <style>
   :root { --bg:#0b0f14; --panel:#111823; --border:#1e2a3a; --text:#e6edf3; --muted:#a6b3c0; --cyan:#39c5cf; --green:#56e39f; --amber:#f5b84b; --red:#f87171; }
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -97,7 +109,17 @@ __GOOGLE_SITE_VERIFICATION_META__
     <p id="fb-status" aria-live="polite"></p>
   </form>
   <script>
-    if (/[?&]subscribed=1\b/.test(location.search)) document.getElementById('fb-status').textContent = "You're on the list. Thanks, we read every answer.";
+    (function () {
+      var form = document.querySelector('form[data-cta-id="for_business_launch_list"]');
+      var status = document.getElementById('fb-status');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        status.textContent = 'Sending...';
+        fetch(form.action, { method: 'POST', headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch', 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(new FormData(form)).toString() })
+          .then(function (r) { if (!r.ok) throw new Error('bad'); status.textContent = "You're on the early-access list. Thanks, we read every answer."; form.reset(); })
+          .catch(function () { status.textContent = 'That did not go through. Check the email address and try again.'; });
+      });
+    })();
   </script>
   <p style="margin-top:2rem">Technical? See <a href="/how-it-works">how ThumbGate works</a> for coding agents.</p>
 </main>
