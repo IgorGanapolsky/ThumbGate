@@ -9,15 +9,18 @@ const clarity = require('../scripts/clarity');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 
-test('hero links the demo right after the buttons, and the tester comes before the install steps', () => {
-  const actions = html.indexOf('class="actions"');
+test('the demo link sits right under the hero, and the tester comes before the install steps', () => {
+  const actions = html.indexOf('class="hero-install"');
   const demo = html.indexOf('href="/demo" data-cta-id="hero_demo_link"');
   const tester = html.indexOf('<section id="try">');
   const install = html.indexOf('<section id="install">');
-  assert.ok(actions > 0 && demo > actions && demo < tester, 'demo link sits right under the hero buttons');
+  assert.ok(actions > 0 && demo > actions && demo < tester, 'demo link sits right under the hero, in the setup strip');
   assert.ok(tester < install, 'the command tester is the first thing after the hero');
-  assert.match(html, /class="button-primary"[^>]*data-cta-id="hero_install_copy_primary"/, 'the main button copies the free install');
-  assert.match(html, /href="#session-replay" data-cta-id="hero_replay_sessions"/, 'the secondary CTA jumps to Session 1 vs 12 replay');
+  assert.match(html, /class="button-primary" href="\/checkout\/pro"[^>]*data-cta-id="hero_pro_checkout"/, "the main button is Get Pro");
+  assert.match(html, /<button[^>]*data-cta-id="hero_install_copy_primary"/, "the free install copy button stays beside it");
+  // 21 Dec 2026 (Igor): one primary CTA in the hero; the Session 1 vs 12 replay stays on the page below.
+  assert.doesNotMatch(html, /data-cta-id="hero_replay_sessions"/, 'the hero has one CTA, no replay button');
+  assert.match(html, /id="session-replay"/);
   // 14 Dec 2026 re-review: the paste test sat 4,000px down, behind a 1,800px replay. It is now the first section
   // after the hero, and the replay moved below the offers.
   assert.ok(tester < html.indexOf('<section id="see-it"'), 'the tester comes before the teach replay');

@@ -86,14 +86,14 @@ test('splitRecipients keeps commas and escaped quotes inside display names', () 
   assert.deepStrictEqual(lib.splitRecipients('"Alice \\" Smith" <alice@example.com>, ed@pub.example'), ['"Alice \\" Smith" <alice@example.com>', 'ed@pub.example']);
 });
 
-test('seed: Byron, his subdomains, OpenAI Partner Support and marblism are do-not-contact before any Gmail call', async () => {
+test('seed: synthetic fixture domains, subdomains, and addresses are do-not-contact before any Gmail call', async () => {
   const seed = lib.loadSeed();
   const never = async () => { throw new Error('Gmail must not be called for a do-not-contact recipient'); };
-  for (const to of ['byron@securitist.com', 'a@news.securitist.com', 'Joey <partnersupport@openai.com>', 'x@marblism.com', 'x@app.marblism.com']) {
+  for (const to of ['alice@dnc-alpha.example.invalid', 'a@news.dnc-alpha.example.invalid', 'Partner <partner-dnc@example.invalid>', 'x@dnc-beta.example.invalid', 'x@app.dnc-beta.example.invalid']) {
     const r = await lib.check(seed, { contacts: [] }, [to], { fetchHistory: never });
     assert.strictEqual(r.code, 2, to);
   }
-  const ok = await lib.check(seed, { contacts: [] }, ['x@notsecuritist.com'], { fetchHistory: async () => [] });
+  const ok = await lib.check(seed, { contacts: [] }, ['x@not-dnc-alpha.example.invalid'], { fetchHistory: async () => [] });
   assert.strictEqual(ok.code, 0);
   const free = await lib.check({ contacts: [] }, { contacts: [{ name: 'x', domains: ['gmail.com'], doNotContact: true }] }, ['someone@gmail.com'], { fetchHistory: async () => [] });
   assert.strictEqual(free.code, 0, 'free-mail domains are never matched as a whole');
@@ -184,13 +184,13 @@ test('record writes each recipient to the working ledger, never the seed, and re
   });
 });
 
-test('whsproperty.com (seed) and subdomains are do-not-contact; bcc and raw address are searched', async () => {
+test('synthetic fixture domain (seed) and subdomains are do-not-contact; bcc and raw address are searched', async () => {
   const seed = lib.loadSeed();
-  assert.strictEqual((await lib.check(seed, { contacts: [] }, ['x@mail.whsproperty.com'], { fetchHistory: async () => [] })).code, 2);
+  assert.strictEqual((await lib.check(seed, { contacts: [] }, ['x@mail.dnc-gamma.example.invalid'], { fetchHistory: async () => [] })).code, 2);
   const q = lib.historyQuery('a@corp.example', 'a+tag@corp.example');
   assert.match(q, /bcc:corp\.example/);
   assert.match(q, /to:a\+tag@corp\.example/);
-  assert.deepStrictEqual(lib.seedDoNotContact().includes('whsproperty.com'), true);
+  assert.ok(lib.seedDoNotContact().some((entry) => entry === 'dnc-gamma.example.invalid'));
 });
 
 test('default ledger path: env override, then a writable shared folder, else the home dir (exact paths)', () => {
@@ -244,10 +244,17 @@ test('review of #6425: a flag with no value fails closed and never swallows the 
 test('inbox sentinel honors the seed do-not-contact floor, subdomains included', () => {
   const sentinel = require('../scripts/thumbgate-inbox-sentinel');
   const set = sentinel.normalizeDoNotContactSet([]);
-  assert.strictEqual(sentinel.matchesDoNotContact('byron@securitist.com', set), true);
-  assert.strictEqual(sentinel.matchesDoNotContact('x@mail.securitist.com', set), true);
-  assert.strictEqual(sentinel.matchesDoNotContact('r@whsproperty.com', set), true);
+  assert.strictEqual(sentinel.matchesDoNotContact('alice@dnc-alpha.example.invalid', set), true);
+  assert.strictEqual(sentinel.matchesDoNotContact('x@mail.dnc-alpha.example.invalid', set), true);
+  assert.strictEqual(sentinel.matchesDoNotContact('r@dnc-gamma.example.invalid', set), true);
   assert.strictEqual(sentinel.matchesDoNotContact('someone@example.org', set), false);
+});
+
+test('seedDoNotContact rejects non-array domains/addresses instead of splitting strings into characters', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-shape-'));
+  const badSeed = path.join(dir, 'bad-seed.json');
+  fs.writeFileSync(badSeed, JSON.stringify({ contacts: [{ name: 'bad', doNotContact: true, domains: 'dnc-alpha.example.invalid' }] }));
+  assert.throws(() => lib.seedDoNotContact(badSeed), /non-array domains/);
 });
 
 test('inbox sentinel: an unreadable do-not-contact file fails closed (trail 2618)', () => {

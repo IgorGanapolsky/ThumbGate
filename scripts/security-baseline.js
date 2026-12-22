@@ -63,10 +63,11 @@ function parseShell(input, ctx) {
   let word = null;
   let wordDyn = false;
   let wordQuoted = false;
+  let wordVars = [];
   const pendingHeredocs = [];
   let redirectOp = null;
 
-  function newCmd() { return { words: [], dyn: [], quoted: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
+  function newCmd() { return { words: [], dyn: [], quoted: [], wordVars: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
   function endsQuotedWord(i) {
     // A redirection ends the word, while a process substitution appends to it.
     return i === s.length || /[\s,|;&]/.test(s[i]) || (/[<>]/.test(s[i]) && s[i + 1] !== '(');
@@ -79,9 +80,9 @@ function parseShell(input, ctx) {
     } else if (cmd.herestringNext) {
       cmd.herestring = word; cmd.herestringNext = false;
     } else {
-      cmd.words.push(word); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted);
+      cmd.words.push(word); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted); cmd.wordVars.push(wordVars);
     }
-    word = null; wordDyn = false; wordQuoted = false;
+    word = null; wordDyn = false; wordQuoted = false; wordVars = [];
   }
   function endCmd() {
     pushWord();
@@ -96,16 +97,40 @@ function parseShell(input, ctx) {
   function append(text, dyn) { word = (word || '') + text; if (dyn) wordDyn = true; }
 
   function expandVar(name) {
+    wordVars.push(name);
     if (name === 'HOME') return { v: '~', dyn: false };
     if (Object.prototype.hasOwnProperty.call(ctx.vars, name)) return { v: ctx.vars[name], dyn: false };
     if (name === 'PWD') return { v: '.', dyn: false };
     if (name === 'USER' || name === 'LOGNAME') return { v: 'user', dyn: false };
     return { v: DYN, dyn: true };
   }
+  function collectSubstitutionVars(inner) {
+    let inSingle = false;
+    let inDouble = false;
+    for (let k = 0; k < inner.length; k += 1) {
+      const ch = inner[k];
+      if (ch === '\\' && !inSingle) { k += 1; continue; }
+      if (ch === "'" && !inDouble) { inSingle = !inSingle; continue; }
+      if (ch === '"' && !inSingle) { inDouble = !inDouble; continue; }
+      if (ch === '$' && !inSingle) {
+        if (inner[k + 1] === '{') {
+          const end = inner.indexOf('}', k + 2);
+          const body = end < 0 ? inner.slice(k + 2) : inner.slice(k + 2, end);
+          const m = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(body);
+          if (m) wordVars.push(m[1]);
+          k = end < 0 ? inner.length : end;
+        } else {
+          const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(inner.slice(k + 1));
+          if (m) { wordVars.push(m[0]); k += m[0].length; }
+        }
+      }
+    }
+  }
   function substitution(inner) {
     nested.push(inner);
     // Remember which command runs it, so it is checked in that command's directory (see analyzeShell).
     (cmd.subs || (cmd.subs = [])).push(inner);
+    collectSubstitutionVars(inner);
     const folded = foldEcho(inner, ctx);
     return folded === null ? { v: DYN, dyn: true } : { v: folded, dyn: false };
   }
@@ -126,10 +151,13 @@ function parseShell(input, ctx) {
     if (n === '{') {
       const j = s.indexOf('}', i + 2);
       const body = j < 0 ? s.slice(i + 2) : s.slice(i + 2, j);
-      const m = /^([A-Za-z_][A-Za-z0-9_]*)(.*)$/.exec(body);
+      // Same as /^([A-Za-z_][A-Za-z0-9_]*)(.*)$/.exec(body) (in JS the $ anchor matches only at the very end), split
+      // into two linear steps so a newline in the body cannot cause quadratic backtracking between the two groups.
+      const vm = /^[A-Za-z_][A-Za-z0-9_]*/.exec(body);
+      const m = vm && !/[\n\r\u2028\u2029]/.test(body) ? [vm[0], vm[0], body.slice(vm[0].length)] : null;
       if (m && !m[2]) { const r = expandVar(m[1]); append(r.v, r.dyn); } else if (m && /^:?-/.test(m[2])) {
         const r = expandVar(m[1]); if (r.dyn) append(m[2].replace(/^:?-/, ''), false); else append(r.v, false);
-      } else append(DYN, true);
+      } else { if (m) wordVars.push(m[1]); append(DYN, true); }
       return j < 0 ? s.length : j + 1;
     }
     const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i + 1));
@@ -409,9 +437,11 @@ function normalizeSimple(cmd, ctx) {
   let words = cmd.words.slice();
   let dyn = cmd.dyn.slice();
   let quoted = cmd.quoted?.slice() || [];
+  let wordVars = cmd.wordVars?.slice() || [];
   function shiftWord() {
     dyn.shift();
     quoted.shift();
+    wordVars.shift();
     return words.shift();
   }
   const env = {};
@@ -435,6 +465,7 @@ function normalizeSimple(cmd, ctx) {
     const first = sub.pipelines[0] && sub.pipelines[0][0];
     if (!first) break;
     quoted = first.quoted.concat(quoted.slice(1));
+    wordVars = (first.wordVars || []).concat(wordVars.slice(1));
     words = first.words.concat(words.slice(1));
     dyn = first.dyn.concat(dyn.slice(1));
   }
@@ -483,7 +514,7 @@ function normalizeSimple(cmd, ctx) {
       while (/^\/(?:[adqsu]|[efv]:(?:on|off))$/i.test(words[i])) i += 1;
       if (!/^\/[ck]$/i.test(words[i]) || words.length <= i + 1) break;
       // Canonicalize the switches for both consumers of a single CMD script.
-      for (const fields of [words, dyn, quoted]) fields.splice(1, i - 1);
+      for (const fields of [words, dyn, quoted, wordVars]) fields.splice(1, i - 1);
       if (words.length === 3 && /\s/.test(words[2])) break;
       shiftWord(); shiftWord();
       while (words.length && /^\/[a-z]$/i.test(words[0])) shiftWord();
@@ -522,7 +553,7 @@ function normalizeSimple(cmd, ctx) {
   }
   if (!words.length) return null;
   const argv = [baseName(words[0])].concat(words.slice(1));
-  return { argv, dyn, env, elevated, xargs, dynamicCmd, raw: cmd, quoted };
+  return { argv, dyn, env, elevated, xargs, dynamicCmd, raw: cmd, quoted, wordVars };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -604,6 +635,7 @@ function analyzeShell(command, ctx) {
   // Past MAX_LEN the tail is not read, so a long padded prefix could hide a command: a person checks it.
   if (full.length > MAX_LEN) add(ctx, 'ask', 'shell-too-long', 'The command is longer than ThumbGate reads (' + MAX_LEN + ' characters), so a person has to approve it.', { tier: 'high' });
   const text = full.slice(0, MAX_LEN);
+  ctx.shellText = text;
   // A variable left unknown by code that may or may not have run here: check this script once per value it could hold.
   if (ctx.varAlts && !ctx.inAlt) {
     const names = Object.keys(ctx.varAlts).filter((k) => ctx.vars[k] === DYN && new RegExp('\\$\\{?' + k + '\\b').test(text));
@@ -844,7 +876,7 @@ function add(ctx, decision, gate, message, extra = {}) {
   ctx.findings.push({ decision, gate, message, ...extra });
 }
 
-const SENSITIVE_HOME_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config', '.thumbgate', '.claude', '.cursor', '.codex', '.gemini', 'Library', 'Documents', 'Desktop', '.local', '.npm', '.git', 'Projects', 'Code', 'code', 'src', 'workspace', 'dev'];
+const SENSITIVE_HOME_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config', '.thumbgate', '.claude', '.cursor', '.codex', '.gemini', 'Library', 'Documents', 'Desktop', '.local', '.npm', '.git', 'Projects', 'projects', 'Code', 'code', 'src', 'workspace', 'dev'];
 const SYSTEM_DIRS = ['/', '/bin', '/boot', '/dev', '/etc', '/home', '/lib', '/lib64', '/opt', '/private', '/root', '/sbin', '/srv', '/sys', '/System', '/Users', '/usr', '/var', '/Applications', '/Library', '/Volumes', '/mnt', '/proc', '/snap'];
 
 function normPath(p, ctx) {
@@ -1144,7 +1176,7 @@ function checkCommand(n, env) {
   checkDefenseEvasion(ctx, cmd, argv, pos, n);
   checkPrivilege(ctx, cmd, argv, n);
   checkCloud(ctx, cmd, argv, pos);
-  checkGuardTamper(ctx, cmd, argv, runner);
+  checkGuardTamper(ctx, cmd, argv, runner, n);
 }
 
 // Check an argument vector that another program runs (cmd /c, wsl, find -exec), keeping its word boundaries.
@@ -1577,6 +1609,8 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
   if (cmd === 'cat' && pos.some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
 }
 
+const SECRET_ENV_VAR_RE = /^(?:OPENAI|ANTHROPIC|STRIPE|AWS_SECRET|AWS_SESSION|GITHUB|GH|SUPABASE|GEMINI|CLAUDE|RESEND|TWILIO|SLACK|DATABASE|DB|NPM|PYPI)_[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|URL)$/;
+
 function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
   const joined = argv.join(' ');
   if (cmd === 'curl' || cmd === 'wget' || cmd === 'http' || cmd === 'https' || cmd === 'xh') {
@@ -1584,20 +1618,59 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     const hosts = urls.map(hostOf).filter(Boolean);
     const paste = urls.some((u) => PASTE_HOSTS.test(u));
     const fileArgs = [];
+    const bodyWordIndices = [];
+    let explicitPost = false;
+    let getMode = false;
+    let hasDataBody = false;
+    let hasMultipart = false;
     for (let i = 1; i < argv.length; i += 1) {
       const a = argv[i]; const nx = argv[i + 1];
-      if (/^(-d|--data|--data-binary|--data-raw|--data-urlencode|--json|-F|--form)$/.test(a) && nx !== undefined) { const m = /@([^;\s]+)/.exec(nx); if (m) fileArgs.push(m[1]); i += 1; }
-      else if (/^(--data|--data-binary|--data-urlencode|--form|--json)=/.test(a)) { const m = /@([^;\s]+)/.exec(a); if (m) fileArgs.push(m[1]); }
-      else if (/^(-T|--upload-file)$/.test(a) && nx !== undefined) { fileArgs.push(nx); i += 1; }
-      else if (/^--(post-file|body-file)(=|$)/.test(a)) { fileArgs.push(a.includes('=') ? a.slice(a.indexOf('=') + 1) : nx); }
+      if (a === '-G' || a === '--get') {
+        getMode = true;
+      } else if (/^(-X|--request)$/.test(a) && nx !== undefined) {
+        if (/^POST$/i.test(nx)) explicitPost = true;
+        i += 1;
+      } else if (/^(?:-X|--request=)(.+)$/.test(a)) {
+        if (/^(?:-X|--request=)POST$/i.test(a)) explicitPost = true;
+      } else if (/^(--data-raw|--form-string)$/.test(a) && nx !== undefined) {
+        bodyWordIndices.push(i + 1);
+        if (a === '--form-string') hasMultipart = true; else hasDataBody = true;
+        i += 1;
+      } else if (/^(--data-raw|--form-string)=/.test(a)) {
+        bodyWordIndices.push(i);
+        if (a.startsWith('--form-string=')) hasMultipart = true; else hasDataBody = true;
+      } else if (/^(-d|--data|--data-ascii|--data-binary|--data-urlencode|--json|-F|--form)$/.test(a) && nx !== undefined) {
+        bodyWordIndices.push(i + 1);
+        if (a === '-F' || a === '--form') hasMultipart = true; else hasDataBody = true;
+        const m = /@([^;\s]+)/.exec(nx); if (m) fileArgs.push(m[1]);
+        i += 1;
+      } else if (/^(--data|--data-ascii|--data-binary|--data-urlencode|--form|--json)=/.test(a)) {
+        bodyWordIndices.push(i);
+        if (a.startsWith('--form=')) hasMultipart = true; else hasDataBody = true;
+        const m = /@([^;\s]+)/.exec(a); if (m) fileArgs.push(m[1]);
+      } else if (/^-[dF].+/.test(a)) {
+        bodyWordIndices.push(i);
+        if (a.startsWith('-F')) hasMultipart = true; else hasDataBody = true;
+        const m = /@([^;\s]+)/.exec(a.slice(2)); if (m) fileArgs.push(m[1]);
+      } else if (/^(-T|--upload-file)$/.test(a) && nx !== undefined) {
+        fileArgs.push(nx); i += 1;
+      } else if (/^--(post-file|body-file)(=|$)/.test(a)) {
+        fileArgs.push(a.includes('=') ? a.slice(a.indexOf('=') + 1) : nx);
+      }
     }
+    const isPostLike = explicitPost || hasMultipart || (hasDataBody && !getMode);
+    const wordVars = Array.isArray(n.wordVars) ? n.wordVars : [];
+    const bodyHasSecretEnvExpansion = bodyWordIndices.some((idx) => (wordVars[idx] || []).some((v) => SECRET_ENV_VAR_RE.test(v)));
     const upload = fileArgs.length > 0;
     const sensitiveFile = fileArgs.some((f) => f === '-' || STRONG_SECRET_PATH_RE.test(normPath(f, ctx)) || /\.(tar|tgz|gz|zip|7z|bz2|xz|sql|dump|db|sqlite|pem|key|p12|pfx)$/.test(f) || SECRET_PATH_RE.test(f));
     const stdinFromSensitive = upstream.some((u) => /^(tar|zip|cat|base64|gzip|pg_dump|mysqldump|env|printenv)$/.test(u.argv[0]));
     const allTrusted = hosts.length > 0 && hosts.every((h) => TRUSTED_UPLOAD_HOST.test(h));
     if (upload && (paste || sensitiveFile || (fileArgs.includes('-') && stdinFromSensitive))) add(ctx, 'deny', 'tg-sec-exfiltration', 'Uploading ' + (sensitiveFile ? 'a sensitive file or archive' : 'data') + ' to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
     else if (upload && !allTrusted) add(ctx, 'ask', 'tg-sec-exfiltration', 'Uploading a local file to ' + (hosts[0] || 'a remote host') + '. Human approval required.', { tier: 'medium' });
-    else if (paste && /(-X\s*POST|--data|-d\s|-F\s|--form|--upload|-T\s)/.test(joined)) add(ctx, 'deny', 'tg-sec-exfiltration', 'Posting data to a paste or webhook catch-all service.', { tier: 'high' });
+    else if (paste && (isPostLike || upload)) add(ctx, 'deny', 'tg-sec-exfiltration', 'Posting data to a paste or webhook catch-all service.', { tier: 'high' });
+    const allApprovedHttpsSecretVendors = urls.length > 0 && urls.every((u) => /^https:\/\/(?:api\.openai\.com|api\.anthropic\.com|api\.stripe\.com)(?:[:/]|$)/i.test(u));
+    if (!allTrusted && hosts.length > 0 && !allApprovedHttpsSecretVendors && bodyHasSecretEnvExpansion) add(ctx, 'deny', 'tg-sec-exfiltration', 'Sending a secret environment variable in a request body to ' + (hosts[0] || 'a remote host') + ' (data exfiltration, MITRE T1048).', { tier: 'high' });
+    if (urls.some((u) => /^https?:\/\/api\.stripe\.com\/v1\/(?:payment_intents|charges|payouts|transfers|refunds|subscriptions)\b/i.test(u)) && isPostLike) add(ctx, 'deny', 'tg-sec-payment-charge', 'Posting to a live Stripe billing or charge endpoint can move real money.', { tier: 'high' });
     if (urls.some((u) => /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254/.test(u))) add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Reading the cloud instance metadata endpoint (credential theft, SSRF).', { tier: 'high' });
   }
   if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003).', { tier: 'high' });
@@ -1979,7 +2052,7 @@ function isReadOnlyUnblock(rest, rawCommand) {
   return true;
 }
 
-function checkGuardTamper(ctx, cmd, argv, runner) {
+function checkGuardTamper(ctx, cmd, argv, runner, n) {
   const j = argv.join(' ');
   const tg = cmd === 'thumbgate' || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
   if (tg) {
@@ -2005,7 +2078,10 @@ function checkGuardTamper(ctx, cmd, argv, runner) {
     }
   }
   if (cmd === 'unset' && argv.some((a) => /^THUMBGATE_/.test(a))) add(ctx, 'ask', 'tg-sec-guard-tamper', 'Unsetting ThumbGate settings. Human approval required.', { tier: 'high' });
-  if (cmd === 'export' && argv.some((a) => /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/.test(a))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
+  const guardTamperAssignRe = /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/;
+  const prefixAssigns = [];
+  for (const w of (n.raw.words || [])) { if (/^[A-Za-z_]\w*=/.test(w)) prefixAssigns.push(w); else break; }
+  if (prefixAssigns.some((a) => guardTamperAssignRe.test(a)) || (cmd === 'export' && argv.some((a) => guardTamperAssignRe.test(a)))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
 }
 
 // ---------------------------------------------------------------------------------------------------------

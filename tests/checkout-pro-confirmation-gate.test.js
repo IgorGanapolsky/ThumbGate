@@ -88,7 +88,9 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.match(body, /name="plan_id" value="team"/);
     assert.match(body, /name="seat_count" value="4"/);
     assert.doesNotMatch(body, /Pay \$19\/mo with Stripe/);
-    assert.match(body, /Your card is charged on day 14/);
+    assert.match(body, /No card needed today/);
+    assert.match(body, /no card until day 14/);
+    assert.doesNotMatch(body, /asks for your email and card/);
     assert.doesNotMatch(body, /Your Pro key appears/);
   });
 
