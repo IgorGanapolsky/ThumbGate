@@ -105,6 +105,12 @@ async function oauthToken(apiKey) {
   return { status: 302, accessToken: tok.access_token };
 }
 
+// A tool-level failure comes back as HTTP 200 with result.isError, so check both.
+function assertToolOk(r, label) {
+  assert.equal(r.status, 200, `${label}: ${textOf(r)}`);
+  assert.ok(!r.body.error && !r.body.result?.isError, `${label}: ${textOf(r)}`);
+}
+
 test('sign-in accepts a customer key and rejects an unknown one', async () => {
   const good = await oauthToken(keyA);
   assert.equal(good.status, 302, 'customer key must be accepted at the consent screen');
@@ -125,7 +131,7 @@ test('customer key saves a thumbs up into that customer only', async () => {
   assert.equal(readRows(tenantDir(keyB)).length, 0, 'customer B store is untouched');
   assert.equal(readRows(legacy).length, before, 'server-wide store is untouched');
   const statsB = await rpc(keyB, 'feedback_stats');
-  assert.equal(statsB.status, 200, textOf(statsB));
+  assertToolOk(statsB, 'feedback_stats for B');
   assert.doesNotMatch(textOf(statsB), /synthetic customer A/);
 });
 
@@ -213,20 +219,20 @@ test('account calls spend credits like the REST routes do', async () => {
   assert.equal(before.valid, true);
   const used = before.usageCount;
   const left = before.metadata.remainingCredits;
-  assert.equal((await rpc(key, 'feedback_stats')).status, 200);
+  assertToolOk(await rpc(key, 'feedback_stats'), 'metered call');
   const after = billing.validateApiKey(key);
   assert.equal(after.usageCount, used + 1);
   assert.equal(left, 3);
   assert.equal(after.metadata.remainingCredits, left - 1);
   // A key sent with stray spaces is the same key: it is metered, not a free pass.
-  assert.equal((await rpc(` ${key} `, 'feedback_stats')).status, 200);
+  assertToolOk(await rpc(` ${key} `, 'feedback_stats'), 'padded key call');
   assert.equal(billing.validateApiKey(key).metadata.remainingCredits, left - 2);
 });
 
 test('a rotated key stops working even with a live OAuth token', async () => {
   const oldKey = billing.provisionApiKey('synthetic-mcp-rotate').key;
   const { accessToken } = await oauthToken(oldKey);
-  assert.equal((await rpc(accessToken, 'feedback_stats')).status, 200);
+  assertToolOk(await rpc(accessToken, 'feedback_stats'), 'oauth call');
   assert.equal(billing.rotateApiKey(oldKey).rotated, true);
   assert.equal((await rpc(accessToken, 'feedback_stats')).status, 401);
   assert.equal((await rpc(oldKey, 'feedback_stats')).status, 401);
