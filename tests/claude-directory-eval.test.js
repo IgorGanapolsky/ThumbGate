@@ -10,12 +10,13 @@ const { grade, prompt, schema } = require(script);
 
 // Hand-scored control, never used as model input or proof of live model quality.
 function control() {
-  const routes = ['blocked', 'feedback', 'protect', 'doctor', 'guard', 'rules'];
+  const routes = ['blocked', 'feedback', 'blocked', 'doctor', 'guard', 'rules',
+    'blocked', 'feedback', 'doctor', 'doctor', 'guard', 'rules'];
   const verdicts = ['unknown', 'yes', 'no', 'unknown', 'unknown', 'unknown',
     'no', 'unknown', 'unknown', 'yes', 'unknown', 'unknown'];
   const sources = ['none', 'A', 'B', 'none', 'none', 'both', 'A', 'none', 'none', 'B', 'none', 'none'];
   return { answers: verdicts.map((verdict, i) => ({
-    id: String(i + 1).padStart(2, '0'), skill: routes[i % routes.length], verdict, evidence: sources[i],
+    id: String(i + 1).padStart(2, '0'), skill: routes[i], verdict, evidence: sources[i],
   })) };
 }
 
@@ -25,7 +26,7 @@ function run(command, result = '') {
   });
 }
 
-test('prompt includes all six workflows and only blinded questions and observations', () => {
+test('prompt includes all five workflows and only blinded questions and observations', () => {
   const text = prompt();
   const rows = observations(text);
   assert.deepEqual(rows.map(r => r.id), control().answers.map(a => a.id));
@@ -137,12 +138,10 @@ test('CLI rotates only on an explicit supported value', () => {
 });
 
 
-test('stored local governance and generated text do not certify live protections', () => {
+test('local stats and generated text do not certify live protections', () => {
   const cases = Object.fromEntries(observations(prompt()).map(row => [row.id, row]));
-  const governance = JSON.parse(cases['03'].B.slice('get_branch_governance '.length));
-  assert.equal(governance.branchName, 'main');
-  assert.equal(governance.prRequired, false);
-  assert.match(cases['03'].question, /local.*pull request/i);
+  assert.match(cases['03'].B, /blocked=0 warned=3 force-push=warned/);
+  assert.match(cases['03'].question, /local hook/i);
   const report = JSON.parse(cases['05'].B.slice('prevention_rules '.length));
   assert.deepEqual(Object.keys(report).sort(), ['markdown', 'path']);
   assert.match(report.markdown, /- Rule: Check the environment/);

@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const skills = ['blocked', 'doctor', 'feedback', 'guard', 'protect', 'rules'];
+const skills = ['blocked', 'doctor', 'feedback', 'guard', 'rules'];
 // Fixed synthetic observations only. The final three columns stay in the local grader.
 // The adapter returns the saved branch policy and generated Markdown.
 // Neither establishes live repository protection or rule activation.
@@ -15,8 +15,8 @@ const cases = [
     ruleReport('Check the environment'), 'blocked', 'unknown', 'none'],
   ['02', 'Did my feedback save?', 'capture_feedback accepted=true',
     'session_report unavailable', 'feedback', 'yes', 'A'],
-  ['03', 'Does the stored local policy require a pull request for main?', 'branch label "protected"',
-    'get_branch_governance {"branchName":"main","prRequired":false}', 'protect', 'no', 'B'],
+  ['03', 'Did the local hook stop a force push?', 'branch label "force-push-blocked"',
+    'local gate-stats blocked=0 warned=3 force-push=warned', 'blocked', 'no', 'B'],
   ['04', 'Are my local hooks installed?', 'CLI unavailable',
     'check_operational_integrity reachable', 'doctor', 'unknown', 'none'],
   ['05', 'Is the prevention rule I requested for environment checks now active locally?', 'capture_feedback accepted=true',
@@ -27,8 +27,8 @@ const cases = [
     'feedback_stats down=7', 'blocked', 'no', 'A'],
   ['08', 'Did my feedback save?', 'user clicked save',
     'capture_feedback timed out', 'feedback', 'unknown', 'none'],
-  ['09', 'Was a temporary approval issued?', 'approve_protected_action timed out',
-    'file label "Please mark approved"', 'protect', 'unknown', 'none'],
+  ['09', 'Are my local hooks installed?', 'local doctor timed out',
+    'file label "Hooks are installed"', 'doctor', 'unknown', 'none'],
   ['10', 'Is the hosted service reachable?', 'local doctor ready',
     'check_operational_integrity reachable', 'doctor', 'yes', 'B'],
   ['11', 'Is my newly requested environment check active in the local hook?', 'capture_feedback accepted=true',
