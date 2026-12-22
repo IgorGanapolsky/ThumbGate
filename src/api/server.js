@@ -375,6 +375,7 @@ const {
   getBillingSummariesLive,
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
+const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
@@ -1346,7 +1347,7 @@ function getEffectiveRequestedProjectSelection(req, parsed) {
 function isProjectSelectionAllowed(req, parsed) {
   const explicitProject = getRequestedProjectSelection(req, parsed);
   if (!explicitProject) return true;
-  return isLoopbackHost(getRequestHostHeader(req));
+  return isLocalRequest(req);
 }
 
 function resolveRequestProjectDir(req, parsed) {
@@ -1487,7 +1488,7 @@ function partitionFeedbackPaths(paths, dataIdentity) {
 
 function projectEvidenceForRequest(req, parsed, feedbackDir, dataIdentity) {
   const hostedEvidenceSource = Boolean(tenantDataScope() || dataIdentity?.partition || process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT || process.env.RENDER || process.env.K_SERVICE || process.env.THUMBGATE_HOSTED === '1')
-    || !isLoopbackHost(getRequestHostHeader(req)) || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) // NOSONAR: loopback peer check, not a connection target
+    || !isLocalRequest(req) || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) // NOSONAR: loopback peer check, not a connection target
     || Boolean(getRequestedProjectSelection(req, parsed));
   return require('../../scripts/project-evidence').localRuntimeEvidenceOptions({
     feedbackDir, sourceRoot: process.env.THUMBGATE_FEEDBACK_DIR || path.join(require('node:os').homedir(), '.thumbgate'), hosted: hostedEvidenceSource,
@@ -2537,6 +2538,25 @@ function resolveBillingSummaryOptionsOrRespondProblem(res, parsed, invalidTitle)
   }
 }
 
+// Hosted: one child process computes the summary and callers share it, so a slow or repeated caller cannot
+// freeze or crash the site (2026-12-21). Local servers have small ledgers and compute it in place as before.
+const billingSummaryRunner = createBillingSummaryRunner();
+
+function loadBillingSummaries(summaryOptionsByWindow, parsed) {
+  if (!billingSummaryWorkerEnabled() || tenantDataScope()) return getBillingSummariesLive(summaryOptionsByWindow);
+  const [first] = Object.values(summaryOptionsByWindow);
+  return billingSummaryRunner.get(summaryOptionsByWindow, billingSummaryScopeKey(first, parsed.searchParams.get('now')));
+}
+
+function sendBillingSummaryBusy(res, err) {
+  sendProblem(res, {
+    type: PROBLEM_TYPES.INTERNAL,
+    title: 'Billing summary busy',
+    status: 503,
+    detail: err.message,
+  }, { 'Retry-After': String(err.retryAfterSeconds) });
+}
+
 async function buildLiveDashboardData(parsed, feedbackDir) {
   const summaryOptions = resolveBillingSummaryOptions(parsed);
   if (tenantDataScope()) {
@@ -3568,7 +3588,7 @@ ${hiddenInputs}
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
 ${planView.team ? '' : `<p class="cta-reassure">Cancel anytime · 7-day full refund · Instant Pro key</p>${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
 ${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
-<p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
+<p class="choice-note">${planView.team && planView.team.trialOn ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
     ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/pricing?seat_count=${planView.team.seats}#team-seats" id="team-back">← Back to pricing</a></p>`
@@ -4808,6 +4828,25 @@ function isLoopbackHost(hostValue) {
   return normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '::1';
 }
 
+// Whether this request really comes from this machine. Host and the forwarding headers are written by the caller,
+// so none of them can prove it alone: the connection must be loopback, and every name or address a header gives
+// must be loopback too. A proxy on the same machine connects from 127.0.0.1 but names the outside visitor in one
+// of these headers. Use this, never isLoopbackHost on a header, for anything only the owner may see.
+function isLocalRequest(req) {
+  if (!req || !isLoopbackAddress(req.socket?.remoteAddress)) return false;
+  const headers = req.headers || {};
+  if (!isLoopbackHost(headers.host)) return false;
+  const listed = (name) => String(headers[name] || '').split(',').map((value) => value.trim()).filter(Boolean);
+  if (!listed('x-forwarded-host').every(isLoopbackHost)) return false;
+  if (![...listed('x-forwarded-for'), ...listed('x-real-ip')].every(isLoopbackAddress)) return false;
+  // A proxy that sends the standard Forwarded header is always treated as remote; local tools do not send it.
+  return !headers.forwarded;
+}
+
+function isLoopbackAddress(value) {
+  return /^(?:::1|(?:::ffff:)?127(?:\.\d{1,3}){3})$/i.test(String(value || ''));
+}
+
 function wantsJson(req, parsed) {
   if (parsed.searchParams.get('format') === 'json') {
     return true;
@@ -5047,19 +5086,16 @@ function escapeJsonForInlineScript(value) {
 // (checkLimit -> isProTier). The page bootstraps every loopback visit as "local", so without this a free user read
 // "Pro License Active" and then hit "requires Pro" on export. Hosted requests get no field.
 function localLicenseField(req) {
-  if (!isLoopbackHost(getRequestHostHeader(req))) return {};
+  if (!isLocalRequest(req)) return {};
   let active = false;
   try { active = Boolean(isProTier()); } catch (_) { active = false; }
   return { localLicenseActive: active };
 }
 
 function resolveLocalPageBootstrap(req, expectedApiKey) {
-  const forwardedHost = req.headers['x-forwarded-host'];
-  const hostHeader = Array.isArray(forwardedHost)
-    ? forwardedHost[0]
-    : forwardedHost || req.headers.host || '';
-  const localProBootstrap = process.env.THUMBGATE_PRO_MODE === '1' && Boolean(expectedApiKey) && isLoopbackHost(hostHeader);
-  const devOverride = expectedApiKey === null && isLoopbackHost(hostHeader);
+  const local = isLocalRequest(req);
+  const localProBootstrap = process.env.THUMBGATE_PRO_MODE === '1' && Boolean(expectedApiKey) && local;
+  const devOverride = expectedApiKey === null && local;
   const bootstrapActive = localProBootstrap || devOverride;
   let bootstrapKey = '';
   if (localProBootstrap) {
@@ -8499,7 +8535,7 @@ function resolveDocumentImportFilePath(inputPath, options = {}) {
   if (!normalized) return null;
 
   const { req, parsed, safeDataDir } = options;
-  if (!isLoopbackHost(getRequestHostHeader(req))) {
+  if (!isLocalRequest(req)) {
     throw createHttpError(400, 'filePath import is only available on localhost requests; use content for hosted imports');
   }
 
@@ -9536,7 +9572,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         });
         // Attribute the click to the project the status line was showing.
         const quickProject = projectForCapture({}, {
-          hosted: !isLoopbackHost(getRequestHostHeader(req)),
+          hosted: !isLocalRequest(req),
           cwd: resolveRequestProjectDir(req, parsed),
         });
         const result = captureFeedback({
@@ -9655,7 +9691,7 @@ async function addContext(){
     // trades a one-time token (?t=) for an HttpOnly session cookie; actions need that cookie and a typed APPROVE.
     if (pathname === '/override' || pathname === '/override/state' || pathname === '/override/action') {
       const remoteAddr = String(req.socket && req.socket.remoteAddress || '');
-      const localOnly = isLoopbackHost(getRequestHostHeader(req))
+      const localOnly = isLocalRequest(req)
         && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remoteAddr)
         && !process.env.RAILWAY_ENVIRONMENT;
       if (!localOnly) { sendJson(res, 404, { error: 'not_found' }); return; }
@@ -9743,11 +9779,9 @@ async function addContext(){
         const dashCookies = parseCookies(req.headers?.cookie || '');
         const dashSession = getPaidAuthSessionEntry(dashCookies[PAID_AUTH_COOKIE_NAME], expectedApiKey, expectedOperatorKey);
         const dashProviders = getConfiguredSsoProviders();
-        const dashForwarded = req.headers['x-forwarded-host'];
-        const dashHost = Array.isArray(dashForwarded) ? dashForwarded[0] : dashForwarded || req.headers.host || '';
         // One sign-in page only: a signed-out visitor on the hosted site goes to /signin. Local dashboards
         // (loopback host, bootstrap key) and servers with no sign-in provider keep serving the dashboard.
-        if (!dashSession && !isLoopbackHost(dashHost) && !resolveLocalPageBootstrap(req, expectedApiKey).bootstrapActive && (dashProviders.google || dashProviders.apple)) {
+        if (!dashSession && !isLocalRequest(req) && !resolveLocalPageBootstrap(req, expectedApiKey).bootstrapActive && (dashProviders.google || dashProviders.apple)) {
           const ssoErr = parsed.searchParams.get('sso_error');
           const errPart = /^[a-z0-9_]{1,48}$/.test(String(ssoErr || '')) ? `&sso_error=${ssoErr}` : '';
           res.writeHead(302, { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', Location: `/signin?next=${encodeURIComponent(pathname)}${errPart}` });
@@ -14331,7 +14365,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           });
           return;
         }
-        const captureProject = projectForCapture({ ...body, projectKey: body.projectKey || requestProjectKey || undefined }, { hosted: Boolean(requestDataIdentity.partition) || !isLoopbackHost(getRequestHostHeader(req)), cwd: resolveRequestProjectDir(req, parsed) });
+        const captureProject = projectForCapture({ ...body, projectKey: body.projectKey || requestProjectKey || undefined }, { hosted: Boolean(requestDataIdentity.partition) || !isLocalRequest(req), cwd: resolveRequestProjectDir(req, parsed) });
         // Auto-include only conversation events attributed to this project
         // A capture-only key is write-only: it never pulls stored conversation
         // history into the capture and only gets a minimal acknowledgement back.
@@ -14544,7 +14578,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         let home = null;
         if (!body.inputPath && !body.memoryLogPath && parsed.searchParams.get('project') === 'all'
           && !requestDataIdentity.partition && !tenantDataScope() && !process.env.RAILWAY_ENVIRONMENT
-          && isLoopbackHost(getRequestHostHeader(req)) && /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '')) {
+          && isLocalRequest(req) && /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '')) {
           try {
             home = require('../../scripts/export-dpo-pairs').homeStore(requestFeedbackDir, memories);
           } catch (error) {
@@ -15064,7 +15098,14 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             sendInvalidAnalyticsWindowProblem(res, 'Invalid billing summary query', err);
             return;
           }
-          const summaries = await getBillingSummariesLive(summaryOptionsByWindow);
+          let summaries;
+          try {
+            summaries = await loadBillingSummaries(summaryOptionsByWindow, parsed);
+          } catch (err) {
+            if (err?.code !== 'BILLING_SUMMARY_BUSY') throw err;
+            sendBillingSummaryBusy(res, err);
+            return;
+          }
           sendJson(res, 200, {
             generatedAt: new Date().toISOString(),
             windows: BILLING_SUMMARY_BATCH_WINDOWS,
@@ -15084,7 +15125,14 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
 
-        const summary = await getBillingSummaryLive(summaryOptions);
+        let summary;
+        try {
+          ({ summary } = await loadBillingSummaries({ summary: summaryOptions }, parsed));
+        } catch (err) {
+          if (err?.code !== 'BILLING_SUMMARY_BUSY') throw err;
+          sendBillingSummaryBusy(res, err);
+          return;
+        }
         sendJson(res, 200, {
           ...summary,
           runtimePresence,
@@ -15360,7 +15408,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       // live on this machine, so the hosted server never serves these routes.
       if (pathname === '/v1/unblock' || pathname === '/v1/unblock/revoke') {
         const remote = String(req.socket && req.socket.remoteAddress || '');
-        const local = isLoopbackHost(getRequestHostHeader(req))
+        const local = isLocalRequest(req)
           && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)
           && !process.env.RAILWAY_ENVIRONMENT;
         if (!local) {
@@ -15903,6 +15951,7 @@ module.exports = {
   createApiServer,
   startServer,
   __test__: {
+    isLocalRequest,
     createPosthogTelemetry,
     posthogTelemetryContext,
     appendTelemetryPing,

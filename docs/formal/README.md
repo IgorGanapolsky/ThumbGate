@@ -14,6 +14,8 @@ All theorems are proved in pure Lean 4 standard library with **zero `sorry`** an
 
 ## Build & Run
 
+CI rebuilds these proofs and `tests/proofs/gate-core/GateCore.lean` on every pull request that touches them (`.github/workflows/proofs.yml`, job `lean`), and fails if Lean reports a `sorry`.
+
 Requires Lean 4 (`elan`, toolchain pinned in `docs/formal/lean-toolchain`):
 
 ```bash
