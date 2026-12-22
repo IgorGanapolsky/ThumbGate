@@ -492,6 +492,10 @@ const SWEEP_PR_FIELDS = 'number,state,isDraft,title,url,headRefName,headRefOid,b
 // The steward asks the compare API instead and updates a branch this far back.
 const SWEEP_BEHIND_THRESHOLD = 3;
 const SWEEP_LIST_LIMIT = '1000';
+// Each branch update re-runs a 35-minute CI suite, so the hourly steward updates at most this many
+// PRs per run, oldest first, and none while the Actions queue is already this deep.
+const SWEEP_MAX_BRANCH_UPDATES = 3;
+const SWEEP_QUEUE_BUSY_LIMIT = 20;
 const SWEEP_REQUIRED_CHECKS_BASE = 'main';
 const DEFAULT_RED_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DRAFT_IDLE_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
@@ -702,6 +706,24 @@ function applyStewardAction(pr, verdict, runner) {
   return { applied: false };
 }
 
+function isReadyToUpdate(pr = {}) {
+  const labels = prLabels(pr);
+  if (pr.isDraft || labels.has('needs-fix')) return false;
+  const checks = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup : [];
+  return !checks.some(isRequiredCheckFailing);
+}
+
+function queuedRunCount(runner) {
+  let res;
+  try {
+    res = runner(['api', 'repos/{owner}/{repo}/actions/runs?status=queued&per_page=1', '--jq', '.total_count']);
+  } catch {
+    return 0;
+  }
+  const count = Number(String((res && res.stdout) || '').trim());
+  return res && res.status === 0 && Number.isFinite(count) ? count : 0;
+}
+
 function sweepStalePrs(options = {}, runner = runGh) {
   const dryRun = Boolean(options.dryRun);
   const listResult = runner(['pr', 'list', '--state', 'open', '--limit', SWEEP_LIST_LIMIT, '--json', SWEEP_PR_FIELDS]);
@@ -715,6 +737,7 @@ function sweepStalePrs(options = {}, runner = runGh) {
   let skippedCount = 0;
   let keptCount = 0;
   let errorCount = 0;
+  const pendingUpdates = [];
 
   for (const listed of prs) {
     const pr = isProtectedSweepBranch(listed) ? listed : enrichSweepPr(listed, runner);
@@ -737,6 +760,9 @@ function sweepStalePrs(options = {}, runner = runGh) {
       record.action = 'keep';
       record.reason = 'eligibility_changed';
       keptCount += 1;
+    } else if (verdict.action === 'update_branch') {
+      // Updated after the loop, under the per-run cap and queue check.
+      pendingUpdates.push({ pr, verdict, record });
     } else {
       actedCount += 1;
       if (!dryRun) {
@@ -750,6 +776,30 @@ function sweepStalePrs(options = {}, runner = runGh) {
       }
     }
     decisions.push(record);
+  }
+
+  const maxUpdates = Number.isFinite(options.maxBranchUpdates) ? options.maxBranchUpdates : SWEEP_MAX_BRANCH_UPDATES;
+  const busyLimit = Number.isFinite(options.queueBusyLimit) ? options.queueBusyLimit : SWEEP_QUEUE_BUSY_LIMIT;
+  const queueBusy = !dryRun && pendingUpdates.length > 0 && queuedRunCount(runner) >= busyLimit;
+  pendingUpdates.sort((a, b) => String(a.pr.createdAt || '').localeCompare(String(b.pr.createdAt || '')));
+  let updatesStarted = 0;
+  for (const { pr, verdict, record } of pendingUpdates) {
+    if (queueBusy || updatesStarted >= maxUpdates || !isReadyToUpdate(pr)) {
+      record.action = 'keep';
+      record.reason = queueBusy ? 'update_deferred_queue_busy' : (updatesStarted >= maxUpdates ? 'update_deferred_run_cap' : 'update_deferred_not_ready');
+      keptCount += 1;
+      continue;
+    }
+    actedCount += 1;
+    updatesStarted += 1;
+    if (!dryRun) {
+      try {
+        Object.assign(record, applyStewardAction(pr, verdict, runner));
+      } catch (err) {
+        record.error = err.message;
+        errorCount += 1;
+      }
+    }
   }
 
   return {
