@@ -140,6 +140,7 @@ function maybeSpawnLicenseRefresh({
       stdio: 'ignore',
       env,
     });
+    if (child && typeof child.on === 'function') child.on('error', () => { /* a failed spawn is harmless */ });
     if (child && typeof child.unref === 'function') child.unref();
     return true;
   } catch {

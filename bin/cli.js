@@ -2165,7 +2165,12 @@ function proRefresh(args) {
       const notice = renewalNotice();
       if (notice) console.log(notice);
     }
-  }).catch(() => { /* a background refresh never fails loudly */ });
+  }).catch((err) => {
+    // a background refresh (--quiet) never fails loudly; an interactive one reports and exits nonzero
+    if (args.quiet) return;
+    console.error(`Could not save the license result: ${err && err.message ? err.message : 'unknown error'}. Try again, or remove a stale ~/.thumbgate/license.json.lock.`);
+    process.exitCode = 1;
+  });
 }
 
 function pro() {

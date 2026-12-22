@@ -370,6 +370,15 @@ test('maybeSpawnLicenseRefresh: spawns once per gap for marker keys only, never 
   assert.equal(refresh.needsRefresh({ env: {}, homeDir: tmpHome(), now: NOW }), false, 'no key at all');
 });
 
+test('maybeSpawnLicenseRefresh: an asynchronous spawn failure is swallowed', () => {
+  const { EventEmitter } = require('events');
+  const child = Object.assign(new EventEmitter(), { unref() {} });
+  const home = tmpHome();
+  writeLicenseFile({ key: KEY }, { homeDir: home });
+  assert.equal(refresh.maybeSpawnLicenseRefresh({ env: {}, homeDir: home, now: NOW + 60, spawnImpl: () => child }), true);
+  assert.doesNotThrow(() => child.emit('error', new Error('EAGAIN')));
+});
+
 test('renewalNotice: marker key without token, legacy early warning, nothing for a healthy token', () => {
   const home = tmpHome();
   writeLicenseFile({ key: KEY }, { homeDir: home });
