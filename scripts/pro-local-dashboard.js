@@ -295,8 +295,7 @@ function resolveProKey({ env = process.env, homeDir } = {}) {
     };
   }
 
-  // A token written by the refresh flow (tokenFor present) is never a key to export, but a
-  // separate signed license in the config directory still is.
+  // A refresh-flow token (tokenFor present) is never a key to export; a config-directory license still is.
   let configToken = null;
   if (license && license.tokenFor) {
     try {

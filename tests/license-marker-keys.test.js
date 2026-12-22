@@ -113,7 +113,6 @@ test('the decision is re-checked against exp on every call: Pro drops at exp ins
   const homeDir = tmpHome();
   withToken(homeDir, token());
   const key = KEY;
-  // Same file, advancing clock: the memoized decision is re-checked against exp on every call.
   const o = (now) => ({ homeDir, env: {}, trustedKeys: pair.trustedKeys, now });
   assert.ok(license.findCountedToken(key, o(NOW + 60)));
   assert.ok(license.findCountedToken(key, o(NOW + 7 * DAY - 5)));

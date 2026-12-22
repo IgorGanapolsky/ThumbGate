@@ -278,8 +278,7 @@ function verifyLicense(options = {}) {
     }
   } catch (_) {}
 
-  // A transient read or parse error on a file-only marker license: reuse the last good result,
-  // bounded to five minutes and never past the token's exp (findCountedToken enforces both).
+  // Transient read error on a file-only marker license: last good result, 5 minutes max, never past exp.
   const recent = lastFileMarker.get(licensePath);
   if (recent && Date.now() - recent.at < LAST_GOOD_MS) {
     const counted = findCountedToken(recent.key, options);
