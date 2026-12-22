@@ -511,12 +511,15 @@ function buildRecallResponse(args = {}) {
     query: args.query || '',
     maxItems: Number(args.limit || 5),
   });
-  const impact = analyzeCodeGraphImpact({
-    intentId: null,
-    context: args.query || '',
-    repoPath: args.repoPath,
-  });
-  const section = formatCodeGraphRecallSection(impact);
+  // Code-graph analysis reads the server's own checkout, so hosted account (tenant) calls skip it.
+  const impact = require('../../scripts/feedback-scope').tenantDataScope()
+    ? null
+    : analyzeCodeGraphImpact({
+      intentId: null,
+      context: args.query || '',
+      repoPath: args.repoPath,
+    });
+  const section = impact ? formatCodeGraphRecallSection(impact) : '';
   let text = section
     ? `${formatContextPack(pack)}\n\n${section}`
     : formatContextPack(pack);

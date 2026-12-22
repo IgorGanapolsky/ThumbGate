@@ -198,6 +198,7 @@ test('an account key cannot choose an output path or folder', async () => {
     ['prevention_rules', { outputPath: target }],
     ['feedback_summary', { cwd: fixture }],
     ['search_lessons', { filePath: target }],
+    ['recall', { query: 'x', repoPath: fixture }],
   ]) {
     const r = await rpc(keyA, tool, args);
     assert.equal(r.status, 200);

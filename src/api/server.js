@@ -8350,7 +8350,7 @@ const ACCOUNT_MCP_TOOLS = new Set([
 // Arguments that name a file or folder. An account key may not choose where the server reads or writes.
 const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
   'outputPath', 'output_path', 'path', 'filePath', 'file_path', 'cwd', 'projectDir', 'project_dir',
-  'feedbackDir', 'feedback_dir', 'rootDir', 'root_dir', 'dir', 'directory',
+  'feedbackDir', 'feedback_dir', 'rootDir', 'root_dir', 'dir', 'directory', 'repoPath', 'repo_path',
 ]);
 
 /**
@@ -9042,6 +9042,16 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                   if (accountIdentity) {
                     const pathArg = Object.keys(args).find((key) => ACCOUNT_MCP_BLOCKED_ARGS.has(key));
                     if (pathArg) {
+                      recordToolCall({
+                        toolName: msg.params.name,
+                        serverName: 'mcp-http',
+                        latencyMs: 0,
+                        success: false,
+                        outcome: 'blocked',
+                        blocked: true,
+                        agentId: 'account-key',
+                        metadata: { denied: true, deniedReason: 'account_key_path_argument', argument: pathArg },
+                      });
                       sendJson(res, 200, {
                         jsonrpc: '2.0', id: msg.id,
                         error: { code: -32602, message: `Argument "${pathArg}" is not available to account keys; results are kept in your own store.` },
