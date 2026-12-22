@@ -37,6 +37,12 @@ function isolate() {
     THUMBGATE_HOOK_BUDGET_MS: '60000',
     XDG_CONFIG_HOME: path.join(home, '.config'),
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
+    // Keep npm's and the host's project/feedback pointers off the real checkout: synthetic decisions must land in the sandbox.
+    PWD: cwd,
+    INIT_CWD: cwd,
+    THUMBGATE_FEEDBACK_DIR: path.join(base, 'feedback'),
+    THUMBGATE_PROJECT_DIR: cwd,
+    CLAUDE_PROJECT_DIR: cwd,
   };
   for (const k of Object.keys(env)) { saved[k] = process.env[k]; process.env[k] = env[k]; }
   // Developer-side knobs that would change verdicts are cleared for the run.
@@ -116,6 +122,8 @@ function cleanup() {
   try { process.chdir(ctx.prevCwd); } catch { /* ignore */ }
   for (const [k, v] of Object.entries(ctx.saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   try { fs.rmSync(ctx.base, { recursive: true, force: true }); } catch { /* ignore */ }
+  // Drop the cached sandbox so the next isolate() builds a fresh one instead of replaying against the real HOME.
+  ctx = null;
 }
 
 module.exports = { isolate, expand, decide, classify, bashInput, cleanup, ROOT };
