@@ -160,7 +160,8 @@ function isExplicitThumb(text, signal) {
   return true;
 }
 
-const OVERRIDE_PROMPT = /^\s*(?:admin\s+override\b|override\s+\S+\s+for\s+\d+\s*[mhd]\b)/i;
+// Person-typed recovery prompts (override, protected-file approval, break glass): the shared handler in hook-auto-capture validates them strictly, so forward every candidate and show its answer.
+const OVERRIDE_PROMPT = /^\s*(?:thumbgate\s+)?(?:approve\b|break[\s-]?glass\b|(?:an?\s+|the\s+)?(?:admin(?:istrator)?\s+)?(?:override|unblock)\b)/i;
 const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
 
 /**

@@ -209,3 +209,10 @@ test('steering export is scoped to the destination project', () => {
     if (prev === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = prev;
   }
 });
+
+test('kiro-capture forwards protected-file approval and break-glass prompts', () => {
+  const spawn = () => ({ status: 0, stdout: 'Approved.\n' });
+  for (const prompt of ['approve src/gate.js', 'break glass: prod is down']) {
+    assert.equal(gate.runKiroCapture({ prompt, cwd: tmp(), spawn }).stdout, 'Approved.\n');
+  }
+});
