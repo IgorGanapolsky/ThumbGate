@@ -483,6 +483,7 @@
     .final { text-align: center; }
     .final .section-title, .final .section-lede { margin-left: auto; margin-right: auto; }
     .final .nav-buy { margin-top: 26px; }
+    .final .final-pro-link { display:inline-flex; align-items:center; min-height:44px; padding:0 8px; color:var(--muted); font:650 14px/1 inherit; text-decoration:underline; }
     footer { padding: 32px 0 46px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
     .footer-inner { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 18px; }
     .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
@@ -1565,7 +1566,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <h2 class="section-title">Stop your agent before it repeats last week's mistake.</h2>
         <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:22px">
           <a class="nav-buy" href="#install" data-cta-id="final_install_free">Install free</a>
-          <a class="nav-buy" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Get Pro</a>
+          <a class="final-pro-link" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Or get Pro</a>
         </div>
         <form id="launch-list" class="launch-list" action="/api/launch-list" method="POST" data-cta-id="launch_list_submit" style="max-width:520px;margin:32px auto 0;display:grid;gap:10px;text-align:left">
           <p style="margin:0;font-weight:600">Not installing today? Get the release notes.</p>

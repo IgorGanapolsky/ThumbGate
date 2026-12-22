@@ -56,3 +56,10 @@ test('phone hero offers "Send this to my computer" via the share sheet or a self
   assert.match(html, /tgTrack\('send_to_computer_tap'/);
   assert.match(html, /\.hero-send\{display:none\}/, 'hidden on desktop');
 });
+
+test('closing band repeats one install call to action and keeps Pro as a quiet link to checkout (22 Dec 2026)', () => {
+  const final = html.slice(html.indexOf('<section class="final">'));
+  assert.match(final, /<a class="nav-buy" href="#install" data-cta-id="final_install_free">Install free<\/a>/);
+  assert.match(final, /<a class="final-pro-link" href="\/checkout\/pro" data-offer-link data-cta-id="final_pro_checkout">Or get Pro<\/a>/);
+  assert.doesNotMatch(final.slice(0, final.indexOf('launch-list')), /class="nav-buy" href="\/checkout\/pro"/);
+});
