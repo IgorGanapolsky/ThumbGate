@@ -43,6 +43,11 @@ const readRows = (dir) => {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : [];
 };
 
+const ACCOUNT_TOOLS = [
+  'capture_feedback', 'feedback_stats', 'feedback_summary',
+  'search_lessons', 'retrieve_lessons', 'recall', 'prevention_rules',
+];
+
 let handle;
 let base;
 test.before(async () => {
@@ -152,6 +157,39 @@ test('the server admin key keeps working and is not tenant scoped', async () => 
   const r = await rpc(admin, 'feedback_stats');
   assert.equal(r.status, 200, textOf(r));
   assert.ok(!r.body.error);
+});
+
+test('an account key is offered only the tools it can call', async () => {
+  const list = async (token) => {
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    return (await res.json()).result.tools.map((tool) => tool.name);
+  };
+  const accountTools = await list(keyA);
+  assert.deepEqual(accountTools.filter((name) => !ACCOUNT_TOOLS.includes(name)), [], 'no tool outside the account list');
+  assert.ok(accountTools.includes('capture_feedback'));
+  const { accessToken } = await oauthToken(keyA);
+  assert.deepEqual(await list(accessToken), accountTools, 'the OAuth token sees the same list');
+  assert.ok((await list(null)).length > accountTools.length, 'anonymous discovery is unchanged');
+});
+
+test('feedback_summary shows the account its own saved thumbs', async () => {
+  // The summary lists a person's own thumbs, so save one the way the prompt hook does.
+  const saved = await rpc(keyA, 'capture_feedback', {
+    signal: 'up', context: 'synthetic person thumb A', whatWorked: 'Synthetic person thumb for A.',
+    tags: ['user-prompt-thumbs'], reviewOrigin: 'human',
+  });
+  assert.equal(saved.status, 200, textOf(saved));
+  await waitForBackgroundSideEffects();
+  const summary = await rpc(keyA, 'feedback_summary');
+  assert.equal(summary.status, 200, textOf(summary));
+  assert.match(textOf(summary), /Positive: 1/, 'the saved thumb is counted');
+  assert.doesNotMatch(textOf(summary), /No feedback recorded yet/);
+  const other = await rpc(keyB, 'feedback_summary');
+  assert.doesNotMatch(textOf(other), /Positive: 1/, 'another account does not see it');
 });
 
 test('a rotated key stops working even with a live OAuth token', async () => {

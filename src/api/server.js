@@ -8861,11 +8861,18 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               res.writeHead(202);
               res.end();
             } else if (msg.method === 'tools/list') {
+              // An account key (or its OAuth token) is offered only the tools it can call.
+              const listBearer = extractBearerToken(req);
+              const listSession = mcpOauth.resolveAccessToken(oauthStore, listBearer);
+              const listKey = listSession ? String(listSession.boundKey || '') : listBearer;
+              const listAccount = !isServerLevelKey(listKey) && resolveAccountKeyIdentity(listKey);
               sendJson(res, 200, {
                 jsonrpc: '2.0',
                 id: msg.id,
                 result: {
-                  tools: getPublicMcpTools(),
+                  tools: listAccount
+                    ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name))
+                    : getPublicMcpTools(),
                 },
               });
             } else if (msg.method === 'tools/call') {
