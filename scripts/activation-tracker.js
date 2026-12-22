@@ -440,6 +440,47 @@ function isInternalEntry(e) {
   return e.visitorType === 'bot' || e.visitorType === 'ci' || e.visitorType === 'owner';
 }
 
+// A script that installs old releases one after another (each a brand-new install id on the same platform, blocking at
+// once) is one test run, not that many people. On 2026-12-16 one such run sent 12 of the 13 first blocks PostHog
+// received that week: 8 releases on macOS inside 5 minutes. These installs are left out of the activation counts.
+const SWEEP_WINDOW_MS = 10 * 60 * 1000;
+const SWEEP_MIN_INSTALLS = 5;
+const SWEEP_MIN_VERSIONS = 4;
+
+/** Install ids whose first block belongs to a version sweep: 5+ new installs, 4+ releases, one platform, 10 minutes. */
+function findVersionSweepInstalls(entries = []) {
+  const firstBlocks = new Map();
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (!e || !e.installId || isInternalEntry(e) || !FIRST_BLOCK_EVENT_NAMES.has(e.eventType || e.event)) continue;
+    const at = Date.parse(e.receivedAt || e.timestamp || '');
+    const version = String(e.version || e.pkgVersion || '');
+    if (!Number.isFinite(at) || !version || !e.platform) continue;
+    const seen = firstBlocks.get(e.installId);
+    const minutes = extractEntryBlockMinutes(e) ?? (seen ? seen.minutes : null);
+    if (!seen || at < seen.at) firstBlocks.set(e.installId, { id: e.installId, at, version, platform: e.platform, minutes });
+    else seen.minutes ??= minutes;
+  }
+  const byPlatform = new Map();
+  for (const row of firstBlocks.values()) {
+    // Only installs known to be brand new count: an unknown or older age is never treated as a throwaway install.
+    if (row.minutes === null || row.minutes > 1) continue;
+    if (!byPlatform.has(row.platform)) byPlatform.set(row.platform, []);
+    byPlatform.get(row.platform).push(row);
+  }
+  const sweep = new Set();
+  for (const rows of byPlatform.values()) {
+    rows.sort((a, b) => a.at - b.at);
+    let start = 0;
+    for (let end = 0; end < rows.length; end += 1) {
+      while (rows[end].at - rows[start].at > SWEEP_WINDOW_MS) start += 1;
+      const group = rows.slice(start, end + 1);
+      if (group.length < SWEEP_MIN_INSTALLS || new Set(group.map((r) => r.version)).size < SWEEP_MIN_VERSIONS) continue;
+      for (const row of group) sweep.add(row.id);
+    }
+  }
+  return sweep;
+}
+
 function isCliAttributed(e) {
   const source = String(e.utmSource || e.source || '').toLowerCase();
   return source === 'cli' || source.startsWith('cli_');
@@ -561,8 +602,9 @@ function summarizeActivationFunnel(entries = []) {
   const demoDone = new Set();
   const hookVerified = new Set();
   const realWarn = new Set();
+  const sweep = findVersionSweepInstalls(entries);
   for (const e of Array.isArray(entries) ? entries : []) {
-    if (!e || isInternalEntry(e)) continue;
+    if (!e || isInternalEntry(e) || sweep.has(e.installId)) continue;
     const type = e.eventType || e.event || '';
     // A walkthrough demo is not a real agent action: count it only as a demo, never as activation.
     if (e.demo === true || e.demo === 'true' || type === 'demo_done') {
@@ -627,6 +669,8 @@ function summarizeActivationFunnel(entries = []) {
   return {
     cliInstalls: installs.size,
     activatedInstalls: activated.size,
+    // Installs left out because one script tried many releases in a row (see findVersionSweepInstalls).
+    versionSweepInstallsExcluded: sweep.size,
     // Stages, each a distinct install count: demo done, hook verified on a real call, real warn, real deny
     // (a first block), and any real warn or deny seen again a day or more later.
     funnelStages: {
@@ -737,7 +781,9 @@ function summarizeFirstBlockEvents(entries = []) {
   // install, but the timing may arrive on a later event of the same install (first_block carries
   // none; first_blocked_tool_call carries minutesSinceInstall), so pick it independently.
   const installTiming = new Map();
+  const sweep = findVersionSweepInstalls(entries);
   for (const e of entries) {
+    if (e?.installId && sweep.has(e.installId)) continue;
     // Production CLIs report the activation as `first_block` (reportFirstBlockActivation);
     // older builds sent `first_blocked_tool_call`. Count either, once per install.
     if (!FIRST_BLOCK_EVENT_NAMES.has(e?.eventType || e?.event)) continue;
@@ -789,6 +835,7 @@ module.exports = {
   postActivationEvent,
   summarizeFirstBlockEvents,
   summarizeActivationFunnel,
+  findVersionSweepInstalls,
   summarizePaidPath,
   summarizeInstallVersions,
   computeDaysSinceInstall,
