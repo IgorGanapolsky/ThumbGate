@@ -115,6 +115,20 @@ test('compass reports Kiro captures and gate checks once the hooks have run', ()
   assert.match(run(['compass'], dir).stdout, /Kiro: 1 thumbs captured, 1 gate checks, 0 blocked/);
 });
 
+test('steering accepts flat SQLite-style records', () => {
+  const text = gate.buildSteering([{ title: 't', signal: 'negative', whatToChange: 'use a PR', context: 'pushed' }]);
+  assert.match(text, /## Do not repeat\n\n- use a PR/);
+});
+
+test('--wire-hooks --agent=kiro writes only the hook file', () => {
+  const dir = tmp();
+  const out = run(['init', '--agent=kiro', '--wire-hooks'], dir);
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(fs.existsSync(path.join(dir, '.kiro', 'hooks', 'thumbgate.json')));
+  assert.equal(fs.existsSync(path.join(dir, '.thumbgate')), false);
+  assert.equal(fs.existsSync(path.join(dir, '.kiro', 'settings')), false);
+});
+
 test('hook file is protected from edits and deletes by the agent', () => {
   assert.match(gate.selfProtectReason('shell', { command: 'rm .kiro/hooks/thumbgate.json' }) || '', /self-protect-kiro-hooks/);
   assert.match(gate.selfProtectReason('fs_write', { path: '/p/.kiro/hooks/thumbgate.json', content: '{}' }) || '', /self-protect/);

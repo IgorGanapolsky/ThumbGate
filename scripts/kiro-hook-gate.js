@@ -180,7 +180,12 @@ const STEERING_HEADER = ['---', 'inclusion: always', '---', '', '# ThumbGate les
 
 /** Build the steering text from searchLessons() results. Pure, so it can be tested without a store. */
 function buildSteering(results = [], { limit = 20 } = {}) {
-  const rows = results.filter((r) => r && r.lesson).slice(0, limit);
+  // The SQLite backend returns flat records (signal, context, whatToChange) instead of nested `lesson` objects.
+  const rows = results.filter(Boolean).map((r) => (r.lesson ? r : {
+    ...r,
+    lesson: { howToAvoid: r.whatToChange, whatWorked: r.whatWorked, summary: r.context || r.title },
+    tags: [...(r.tags || []), ...(/^(?:negative|down)$/i.test(r.signal || '') ? ['negative'] : [])],
+  })).filter((r) => r.lesson && (r.lesson.howToAvoid || r.lesson.whatWorked || r.lesson.summary)).slice(0, limit);
   const isDown = (r) => (r.tags || []).includes('negative') || /^MISTAKE/i.test(r.title || '');
   const down = rows.filter(isDown);
   const up = rows.filter((r) => !isDown(r));
