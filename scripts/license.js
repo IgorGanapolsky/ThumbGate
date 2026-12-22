@@ -93,6 +93,7 @@ function verifyCountedToken(key, token, options = {}) {
   return verified;
 }
 
+const lastFileMarker = new Map(); // license path -> { key, at }: lets a file-only marker key survive a brief read error
 const countedMemo = new Map(); // memo key -> { result, exp, at }
 
 function fileStamp(licensePath) {
@@ -115,9 +116,9 @@ function findCountedToken(key, options = {}) {
   const env = options.env || process.env;
   const now = options.now || Math.floor(Date.now() / 1000);
   const licensePath = getLicensePath(options.homeDir);
-  const useMemo = !options.trustedKeys; // injected test keys bypass the memo
+  const useMemo = true; // an injected keyset is memoized under its own key (see memoKey)
   const stamp = fileStamp(licensePath);
-  const memoKey = [licensePath, tokenForKey(key), isEntitlementEnforced(env) ? '1' : '0', options.trustedKeys ? 'custom' : 'shipped'].join('|');
+  const memoKey = [licensePath, tokenForKey(key), isEntitlementEnforced(env) ? '1' : '0', options.trustedKeys ? 'custom:' + JSON.stringify(options.trustedKeys) : 'shipped'].join('|');
   const prior = useMemo ? countedMemo.get(memoKey) : undefined;
   if (stamp === null) {
     if (prior && prior.result && now < prior.exp && Date.now() - prior.at < LAST_GOOD_MS) return prior.result;
@@ -245,7 +246,10 @@ function verifyLicense(options = {}) {
       const fileKey = typeof data.key === 'string' ? data.key.trim() : '';
       if (isMarkerKey(fileKey)) {
         const counted = findCountedToken(fileKey, options);
-        if (counted) return countedResult(counted, 'file', { activatedAt: data.activatedAt, path: licensePath });
+        if (counted) {
+          lastFileMarker.set(licensePath, { key: fileKey, at: Date.now() });
+          return countedResult(counted, 'file', { activatedAt: data.activatedAt, path: licensePath });
+        }
         return { valid: false, source: null };
       }
       // A token written by the refresh flow (tokenFor present) with no usable key is never
@@ -273,6 +277,14 @@ function verifyLicense(options = {}) {
       }
     }
   } catch (_) {}
+
+  // A transient read or parse error on a file-only marker license: reuse the last good result,
+  // bounded to five minutes and never past the token's exp (findCountedToken enforces both).
+  const recent = lastFileMarker.get(licensePath);
+  if (recent && Date.now() - recent.at < LAST_GOOD_MS) {
+    const counted = findCountedToken(recent.key, options);
+    if (counted) return countedResult(counted, 'file', { path: licensePath });
+  }
 
   return {
     valid: false,

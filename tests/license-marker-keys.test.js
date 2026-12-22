@@ -104,7 +104,9 @@ test('a client clock one day behind still accepts a fresh 7-day token, three day
   withToken(homeDir, token({ iat: NOW, exp: NOW + 7 * DAY }));
   const env = { THUMBGATE_API_KEY: KEY };
   assert.equal(license.verifyLicense(opts(homeDir, env, { now: NOW - DAY + 10 })).valid, true);
-  assert.equal(license.verifyLicense(opts(homeDir, env, { now: NOW - 3 * DAY })).valid, false);
+  const behind = tmpHome();
+  withToken(behind, token({ iat: NOW, exp: NOW + 7 * DAY })); // separate home: the memo assumes a clock that only moves forward
+  assert.equal(license.verifyLicense(opts(behind, env, { now: NOW - 3 * DAY })).valid, false);
 });
 
 test('the decision is re-checked against exp on every call: Pro drops at exp inside one process', () => {
@@ -196,4 +198,42 @@ test('activateLicense saves a marker key through the shared writer, keeping othe
   const data = readLicenseData(homeDir);
   assert.equal(data.key, KEY);
   assert.equal(data.lastTry, 5);
+});
+
+test('saving the key an env-only token was issued for keeps the token', () => {
+  const homeDir = tmpHome();
+  withToken(homeDir, token());
+  assert.equal(readLicenseData(homeDir).key, undefined);
+  license.activateLicense(KEY, { homeDir, env: {} });
+  const data = readLicenseData(homeDir);
+  assert.equal(data.key, KEY);
+  assert.equal(data.tokenFor, tokenForKey(KEY));
+  assert.ok(data.token, 'token kept');
+  // A different key still drops the token.
+  license.activateLicense(OTHER_KEY, { homeDir, env: {} });
+  assert.equal(readLicenseData(homeDir).token, undefined);
+});
+
+test('a file-only marker license survives a brief unreadable license file, never past exp', () => {
+  const homeDir = tmpHome();
+  writeLicenseFile({ key: KEY }, { homeDir });
+  withToken(homeDir, token());
+  const o = (now) => opts(homeDir, {}, { now });
+  assert.equal(license.verifyLicense(o(NOW + 60)).valid, true);
+  fs.writeFileSync(licenseFilePath(homeDir), '{ not json');
+  assert.equal(license.verifyLicense(o(NOW + 120)).valid, true, 'last good during a read error');
+  assert.equal(license.verifyLicense(o(NOW + 7 * DAY + 10)).valid, false, 'never past exp');
+});
+
+test('resolveProKey ignores an env-only refresh token but still finds a separate config license', () => {
+  const { resolveProKey } = require('../scripts/pro-local-dashboard');
+  const homeDir = tmpHome();
+  withToken(homeDir, token());
+  assert.equal(resolveProKey({ env: {}, homeDir }), null, 'refresh cache is never a key');
+  const cfgDir = path.join(homeDir, '.config', 'thumbgate');
+  fs.mkdirSync(cfgDir, { recursive: true });
+  fs.writeFileSync(path.join(cfgDir, 'license.json'), JSON.stringify({ license: 'aaa.bbb.ccc' }));
+  const found = resolveProKey({ env: {}, homeDir });
+  assert.equal(found.key, 'aaa.bbb.ccc');
+  assert.equal(found.source, 'config-license');
 });

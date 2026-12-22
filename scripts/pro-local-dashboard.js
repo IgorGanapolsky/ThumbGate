@@ -295,10 +295,18 @@ function resolveProKey({ env = process.env, homeDir } = {}) {
     };
   }
 
-  // A token written by the refresh flow (tokenFor present) is never a key to export.
-  if (license && license.tokenFor) return null;
-  const { resolveLicenseToken } = require('./entitlement');
-  const configToken = resolveLicenseToken({}, { homeDir });
+  // A token written by the refresh flow (tokenFor present) is never a key to export, but a
+  // separate signed license in the config directory still is.
+  let configToken = null;
+  if (license && license.tokenFor) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(homeDir || os.homedir(), '.config', 'thumbgate', 'license.json'), 'utf8'));
+      const value = raw.license || raw.token || raw.key;
+      configToken = value && String(value).trim() ? String(value).trim() : null;
+    } catch { /* no config license */ }
+  } else {
+    configToken = require('./entitlement').resolveLicenseToken({}, { homeDir });
+  }
   if (configToken) {
     return {
       key: configToken,

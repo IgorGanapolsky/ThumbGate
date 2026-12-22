@@ -69,7 +69,9 @@ function applyPatch(existing, patch) {
   const next = { ...existing };
   const keyChanged = Object.prototype.hasOwnProperty.call(patch, 'key')
     && typeof patch.key === 'string'
-    && patch.key !== existing.key;
+    && patch.key !== existing.key
+    // An env-only token (no stored key) stays when it was issued for the key being saved.
+    && !(existing.key === undefined && existing.tokenFor === tokenForKey(patch.key));
   if (keyChanged) {
     for (const f of TOKEN_FIELDS) delete next[f];
   }
