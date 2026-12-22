@@ -2,9 +2,9 @@
 
 ## Install route (Dec 2026)
 
-- npm `thumbgate` is frozen at 1.93.0 (npm holds new publishes). Never tell a user `npx thumbgate` or `npm install thumbgate`.
+- npm `thumbgate` is frozen at 1.93.0. Never tell a user `npx thumbgate` or `npm install thumbgate`.
 - Claude Code: `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`
-- Other agents, latest GitHub release: `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent <name>` (codex, gemini, cursor, kiro, …; plain `thumbgate init` wires every agent it detects).
+- Other agents: `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init` (wires detected agents).
 - Inside this repo, run the CLI from source: `node bin/cli.js <command>`.
 
 ## Constants
