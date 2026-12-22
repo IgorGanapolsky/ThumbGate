@@ -110,7 +110,9 @@ test('takeLicenseRefreshSlot allows 120 a minute, rejects the 121st, resets on a
   assert.equal(takeLicenseRefreshSlot('a', 1_000), false);
   assert.equal(takeLicenseRefreshSlot('b', 1_000), true, 'another address is unaffected');
   assert.equal(takeLicenseRefreshSlot('a', 61_000), true, 'a rolled window resets in place');
-  for (let i = 0; i < 10_001; i += 1) takeLicenseRefreshSlot(`fill${i}`, 2_000);
+  for (let i = 0; i < 119; i += 1) takeLicenseRefreshSlot('a', 61_000);
+  assert.equal(takeLicenseRefreshSlot('a', 61_000), false, 'a is spent again inside the new window');
+  for (let i = 0; i < 10_001; i += 1) takeLicenseRefreshSlot(`fill${i}`, 61_500);
   assert.equal(takeLicenseRefreshSlot('a', 62_000), true, 'the oldest bucket was evicted and starts fresh');
   __test__.resetLicenseRefreshState();
 });
@@ -123,6 +125,10 @@ test('new subscription keys carry the marker prefix only when signing is configu
   assert.match(signed.key, /^tg_s_[0-9a-f]{32}$/);
   const pack = billing.provisionApiKey('cus_pack', { entitlementKind: 'credit_pack', credits: 10, orderId: 'cs_2' });
   assert.match(pack.key, /^tg_[0-9a-f]{32}$/);
+  process.env.THUMBGATE_LICENSE_REFRESH = 'off';
+  const killed = billing.provisionApiKey('cus_sub_killed', { entitlementKind: 'subscription', orderId: 'cs_k' });
+  assert.match(killed.key, /^tg_[0-9a-f]{32}$/, 'kill switch stops new marker keys');
+  delete process.env.THUMBGATE_LICENSE_REFRESH;
   disableSigning();
   const unsigned = billing.provisionApiKey('cus_sub_unsigned', { entitlementKind: 'subscription', orderId: 'cs_3' });
   assert.match(unsigned.key, /^tg_[0-9a-f]{32}$/);
@@ -244,6 +250,7 @@ test('429 with Retry-After once the per-address limit is spent, before any other
   assert.equal(res.status, 429);
   assert.equal(res.body.error, 'rate_limited');
   assert.equal(res.headers.get('retry-after'), '60');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
 });
 
 test('a forged X-Real-IP does not change the limiter bucket outside Railway', async () => {

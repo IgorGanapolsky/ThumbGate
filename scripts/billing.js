@@ -3535,9 +3535,12 @@ function loadKeyStoreChecked() {
   try { st = fs.statSync(target); } catch { return { store: EMPTY_STORE(), healthy: false }; }
   const sig = `${target}:${st.mtimeMs}:${st.size}:${st.ino}`;
   if (keyStoreCheckedCache && keyStoreCheckedCache.sig === sig) return keyStoreCheckedCache.value;
+  let raw;
+  // A failed read is not cached: restoring permissions leaves the signature unchanged.
+  try { raw = fs.readFileSync(target, 'utf-8'); } catch { return { store: EMPTY_STORE(), healthy: false }; }
   let value;
   try {
-    const parsed = JSON.parse(fs.readFileSync(target, 'utf-8'));
+    const parsed = JSON.parse(raw);
     const keys = parsed && parsed.keys;
     const healthy = Boolean(keys) && typeof keys === 'object' && !Array.isArray(keys);
     value = { store: healthy ? parsed : EMPTY_STORE(), healthy };
@@ -4565,7 +4568,8 @@ function provisionApiKey(customerId, opts = {}) {
     }
 
     // Marker keys (tg_s_) are Pro only with a signed token, so mint them for new subscriptions once signing is configured.
-    const prefix = opts.entitlementKind === 'subscription' && isSigningConfigured() ? 'tg_s_' : 'tg_';
+    const refreshOff = String(process.env.THUMBGATE_LICENSE_REFRESH || '').trim().toLowerCase() === 'off';
+    const prefix = opts.entitlementKind === 'subscription' && !refreshOff && isSigningConfigured() ? 'tg_s_' : 'tg_';
     const key = `${prefix}${crypto.randomBytes(16).toString('hex')}`;
     const createdAt = new Date().toISOString();
     store.keys[key] = {

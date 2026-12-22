@@ -7113,7 +7113,7 @@ function handleLicenseRefresh(req, res) {
   const env = process.env;
   const reply = (status, counter, body, headers = {}) => {
     licenseRefreshCounters[counter] += 1;
-    sendJson(res, status, body, headers);
+    sendJson(res, status, body, { 'Cache-Control': 'no-store', ...headers });
   };
   if (!takeLicenseRefreshSlot(limiterBucket(getTrustedClientIp(req, env)))) {
     return reply(429, 'limited', { error: 'rate_limited' }, { 'Retry-After': '60' });
