@@ -568,9 +568,23 @@ function resolveOauthStorePath(env = process.env) {
   if (env.THUMBGATE_FEEDBACK_DIR) return path.join(env.THUMBGATE_FEEDBACK_DIR, 'mcp-oauth-store.json');
   return null;
 }
+// Active keys from the key store, so key-bound OAuth sessions survive a restart. Every call still
+// re-checks the key against the key store, so a key revoked in the meantime stops working.
+function listActiveStoreKeys() {
+  try {
+    return Object.entries(loadKeyStore().keys || {})
+      .filter(([, meta]) => meta && meta.active)
+      .map(([key]) => key);
+  } catch {
+    return [];
+  }
+}
 const oauthStore = mcpOauth.createStore({
   persistPath: resolveOauthStorePath(),
-  knownKeys: [process.env.THUMBGATE_API_KEY, process.env.THUMBGATE_OPERATOR_KEY, process.env.THUMBGATE_REVIEWER_KEY],
+  knownKeys: [
+    process.env.THUMBGATE_API_KEY, process.env.THUMBGATE_OPERATOR_KEY, process.env.THUMBGATE_REVIEWER_KEY,
+    ...listActiveStoreKeys(),
+  ],
 });
 const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
@@ -7024,17 +7038,124 @@ async function parseFormBody(req, maxBytes = 1024 * 1024) {
   return Object.fromEntries(params.entries());
 }
 
-function buildIntakeAlertRateLimitKey(req, env = process.env) {
+function getTrustedClientIp(req, env = process.env) {
   const transportPeer = String(req.socket?.remoteAddress || 'unknown');
   const railwayRealIp = String(req.headers['x-real-ip'] || '').trim();
   const runningBehindRailway = Boolean(env.RAILWAY_ENVIRONMENT_ID || env.RAILWAY_PROJECT_ID);
   const hasValidRailwayIp = /^[0-9a-f:.]{3,64}$/i.test(railwayRealIp);
   // Railway overwrites X-Real-IP at its ingress. Outside that explicit trust
   // boundary, forwarding headers remain caller-controlled and are ignored.
-  const clientAddress = runningBehindRailway && hasValidRailwayIp
-    ? railwayRealIp
-    : transportPeer;
-  return crypto.createHash('sha256').update(clientAddress).digest('hex');
+  return runningBehindRailway && hasValidRailwayIp ? railwayRealIp : transportPeer;
+}
+
+function buildIntakeAlertRateLimitKey(req, env = process.env) {
+  return crypto.createHash('sha256').update(getTrustedClientIp(req, env)).digest('hex');
+}
+
+// Limiter bucket for one address: IPv4 as is, ::ffff:a.b.c.d as IPv4, IPv6 by its first four groups (a /64).
+// Anything that does not parse is its own bucket.
+function limiterBucket(address) {
+  const raw = String(address);
+  const mapped = raw.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return mapped[1];
+  if (!raw.includes(':')) return raw;
+  const halves = raw.split('::');
+  if (halves.length > 2) return raw;
+  let groups;
+  if (halves.length === 2) {
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves[1] ? halves[1].split(':') : [];
+    const missing = 8 - left.length - right.length;
+    if (missing < 1) return raw;
+    groups = [...left, ...Array(missing).fill('0'), ...right];
+  } else {
+    groups = raw.split(':');
+  }
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return raw;
+  return `v6:${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}`;
+}
+
+const LICENSE_REFRESH_LIMIT_PER_MINUTE = 120;
+const LICENSE_REFRESH_WINDOW_MS = 60_000;
+const LICENSE_REFRESH_MAX_BUCKETS = 10_000;
+const licenseRefreshBuckets = new Map();
+const licenseRefreshCounters = { ok: 0, limited: 0, unauthorized: 0, unknown: 0, rotated: 0, unavailable: 0, other: 0 };
+let legacyKeyCountCache = { at: 0, value: null };
+
+function takeLicenseRefreshSlot(bucket, now = Date.now()) {
+  const entry = licenseRefreshBuckets.get(bucket);
+  if (entry && now - entry.windowStart < LICENSE_REFRESH_WINDOW_MS) {
+    entry.count += 1;
+    return entry.count <= LICENSE_REFRESH_LIMIT_PER_MINUTE;
+  }
+  if (entry) {
+    entry.count = 1;
+    entry.windowStart = now;
+    return true;
+  }
+  if (licenseRefreshBuckets.size >= LICENSE_REFRESH_MAX_BUCKETS) {
+    licenseRefreshBuckets.delete(licenseRefreshBuckets.keys().next().value);
+  }
+  licenseRefreshBuckets.set(bucket, { count: 1, windowStart: now });
+  return true;
+}
+
+function resetLicenseRefreshState() {
+  licenseRefreshBuckets.clear();
+  for (const name of Object.keys(licenseRefreshCounters)) licenseRefreshCounters[name] = 0;
+  legacyKeyCountCache = { at: 0, value: null };
+}
+
+function countLegacySubscriptionKeys(now = Date.now()) {
+  if (now - legacyKeyCountCache.at < 60_000) return legacyKeyCountCache.value;
+  const { store, healthy } = require('../../scripts/billing').loadKeyStoreChecked();
+  const value = healthy
+    ? Object.entries(store.keys).filter(([key, record]) => record && record.active
+      && record.entitlementKind === 'subscription' && !key.startsWith('tg_s_')).length
+    : null;
+  legacyKeyCountCache = { at: now, value };
+  return value;
+}
+
+function getLicenseRefreshMetrics() {
+  return { ...licenseRefreshCounters, legacySubscriptionKeys: countLegacySubscriptionKeys() };
+}
+
+// POST /v1/license/refresh: a marker key (tg_s_...) in, a signed 7-day Pro token out.
+// Design: docs/designs/2026-12-22-signed-pro-keys-server.md. Runs before the global auth gate.
+function handleLicenseRefresh(req, res) {
+  const env = process.env;
+  const reply = (status, counter, body, headers = {}) => {
+    licenseRefreshCounters[counter] += 1;
+    sendJson(res, status, body, { 'Cache-Control': 'no-store', ...headers });
+  };
+  if (!takeLicenseRefreshSlot(limiterBucket(getTrustedClientIp(req, env)))) {
+    return reply(429, 'limited', { error: 'rate_limited' }, { 'Retry-After': '60' });
+  }
+  const key = extractBearerToken(req);
+  if (key.length > 128 || !/^tg_s_[0-9a-f]{32}$/.test(key)) {
+    return reply(403, 'unauthorized', { error: 'not_a_marker_key' });
+  }
+  const { isSigningConfigured, issueProToken } = require('../../scripts/license-issuer');
+  const killed = String(env.THUMBGATE_LICENSE_REFRESH || '').trim().toLowerCase() === 'off';
+  const billing = require('../../scripts/billing');
+  const { store, healthy } = billing.loadKeyStoreChecked();
+  if (killed || !isSigningConfigured(env) || !healthy) {
+    return reply(503, 'unavailable', { error: 'license_unavailable' });
+  }
+  const record = Object.prototype.hasOwnProperty.call(store.keys, key) ? store.keys[key] : null;
+  if (!record || typeof record !== 'object') return reply(404, 'unknown', { error: 'unknown_key' });
+  const accountId = typeof record.customerId === 'string' ? record.customerId : '';
+  const hasOtherActiveKey = !record.active && accountId !== '' && Object.entries(store.keys)
+    .some(([otherKey, other]) => otherKey !== key && other && other.active && other.customerId === accountId);
+  const decision = billing.getRefreshDecision(record, hasOtherActiveKey);
+  if (decision.status !== 200) {
+    const counter = decision.status === 409 ? 'rotated' : decision.status === 401 ? 'unauthorized' : 'other';
+    return reply(decision.status, counter, { error: decision.error });
+  }
+  const issued = issueProToken({ tier: decision.tier, customerId: accountId || undefined }, { env });
+  if (!issued) return reply(503, 'unavailable', { error: 'license_unavailable' });
+  return reply(200, 'ok', { token: issued.token, exp: issued.exp, tier: decision.tier });
 }
 
 function parseOptionalObject(input, name) {
@@ -8341,6 +8462,36 @@ function resolveKeyRole(key) {
   return null;
 }
 
+// Tools a paying account's key may call on the hosted connector. Each one reads or writes only the
+// caller's own tenant store (see the withDataScope wrap in the /mcp handler). Everything else, including
+// every governance, approval, escalation and operator tool, needs a server-level key.
+const ACCOUNT_MCP_TOOLS = new Set([
+  'capture_feedback', 'feedback_stats', 'feedback_summary',
+  'search_lessons', 'retrieve_lessons', 'recall', 'prevention_rules',
+]);
+
+// Arguments that name a file or folder. An account key may not choose where the server reads or writes.
+const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
+  'outputPath', 'output_path', 'path', 'filePath', 'file_path', 'cwd', 'projectDir', 'project_dir',
+  'feedbackDir', 'feedback_dir', 'rootDir', 'root_dir', 'dir', 'directory', 'repoPath', 'repo_path',
+]);
+
+/**
+ * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
+ * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
+ */
+function resolveAccountKeyIdentity(key) {
+  const k = String(key || '').trim();
+  if (!k) return null;
+  return buildHostedTenantIdentity(validateApiKey(k));
+}
+
+function isServerLevelKey(key) {
+  const k = String(key || '').trim();
+  return ['THUMBGATE_API_KEY', 'THUMBGATE_OPERATOR_KEY', 'THUMBGATE_REVIEWER_KEY']
+    .some((name) => safeKeyEqual(k, String(process.env[name] || '').trim()));
+}
+
 /**
  * Admin-only guard for static THUMBGATE_API_KEY.
  * Billing keys are intentionally excluded from admin actions.
@@ -8839,11 +8990,19 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               res.writeHead(202);
               res.end();
             } else if (msg.method === 'tools/list') {
+              // An account key (or its OAuth token) is offered only the tools it can call.
+              const listBearer = extractBearerToken(req);
+              const listSession = mcpOauth.resolveAccessToken(oauthStore, listBearer);
+              const listKey = listSession ? String(listSession.boundKey || '').trim() : String(listBearer || '').trim();
+              const listAccount = !isServerLevelKey(listKey) && resolveAccountKeyIdentity(listKey);
               sendJson(res, 200, {
                 jsonrpc: '2.0',
                 id: msg.id,
                 result: {
-                  tools: getPublicMcpTools(),
+                  tools: listAccount
+                    ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name)
+                      && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
+                    : getPublicMcpTools(),
                 },
               });
             } else if (msg.method === 'tools/call') {
@@ -8860,9 +9019,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               const operatorKey = String(process.env.THUMBGATE_OPERATOR_KEY || '').trim();
               const reviewerKey = String(process.env.THUMBGATE_REVIEWER_KEY || '').trim();
               const rawKeyValid = Boolean(bearer) && (safeKeyEqual(bearer, adminKey) || safeKeyEqual(bearer, operatorKey) || safeKeyEqual(bearer, reviewerKey));
+              // An account key (from `npx thumbgate init`) is a third kind of credential: it opens only the
+              // account tool list, inside that account's own data scope, and never a server role. It is
+              // re-checked on every call so a revoked key stops working even with a live OAuth token.
+              const callerKey = oauthSession ? String(oauthSession.boundKey || '').trim() : String(bearer || '').trim();
+              const serverKeysConfigured = Boolean(adminKey || operatorKey || reviewerKey);
+              const accountIdentity = isServerLevelKey(callerKey) ? null : resolveAccountKeyIdentity(callerKey);
+              const oauthKeyRevoked = Boolean(oauthSession) && serverKeysConfigured
+                && !isServerLevelKey(callerKey) && !accountIdentity;
               const authed = oauthSession
-                ? mcpOauth.tokenAudienceValid(oauthSession, resourceUrl)
-                : rawKeyValid;
+                ? mcpOauth.tokenAudienceValid(oauthSession, resourceUrl) && !oauthKeyRevoked
+                : (rawKeyValid || Boolean(accountIdentity));
               if (!authed) {
                 const deniedName = msg.params?.name || 'unknown';
                 const deniedTool = MCP_TOOLS.find((t) => t.name === deniedName);
@@ -8896,7 +9063,25 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // only invoke tools annotated readOnlyHint:true. This makes a credential
               // safe to share (e.g. with a directory reviewer) without granting the
               // ability to mutate shared server state.
-              const effectiveKey = oauthSession ? String(oauthSession.boundKey || '') : bearer;
+              const effectiveKey = callerKey;
+              if (accountIdentity && !ACCOUNT_MCP_TOOLS.has(msg.params && msg.params.name)) {
+                const name = (msg.params && msg.params.name) || 'unknown';
+                recordToolCall({
+                  toolName: name,
+                  serverName: 'mcp-http',
+                  latencyMs: 0,
+                  success: false,
+                  outcome: 'blocked',
+                  blocked: true,
+                  agentId: 'account-key',
+                  metadata: { denied: true, deniedReason: 'account_key_tool_not_allowed' },
+                });
+                sendJson(res, 200, {
+                  jsonrpc: '2.0', id: msg.id,
+                  error: { code: -32002, message: `Tool "${name}" is not available to account keys.` },
+                });
+                return;
+              }
               const isReviewer = Boolean(reviewerKey) && safeKeyEqual(effectiveKey, reviewerKey);
               if (isReviewer) {
                 const name = msg.params && msg.params.name;
@@ -8970,12 +9155,44 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                   }
                   // Attribution rides as callTool options (not tool args) so KPI
                   // can bind human OAuth client/session without polluting schemas.
-                  const result = await callTool(name, args, {
+                  const runTool = () => callTool(name, args, {
                     clientId: oauthSession?.clientId || null,
                     sessionId: oauthSession?.sessionId || oauthSession?.id || null,
                     agentId: oauthSession?.clientId || (isReviewer ? 'reviewer' : 'mcp-http'),
                     serverName: 'mcp-http',
                   });
+                  // Account keys run inside that account's own tenant store; nothing else is reachable.
+                  // A caller-chosen path or folder would point outside it, so those arguments are refused.
+                  if (accountIdentity) {
+                    const pathArg = Object.keys(args).find((key) => ACCOUNT_MCP_BLOCKED_ARGS.has(key));
+                    if (pathArg) {
+                      recordToolCall({
+                        toolName: msg.params.name,
+                        serverName: 'mcp-http',
+                        latencyMs: 0,
+                        success: false,
+                        outcome: 'blocked',
+                        blocked: true,
+                        agentId: 'account-key',
+                        metadata: { denied: true, deniedReason: 'account_key_path_argument', argument: pathArg },
+                      });
+                      sendJson(res, 200, {
+                        jsonrpc: '2.0', id: msg.id,
+                        error: { code: -32602, message: `Argument "${pathArg}" is not available to account keys; results are kept in your own store.` },
+                      });
+                      return;
+                    }
+                    // Credit-pack accounts spend one credit per call, as on the REST routes.
+                    recordUsage(callerKey);
+                  }
+                  const result = accountIdentity
+                    ? await withDataScope({
+                      kind: 'tenant',
+                      feedbackDir: partitionFeedbackPaths(withoutDataScope(() => getFeedbackPaths()), accountIdentity).FEEDBACK_DIR,
+                      tenantId: accountIdentity.partition,
+                      principalId: accountIdentity.accessContext?.principalId,
+                    }, runTool)
+                    : await runTool();
                   sendJson(res, 200, {
                     jsonrpc: '2.0', id: msg.id,
                     result,
@@ -11560,7 +11777,8 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           // are configured (production) the key MUST match a configured admin /
           // operator / reviewer key — otherwise OAuth would authenticate nobody.
           // In insecure/dev mode (no keys configured) any non-empty key is accepted.
-          const keyRole = resolveKeyRole(form.get('api_key') || '');
+          const presentedKey = String(form.get('api_key') || '').trim();
+          const keyRole = resolveKeyRole(presentedKey) || (resolveAccountKeyIdentity(presentedKey) ? 'account' : null);
           if (!keyRole) {
             sendJson(res, 400, { error: 'access_denied', error_description: 'invalid ThumbGate API key' });
             return;
@@ -11932,6 +12150,10 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       await handleOnboardingTryBlock(req, res, expectedApiKey, expectedOperatorKey);
       return;
     }
+    if (req.method === 'POST' && pathname === '/v1/license/refresh') {
+      handleLicenseRefresh(req, res);
+      return;
+    }
     if (req.method === 'GET' && pathname === '/v1/metrics/real') {
       const bd = require('../../scripts/bot-detection');
       const { FEEDBACK_DIR: metricsDir } = getFeedbackPaths();
@@ -12081,6 +12303,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           installVersions: summarizeInstallVersions(recent, pkg.version),
         },
         paidOrders: paidOrderCounts,
+        licenseRefresh: getLicenseRefreshMetrics(),
         byEventType,
         byVisitorType,
       });
@@ -15943,9 +16166,14 @@ module.exports = {
     answerEnterpriseDialogflowChat,
     buildLossAnalyticsResponse,
     buildIntakeAlertRateLimitKey,
+    getTrustedClientIp,
+    limiterBucket,
+    takeLicenseRefreshSlot,
+    resetLicenseRefreshState,
     sanitizeHtmlUnsafeJsonValue,
     buildHostedTenantIdentity,
     partitionFeedbackPaths,
+    listActiveStoreKeys,
     buildLiveDashboardCacheKey,
     loadCachedLiveDashboardData,
     setGoogleOAuthFetchForTests,
