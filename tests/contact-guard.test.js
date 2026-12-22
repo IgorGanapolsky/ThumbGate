@@ -259,3 +259,17 @@ test('the contact store is one per operator, not one per worktree, unless overri
     ['THUMBGATE_CONTACTS_DIR', 'THUMBGATE_FEEDBACK_DIR', 'NODE_TEST_CONTEXT'].forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; });
   }
 });
+
+test('sending a draft is a send (and must resolve its recipient); creating one is not', () => {
+  assert.equal(guard.isSend('mcp__claude_ai_Gmail__send_draft', { draftId: 'r1' }), true);
+  assert.equal(guard.isSend('mcp__Gmail__create_draft', { to: EDITOR }), false);
+  const r = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__claude_ai_Gmail__send_draft', sessionId: 'a', now: D(10), toolInput: { draftId: 'r1' } });
+  assert.equal(gateOf(r), 'unknown-recipient');
+});
+
+test('a hosted tenant scope wins over the operator-wide contact store', () => {
+  const scope = require('../scripts/feedback-scope');
+  const a = fs.mkdtempSync(path.join(dir, 'ta-'));
+  const out = scope.withDataScope({ kind: 'tenant', tenantId: 'acct_a', feedbackDir: a }, () => guard.contactsDir('/work/x'));
+  assert.equal(fs.realpathSync(out), fs.realpathSync(a));
+});

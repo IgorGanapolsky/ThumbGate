@@ -109,7 +109,9 @@ function baseName(toolName) {
 /** Is this call a send, reply or forward to a person? Drafts, schedules and agent-to-agent messages are not. */
 function isSend(toolName, toolInput = {}) {
   const base = baseName(toolName);
-  if (!/(?:^|[_.-])(?:send|reply|forward)(?:$|[_.-])/.test(base) || /draft|schedul|peer/.test(base)) return false;
+  // Preparing a draft is not a send; delivering one is.
+  const delivers = /(?:^|[_.-])(?:send|reply|forward)(?:$|[_.-])/.test(base);
+  if (!delivers || /schedul|peer/.test(base) || (/draft/.test(base) && !/send[_.-]?draft|draft[_.-]?send/.test(base))) return false;
   return /mail/.test(String(toolName).toLowerCase()) || recipientsOf(toolInput).length > 0;
 }
 
@@ -432,6 +434,8 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
  */
 function contactsDir(cwd) {
   const { resolveFeedbackDir } = require('./feedback-paths');
+  // A hosted account keeps its own correspondence: the authenticated tenant scope always wins.
+  if (require('./feedback-scope').tenantDataScope()) return resolveFeedbackDir({ cwd });
   if (process.env.THUMBGATE_CONTACTS_DIR) return process.env.THUMBGATE_CONTACTS_DIR;
   if (process.env.THUMBGATE_FEEDBACK_DIR || process.env.NODE_TEST_CONTEXT) return resolveFeedbackDir({ cwd });
   return path.join(os.homedir(), '.thumbgate');
