@@ -4434,6 +4434,14 @@ function hookAutoCapture() {
       }
     } catch { /* describing a thumbs-up never breaks capture */ }
   }
+  // Plain hook output reaches only the model. Hand the parent (scripts/capture-budget.js) one line for the person: what was learned.
+  if (signal === 'down' && process.env.THUMBGATE_CAPTURE_CHILD === '1') {
+    try {
+      const { personNote, PERSON_MARK } = require(path.join(PKG_ROOT, 'scripts', 'capture-budget'));
+      const note = personNote({ feedbackResult: result.feedbackResult, failedCommand });
+      if (note) process.stdout.write(`${PERSON_MARK}${note}\n`);
+    } catch { /* the confirmation never blocks a prompt */ }
+  }
   // The same grade echoed in full on every prompt is noise: the first two per session show the whole block, later ones one line.
   // A duplicate delivery of one prompt (parallel hook registrations) is not a new grade: it skips the counter and says "already captured".
   try {
@@ -4646,6 +4654,11 @@ function sessionStart() {
   }
   if (!updateNotice && pluginStatusLineNotice) {
     updateNotice = pluginStatusLineNotice;
+    // This is the very first session of a plugin install: also say how to teach ThumbGate, or the person learns it only in a later session.
+    try {
+      const teach = require(path.join(PKG_ROOT, 'scripts', 'update-command')).firstThumbNotice();
+      if (teach) updateNotice = `${updateNotice}\n${teach}`;
+    } catch (_) { /* best-effort */ }
   }
   // Lowest priority, after the update and duplicate-hook warnings: what ThumbGate held lately, at most every 3 days (local only, valueNotice in scripts/update-command.js).
   if (!updateNotice) {
@@ -4653,7 +4666,7 @@ function sessionStart() {
   }
   // Lowest of all: an install that never gave a thumbs-down gets a short nudge (3 times at most, a day apart).
   if (!updateNotice) {
-    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).firstThumbNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
+    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).firstThumbNotice(); } catch (_) { /* best-effort */ }
   }
   if (updateNotice && reminderLines.length === 0) {
     try { process.stdout.write(JSON.stringify({ systemMessage: updateNotice })); } catch (_) { /* non-critical */ }
@@ -5827,7 +5840,7 @@ switch (COMMAND) {
     } else {
       require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: readStdinText() }).then((captured) => {
         // Leave at once: the answer is ready, and nothing after it may hold the prompt past the host's limit.
-        process.stdout.write(captured.output, () => process.exit(0));
+        process.stdout.write(require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).hookAnswer(captured.output), () => process.exit(0));
       });
     }
     break;
