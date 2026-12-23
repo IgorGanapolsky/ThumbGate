@@ -60,9 +60,87 @@ function classifyUserAgentClass(headers = {}) {
   return classifyRequester(headers).isBot ? 'bot' : 'browser';
 }
 
+// --- Visit facts ---
+// Five words about how a click was made, kept only with the checkout in Stripe. Tag only: admission never reads them.
+// Spec: docs/designs/2026-12-23-checkout-visit-facts.md. Any fact can also be "unknown" or "not_recorded" (GPC/DNT).
+const VISIT_FACTS = {
+  visitAutomated: ['yes', 'no'],
+  visitHeadless: ['yes', 'no'],
+  visitAgent: ['none', 'openai', 'google', 'other'],
+  visitFromSite: ['yes', 'no'],
+  visitSecondsToClick: ['under_2', '2_to_10', '10_to_60', '60_to_600', 'over_600'],
+};
+const visitWords = (key) => [...VISIT_FACTS[key], 'unknown', 'not_recorded'];
+const allVisitFacts = (word) => Object.fromEntries(Object.keys(VISIT_FACTS).map((key) => [key, word]));
+
+function optedOut(headers) {
+  return headerValue(headers, 'sec-gpc').trim() === '1' || headerValue(headers, 'dnt').trim() === '1';
+}
+
+function secondsBand(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return 'unknown';
+  const band = [2, 10, 60, 600].findIndex((limit) => seconds < limit);
+  return VISIT_FACTS.visitSecondsToClick[band === -1 ? 4 : band];
+}
+
+// Which AI company's agent signed the request (Web Bot Auth headers). A claim: the signature is not checked.
+function signedAgent(headers) {
+  const raw = headerValue(headers, 'signature-agent').trim();
+  if (!raw || !headerValue(headers, 'signature') || !headerValue(headers, 'signature-input')) return 'none';
+  const name = (/"([^"]*)"/.exec(raw) || [null, raw])[1];
+  try {
+    const host = new URL(/^[a-z]+:\/\//i.test(name) ? name : `https://${name}`).hostname;
+    if (host === 'chatgpt.com' || host.endsWith('.chatgpt.com')) return 'openai';
+    return host === 'agent.bot.goog' ? 'google' : 'other';
+  } catch {
+    return 'other';
+  }
+}
+
+function readVisitFacts({ headers = {}, visit = null } = {}) {
+  try {
+    const page = visit && typeof visit === 'object' && !Array.isArray(visit) ? visit : {};
+    if (optedOut(headers) || page.optOut === true) return allVisitFacts('not_recorded');
+    const yesNo = (value) => (typeof value === 'boolean' ? (value ? 'yes' : 'no') : 'unknown');
+    const brands = headerValue(headers, 'sec-ch-ua');
+    return {
+      visitAutomated: yesNo(page.automated),
+      visitHeadless: brands ? yesNo(/headless/i.test(brands)) : 'unknown',
+      visitAgent: signedAgent(headers),
+      visitFromSite: yesNo(page.fromSite),
+      visitSecondsToClick: secondsBand(page.seconds),
+    };
+  } catch {
+    return allVisitFacts('unknown');
+  }
+}
+
 function createTokenService({ secret, now = Date.now, ttlMs = TOKEN_TTL_MS } = {}) {
   if (!secret) throw new Error('createTokenService needs a signing value');
   const used = new Map();
+  // The page and other companies' scripts can read a token's claims, so the facts are encrypted: five digits, always
+  // the same length. The iv is the token's own random nonce, and sign() covers the result.
+  const visitKey = crypto.createHmac('sha256', secret).update('checkout-visit-facts-v1').digest();
+  const visitIv = (nonce) => Buffer.concat([Buffer.from(nonce, 'base64url'), Buffer.alloc(4)]);
+
+  function sealVisitFacts(facts, nonce) {
+    const digits = Object.keys(VISIT_FACTS).map((key) => {
+      const words = visitWords(key);
+      return words.indexOf(words.includes(facts[key]) ? facts[key] : 'unknown');
+    }).join('');
+    const cipher = crypto.createCipheriv('aes-256-ctr', visitKey, visitIv(nonce));
+    return Buffer.concat([cipher.update(digits, 'latin1'), cipher.final()]).toString('base64url');
+  }
+  // The five digits, or '' when there are none or they cannot be read.
+  function openVisitFacts(claims) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-ctr', visitKey, visitIv(claims.n));
+      const digits = Buffer.concat([decipher.update(Buffer.from(claims.vf, 'base64url')), decipher.final()]).toString('latin1');
+      return /^\d{5}$/.test(digits) ? digits : '';
+    } catch {
+      return '';
+    }
+  }
 
   function sign(payload) {
     return crypto.createHmac('sha256', secret).update(payload).digest('base64url');
@@ -74,7 +152,7 @@ function createTokenService({ secret, now = Date.now, ttlMs = TOKEN_TTL_MS } = {
     }
   }
 
-  function issue({ ipKey, userAgent, buttonId, landingPage }) {
+  function issue({ ipKey, userAgent, buttonId, landingPage, visitFacts }) {
     const at = now();
     const claims = {
       iat: at,
@@ -85,6 +163,7 @@ function createTokenService({ secret, now = Date.now, ttlMs = TOKEN_TTL_MS } = {
       lp: String(landingPage || '').slice(0, META_VALUE_MAX),
       n: crypto.randomBytes(12).toString('base64url'),
     };
+    if (visitFacts) claims.vf = sealVisitFacts(visitFacts, claims.n);
     const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
     return `${payload}.${sign(payload)}`;
   }
@@ -121,7 +200,7 @@ function createTokenService({ secret, now = Date.now, ttlMs = TOKEN_TTL_MS } = {
     if (claims && claims.n) used.set(claims.n, claims.exp);
   }
 
-  return { issue, verify, consume };
+  return { issue, verify, consume, openVisitFacts };
 }
 
 function createBurstLimiter({ max = BURST_MAX, windowMs = BURST_WINDOW_MS, maxKeys = BURST_MAX_KEYS } = {}) {
@@ -277,14 +356,21 @@ function createHumanGate({
   const limiter = createBurstLimiter({ max, windowMs });
   const ceiling = createBurstLimiter({ max: globalMax, windowMs: globalWindowMs, maxKeys: 1 });
 
+  function visitFactsFrom(claims, headers) {
+    if (optedOut(headers)) return allVisitFacts('not_recorded');
+    const digits = tokens.openVisitFacts(claims);
+    return Object.fromEntries(Object.keys(VISIT_FACTS).map((key, i) => [key, visitWords(key)[digits[i]] || 'unknown']));
+  }
+
   // Gives a token only to a browser-class user agent.
-  function issueToken({ headers = {}, remoteAddress = '', buttonId = '', landingPage = '' } = {}) {
+  function issueToken({ headers = {}, remoteAddress = '', buttonId = '', landingPage = '', visit = null } = {}) {
     if (classifyUserAgentClass(headers) !== 'browser') return null;
     return tokens.issue({
       ipKey: clientIpKey(headers, remoteAddress, env),
       userAgent: headerValue(headers, 'user-agent'),
       buttonId,
       landingPage,
+      visitFacts: readVisitFacts({ headers, visit }),
     });
   }
 
@@ -306,7 +392,11 @@ function createHumanGate({
       ok: true,
       status: 200,
       reason: null,
-      humanClick: { admitted: true, metadata: buildClickMetadata({ headers, claims: checked.claims, ipKey, env }) },
+      humanClick: {
+        admitted: true,
+        metadata: buildClickMetadata({ headers, claims: checked.claims, ipKey, env }),
+        visitFacts: visitFactsFrom(checked.claims, headers),
+      },
     };
   }
 
@@ -324,6 +414,7 @@ module.exports = {
   createTokenService,
   createBurstLimiter,
   buildClickMetadata,
+  readVisitFacts,
   classifyIp,
   createHumanGate,
 };

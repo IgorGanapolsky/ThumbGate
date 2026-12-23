@@ -315,13 +315,14 @@ function dashVersion(port) {
 }
 
 // True when nothing is bound to the port (any protocol), regardless of what /health would answer.
-function portIsFree(port) {
-  return new Promise((resolve) => {
+async function portIsFree(port) {
+  const canBind = (address) => new Promise((resolve) => {
     const probe = require('node:net').createServer();
     probe.once('error', () => resolve(false));
-    // The dashboard server binds 0.0.0.0 by default, so probe that address: a listener on any local IPv4 address conflicts.
-    probe.listen(port, '0.0.0.0', () => probe.close(() => resolve(true)));
+    probe.listen(port, address, () => probe.close(() => resolve(true)));
   });
+  // macOS lets 0.0.0.0 and 127.0.0.1 be bound side by side, so check both.
+  return (await canBind('0.0.0.0')) && canBind('127.0.0.1');
 }
 
 // A long-running dashboard server from an older install keeps answering /health but lacks newer routes
@@ -344,10 +345,11 @@ async function ensureDash(port) {
 
 async function startDash(port) {
   const serverPath = path.join(PKG_ROOT, 'src', 'api', 'server.js');
+  const { localDashboardHost } = require(path.join(PKG_ROOT, 'scripts', 'pro-local-dashboard'));
   const child = spawn(process.execPath, [serverPath], {
     cwd: PKG_ROOT,
     detached: true,
-    env: { ...process.env, PORT: String(port), THUMBGATE_ALLOW_INSECURE: process.env.THUMBGATE_ALLOW_INSECURE || 'true' },
+    env: { ...process.env, HOST: localDashboardHost(), PORT: String(port), THUMBGATE_ALLOW_INSECURE: process.env.THUMBGATE_ALLOW_INSECURE || 'true' },
     stdio: 'ignore',
   });
   child.unref();
@@ -4085,6 +4087,7 @@ async function gateCheck() {
     const raw = payload ? JSON.parse(payload) : {};
     googleHost = googleHooks.detectHost(raw);
     const input = googleHooks.toGateInput(raw);
+    if (googleHost === 'antigravity') googleHooks.enterProject(input.cwd);
     if (process.argv.includes('--defer-financial')) input.thumbgate_defer_financial = true;
     const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const { output, timedOut } = await evaluateGateCheckBudgeted(input);

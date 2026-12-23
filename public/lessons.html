@@ -752,6 +752,15 @@ function renderImprovementMetrics(stats, data) {
     return;
   }
 
+  if (!data) {
+    summary.textContent = 'Improvement trends are still being prepared. Refresh in half a minute.';
+    grid.innerHTML = '';
+    currentImprovementSeries = [];
+    chart.innerHTML = '<div class="empty" style="grid-column:1 / -1;">Not ready yet.</div>';
+    updateMetricsSelection();
+    return;
+  }
+
   var gateStats = (data && data.gateStats) || {};
   var gateAudit = (data && data.gateAudit) || {};
   var liveMetrics = (data && data.liveMetrics) || {};
@@ -1117,14 +1126,15 @@ async function loadLive() {
       limitErr.proRequired = true;
       throw limitErr;
     }
-    if (responses.some(function(res) { return !res.ok; })) {
+    // The dashboard can be busy (503) while the lessons themselves are ready: show those and leave its panels out.
+    if (responses.slice(0, 3).some(function(res) { return !res.ok; })) {
       throw new Error('Live lessons session unavailable');
     }
 
     const stats = await responses[0].json();
     const lessonsPayload = await responses[1].json();
     const feedbackPayload = await responses[2].json();
-    dashboardSnapshot = await responses[3].json();
+    dashboardSnapshot = responses[3].ok ? await responses[3].json() : null;
     window.ThumbGateProjects.refresh(getHeaders());
 
     allRules = mapLiveRules(lessonsPayload);
@@ -1137,7 +1147,7 @@ async function loadLive() {
 
     document.getElementById('statRules').textContent = allRules.length;
     document.getElementById('statCritical').textContent = allRules.filter(function(r) { return r.severity === 'critical'; }).length;
-    document.getElementById('statBlocked').textContent = ((dashboardSnapshot.gateStats || {}).blocked || 0);
+    document.getElementById('statBlocked').textContent = dashboardSnapshot ? ((dashboardSnapshot.gateStats || {}).blocked || 0) : '–';
     document.getElementById('statTrend').textContent = ((stats.recentRate || stats.approvalRate || 0) * 100).toFixed(1) + '%';
     document.getElementById('statTrendSub').textContent = 'Live approval rate';
 
@@ -1148,7 +1158,8 @@ async function loadLive() {
     renderImprovementMetrics(stats, dashboardSnapshot);
     const tierName = resolveLessonsTierName(paidSession, stats);
     document.getElementById('proBadge').style.display = 'none';
-    setMode(formatLessonsModePrefix(paidSession, tierName) + ' — this lessons view is reading your live rules, feedback timeline, and insights.', false);
+    setMode(formatLessonsModePrefix(paidSession, tierName) + ' — this lessons view is reading your live rules, feedback timeline, and insights.'
+      + (dashboardSnapshot ? '' : ' Improvement trends are still being prepared; refresh in half a minute.'), false);
   } catch (_err) {
     document.getElementById('proBadge').style.display = 'none';
     if (_err && _err.proRequired) {
