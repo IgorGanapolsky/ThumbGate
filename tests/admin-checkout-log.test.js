@@ -70,6 +70,7 @@ test('collectMoney lists people and unclassified sessions, newest first, and lea
     session({ created: nowSeconds - 300, metadata: { uaClass: 'bot', utmSource: 'website' } }),
     session({ created: nowSeconds - 200, customer_email: 'owner@thumbgate.test' }),
     session({ created: nowSeconds - 100, metadata: {} }),
+    session({ created: nowSeconds - 50, metadata: { uaClass: 'browser', ipClass: 'agent' } }),
   ];
   const page = (data) => ({ data, has_more: false });
   const stripe = {
@@ -92,14 +93,17 @@ test('collectMoney lists people and unclassified sessions, newest first, and lea
     });
     const log = result.data.checkoutLog30d;
     assert.ok(log, 'checkout log present');
-    assert.equal(log.total, 3, 'bot and owner left out');
-    assert.deepEqual(log.rows.map((r) => [r.who, r.outcome]), [
-      ['not_classified', 'not_paid'],
-      ['person', 'not_paid'],
-      ['person', 'paid'],
+    assert.equal(log.total, 4, 'bot and owner left out, an AI agent listed');
+    assert.deepEqual(log.rows.map((r) => [r.who, r.evidence.label, r.outcome]), [
+      ['ai_agent', 'ai_agent', 'not_paid'],
+      ['not_classified', 'unsure', 'not_paid'],
+      ['person', 'person_or_agent', 'not_paid'],
+      ['person', 'buyer', 'paid'],
     ]);
-    assert.equal(log.rows[1].source, 'cli');
-    assert.equal(log.rows[2].source, 'website');
+    assert.deepEqual(log.evidenceCounts, { buyer: 1, person_or_agent: 1, automated: 1, own_test: 1, unsure: 1, ai_agent: 1 });
+    assert.equal(Object.values(result.data.channels || {}).reduce((sum, c) => sum + (c.checkoutStarts30d || 0), 0), 3, 'an AI agent is not a start');
+    assert.equal(log.rows[2].source, 'cli');
+    assert.equal(log.rows[3].source, 'website');
   } finally {
     fs.rmSync(feedbackDir, { recursive: true, force: true });
   }

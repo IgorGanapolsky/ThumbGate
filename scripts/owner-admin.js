@@ -607,12 +607,13 @@ function checkoutOutcome(row) {
   if (row.status === 'open') return 'open';
   return 'not_paid';
 }
-function checkoutLogRow(row, who) {
+function checkoutLogRow(row, who, evidence = null) {
   const meta = row.metadata || {};
   const outcome = checkoutOutcome(row);
   return {
     createdAt: row.created ? new Date(row.created * 1000).toISOString() : null,
     who,
+    evidence,
     source: channelOf(row),
     medium: shortText(meta.utmMedium),
     campaign: shortText(meta.utmCampaign),
@@ -825,17 +826,24 @@ async function collectMoney(deps, signal) {
         const classified = result.rows.filter((row) => row.metadata?.uaClass && row.created).map((row) => row.created);
         const startsByChannel = {};
         const log = [];
+        const evidenceCounts = {};
+        const evidence = require('./bot-detection').labelCheckouts(result.rows, (row) => classifySession(row, { ownerEmails }));
         for (const row of result.rows) {
           const kind = classifySession(row, { ownerEmails });
+          const seen = evidence.get(row);
+          evidenceCounts[seen.label] = (evidenceCounts[seen.label] || 0) + 1;
+          // An AI agent may be shopping for a person, so it is listed, but it still never counts as a start.
+          if (seen.label === 'ai_agent') log.push(checkoutLogRow(row, 'ai_agent', seen));
           if (['bot', 'internal'].includes(kind)) continue;
           startsByChannel[channelOf(row)] = (startsByChannel[channelOf(row)] || 0) + 1;
-          log.push(checkoutLogRow(row, kind === 'human' ? 'person' : 'not_classified'));
+          log.push(checkoutLogRow(row, kind === 'human' ? 'person' : 'not_classified', seen));
         }
         log.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
         return {
           startsByChannel,
           log: log.slice(0, CHECKOUT_LOG_MAX),
           logTotal: log.length,
+          evidenceCounts,
           d30: countSessions(result.rows, { ownerEmails }),
           d7: countSessions(result.rows.filter((row) => !row.created || row.created >= since7), { ownerEmails }),
           before: countSessions(result.rows.filter(beforeBotCheck), { ownerEmails }),
@@ -956,7 +964,7 @@ async function collectMoney(deps, signal) {
     paymentAccess: access,
     revenueBasis: 'stripe_paid_checkouts_after_refunds',
     // Each checkout session in 30 days, newest first (bots and owner left out): source, plan and outcome, from Stripe.
-    checkoutLog30d: sessions ? { rows: sessions.log, total: sessions.logTotal, shown: sessions.log.length, complete: sessions.complete !== false } : null,
+    checkoutLog30d: sessions ? { rows: sessions.log, evidenceCounts: sessions.evidenceCounts, total: sessions.logTotal, shown: sessions.log.length, complete: sessions.complete !== false } : null,
     checkouts7d: sessionBuckets(sessions?.d7),
     checkouts30d: sessionBuckets(sessions?.d30),
     checkoutBotCheck: checkoutBotCheck(sessions, trafficReason ? null : trafficRead),
