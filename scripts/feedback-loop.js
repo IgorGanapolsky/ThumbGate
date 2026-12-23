@@ -394,15 +394,30 @@ function recentThumbsOutputPath() {
 // the next agent to. 23 Dec 2026 field report: a saved lesson said "run `npx thumbgate holds release` myself".
 const SELF_UNBLOCK_COMMAND_RE = /(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?\s+(?:unblock|approve|override|allow|disable|off|pause|bypass|break-glass|secret-allow|secret-approve|trust|holds\s+(?:release|off)|auto-approve\s+on)\b[^`\n.;]*/gi;
 
-const READ_ONLY_UNBLOCK_RE = /(?:--dry-run|--help|--json|--all|\s-h\b|\b(?:list|status)\b)/;
+// `thumbgate unblock` is read-only only when every word after it is a known inspection flag or word (scripts/unblock.js,
+// scripts/security-baseline.js isReadOnlyUnblock). Any other word, such as a gate id or --reason, makes it a grant.
+const READ_ONLY_UNBLOCK_WORDS = new Set(['--dry-run', '--help', '-h', '--json', '--all', 'list', 'status']);
+
+const PROSE_WORDS = new Set(['to', 'and', 'or', 'then', 'for', 'if', 'when', 'so', 'the', 'again', 'first', 'now', 'before', 'after', 'with', 'in', 'on', 'it', 'myself', 'yourself']);
+
+function isReadOnlyUnblockMatch(match) {
+  const words = match.trim().split(/\s+/);
+  const at = words.findIndex((w) => w.toLowerCase() === 'unblock');
+  if (at === -1) return false;
+  for (const raw of words.slice(at + 1)) {
+    const w = raw.toLowerCase();
+    if (READ_ONLY_UNBLOCK_WORDS.has(w)) continue;
+    // A word that is not an inspection flag is a gate id or another flag (a grant), unless it is plain prose that follows.
+    return !w.startsWith('-') && PROSE_WORDS.has(w);
+  }
+  return true;
+}
 
 /** Rewrite lesson text that sends an agent to a command only the person may run. */
 function scrubSelfUnblockAdvice(text) {
   const value = String(text || '');
   if (!value) return value;
-  // `thumbgate unblock` with no gate id (only flags, if anything) lists blocks and is allowed for agents.
-  const bareUnblock = (match) => /\bunblock\b/i.test(match) && !/\bunblock\s+[^-\s]/i.test(match);
-  return value.replace(SELF_UNBLOCK_COMMAND_RE, (match) => (READ_ONLY_UNBLOCK_RE.test(match) || bareUnblock(match)
+  return value.replace(SELF_UNBLOCK_COMMAND_RE, (match) => (isReadOnlyUnblockMatch(match)
     ? match
     : `[a person-only ThumbGate command: ${match.trim().slice(0, 60)}; an agent cannot run it, so say which step is blocked and wait]`));
 }

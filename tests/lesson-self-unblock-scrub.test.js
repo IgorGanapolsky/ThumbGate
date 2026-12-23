@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { scrubSelfUnblockAdvice } = require('../scripts/feedback-loop');
 
 test('person-only ThumbGate commands are rewritten into "ask the person"', () => {
-  for (const cmd of ['npx thumbgate holds release', 'thumbgate unblock thumbs-down-hold --reason="x"', 'npx -y thumbgate holds off', 'thumbgate approve tg-x']) {
+  for (const cmd of ['npx thumbgate holds release', 'thumbgate unblock thumbs-down-hold --reason="x"', 'npx -y thumbgate holds off', 'thumbgate approve tg-x', 'thumbgate unblock --reason="retry" holds', 'thumbgate unblock holds --json']) {
     const out = scrubSelfUnblockAdvice(`If held, run \`${cmd}\` myself.`);
     assert.match(out, /person-only ThumbGate command/, cmd);
     assert.match(out, /an agent cannot run it/, cmd);
