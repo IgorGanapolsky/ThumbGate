@@ -822,9 +822,13 @@ test('document import API persists searchable policy docs and exposes proposed g
 test('hosted billing keys cannot list, read, or search another tenant documents', async () => {
   const tenantAKey = billing.provisionApiKey('cus_document_tenant_a', {
     installId: 'install-document-tenant-a',
+    tier: 'pro',
+    plan: 'pro',
   }).key;
   const tenantBKey = billing.provisionApiKey('cus_document_tenant_b', {
     installId: 'install-document-tenant-b',
+    tier: 'pro',
+    plan: 'pro',
   }).key;
   const tenantAHeaders = {
     authorization: `Bearer ${tenantAKey}`,
