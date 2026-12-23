@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ThumbGate vs --dangerously-skip-permissions | Safe Autonomous Claude Code</title>
+  <meta name="description" content="Running Claude Code with --dangerously-skip-permissions removes approval fatigue by dropping every safety floor. ThumbGate keeps autonomous runs fast while deterministically hard-blocking catastrophic commands, secret exfiltration, and your thumbs-down rules." />
+  <meta property="og:title" content="ThumbGate vs --dangerously-skip-permissions | Safe Autonomous Claude Code" />
+  <meta property="og:description" content="Stop clicking Allow 200 times a day without handing your shell a blank check. Deterministic PreToolUse hooks fail closed on catastrophic commands and learn from your thumbs-downs." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/compare/dangerously-skip-permissions" />
+  <link rel="canonical" href="https://thumbgate.ai/compare/dangerously-skip-permissions" />
+  <link rel="llm-context" href="/llm-context.md" type="text/markdown" />
+  <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
+  <link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg" />
+  <meta property="og:image" content="/og.png" />
+  <style>
+    :root { --bg: #0a0a0b; --bg-raised: #111113; --bg-card: #161618; --line: #222225; --text: #e8e8ec; --muted: #8b8b96; --cyan: #22d3ee; --green: #4ade80; --amber: #fbbf24; --red: #f87171; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code { background: #1d1d22; padding: 2px 6px; border-radius: 5px; font-size: 13px; color: var(--cyan); }
+    .container { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+    .topbar { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(12px); background: rgba(10, 10, 11, 0.88); border-bottom: 1px solid var(--line); }
+    .topbar .container { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; padding-bottom: 14px; gap: 16px; }
+    .brand { font-weight: 700; color: var(--text); font-weight: 700; text-decoration: none; }
+    .nav-links { display: flex; gap: 16px; font-size: 14px; }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--cyan); }
+    .hero { padding: 64px 0 32px; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(34, 211, 238, 0.22); background: rgba(34, 211, 238, 0.1); color: var(--cyan); text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 700; }
+    h1 { font-size: clamp(32px, 5vw, 50px); line-height: 1.08; letter-spacing: -0.04em; margin: 16px 0; max-width: 860px; }
+    .hero p { max-width: 760px; color: var(--muted); font-size: 18px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 24px; padding-bottom: 72px; }
+    .detail-section, .sidebar-card { background: var(--bg-card); border: 1px solid var(--line); border-radius: 16px; }
+    .detail-section { padding: 24px; margin-bottom: 18px; }
+    .detail-section h2 { margin: 0 0 12px; font-size: 23px; letter-spacing: -0.03em; }
+    .detail-section p, .detail-section li, .sidebar-card p { color: var(--muted); }
+    .comparison-table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+    .comparison-table th, .comparison-table td { border: 1px solid var(--line); padding: 12px; text-align: left; vertical-align: top; }
+    .comparison-table th { background: var(--bg-raised); color: var(--cyan); }
+    .rules-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 16px; }
+    .rule-card { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .rule-id { font-size: 11px; color: var(--cyan); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+    .rule-title { font-weight: 700; color: var(--text); margin: 4px 0 6px; font-size: 15px; }
+    .trust-box { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+    .trust-cell { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .trust-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--cyan); margin-bottom: 6px; }
+    .sidebar { display: flex; flex-direction: column; gap: 18px; }
+    .sidebar-card { padding: 20px; }
+    .sidebar-card:first-child { position: sticky; top: 84px; }
+    .cta-button { display: inline-flex; align-items: center; justify-content: center; margin-top: 14px; padding: 12px 16px; border-radius: 10px; background: var(--cyan); color: #071116; font-weight: 700; text-decoration: none; width: 100%; }
+    .cta-secondary { display: inline-flex; align-items: center; justify-content: center; margin-top: 10px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-raised); color: var(--text); font-weight: 600; text-decoration: none; width: 100%; }
+    .status-strip { border-top: 1px solid var(--line); padding: 24px 0 40px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 860px) { .grid, .trust-box { grid-template-columns: 1fr; } .sidebar-card:first-child { position: static; } }
+  </style>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "datePublished": "2026-12-22",
+  "dateModified": "2026-12-22",
+  "headline": "ThumbGate vs --dangerously-skip-permissions",
+  "description": "How deterministic fail-closed PreToolUse hooks let developers run autonomous Claude Code sessions without removing catastrophic-command and secret-exfiltration protection.",
+  "about": ["dangerously-skip-permissions alternative", "Claude Code YOLO mode safety", "PreToolUse fail-closed hook", "ThumbGate"],
+  "url": "https://thumbgate.ai/compare/dangerously-skip-permissions",
+  "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+  "mainEntityOfPage": "https://thumbgate.ai/compare/dangerously-skip-permissions"
+}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container">
+      <a class="brand" href="/">ThumbGate</a>
+      <nav class="nav-links">
+        <a href="/install">Install</a>
+        <a href="/compare/claude-md">vs CLAUDE.md</a>
+        <a href="/compare">Compare</a>
+        <a href="/pricing">Pricing</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <span class="eyebrow">Comparison · Safe Autonomy</span>
+      <h1>ThumbGate vs <code>--dangerously-skip-permissions</code></h1>
+      <p>Developers reach for <code>--dangerously-skip-permissions</code> because clicking &ldquo;Allow&rdquo; 200 times a day destroys flow. ThumbGate gives you autonomous speed while keeping a deterministic, fail-closed floor underneath every tool call.</p>
+    </section>
+
+    <div class="grid">
+      <div>
+        <section class="detail-section">
+          <h2>Default rules on file out of the box</h2>
+          <p>Before you even record your first thumbs-down, ThumbGate ships non-trivial fail-closed protections at the <code>PreToolUse</code> hook:</p>
+          <div class="rules-grid">
+            <div class="rule-card">
+              <div class="rule-id">Rule #0001 · Git</div>
+              <div class="rule-title">Force-push &amp; history wipe</div>
+              <p style="margin:0;">Hard-blocks <code>git push --force</code> to protected branches and destructive <code>git reset --hard</code>.</p>
+            </div>
+            <div class="rule-card">
+              <div class="rule-id">Rule #0002 · Secrets</div>
+              <div class="rule-title">Secret exfiltration &amp; leaks</div>
+              <p style="margin:0;">Blocks reading/curling tokens, private keys, or <code>.env</code> credentials to external hosts or stdout.</p>
+            </div>
+            <div class="rule-card">
+              <div class="rule-id">Rule #0003 · Filesystem &amp; DB</div>
+              <div class="rule-title">Catastrophic wipes</div>
+              <p style="margin:0;">Hard-blocks <code>rm -rf</code> on home/root, <code>DROP TABLE</code>, and destructive cloud wipes.</p>
+            </div>
+            <div class="rule-card">
+              <div class="rule-id">Rule #0004 · Fail-Closed</div>
+              <div class="rule-title">Hook crash cannot bypass</div>
+              <p style="margin:0;">Claude Code PreToolUse hooks declare <code>onFailure: "block"</code> so a crashed evaluator never silently allows.</p>
+            </div>
+            <div class="rule-card">
+              <div class="rule-id">Rule #0005 · Self-Protection</div>
+              <div class="rule-title">Anti-tamper gate</div>
+              <p style="margin:0;">Stops an agent from editing its own hook config or disabling guardrails mid-session.</p>
+            </div>
+            <div class="rule-card">
+              <div class="rule-id">Rule #0006+ · Learned</div>
+              <div class="rule-title">Your thumbs-down rules</div>
+              <p style="margin:0;">Every repeated mistake you correct compiles into a repo-local rule automatically.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="detail-section">
+          <h2>Side-by-side comparison</h2>
+          <table class="comparison-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>Raw <code>--dangerously-skip-permissions</code></th>
+                <th>Autonomous Mode + ThumbGate</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Routine safe reads &amp; edits</td>
+                <td>Fast (zero prompts)</td>
+                <td>Fast (zero prompts for safe actions)</td>
+              </tr>
+              <tr>
+                <td>Catastrophic commands &amp; wipes</td>
+                <td>Executes immediately</td>
+                <td>Hard-blocked before execution</td>
+              </tr>
+              <tr>
+                <td>Secret exfiltration (<code>curl</code>, keys, <code>.env</code>)</td>
+                <td>Unchecked</td>
+                <td>Blocked before tool call fires</td>
+              </tr>
+              <tr>
+                <td>Hook failure behavior</td>
+                <td>N/A</td>
+                <td>Fail-closed (<code>onFailure: "block"</code>)</td>
+              </tr>
+              <tr>
+                <td>Repeat-mistake learning</td>
+                <td>None — agent repeats the same slip tomorrow</td>
+                <td>Learns from your thumbs-downs into enforced gates</td>
+              </tr>
+              <tr>
+                <td>Tamper-evident audit log</td>
+                <td>None</td>
+                <td>Hash-chained local receipts for every decision</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="detail-section">
+          <h2>What leaves your machine</h2>
+          <div class="trust-box">
+            <div class="trust-cell">
+              <div class="trust-label">Sent to ThumbGate cloud</div>
+              <p style="margin:0;">Nothing on Free local installs. Zero LLM calls in the gate.</p>
+            </div>
+            <div class="trust-cell">
+              <div class="trust-label">Kept on your computer</div>
+              <p style="margin:0;">Every command, file edit, learned rule, and hash-chained gate receipt.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside class="sidebar">
+        <div class="sidebar-card">
+          <h3 style="margin-top:0;">Run fast without flying blind</h3>
+          <p>Free local guardrails forever. Upgrade to Pro ($19/mo or $149/yr) for synced rules and hosted recall, or Team ($24/seat/mo).</p>
+          <a class="cta-button" href="/install">Install ThumbGate free</a>
+          <a class="cta-secondary" href="/pricing">See Pro &amp; Team pricing</a>
+          <a class="cta-secondary" href="/compare/claude-md">Compare vs CLAUDE.md</a>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="container">
+    <div class="status-strip">
+      <span><strong>Gates:</strong> Armed &nbsp;·&nbsp; <strong>Fail-Closed:</strong> Active &nbsp;·&nbsp; <strong>LLM Calls in Gate:</strong> 0</span>
+      <span><a href="/">Home</a> · <a href="/pricing">Pricing</a> · <a href="/compare">All Comparisons</a> · <a href="/privacy">Privacy</a></span>
+    </div>
+  </footer>
+</body>
+</html>
