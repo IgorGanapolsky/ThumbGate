@@ -8,7 +8,8 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { scanRepo, render } = require('../scripts/first-run-report');
 
-const HOOKS = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'thumbgate gate' }] }] } });
+const HOOKS = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'thumbgate gate', onFailure: 'block' }] }] } });
+const FAIL_OPEN_HOOKS = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'thumbgate gate' }] }] } });
 // Built at runtime so no key-shaped literal sits in the source.
 const PEM_HEAD = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ');
 const PEM_TAIL = ['-----END', 'PRIVATE', 'KEY-----'].join(' ');
@@ -82,4 +83,23 @@ test('user-wide PreToolUse hooks count as protection', () => {
   fs.writeFileSync(path.join(FAKE_HOME, '.claude', 'settings.json'), HOOKS);
   assert.ok(!scanRepo(dir).some((f) => f.id === 'no-hooks'));
   fs.rmSync(path.join(FAKE_HOME, '.claude'), { recursive: true });
+});
+
+test('flags fail-open ThumbGate PreToolUse hooks missing onFailure: block', () => {
+  const dir = repo({ 'CLAUDE.md': 'rules\n', '.claude/settings.json': FAIL_OPEN_HOOKS });
+  const finding = scanRepo(dir).find((f) => f.id === 'fail-open-hook');
+  assert.ok(finding, 'expected fail-open-hook finding');
+  assert.equal(finding.severity, 'high');
+  assert.match(finding.why, /GHSA-8rxm-722f-5g35/);
+});
+
+test('flags unenforced prohibition rules in CLAUDE.md when no PreToolUse hook is wired', () => {
+  const rules = '# Rules\n- Never push directly to main\n- Do not run npm test in this pnpm repo\n- Keep commits small\n';
+  const dir = repo({ 'CLAUDE.md': rules });
+  const finding = scanRepo(dir).find((f) => f.id === 'unenforced-agent-rules');
+  assert.ok(finding, 'expected unenforced-agent-rules finding');
+  assert.match(finding.title, /CLAUDE\.md has 2 prohibition rule/);
+
+  const guarded = repo({ 'CLAUDE.md': rules, '.claude/settings.json': HOOKS });
+  assert.ok(!scanRepo(guarded).some((f) => f.id === 'unenforced-agent-rules'));
 });
