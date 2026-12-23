@@ -162,14 +162,16 @@ test('flattenPaginatedFiles flattens multi-page --slurp GitHub API responses', (
   assert.deepEqual(flattenPaginatedFiles([{ filename: 'scripts/single.js' }]), ['scripts/single.js']);
 });
 
-test('pr-hygiene-guard workflow uses read-only permissions, runs on edited bodies, and runs from trusted main', () => {
+test('pr-hygiene-guard workflow uses read-only permissions, runs on edited bodies, refreshes on peer close, and runs from trusted main', () => {
   const wf = fs.readFileSync(
     path.join(__dirname, '..', '.github', 'workflows', 'pr-hygiene-guard.yml'),
     'utf8',
   );
   assert.match(wf, /contents:\s*read/);
   assert.match(wf, /pull-requests:\s*read/);
-  assert.match(wf, /types:\s*\[[^\]]*edited[^\]]*\]/);
+  assert.match(wf, /types:\s*\[[^\]]*edited[^\]]*closed[^\]]*\]/);
+  assert.match(wf, /refresh-colliding-prs:/);
+  assert.match(wf, /gh run rerun/);
   assert.match(wf, /ref:\s*main/);
   assert.match(wf, /node scripts\/pr-hygiene-guard\.js/);
 });

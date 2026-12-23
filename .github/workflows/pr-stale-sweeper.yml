@@ -67,8 +67,18 @@ jobs:
           fi
           # Exclude drafts, held, conflicting, or stale PRs; keep needs-fix eligible so
           # routine PRs waiting on resolved review threads still get re-checked hourly.
-          # Cap to 5 oldest per hour so sweeps never starve runners.
-          prs="$(gh pr list --state open --label routine --limit 1000 --json number,isDraft,createdAt,labels --jq '[.[] | select((.isDraft | not) and (((.labels // []) | map(.name) | any(. == "do-not-merge" or . == "needs-rebase" or . == "stale")) | not))] | sort_by(.createdAt) | .[:5] | .[].number')"
+          # Rotate by UTC hour under the 5-run cap so blocked older PRs never starve later ones.
+          hour="$(date -u +%H)"
+          prs="$(gh pr list --state open --label routine --limit 1000 --json number,isDraft,createdAt,labels | jq -r --argjson h "$((10#$hour))" '
+            [.[] | select((.isDraft | not) and (((.labels // []) | map(.name) | any(. == "do-not-merge" or . == "needs-rebase" or . == "stale")) | not))]
+            | sort_by(.createdAt)
+            | length as $n
+            | if $n == 0 then empty
+              else (($h * 5) % $n) as $off
+              | (.[$off:] + .[:$off])[:5]
+              | .[].number
+              end
+          ')"
           for n in $prs; do
             gh workflow run ship-gate.yml -f pr_number="$n" || echo "::warning::could not dispatch ship-gate for #$n"
           done

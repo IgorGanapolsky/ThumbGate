@@ -1118,5 +1118,5 @@ test('classifyStalePr labels idle drafts and red PRs even when behind main, and 
   );
   assert.match(workflowRaw, /actions\/runs\?status=queued/);
   assert.match(workflowRaw, /do-not-merge/);
-  assert.match(workflowRaw, /\.\[:5\]/);
+  assert.match(workflowRaw, /\[\$off:\].*\[:5\]/);
 });

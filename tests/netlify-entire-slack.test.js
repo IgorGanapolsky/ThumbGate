@@ -69,7 +69,7 @@ test('entire-to-slack workflow dedupes before posting and stays free', () => {
   assert.match(yml, /steps\.dedupe\.outputs\.verdict != 'skip'/);
   assert.match(yml, /timeout-minutes: 5/);
   assert.match(yml, /concurrency:/);
-  assert.match(yml, /cancel-in-progress:\s*true/);
+  assert.match(yml, /cancel-in-progress:\s*\$\{\{\s*github\.event\.check_run\.app\.slug != 'entire'\s*\}\}/);
   for (const line of yml.split('\n').filter((l) => /uses:/.test(l))) assert.match(line, /@[0-9a-f]{40}/, 'actions must be pinned by SHA');
 });
 
