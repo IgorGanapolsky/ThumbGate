@@ -1202,3 +1202,44 @@ test('homepage prevents iOS mobile horizontal layout overflow (Orion rec)', () =
   assert.match(landingPage, /body\s*\{[^}]*overflow-x:\s*clip/);
   assert.match(landingPage, /<div class="compare-wrap">[\s\S]*?<table class="compare">[\s\S]*?<\/table>[\s\S]*?<\/div>/);
 });
+
+test('GET /pricing honors THUMBGATE_PRO_TRIAL=0 rollback kill switch for Pro copy', async () => {
+  const { createApiServer } = require('../src/api/server');
+  async function fetchPricing(trialEnv) {
+    const prev = process.env.THUMBGATE_PRO_TRIAL;
+    const prevInsecure = process.env.THUMBGATE_ALLOW_INSECURE;
+    process.env.THUMBGATE_ALLOW_INSECURE = 'true';
+    if (trialEnv === undefined) delete process.env.THUMBGATE_PRO_TRIAL;
+    else process.env.THUMBGATE_PRO_TRIAL = trialEnv;
+    const server = createApiServer({ port: 0, host: '127.0.0.1' });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address();
+      const res = await fetch(`http://127.0.0.1:${port}/pricing`);
+      assert.equal(res.status, 200);
+      return await res.text();
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      if (prev === undefined) delete process.env.THUMBGATE_PRO_TRIAL;
+      else process.env.THUMBGATE_PRO_TRIAL = prev;
+      if (prevInsecure === undefined) delete process.env.THUMBGATE_ALLOW_INSECURE;
+      else process.env.THUMBGATE_ALLOW_INSECURE = prevInsecure;
+    }
+  }
+
+  const trialOnHtml = await fetchPricing('1');
+  assert.match(trialOnHtml, /Try Pro free for 14 days/);
+  assert.match(trialOnHtml, /Pro: 14 days free, \$0 today/);
+  assert.match(trialOnHtml, /Start 14-day free trial/);
+
+  const trialOffHtml = await fetchPricing('0');
+  assert.doesNotMatch(trialOffHtml, /Try Pro free for 14 days/);
+  assert.doesNotMatch(trialOffHtml, /Pro: 14 days free, \$0 today/);
+  assert.doesNotMatch(trialOffHtml, /Start 14-day free trial/);
+  assert.doesNotMatch(trialOffHtml, /Try Pro yearly free for 14 days/);
+  assert.doesNotMatch(trialOffHtml, /Cancel before day 14 and pay nothing/);
+  assert.match(trialOffHtml, /Pro is \$19\/month\. Cancel anytime, 7-day full refund\./);
+  assert.match(trialOffHtml, /Get Pro — \$19\/month/);
+  assert.match(trialOffHtml, /Get Pro yearly \(\$149\/year\)/);
+  assert.match(trialOffHtml, /Team is \$24\/user\/month after a 14-day free trial/);
+});

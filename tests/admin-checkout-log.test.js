@@ -71,6 +71,8 @@ test('collectMoney lists people and unclassified sessions, newest first, and lea
     session({ created: nowSeconds - 200, customer_email: 'owner@thumbgate.test' }),
     session({ created: nowSeconds - 100, metadata: {} }),
     session({ created: nowSeconds - 50, metadata: { uaClass: 'browser', ipClass: 'agent' } }),
+    session({ created: nowSeconds - 48, metadata: { uaClass: 'browser', ipClass: 'unknown', visitAutomated: 'yes' } }),
+    session({ created: nowSeconds - 45, metadata: { uaClass: 'browser', ipClass: 'agent', visitAutomated: 'yes' } }),
     session({ created: nowSeconds - 40, status: 'complete', payment_status: 'paid', metadata: { uaClass: 'browser', ipClass: 'agent' } }),
   ];
   const page = (data) => ({ data, has_more: false });
@@ -94,18 +96,19 @@ test('collectMoney lists people and unclassified sessions, newest first, and lea
     });
     const log = result.data.checkoutLog30d;
     assert.ok(log, 'checkout log present');
-    assert.equal(log.total, 5, 'bot and owner left out, AI agents listed, paid or not');
+    assert.equal(log.total, 6, 'bots, automated browsers and owner left out, AI agents listed, paid or not');
     assert.deepEqual(log.rows.map((r) => [r.who, r.evidence.label, r.outcome]), [
       ['buyer', 'buyer', 'paid'],
+      ['ai_agent', 'ai_agent', 'not_paid'],
       ['ai_agent', 'ai_agent', 'not_paid'],
       ['not_classified', 'unsure', 'not_paid'],
       ['person', 'person_or_agent', 'not_paid'],
       ['person', 'buyer', 'paid'],
     ]);
-    assert.deepEqual(log.evidenceCounts, { buyer: 2, person_or_agent: 1, automated: 1, own_test: 1, unsure: 1, ai_agent: 1 });
+    assert.deepEqual(log.evidenceCounts, { buyer: 2, person_or_agent: 1, automated: 2, own_test: 1, unsure: 1, ai_agent: 2 });
     assert.equal(Object.values(result.data.channels || {}).reduce((sum, c) => sum + (c.checkoutStarts30d || 0), 0), 3, 'an AI agent is not a start');
-    assert.equal(log.rows[3].source, 'cli');
-    assert.equal(log.rows[4].source, 'website');
+    assert.equal(log.rows[4].source, 'cli');
+    assert.equal(log.rows[5].source, 'website');
   } finally {
     fs.rmSync(feedbackDir, { recursive: true, force: true });
   }
