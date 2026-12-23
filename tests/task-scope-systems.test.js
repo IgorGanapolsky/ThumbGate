@@ -110,6 +110,18 @@ test('the public evaluators apply the limit to a real tool call', async () => {
   const asyncResult = await gatesEngine.evaluateGatesAsync('mcp__Stripe__send_money', {});
   assert.strictEqual(asyncResult.decision, 'deny');
   assert.strictEqual(asyncResult.gate, 'task-scope-system-not-allowed');
-  const allowed = gatesEngine.evaluateGates('mcp__Slack__post_message', {});
-  assert.notStrictEqual(allowed.gate, 'task-scope-system-not-allowed');
+  assert.strictEqual(evaluateTaskScopeSystemGate('mcp__Slack__post_message', loadGovernanceState()), null);
+});
+
+test('the timeout fallback (blocking floor) keeps the system limit', () => {
+  setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
+  const floor = gatesEngine.evaluateBlockingFloor({ tool_name: 'mcp__Stripe__send_money', tool_input: {} });
+  assert.ok(floor && floor.decision === 'deny' && floor.gate === 'task-scope-system-not-allowed', JSON.stringify(floor));
+  const ok = gatesEngine.evaluateBlockingFloor({ tool_name: 'mcp__Slack__post_message', tool_input: {} });
+  assert.ok(!ok || ok.gate !== 'task-scope-system-not-allowed');
+});
+
+test('non-string allowedSystems entries are a 400-class error', () => {
+  assert.throws(() => setTaskScope({ allowedPaths: ['src/**'], allowedSystems: [{}] }), (e) => e.statusCode === 400);
+  assert.throws(() => setTaskScope({ allowedPaths: ['src/**'], allowedSystems: 'Slack' }), (e) => e.statusCode === 400);
 });

@@ -41,7 +41,7 @@ test('a scope saved by a stdio server is enforced by a separate hook process, pe
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-proc-'));
   const env = { ...process.env, HOME: dir, THUMBGATE_STATE_DIR: path.join(dir, 'state'), THUMBGATE_FEEDBACK_DIR: path.join(dir, 'fb'), THUMBGATE_STRICT_ENFORCEMENT: '1' };
   for (const key of ['THUMBGATE_SESSION_AGENT', 'THUMBGATE_AGENT_ID', 'THUMBGATE_SESSION_ID', 'CLAUDE_SESSION_ID',
-    'THUMBGATE_SESSION_AGENT_GENERATED', 'CLAUDE_PLUGIN_ROOT', 'THUMBGATE_HOOK_PAIRED']) delete env[key];
+    'THUMBGATE_SESSION_AGENT_GENERATED', 'CLAUDE_PROJECT_DIR', 'CLAUDE_PLUGIN_ROOT', 'THUMBGATE_HOOK_PAIRED']) delete env[key];
   const repoA = path.join(dir, 'repo-a');
   const repoB = path.join(dir, 'repo-b');
   makeRepo(repoA);
@@ -64,15 +64,35 @@ test('a scope saved by a stdio server is enforced by a separate hook process, pe
       env, cwd, encoding: 'utf8', timeout: 60000,
       input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'claude-own-session', tool_name: tool, tool_input: {} }),
     });
-    const text = (r) => `${r.stdout}${r.stderr}`;
+    const decision = (r) => {
+      assert.strictEqual(r.error, undefined, `hook failed to run: ${r.error}`);
+      assert.strictEqual(r.status, 0, `hook exit ${r.status}: ${r.stderr}`);
+      const line = r.stdout.split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((m) => m && m.hookSpecificOutput);
+      return line ? line.hookSpecificOutput : {};
+    };
+    const assertDenied = (r, label) => {
+      const d = decision(r);
+      assert.strictEqual(d.permissionDecision, 'deny', `${label}: ${r.stdout}${r.stderr}`);
+      assert.match(String(d.permissionDecisionReason), /task-scope-system-not-allowed/, label);
+    };
+    const assertNotSystemDenied = (r, label) => {
+      const d = decision(r);
+      assert.doesNotMatch(String(d.permissionDecisionReason || ''), /task-scope-system-not-allowed/, label);
+    };
     // The same project from a subfolder, a symlink and a git worktree reaches the same scope.
     for (const cwd of [repoA, path.join(repoA, 'deep', 'er'), link, worktree]) {
-      const denied = hook(cwd, 'mcp__Stripe__send_money');
-      assert.match(text(denied), /task-scope-system-not-allowed/, `cwd=${cwd} stdout=${denied.stdout} stderr=${denied.stderr}`);
-      assert.doesNotMatch(text(hook(cwd, 'mcp__Slack__post_message')), /task-scope-system-not-allowed/);
+      assertDenied(hook(cwd, 'mcp__Stripe__send_money'), `cwd=${cwd}`);
+      assertNotSystemDenied(hook(cwd, 'mcp__Slack__post_message'), `allowed cwd=${cwd}`);
     }
     // A different project does not see this project's limit.
-    assert.doesNotMatch(text(hook(repoB, 'mcp__Stripe__send_money')), /task-scope-system-not-allowed/);
+    assertNotSystemDenied(hook(repoB, 'mcp__Stripe__send_money'), 'repoB isolated');
+    // A server started elsewhere finds the session's project through CLAUDE_PROJECT_DIR.
+    await callServer({ ...env, CLAUDE_PROJECT_DIR: repoB }, dir, [
+      { id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } },
+      { id: 2, method: 'tools/call', params: { name: 'set_task_scope', arguments: { taskId: 'proc-b', allowedPaths: ['src/**'], allowedSystems: ['Gmail'] } } },
+    ]);
+    assertDenied(hook(repoB, 'mcp__Stripe__send_money'), 'server launched from home, CLAUDE_PROJECT_DIR=repoB');
+    assertNotSystemDenied(hook(repoB, 'mcp__Gmail__send'), 'repoB allowed');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

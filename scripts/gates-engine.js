@@ -926,7 +926,11 @@ function isTaskScopeExpired(taskScope, nowMs = Date.now()) {
 // run in the same checkout, read one scope file while other projects stay apart. A worktree and
 // a subfolder resolve to the repository's common git directory; outside git the real cwd is used.
 const projectKeyCache = new Map();
-function projectScopeKey(cwd = process.cwd()) {
+function projectScopeKey(cwd = null) {
+  // The session's project (CLAUDE_PROJECT_DIR) wins over the launch directory, as feedback paths do.
+  if (!cwd) {
+    try { cwd = require('./feedback-paths').sessionWorkingDir() || process.cwd(); } catch { cwd = process.cwd(); }
+  }
   let start;
   try { start = fs.realpathSync(cwd); } catch { start = path.resolve(cwd); }
   if (projectKeyCache.has(start)) return projectKeyCache.get(start);
@@ -1152,9 +1156,11 @@ function evaluateAdminOverride(gate, toolName, toolInput, options = {}) {
 function sanitizeSystemList(systems) {
   if (systems === undefined) return [];
   // Malformed input must not silently mean "no limit": a string, null or a blank entry is an error.
-  if (!Array.isArray(systems)) throw new Error('allowedSystems must be an array of MCP server names');
-  const names = systems.map((s) => String(s == null ? '' : s).trim().toLowerCase().replace(/^mcp__/, '').replace(/__.*$/, ''));
-  if (names.some((n) => !n)) throw new Error('allowedSystems entries must be non-empty MCP server names');
+  const bad = (message) => Object.assign(new Error(message), { statusCode: 400 });
+  if (!Array.isArray(systems)) throw bad('allowedSystems must be an array of MCP server names');
+  if (systems.some((s) => typeof s !== 'string')) throw bad('allowedSystems entries must be strings');
+  const names = systems.map((s) => String(s).trim().toLowerCase().replace(/^mcp__/, '').replace(/__.*$/, ''));
+  if (names.some((n) => !n)) throw bad('allowedSystems entries must be non-empty MCP server names');
   return [...new Set(names)];
 }
 
@@ -3076,6 +3082,11 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
   if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
   const blocked = evaluateDeclarativeBlocks(input);
   if (blocked) return blocked;
+  // A timeout fallback must keep the task scope's system limit (a default hard block).
+  try {
+    const systemBlock = applyEnforcementPosture(evaluateTaskScopeSystemGate(input.tool_name || '', loadGovernanceState()));
+    if (systemBlock) return systemBlock;
+  } catch { /* unreadable scope state is not a limit */ }
   // Last, as in a full run: an allow consumes a single-use financial reservation, so one approval cannot pay twice.
   // A caller that already ran the financial floor (the settings-only plugin hook, #6387) passes skipFinancial.
   if (options.skipFinancial) return null;
