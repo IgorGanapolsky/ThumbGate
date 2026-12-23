@@ -13,7 +13,7 @@ ThumbGate sells subscriptions through Stripe Checkout. Both plans, Team and Pro,
 ## Goals
 
 - A Stripe checkout that charged $0 adds nothing to any paid-order count, paid-customer count, revenue figure or purchase event listed in the Plan.
-- This is about Stripe checkouts. Free GitHub Marketplace plans keep their ledger row.
+- This is about Stripe checkouts. A free GitHub Marketplace plan keeps its ledger row and its place in `revenue.paidOrders`, so it still reconciles with its funnel record; it is left out of external paid orders and the cohort Paid stage, on purpose, because nothing was paid.
 - A $0 trial buyer still gets a key, the welcome email and the success page. A Team trial buyer gets trial wording.
 - A $0 ledger record does not mark the public paid-order count incomplete.
 
@@ -45,7 +45,7 @@ Terms. The *revenue ledger* and the *funnel ledger* are append-only files the St
 | `scripts/cohort-funnel.js`, `buildReport` | a row with a known amount of 0 does not reach the Paid stage |
 | `scripts/owner-admin.js`, `checkoutOutcome` and `collectMoney` | `completed_no_charge`; not a paying checkout |
 | `src/api/server.js`, `/success` | telemetry event `checkout_trial_page_view` instead of `checkout_success_page_view`; no GA `purchase` |
-| `src/api/server.js`, success page script | does not send `checkout_paid_confirmed` or `purchase_attribution` when `noCharge` |
+| `src/api/server.js`, success page script | does not send `checkout_paid_confirmed` when `noCharge`. `purchase_attribution` is still sent: it is the only chance to keep the buyer's first AI touch for a later payment, and `ai-referrer.js` ignores it until a success view exists |
 | `src/api/server.js`, `renderCheckoutSuccessPage` | Team headline "Your team trial is ready." (charged: "Your team plan is ready.") |
 
 Entitlement code reads the raw revenue ledger (`loadRevenueLedger`), not the resolved one, so the $0 row still shows that a Team trial exists. `computeTrialEndAt` already treats Team as a 14-day trial. The mailer already renders Team trial wording from `trialing`; this PR's other mailer edits (team setup steps) are not billing logic.
@@ -59,14 +59,15 @@ Entitlement code reads the raw revenue ledger (`loadRevenueLedger`), not the res
 
 ## Risks and limits
 
-- **Access must not regress.** A wrong filter in a fulfilment gate would leave trial buyers without a key. Mitigation: those three gates are not edited, and tests assert that a $0 trial is fulfilled.
-- **Reported numbers drop.** Figures that included trials now exclude them. That is the point; no stored data is changed, so a revert restores the old figures.
-- **Purchase signals move from trial start to nowhere.** Pro and Team both start with a trial and convert by invoice, never through `/success`. So GA `purchase` (browser and server), `checkout_success_page_view`, and with it the AI-referrer paid orders and revenue, stop firing for normal subscriptions, including ones that later convert. They were reporting $0 trials as sales at list price. The trial start is still recorded as `checkout_trial_page_view`. Reporting the converted payment to GA and attribution is part of the follow-up below.
+- **Access must not regress.** A wrong filter in a fulfilment gate would leave trial buyers without a key. Mitigation: those three gates are not edited, and a test asserts that the webhook gives a $0 trial a working key.
+- **Reported numbers drop.** Figures that included trials now exclude them. That is the point. A revert restores every figure computed from the ledgers, because no stored row is changed. The events this change stops sending (`checkout_success_page_view`, GA `purchase`, `checkout_paid_confirmed`, the Plausible purchase) are not backfilled for trials that started while it was live.
+- **Security and scale.** No new input, secret, endpoint or external call. The new filters are one pass over rows that are already read.
+- **Purchase signals move from trial start to nowhere.** Pro and Team both start with a trial and convert by invoice, never through `/success`. So GA `purchase` (browser and server), `checkout_success_page_view`, and with it the AI-referrer paid orders and revenue, stop firing for normal subscriptions, including ones that later convert. They were reporting $0 trials as sales at list price. The trial start is still recorded as `checkout_trial_page_view`. Reporting the converted payment to GA and AI attribution belongs to the same follow-up as the counts below. Until then the "how did you hear" answer from a trial buyer is kept only in the raw self-reported tally.
 - `scripts/dashboard.js` computes abandoned checkouts as starts minus paid orders, so a completed trial is counted there as not paid.
 - **Converted trials are missing from checkout-based counts.** A later charge is an invoice, not a checkout session. There is no `invoice.paid` handler and the public count lists only sessions with an amount above 0, so it will not include a converted trial, and will now read complete while omitting it. The owner's Money totals do see it (active subscription and `subscription_cycle` invoices), but its channel table does not. No trial had converted on 2026-12-23. This needs its own design and is reported to the owner as a follow-up.
 - A $0 subscription that is `active` for another reason (a 100% coupon) still counts as a subscriber in the Money view.
 - A Team checkout that is $0 for another reason (a 100% code with `THUMBGATE_TEAM_TRIAL=0`) gets trial wording.
-- Not changed: `scripts/stripe-checkout-diagnostic.js`, a manual read-only script, still reports Stripe's status. `buildTrialActivationEmail`, the fallback used only with an injected transport, already words every Team email as a trial.
+- Not changed: `scripts/stripe-checkout-diagnostic.js`, a read-only diagnostic (run by hand and by a workflow on pushes that touch billing), still reports Stripe's status, so its paid rate includes $0 sessions. `buildTrialActivationEmail`, the fallback used only with an injected transport, already words every Team email as a trial.
 - Also not changed, and still showing a $0 trial as a completion: the raw funnel export read by `scripts/visitor-journey.js`; `scripts/checkout-follow-up.js`, which rightly stops chasing a trial buyer but labels the count "Paid"; the client event "Checkout Pro Success Page Confirmed"; the legacy `/webhook/stripe` subscriber counter; and the diagnostic-order Plausible event, which needs a $0 diagnostic marked `paid` to fire.
 
 ## Detailed Implementation Plan
@@ -74,7 +75,7 @@ Entitlement code reads the raw revenue ledger (`loadRevenueLedger`), not the res
 1. `scripts/billing.js`: add `isTrialSession` and `dropZeroAmountPaidEvents`; apply the rows of the table above.
 2. `scripts/checkout-session-count.js`, `scripts/cohort-funnel.js` and `scripts/owner-admin.js`: add the amount condition.
 3. `src/api/server.js`: gate the telemetry event, the GA purchase and `checkout_paid_confirmed`; choose the Team headline by `amount_total`.
-4. Tests: `tests/billing-webhook-email.test.js` (a $0 trial is fulfilled and appears in no sales total; Team trial sends `trialing: true`; no Plausible purchase for $0), `tests/api-server.test.js` (the $0 success page), `tests/owner-admin.test.js` (identity-less $0 row, and a group with a real charge), `tests/checkout-session-count.test.js`.
+4. Tests: `tests/billing-webhook-email.test.js` (a $0 trial is fulfilled and appears in no sales total; Team trial sends `trialing: true`; no Plausible purchase for $0), `tests/cohort-funnel.test.js` (a $0 row is not Paid), `tests/api-server.test.js` (the $0 success page), `tests/owner-admin.test.js` (identity-less $0 row, and a group with a real charge), `tests/checkout-session-count.test.js`.
 5. No data migration. Rollback is a revert.
 
 ## Files
@@ -89,5 +90,6 @@ Entitlement code reads the raw revenue ledger (`loadRevenueLedger`), not the res
 - `tests/api-server.test.js`
 - `tests/billing-portal-routes.test.js`
 - `tests/checkout-session-count.test.js`
+- `tests/cohort-funnel.test.js`
 - `tests/owner-admin.test.js`
 - `tests/mailer.test.js`

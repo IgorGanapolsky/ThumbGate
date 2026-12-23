@@ -6497,7 +6497,7 @@ thumbgate team join &lt;invite code&gt;</pre>
         try {
           const first = window.localStorage.getItem('thumbgate_analytics_consent') === 'granted'
             ? JSON.parse(window.localStorage.getItem('tg_first_ai') || 'null') : null;
-          if (!body.noCharge && first && first.source && first.at) {
+          if (first && first.source && first.at) {
             sendTelemetryOnce('purchase_attribution', { firstAiSource: first.source, firstAiAt: new Date(first.at).toISOString() });
           }
         } catch (_) {}
