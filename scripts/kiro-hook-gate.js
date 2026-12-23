@@ -190,6 +190,7 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), global = 
     try { // what was rated: this session's last reply, saved by the Agent Stop hook
       const { resolveFeedbackDir } = require('./feedback-paths');
       const kept = readKeptReply(resolveFeedbackDir({ cwd }), str(sessionId));
+      recordHostEvent(cwd, { kind: 'subject', found: Boolean(kept) }); // shows when session ids do not match
       if (kept) {
         const { loadOptionalModule } = require('./private-core-boundary');
         const distiller = loadOptionalModule(path.join(__dirname, 'feedback-history-distiller'), () => ({ recordConversationEntry: () => ({ recorded: false }) }));
@@ -296,8 +297,10 @@ function runKiroRemember(stdinText, { global = false } = {}) {
         try { if (now - fs.statSync(path.join(dir, f)).mtimeMs > 24 * 60 * 60 * 1000) fs.unlinkSync(path.join(dir, f)); } catch { /* best effort */ }
       }
       const { redactSecretsDeep } = require('./secret-redaction');
-      const text = reply.trim().slice(-1500);
-      fs.writeFileSync(replyFile(resolveFeedbackDir({ cwd }), sessionId), JSON.stringify({ at: now, text: redactSecretsDeep(text) }), { mode: 0o600 });
+      const text = redactSecretsDeep(reply.trim()).slice(-1500); // redact the whole reply first, so a secret cut by the limit still goes
+      const file = replyFile(resolveFeedbackDir({ cwd }), sessionId);
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify({ at: now, text }), { mode: 0o600 });
+      fs.renameSync(`${file}.tmp`, file); // a thumb never reads a half-written file
       stored = true;
     }
   } catch { /* remembering a reply never changes what the agent does */ }

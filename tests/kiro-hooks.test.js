@@ -326,4 +326,11 @@ test('Agent Stop hook keeps the last reply so a typed thumbs up is saved with wh
   assert.match(log, /renamed fetchUser to loadUser/, 'the lesson says what was rated');
   assert.equal(fs.existsSync(path.join(bare, '.thumbgate')), false);
   assert.equal(gate.runKiroRemember('{nope').exitCode, 0, 'bad JSON never blocks');
+  // a secret that straddles the 1,500-character cut is redacted before the cut
+  const secret = 'sk-' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6';
+  const long = `${'x'.repeat(1480)} ${secret} done`;
+  assert.equal(go(['kiro-remember', '--global'], bare, JSON.stringify({ hook_event_name: 'Stop', cwd: bare, session_id: 's2', assistant_response: long })).status, 0);
+  const kept = fs.readdirSync(path.join(home, '.thumbgate', 'kiro', 'kiro-replies')).map((f) => fs.readFileSync(path.join(home, '.thumbgate', 'kiro', 'kiro-replies', f), 'utf8')).join('\n');
+  assert.doesNotMatch(kept, /a1B2c3D4e5F6/, 'no part of the secret is kept');
+  assert.match(fs.readFileSync(path.join(home, '.thumbgate', 'kiro', 'host-events.jsonl'), 'utf8'), /"kind":"subject"/);
 });
