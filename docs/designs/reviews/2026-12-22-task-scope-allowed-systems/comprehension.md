@@ -2,21 +2,22 @@
 review: comprehension
 reviewer: egm-comprehension
 doc: docs/designs/2026-12-22-task-scope-allowed-systems.md
-doc_sha256: 670591dac9c1c4c192e0cfa99358065b69abfea1b8efb086a6a0099c5ae9fe81
-reviewer_run: a8106307a2c649ac8
+doc_sha256: 0dea90209981084a9b59fcf3a48c186ce9f6e7fd47ac328fa4f81af8e0ef469b
+reviewer_run: a6a2a52ec8f6316e7
 verdict: GO
 blockers: 0
 ---
 
-Reviewer summary: a task scope gains an optional `allowedSystems` list of MCP server names; a structural gate denies calls to other servers while it is active; built-in and ThumbGate tools are never blocked.
+Round 2 review of the revised doc (round 1 run a111f451cd620036a was also GO).
 
-Blocker: none.
+Blocker: none. The reviewer could paraphrase every section.
 
-Major
-1. Terms such as "gates engine", "local-only mode", "local-only remote-side-effect gate", "self-protect gates", "lease" and `recordStructuralGateBlock` are not defined or linked. Resolved: Terms now defines the gates engine, the local-only gate and remote-devices.
-2. Self-widening undercuts the Problem; say it is a guard against mistakes, not a security boundary, and whether self-protect gates cover it. Resolved: Problem says guardrail; Accepted trade-offs says the design does not claim to stop self-widening and relies on no other gate.
-3. Expired-lease behavior is surprising; say how paths and systems differ. Resolved: Proposed design says path checks treat an expired lease the same way.
+Major (as reported):
+1. Several internal terms used without definition (settingsOnlyFloor, declarative gates, security baseline, gate-check hook, governance-state.json, currentScopeSessionId, recordStructuralGateBlock).
+2. The shared-scope-file change is easy to miss; it should be signalled near the top.
+3. The limit is kept across a new taskId; the doc should say how a person sees the inherited list.
+4. Normalisation edge cases (blank after stripping `mcp__`) are not specified.
 
-Nit (addressed or noted): non-sequitur wording in the Problem (reworded); "exactly three systems" had no source (now in Status); the remote-devices prefix was unexplained (now in Terms); changeset convention assumed; test count five vs six behaviours (now eight, itemised); case and `__` matching rules (now in Accepted trade-offs); rollback for scopes that carry the field (now stated).
+Resolution: Terms now defines lease, posture, hard block, hook/server/standalone/paired; Goals names the shared-file side effect; the trade-off is spelled out and `get_scope_state` shows the stored list. Remaining term and edge-case gaps are accepted: they are named in code and tests, and `sanitizeSystemList` rejects a blank entry after normalising.
 
-Verdict: GO
+Verdict: GO.

@@ -109,3 +109,16 @@ Tests. The unit file has ten cases: no list means no limit; listed allowed and u
 
 Rollback: revert the PR. Stored scopes without the field behave as before; the field on scopes stored after this change is ignored. The hard-block id, the cap test and the generated-id flag revert with the rest. Scopes saved to the shared file stay there and are read by id-less sessions as before; scopes saved under a generated-id file before this change stay orphaned.
 
+<!-- design-review
+verdict: GO
+doc_sha256: 468a3141561d1ce102547a350a7a78b5eee2e1df2f4615f622fd81d4ca076d42
+author_run: 01XTbxEXdY2JDUZVAYaysknC
+stamped_at: 2026-12-23T00:43:35Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/comprehension.md
+report_sha256 comprehension: fd1fffc32cdad671a92815fa47b1bdfe514852e140972bb964cd4692193327c1
+review adversarial: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/adversarial.md
+report_sha256 adversarial: 50ac67a1c8cf2b3632ffbbcc38054217fd3142809a0e155980ef697697704b3b
+review readiness: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/readiness.md
+report_sha256 readiness: 3e862a721ec5e99dbf5ceabc8ff5f663999d05cefdb810ac7c45e3a9b3cc3e00
+-->

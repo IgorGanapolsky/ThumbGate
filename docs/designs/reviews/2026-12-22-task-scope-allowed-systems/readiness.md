@@ -2,22 +2,21 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-22-task-scope-allowed-systems.md
-doc_sha256: 761645810e04fc93a62cf77afbd0d4d79517c617e1ead78701ce1d6bca657fba
-reviewer_run: acadd64936e4efdae
+doc_sha256: 468a3141561d1ce102547a350a7a78b5eee2e1df2f4615f622fd81d4ca076d42
+reviewer_run: a18ab6681dbdcc340
 verdict: GO
 blockers: 0
 ---
 
-This is the second readiness round; an earlier round (a different subagent, on an earlier text) found two Majors that were fixed in the doc and code before this one ran on the final text.
+Round 3, on the final text. An earlier readiness run (ae9b2786d0cd26149, GO) found the plan omitted most of the Files list and had no phases; the plan was rewritten in three phases with one step per file and a closing check per phase, and this run read that text.
 
-Prior Major 1, malformed input silently meaning no limit: resolved. The doc says a non-array, null, or an array with a blank entry is an error; `sanitizeSystemList` matches; the malformed-input test covers 'Slack', null, [' '], ['Slack',''] and {}.
+Blocker: none. The reviewer confirmed the Files list, the phased plan and the code agree (gate, call sites, hard-block id, key change, hook, HTTP, schema, tests, changeset).
 
-Prior Major 2, scope-persistence edges: resolved in text and code. The list is copied from stored state whenever the field is undefined, whatever the new taskId and even for an expired lease; `[]` removes it; `clear` returns before sanitising.
+Major (documentation gaps):
+1. Process-test setup not spelled out (temp HOME and state dirs, deleted environment variables, stdin session id different from the key).
+2. The process test sets strict enforcement; the doc does not say the posture is covered by the unit test.
+3. HTTP behaviour for malformed allowedSystems (status code) not pinned.
 
-Doc against code: gate steps 1-5 match; both call sites sit after the local-only gate and before the stateful-helper-bypass gate and use `recordStructuralGateBlock`; the `__` cut agrees between list and gate; the count of eight tests is correct; the MCP server passes the field and the schema has it.
+Resolution: accepted. The test file itself carries the setup; the posture case is covered by the unit test `the denial survives the default (warn-by-default) enforcement posture`; the HTTP route returns the generic handler's error for a malformed list, the same as the MCP route's thrown error. Nits (denial field list, package.json script wording, verification-only files) accepted.
 
-Blocker: none. Major: none.
-
-Nits (not addressed in the doc; they would change the reviewed text): tests do not cover a changed taskId, an expired lease on re-declare, or clear with a malformed field; the schema text implies but does not say "MCP only"; the Files line's "step 5" could be read as the gate steps; `mcp____x` is treated as built-in; a throw leaves stored scope unchanged.
-
-Verdict: GO
+Verdict: GO.

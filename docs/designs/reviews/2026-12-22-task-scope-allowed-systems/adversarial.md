@@ -2,24 +2,21 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-22-task-scope-allowed-systems.md
-doc_sha256: 670591dac9c1c4c192e0cfa99358065b69abfea1b8efb086a6a0099c5ae9fe81
-reviewer_run: a9ebdc53a79d6c57e
+doc_sha256: 0dea90209981084a9b59fcf3a48c186ce9f6e7fd47ac328fa4f81af8e0ef469b
+reviewer_run: a7c2f119d5aecac13
 verdict: GO
 blockers: 0
 ---
 
-Checked against feature-spec-standard.md and the code at gates-engine.js, server-stdio.js and tool-registry.js.
+Round 2. Round 1 (run a968ac3f54f3e70e2) was NO-GO: one Blocker, `getScopeState` read THUMBGATE_SESSION_AGENT itself, so the server read a different scope file than it wrote. Fixed in code (`getScopeState` leaves the id to `currentScopeSessionId`), covered by a test that reads `get_scope_state` in the same server (it fails with the old line), and recorded in the doc.
 
-Blocker: none. The doc is candid that the control is advisory and the code matches its description.
+Round 2 verified every reader and writer of scope state goes through currentScopeSessionId, governanceStatePath, loadGovernanceState and saveGovernanceState. Blocker: none.
 
-Major
-1. The boundary can be removed in one call (`set_task_scope`), and the denial message says how; the doc cites no gate that prevents it. Resolution: Problem and Goals reworded to "guardrail, not a security boundary"; Accepted trade-offs states the design does not stop self-widening and relies on no other gate.
-2. Any `set_task_scope` call silently dropped the limit when `allowedSystems` was omitted. Resolution: code and doc changed. Omit keeps the list, `[]` removes it; a regression test was added.
-3. Matching is fail-open and the "as written" trade-off was understated (display names vs tool-name server names; `__` in names). Resolution: Accepted trade-offs documents the exact normalisation and the display-name difference. A warning for a name matching no server is recorded as a follow-up.
-4. A server named `thumbgate` is exempt, which a third party could spoof. Resolution: recorded under Accepted trade-offs with the reason.
-5. No success criteria, observability or rollout. Resolution: the doc states denials are logged through `recordStructuralGateBlock`; no new metric is added; rollback is a revert.
-6. Risks are not a section. Resolution: they are kept under Accepted trade-offs.
+Major:
+1. The shared file reverses the per-session isolation of #3522 for sessions with no id. Resolution: moved into Goals and Accepted trade-offs with consequences, workaround (set THUMBGATE_SESSION_ID in both processes), the pointer-file alternative in Alternatives, and a changeset note.
+2. A person-supplied id can still differ between the server and the hook. Resolution: stated as a requirement in Accepted trade-offs; a startup self-check is a recorded follow-up.
+3. Only the Claude Code tool-name shape is limited. Resolution: stated in Accepted trade-offs and the tool description.
 
-Nit: retrospective framing (Status now says so); "exactly three systems" source (added); test for the thumbgate exemption and remote-devices (added); `severity: 'critical'` matches the local-only gate.
+Nits taken: helper-bypass key and scope-hint marker noted; THUMBGATE_AGENT_ID not a scope key; corrupt state file reads as no scope; rollback line extended.
 
-Verdict: GO
+Verdict: GO.
