@@ -565,6 +565,11 @@ describe('auto-wire-hooks', () => {
           const launcher = path.join(home, '.thumbgate', 'bin', 'thumbgate-hook');
           wire(true);
           assert.equal(fs.existsSync(launcher), false, 'a dry run writes nothing');
+          fs.writeFileSync(path.join(home, '.thumbgate'), ''); // a file where the launcher's folder goes: it cannot be installed
+          const failed = wire(false);
+          assert.match(failed.error, /could not install the hook launcher/);
+          assert.deepEqual(failed.added, [], 'no hook that cannot start is added');
+          fs.rmSync(path.join(home, '.thumbgate'));
           const { added } = wire(false);
           const hooks = added.map((h) => h.command).filter((c) => /gate-check|hook-auto-capture|cursor-/.test(c));
           assert.ok(hooks.length > 0, JSON.stringify(added));
