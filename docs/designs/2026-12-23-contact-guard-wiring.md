@@ -16,7 +16,7 @@ Terms:
 *   **History read:** the agent ran `thumbgate contacts review` for that person (a recorded list of the threads it read in inbox, sent and trash).
 *   **Holder:** the agent that most recently sent to a person (within 60 minutes), stored by `recordAllowed`.
 *   **Unseen reply:** the person wrote back and the owner has not run `thumbgate contacts seen`. **Open promise:** a commitment stored with `thumbgate contacts commit`.
-*   **Do-not-contact (DNC):** a person who asked not to be contacted, from four sources: the owner's entries in `contacts.json`, domains in `config/dnc-domain-hashes.json` (SHA-256 hashes, so the public repo names no one), and the private outreach seed (`THUMBGATE_OUTREACH_SEED`).
+*   **Do-not-contact (DNC):** a person who asked not to be contacted, from three sources: the owner's entries in `contacts.json`, domains in `config/dnc-domain-hashes.json` (SHA-256 hashes, so the public repo names no one), and the private outreach seed (`THUMBGATE_OUTREACH_SEED`).
 *   **Advice:** a warning the hook returns to the agent while the call still runs. **Refusal:** the hook denies the call.
 *   **`alwaysBlock`:** a flag on a refusal that no mode may soften. After this change only a DNC result carries it.
 *   **Hard floor:** the refusals the engine applies before any learned or configured gate (`evaluateUnconditionalHardFloorRaw`).
