@@ -338,6 +338,12 @@ async function validateProKey(key, { apiBaseUrl = DEFAULT_PRO_API, fetchImpl = g
   }
 }
 
+// The local dashboard shows and edits this person's data, so it answers on this computer only. `HOST` is not used here: conda
+// and some shells export it for their own purposes. THUMBGATE_DASHBOARD_HOST=0.0.0.0 opens it to the network on purpose.
+function localDashboardHost(env = process.env) {
+  return String(env.THUMBGATE_DASHBOARD_HOST || '').trim() || 'localhost';
+}
+
 async function startLocalProDashboard({
   key,
   env = process.env,
@@ -366,7 +372,7 @@ async function startLocalProDashboard({
   env.PORT = String(desiredPort);
 
   const startServer = startServerImpl || require(path.join(__dirname, '..', 'src', 'api', 'server')).startServer;
-  const handle = await startServer({ port: desiredPort });
+  const handle = await startServer({ port: desiredPort, host: localDashboardHost(env) });
   return {
     server: handle.server,
     port: handle.port,
@@ -395,4 +401,5 @@ module.exports = {
   resolveProKey,
   validateProKey,
   startLocalProDashboard,
+  localDashboardHost,
 };
