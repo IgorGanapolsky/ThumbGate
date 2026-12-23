@@ -72,10 +72,9 @@ function resolveCodexCliCommand(subcommand) {
   if (isSourceCheckout(PKG_ROOT) && process.env.THUMBGATE_CODEX_USE_SOURCE_RUNTIME === '1') {
     return `node ${shellQuote(path.join(PKG_ROOT, 'bin', 'cli.js'))} ${subcommand}`;
   }
-  if (isSourceCheckout(PKG_ROOT)) {
-    return publishedCliShellCommand('latest', [subcommand]);
-  }
-  return publishedCliShellCommand('latest', [subcommand]);
+  // The stable launcher installs the verified GitHub release channel build. The npm registry copy is frozen at
+  // 1.93.0, so `npm exec thumbgate@latest` would give a new Codex user an old build without this fix.
+  return `${shellQuote(shimPath())} ${subcommand}`;
 }
 
 function buildPortableHookCommand(subcommand) {

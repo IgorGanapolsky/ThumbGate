@@ -986,6 +986,8 @@ function syncCodexStatusLine(config, desiredStatusLine) {
 }
 
 function wireCodexHooks(options) {
+  const launcherFailed = installLauncher(options);
+  if (launcherFailed) return launcherFailed;
   const configPath = options.settingsPath || codexConfigPath();
   const dryRun = options.dryRun || false;
   const desiredStatusLine = codexStatuslineCommand();

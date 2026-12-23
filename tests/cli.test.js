@@ -58,7 +58,7 @@ function assertPortableTomlMcpBlock(content) {
 }
 
 function assertDurableCodexCommand(command, subcommand) {
-  assert.equal(command, publishedCliShellCommand('latest', [subcommand]));
+  assert.match(command, new RegExp(`\\.thumbgate/bin/thumbgate-hook"? ${escapeRegExp(subcommand)}$`));
 }
 
 function assertDurableCodexTomlEntry(content, sectionName, subcommand) {
@@ -69,8 +69,12 @@ function assertDurableCodexTomlEntry(content, sectionName, subcommand) {
   const section = content.match(sectionPattern)?.[0];
   assert.ok(section, `missing TOML section ${sectionName}`);
   assert.match(section, /command = "sh"/);
-  assert.match(section, /\.thumbgate\/runtime/);
-  assert.match(section, /thumbgate@latest/);
+  if (sectionName.startsWith('hooks.')) {
+    assert.match(section, /\.thumbgate\/bin\/thumbgate-hook|thumbgate@latest/);
+  } else {
+    assert.match(section, /\.thumbgate\/runtime/);
+    assert.match(section, /thumbgate@latest/);
+  }
   assert.match(section, new RegExp(escapeRegExp(subcommand)));
 }
 
