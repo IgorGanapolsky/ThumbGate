@@ -10,7 +10,7 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { detectHost, toGateInput, toHostOutput, toPromptInput, toPromptOutput } = require('../scripts/google-agent-hooks');
+const { detectHost, enterProject, toGateInput, toHostOutput, toPromptInput, toPromptOutput } = require('../scripts/google-agent-hooks');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-google-hooks-'));
@@ -61,6 +61,39 @@ test('a thumbs-down typed in Gemini CLI teaches a check that stops the same comm
   cli('hook-auto-capture', { session_id: 's1', transcript_path: transcript, cwd: home, hook_event_name: 'BeforeAgent', prompt: 'thumbs down: that was wrong, it mailed every single customer without asking me first' }, env);
   const later = JSON.parse(cli('gate-check', gemini(command, { session_id: 's2' }), env));
   assert.equal(later.decision, 'deny', JSON.stringify(later));
+});
+
+test('Antigravity: a thumbed-down command is stopped although the hook starts in the folder that holds hooks.json', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-agy-'));
+  const project = path.join(root, 'project');
+  const other = path.join(root, 'other');
+  const hooksDir = path.join(root, '.gemini', 'config');
+  for (const dir of [project, other, hooksDir]) fs.mkdirSync(dir, { recursive: true });
+  cp.execFileSync('git', ['init', '-q', project]);
+  const run = (cwd, args, input) => {
+    // Only what the run needs: an agent's session variables around this test would file the thumbs-down elsewhere.
+    const env = { PATH: process.env.PATH, HOME: root, USERPROFILE: root, PWD: cwd, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_RATE_LIMIT: '1', THUMBGATE_THUMBS_DOWN_BLOCKS: '1', THUMBGATE_CAPTURE_ACTOR: 'human' };
+    const res = cp.spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', timeout: 90000, input: input ? JSON.stringify(input) : '', env });
+    assert.equal(res.status, 0, res.stderr);
+    return res.stdout.trim();
+  };
+  const call = (cwd, conversationId) => JSON.parse(run(hooksDir, ['gate-check'], { ...antigravity('node ./scripts/notify-all-customers.js --send'), cwd, conversationId, workspacePaths: [cwd] }));
+  try {
+    assert.notEqual(call(project, 'c1').decision, 'deny');
+    run(project, ['capture', '--feedback=down', '--context=that was wrong, it mailed every single customer without asking me first']);
+    const later = call(project, 'c2');
+    assert.equal(later.decision, 'deny', JSON.stringify(later));
+    assert.notEqual(call(other, 'c3').decision, 'deny', 'the check belongs to the project it was learned in');
+    assert.equal(fs.existsSync(path.join(hooksDir, '.thumbgate')), false, 'records go to the project, not next to hooks.json');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a project folder that is gone or missing from the payload leaves the hook where it started', () => {
+  const [folder, pwd] = [process.cwd(), process.env.PWD];
+  for (const cwd of [path.join(home, 'deleted'), '', undefined, 7]) enterProject(cwd);
+  assert.deepEqual([process.cwd(), process.env.PWD], [folder, pwd]);
 });
 
 test('tool names and arguments map onto what the gates match', () => {
