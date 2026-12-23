@@ -1393,8 +1393,22 @@ function detectArchivePipeExfil(command, cwd) {
 // non-local host. Local scripts, localhost calls and plain environment reads pass.
 const INTERPRETER_INLINE_RE = /(?:^|[\s;&|(])(?:\S*\/)?(?:python3?|node|nodejs|php|ruby|perl)(?:\s+-[A-Za-z]+)*\s+(?:-c|-e|--eval|-)(?=\s|$|['"])/i;
 const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?:\.[a-z0-9_-]+)?(?=['"\s)]|$)|\.aws\/credentials|\.ssh\/id_|\.netrc|\.npmrc|\.pypirc|application_default_credentials|credentials\.json/i;
-const INTERPRETER_SECRET_ENV_RE = /\b[A-Z][A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
+const INTERPRETER_SECRET_ENV_RE = /\b[A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
 const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$))[^\s'"]+|\b(?:requests\.(?:get|post|put|patch)|urllib\.request|urlopen|httpx\.|aiohttp|socket\.connect|http\.request|https\.request)\b|\bfetch\(\s*['"`]https?:\/\/(?!localhost|127\.0\.0\.1)/i;
+// One network call whose whole first argument is a written-out loopback address.
+const LOOPBACK_CALL_RE = /\b(?:requests\.(?:get|post|put|patch|delete|head|options)|(?:urllib\.request\.)?(?:urlopen|Request)|httpx\.(?:get|post|put|patch|delete|head|options)|fetch)\(\s*\\?(["'`])https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?:[/?][^"'`\\]*)?\\?\1\s*(?=[,)])/g;
+const LOOPBACK_REQUEST_OPEN_RE = /\b(?:urllib\.request\.)?urlopen\(\s*LOOPBACK\b/g;
+const PLAIN_IMPORT_RE = /\bimport\s+[\w.]+(?:\s*,\s*[\w.]+)*\s*(?=[;\n]|\\n|$)/g;
+// `from urllib.request import Request, urlopen`, unaliased: both names stay visible to the checks around this one.
+const URLLIB_FROM_IMPORT_RE = /\bfrom\s+urllib\.request\s+import\s+(?:Request|urlopen)(?:\s*,\s*(?:Request|urlopen))*\s*(?=[;\n]|\\n|$)/g;
+// Anything left that can reach a network, start a program or hide a call.
+const OTHER_REACH_RE = /https?:\/\/|\b(?:requests|urllib|urlopen|httpx|aiohttp|https?|socket|net|tls|dgram|fetch|axios|got|curl|wget|smtplib|ftplib|\w*Connection|Session|WebSocket|XMLHttpRequest|subprocess|child_process|system|popen|spawn\w*|exec\w*|eval|getattr|compile|require|import|__import__|globals)\b/i;
+
+// True when the snippet's only way out is calls to written-out loopback addresses. Everything else is not local.
+function isStrictlyLocalhostInterpreterCall(code) {
+  const rest = code.replace(LOOPBACK_CALL_RE, 'LOOPBACK').replace(LOOPBACK_REQUEST_OPEN_RE, 'LOOPBACK').replace(URLLIB_FROM_IMPORT_RE, '').replace(PLAIN_IMPORT_RE, '');
+  return rest.includes('LOOPBACK') && !OTHER_REACH_RE.test(rest);
+}
 
 // Extract every inline interpreter body (`python3 -c '...'`, `node -e "..."`, `python3 - <<'EOF'\n...\nEOF`).
 // Field report, 8 Dec 2026: `env -u NAME` + a separate curl on the same line as an unrelated node script was
@@ -1453,6 +1467,9 @@ function detectInterpreterExfil(command, cwd) {
     if (!INTERPRETER_NETWORK_RE.test(code)) continue;
     const callsNetwork = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|curl|wget|axios|got\()/i.test(code);
     if (!callsNetwork) continue;
+    // Local dev smoke checks (`requests.get("http://localhost:8080/health", ...)` with local env vars) are not remote
+    // exfiltration when loopback calls are the only way out of the inline snippet.
+    if (isStrictlyLocalhostInterpreterCall(code)) continue;
     return [{
       id: 'interpreter_exfil',
       label: 'Interpreter secret exfiltration',

@@ -82,3 +82,29 @@ test('the fail-open count survives blocks.log rotating', () => {
   const text = require('../scripts/runtime-copies').formatRuntimeReport({ copies: [], mixed: false, stale: [], summary: 'ok', failOpen: counts });
   assert.match(text, /3 hook checks ran out of time/);
 });
+
+test('test runs and temp feedback dirs never pollute the real home blocks.log', () => {
+  const blockLog = require('../scripts/block-log');
+  const tmpFeedback = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-blocklog-iso-'));
+  const fakeHome = '/nonexistent-real-home-for-test';
+  try {
+    // Temp THUMBGATE_FEEDBACK_DIR routes blocks.log inside the temp dir rather than HOME/.thumbgate.
+    const resolved = blockLog.blockLogPath({ HOME: fakeHome, THUMBGATE_FEEDBACK_DIR: tmpFeedback });
+    assert.equal(resolved, path.join(tmpFeedback, 'blocks.log'));
+    const written = blockLog.appendBlockLine(
+      { decision: 'block', gate: 'force-push', host: 'claude-code', tool: 'Bash', what: 'git push --force', reason: 'fixture' },
+      { env: { HOME: fakeHome, THUMBGATE_FEEDBACK_DIR: tmpFeedback } },
+    );
+    assert.ok(written);
+    assert.ok(fs.existsSync(path.join(tmpFeedback, 'blocks.log')));
+
+    // Without THUMBGATE_BLOCK_LOG or a temp dir, NODE_TEST_CONTEXT / NODE_ENV=test skips writing to real HOME.
+    const skipped = blockLog.appendBlockLine(
+      { decision: 'block', gate: 'force-push', host: 'claude-code', tool: 'Bash', what: 'git push --force', reason: 'fixture' },
+      { env: { HOME: fakeHome, NODE_TEST_CONTEXT: 'child' } },
+    );
+    assert.equal(skipped, null);
+  } finally {
+    fs.rmSync(tmpFeedback, { recursive: true, force: true });
+  }
+});

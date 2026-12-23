@@ -47,7 +47,8 @@ test('blog posts exist with honest process and boundary claims', () => {
   assert.match(computerPost, /Igor Ganapolsky · 7 min read/);
   assert.match(computerPost, /CHAT_COMPLETIONS_ONLY/);
   assert.match(computerPost, /POLICY_CUE_NOT_DRIVER/);
-  assert.match(computerPost, /thumbgate\.app\/\?utm_source=blog/);
+  assert.doesNotMatch(computerPost, /https?:\/\/thumbgate\.app/i);
+  assert.match(computerPost, /href="\/install"/);
   assert.match(computerPost, /cursor\.com\/blog/);
   assert.match(computerPost, /Related posts/);
   assert.doesNotMatch(computerPost, /\$499/);

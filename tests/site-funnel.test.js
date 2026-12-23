@@ -64,8 +64,44 @@ function runFunnel({ search = '', pathname = '/', optedOut = false } = {}) {
     el.closest = () => el;
     for (const fn of listeners.click || []) fn({ target: el, button: 0, isTrusted: false });
   };
-  return { click, sent, gtag, context };
+  return { click, sent, gtag, context, listeners };
 }
+
+test('direct checkout sends the visit facts and posts the longest token whole', async () => {
+  const gate = require('../scripts/checkout-human-gate').createHumanGate({ secret: ['unit', 'test'].join('-'), env: {} });
+  const headers = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15', accept: 'text/html' };
+  for (const optedOut of [false, true]) {
+    const { context, listeners } = runFunnel({ pathname: `/${'p'.repeat(199)}`, optedOut });
+    let posted = null; let body = null; let token = null;
+    Object.assign(context.document, {
+      referrer: 'https://thumbgate.ai/',
+      createElement: () => ({ style: {}, children: [], appendChild(c) { this.children.push(c); }, submit() { posted = this; } }),
+      body: { appendChild() {} },
+    });
+    context.performance = { now: () => 9000 };
+    context.navigator.webdriver = false;
+    context.fetch = async (_url, options) => {
+      body = JSON.parse(options.body);
+      token = gate.issueToken({ headers, ...body });
+      return { ok: true, json: async () => ({ token }) };
+    };
+    context.window.fetch = context.fetch;
+    const attrs = { href: '/checkout/pro', 'data-cta-id': 'c'.repeat(80) };
+    const link = { href: 'https://thumbgate.ai/checkout/pro', getAttribute: (k) => attrs[k] ?? null, setAttribute() {}, removeAttribute() {}, hasAttribute: (k) => k in attrs };
+    link.closest = () => link;
+    for (const type of ['pointerdown', 'click']) {
+      for (const fn of listeners[type] || []) fn({ type, target: link, button: 0, isTrusted: true, preventDefault() {} });
+    }
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(body.visit, optedOut ? { optOut: true } : { automated: false, fromSite: true, seconds: 9 });
+    const value = posted.children.find((input) => input.name === 'click_token').value;
+    assert.ok(token.length > 512, 'long enough to prove the point');
+    assert.equal(value, token);
+    const admitted = gate.admit({ method: 'POST', headers, token: value });
+    assert.equal(admitted.ok, true, admitted.reason);
+    assert.equal(admitted.humanClick.visitFacts.visitSecondsToClick, optedOut ? 'not_recorded' : '2_to_10');
+  }
+});
 
 test('every data-cta-id click and every install copy is one GA4 event and one first-party ping', () => {
   const { click, sent, gtag } = runFunnel({ search: '?utm_source=reddit', pathname: '/' });
