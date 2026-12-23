@@ -273,6 +273,17 @@ test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in e
   assert.equal(fs.existsSync(path.join(bare, '.thumbgate')), false);
   assert.ok(fs.existsSync(path.join(home, '.thumbgate', 'kiro', 'host-events.jsonl')));
 
+  // Even the error paths (bad JSON, no tool name) leave the repo clean, and a project exported by another tool does not redirect the store.
+  assert.equal(go(['kiro-gate', '--global'], bare, '{nope').status, 2);
+  assert.equal(go(['kiro-gate', '--global'], bare, JSON.stringify({ hook_event_name: 'PreToolUse', cwd: bare })).status, 2);
+  assert.deepEqual(fs.readdirSync(bare), [], 'nothing at all is created in the folder');
+  const other = tmp();
+  fs.mkdirSync(path.join(other, '.thumbgate'));
+  const redirected = spawnSync(process.execPath, [CLI, 'kiro-capture', '--global'], { cwd: bare, input: JSON.stringify({ prompt: 'thumbs up', session_id: 'z', cwd: bare }), encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: other }, timeout: 60000 });
+  assert.equal(redirected.status, 0);
+  assert.equal(fs.existsSync(path.join(other, '.thumbgate', 'feedback-log.jsonl')), false, 'another tool\'s project dir does not take the thumb');
+  assert.equal(fs.statSync(path.join(home, '.thumbgate', 'kiro')).mode & 0o077, 0, 'the shared store is private to the user');
+
   // A project that already has its own store keeps using it.
   const owned = tmp();
   fs.mkdirSync(path.join(owned, '.thumbgate'));
