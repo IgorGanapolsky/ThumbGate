@@ -2855,8 +2855,8 @@ function helperBypassActionKey() {
   return sessionId ? `${HELPER_BYPASS_ACTION}:${sessionId}` : HELPER_BYPASS_ACTION;
 }
 
-const STANDALONE_HELP_FLAG_RE = /^[A-Za-z][A-Za-z0-9_.-]*(?:\s+[A-Za-z0-9_.-]+){0,6}\s+(?:--help|-h|--version)$/;
-const INTERPRETER_RUNNER_RE = /^(?:sh|bash|zsh|dash|ksh|fish|node|nodejs|python[\d.]*|ruby|perl|php|deno|bun|tsx|ts-node|npx|pnpm|yarn|uv|env|exec|eval)\s+\S+\s+(?:--help|-h|--version)$/i;
+const STANDALONE_HELP_FLAG_RE = /^[A-Za-z][A-Za-z0-9_.-]*(?:\s+(?!--(?:\s|$))[A-Za-z0-9_.-]+){0,6}\s+(?:--help|-h|--version)$/;
+const INTERPRETER_RUNNER_RE = /^(?:sh|bash|zsh|dash|ksh|fish|node|nodejs|python[\d.]*|ruby|perl|php|deno|bun|tsx|ts-node|npm|npx|pnpm|yarn|uv|env|exec|eval)\s+\S+(?:\s+\S+)*\s+(?:--help|-h|--version)$/i;
 function isStandaloneHelpFlag(command) {
   const cmd = String(command || '').trim();
   return Boolean(cmd && STANDALONE_HELP_FLAG_RE.test(cmd) && !INTERPRETER_RUNNER_RE.test(cmd));
@@ -8399,6 +8399,7 @@ module.exports = {
   evaluateLocalOnlyRemoteSideEffectGate,
   recordHelperScriptWrite,
   evaluateStatefulHelperBypassGate,
+  isStandaloneHelpFlag,
   evaluateStealthMemoryInjection,
   isAgentHookSettingsFile,
   isBreakGlassSettingsRecoveryAction,
