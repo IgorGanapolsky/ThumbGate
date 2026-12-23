@@ -929,7 +929,9 @@ const projectKeyCache = new Map();
 function projectScopeKey(cwd = null) {
   // The session's project (CLAUDE_PROJECT_DIR) wins over the launch directory, as feedback paths do.
   if (!cwd) {
-    try { cwd = require('./feedback-paths').sessionWorkingDir() || process.cwd(); } catch { cwd = process.cwd(); }
+    // Not the shared active-project hint: another project's hook may have written it last.
+    const fromEnv = process.env.CLAUDE_PROJECT_DIR;
+    cwd = fromEnv && fs.existsSync(fromEnv) ? fromEnv : process.cwd();
   }
   let start;
   try { start = fs.realpathSync(cwd); } catch { start = path.resolve(cwd); }
