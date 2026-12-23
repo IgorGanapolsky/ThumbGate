@@ -97,3 +97,17 @@ The pull request that carries this change also edits Team onboarding copy. Those
 - `tests/cohort-funnel.test.js`
 - `tests/owner-admin.test.js`
 - `tests/mailer.test.js`
+
+<!-- design-review
+verdict: GO
+doc_sha256: bc37928d4b110e83bf5fbd810affdcc718db450e127f7060bf2a14493a79440c
+author_run: session_01XTbxEWn8SUjMULHDANMApW
+stamped_at: 2026-12-23T22:19:55Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-23-zero-dollar-trial-not-paid/comprehension.md
+report_sha256 comprehension: a9ad2497eeb4f7d9df73d701ac889aa0017940e846457175c0e3db52496dd753
+review adversarial: docs/designs/reviews/2026-12-23-zero-dollar-trial-not-paid/adversarial.md
+report_sha256 adversarial: 07fa114f554132dc97e50ea5138b8d23e2483ca5ad35bf21aa150292b00bf970
+review readiness: docs/designs/reviews/2026-12-23-zero-dollar-trial-not-paid/readiness.md
+report_sha256 readiness: 852b3dd4dd60e73c6a83cfb25266f4363ab6e7badcbfb3278b1b22b165b73e60
+-->
