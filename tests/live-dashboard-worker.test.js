@@ -88,7 +88,10 @@ describe('stall log', () => {
     responses.forEach((res) => res.emit('close'));
     clock += 5100;
     t.mock.timers.tick(100);
-    assert.match(lines[1], /disk blocks read$/);
+    assert.match(lines[1], /open requests: GET \/v1\/dashboard, /, 'a request that ended just before the tick is named too');
+    clock += 5100;
+    t.mock.timers.tick(100);
+    assert.match(lines[2], /disk blocks read$/);
     stop();
     assert.equal(server.listenerCount('request'), 0);
   });
@@ -181,9 +184,14 @@ describe('GET /v1/dashboard with the worker on', () => {
     assert.equal((await load('/v1/dashboard?window=never')).status, 400);
     t.mock.method(console, 'error', () => {});
     process.env.NODE_OPTIONS = '--not-a-node-option'; // the child cannot start
-    let res;
-    try { res = await load('/v1/dashboard?window=7d'); } finally { restore('NODE_OPTIONS'); }
-    assert.equal(res.status, 503);
-    assert.equal(res.headers.get('retry-after'), '30');
+    let answers;
+    try {
+      answers = [await load('/v1/dashboard?window=7d'), await fetch(`${origin}/v1/enterprise/data-chat/chat?window=7d`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: 'How is my feedback?' }),
+      })];
+    } finally { restore('NODE_OPTIONS'); }
+    assert.deepEqual(answers.map((res) => [res.status, res.headers.get('retry-after')]), [[503, '30'], [503, '30']]);
   });
 });

@@ -85,13 +85,18 @@ function startHeartbeat(dir) {
 // a tick, so the length is up to one tick short and the test allows for that. Processor time near the
 // length of the stop means our own code ran that long. Little of it with many page loads or blocks read means the disk was slow.
 // With `server`, the line also names the requests that were open, without their query strings: one of them is the likely cause.
+// One that ended after the last tick counts as open, because an answer sent right after the stop can close before the next tick.
 function startStallLog({ server, everyMs = 100, minMs = 1000, log = console.warn, clock = () => performance.now(), usage = () => process.resourceUsage() } = {}) {
   let at = clock();
   let before = usage();
   const open = new Map();
+  let ended = [];
   const track = (req, res) => {
     open.set(res, `${req.method} ${String(req.url).split('?')[0].slice(0, 80)}`);
-    res.once('close', () => open.delete(res));
+    res.once('close', () => {
+      ended.push(open.get(res));
+      open.delete(res);
+    });
   };
   // First in line, because the server's own handler may stop the thread before it returns.
   server?.prependListener('request', track);
@@ -101,8 +106,11 @@ function startStallLog({ server, everyMs = 100, minMs = 1000, log = console.warn
     const lateMs = now - at - everyMs;
     if (lateMs >= minMs - everyMs) {
       const cpuMs = (after.userCPUTime + after.systemCPUTime - before.userCPUTime - before.systemCPUTime) / 1000;
-      log(`[stall] server thread stopped for about ${Math.round(lateMs)} ms: ${Math.round(cpuMs)} ms of processor time, ${after.majorPageFault - before.majorPageFault} page loads from disk, ${after.fsRead - before.fsRead} disk blocks read${open.size ? `; open requests: ${[...open.values()].slice(0, 5).join(', ')}${open.size > 5 ? ` and ${open.size - 5} more` : ''}` : ''}`);
+      const requests = [...ended, ...open.values()];
+      const names = requests.length ? `; open requests: ${requests.slice(0, 5).join(', ')}${requests.length > 5 ? ` and ${requests.length - 5} more` : ''}` : '';
+      log(`[stall] server thread stopped for about ${Math.round(lateMs)} ms: ${Math.round(cpuMs)} ms of processor time, ${after.majorPageFault - before.majorPageFault} page loads from disk, ${after.fsRead - before.fsRead} disk blocks read${names}`);
     }
+    ended = [];
     at = now;
     before = after;
   }, everyMs);

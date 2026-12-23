@@ -2676,16 +2676,19 @@ async function loadCachedLiveDashboardData(parsed, feedbackDir, options = {}) {
   }
 
   const promise = Promise.resolve().then(() => build(parsed, feedbackDir));
-  cache.set(key, { promise, expiresAt: 0, value: null });
+  const entry = { promise, expiresAt: 0, value: null };
+  cache.set(key, entry);
   try {
     const value = await promise;
+    // Cleared meanwhile: this answer was built from the old data, so its callers get it and nobody after them.
+    if (cache.get(key) !== entry) return value;
     cache.set(key, { promise: null, expiresAt: now() + ttlMs, value });
     while (cache.size > maxEntries && cache.size > 0) {
       cache.delete(cache.keys().next().value);
     }
     return value;
   } catch (error) {
-    cache.delete(key);
+    if (cache.get(key) === entry) cache.delete(key);
     throw error;
   }
 }
@@ -7935,6 +7938,7 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
     } catch { /* telemetry best-effort */ }
   }
   liveDashboardCache.clear();
+  liveDashboardRunner.clear();
   sendJson(res, 200, {
     ok: true,
     event: 'first_block',
@@ -15986,7 +15990,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         title: !err.statusCode || err.statusCode >= 500 ? 'Internal Server Error' : 'Request Error',
         status: err.statusCode || 500,
         detail: err.message || 'An unexpected error occurred.',
-      });
+      }, err.retryAfterSeconds ? { 'Retry-After': String(err.retryAfterSeconds) } : undefined);
     }
   });
 }
