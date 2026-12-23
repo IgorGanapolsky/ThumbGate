@@ -37,7 +37,7 @@
     <text x="105" y="138" font-family="-apple-system, sans-serif" font-size="18" font-weight="bold" fill="#6ee7b7" text-anchor="middle">THUMBS UP</text>
     <text x="105" y="165" font-family="-apple-system, sans-serif" font-size="13" fill="#a7f3d0" text-anchor="middle">Keep What Works</text>
     <rect x="14" y="177" width="182" height="22" rx="11" fill="#047857"/>
-    <text x="105" y="192" font-family="monospace" font-size="10.5" fill="#ecfdf5" text-anchor="middle">npx thumbgate capture up</text>
+    <text x="105" y="192" font-family="monospace" font-size="10.5" fill="#ecfdf5" text-anchor="middle">thumbgate capture up</text>
   </g>
 
   <!-- Center: Brand Title & Motto (kept inside the 300px gap between the cards: x 300..660) -->
@@ -65,6 +65,6 @@
     <text x="105" y="138" font-family="-apple-system, sans-serif" font-size="18" font-weight="bold" fill="#fca5a5" text-anchor="middle">THUMBS DOWN</text>
     <text x="105" y="165" font-family="-apple-system, sans-serif" font-size="13" fill="#fecdd3" text-anchor="middle">Flag Repeat Mistakes</text>
     <rect x="10" y="177" width="190" height="22" rx="11" fill="#b91c1c"/>
-    <text x="105" y="192" font-family="monospace" font-size="10.5" fill="#fff1f2" text-anchor="middle">npx thumbgate capture down</text>
+    <text x="105" y="192" font-family="monospace" font-size="10.5" fill="#fff1f2" text-anchor="middle">thumbgate capture down</text>
   </g>
 </svg>

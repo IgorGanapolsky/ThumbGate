@@ -13,7 +13,7 @@
   <rect x="48" y="110" width="290" height="190" rx="14" fill="#11161d" stroke="#2a3340"/>
   <text x="72" y="152" class="h">Your coding agent</text>
   <text x="72" y="186" class="s">Claude Code, Cursor,</text>
-  <text x="72" y="210" class="s">Grok Build, Codex, Gemini CLI</text>
+  <text x="72" y="210" class="s">Grok Build · Codex, Gemini (beta)</text>
   <rect x="72" y="238" width="262" height="38" rx="8" fill="#0d1117" stroke="#2a3340"/>
   <text x="86" y="263" class="m">migrate --prod --force</text>
 
