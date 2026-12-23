@@ -67,28 +67,46 @@ describe('live dashboard runner', () => {
     assert.equal(data.operational.source, 'local');
     assert.equal(signal.aborted, true);
   });
+
+  it('ignores a billing wait that is not a positive number', async (t) => {
+    const billing = require('../scripts/billing');
+    const waits = [];
+    t.mock.method(billing, 'getBillingSummaryLive', async (window) => billing.getBillingSummary(window));
+    const realSetTimeout = setTimeout;
+    t.mock.method(globalThis, 'setTimeout', (fn, ms, ...rest) => { waits.push(ms); return realSetTimeout(fn, ms, ...rest); });
+    delete require.cache[MODULE_PATH];
+    t.after(() => { delete require.cache[MODULE_PATH]; delete process.env.THUMBGATE_DASHBOARD_BILLING_TIMEOUT_MS; });
+    const { buildLiveDashboard } = require(MODULE_PATH);
+    const request = { feedbackDir: tmpDir, window: null, timeZone: null, now: null, projectKey: null };
+    for (const [value, expected] of [['soon', 4321], ['0', 4321], ['1234', 1234]]) {
+      process.env.THUMBGATE_DASHBOARD_BILLING_TIMEOUT_MS = value;
+      waits.length = 0;
+      assert.equal((await buildLiveDashboard(request, { billingWaitMs: 4321 })).operational.source, 'live');
+      assert.ok(waits.includes(expected), `${value} should wait ${expected} ms`);
+    }
+  });
 });
 
 describe('stall log', () => {
-  it('names the requests that were open, without their query strings', (t) => {
+  it('names the requests that were open, without the parts that can identify a person or a document', (t) => {
     t.mock.timers.enable({ apis: ['setInterval'] });
     let clock = 0;
     const lines = [];
     const server = new EventEmitter();
     const usage = () => ({ userCPUTime: 0, systemCPUTime: 0, majorPageFault: 0, fsRead: 0 });
     const stop = startStallLog({ server, clock: () => clock, usage, log: (line) => lines.push(line) });
-    const responses = ['/v1/dashboard?token=secret', '/', '/a', '/b', '/c', '/d'].map((url) => {
+    const responses = ['/v1/documents/salary-letter-jane', '/v1/dashboard?token=secret', '/', '/lessons/fb_1/update', '/b', '/c', '/d'].map((url) => {
       const res = new EventEmitter();
       server.emit('request', { method: 'GET', url }, res);
       return res;
     });
     clock += 5100;
     t.mock.timers.tick(100);
-    assert.match(lines[0], /disk blocks read; open requests: GET \/v1\/dashboard, GET \/, GET \/a, GET \/b, GET \/c and 1 more$/);
+    assert.match(lines[0], /disk blocks read; open requests: GET \/v1\/documents\/\.\.\., GET \/v1\/dashboard, GET \/, GET \/lessons\/\.\.\., GET \/b and 2 more$/);
     responses.forEach((res) => res.emit('close'));
     clock += 5100;
     t.mock.timers.tick(100);
-    assert.match(lines[1], /open requests: GET \/v1\/dashboard, /, 'a request that ended just before the tick is named too');
+    assert.match(lines[1], /open requests: GET \/d, GET \/c, GET \/b, GET \/lessons\/\.\.\., GET \/$/, 'the last requests that ended before the tick are named too');
     clock += 5100;
     t.mock.timers.tick(100);
     assert.match(lines[2], /disk blocks read$/);
@@ -178,6 +196,43 @@ describe('GET /v1/dashboard with the worker on', () => {
     assert.equal(res.status, 200);
     assert.ok((await res.json()).answer);
     assert.equal(children.filter((child) => child.spawnargs.includes('--live-dashboard-child')).length, 0);
+  });
+
+  it('never sends a question it can answer itself to an outside model because the dashboard is busy', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    process.env.GEMINI_API_KEY = 'test-key-not-real';
+    t.after(() => { delete process.env.GEMINI_API_KEY; });
+    const outside = [];
+    const realFetch = globalThis.fetch;
+    t.mock.method(globalThis, 'fetch', (url, options) => {
+      if (String(url).startsWith(origin)) return realFetch(url, options);
+      outside.push(String(url));
+      return Promise.resolve(Response.json({ candidates: [{ content: { parts: [{ text: 'cloud answer' }] } }] }));
+    });
+    const ask = (question) => fetch(`${origin}/v1/chat?window=90d`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ question }),
+    });
+    process.env.NODE_OPTIONS = '--not-a-node-option'; // the child cannot start, so the dashboard answers "busy"
+    let refused;
+    try {
+      refused = [];
+      for (const question of ['How many mistakes were blocked today?', 'Which gates are active?', 'What did tokens cost?']) refused.push(await ask(question));
+      assert.deepEqual(outside, []);
+      await ask('Hello there'); // open-ended, so it goes to the model the owner configured: the check above can see such a call
+      assert.ok(outside.some((url) => url.includes('generativelanguage.googleapis.com')), outside.join(' '));
+    } finally { restore('NODE_OPTIONS'); }
+    for (const res of refused) {
+      assert.deepEqual([res.status, res.headers.get('retry-after')], [503, '30']);
+      assert.match((await res.json()).message, /Ask again in 30 seconds/);
+    }
+  });
+
+  it('shows that message, not the error code, in both chat panels', () => {
+    const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
+    assert.match(page, /chatEscape\(\(data && data\.message\)/);
+    assert.match(page, /new Error\(data\.detail \|\| data\.message \|\| data\.error/);
   });
 
   it('answers 400 for a bad window and 503 with Retry-After when the dashboard cannot be built', async (t) => {
