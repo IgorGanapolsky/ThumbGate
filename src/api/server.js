@@ -6120,7 +6120,26 @@ function servePublicMarketingPage({
   );
 }
 
-function renderCheckoutSuccessPage(runtimeConfig) {
+function renderCheckoutSuccessPage(runtimeConfig, session = null) {
+  const isTeam = String(session?.metadata?.planId || '').toLowerCase() === 'team';
+  const planName = isTeam ? 'Team' : 'Pro';
+  const teamHeadline = session?.amount_total === 0 ? 'Your team trial is ready.' : 'Your team plan is ready.';
+  const headline = isTeam ? teamHeadline : 'Your local Pro dashboard is ready.';
+  const lead = isTeam
+    ? 'This page verifies your Stripe session, provisions the key if needed, and gives you the steps to set up your team.'
+    : 'This page verifies your Stripe session, provisions the key if needed, and gives you the exact command to save your license and launch your personal local dashboard.';
+  const installCommand = require('../../scripts/mailer/resend-mailer')._constants.INSTALL_COMMAND.replace(/&/g, '&amp;');
+  const teamSteps = `
+      <p>Then link your account. Sign in with the email address you used at checkout:</p>
+      <pre>thumbgate team login</pre>
+      <p>Create your team and an invite code:</p>
+      <pre>thumbgate team create "My team"
+thumbgate team invite</pre>
+      <p>Each teammate installs ThumbGate with the install command above, then runs:</p>
+      <pre>thumbgate team login
+thumbgate team join &lt;invite code&gt;</pre>
+      <p>Share your rules with the team:</p>
+      <pre>thumbgate team push</pre>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6255,9 +6274,9 @@ function renderCheckoutSuccessPage(runtimeConfig) {
 <body>
   <main>
     <a href="/" class="brand-header"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="32" height="32"><span class="logo-text">ThumbGate</span></a>
-    <span class="eyebrow">ThumbGate Pro</span>
-    <h1>Your local Pro dashboard is ready.</h1>
-    <p class="lead">This page verifies your Stripe session, provisions the key if needed, and gives you the exact command to save your license and launch your personal local dashboard.</p>
+    <span class="eyebrow">ThumbGate ${planName}</span>
+    <h1>${headline}</h1>
+    <p class="lead">${lead}</p>
 
     <div class="card">
       <div class="status" id="status">Verifying payment and provisioning your key...</div>
@@ -6282,10 +6301,12 @@ function renderCheckoutSuccessPage(runtimeConfig) {
     </div>
 
     <div class="card">
-      <h2>Launch your personal dashboard</h2>
+      <h2>${isTeam ? 'Set up your team' : 'Launch your personal dashboard'}</h2>
+      <p>Install ThumbGate (using Codex, Cursor or Gemini? Change the name after <code>--agent</code>):</p>
+      <pre>${installCommand}</pre>
       <p>Run this command once to save your license key and open ThumbGate locally on <code>localhost</code>:</p>
       <pre id="activate-block">Waiting for provisioning...</pre>
-      <p class="muted">Your key is saved to <code>~/.thumbgate/license.json</code>. After that, rerun <code>npx thumbgate pro</code> any time to reopen your dashboard.</p>
+      <p class="muted">Your key is saved to <code>~/.thumbgate/license.json</code>. After that, rerun <code>thumbgate pro</code> any time to reopen your dashboard.</p>${isTeam ? teamSteps : ''}
     </div>
 
     <div class="card">
@@ -6466,13 +6487,13 @@ function renderCheckoutSuccessPage(runtimeConfig) {
           }
         } catch (_) {}
         try { window.plausible && window.plausible('Checkout Pro Success Page Confirmed', { props: { sessionId: sessionId || '', traceId: traceId || '', source: 'success_page' } }); } catch (_) {}
-        statusEl.textContent = 'ThumbGate Pro activated.';
+        statusEl.textContent = 'ThumbGate ${planName} activated.';
         const resolvedTraceId = body.traceId || traceId || '';
         const emailStatus = body.trialEmail || {};
         const customerEmail = body.customerEmail || (emailStatus && emailStatus.customerEmail) || '';
         summaryEl.textContent = resolvedTraceId
-          ? 'Your Pro key is ready. Save it once, launch your local dashboard, and keep the optional hosted snippet for team workflows. Trace: ' + resolvedTraceId + '.'
-          : 'Your Pro key is ready. Save it once, launch your local dashboard, and keep the optional hosted snippet for team workflows.';
+          ? 'Your ${planName} key is ready. Save it once, follow the steps below, and keep the optional hosted snippet for CI. Trace: ' + resolvedTraceId + '.'
+          : 'Your ${planName} key is ready. Save it once, follow the steps below, and keep the optional hosted snippet for CI.';
         if (emailStatus.status === 'sent' || emailStatus.status === 'already_sent') {
           emailStatusEl.className = 'email-status';
           emailStatusEl.textContent = customerEmail
@@ -6487,7 +6508,7 @@ function renderCheckoutSuccessPage(runtimeConfig) {
         }
         keyBlock.textContent = body.apiKey || 'Provisioned, but no key was returned.';
         activateBlock.textContent = body.apiKey
-          ? 'npx thumbgate pro --activate --key=' + body.apiKey
+          ? 'thumbgate pro --activate --key=' + body.apiKey
           : 'Key not available yet — refresh this page.';
         envBlock.textContent = body.nextSteps && body.nextSteps.env ? body.nextSteps.env : 'Environment snippet unavailable.';
         curlBlock.textContent = body.nextSteps && body.nextSteps.curl ? body.nextSteps.curl : 'curl snippet unavailable.';
@@ -11732,7 +11753,7 @@ async function addContext(){
         });
         return;
       }
-      sendHtml(res, 200, renderCheckoutSuccessPage(hostedConfig), cookieHeaders, {
+      sendHtml(res, 200, renderCheckoutSuccessPage(hostedConfig, successCheck.session), cookieHeaders, {
         gaEvents: gaPurchase,
         // Same eligibility as the server event: live, paid amount above zero, not the owner, ad ids consented.
         oaiPurchase: require('../../scripts/openai-ads').buildCapiEvent(successCheck.session, process.env)
