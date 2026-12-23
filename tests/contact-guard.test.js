@@ -467,3 +467,31 @@ test('a hashed do-not-contact domain still blocks when the store is unreadable o
     for (const [k, v] of [['THUMBGATE_DNC_HASHES', saved[0]], ['THUMBGATE_OUTREACH_SEED', saved[1]]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
+
+test('an address that cannot be parsed in an unknown field does not stop the DNC scan', () => {
+  const crypto = require('node:crypto');
+  const hashes = path.join(dir, 'hashes-null.json');
+  fs.writeFileSync(hashes, JSON.stringify({ domains: [{ sha256: crypto.createHash('sha256').update('news.example').digest('hex'), reason: 'hashed owner-only domain' }] }));
+  const saved = [process.env.THUMBGATE_DNC_HASHES, process.env.THUMBGATE_OUTREACH_SEED];
+  process.env.THUMBGATE_DNC_HASHES = hashes;
+  process.env.THUMBGATE_OUTREACH_SEED = path.join(dir, 'missing-seed.json');
+  try {
+    const r = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__mail__send_mail', sessionId: 'a', now: D(10), toolInput: { note: '+x@example.com', recipient_email: EDITOR } });
+    assert.equal(gateOf(r), 'do-not-contact');
+  } finally {
+    for (const [k, v] of [['THUMBGATE_DNC_HASHES', saved[0]], ['THUMBGATE_OUTREACH_SEED', saved[1]]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
+test('the engine records an allowed send after run(), and records nothing for a refused one', () => {
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  process.env.THUMBGATE_CONTACT_GUARD = 'warn';
+  const engine = require('../scripts/gates-engine');
+  const raw = (to) => ({ tool_name: SEND, session_id: 'agent-a', cwd: dir, tool_input: { to, subject: 's', body: 'b' } });
+  guard.setDoNotContact({ feedbackDir: dir, to: 'blocked@news.example', reason: 'owner only' });
+  engine.run(raw('blocked@news.example'));
+  assert.equal((guard.readState(dir).contacts['blocked@news.example'] || {}).holder, undefined, 'a refused send leaves no holder');
+  engine.run(raw(EDITOR));
+  const c = guard.readState(dir).contacts[EDITOR];
+  assert.equal(c && c.holder && c.holder.agent, 'agent-a', 'the allowed send is recorded by run()');
+});

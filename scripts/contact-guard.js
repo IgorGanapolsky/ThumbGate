@@ -431,10 +431,10 @@ function agentIdentity(sessionId = '') {
 // When the store or the recipient cannot be read, the shipped hashes and the private seed can still judge every address
 // in the call (also ones in fields the guard does not know), so a do-not-contact person is not reached through an unknown field that holds a plain address.
 function staticDoNotContact(toolInput, known = []) {
-  const found = new Set(known);
+  const found = new Set(known.filter(Boolean));
   let json = '';
   try { json = JSON.stringify(toolInput) || ''; } catch { /* unserialisable input has no scannable text */ }
-  for (const m of json.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []) found.add(normalizeContact(m));
+  for (const m of json.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []) { const n = normalizeContact(m); if (n) found.add(n); }
   for (const addr of found) {
     const hold = dncReason({ contacts: {}, dncDomains: {} }, addr);
     if (hold) return deny('do-not-contact', `${addr} is do-not-contact (${hold}). No agent may contact them; the owner replies by hand. Leave this send out.`, { alwaysBlock: true });

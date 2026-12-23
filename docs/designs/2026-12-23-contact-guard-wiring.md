@@ -46,7 +46,7 @@ Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our ag
 
 *   `mode()` returns `warn` unless `THUMBGATE_CONTACT_GUARD` is `block` or `off`; unknown values mean `warn`.
 *   `alwaysBlock` is removed from `store-unreadable` (both places) and `unknown-recipient` (both places). DNC keeps it. The lock failure is the second `store-unreadable` place.
-*   New `staticDoNotContact(toolInput, known)`: when the store cannot be read, or the recipient or reply thread cannot be identified, it scans every email address in the whole call input (also fields the guard does not know) against the shipped hashes and the seed only, and returns an `alwaysBlock` DNC result on a match. Cost: only on those three early exits. Trade-off: an address in the body that is DNC also stops that call, which fails safe.
+*   New `staticDoNotContact(toolInput, known)`: when the store cannot be read, or the recipient or reply thread cannot be identified, it scans every email address in the whole call input (a match that does not parse is skipped) (also fields the guard does not know) against the shipped hashes and the seed only, and returns an `alwaysBlock` DNC result on a match. Cost: only on those three early exits. Trade-off: an address in the body that is DNC also stops that call, which fails safe.
 *   The unreadable-store message now says to stop and tell the owner, and not to move `contacts.json` aside, since it holds the owner's DNC entries.
 
 `scripts/gates-engine.js`, in `evaluateUnconditionalHardFloorRaw` after the existing send gate: call `evaluateForHook(input, { record: false })` (read-only, because this function can run more than once per call). If the result is `alwaysBlock` or the mode is `block`, return it as the hard floor. Otherwise push it onto `advisories` through `warnOnlyResult` with `advisoryMessage` set to the finding plus "advice only: THUMBGATE_CONTACT_GUARD=block makes this refuse the send", so the agent is not told that strict enforcement would block it.
@@ -65,7 +65,7 @@ Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our ag
 
 *   `scripts/gates-engine.js` (edit: the hard-floor call and `rememberContactSend`; a gate-logic path in `config/design-review-policy.json`, hence this review)
 *   `scripts/contact-guard.js` (edit: as in Plan)
-*   `tests/contact-guard.test.js` (edit: default is `warn`; `block` is opt-in; a mail tool with an unrecognised recipient key and an unreadable store advise in the default and refuse in `block`; hashed DNC still blocks in both when the store is unreadable or the key is unknown)
+*   `tests/contact-guard.test.js` (edit: default is `warn`; `block` is opt-in; a mail tool with an unrecognised recipient key and an unreadable store advise in the default and refuse in `block`; hashed DNC still blocks in both when the store is unreadable or the key is unknown, and an unparseable address in the call does not stop the scan; `run()` records an allowed send and records nothing for a refused one)
 *   `tests/outbound-as-user-evidence.test.js`, `tests/repeat-mistake-gates.test.js` (edit: set the guard to `off`, because they test other gates, so this is not a policy change)
 *   `.claude/skills/outreach-do-not-contact/SKILL.md`, `docs/CLI-REFERENCE.md`, `.changeset/contact-guard.md` (edit: wording)
 *   `docs/designs/2026-12-23-contact-guard-wiring.md` (this doc)
@@ -74,7 +74,7 @@ Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our ag
 
 1. `mode()`, `alwaysBlock` and the message in `scripts/contact-guard.js`; add `staticDoNotContact` and call it at the three early exits of `evaluate`.
 2. Wire the call and `rememberContactSend` in `scripts/gates-engine.js`.
-3. Tests as listed in Files. Run `tests/contact-guard.test.js` (35 tests), `tests/outbound-as-user-evidence.test.js`, `tests/repeat-mistake-gates.test.js`, and the file-count ceilings in `tests/package-boundary.test.js`, `tests/public-core-boundary.test.js` and `tests/public-bundle-ratchet.test.js`.
+3. Tests as listed in Files. Run `tests/contact-guard.test.js`, `tests/outbound-as-user-evidence.test.js`, `tests/repeat-mistake-gates.test.js`, and the file-count ceilings in `tests/package-boundary.test.js`, `tests/public-core-boundary.test.js` and `tests/public-bundle-ratchet.test.js`.
 
 ## Accepted trade-offs
 
