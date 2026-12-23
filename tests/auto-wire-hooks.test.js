@@ -16,6 +16,7 @@
 
 const fs = require('fs');
 const os = require('os');
+const { execFileSync } = require('child_process');
 const path = require('path');
 const { test, describe, before } = require('node:test');
 const assert = require('node:assert/strict');
@@ -542,6 +543,39 @@ describe('auto-wire-hooks', () => {
   });
 
   // --- wireAntigravityHooks ---
+
+  // An installed package (no .git) must hand every host the launcher. The npm fallback names this exact version, which npm
+  // may not have (releases ship through the GitHub channel), and a hook that cannot start does not stop anything.
+  describe('installed package hook commands', () => {
+    for (const agent of ['claude-code', 'gemini', 'antigravity', 'forge', 'cursor']) {
+      test(`${agent} hooks call the installed launcher, not npm`, () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-installed-'));
+        try {
+          const pkg = path.join(root, 'node_modules', 'thumbgate');
+          const home = path.join(root, 'home');
+          const project = path.join(root, 'project');
+          for (const dir of [pkg, home, project]) fs.mkdirSync(dir, { recursive: true });
+          const repo = path.join(__dirname, '..');
+          for (const entry of ['scripts', 'package.json', 'config', 'adapters', 'bin']) fs.symlinkSync(path.join(repo, entry), path.join(pkg, entry));
+          const wire = (dryRun) => {
+            const code = `const r = require(${JSON.stringify(path.join(pkg, 'scripts', 'auto-wire-hooks.js'))}).wireHooks({ agent: ${JSON.stringify(agent)}, dryRun: ${dryRun} }); console.log(JSON.stringify(r));`;
+            const env = { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_AUTO_UPDATE: '1' };
+            return JSON.parse(execFileSync(process.execPath, ['--preserve-symlinks', '-e', code], { cwd: project, env, encoding: 'utf8' }).trim().split('\n').pop());
+          };
+          const launcher = path.join(home, '.thumbgate', 'bin', 'thumbgate-hook');
+          wire(true);
+          assert.equal(fs.existsSync(launcher), false, 'a dry run writes nothing');
+          const { added } = wire(false);
+          const hooks = added.map((h) => h.command).filter((c) => /gate-check|hook-auto-capture|cursor-/.test(c));
+          assert.ok(hooks.length > 0, JSON.stringify(added));
+          for (const command of hooks) assert.ok(command.startsWith(JSON.stringify(launcher)), command);
+          assert.ok(fs.statSync(launcher).mode & 0o100, 'the launcher is executable');
+        } finally {
+          fs.rmSync(root, { recursive: true, force: true });
+        }
+      });
+    }
+  });
 
   describe('wireAntigravityHooks', () => {
     test('writes only the "thumbgate" entry of hooks.json and is idempotent', () => {
