@@ -404,6 +404,8 @@ function isReadOnlyUnblockMatch(match) {
   const words = match.trim().split(/\s+/);
   const at = words.findIndex((w) => w.toLowerCase() === 'unblock');
   if (at === -1) return false;
+  // A preview or help call changes nothing, with or without a gate id (scripts/unblock.js: --dry-run [<gate>]).
+  if (words.slice(at + 1).some((w) => ['--dry-run', '--help', '-h'].includes(w.toLowerCase()))) return true;
   for (const raw of words.slice(at + 1)) {
     const w = raw.toLowerCase();
     if (READ_ONLY_UNBLOCK_WORDS.has(w)) continue;

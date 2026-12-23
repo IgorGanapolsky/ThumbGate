@@ -14,7 +14,7 @@ test('person-only ThumbGate commands are rewritten into "ask the person"', () =>
 });
 
 test('read-only inspection and unrelated advice are left alone', () => {
-  for (const text of ['run npx thumbgate unblock --dry-run to look', 'run node bin/cli.js unblock', 'Run `thumbgate unblock` to inspect current blocks', 'thumbgate unblock --json', 'run thumbgate holds', 'run npm test before saying done', '']) {
+  for (const text of ['run npx thumbgate unblock --dry-run to look', 'run node bin/cli.js unblock', 'try thumbgate unblock --dry-run tg-example', 'Run `thumbgate unblock` to inspect current blocks', 'thumbgate unblock --json', 'run thumbgate holds', 'run npm test before saying done', '']) {
     assert.equal(scrubSelfUnblockAdvice(text), text, text);
   }
 });
