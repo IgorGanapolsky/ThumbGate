@@ -52,7 +52,7 @@ async function slack(method, token, params, json = false) {
 }
 
 // Public channels need no listing scope: chat.postMessage accepts the plain name. Private ones need the id, so fall back to a lookup.
-async function post(bot, name, payload) {
+export async function post(bot, name, payload) {
   const send = (channel) => slack('chat.postMessage', bot, { channel, unfurl_links: false, unfurl_media: false, ...payload }, true);
   try {
     return await send(name);

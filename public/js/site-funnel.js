@@ -217,6 +217,19 @@
     if (oppref || obref) fields.oai_source_url = location.origin + location.pathname;
   }
 
+  // How the click was made, for the checkout record in Stripe (see the privacy page). Never blocks a purchase.
+  function visitFacts() {
+    try {
+      if (optedOut()) return { optOut: true };
+      var from = document.referrer;
+      return {
+        automated: typeof navigator.webdriver === 'boolean' ? navigator.webdriver : null,
+        fromSite: !!from && new URL(from).origin === location.origin,
+        seconds: performance.now() / 1000
+      };
+    } catch (_) {}
+  }
+
   function postToStripe(link, url) {
     var params = url.searchParams;
     var annual = params.get('billing_cycle') === 'annual';
@@ -247,7 +260,7 @@
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ buttonId: clean(fields.cta_id), landingPage: location.pathname })
+      body: JSON.stringify({ buttonId: clean(fields.cta_id), landingPage: location.pathname, visit: visitFacts() })
     }).then(function (r) {
       if (!r.ok) throw new Error('token ' + r.status);
       return r.json();
@@ -264,7 +277,8 @@
         var input = document.createElement('input');
         input.type = 'hidden';
         input.name = k;
-        input.value = String(fields[k]).slice(0, 512);
+        // A cut token is an invalid token.
+        input.value = k === 'click_token' ? fields[k] : String(fields[k]).slice(0, 512);
         form.appendChild(input);
       });
       document.body.appendChild(form);

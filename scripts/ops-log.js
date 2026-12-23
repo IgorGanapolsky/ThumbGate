@@ -84,22 +84,51 @@ function startHeartbeat(dir) {
 // Logs each time the server thread stopped for a second or more, with what the process did meanwhile. A stop can begin just after
 // a tick, so the length is up to one tick short and the test allows for that. Processor time near the
 // length of the stop means our own code ran that long. Little of it with many page loads or blocks read means the disk was slow.
-function startStallLog({ everyMs = 100, minMs = 1000, log = console.warn, clock = () => performance.now(), usage = () => process.resourceUsage() } = {}) {
+// With `server`, the line also names the requests that were open: one of them is the likely cause. The last few that ended since
+// the last tick count as open, because an answer sent right after the stop can close before the next tick.
+const MAX_NAMED = 5;
+
+// "GET /v1/documents/...": the query string and the later parts of a path can hold a title, an email or a token.
+function describeRequest({ method, url }) {
+  const parts = String(url).split('?')[0].split('/').slice(1);
+  const keep = ['v1', 'api'].includes(parts[0]) ? 2 : 1;
+  return `${method} /${parts.slice(0, keep).join('/').slice(0, 40)}${parts.length > keep ? '/...' : ''}`;
+}
+
+function startStallLog({ server, everyMs = 100, minMs = 1000, log = console.warn, clock = () => performance.now(), usage = () => process.resourceUsage() } = {}) {
   let at = clock();
   let before = usage();
+  const open = new Map();
+  let ended = [];
+  const track = (req, res) => {
+    open.set(res, describeRequest(req));
+    res.once('close', () => {
+      ended = [open.get(res), ...ended].slice(0, MAX_NAMED);
+      open.delete(res);
+    });
+  };
+  // First in line, because the server's own handler may stop the thread before it returns.
+  server?.prependListener('request', track);
   const stallTimer = setInterval(() => {
     const now = clock();
     const after = usage();
     const lateMs = now - at - everyMs;
     if (lateMs >= minMs - everyMs) {
       const cpuMs = (after.userCPUTime + after.systemCPUTime - before.userCPUTime - before.systemCPUTime) / 1000;
-      log(`[stall] server thread stopped for about ${Math.round(lateMs)} ms: ${Math.round(cpuMs)} ms of processor time, ${after.majorPageFault - before.majorPageFault} page loads from disk, ${after.fsRead - before.fsRead} disk blocks read`);
+      const requests = [...ended, ...[...open.values()].slice(0, MAX_NAMED)];
+      const more = open.size > MAX_NAMED ? ` and ${open.size - MAX_NAMED} more` : '';
+      const names = requests.length ? `; open requests: ${requests.join(', ')}${more}` : '';
+      log(`[stall] server thread stopped for about ${Math.round(lateMs)} ms: ${Math.round(cpuMs)} ms of processor time, ${after.majorPageFault - before.majorPageFault} page loads from disk, ${after.fsRead - before.fsRead} disk blocks read${names}`);
     }
+    ended = [];
     at = now;
     before = after;
   }, everyMs);
   stallTimer.unref?.();
-  return () => clearInterval(stallTimer);
+  return () => {
+    clearInterval(stallTimer);
+    server?.removeListener('request', track);
+  };
 }
 
 // Every row of one log file inside the window, as {time, ...row}, newest first.

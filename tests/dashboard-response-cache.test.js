@@ -20,6 +20,15 @@ describe('live dashboard response cache', () => {
     );
   });
 
+  it('does not reuse an answer from before midnight in the time zone asked for', (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T04:59:00Z') });
+    const key = (zone) => buildLiveDashboardCacheKey(new URL(`https://thumbgate.ai/v1/dashboard?window=today&timezone=${zone}`), '/feedback');
+    const [newYork, utc] = [key('America/New_York'), key('UTC')];
+    t.mock.timers.setTime(Date.parse('2026-12-24T05:01:00Z'));
+    assert.notEqual(key('America/New_York'), newYork);
+    assert.equal(key('UTC'), utc);
+  });
+
   it('coalesces concurrent builds and reuses the result during the TTL', async () => {
     const cache = new Map();
     const parsed = new URL('https://thumbgate.ai/v1/dashboard?window=today');
@@ -68,6 +77,40 @@ describe('live dashboard response cache', () => {
     assert.equal(recovered.data.generation, 2);
     assert.equal(refreshed.data.generation, 3);
     assert.equal(builds, 3);
+  });
+
+  it('does not keep a build that was running when the cache was cleared', async () => {
+    const cache = new Map();
+    const parsed = new URL('https://thumbgate.ai/v1/dashboard');
+    const builds = [];
+    const options = { cache, ttlMs: 30_000, now: () => 1_000, build: () => new Promise((resolve, reject) => { builds.push({ resolve, reject }); }) };
+    const load = () => loadCachedLiveDashboardData(parsed, '/feedback', options);
+    const tick = () => new Promise((resolve) => { setImmediate(resolve); });
+
+    const early = load();
+    await tick();
+    cache.clear();
+    const late = load();
+    await tick();
+    builds[0].resolve('before');
+    assert.equal(await early, 'before');
+    builds[1].resolve('after');
+    assert.equal(await late, 'after');
+    assert.equal(await load(), 'after');
+
+    cache.clear();
+    const failing = load();
+    await tick();
+    cache.clear();
+    const next = load();
+    await tick();
+    builds[2].reject(new Error('gone'));
+    await assert.rejects(failing, /gone/);
+    const shared = load();
+    await tick();
+    assert.equal(builds.length, 4, 'a failed old build does not drop the new one');
+    builds[3].resolve('newest');
+    assert.deepEqual(await Promise.all([next, shared]), ['newest', 'newest']);
   });
 
   it('caps admission before starting concurrent builds', async () => {

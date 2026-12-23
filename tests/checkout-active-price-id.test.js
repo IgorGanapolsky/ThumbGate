@@ -1,4 +1,6 @@
 'use strict';
+// These assertions describe the default 14-day trial offer; an inherited THUMBGATE_PRO_TRIAL=0 kill switch would render the pay-now copy.
+delete process.env.THUMBGATE_PRO_TRIAL;
 
 /**
  * Checkout must charge the configured, ACTIVE Stripe price, and refuse to open a
@@ -69,7 +71,7 @@ test('an active matching price is charged by id, not as an inline ad hoc price',
   assert.equal(payload.line_items[0].price_data, undefined);
   assert.equal(payload.line_items[0].quantity, 1);
   assert.match(payload.custom_text.submit.message, /Cancel anytime/);
-  assert.match(payload.custom_text.submit.message, /7-day no-questions-asked refund/);
+  assert.match(payload.custom_text.submit.message, /14-day free trial, then \$19 per month/);
   assert.match(payload.custom_text.submit.message, /Pro key appears on the next screen/);
 
   const nonTrialTeam = await open(fakeStripe({
@@ -77,7 +79,7 @@ test('an active matching price is charged by id, not as an inline ad hoc price',
   }), { planId: 'team', seatCount: 3, trial: '0' });
   assert.match(nonTrialTeam.custom_text.submit.message, /per seat per month/);
   assert.match(nonTrialTeam.custom_text.submit.message, /Cancel anytime/);
-  assert.doesNotMatch(nonTrialTeam.custom_text.submit.message, /Pro key|7-day no-questions-asked refund/);
+  assert.doesNotMatch(nonTrialTeam.custom_text.submit.message, /Pro key|no-questions-asked/);
 });
 
 

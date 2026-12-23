@@ -370,14 +370,13 @@ const {
   recordPayPalWebhookDelivery,
   handleGithubWebhook,
   getFunnelAnalytics,
-  getBillingSummary,
-  getBillingSummaryLive,
   getBillingSummariesLive,
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
 const { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
 const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
+const { buildLiveDashboard, createLiveDashboardRunner, liveDashboardWorkerEnabled } = require('../../scripts/live-dashboard');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
@@ -2598,38 +2597,31 @@ function forgetRealMetrics() {
   realMetricsRunner.clear();
 }
 
+// Hosted: the dashboard parses the account's logs several times over, so one child process builds it (2026-12-23: two loads
+// after a deploy stopped every page for 30 to 35 seconds each). Tenant scopes and local servers build it in place.
+const liveDashboardRunner = createLiveDashboardRunner();
+const buildsDashboardInChild = () => liveDashboardWorkerEnabled() && !tenantDataScope();
+
 async function buildLiveDashboardData(parsed, feedbackDir) {
   const summaryOptions = resolveBillingSummaryOptions(parsed);
   if (tenantDataScope()) {
     return { summaryOptions, data: generateDashboard(feedbackDir, { analyticsWindow: summaryOptions, billingSummary: {}, billingSource: 'tenant', humanOnly: true, authContext: { tier: 'pro' } }) };
   }
-  // Stripe/live billing can hang longer than the authenticated deploy proof
-  // timeout (12s). Prefer live, but fail closed to local summary so /v1/dashboard
-  // remains usable for operational proof.
-  const liveTimeoutMs = Number(process.env.THUMBGATE_DASHBOARD_BILLING_TIMEOUT_MS || 4000);
-  let billingSummary;
-  let billingSource = 'live';
-  try {
-    billingSummary = await Promise.race([
-      getBillingSummaryLive(summaryOptions),
-      new Promise((_, reject) => {
-        const timer = setTimeout(() => reject(new Error('billing_summary_timeout')), liveTimeoutMs);
-        if (typeof timer.unref === 'function') timer.unref();
-      }),
-    ]);
-  } catch {
-    billingSummary = getBillingSummary(summaryOptions);
-    billingSource = 'local';
-  }
-  const data = generateDashboard(feedbackDir, {
-    analyticsWindow: summaryOptions,
+  // The window goes over as typed, not resolved: a resolved one holds the current time, so no two callers would share a job.
+  const request = {
+    feedbackDir,
+    window: parsed.searchParams.get('window'),
+    timeZone: parsed.searchParams.get('timezone'),
+    now: parsed.searchParams.get('now'),
     projectKey: parseProjectSelection(parsed.searchParams),
-    billingSummary,
-    billingSource,
-    humanOnly: true,
-    authContext: { tier: 'pro' },
-  });
-  return { summaryOptions, data };
+    day: summaryOptions.endLocalDate,
+  };
+  return { summaryOptions, data: await (buildsDashboardInChild() ? liveDashboardRunner.get(request) : buildLiveDashboard(request)) };
+}
+
+// The chat answers from the dashboard. Hosted, it takes the copy of the last 30 seconds if there is one instead of a new job.
+function loadChatDashboardData(parsed, feedbackDir) {
+  return buildsDashboardInChild() ? loadCachedLiveDashboardData(parsed, feedbackDir) : buildLiveDashboardData(parsed, feedbackDir);
 }
 
 const DEFAULT_DASHBOARD_CACHE_TTL_MS = 30_000;
@@ -2644,7 +2636,10 @@ function parseNonNegativeInteger(value, fallback) {
 function buildLiveDashboardCacheKey(parsed, feedbackDir) {
   const query = new URLSearchParams(parsed.searchParams);
   query.sort();
-  return `${dataScopeKey()}:${path.resolve(feedbackDir)}?${query.toString()}`;
+  let day = '';
+  // "today" changes at midnight, so an answer or a running build from before it is not reused after it.
+  try { day = resolveBillingSummaryOptions(parsed).endLocalDate; } catch { /* the build rejects an invalid window itself */ }
+  return `${dataScopeKey()}:${path.resolve(feedbackDir)}?${query.toString()}#${day}`;
 }
 
 async function loadCachedLiveDashboardData(parsed, feedbackDir, options = {}) {
@@ -2685,16 +2680,19 @@ async function loadCachedLiveDashboardData(parsed, feedbackDir, options = {}) {
   }
 
   const promise = Promise.resolve().then(() => build(parsed, feedbackDir));
-  cache.set(key, { promise, expiresAt: 0, value: null });
+  const entry = { promise, expiresAt: 0, value: null };
+  cache.set(key, entry);
   try {
     const value = await promise;
+    // Cleared meanwhile: this answer was built from the old data, so its callers get it and nobody after them.
+    if (cache.get(key) !== entry) return value;
     cache.set(key, { promise: null, expiresAt: now() + ttlMs, value });
     while (cache.size > maxEntries && cache.size > 0) {
       cache.delete(cache.keys().next().value);
     }
     return value;
   } catch (error) {
-    cache.delete(key);
+    if (cache.get(key) === entry) cache.delete(key);
     throw error;
   }
 }
@@ -2703,6 +2701,10 @@ async function loadLiveDashboardDataOrRespondProblem(res, parsed, feedbackDir, i
   try {
     return await loadCachedLiveDashboardData(parsed, feedbackDir);
   } catch (err) {
+    if (err?.code === 'LIVE_DASHBOARD_BUSY') {
+      sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Dashboard busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
+      return null;
+    }
     sendInvalidAnalyticsWindowProblem(res, invalidTitle, err);
     return null;
   }
@@ -3068,9 +3070,11 @@ function buildEnterpriseChatAnswer(prompt, dashboardData, status, opts = {}) {
 // cloud/LLM) from this install's own per-project dashboard data. Returns true if
 // it sent a response; false if the local snapshot was unavailable (caller then
 // falls through). Shared by the local-first path and the no-model fallback.
+// A dashboard that is only busy is answered here with 503: falling through would send a question that this
+// install can answer from its own data to the configured cloud model.
 async function trySendLocalDashboardChat(res, parsed, feedbackDir, prompt, suffix) {
   try {
-    const dashboardResult = await buildLiveDashboardData(parsed, feedbackDir);
+    const dashboardResult = await loadChatDashboardData(parsed, feedbackDir);
     const localChat = buildEnterpriseChatAnswer(
       prompt,
       dashboardResult.data,
@@ -3089,8 +3093,15 @@ async function trySendLocalDashboardChat(res, parsed, feedbackDir, prompt, suffi
       grounded: true,
     });
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (!['LIVE_DASHBOARD_BUSY', 'DASHBOARD_BUILD_CAPACITY'].includes(err?.code)) return false;
+    const seconds = err.retryAfterSeconds || 30;
+    sendJson(res, 503, {
+      ok: false,
+      error: 'dashboard_busy',
+      message: `Your data is still being prepared. Ask again in ${seconds} seconds.`,
+    }, { 'Retry-After': String(seconds) });
+    return true;
   }
 }
 
@@ -3118,7 +3129,7 @@ async function answerEnterpriseDataChat({ prompt, feedbackDir, parsed }) {
     };
   }
 
-  const dashboardResult = await buildLiveDashboardData(parsed, feedbackDir);
+  const dashboardResult = await loadChatDashboardData(parsed, feedbackDir);
   const dashboardData = dashboardResult.data;
 
   // This guarded stats endpoint stays deterministic for API compatibility.
@@ -3359,6 +3370,20 @@ function consumePendingOauthAuthorizeRequest(token, now = Date.now()) {
   return entry.params;
 }
 
+// Answers an error that a route did not handle itself.
+function answerRequestError(res, error) {
+  const status = error?.statusCode || (error instanceof URIError || error?.code === 'ERR_INVALID_URL' ? 400 : 500);
+  if (status >= 500) console.error('[api] request failed:', error?.stack || error);
+  if (res.headersSent) { res.end(); return; }
+  sendJson(res, status, { error: status >= 500 ? 'internal_error' : 'invalid_request' });
+}
+
+function guardRequestCallback(res, handler) {
+  return async () => {
+    try { await handler(); } catch (error) { answerRequestError(res, error); }
+  };
+}
+
 function getOauthAuthorizeParamsFromQuery(searchParams) {
   return {
     clientId: searchParams.get('client_id') || '',
@@ -3431,12 +3456,12 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
         utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'pro_annual_149', utm_content: 'skip_form',
         cta_id: 'pro_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
       }, parsed, includeAttribution),
-      ctaLabel: 'Pay $149/yr with Stripe →',
+      ctaLabel: process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Pay $149/yr with Stripe →' : 'Start 14-day free trial, then $149/yr →',
     };
   }
   return {
     title: 'Start ThumbGate Pro',
-    blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears on the next screen right after payment.',
+    blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears on the next screen.',
     price: '$19',
     unit: '/mo',
     directAction: '/go/pro-direct',
@@ -3444,7 +3469,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
       utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'pro_upgrade', utm_content: 'skip_form',
       cta_id: 'pro_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
     }, parsed, includeAttribution),
-    ctaLabel: 'Pay $19/mo with Stripe →',
+    ctaLabel: process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Pay $19/mo with Stripe →' : 'Start 14-day free trial, then $19/mo →',
   };
 }
 
@@ -3562,6 +3587,14 @@ function renderProCycleSwitch(planView, parsed, includeAttribution) {
   return `<p class="choice-note"><a href="/checkout/pro?${escapeHtmlAttribute(params.toString())}" style="display:inline;color:#22d3ee">Switch to ${price}</a></p>`;
 }
 
+// What a Pro trial buyer must know before a card is entered: first charge, renewal, and where to cancel.
+// /portal opens Stripe's customer portal from the Pro key, and cancelling is enabled there.
+function renderProTrialTerms(planView) {
+  if (process.env.THUMBGATE_PRO_TRIAL === '0') return '';
+  const every = planView.directAction === '/go/pro-annual' ? 'year' : 'month';
+  return `<p class="choice-note" id="pro-trial-terms">In 14 days your card is charged ${planView.price}, then ${planView.price} every ${every} until you cancel. To cancel, open <a href="/portal" style="display:inline;color:#22d3ee">thumbgate.ai/portal</a> with your Pro key.</p>`;
+}
+
 function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = {}) {
   const plausibleDomain = escapeHtmlAttribute(resolvePlausibleDataDomain({ host: 'thumbgate.ai' }));
   const noticeCode = String(options.gateNotice || parsed?.searchParams?.get('gate_notice') || '');
@@ -3617,7 +3650,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
   : `${planView.price}<small>${planView.unit}</small>`}</div>
 ${planView.team ? renderTeamSeatControls(planView.team) : ''}
-<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
+<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
@@ -3627,7 +3660,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-${planView.team ? '' : `<p class="cta-reassure">Cancel anytime · 7-day full refund · Instant Pro key</p>${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
+${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProTrialTerms(planView)}${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
 ${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
 <p class="choice-note">${planView.team && planView.team.trialOn ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
@@ -3689,6 +3722,18 @@ ${planView.team
     gateNote.style.display = 'block';
     gateNote.textContent = text;
   }
+  // How the click was made, for the checkout record in Stripe (see the privacy page). Never blocks a purchase.
+  function visitFacts() {
+    try {
+      if (navigator.globalPrivacyControl === true || navigator.doNotTrack === '1' || window.doNotTrack === '1') return { optOut: true };
+      var from = document.referrer;
+      return {
+        automated: typeof navigator.webdriver === 'boolean' ? navigator.webdriver : null,
+        fromSite: !!from && new URL(from).origin === location.origin,
+        seconds: performance.now() / 1000
+      };
+    } catch (_) {}
+  }
   // A checkout session opens only after a trusted pointer or keyboard event and a
   // single-use token from the server. The submit button is disabled after the first
   // submit so a double click cannot spend a second token.
@@ -3713,7 +3758,7 @@ ${planView.team
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ buttonId: buttonId, landingPage: pick('landing_path') || window.location.pathname })
+        body: JSON.stringify({ buttonId: buttonId, landingPage: pick('landing_path') || window.location.pathname, visit: visitFacts() })
       }).then(function(r) {
         if (!r.ok) throw new Error('token ' + r.status);
         return r.json();
@@ -5083,7 +5128,24 @@ const loadHostMatrixPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtm
 const loadChangelogPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtml(CHANGELOG_PAGE_PATH, cfg, ctx);
 
 function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
-  return loadPublicMarketingTemplateHtml(PRICING_PAGE_PATH, runtimeConfig, pageContext);
+  let html = loadPublicMarketingTemplateHtml(PRICING_PAGE_PATH, runtimeConfig, pageContext);
+  if (process.env.THUMBGATE_PRO_TRIAL === '0') {
+    const proPrice = String(runtimeConfig && runtimeConfig.proPriceDollars || 19);
+    html = html
+      .replace('Try Pro free for 14 days', 'Get Pro')
+      .replace(
+        `Pro: 14 days free, $0 today, then $${proPrice}/month. Cancel before day 14 and pay nothing.`,
+        `Pro is $${proPrice}/month. Cancel anytime, 7-day full refund.`
+      )
+      .replace('Start 14-day free trial', `Get Pro — $${proPrice}/month`)
+      .replace(
+        '$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.',
+        'Cancel anytime. Full refund within 7 days of your first charge.'
+      )
+      .replace('In 14 days your card is charged, then', 'Your card is charged today, then')
+      .replace('Try Pro yearly free for 14 days', 'Get Pro yearly ($149/year)');
+  }
+  return html;
 }
 
 function loadOperatorFrameworkPageHtml(runtimeConfig, pageContext = {}) {
@@ -7940,6 +8002,7 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
     } catch { /* telemetry best-effort */ }
   }
   liveDashboardCache.clear();
+  liveDashboardRunner.clear();
   sendJson(res, 200, {
     ok: true,
     event: 'first_block',
@@ -8740,12 +8803,12 @@ function createApiServer({ ownerAdminDependencies = {} } = {}) {
   server.once('close', () => posthog.stop());
   // The once-a-minute heartbeat the owner console's uptime figure counts gaps in. Not under the test runner.
   if (!process.env.NODE_TEST_CONTEXT) server.once('listening', () => opsLog.startHeartbeat(withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR)));
-  if (process.env.RAILWAY_ENVIRONMENT && !process.env.NODE_TEST_CONTEXT) server.once('listening', () => server.once('close', opsLog.startStallLog()));
+  if (process.env.RAILWAY_ENVIRONMENT && !process.env.NODE_TEST_CONTEXT) server.once('listening', () => server.once('close', opsLog.startStallLog({ server })));
   const [listener] = server.listeners('request');
   server.removeListener('request', listener);
   server.on('request', (req, res) => posthogTelemetryContext.run(posthog, () => {
     req[CONTINUE_DATA_SCOPE] = (scope) => withDataScope(scope, () => listener(req, res));
-    return withoutDataScope(() => listener(req, res));
+    return withoutDataScope(() => listener(req, res)).catch((error) => answerRequestError(res, error));
   }));
   return server;
 }
@@ -11818,13 +11881,13 @@ async function addContext(){
     if (req.method === 'POST' && pathname === '/oauth/register') {
       let body = '';
       req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
-      req.on('end', () => {
+      req.on('end', guardRequestCallback(res, () => {
         let parsed = {};
         try { parsed = body ? JSON.parse(body) : {}; } catch { /* ignore */ }
         const reg = mcpOauth.registerClient(oauthStore, parsed);
         if (reg.error) { sendJson(res, 400, reg); return; }
         sendJson(res, 201, reg);
-      });
+      }));
       return;
     }
     // Authorization endpoint: GET renders consent, POST issues the code.
@@ -11851,7 +11914,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       if (req.method === 'POST') {
         let body = '';
         req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
-        req.on('end', () => {
+        req.on('end', guardRequestCallback(res, () => {
           const form = new URLSearchParams(body);
           const authorizationParams = getOauthAuthorizeParamsFromForm(form, hostedConfig);
           const redirectUri = authorizationParams.redirectUri;
@@ -11885,7 +11948,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           const loc = `${redirectUri}${sep}code=${encodeURIComponent(issued.code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`;
           res.writeHead(302, { Location: loc });
           res.end();
-        });
+        }));
         return;
       }
     }
@@ -11893,7 +11956,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
     if (req.method === 'POST' && pathname === '/oauth/token') {
       let body = '';
       req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
-      req.on('end', () => {
+      req.on('end', guardRequestCallback(res, () => {
         const form = new URLSearchParams(body);
         if (form.get('grant_type') === 'refresh_token') {
           const refreshed = mcpOauth.refreshAccessToken(oauthStore, {
@@ -11918,7 +11981,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         });
         if (tok.error) { sendJson(res, 400, tok); return; }
         sendJson(res, 200, tok, { 'Cache-Control': 'no-store' });
-      });
+      }));
       return;
     }
 
@@ -12432,7 +12495,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         }
         body += chunk;
       });
-      req.on('end', async () => {
+      req.on('end', guardRequestCallback(res, async () => {
         if (oversize) {
           sendJson(res, 413, { error: 'payload_too_large' });
           return;
@@ -12444,7 +12507,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           sendJson(res, 400, { error: 'invalid_json' });
           return;
         }
-        const rawEmail = typeof parsed.email === 'string' ? parsed.email.trim() : '';
+        const rawEmail = typeof parsed?.email === 'string' ? parsed.email.trim() : '';
         // RFC 5321-bounded email shape — same regex shape as the CLI side
         // to keep the contract honest.
         const emailValid = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{1,64}$/.test(rawEmail);
@@ -12534,7 +12597,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           mailerSent: !!mailerResult.sent,
           mailerReason: mailerResult.reason || null,
         });
-      });
+      }));
       return;
     }
 
@@ -13397,6 +13460,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         remoteAddress: req.socket && req.socket.remoteAddress,
         buttonId: tokenBody && tokenBody.buttonId,
         landingPage: tokenBody && tokenBody.landingPage,
+        visit: tokenBody && tokenBody.visit,
       });
       if (!token) {
         sendJson(res, 403, { error: 'Browser request required', code: 'HUMAN_CLICK_REQUIRED' }, tokenHeaders);
@@ -15992,7 +16056,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         title: !err.statusCode || err.statusCode >= 500 ? 'Internal Server Error' : 'Request Error',
         status: err.statusCode || 500,
         detail: err.message || 'An unexpected error occurred.',
-      });
+      }, err.retryAfterSeconds ? { 'Retry-After': String(err.retryAfterSeconds) } : undefined);
     }
   });
 }

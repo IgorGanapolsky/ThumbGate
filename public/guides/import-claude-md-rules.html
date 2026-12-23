@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Move From Advisory CLAUDE.md &amp; AGENTS.md to PreToolUse Gates | ThumbGate</title>
+  <meta name="description" content="Audit your repo and pair advisory CLAUDE.md or AGENTS.md docs with deterministic fail-closed PreToolUse hooks and feedback-based rule learning in Claude Code, Grok Build, Kiro, and Codex." />
+  <meta property="og:title" content="Move From Advisory CLAUDE.md &amp; AGENTS.md to PreToolUse Gates | ThumbGate" />
+  <meta property="og:description" content="Keep markdown docs for architecture. Wire deterministic PreToolUse gates per agent and turn repeat mistakes into learned checks." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/guides/import-claude-md-rules" />
+  <link rel="canonical" href="https://thumbgate.ai/guides/import-claude-md-rules" />
+  <link rel="llm-context" href="/llm-context.md" type="text/markdown" />
+  <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
+  <meta property="og:image" content="/og.png" />
+  <style>
+    :root { --bg: #0a0a0b; --bg-raised: #111113; --bg-card: #161618; --line: #222225; --text: #e8e8ec; --muted: #8b8b96; --cyan: #22d3ee; --green: #4ade80; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code { background: #1d1d22; padding: 2px 6px; border-radius: 5px; font-size: 13px; color: var(--cyan); }
+    pre { background: #101014; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font-size: 13px; color: var(--text); }
+    .container { max-width: 900px; margin: 0 auto; padding: 0 24px; }
+    .topbar { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(12px); background: rgba(10, 10, 11, 0.88); border-bottom: 1px solid var(--line); }
+    .topbar .container { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; padding-bottom: 14px; gap: 16px; }
+    .brand { font-weight: 700; color: var(--text); text-decoration: none; }
+    .nav-links { display: flex; gap: 16px; font-size: 14px; }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--cyan); }
+    .hero { padding: 60px 0 28px; }
+    .eyebrow { display: inline-flex; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(34, 211, 238, 0.22); background: rgba(34, 211, 238, 0.1); color: var(--cyan); text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 700; }
+    h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.08; letter-spacing: -0.04em; margin: 16px 0; }
+    .hero p { color: var(--muted); font-size: 18px; max-width: 760px; }
+    .card { background: var(--bg-card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; margin-bottom: 18px; }
+    .card h2 { margin: 0 0 12px; font-size: 22px; }
+    .card p, .card li { color: var(--muted); }
+    .agent-pills { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 6px; }
+    .agent-pill { border: 1px solid var(--line); background: var(--bg-raised); color: var(--text); padding: 7px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+    .cta-button { display: inline-flex; align-items: center; justify-content: center; padding: 12px 18px; border-radius: 10px; background: var(--cyan); color: #071116; font-weight: 700; text-decoration: none; }
+    .cta-secondary { display: inline-flex; align-items: center; justify-content: center; padding: 12px 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-raised); color: var(--text); font-weight: 600; text-decoration: none; }
+    .status-strip { border-top: 1px solid var(--line); padding: 24px 0 40px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container">
+      <a class="brand" href="/">ThumbGate</a>
+      <nav class="nav-links">
+        <a href="/install">Install</a>
+        <a href="/compare/claude-md">vs CLAUDE.md</a>
+        <a href="/compare/dangerously-skip-permissions">vs Skip-Permissions</a>
+        <a href="/pricing">Pricing</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <span class="eyebrow">Migration Guide · Advisory Markdown to PreToolUse Gates</span>
+      <h1>Back up your <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code> with hard gates.</h1>
+      <p>Keep <code>CLAUDE.md</code> and <code>AGENTS.md</code> for architecture and style. ThumbGate does not parse freeform prose into magic blocks — instead, you wire deterministic <code>PreToolUse</code> hooks for built-in protections (force-push, destructive wipes, secret leaks, anti-tamper) and turn repeat command mistakes into enforced checks through thumbs-down feedback.</p>
+      <div class="agent-pills">
+        <span class="agent-pill">Claude Code</span>
+        <span class="agent-pill">Grok Build</span>
+        <span class="agent-pill">Kiro</span>
+        <span class="agent-pill">Codex</span>
+        <span class="agent-pill">OpenCode / MCP</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Step 1 — Wire each coding agent you use</h2>
+      <p>Each agent uses its own hook config. For <strong>Claude Code</strong> (recommended), install the native plugin from a terminal so fail-closed <code>PreToolUse</code> hooks (<code>onFailure: "block"</code>) run directly from the plugin files:</p>
+      <pre><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre>
+      <p>Already inside a Claude Code session? Run:</p>
+      <pre><code>/plugin marketplace add IgorGanapolsky/ThumbGate
+/plugin install thumbgate@thumbgate-marketplace
+/reload-plugins</code></pre>
+      <p><strong>Verify a plugin-only install:</strong> run <code>claude plugin list</code> to confirm <code>thumbgate</code> is enabled, then ask Claude to run <code>git push --force --dry-run</code> in an empty scratch folder and look for <code>[GATE:force-push]</code>.</p>
+      <p><strong>Using additional agents?</strong> Installing the Claude Code plugin does not wire Kiro, Grok Build, or Codex automatically — wire each agent separately (for example, <code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code>, <code>thumbgate init --agent kiro</code> to write <code>.kiro/hooks/thumbgate.json</code>, or <code>thumbgate init --agent codex</code>). See <a href="/install">all agent install steps</a>.</p>
+    </section>
+
+    <section class="card">
+      <h2>Step 2 — Optional CLI install &amp; read-only repo scan</h2>
+      <p>The Claude Code plugin runs from its own files and does not place a <code>thumbgate</code> binary on your <code>PATH</code>. To run CLI commands like <code>thumbgate scan</code> (a read-only repo risk check), <code>thumbgate doctor</code>, or <code>thumbgate improve</code>, install the latest GitHub release CLI:</p>
+      <pre><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh
+thumbgate scan
+thumbgate doctor</code></pre>
+      <p><code>thumbgate scan</code> is strictly read-only — it reports repo risks (such as committed <code>.env</code> files, private keys, or missing hooks) without modifying files or auto-importing markdown prose.</p>
+    </section>
+
+    <section class="card">
+      <h2>Step 3 — Enforce repeat rules through feedback-based learning</h2>
+      <p>Whenever an agent breaks a concrete command rule you wrote in <code>CLAUDE.md</code> (for example, running <code>npm test</code> in a <code>pnpm</code> workspace), record a thumbs-down with what should change. Repeated command-shaped patterns promote into warning or blocking checks (unmatchable prose is skipped, and rules that trip a regression check quarantine to warning). Review and tune active checks anytime with <code>thumbgate improve</code> (dry-run by default; pass <code>--apply</code> to accept changes).</p>
+      <p>Free includes all built-in hard gates plus up to <strong>3 active personal learned rules</strong> (inactive auto-promoted rules expire automatically). Pro ($19/mo or $149/yr) removes the 3-rule cap and adds synced recall; Team is $24/seat/mo.</p>
+      <div class="cta-row">
+        <a class="cta-button" href="/install">Install ThumbGate free</a>
+        <a class="cta-secondary" href="/pricing">Compare Free, Pro ($19/mo) &amp; Team ($24/seat)</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container">
+    <div class="status-strip">
+      <span><strong>Gates:</strong> Armed &nbsp;·&nbsp; <strong>Fail-Closed:</strong> Active &nbsp;·&nbsp; <strong>LLM Calls in Gate:</strong> 0</span>
+      <span><a href="/">Home</a> · <a href="/compare/claude-md">vs CLAUDE.md</a> · <a href="/compare/dangerously-skip-permissions">vs Skip-Permissions</a> · <a href="/pricing">Pricing</a></span>
+    </div>
+  </footer>
+</body>
+</html>
