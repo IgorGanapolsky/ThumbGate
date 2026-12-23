@@ -320,7 +320,77 @@ function botFilterMiddleware(req, res, next) {
   next();
 }
 
+// --- Checkout evidence (owner page only) ---
+// How sure we can be about who opened a checkout, from facts Stripe already holds. It decides nothing: no page, gate or
+// public count reads it. A person and an AI agent using that person's browser look alike, so only a payment is proof.
+
+const DAY_SECONDS = 86400;
+// By chance, two visits days apart land this close about once in 700.
+const CLOCK_TOLERANCE_SECONDS = 60;
+const RAPID_RUN_SECONDS = 15 * 60;
+const RAPID_RUN_MIN = 5;
+
+// How many other days one visitor came back at the same clock minute, at best.
+function sameClockDays(times) {
+  return Math.max(0, ...times.map((at) => new Set(times
+    .map((other) => (other - at) / DAY_SECONDS)
+    .filter((days) => Math.round(days) !== 0 && Math.abs(days - Math.round(days)) * DAY_SECONDS <= CLOCK_TOLERANCE_SECONDS)
+    .map(Math.round)).size));
+}
+
+function hasRapidRun(times) {
+  const sorted = [...times].sort((a, b) => a - b);
+  return sorted.some((at, i) => i + 1 >= RAPID_RUN_MIN && at - sorted[i + 1 - RAPID_RUN_MIN] <= RAPID_RUN_SECONDS);
+}
+
+// kindOf is classifySession. The visitor id only groups rows; it is never returned.
+function labelCheckouts(rows, kindOf) {
+  const list = Array.isArray(rows) ? rows.filter(Boolean) : [];
+  const visitorOf = (row) => {
+    const value = String(row.metadata?.visitorId || '').trim();
+    return value && value.toLowerCase() !== 'unknown' ? value : null;
+  };
+  const visitors = new Map();
+  for (const row of list) {
+    const visitor = visitorOf(row);
+    if (!visitor) continue;
+    if (!visitors.has(visitor)) visitors.set(visitor, { times: [], internal: false });
+    const seen = visitors.get(visitor);
+    if (Number.isFinite(row.created)) seen.times.push(row.created);
+    if (kindOf(row) === 'internal') seen.internal = true;
+  }
+  const patterns = new Map([...visitors].map(([visitor, seen]) => [visitor, {
+    internal: seen.internal, clock: sameClockDays(seen.times), rapid: hasRapidRun(seen.times),
+  }]));
+
+  const result = (label, confidence, reason) => ({ label, confidence, reason });
+  const label = (row) => {
+    const meta = row.metadata || {};
+    const kind = kindOf(row);
+    const pattern = patterns.get(visitorOf(row));
+    if (kind === 'internal') return result('own_test', 'high', 'Carries our test tag or the owner email.');
+    if (row.payment_status === 'paid' && row.amount_total > 0) return result('buyer', 'certain', 'Paid. A person or an agent acting for them.');
+    if (pattern?.internal) return result('own_test', 'high', 'Same browser as one of our tagged test checkouts.');
+    if (meta.ipClass === 'agent') return result('ai_agent', 'high', "Came from an AI company's published address range. It may be shopping for a person.");
+    if (['openai', 'google', 'other'].includes(meta.visitAgent)) {
+      const company = { openai: "OpenAI's", google: "Google's" }[meta.visitAgent] || 'an';
+      return result('ai_agent', 'medium', `Signed in as ${company} agent. We did not check the signature. It may be shopping for a person.`);
+    }
+    const open = row.status !== 'complete';
+    if (open && (meta.visitAutomated === 'yes' || meta.visitHeadless === 'yes')) return result('automated', 'high', 'The browser said a program was driving it.');
+    if (kind === 'bot') return meta.uaClass === 'bot' ? result('automated', 'high', 'Says it is a bot.') : result('automated', 'medium', 'Came from a cloud server address, not a home or office line.');
+    if (pattern?.clock) return result('automated', pattern.clock > 1 ? 'high' : 'medium', 'The same browser came back at the same clock minute on another day, like a scheduled job.');
+    if (pattern?.rapid) return result('automated', 'medium', `The same browser opened ${RAPID_RUN_MIN} or more checkouts within 15 minutes, like a test run.`);
+    if (open && meta.visitFromSite === 'no' && meta.visitSecondsToClick === 'under_2') return result('automated', 'medium', 'Came from outside our site and clicked within two seconds.');
+    if (meta.uaClass !== 'browser') return result('unsure', 'low', 'No browser details were recorded for this checkout.');
+    if (meta.ipClass === 'unknown') return result('person_or_agent', 'medium', 'Real browser and a real click, with nothing that points to a bot. An AI agent using their browser looks the same.');
+    return result('person_or_agent', 'low', 'Real browser and a real click, but the network was not recorded.');
+  };
+  return new Map(list.map((row) => [row, label(row)]));
+}
+
 module.exports = {
+  labelCheckouts,
   classifyRequester,
   isProbablyBot,
   isHumanCheckoutNavigation,

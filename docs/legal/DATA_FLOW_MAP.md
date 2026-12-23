@@ -44,7 +44,7 @@
 * **Retention**: Active subscription duration + 30 days post-cancellation.
 
 ### Flow C: Stripe Payment Checkout & Invoicing
-* **Data Elements**: Billing address, credit card token, Stripe Customer ID, invoice metadata.
+* **Data Elements**: Billing address, credit card token, Stripe Customer ID, invoice metadata. Checkout session metadata also holds five coarse visit facts (automated browser, headless browser, signed AI agent's company, reached from our site, time band to the click), not recorded for GPC/DNT visitors.
 * **Transmission Protocol**: Direct TLS 1.3 to Stripe API endpoints.
 * **Storage Location**: Stripe, Inc. PCI-DSS Level 1 infrastructure.
 * **Subprocessors**: Stripe, Inc.

@@ -1,4 +1,6 @@
 'use strict';
+// These assertions describe the default 14-day trial offer; an inherited THUMBGATE_PRO_TRIAL=0 kill switch would render the pay-now copy.
+delete process.env.THUMBGATE_PRO_TRIAL;
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -290,7 +292,7 @@ describe('Stripe checkout conversion & Payment Link / Annual routing fixes', () 
     assert.equal(annualIntent.status, 200);
     assert.match(annualIntent.body, /Start ThumbGate Pro Annual/);
     assert.match(annualIntent.body, /\$149<small>\/yr<\/small>/);
-    assert.match(annualIntent.body, /Pay \$149\/yr with Stripe/);
+    assert.match(annualIntent.body, /Start 14-day free trial, then \$149\/yr/);
     assert.match(annualIntent.body, /<form action="\/go\/pro-annual" method="POST"/);
     // #5606 made /checkout/pro one Pay button: the "not buying today?" survey is gone on purpose.
     assert.doesNotMatch(annualIntent.body, /<details class="objection-box"/);

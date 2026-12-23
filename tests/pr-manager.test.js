@@ -1077,3 +1077,46 @@ test('sweepStalePrs updates at most three ready PRs per run, oldest first, and n
   });
   assert.deepEqual(flipped, [], 'refreshed draft state is honoured');
 });
+
+test('classifyStalePr labels idle drafts and red PRs even when behind main, and workflow caps routine dispatches', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { classifyStalePr } = require('../scripts/pr-manager');
+  const nowMs = Date.parse('2026-12-23T18:00:00Z');
+
+  const idleDraftBehind = {
+    number: 901,
+    isDraft: true,
+    baseRefName: 'main',
+    mergeStateStatus: 'BEHIND',
+    behindBy: 14,
+    updatedAt: '2026-12-18T00:00:00Z',
+    statusCheckRollup: [],
+    labels: [],
+  };
+  const draftVerdict = classifyStalePr(idleDraftBehind, { nowMs });
+  assert.equal(draftVerdict.action, 'label');
+  assert.equal(draftVerdict.label, 'stale');
+
+  const redBehind = {
+    number: 902,
+    isDraft: false,
+    baseRefName: 'main',
+    mergeStateStatus: 'BEHIND',
+    behindBy: 12,
+    updatedAt: '2026-12-20T00:00:00Z',
+    statusCheckRollup: [{ name: 'test', conclusion: 'FAILURE', completedAt: '2026-12-20T00:00:00Z' }],
+    labels: [],
+  };
+  const redVerdict = classifyStalePr(redBehind, { nowMs });
+  assert.equal(redVerdict.action, 'label');
+  assert.equal(redVerdict.label, 'needs-fix');
+
+  const workflowRaw = fs.readFileSync(
+    path.join(__dirname, '..', '.github', 'workflows', 'pr-stale-sweeper.yml'),
+    'utf8',
+  );
+  assert.match(workflowRaw, /actions\/runs\?status=queued/);
+  assert.match(workflowRaw, /do-not-merge/);
+  assert.match(workflowRaw, /\[\$off:\].*\[:5\]/);
+});

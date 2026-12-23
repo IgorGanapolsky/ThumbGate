@@ -315,13 +315,14 @@ function dashVersion(port) {
 }
 
 // True when nothing is bound to the port (any protocol), regardless of what /health would answer.
-function portIsFree(port) {
-  return new Promise((resolve) => {
+async function portIsFree(port) {
+  const canBind = (address) => new Promise((resolve) => {
     const probe = require('node:net').createServer();
     probe.once('error', () => resolve(false));
-    // The dashboard server binds 0.0.0.0 by default, so probe that address: a listener on any local IPv4 address conflicts.
-    probe.listen(port, '0.0.0.0', () => probe.close(() => resolve(true)));
+    probe.listen(port, address, () => probe.close(() => resolve(true)));
   });
+  // macOS lets 0.0.0.0 and 127.0.0.1 be bound side by side, so check both.
+  return (await canBind('0.0.0.0')) && canBind('127.0.0.1');
 }
 
 // A long-running dashboard server from an older install keeps answering /health but lacks newer routes
@@ -344,10 +345,11 @@ async function ensureDash(port) {
 
 async function startDash(port) {
   const serverPath = path.join(PKG_ROOT, 'src', 'api', 'server.js');
+  const { localDashboardHost } = require(path.join(PKG_ROOT, 'scripts', 'pro-local-dashboard'));
   const child = spawn(process.execPath, [serverPath], {
     cwd: PKG_ROOT,
     detached: true,
-    env: { ...process.env, PORT: String(port), THUMBGATE_ALLOW_INSECURE: process.env.THUMBGATE_ALLOW_INSECURE || 'true' },
+    env: { ...process.env, HOST: localDashboardHost(), PORT: String(port), THUMBGATE_ALLOW_INSECURE: process.env.THUMBGATE_ALLOW_INSECURE || 'true' },
     stdio: 'ignore',
   });
   child.unref();
@@ -1501,6 +1503,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       // here is what let a user believe `--agent opencode` had protected them.
       console.error(`  Hook wiring failed for --agent ${args.agent}: ${hookResult.error}`);
       process.exitCode = 1;
+      return; // never print "initialized" for an agent that has no hooks
     } else if (!hookResult.changed) {
       console.log(`  Hooks: already wired for ${hookResult.agent}`);
     } else {
@@ -4084,10 +4087,12 @@ async function gateCheck() {
     const raw = payload ? JSON.parse(payload) : {};
     googleHost = googleHooks.detectHost(raw);
     const input = googleHooks.toGateInput(raw);
+    if (googleHost === 'antigravity') googleHooks.enterProject(input.cwd);
     if (process.argv.includes('--defer-financial')) input.thumbgate_defer_financial = true;
     const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const { output, timedOut } = await evaluateGateCheckBudgeted(input);
     process.stdout.write(googleHooks.toHostOutput(googleHost, output) + '\n');
+    if (googleHost === 'antigravity') googleHooks.keepNote(raw.conversationId, output);
     try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: input.thumbgate_host || 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
     // The full check may still be running; the verdict is out, so stop instead of holding the tool call.
     // A floor deny never carries the upgrade line: record that it was skipped (telemetry only, nothing shown).
@@ -5417,6 +5422,7 @@ const SUBCOMMAND_HELP = {
   search:        'Usage: npx thumbgate search <query>\n\nSearch ThumbGate knowledge base (Pro feature).',
   'gate-check':  'Usage: npx thumbgate gate-check\n\nPreToolUse hook interface: reads tool call JSON from stdin, outputs gate verdict.',
   'decision-check': 'Usage: npx thumbgate decision-check [--json]\n\nRun sample commands through the default gates of a fresh install and print what would be allowed, warned or blocked. Nothing is executed, and your learned rules, stats and session state are not read or changed. Tests decisions only.',
+  'antigravity-notes': 'Usage: npx thumbgate antigravity-notes\n\nAntigravity PreInvocation hook interface: hands the model the warnings gate-check left for this conversation. Never blocks.',
   'skill-shell-gate': 'Usage: npx thumbgate skill-shell-gate\n\nPreSkillShellCommand hook interface (Claude Code 2.1.332+): checks shell commands that skills run while they load. Warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce.',
   'claim-stop-check': 'Usage: npx thumbgate claim-stop-check [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nClaude Stop hook interface: reads hook JSON from stdin, rechecks configured factual claims before Claude stops.',
   'ci-gha-buildkite-patterns': 'Usage: npx thumbgate ci-gha-buildkite-patterns [--jobs-json=path] [--workflow=path] [--json] [--map-only]\n\nBuildkite pipeline FORMAT on GitHub Actions: first-fail step, PR fail-fast, needs:/skip/annotations. Does not add Buildkite.',
@@ -5976,6 +5982,9 @@ switch (COMMAND) {
     break;
   case 'claim-stop-check':
     claimStopCheckCmd();
+    break;
+  case 'antigravity-notes': // Antigravity PreInvocation hook
+    process.stdout.write(require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).takeNotes(readStdinText()) + '\n');
     break;
   case 'observe-tool-result':
     observeToolResult();
