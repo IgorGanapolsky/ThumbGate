@@ -867,7 +867,7 @@ test('sweepStalePrs never closes: rebases behind branches, labels red/idle/confl
       title: 'fix: behind main',
       headRefName: 'fix/behind',
       baseRefName: 'main',
-      isDraft: true,
+      isDraft: false,
       updatedAt: '2026-11-01T12:00:00Z',
       mergeStateStatus: 'BEHIND',
       statusCheckRollup: [],
@@ -928,6 +928,7 @@ test('sweepStalePrs never closes: rebases behind branches, labels red/idle/confl
       const pr = prs.find((p) => String(p.number) === args[2]);
       return { status: 0, stdout: JSON.stringify({ ...pr, state: 'OPEN' }), stderr: '' };
     }
+    if (args[0] === 'api' && String(args[1]).includes('actions/runs')) return { status: 0, stdout: '0', stderr: '' };
     return { status: 0, stdout: 'ok', stderr: '' };
   });
   assert.equal(liveSummary.actedCount, 4);
@@ -945,6 +946,7 @@ test('sweepStalePrs never closes: rebases behind branches, labels red/idle/confl
     if (args[1] === 'list') return { status: 0, stdout: JSON.stringify([prs[5]]), stderr: '' };
     if (args[1] === 'view') return { status: 0, stdout: JSON.stringify({ ...prs[5], state: 'OPEN' }), stderr: '' };
     if (args[1] === 'update-branch') return { status: 1, stdout: '', stderr: 'conflict' };
+    if (args[0] === 'api' && String(args[1]).includes('actions/runs')) return { status: 0, stdout: '0', stderr: '' };
     return { status: 0, stdout: 'ok', stderr: '' };
   });
   assert.equal(failSummary.decisions[0].via, 'flagged');
@@ -982,6 +984,7 @@ test('sweepStalePrs never closes: rebases behind branches, labels red/idle/confl
   const enrichSummary = sweepStalePrs({ dryRun: false, nowMs }, (args) => {
     enrichCalls.push(args);
     if (args[0] === 'api') {
+      if (String(args[1]).includes('actions/runs')) return { status: 0, stdout: '0', stderr: '' };
       const n = (args[1].match(/pulls\/(\d+)$/) || [])[1];
       if (n) return { status: 0, stdout: api[n][0], stderr: '' };
       const sha = args[1].split('...')[1];
@@ -1023,4 +1026,54 @@ test('sweepStalePrs never closes: rebases behind branches, labels red/idle/confl
   );
   assert.match(workflowRaw, /node scripts\/pr-manager\.js --sweep-stale/);
   assert.match(workflowRaw, /must be 'true' or 'false'/, 'workflow must reject ambiguous dry_run input');
+});
+
+test('sweepStalePrs updates at most three ready PRs per run, oldest first, and none while the queue is deep', () => {
+  const { sweepStalePrs } = require('../scripts/pr-manager');
+  const mk = (n, extra = {}) => ({
+    number: n, state: 'OPEN', title: `pr ${n}`, headRefName: `feat/p${n}`, baseRefName: 'main', isDraft: false,
+    createdAt: `2026-12-0${n}T00:00:00Z`, updatedAt: '2026-12-21T00:00:00Z', mergeStateStatus: 'BEHIND',
+    statusCheckRollup: [], labels: [], ...extra,
+  });
+  const prs = [mk(5), mk(1), mk(4), mk(2), mk(3), mk(6, { isDraft: true }), mk(7, { statusCheckRollup: [{ name: 'test', conclusion: 'FAILURE', completedAt: '2026-12-21T00:00:00Z' }] })];
+  const run = (queued) => {
+    const updated = [];
+    const summary = sweepStalePrs({ dryRun: false, nowMs: Date.parse('2026-12-22T00:00:00Z') }, (args) => {
+      if (args[0] === 'pr' && args[1] === 'list') return { status: 0, stdout: JSON.stringify(prs), stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'view') return { status: 0, stdout: JSON.stringify(prs.find((p) => String(p.number) === args[2])), stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'update-branch') { updated.push(Number(args[2])); return { status: 0, stdout: '', stderr: '' }; }
+      if (args[0] === 'api' && String(args[1]).includes('actions/runs')) return { status: 0, stdout: String(queued), stderr: '' };
+      return { status: 1, stdout: '', stderr: 'unmocked' };
+    });
+    return { summary, updated };
+  };
+  assert.deepEqual(run(0).updated, [1, 2, 3], 'three oldest ready PRs only');
+  const busy = run(40);
+  assert.deepEqual(busy.updated, [], 'no updates while 20+ runs are queued');
+  assert.ok(busy.summary.decisions.some((d) => d.reason === 'update_deferred_queue_busy'));
+
+  // An unreadable queue defers updates instead of assuming it is empty.
+  const unknown = (() => {
+    const updated = [];
+    const summary = sweepStalePrs({ dryRun: false, nowMs: Date.parse('2026-12-22T00:00:00Z') }, (args) => {
+      if (args[0] === 'pr' && args[1] === 'list') return { status: 0, stdout: JSON.stringify(prs), stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'view') return { status: 0, stdout: JSON.stringify(prs.find((p) => String(p.number) === args[2])), stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'update-branch') { updated.push(Number(args[2])); return { status: 0, stdout: '', stderr: '' }; }
+      return { status: 1, stdout: '', stderr: 'HTTP 403' };
+    });
+    return { updated, summary };
+  })();
+  assert.deepEqual(unknown.updated, []);
+  assert.ok(unknown.summary.decisions.some((d) => d.reason === 'update_deferred_queue_unknown'));
+
+  // A PR that turned draft after listing is not updated.
+  const flipped = [];
+  sweepStalePrs({ dryRun: false, nowMs: Date.parse('2026-12-22T00:00:00Z') }, (args) => {
+    if (args[0] === 'pr' && args[1] === 'list') return { status: 0, stdout: JSON.stringify([mk(1)]), stderr: '' };
+    if (args[0] === 'pr' && args[1] === 'view') return { status: 0, stdout: JSON.stringify(mk(1, { isDraft: true })), stderr: '' };
+    if (args[0] === 'pr' && args[1] === 'update-branch') { flipped.push(1); return { status: 0, stdout: '', stderr: '' }; }
+    if (args[0] === 'api' && String(args[1]).includes('actions/runs')) return { status: 0, stdout: '0', stderr: '' };
+    return { status: 1, stdout: '', stderr: '' };
+  });
+  assert.deepEqual(flipped, [], 'refreshed draft state is honoured');
 });
