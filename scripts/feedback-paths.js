@@ -450,7 +450,7 @@ function storeSizeNote(dir, options = {}) {
   if (!usage.overCap) return null;
   const mb = Math.round(usage.bytes / (1024 * 1024));
   const cap = Math.round((options.capBytes || STORE_SIZE_CAP_BYTES) / (1024 * 1024));
-  return `Store size: ${usage.truncated ? 'over ' : ''}${mb} MB in ${usage.truncated ? 'over ' : ''}${usage.files} files at ${dir}, above the ${cap} MB guide. Nothing is deleted automatically; \`npx thumbgate compact\` archives old lessons to gzip.`;
+  return `Store size: ${usage.truncated ? 'over ' : ''}${mb} MB in ${usage.truncated ? 'over ' : ''}${usage.files} files at ${dir}, above the ${cap} MB guide. Nothing is deleted automatically; \`thumbgate compact\` (the installed CLI) archives old lessons to gzip.`;
 }
 
 module.exports = {

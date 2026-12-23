@@ -26,7 +26,8 @@ test('a store over the cap is named and nothing is deleted', () => {
   const note = storeSizeNote(dir, { capBytes: 1000 });
   assert.match(note, /above the .* guide/);
   assert.match(note, /Nothing is deleted automatically/);
-  assert.match(note, /thumbgate compact/);
+  assert.match(note, /`thumbgate compact`/);
+  assert.doesNotMatch(note, /npx thumbgate/);
   assert.equal(fs.readdirSync(dir).length, 2, 'files are untouched');
 });
 

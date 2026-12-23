@@ -400,7 +400,9 @@ const READ_ONLY_UNBLOCK_RE = /(?:--dry-run|--help|--json|--all|\s-h\b|\b(?:list|
 function scrubSelfUnblockAdvice(text) {
   const value = String(text || '');
   if (!value) return value;
-  return value.replace(SELF_UNBLOCK_COMMAND_RE, (match) => (READ_ONLY_UNBLOCK_RE.test(match)
+  // `thumbgate unblock` with no gate id (only flags, if anything) lists blocks and is allowed for agents.
+  const bareUnblock = (match) => /\bunblock\b/i.test(match) && !/\bunblock\s+[^-\s]/i.test(match);
+  return value.replace(SELF_UNBLOCK_COMMAND_RE, (match) => (READ_ONLY_UNBLOCK_RE.test(match) || bareUnblock(match)
     ? match
     : `[a person-only ThumbGate command: ${match.trim().slice(0, 60)}; an agent cannot run it, so say which step is blocked and wait]`));
 }
