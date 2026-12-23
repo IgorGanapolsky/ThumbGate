@@ -14,6 +14,8 @@ if (process.env.CODEX_SANDBOX) {
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-commerce-test-'));
 process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
 process.env.THUMBGATE_API_KEY = 'test-commerce-key';
+// Pro fixture: a license-format key, since env flags no longer unlock Pro.
+process.env.THUMBGATE_PRO_KEY = 'tg_pro_test_fixture';
 process.env._TEST_API_KEYS_PATH = path.join(tmpDir, 'api-keys.json');
 process.env._TEST_FUNNEL_LEDGER_PATH = path.join(tmpDir, 'funnel-events.jsonl');
 process.env._TEST_REVENUE_LEDGER_PATH = path.join(tmpDir, 'revenue-events.jsonl');
