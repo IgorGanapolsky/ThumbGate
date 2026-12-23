@@ -46,4 +46,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: node scripts/pr-hygiene-guard.js --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --max-open-prs 35 --max-ready-prs 20
+        run: |
+          if [ ! -f scripts/pr-hygiene-guard.js ]; then
+            echo "::notice::scripts/pr-hygiene-guard.js is not on main yet; skipping until this workflow bootstrap merges."
+            exit 0
+          fi
+          node scripts/pr-hygiene-guard.js --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --max-open-prs 35 --max-ready-prs 20
