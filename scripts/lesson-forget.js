@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const LOGS = ['feedback-log.jsonl', 'memory-log.jsonl', 'diagnostic-log.jsonl', 'rejection-ledger.jsonl', 'recovery-pairs.jsonl'];
+const LOGS = ['feedback-log.jsonl', 'memory-log.jsonl', 'diagnostic-log.jsonl', 'rejection-ledger.jsonl', 'recovery-pairs.jsonl', 'thumbs-loop.jsonl'];
 const ID_FIELDS = ['id', 'feedbackId', 'sourceFeedbackId', 'memoryId', 'lessonId'];
 const MIN_QUERY = 4;
 

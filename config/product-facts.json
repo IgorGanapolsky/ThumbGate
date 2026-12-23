@@ -3,7 +3,7 @@
   "version": 1,
   "verifiedOn": "2026-12-11",
   "publishedVersion": "1.93.0",
-  "listingCoverage": "Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end.",
+  "listingCoverage": "Claude Code, Cursor and Gemini CLI shell gates tested. Codex hooks wired, untested end to end.",
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
@@ -124,7 +124,8 @@
     {"name": "Claude Code", "how": "PreToolUse hook on every tool call", "level": "Denied and Warning, tested end to end"},
     {"name": "Cursor", "how": "beforeShellExecution and preToolUse hooks", "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"},
     {"name": "Grok Build terminal app", "how": "The ThumbGate plugin's beforeShellExecution hook, which grok reads", "level": "Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory"},
-    {"name": "Codex, Gemini CLI", "how": "The same gate-check command in each agent's hook", "level": "Wired, not yet tested end to end with each agent's own payload"},
+    {"name": "Gemini CLI", "how": "BeforeTool hook on every tool call", "level": "Shell commands: Denied and Warning, after release 1.104.0"},
+    {"name": "Codex", "how": "The same gate-check command in Codex's hook", "level": "Wired, untested"},
     {"name": "Pydantic AI Pax", "how": "before_tool hook", "level": "Denied and Warning"},
     {"name": "Cline, OpenCode, Amp and other MCP-only clients", "how": "MCP tools the agent may call", "level": "Advisory"}
   ],

@@ -55,6 +55,9 @@ function candidateFiles({ home, projectDir }) {
     path.join(projectDir, '.cursor', 'hooks.json'),
     // init --agent cursor wires the hooks here (scripts/auto-wire-hooks.js cursorHooksJsonPath).
     path.join(home, '.cursor', 'hooks.json'),
+    // Gemini CLI, and the hooks file the Antigravity app, CLI and IDE share.
+    path.join(home, '.gemini', 'settings.json'),
+    path.join(home, '.gemini', 'config', 'hooks.json'),
     // MCP registrations matter: a ThumbGate MCP server that still starts would re-wire the hooks (self-heal).
     path.join(projectDir, '.mcp.json'),
     path.join(projectDir, '.cursor', 'mcp.json'),
@@ -151,6 +154,11 @@ function stripThumbGate(settings) {
       else delete next.hooks[event];
     }
     if (Object.keys(next.hooks).length === 0) delete next.hooks;
+  }
+  // Antigravity's hooks.json maps a hook name to its events; init owns the "thumbgate" name there.
+  if (next.thumbgate && Array.isArray(next.thumbgate.PreToolUse)) {
+    for (const entry of next.thumbgate.PreToolUse) for (const cmd of hookCommands(entry)) removed.push(`PreToolUse: ${cmd}`);
+    delete next.thumbgate;
   }
   if (next.mcpServers && typeof next.mcpServers === 'object') {
     for (const name of Object.keys(next.mcpServers)) {
