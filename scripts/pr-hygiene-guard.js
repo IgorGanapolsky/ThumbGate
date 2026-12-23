@@ -269,9 +269,17 @@ function runGhJson(args) {
   return JSON.parse(out || 'null');
 }
 
+function flattenPaginatedFiles(pages) {
+  if (!Array.isArray(pages)) return [];
+  const entries = pages.flatMap((page) => (Array.isArray(page) ? page : [page]));
+  return entries
+    .map((entry) => (typeof entry === 'string' ? entry : entry?.filename || entry?.path || ''))
+    .filter(Boolean);
+}
+
 function fetchPrFiles(repo, prNumber) {
-  const files = runGhJson(['api', '--paginate', `repos/${repo}/pulls/${prNumber}/files?per_page=100`]);
-  return Array.isArray(files) ? files.map((f) => f.filename).filter(Boolean) : [];
+  const pages = runGhJson(['api', '--paginate', '--slurp', `repos/${repo}/pulls/${prNumber}/files?per_page=100`]);
+  return flattenPaginatedFiles(pages);
 }
 
 function loadLivePrState(repo, prNumber) {
@@ -372,6 +380,7 @@ module.exports = {
   DEFAULT_MAX_READY_PRS,
   evaluatePrHygiene,
   extractDeclaredReferences,
+  flattenPaginatedFiles,
   isCodeFile,
   isDependabotPr,
   isReleasePr,

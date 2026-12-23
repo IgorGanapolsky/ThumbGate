@@ -9,6 +9,7 @@ const path = require('node:path');
 const {
   evaluatePrHygiene,
   extractDeclaredReferences,
+  flattenPaginatedFiles,
   isCodeFile,
   isReleasePr,
   parseArgs,
@@ -152,13 +153,23 @@ test('parseArgs validates flags and renderSummaryMarkdown formats report', () =>
   assert.match(md, /#6857/);
 });
 
-test('pr-hygiene-guard workflow uses read-only permissions and runs from trusted main', () => {
+test('flattenPaginatedFiles flattens multi-page --slurp GitHub API responses', () => {
+  const pages = [
+    [{ filename: 'scripts/a.js' }, { filename: 'scripts/b.js' }],
+    [{ filename: 'scripts/c.js' }],
+  ];
+  assert.deepEqual(flattenPaginatedFiles(pages), ['scripts/a.js', 'scripts/b.js', 'scripts/c.js']);
+  assert.deepEqual(flattenPaginatedFiles([{ filename: 'scripts/single.js' }]), ['scripts/single.js']);
+});
+
+test('pr-hygiene-guard workflow uses read-only permissions, runs on edited bodies, and runs from trusted main', () => {
   const wf = fs.readFileSync(
     path.join(__dirname, '..', '.github', 'workflows', 'pr-hygiene-guard.yml'),
     'utf8',
   );
   assert.match(wf, /contents:\s*read/);
   assert.match(wf, /pull-requests:\s*read/);
+  assert.match(wf, /types:\s*\[[^\]]*edited[^\]]*\]/);
   assert.match(wf, /ref:\s*main/);
   assert.match(wf, /node scripts\/pr-hygiene-guard\.js/);
 });

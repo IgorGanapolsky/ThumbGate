@@ -16,6 +16,12 @@ permissions:
   contents: read
   checks: read
 
+concurrency:
+  # Collapse non-Entire check_run triggers and duplicate Entire check runs for the
+  # same commit+conclusion before they queue redundant ubuntu-latest runners.
+  group: ${{ github.event.check_run.app.slug == 'entire' && format('entire-to-slack-{0}-{1}', github.event.check_run.head_sha, github.event.check_run.conclusion) || 'entire-to-slack-ignore' }}
+  cancel-in-progress: true
+
 jobs:
   post:
     if: github.event.check_run.app.slug == 'entire' && github.event.check_run.conclusion != 'skipped'
