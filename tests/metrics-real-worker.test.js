@@ -202,7 +202,7 @@ describe('GET /v1/metrics/real with the worker on', () => {
     assert.ok(a.allTime.uniqueInstalls > 0 && a.last30Days.activeInstalls > 0 && a.last7Days.paidPath.pilotRequests);
     // The page loads of the previous test are themselves telemetry, and the hosted answer is up to a minute old.
     for (const body of [a, b]) {
-      assert.deepEqual(Object.keys(body), ['allTime', 'last30Days', 'last7Days', 'definitions', 'paidOrders', 'licenseRefresh', 'byEventType', 'byVisitorType']);
+      assert.deepEqual(Object.keys(body), ['people', 'allTime', 'last30Days', 'last7Days', 'definitions', 'paidOrders', 'licenseRefresh', 'byEventType', 'byVisitorType']);
     }
     assert.deepEqual(Object.keys(a.last30Days), Object.keys(b.last30Days));
     assert.deepEqual([a.allTime.uniqueInstalls, a.allTime.activeInstalls, a.last30Days, a.paidOrders.allTime], [b.allTime.uniqueInstalls, b.allTime.activeInstalls, b.last30Days, b.paidOrders.allTime]);
