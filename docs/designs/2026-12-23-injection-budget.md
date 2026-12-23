@@ -215,3 +215,17 @@ Design-review artifacts (non-runtime):
 - `docs/designs/reviews/2026-12-23-injection-budget/comprehension.md`
 - `docs/designs/reviews/2026-12-23-injection-budget/adversarial.md`
 - `docs/designs/reviews/2026-12-23-injection-budget/readiness.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: 5cd3ab9dbf5eabe231bb316a68cb7bdb8e67f2d4f343e2e7832d2804db397171
+author_run: v1/default/jetski_remote_agents_3p_devbox/2c90c6ff-5225-4328-9b7b-850a7048482d
+stamped_at: 2026-12-23T18:00:23Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-23-injection-budget/comprehension.md
+report_sha256 comprehension: da90fd9938c9a1339ef59ae50ce472c57fe73f7114e68e1583b9c6ec50a903e4
+review adversarial: docs/designs/reviews/2026-12-23-injection-budget/adversarial.md
+report_sha256 adversarial: bbbcfa96454723b41fd6e24fb9b9316c6bc04c4b774b7589df1699725a9dad83
+review readiness: docs/designs/reviews/2026-12-23-injection-budget/readiness.md
+report_sha256 readiness: f6b6c85dd2f12c424e779eec601f5a5c96cb805e7945fe98a36d4d5053692f96
+-->
