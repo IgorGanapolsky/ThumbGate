@@ -92,4 +92,21 @@ test('hook entrypoints: hook-auto-capture preserves legacy store & distinct turn
  assert.equal(cursorOut,'{"continue":true}\n');
  assert.equal(fs.existsSync(path.join(d,'.thumbgate')),false,'legacy .claude/memory/feedback store must not be hijacked by .thumbgate creation');
  const stored=m.readRecords(d,m.LOOP_LOG_FILE,legacyDir);
- assert.ok(stored.some(r=>r.agent==='cursor'&&r.signal==='down'),'cursor-prompt must persist cursor agent record in active feedback dir');});
+ assert.ok(stored.some(r=>r.agent==='cursor'&&r.signal==='down'),'cursor-prompt must persist cursor agent record in active feedback dir');
+ // Rejected canonical capture (<task-notification>) must NOT be mirrored into thumbs-loop.jsonl
+ const countBefore=m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).length;
+ execFileSync('node',[cliPath,'hook-auto-capture'],{cwd:d,env,input:JSON.stringify({prompt:'👎 <task-notification>noise</task-notification>'}),encoding:'utf8'});
+ assert.equal(m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).length,countBefore,'rejected canonical capture must not write to thumbs-loop.jsonl');
+ // Already-detected natural-language signal ("looks good") must be preserved in thumbs-loop.jsonl
+ execFileSync('node',[cliPath,'hook-auto-capture'],{cwd:d,env,input:JSON.stringify({prompt:'looks good, verified cleanly'}),encoding:'utf8'});
+ assert.ok(m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).some(r=>r.signal==='up'&&/looks good/i.test(r.prompt)),'detected natural-language signal must be stored');
+ // Shared THUMBGATE_FEEDBACK_DIR must scope session-start reminders to the requesting project only
+ const sharedStore=fs.mkdtempSync(path.join(os.tmpdir(),'tg-shared-loop-'));
+ const projA=fs.mkdtempSync(path.join(os.tmpdir(),'tg-proj-a-'));
+ const projB=fs.mkdtempSync(path.join(os.tmpdir(),'tg-proj-b-'));
+ const sharedEnv={...env,THUMBGATE_FEEDBACK_DIR:sharedStore};
+ execFileSync('node',[cliPath,'capture','--feedback=down','--context=bad push','--command=git push origin main'],{cwd:projA,env:sharedEnv,encoding:'utf8'});
+ const outA=execFileSync('node',[cliPath,'session-start'],{cwd:projA,env:sharedEnv,encoding:'utf8'});
+ const outB=execFileSync('node',[cliPath,'session-start'],{cwd:projB,env:sharedEnv,encoding:'utf8'});
+ assert.match(outA,/Avoid cmd:git-push/);
+ assert.doesNotMatch(outB,/Avoid cmd:git-push/,'project B must not inherit project A reminders from a shared THUMBGATE_FEEDBACK_DIR');});

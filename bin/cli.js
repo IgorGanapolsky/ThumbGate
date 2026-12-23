@@ -1765,7 +1765,8 @@ function capture() {
     // non-hook agents populate the same thumbs-loop.jsonl that `thumbgate session-start` reads.
     try {
       const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
-      const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      const { resolveLocalProject } = require(path.join(PKG_ROOT, 'scripts', 'project-identity'));
       const loopPrompt = context ? `thumbs ${normalized}: ${context}` : `thumbs ${normalized}`;
       const ratedCommand = (typeof args.command === 'string' && args.command.trim()) ? args.command.trim() : failedCommand;
       const agentName = process.env.THUMBGATE_AGENT
@@ -1774,11 +1775,14 @@ function capture() {
           : (who.agentIdentity && (who.agentIdentity.host || who.agentIdentity.agent || who.agentIdentity.id)))
         || who.actor
         || 'cli';
+      const loopProjectKey = resolveLocalProject(resolveProjectDir({ cwd: CWD })).projectKey;
       loop.captureFromHook({
         prompt: loopPrompt,
+        signal: normalized,
         agent: String(agentName),
         projectDir: CWD,
         storeDir: resolveFeedbackDir({ cwd: CWD }),
+        projectKey: loopProjectKey,
         lastReply: context || whatWentWrong || '',
         toolCalls: ratedCommand ? [{ name: 'Bash', command: ratedCommand }] : [],
         sourceFeedbackId: ev && ev.id ? ev.id : null,
@@ -4328,8 +4332,12 @@ function hookAutoCapture() {
   // releases it (scripts/send-gate.js).
   const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
   if (holdNote) process.stdout.write(`${holdNote}\n`);
-  const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+  const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+  const loopProjectDir = resolveProjectDir({ cwd: promptEnvelope.projectDir || CWD });
   const loopStoreDir = resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD });
+  const loopProjectKey = (() => {
+    try { return require(path.join(PKG_ROOT, 'scripts', 'project-identity')).resolveLocalProject(loopProjectDir).projectKey; } catch { return null; }
+  })();
   if (!detected) {
     // Implicit thumbs (e.g. "are you sure?", "fix this") still populate thumbs-loop.jsonl in the resolved feedback dir.
     try {
@@ -4355,6 +4363,7 @@ function hookAutoCapture() {
           agent: process.env.THUMBGATE_AGENT || 'claude-code',
           projectDir: promptEnvelope.projectDir || CWD,
           storeDir: loopStoreDir,
+          projectKey: loopProjectKey,
           lastReply: loopReply,
           toolCalls: loopToolCalls,
           eventId: promptEnvelope.promptId
@@ -4456,22 +4465,26 @@ function hookAutoCapture() {
     sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || (rated && rated.sessionId) || undefined,
     replyId: (rated && rated.replyId) || undefined,
   });
-  if (!result.feedbackResult || !result.feedbackResult.duplicate) {
-    // Mirror explicit hook thumbs into thumbs-loop.jsonl after canonical capture so legacy stores are preserved
+  if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
+    // Mirror accepted hook thumbs into thumbs-loop.jsonl after canonical capture so rejected prompts stay out,
+    // legacy stores are preserved, already-detected signals ("looks good", "that worked") score properly,
     // and sourceFeedbackId links the mirror for `thumbgate forget`.
     try {
       const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
       const loopToolCalls = rated && Array.isArray(rated.calls) && rated.calls.length
         ? rated.calls.map((c) => ({ name: c.name, command: c.summary || c.command || '' }))
         : (failedCommand ? [{ name: 'Bash', command: failedCommand }] : []);
-      const fbId = result.feedbackResult && result.feedbackResult.feedbackEvent ? result.feedbackResult.feedbackEvent.id : null;
+      const fbEv = result.feedbackResult.feedbackEvent || null;
+      const fbId = fbEv ? fbEv.id : null;
       const evId = (sourceEvent && (sourceEvent.eventId || sourceEvent.key))
         || (promptEnvelope.promptId ? `hook:${promptEnvelope.promptId}` : (fbId ? `hook-fb:${fbId}` : null));
       const rec = loop.captureFromHook({
         prompt,
+        signal,
         agent: process.env.THUMBGATE_AGENT || 'claude-code',
         projectDir: promptEnvelope.projectDir || CWD,
         storeDir: loopStoreDir,
+        projectKey: loopProjectKey || (fbEv && fbEv.projectKey) || null,
         lastReply: (rated && rated.reply) || '',
         toolCalls: loopToolCalls,
         sourceFeedbackId: fbId,
@@ -4479,6 +4492,8 @@ function hookAutoCapture() {
       });
       if (rec && rec.ack && !rec.duplicate) process.stdout.write(`${rec.ack}\n`);
     } catch { /* learning loop never blocks a prompt */ }
+  }
+  if (!result.feedbackResult || !result.feedbackResult.duplicate) {
     recordConversationEntry({
       author: 'user',
       text: prompt,
@@ -4670,13 +4685,16 @@ function sessionStart() {
     }
   } catch (_) { /* never blocks a session start */ }
 
-  // Kiro thumbs loop: worst decayed behavior tags, at most 5 lines.
+  // Kiro thumbs loop: worst decayed behavior tags for the active project, at most 5 lines.
   try {
-    const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+    const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+    const { resolveLocalProject } = require(path.join(PKG_ROOT, 'scripts', 'project-identity'));
+    const loopProjectKey = resolveLocalProject(resolveProjectDir({ cwd: CWD })).projectKey;
     const lines = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop')).sessionContextFromDir(
       CWD,
       new Date(),
-      resolveFeedbackDir({ cwd: CWD })
+      resolveFeedbackDir({ cwd: CWD }),
+      loopProjectKey
     );
     if (lines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lines.slice(0, 5)); }
   } catch (_) { /* never blocks a session start */ }
