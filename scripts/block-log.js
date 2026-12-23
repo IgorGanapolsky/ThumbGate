@@ -18,8 +18,19 @@ const MAX_BYTES = 1024 * 1024;
 const WHAT_LEN = 120;
 const WHY_LEN = 300;
 
+function isTempDirPath(value) {
+  if (!value) return false;
+  const norm = path.resolve(String(value));
+  const tmp = path.resolve(os.tmpdir());
+  return norm === tmp || norm.startsWith(`${tmp}${path.sep}`)
+    || norm.startsWith('/tmp/') || norm.startsWith('/private/tmp/') || norm.startsWith('/var/folders/');
+}
+
 function blockLogPath(env = process.env) {
   if (env.THUMBGATE_BLOCK_LOG) return env.THUMBGATE_BLOCK_LOG;
+  if (env.THUMBGATE_FEEDBACK_DIR && isTempDirPath(env.THUMBGATE_FEEDBACK_DIR)) {
+    return path.join(env.THUMBGATE_FEEDBACK_DIR, 'blocks.log');
+  }
   return path.join(env.HOME || env.USERPROFILE || os.homedir(), '.thumbgate', 'blocks.log');
 }
 
@@ -69,6 +80,9 @@ function formatLine({ at = new Date(), decision = 'block', gate = 'unknown', hos
 function appendBlockLine(entry = {}, options = {}) {
   const env = options.env || process.env;
   if (env.THUMBGATE_BLOCK_LOG === '0' || env.THUMBGATE_SANDBOX_EVAL === '1') return null;
+  if (!env.THUMBGATE_BLOCK_LOG && !isTempDirPath(env.THUMBGATE_FEEDBACK_DIR) && !isTempDirPath(env.HOME) && (env.NODE_TEST_CONTEXT || env.NODE_ENV === 'test')) {
+    return null;
+  }
   try {
     const file = blockLogPath(env);
     fs.mkdirSync(path.dirname(file), { recursive: true });
