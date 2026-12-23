@@ -30,6 +30,7 @@ const {
   wireClaudeHooks,
   wireCodexHooks,
   wireGeminiHooks,
+  wireAntigravityHooks,
   wireForgeHooks,
   hookAlreadyPresent,
   loadJsonFile,
@@ -483,32 +484,65 @@ describe('auto-wire-hooks', () => {
   // --- wireGeminiHooks ---
 
   describe('wireGeminiHooks', () => {
-    test('creates settings and wires PreToolUse hook', () => {
+    const inTmp = (fn) => () => {
       const tmpDir = makeTmpDir();
-      const settingsPath = path.join(tmpDir, '.gemini', 'settings.json');
+      try { fn(path.join(tmpDir, '.gemini', 'settings.json')); } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+    };
+    const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-      try {
-        const result = wireGeminiHooks({ settingsPath });
-        assert.equal(result.changed, true);
-        assert.equal(result.added.length, 2);
-        assert.equal(result.added[0].lifecycle, 'PreToolUse');
+    test("wires Gemini CLI's own event names, never Claude Code's", inTmp((settingsPath) => {
+      const result = wireGeminiHooks({ settingsPath });
+      assert.equal(result.changed, true);
+      assert.deepEqual(result.added.map((h) => h.lifecycle), ['BeforeTool', 'BeforeAgent']);
+      assert.deepEqual(Object.keys(read(settingsPath).hooks), ['BeforeTool', 'BeforeAgent']);
+    }));
 
-        const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-        assert.ok(settings.hooks.PreToolUse);
-        assert.ok(settings.hooks.UserPromptSubmit);
-      } finally {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-      }
-    });
+    test('idempotent for gemini', inTmp((settingsPath) => {
+      wireGeminiHooks({ settingsPath });
+      assert.equal(wireGeminiHooks({ settingsPath }).changed, false);
+    }));
 
-    test('idempotent for gemini', () => {
+    test("replaces the PreToolUse and UserPromptSubmit entries older releases wrote and keeps the user's hooks", inTmp((settingsPath) => {
+      const mine = { matcher: 'write_file', hooks: [{ type: 'command', command: './my-lint.sh' }] };
+      fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+      fs.writeFileSync(settingsPath, JSON.stringify({ theme: 'x', hooks: {
+        PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: 'thumbgate-hook gate-check' }] }],
+        UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'thumbgate-hook hook-auto-capture' }] }],
+        BeforeTool: [mine],
+      } }));
+      wireGeminiHooks({ settingsPath });
+      const settings = read(settingsPath);
+      assert.equal(settings.theme, 'x');
+      assert.deepEqual(Object.keys(settings.hooks).sort(), ['BeforeAgent', 'BeforeTool']);
+      assert.deepEqual(settings.hooks.BeforeTool[0], mine);
+      assert.equal(settings.hooks.BeforeTool.length, 2);
+    }));
+
+    test('leaves a settings file it cannot parse alone and says so', inTmp((settingsPath) => {
+      const text = '{\n  // my comment\n  "theme": "x"\n}\n';
+      fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+      fs.writeFileSync(settingsPath, text);
+      assert.match(wireGeminiHooks({ settingsPath }).error, /left alone/);
+      assert.equal(fs.readFileSync(settingsPath, 'utf8'), text);
+    }));
+  });
+
+  // --- wireAntigravityHooks ---
+
+  describe('wireAntigravityHooks', () => {
+    test('writes only the "thumbgate" entry of hooks.json and is idempotent', () => {
       const tmpDir = makeTmpDir();
-      const settingsPath = path.join(tmpDir, '.gemini', 'settings.json');
-
+      const settingsPath = path.join(tmpDir, 'hooks.json');
       try {
-        wireGeminiHooks({ settingsPath });
-        const result2 = wireGeminiHooks({ settingsPath });
-        assert.equal(result2.changed, false);
+        const other = { PostToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: './lint.sh' }] }] };
+        fs.writeFileSync(settingsPath, JSON.stringify({ 'my-linter': other }));
+        assert.equal(detectAgent('antigravity'), 'antigravity');
+        assert.equal(wireAntigravityHooks({ settingsPath }).changed, true);
+        const file = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+        assert.deepEqual(file['my-linter'], other);
+        assert.equal(file.thumbgate.PreToolUse[0].matcher, '*');
+        assert.match(file.thumbgate.PreToolUse[0].hooks[0].command, /gate-check/);
+        assert.equal(wireAntigravityHooks({ settingsPath }).changed, false);
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }

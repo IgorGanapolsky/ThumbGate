@@ -281,7 +281,8 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
 | Cursor | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
 | Grok Build terminal app | The ThumbGate plugin's beforeShellExecution hook, which grok reads | Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory |
-| Codex, Gemini CLI | The same gate-check command in each agent's hook | Wired, not yet tested end to end with each agent's own payload |
+| Gemini CLI | BeforeTool hook on every tool call | Shell commands: Denied and Warning, after release 1.104.0 |
+| Codex | The same gate-check command in Codex's hook | Wired, untested |
 | Pydantic AI Pax | before_tool hook | Denied and Warning |
 | Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
 

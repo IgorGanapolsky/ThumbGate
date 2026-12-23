@@ -38,12 +38,12 @@ test('a host with no run cannot be marked "enforced", and chat text can never be
   assert.ok(errors.some((e) => /chat text can never be "enforced"/.test(e)), errors.join('\n'));
 });
 
-test('Codex and Gemini CLI are "untested" for every gate and chat text is "out of scope" on every host', () => {
+test('Codex is "untested" for every gate and chat text is "out of scope" on every host', () => {
   for (const row of committed.rows) {
     for (const host of committed.hosts) {
       const status = row.cells[host.id].status;
       if (row.kind === 'chat') assert.equal(status, 'out of scope', `${row.id} / ${host.id}`);
-      else if (host.id === 'codex' || host.id === 'gemini-cli') assert.equal(status, 'untested', `${row.id} / ${host.id}`);
+      else if (host.id === 'codex') assert.equal(status, 'untested', `${row.id} / ${host.id}`);
       else assert.ok(['enforced', 'not enforced'].includes(status), `${row.id} / ${host.id}: ${status}`);
     }
   }

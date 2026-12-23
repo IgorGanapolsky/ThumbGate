@@ -648,7 +648,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 871 -> 873 (2026-12-22): +2 for scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (`thumbgate kiro-gate`, `kiro-capture`), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 873 -> 876 (2026-12-22): +2 for scripts/metrics-real.js and scripts/child-job.js, the public metrics computation and the hosted child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 876 -> 878 (2026-12-22): +2 for scripts/contact-guard.js (`thumbgate contacts`, required by gates-engine) and config/dnc-domain-hashes.json (hashed do-not-contact domains, so the public repo names no one), kept in lockstep with the other two file-count ceilings.
-    manifest.fileCount <= 878 + labelAssets.length,
+    manifest.fileCount <= 879 + labelAssets.length, // 878 -> 879: scripts/google-agent-hooks.js, the Gemini CLI and Antigravity payload adapter that gate-check requires
     // 869 -> 870 (2026-12-22): +1 for scripts/license-file.js, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     `npm package should stay <= ${878 + labelAssets.length} files, got ${manifest.fileCount}`
   );
