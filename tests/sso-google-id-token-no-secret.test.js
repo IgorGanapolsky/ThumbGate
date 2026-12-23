@@ -189,6 +189,13 @@ test('an error from Google ends sign-in without a session', async () => {
   failedWith(res, 'oauth_denied');
 });
 
+test('a failed sign-in started from the connector page returns to sign-in with that page as next', async () => {
+  const s = await start('/oauth/connections');
+  const res = await postBack({ state: s.state, idToken: sign({ nonce: s.nonce }, other.privateKey), cookie: s.stateCookie });
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), '/signin?next=%2Foauth%2Fconnections&sso_error=invalid_signature');
+});
+
 test('next is never an off-site address', async () => {
   const s = await start('https://evil.example.test/x');
   const res = await postBack({ state: s.state, idToken: sign({ nonce: s.nonce }), cookie: s.stateCookie });

@@ -8294,6 +8294,7 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
 }
 
 async function handleGoogleIdTokenCallback(req, res, parsed) {
+  let stateEntry = null; // kept so a failure still returns to where sign-in began (connector sign-in uses this)
   try {
     if (String(parsed.searchParams.get('provider') || 'google').trim().toLowerCase() !== 'google') {
       redirectSsoError(res, 'unsupported_provider', 303);
@@ -8311,26 +8312,26 @@ async function handleGoogleIdTokenCallback(req, res, parsed) {
     const reqCookies = parseCookies(req?.headers?.cookie || '');
     // Double-submit check: the browser must hold the cookie set when sign-in started.
     if (!state || !safeKeyEqual(String(reqCookies[SSO_STATE_COOKIE_NAME] || ''), state)) {
-      consumeSsoPendingState(state, 'google');
-      redirectSsoError(res, 'invalid_state', 303);
+      stateEntry = consumeSsoPendingState(state, 'google');
+      redirectSsoError(res, 'invalid_state', 303, stateEntry?.next);
       return;
     }
-    const stateEntry = consumeSsoPendingState(state, 'google'); // single use: a replayed POST finds nothing
+    stateEntry = consumeSsoPendingState(state, 'google'); // single use: a replayed POST finds nothing
     if (!stateEntry) {
       redirectSsoError(res, 'invalid_state', 303);
       return;
     }
     if (form.error) {
-      redirectSsoError(res, 'oauth_denied', 303);
+      redirectSsoError(res, 'oauth_denied', 303, stateEntry.next);
       return;
     }
     if (!googleClientId) {
-      redirectSsoError(res, 'sso_not_configured', 303);
+      redirectSsoError(res, 'sso_not_configured', 303, stateEntry.next);
       return;
     }
     const idToken = String(form.id_token || '').trim();
     if (!idToken) {
-      redirectSsoError(res, 'missing_id_token', 303);
+      redirectSsoError(res, 'missing_id_token', 303, stateEntry.next);
       return;
     }
     const claims = await verifyGoogleIdToken(idToken, googleClientId, Date.now(), stateEntry.nonce);
@@ -8341,7 +8342,7 @@ async function handleGoogleIdTokenCallback(req, res, parsed) {
       next: stateEntry.next,
     });
   } catch (err) {
-    redirectSsoError(res, err?.ssoReason || 'callback_failed', 303);
+    redirectSsoError(res, err?.ssoReason || 'callback_failed', 303, stateEntry?.next);
   }
 }
 
