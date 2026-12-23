@@ -714,7 +714,7 @@ function setupClaude(options = {}) {
 }
 
 function setupCodex() {
-  const configPath = path.join(HOME, '.codex', 'config.toml');
+  const configPath = path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'config.toml');
   let configChanged = false;
   if (!fs.existsSync(configPath)) {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -734,8 +734,9 @@ function setupCodex() {
   const { wireCodexHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireCodexHooks({});
   if (hookResult.changed) {
-    console.log('  Codex: updated ~/.codex/config.json with hooks and status line');
+    console.log(`  Codex: wrote hooks to ${hookResult.hooksJsonPath || 'hooks.json'}`);
   }
+  console.log('  Codex: open Codex, run /hooks and trust the ThumbGate hooks once. Codex skips unreviewed hooks.');
 
   return configChanged || hookResult.changed;
 }

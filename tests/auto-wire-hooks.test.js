@@ -1051,3 +1051,23 @@ describe('auto-wire-hooks', () => {
     });
   });
 });
+
+describe('wireCodexHooks hooks.json', () => {
+  test('writes the documented hooks.json and honors CODEX_HOME', () => {
+    const tmpDir = makeTmpDir();
+    const prev = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = path.join(tmpDir, 'chome');
+    try {
+      const result = wireCodexHooks({});
+      const hooksPath = path.join(tmpDir, 'chome', 'hooks.json');
+      assert.equal(result.hooksJsonPath, hooksPath);
+      const parsed = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
+      assert.equal(parsed.hooks.PreToolUse[0].hooks[0].type, 'command');
+      assert.match(parsed.hooks.PreToolUse[0].hooks[0].command, /gate-check/);
+      assert.match(parsed.hooks.UserPromptSubmit[0].hooks[0].command, /hook-auto-capture/);
+    } finally {
+      if (prev === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = prev;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

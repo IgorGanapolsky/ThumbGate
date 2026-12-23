@@ -865,8 +865,34 @@ function wireClaudeHooks(options) {
 
 // --- Codex wiring ---
 
+function codexHomeDir() {
+  return process.env.CODEX_HOME || path.join(getHome(), '.codex');
+}
+
 function codexConfigPath() {
-  return path.join(getHome(), '.codex', 'config.json');
+  return path.join(codexHomeDir(), 'config.json');
+}
+
+// Codex reads hooks from hooks.json (or [hooks] in config.toml), never config.json.
+// Write the documented file next to config.json.
+function wireCodexHooksJson(configPath, dryRun) {
+  const hooksPath = path.join(path.dirname(configPath), 'hooks.json');
+  const config = loadJsonFile(hooksPath) || {};
+  config.hooks = config.hooks || {};
+  const legacy = {
+    PreToolUse: /(generate-pretool-hook\.sh|\bgate-check\b)/,
+    UserPromptSubmit: /(hook-auto-capture\.sh|hook-auto-capture\b)/,
+    PostToolUse: /(hook-thumbgate-cache-updater|cache-update\b)/,
+    SessionStart: /(thumbgate_session_start\.sh|session-start\b)/,
+  };
+  const added = [];
+  for (const [lifecycle, defs] of Object.entries(CODEX_HOOKS)) {
+    for (const hookDef of hookDefinitionList(defs)) {
+      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, hookDef.legacyPattern || legacy[lifecycle]));
+    }
+  }
+  if (added.length) writeJsonFile(hooksPath, config, dryRun);
+  return { hooksPath, changed: added.length > 0 };
 }
 
 function codexTomlConfigPath(configPath = codexConfigPath()) {
@@ -964,6 +990,7 @@ function wireCodexHooks(options) {
   const dryRun = options.dryRun || false;
   const desiredStatusLine = codexStatuslineCommand();
   const tomlResult = upsertCodexUserPromptToml(configPath, dryRun);
+  const hooksJson = wireCodexHooksJson(configPath, dryRun);
 
   let config = loadJsonFile(configPath) || {};
   config.hooks = config.hooks || {};
@@ -990,7 +1017,7 @@ function wireCodexHooks(options) {
       if (tomlResult.changed) {
         statusAdded.push({ lifecycle: 'UserPromptSubmit', command: `${codexUserPromptHookCommand()} (${tomlResult.settingsPath})` });
       }
-      return { changed: true, settingsPath: configPath, added: statusAdded };
+      return { changed: true, settingsPath: configPath, hooksJsonPath: hooksJson.hooksPath, added: statusAdded };
     }
     return {
       changed: tomlResult.changed,
@@ -1008,7 +1035,7 @@ function wireCodexHooks(options) {
   if (tomlResult.changed) {
     added.push({ lifecycle: 'UserPromptSubmit', command: `${codexUserPromptHookCommand()} (${tomlResult.settingsPath})` });
   }
-  return { changed: true, settingsPath: configPath, added };
+  return { changed: true, settingsPath: configPath, hooksJsonPath: hooksJson.hooksPath, added };
 }
 
 // --- Gemini wiring ---
