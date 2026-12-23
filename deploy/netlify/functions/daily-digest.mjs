@@ -21,15 +21,15 @@ export function formatDigest(d) {
   const mergedTotal = Math.max(num(d.mergedCount), merged.length);
   const live = version(d.liveVersion);
   const npm = version(d.npmVersion);
-  const shown = merged.slice(0, 8).map(prLine).join('\n') || '_Nothing merged in the last 24 hours._';
+  const shown = d.mergedAvailable === false ? '_unavailable (GitHub did not answer)_' : merged.slice(0, 8).map(prLine).join('\n') || '_Nothing merged in the last 24 hours._';
   const more = mergedTotal > 8 ? `\n…and ${mergedTotal - 8} more` : '';
-  const queue = waiting.length ? waiting.slice(0, 5).map((p) => `${prLine(p)}${p.note ? ` _(${clean(p.note, 40)})_` : ''}`).join('\n') : '_Nothing waiting._';
+  const queue = d.openAvailable === false ? '_unavailable (GitHub did not answer)_' : waiting.length ? waiting.slice(0, 5).map((p) => `${prLine(p)}${p.note ? ` _(${clean(p.note, 40)})_` : ''}`).join('\n') : '_Nothing waiting._';
   const total = num(d.openCount) || waiting.length;
   const m = d.metrics && typeof d.metrics === 'object' ? d.metrics : {};
   const stat = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? String(v) : typeof v === 'string' && v ? clean(v, 60) : 'unavailable');
   const numbers = `*Installs (npm downloads):* ${stat(m.downloadsDay)} yesterday, ${stat(m.downloadsWeek)} last 7 days\n*Last 30 days:* ${stat(m.installs)} installs (${stat(m.activeInstalls)} active), ${stat(m.checkoutViews)} checkout views after a first block, ${stat(m.checkoutsStarted)} Pro checkouts started, ${stat(m.paidOrders)} paid orders`;
   return {
-    text: `Daily digest: ${mergedTotal} shipped, ${total} waiting. Live ${live}.`,
+    text: `Daily digest: ${d.mergedAvailable === false ? 'shipped unavailable' : `${mergedTotal} shipped`}, ${d.openAvailable === false ? 'waiting unavailable' : `${total} waiting`}. Live ${live}.`,
     blocks: [
       { type: 'header', text: { type: 'plain_text', text: `ThumbGate daily digest · ${clean(d.date, 20)}` } },
       {
@@ -40,8 +40,8 @@ export function formatDigest(d) {
         },
       },
       { type: 'section', text: { type: 'mrkdwn', text: numbers } },
-      { type: 'section', text: { type: 'mrkdwn', text: `*Finished in the last 24 hours (${mergedTotal})*\n${shown}${more}` } },
-      { type: 'section', text: { type: 'mrkdwn', text: `*Stuck or waiting (${total} open)*\n${queue}` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*Finished in the last 24 hours (${d.mergedAvailable === false ? 'unavailable' : mergedTotal})*\n${shown}${more}` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*Stuck or waiting (${d.openAvailable === false ? 'unavailable' : `${total} open`})*\n${queue}` } },
       { type: 'context', elements: [{ type: 'mrkdwn', text: `<https://github.com/${REPO}/pulls|All open PRs>  ·  <https://thumbgate.ai/health|Health>` }] },
     ],
   };

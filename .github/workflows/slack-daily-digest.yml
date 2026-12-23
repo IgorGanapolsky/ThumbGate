@@ -30,9 +30,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
+          mergedOk=true; openOk=true
           since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          merged=$(gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 2>/dev/null) || merged="{}"
-          open=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 2>/dev/null) || open="[]"
+          merged=$(gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 2>/dev/null) || { merged="{}"; mergedOk=false; }
+          open=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 2>/dev/null) || { open="[]"; openOk=false; }
           live=$(curl -fsS --max-time 20 https://thumbgate.ai/health 2>/dev/null | jq -r '.version // empty') || live=""
           npmv=$(npm view thumbgate version 2>/dev/null) || npmv=""
           dl_day=$(curl -fsS --max-time 20 https://api.npmjs.org/downloads/point/last-day/thumbgate 2>/dev/null | jq -r '.downloads // empty') || dl_day=""
@@ -40,12 +41,12 @@ jobs:
           real=$(curl -fsS --max-time 30 https://thumbgate.ai/v1/metrics/real 2>/dev/null) || real="{}"
           body=$(jq -cn \
             --arg date "$(TZ=America/New_York date '+%a %b %-d')" --arg live "$live" --arg npm "$npmv" \
-            --arg dd "$dl_day" --arg dw "$dl_week" \
+            --arg dd "$dl_day" --arg dw "$dl_week" --argjson mok "$mergedOk" --argjson ook "$openOk" \
             --argjson merged "$merged" --argjson open "$open" --argjson real "$real" '
             def n($v): if ($v|type) == "string" and $v != "" then ($v|tonumber? // null) else null end;
             ($real.last30Days // {}) as $r | ($r.paidPath // {}) as $p |
             {
-              date: $date, liveVersion: $live, npmVersion: $npm,
+              date: $date, liveVersion: $live, npmVersion: $npm, mergedAvailable: $mok, openAvailable: $ook,
               merged: [($merged.items // [])[] | {number, title}], mergedCount: ($merged.total_count // 0),
               waiting: [$open[] | {number, title, note: (if .draft then "draft" elif ([.labels[].name] | map(test("do-not-merge|igor-review")) | any) then "on hold" else "ready for review" end)}],
               openCount: ($open | length),

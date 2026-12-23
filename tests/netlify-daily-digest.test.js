@@ -25,3 +25,12 @@ test('digest rejects a non-object body', async () => {
   const { formatDigest } = await load();
   assert.equal(formatDigest(null), null);
 });
+
+test('digest says unavailable, not zero, when GitHub did not answer', async () => {
+  const { formatDigest } = await load();
+  const out = formatDigest({ liveVersion: '1.103.0', merged: [], waiting: [], mergedAvailable: false, openAvailable: false });
+  const text = out.blocks.map((b) => (b.text && b.text.text) || '').join('\n');
+  assert.match(text, /Finished in the last 24 hours \(unavailable\)/);
+  assert.match(text, /Stuck or waiting \(unavailable\)/);
+  assert.doesNotMatch(text, /Nothing merged|Nothing waiting/);
+});
