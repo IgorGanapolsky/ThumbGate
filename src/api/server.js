@@ -5072,7 +5072,23 @@ const loadHostMatrixPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtm
 const loadChangelogPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtml(CHANGELOG_PAGE_PATH, cfg, ctx);
 
 function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
-  return loadPublicMarketingTemplateHtml(PRICING_PAGE_PATH, runtimeConfig, pageContext);
+  let html = loadPublicMarketingTemplateHtml(PRICING_PAGE_PATH, runtimeConfig, pageContext);
+  if (process.env.THUMBGATE_PRO_TRIAL === '0') {
+    const proPrice = String(runtimeConfig && runtimeConfig.proPriceDollars || 19);
+    html = html
+      .replace('Try Pro free for 14 days', 'Get Pro')
+      .replace(
+        `Pro: 14 days free, $0 today, then $${proPrice}/month. Cancel before day 14 and pay nothing.`,
+        `Pro is $${proPrice}/month. Cancel anytime, 7-day full refund.`
+      )
+      .replace('Start 14-day free trial', `Get Pro — $${proPrice}/month`)
+      .replace(
+        '$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.',
+        'Cancel anytime. Full refund within 7 days of your first charge.'
+      )
+      .replace('Try Pro yearly free for 14 days', 'Get Pro yearly ($149/year)');
+  }
+  return html;
 }
 
 function loadOperatorFrameworkPageHtml(runtimeConfig, pageContext = {}) {
