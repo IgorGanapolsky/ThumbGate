@@ -164,7 +164,7 @@ now_state=up
 # Sets TRACK_STATE to the saved state; returns 1 on the run that first sees it down.
 track() { # label state_file now_state down_subject down_detail up_subject
   local label="$1" state_file="$2" state="$3" down_subject="$4" down_detail="$5" up_subject="$6"
-  local prev_state="" prev_since="" since="${NOW}" rc=0 minutes
+  local prev_state="" prev_since="" since="${NOW}" rc=0 minutes saved=""
   if [[ -r "${state_file}" ]]; then
     read -r prev_state prev_since < "${state_file}" || true
     # "closing": it is back and the recovery alert went out, but the outage issue has not closed yet.
@@ -179,7 +179,10 @@ track() { # label state_file now_state down_subject down_detail up_subject
       echo "Still down since ${since}; already reported."
     else
       echo "${label} went down: alerting."
-      send_alert down "${down_subject}" "${down_detail}first seen down ${NOW}. ${RUN_LINK}" || true
+      if ! send_alert down "${down_subject}" "${down_detail}first seen down ${NOW}. ${RUN_LINK}"; then
+        echo "::warning::No channel took the alert; the next run sends it again."
+        saved="${prev_state:-up}"
+      fi
       rc=1
     fi
   elif [[ "${prev_state}" == "down" ]]; then
@@ -207,7 +210,7 @@ track() { # label state_file now_state down_subject down_detail up_subject
 
   # Written only after the alert attempts, so a run cut off mid-send saves nothing and the next run alerts again.
   mkdir -p "$(dirname "${state_file}")"
-  printf '%s %s\n' "${state}" "${since}" > "${state_file}"
+  printf '%s %s\n' "${saved:-${state}}" "${since}" > "${state_file}"
   TRACK_STATE="${state}"
   return "${rc}"
 }
@@ -256,7 +259,7 @@ if [[ -n "${SIGNIN_URL}" && "${site_state}" != "down" ]]; then
   echo "Google sign-in check: ${SIGNIN_STATE} (${SIGNIN_WHY})"
   if [[ "${SIGNIN_STATE}" != "unknown" ]]; then
     ISSUE_TITLE="Google sign-in on thumbgate.ai is broken (uptime check)"
-    track "Google sign-in" "${STATE_FILE}-signin" "${SIGNIN_STATE}" "Google sign-in on thumbgate.ai is BROKEN" "${SIGNIN_WHY}; " "Google sign-in on thumbgate.ai works again" || exit_code=1
+    track "Google sign-in" "${STATE_FILE}-signin" "${SIGNIN_STATE}" "Google sign-in on thumbgate.ai is BROKEN" "${SIGNIN_WHY}; " "Google knows thumbgate.ai's sign-in client again (a full sign-in is not checked)" || exit_code=1
   fi
 fi
 

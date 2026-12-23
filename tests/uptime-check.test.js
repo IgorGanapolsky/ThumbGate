@@ -96,6 +96,23 @@ test('uptime check alerts once on down and once on recovery, and keeps the down 
   assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
 });
 
+test('a down alert that no channel takes is sent again on the next run', async (t) => {
+  let status = 500;
+  let posts = 0;
+  const slack = await listen((req, res) => { req.resume(); req.on('end', () => { posts += 1; res.writeHead(status); res.end('x'); }); });
+  t.after(() => slack.close());
+  const stateFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-')), 'state');
+  const base = { UPTIME_STATE_FILE: stateFile, SLACK_WEBHOOK: `http://127.0.0.1:${slack.address().port}/hook`, UPTIME_URLS: await closedPortUrl() };
+  await run(base);
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
+  status = 200;
+  await run(base);
+  assert.equal(posts, 2);
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^down /);
+  await run(base);
+  assert.equal(posts, 2);
+});
+
 test('uptime test alert fails only when no channel is configured, and never touches the state', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
   const stateFile = path.join(dir, 'state');

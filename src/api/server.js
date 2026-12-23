@@ -6141,7 +6141,7 @@ function renderCheckoutSuccessPage(runtimeConfig, session = null) {
   const teamSteps = `
       <p>Then link your account. Sign in with the email address you used at checkout:</p>
       <pre>thumbgate team login</pre>
-      <p>Create your team and an invite code:</p>
+      <p>Create your team and an invite code. Each code works once, so run the invite command again for each teammate:</p>
       <pre>thumbgate team create "My team"
 thumbgate team invite</pre>
       <p>Each teammate installs ThumbGate with the install command above, then runs:</p>

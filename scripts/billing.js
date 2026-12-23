@@ -2359,7 +2359,10 @@ function summarizeExternalRevenue(entries = [], env = process.env) {
     const classifications = new Set(evidence.map((entry) => classifyRevenueRecord(entry, env)));
     const classification = ['internal', 'test', 'external', 'unknown'].find((value) => classifications.has(value));
     if (classification !== 'external') { totals.excluded[classification] += 1; continue; }
-    const entry = evidence.filter(hasKnownRevenueAmount).sort(comparePaymentAmountEvidence)[0];
+    const known = evidence.filter(hasKnownRevenueAmount);
+    const entry = known.filter((e) => e.amountCents > 0).sort(comparePaymentAmountEvidence)[0];
+    // Only $0 records means a free trial (or a comped checkout), not a paid order.
+    if (!entry && known.length) continue;
     if (entry) {
       const currency = String(entry.currency).toUpperCase();
       if (Number.isSafeInteger(entry.amountRefundedCents)) {

@@ -46,6 +46,28 @@ test('a SQLite database that a running server still holds open is backed up with
   }
 });
 
+test('restored folders are owner-only, the vector table is kept, and a failed write keeps the old backup', (t) => {
+  const data = tmp();
+  fs.mkdirSync(path.join(data, 'lancedb'));
+  fs.writeFileSync(path.join(data, 'lancedb', 'vectors.bin'), 'v');
+  const dir = tmp();
+  const out = path.join(dir, 'x.tgbak');
+  assert.equal(bk.backup(data, out, env).files, 1);
+  const to = tmp();
+  fs.chmodSync(to, 0o755);
+  bk.restore(out, to, env);
+  assert.equal(fs.statSync(to).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(to, 'lancedb')).mode & 0o777, 0o700);
+
+  const before = fs.readFileSync(out);
+  const realRename = fs.renameSync;
+  t.after(() => { fs.renameSync = realRename; });
+  fs.renameSync = () => { throw new Error('disk full'); };
+  assert.throws(() => bk.backup(data, out, env), /disk full/);
+  assert.deepEqual(fs.readFileSync(out), before);
+  assert.deepEqual(fs.readdirSync(dir), ['x.tgbak']);
+});
+
 test('wrong key, short key, damaged file and non-empty target are all refused', () => {
   const data = tmp();
   fs.writeFileSync(path.join(data, 'f.json'), '{}');
