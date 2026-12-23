@@ -4,61 +4,73 @@ Date: 2026-12-23. Author: Claude. Brief: `docs/designs/reviews/2026-12-23-zero-d
 
 ## Problem
 
-ThumbGate sells subscriptions through Stripe Checkout. Both plans, Team and Pro, start with a 14-day trial, so checkout charges $0. Stripe can still report such a session as `payment_status: "paid"` (seen on a live Team trial checkout on 2026-12-23). Code that reads only the status is wrong in two ways:
+ThumbGate sells subscriptions through Stripe Checkout. Both plans, Team and Pro, start with a 14-day trial, so checkout charges $0. Stripe can still report such a session as `payment_status: "paid"` (seen on a live Team trial checkout on 2026-12-23). The server rightly uses that status to hand the buyer a key, but it also used it, or a ledger row's `status: "paid"`, to count money:
 
-- The buyer: the server decides whether to send "trial" or "subscription" wording with `isProCardTrialSession(session)`, which is true only for Pro trials. A Team buyer's welcome email therefore did not say it was a trial.
-- The owner: the checkout funnel count, the owner Money view and the paid-order counts treated the $0 checkout as a payment. In the revenue ledger (the file of payment records the Stripe webhook appends to) a $0 row has no buyer identity, so the summary counts it as an order of `unknown` origin. Any unknown order marks the public paid-order count incomplete (`basis: "stripe_partial"`).
+- A Team buyer's welcome email did not say it was a trial, because the only trial test, `isProCardTrialSession`, is true only for Pro.
+- Sales figures counted the trial: the billing summary (paid orders, paid customers, funnel `paid` stage), the owner's Money view, the checkout funnel count, checkout depth, the success page's analytics (a telemetry "paid order" booked at $19 list price, and a GA `purchase`), and the Plausible purchase event.
+- A $0 ledger row has no buyer identity, so the summary counted it as an order of `unknown` origin, which marks the public paid-order count incomplete (`basis: "stripe_partial"`).
 
 ## Goals
 
-- A checkout that charged $0 is never counted as a paid order, a paying customer or revenue.
-- A Team trial buyer gets trial wording in the welcome email and on the success page.
-- A $0 ledger record does not make the public paid-order count incomplete.
+- A checkout that charged $0 adds nothing to any paid-order count, paid-customer count, revenue figure or purchase event listed in the Plan.
+- A $0 trial buyer still gets a key, the welcome email and the success page. A Team trial buyer gets trial wording.
+- A $0 ledger record does not mark the public paid-order count incomplete.
 
 ## Non-goals
 
-- Changing prices, trial length, or who gets a trial.
+- Changing prices, trial length, or who gets a trial or a key.
 - Rewriting existing ledger rows.
-- Recording later invoice payments in the revenue ledger (see Accepted trade-offs).
+- Recording later invoice payments (see Risks and limits).
 
 ## Plan
 
-One rule: money charged decides "paid", not `payment_status`.
+Two questions that used one test are now separate:
 
-1. `scripts/billing.js`: add `isTrialSession(session)`: true when `isProCardTrialSession(session)` is true, or when `metadata.planId` is `team` and `amount_total` is `0`. Pass it as `trialing` at the three places that send the welcome email: the two in `getCheckoutSessionStatus` and the one in `handleWebhook`. `computeTrialEndAt` and `resolveWebhookTrialEndAt` already treat every Team session as a 14-day trial and do not change.
-2. `scripts/checkout-session-count.js`, `countSessions`: `nonCrawlerPaid` requires `payment_status === "paid"` and `amount_total !== 0`. A session with no `amount_total` field counts as before.
-3. `scripts/billing.js`, `summarizeExternalRevenue`: records for one payment are grouped. A group that has at least one record with a known amount, and no known amount above zero, is skipped at the top of the loop, before it is classified as internal, test, external or unknown. It adds nothing to `paidOrders`, `amountUnknownOrders` or `excluded`. A group with a positive amount is counted with that amount, even if it also holds a $0 record. A group with no known amount is handled as before.
-4. `scripts/owner-admin.js`: in `checkoutOutcome`, a completed $0 checkout is `completed_no_charge`, not `paid`. In `collectMoney`, the paid-checkout filter excludes `amount_total === 0`. A converted trial is still seen there through its active subscription and its `subscription_cycle` invoices.
-5. `src/api/server.js`, `renderCheckoutSuccessPage`: a Team session with `amount_total === 0` is headed "Your team trial is ready.", otherwise "Your team plan is ready.".
-6. `scripts/mailer/resend-mailer.js` renders Team wording from `trialing`; it needs no billing logic.
+- **Grant access** (unchanged): decided by `payment_status`, at the webhook's `paymentConfirmed`, `getCheckoutSessionStatus`'s `isPaid` and `verifyPaidCheckoutSession`. None of the three may read the amount, or trial buyers would get no key.
+- **Count money**: decided by the amount charged. A missing amount counts as before.
 
-| Session or record | Welcome wording | Counted as paid |
-| --- | --- | --- |
-| Team trial, $0, status `paid` | Team trial | no |
-| Pro trial, $0 | Pro trial | no |
-| Team, charged above $0 | Team subscription | yes |
-| Ledger group with $0 and a positive amount | not applicable | yes, the positive amount |
-| Ledger group with no known amount | not applicable | as before (`amountUnknownOrders`) |
+Terms. The *revenue ledger* and the *funnel ledger* are append-only files the Stripe webhook writes. The webhook writes two funnel `paid` rows per session, and only `checkout_paid_confirmed` carries `metadata.amount`; the revenue row carries `amountCents` but no buyer identity. A revenue row has a *known amount* when `amountKnown` is true, `amountCents` is an integer and it has a currency. `groupRevenuePayments` puts rows that share an order, session, payment or charge id into one group.
+
+| Where (`scripts/billing.js` unless named) | Change for a $0 checkout |
+| --- | --- |
+| `isTrialSession` (new): the three welcome-email calls in `getCheckoutSessionStatus` and `handleWebhook` | `trialing` is true for a Pro card trial, or `planId` `team` with `amount_total` 0 |
+| `dropZeroAmountPaidEvents` (new): `loadResolvedRevenueEvents`, `getFunnelAnalytics`, `getBusinessAnalytics` | funnel `paid` rows whose session has `metadata.amount` 0 are ignored |
+| `loadResolvedRevenueEvents`, after merging | rows with a known amount of 0 are dropped, which covers paid orders, paid customers, attribution and the dashboard |
+| `summarizeExternalRevenue` | a group with a known amount and none above 0 is skipped before it is classified; a group with a positive amount counts that amount |
+| `classifyCheckoutSessionDepth` | not `paid`; classified like any other unpaid session |
+| `handleWebhook` | no Plausible "Purchase Completed" |
+| `getCheckoutSessionStatus` | returns `noCharge: true` |
+| `scripts/checkout-session-count.js`, `countSessions` | not counted in `nonCrawlerPaid` |
+| `scripts/owner-admin.js`, `checkoutOutcome` and `collectMoney` | `completed_no_charge`; not a paying checkout |
+| `src/api/server.js`, `/success` | telemetry event `checkout_trial_page_view` instead of `checkout_success_page_view`; no GA `purchase` |
+| `src/api/server.js`, success page script | does not send `checkout_paid_confirmed` when `noCharge` |
+| `src/api/server.js`, `renderCheckoutSuccessPage` | Team headline "Your team trial is ready." (charged: "Your team plan is ready.") |
+
+Entitlement code reads the raw revenue ledger (`loadRevenueLedger`), not the resolved one, so the $0 row still shows that a Team trial exists. `computeTrialEndAt` already treats Team as a 14-day trial. The mailer already renders Team trial wording from `trialing`; this PR's other mailer edits (team setup steps) are not billing logic.
 
 ## Alternatives
 
-- Mark Team trials in session metadata at creation, as Pro does with `proCardTrial`. Rejected for now: sessions opened before the deploy would lack the mark, so the amount check would be needed anyway.
-- Stop writing $0 records to the ledger. Rejected: it loses the evidence that a trial started and does nothing for rows already written.
-- Ask Stripe for the subscription's status before choosing wording. Rejected: an extra network call on a path where fulfilment must not wait.
+- Write trials under a status or event other than `paid`. Rejected: rows already written would still need the read-time filter, and entitlement and funnel readers expect `paid`.
+- Do not write $0 rows at all. Rejected: it loses the evidence that a trial started and breaks entitlement reads.
+- Mark Team trials in session metadata at creation, as Pro does with `proCardTrial`. Rejected for now: sessions opened before the deploy lack the mark, so the amount check is needed anyway.
+- Ask Stripe for the subscription status before choosing wording. Rejected: an extra network call where fulfilment must not wait.
 
-## Accepted trade-offs
+## Risks and limits
 
-- A Team checkout that is $0 for another reason (a 100% promotion code, with the Team trial switched off by `THUMBGATE_TEAM_TRIAL=0`) would be given trial wording. No money moves either way.
-- A converted trial's later charges are invoices, not checkout sessions. There is no `invoice.paid` handler, and the reconciler (`listStripeCompletedCheckoutOrders`) already skips $0 sessions, so ledger-based paid-order counts do not include converted trials. This was true before this change. It needs its own design and is reported to the owner as a follow-up.
+- **Access must not regress.** A wrong filter in a fulfilment gate would leave trial buyers without a key. Mitigation: those three gates are not edited, and tests assert that a $0 trial is fulfilled.
+- **Reported numbers drop.** Figures that included trials now exclude them. That is the point; no stored data is changed, so a revert restores the old figures.
+- **Converted trials are missing from checkout-based counts.** A later charge is an invoice, not a checkout session. There is no `invoice.paid` handler and the public count lists only sessions with an amount above 0, so it will not include a converted trial, and will now read complete while omitting it. The owner's Money totals do see it (active subscription and `subscription_cycle` invoices), but its channel table does not. No trial had converted on 2026-12-23. This needs its own design and is reported to the owner as a follow-up.
+- A $0 subscription that is `active` for another reason (a 100% coupon) still counts as a subscriber in the Money view.
+- A Team checkout that is $0 for another reason (a 100% code with `THUMBGATE_TEAM_TRIAL=0`) gets trial wording.
+- Not changed: `scripts/stripe-checkout-diagnostic.js`, a manual read-only script, still reports Stripe's status. `buildTrialActivationEmail`, the fallback used only with an injected transport, already words every Team email as a trial.
 
 ## Detailed Implementation Plan
 
-1. `scripts/billing.js`: add `isTrialSession` after `isProCardTrialSession`; use it for `trialing` at the three email call sites.
-2. `scripts/billing.js`: in `summarizeExternalRevenue`, build the list of known-amount records first and `continue` when it is non-empty and has no amount above zero, before classification.
-3. `scripts/checkout-session-count.js` and `scripts/owner-admin.js`: add the amount condition described in the Plan.
-4. `src/api/server.js`: choose the Team headline by `amount_total`.
-5. Tests: `tests/billing-webhook-email.test.js` (Team trial webhook sends `trialing: true`), `tests/checkout-session-count.test.js` ($0 `paid` session is not counted), `tests/owner-admin.test.js` (a $0 row is not a paid order, is not counted as unknown, and a group with a real charge is), `tests/mailer.test.js`.
-6. No data migration. Rollback is a revert.
+1. `scripts/billing.js`: add `isTrialSession` and `dropZeroAmountPaidEvents`; apply the rows of the table above.
+2. `scripts/checkout-session-count.js` and `scripts/owner-admin.js`: add the amount condition.
+3. `src/api/server.js`: gate the telemetry event, the GA purchase and `checkout_paid_confirmed`; choose the Team headline by `amount_total`.
+4. Tests: `tests/billing-webhook-email.test.js` (a $0 trial is fulfilled and appears in no sales total; Team trial sends `trialing: true`), `tests/api-server.test.js` (the $0 success page), `tests/owner-admin.test.js` (identity-less $0 row, and a group with a real charge), `tests/checkout-session-count.test.js`.
+5. No data migration. Rollback is a revert.
 
 ## Files
 
@@ -68,6 +80,7 @@ One rule: money charged decides "paid", not `payment_status`.
 - `scripts/mailer/resend-mailer.js`
 - `src/api/server.js`
 - `tests/billing-webhook-email.test.js`
+- `tests/api-server.test.js`
 - `tests/checkout-session-count.test.js`
 - `tests/owner-admin.test.js`
 - `tests/mailer.test.js`

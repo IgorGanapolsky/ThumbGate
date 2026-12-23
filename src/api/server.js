@@ -6491,7 +6491,7 @@ thumbgate team join &lt;invite code&gt;</pre>
           return;
         }
 
-        sendTelemetryOnce('checkout_paid_confirmed');
+        if (!body.noCharge) sendTelemetryOnce('checkout_paid_confirmed');
         // Paid order: tie it to the visitor's first AI touch (30 days, consent only) and offer the one-tap
         // "how did you hear" question. Both are stored with the order's trace id, never personal contact details.
         try {
@@ -12069,14 +12069,17 @@ async function addContext(){
       if (!successCheck || successCheck.verified !== true) {
         successCheck = { verified: false, reason: (successCheck && successCheck.reason) || 'verification_error' };
       }
-      const successEventType = successCheck.verified ? 'checkout_success_page_view' : 'checkout_success_unverified';
+      // A $0 trial is a success for the buyer (key, instructions) but not a sale: it gets its own event and no GA purchase.
+      const charged = successCheck.verified && successCheck.session?.amount_total !== 0;
+      const verifiedEventType = charged ? 'checkout_success_page_view' : 'checkout_trial_page_view';
+      const successEventType = successCheck.verified ? verifiedEventType : 'checkout_success_unverified';
       appendBestEffortTelemetry(FEEDBACK_DIR, {
         eventType: successEventType,
         ...buildCheckoutPageTelemetryMetadata(parsed, req, journeyState, '/success'),
         ...(successCheck.verified ? {} : { reasonCode: successCheck.reason }),
       }, req.headers, successEventType);
       // GA purchase only for a session Stripe reports paid; transaction_id lets GA drop a reloaded page's repeat.
-      const gaPurchase = successCheck.verified
+      const gaPurchase = charged
         ? [buildGaCheckoutEvent('purchase', hostedConfig, {
           planId: parsed.searchParams.get('plan_id'),
           billingCycle: parsed.searchParams.get('billing_cycle'),

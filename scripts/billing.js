@@ -1640,6 +1640,13 @@ function resolveRevenueLedgerFilePath() {
   return primary;
 }
 
+// A $0 checkout (a trial, or fully discounted) grants access but is not a sale. The webhook's confirmation
+// record carries the amount; its other 'paid' record for the same session does not, so match on the session.
+function dropZeroAmountPaidEvents(events = []) {
+  const free = new Set(events.filter((e) => e && e.stage === 'paid' && e.evidence && [0, '0'].includes(e.metadata?.amount)).map((e) => e.evidence));
+  return free.size ? events.filter((e) => !(e && e.stage === 'paid' && free.has(e.evidence))) : events;
+}
+
 function deriveRevenueEventFromPaidProviderEvent(entry = {}) {
   const metadata = sanitizeMetadata(entry.metadata);
   const provider = normalizeText(metadata.provider || entry.provider || entry.utmSource || entry.source);
@@ -1694,11 +1701,11 @@ function loadResolvedRevenueEvents(options = {}) {
     analyticsWindow,
     (entry) => entry && entry.timestamp
   ).map((entry) => resolveGithubMarketplaceRevenueEntry(entry, { annotate: false }).entry);
-  const paidProviderEvents = filterEntriesForWindow(
+  const paidProviderEvents = dropZeroAmountPaidEvents(filterEntriesForWindow(
     loadFunnelLedger(),
     analyticsWindow,
     (entry) => entry && entry.timestamp
-  ).filter((entry) => entry && entry.stage === 'paid');
+  )).filter((entry) => entry && entry.stage === 'paid');
   const resolved = [...revenueEvents];
 
   for (const entry of paidProviderEvents) {
@@ -1713,7 +1720,8 @@ function loadResolvedRevenueEvents(options = {}) {
     resolved.push(retainRevenueEvidence(priced, priced, derived, entry));
   }
 
-  return mergeRevenueEvents(resolved, extraRevenueEvents);
+  // Filtered after merging, so a $0 row still absorbs its own funnel records.
+  return mergeRevenueEvents(resolved, extraRevenueEvents).filter((e) => !(e && e.amountKnown && e.amountCents === 0));
 }
 
 function repairGithubMarketplaceRevenueLedger(options = {}) {
@@ -2356,13 +2364,13 @@ function summarizeExternalRevenue(entries = [], env = process.env) {
   for (const group of groupRevenuePayments(entries)) {
     totals.duplicates += group.records - 1;
     const evidence = [...group.evidence];
+    const known = evidence.filter(hasKnownRevenueAmount);
+    // Only $0 records means a free trial (or a comped checkout): not an order, so not an unidentified one either.
+    if (known.length && !known.some((e) => e.amountCents > 0)) continue;
     const classifications = new Set(evidence.map((entry) => classifyRevenueRecord(entry, env)));
     const classification = ['internal', 'test', 'external', 'unknown'].find((value) => classifications.has(value));
     if (classification !== 'external') { totals.excluded[classification] += 1; continue; }
-    const known = evidence.filter(hasKnownRevenueAmount);
     const entry = known.filter((e) => e.amountCents > 0).sort(comparePaymentAmountEvidence)[0];
-    // Only $0 records means a free trial (or a comped checkout), not a paid order.
-    if (!entry && known.length) continue;
     if (entry) {
       const currency = String(entry.currency).toUpperCase();
       if (Number.isSafeInteger(entry.amountRefundedCents)) {
@@ -2650,7 +2658,7 @@ function classifyCheckoutSessionDepth(session) {
   if (!session || typeof session !== 'object') return 'raw';
   // Session completion can precede asynchronous payment settlement.
   // Only the payment status supports the paid bucket.
-  if (session.payment_status === 'paid') return 'paid';
+  if (session.payment_status === 'paid' && session.amount_total !== 0) return 'paid';
   if (normalizeText(session.payment_intent) || normalizeText(session.setup_intent)) return 'payment_attempt';
   const email = normalizeText(session.customer_details?.email) || normalizeText(session.customer_email);
   if (email && !isSyntheticOrOwnerCheckoutEmail(email)) return 'identified';
@@ -2810,8 +2818,9 @@ function getFunnelAnalytics(options = {}) {
       analyticsWindow,
       (entry) => entry && entry.timestamp
     );
-  const { events, excludedSyntheticCheckoutSessions } = options._filteredFunnel
-    || filterQualifiedCheckoutFunnelEvents(rawEvents);
+  const filtered = options._filteredFunnel || filterQualifiedCheckoutFunnelEvents(rawEvents);
+  const events = dropZeroAmountPaidEvents(filtered.events);
+  const { excludedSyntheticCheckoutSessions } = filtered;
   const paidOrders = loadResolvedRevenueEvents({ ...analyticsWindow, extraRevenueEvents }).filter((entry) => entry && entry.status === 'paid' && !isFullyRefundedRevenue(entry));
   const stageCounts = { acquisition: 0, activation: 0, paid: 0 };
   const eventCounts = {};
@@ -2849,7 +2858,7 @@ function getBusinessAnalytics(options = {}) {
     (entry) => entry && entry.timestamp
   );
   const filteredFunnel = filterQualifiedCheckoutFunnelEvents(rawEvents);
-  const { events } = filteredFunnel;
+  const events = dropZeroAmountPaidEvents(filteredFunnel.events);
   const revenueEvents = loadResolvedRevenueEvents({ ...analyticsWindow, extraRevenueEvents });
   const workflowSprintIntake = loadWorkflowSprintIntakeModule();
   const workflowSprintLeads = filterEntriesForWindow(
@@ -4346,6 +4355,7 @@ async function getCheckoutSessionStatus(sessionId) {
       paid: true,
       paymentStatus: 'paid',
       status: 'complete',
+      noCharge: session.amount_total === 0,
       customerId: session.customer,
       customerEmail,
       installId: session.metadata?.installId,
@@ -4425,6 +4435,7 @@ async function getCheckoutSessionStatus(sessionId) {
       sessionId,
       paid: true,
       paymentStatus: session.payment_status,
+      noCharge: session.amount_total === 0,
       customerId,
       customerEmail,
       installId,
@@ -5167,7 +5178,7 @@ async function handleWebhook(rawBody, signature) {
         void reportPosthogPayment(session, customerEmail, attribution.source, event.livemode);
         if (diagnosticOrder) {
           void plausibleEvent('Workflow Diagnostic Purchase Completed', purchaseEventOptions);
-        } else {
+        } else if (session.amount_total !== 0) {
           void recordCheckoutFunnelEvent('purchase', purchaseEventOptions);
         }
       }

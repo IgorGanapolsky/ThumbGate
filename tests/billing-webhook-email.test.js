@@ -179,6 +179,25 @@ test('a $0 Team trial that Stripe marks paid is still emailed as a trial; a char
   }
 });
 
+test('a $0 trial grants a key but appears in no sales total', async () => {
+  primeEnv('zero-trial-totals');
+  const billing = freshBilling();
+  billing._mailer = { sendTrialWelcomeEmail: async () => ({ sent: true, id: 'email_zero' }) };
+  const result = await billing.handleWebhook(JSON.stringify(makeCheckoutCompletedEvent({
+    email: 'buyer@example.com', customerId: 'cus_zero', sessionId: 'cs_zero_trial',
+    amountTotal: 0, metadata: { planId: 'team', installId: 'install_zero', traceId: 'trace_zero' },
+  })), 'unused');
+  assert.equal(result.handled, true);
+  assert.ok(billing.loadRevenueLedger().some((row) => row.orderId === 'cs_zero_trial'), 'the trial is still on record');
+  const summary = billing.getBusinessAnalytics({});
+  assert.equal(summary.revenue.paidOrders, 0);
+  assert.equal(summary.revenue.paidCustomers, 0);
+  assert.equal(summary.revenue.paidProviderEvents, 0);
+  assert.equal(summary.revenue.external.excluded.unknown, 0);
+  assert.equal(summary.funnel.stageCounts.paid, 0);
+  assert.equal(billing.classifyCheckoutSessionDepth({ payment_status: 'paid', amount_total: 0 }), 'raw');
+});
+
 test('webhook reads trial_end from the Stripe subscription when the session carries only its id', async () => {
   primeEnv('subid');
   const billing = freshBilling();
