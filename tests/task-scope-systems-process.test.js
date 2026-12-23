@@ -67,8 +67,11 @@ test('a scope saved by a stdio server is enforced by a separate hook process, pe
     const decision = (r) => {
       assert.strictEqual(r.error, undefined, `hook failed to run: ${r.error}`);
       assert.strictEqual(r.status, 0, `hook exit ${r.status}: ${r.stderr}`);
-      const line = r.stdout.split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((m) => m && m.hookSpecificOutput);
-      return line ? line.hookSpecificOutput : {};
+      const out = r.stdout.trim();
+      if (!out) return {};
+      let parsed;
+      try { parsed = JSON.parse(out); } catch { assert.fail(`hook output is not valid JSON: ${out}`); }
+      return parsed.hookSpecificOutput || {};
     };
     const assertDenied = (r, label) => {
       const d = decision(r);
@@ -90,7 +93,7 @@ test('a scope saved by a stdio server is enforced by a separate hook process, pe
       assertAllowed(hook(cwd, 'mcp__Slack__slack_read_channel'), `allowed cwd=${cwd}`);
     }
     // A different project does not see this project's limit.
-    assertNotSystemDenied(hook(repoB, 'mcp__Stripe__send_money'), 'repoB isolated');
+    assertAllowed(hook(repoB, 'mcp__Stripe__get_balance_summary'), 'repoB isolated');
     // A server started elsewhere finds the session's project through CLAUDE_PROJECT_DIR.
     await callServer({ ...env, CLAUDE_PROJECT_DIR: repoB }, dir, [
       { id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } },
