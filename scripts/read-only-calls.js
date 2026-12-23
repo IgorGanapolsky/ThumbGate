@@ -81,4 +81,26 @@ function isReadOnlyCommand(command) {
   return shellRead || isReadOnlyScriptRun(command) || isPlainGetRequest(command) || isReadNamedScript(command);
 }
 
-module.exports = { isReadOnlyScriptRun, isPlainGetRequest, isReadNamedScript, isReadOnlyCommand };
+// `<tool> ... --help` prints usage and runs nothing, but only for a tool known not to execute the arguments' target:
+// a recently written helper script could ignore --help, so scripts and runners (node, npx, sh) never qualify.
+const HELP_PROGRAMS = new Set(['claude', 'gh', 'git', 'npm', 'pnpm', 'yarn', 'thumbgate', 'docker', 'kubectl', 'brew', 'pip', 'pip3', 'cargo', 'go']);
+function isHelpOnlyCommand(command) {
+  const text = String(command || '').trim();
+  if (!text || CHAINING.test(text)) return false;
+  const tokens = text.split(/\s+/);
+  const end = tokens.indexOf('--');
+  const args = end === -1 ? tokens : tokens.slice(0, end);
+  return HELP_PROGRAMS.has(tokens[0]) && args.some((t) => t === '--help' || t === '-h');
+}
+
+/** A Bash call that cannot change anything or run unknown code: a shell read-only command (wc, ls, cat, grep) or a help screen.
+ *  Unlike isReadOnlyCommand it leaves out scripts judged by name only. */
+function isInertReadCall(toolName, toolInput = {}) {
+  if (toolName !== 'Bash') return false;
+  const command = String((toolInput && toolInput.command) || '');
+  if (!command.trim()) return false;
+  if (isHelpOnlyCommand(command)) return true;
+  try { return require('./send-gate').isReadOnlyCall('Bash', { command }); } catch { return false; }
+}
+
+module.exports = { isHelpOnlyCommand, isInertReadCall, isReadOnlyScriptRun, isPlainGetRequest, isReadNamedScript, isReadOnlyCommand };

@@ -2864,6 +2864,8 @@ function evaluateStatefulHelperBypassGate(toolName, toolInput = {}) {
 
   const command = String(toolInput.command || '').trim();
   if (!command) return null;
+  // A help screen or a plain read (`wc -c`, `ls`) runs no helper, so it cannot be the bypass this gate guards against.
+  if (readOnlyCalls.isInertReadCall(toolName, toolInput)) return null;
 
   if (DOWNLOAD_EXEC_CHAIN_PATTERN.test(command)) {
     return {
@@ -5049,8 +5051,8 @@ function evaluateMemoryGuard(toolName, toolInput = {}, options = {}) {
   if (isSafeLocalCredentialHardeningCommand(toolName, toolInput)) {
     return null;
   }
-  if (!isHighRiskAction(toolName, toolInput, affectedFiles)) {
-    return null;
+  if (!isHighRiskAction(toolName, toolInput, affectedFiles) || readOnlyCalls.isInertReadCall(toolName, toolInput)) {
+    return null; // a read-only call cannot repeat a recurring negative outcome
   }
   const governanceState = loadGovernanceState();
 
