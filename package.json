@@ -1465,7 +1465,7 @@
     "test:public-repo-hygiene": "node --test tests/public-repo-hygiene.test.js",
     "test:enforce-rules-without-daily-cap": "node --test tests/enforce-rules-without-daily-cap.test.js",
     "test:free-to-paid-conversion-units": "node --test tests/free-to-paid-conversion-units.test.js",
-    "test:metrics-real-endpoint": "node --test tests/metrics-real-endpoint.test.js tests/metrics-real-worker.test.js",
+    "test:metrics-real-endpoint": "node --test tests/metrics-real-endpoint.test.js tests/metrics-real-worker.test.js tests/metrics-real-people.test.js",
     "test:cli-trial-and-help": "node --test tests/cli-trial-and-help.test.js",
     "test:lessons-page-clickability": "playwright test tests/e2e/lessons-page-clickability.spec.js",
     "test:index-page-clickability": "playwright test tests/e2e/index-page-clickability.spec.js",
