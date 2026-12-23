@@ -13278,7 +13278,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
         const issued = issueFreeKey({
           installId: body && body.installId,
-          clientId: forwarded || (req.socket && req.socket.remoteAddress) || 'unknown',
+          clientId: edgeClientIp(req.headers) || forwarded || (req.socket && req.socket.remoteAddress) || 'unknown',
           billing: { provisionApiKey },
         });
         if (!issued.ok) {
