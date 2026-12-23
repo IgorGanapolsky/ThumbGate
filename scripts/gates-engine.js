@@ -2840,8 +2840,11 @@ function evaluateTaskScopeSystemGate(toolName, governanceState = {}) {
   const match = /^mcp__(.+?)__/.exec(name);
   if (!match) return null;
   const system = match[1].toLowerCase();
-  if (system === 'thumbgate' || system === 'plugin_thumbgate_thumbgate'
-    || /^mcp__remote-devices__thumbgate__/i.test(name)) return null;
+  // A tool name that still contains "__" after the server could be another connector's name cut short
+  // ("mcp__thumbgate__x__tool" is server "thumbgate__x"); only an unambiguous ThumbGate name is exempt.
+  const toolPart = name.slice(match[0].length);
+  const ownServer = system === 'thumbgate' || system === 'plugin_thumbgate_thumbgate';
+  if ((ownServer && !toolPart.includes('__')) || /^mcp__remote-devices__thumbgate__(?!.*__)/i.test(name)) return null;
   if (allowed.includes(system)) return null;
   return {
     decision: 'deny',

@@ -23,6 +23,7 @@ test.beforeEach(() => {
   gatesEngine.GOVERNANCE_STATE_PATH = path.join(sandbox, 'governance-state.json');
   gatesEngine.STATE_PATH = path.join(sandbox, 'gate-state.json');
   gatesEngine.CONSTRAINTS_PATH = path.join(sandbox, 'session-constraints.json');
+  gatesEngine.STATS_PATH = path.join(sandbox, 'gate-stats.json');
   delete process.env.THUMBGATE_SESSION_AGENT;
   delete process.env.THUMBGATE_SESSION_ID;
   delete process.env.CLAUDE_SESSION_ID;
@@ -88,6 +89,8 @@ test('a lookalike server name is not the ThumbGate exemption', () => {
   setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
   const state = loadGovernanceState();
   assert.strictEqual(evaluateTaskScopeSystemGate('mcp__thumbgate-evil__x', state).decision, 'deny');
+  // a connector whose name normalises to "thumbgate__x" must not ride the ThumbGate exemption
+  assert.strictEqual(evaluateTaskScopeSystemGate('mcp__thumbgate__x__tool', state).decision, 'deny');
 });
 
 test('the denial survives the default (warn-by-default) enforcement posture', () => {

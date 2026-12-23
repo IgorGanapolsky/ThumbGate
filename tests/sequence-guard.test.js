@@ -1,5 +1,8 @@
 'use strict';
 
+// Isolate every state file this test touches (including the legacy governance fixture).
+process.env.THUMBGATE_STATE_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tg-seqguard-'));
+
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
