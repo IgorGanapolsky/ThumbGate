@@ -681,11 +681,13 @@ function whichExists(cmd) {
 }
 
 // `init --project` keeps Claude Code hooks inside the repo (<repo>/.claude/settings.json)
-// instead of the machine-wide ~/.claude/settings.local.json. Before this, init ignored
-// the flag while the README and guide promised per-project hooks.
-// Only Claude Code: the Codex, Gemini and Forge wirers also read `settingsPath`.
+// and Antigravity hooks inside the repo (<repo>/.agents/hooks.json) instead of user-level config.
+// Only Claude Code and Antigravity: the Codex, Gemini and Forge wirers also read `settingsPath`.
 function claudeHookTarget(options = {}) {
   if (!options.project) return {};
+  if (options.agent === 'antigravity') {
+    return { settingsPath: path.join(CWD, '.agents', 'hooks.json'), project: true, projectDir: CWD };
+  }
   if (options.agent && options.agent !== 'claude-code') return {};
   const projectSettings = path.join(CWD, '.claude', 'settings.json');
   return { settingsPath: projectSettings, sharedSettingsPath: projectSettings, projectDir: CWD };
@@ -1305,7 +1307,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('  --memory-tool            Turn on Claude\'s memory tool backed by ThumbGate (asked once on a terminal)');
     console.log('  --no-memory-tool         Do not ask about the memory tool');
     console.log('  --dry-run                Show hook changes without writing them');
-    console.log('  --project                Write Claude Code hooks to <repo>/.claude/settings.json instead of ~/.claude/settings.local.json');
+    console.log('  --project                Write hooks to <repo>/.claude/settings.json (Claude Code) or <repo>/.agents/hooks.json (Antigravity) instead of user-level config');
     console.log('  --no-demo                Skip the Day-1 demo block and first 👍/👎 question on a terminal');
     return;
   }
