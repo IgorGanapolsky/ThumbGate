@@ -237,3 +237,9 @@ test('self-protect-kiro-hooks allows read-only ls/cat on .kiro/hooks even when c
     assert.ok(gate.selfProtectReason('shell', { command: cmd }), `expected block for: ${cmd}`);
   }
 });
+
+test('self-protect-kiro-hooks still blocks cd/pushd into .kiro/hooks followed by relative mutation (Codex P1)', () => {
+  const { selfProtectReason } = require('../scripts/kiro-hook-gate');
+  assert.match(selfProtectReason('execute_bash', { command: 'cd .kiro/hooks && rm -f thumbgate.json' }) || '', /self-protect-kiro-hooks/);
+  assert.match(selfProtectReason('execute_bash', { command: 'pushd ~/.kiro/hooks && mv thumbgate.json thumbgate.bak' }) || '', /self-protect-kiro-hooks/);
+});

@@ -117,7 +117,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
     if (!KIRO_NAME_RE.test(c) || require('./send-gate').isReadOnlyCall('Bash', { command: c })) return null;
-    if (KIRO_VAR_ASSIGN_RE.test(c) && SHELL_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
+    if ((KIRO_VAR_ASSIGN_RE.test(c) || /(?:^|[\s;|&(])(?:cd|pushd)\s+/i.test(c)) && SHELL_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
     return splitTopLevelSegments(c).some((seg) => KIRO_NAME_RE.test(seg) && SHELL_MUTATION_RE.test(seg)) ? SELF_PROTECT_REASON : null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
