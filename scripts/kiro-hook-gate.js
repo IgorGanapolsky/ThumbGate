@@ -89,10 +89,43 @@ function failClosed(err) {
 
 // Best effort, not a sandbox: the person owns the hook file and the CLI (init) rewrites it; the agent should not.
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
-// content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
-// restore is denied too.
+// content exception. A shell command that names .kiro is denied when any part of it could write, move or delete
+// (shellMayMutate); plain reads such as ls, cat, grep, tail and find without -delete/-exec pass.
 const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+// Commands that change or remove files, matched as the command word of a segment (so "grep install" or "ls | tail" are
+// reads and pass). Interpreters with inline code, shells with -c, eval and heredocs can hide any write, so they count too.
+const MUTATING_WORDS = new Set(['rm', 'mv', 'cp', 'tee', 'truncate', 'dd', 'install', 'ln', 'chmod', 'chown', 'chattr', 'unlink', 'rmdir',
+  'rsync', 'touch', 'mkdir', 'patch', 'ed', 'ex', 'vi', 'vim', 'nano', 'emacs', 'sponge', 'shred', 'eval', 'source', '.', 'exec']);
+const WRAPPER_WORDS = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'nohup', 'time', 'nice', 'ionice', 'xargs', 'stdbuf', 'timeout', 'watch']);
+const INLINE_CODE_RE = /^(sh|bash|zsh|dash|ksh|fish|python3?|node|nodejs|ruby|perl|php|pwsh|powershell|osascript|deno|bun)$/;
+const GIT_MUTATING = new Set(['clean', 'checkout', 'restore', 'reset', 'stash', 'rm', 'mv', 'apply', 'am', 'switch', 'revert', 'rebase', 'merge', 'pull', 'cherry-pick']);
+
+/** True when a shell command could write, move or delete files. Reads such as ls, cat, grep, tail and plain find pass. */
+function shellMayMutate(command) {
+  const cmd = str(command);
+  if (/<<-?\s*['"]?\w/.test(cmd)) return true; // a heredoc feeds hidden code or content to something
+  if (/(^|[^<&\d])\d*>>?\|?\s*(?!&)(?!\/dev\/null\b)\S/.test(cmd.replace(/\d?>&\d/g, ''))) return true; // any redirect that writes a file
+  const segments = cmd.replace(/['"]/g, ' ').split(/[;&|\n(){}`]|\$\(/);
+  for (const seg of segments) {
+    const words = seg.trim().split(/\s+/).filter(Boolean);
+    let i = 0;
+    while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || WRAPPER_WORDS.has(words[i]) || (i > 0 && words[i].startsWith('-') && WRAPPER_WORDS.has(words[0])))) i += 1;
+    const word = (words[i] || '').replace(/^.*\//, '');
+    const rest = words.slice(i + 1);
+    if (!word) continue;
+    if (MUTATING_WORDS.has(word)) return true;
+    if (INLINE_CODE_RE.test(word) && rest.some((w) => /^-[A-Za-z]*[ceCErp]/.test(w) || w === '-' || w === '--eval')) return true;
+    if (word === 'sed' && rest.some((w) => /^-[A-Za-z]*i|^--in-place/.test(w))) return true;
+    if (word === 'perl' && rest.some((w) => /^-[A-Za-z]*i/.test(w))) return true;
+    if (word === 'awk' && rest.some((w) => /inplace/.test(w))) return true;
+    if (word === 'find' && rest.some((w) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(w))) return true;
+    if (word === 'git') {
+      const sub = rest.find((w) => !w.startsWith('-') && !/^[^/]*=/.test(w));
+      if (sub && GIT_MUTATING.has(sub)) return true;
+    }
+  }
+  return false;
+}
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -102,7 +135,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    return KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
+    return KIRO_NAME_RE.test(c) && shellMayMutate(c) ? SELF_PROTECT_REASON : null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');

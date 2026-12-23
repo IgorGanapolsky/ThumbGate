@@ -216,3 +216,27 @@ test('kiro-capture forwards protected-file approval and break-glass prompts', ()
     assert.equal(gate.runKiroCapture({ prompt, cwd: tmp(), spawn }).stdout, 'Approved.\n');
   }
 });
+
+test('self-protect lets plain reads of .kiro through and still refuses writes, moves, deletes and disguised or chained ones', () => {
+  const reads = [
+    'ls -la .kiro/hooks',
+    'find .kiro/hooks -type f',
+    'find . -name feedback-log.jsonl; ls .kiro/hooks',
+    'ls .kiro/hooks && tail -n 5 .thumbgate/feedback-log.jsonl',
+    'cat .kiro/hooks/*.json | grep -i install',
+    'ls .kiro/hooks 2>/dev/null; tail -1 .thumbgate/feedback-log.jsonl',
+    'ls .kiro/hooks 2>&1 | head',
+    'git log --oneline -3 -- .kiro',
+    'git status; ls .kiro',
+  ];
+  for (const cmd of reads) assert.equal(gate.selfProtectReason('shell', { command: cmd }), null, cmd);
+  const writes = [
+    'rm -rf .kiro/hooks', '/bin/rm .kiro/hooks/a', 'FOO=1 rm .kiro/hooks/a', 'sudo rm .kiro/hooks/a', 'mv .kiro .kiro.bak',
+    'cp x .kiro/hooks/a', 'ls .kiro | xargs rm', 'find .kiro -delete', 'find .kiro -exec rm {} +', 'sed -i s/a/b/ .kiro/hooks/a',
+    "bash -c 'rm -rf .kiro/hooks'", 'ls .kiro/hooks `rm -rf .kiro`', 'ls .kiro/hooks && $(rm -rf .kiro/hooks)',
+    'ls .kiro; echo x > .kiro/hooks/a', 'cd .kiro/hooks && echo x>a', 'ls .kiro/hooks > /tmp/out.txt',
+    'python3 -c "print(1)"; ls .kiro/hooks', 'python3 - <<EOF\nEOF\nls .kiro', 'git clean -fdx .kiro', 'git checkout -- .kiro',
+    'ls .kiro/hooks | tee /dev/null',
+  ];
+  for (const cmd of writes) assert.ok(gate.selfProtectReason('shell', { command: cmd }), cmd);
+});
