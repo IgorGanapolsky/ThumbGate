@@ -98,7 +98,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.vsix.outputs.version }}
         run: |
-          gh release upload "v${VERSION}" "${{ steps.vsix.outputs.path }}" --clobber
+          # A merge that changes the extension without a version bump waits for the next release: the file people
+          # already downloaded for this version stays as it was published.
+          if gh release view "v${VERSION}" --json assets --jq '.assets[].name' | grep -qx "thumbgate-${VERSION}.vsix"; then
+            echo "thumbgate-${VERSION}.vsix is already on the v${VERSION} release; leaving it unchanged."
+          else
+            gh release upload "v${VERSION}" "${{ steps.vsix.outputs.path }}"
+          fi
 
       - name: Publish to Open VSX
         if: steps.marketplace-credentials.outputs.publish_ready == 'true'
