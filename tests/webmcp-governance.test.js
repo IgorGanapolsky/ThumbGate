@@ -135,8 +135,8 @@ test('public/js/webmcp.js parses, registers only read-only tools, and never auto
   assert.equal(/toolautosubmit/i.test(source), false, 'page script must not use toolautosubmit');
 });
 
-test('index.html and pricing.html load the WebMCP script and carry the readiness marker', () => {
-  for (const page of ['index.html', 'pricing.html']) {
+test('product, installation and pricing pages load the WebMCP script and carry the readiness marker', () => {
+  for (const page of ['index.html', 'pricing.html', 'install.html']) {
     const body = fs.readFileSync(path.join(root, 'public', page), 'utf8');
     assert.ok(body.includes('/js/webmcp.js'), `${page} must load /js/webmcp.js`);
     assert.ok(body.includes('WebMCP-ready'), `${page} must carry the WebMCP-ready marker`);
@@ -156,29 +156,22 @@ test('the server exposes a route for /js/webmcp.js', () => {
   assert.ok(serverSource.includes('WEBMCP_SCRIPT_PATH'), 'server.js must resolve the script path');
 });
 
-// Chrome origin trial: WebMCP only activates on origins carrying a valid trial
-// token. The CEO registered https://thumbgate.app (subdomains + third-party,
-// expires 2026-11-17); the base64 payload below is that token's readable JSON
-// tail. thumbgate.ai needs its own token — when issued it lands as a second
-// origin-trial meta on the same pages and this test's floor of one still holds.
-test('wired pages embed the renewed WebMCP origin-trial meta tokens and server emits Origin-Trial header', () => {
-  for (const page of ['index.html', 'pricing.html']) {
+test('public WebMCP pages use one matching first-party trial token before registration', () => {
+  const tokens = new Set();
+  for (const page of ['index.html', 'pricing.html', 'install.html']) {
     const body = fs.readFileSync(path.join(root, 'public', page), 'utf8');
-    const matches = [...body.matchAll(/<meta\s+http-equiv="origin-trial"\s+content="([^"]+)"/gi)].map((m) => m[1]);
-    assert.ok(matches.length >= 2, `${page} must carry origin-trial meta tags for both thumbgate.app and www.thumbgate.app`);
-    const payloads = matches.map((tok) => {
-      const buf = Buffer.from(tok, 'base64');
-      const len = buf.readUInt32BE(65);
-      return JSON.parse(buf.subarray(69, 69 + len).toString('utf8'));
-    });
-    const origins = new Set(payloads.map((p) => p.origin));
-    assert.ok(origins.has('https://thumbgate.app:443'), `${page} must include https://thumbgate.app:443`);
-    assert.ok(origins.has('https://www.thumbgate.app:443'), `${page} must include https://www.thumbgate.app:443`);
-    for (const p of payloads) {
-      assert.equal(p.feature, 'WebMCP');
-      assert.ok(p.expiry > 1794873600, `${page} WebMCP token for ${p.origin} must be renewed past 2026-11-17`);
-    }
+    const matches = [...body.matchAll(/<meta\s+http-equiv="origin-trial"\s+content="([^"]+)"/gi)];
+    assert.equal(matches.length, 1, page);
+    assert.ok(matches[0].index < body.indexOf('/js/webmcp.js'), page);
+    const token = matches[0][1];
+    tokens.add(token);
+    const buf = Buffer.from(token, 'base64');
+    assert.equal(buf.readUInt32BE(65), buf.length - 69);
+    const payload = JSON.parse(buf.subarray(69).toString('utf8'));
+    assert.equal(payload.origin, 'https://thumbgate.ai:443');
+    assert.equal(payload.feature, 'WebMCP');
+    assert.ok(!payload.isSubdomain && !payload.isThirdParty);
+    assert.ok(payload.expiry * 1000 > Date.now(), 'Renew the Chrome WebMCP origin trial or retire the expired token');
   }
-  const serverSource = fs.readFileSync(path.join(root, 'src', 'api', 'server.js'), 'utf8');
-  assert.ok(serverSource.includes("'Origin-Trial'"), 'server.js sendHtml must emit the Origin-Trial HTTP header');
+  assert.equal(tokens.size, 1, 'all three pages should use the same token');
 });

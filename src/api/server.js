@@ -4529,34 +4529,22 @@ function sendText(res, statusCode, text, extraHeaders = {}, options = {}) {
   res.end(headOnly ? '' : text);
 }
 
-function extractOriginTrialTokens(html) {
-  if (typeof html !== 'string' || !html.includes('http-equiv="origin-trial"')) return [];
-  const matches = html.matchAll(/<meta\s+http-equiv="origin-trial"\s+content="([^"]+)"/gi);
-  return Array.from(matches, (m) => m[1].trim()).filter(Boolean);
-}
-
-function decodeOriginTrialOrigin(token) {
-  try {
-    const buf = Buffer.from(token, 'base64');
-    if (buf.length < 70) return '';
-    const len = buf.readUInt32BE(65);
-    const payload = JSON.parse(buf.subarray(69, 69 + len).toString('utf8'));
-    return typeof payload.origin === 'string' ? new URL(payload.origin).hostname.toLowerCase() : '';
-  } catch {
-    return '';
-  }
-}
-
-function filterOriginTrialTokensForHost(tokens, hostHeader) {
-  if (!Array.isArray(tokens) || tokens.length === 0) return [];
-  const rawHost = String(hostHeader || '').split(',')[0].trim().toLowerCase().split(':')[0];
-  if (!rawHost || rawHost === 'localhost' || rawHost === '127.0.0.1' || rawHost === '::1') {
-    return tokens;
-  }
+// The site only participates in the first-party WebMCP trial on the canonical
+// HTTPS origin. Chrome verifies the token signature. We check deployment scope.
+function filterOriginTrialTokensForHost(tokens, hostHeader, nowMs = Date.now()) {
+  const host = String(hostHeader || '').split(',')[0].trim().toLowerCase();
+  if (!Array.isArray(tokens) || (host !== 'thumbgate.ai' && host !== 'thumbgate.ai:443')) return [];
   return tokens.filter((token) => {
-    const tokenHost = decodeOriginTrialOrigin(token);
-    if (!tokenHost) return false;
-    return rawHost === tokenHost || rawHost.endsWith(`.${tokenHost}`);
+    try {
+      const buf = Buffer.from(token, 'base64');
+      if (buf.length < 70 || buf.readUInt32BE(65) !== buf.length - 69) return false;
+      const payload = JSON.parse(buf.subarray(69).toString('utf8'));
+      return payload.feature === 'WebMCP' && payload.origin === 'https://thumbgate.ai:443'
+        && !payload.isThirdParty && !payload.isSubdomain
+        && Number.isSafeInteger(payload.expiry) && payload.expiry * 1000 > nowMs;
+    } catch {
+      return false;
+    }
   });
 }
 
@@ -4626,8 +4614,17 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
     // Clarity and Orion share one consent-gated tag: nothing loads until the visitor accepts.
     html = clarity.injectAnalyticsTags(html, { pathname: requestPath, headers: res.req.headers || {} });
   }
-  const reqHost = res.req ? getRequestHostHeader(res.req) : '';
-  const originTrialTokens = filterOriginTrialTokensForHost(extractOriginTrialTokens(html), reqHost);
+  const originTrialTokens = [];
+  if (html.includes('http-equiv="origin-trial"')) {
+    const reqHost = res.req && isSecureRequest(res.req) ? getRequestHostHeader(res.req) : '';
+    // Strip mismatched tags too. A missing header alone still leaves Chrome
+    // processing the trial in the HTML, including on preview and local hosts.
+    html = html.replace(/<meta\s+http-equiv="origin-trial"\s+content="([^"]*)"\s*\/?>/gi, (tag, token) => {
+      if (!filterOriginTrialTokensForHost([token], reqHost).length || originTrialTokens.includes(token)) return '';
+      originTrialTokens.push(token);
+      return tag;
+    });
+  }
   const originTrialHeader = originTrialTokens.length > 0
     ? { 'Origin-Trial': originTrialTokens.join(', ') }
     : {};

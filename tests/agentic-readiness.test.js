@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { PassThrough } = require('node:stream');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -53,16 +54,70 @@ test('homepage links /docs and includes complete Organization contactPoint and a
   assert.equal(org.address.addressCountry, 'US');
 });
 
-test('filterOriginTrialTokensForHost scopes thumbgate.app WebMCP tokens away from thumbgate.ai', () => {
-  const { __test__ } = require('../src/api/server');
-  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  const tokens = [...html.matchAll(/<meta\s+http-equiv="origin-trial"\s+content="([^"]+)"/gi)].map((m) => m[1]);
-  assert.ok(tokens.length >= 2);
-  assert.equal(__test__.filterOriginTrialTokensForHost(tokens, 'thumbgate.ai').length, 0);
-  assert.equal(__test__.filterOriginTrialTokensForHost(tokens, 'www.thumbgate.ai').length, 0);
-  assert.ok(__test__.filterOriginTrialTokensForHost(tokens, 'thumbgate.app').length >= 1);
-  assert.ok(__test__.filterOriginTrialTokensForHost(tokens, 'www.thumbgate.app').length >= 1);
-  assert.equal(__test__.filterOriginTrialTokensForHost(tokens, 'localhost:8787').length, tokens.length);
+function trialTokens(html) {
+  return [...html.matchAll(/<meta\s+http-equiv="origin-trial"\s+content="([^"]+)"/gi)].map((m) => m[1]);
+}
+
+test('WebMCP accepts only an unexpired first-party token on the exact ThumbGate host and port', () => {
+  const { filterOriginTrialTokensForHost: filter } = require('../src/api/server').__test__;
+  const tokens = trialTokens(fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8'));
+  assert.equal(tokens.length, 1);
+  const expiry = JSON.parse(Buffer.from(tokens[0], 'base64').subarray(69)).expiry * 1000;
+  assert.deepEqual(filter(tokens, 'thumbgate.ai', expiry - 1), tokens);
+  assert.deepEqual(filter(tokens, 'THUMBGATE.AI:443', expiry - 1), tokens);
+  assert.deepEqual(filter(tokens, 'thumbgate.ai', expiry), []);
+  assert.deepEqual(filter(['bad-token', ''], 'thumbgate.ai'), []);
+  for (const host of ['', 'www.thumbgate.ai', 'thumbgate.ai:8443', 'thumbgate.app', 'www.thumbgate.app', 'localhost:8787', '127.0.0.1']) {
+    assert.deepEqual(filter(tokens, host, expiry - 1), [], host);
+  }
+});
+
+test('WebMCP meta and response header agree on all three public pages and stay off preview hosts', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-webmcp-'));
+  const env = {
+    THUMBGATE_FEEDBACK_DIR: dir,
+    THUMBGATE_PROOF_DIR: dir,
+    THUMBGATE_API_KEY: 'agentic-test-key',
+    _TEST_API_KEYS_PATH: path.join(dir, 'api-keys.json'),
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const before = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (before === undefined) delete process.env[key];
+      else process.env[key] = before;
+    });
+  }
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Exercise the same request listener used by Railway without binding a port.
+  const server = require('../src/api/server').createApiServer();
+  t.after(() => server.close());
+  const [handle] = server.listeners('request');
+  async function get(url, host = 'thumbgate.ai', proto = 'https') {
+    const req = new http.IncomingMessage(new PassThrough());
+    Object.assign(req, { method: 'GET', url, headers: { host, 'x-forwarded-proto': proto, dnt: '1' } });
+    const res = new http.ServerResponse(req);
+    let body;
+    res.end = (value) => { body = value; res.emit('finish'); };
+    await handle(req, res);
+    assert.equal(res.statusCode, 200, url);
+    return { body, header: res.getHeader('Origin-Trial'), length: res.getHeader('Content-Length') };
+  }
+  for (const url of ['/', '/pricing', '/install']) {
+    const page = await get(url);
+    assert.ok(page.header, url);
+    assert.deepEqual(trialTokens(page.body), [page.header]);
+    assert.equal(Number(page.length), Buffer.byteLength(page.body));
+    const script = page.body.match(/src="(\/js\/webmcp\.js\?v=\d+)"/);
+    assert.ok(script, url);
+    assert.ok(page.body.indexOf(page.header) < page.body.indexOf(script[1]));
+    assert.match((await get(script[1])).body, /registerTool/);
+    for (const alt of [await get(url, 'preview.example'), await get(url, 'thumbgate.ai', 'http')]) {
+      assert.equal(alt.header, undefined);
+      assert.deepEqual(trialTokens(alt.body), []);
+      assert.equal(Number(alt.length), Buffer.byteLength(alt.body));
+    }
+  }
 });
 
 test('server returns Markdown 404, RFC RateLimit headers, and 100%-typed OpenAPI schema', async () => {
