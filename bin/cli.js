@@ -368,7 +368,12 @@ function openBrowser(url, { quiet = false } = {}) {
   }
   const [command, args] = ({ darwin: ['open', [url]], win32: ['cmd', ['/c', 'start', '', url]] }[process.platform] || ['xdg-open', [url]]);
   return new Promise((resolve, reject) => {
-    execFile(command, args, (err) => (err ? reject(err) : resolve()));
+    execFile(command, args, (err) => {
+      if (!err) return resolve();
+      // A terminal whose PATH lost /usr/bin still has the Mac's own launcher.
+      if (err.code === 'ENOENT' && process.platform === 'darwin') return execFile('/usr/bin/open', args, (e) => (e ? reject(e) : resolve()));
+      return reject(err);
+    });
   });
 }
 
@@ -4840,6 +4845,7 @@ function dashboard() {
     const projectParam = encodeURIComponent(dashboardProjectParam(projectDir));
     let url = `http://127.0.0.1:${port}/dashboard?project=${projectParam}`;
 
+    let opened = true;
     progress.start(`Starting local dashboard on :${port}…`);
     ensureDash(Number(port))
       .then((server) => {
@@ -4856,7 +4862,7 @@ function dashboard() {
           progress.update('Local API already running…');
         }
         progress.update('Opening browser…');
-        // Admin override (15 Dec 2026): the browser gets the person-only override page with a one-time token.
+        // (15 Dec 2026) a one-time token unlocks Approvals, then the browser lands on the dashboard.
         // The token goes only to the browser launcher, never to stdout/stderr, so an agent that ran this
         // command cannot approve its own override. The printed URL stays the dashboard, as before.
         let token = null;
@@ -4864,8 +4870,9 @@ function dashboard() {
         if (!token) return openBrowser(url);
         // Keep the stdout contract of THUMBGATE_DASHBOARD_NO_OPEN=1 (`Ready: <dashboard url>`), without the token.
         if (process.env.THUMBGATE_DASHBOARD_NO_OPEN === '1') console.log(`Ready: ${url}`);
-        const overrideUrl = url.replace('/dashboard?', '/override?') + '&t=' + encodeURIComponent(token);
+        const overrideUrl = url.replace('/dashboard?', '/override?') + '&next=dashboard&t=' + encodeURIComponent(token);
         return openBrowser(overrideUrl, { quiet: true }).catch(() => {
+          opened = false;
           // No browser launcher. Only a person at their own terminal is shown the link.
           const person = !require(path.join(PKG_ROOT, 'scripts', 'person-approval')).shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout);
           if (person) console.error(`Open this link in your browser: ${overrideUrl}`);
@@ -4873,8 +4880,9 @@ function dashboard() {
         });
       })
       .then(() => {
-        progress.succeed(`Dashboard open: ${url}`);
-        console.error('Admin override page opened in the browser. Only the person can approve there (type APPROVE).');
+        if (opened) progress.succeed(`Dashboard open: ${url}`);
+        else progress.fail(`No browser opened. Dashboard address: ${url}`);
+        if (opened) console.error('To approve a blocked action, use Approvals in the menu. Only the person can approve there.');
         process.exit(0);
       })
       .catch((err) => {

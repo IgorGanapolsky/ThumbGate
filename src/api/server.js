@@ -5354,10 +5354,12 @@ function renderSignedInAppNav({ activeTab = 'dashboard' } = {}) {
     <div class="nav-links">
       <a href="/dashboard" class="nav-tab${dashboardActive ? ' active' : ''}"${dashboardActive ? ' aria-current="page"' : ''}>Dashboard</a>
       <a href="/lessons" class="nav-tab${lessonsActive ? ' active' : ''}"${lessonsActive ? ' aria-current="page"' : ''}>Lessons</a>
+      <a href="/override" class="nav-tab" id="approvalsLink" hidden>Approvals</a>
       <a href="https://github.com/IgorGanapolsky/ThumbGate" class="nav-github" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">${GITHUB_MARK_SVG}</a>
     </div>
   </div>
-</nav>`;
+</nav>
+<style>@media(max-width:640px){.container:has(#approvalsLink:not([hidden])) .logo-text{display:none}}</style><script>(function(l){if(/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname)){l.href+=location.search;l.hidden=false}})(document.getElementById('approvalsLink'))</script>`;
 }
 
 function injectSignedInAppNav(html, { activeTab }) {
@@ -10392,7 +10394,8 @@ async function addContext(){
         if (t) {
           const secret = sessions.redeemLaunchToken(t);
           const project = parsed.searchParams.get('project');
-          const next = '/override' + (project ? '?project=' + encodeURIComponent(project) : '');
+          const page = parsed.searchParams.get('next') === 'dashboard' ? '/dashboard' : '/override';
+          const next = page + (project ? '?project=' + encodeURIComponent(project) : '');
           const headers = { ...pageHeaders, Location: next };
           if (secret) headers['Set-Cookie'] = `${sessions.COOKIE}=${encodeURIComponent(secret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(sessions.SESSION_TTL_MS / 1000)}`;
           res.writeHead(303, headers);
