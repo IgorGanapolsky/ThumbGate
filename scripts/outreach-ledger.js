@@ -394,23 +394,8 @@ function summarize(threads) {
  * `history` is only called after the do-not-contact checks pass.
  */
 // Owner-only domains ship as SHA-256 hashes (config/dnc-domain-hashes.json) so the public repo names no one.
-function hashedDncReason(keys) {
-  let entries = [];
-  try { entries = JSON.parse(fs.readFileSync(process.env.THUMBGATE_DNC_HASHES || path.join(__dirname, '..', 'config', 'dnc-domain-hashes.json'), 'utf8')).domains || []; } catch { return null; }
-  for (const key of keys || []) {
-    const at = String(key).lastIndexOf('@');
-    if (at < 0) continue;
-    const labels = String(key).slice(at + 1).toLowerCase().split('.');
-    for (let i = 0; i < labels.length - 1; i++) {
-      const parent = labels.slice(i).join('.');
-      if (FREE_MAIL.has(parent)) break;
-      const h = crypto.createHash('sha256').update(parent).digest('hex');
-      const hit = entries.find((e) => e.sha256 === h);
-      if (hit) return hit.reason || 'hashed do-not-contact domain';
-    }
-  }
-  return null;
-}
+// One list, one matcher, shared with scripts/contact-guard.js.
+const hashedDncReason = (keys) => require('./contact-guard').hashedDomainReason(keys);
 
 async function check(seed, ledger, recipients, opts = {}) {
   if (!recipients.length) return { code: 3, reason: 'FAIL CLOSED: no recipients given (--to is empty).' };
@@ -425,7 +410,7 @@ async function check(seed, ledger, recipients, opts = {}) {
   const dnc = linkedContacts.find((c) => c.doNotContact);
   if (dnc) return { code: 2, reason: `BLOCKED do-not-contact: ${dnc.name} (${dnc.dncReason || 'no reason recorded'})` };
 
-  const hashed = hashedDncReason(found.keys);
+  const hashed = hashedDncReason(aliasKeys);
   if (hashed) return { code: 2, reason: `BLOCKED do-not-contact: ${hashed}` };
 
   const messageHash = String(opts.messageHash || '').toLowerCase();

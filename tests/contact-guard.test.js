@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 const send = (agent, now, body, extra = {}) => guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: agent, now, toolInput: { to: `Pat Editor <${EDITOR}>`, subject: 'Guest essay', body, ...extra } });
-const read = (now, threads) => guard.review({ feedbackDir: dir, to: EDITOR, sources: ['inbox', 'sent', 'trash'], threads, now });
+const read = (now, threads = [], agent = '') => guard.review({ feedbackDir: dir, to: EDITOR, sources: ['inbox', 'sent', 'trash'], threads, noneFound: true, agent, now });
 const gateOf = (r) => (r ? r.gate.replace('contact-guard:', '') : null);
 
 test('regression: the 9-15 December sequence is stopped at every step it went wrong', () => {
@@ -284,7 +284,7 @@ test('a reply with only CC/BCC still checks the thread correspondent', () => {
 test('a forward does not check or claim the original thread correspondents', () => {
   guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'owner only' });
   guard.review({ feedbackDir: dir, to: EDITOR, sources: ['inbox', 'sent', 'trash'], threads: ['t9'], now: D(10) });
-  guard.review({ feedbackDir: dir, to: 'colleague@elsewhere.example', sources: ['inbox', 'sent', 'trash'], now: D(10) });
+  guard.review({ feedbackDir: dir, to: 'colleague@elsewhere.example', noneFound: true, sources: ['inbox', 'sent', 'trash'], now: D(10) });
   const r = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__Gmail__forward', sessionId: 'a', now: D(10, '13:00'), toolInput: { threadId: 't9', to: 'colleague@elsewhere.example', body: 'FYI' } });
   assert.equal(r, null);
   assert.equal(guard.readState(dir).contacts[EDITOR].lastSent, undefined);
@@ -324,7 +324,7 @@ test('with no agent identity, do-not-contact still blocks, even in warn mode', (
 test('a forward destination does not join the source thread, so a later reply ignores it', () => {
   const colleague = 'colleague@elsewhere.example';
   read(D(10), ['t9']);
-  guard.review({ feedbackDir: dir, to: colleague, sources: ['inbox', 'sent', 'trash'], now: D(10) });
+  guard.review({ feedbackDir: dir, to: colleague, noneFound: true, sources: ['inbox', 'sent', 'trash'], now: D(10) });
   assert.equal(guard.evaluate({ feedbackDir: dir, toolName: 'mcp__Gmail__forward', sessionId: 'a', now: D(10, '13:00'), toolInput: { threadId: 't9', to: colleague, body: 'FYI' } }), null);
   assert.deepEqual(guard.readState(dir).threads.t9, [EDITOR]);
   assert.equal(guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10, '14:00'), toolInput: { threadId: 't9', body: 'reply' } }), null);
@@ -346,4 +346,74 @@ test('the operator private seed and shipped hashes do not apply inside a hosted 
   } finally {
     if (saved === undefined) delete process.env.THUMBGATE_OUTREACH_SEED; else process.env.THUMBGATE_OUTREACH_SEED = saved;
   }
+});
+
+test('a Slack direct message by id is a send to a person and is checked like an email', () => {
+  const slack = (now) => guard.evaluate({ feedbackDir: dir, toolName: 'mcp__slack__slack_send_message', sessionId: 'a', now, toolInput: { channel_id: 'D0123456789', text: 'hi' } });
+  assert.equal(gateOf(slack(D(10))), 'no-history-read');
+  guard.review({ feedbackDir: dir, to: 'slack:D0123456789', sources: ['anywhere'], noneFound: true, now: D(10) });
+  assert.equal(slack(D(10, '12:05')), null);
+  assert.equal(guard.isSend('mcp__slack__post_message', { channel: 'C0123456789', text: 'hi' }), false, 'a public channel is not a person');
+});
+
+test('a draft sent by its id alone is checked once the draft is recorded, and refused (even in warn mode) before', () => {
+  const sendDraft = (now) => guard.evaluate({ feedbackDir: dir, toolName: 'mcp__Gmail__send_draft', sessionId: 'a', now, toolInput: { draftId: 'r1' } });
+  process.env.THUMBGATE_CONTACT_GUARD = 'warn';
+  assert.equal(sendDraft(D(10)).alwaysBlock, true);
+  delete process.env.THUMBGATE_CONTACT_GUARD;
+  guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'owner only' });
+  guard.review({ feedbackDir: dir, to: EDITOR, sources: ['anywhere'], threads: ['draft:r1'], now: D(10) });
+  assert.equal(gateOf(sendDraft(D(10, '12:05'))), 'do-not-contact');
+});
+
+test('a reply to a thread ThumbGate does not know is refused even with an explicit CC', () => {
+  const r = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { threadId: 'unknown-thread', cc: 'other@elsewhere.example', body: 'hi' } });
+  assert.equal(gateOf(r), 'unknown-recipient');
+  assert.equal(r.alwaysBlock, true);
+});
+
+test('a history review by another agent does not count for the sender', () => {
+  read(D(10, '09:00'), ['t1'], 'agent-a');
+  const r = send('agent-b', D(10, '10:00'), 'hello');
+  assert.equal(gateOf(r), 'no-history-read');
+  assert.match(r.message, /done by agent-a/);
+  assert.equal(send('agent-a', D(10, '10:01'), 'hello'), null);
+});
+
+test('a review that lists no thread must say none was found', () => {
+  const r = guard.review({ feedbackDir: dir, to: EDITOR, sources: ['inbox', 'sent', 'trash'], threads: [], now: D(10) });
+  assert.equal(r.ok, false);
+  assert.match(r.message, /--none-found/);
+  assert.equal(guard.review({ feedbackDir: dir, to: EDITOR, sources: ['inbox', 'sent', 'trash'], threads: [], noneFound: true, now: D(10) }).ok, true);
+});
+
+test('a failed multi-recipient review leaves no partial review behind', () => {
+  guard.review({ feedbackDir: dir, to: 'b@elsewhere.example', sources: ['anywhere'], threads: ['tb'], now: D(9) });
+  const r = guard.review({ feedbackDir: dir, to: ['a@elsewhere.example', 'b@elsewhere.example'], sources: ['anywhere'], threads: ['ta'], noneFound: true, now: D(10) });
+  assert.equal(r.ok, false);
+  assert.equal(guard.readState(dir).contacts['a@elsewhere.example'], undefined);
+});
+
+test('the hook only reads; recordAllowed notes the send afterwards, and warn mode records a permitted attempt', () => {
+  read(Date.now() - 60000);
+  const input = { tool_name: SEND, session_id: 'agent-a', tool_input: { to: EDITOR, body: 'hi' } };
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  assert.equal(guard.evaluateForHook(input), null);
+  assert.equal(guard.readState(dir).contacts[EDITOR].holder, undefined, 'the pre-check claims nothing');
+  guard.recordAllowed(input);
+  assert.equal(guard.readState(dir).contacts[EDITOR].holder.agent, 'agent-a');
+  process.env.THUMBGATE_CONTACT_GUARD = 'warn';
+  guard.recordAllowed({ ...input, session_id: 'agent-b' });
+  assert.equal(guard.readState(dir).contacts[EDITOR].holder.agent, 'agent-b', 'a soft refusal in warn mode still lets the send through and records it');
+});
+
+test('a seeded do-not-contact phone number matches a phone recipient', () => {
+  const seed = path.join(dir, 'seed-phone.json');
+  fs.writeFileSync(seed, JSON.stringify({ contacts: [{ doNotContact: true, addresses: ['201-555-0188'], dncReason: 'owner only' }] }));
+  const saved = process.env.THUMBGATE_OUTREACH_SEED;
+  process.env.THUMBGATE_OUTREACH_SEED = seed;
+  try {
+    const r = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__sms__send_text', sessionId: 'a', now: D(10), toolInput: { phone: '2015550188', text: 'hi' } });
+    assert.equal(gateOf(r), 'do-not-contact');
+  } finally { if (saved === undefined) delete process.env.THUMBGATE_OUTREACH_SEED; else process.env.THUMBGATE_OUTREACH_SEED = saved; }
 });

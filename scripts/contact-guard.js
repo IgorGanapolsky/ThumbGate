@@ -32,6 +32,9 @@ const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmai
 const REQUIRED_SOURCES = ['inbox', 'sent', 'trash'];
 const RECIPIENT_KEYS = ['to', 'cc', 'bcc', 'recipient', 'recipients', 'to_email', 'toEmail', 'to_address', 'email', 'emails', 'addresses'];
 const PHONE_KEYS = ['phone', 'to_number', 'toNumber', 'number'];
+// A Slack direct message is addressed by an id, not an address: D... is a DM channel, U... is a person.
+const SLACK_KEYS = ['channel', 'channel_id', 'channelId', 'user', 'user_id', 'userId', 'users'];
+const SLACK_DM_RE = /^[DU][A-Z0-9]{8,}$/;
 const TEXT_KEYS = ['subject', 'body', 'text', 'message', 'content', 'html', 'markdown'];
 const LEGACY_SEED = path.join(__dirname, '..', 'config', 'outreach-seed.json');
 const hashFile = () => process.env.THUMBGATE_DNC_HASHES || path.join(__dirname, '..', 'config', 'dnc-domain-hashes.json');
@@ -75,6 +78,8 @@ function flatten(value) {
 function normalizeContact(raw) {
   const email = normalizeAddress(raw);
   if (email) return email;
+  const slack = String(raw || '').trim().replace(/^slack:/i, '');
+  if (SLACK_DM_RE.test(slack)) return `slack:${slack}`;
   const digits = String(raw || '').replace(/\D/g, '');
   return digits.length >= 7 ? `tel:${digits}` : null;
 }
@@ -88,12 +93,21 @@ function recipientsOf(toolInput = {}) {
     const digits = flatten(toolInput[key]).replace(/\D/g, '');
     if (digits.length >= 7) out.add(`tel:${digits}`);
   }
+  for (const key of SLACK_KEYS) {
+    for (const v of [].concat(toolInput[key] == null ? [] : toolInput[key])) {
+      const id = String(v).trim();
+      if (SLACK_DM_RE.test(id)) out.add(`slack:${id}`);
+    }
+  }
   return [...out];
 }
 
 function threadOf(toolInput = {}) {
   const id = toolInput.threadId || toolInput.thread_id || toolInput.thread;
-  return typeof id === 'string' && id ? id : null;
+  if (typeof id === 'string' && id) return id;
+  // A draft is sent by its id alone; record what it contains with: thumbgate contacts review --threads draft:<id>
+  const draft = toolInput.draftId || toolInput.draft_id || toolInput.draft;
+  return typeof draft === 'string' && draft ? `draft:${draft}` : null;
 }
 
 function textOf(toolInput = {}) {
@@ -110,7 +124,7 @@ function baseName(toolName) {
 function isSend(toolName, toolInput = {}) {
   const base = baseName(toolName);
   // Preparing a draft is not a send; delivering one is.
-  const delivers = /(?:^|[_.-])(?:send|reply|forward)(?:$|[_.-])/.test(base);
+  const delivers = /(?:^|[_.-])(?:send|reply|forward|post)(?:$|[_.-])/.test(base);
   if (!delivers || /schedul|peer/.test(base) || (/draft/.test(base) && !/send[_.-]?draft|draft[_.-]?send/.test(base))) return false;
   return /mail/.test(String(toolName).toLowerCase()) || recipientsOf(toolInput).length > 0;
 }
@@ -202,6 +216,25 @@ function hashedDnc() {
   try { return JSON.parse(fs.readFileSync(hashFile(), 'utf8')).domains || []; } catch { return []; }
 }
 
+/** The reason when this address (or a parent domain) is on the shipped hashed list, else null. Shared with the ledger. */
+function hashedDomainReason(addrs) {
+  const hashes = hashedDnc();
+  if (!hashes.length) return null;
+  for (const addr of [].concat(addrs || [])) {
+    const at = String(addr).lastIndexOf('@');
+    if (at < 0) continue;
+    const labels = String(addr).slice(at + 1).toLowerCase().split('.');
+    for (let i = 0; i < labels.length - 1; i++) {
+      const parent = labels.slice(i).join('.');
+      if (FREE_MAIL.has(parent)) break;
+      const h = crypto.createHash('sha256').update(parent).digest('hex');
+      const hit = hashes.find((e) => e.sha256 === h);
+      if (hit) return hit.reason || 'hashed do-not-contact domain';
+    }
+  }
+  return null;
+}
+
 function dncReason(state, addr) {
   const own = state.contacts[addr];
   if (own && own.dnc) return own.dnc.reason || 'marked do-not-contact';
@@ -212,16 +245,10 @@ function dncReason(state, addr) {
     if (FREE_MAIL.has(parent)) break;
     if (state.dncDomains[parent]) return state.dncDomains[parent].reason || `domain ${parent} is do-not-contact`;
   }
-  const hashes = hashedDnc();
-  for (let i = 0; i < labels.length - 1; i++) {
-    const parent = labels.slice(i).join('.');
-    if (FREE_MAIL.has(parent)) break;
-    const h = crypto.createHash('sha256').update(parent).digest('hex');
-    const hit = hashes.find((e) => e.sha256 === h);
-    if (hit) return hit.reason || 'hashed do-not-contact domain';
-  }
+  const hashed = hashedDomainReason(addr);
+  if (hashed) return hashed;
   for (const entry of seedDnc()) {
-    if (entry.addresses.map(normalizeAddress).includes(addr)) return entry.reason;
+    if (entry.addresses.map(normalizeContact).includes(addr)) return entry.reason;
     for (let i = 0; i < labels.length - 1; i++) {
       const parent = labels.slice(i).join('.');
       if (!FREE_MAIL.has(parent) && entry.domains.includes(parent)) return entry.reason;
@@ -249,7 +276,7 @@ function dossier(state, c, now) {
 }
 
 /** Record that the history was read. Fails when it is incomplete, so the agent cannot claim a partial read. */
-function review({ feedbackDir, to, sources = [], threads = [], agent = '', now = Date.now() }) {
+function review({ feedbackDir, to, sources = [], threads = [], agent = '', noneFound = false, now = Date.now() }) {
   const addrs = (Array.isArray(to) ? to : [to]).map(normalizeContact).filter(Boolean);
   if (!addrs.length) return { ok: false, message: 'No valid recipient. Use --to person@example.com.' };
   const got = new Set(sources.map((s) => String(s).toLowerCase()));
@@ -257,13 +284,18 @@ function review({ feedbackDir, to, sources = [], threads = [], agent = '', now =
   const missing = all ? [] : REQUIRED_SOURCES.filter((s) => !got.has(s));
   if (missing.length) return { ok: false, message: `The review must cover inbox, sent and trash (or "anywhere"). Missing: ${missing.join(', ')}. Search them, then run it again with --sources inbox,sent,trash.` };
   return update(feedbackDir, (state) => {
+    // Check every recipient before changing anything, so a refusal leaves no partial review behind.
+    for (const addr of addrs) {
+      const c = contactOf({ contacts: { ...state.contacts }, threads: state.threads }, addr);
+      const unlisted = c.threads.filter((t) => !threads.includes(t));
+      if (unlisted.length) return { ok: false, message: `The review is incomplete: ThumbGate already knows ${addr} from thread${unlisted.length > 1 ? 's' : ''} ${unlisted.join(', ')}, which you did not list. Open ${unlisted.length > 1 ? 'them' : 'it'}, then run the review again with --threads including ${unlisted.length > 1 ? 'them' : 'it'}.` };
+      if (!threads.length && !c.threads.length && !noneFound) return { ok: false, message: `List the thread ids your searches found for ${addr} (--threads id1,id2). If inbox, sent and trash really hold nothing from or to them, say so with --none-found: that is your word that you searched all three.` };
+    }
     const out = [];
     for (const addr of addrs) {
       const c = contactOf(state, addr);
-      const unlisted = c.threads.filter((t) => !threads.includes(t));
-      if (unlisted.length) return { ok: false, message: `The review is incomplete: ThumbGate already knows ${addr} from thread${unlisted.length > 1 ? 's' : ''} ${unlisted.join(', ')}, which you did not list. Open ${unlisted.length > 1 ? 'them' : 'it'}, then run the review again with --threads including ${unlisted.length > 1 ? 'them' : 'it'}.` };
       for (const t of threads) addThread(state, c, t);
-      c.reviews.push({ at: now, agent, sources: [...got], threads: [...new Set(threads)], stateHash: stateHash(c) });
+      c.reviews.push({ at: now, agent, attested: true, sources: [...got], threads: [...new Set(threads)], stateHash: stateHash(c) });
       c.reviews = c.reviews.slice(-5);
       out.push(dossier(state, c, now));
     }
@@ -366,6 +398,9 @@ function checkOne({ state, addr, agent, text, now, thread }) {
   if (!last || now - last.at > reviewTtlMs()) {
     return deny('no-history-read', `You have not read your history with ${addr} (inbox, sent and trash)${last ? ` since ${day(last.at)}` : ''}. Search all three, then run: thumbgate contacts review --to ${addr} --sources inbox,sent,trash --threads <every thread id you found>`);
   }
+  if (last.agent && agent && last.agent !== agent) {
+    return deny('no-history-read', `The last history review of ${addr} was done by ${last.agent}, not by you. Reading the history yourself is what keeps two agents from contradicting each other: thumbgate contacts review --to ${addr} --sources inbox,sent,trash --threads <every thread id you found>`);
+  }
   if (c.lastSent && c.lastSent.agent !== agent && last.at <= c.lastSent.at) {
     return deny('no-history-read', `${c.lastSent.agent} wrote to ${addr} after the last history review (${day(last.at)}). Taking over means reading the history yourself: thumbgate contacts review --to ${addr} --sources inbox,sent,trash --threads <every thread id you found>`);
   }
@@ -383,10 +418,6 @@ function checkOne({ state, addr, agent, text, now, thread }) {
   return null;
 }
 
-/**
- * Check one tool call before it runs. Returns a deny result, or null to let it through. An allowed send is recorded
- * (last sent, holder, thread). A check that refuses names the exact command that fixes it.
- */
 const AGENT_ENV = ['THUMBGATE_AGENT_ID', 'THUMBGATE_SESSION_AGENT', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_SESSION_ID', 'GEMINI_SESSION_ID'];
 
 /** Who is calling: the host's session id, else the first supported agent variable. Empty when it cannot be told. */
@@ -396,6 +427,10 @@ function agentIdentity(sessionId = '') {
   return '';
 }
 
+/**
+ * Check one tool call before it runs. Returns a deny result, or null to let it through. An allowed send is recorded
+ * (last sent, holder, thread) when record is true. A check that refuses names the exact command that fixes it.
+ */
 function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now = Date.now(), record = true }) {
   if (mode() === 'off' || !feedbackDir || !toolName || !isSend(toolName, toolInput)) return null;
   const agent = agentIdentity(sessionId);
@@ -408,9 +443,15 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   // A reply's implicit correspondent counts even when explicit CC/BCC recipients are present. A forward does not
   // deliver to the original correspondents, so they are not checked or claimed.
   const isForward = /forward/.test(baseName(toolName));
-  if (thread && !isForward) addrs = [...new Set([...addrs, ...(state.threads[thread] || [])])];
+  if (thread && !isForward) {
+    // A reply goes to the thread's correspondent whatever CC/BCC says, so the thread must be one ThumbGate knows.
+    if (!(state.threads[thread] || []).length) {
+      return deny('unknown-recipient', `ThumbGate cannot tell who thread ${thread} goes to. Record it first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread}`, { alwaysBlock: true });
+    }
+    addrs = [...new Set([...addrs, ...state.threads[thread]])];
+  }
   if (!addrs.length) {
-    return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (thread ${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`);
+    return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread or draft first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`, { alwaysBlock: true });
   }
   const text = textOf(toolInput);
   // Hard blocks win over every soft refusal, whichever recipient they belong to.
@@ -434,7 +475,8 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   try {
     return update(feedbackDir, (s) => {
       const refusal = judge(s);
-      if (refusal) return refusal;
+      // In warn mode a soft refusal is advice: the send goes ahead, so it is recorded like any other.
+      if (refusal && (refusal.alwaysBlock || mode() !== 'warn')) return refusal;
       for (const addr of addrs) {
         const c = contactOf(s, addr);
         c.lastSent = { at: now, agent, subject: String(toolInput.subject || '').slice(0, 120), tool: String(toolName) };
@@ -443,7 +485,7 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
         const r = c.reviews[c.reviews.length - 1];
         if (r && thread && !isForward && !r.threads.includes(thread)) r.threads.push(thread);
       }
-      return null;
+      return refusal;
     });
   } catch {
     return deny('store-unreadable', `ThumbGate could not record this send in ${statePath(feedbackDir)} (locked or unwritable), so it cannot tell whether another agent is writing to the same person. Try again in a moment.`, { alwaysBlock: true });
@@ -464,15 +506,22 @@ function contactsDir(cwd) {
   return path.join(os.homedir(), '.thumbgate');
 }
 
-function evaluateForHook(input = {}) {
+/** The hook's pre-check. It only reads (record: false); recordAllowed notes the send once every gate has let it through. */
+function evaluateForHook(input = {}, { record = false } = {}) {
   try {
     return evaluate({
+      record,
       feedbackDir: contactsDir(input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || process.cwd()),
       toolName: input.tool_name || input.toolName || '',
       toolInput: input.tool_input || input.toolInput || {},
       sessionId: input.session_id || input.sessionId || input.conversation_id || '',
     });
   } catch { return null; }
+}
+
+/** Note a send that every gate allowed: last send attempt, holder, thread. Never throws. */
+function recordAllowed(input = {}) {
+  return evaluateForHook(input, { record: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -493,7 +542,7 @@ function parseArgs(argv) {
 const list = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
 
 const USAGE = `thumbgate contacts <command> --to person@example.com
-  review      --sources inbox,sent,trash --threads id1,id2   record that you read the history (prints it)
+  review      --sources inbox,sent,trash --threads id1,id2 [--none-found]   record that you read the history (prints it)
   inbound     --thread id --summary "..."                    record that the person replied
   commit      --text "..." [--contradicted-by "re1|re2"] [--blocks-all]   record a promise to them
   commit-done --id c1                                        close a promise
@@ -509,7 +558,7 @@ function runCli(argv, { cwd = process.cwd(), isTTY = Boolean(process.stdin.isTTY
   const agent = agentIdentity();
   const to = typeof args.to === 'string' ? args.to : '';
   let result;
-  if (cmd === 'review') result = review({ feedbackDir, to: to.split(','), sources: list(args.sources), threads: list(args.threads), agent });
+  if (cmd === 'review') result = review({ feedbackDir, to: to.split(','), sources: list(args.sources), threads: list(args.threads), agent, noneFound: args['none-found'] === true });
   else if (cmd === 'inbound') result = recordInbound({ feedbackDir, to, thread: typeof args.thread === 'string' ? args.thread : '', summary: typeof args.summary === 'string' ? args.summary : '' });
   else if (cmd === 'commit') result = addCommitment({ feedbackDir, to, text: typeof args.text === 'string' ? args.text : '', contradictedBy: typeof args['contradicted-by'] === 'string' ? args['contradicted-by'].split('|').filter(Boolean) : [], blocksAll: args['blocks-all'] === true, agent });
   else if (cmd === 'commit-done') result = completeCommitment({ feedbackDir, to, id: typeof args.id === 'string' ? args.id : '' });
@@ -528,5 +577,5 @@ function runCli(argv, { cwd = process.cwd(), isTTY = Boolean(process.stdin.isTTY
 
 module.exports = {
   FILE_NAME, contactsDir, normalizeContact, normalizeAddress, recipientsOf, isSend, review, recordInbound, ownerSeen, addCommitment, completeCommitment,
-  setDoNotContact, release, evaluate, evaluateForHook, mode, runCli, readState,
+  setDoNotContact, release, evaluate, evaluateForHook, recordAllowed, hashedDomainReason, mode, runCli, readState,
 };
