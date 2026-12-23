@@ -2,13 +2,13 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-22-task-scope-allowed-systems.md
-doc_sha256: 5c7f10a785344317a7b62d5865cde20c124e7a46ccc0666962977f5cea41cfe5
-reviewer_run: ab8d434dcb7d43f2b
+doc_sha256: 7ff0259f0a2efb781111239a227cc7cd5fd50c59f6b3d541acfe053da93a653c
+reviewer_run: a778dfe4613ea06c7
 verdict: GO
 blockers: 0
 ---
-Checked the Files list and phased plan against the code (gates-engine, hook, server, HTTP handler, tool registry, tests). Every behavioural claim matches, including the THUMBGATE_AGENT_ID statements. All five adversarial Majors are recorded under Accepted trade-offs or fixed. No Blocker, no Major.
+Checked the Files list and phased plan, including step 7a (timeout fallback, session project directory, string validation, backup of scope files), against the code and tests. Everything matches. All adversarial Majors are fixed or recorded under Accepted trade-offs. No Blocker, no Major.
 
-Nits, accepted: no numbered step for the task-scope-lease test edit; no test for a person who sets only THUMBGATE_AGENT_ID; run-only test files not marked as such; unit-case list is a run-on paragraph.
+Nits, accepted: the closing Tests paragraph still says ten cases (the Files list says twelve); the process test is one test() so a failure does not name its case; the doc could say the standalone hook's second system check is redundant by design.
 
 Verdict: GO
