@@ -299,6 +299,28 @@ test('the per-run file limit applies to files with unread bytes: 51 transcripts 
   assert.strictEqual(run().files, 0);
 });
 
+test('trivial read-only shell probe failures (ls, grep, cat) are suppressed in buildForesight and cached visibleEntries', () => {
+  const sessions = [
+    { sessionId: 's1', at: NOW - 3 * DAY },
+    { sessionId: 's2', at: NOW - 2 * DAY },
+  ];
+  const rows = [
+    { kind: 'tool-failure', fingerprint: 'fail:ls:not-found', sessionId: 's1', at: NOW - 3 * DAY },
+    { kind: 'tool-failure', fingerprint: 'fail:ls:not-found', sessionId: 's2', at: NOW - 2 * DAY },
+    { kind: 'tool-failure', fingerprint: 'fail:grep:exit-1', sessionId: 's1', at: NOW - 3 * DAY },
+    { kind: 'tool-failure', fingerprint: 'fail:grep:exit-1', sessionId: 's2', at: NOW - 2 * DAY },
+    { kind: 'tool-failure', fingerprint: 'fail:git.push:auth', sessionId: 's1', at: NOW - 3 * DAY },
+    { kind: 'tool-failure', fingerprint: 'fail:git.push:auth', sessionId: 's2', at: NOW - 2 * DAY },
+  ];
+  const built = pl.buildForesight(rows, sessions, { now: NOW });
+  assert.deepStrictEqual(built.map((e) => e.fingerprint), ['fail:git.push:auth']);
+  const cached = [
+    { fingerprint: 'fail:ls:not-found', kind: 'tool-failure', sessions: 49, window: 397, lastSeen: NOW - DAY },
+    { fingerprint: 'fail:git.push:auth', kind: 'tool-failure', sessions: 2, window: 397, lastSeen: NOW - DAY },
+  ];
+  assert.deepStrictEqual(pl.visibleEntries(cached, {}).map((e) => e.fingerprint), ['fail:git.push:auth']);
+});
+
 test('a record larger than the read cap is skipped through its newline so later events are read', () => {
   const d = tmp('pl-big'); const f = path.join(d, 'a.jsonl');
   fs.writeFileSync(f, `{"pad":"${'x'.repeat(200)}"}\n{"ok":1}\n`);

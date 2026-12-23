@@ -6,9 +6,22 @@
 // look like the person's own terminal (no TTY, or an agent runtime marker) is an agent, stored as an automated row with
 // its agent identity. A person's terminal, or a thumb typed in chat (the prompt hook), stays human.
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { tailLines } = require('./tail-lines');
 
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
+
+function hasStoredLesson(memoryLogPath, feedbackId) {
+  if (!memoryLogPath || !feedbackId || !fs.existsSync(memoryLogPath)) return false;
+  const lines = tailLines(memoryLogPath, { maxBytes: 256 * 1024 });
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    let row;
+    try { row = JSON.parse(lines[i]); } catch { continue; }
+    if (row && (row.sourceFeedbackId === feedbackId || row.enrichedFromFeedbackId === feedbackId)) return true;
+  }
+  return false;
+}
 
 /** { actor: 'human' | 'agent', agentIdentity } for the process that runs `thumbgate capture`. */
 function actorForShell({ env = process.env, stdin = process.stdin, stdout = process.stdout } = {}) {
@@ -30,8 +43,9 @@ function actorForShell({ env = process.env, stdin = process.stdin, stdout = proc
  * The person's own thumb of the same sign, in the same project, a few minutes ago. An agent logging the same event
  * again would count it twice, so the caller records nothing and points at the original.
  */
-function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(), windowMs = DUPLICATE_WINDOW_MS, candidate = null } = {}) {
+function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(), windowMs = DUPLICATE_WINDOW_MS, candidate = null, memoryLogPath = null } = {}) {
   const lines = tailLines(feedbackLogPath, { maxBytes: 256 * 1024 });
+  const memPath = memoryLogPath || (feedbackLogPath ? path.join(path.dirname(feedbackLogPath), 'memory-log.jsonl') : null);
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     let row;
     try { row = JSON.parse(lines[i]); } catch { continue; }
@@ -44,7 +58,9 @@ function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(
     if (projectId && rowProject && rowProject !== projectId) continue;
     // With the new row in hand, the two must be the same event (session, reply, words), not just the same sign and project.
     if (candidate && !sameThumb(candidate, row, { windowMs })) continue;
-    return { id: row.id, at: row.timestamp, minutesAgo: Math.max(0, Math.round((now - at) / 60000)) };
+    const rowHasLessonFields = Boolean((row.whatWentWrong && row.whatToChange) || row.whatWorked);
+    const hasLesson = rowHasLessonFields || hasStoredLesson(memPath, row.id);
+    return { id: row.id, at: row.timestamp, minutesAgo: Math.max(0, Math.round((now - at) / 60000)), hasLesson };
   }
   return null;
 }
