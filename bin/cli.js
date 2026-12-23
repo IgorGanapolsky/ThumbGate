@@ -997,6 +997,8 @@ function writeKiroHooks({ global = false } = {}) {
 
 function removeOwnWorkspaceKiroHooks() {
   const file = path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
+  // Run from the home folder, the workspace file IS the global one: never delete what was just installed.
+  if (path.resolve(file) === path.resolve(os.homedir(), '.kiro', 'hooks', 'thumbgate.json')) return false;
   try {
     const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
     const ours = Array.isArray(doc.hooks) && doc.hooks.length > 0

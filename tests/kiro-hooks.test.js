@@ -234,6 +234,10 @@ test('init --agent kiro --global also writes ~/.kiro/hooks/thumbgate.json; defau
   assert.equal(b.status, 0, b.stderr);
   // Kiro runs global and workspace hooks together: --global must leave one copy, not two.
   assert.equal(fs.existsSync(projHooks), false);
+  // From the home folder itself, the one file is both copies: it must survive.
+  const inHome = go(['--global'], home);
+  assert.equal(inHome.status, 0, inHome.stderr);
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json')), true);
   const fresh = tmp();
   assert.equal(go(['--global'], fresh).status, 0);
   assert.equal(fs.existsSync(path.join(fresh, '.kiro', 'hooks', 'thumbgate.json')), false);
