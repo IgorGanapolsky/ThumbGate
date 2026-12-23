@@ -86,3 +86,17 @@ Undo: delete `~/.kiro/hooks/thumbgate.json` (the README gives this line), or run
 *   The shared store mixes projects (Risks); separation by folder hash is the recommended follow-up.
 *   The data-scope gap, the untested branches above, the nested-repo and home-folder edge cases and the non-atomic summary write are follow-ups, not fixed here.
 *   The goal "no file appears in a repo" covers hook runs only; `init` itself still writes project `.kiro/settings/mcp.json` and the steering file.
+
+<!-- design-review
+verdict: GO
+doc_sha256: d40c5ca46daafe50435786f003342b25f37747c21a2f93247192745564233cde
+author_run: session_01XTbxEaSJge7JiiZNMoTyWE
+stamped_at: 2026-12-23T18:03:48Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-23-kiro-hook-hardening/comprehension.md
+report_sha256 comprehension: 89953bf3de9c2c0ce0a40b975f98aa8fb0ca74dac168c7e161205731fb7db781
+review adversarial: docs/designs/reviews/2026-12-23-kiro-hook-hardening/adversarial.md
+report_sha256 adversarial: f89b1201c08bf629942dac5c14bc1bfcb41d083c3e52f234da29a5338ecad25d
+review readiness: docs/designs/reviews/2026-12-23-kiro-hook-hardening/readiness.md
+report_sha256 readiness: 236c08ea558088dd03cf705d927d9dc0e47aad1c0d6c62c32c2c036d942a3cfe
+-->
