@@ -80,7 +80,7 @@ function captureFromHook({prompt,agent='claude-code',projectDir=process.cwd(),st
   ? records.some(r=>r.eventId===String(eventId))
   : records.some(r=>r.agent===agentStr&&r.prompt===safePrompt&&r.context===safeContext&&JSON.stringify(r.tags||[])===tagsKey&&(!projectKey||!r.projectKey||r.projectKey===String(projectKey))&&Math.abs(now-new Date(r.ts))<120000);
  if(dup)return{duplicate:true,ack:`ThumbGate already stored that thumbs ${c.signal}.`};
- return captureSignal({prompt,agent:agentStr,projectDir,storeDir,lastReply,toolCalls,now,logFile:LOOP_LOG_FILE,sourceFeedbackId,eventId,signal:c.signal,projectKey});}
+ return captureSignal({prompt,agent:agentStr,projectDir,storeDir,lastReply,toolCalls,now,logFile:LOOP_LOG_FILE,sourceFeedbackId,eventId,signal,projectKey});}
 function sessionContextFromDir(projectDir=process.cwd(),now=new Date(),storeDir=null,projectKey=null){
  const records=readRecords(projectDir,LOOP_LOG_FILE,storeDir);
  const scoped=projectKey?records.filter(r=>r.projectKey?r.projectKey===String(projectKey):!storeDir):records;

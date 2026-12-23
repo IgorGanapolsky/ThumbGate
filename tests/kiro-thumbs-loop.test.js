@@ -93,10 +93,16 @@ test('hook entrypoints: hook-auto-capture preserves legacy store & distinct turn
  assert.equal(fs.existsSync(path.join(d,'.thumbgate')),false,'legacy .claude/memory/feedback store must not be hijacked by .thumbgate creation');
  const stored=m.readRecords(d,m.LOOP_LOG_FILE,legacyDir);
  assert.ok(stored.some(r=>r.agent==='cursor'&&r.signal==='down'),'cursor-prompt must persist cursor agent record in active feedback dir');
- // Rejected canonical capture (<task-notification>) must NOT be mirrored into thumbs-loop.jsonl
+ // Rejected canonical capture (<task-notification>) must NOT be mirrored into thumbs-loop.jsonl (explicit or implicit)
  const countBefore=m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).length;
  execFileSync('node',[cliPath,'hook-auto-capture'],{cwd:d,env,input:JSON.stringify({prompt:'👎 <task-notification>noise</task-notification>'}),encoding:'utf8'});
- assert.equal(m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).length,countBefore,'rejected canonical capture must not write to thumbs-loop.jsonl');
+ execFileSync('node',[cliPath,'hook-auto-capture'],{cwd:d,env,input:JSON.stringify({prompt:'are you sure? <task-notification>noise</task-notification>'}),encoding:'utf8'});
+ assert.equal(m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).length,countBefore,'rejected explicit or implicit transport noise must not write to thumbs-loop.jsonl');
+ // Implicit captureFromHook must preserve explicit:false and weight:0.3 (must not qualify for kbDraft)
+ const impA=m.captureFromHook({prompt:'are you sure?',agent:'claude-code',storeDir:legacyDir,lastReply:'done',toolCalls:[{name:'Bash',command:'git push'}],eventId:'imp-1'});
+ const impB=m.captureFromHook({prompt:'are you sure?',agent:'claude-code',storeDir:legacyDir,lastReply:'done',toolCalls:[{name:'Bash',command:'git push'}],eventId:'imp-2'});
+ assert.equal(impA.explicit,false);assert.equal(impA.weight,0.3);
+ assert.equal(m.kbDraft([impA,impB]).length,0,'implicit captures must not trigger explicit-only kbDraft');
  // Already-detected natural-language signal ("looks good") must be preserved in thumbs-loop.jsonl
  execFileSync('node',[cliPath,'hook-auto-capture'],{cwd:d,env,input:JSON.stringify({prompt:'looks good, verified cleanly'}),encoding:'utf8'});
  assert.ok(m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).some(r=>r.signal==='up'&&/looks good/i.test(r.prompt)),'detected natural-language signal must be stored');

@@ -4342,8 +4342,9 @@ function hookAutoCapture() {
     // Implicit thumbs (e.g. "are you sure?", "fix this") still populate thumbs-loop.jsonl in the resolved feedback dir.
     try {
       const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
+      const { isTranscriptShaped } = require(path.join(PKG_ROOT, 'scripts', 'project-scope'));
       const loopSignal = loop.classifyPrompt(prompt);
-      if (loopSignal) {
+      if (loopSignal && !isTranscriptShaped({ context: prompt })) {
         let loopReply = '';
         let loopToolCalls = [];
         let loopReplyId = null;
@@ -4476,8 +4477,9 @@ function hookAutoCapture() {
         : (failedCommand ? [{ name: 'Bash', command: failedCommand }] : []);
       const fbEv = result.feedbackResult.feedbackEvent || null;
       const fbId = fbEv ? fbEv.id : null;
-      const evId = (sourceEvent && (sourceEvent.eventId || sourceEvent.key))
-        || (promptEnvelope.promptId ? `hook:${promptEnvelope.promptId}` : (fbId ? `hook-fb:${fbId}` : null));
+      const evId = promptEnvelope.promptId
+        ? `hook:${promptEnvelope.promptId}`
+        : (fbId ? `hook-fb:${fbId}` : null);
       const rec = loop.captureFromHook({
         prompt,
         signal,
