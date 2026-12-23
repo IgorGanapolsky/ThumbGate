@@ -1297,7 +1297,7 @@ function setBranchGovernance(input = {}) {
 }
 
 function getScopeState(options = {}) {
-  const sessionId = typeof options === 'string' ? options : (options?.sessionId || process.env.THUMBGATE_SESSION_AGENT || null);
+  const sessionId = typeof options === 'string' ? options : (options?.sessionId || null);
   return loadGovernanceState(sessionId);
 }
 

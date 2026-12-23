@@ -33,8 +33,11 @@ test('a scope saved by a stdio server is enforced by a separate hook process', a
     const out = await callServer(env, [
       { id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } },
       { id: 2, method: 'tools/call', params: { name: 'set_task_scope', arguments: { taskId: 'proc', allowedPaths: ['src/**'], allowedSystems: ['Slack'] } } },
+      { id: 3, method: 'tools/call', params: { name: 'get_scope_state', arguments: {} } },
     ]);
     assert.match(out, /allowedSystems/, 'set_task_scope should echo the saved list');
+    const readBack = out.split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((m) => m && m.id === 3);
+    assert.match(JSON.stringify(readBack), /slack/, 'get_scope_state in the same server must read the scope it just saved');
     const hook = (tool) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'hook-pre-tool-use.js')], {
       env, cwd: dir, encoding: 'utf8', timeout: 60000,
       input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'claude-own-session', tool_name: tool, tool_input: {} }),
