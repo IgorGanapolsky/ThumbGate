@@ -1848,6 +1848,7 @@ function captureFeedback(params, options = {}) {
   // The person's own correction beats a sentence distilled from older history.
   if (incident && signal === 'negative' && !params.whatToChange) {
     whatToChange = require('./transcript-incident').correctionIn(submittedContext) || whatToChange;
+    if (whatToChange) whatToChange = scrubSelfUnblockAdvice(whatToChange);
   }
 
   // Tool-call attribution: link feedback to specific action (#203)
