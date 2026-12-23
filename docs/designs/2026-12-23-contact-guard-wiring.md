@@ -1,78 +1,90 @@
 # Contact guard hook wiring: warn by default, block opt-in
 
 *   **Author:** Claude (Elephant)
-*   **Status:** Implemented on this branch (PR 6828), awaiting review
+*   **Status:** Implemented on this branch (PR 6828); this review is retrospective because the wiring and tests exist, and the tests named below were run and pass.
 *   **Date:** 2026-12-23
 *   **Brief:** [concepts_brief.md](reviews/2026-12-23-contact-guard-wiring/concepts_brief.md)
 
 ## Overview
 
-ThumbGate checks each tool call an AI coding agent is about to run. Part 1 of the contact guard (PR 6833, merged) added `scripts/contact-guard.js`, a library that judges an outgoing email, Slack DM, text or draft send against five checks. Nothing calls it yet. This change wires it into the hook and sets its default.
+ThumbGate is a tool that checks each tool call an AI coding agent is about to run, through a PreToolUse hook (`scripts/gates-engine.js` is its engine). Part 1 of the contact guard (PR 6833, merged) added `scripts/contact-guard.js`, a library that judges an agent's email, Slack DM, text or draft send to a person against five checks. Nothing called it. This change (part 2, PR 6828) calls it from the engine and sets its default.
 
-Terms: *a send* is a tool call that emails, messages or texts a person (`isSend` in the library). *The five checks* are: history read, one agent per contact, unseen reply, open promises, do-not-contact. *Advice* is a warning shown to the agent while the call still runs. *Holder* is the agent that sent to a person most recently (within 60 minutes), recorded by `recordAllowed`. *History read* is the agent's recorded review of its inbox, sent and trash with that person. *Unseen reply* means the person wrote back and the owner has not run `thumbgate contacts seen`. *Open promise* is a commitment recorded with `thumbgate contacts commit`. *`alwaysBlock`* is a flag the library sets on a refusal that no mode may soften; after this change only do-not-contact carries it. *Hard floor* is the list of refusals the engine applies before any learned or configured gate (`evaluateUnconditionalHardFloorRaw`).
+Terms:
+
+*   **Send:** a tool call that emails, messages or texts a person (`isSend` in the library).
+*   **The five checks:** (1) history read, (2) one agent per contact, (3) unseen reply, (4) open promises, (5) do-not-contact.
+*   **History read:** the agent ran `thumbgate contacts review` for that person (a recorded list of the threads it read in inbox, sent and trash).
+*   **Holder:** the agent that most recently sent to a person (within 60 minutes), stored by `recordAllowed`.
+*   **Unseen reply:** the person wrote back and the owner has not run `thumbgate contacts seen`. **Open promise:** a commitment stored with `thumbgate contacts commit`.
+*   **Do-not-contact (DNC):** a person who asked not to be contacted, from four sources: the owner's entries in `contacts.json`, domains in `config/dnc-domain-hashes.json` (SHA-256 hashes, so the public repo names no one), and the private outreach seed (`THUMBGATE_OUTREACH_SEED`).
+*   **Advice:** a warning the hook returns to the agent while the call still runs. **Refusal:** the hook denies the call.
+*   **`alwaysBlock`:** a flag on a refusal that no mode may soften. After this change only a DNC result carries it.
+*   **Hard floor:** the refusals the engine applies before any learned or configured gate (`evaluateUnconditionalHardFloorRaw`).
 
 ## Problem
 
-Agents on one machine have written to the same person twice and contradicted what another agent promised, because no agent could see what the others had sent. Part 1 can answer that, but it is inert. Part 1 as merged reads `THUMBGATE_CONTACT_GUARD` as defaulting to `block` and marks three more refusals (`store-unreadable`, `unknown-recipient`, the lock failure) as `alwaysBlock`. Once wired, that would refuse every agent send with no recorded history review, and any send through a mail tool whose recipient field the library does not recognise (for example `recipient_email`). The owner (Igor) said on 2026-12-23 (project chat, "never limit any of our agents. all of our agents fully unleashed") that his own agents must not be limited. A default that refuses sends is the wrong one; refusing a send to a person who asked not to be contacted is still right.
+Agents on one machine wrote to the same person twice and contradicted what another agent had promised, because no agent could see what the others sent. Part 1 answers that but was inert. As merged it defaults to `block` and marks three refusals (`store-unreadable`, `unknown-recipient`, the lock failure) `alwaysBlock`. Once wired, it would refuse every send with no recorded history read, and every send through a mail tool whose recipient field the library does not recognise (for example `recipient_email`).
+
+Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our agents. all of our agents fully unleashed") that his own agents are not to be limited. The technical reason agrees: a refusal that depends on a record an agent must first create (a history read) stalls every agent that has not been told to create it, and a stalled agent sends nothing to anyone. Refusing a send to someone who asked not to be contacted is a different matter and stays.
 
 ## Goals
 
-*   A send is checked before it runs, and every agent that sends sees the history, holder and promises for that person.
-*   By default only do-not-contact stops a send. Every other finding, including an unreadable store, a lock failure or a recipient the guard cannot identify, is advice. The owner or a customer can turn the other four checks into refusals with `THUMBGATE_CONTACT_GUARD=block`.
-*   A send that every gate allowed is recorded, so the next check knows the last sender.
+*   A send is checked before it runs; agents that send see the history, holder and promises for that person.
+*   By default only DNC stops a send. Every other finding, including an unreadable store, a lock failure or a recipient the guard cannot identify, is advice. An owner or a customer can make checks 1 to 4 refuse with `THUMBGATE_CONTACT_GUARD=block`.
+*   DNC from the shipped hashes and the private seed holds even when the store is unreadable or the recipient field is unknown.
+*   A send that every gate allowed is recorded, so the next check knows the holder.
 
 ## Non-Goals
 
-*   New checks, a Gmail lookup (the guard only knows what is recorded and what its own hook saw), or any change to other gates' block-or-warn policy.
-*   Changing the five checks. `scripts/contact-guard.js` changes only in its default, its header comments, which refusals carry `alwaysBlock`, and the text of the unreadable-store message.
+*   New checks, a Gmail lookup, or a change to other gates' block-or-warn policy.
+*   The part 2 pieces that landed earlier on this branch and are not edited here: `scripts/outreach-ledger.js` (its check also reads the hashed domains) and `bin/cli.js` (routes `thumbgate contacts`).
+*   Changing the five checks. `scripts/contact-guard.js` changes only in its default, which refusals carry `alwaysBlock`, one message, a DNC pre-scan and comments.
 
 ## Plan
 
-`scripts/contact-guard.js`: `mode()` returns `warn` unless `THUMBGATE_CONTACT_GUARD` is `block` or `off`. Unknown values mean `warn`. `alwaysBlock` is removed from `store-unreadable` (both places) and `unknown-recipient` (both places); do-not-contact keeps it. The unreadable-store message now tells the agent to stop and tell the owner and not to move `contacts.json` aside, because that file holds the owner's do-not-contact entries.
+`scripts/contact-guard.js`:
 
-`scripts/gates-engine.js`, in `evaluateUnconditionalHardFloorRaw` right after the existing send gate: call `evaluateForHook(input, { record: false })`. When it returns a result: if the result is `alwaysBlock` (do-not-contact, an unreadable store, an unresolved draft id) or the mode is `block`, return it as the hard floor; otherwise push it onto `advisories` (the list of warnings the hook returns to the agent with an allowed call) as a warn-only result with `advisoryMessage` set to the finding plus "advice only: THUMBGATE_CONTACT_GUARD=block makes this refuse the send", so the agent is not told that strict enforcement would block it. `record: false` keeps the check read-only, because this function can run more than once per call.
+*   `mode()` returns `warn` unless `THUMBGATE_CONTACT_GUARD` is `block` or `off`; unknown values mean `warn`.
+*   `alwaysBlock` is removed from `store-unreadable` (both places) and `unknown-recipient` (both places). DNC keeps it. The lock failure is the second `store-unreadable` place.
+*   New `staticDoNotContact(toolInput, known)`: when the store cannot be read, or the recipient or reply thread cannot be identified, it scans every email address in the whole call input (also fields the guard does not know) against the shipped hashes and the seed only, and returns an `alwaysBlock` DNC result on a match. Cost: only on those three early exits. Trade-off: an address in the body that is DNC also stops that call, which fails safe.
+*   The unreadable-store message now says to stop and tell the owner, and not to move `contacts.json` aside, since it holds the owner's DNC entries.
 
-`scripts/gates-engine.js`, `run` and `runAsync`: after the output is built, call `rememberContactSend(rawInput, output)`. It parses the hook output, does nothing for a deny, block or ask verdict (an `ask` send that a person later approves is therefore not recorded), and otherwise calls `recordAllowed`, which works out recipients from the call's own input (not a result of the first check) and stores the last sender and holder for each recipient. It catches every error, so a broken store never breaks a call.
+`scripts/gates-engine.js`, in `evaluateUnconditionalHardFloorRaw` after the existing send gate: call `evaluateForHook(input, { record: false })` (read-only, because this function can run more than once per call). If the result is `alwaysBlock` or the mode is `block`, return it as the hard floor. Otherwise push it onto `advisories` through `warnOnlyResult` with `advisoryMessage` set to the finding plus "advice only: THUMBGATE_CONTACT_GUARD=block makes this refuse the send", so the agent is not told that strict enforcement would block it.
 
-In `warn` mode the allowed send is recorded too, so the holder is known when someone later opts into `block`.
-
-Failure behavior: an unreadable or locked `contacts.json`, a mail tool with no recognisable recipient field, and a draft id that is not recorded all produce advice in `warn` mode and a refusal in `block` mode. This follows the owner's rule that agents are not limited by default. The cost is that, while the store is unreadable, the owner's own do-not-contact entries in it are not applied; the shipped hashed list and the private seed are still read. The advice says so.
+`scripts/gates-engine.js`, `run` and `runAsync`: after the hook output is built, call `rememberContactSend(rawInput, output)`. It does nothing for a deny, block or ask verdict, and otherwise calls `recordAllowed` with the call's own input, which stores the holder and last send for each recipient. It catches every error. The `warn` mode records too, so a later opt-in to `block` finds the holder.
 
 ## Alternatives
 
-*   **Default `block` (the first wiring).** Rejected: it limits the owner's own agents, which he ruled out on 2026-12-23.
-*   **Default `off` with do-not-contact only.** Rejected: agents then get no history or holder advice, which is the whole point of part 1.
-*   **Record inside the check instead of after the allow.** Rejected: another gate could refuse the call after the guard recorded it, leaving a holder for a send that never happened.
-*   **Soften do-not-contact in `warn`.** Rejected: it is a person's own request, so no default may bend it.
+*   **Default `block` (part 1 as merged).** Rejected: it stalls every agent without a recorded history read, the situation the owner ruled out.
+*   **Default `off` with DNC only.** Rejected: agents then get no history, holder or promise advice, which is the purpose of part 1.
+*   **Hybrid chosen: advice for checks 1 to 4, refusal when DNC is known or knowable.** Chosen over per-check modes (for example block only `other-agent`) because one switch is easier to explain and `block` is rarely wanted; per-check modes can follow if an owner asks. Escalating to refusal after N ignored advisories was rejected as unpredictable.
+*   **Record inside the check instead of after the allow.** Rejected: another gate could refuse after the guard recorded, leaving a holder for a send that never happened (a phantom holder).
+*   **Soften DNC in `warn`.** Rejected: it records a person's own request.
 
 ## Files
 
-*   `scripts/gates-engine.js` (edit: the hard-floor call and `rememberContactSend`; gate-logic path)
-*   `scripts/contact-guard.js` (edit: default mode, which refusals carry `alwaysBlock`, message text, header comment)
-*   `scripts/outreach-ledger.js` and `bin/cli.js` (edit: already part of this PR from part 2: the ledger check also reads the hashed do-not-contact domains, and the CLI routes `thumbgate contacts`; this doc changes neither)
-*   `tests/contact-guard.test.js` (edit: default is `warn`, `block` opt-in, do-not-contact blocks in the default), `tests/outbound-as-user-evidence.test.js`, `tests/repeat-mistake-gates.test.js` (edit: set `off` where they test other gates)
+*   `scripts/gates-engine.js` (edit: the hard-floor call and `rememberContactSend`; a gate-logic path in `config/design-review-policy.json`, hence this review)
+*   `scripts/contact-guard.js` (edit: as in Plan)
+*   `tests/contact-guard.test.js` (edit: default is `warn`; `block` is opt-in; a mail tool with an unrecognised recipient key and an unreadable store advise in the default and refuse in `block`; hashed DNC still blocks in both when the store is unreadable or the key is unknown)
+*   `tests/outbound-as-user-evidence.test.js`, `tests/repeat-mistake-gates.test.js` (edit: set the guard to `off`, because they test other gates, so this is not a policy change)
 *   `.claude/skills/outreach-do-not-contact/SKILL.md`, `docs/CLI-REFERENCE.md`, `.changeset/contact-guard.md` (edit: wording)
 *   `docs/designs/2026-12-23-contact-guard-wiring.md` (this doc)
 
 ## Detailed Implementation Plan
 
-1. Change `mode()` and the header comment in `scripts/contact-guard.js`.
+1. `mode()`, `alwaysBlock` and the message in `scripts/contact-guard.js`; add `staticDoNotContact` and call it at the three early exits of `evaluate`.
 2. Wire the call and `rememberContactSend` in `scripts/gates-engine.js`.
-3. Tests (`tests/contact-guard.test.js`): a mail-named tool with an unrecognised recipient key, and an unreadable `contacts.json`, advise in the default and refuse in `block`; with the variable unset, `mode()` is `warn`, a send with no history review passes with an advisory naming `contact-guard:no-history-read`; with `block` the same send is refused; a do-not-contact recipient is refused in the default; `off` disables.
-4. Run `tests/contact-guard.test.js`, `tests/outbound-as-user-evidence.test.js`, `tests/repeat-mistake-gates.test.js` (these two set the guard to `off` because they test other gates) and the file-count ceilings in `tests/package-boundary.test.js`, `tests/public-core-boundary.test.js` and `tests/public-bundle-ratchet.test.js`.
+3. Tests as listed in Files. Run `tests/contact-guard.test.js` (35 tests), `tests/outbound-as-user-evidence.test.js`, `tests/repeat-mistake-gates.test.js`, and the file-count ceilings in `tests/package-boundary.test.js`, `tests/public-core-boundary.test.js` and `tests/public-bundle-ratchet.test.js`.
 
 ## Accepted trade-offs
 
-*   With the default, the one agent per contact and unseen-reply checks only advise. A second agent can still write to the same person; it is told who wrote last. An owner who wants a refusal sets `block`.
+*   By default checks 2 and 3 only advise: a second agent can still write to the same person and is told who wrote last. An owner who wants a refusal sets `block`.
+*   While `contacts.json` is unreadable, the owner's own DNC entries in it are not applied. The shipped hashes and the private seed still are (`staticDoNotContact`), so the exposure is limited to entries the owner added with `thumbgate contacts dnc`. The advice tells the agent to stop and tell the owner.
 *   A send through a tool with no ThumbGate hook is invisible to the guard.
-*   In `block` mode the claim is not atomic: the hook checks read-only and records after the allow, so two agents sending in the same moment can both pass. Recording inside the check was rejected above for a worse reason (a phantom holder). The second record re-judges under the lock and is discarded.
-*   Recording is best effort: with no agent identity, a lock timeout or an exception, the send is not recorded.
-*   An unknown value of `THUMBGATE_CONTACT_GUARD` (a typo such as `blok`) means `warn`. The changeset and CLI reference name the three values.
-
-## Risks and mitigations
-
-*   **Cost:** the check runs in the hard floor, which can run more than once per call; `isSend` returns early for every non-send call, so ordinary calls pay one function call. A send reads and rewrites `contacts.json` under a 3 s lock once, after the allow.
-*   **Unbounded growth:** `inbound` and `threads` are not capped (only `reviews` is). Accepted for now; a person has few threads.
-*   **Advisory fatigue:** advice repeats on each send with no history read. Accepted: it is the signal that tells an agent to read the history.
-*   **How the owner knows the default is advisory:** the advice text says `block` exists; the changeset and `docs/CLI-REFERENCE.md` state the default.
-*   **Success measure:** the advisories are returned to the agent; a follow-up can count them with `recordStat`, as neighbouring content checks do.
+*   In `block` mode the hold is not atomic: the hook checks read-only and records after the allow, so two agents sending in the same moment can both pass, and the second `recordAllowed` re-judges under the lock, returns a refusal that is discarded, and records nothing (the second send still goes out).
+*   Recording is best effort: it is skipped with no agent identity, on a lock timeout, on any exception, and for an `ask` send that a person later approves.
+*   A typo in `THUMBGATE_CONTACT_GUARD` (for example `blok`) means `warn`. The changeset and CLI reference name the three values.
+*   `inbound` and `threads` in `contacts.json` are not capped (only `reviews` is). A person has few threads.
+*   Advice repeats on each send with no history read. It is the signal that tells an agent to read the history.
+*   `warnOnlyResult` counts warn fires, and the hard floor can run more than once per call, so the `contact-guard` warn counts can run high. No success metric ships here; a follow-up can count advisories per send.
+*   Cost: `isSend` exits early for every non-send call. A send does one read of `contacts.json`, and after the allow one locked read and write (3 s lock).

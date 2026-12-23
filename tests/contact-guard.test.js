@@ -440,3 +440,30 @@ test('default warn mode: an unknown recipient or an unreadable store advises and
   fs.rmSync(path.join(dir, 'contacts.json'));
   assert.match(hook(odd).hardFloor.gate, /contact-guard:unknown-recipient/);
 });
+
+test('a hashed do-not-contact domain still blocks when the store is unreadable or the recipient field is unknown, in every mode', () => {
+  const crypto = require('node:crypto');
+  const hashes = path.join(dir, 'hashes-gap.json');
+  fs.writeFileSync(hashes, JSON.stringify({ domains: [{ sha256: crypto.createHash('sha256').update('news.example').digest('hex'), reason: 'hashed owner-only domain' }] }));
+  const saved = [process.env.THUMBGATE_DNC_HASHES, process.env.THUMBGATE_OUTREACH_SEED];
+  process.env.THUMBGATE_DNC_HASHES = hashes;
+  process.env.THUMBGATE_OUTREACH_SEED = path.join(dir, 'missing-seed.json');
+  try {
+    for (const mode of ['warn', 'block']) {
+      process.env.THUMBGATE_CONTACT_GUARD = mode;
+      const odd = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__mail__send_mail', sessionId: 'a', now: D(10), toolInput: { recipient_email: EDITOR, body: 'b' } });
+      assert.equal(gateOf(odd), 'do-not-contact');
+      assert.equal(odd.alwaysBlock, true);
+      fs.writeFileSync(path.join(dir, 'contacts.json'), '{not json');
+      const broken = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to: EDITOR } });
+      assert.equal(gateOf(broken), 'do-not-contact');
+      assert.equal(broken.alwaysBlock, true);
+      const other = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to: 'ok@elsewhere.example' } });
+      assert.equal(gateOf(other), 'store-unreadable');
+      assert.ok(!other.alwaysBlock);
+      fs.rmSync(path.join(dir, 'contacts.json'));
+    }
+  } finally {
+    for (const [k, v] of [['THUMBGATE_DNC_HASHES', saved[0]], ['THUMBGATE_OUTREACH_SEED', saved[1]]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});

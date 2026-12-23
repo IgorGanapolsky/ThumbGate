@@ -428,6 +428,20 @@ function agentIdentity(sessionId = '') {
   return '';
 }
 
+// When the store or the recipient cannot be read, the shipped hashes and the private seed can still judge every address
+// in the call (also ones in fields the guard does not know), so a do-not-contact person is never reached through a gap.
+function staticDoNotContact(toolInput, known = []) {
+  const found = new Set(known);
+  let json = '';
+  try { json = JSON.stringify(toolInput) || ''; } catch { /* unserialisable input has no scannable text */ }
+  for (const m of json.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []) found.add(normalizeContact(m));
+  for (const addr of found) {
+    const hold = dncReason({ contacts: {}, dncDomains: {} }, addr);
+    if (hold) return deny('do-not-contact', `${addr} is do-not-contact (${hold}). No agent may contact them; the owner replies by hand. Leave this send out.`, { alwaysBlock: true });
+  }
+  return null;
+}
+
 /**
  * Check one tool call before it runs. Returns a deny result, or null to let it through. An allowed send is recorded
  * (last sent, holder, thread) when record is true. A check that refuses names the exact command that fixes it.
@@ -437,6 +451,8 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   const agent = agentIdentity(sessionId);
   let state;
   try { state = readState(feedbackDir); } catch {
+    const known = staticDoNotContact(toolInput, recipientsOf(toolInput));
+    if (known) return known;
     return deny('store-unreadable', `ThumbGate cannot read ${statePath(feedbackDir)}. Stop and tell the owner: the file holds do-not-contact entries, so do not move it aside. The owner repairs it in a terminal (or sets THUMBGATE_CONTACT_GUARD=off).`);
   }
   const thread = threadOf(toolInput);
@@ -447,11 +463,15 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   if (thread && !isForward) {
     // A reply goes to the thread's correspondent whatever CC/BCC says, so the thread must be one ThumbGate knows.
     if (!(state.threads[thread] || []).length) {
+      const known = staticDoNotContact(toolInput, addrs);
+      if (known) return known;
       return deny('unknown-recipient', `ThumbGate cannot tell who thread ${thread} goes to. Record it first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread}`);
     }
     addrs = [...new Set([...addrs, ...state.threads[thread]])];
   }
   if (!addrs.length) {
+    const known = staticDoNotContact(toolInput);
+    if (known) return known;
     return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread or draft first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`);
   }
   const text = textOf(toolInput);
