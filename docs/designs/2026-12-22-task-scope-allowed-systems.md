@@ -35,6 +35,13 @@ Non-goals: no change to path scoping, lease handling or local-only mode. No limi
 
 It is called immediately after the local-only remote-side-effect gate (and before the stateful-helper-bypass gate) in both `evaluateGatesAsyncInner` and `evaluateGatesInner`, and its result goes through `recordStructuralGateBlock`, as the local-only gate's does. An expired lease still applies the limit: the scope stays in state, so expiry never lifts a boundary. The path checks treat an expired lease the same way (they deny under their own gate id).
 
+The denial has to reach a tool call made through any hook, so four more things follow:
+
+- **Posture.** `task-scope-system-not-allowed` is in `DEFAULT_HARD_BLOCK_GATE_IDS`, so the default warn posture does not turn it into a warning. It only fires when a person set `allowedSystems`, so it is opt-in. The existing test that caps that list at 20 entries is raised to 21 for this reason.
+- **One scope file for the server and the hook.** A scope is saved per session id. When the stdio server has no session id it generates one and exports it as `THUMBGATE_SESSION_AGENT`; the hook is a different process that never sees it, so it read a different (empty) scope file. The server now also sets `THUMBGATE_SESSION_AGENT_GENERATED=1`, and `currentScopeSessionId` ignores a generated agent id, so both processes use the shared file. An id the person supplied (the environment, or `THUMBGATE_SESSION_ID`) still keys the scope as before.
+- **Standalone hook.** `settingsOnlyFloor` in `scripts/hook-pre-tool-use.js` runs only the declarative gates and the security baseline, never the structural gates, so a standalone install never saw the limit. It now also calls `evaluateTaskScopeSystemGate` on the saved scope and denies through the posture function. The other structural gates (path, local-only, lease) are not moved into the standalone hook by this change.
+- **HTTP.** `POST /v1/gates/task-scope` in `src/api/server.js` forwards `allowedSystems` to `setTaskScope`, so the HTTP and MCP routes behave the same.
+
 ## Alternatives considered
 
 - **Per-tool allowlists.** Finer, but long to write and to keep current as servers add tools. Server level matches the "exactly three systems" idea.
@@ -52,10 +59,16 @@ It is called immediately after the local-only remote-side-effect gate (and befor
 
 ## Files
 
-- `scripts/gates-engine.js`: `sanitizeSystemList`, the `allowedSystems` field in `setTaskScope`, `evaluateTaskScopeSystemGate`, its two call sites and its export.
-- `adapters/mcp/server-stdio.js`: passes `allowedSystems` from the tool arguments to `setTaskScope`.
+- `scripts/gates-engine.js`: `sanitizeSystemList`, the `allowedSystems` field in `setTaskScope`, `evaluateTaskScopeSystemGate`, its two call sites and its export, the hard-block id, and the generated-id check in `currentScopeSessionId`.
+- `adapters/mcp/server-stdio.js`: passes `allowedSystems` from the tool arguments to `setTaskScope`; marks a generated session id with `THUMBGATE_SESSION_AGENT_GENERATED`.
+- `scripts/hook-pre-tool-use.js`: `settingsOnlyFloor` also applies the system limit in standalone installs.
+- `src/api/server.js`: the HTTP task-scope handler forwards `allowedSystems`.
 - `scripts/tool-registry.js`: adds `allowedSystems` to the `set_task_scope` input schema.
-- `tests/task-scope-systems.test.js`: eight tests, one per behaviour in step 5 plus the malformed-input error and the lookalike-name case.
+- `tests/task-scope-systems.test.js`: ten tests, one per behaviour in step 5 plus the malformed-input error, the lookalike-name case, the posture case and a call through the public evaluators.
+- `tests/task-scope-systems-process.test.js`: runs the stdio server and the hook as two processes.
+- `tests/default-hard-block-corpus.test.js`: the list cap goes from 20 to 21 and names the new id.
+- `tests/api-server.test.js`: sets and removes `allowedSystems` over HTTP.
+- `package.json`: registers the new process test in `npm test`.
 - `.changeset/task-scope-allowed-systems.md`: minor release note.
 - `docs/designs/2026-12-22-task-scope-allowed-systems.md`: this document.
 
@@ -65,21 +78,8 @@ It is called immediately after the local-only remote-side-effect gate (and befor
 2. Add `evaluateTaskScopeSystemGate` above `getLocalOnlyScopeSources`; export it.
 3. Call it after the local-only gate in both evaluators; return through `recordStructuralGateBlock`.
 4. Pass `allowedSystems` in the `set_task_scope` case of the MCP server; add the property to the tool schema with a description that states the limit is MCP only.
-5. Tests (eight): no list means no limit; listed allowed and unlisted denied, with names normalised; built-in, `thumbgate` and `remote-devices` ThumbGate tools never limited; clear lifts the limit; an expired lease still limits; re-declaring without the field keeps the list and `[]` removes it; malformed input throws; a lookalike name such as `thumbgate-evil` is denied.
-6. Run the new test file, `tests/task-scope-lease.test.js`, `tests/tool-registry.test.js`, `tests/mcp-tools-gates.test.js`, then the full suite in CI.
+5. Tests (ten in the unit file, plus the two-process, API and cap tests): no list means no limit; listed allowed and unlisted denied, with names normalised; built-in, `thumbgate` and `remote-devices` ThumbGate tools never limited; clear lifts the limit; an expired lease still limits; re-declaring without the field keeps the list and `[]` removes it; malformed input throws; a lookalike name such as `thumbgate-evil` is denied; the denial survives the default posture; a real call through `evaluateGates` and `evaluateGatesAsync` is denied. The two-process test saves a scope through the stdio server (no session id set) and checks that `scripts/hook-pre-tool-use.js`, run as a separate process, denies an unlisted server.
+6. Run the new test files, `tests/api-server.test.js`, `tests/default-hard-block-corpus.test.js`, `tests/task-scope-lease.test.js`, `tests/tool-registry.test.js`, `tests/mcp-tools-gates.test.js`, then the full suite in CI.
 
 Rollback: revert the PR. Stored scopes without the field behave as before; the field on scopes stored after this change is ignored.
 
-<!-- design-review
-verdict: GO
-doc_sha256: 761645810e04fc93a62cf77afbd0d4d79517c617e1ead78701ce1d6bca657fba
-author_run: 01XTbxEXdY2JDUZVAYaysknC
-stamped_at: 2026-12-22T18:41:24Z
-egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
-review comprehension: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/comprehension.md
-report_sha256 comprehension: 31ed80bbb91d68d9262a45f7bb3be7f751fc67b09a611e22263a55758740e3d3
-review adversarial: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/adversarial.md
-report_sha256 adversarial: 4f9db480faf35a579965b5d253036faf0316fa4091333325c049706f11382058
-review readiness: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/readiness.md
-report_sha256 readiness: 3f3e6423e7e4abb25942b344bec48af305cdf65be3b9afb454a18b3a53c210c0
--->
