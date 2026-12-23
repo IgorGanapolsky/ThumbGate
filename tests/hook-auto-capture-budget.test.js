@@ -63,3 +63,72 @@ test('the budget is clamped and defaults well under 30 s', () => {
   assert.equal(captureBudgetMs({ THUMBGATE_CAPTURE_BUDGET_MS: '99999999' }), 25000);
   assert.equal(captureBudgetMs({ THUMBGATE_CAPTURE_BUDGET_MS: '10' }), 500);
 });
+
+// Plain UserPromptSubmit output is read by the model and never shown to the person, so typing a thumbs-down looked like
+// nothing happened (fresh plugin install, 21 Dec 2026). In Claude Code the person now gets one line.
+const { PERSON_MARK, personNote, hookAnswer } = require('../scripts/capture-budget');
+
+test('the person\'s line becomes systemMessage and the model keeps its text unchanged', () => {
+  const out = `hold placed\n${PERSON_MARK}ThumbGate learned it.\nlesson saved\n`;
+  const answer = JSON.parse(hookAnswer(out, { CLAUDE_PROJECT_DIR: '/p' }));
+  assert.equal(answer.systemMessage, 'ThumbGate learned it.');
+  assert.deepEqual(answer.hookSpecificOutput, { hookEventName: 'UserPromptSubmit', additionalContext: 'hold placed\nlesson saved\n' });
+  assert.equal(hookAnswer(out, {}), 'hold placed\nlesson saved\n', 'another host keeps plain text, without the mark');
+  assert.equal(hookAnswer('hold placed\n', { CLAUDE_PROJECT_DIR: '/p' }), 'hold placed\n', 'nothing to say: untouched');
+  const guard = '{"decision":"block","reason":"x"}\n';
+  assert.equal(hookAnswer(guard, { CLAUDE_PROJECT_DIR: '/p' }), guard);
+});
+
+test('the person\'s line promises a check only when one exists, and never shows a secret', () => {
+  const saved = { accepted: true, promoted: true, memoryRecord: { id: 'm' } };
+  const gate = { active: true, humanCount: 1, incidentContexts: ['npm run migrate:prod'] };
+  const note = (over) => personNote({ feedbackResult: saved, failedCommand: 'npm run migrate:prod', loadGates: () => [gate], ...over });
+  assert.match(note({}), /will flag `npm run migrate:prod` the next time/);
+  assert.match(note({ loadGates: () => [] }), /saved your thumbs-down as a lesson/);
+  assert.match(note({ loadGates: () => [{ ...gate, humanCount: 0 }] }), /saved your thumbs-down as a lesson/);
+  assert.match(note({ loadGates: () => { throw new Error('x'); } }), /saved your thumbs-down as a lesson/);
+  assert.match(note({ failedCommand: undefined, feedbackResult: { accepted: true, promoted: false } }), /nothing to learn from yet.*thumbs down: </);
+  assert.equal(note({ feedbackResult: { ...saved, duplicate: true } }), null);
+  assert.equal(note({ feedbackResult: { accepted: false } }), null);
+  const secret = `curl -H "Authorization: Bearer ghp_${'a1B2'.repeat(9)}" https://x.test/${'y'.repeat(200)}`;
+  const shown = note({ failedCommand: secret, loadGates: () => [{ ...gate, incidentContexts: [secret] }] });
+  assert.ok(!shown.includes('ghp_a1B2'), shown);
+  assert.ok(shown.length < 260);
+});
+
+test('Claude Code end to end: the person sees what was learned, then sees their own rule fire in a later session', () => {
+  const { spawnSync } = require('node:child_process');
+  const root = path.join(__dirname, '..');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-loop-home-'));
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-loop-proj-'));
+  spawnSync('git', ['init', '-q'], { cwd: project });
+  // A plain person's environment: no test-runner or CI variables, and no way to reach the network.
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: root, THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_API_URL: 'http://127.0.0.1:1', THUMBGATE_NO_UPDATE_CHECK: '1' };
+  const hook = (args, payload) => {
+    const r = spawnSync(process.execPath, args, { cwd: project, env, input: JSON.stringify({ cwd: project, ...payload }), encoding: 'utf8', timeout: 60000 });
+    return String(r.stdout || '').trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).pop() || {};
+  };
+  const cli = path.join(root, 'bin', 'cli.js');
+  const tool = (session) => hook([cli, 'gate-check'], { hook_event_name: 'PreToolUse', session_id: session, tool_name: 'Bash', tool_input: { command: 'npm run migrate:prod' } });
+  try {
+    assert.equal(tool('s1').systemMessage, undefined, 'nothing learned yet');
+    const thumb = hook([cli, 'hook-auto-capture'], { hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'thumbs down: never migrate prod without asking me' });
+    assert.match(thumb.systemMessage, /^ThumbGate learned from your thumbs-down\. It will flag `npm run migrate:prod`/);
+    assert.match(thumb.hookSpecificOutput.additionalContext, /Thumbs down recorded/);
+    assert.doesNotMatch(thumb.hookSpecificOutput.additionalContext, /thumbgate:person/);
+    assert.match(tool('s2').systemMessage, /^ThumbGate just (?:flagged|stopped) a command you gave a thumbs-down\./);
+    // The Pro and Team offer rests for 7 days; the person's own rule still says so when it fires.
+    assert.match(tool('s3').systemMessage, /^ThumbGate just (?:flagged|stopped) a command you gave a thumbs-down\.$/);
+    // A rule the person switched off no longer fires, so another thumbs-down must not promise that it will.
+    const store = path.join(project, '.thumbgate', 'auto-promoted-gates.json');
+    const learned = JSON.parse(fs.readFileSync(store, 'utf8'));
+    for (const gate of learned.gates) gate.disabled = true;
+    fs.writeFileSync(store, JSON.stringify(learned));
+    tool('s4');
+    const again = hook([cli, 'hook-auto-capture'], { hook_event_name: 'UserPromptSubmit', session_id: 's4', prompt: 'thumbs down: you migrated prod again without asking' });
+    assert.match(again.systemMessage, /^ThumbGate saved your thumbs-down as a lesson/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
+  }
+});
