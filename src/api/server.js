@@ -1466,8 +1466,18 @@ function buildHostedTenantIdentity(validation = {}) {
   const tenantSeed = validation.customerId;
   const principalSeed = validation.installId || tenantSeed;
   const tenantId = hashDataIdentity('tenant', tenantSeed);
+  // Fail closed: Pro only on an explicit paid tier or plan. A key with no tier or plan is Free.
+  const paidNames = new Set(['pro', 'team', 'enterprise']);
+  const tierName = String(validation.tier || '').trim().toLowerCase();
+  const planName = String(validation.plan || '').trim().toLowerCase();
+  const keyMeta = validation.metadata || {};
+  const creditPack = keyMeta.entitlementKind === 'credit_pack' && Number(keyMeta.remainingCredits) > 0;
+  const subscribed = keyMeta.entitlementKind === 'subscription' || Boolean(keyMeta.subscriptionId) || creditPack;
+  const explicitFree = tierName === 'free' || planName === 'free';
+  const tier = !explicitFree && (paidNames.has(tierName) || paidNames.has(planName) || subscribed) ? 'pro' : 'free';
   return {
     partition: tenantId,
+    authContext: { tier, tenantId },
     accessContext: {
       tenantId,
       principalId: hashDataIdentity('principal', principalSeed),
@@ -8890,7 +8900,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       if (identity.invalidHostedIdentity) { sendJson(res, 403, { error: 'Invalid customer identity' }); return; }
       const roots = partitionFeedbackPaths(identity.partition ? getFeedbackPaths() : getRequestFeedbackPaths(req, parsed), identity);
       try {
-        return await req[CONTINUE_DATA_SCOPE]({ kind: identity.partition ? 'tenant' : 'legacy', feedbackDir: roots.FEEDBACK_DIR, tenantId: identity.partition, principalId: identity.accessContext?.principalId });
+        return await req[CONTINUE_DATA_SCOPE]({ kind: identity.partition ? 'tenant' : 'legacy', feedbackDir: roots.FEEDBACK_DIR, tenantId: identity.partition, principalId: identity.accessContext?.principalId, authContext: identity.authContext || null });
       } catch (error) {
         sendJson(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'Request failed' });
         return;
@@ -9236,6 +9246,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                         feedbackDir: partitionFeedbackPaths(withoutDataScope(() => getFeedbackPaths()), accountIdentity).FEEDBACK_DIR,
                         tenantId: accountIdentity.partition,
                         principalId: accountIdentity.accessContext?.principalId,
+                        authContext: accountIdentity.authContext || null,
                       }, runTool)
                       : await runTool();
                   } catch (toolErr) {
@@ -13614,7 +13625,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 
     try {
       if (!currentDataScope()) {
-        return await req[CONTINUE_DATA_SCOPE]({ kind: requestDataIdentity.partition ? 'tenant' : 'legacy', feedbackDir: requestFeedbackDir, tenantId: requestDataIdentity.partition, principalId: requestDocumentAccessContext?.principalId });
+        return await req[CONTINUE_DATA_SCOPE]({ kind: requestDataIdentity.partition ? 'tenant' : 'legacy', feedbackDir: requestFeedbackDir, tenantId: requestDataIdentity.partition, principalId: requestDocumentAccessContext?.principalId, authContext: requestDataIdentity.authContext || null });
       }
       // Usage metering runs only on the scoped dispatch pass.
       const _token = extractBearerToken(req);
@@ -14410,7 +14421,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
 
       if (req.method === 'GET' && pathname === '/v1/lessons/search') {
-        const lessonLimit = checkLimit('search_lessons');
+        const lessonLimit = checkLimit('search_lessons', requestDataIdentity.authContext);
         if (!lessonLimit.allowed) {
           sendJson(res, 429, { error: 'Free tier: lesson search requires Pro. Upgrade at /pricing', code: 'PRO_REQUIRED' });
           return;
@@ -14436,7 +14447,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
 
       if (req.method === 'GET' && pathname === '/v1/search') {
-        const searchLimit = checkLimit('search_thumbgate');
+        const searchLimit = checkLimit('search_thumbgate', requestDataIdentity.authContext);
         if (!searchLimit.allowed) {
           sendJson(res, 429, { error: 'Free tier: search requires Pro. Upgrade at /pricing', code: 'PRO_REQUIRED' });
           return;
@@ -14471,7 +14482,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
 
       if (req.method === 'POST' && pathname === '/v1/search') {
-        const searchLimit = checkLimit('search_thumbgate');
+        const searchLimit = checkLimit('search_thumbgate', requestDataIdentity.authContext);
         if (!searchLimit.allowed) {
           sendJson(res, 429, { error: 'Free tier: search requires Pro. Upgrade at /pricing', code: 'PRO_REQUIRED' });
           return;
@@ -14534,7 +14545,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 
       if (req.method === 'POST' && pathname === '/v1/feedback/capture') {
         const body = await readProjectBody(req);
-        const captureLimit = checkLimit('capture_feedback');
+        const captureLimit = checkLimit('capture_feedback', requestDataIdentity.authContext);
         if (!captureLimit.allowed) {
           const sentence = proWouldHaveBlockedSentence(body.whatWentWrong || body.context || '');
           sendProblem(res, {
@@ -14697,7 +14708,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
 
       if (req.method === 'POST' && pathname === '/v1/dpo/export') {
-        const dpoLimit = checkLimit('export_dpo');
+        const dpoLimit = checkLimit('export_dpo', requestDataIdentity.authContext);
         if (!dpoLimit.allowed) {
           sendJson(res, 429, { error: 'Free plan: DPO export is a Pro feature.', code: 'PRO_REQUIRED', upgradeUrl: 'https://thumbgate.ai/checkout/pro' });
           return;

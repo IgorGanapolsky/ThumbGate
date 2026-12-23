@@ -18,6 +18,7 @@ test('capture-only key opens POST /v1/feedback/capture and nothing else', async 
   };
   process.env.THUMBGATE_API_KEY = ADMIN;
   process.env.THUMBGATE_CAPTURE_KEY = CAPTURE;
+  process.env.THUMBGATE_PRO_KEY = 'tg_pro_test_fixture'; // Pro fixture (license-format key)
   process.env.THUMBGATE_FEEDBACK_DIR = dir;
   const { startServer } = require('../src/api/server');
   const handle = await startServer({ port: 0, host: '127.0.0.1' });

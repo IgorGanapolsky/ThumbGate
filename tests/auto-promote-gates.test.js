@@ -321,7 +321,7 @@ test('a downgrade then an upgrade loses nothing: rules past the Free cap are sto
   const freeEnforced = loadGatesConfig().gates.filter((g) => storedOnFree.includes(g.id)).length;
   assert.ok(freeEnforced <= 3, `Free enforces at most 3 learned rules, got ${freeEnforced}`);
 
-  process.env.THUMBGATE_API_KEY = 'synthetic-pro-credential'; // upgrade
+  process.env.THUMBGATE_API_KEY = 'tg_pro_synthetic_credential'; // upgrade (license-format key; arbitrary strings no longer unlock Pro)
   const proEnforced = new Set(loadGatesConfig().gates.map((g) => g.id));
   assert.deepEqual(storedOnFree.filter((id) => !proEnforced.has(id)), [], 'every stored rule is enforced again after upgrading');
 });
@@ -339,7 +339,7 @@ test('promote: 11 learned rules under a Pro license are all kept and all enforce
   const logPath = path.join(tmpDir, 'feedback-log.jsonl');
   process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
   const savedKey = process.env.THUMBGATE_API_KEY;
-  process.env.THUMBGATE_API_KEY = 'synthetic-pro-credential';
+  process.env.THUMBGATE_API_KEY = 'tg_pro_synthetic_credential'; // license-format key
   t.after(() => {
     delete process.env.THUMBGATE_FEEDBACK_DIR;
     if (savedKey === undefined) delete process.env.THUMBGATE_API_KEY; else process.env.THUMBGATE_API_KEY = savedKey;

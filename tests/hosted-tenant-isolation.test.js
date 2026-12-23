@@ -31,7 +31,7 @@ const { getFeedbackPaths } = require('../scripts/feedback-paths');
 const { waitForBackgroundSideEffects } = require('../scripts/feedback-loop');
 let handle;
 let origin;
-const credentials = ['synthetic-isolation-a', 'synthetic-isolation-b'].map((id) => billing.provisionApiKey(id).key);
+const credentials = ['synthetic-isolation-a', 'synthetic-isolation-b'].map((id) => billing.provisionApiKey(id, { tier: 'pro' }).key);
 const dirs = credentials.map((key) => __test__.partitionFeedbackPaths(getFeedbackPaths(), __test__.buildHostedTenantIdentity(billing.validateApiKey(key))).FEEDBACK_DIR);
 for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
 const request = async (route, key, body) => {
@@ -337,4 +337,83 @@ test('one tenant has independent project streams, lesson access and gate satisfa
     });
     withDataScope({ kind: 'tenant', tenantId: 'other', feedbackDir: dirs[1] }, () => assert.equal(gates.isConditionSatisfied('fixture-ready', a), false));
   } finally { streams.forEach((stream) => stream.close()); }
+});
+
+test('GitHub Marketplace paid purchase grants hosted Pro access and downgrade to free revokes it', async (t) => {
+  const savedPro = {
+    THUMBGATE_PRO_KEY: process.env.THUMBGATE_PRO_KEY,
+    THUMBGATE_LICENSE_KEY: process.env.THUMBGATE_LICENSE_KEY,
+    THUMBGATE_PRO_MODE: process.env.THUMBGATE_PRO_MODE,
+  };
+  delete process.env.THUMBGATE_PRO_KEY;
+  delete process.env.THUMBGATE_LICENSE_KEY;
+  delete process.env.THUMBGATE_PRO_MODE;
+  t.after(() => {
+    for (const [k, v] of Object.entries(savedPro)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+  const paid = billing.handleGithubWebhook({
+    action: 'purchased',
+    marketplace_purchase: {
+      id: 9001001,
+      billing_cycle: 'monthly',
+      unit_count: 1,
+      account: { id: 424201, type: 'User' },
+      plan: { id: 7001, name: 'Pro', price_model: 'FLAT_RATE', monthly_price_in_cents: 1900 },
+    },
+  }, { verified: true, deliveryId: 'gh-paid-test-1', eventName: 'marketplace_purchase' });
+  assert.equal(paid.handled, true);
+  assert.ok(paid.result.key);
+  const paidSearch = await request('/v1/lessons/search?q=smoke', paid.result.key);
+  assert.equal(paidSearch.status, 200, 'paid GitHub Marketplace customer must retain Pro search access');
+
+  const downgraded = billing.handleGithubWebhook({
+    action: 'changed',
+    marketplace_purchase: {
+      id: 9001002,
+      billing_cycle: 'monthly',
+      unit_count: 1,
+      account: { id: 424201, type: 'User' },
+      plan: { id: 7000, name: 'Free', price_model: 'FREE', monthly_price_in_cents: 0 },
+    },
+  }, { verified: true, deliveryId: 'gh-free-test-2', eventName: 'marketplace_purchase' });
+  assert.equal(downgraded.handled, true);
+  const freeSearch = await request('/v1/lessons/search?q=smoke', paid.result.key);
+  assert.equal(freeSearch.status, 429, 'downgraded Free GitHub Marketplace customer must be classified Free');
+});
+
+test('hosted MCP tenant data scope propagates Pro entitlement into loadGatesConfig so >3 learned rules stay enforced', () => {
+  const { withDataScope } = require('../scripts/feedback-scope');
+  const gates = require('../scripts/gates-engine');
+  const tenantDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mcp-pro-gates-'));
+  const savedKey = process.env.THUMBGATE_API_KEY;
+  process.env.THUMBGATE_API_KEY = 'arbitrary-non-license-admin-key';
+  try {
+    const fourGates = [1, 2, 3, 4].map((i) => ({
+      id: `auto-tenant-rule-${i}`,
+      pattern: `echo tenant-rule-${i}`,
+      action: 'block',
+      severity: 'high',
+      message: `Rule ${i}`,
+      occurrences: 3,
+      promotedAt: new Date().toISOString(),
+    }));
+    fs.writeFileSync(path.join(tenantDir, 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates: fourGates }));
+    const proLoaded = withDataScope(
+      { kind: 'tenant', tenantId: 'pro_tenant', feedbackDir: tenantDir, authContext: { tier: 'pro', tenantId: 'pro_tenant' } },
+      () => gates.loadGatesConfig({ feedbackDir: tenantDir }).gates.filter((g) => g.id && g.id.startsWith('auto-tenant-rule-'))
+    );
+    assert.equal(proLoaded.length, 4, 'verified Pro tenant inside hosted MCP scope must load all 4 learned rules');
+    const freeLoaded = withDataScope(
+      { kind: 'tenant', tenantId: 'free_tenant', feedbackDir: tenantDir, authContext: { tier: 'free', tenantId: 'free_tenant' } },
+      () => gates.loadGatesConfig({ feedbackDir: tenantDir }).gates.filter((g) => g.id && g.id.startsWith('auto-tenant-rule-'))
+    );
+    assert.equal(freeLoaded.length, 3, 'Free tenant inside hosted MCP scope must be capped at 3 learned rules');
+  } finally {
+    if (savedKey === undefined) delete process.env.THUMBGATE_API_KEY;
+    else process.env.THUMBGATE_API_KEY = savedKey;
+    fs.rmSync(tenantDir, { recursive: true, force: true });
+  }
 });
