@@ -339,12 +339,9 @@ function hasCapturedFeedback(env = process.env) {
 
 // Nudge people who installed but never gave a thumbs-down (1 of 183 active installs did in the week to 19 Dec 2026).
 // Shown at session start at most 3 times, a day apart, never once any feedback exists. Off with THUMBGATE_VALUE_NOTICE=0.
-function quoteForShell(value) {
-  if (process.platform === 'win32') return `"${String(value).replace(/"/g, '')}"`;
-  return `'${String(value).replace(/'/g, `'\\''`)}'`;
-}
-
-function firstThumbNotice({ env = process.env, now = Date.now(), cliPath = null, hasFeedback = () => hasCapturedFeedback(env) } = {}) {
+// It teaches the chat gesture, which every install that runs this hook also captures: a plugin has no `thumbgate` on PATH,
+// and the old text printed a long `node '<plugin cache>/cli.js' capture ...` command to run in a terminal.
+function firstThumbNotice({ env = process.env, now = Date.now(), hasFeedback = () => hasCapturedFeedback(env) } = {}) {
   if (env.THUMBGATE_VALUE_NOTICE === '0') return null;
   try {
     if (hasFeedback()) return null;
@@ -355,9 +352,7 @@ function firstThumbNotice({ env = process.env, now = Date.now(), cliPath = null,
     if (state.shownAt && now - state.shownAt < FIRST_THUMB_EVERY_MS) return null;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ shown: shown + 1, shownAt: now }));
-    // Plugin-only installs have no `thumbgate` on PATH: name the CLI file that is running when we know it.
-    const cmd = cliPath ? `node ${quoteForShell(cliPath)}` : 'thumbgate';
-    return `ThumbGate has not learned a rule from you yet. When your agent does something wrong, run: ${cmd} capture --feedback=down --context="what went wrong". Name the command or file involved so the lesson can become a check.`;
+    return 'ThumbGate has not learned a rule from you yet. When your agent does something wrong, type in chat: thumbs down: <what it did wrong>. ThumbGate then checks for it in your later sessions too.';
   } catch {
     return null;
   }
