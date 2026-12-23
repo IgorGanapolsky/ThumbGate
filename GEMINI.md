@@ -2,6 +2,10 @@
 
 See CLAUDE.md and AGENTS.md.
 
+## Install route
+
+Gemini CLI: `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent gemini`. Never `npx thumbgate` (npm is frozen at 1.93.0). Full route: CLAUDE.md.
+
 When using Gemini inside this repo, use the local dev ThumbGate wiring defined in `.mcp.json`.
 
 Key: Always dogfood the latest local changes before publishing.

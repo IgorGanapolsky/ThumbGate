@@ -856,6 +856,7 @@ const SUPPORTED_AGENTS = {
   'claude-code': { hookAgent: true },
   codex: { hookAgent: true },
   gemini: { hookAgent: true },
+  antigravity: { hookAgent: true },
   forge: { hookAgent: true },
   cursor: { hookAgent: true },
   cline: { hookAgent: false, setup: () => setupCline() },
@@ -972,6 +973,11 @@ const KIRO_STEERING = [
   'call the ThumbGate `gate_check` tool and follow its answer.',
   '',
   'ThumbGate in Kiro is advisory: it cannot stop a command on its own. Treat a denied check as a stop.',
+  '',
+  'Learning loop: when the person types thumbs up/down, 👍 or 👎, record it at once with',
+  '`thumbgate capture --feedback=up|down` (include what worked or went wrong; writes `.thumbgate/thumbs-loop.jsonl`), then confirm in one line.',
+  'At session start, run `thumbgate session-start` (reads `.thumbgate/thumbs-loop.jsonl` and scores behavior tags with decay)',
+  'and honor its worst-scored reminders (at most 5 lines). A thumbs up never relaxes a security gate; rule promotion needs the person\'s yes.',
 ].join('\n') + '\n';
 
 // Hooks: gate check before each tool call and typed-thumbs capture. Own file, so other hooks are untouched.
@@ -1379,6 +1385,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
   console.log('Wrote .thumbgate/config.json');
+  console.log('Want ThumbGate in Claude (claude.ai)? Run: npx thumbgate connect  (free key, 2 thumbs a day)');
 
   // Always create .mcp.json (project-level MCP config used by Claude, Codex, Cursor)
   mergeMcpJson(path.join(CWD, '.mcp.json'), 'MCP');
@@ -1696,11 +1703,12 @@ function capture() {
   // back to the typed words, and the gate never matches a tool call (found 7 Dec 2026: a corrected `./deploy.sh`
   // ran again in a new session). Same source as the typed 👎 hook: --command, else the last command the hook recorded.
   let failedCommand;
+  let aboutAClaim = false;
   if (normalized === 'down') {
     failedCommand = typeof args.command === 'string' && args.command.trim() ? args.command.trim() : undefined;
     // A thumbs-down on what the agent SAID (an unchecked status claim) is not about the last command; the claim rule
     // handles it. Same exclusion as the typed hook, so the check itself never becomes a gate.
-    const aboutAClaim = (() => {
+    aboutAClaim = (() => {
       try {
         return require(path.join(PKG_ROOT, 'scripts', 'claim-gate-rules'))
           .isClaimComplaint([context, whatWentWrong].filter(Boolean).join(' '));
@@ -1755,6 +1763,36 @@ function capture() {
   if (result.accepted) {
     const ev = result.feedbackEvent;
     const mem = result.memoryRecord;
+    // Mirror explicit CLI captures into the decayed behavior-tag loop store so Kiro and other
+    // non-hook agents populate the same thumbs-loop.jsonl that `thumbgate session-start` reads.
+    try {
+      const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
+      const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      const { resolveLocalProject } = require(path.join(PKG_ROOT, 'scripts', 'project-identity'));
+      const loopPrompt = context ? `thumbs ${normalized}: ${context}` : `thumbs ${normalized}`;
+      const ratedCommand = aboutAClaim
+        ? undefined
+        : ((typeof args.command === 'string' && args.command.trim()) ? args.command.trim() : failedCommand);
+      const agentName = process.env.THUMBGATE_AGENT
+        || (typeof who.agentIdentity === 'string'
+          ? who.agentIdentity
+          : (who.agentIdentity && (who.agentIdentity.host || who.agentIdentity.agent || who.agentIdentity.id)))
+        || who.actor
+        || 'cli';
+      const loopProjectKey = resolveLocalProject(resolveProjectDir({ cwd: CWD })).projectKey;
+      loop.captureFromHook({
+        prompt: loopPrompt,
+        signal: normalized,
+        agent: String(agentName),
+        projectDir: CWD,
+        storeDir: resolveFeedbackDir({ cwd: CWD }),
+        projectKey: loopProjectKey,
+        lastReply: context || whatWentWrong || '',
+        toolCalls: ratedCommand ? [{ name: 'Bash', command: ratedCommand }] : [],
+        sourceFeedbackId: ev && ev.id ? ev.id : null,
+        eventId: ev && ev.id ? `cli:${ev.id}` : null,
+      });
+    } catch { /* learning loop never blocks capture */ }
 
     if (args.json) {
       console.log(JSON.stringify({
@@ -4038,15 +4076,19 @@ function install() {
 }
 
 async function gateCheck() {
+  const googleHooks = require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks'));
+  let googleHost = null; // 'gemini' or 'antigravity': they read a different verdict than Claude Code
   try {
     const fastPath = require(path.join(PKG_ROOT, 'scripts', 'read-only-fast-path'));
     const payload = fastPath.hasConsumedStdin() ? fastPath.stdinText() : readStdinText();
-    const input = payload ? JSON.parse(payload) : {};
+    const raw = payload ? JSON.parse(payload) : {};
+    googleHost = googleHooks.detectHost(raw);
+    const input = googleHooks.toGateInput(raw);
     if (process.argv.includes('--defer-financial')) input.thumbgate_defer_financial = true;
     const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const { output, timedOut } = await evaluateGateCheckBudgeted(input);
-    process.stdout.write(output + '\n');
-    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
+    process.stdout.write(googleHooks.toHostOutput(googleHost, output) + '\n');
+    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: input.thumbgate_host || 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
     // The full check may still be running; the verdict is out, so stop instead of holding the tool call.
     // A floor deny never carries the upgrade line: record that it was skipped (telemetry only, nothing shown).
     if (timedOut) {
@@ -4069,14 +4111,17 @@ async function gateCheck() {
     // a floor error inside the budgeted check.
     process.stderr.write(`gate-check error: ${err.message}\n`);
     const reason = `[ThumbGate Error] ThumbGate could not check this call (${err.message}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
-    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).appendBlockLine({ decision: 'deny', gate: 'gate-check-error', host: 'claude-code', tool: '', what: '', reason }); } catch (_) { /* logging never blocks */ }
-    process.stdout.write(JSON.stringify({
+    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).appendBlockLine({ decision: 'deny', gate: 'gate-check-error', host: googleHost || 'claude-code', tool: '', what: '', reason }); } catch (_) { /* logging never blocks */ }
+    process.stdout.write(googleHooks.toHostOutput(googleHost, JSON.stringify({
+      // Top-level too: when the payload was unreadable the host is unknown, and Gemini CLI reads only this field.
+      decision: 'block',
+      reason,
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
         permissionDecisionReason: reason,
       }
-    }) + '\n');
+    })) + '\n');
   }
 }
 
@@ -4207,7 +4252,7 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
 function hookAutoCapture() {
   syncActiveProjectContext();
   const { extractPromptEnvelope } = require(path.join(PKG_ROOT, 'scripts', 'feedback-sanitizer'));
-  const rawStdin = readStdinText();
+  const rawStdin = require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).toPromptInput(readStdinText());
   // Only the local hold lookup needs the transcript path. Never persist this envelope.
   const promptEnvelope = extractPromptEnvelope(rawStdin, { includeTranscriptPath: true });
   // stdin on a UserPromptSubmit hook is the JSON payload
@@ -4298,7 +4343,48 @@ function hookAutoCapture() {
   // releases it (scripts/send-gate.js).
   const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
   if (holdNote) process.stdout.write(`${holdNote}\n`);
+  const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+  const loopProjectDir = resolveProjectDir({ cwd: promptEnvelope.projectDir || CWD });
+  const loopStoreDir = resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD });
+  const loopProjectKey = (() => {
+    try { return require(path.join(PKG_ROOT, 'scripts', 'project-identity')).resolveLocalProject(loopProjectDir).projectKey; } catch { return null; }
+  })();
   if (!detected) {
+    // Implicit thumbs (e.g. "are you sure?", "fix this") still populate thumbs-loop.jsonl in the resolved feedback dir.
+    try {
+      const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
+      const { isTranscriptShaped } = require(path.join(PKG_ROOT, 'scripts', 'project-scope'));
+      const loopSignal = loop.classifyPrompt(prompt);
+      if (loopSignal && !loopSignal.explicit && !isTranscriptShaped({ context: prompt })) {
+        let loopReply = '';
+        let loopToolCalls = [];
+        let loopReplyId = null;
+        try {
+          const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+          const tPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH
+            || tp.findTranscript({ sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID, projectDir: promptEnvelope.projectDir || CWD });
+          const turn = tp.ratedTurn(tPath, { signal: loopSignal.signal });
+          if (turn) {
+            loopReply = turn.reply || '';
+            loopReplyId = turn.replyId || null;
+            loopToolCalls = (turn.calls || []).map((c) => ({ name: c.name, command: c.summary || c.command || '' }));
+          }
+        } catch { /* no transcript: still capture the implicit signal */ }
+        const rec = loop.captureFromHook({
+          prompt,
+          agent: process.env.THUMBGATE_AGENT || 'claude-code',
+          projectDir: promptEnvelope.projectDir || CWD,
+          storeDir: loopStoreDir,
+          projectKey: loopProjectKey,
+          lastReply: loopReply,
+          toolCalls: loopToolCalls,
+          eventId: promptEnvelope.promptId
+            ? `hook:${promptEnvelope.promptId}`
+            : (loopReplyId ? `hook-implicit:${loopReplyId}:${loopSignal.signal}` : null),
+        });
+        if (rec && rec.ack && !rec.duplicate) process.stdout.write(`${rec.ack}\n`);
+      }
+    } catch { /* learning loop never blocks a prompt */ }
     recordConversationEntry({
       author: 'user',
       text: prompt,
@@ -4391,6 +4477,37 @@ function hookAutoCapture() {
     sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || (rated && rated.sessionId) || undefined,
     replyId: (rated && rated.replyId) || undefined,
   });
+  if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
+    // Mirror accepted hook thumbs into thumbs-loop.jsonl after canonical capture so rejected prompts stay out,
+    // legacy stores are preserved, already-detected signals ("looks good", "that worked") score properly,
+    // and sourceFeedbackId links the mirror for `thumbgate forget`.
+    try {
+      const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
+      const loopToolCalls = aboutAClaim
+        ? []
+        : (rated && Array.isArray(rated.calls) && rated.calls.length
+          ? rated.calls.map((c) => ({ name: c.name, command: c.summary || c.command || '' }))
+          : (failedCommand ? [{ name: 'Bash', command: failedCommand }] : []));
+      const fbEv = result.feedbackResult.feedbackEvent || null;
+      const fbId = fbEv ? fbEv.id : null;
+      const evId = promptEnvelope.promptId
+        ? `hook:${promptEnvelope.promptId}`
+        : (fbId ? `hook-fb:${fbId}` : null);
+      const rec = loop.captureFromHook({
+        prompt,
+        signal,
+        agent: process.env.THUMBGATE_AGENT || 'claude-code',
+        projectDir: promptEnvelope.projectDir || CWD,
+        storeDir: loopStoreDir,
+        projectKey: loopProjectKey || (fbEv && fbEv.projectKey) || null,
+        lastReply: (rated && rated.reply) || '',
+        toolCalls: loopToolCalls,
+        sourceFeedbackId: fbId,
+        eventId: evId,
+      });
+      if (rec && rec.ack && !rec.duplicate) process.stdout.write(`${rec.ack}\n`);
+    } catch { /* learning loop never blocks a prompt */ }
+  }
   if (!result.feedbackResult || !result.feedbackResult.duplicate) {
     recordConversationEntry({
       author: 'user',
@@ -4430,6 +4547,14 @@ function hookAutoCapture() {
         require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects')).recordEffect({ feedbackDir: resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), ...effect });
       }
     } catch { /* describing a thumbs-up never breaks capture */ }
+  }
+  // Plain hook output reaches only the model. Hand the parent (scripts/capture-budget.js) one line for the person: what was learned.
+  if (signal === 'down' && process.env.THUMBGATE_CAPTURE_CHILD === '1') {
+    try {
+      const { personNote, PERSON_MARK } = require(path.join(PKG_ROOT, 'scripts', 'capture-budget'));
+      const note = personNote({ feedbackResult: result.feedbackResult, failedCommand });
+      if (note) process.stdout.write(`${PERSON_MARK}${note}\n`);
+    } catch { /* the confirmation never blocks a prompt */ }
   }
   // The same grade echoed in full on every prompt is noise: the first two per session show the whole block, later ones one line.
   // A duplicate delivery of one prompt (parallel hook registrations) is not a new grade: it skips the counter and says "already captured".
@@ -4575,6 +4700,20 @@ function sessionStart() {
     }
   } catch (_) { /* never blocks a session start */ }
 
+  // Kiro thumbs loop: worst decayed behavior tags for the active project, at most 5 lines.
+  try {
+    const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+    const { resolveLocalProject } = require(path.join(PKG_ROOT, 'scripts', 'project-identity'));
+    const loopProjectKey = resolveLocalProject(resolveProjectDir({ cwd: CWD })).projectKey;
+    const lines = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop')).sessionContextFromDir(
+      CWD,
+      new Date(),
+      resolveFeedbackDir({ cwd: CWD }),
+      loopProjectKey
+    );
+    if (lines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lines.slice(0, 5)); }
+  } catch (_) { /* never blocks a session start */ }
+
   // Active hard-block rules from gate-program.md
   try {
     const { readGateProgram, extractBlockPatterns } = require(path.join(PKG_ROOT, 'scripts', 'meta-agent-loop'));
@@ -4643,6 +4782,11 @@ function sessionStart() {
   }
   if (!updateNotice && pluginStatusLineNotice) {
     updateNotice = pluginStatusLineNotice;
+    // This is the very first session of a plugin install: also say how to teach ThumbGate, or the person learns it only in a later session.
+    try {
+      const teach = require(path.join(PKG_ROOT, 'scripts', 'update-command')).firstThumbNotice();
+      if (teach) updateNotice = `${updateNotice}\n${teach}`;
+    } catch (_) { /* best-effort */ }
   }
   // Lowest priority, after the update and duplicate-hook warnings: what ThumbGate held lately, at most every 3 days (local only, valueNotice in scripts/update-command.js).
   if (!updateNotice) {
@@ -4650,7 +4794,7 @@ function sessionStart() {
   }
   // Lowest of all: an install that never gave a thumbs-down gets a short nudge (3 times at most, a day apart).
   if (!updateNotice) {
-    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).firstThumbNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
+    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).firstThumbNotice(); } catch (_) { /* best-effort */ }
   }
   if (updateNotice && reminderLines.length === 0) {
     try { process.stdout.write(JSON.stringify({ systemMessage: updateNotice })); } catch (_) { /* non-critical */ }
@@ -5621,7 +5765,7 @@ switch (COMMAND) {
     // Cursor beforeSubmitPrompt adapter: a typed thumbs-down is captured exactly as in Claude Code (hook-auto-capture),
     // then Cursor gets {"continue": true}. Capture output is not sent to Cursor, which only accepts its own JSON.
     const { spawnSync } = require('node:child_process');
-    spawnSync(process.execPath, [__filename, 'hook-auto-capture'], { input: require('node:fs').readFileSync(0, 'utf8'), env: process.env, encoding: 'utf8', timeout: 20000 });
+    spawnSync(process.execPath, [__filename, 'hook-auto-capture'], { input: require('node:fs').readFileSync(0, 'utf8'), env: { ...process.env, THUMBGATE_AGENT: process.env.THUMBGATE_AGENT || 'cursor' }, encoding: 'utf8', timeout: 20000 });
     process.stdout.write('{"continue":true}\n');
     process.exit(0);
     break;
@@ -5822,9 +5966,11 @@ switch (COMMAND) {
       if (process.env.THUMBGATE_CAPTURE_CHILD === '1') setTimeout(() => process.exit(0), 5 * 60 * 1000).unref();
       hookAutoCapture();
     } else {
-      require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: readStdinText() }).then((captured) => {
+      const { toPromptInput, toPromptOutput } = require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks'));
+      const promptStdin = readStdinText();
+      require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: toPromptInput(promptStdin) }).then((captured) => {
         // Leave at once: the answer is ready, and nothing after it may hold the prompt past the host's limit.
-        process.stdout.write(captured.output, () => process.exit(0));
+        process.stdout.write(toPromptOutput(promptStdin, require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).hookAnswer(captured.output)), () => process.exit(0));
       });
     }
     break;
@@ -6850,6 +6996,14 @@ switch (COMMAND) {
   }
   case 'pro':
     pro();
+    break;
+  case 'connect':
+    // Free hosted key for the Claude connector sign-in (one per install).
+    require(path.join(PKG_ROOT, 'scripts', 'free-account-key')).connectCommand({
+      baseUrl: (process.env.THUMBGATE_HOSTED_URL || 'https://thumbgate.ai').replace(/\/+$/, ''),
+      installId: require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry')).getInstallId(),
+      home: process.env.HOME || process.env.USERPROFILE || '.',
+    }).then((code) => process.exit(code), (err) => { console.error(err && err.message ? err.message : err); process.exit(1); });
     break;
   case 'upgrade':
   case 'plan':

@@ -483,6 +483,7 @@
     .final { text-align: center; }
     .final .section-title, .final .section-lede { margin-left: auto; margin-right: auto; }
     .final .nav-buy { margin-top: 26px; }
+    .final .final-pro-link { display:inline-flex; align-items:center; min-height:44px; padding:0 8px; color:var(--muted); font:650 14px/1 inherit; text-decoration:underline; }
     footer { padding: 32px 0 46px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
     .footer-inner { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 18px; }
     .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
@@ -790,6 +791,8 @@
       .hero-copy .actions .button-primary { min-height: 44px !important; padding: 0 !important; background: none !important; color: var(--muted) !important; font: 650 14px/1 inherit !important; text-decoration: underline !important; }
       .hero-right .hero-demo { order: 7; }
     }
+    .hero-send{display:none}
+    @media (max-width: 700px) { .hero-send{display:block;order:4;margin:0;padding:0;border:0;background:none;color:var(--cyan);font:650 14px/1 inherit;min-height:44px;text-align:left;text-decoration:underline;cursor:pointer} }
     .hero-steps { display: none; }
     @media (max-width: 700px) { .hero-steps { display: grid; } }
   </style>
@@ -800,7 +803,7 @@
   <meta http-equiv="origin-trial" content="A06wj3yXAwOhT5Cd5WYdVQotlYa/OID3SW099ZQB+cs9eHeJmtH1yHudLwqDKZ7y43tQvLB4TfM/pjmUa7aJNQsAAAB4eyJvcmlnaW4iOiJodHRwczovL3d3dy50aHVtYmdhdGUuYXBwOjQ0MyIsImZlYXR1cmUiOiJXZWJNQ1AiLCJleHBpcnkiOjE4MDYzNjQ4MDAsImlzU3ViZG9tYWluIjp0cnVlLCJpc1RoaXJkUGFydHkiOnRydWV9" />
   <script src="/js/webmcp.js" defer></script>
 <!-- product-facts:home-faq-jsonld:start -->
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which agents does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which agents does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
 <!-- product-facts:home-faq-jsonld:end -->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ThumbGate","applicationCategory":"DeveloperApplication","operatingSystem":"Cross-platform","url":"__APP_ORIGIN__/","description":"Turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.","license":"https://opensource.org/licenses/MIT","publisher":{"@type":"Organization","name":"ThumbGate","url":"__APP_ORIGIN__"},"offers":[{"@type":"Offer","name":"ThumbGate Free","price":"0","priceCurrency":"USD","url":"__APP_ORIGIN__/install","description":"MIT local CLI: every default Denied check, 3 active learned rules, the local dashboard. No account."},{"@type":"Offer","name":"ThumbGate Pro","price":"__PRO_PRICE_DOLLARS__","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro","description":"Monthly, one developer. Unlimited active learned rules, unlimited thumbs, recall and lesson search, DPO and training-data exports."},{"@type":"Offer","name":"ThumbGate Pro (yearly)","price":"149","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro?billing_cycle=annual","description":"Yearly, one developer. Same features as monthly Pro."}]}</script>
 </head>
@@ -892,6 +895,33 @@
             <li><b>2</b><span>It becomes a rule that flags the next match.</span></li>
           </ol>
           <p class="hero-free">Free, MIT, runs on your machine. Works with Claude Code, <a href="#quick-setup">Grok Build, Codex (Beta), Gemini CLI (Beta)</a>.</p>
+          <button type="button" class="hero-send" id="heroSend" data-cta-id="hero_send_to_computer">Send this to my computer</button>
+          <script>
+            (function () {
+              var b = document.getElementById('heroSend');
+              if (!b) return;
+              b.addEventListener('click', function () {
+                var t = document.getElementById('heroInstallText');
+                var cmd = t ? t.textContent : 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate';
+                var url = 'https://thumbgate.ai/?utm_source=phone_share&utm_medium=send_to_computer';
+                var text = 'Install ThumbGate (free) on your computer. In a terminal, run:\n' + cmd + '\nMore: ' + url;
+                var method = (navigator.share) ? 'share_sheet' : 'copy';
+                if (typeof window.tgTrack === 'function') window.tgTrack('send_to_computer_tap', { method: method, placement: 'hero' });
+                function copyText() {
+                  if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(function () { b.textContent = 'Copied. Paste it into a message to yourself'; }).catch(failed);
+                  } else { failed(); }
+                }
+                function failed() { b.textContent = 'Could not send. On your computer run: ' + cmd; }
+                if (navigator.share) {
+                  navigator.share({ title: 'Install ThumbGate', text: text }).catch(function (err) {
+                    if (err && err.name === 'AbortError') return;
+                    copyText();
+                  });
+                } else { copyText(); }
+              });
+            })();
+          </script>
         </div>
       </div>
     </section>
@@ -1351,7 +1381,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
         <details class="install-fold coverage-notes"><summary>Which agents it enforces in, the four terms, the Stop hook and rule states</summary>
 <!-- product-facts:runtimes-note:start -->
-<p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Grok Build terminal app</strong>: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. <strong>Codex, Gemini CLI</strong>: Wired, not yet tested end to end with each agent's own payload. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
+<p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Grok Build terminal app</strong>: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. <strong>Gemini CLI</strong>: Shell commands: Denied and Warning, after release 1.104.0. <strong>Codex</strong>: Wired, untested. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
 <!-- product-facts:runtimes-note:end -->
         <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other checks warn by default and deny in strict mode: they only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
 
@@ -1532,7 +1562,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What is free?</button><div class="faq-a">The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does Pro add?</button><div class="faq-a">Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does ThumbGate not do?</button><div class="faq-a">It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on.</div></div>
-<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which agents does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
+<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which agents does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
 <!-- product-facts:home-faq:end -->
         </div>
       </div>
@@ -1543,7 +1573,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <h2 class="section-title">Stop your agent before it repeats last week's mistake.</h2>
         <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:22px">
           <a class="nav-buy" href="#install" data-cta-id="final_install_free">Install free</a>
-          <a class="nav-buy" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Get Pro</a>
+          <a class="final-pro-link" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Or get Pro</a>
         </div>
         <form id="launch-list" class="launch-list" action="/api/launch-list" method="POST" data-cta-id="launch_list_submit" style="max-width:520px;margin:32px auto 0;display:grid;gap:10px;text-align:left">
           <p style="margin:0;font-weight:600">Not installing today? Get the release notes.</p>
@@ -1586,6 +1616,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <a href="/openapi.json">OpenAPI</a>
         <a href="/guide">Setup</a>
         <a href="/how-it-works">How it works</a>
+        <a href="/for-business">For owners</a>
         <a href="/dashboard">Dashboard</a>
         <a href="#thumbgate-dashboard-command">Local CLI</a>
         <a href="/terms">Terms</a>
@@ -1975,17 +2006,30 @@ $ ... "terraform destroy" | thumbgate gate-check
     var keyInput = document.getElementById('paidLoginKeyInput');
     var statusEl = document.getElementById('paidLoginStatus');
     var loginSubmitting = false;
+    // Remember the last confirmed signed-in label so Back / bfcache restores paint it at once,
+    // instead of flashing "Log in" until /v1/auth/session answers. The server stays the source of truth.
+    var AUTH_HINT_KEY = 'tg_nav_auth_hint';
+    function paintPaidAuth(label) {
+      if (dashLink) dashLink.style.display = label ? 'inline-flex' : 'none';
+      if (loginBtn) loginBtn.textContent = label || 'Log in';
+    }
     async function syncPaidAuthSession() {
       try {
-        var res = await fetch('/v1/auth/session', { credentials: 'same-origin' });
+        var res = await fetch('/v1/auth/session', { credentials: 'same-origin', cache: 'no-store' });
         if (!res.ok) return;
         var data = await res.json();
-        if (data && data.authenticated && dashLink) {
-          dashLink.style.display = 'inline-flex';
-          if (loginBtn) loginBtn.textContent = data.ssoProvider ? '✓ Signed in' : 'Switch key';
+        if (data && data.authenticated) {
+          var label = data.ssoProvider ? '✓ Signed in' : 'Switch key';
+          paintPaidAuth(label);
+          try { localStorage.setItem(AUTH_HINT_KEY, label); } catch (e) {}
+        } else {
+          paintPaidAuth('');
+          try { localStorage.removeItem(AUTH_HINT_KEY); } catch (e) {}
         }
       } catch (e) {}
     }
+    try { var hintedLabel = localStorage.getItem(AUTH_HINT_KEY); if (hintedLabel) paintPaidAuth(hintedLabel); } catch (e) {}
+    window.addEventListener('pageshow', function (event) { if (event.persisted) syncPaidAuthSession(); });
     window.tgTogglePaidKeyBox = function (forceOpen) {
       if (!keyPanel) return;
       var open = typeof forceOpen === 'boolean' ? forceOpen : keyPanel.hasAttribute('hidden');

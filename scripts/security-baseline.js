@@ -2259,8 +2259,8 @@ function persistenceTarget(np) {
   if (/(^|\/)\.git\/hooks\/[^/]+$/.test(np) || /^~\/\.git-templates\/hooks\//.test(np)) return 'git hook';
   return null;
 }
-const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/settings\.json|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
-const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/settings\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
+const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/(settings|config\/hooks)\.json|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
+const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/settings\.json|\.agents\/hooks\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
 
 // A copy kept beside a hook as a backup (x.py.bak-20261216, x.orig, x~) is not a hook: no agent host runs a file by
 // directory listing, only by the name in settings.json, so writing one cannot add or switch off a hook.

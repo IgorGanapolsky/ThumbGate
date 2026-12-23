@@ -93,7 +93,10 @@ test('homepage navbar exposes paid-user Log in drawer and exchanges keys for an 
   assert.match(landingPage, /window\.tgSubmitPaidLogin/);
   assert.match(landingPage, /\/v1\/auth\/session/);
   assert.match(dashboardPage, /\/v1\/auth\/session/);
-  assert.doesNotMatch(landingPage, /tg_paid_api_key|localStorage\.setItem|sessionStorage\.setItem/);
+  // Only the non-sensitive "signed in" nav label may be stored; API keys never touch browser storage.
+  assert.doesNotMatch(landingPage, /tg_paid_api_key|sessionStorage\.setItem/);
+  assert.doesNotMatch(landingPage, /localStorage\.setItem\((?!AUTH_HINT_KEY,\s*label\))/);
+  assert.match(landingPage, /AUTH_HINT_KEY\s*=\s*'tg_nav_auth_hint'/);
   assert.doesNotMatch(dashboardPage, /tg_paid_api_key|localStorage\.setItem\(['"]tg_paid|sessionStorage\.setItem\(['"]tg_paid/);
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-paid-auth-session-'));
@@ -668,8 +671,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3290: the Cursor and Codex tabs install from the GitHub release instead of npm, which still serves 1.93.0 (20 Dec 2026).
   // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
   // 21 Dec 2026: the hero's BLOCKED terminal is HTML text (was a video still), so it counts; the cap stays at 3450.
-  // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents.
-  assert.ok(words.length <= 3495,`visible homepage is ${words.length} words`);
+  // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents. 3500: phone-only "Send this to my computer" button (22 Dec 2026).
+  assert.ok(words.length <= 3500,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
