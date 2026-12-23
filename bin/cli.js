@@ -856,6 +856,7 @@ const SUPPORTED_AGENTS = {
   'claude-code': { hookAgent: true },
   codex: { hookAgent: true },
   gemini: { hookAgent: true },
+  antigravity: { hookAgent: true },
   forge: { hookAgent: true },
   cursor: { hookAgent: true },
   cline: { hookAgent: false, setup: () => setupCline() },
@@ -4075,15 +4076,19 @@ function install() {
 }
 
 async function gateCheck() {
+  const googleHooks = require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks'));
+  let googleHost = null; // 'gemini' or 'antigravity': they read a different verdict than Claude Code
   try {
     const fastPath = require(path.join(PKG_ROOT, 'scripts', 'read-only-fast-path'));
     const payload = fastPath.hasConsumedStdin() ? fastPath.stdinText() : readStdinText();
-    const input = payload ? JSON.parse(payload) : {};
+    const raw = payload ? JSON.parse(payload) : {};
+    googleHost = googleHooks.detectHost(raw);
+    const input = googleHooks.toGateInput(raw);
     if (process.argv.includes('--defer-financial')) input.thumbgate_defer_financial = true;
     const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const { output, timedOut } = await evaluateGateCheckBudgeted(input);
-    process.stdout.write(output + '\n');
-    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
+    process.stdout.write(googleHooks.toHostOutput(googleHost, output) + '\n');
+    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: input.thumbgate_host || 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
     // The full check may still be running; the verdict is out, so stop instead of holding the tool call.
     // A floor deny never carries the upgrade line: record that it was skipped (telemetry only, nothing shown).
     if (timedOut) {
@@ -4106,14 +4111,17 @@ async function gateCheck() {
     // a floor error inside the budgeted check.
     process.stderr.write(`gate-check error: ${err.message}\n`);
     const reason = `[ThumbGate Error] ThumbGate could not check this call (${err.message}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
-    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).appendBlockLine({ decision: 'deny', gate: 'gate-check-error', host: 'claude-code', tool: '', what: '', reason }); } catch (_) { /* logging never blocks */ }
-    process.stdout.write(JSON.stringify({
+    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).appendBlockLine({ decision: 'deny', gate: 'gate-check-error', host: googleHost || 'claude-code', tool: '', what: '', reason }); } catch (_) { /* logging never blocks */ }
+    process.stdout.write(googleHooks.toHostOutput(googleHost, JSON.stringify({
+      // Top-level too: when the payload was unreadable the host is unknown, and Gemini CLI reads only this field.
+      decision: 'block',
+      reason,
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
         permissionDecisionReason: reason,
       }
-    }) + '\n');
+    })) + '\n');
   }
 }
 
@@ -4244,7 +4252,7 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
 function hookAutoCapture() {
   syncActiveProjectContext();
   const { extractPromptEnvelope } = require(path.join(PKG_ROOT, 'scripts', 'feedback-sanitizer'));
-  const rawStdin = readStdinText();
+  const rawStdin = require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).toPromptInput(readStdinText());
   // Only the local hold lookup needs the transcript path. Never persist this envelope.
   const promptEnvelope = extractPromptEnvelope(rawStdin, { includeTranscriptPath: true });
   // stdin on a UserPromptSubmit hook is the JSON payload
@@ -5958,9 +5966,11 @@ switch (COMMAND) {
       if (process.env.THUMBGATE_CAPTURE_CHILD === '1') setTimeout(() => process.exit(0), 5 * 60 * 1000).unref();
       hookAutoCapture();
     } else {
-      require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: readStdinText() }).then((captured) => {
+      const { toPromptInput, toPromptOutput } = require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks'));
+      const promptStdin = readStdinText();
+      require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: toPromptInput(promptStdin) }).then((captured) => {
         // Leave at once: the answer is ready, and nothing after it may hold the prompt past the host's limit.
-        process.stdout.write(require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).hookAnswer(captured.output), () => process.exit(0));
+        process.stdout.write(toPromptOutput(promptStdin, require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).hookAnswer(captured.output)), () => process.exit(0));
       });
     }
     break;

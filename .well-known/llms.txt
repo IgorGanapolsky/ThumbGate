@@ -93,7 +93,8 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - Claude Code: Denied and Warning, tested end to end
 - Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory
 - Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory
-- Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload
+- Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0
+- Codex: Wired, untested
 - Pydantic AI Pax: Denied and Warning
 - Cline, OpenCode, Amp and other MCP-only clients: Advisory
 
