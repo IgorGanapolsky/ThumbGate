@@ -7324,6 +7324,7 @@ const APPLE_CLIENT_SECRET_TTL_SECONDS = 3600;
 const SSO_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const SSO_OAUTH_MAX_PENDING_STATES = 2048;
 const OIDC_JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
+const OIDC_JWKS_MIN_REFRESH_MS = 60 * 1000;
 const ssoPendingStates = new Map();
 let googleOAuthFetch = (...args) => fetch(...args);
 let googleJwksCache = { keys: [], expiresAt: 0 };
@@ -7406,6 +7407,8 @@ function redirectSsoError(res, reason, statusCode = 302) {
 
 async function loadOidcJwks(fetchFn, jwksUrl, cacheRef, nowMs = Date.now(), forceRefresh = false) {
   if (!forceRefresh && cacheRef.expiresAt > nowMs && cacheRef.keys.length > 0) return cacheRef.keys;
+  // An unknown key id can be sent by anyone, so a forced refresh may hit Google at most once a minute.
+  if (forceRefresh && cacheRef.keys.length > 0 && nowMs - (cacheRef.fetchedAt || 0) < OIDC_JWKS_MIN_REFRESH_MS) return cacheRef.keys;
   const jwksRes = await fetchFn(jwksUrl, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -7415,6 +7418,7 @@ async function loadOidcJwks(fetchFn, jwksUrl, cacheRef, nowMs = Date.now(), forc
   const body = await jwksRes.json();
   cacheRef.keys = Array.isArray(body?.keys) ? body.keys : [];
   cacheRef.expiresAt = nowMs + OIDC_JWKS_CACHE_TTL_MS;
+  cacheRef.fetchedAt = nowMs;
   return cacheRef.keys;
 }
 
@@ -8022,6 +8026,12 @@ async function handleGoogleIdTokenCallback(req, res, parsed) {
       return;
     }
     const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+    // Only the no-secret flow sends a nonce, so a secret-configured server takes the code flow instead.
+    if (String(process.env.GOOGLE_CLIENT_SECRET || '').trim()) {
+      redirectSsoError(res, 'invalid_state', 303);
+      return;
+    }
+    // No Origin check like Apple's: Google's POST has no fixed Origin; state cookie, nonce and signature cover it.
     const form = await parseFormBody(req, 64 * 1024);
     const state = String(form.state || '');
     const reqCookies = parseCookies(req?.headers?.cookie || '');

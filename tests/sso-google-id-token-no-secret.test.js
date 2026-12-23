@@ -195,6 +195,35 @@ test('next is never an off-site address', async () => {
   assert.equal(res.headers.get('location'), '/dashboard');
 });
 
+test('a token with an unknown key id cannot make the server refetch Google keys more than once a minute', async () => {
+  let keyFetches = 0;
+  hooks.setGoogleOAuthFetchForTests(async () => { keyFetches += 1; return { ok: true, status: 200, json: async () => ({ keys: [googleJwk] }) }; });
+  try {
+    for (let i = 0; i < 5; i += 1) {
+      const s = await start();
+      const h = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: `unknown-${i}` })).toString('base64url');
+      const p = Buffer.from(JSON.stringify({ iss: 'https://accounts.google.com', aud: CLIENT_ID, exp: 4102444800, nonce: s.nonce })).toString('base64url');
+      failedWith(await postBack({ state: s.state, idToken: `${h}.${p}.AAAA`, cookie: s.stateCookie }), 'unknown_signing_key');
+    }
+    assert.ok(keyFetches <= 2, `expected at most 2 key fetches, saw ${keyFetches}`);
+  } finally {
+    hooks.setGoogleOAuthFetchForTests(async (url) => {
+      if (String(url) === 'https://oauth2.googleapis.com/token') tokenEndpointCalls += 1;
+      return { ok: true, status: 200, json: async () => ({ keys: [googleJwk] }) };
+    });
+  }
+});
+
+test('the POST callback is refused when a client secret is configured', async () => {
+  const s = await start();
+  process.env.GOOGLE_CLIENT_SECRET = 'configured-secret';
+  try {
+    failedWith(await postBack({ state: s.state, idToken: sign({ nonce: s.nonce }), cookie: s.stateCookie }), 'invalid_state');
+  } finally {
+    delete process.env.GOOGLE_CLIENT_SECRET;
+  }
+});
+
 test('with a client secret set, the original authorization-code flow still runs', async () => {
   process.env.GOOGLE_CLIENT_SECRET = 'configured-secret';
   try {
