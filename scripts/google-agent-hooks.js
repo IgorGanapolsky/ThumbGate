@@ -141,6 +141,21 @@ function enterProject(cwd) {
   try { process.chdir(cwd); process.env.PWD = cwd; } catch { /* keep the hook's own folder */ }
 }
 
+// Gate deny/ask hints are written for Claude Code (`in Claude Code they type ! before the command`).
+// For Gemini CLI and Antigravity, strip Claude Code-only wording so the hint simply asks the person to
+// run the command in their own terminal. Claude Code payloads (`host === null`) bypass this completely.
+const CLAUDE_BYPASS_UNINSTALL_HINT = /Owner: run it yourself in your own terminal \(in Claude Code, type ! before the command\), or press Shift\+Tab to leave bypass mode and have the agent retry to get one approval prompt\./g;
+const CLAUDE_SELF_UNBLOCK_HINT = /they can run the command themselves \(in Claude Code, type ! before it\)/g;
+const CLAUDE_BANG_PARENTHETICAL = /\s*\((?:in Claude Code,?\s*(?:they\s+)?type ! before (?:the command|it)|type ! before (?:the command|it) in Claude Code)\)/g;
+
+function adaptOverrideHintForHost(text, host) {
+  if ((host !== 'gemini' && host !== 'antigravity') || typeof text !== 'string' || !text) return text;
+  return text
+    .replace(CLAUDE_BYPASS_UNINSTALL_HINT, 'Owner: ask the person to run it themselves in their own terminal.')
+    .replace(CLAUDE_SELF_UNBLOCK_HINT, 'ask the person to run the command in their own terminal')
+    .replace(CLAUDE_BANG_PARENTHETICAL, '');
+}
+
 /** Rewrite a gate-check verdict into the one this host acts on. `host` null returns the verdict untouched. */
 function toHostOutput(host, output) {
   if (!host) return output;
@@ -148,11 +163,12 @@ function toHostOutput(host, output) {
   try { verdict = JSON.parse(output); } catch { verdict = null; }
   if (!isObject(verdict)) return JSON.stringify({ decision: 'deny', reason: 'ThumbGate could not read its own verdict, so this call was blocked. Retry; if it keeps failing run: thumbgate doctor' });
   const hso = isObject(verdict.hookSpecificOutput) ? verdict.hookSpecificOutput : {};
-  const reason = hso.permissionDecisionReason || verdict.reason || 'Blocked by ThumbGate.';
+  const reason = adaptOverrideHintForHost(hso.permissionDecisionReason || verdict.reason || 'Blocked by ThumbGate.', host);
   const denied = verdict.decision === 'block' || verdict.decision === 'deny' || hso.permissionDecision === 'deny';
   if (denied || hso.permissionDecision === 'ask') {
     if (host === 'antigravity') return JSON.stringify({ decision: denied ? 'deny' : 'force_ask', reason });
-    const message = verdict.systemMessage || (denied ? undefined : reason);
+    const rawMessage = verdict.systemMessage || (denied ? undefined : reason);
+    const message = rawMessage ? adaptOverrideHintForHost(rawMessage, host) : undefined;
     return JSON.stringify({ decision: denied ? 'deny' : 'ask', reason, ...(message ? { systemMessage: message } : {}) });
   }
   // Allowed. A warning has no context field on either host: Gemini CLI shows systemMessage, Antigravity shows reason.
@@ -207,4 +223,4 @@ function takeNotes(payloadText) {
   }
 }
 
-module.exports = { detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
+module.exports = { adaptOverrideHintForHost, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
