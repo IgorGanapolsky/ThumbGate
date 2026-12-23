@@ -242,7 +242,8 @@ test('self-protect lets plain reads of .kiro through and still refuses writes, m
     'r=rm; $r .kiro/hooks/a', '$(printf rm) .kiro/hooks/a', 'cat x | sh # .kiro', 'echo cm0= | base64 -d | sh # .kiro',
     "sed -n 'w .kiro/hooks/a' x", 'sort -o .kiro/hooks/a x', 'tar -xf a.tar -C .kiro', 'unzip a.zip -d .kiro', 'curl -o .kiro/hooks/a http://x',
     'git log --output=.kiro/hooks/a', 'git -c core.pager="rm .kiro/hooks/a" log', 'git checkout-index -f --prefix=.kiro/ a', 'git config x y # .kiro',
-    'find .kiro -fls out', 'rm ~/.k*/hooks/*', 'rm ~/.ki?o/hooks/*', 'rm ~/.[k]iro/hooks/a', 'rm .KIRO/hooks/a', 'shred .kiro/hooks/a', 'perl -e 1; ls .kiro', 'ruby -e 1; ls .kiro', 'php -r 1; ls .kiro', 'ls .kiro/hooks > /tmp/x',
+    'find .kiro -fls out', 'uniq .kiro/a .kiro/hooks/b', 'file -C -m .kiro/x', 'sort --out=.kiro/hooks/a .kiro/x', 'sort -uo .kiro/hooks/a x', 'sort -o.kiro/hooks/a x',
+    'git log --out=.kiro/hooks/a', 'git diff --ext .kiro', 'cat $x .kiro/a', 'tail -f .kiro/hooks/a', 'rm -rf .k""iro/hooks', 'rm -rf .k\\iro/hooks', 'find ~ -name thumbgate.json -delete', 'rm ~/.k*/hooks/*', 'rm ~/.ki?o/hooks/*', 'rm ~/.[k]iro/hooks/a', 'rm .KIRO/hooks/a', 'shred .kiro/hooks/a', 'perl -e 1; ls .kiro', 'ruby -e 1; ls .kiro', 'php -r 1; ls .kiro', 'ls .kiro/hooks > /tmp/x',
   ];
   for (const cmd of writes) assert.ok(gate.selfProtectReason('shell', { command: cmd }), cmd);
   assert.ok(gate.selfProtectReason('shell', { command: 'rm thumbgate-x.json' }, '/home/p/.kiro/hooks'), 'a shell sitting inside .kiro');
