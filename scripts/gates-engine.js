@@ -922,6 +922,39 @@ function isTaskScopeExpired(taskScope, nowMs = Date.now()) {
   return nowMs >= deadline;
 }
 
+// A session with no supplied id is keyed by its project, so the stdio server and the hook, which
+// run in the same checkout, read one scope file while other projects stay apart. A worktree and
+// a subfolder resolve to the repository's common git directory; outside git the real cwd is used.
+const projectKeyCache = new Map();
+function projectScopeKey(cwd = process.cwd()) {
+  let start;
+  try { start = fs.realpathSync(cwd); } catch { start = path.resolve(cwd); }
+  if (projectKeyCache.has(start)) return projectKeyCache.get(start);
+  let root = start;
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    const dotGit = path.join(dir, '.git');
+    let stat = null;
+    try { stat = fs.statSync(dotGit); } catch { /* not here */ }
+    if (stat) {
+      try {
+        if (stat.isDirectory()) { root = fs.realpathSync(dotGit); break; }
+        const gitdir = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+        if (gitdir) {
+          const linked = path.resolve(dir, gitdir[1].trim());
+          let common = linked;
+          try { common = path.resolve(linked, fs.readFileSync(path.join(linked, 'commondir'), 'utf8').trim()); } catch { /* plain gitdir */ }
+          root = fs.realpathSync(common);
+          break;
+        }
+      } catch { /* fall through to the next parent */ }
+    }
+    if (path.dirname(dir) === dir) break;
+  }
+  const key = `project-${root}`;
+  projectKeyCache.set(start, key);
+  return key;
+}
+
 function currentScopeSessionId(explicitSessionId = null) {
   if (explicitSessionId) return String(explicitSessionId).trim();
   // A server-generated agent id only exists inside that server process; a hook process never
@@ -933,7 +966,7 @@ function currentScopeSessionId(explicitSessionId = null) {
     || process.env.CLAUDE_SESSION_ID
     || ''
   ).trim();
-  return raw || null;
+  return raw || projectScopeKey();
 }
 
 function sanitizeScopeSessionId(sessionId) {
@@ -957,7 +990,14 @@ function governanceStatePath(explicitSessionId = null) {
 }
 
 function loadGovernanceState(explicitSessionId = null) {
-  const raw = loadJSON(governanceStatePath(explicitSessionId));
+  const statePath = governanceStatePath(explicitSessionId);
+  let raw = loadJSON(statePath);
+  // A project with no saved file yet reads the legacy shared file (written by older versions);
+  // the first save writes its own project file.
+  if (statePath !== module.exports.GOVERNANCE_STATE_PATH && !fs.existsSync(statePath)
+    && String(currentScopeSessionId(explicitSessionId) || '').startsWith('project-')) {
+    raw = loadJSON(module.exports.GOVERNANCE_STATE_PATH);
+  }
   const state = {
     taskScope: raw && raw.taskScope && typeof raw.taskScope === 'object' ? raw.taskScope : null,
     protectedApprovals: Array.isArray(raw && raw.protectedApprovals) ? raw.protectedApprovals : [],
