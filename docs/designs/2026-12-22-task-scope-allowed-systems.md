@@ -114,3 +114,17 @@ Phase 3: surfaces and release. Closes with `node --test tests/api-server.test.js
 Tests. The unit file has ten cases: no list means no limit; listed allowed and unlisted denied, names normalised; built-in, `thumbgate` and `remote-devices` ThumbGate tools never limited; clear lifts the limit; an expired lease still limits; re-declaring without the field keeps the list and `[]` removes it; malformed input throws; a lookalike name such as `thumbgate-evil` is denied; the denial survives the default posture; a real call through `evaluateGates` and `evaluateGatesAsync` is denied. The process test saves a scope through the stdio server (no session id set) in a git repository, reads it back with `get_scope_state` in the same server, and checks that `scripts/hook-pre-tool-use.js`, run as a separate process from the repository, a subfolder, a symlink and a git worktree, denies an unlisted server, while the same hook run in a second repository does not. `tests/api-server.test.js` sets a list over HTTP and removes it with `[]`.
 
 Rollback: revert the PR. Stored scopes without the field behave as before; the field on scopes stored after this change is ignored. The hard-block id, the cap test and the generated-id flag revert with the rest. Scopes saved to the legacy shared file are still read by sessions with no project file; scopes saved under a generated-id file before this change stay orphaned. Project files written after this change stay on disk, unread.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 5c7f10a785344317a7b62d5865cde20c124e7a46ccc0666962977f5cea41cfe5
+author_run: 01XTbxEXdY2JDUZVAYaysknC
+stamped_at: 2026-12-23T00:50:56Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/comprehension.md
+report_sha256 comprehension: b4335110c1b4059bc5e3aafc470f6f9cad4dfd3ea167e71ad01be8e62d4d92a4
+review adversarial: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/adversarial.md
+report_sha256 adversarial: 30050fe57a45220cceb13113e6b95c6c4079500bd12326c1c2e0dc6a8489504f
+review readiness: docs/designs/reviews/2026-12-22-task-scope-allowed-systems/readiness.md
+report_sha256 readiness: 36b3f471befb073fa93b55ed57bdbe187773edbafbf5465c3814ad475f39bb0b
+-->
