@@ -133,3 +133,21 @@ test('non-string allowedSystems entries are a 400-class error', () => {
   assert.throws(() => setTaskScope({ allowedPaths: ['src/**'], allowedSystems: [{}] }), (e) => e.statusCode === 400);
   assert.throws(() => setTaskScope({ allowedPaths: ['src/**'], allowedSystems: 'Slack' }), (e) => e.statusCode === 400);
 });
+
+test('the operator bypass keeps the system limit', async () => {
+  setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
+  const { evaluateGateCheck } = require('../scripts/gate-check-core.js');
+  const env = { ...process.env, THUMBGATE_HOTFIX_BYPASS: '1' };
+  const denied = JSON.parse(await evaluateGateCheck({ tool_name: 'mcp__Linear__ListIssues', tool_input: {} }, { env, skipBaselineUpsell: true }));
+  assert.ok(/task-scope-system-not-allowed/.test(JSON.stringify(denied)), JSON.stringify(denied));
+  const ok = JSON.parse(await evaluateGateCheck({ tool_name: 'mcp__Slack__slack_read_channel', tool_input: {} }, { env, skipBaselineUpsell: true }));
+  assert.ok(!/task-scope-system-not-allowed/.test(JSON.stringify(ok)), JSON.stringify(ok));
+});
+
+test('an explicit session id that starts with "project-" does not inherit the legacy scope', () => {
+  fs.writeFileSync(gatesEngine.GOVERNANCE_STATE_PATH, JSON.stringify({ taskScope: { allowedPaths: ['x/**'], allowedSystems: ['slack'] } }));
+  process.env.THUMBGATE_SESSION_ID = 'project-my-own-session';
+  assert.strictEqual(loadGovernanceState().taskScope, null);
+  delete process.env.THUMBGATE_SESSION_ID;
+  assert.ok(loadGovernanceState().taskScope, 'a session with no id still reads the legacy file once');
+});

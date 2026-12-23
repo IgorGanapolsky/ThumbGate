@@ -963,18 +963,21 @@ function projectScopeKey(cwd = null) {
   return key;
 }
 
-function currentScopeSessionId(explicitSessionId = null) {
+function suppliedScopeSessionId(explicitSessionId = null) {
   if (explicitSessionId) return String(explicitSessionId).trim();
   // A server-generated agent id only exists inside that server process; a hook process never
   // sees it, so keying the scope by it would hide the scope from the gates that enforce it.
   const generated = process.env.THUMBGATE_SESSION_AGENT_GENERATED === '1';
-  const raw = String(
+  return String(
     (!generated && process.env.THUMBGATE_SESSION_AGENT)
     || process.env.THUMBGATE_SESSION_ID
     || process.env.CLAUDE_SESSION_ID
     || ''
   ).trim();
-  return raw || projectScopeKey();
+}
+
+function currentScopeSessionId(explicitSessionId = null) {
+  return suppliedScopeSessionId(explicitSessionId) || projectScopeKey();
 }
 
 function sanitizeScopeSessionId(sessionId) {
@@ -1003,7 +1006,7 @@ function loadGovernanceState(explicitSessionId = null) {
   // A project with no saved file yet reads the legacy shared file (written by older versions);
   // the first save writes its own project file.
   if (statePath !== module.exports.GOVERNANCE_STATE_PATH && !fs.existsSync(statePath)
-    && String(currentScopeSessionId(explicitSessionId) || '').startsWith('project-')) {
+    && !suppliedScopeSessionId(explicitSessionId)) {
     raw = loadJSON(module.exports.GOVERNANCE_STATE_PATH);
   }
   const state = {
@@ -7196,7 +7199,15 @@ function isBlockingDecision(result) {
 
 function runHardFloor(input, options = {}) {
   const { hardFloor } = evaluateUnconditionalHardFloor(input, options);
-  return hardFloor ? formatOutput(hardFloor) : null;
+  if (hardFloor) return formatOutput(hardFloor);
+  // The operator bypass stops at this floor, and the task scope's system limit is a default hard block.
+  try {
+    const systemBlock = applyEnforcementPosture(
+      evaluateTaskScopeSystemGate(canonicalizeHookInput(input).tool_name || '', loadGovernanceState())
+    );
+    if (systemBlock && systemBlock.decision === 'deny') return formatOutput(systemBlock);
+  } catch { /* unreadable scope state is not a limit */ }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
