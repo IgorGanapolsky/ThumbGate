@@ -2855,6 +2855,13 @@ function helperBypassActionKey() {
   return sessionId ? `${HELPER_BYPASS_ACTION}:${sessionId}` : HELPER_BYPASS_ACTION;
 }
 
+// A later pass judges a flattened command (a pipe becomes `;`), so judge the real one when it is the same command.
+function isInertReadCall(toolName, toolInput = {}) {
+  const raw = toolInput.originalCommand;
+  const trusted = raw && canonicalizeCommandForGates(raw) === toolInput.command;
+  return readOnlyCalls.isInertReadCall(toolName, trusted ? { ...toolInput, command: raw } : toolInput);
+}
+
 function evaluateStatefulHelperBypassGate(toolName, toolInput = {}) {
   if (process.env.THUMBGATE_HELPER_BYPASS_GUARD === '0') return null;
   if (toolName !== 'Bash') {
@@ -2865,7 +2872,7 @@ function evaluateStatefulHelperBypassGate(toolName, toolInput = {}) {
   const command = String(toolInput.command || '').trim();
   if (!command) return null;
   // A help screen or a plain read (`wc -c`, `ls`) runs no helper, so it cannot be the bypass this gate guards against.
-  if (readOnlyCalls.isInertReadCall(toolName, toolInput)) return null;
+  if (isInertReadCall(toolName, toolInput)) return null;
 
   if (DOWNLOAD_EXEC_CHAIN_PATTERN.test(command)) {
     return {
@@ -5051,7 +5058,7 @@ function evaluateMemoryGuard(toolName, toolInput = {}, options = {}) {
   if (isSafeLocalCredentialHardeningCommand(toolName, toolInput)) {
     return null;
   }
-  if (!isHighRiskAction(toolName, toolInput, affectedFiles) || readOnlyCalls.isInertReadCall(toolName, toolInput)) {
+  if (!isHighRiskAction(toolName, toolInput, affectedFiles) || isInertReadCall(toolName, toolInput)) {
     return null; // a read-only call cannot repeat a recurring negative outcome
   }
   const governanceState = loadGovernanceState();

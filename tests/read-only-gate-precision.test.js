@@ -17,6 +17,9 @@ test('help screens and plain reads are inert', () => {
     'git push -h',
     'wc -c skills/a/SKILL.md skills/b/SKILL.md skills/c/SKILL.md',
     'ls -la skills',
+    'wc -c skills/a/SKILL.md skills/b/SKILL.md | sed -n 1p',
+    "wc -c skills/*/SKILL.md | awk '{print $1}'",
+    'sed -n 1,5p skills/a/SKILL.md',
   ]) assert.equal(inert(c), true, c);
 });
 
@@ -35,6 +38,12 @@ test('commands that only look read-only are not inert', () => {
     'yarn run build --help',
     'pnpm run helper -h',
     'cargo xtask --help',
+    'sed -i s/a/b/ skills/a/SKILL.md',
+    "sed -n '1p;w out' skills/a/SKILL.md",
+    'sed -n 1p a; rm x',
+    "awk 'BEGIN{system(\"rm x\")}' a",
+    "awk '{print $1}' a | sh",
+    'wc -c a | sed -n 1p > out',
     'node helper.js --help',
     'npx evil --help',
     'sh run.sh --help',
@@ -49,4 +58,20 @@ test('only Bash calls are inert', () => {
 
 test('stateful-helper-script-bypass lets a help screen through', () => {
   assert.equal(evaluateStatefulHelperBypassGate('Bash', { command: 'claude plugin install --help' }), null);
+});
+
+test('memory-high-risk-default-deny skips a read pipeline but still stops a write', () => {
+  const hybrid = require('../scripts/hybrid-feedback-context');
+  const original = hybrid.evaluatePretool;
+  hybrid.evaluatePretool = () => ({ mode: 'block', reason: 'Matched guard pattern: skills' });
+  try {
+    const { evaluateGates } = require('../scripts/gates-engine');
+    const gateOf = (command) => { const r = evaluateGates('Bash', { command }); return r && r.gate; };
+    assert.notEqual(gateOf('wc -c skills/a/SKILL.md skills/b/SKILL.md'), 'memory-high-risk-default-deny');
+    assert.notEqual(gateOf('wc -c skills/*/SKILL.md | sed -n 1p'), 'memory-high-risk-default-deny');
+    assert.equal(gateOf('sed -i s/a/b/ skills/a/SKILL.md'), 'memory-high-risk-default-deny');
+    assert.equal(gateOf("wc -c skills/a/SKILL.md | sed -n '1p;w skills/b/SKILL.md'"), 'memory-high-risk-default-deny');
+  } finally {
+    hybrid.evaluatePretool = original;
+  }
 });
