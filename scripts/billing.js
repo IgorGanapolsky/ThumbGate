@@ -1027,8 +1027,8 @@ function resolveCheckoutProvisioningGrant(session = {}) {
 function resolveStripeCustomerLedgerId(session = {}, customerEmail = '') {
   const stripeCustomerId = normalizeText(session.customer);
   if (stripeCustomerId) return stripeCustomerId;
-  const normalizedEmail = normalizeEmail(customerEmail);
-  const seed = normalizedEmail || normalizeText(session.id) || crypto.randomBytes(16).toString('hex');
+  // One name per purchase: a guest order that names an email proves nothing about who owns that email's earlier orders.
+  const seed = normalizeText(session.id) || normalizeEmail(customerEmail) || crypto.randomBytes(16).toString('hex');
   return `guest_${crypto.createHash('sha256').update(seed).digest('hex').slice(0, 24)}`;
 }
 
@@ -4347,7 +4347,7 @@ async function getCheckoutSessionStatus(sessionId) {
       ctaId: session.metadata?.ctaId || null,
       ctaPlacement: session.metadata?.ctaPlacement || null,
       planId: session.metadata?.planId || session.metadata?.packId || null,
-      offerKind: diagnosticOrder ? 'workflow_hardening_diagnostic' : null,
+      offerKind: diagnosticOrder ? 'workflow_hardening_diagnostic' : (provisioningGrant.kind === 'service_order' ? 'service_order' : null),
       landingPath: session.metadata?.landingPath || null,
       referrerHost: session.metadata?.referrerHost || null,
       apiKey: provisioned ? provisioned.key : null,
@@ -4426,7 +4426,7 @@ async function getCheckoutSessionStatus(sessionId) {
       ctaId: session.metadata?.ctaId || null,
       ctaPlacement: session.metadata?.ctaPlacement || null,
       planId: session.metadata?.planId || session.metadata?.packId || null,
-      offerKind: diagnosticOrder ? 'workflow_hardening_diagnostic' : null,
+      offerKind: diagnosticOrder ? 'workflow_hardening_diagnostic' : (provisioningGrant.kind === 'service_order' ? 'service_order' : null),
       landingPath: session.metadata?.landingPath || null,
       referrerHost: session.metadata?.referrerHost || null,
       apiKey: provisioned ? provisioned.key : null,
@@ -4662,8 +4662,7 @@ function rotateApiKey(oldKey) {
 
     meta.active = false;
     meta.disabledAt = new Date().toISOString();
-    const fulfilledOrderIds = Array.isArray(meta.fulfilledOrderIds) ? [...meta.fulfilledOrderIds] : [];
-    meta.fulfilledOrderIds = [];
+    // The orders stay with the replaced key: the page after payment never hands out its replacement.
     const newKey = `${String(oldKey).startsWith('tg_s_') ? 'tg_s_' : 'tg_'}${crypto.randomBytes(16).toString('hex')}`;
     store.keys[newKey] = {
       customerId: meta.customerId,
@@ -4680,10 +4679,23 @@ function rotateApiKey(oldKey) {
       subscriptionId: meta.subscriptionId || null,
       entitlementKind: meta.entitlementKind || null,
       remainingCredits: meta.remainingCredits,
-      fulfilledOrderIds,
+      fulfilledOrderIds: [],
     };
     saveKeyStore(store);
     return { rotated: true, key: newKey, oldKey };
+  });
+}
+
+// The one key a signed-in account opens; no key means none. Replacing a key starts a new record, which ends its links.
+function linkKeyAccount(key, accountHash) {
+  return withKeyStoreLock(() => {
+    const store = loadKeyStore();
+    const linked = Object.values(store.keys).filter((meta) => meta?.linkedAccounts?.[accountHash]);
+    for (const meta of linked) delete meta.linkedAccounts[accountHash];
+    const target = key && store.keys[key];
+    if (target) target.linkedAccounts = { ...target.linkedAccounts, [accountHash]: new Date().toISOString() };
+    if (target || linked.length) saveKeyStore(store); // never write back a store that could not be read
+    return Boolean(target);
   });
 }
 
@@ -5840,7 +5852,7 @@ module.exports = {
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,
-  CONFIG, createCheckoutSession, isAutomatedCheckoutRequest, isSyntheticOrOwnerCheckoutEmail, createBillingPortalSession, getCheckoutSessionStatus, provisionApiKey, loadKeyStoreChecked, getRefreshDecision, resolvePaidEntitlementForEmail, rotateApiKey, validateApiKey, recordUsage, recordAccountFirstBlock, disableCustomerKeys, handleWebhook, verifyWebhookSignature, verifyGithubWebhookSignature, verifyPayPalWebhookSignature, recordGithubMarketplaceWebhookDelivery, recordPayPalWebhookDelivery, handleGithubWebhook, loadKeyStore, appendFunnelEvent, appendRevenueEvent, loadFunnelLedger, loadRevenueLedger, loadGithubMarketplaceWebhookLedger, loadPayPalWebhookLedger, loadNewsletterSubscribers, loadResolvedRevenueEvents, getFunnelAnalytics, getBusinessAnalytics, getBillingSummary, getBillingSummaryLive, getBillingSummariesLive, listStripeReconciledRevenueEvents, listStripeCheckoutSessionDepth, classifyCheckoutSessionDepth, summarizeCheckoutSessionDepth, verifyPaidCheckoutSession, repairGithubMarketplaceRevenueLedger,
+  CONFIG, createCheckoutSession, isAutomatedCheckoutRequest, isSyntheticOrOwnerCheckoutEmail, createBillingPortalSession, getCheckoutSessionStatus, provisionApiKey, loadKeyStoreChecked, getRefreshDecision, resolvePaidEntitlementForEmail, linkKeyAccount, rotateApiKey, validateApiKey, recordUsage, recordAccountFirstBlock, disableCustomerKeys, handleWebhook, verifyWebhookSignature, verifyGithubWebhookSignature, verifyPayPalWebhookSignature, recordGithubMarketplaceWebhookDelivery, recordPayPalWebhookDelivery, handleGithubWebhook, loadKeyStore, appendFunnelEvent, appendRevenueEvent, loadFunnelLedger, loadRevenueLedger, loadGithubMarketplaceWebhookLedger, loadPayPalWebhookLedger, loadNewsletterSubscribers, loadResolvedRevenueEvents, getFunnelAnalytics, getBusinessAnalytics, getBillingSummary, getBillingSummaryLive, getBillingSummariesLive, listStripeReconciledRevenueEvents, listStripeCheckoutSessionDepth, classifyCheckoutSessionDepth, summarizeCheckoutSessionDepth, verifyPaidCheckoutSession, repairGithubMarketplaceRevenueLedger,
   _buildCheckoutSessionPayload: buildCheckoutSessionPayload, _buildSubscriptionPriceData: buildSubscriptionPriceData, _assertPositiveCheckoutAmount: assertPositiveCheckoutAmount,
   _SEASONAL_OFFERS: SEASONAL_OFFERS,
   _activeOffer: activeOffer,
@@ -5857,6 +5869,7 @@ module.exports = {
   _sendTrialActivationEmail: sendTrialActivationEmail,
   _isDiagnosticCheckoutSession: isDiagnosticCheckoutSession,
   _resolveCheckoutProvisioningGrant: resolveCheckoutProvisioningGrant,
+  _resolveStripeCustomerLedgerId: resolveStripeCustomerLedgerId,
   _sendDiagnosticOrderEmails: sendDiagnosticOrderEmails,
   _resolveSubscriptionCheckoutSelection: resolveSubscriptionCheckoutSelection,
   _verifyActiveProductForPlan: verifyActiveProductForPlan,

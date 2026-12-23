@@ -209,6 +209,10 @@ test('a rule with a secret is refused and never stored', async () => {
 
 test('team plan entitlement and seat limits', async () => {
   const owner = { subjectType: 'customer', customerId: 'cus_plan_test', email: 'plan-owner@example.test' };
+  const billing = require('../scripts/billing');
+  const issued = billing.provisionApiKey(owner.customerId, { customerEmail: owner.email });
+  billing.linkKeyAccount(issued.key, require('../src/api/server').__test__.hashDataIdentity('sso_free', owner.email));
+  owner.keyHash = require('node:crypto').createHash('sha256').update(issued.key).digest('hex');
   const o = machine('plan-o');
   await link(o, owner);
   assert.equal((await call(o, 'POST', '/v1/team/create', { name: 'Paid' })).status, 402, 'no Team plan, no team');

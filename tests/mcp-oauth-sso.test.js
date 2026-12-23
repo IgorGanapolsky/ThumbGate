@@ -472,6 +472,17 @@ test('a paid key with the same email lends its plan, never its store: neither si
   assert.doesNotMatch(keyHolder, /Account words/);
 });
 
+test('a paid key the account has shown opens that key\'s store, on the same connection', async () => {
+  const email = 'proved.buyer@example.test';
+  const { access_token: token } = await connect(email);
+  const { key } = billing.provisionApiKey('cus_proved_buyer', { customerEmail: email, entitlementKind: 'subscription', subscriptionId: 'sub_proved_buyer' });
+  billing.linkKeyAccount(key, hooks.hashDataIdentity('sso_free', email));
+  assert.ok(!(await call(token, 'capture_feedback', { signal: 'down', context: 'Buyer words in the paid store', whatWentWrong: 'x', whatToChange: 'Keep the paid dashboard complete' })).body.result.isError);
+  await waitForBackgroundSideEffects();
+  const paid = fs.readFileSync(path.join(tmpDir, 'tenants', hooks.hashDataIdentity('tenant', 'cus_proved_buyer'), 'feedback-log.jsonl'), 'utf8');
+  assert.match(paid, /Buyer words in the paid store/);
+});
+
 test('a sign-in survives a server restart, and the file holds no token', async () => {
   const tokens = await connect(FREE);
   const onDisk = fs.readFileSync(storePath, 'utf8');
@@ -495,4 +506,14 @@ test('the key fallback: offered as a small link, and it still signs a key in', a
   const res = await postForm('/oauth/authorize', { auth_request_token: html.match(/name="auth_request_token" value="([^"]+)"/)[1], api_key: key, approve: 'yes' });
   const tokens = await exchange(started, res);
   assert.equal(oauth.resolveAccessToken(hooks.oauthStore, tokens.access_token).boundKey, key);
+});
+
+test('an approval the app has not picked up yet is listed and can be ended', async () => {
+  const page = await openConsent('not.picked.up@example.test');
+  const approved = await decide(page);
+  const html = await (await get('/oauth/connections', page.cookie)).text();
+  assert.match(html, /<li>Claude<\/li>/);
+  const csrf = html.match(/name="csrf_token" value="([^"]+)"/)[1];
+  assert.match(await (await postForm('/oauth/connections', { csrf_token: csrf }, { Origin: ORIGIN, Cookie: page.cookie })).text(), /No app is connected/);
+  assert.equal((await exchange(page, approved)).error, 'invalid_grant');
 });

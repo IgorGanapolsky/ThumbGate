@@ -347,7 +347,7 @@ describe('billing.js — provisionApiKey', () => {
     assert.equal(subscriptionAfter.remainingCredits, null);
   });
 
-  test('cancellation tombstone blocks delayed checkout and rotation preserves recovery', () => {
+  test('cancellation tombstone blocks delayed checkout, and an old order never reveals a replaced key', () => {
     const billing = requireFreshBilling('');
     billing.disableCustomerKeys('cus_cancelled_before_provision', {
       subscriptionId: 'sub_cancelled_before_provision',
@@ -386,12 +386,13 @@ describe('billing.js — provisionApiKey', () => {
       entitlementKind: 'subscription',
     });
     const rotated = billing.rotateApiKey(original.key);
-    const recovered = billing.provisionApiKey('cus_rotation_recovery', {
+    const replayed = billing.provisionApiKey('cus_rotation_recovery', {
       orderId: 'cs_rotation_recovery',
       entitlementKind: 'subscription',
     });
-    assert.equal(recovered.key, rotated.key);
-    assert.equal(recovered.entitlementActive, true);
+    // Replacing a key cuts off everyone who had the old one, so the page after payment does not show the new one.
+    assert.equal(replayed.key, null);
+    assert.equal(billing.validateApiKey(rotated.key).valid, true);
   });
 });
 
