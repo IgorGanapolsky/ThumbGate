@@ -105,6 +105,21 @@ test('key requests from one network are rate limited', () => {
   assert.equal(results[5].status, 429);
 });
 
+test('behind Cloudflare each visitor has their own key limit, not one shared by the proxy address', async (t) => {
+  const edgeKey = 'synthetic-edge-key';
+  process.env.THUMBGATE_EDGE_KEY_SHA256 = crypto.createHash('sha256').update(edgeKey).digest('hex');
+  t.after(() => { delete process.env.THUMBGATE_EDGE_KEY_SHA256; });
+  const ask = async (n, visitor) => (await post('/v1/keys/free', { installId: `install-edge-${String(n).padStart(10, '0')}` }, {
+    'x-forwarded-for': '172.64.0.9', 'x-thumbgate-edge-key': edgeKey, 'cf-connecting-ip': visitor,
+  })).status;
+  const visitors = [];
+  for (let n = 0; n < 7; n += 1) visitors.push(await ask(n, `203.0.113.${n + 1}`));
+  assert.deepEqual(visitors, Array(7).fill(200));
+  const oneVisitor = [];
+  for (let n = 10; n < 16; n += 1) oneVisitor.push(await ask(n, '203.0.113.99'));
+  assert.deepEqual(oneVisitor, [200, 200, 200, 200, 200, 429]);
+});
+
 test('a free key allows 2 thumbs a day and then says how to upgrade', async () => {
   const { body } = await post('/v1/keys/free', { installId: 'install-cccccccccccccccc' });
   const thumb = (n) => call(body.key, 'capture_feedback', {

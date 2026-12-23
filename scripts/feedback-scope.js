@@ -39,6 +39,7 @@ function withDataScope(scope, callback) {
     kind: scope.kind,
     tenantId: scope.tenantId || null,
     principalId: scope.principalId || null,
+    authContext: scope.authContext ? Object.freeze({ ...scope.authContext }) : null,
     feedbackDir: existingRealPath(scope.feedbackDir),
     lexicalRoot: path.resolve(scope.feedbackDir),
   });

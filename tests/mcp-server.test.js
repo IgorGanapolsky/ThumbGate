@@ -11,6 +11,7 @@ const tmpProofDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-mcp-proof-'
 process.env.THUMBGATE_FEEDBACK_DIR = tmpFeedbackDir;
 process.env.THUMBGATE_PROOF_DIR = tmpProofDir;
 process.env.THUMBGATE_NO_RATE_LIMIT = '1'; // bypass free-tier rate limits during tests
+process.env.THUMBGATE_PRO_KEY = 'tg_pro_test_fixture'; // Pro fixture (license-format key); env flags no longer unlock Pro
 process.env.THUMBGATE_DISABLE_MCP_FIREWALL = '1';
 process.env.THUMBGATE_MCP_PROFILE = 'default';
 // Claude Code gives its shells CLAUDE_CODE_SESSION_ID; resolveReplyRef would stamp it on every thumb, so an agent thumb
