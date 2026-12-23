@@ -398,8 +398,7 @@ test('the owner\'s token is an ordinary account: no admin or operator tool, key 
     assert.ok(res.body.error || res.body.result?.isError, `${name} was allowed`);
   }
   const session = oauth.resolveAccessToken(hooks.oauthStore, token);
-  assert.equal(session.boundKey, '');
-  assert.equal(session.accountEmail, OWNER);
+  assert.deepEqual([session.boundKey, session.accountEmail], ['', OWNER]);
   const saved = await call(token, 'capture_feedback', { signal: 'up', context: 'Owner connector thumb kept in the owner account store only', whatWorked: 'Checked the tenant folder' });
   assert.ok(saved.body.result && !saved.body.result.isError, JSON.stringify(saved.body).slice(0, 300));
   await waitForBackgroundSideEffects();
@@ -483,18 +482,15 @@ test('a sign-in survives a server restart, and the file holds no token', async (
   const clientId = oauth.resolveAccessToken(restarted, tokens.access_token).clientId;
   const renewed = oauth.refreshAccessToken(restarted, { refreshToken: tokens.refresh_token, clientId });
   const session = oauth.resolveAccessToken(restarted, renewed.access_token);
-  assert.equal(session.accountEmail, FREE);
-  assert.equal(session.boundKey, '');
+  assert.deepEqual([session.boundKey, session.accountEmail], ['', FREE]);
 });
 
 test('the key fallback: offered as a small link, and it still signs a key in', async () => {
   const started = await startConnect();
   const signin = decode(await (await get((await get(started.url)).headers.get('location'))).text());
   const link = signin.match(/href="(\/oauth\/authorize\?auth_request=[\w-]+&use=key)"/);
-  assert.ok(link, 'the sign-in page links to the key form');
   const html = await (await get(link[1])).text();
-  assert.match(html, /type="password"/);
-  assert.match(html, /<meta name="viewport"/);
+  assert.match(html, /<meta name="viewport"[^]*type="password"/);
   const { key } = billing.provisionApiKey('cus_key_fallback', { plan: 'pro', tier: 'Pro' });
   const res = await postForm('/oauth/authorize', { auth_request_token: html.match(/name="auth_request_token" value="([^"]+)"/)[1], api_key: key, approve: 'yes' });
   const tokens = await exchange(started, res);
