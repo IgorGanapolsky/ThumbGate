@@ -34,7 +34,6 @@ function run(w, args, input) {
 
 test('REQ-01: the first thumbs-down in a project explains holds once, later ones do not', () => {
   const w = world();
-  w.env.THUMBGATE_HOLD_UNATTRIBUTED = '1'; // no transcript in this test, so use the latest-action hold
   const first = run(w, ['hook-auto-capture'], { prompt: 'thumbs down', session_id: 's1', cwd: w.project });
   for (const part of ['hold is a pause', 'go ahead', 'thumbgate holds off']) assert.ok(first.includes(part), `first message has "${part}"`);
   const second = run(w, ['hook-auto-capture'], { prompt: 'thumbs down', session_id: 's1', cwd: w.project });

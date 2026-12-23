@@ -70,17 +70,19 @@ test('a thumbs-down whose rated reply cannot be read holds nothing (23 Dec 2026 
   const dir = fresh();
   const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TELEMETRY: '1', HOME: dir };
   delete env.THUMBGATE_HOLD_UNATTRIBUTED;
+  // A transcript exists but holds no readable rated reply, as in the field report.
+  env.CLAUDE_TRANSCRIPT_PATH = path.join(dir, 'empty-transcript.jsonl');
+  fs.writeFileSync(env.CLAUDE_TRANSCRIPT_PATH, '');
   call(dir, ...bash('node scripts/deploy.js --go'), Date.now());
   spawnSync(process.execPath, [CLI, 'hook-auto-capture'], {
     cwd: dir, env: { ...env, CLAUDE_USER_PROMPT: 'thumbs down' }, input: JSON.stringify({ prompt: 'thumbs down', session_id: 's' }), encoding: 'utf8', timeout: 60000,
   });
-  assert.equal(sg.listHolds({ feedbackDir: dir }).holds.length, 0, 'no transcript, so no action can be tied to the thumb');
+  assert.equal(sg.listHolds({ feedbackDir: dir }).holds.length, 0, 'a transcript with no readable rated reply ties no action to the thumb');
 });
 
 test('replay: thumbs down, then "fix all problems" through the real prompt hook releases the hold', () => {
   const dir = fresh();
-  // No transcript here, so ask for the old latest-action hold.
-  const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TELEMETRY: '1', HOME: dir, THUMBGATE_HOLD_UNATTRIBUTED: '1' };
+  const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TELEMETRY: '1', HOME: dir };
   const prompt = (text) => spawnSync(process.execPath, [CLI, 'hook-auto-capture'], {
     cwd: dir, env: { ...env, CLAUDE_USER_PROMPT: text }, input: JSON.stringify({ prompt: text, session_id: 's' }), encoding: 'utf8', timeout: 60000,
   });
