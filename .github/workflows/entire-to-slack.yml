@@ -16,6 +16,13 @@ permissions:
   contents: read
   checks: read
 
+concurrency:
+  # Collapse non-Entire check_run triggers immediately (cancel-in-progress: true),
+  # while keeping cancel-in-progress: false for Entire checks so the earliest run
+  # finishes and posts before entire-slack-first-verdict.js skips any follower.
+  group: ${{ github.event.check_run.app.slug == 'entire' && format('entire-to-slack-{0}-{1}', github.event.check_run.head_sha, github.event.check_run.conclusion) || 'entire-to-slack-ignore' }}
+  cancel-in-progress: ${{ github.event.check_run.app.slug != 'entire' }}
+
 jobs:
   post:
     if: github.event.check_run.app.slug == 'entire' && github.event.check_run.conclusion != 'skipped'
