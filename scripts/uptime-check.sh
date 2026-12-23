@@ -8,7 +8,8 @@
 #                            (default: https://thumbgate.ai/health https://thumbgate.ai/)
 #   UPTIME_SIGNIN_URL        the site's Google sign-in start URL (format=json); unset skips that check
 #   UPTIME_GOOGLE_TOKEN_URL  Google's token endpoint (a local server in tests)
-#   UPTIME_STATE_FILE        state file, one line "<up|down> <ISO 8601 UTC start>" (default .uptime-state/state)
+#   UPTIME_STATE_FILE        state file, one line "<up|down|closing> <ISO 8601 UTC start> [when an unsent alert's
+#                            event was first seen]" (default .uptime-state/state)
 #   UPTIME_ATTEMPTS          tries per URL before it counts as down (default 3)
 #   UPTIME_RETRY_SECONDS     wait between tries (default 20)
 #   UPTIME_CURL_MAX_TIME     seconds per try (default 15)
@@ -164,11 +165,12 @@ now_state=up
 # Sets TRACK_STATE to the saved state; returns 1 on the run that first sees it down.
 track() { # label state_file now_state down_subject down_detail up_subject
   local label="$1" state_file="$2" state="$3" down_subject="$4" down_detail="$5" up_subject="$6"
-  local prev_state="" prev_since="" since="${NOW}" rc=0 minutes saved=""
+  # unsent: when a change no channel has taken yet was first seen (the outage for "up", the recovery for "down").
+  local prev_state="" prev_since="" prev_unsent="" since="${NOW}" rc=0 minutes saved="" unsent="" ended
   if [[ -r "${state_file}" ]]; then
-    read -r prev_state prev_since < "${state_file}" || true
+    read -r prev_state prev_since prev_unsent < "${state_file}" || true
     # "closing": it is back and the recovery alert went out, but the outage issue has not closed yet.
-    [[ "${prev_state}" == "up" || "${prev_state}" == "down" || "${prev_state}" == "closing" ]] || { prev_state=""; prev_since=""; }
+    [[ "${prev_state}" == "up" || "${prev_state}" == "down" || "${prev_state}" == "closing" ]] || { prev_state=""; prev_since=""; prev_unsent=""; }
   fi
   echo "${label} previous state: ${prev_state:-none}${prev_since:+ since ${prev_since}}; now: ${state}"
 
@@ -179,18 +181,25 @@ track() { # label state_file now_state down_subject down_detail up_subject
       echo "Still down since ${since}; already reported."
     else
       echo "${label} went down: alerting."
-      if ! send_alert down "${down_subject}" "${down_detail}first seen down ${NOW}. ${RUN_LINK}"; then
+      since="${prev_unsent:-${NOW}}"
+      if ! send_alert down "${down_subject}" "${down_detail}first seen down ${since}. ${RUN_LINK}"; then
         echo "::warning::No channel took the alert; the next run sends it again."
         saved="${prev_state:-up}"
+        unsent="${since}"
       fi
       rc=1
     fi
   elif [[ "${prev_state}" == "down" ]]; then
-    minutes="$(node -e 'const s=Date.parse(process.argv[1]);const n=Date.parse(process.argv[2]);process.stdout.write(Number.isFinite(s)&&Number.isFinite(n)?String(Math.max(0,Math.round((n-s)/60000))):"unknown")' "${prev_since}" "${NOW}" 2>/dev/null || echo unknown)"
+    ended="${prev_unsent:-${NOW}}"
+    minutes="$(node -e 'const s=Date.parse(process.argv[1]);const n=Date.parse(process.argv[2]);process.stdout.write(Number.isFinite(s)&&Number.isFinite(n)?String(Math.max(0,Math.round((n-s)/60000))):"unknown")' "${prev_since}" "${ended}" 2>/dev/null || echo unknown)"
     echo "${label} recovered after about ${minutes} minutes: alerting."
     ISSUE_CLOSE_FAILED=0
-    send_alert recovered "${up_subject}" "It was down from ${prev_since} for about ${minutes} minutes. ${RUN_LINK}" || true
-    if [[ "${ISSUE_CLOSE_FAILED}" == 1 ]]; then
+    if ! send_alert recovered "${up_subject}" "It was down from ${prev_since} for about ${minutes} minutes. ${RUN_LINK}"; then
+      echo "::warning::No channel took the recovery alert; the next run sends it again."
+      saved=down
+      since="${prev_since:-${NOW}}"
+      unsent="${ended}"
+    elif [[ "${ISSUE_CLOSE_FAILED}" == 1 ]]; then
       echo "::warning::The outage issue did not close; the next run retries the close without re-sending the alert."
       state=closing
       since="${prev_since:-${NOW}}"
@@ -204,13 +213,13 @@ track() { # label state_file now_state down_subject down_detail up_subject
       state=closing
       since="${prev_since:-${NOW}}"
     fi
-  elif [[ "${prev_state}" == "up" ]]; then
+  elif [[ "${prev_state}" == "up" && -z "${prev_unsent}" ]]; then
     since="${prev_since:-${NOW}}"
   fi
 
   # Written only after the alert attempts, so a run cut off mid-send saves nothing and the next run alerts again.
   mkdir -p "$(dirname "${state_file}")"
-  printf '%s %s\n' "${saved:-${state}}" "${since}" > "${state_file}"
+  printf '%s %s%s\n' "${saved:-${state}}" "${since}" "${unsent:+ ${unsent}}" > "${state_file}"
   TRACK_STATE="${state}"
   return "${rc}"
 }

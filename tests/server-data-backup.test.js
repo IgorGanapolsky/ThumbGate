@@ -80,3 +80,15 @@ test('wrong key, short key, damaged file and non-empty target are all refused', 
   assert.throws(() => bk.open(badFile, env), /wrong key or damaged/);
   assert.throws(() => bk.restore(out, data, env), /not empty/);
 });
+
+test('restore holds device tokens aside, and backup refuses to write inside the data directory', () => {
+  const data = tmp();
+  fs.writeFileSync(path.join(data, 'sync-devices.json'), '{"devices":[]}');
+  const out = path.join(tmp(), 'x.tgbak');
+  bk.backup(data, out, env);
+  const to = path.join(tmp(), 'restored');
+  bk.restore(out, to, env);
+  assert.deepEqual(fs.readdirSync(to), ['sync-devices.json.restored']);
+  assert.throws(() => bk.backup(data, path.join(data, 'self.tgbak'), env), /outside the data directory/);
+  assert.deepEqual(fs.readdirSync(data), ['sync-devices.json']);
+});

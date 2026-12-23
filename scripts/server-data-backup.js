@@ -12,6 +12,10 @@
  *   THUMBGATE_BACKUP_KEY=<passphrase> node scripts/server-data-backup.js verify  <in.tgbak>
  *
  * restore refuses a non-empty target, so it can never overwrite live data; copy files over by hand after checking.
+ * Device tokens come back as sync-devices.json.restored, which the server does not read, so a device revoked after
+ * the backup stays revoked (devices pair again, or rename the file after checking it). Keys and team members removed
+ * after the backup date have to be removed again. Files are read one after another, so take the backup while nothing
+ * is writing. The whole archive is built in memory: past roughly 380 MB of data, backup fails instead of writing.
  */
 
 const crypto = require('node:crypto');
@@ -23,6 +27,7 @@ const MAGIC = Buffer.from('TGBAK1\n');
 // lancedb stays in: nothing rebuilds the vector table after a restore.
 const SKIP = new Set(['node_modules', '.git']);
 const MIN_KEY_LENGTH = 16;
+const DEVICE_STORE = 'sync-devices.json';
 
 function keyFrom(env, salt) {
   const secret = String(env.THUMBGATE_BACKUP_KEY || '');
@@ -68,6 +73,8 @@ function snapshotSqlite(file) {
 
 function backup(dataDir, outFile, env = process.env) {
   const root = path.resolve(dataDir);
+  // An archive inside the data directory would be packed into the next one, which then grows every run.
+  if (path.resolve(outFile).startsWith(root + path.sep)) throw new Error('write the backup outside the data directory');
   const found = collect(root);
   const databases = new Set(found.filter(isSqlite));
   const sidecar = (file) => ['-wal', '-shm', '-journal'].some((end) => file.endsWith(end) && databases.has(file.slice(0, -end.length)));
@@ -118,7 +125,8 @@ function restore(inFile, targetDir, env = process.env) {
   fs.mkdirSync(target, { recursive: true, mode: 0o700 });
   fs.chmodSync(target, 0o700);
   for (const f of bundle.files) {
-    const dest = path.resolve(target, f.path);
+    const held = path.basename(f.path) === DEVICE_STORE ? '.restored' : '';
+    const dest = path.resolve(target, f.path + held);
     if (!dest.startsWith(target + path.sep)) throw new Error(`unsafe path in backup: ${f.path}`);
     fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
     fs.writeFileSync(dest, Buffer.from(f.data, 'base64'), { mode: f.mode || 0o600 });

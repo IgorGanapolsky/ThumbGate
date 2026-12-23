@@ -336,3 +336,36 @@ test('a deleted Google client alerts once, with its own issue, while the pages s
   assert.equal(issues[0].state, 'closed');
   assert.match(fs.readFileSync(`${stateFile}-signin`, 'utf8'), /^up /);
 });
+
+test('an unsent alert keeps the time it was first seen, and an unsent recovery is sent again', async (t) => {
+  const site = await listen((req, res) => { res.writeHead(200); res.end('ok'); });
+  let status = 200;
+  const messages = [];
+  const slack = await listen((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => { if (status === 200) messages.push(JSON.parse(body).text); res.writeHead(status); res.end('x'); });
+  });
+  t.after(() => { site.close(); slack.close(); });
+  const stateFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-')), 'state');
+  const base = { UPTIME_STATE_FILE: stateFile, SLACK_WEBHOOK: `http://127.0.0.1:${slack.address().port}/hook` };
+  const down = await closedPortUrl();
+
+  // The outage was first seen long ago and no channel took the alert.
+  fs.writeFileSync(stateFile, 'up 2026-12-14T10:00:00Z 2026-12-14T10:00:00Z\n');
+  await run({ ...base, UPTIME_URLS: down });
+  assert.match(messages[0], /first seen down 2026-12-14T10:00:00Z/);
+  assert.equal(fs.readFileSync(stateFile, 'utf8'), 'down 2026-12-14T10:00:00Z\n');
+
+  // It is back, but the recovery alert fails: it stays pending, then goes out once.
+  status = 500;
+  const up = `http://127.0.0.1:${site.address().port}/health`;
+  await run({ ...base, UPTIME_URLS: up });
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^down 2026-12-14T10:00:00Z \d{4}-/);
+  status = 200;
+  await run({ ...base, UPTIME_URLS: up });
+  await run({ ...base, UPTIME_URLS: up });
+  assert.equal(messages.length, 2);
+  assert.match(messages[1], /back up/);
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^up \S+\n$/);
+});
