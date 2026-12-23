@@ -186,6 +186,17 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), global = 
   const override = OVERRIDE_PROMPT.test(text);
   if (!thumb && !release && !override) return { exitCode: EXIT_ALLOW, stdout: '' };
   if (global) applySharedStore(cwd);
+  if (thumb) {
+    try { // what was rated: this session's last reply, saved by the Agent Stop hook
+      const { resolveFeedbackDir } = require('./feedback-paths');
+      const kept = readKeptReply(resolveFeedbackDir({ cwd }), str(sessionId));
+      if (kept) {
+        const { loadOptionalModule } = require('./private-core-boundary');
+        const distiller = loadOptionalModule(path.join(__dirname, 'feedback-history-distiller'), () => ({ recordConversationEntry: () => ({ recorded: false }) }));
+        distiller.recordConversationEntry({ author: 'assistant', text: kept, source: 'kiro_agent_stop' }, { feedbackDir: resolveFeedbackDir({ cwd }), cwd });
+      }
+    } catch { /* a thumb is stored with or without its subject */ }
+  }
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });
   if (override && !thumb) return { exitCode: EXIT_ALLOW, stdout: str(child && child.stdout) };
@@ -253,27 +264,55 @@ const KIRO_HOOKS = {
 // no ThumbGate store of its own keeps its thumbs and gate lessons in one shared ~/.thumbgate/kiro, so no repo collects a
 // .thumbgate/ folder. A folder that already has a store, or an explicit THUMBGATE_FEEDBACK_DIR, is left alone.
 /**
- * Kiro Agent Stop hook: stores the end of the agent's last reply in the conversation window, so a thumbs up or down typed
- * next is saved with what it rated. The payload field is not documented for Stop; kiro-cli 3.14.0 names `assistant_response`
- * and Subagent Stop documents `last_assistant_message`, so both are read. No text in the payload means nothing is stored.
- * Never blocks and prints nothing (stdout of a hook is added to the agent's context).
+ * Kiro Agent Stop hook: keeps the end of the agent's last reply for this session, so a thumbs up or down typed next is
+ * saved with what it rated. The payload field is not documented for Stop; kiro-cli 3.14.0 names `assistant_response` and
+ * Subagent Stop documents `last_assistant_message`, so both are read. No reply text or no session id means nothing is kept.
+ * The reply goes in a small file per session (not in the shared conversation window), and only that session's thumb reads it
+ * back, within two hours, so a second Kiro window or an old reply never lands on the wrong lesson. Never blocks and prints
+ * nothing (the output of a hook can be added to the agent's context).
  */
+const REPLY_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+function replyFile(feedbackDir, sessionId) {
+  const crypto = require('crypto');
+  return path.join(feedbackDir, 'kiro-replies', `${crypto.createHash('sha256').update(String(sessionId)).digest('hex').slice(0, 16)}.json`);
+}
+
 function runKiroRemember(stdinText, { global = false } = {}) {
   const done = { exitCode: EXIT_ALLOW, stdout: '' };
+  let cwd = process.cwd();
+  let stored = false;
   try {
     const payload = str(stdinText).trim() ? JSON.parse(stdinText) : {};
+    cwd = str(payload.cwd) || cwd;
     const reply = [payload.assistant_response, payload.last_assistant_message, payload.response].find((v) => typeof v === 'string' && v.trim());
-    if (!reply) return done;
-    const cwd = str(payload.cwd) || process.cwd();
+    const sessionId = str(payload.session_id);
     if (global) applySharedStore(cwd);
-    const { loadOptionalModule } = require('./private-core-boundary');
-    const distiller = loadOptionalModule(path.join(__dirname, 'feedback-history-distiller'), () => ({ recordConversationEntry: () => ({ recorded: false }) }));
-    const { resolveFeedbackDir } = require('./feedback-paths');
-    const feedbackDir = resolveFeedbackDir({ cwd });
-    const res = distiller.recordConversationEntry({ author: 'assistant', text: reply.trim().slice(-1500), source: 'kiro_agent_stop' }, { feedbackDir, cwd });
-    if (res && res.recorded) recordHostEvent(cwd, { kind: 'remember' });
+    if (reply && sessionId) {
+      const { resolveFeedbackDir } = require('./feedback-paths');
+      const dir = path.join(resolveFeedbackDir({ cwd }), 'kiro-replies');
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const now = Date.now();
+      for (const f of fs.readdirSync(dir)) { // drop replies older than a day so the folder stays small
+        try { if (now - fs.statSync(path.join(dir, f)).mtimeMs > 24 * 60 * 60 * 1000) fs.unlinkSync(path.join(dir, f)); } catch { /* best effort */ }
+      }
+      const { redactSecretsDeep } = require('./secret-redaction');
+      const text = reply.trim().slice(-1500);
+      fs.writeFileSync(replyFile(resolveFeedbackDir({ cwd }), sessionId), JSON.stringify({ at: now, text: redactSecretsDeep(text) }), { mode: 0o600 });
+      stored = true;
+    }
   } catch { /* remembering a reply never changes what the agent does */ }
+  recordHostEvent(cwd, { kind: 'remember', stored });
   return done;
+}
+
+/** The kept reply for a session, only when it is fresh. Else null. */
+function readKeptReply(feedbackDir, sessionId) {
+  if (!sessionId) return null;
+  try {
+    const row = JSON.parse(fs.readFileSync(replyFile(feedbackDir, sessionId), 'utf8'));
+    if (row && typeof row.text === 'string' && row.text && Date.now() - Number(row.at) <= REPLY_MAX_AGE_MS) return row.text;
+  } catch { /* none kept */ }
+  return null;
 }
 
 const KIRO_SHARED_STORE = () => path.join(os.homedir(), '.thumbgate', 'kiro');

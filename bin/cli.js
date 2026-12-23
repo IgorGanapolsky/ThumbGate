@@ -1002,7 +1002,7 @@ function removeOwnWorkspaceKiroHooks() {
   try {
     const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
     const ours = Array.isArray(doc.hooks) && doc.hooks.length > 0
-      && doc.hooks.every((h) => h && h.action && /^thumbgate kiro-(gate|capture|remember)$/.test(h.action.command));
+      && doc.hooks.every((h) => h && h.action && /^thumbgate kiro-(gate|capture|remember)( --global)?$/.test(h.action.command));
     if (!ours) return false;
     fs.unlinkSync(file);
     console.log('  Kiro: removed .kiro/hooks/thumbgate.json (the global copy covers this folder; Kiro runs both)');

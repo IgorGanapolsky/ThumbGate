@@ -303,10 +303,13 @@ test('Agent Stop hook keeps the last reply so a typed thumbs up is saved with wh
   const go = (args, cwd, input) => spawnSync(process.execPath, [CLI, ...args], { cwd, input, encoding: 'utf8', env, timeout: 60000 });
   const bare = tmp();
   assert.equal(go(['kiro-remember', '--global'], bare, JSON.stringify({ hook_event_name: 'Stop', cwd: bare, session_id: 's1' })).status, 0);
-  assert.equal(fs.existsSync(path.join(home, '.thumbgate', 'kiro', 'conversation-window.jsonl')), false, 'no reply text, nothing stored');
+  assert.equal(fs.existsSync(path.join(home, '.thumbgate', 'kiro', 'kiro-replies')), false, 'no reply text, nothing stored');
   const stop = go(['kiro-remember', '--global'], bare, JSON.stringify({ hook_event_name: 'Stop', cwd: bare, session_id: 's1', assistant_response: 'I renamed fetchUser to loadUser in 4 files and the tests pass.' }));
   assert.equal(stop.status, 0, stop.stderr);
   assert.equal(stop.stdout, '', 'a Stop hook prints nothing: its output would be added to the agent context');
+  // another Kiro window (other session) does not get this reply
+  assert.equal(go(['kiro-capture', '--global'], bare, JSON.stringify({ prompt: 'thumbs up', session_id: 'other', cwd: bare })).status, 0);
+  assert.doesNotMatch(fs.readFileSync(path.join(home, '.thumbgate', 'kiro', 'feedback-log.jsonl'), 'utf8'), /renamed fetchUser/);
   const thumb = go(['kiro-capture', '--global'], bare, JSON.stringify({ prompt: 'thumbs up', session_id: 's1', cwd: bare }));
   assert.match(thumb.stdout, /stored a thumbs up/);
   const log = fs.readFileSync(path.join(home, '.thumbgate', 'kiro', 'feedback-log.jsonl'), 'utf8');
