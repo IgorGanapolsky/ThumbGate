@@ -101,12 +101,12 @@ function allow() {
 }
 
 // What the current call is, for the one-line block log (scripts/block-log.js).
-const blockLogContext = { tool: '', toolInput: {} };
+const blockLogContext = { tool: '', toolInput: {}, sessionId: '', test: false };
 
 function block(reason, personMessage) {
   try {
     const gate = (/\[GATE:([\w:.-]+)\]/.exec(String(reason)) || /^([a-z][\w-]{2,40}):\s/.exec(String(reason)) || [])[1] || 'plugin-hook';
-    require('./block-log').appendBlockLine({ decision: 'block', gate, host: 'claude-plugin', tool: blockLogContext.tool, toolInput: blockLogContext.toolInput, reason });
+    require('./block-log').appendBlockLine({ decision: 'block', gate, host: 'claude-plugin', tool: blockLogContext.tool, toolInput: blockLogContext.toolInput, reason, sessionId: blockLogContext.sessionId, test: blockLogContext.test });
   } catch (err) {
     failOpen(err);
   }
@@ -573,6 +573,8 @@ function main() {
   );
   blockLogContext.tool = toolName;
   blockLogContext.toolInput = effectiveInput;
+  blockLogContext.sessionId = input.session_id || input.sessionId || '';
+  blockLogContext.test = input.test === true || input.thumbgate_test === true;
   // A read-like call may still carry explicit economic metadata.
   financialCheckPending = true;
   const economicAction = detectEconomicAction(toolName, effectiveInput);
