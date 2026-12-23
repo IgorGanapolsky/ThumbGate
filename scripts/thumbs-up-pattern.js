@@ -157,4 +157,20 @@ function findTranscript({ sessionId, projectDir, home = null } = {}) {
   return null;
 }
 
-module.exports = { AGENT_PROMPT_RE, personTurns, patternFromTranscript, ratedTurn, commandInTurn, approvedTurn, findTranscript, THUMBS_ONLY_RE, CONFIRM_RE };
+// A thumbs-down that comes with words (six or more) about the agent's behaviour, and names none of the calls the rated
+// reply made, is about the words and not about a command it happened to run (23 Dec 2026 report: a thumb on a handoff
+// summary held the `claude -p` test the same reply ran). A bare "thumbs down" still rates the whole reply.
+function thumbNamesNoCall(text, calls) {
+  const words = String(text || '').toLowerCase().match(/[a-z0-9_.\/-]{3,}/g) || [];
+  if (words.length < 6 || !Array.isArray(calls) || !calls.length) return false;
+  const said = new Set(words.flatMap((w) => [w, ...w.split(/[._\/-]+/)]));
+  return !calls.some((call) => {
+    const own = [String((call && call.name) || '').replace(/^.*__/, ''), ...String((call && call.summary) || '').split(/\s+/).slice(0, 8)];
+    return own.some((w) => {
+      const t = w.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
+      return t.length >= 3 && said.has(t);
+    });
+  });
+}
+
+module.exports = { thumbNamesNoCall, AGENT_PROMPT_RE, personTurns, patternFromTranscript, ratedTurn, commandInTurn, approvedTurn, findTranscript, THUMBS_ONLY_RE, CONFIRM_RE };
