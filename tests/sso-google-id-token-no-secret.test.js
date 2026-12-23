@@ -240,6 +240,19 @@ test('the POST callback is refused when the code flow is opted into', async () =
   }
 });
 
+test('hosted owners come only from the THUMBGATE_OWNER_EMAILS setting', () => {
+  const saved = process.env.THUMBGATE_OWNER_EMAILS;
+  try {
+    process.env.THUMBGATE_OWNER_EMAILS = 'Listed.Owner@example.test';
+    assert.equal(hooks.isHostedOwnerEmail('listed.owner@example.test'), true);
+    assert.equal(hooks.isHostedOwnerEmail('someone.else@example.test'), false);
+    process.env.THUMBGATE_OWNER_EMAILS = '';
+    assert.equal(hooks.isHostedOwnerEmail('listed.owner@example.test'), false, 'an empty setting gives nobody owner access');
+  } finally {
+    if (saved === undefined) delete process.env.THUMBGATE_OWNER_EMAILS; else process.env.THUMBGATE_OWNER_EMAILS = saved;
+  }
+});
+
 test('with GOOGLE_SIGNIN_FLOW=code and a secret, the original authorization-code flow still runs', async () => {
   process.env.GOOGLE_CLIENT_SECRET = 'configured-secret';
   process.env.GOOGLE_SIGNIN_FLOW = 'code';

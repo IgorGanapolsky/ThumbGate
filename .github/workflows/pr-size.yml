@@ -3,6 +3,7 @@ name: PR Size Check
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited, closed]
   merge_group:
     branches: [main]
     types: [checks_requested]
@@ -18,6 +19,7 @@ concurrency:
 jobs:
   pr-size:
     name: pr-size
+    if: github.event_name != 'pull_request' || github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -53,3 +55,38 @@ jobs:
       - name: Enforce <= 1,000 changed lines
         if: github.event_name != 'merge_group' && github.event.pull_request.user.login != 'dependabot[bot]'
         run: node scripts/pr-size-check.js --base refs/remotes/origin/main --head HEAD --max-lines 1000
+
+      - name: Check PR WIP ceiling and duplicate/collision PRs
+        if: github.event_name != 'merge_group' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if git cat-file -e refs/remotes/origin/main:scripts/pr-hygiene-guard.js 2>/dev/null; then
+            git show refs/remotes/origin/main:scripts/pr-hygiene-guard.js > "$RUNNER_TEMP/pr-hygiene-guard.js"
+            node "$RUNNER_TEMP/pr-hygiene-guard.js" --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --max-open-prs 35 --max-ready-prs 20
+          else
+            echo "::notice::scripts/pr-hygiene-guard.js is not on main yet; skipping until this PR merges."
+          fi
+
+  refresh-colliding-prs:
+    name: Refresh failed collision checks on peer close
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Rerun failed PR size/hygiene checks on open ready PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          open_shas="$(gh pr list -R "$GH_REPO" --state open --limit 100 --json isDraft,headRefOid | jq -c '[.[] | select(.isDraft | not) | .headRefOid]')"
+          run_ids="$(gh run list -R "$GH_REPO" --workflow pr-size.yml --limit 50 --json databaseId,headSha,conclusion,createdAt | jq -r --argjson shas "$open_shas" '[.[] | select(.headSha as $s | $shas | index($s))] | group_by(.headSha) | map(max_by(.createdAt)) | map(select(.conclusion == "failure")) | .[:5] | .[].databaseId')"
+          for rid in $run_ids; do
+            gh run rerun "$rid" -R "$GH_REPO" --failed || echo "::warning::could not rerun pr-size run $rid"
+          done
