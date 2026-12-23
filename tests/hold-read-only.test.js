@@ -67,6 +67,8 @@ test('plain instructions to fix or override release the hold; other talk does no
   for (const prompt of [
     'do not fix it', 'why did you fix that?', 'what is the fix', 'fixing it was wrong', 'no',
     'do not remove that hold', 'why did you remove that hold?', 'what is an admin override?',
+    'Override the default padding in the CSS', 'use override instead of final in the class', 'drop the hold music from the page',
+    'remove the hold logic from checkout.js', 'clear the hold, I will never let you send it', 'the hold',
   ]) {
     assert.equal(sg.isReleasePrompt(prompt), false, prompt);
   }
