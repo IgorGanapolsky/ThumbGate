@@ -3370,6 +3370,20 @@ function consumePendingOauthAuthorizeRequest(token, now = Date.now()) {
   return entry.params;
 }
 
+// Answers an error that a route did not handle itself.
+function answerRequestError(res, error) {
+  const status = error?.statusCode || (error instanceof URIError || error?.code === 'ERR_INVALID_URL' ? 400 : 500);
+  if (status >= 500) console.error('[api] request failed:', error?.stack || error);
+  if (res.headersSent) { res.end(); return; }
+  sendJson(res, status, { error: status >= 500 ? 'internal_error' : 'invalid_request' });
+}
+
+function guardRequestCallback(res, handler) {
+  return async () => {
+    try { await handler(); } catch (error) { answerRequestError(res, error); }
+  };
+}
+
 function getOauthAuthorizeParamsFromQuery(searchParams) {
   return {
     clientId: searchParams.get('client_id') || '',
@@ -8757,7 +8771,7 @@ function createApiServer({ ownerAdminDependencies = {} } = {}) {
   server.removeListener('request', listener);
   server.on('request', (req, res) => posthogTelemetryContext.run(posthog, () => {
     req[CONTINUE_DATA_SCOPE] = (scope) => withDataScope(scope, () => listener(req, res));
-    return withoutDataScope(() => listener(req, res));
+    return withoutDataScope(() => listener(req, res)).catch((error) => answerRequestError(res, error));
   }));
   return server;
 }
@@ -11830,13 +11844,13 @@ async function addContext(){
     if (req.method === 'POST' && pathname === '/oauth/register') {
       let body = '';
       req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
-      req.on('end', () => {
+      req.on('end', guardRequestCallback(res, () => {
         let parsed = {};
         try { parsed = body ? JSON.parse(body) : {}; } catch { /* ignore */ }
         const reg = mcpOauth.registerClient(oauthStore, parsed);
         if (reg.error) { sendJson(res, 400, reg); return; }
         sendJson(res, 201, reg);
-      });
+      }));
       return;
     }
     // Authorization endpoint: GET renders consent, POST issues the code.
@@ -11863,7 +11877,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       if (req.method === 'POST') {
         let body = '';
         req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
-        req.on('end', () => {
+        req.on('end', guardRequestCallback(res, () => {
           const form = new URLSearchParams(body);
           const authorizationParams = getOauthAuthorizeParamsFromForm(form, hostedConfig);
           const redirectUri = authorizationParams.redirectUri;
@@ -11897,7 +11911,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           const loc = `${redirectUri}${sep}code=${encodeURIComponent(issued.code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`;
           res.writeHead(302, { Location: loc });
           res.end();
-        });
+        }));
         return;
       }
     }
@@ -11905,7 +11919,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
     if (req.method === 'POST' && pathname === '/oauth/token') {
       let body = '';
       req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
-      req.on('end', () => {
+      req.on('end', guardRequestCallback(res, () => {
         const form = new URLSearchParams(body);
         if (form.get('grant_type') === 'refresh_token') {
           const refreshed = mcpOauth.refreshAccessToken(oauthStore, {
@@ -11930,7 +11944,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         });
         if (tok.error) { sendJson(res, 400, tok); return; }
         sendJson(res, 200, tok, { 'Cache-Control': 'no-store' });
-      });
+      }));
       return;
     }
 
@@ -12444,7 +12458,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         }
         body += chunk;
       });
-      req.on('end', async () => {
+      req.on('end', guardRequestCallback(res, async () => {
         if (oversize) {
           sendJson(res, 413, { error: 'payload_too_large' });
           return;
@@ -12456,7 +12470,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           sendJson(res, 400, { error: 'invalid_json' });
           return;
         }
-        const rawEmail = typeof parsed.email === 'string' ? parsed.email.trim() : '';
+        const rawEmail = typeof parsed?.email === 'string' ? parsed.email.trim() : '';
         // RFC 5321-bounded email shape — same regex shape as the CLI side
         // to keep the contract honest.
         const emailValid = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{1,64}$/.test(rawEmail);
@@ -12546,7 +12560,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           mailerSent: !!mailerResult.sent,
           mailerReason: mailerResult.reason || null,
         });
-      });
+      }));
       return;
     }
 
