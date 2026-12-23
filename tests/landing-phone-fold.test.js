@@ -48,3 +48,55 @@ test('phone hero leads with the free install command, then the two-step thumbs-d
   assert.ok(order('.hero-steps') < order('.hero-copy .actions'), 'Pro link after the strip');
   assert.ok(order('.hero-copy .actions') < order('.hero-right .hero-demo'), 'terminal replay last');
 });
+
+test('phone hero offers "Send this to my computer" via the share sheet or copies the text to paste to yourself, tracked, no server (22 Dec 2026)', () => {
+  assert.match(html, /<button type="button" class="hero-send" id="heroSend" data-cta-id="hero_send_to_computer">Send this to my computer<\/button>/);
+  assert.match(html, /navigator\.share\(\{ title: 'Install ThumbGate', text: text \}\)/);
+  assert.match(html, /navigator\.clipboard\.writeText\(text\)/);
+  assert.doesNotMatch(html, /mailto:/i, 'the landing page carries no mailto links');
+  assert.match(html, /tgTrack\('send_to_computer_tap'/);
+  assert.match(html, /\.hero-send\{display:none\}/, 'hidden on desktop');
+});
+
+test('closing band repeats one install call to action and keeps Pro as a quiet link to checkout (22 Dec 2026)', () => {
+  const final = html.slice(html.indexOf('<section class="final">'));
+  assert.match(final, /<a class="nav-buy" href="#install" data-cta-id="final_install_free">Install free<\/a>/);
+  assert.match(final, /<a class="final-pro-link" href="\/checkout\/pro" data-offer-link data-cta-id="final_pro_checkout">Or get Pro<\/a>/);
+  assert.doesNotMatch(final.slice(0, final.indexOf('launch-list')), /class="nav-buy" href="\/checkout\/pro"/);
+});
+
+test('send-to-computer handler shares, falls back to copy, stays quiet on cancel and shows the command when both fail (22 Dec 2026)', async () => {
+  const vm = require('node:vm');
+  const script = html.match(/<script>\s*\(function \(\) \{\s*var b = document\.getElementById\('heroSend'\);[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g, '');
+  const run = async (nav) => {
+    let click; const types = [];
+    const button = { textContent: 'Send this to my computer', addEventListener: (type, fn) => { types.push(type); click = fn; } };
+    const events = [];
+    const ctx = {
+      document: { getElementById: (id) => (id === 'heroSend' ? button : { textContent: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate' }) },
+      navigator: nav,
+      window: { tgTrack: (name, params) => events.push([name, params.method]) },
+    };
+    vm.runInNewContext(script, ctx);
+    click();
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(types, ['click'], 'the handler is registered on click');
+    return { button, events };
+  };
+  const shared = [];
+  let r = await run({ share: (d) => { shared.push(d); return Promise.resolve(); } });
+  assert.deepEqual(r.events, [['send_to_computer_tap', 'share_sheet']]);
+  assert.match(shared[0].text, /claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate/);
+  assert.match(shared[0].text, /thumbgate\.ai/);
+  const copied = [];
+  r = await run({ share: () => Promise.reject({ name: 'NotAllowedError' }), clipboard: { writeText: (t) => { copied.push(t); return Promise.resolve(); } } });
+  assert.equal(copied.length, 1, 'a failed share falls back to copy');
+  assert.match(copied[0], /claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate/);
+  assert.match(copied[0], /https:\/\/thumbgate\.ai\//);
+  assert.match(r.button.textContent, /^Copied/);
+  r = await run({ share: () => Promise.reject({ name: 'AbortError' }), clipboard: { writeText: (t) => { copied.push(t); return Promise.resolve(); } } });
+  assert.equal(copied.length, 1, 'cancel is silent');
+  r = await run({});
+  assert.equal(r.events[0][1], 'copy');
+  assert.match(r.button.textContent, /^Could not send\. On your computer run: claude plugin install/);
+});
