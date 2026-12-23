@@ -1501,6 +1501,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       // here is what let a user believe `--agent opencode` had protected them.
       console.error(`  Hook wiring failed for --agent ${args.agent}: ${hookResult.error}`);
       process.exitCode = 1;
+      return; // never print "initialized" for an agent that has no hooks
     } else if (!hookResult.changed) {
       console.log(`  Hooks: already wired for ${hookResult.agent}`);
     } else {
