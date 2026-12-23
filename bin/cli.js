@@ -5165,7 +5165,7 @@ function help() {
     console.log('  dashboard                                         Open the local ThumbGate dashboard');
     console.log('  ai-inventory                                      Scan AI/ML components and export ML-BOM evidence');
     console.log('  verify-claims --claim="..."                     Recheck factual claims against configured sources');
-    console.log('  doctor                                            Audit runtime isolation + bootstrap context');
+    console.log('  doctor [--disk] [--clean] [--dry-run]             Audit runtime and bootstrap context + disk usage');
     console.log('  compass                                           6-axis pipeline: wire, lessons, rules, eval');
     console.log('  security-central                                  Free Agent Security Central posture report');
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
@@ -6363,9 +6363,20 @@ switch (COMMAND) {
     try {
       contextBudget = require(path.join(PKG_ROOT, 'scripts', 'context-budget')).budgetSummary();
     } catch { /* advisory */ }
+    let diskHygiene = null;
+    let formatDiskHygiene = null;
+    try {
+      const diskHygieneModule = require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene'));
+      diskHygiene = diskHygieneModule.runDiskHygiene({
+        disk: Boolean(args.disk),
+        clean: Boolean(args.clean),
+        dryRun: Boolean(args['dry-run']),
+      });
+      formatDiskHygiene = diskHygieneModule.formatDiskHygiene;
+    } catch { /* disk hygiene is advisory; doctor still reports the rest */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, ...(diskHygiene && diskHygiene.shouldReport ? { diskHygiene } : {}) }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       if (contextBudget) {
@@ -6376,6 +6387,9 @@ switch (COMMAND) {
         }
       }
       if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
+      if (diskHygiene && diskHygiene.shouldReport && formatDiskHygiene) {
+        process.stdout.write(`\n${formatDiskHygiene(diskHygiene)}\n`);
+      }
       if (statusLineInfo) {
         if (statusLineInfo.status === 'thumbgate') {
           process.stdout.write(`\nStatus line: configured (${statusLineInfo.file})\n`);
