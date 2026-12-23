@@ -81,4 +81,43 @@ function isReadOnlyCommand(command) {
   return shellRead || isReadOnlyScriptRun(command) || isPlainGetRequest(command) || isReadNamedScript(command);
 }
 
-module.exports = { isReadOnlyScriptRun, isPlainGetRequest, isReadNamedScript, isReadOnlyCommand };
+// `<tool> ... --help` prints usage and runs nothing, but only for a tool known not to execute the arguments' target:
+// a recently written helper script could ignore --help, so scripts and runners (node, npx, sh) never qualify, and neither do
+// package managers and build tools (npm/yarn/pnpm run forward the flag to the package script, cargo and docker load plugins).
+const HELP_PROGRAMS = new Set(['claude', 'gh', 'git', 'thumbgate']);
+function isHelpOnlyCommand(command) {
+  const text = String(command || '').trim();
+  if (!text || CHAINING.test(text)) return false;
+  const tokens = text.split(/\s+/);
+  const end = tokens.indexOf('--');
+  const args = end === -1 ? tokens : tokens.slice(0, end);
+  return HELP_PROGRAMS.has(tokens[0]) && args.some((t) => t === '--help' || t === '-h');
+}
+
+// `sed -n 1,5p file` and `awk '{print $1}'` read and print only. The same programs also write (`sed -i`, `w out`,
+// awk `system()`), so only these two exact script shapes count, and any other flag or script stays an unknown action.
+const SED_PRINT_ONLY = /^sed\s+-n\s+(['"]?)\d+(?:,(?:\d+|\$))?p\1(?:\s+[\w./@%+=,:~*][\w./@%+=,:~*-]*)*$/;
+const AWK_PRINT_ONLY = /^awk\s+'\{\s*print(?:\s+\$(?:\d+|NF)(?:\s*,\s*\$(?:\d+|NF))*)?\s*\}'(?:\s+[\w./@%+=,:~*][\w./@%+=,:~*-]*)*$/;
+
+/** Plain reads joined by pipes, where a stage may also be a print-only sed or awk. No redirect, chain or substitution. */
+function isReadPipeline(command) {
+  const text = String(command || '').trim();
+  if (!text.includes('|') || /[;&<>`\n\r]|\$\(|\|\|/.test(text)) return false;
+  return text.split('|').every((stage) => {
+    const part = stage.trim();
+    if (SED_PRINT_ONLY.test(part) || AWK_PRINT_ONLY.test(part)) return true;
+    try { return require('./send-gate').isReadOnlyCall('Bash', { command: part }); } catch { return false; }
+  });
+}
+
+/** A Bash call that cannot change anything or run unknown code: a shell read-only command (wc, ls, cat, grep) or a help screen.
+ *  Unlike isReadOnlyCommand it leaves out scripts judged by name only. */
+function isInertReadCall(toolName, toolInput = {}) {
+  if (toolName !== 'Bash') return false;
+  const command = String((toolInput && toolInput.command) || '');
+  if (!command.trim()) return false;
+  if (isHelpOnlyCommand(command) || isReadPipeline(command) || SED_PRINT_ONLY.test(command.trim()) || AWK_PRINT_ONLY.test(command.trim())) return true;
+  try { return require('./send-gate').isReadOnlyCall('Bash', { command }); } catch { return false; }
+}
+
+module.exports = { isHelpOnlyCommand, isInertReadCall, isReadOnlyScriptRun, isPlainGetRequest, isReadNamedScript, isReadOnlyCommand };
