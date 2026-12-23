@@ -40,13 +40,15 @@ function readState(file) {
 
 function writeState(file, state) {
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const tmp = `${file}.${process.pid}.${Math.random().toString(16).slice(2, 8)}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({
       hash: state.hash || '',
       hashes: state.hashes.slice(-MAX_SEEN_HASHES),
       warnedOverrides: state.warnedOverrides.slice(-200),
       at: Date.now(),
-    }));
+    }), { mode: 0o600 });
+    fs.renameSync(tmp, file);
   } catch {
     // a failed write only means the next call injects again
   }
@@ -90,13 +92,14 @@ function markOverrideWarned(sessionId, gateId, options = {}) {
 }
 
 function truncateUtf8(line, budget) {
+  if (budget < 3) return '';
   const chars = Array.from(String(line));
   let out = '';
   for (const ch of chars) {
     if (Buffer.byteLength(`${out}${ch}…`, 'utf8') > budget) break;
     out += ch;
   }
-  return out ? `${out.trimEnd()}…` : '…'.slice(0, budget);
+  return out ? `${out.trimEnd()}…` : '…';
 }
 
 /**
@@ -115,11 +118,16 @@ function enforceInjectionBudget(text, maxBytes = Number(process.env.THUMBGATE_MA
       const remaining = limit - used - (kept.length ? 1 : 0);
       if (kept.length === 0 || remaining >= 24) {
         const budget = kept.length === 0 ? limit : remaining;
-        kept.push(truncateUtf8(line, budget));
+        const truncated = truncateUtf8(line, budget);
+        if (truncated) kept.push(truncated);
       } else if (kept.length === 1 && /:\s*$/.test(kept[0])) {
         // Never emit a bare orphan header with no lesson content underneath.
         kept.length = 0;
-        kept.push(truncateUtf8(line, limit));
+        const truncated = truncateUtf8(line, limit);
+        if (truncated) kept.push(truncated);
+      } else {
+        // Strip any trailing header left without a body line underneath.
+        while (kept.length > 0 && /:\s*$/.test(kept[kept.length - 1])) kept.pop();
       }
       break;
     }

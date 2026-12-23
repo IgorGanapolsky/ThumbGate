@@ -90,8 +90,10 @@ function withPersonOverrides(output, input, env) {
 
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
-  const engineOut = await evaluateGateCheckInner(input, options);
+  const ownPending = Array.isArray(options._pendingSeenOut) ? null : [];
+  const engineOut = await evaluateGateCheckInner(input, ownPending ? { ...options, _pendingSeenOut: ownPending } : options);
   const finalOut = withPersonOverrides(strictWarningsAsk(withBaseline(engineOut, input, env), env), input, env);
+  if (ownPending && ownPending.length) commitEmittedLessons(finalOut, ownPending, input, env);
   return options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions);
 }
 
@@ -144,7 +146,8 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   }
 
   const { lexicalLessons, skipLessons } = hookRunOptions(env);
-  const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons, skipLessons }), warnings);
+  const pendingSeen = [];
+  const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons, skipLessons, pendingSeen }), warnings);
   // Probe-storm (docs/designs/2026-12-03-probe-storm.md): count this call's guard trips per session before the warn
   // budget hides repeats; its warning is added after the budgets below.
   // Fails open: a missing or broken module must never turn an engine deny into the CLI's error-allow.
@@ -159,6 +162,7 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   const warned = require('./warn-budget').applyWarnBudget(approved, { sessionId, env }).output;
   // One lesson-text budget across every hook: once per session, capped per call and per session (scripts/context-budget.js).
   const budgeted = require('./context-budget').applyContextBudget(warned, { sessionId, env }).output;
+  if (Array.isArray(options._pendingSeenOut) && pendingSeen.length) options._pendingSeenOut.push(...pendingSeen);
   if (!storm) return budgeted;
   try { return require('./probe-storm-gate').apply(budgeted, storm, { env, gatesEngine, toolName, toolInput }); } catch { return budgeted; }
 }
@@ -217,17 +221,34 @@ function timeoutVerdictInner(input, limit, env, error = null) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `ThumbGate: the full check took over ${limit} ms; the hard-block floor passed, so this call was allowed.${configNote}` } });
 }
 
+function commitEmittedLessons(output, pendingSeen, input, env) {
+  if (!pendingSeen.length) return;
+  try {
+    const parsed = JSON.parse(output);
+    const hso = parsed && parsed.hookSpecificOutput;
+    if (parsed && (parsed.decision === 'block' || parsed.continue === false || (hso && ['deny', 'ask'].includes(hso.permissionDecision)))) return;
+    if (!hso || typeof hso.additionalContext !== 'string' || !hso.additionalContext.trim()) return;
+    const sessionId = require('./session-key').resolveSessionKey(input, { env });
+    const toolUseId = input.tool_use_id || input.toolUseId || '';
+    require('./lesson-hook-relevance').markLessonsSeen(pendingSeen, { sessionId, toolUseId });
+  } catch { /* best effort */ }
+}
+
 /** evaluateGateCheck under the hook time budget. Resolves { output, timedOut }; never rejects on time. */
 async function evaluateGateCheckBudgeted(input = {}, options = {}) {
   const env = options.env || process.env;
   const limit = options.budgetMs || hookBudgetMs(env);
   let timer = null;
+  const pendingSeen = [];
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), limit); });
   // A full check that throws is treated like one that ran out of time: the floor decides, and a floor error denies.
-  const full = require('./audit-trail').runWithAuditSession(input.session_id || input.sessionId || input.conversation_id, () => evaluateGateCheck(input, options)).then((output) => ({ output, timedOut: false }), (err) => ({ timedOut: true, error: err }));
+  const full = require('./audit-trail').runWithAuditSession(input.session_id || input.sessionId || input.conversation_id, () => evaluateGateCheck(input, { ...options, _pendingSeenOut: pendingSeen })).then((output) => ({ output, timedOut: false }), (err) => ({ timedOut: true, error: err }));
   try {
     const first = await Promise.race([full, timeout]);
-    if (!first.timedOut) return first;
+    if (!first.timedOut) {
+      commitEmittedLessons(first.output, pendingSeen, input, env);
+      return first;
+    }
     return { output: timeoutVerdict(input, limit, env, first.error), timedOut: true };
   } finally {
     clearTimeout(timer);

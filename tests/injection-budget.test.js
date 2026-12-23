@@ -241,5 +241,30 @@ test('context-budget drops (+N more) when its parent lesson is already seen, and
   const truncated = dedupe.enforceInjectionBudget(emojiLine, 60);
   assert.ok(Buffer.byteLength(truncated, 'utf8') <= 60);
   assert.ok(!/[\uD800-\uDFFF]/.test(truncated.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')), 'must not split UTF-16 surrogate pairs');
+
+  // ✗ example line stays bound as a sub-line to its parent lesson bullet in context-budget.
+  const withExample = [
+    '[ThumbGate] Past mistakes relevant to this action — read before proceeding:',
+    '  • Always verify wrangler env name before deploying worker.',
+    '    ✗ thumbed down: `npx wrangler deploy --env=""`',
+    '    (+1 more: thumbgate lessons)',
+  ].join('\n');
+  const firstEx = cb.budgetText(withExample, { sessionId: 's-ex', env });
+  assert.match(firstEx.text, /thumbed down/);
+  assert.equal(cb.budgetText(withExample, { sessionId: 's-ex', env }).text, '', 'seen lesson drops example and (+1 more) together');
 });
+
+test('two-hook tool_use_id coordination prevents double-injection on the same tool call and resetSeenSession clears state', (t) => {
+  const seenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-call-slot-'));
+  t.after(() => fs.rmSync(seenDir, { recursive: true, force: true }));
+
+  assert.equal(relevance.hasCallInjectedLesson({ sessionId: 'sess-duo', toolUseId: 'toolu_123', seenDir }), false);
+  relevance.markLessonsSeen([{ id: 'l-first' }], { sessionId: 'sess-duo', toolUseId: 'toolu_123', seenDir });
+  assert.equal(relevance.hasCallInjectedLesson({ sessionId: 'sess-duo', toolUseId: 'toolu_123', seenDir }), true);
+  assert.equal(relevance.hasCallInjectedLesson({ sessionId: 'sess-duo', toolUseId: 'toolu_999', seenDir }), false);
+
+  assert.equal(relevance.resetSeenSession('sess-duo', { seenDir }), true);
+  assert.equal(relevance.hasCallInjectedLesson({ sessionId: 'sess-duo', toolUseId: 'toolu_123', seenDir }), false);
+});
+
 

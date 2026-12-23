@@ -132,7 +132,7 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   session.offered = (session.offered || 0) + input.length;
 
   const lines = input.split('\n');
-  const isSub = (l) => /^\s{2,}[→↳]/u.test(l) || MORE_HINT.test(l);
+  const isSub = (l) => /^\s{2,}[→↳✗]/u.test(l) || MORE_HINT.test(l);
   // Pass 1: what each line is. 'pass' lines are kept and never counted (blank, wrappers, warnings, headers, short).
   const status = lines.map((line) => {
     if (!line.trim() || WRAPPER.test(line) || WARN_OR_GATE.test(line) || MORE_HINT.test(line)) return 'pass';

@@ -4689,11 +4689,12 @@ function sessionStart() {
   // Right after a compaction Claude Code runs SessionStart with "source":"compact" on stdin. Re-show the lessons this
   // session already saw, since the summary dropped the reminders that carried them.
   try {
-    // Compaction and /clear drop prior reminders from context: reset the lesson budget and static-context dedupe so reminders can re-inject.
+    // Compaction and /clear drop prior reminders from context: reset the lesson budget, seen-lesson store, and static-context dedupe so reminders can re-inject.
     if (hookInput && (hookInput.source === 'compact' || hookInput.source === 'clear')) {
       const sid = hookInput.session_id || hookInput.sessionId;
       try { require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(sid); } catch (_) { /* best-effort */ }
       try { require(path.join(PKG_ROOT, 'scripts', 'session-context-dedupe')).resetSessionContext(sid); } catch (_) { /* best-effort */ }
+      try { require(path.join(PKG_ROOT, 'scripts', 'lesson-hook-relevance')).resetSeenSession(sid); } catch (_) { /* best-effort */ }
     }
     if (carryover) {
       const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });

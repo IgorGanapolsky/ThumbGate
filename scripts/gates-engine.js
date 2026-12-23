@@ -7416,7 +7416,7 @@ function buildRelevantLessonContext(toolName, toolInput, options = {}) {
     if (entropy > KNOWLEDGE_ENTROPY_THRESHOLD) {
       return buildKnowledgeConflictContext(toolName, toolInput, lessons, entropy);
     }
-    return formatNegativeLessonContext(lessons, { toolName, actionContext, sessionId: options.sessionId, seenDir: options.seenDir });
+    return formatNegativeLessonContext(lessons, { toolName, actionContext, sessionId: options.sessionId, seenDir: options.seenDir, record: options.record, onSelect: options.onSelect });
   } catch {
     return null;
   }
@@ -7457,7 +7457,7 @@ async function buildRelevantLessonContextAsync(toolName, toolInput, options = {}
       return buildKnowledgeConflictContext(toolName, toolInput, lessons, entropy);
     }
 
-    return formatNegativeLessonContext(lessons, { toolName, actionContext, sessionId: options.sessionId, seenDir: options.seenDir });
+    return formatNegativeLessonContext(lessons, { toolName, actionContext, sessionId: options.sessionId, seenDir: options.seenDir, record: options.record, onSelect: options.onSelect });
   } catch {
     return null;
   }
@@ -7483,14 +7483,16 @@ function formatNegativeLessonContext(lessons, options = {}) {
     const score = Number(l.rerankedScore ?? l.relevanceScore ?? 0);
     return score >= MIN_LESSON_INJECTION_RELEVANCE;
   });
-  if (options.actionContext) {
-    relevant.sort((a, b) => (
-      lessonMatchScore(b, options) - lessonMatchScore(a, options)
-      || Number(b.rerankedScore ?? b.relevanceScore ?? 0) - Number(a.rerankedScore ?? a.relevanceScore ?? 0)
-    ));
+  let ordered = relevant;
+  if (options.actionContext && relevant.length > 1) {
+    ordered = relevant
+      .map((l) => ({ l, cmdScore: lessonMatchScore(l, options), retScore: Number(l.rerankedScore ?? l.relevanceScore ?? 0) }))
+      .sort((a, b) => b.cmdScore - a.cmdScore || b.retScore - a.retScore)
+      .map((row) => row.l);
   }
-  const { selected: negative, remainingCount } = takeUnseenLessonsWithRemaining(relevant, { ...options, max: require('./action-lesson-filter').MAX_LESSONS_PER_CALL });
+  const { selected: negative, remainingCount } = takeUnseenLessonsWithRemaining(ordered, { ...options, max: require('./action-lesson-filter').MAX_LESSONS_PER_CALL });
   if (negative.length === 0) return null;
+  if (typeof options.onSelect === 'function') options.onSelect(negative);
 
   const formatted = negative.map((l) => {
     const { advice } = shown.get(l);
@@ -7499,9 +7501,17 @@ function formatNegativeLessonContext(lessons, options = {}) {
     const notes = [l.graph?.lineageNote, l.graph?.conflictNote].filter(Boolean);
     return body + notes.map(note => `\n    ↳ ${String(note).slice(0, 220)}`).join('');
   });
+  const header = '[ThumbGate] Past mistakes relevant to this action — read before proceeding:';
   const moreNote = remainingCount > 0 ? `\n    (+${remainingCount} more: thumbgate lessons)` : '';
-
-  return `[ThumbGate] Past mistakes relevant to this action — read before proceeding:\n${formatted.join('\n')}${moreNote}`;
+  const bodyBlock = formatted.join('\n');
+  const full = `${header}\n${bodyBlock}${moreNote}`;
+  if (!moreNote) return full;
+  const { DEFAULT_MAX_INJECTION_BYTES, enforceInjectionBudget } = require('./session-context-dedupe');
+  const limit = Number(process.env.THUMBGATE_MAX_INJECTION_BYTES) || DEFAULT_MAX_INJECTION_BYTES;
+  if (Buffer.byteLength(full, 'utf8') <= limit) return full;
+  const bodyRoom = limit - Buffer.byteLength(`${header}\n${moreNote}`, 'utf8');
+  if (bodyRoom < 24) return enforceInjectionBudget(`${header}\n${bodyBlock}`, limit);
+  return `${header}\n${enforceInjectionBudget(bodyBlock, bodyRoom)}${moreNote}`;
 }
 
 function isStrictKnowledgeConflictMode() {
@@ -7665,13 +7675,27 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   }
 
   
-  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
+  const { hasCallInjectedLesson, markLessonsSeen } = require('./lesson-hook-relevance');
+  const resolvedSid = lessonSessionId(input, applyEnforcementPosture(result));
+  const toolUseId = input.tool_use_id || input.toolUseId || '';
+  const alreadyInjectedForCall = Boolean(resolvedSid && toolUseId && hasCallInjectedLesson({ sessionId: resolvedSid, toolUseId }));
+  const behavioralContext = safeSecretStorageWrite || alreadyInjectedForCall ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
   // Lessons are scoped to this call's project (field report, 4 Dec 2026: no cwd reached retrieval, so other
   // projects' lessons leaked in). `skipLessons` (gate-check's default) leaves lessons to the prompt hook.
   const lessonCwd = input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;
-  const lessonContext = safeSecretStorageWrite || runOptions.skipLessons === true ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true, cwd: lessonCwd });
+  const deferSeen = Array.isArray(runOptions.pendingSeen);
+  const selectedForSeen = [];
+  const lessonContext = safeSecretStorageWrite || alreadyInjectedForCall || runOptions.skipLessons === true
+    ? null
+    : await buildRelevantLessonContextAsync(toolName, toolInput, {
+      sessionId: resolvedSid,
+      lexicalOnly: runOptions.lexicalLessons === true,
+      cwd: lessonCwd,
+      record: false,
+      onSelect: (picked) => selectedForSeen.push(...picked),
+    });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));
@@ -7688,9 +7712,13 @@ async function runAsyncCore(rawInput, runOptions = {}) {
     advisories.push(demoted);
   }
   
-  const recentContext = buildRecentCorrectiveActionsContext({ toolName, toolInput, cwd: lessonCwd });
+  const recentContext = alreadyInjectedForCall ? null : buildRecentCorrectiveActionsContext({ toolName, toolInput, cwd: lessonCwd });
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
   const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext);
+  if (combinedContext && selectedForSeen.length) {
+    if (deferSeen) runOptions.pendingSeen.push(...selectedForSeen);
+    else if (resolvedSid) markLessonsSeen(selectedForSeen, { sessionId: resolvedSid, toolUseId });
+  }
   return formatOutput(mergeAdvisories(posturedResult, advisories), combinedContext);
 
 }
@@ -7730,12 +7758,23 @@ function runCore(rawInput, runOptions = {}) {
     }
   }
 
-  
-  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
-  // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
+  const { hasCallInjectedLesson, markLessonsSeen } = require('./lesson-hook-relevance');
   const posturedResult = applyEnforcementPosture(result);
+  const resolvedSid = lessonSessionId(input, posturedResult);
+  const toolUseId = input.tool_use_id || input.toolUseId || '';
+  const alreadyInjectedForCall = Boolean(resolvedSid && toolUseId && hasCallInjectedLesson({ sessionId: resolvedSid, toolUseId }));
+  const behavioralContext = safeSecretStorageWrite || alreadyInjectedForCall ? null : buildBehavioralContext(toolName, toolInput);
+  // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const lessonCwd = input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;
-  const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { cwd: lessonCwd, sessionId: lessonSessionId(input, posturedResult) });
+  const selectedForSeen = [];
+  const lessonContext = safeSecretStorageWrite || alreadyInjectedForCall
+    ? null
+    : buildRelevantLessonContext(toolName, toolInput, {
+      cwd: lessonCwd,
+      sessionId: resolvedSid,
+      record: false,
+      onSelect: (picked) => selectedForSeen.push(...picked),
+    });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));
@@ -7752,9 +7791,12 @@ function runCore(rawInput, runOptions = {}) {
     advisories.push(demoted);
   }
   
-  const recentContext = buildRecentCorrectiveActionsContext({ toolName, toolInput, cwd: lessonCwd });
+  const recentContext = alreadyInjectedForCall ? null : buildRecentCorrectiveActionsContext({ toolName, toolInput, cwd: lessonCwd });
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
   const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext);
+  if (combinedContext && selectedForSeen.length && resolvedSid) {
+    markLessonsSeen(selectedForSeen, { sessionId: resolvedSid, toolUseId });
+  }
   return formatOutput(mergeAdvisories(posturedResult, advisories), combinedContext);
 
 }
@@ -7762,7 +7804,7 @@ function runCore(rawInput, runOptions = {}) {
 // The session to record a shown lesson under: none when this result will not print the lesson text.
 function lessonSessionId(input, result) {
   if (result && result.decision !== 'warn') return undefined;
-  return input.session_id || input.sessionId || input.conversation_id;
+  return require('./session-key').resolveSessionKey(input);
 }
 
 // Recent-corrections and recurring-pattern text is identical call after call; inject it
@@ -7770,7 +7812,7 @@ function lessonSessionId(input, result) {
 // the current tool call) and design context (derived from this call's content) always pass.
 function combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext) {
   const { dedupeSessionContext, enforceInjectionBudget, logInjection } = require('./session-context-dedupe');
-  const sessionId = input.session_id || input.sessionId || '';
+  const sessionId = input.session_id || input.sessionId || input.conversation_id || '';
   [lessonContext, recentContext, behavioralContext] = require('./action-lesson-filter').capLessonBlocks([lessonContext, recentContext, behavioralContext]);
   const staticContext = mergeContextStrings(recentContext, behavioralContext);
   const injectedStatic = dedupeSessionContext(sessionId, staticContext);

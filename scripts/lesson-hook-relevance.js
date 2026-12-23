@@ -77,12 +77,13 @@ function currentUsername() {
   try { return os.userInfo().username.toLowerCase(); } catch { return ''; }
 }
 
-/** Is the lesson about this call: a shared file or command term, or at least two shared words that mean something. */
+/** Is the lesson about this call: a shared file or command term, recorded command overlap, or at least two shared words that mean something. */
 function lessonSharesAction(lesson, { toolName, actionContext, termsOnly = false } = {}) {
   const blob = `${lesson.title || ''} ${lessonDisplayText(lesson)} ${(Array.isArray(lesson.tags) ? lesson.tags : []).join(' ')}`.toLowerCase();
   if (actionMatchTerms(toolName, actionContext).some((term) => blob.includes(term))) return true;
   if (termsOnly) return false; // loose word overlap is not enough
   const action = String(actionContext || '').split(String(toolName || '\u0000')).join(' ');
+  if (commandOverlapBonus(lesson, action) > 0) return true;
   const words = significantWords(action);
   const user = currentUsername();
   if (user) words.delete(user);
@@ -186,7 +187,7 @@ function lessonMatchScore(lesson, { toolName, actionContext } = {}) {
   const cmdBonus = commandOverlapBonus(lesson, action);
   // A matching tool name only breaks ties: on its own it would match every call of that tool.
   if (hitTerms.length === 0) {
-    return sharedWords >= 2 ? sharedWords + cmdBonus + (toolHit ? 1 : 0) : 0;
+    return (sharedWords >= 2 || cmdBonus > 0) ? sharedWords + cmdBonus + (toolHit ? 1 : 0) : 0;
   }
   let score = hitTerms.length * 3 + sharedWords + cmdBonus + (toolHit ? 1 : 0);
   const gitMutation = hitTerms.some((term) => ['push', 'merge', 'force', 'approve', 'admin'].includes(term));
@@ -198,6 +199,8 @@ function lessonMatchScore(lesson, { toolName, actionContext } = {}) {
 function lessonEligibleForToolCall(lesson, options = {}) {
   const text = lessonDisplayText(lesson);
   if (!text || isRawTranscriptFragment(text)) return false;
+  const cleaned = stripLessonMarkup(text);
+  if (!cleaned || isRawTranscriptFragment(cleaned)) return false;
   const { isTranscriptShaped, inferProjectFromLesson } = require('./project-scope');
   if (isTranscriptShaped(lesson) || isTranscriptShaped(text)) return false;
   if (options.project) {
@@ -228,19 +231,56 @@ function readSeen(storePath) {
 }
 
 function writeSeen(storePath, seen) {
-  fs.mkdirSync(path.dirname(storePath), { recursive: true });
-  fs.writeFileSync(storePath, JSON.stringify(seen));
+  fs.mkdirSync(path.dirname(storePath), { recursive: true, mode: 0o700 });
+  const tmp = `${storePath}.${process.pid}.${Math.random().toString(16).slice(2, 8)}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(seen), { mode: 0o600 });
+  fs.renameSync(tmp, storePath);
 }
 
-function markLessonsSeen(lessons, { sessionId = '', seenDir, seenStorePath: explicitPath, now = Date.now() } = {}) {
+const MAX_RECORDED_CALL_IDS = 200;
+
+function hasCallInjectedLesson({ sessionId = '', toolUseId = '', seenDir, seenStorePath: explicitPath } = {}) {
+  const callId = String(toolUseId || '').trim();
+  if (!callId) return false;
   const storePath = explicitPath || (sessionId ? seenStorePath(sessionId, seenDir) : null);
-  if (!storePath || !Array.isArray(lessons) || lessons.length === 0) return;
+  if (!storePath) return false;
+  const seen = readSeen(storePath);
+  return Boolean(seen && seen._calls && seen._calls[callId]);
+}
+
+function markLessonsSeen(lessons, { sessionId = '', toolUseId = '', seenDir, seenStorePath: explicitPath, now = Date.now() } = {}) {
+  const storePath = explicitPath || (sessionId ? seenStorePath(sessionId, seenDir) : null);
+  const callId = String(toolUseId || '').trim();
+  const list = Array.isArray(lessons) ? lessons : [];
+  if (!storePath || (list.length === 0 && !callId)) return;
   const next = { ...readSeen(storePath) };
-  for (const lesson of lessons) {
+  for (const lesson of list) {
     const id = lessonIdentity(lesson);
     if (id) next[id] = now;
   }
+  if (callId) {
+    const calls = next._calls && typeof next._calls === 'object' ? { ...next._calls } : {};
+    calls[callId] = now;
+    const keys = Object.keys(calls);
+    if (keys.length > MAX_RECORDED_CALL_IDS) {
+      keys.sort((a, b) => (calls[a] || 0) - (calls[b] || 0));
+      for (const old of keys.slice(0, keys.length - MAX_RECORDED_CALL_IDS)) delete calls[old];
+    }
+    next._calls = calls;
+  }
   try { writeSeen(storePath, next); } catch { /* remembering never blocks a call */ }
+}
+
+function resetSeenSession(sessionId, { seenDir, seenStorePath: explicitPath } = {}) {
+  const storePath = explicitPath || (sessionId ? seenStorePath(sessionId, seenDir) : null);
+  if (!storePath) return false;
+  try {
+    if (!fs.existsSync(storePath)) return false;
+    fs.unlinkSync(storePath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function rankInjectableLessons(lessons, options = {}) {
@@ -269,7 +309,7 @@ function rankInjectableLessons(lessons, options = {}) {
   const selectedSet = new Set(selected);
   const remaining = unseen.filter((lesson) => !selectedSet.has(lesson));
   if (options.record !== false && storePath && selected.length > 0) {
-    markLessonsSeen(selected, { seenStorePath: storePath, now });
+    markLessonsSeen(selected, { seenStorePath: storePath, toolUseId: options.toolUseId, now });
   }
   return { selected, remaining };
 }
@@ -278,8 +318,8 @@ function selectInjectableLessons(lessons, options = {}) {
   return rankInjectableLessons(lessons, options).selected;
 }
 
-/** Partition lessons into unseen-selected (up to max) and unseen-remaining; marks only selected as seen. */
-function takeUnseenLessonsWithRemaining(lessons, { sessionId, seenDir, now = Date.now(), max = Infinity } = {}) {
+/** Partition lessons into unseen-selected (up to max) and unseen-remaining; marks only selected as seen when record !== false. */
+function takeUnseenLessonsWithRemaining(lessons, { sessionId, seenDir, toolUseId = '', now = Date.now(), max = Infinity, record = true } = {}) {
   if (!Array.isArray(lessons) || lessons.length === 0) return { selected: [], remainingCount: 0 };
   if (!sessionId) {
     const selected = lessons.slice(0, max);
@@ -290,9 +330,8 @@ function takeUnseenLessonsWithRemaining(lessons, { sessionId, seenDir, now = Dat
   const allUnseen = lessons.filter((l) => !seen[lessonIdentity(l)]);
   const selected = allUnseen.slice(0, max);
   const remainingCount = Math.max(0, allUnseen.length - selected.length);
-  if (selected.length) {
-    for (const l of selected) seen[lessonIdentity(l)] = now;
-    try { writeSeen(storePath, seen); } catch { /* remembering never blocks a call */ }
+  if (record !== false && selected.length) {
+    markLessonsSeen(selected, { seenStorePath: storePath, toolUseId, now });
   }
   return { selected, remainingCount };
 }
@@ -301,6 +340,18 @@ function takeUnseenLessonsWithRemaining(lessons, { sessionId, seenDir, now = Dat
 // `max` limits how many are returned; only those are marked seen, so a lesson cut by the per-call cap shows later.
 function takeUnseenLessons(lessons, options = {}) {
   return takeUnseenLessonsWithRemaining(lessons, options).selected;
+}
+
+function truncateChars(text, room) {
+  if (text.length <= room) return text;
+  if (room <= 1) return room === 1 ? '…' : '';
+  const codePoints = Array.from(text);
+  let out = '';
+  for (const cp of codePoints) {
+    if (out.length + cp.length > room - 1) break;
+    out += cp;
+  }
+  return `${out.trimEnd()}…`;
 }
 
 function formatInjectableReminder(lessons, options = {}) {
@@ -321,7 +372,7 @@ function formatInjectableReminder(lessons, options = {}) {
     const prefix = `\n${bodies.length + 1}. `;
     const room = maxChars - usedChars - prefix.length;
     if (room < 16) break;
-    if (text.length > room) text = `${text.slice(0, Math.max(0, room - 1)).trim()}…`;
+    text = truncateChars(text, room);
     const line = `${prefix}${text}`;
     bodies.push(line);
     usedChars += line.length;
@@ -342,7 +393,9 @@ module.exports = {
   lessonMatchScore,
   lessonMatchesToolCall,
   lessonSharesAction,
+  hasCallInjectedLesson,
   markLessonsSeen,
+  resetSeenSession,
   takeUnseenLessons,
   takeUnseenLessonsWithRemaining,
   actionMatchTerms,
