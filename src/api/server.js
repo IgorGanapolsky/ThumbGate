@@ -370,13 +370,14 @@ const {
   recordPayPalWebhookDelivery,
   handleGithubWebhook,
   getFunnelAnalytics,
+  getBillingSummary,
+  getBillingSummaryLive,
   getBillingSummariesLive,
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
 const { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
 const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
-const { buildLiveDashboard, createLiveDashboardRunner, liveDashboardWorkerEnabled } = require('../../scripts/live-dashboard');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
@@ -2597,30 +2598,38 @@ function forgetRealMetrics() {
   realMetricsRunner.clear();
 }
 
-// Hosted: the dashboard parses the account's logs several times over, so one child process builds it (2026-12-23: two loads
-// after a deploy stopped every page for 30 to 35 seconds each). Tenant scopes and local servers build it in place.
-const liveDashboardRunner = createLiveDashboardRunner();
-const buildsDashboardInChild = () => liveDashboardWorkerEnabled() && !tenantDataScope();
-
 async function buildLiveDashboardData(parsed, feedbackDir) {
   const summaryOptions = resolveBillingSummaryOptions(parsed);
   if (tenantDataScope()) {
     return { summaryOptions, data: generateDashboard(feedbackDir, { analyticsWindow: summaryOptions, billingSummary: {}, billingSource: 'tenant', humanOnly: true, authContext: { tier: 'pro' } }) };
   }
-  // The window goes over as typed, not resolved: a resolved one holds the current time, so no two callers would share a job.
-  const request = {
-    feedbackDir,
-    window: parsed.searchParams.get('window'),
-    timeZone: parsed.searchParams.get('timezone'),
-    now: parsed.searchParams.get('now'),
+  // Stripe/live billing can hang longer than the authenticated deploy proof
+  // timeout (12s). Prefer live, but fail closed to local summary so /v1/dashboard
+  // remains usable for operational proof.
+  const liveTimeoutMs = Number(process.env.THUMBGATE_DASHBOARD_BILLING_TIMEOUT_MS || 4000);
+  let billingSummary;
+  let billingSource = 'live';
+  try {
+    billingSummary = await Promise.race([
+      getBillingSummaryLive(summaryOptions),
+      new Promise((_, reject) => {
+        const timer = setTimeout(() => reject(new Error('billing_summary_timeout')), liveTimeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+      }),
+    ]);
+  } catch {
+    billingSummary = getBillingSummary(summaryOptions);
+    billingSource = 'local';
+  }
+  const data = generateDashboard(feedbackDir, {
+    analyticsWindow: summaryOptions,
     projectKey: parseProjectSelection(parsed.searchParams),
-  };
-  return { summaryOptions, data: await (buildsDashboardInChild() ? liveDashboardRunner.get(request) : buildLiveDashboard(request)) };
-}
-
-// The chat answers from the dashboard. Hosted, it takes the copy of the last 30 seconds if there is one instead of a new job.
-function loadChatDashboardData(parsed, feedbackDir) {
-  return buildsDashboardInChild() ? loadCachedLiveDashboardData(parsed, feedbackDir) : buildLiveDashboardData(parsed, feedbackDir);
+    billingSummary,
+    billingSource,
+    humanOnly: true,
+    authContext: { tier: 'pro' },
+  });
+  return { summaryOptions, data };
 }
 
 const DEFAULT_DASHBOARD_CACHE_TTL_MS = 30_000;
@@ -2676,19 +2685,16 @@ async function loadCachedLiveDashboardData(parsed, feedbackDir, options = {}) {
   }
 
   const promise = Promise.resolve().then(() => build(parsed, feedbackDir));
-  const entry = { promise, expiresAt: 0, value: null };
-  cache.set(key, entry);
+  cache.set(key, { promise, expiresAt: 0, value: null });
   try {
     const value = await promise;
-    // Cleared meanwhile: this answer was built from the old data, so its callers get it and nobody after them.
-    if (cache.get(key) !== entry) return value;
     cache.set(key, { promise: null, expiresAt: now() + ttlMs, value });
     while (cache.size > maxEntries && cache.size > 0) {
       cache.delete(cache.keys().next().value);
     }
     return value;
   } catch (error) {
-    if (cache.get(key) === entry) cache.delete(key);
+    cache.delete(key);
     throw error;
   }
 }
@@ -2697,10 +2703,6 @@ async function loadLiveDashboardDataOrRespondProblem(res, parsed, feedbackDir, i
   try {
     return await loadCachedLiveDashboardData(parsed, feedbackDir);
   } catch (err) {
-    if (err?.code === 'LIVE_DASHBOARD_BUSY') {
-      sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Dashboard busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
-      return null;
-    }
     sendInvalidAnalyticsWindowProblem(res, invalidTitle, err);
     return null;
   }
@@ -3068,7 +3070,7 @@ function buildEnterpriseChatAnswer(prompt, dashboardData, status, opts = {}) {
 // falls through). Shared by the local-first path and the no-model fallback.
 async function trySendLocalDashboardChat(res, parsed, feedbackDir, prompt, suffix) {
   try {
-    const dashboardResult = await loadChatDashboardData(parsed, feedbackDir);
+    const dashboardResult = await buildLiveDashboardData(parsed, feedbackDir);
     const localChat = buildEnterpriseChatAnswer(
       prompt,
       dashboardResult.data,
@@ -3116,7 +3118,7 @@ async function answerEnterpriseDataChat({ prompt, feedbackDir, parsed }) {
     };
   }
 
-  const dashboardResult = await loadChatDashboardData(parsed, feedbackDir);
+  const dashboardResult = await buildLiveDashboardData(parsed, feedbackDir);
   const dashboardData = dashboardResult.data;
 
   // This guarded stats endpoint stays deterministic for API compatibility.
@@ -7938,7 +7940,6 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
     } catch { /* telemetry best-effort */ }
   }
   liveDashboardCache.clear();
-  liveDashboardRunner.clear();
   sendJson(res, 200, {
     ok: true,
     event: 'first_block',
@@ -8739,7 +8740,7 @@ function createApiServer({ ownerAdminDependencies = {} } = {}) {
   server.once('close', () => posthog.stop());
   // The once-a-minute heartbeat the owner console's uptime figure counts gaps in. Not under the test runner.
   if (!process.env.NODE_TEST_CONTEXT) server.once('listening', () => opsLog.startHeartbeat(withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR)));
-  if (process.env.RAILWAY_ENVIRONMENT && !process.env.NODE_TEST_CONTEXT) server.once('listening', () => server.once('close', opsLog.startStallLog({ server })));
+  if (process.env.RAILWAY_ENVIRONMENT && !process.env.NODE_TEST_CONTEXT) server.once('listening', () => server.once('close', opsLog.startStallLog()));
   const [listener] = server.listeners('request');
   server.removeListener('request', listener);
   server.on('request', (req, res) => posthogTelemetryContext.run(posthog, () => {
@@ -15990,7 +15991,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         title: !err.statusCode || err.statusCode >= 500 ? 'Internal Server Error' : 'Request Error',
         status: err.statusCode || 500,
         detail: err.message || 'An unexpected error occurred.',
-      }, err.retryAfterSeconds ? { 'Retry-After': String(err.retryAfterSeconds) } : undefined);
+      });
     }
   });
 }
