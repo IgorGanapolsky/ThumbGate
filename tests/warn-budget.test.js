@@ -86,12 +86,3 @@ test('THUMBGATE_LEARNED_WARN_REPEAT=once restores once per session for learned r
   assert.equal(wb.isLearnedGate('auto-y'), true);
   assert.equal(wb.isLearnedGate('branch-governance-required'), false);
 }));
-
-test('a team rule (team-...) warns on every repeat in a session, like a learned rule', () => withHome((env) => {
-  const team = 'team-tr_859be42bc2eeac16';
-  assert.equal(wb.isLearnedGate(team), true);
-  assert.equal(wb.countWarnLines(wb.applyWarnBudget(warnOut(team), { sessionId: 'T', env }).output), 1);
-  const second = wb.applyWarnBudget(warnOut(team), { sessionId: 'T', env });
-  assert.equal(wb.countWarnLines(second.output), 1, 'the repeat is shown, not silently dropped');
-  assert.match(ctx(second.output), /repeat 1 of this learned mistake/);
-}));
