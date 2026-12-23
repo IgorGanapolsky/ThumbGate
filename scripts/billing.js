@@ -5602,10 +5602,16 @@ function handleGithubWebhook(event, provenance = {}) {
   const customerId = `github_${String(mp.account.type).toLowerCase()}_${mp.account.id}`;
   const marketplaceOrderId = normalizeText(mp.id) || `github_marketplace_${String(mp.account.id)}_${String(mp.plan?.id || 'unknown')}`;
   const planPricing = resolveGithubPlanPricing(mp.plan?.id, mp);
+  const isFreeGithubPlan = String(mp.plan?.price_model || '').toUpperCase() === 'FREE'
+    || (planPricing.amountKnown && planPricing.amountCents === 0)
+    || /\bfree\b/i.test(String(mp.plan?.name || ''));
+  const githubTierOpts = isFreeGithubPlan
+    ? { tier: 'free', plan: 'free' }
+    : { tier: 'pro', plan: 'pro', entitlementKind: 'subscription' };
   const githubMetadata = buildGithubMarketplaceRevenueMetadata(mp, marketplaceOrderId, planPricing, provenance);
   switch (action) {
     case 'purchased': {
-      const result = provisionApiKey(customerId, { source: 'github_marketplace_purchased' });
+      const result = provisionApiKey(customerId, { source: 'github_marketplace_purchased', ...githubTierOpts });
       const funnelRecord = {
         stage: 'paid',
         event: 'github_marketplace_purchased',
@@ -5691,7 +5697,7 @@ function handleGithubWebhook(event, provenance = {}) {
           metadata: githubMetadata,
         });
       }
-      return { handled: true, action: 'plan_changed', result: provisionApiKey(customerId, { source: 'github_marketplace_changed' }) };
+      return { handled: true, action: 'plan_changed', result: provisionApiKey(customerId, { source: 'github_marketplace_changed', ...githubTierOpts }) };
     }
     default: return { handled: false, reason: `unhandled_action:${action}` };
   }
