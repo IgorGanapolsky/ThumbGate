@@ -101,3 +101,15 @@ test('the denial survives the default (warn-by-default) enforcement posture', ()
     if (saved !== undefined) process.env.THUMBGATE_STRICT_ENFORCEMENT = saved;
   }
 });
+
+test('the public evaluators apply the limit to a real tool call', async () => {
+  setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
+  const sync = gatesEngine.evaluateGates('mcp__Stripe__send_money', {});
+  assert.strictEqual(sync.decision, 'deny');
+  assert.strictEqual(sync.gate, 'task-scope-system-not-allowed');
+  const asyncResult = await gatesEngine.evaluateGatesAsync('mcp__Stripe__send_money', {});
+  assert.strictEqual(asyncResult.decision, 'deny');
+  assert.strictEqual(asyncResult.gate, 'task-scope-system-not-allowed');
+  const allowed = gatesEngine.evaluateGates('mcp__Slack__post_message', {});
+  assert.notStrictEqual(allowed.gate, 'task-scope-system-not-allowed');
+});
