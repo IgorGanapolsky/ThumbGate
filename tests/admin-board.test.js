@@ -78,6 +78,8 @@ const sessions = [
   session('cs_8', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_b', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400 }),
   // Paid and then refunded in full: not a paying customer.
   session('cs_9', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_refunded', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400, payment_intent: { latest_charge: { refunded: true, amount_refunded: 4900 } } }),
+  // A $0 trial checkout, which Stripe marks "paid": not a paying customer.
+  session('cs_10', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_trial', amount_total: 0, currency: 'usd', created: nowSec - 40 * 86400 }),
   // The owner's own old purchase never counts.
   session('cs_6', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_owner', customer_email: OWNER, amount_total: 100, currency: 'usd', created: nowSec - 40 * 86400 }),
 ];
