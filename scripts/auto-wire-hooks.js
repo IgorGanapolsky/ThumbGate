@@ -1021,13 +1021,18 @@ function geminiSettingsPath() {
 const GATE_CHECK_COMMAND = /(generate-pretool-hook\.sh|\bgate-check\b)/;
 const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
 
+// Another tool may have a subcommand called gate-check too: a command is ours only when it also names ThumbGate, a
+// checkout's own CLI, or a script only ThumbGate ships.
+const THUMBGATE_OWNED = /thumbgate|bin[\\/]+cli\.js|generate-pretool-hook\.sh|hook-auto-capture/i;
+
 /**
  * Drop ThumbGate's commands under one event, except `keep`. A group shared with the user's own command keeps that
  * command; a group or event left empty is removed. Returns whether anything changed.
  */
 function removeThumbgateCommands(hooks, event, pattern, keep = null) {
   if (!Array.isArray(hooks[event])) return false;
-  const isOurs = (hook) => typeof hook?.command === 'string' && hook.command !== keep && pattern.test(hook.command);
+  const isOurs = (hook) => typeof hook?.command === 'string' && hook.command !== keep
+    && pattern.test(hook.command) && THUMBGATE_OWNED.test(hook.command);
   let changed = false;
   const kept = [];
   for (const group of hooks[event]) {

@@ -67,6 +67,19 @@ test('it never adds Gemini hooks for someone who had none, and never touches a f
   }
 });
 
+test("another tool's gate-check hook survives the repair, under both event names", () => {
+  const theirs = { matcher: '.*', hooks: [{ type: 'command', command: '/opt/company/gate-check --audit' }] };
+  const settings = oldSettings();
+  settings.hooks.PreToolUse.push(theirs);
+  settings.hooks.BeforeTool = [theirs];
+  const box = sandbox(settings);
+  box.run([CLI, 'finish-update']);
+  const { hooks } = JSON.parse(box.read());
+  assert.deepEqual(hooks.BeforeTool[0], theirs);
+  assert.match(hooks.BeforeTool[1].hooks[0].command, /gate-check/);
+  assert.deepEqual(hooks.PreToolUse.at(-1), theirs);
+});
+
 test('the opt-out leaves the old hooks alone', () => {
   const box = sandbox(oldSettings());
   const before = box.read();
