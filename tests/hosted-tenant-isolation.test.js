@@ -383,3 +383,37 @@ test('GitHub Marketplace paid purchase grants hosted Pro access and downgrade to
   const freeSearch = await request('/v1/lessons/search?q=smoke', paid.result.key);
   assert.equal(freeSearch.status, 429, 'downgraded Free GitHub Marketplace customer must be classified Free');
 });
+
+test('hosted MCP tenant data scope propagates Pro entitlement into loadGatesConfig so >3 learned rules stay enforced', () => {
+  const { withDataScope } = require('../scripts/feedback-scope');
+  const gates = require('../scripts/gates-engine');
+  const tenantDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mcp-pro-gates-'));
+  const savedKey = process.env.THUMBGATE_API_KEY;
+  process.env.THUMBGATE_API_KEY = 'arbitrary-non-license-admin-key';
+  try {
+    const fourGates = [1, 2, 3, 4].map((i) => ({
+      id: `auto-tenant-rule-${i}`,
+      pattern: `echo tenant-rule-${i}`,
+      action: 'block',
+      severity: 'high',
+      message: `Rule ${i}`,
+      occurrences: 3,
+      promotedAt: new Date().toISOString(),
+    }));
+    fs.writeFileSync(path.join(tenantDir, 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates: fourGates }));
+    const proLoaded = withDataScope(
+      { kind: 'tenant', tenantId: 'pro_tenant', feedbackDir: tenantDir, authContext: { tier: 'pro', tenantId: 'pro_tenant' } },
+      () => gates.loadGatesConfig({ feedbackDir: tenantDir }).gates.filter((g) => g.id && g.id.startsWith('auto-tenant-rule-'))
+    );
+    assert.equal(proLoaded.length, 4, 'verified Pro tenant inside hosted MCP scope must load all 4 learned rules');
+    const freeLoaded = withDataScope(
+      { kind: 'tenant', tenantId: 'free_tenant', feedbackDir: tenantDir, authContext: { tier: 'free', tenantId: 'free_tenant' } },
+      () => gates.loadGatesConfig({ feedbackDir: tenantDir }).gates.filter((g) => g.id && g.id.startsWith('auto-tenant-rule-'))
+    );
+    assert.equal(freeLoaded.length, 3, 'Free tenant inside hosted MCP scope must be capped at 3 learned rules');
+  } finally {
+    if (savedKey === undefined) delete process.env.THUMBGATE_API_KEY;
+    else process.env.THUMBGATE_API_KEY = savedKey;
+    fs.rmSync(tenantDir, { recursive: true, force: true });
+  }
+});

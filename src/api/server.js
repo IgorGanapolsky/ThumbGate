@@ -8894,7 +8894,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       if (identity.invalidHostedIdentity) { sendJson(res, 403, { error: 'Invalid customer identity' }); return; }
       const roots = partitionFeedbackPaths(identity.partition ? getFeedbackPaths() : getRequestFeedbackPaths(req, parsed), identity);
       try {
-        return await req[CONTINUE_DATA_SCOPE]({ kind: identity.partition ? 'tenant' : 'legacy', feedbackDir: roots.FEEDBACK_DIR, tenantId: identity.partition, principalId: identity.accessContext?.principalId });
+        return await req[CONTINUE_DATA_SCOPE]({ kind: identity.partition ? 'tenant' : 'legacy', feedbackDir: roots.FEEDBACK_DIR, tenantId: identity.partition, principalId: identity.accessContext?.principalId, authContext: identity.authContext || null });
       } catch (error) {
         sendJson(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'Request failed' });
         return;
@@ -9240,6 +9240,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                         feedbackDir: partitionFeedbackPaths(withoutDataScope(() => getFeedbackPaths()), accountIdentity).FEEDBACK_DIR,
                         tenantId: accountIdentity.partition,
                         principalId: accountIdentity.accessContext?.principalId,
+                        authContext: accountIdentity.authContext || null,
                       }, runTool)
                       : await runTool();
                   } catch (toolErr) {
@@ -13599,7 +13600,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 
     try {
       if (!currentDataScope()) {
-        return await req[CONTINUE_DATA_SCOPE]({ kind: requestDataIdentity.partition ? 'tenant' : 'legacy', feedbackDir: requestFeedbackDir, tenantId: requestDataIdentity.partition, principalId: requestDocumentAccessContext?.principalId });
+        return await req[CONTINUE_DATA_SCOPE]({ kind: requestDataIdentity.partition ? 'tenant' : 'legacy', feedbackDir: requestFeedbackDir, tenantId: requestDataIdentity.partition, principalId: requestDocumentAccessContext?.principalId, authContext: requestDataIdentity.authContext || null });
       }
       // Usage metering runs only on the scoped dispatch pass.
       const _token = extractBearerToken(req);

@@ -87,8 +87,19 @@ function trialDaysRemaining() {
 // Paid Pro (or the maintainer's own machine), not counting the 7-day trial. Callers that word
 // "you already have Pro" vs "your trial ends" need this, because a key activated during the
 // trial still leaves isInTrialPeriod() true.
+function resolveAuthContext(authContext) {
+  if (authContext) return authContext;
+  try {
+    const scope = require('./feedback-scope').tenantDataScope();
+    if (scope && scope.authContext) return scope.authContext;
+  } catch (_) {}
+  return null;
+}
+
 function isPaidPro(authContext) {
-  if (authContext && authContext.tier === 'pro') return true;
+  const ctx = resolveAuthContext(authContext);
+  if (ctx && ctx.tier === 'pro') return true;
+  if (ctx && ctx.tier === 'free') return false;
   // 2026-12-20 IP moat fix: a THUMBGATE_API_KEY of any value, or THUMBGATE_NO_RATE_LIMIT=1,
   // used to unlock Pro. Pro now requires a verified license (signed Ed25519 entitlement,
   // or a legacy key format that scripts/license.js still accepts while entitlement
@@ -114,7 +125,9 @@ function isPaidPro(authContext) {
 }
 
 function isProTier(authContext) {
-  if (isPaidPro(authContext)) return true;
+  const ctx = resolveAuthContext(authContext);
+  if (ctx && ctx.tier === 'free') return false;
+  if (isPaidPro(ctx)) return true;
   // 7-day reverse trial: new installs get full Pro access, then hit a clear
   // hosted-sync/unlimited-rules pay moment while the product is still fresh.
   if (isInTrialPeriod()) return true;
@@ -152,7 +165,8 @@ function todayKey() {
  * Returns { allowed: true } or { allowed: false, message: string }
  */
 function checkLimit(action, authContext) {
-  if (isProTier(authContext)) return { allowed: true };
+  const ctx = resolveAuthContext(authContext);
+  if (isProTier(ctx)) return { allowed: true };
 
   const limitEntry = FREE_TIER_LIMITS[action];
   if (limitEntry == null) return { allowed: true };
@@ -172,7 +186,7 @@ function checkLimit(action, authContext) {
   usage.counts = usage.counts || {};
   usage.lifetime = usage.lifetime || {};
 
-  const bucketKey = authContext && authContext.tenantId ? `${authContext.tenantId}:${action}` : action;
+  const bucketKey = ctx && ctx.tenantId ? `${ctx.tenantId}:${action}` : action;
   const dailyCurrent = usage.counts[bucketKey] || 0;
   const lifetimeCurrent = usage.lifetime[bucketKey] || 0;
 
