@@ -166,10 +166,9 @@ function thumbNamesNoCall(text, calls) {
   const said = new Set(words.flatMap((w) => [w, ...w.split(/[._\/-]+/)]));
   return !calls.some((call) => {
     const own = [String((call && call.name) || '').replace(/^.*__/, ''), ...String((call && call.summary) || '').split(/\s+/).slice(0, 8)];
-    return own.some((w) => {
-      const t = w.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
-      return t.length >= 3 && said.has(t);
-    });
+    // Split a call's words the way the feedback's words are split, so a basename names its full path.
+    return own.flatMap((w) => { const t = w.toLowerCase(); return [t.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ''), ...t.split(/[^a-z0-9]+/)]; })
+      .some((t) => t.length >= 3 && said.has(t));
   });
 }
 

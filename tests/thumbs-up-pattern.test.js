@@ -111,4 +111,6 @@ test('thumbNamesNoCall: words about behaviour that name no call hold nothing; a 
   assert.equal(thumbNamesNoCall('thumbs down', calls), false, 'a bare thumb rates the whole reply');
   assert.equal(thumbNamesNoCall('thumbs down that claude test run was wrong and should not have happened', calls), false);
   assert.equal(thumbNamesNoCall('thumbs down the handoff summary skipped the open decisions entirely', []), false);
+  // A basename in the feedback names the full path the call edited.
+  assert.equal(thumbNamesNoCall('thumbs down changing upload.js here was not requested', [{ name: 'Edit', summary: '/workspace/src/upload.js' }]), false);
 });
