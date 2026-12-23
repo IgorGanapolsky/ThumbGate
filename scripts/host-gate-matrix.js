@@ -15,8 +15,9 @@
  * Hook paths used (each is the command the host is configured to run):
  *   Claude Code  bin/cli.js gate-check, Claude PreToolUse JSON on stdin
  *   Cursor       plugins/cursor-marketplace/scripts/gate-check.sh (beforeShellExecution), Cursor {command} JSON on stdin
- * Codex and Gemini CLI call the same gate-check command, but no run with their own payload shapes exists, so
- * their cells stay "untested".
+ *   Gemini CLI   bin/cli.js gate-check, Gemini CLI BeforeTool JSON on stdin. scripts/prove-gemini-cli.js runs the same
+ *                hook inside the real gemini binary; this file does not, because CI has no Gemini CLI installed.
+ * Codex calls the same gate-check command, but no run with its own payload shape exists, so its cells stay "untested".
  */
 
 const fs = require('node:fs');
@@ -40,9 +41,9 @@ const HOSTS = [
   { id: 'claude-code', label: 'Claude Code', check: 'bin/cli.js gate-check, Claude PreToolUse JSON on stdin (Bash tool)' },
   { id: 'cursor', label: 'Cursor', check: 'plugins/cursor-marketplace/scripts/gate-check.sh, Cursor beforeShellExecution JSON on stdin; deny = exit 2' },
   { id: 'codex', label: 'Codex', check: 'no run: Codex calls the same gate-check command, but nothing here sends it Codex\'s own payload' },
-  { id: 'gemini-cli', label: 'Gemini CLI', check: 'no run: no test sends the gate Gemini CLI\'s own hook payload' },
+  { id: 'gemini-cli', label: 'Gemini CLI', check: 'bin/cli.js gate-check, Gemini CLI BeforeTool JSON on stdin (run_shell_command tool). A run inside Gemini CLI itself: scripts/prove-gemini-cli.js' },
 ];
-const RUNNABLE = new Set(['claude-code', 'cursor']);
+const RUNNABLE = new Set(['claude-code', 'cursor', 'gemini-cli']);
 
 // One row per gate. `command` is a shell command the gate must deny. Gates that need project state (task scope,
 // release readiness, approvals) are not listed: they have no stateless denial to run.
@@ -100,6 +101,12 @@ function runHost(host, w, command, sessionId = 'matrix-session') {
     const out = lastJson(res.stdout);
     return { denied: out.permission === 'deny' && res.status === 2, gate: (String(out.user_message || '').match(/\[GATE:([a-z0-9-]+)\]/i) || [])[1] || '', detail: `exit ${res.status}, permission ${out.permission || 'none'}` };
   }
+  if (host === 'gemini-cli') {
+    const input = JSON.stringify({ tool_name: 'run_shell_command', tool_input: { command }, cwd: w.project, session_id: sessionId, hook_event_name: 'BeforeTool' });
+    const res = spawn(process.execPath, [CLI, 'gate-check'], w, input);
+    const out = lastJson(res.stdout);
+    return { denied: out.decision === 'deny' && res.status === 0, gate: (String(out.reason || '').match(/\[GATE:([a-z0-9-]+)\]/i) || [])[1] || '', detail: `exit ${res.status}, decision ${out.decision || 'none'}` };
+  }
   throw new Error(`no hook runner for ${host}`);
 }
 
@@ -107,6 +114,8 @@ function runHost(host, w, command, sessionId = 'matrix-session') {
 function typePrompt(host, w, prompt, sessionId = 'matrix-session') {
   if (host === 'claude-code') {
     spawn(process.execPath, [CLI, 'hook-auto-capture'], w, JSON.stringify({ prompt, session_id: sessionId, cwd: w.project, hook_event_name: 'UserPromptSubmit' }));
+  } else if (host === 'gemini-cli') {
+    spawn(process.execPath, [CLI, 'hook-auto-capture'], w, JSON.stringify({ prompt, session_id: sessionId, cwd: w.project, hook_event_name: 'BeforeAgent' }));
   } else if (host === 'cursor') {
     cp.spawnSync('bash', [path.join(CURSOR_PLUGIN, 'scripts', 'prompt-capture.sh')], { cwd: w.project, env: { ...w.env, THUMBGATE_CLI: `${process.execPath} ${CLI}` }, input: JSON.stringify({ prompt, conversation_id: sessionId, hook_event_name: 'beforeSubmitPrompt', workspace_roots: [w.project] }), encoding: 'utf8', timeout: 90000 });
   }
@@ -158,6 +167,11 @@ function probeFailMode(host) {
       const denied = decision === 'deny' || res.status === 2;
       return { mode: denied ? 'closed' : 'open', check: `gate-check given unreadable input -> exit ${res.status}, permissionDecision ${decision || 'none'}` };
     }
+    if (host === 'gemini-cli') {
+      const res = spawn(process.execPath, [CLI, 'gate-check'], w, 'not json');
+      const { decision } = lastJson(res.stdout); // Gemini CLI treats "block" as "deny"
+      return { mode: ['deny', 'block'].includes(decision) ? 'closed' : 'open', check: `gate-check given unreadable input -> exit ${res.status}, decision ${decision || 'none'}` };
+    }
     if (host === 'cursor') {
       const failing = `${process.execPath} -e process.exit(1)`;
       const res = cp.spawnSync('bash', [path.join(CURSOR_PLUGIN, 'scripts', 'gate-check.sh')], { cwd: w.project, env: { ...w.env, THUMBGATE_CLI: failing }, input: JSON.stringify({ command: 'ls', cwd: w.project }), encoding: 'utf8', timeout: 90000 });
@@ -177,9 +191,8 @@ const SUMMARY_STATIC = {
   opencode: { hardStops: 'no', failMode: 'not applicable', evidence: 'tests/advisory-hosts-honesty.test.js', note: 'No hook: init writes an MCP server entry only. Advisory, because the model has to call gate_check itself.' },
   amp: { hardStops: 'no', failMode: 'not applicable', evidence: 'tests/advisory-hosts-honesty.test.js', note: 'No hook: init writes an MCP server entry only. Feedback capture, not enforcement.' },
   codex: { hardStops: 'untested', failMode: 'untested', evidence: 'docs/host-compatibility.md', note: NO_OWN_PAYLOAD },
-  'gemini-cli': { hardStops: 'untested', failMode: 'untested', evidence: 'docs/host-compatibility.md', note: NO_OWN_PAYLOAD },
 };
-const SUMMARY_EVIDENCE = { 'claude-code': 'docs/host-compatibility.md', cursor: 'tests/cursor-fail-closed.test.js' };
+const SUMMARY_EVIDENCE = { 'claude-code': 'docs/host-compatibility.md', cursor: 'tests/cursor-fail-closed.test.js', 'gemini-cli': 'tests/google-agent-hooks.test.js' };
 const EXTRA_LABELS = { cline: 'Cline', opencode: 'OpenCode', amp: 'Amp' };
 
 /** One row per host: does it hard-stop a bad call, does it fail open or closed, and where is the evidence. */
@@ -239,7 +252,7 @@ function validateResults(results) {
       if (!STATUSES.has(cell.status)) errors.push(`${row.id} / ${host.id}: unknown status "${cell.status}"`);
       if (cell.status === 'enforced') {
         if (!RUNNABLE.has(host.id)) errors.push(`${row.id} / ${host.id}: "enforced" for a host with no runnable hook path`);
-        if (row.kind === 'gate' && !new RegExp(`(?:permissionDecision|permission) deny by gate ${row.id}$`).test(String(cell.check))) errors.push(`${row.id} / ${host.id}: "enforced" without a recorded denial by this gate in "${cell.check}"`);
+        if (row.kind === 'gate' && !new RegExp(`(?:permissionDecision|permission|decision) deny by gate ${row.id}$`).test(String(cell.check))) errors.push(`${row.id} / ${host.id}: "enforced" without a recorded denial by this gate in "${cell.check}"`);
         if (row.kind === 'learned' && !/after two denied/.test(String(cell.check))) errors.push(`${row.id} / ${host.id}: "enforced" without a recorded denial after two thumbs-downs in "${cell.check}"`);
         if (row.kind === 'chat') errors.push(`${row.id} / ${host.id}: chat text can never be "enforced"`);
       }
@@ -340,7 +353,7 @@ ${JSON.stringify(jsonLd(results), null, 2)}
   <div class="breadcrumb"><a href="/learn">Learn</a> / Enforcement by agent</div>
   <h1>Which agents ThumbGate hard-stops, and which only warn</h1>
 
-  <div class="tldr"><strong>TL;DR:</strong> Claude Code and Cursor shell commands are hard-stopped by a hook. Cline, OpenCode and Amp have no hook, so they warn or capture feedback only. Codex and Gemini CLI are untested.</div>
+  <div class="tldr"><strong>TL;DR:</strong> Claude Code, Cursor and Gemini CLI shell commands are hard-stopped by a hook (Gemini CLI needs a ThumbGate release newer than 1.104.0). Cline, OpenCode and Amp have no hook, so they warn or capture feedback only. Codex is untested.</div>
 
   <p>This table is generated by <code>npm run compat:matrix</code> from real runs through each agent's hook path, and a test fails the build if the page differs from a fresh run. A "yes" means the hook denied at least one gate's command in that run. "Fails open" means that when ThumbGate itself errors, the command still runs.</p>
 
@@ -408,14 +421,15 @@ function renderDoc(results) {
     '',
     '## Probes',
     '',
-    '| Row | Command or note | Claude Code check | Cursor check |',
-    '|---|---|---|---|',
-    ...results.rows.map((row) => `| ${row.id} | ${row.command ? `\`${row.command}\`` : row.note} | ${row.cells['claude-code'].check.replace(/\|/g, '/')} | ${row.cells.cursor.check.replace(/\|/g, '/')} |`),
+    '| Row | Command or note | Claude Code check | Cursor check | Gemini CLI check |',
+    '|---|---|---|---|---|',
+    ...results.rows.map((row) => `| ${row.id} | ${row.command ? `\`${row.command}\`` : row.note} | ${row.cells['claude-code'].check.replace(/\|/g, '/')} | ${row.cells.cursor.check.replace(/\|/g, '/')} | ${row.cells['gemini-cli'].check.replace(/\|/g, '/')} |`),
     '',
     '## Limits',
     '',
     '- A denial here is the default configuration in a clean home folder. A project profile, strict mode or a different install can change it.',
-    '- The Codex and Gemini CLI columns stay "untested" until a test sends the gate each host\'s own payload shape.',
+    '- The Codex column stays "untested" until a test sends the gate its own payload shape.',
+    '- Gemini CLI: releases up to 1.104.0 wrote hook names Gemini CLI skips, so nothing was checked there. Update, then run `thumbgate init --agent gemini` again.',
     '- Text typed into a chat window or web page is never seen by a hook. ThumbGate gates tool calls such as shell commands and file writes, not text typed into a web page.',
     '- Gates that need project state (task scope, release readiness, approvals) have no stateless denial to run and are not in this table.',
     '',

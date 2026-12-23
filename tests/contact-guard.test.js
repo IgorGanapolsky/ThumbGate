@@ -18,7 +18,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contact-guard-'));
   savedMode = process.env.THUMBGATE_CONTACT_GUARD;
   savedFeedbackDir = process.env.THUMBGATE_FEEDBACK_DIR;
-  delete process.env.THUMBGATE_CONTACT_GUARD;
+  process.env.THUMBGATE_CONTACT_GUARD = 'block'; // most tests exercise the checks themselves; the setting test covers the default
 });
 afterEach(() => {
   if (savedMode === undefined) delete process.env.THUMBGATE_CONTACT_GUARD; else process.env.THUMBGATE_CONTACT_GUARD = savedMode;
@@ -147,18 +147,21 @@ test('non-sends and drafts pass; unrelated tools are untouched', () => {
   assert.equal(call('mcp__slack__slack_send_message', { channel_id: 'C1', text: 'hi' }), null);
 });
 
-test('the setting: block by default, warn softens checks 1-4 only, off disables', () => {
+test('the setting: warn by default, block is opt-in, do-not-contact blocks either way, off disables', () => {
   process.env.THUMBGATE_FEEDBACK_DIR = dir;
   const engine = require('../scripts/gates-engine');
   const hook = (to) => engine.evaluateUnconditionalHardFloor({ tool_name: SEND, tool_input: { to, subject: 's', body: 'b' }, session_id: 'agent-a', cwd: dir });
+  delete process.env.THUMBGATE_CONTACT_GUARD;
+  assert.equal(guard.mode(), 'warn', 'our own agents are not limited unless the owner opts in');
+  process.env.THUMBGATE_CONTACT_GUARD = 'block';
   assert.equal(guard.mode(), 'block');
   assert.match(hook(EDITOR).hardFloor.gate, /contact-guard:no-history-read/);
-  process.env.THUMBGATE_CONTACT_GUARD = 'warn';
+  delete process.env.THUMBGATE_CONTACT_GUARD;
   const warned = hook(EDITOR);
   assert.ok(!warned || !warned.hardFloor || !/contact-guard/.test(warned.hardFloor.gate), 'warn mode lets the send run');
   assert.ok(warned && warned.advisories.some((a) => /contact-guard:no-history-read/.test(a.gate || '')), 'and says why');
   guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'x' });
-  assert.match(hook(EDITOR).hardFloor.gate, /contact-guard:do-not-contact/, 'do-not-contact stays a block in warn mode');
+  assert.match(hook(EDITOR).hardFloor.gate, /contact-guard:do-not-contact/, 'do-not-contact blocks in the default warn mode');
   process.env.THUMBGATE_CONTACT_GUARD = 'off';
   assert.ok(!hook(EDITOR) || !hook(EDITOR).hardFloor || !/contact-guard/.test(hook(EDITOR).hardFloor.gate));
 });

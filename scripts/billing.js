@@ -3623,7 +3623,10 @@ function withKeyStoreLock(mutator) {
 // never open live Checkout sessions: each one shows up as an abandoned checkout.
 const AUTOMATED_CHECKOUT_SOURCES = new Set([
   'internal_audit', 'probe', 'health_check', 'smoke_test', 'codex_audit', 'synthetic', 'e2e_probe',
+  // Tags our own agents put on QA walk-throughs (seen on live sessions Dec 2026).
+  'qa', 'qa_test', 'qa_walk', 'qa_check', 'claude_qa', 'claude_verify', 'eden_verify',
 ]);
+const AUTOMATED_CHECKOUT_MEDIUMS = new Set(['internal_check', 'qa', 'qa_test', 'synthetic']);
 const AUTOMATED_CHECKOUT_MARKER_PATTERN = /(?:^|[^a-z0-9])(?:internal[-_]audit|smoke[-_]test|health[-_]check|codex[-_]verification|codex[-_]audit|e2e[-_]probe|checkout[-_]probe|money-v\d+-audit)(?:$|[^a-z0-9])/i;
 const SYNTHETIC_CHECKOUT_EMAIL_PATTERN = /^(?:[^@\s]+@(?:example\.(?:com|org|net)|formtests\.info|mailinator\.com|acme\.(?:io|com)|invalid)|test@test\.com|founder@agent-startup\.io|audit@thumbgate\.ai|(?:e2e[-_]?probe|test[-_]?checkout[-_]?probe|probe|smoke[-_]?test)@[^@\s]+)$/i;
 
@@ -3650,6 +3653,8 @@ function isAutomatedCheckoutRequest(metadata = {}, customerEmail = '') {
   const source = String(metadata.source || metadata.utmSource || '').toLowerCase();
   const installId = String(metadata.installId || '').toLowerCase();
   if (AUTOMATED_CHECKOUT_SOURCES.has(source)) return true;
+  const medium = String(metadata.utmMedium || metadata.medium || '').toLowerCase();
+  if (AUTOMATED_CHECKOUT_MEDIUMS.has(medium)) return true;
   if (installId.endsWith('_probe') || installId.startsWith('probe_')) return true;
   if (metadata.probe === true || metadata.probe === '1' || metadata.probe === 'true'
     || metadata.isBot === true || metadata.isBot === 'true') {
@@ -5597,10 +5602,16 @@ function handleGithubWebhook(event, provenance = {}) {
   const customerId = `github_${String(mp.account.type).toLowerCase()}_${mp.account.id}`;
   const marketplaceOrderId = normalizeText(mp.id) || `github_marketplace_${String(mp.account.id)}_${String(mp.plan?.id || 'unknown')}`;
   const planPricing = resolveGithubPlanPricing(mp.plan?.id, mp);
+  const isFreeGithubPlan = String(mp.plan?.price_model || '').toUpperCase() === 'FREE'
+    || (planPricing.amountKnown && planPricing.amountCents === 0)
+    || /\bfree\b/i.test(String(mp.plan?.name || ''));
+  const githubTierOpts = isFreeGithubPlan
+    ? { tier: 'free', plan: 'free' }
+    : { tier: 'pro', plan: 'pro', entitlementKind: 'subscription' };
   const githubMetadata = buildGithubMarketplaceRevenueMetadata(mp, marketplaceOrderId, planPricing, provenance);
   switch (action) {
     case 'purchased': {
-      const result = provisionApiKey(customerId, { source: 'github_marketplace_purchased' });
+      const result = provisionApiKey(customerId, { source: 'github_marketplace_purchased', ...githubTierOpts });
       const funnelRecord = {
         stage: 'paid',
         event: 'github_marketplace_purchased',
@@ -5686,7 +5697,7 @@ function handleGithubWebhook(event, provenance = {}) {
           metadata: githubMetadata,
         });
       }
-      return { handled: true, action: 'plan_changed', result: provisionApiKey(customerId, { source: 'github_marketplace_changed' }) };
+      return { handled: true, action: 'plan_changed', result: provisionApiKey(customerId, { source: 'github_marketplace_changed', ...githubTierOpts }) };
     }
     default: return { handled: false, reason: `unhandled_action:${action}` };
   }

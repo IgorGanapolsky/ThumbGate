@@ -95,8 +95,15 @@ describe('rate-limiter', () => {
     assert.ok(result.message.includes('Pro') || result.message.includes('Upgrade'), 'blocked message should mention Pro');
   });
 
-  it('THUMBGATE_API_KEY marks pro tier', () => {
+  it('an arbitrary THUMBGATE_API_KEY does not unlock pro tier (needs a verified license)', () => {
     process.env.THUMBGATE_API_KEY = 'test-key-123';
+    assert.equal(rateLimiter.isPaidPro(), false);
+    process.env.THUMBGATE_API_KEY = 'tg_pro_test_xyz';
+    assert.equal(rateLimiter.isPaidPro(), true, 'a license-format key verified by scripts/license.js is Pro');
+  });
+
+  it('THUMBGATE_API_KEY with a license format marks pro tier', () => {
+    process.env.THUMBGATE_API_KEY = 'tg_pro_test_xyz';
     assert.equal(rateLimiter.isProTier(), true);
     for (let i = 0; i < 10; i++) {
       const result = rateLimiter.checkLimit('capture_feedback');
@@ -140,7 +147,7 @@ describe('rate-limiter', () => {
   });
 
   it('pro tier bypasses export_dpo limit', () => {
-    process.env.THUMBGATE_API_KEY = 'test-key-for-dpo';
+    process.env.THUMBGATE_API_KEY = 'tg_pro_test_key_for_dpo';
     for (let i = 0; i < 5; i++) {
       assert.equal(rateLimiter.checkLimit('export_dpo').allowed, true);
     }
@@ -205,5 +212,48 @@ describe('rate-limiter', () => {
 
   it('temp home starts without a saved license', () => {
     assert.equal(fs.existsSync(getLicensePath(tempHomeDir)), false);
+  });
+});
+
+describe('rate-limiter: no test-only Pro bypass in runtime code', () => {
+  it('THUMBGATE_NO_RATE_LIMIT=1 does not unlock Pro inside the node --test runner', () => {
+    const { moduleExports, restore } = require('./helpers/license-env').loadWithIsolatedLicenseEnv(
+      require.resolve('../scripts/rate-limiter'),
+      [require.resolve('../scripts/license')]
+    );
+    try {
+      process.env.THUMBGATE_NO_RATE_LIMIT = '1';
+      assert.ok(process.env.NODE_TEST_CONTEXT, 'this test runs under node --test');
+      assert.equal(moduleExports.isPaidPro(), false);
+      process.env.THUMBGATE_PRO_KEY = 'tg_pro_test_fixture';
+      assert.equal(moduleExports.isPaidPro(), true, 'a license-format key is Pro');
+    } finally {
+      delete process.env.THUMBGATE_PRO_KEY;
+      restore();
+    }
+  });
+
+  it('scopes hosted Free capture counters per tenantId so tenant A cannot exhaust tenant B', () => {
+    const { moduleExports, restore } = require('./helpers/license-env').loadWithIsolatedLicenseEnv(
+      require.resolve('../scripts/rate-limiter'),
+      [require.resolve('../scripts/license')]
+    );
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-tenant-scope-'));
+    const origUsage = moduleExports.USAGE_FILE;
+    moduleExports.USAGE_FILE = path.join(dir, 'usage-limits.json');
+    try {
+      const a1 = moduleExports.checkLimit('capture_feedback', { tier: 'free', tenantId: 'tenant_a' });
+      const a2 = moduleExports.checkLimit('capture_feedback', { tier: 'free', tenantId: 'tenant_a' });
+      const a3 = moduleExports.checkLimit('capture_feedback', { tier: 'free', tenantId: 'tenant_a' });
+      const b1 = moduleExports.checkLimit('capture_feedback', { tier: 'free', tenantId: 'tenant_b' });
+      assert.equal(a1.allowed, true);
+      assert.equal(a2.allowed, true);
+      assert.equal(a3.allowed, false, 'tenant A should hit its own Free daily limit');
+      assert.equal(b1.allowed, true, 'tenant B must retain its own independent Free daily limit');
+    } finally {
+      moduleExports.USAGE_FILE = origUsage;
+      fs.rmSync(dir, { recursive: true, force: true });
+      restore();
+    }
   });
 });

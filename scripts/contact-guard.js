@@ -12,12 +12,13 @@
  *      terminal), the next send is refused.
  *   4. Promises. Open commitments are printed by `contacts review` and the review goes stale when they change. A message
  *      that matches a commitment's `contradictedBy` pattern is refused.
- *   5. Do-not-contact is a hard block that THUMBGATE_CONTACT_GUARD=warn does not soften.
+ *   5. Do-not-contact is a hard block that THUMBGATE_CONTACT_GUARD=warn (the default) does not soften.
  *
  * ThumbGate only knows what is recorded (`contacts review|inbound|commit`) and what its own hook saw sent. A send made
  * through a tool with no ThumbGate hook is invisible to it.
  *
- * Setting THUMBGATE_CONTACT_GUARD: block (default), warn (checks 1-4 become advice), off (everything).
+ * Setting THUMBGATE_CONTACT_GUARD: warn (default: checks 1-4 are advice, the send runs), block (checks 1-4 refuse the send, opt-in), off (everything).
+ * Do-not-contact blocks in every mode but off.
  * State: <feedback dir>/contacts.json. Do-not-contact also reads the private outreach seed (THUMBGATE_OUTREACH_SEED or ~/.thumbgate/outreach-seed.json) and config/dnc-domain-hashes.json.
  */
 
@@ -46,8 +47,8 @@ function seedFile() {
 }
 
 function mode() {
-  const m = String(process.env.THUMBGATE_CONTACT_GUARD || 'block').toLowerCase();
-  return m === 'off' || m === 'warn' ? m : 'block';
+  const m = String(process.env.THUMBGATE_CONTACT_GUARD || 'warn').toLowerCase();
+  return m === 'off' || m === 'block' ? m : 'warn';
 }
 const reviewTtlMs = () => (Number(process.env.THUMBGATE_CONTACT_REVIEW_HOURS) > 0 ? Number(process.env.THUMBGATE_CONTACT_REVIEW_HOURS) : 24) * HOUR;
 const holderIdleMs = () => (Number(process.env.THUMBGATE_CONTACT_IDLE_MIN) > 0 ? Number(process.env.THUMBGATE_CONTACT_IDLE_MIN) : 60) * 60 * 1000;

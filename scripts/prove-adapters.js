@@ -193,7 +193,7 @@ async function runProof(options = {}) {
   const previousMcpProfile = process.env.THUMBGATE_MCP_PROFILE;
   const previousCodegraphStub = process.env.THUMBGATE_CODEGRAPH_STUB_RESPONSE;
   process.env.THUMBGATE_FEEDBACK_DIR = tmpFeedbackDir;
-  process.env.THUMBGATE_API_KEY = 'proof-key';
+  process.env.THUMBGATE_API_KEY = 'tg_pro_proof_key';
   process.env.THUMBGATE_MCP_PROFILE = 'default';
   process.env.THUMBGATE_CODEGRAPH_STUB_RESPONSE = JSON.stringify({
     source: 'stub',
@@ -224,7 +224,7 @@ async function runProof(options = {}) {
     {
       currentCheck = 'api.healthz';
       const res = await fetchWithRetry(`${baseUrl}/healthz`, {
-        headers: { Authorization: 'Bearer proof-key' },
+        headers: { Authorization: 'Bearer tg_pro_proof_key' },
       });
       check(res.status === 200, `health expected 200, got ${res.status}`);
       addResult('api.healthz', true, { status: res.status });
@@ -240,7 +240,7 @@ async function runProof(options = {}) {
     {
       currentCheck = 'api.intents.catalog';
       const res = await fetchWithRetry(`${baseUrl}/v1/intents/catalog?mcpProfile=locked`, {
-        headers: { Authorization: 'Bearer proof-key' },
+        headers: { Authorization: 'Bearer tg_pro_proof_key' },
       });
       check(res.status === 200, `intents catalog expected 200, got ${res.status}`);
       const body = await res.json();
@@ -253,7 +253,7 @@ async function runProof(options = {}) {
       const res = await fetchWithRetry(`${baseUrl}/v1/intents/plan`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer proof-key',
+          Authorization: 'Bearer tg_pro_proof_key',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -273,7 +273,7 @@ async function runProof(options = {}) {
       const res = await fetchWithRetry(`${baseUrl}/v1/intents/plan`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer proof-key',
+          Authorization: 'Bearer tg_pro_proof_key',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -303,7 +303,7 @@ async function runProof(options = {}) {
         const res = await fetchWithRetry(`${baseUrl}/v1/internal-agent/bootstrap`, {
           method: 'POST',
           headers: {
-            Authorization: 'Bearer proof-key',
+            Authorization: 'Bearer tg_pro_proof_key',
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -339,7 +339,7 @@ async function runProof(options = {}) {
       const res = await fetchWithRetry(`${baseUrl}/v1/feedback/capture`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer proof-key',
+          Authorization: 'Bearer tg_pro_proof_key',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -360,7 +360,7 @@ async function runProof(options = {}) {
       const res = await fetchWithRetry(`${baseUrl}/v1/feedback/capture`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer proof-key',
+          Authorization: 'Bearer tg_pro_proof_key',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -382,7 +382,7 @@ async function runProof(options = {}) {
       const res = await fetchWithRetry(`${baseUrl}/v1/feedback/capture`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer proof-key',
+          Authorization: 'Bearer tg_pro_proof_key',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -409,7 +409,7 @@ async function runProof(options = {}) {
       const construct = await fetchWithRetry(`${baseUrl}/v1/context/construct`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer proof-key',
+          Authorization: 'Bearer tg_pro_proof_key',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ query: 'verification', maxItems: 5, maxChars: 5000 }),
@@ -423,7 +423,7 @@ async function runProof(options = {}) {
       const evaluate = await fetchWithRetry(`${baseUrl}/v1/context/evaluate`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer proof-key',
+          Authorization: 'Bearer tg_pro_proof_key',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({

@@ -47,7 +47,7 @@ async function startIsolatedServer(t, prefix) {
   };
 
   process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
-  process.env.THUMBGATE_API_KEY = 'e2e-admin-key';
+  process.env.THUMBGATE_API_KEY = 'tg_pro_e2e_admin_key';
   process.env._TEST_API_KEYS_PATH = path.join(tmpDir, 'api-keys.json');
   process.env._TEST_FUNNEL_LEDGER_PATH = path.join(tmpDir, 'funnel-events.jsonl');
   process.env._TEST_REVENUE_LEDGER_PATH = path.join(tmpDir, 'revenue-events.jsonl');
@@ -86,7 +86,7 @@ async function startIsolatedServer(t, prefix) {
     tmpDir,
     port,
     adminHeaders: {
-      Authorization: 'Bearer e2e-admin-key',
+      Authorization: 'Bearer tg_pro_e2e_admin_key',
       'Content-Type': 'application/json',
     },
   };
@@ -189,7 +189,7 @@ test('E2E: localhost dashboard bootstraps Local Pro while forwarded hosts stay u
   const localRes = await fetch(apiUrl(port, '/dashboard'));
   assert.equal(localRes.status, 200);
   const localBody = await localRes.text();
-  assert.match(localBody, /const BOOTSTRAP_API_KEY = "e2e-admin-key";/);
+  assert.match(localBody, /const BOOTSTRAP_API_KEY = "tg_pro_e2e_admin_key";/);
   assert.match(localBody, /const LOCAL_PRO_BOOTSTRAP = true;/);
   assert.match(localBody, /Local Pro is active on this machine/);
 
@@ -203,7 +203,7 @@ test('E2E: localhost dashboard bootstraps Local Pro while forwarded hosts stay u
   const forwardedBody = await forwardedRes.text();
   assert.match(forwardedBody, /const BOOTSTRAP_API_KEY = "";/);
   assert.match(forwardedBody, /const LOCAL_PRO_BOOTSTRAP = false;/);
-  assert.doesNotMatch(forwardedBody, /const BOOTSTRAP_API_KEY = "e2e-admin-key";/);
+  assert.doesNotMatch(forwardedBody, /const BOOTSTRAP_API_KEY = "tg_pro_e2e_admin_key";/);
 });
 
 test('E2E: rotated billing key disables the old key and keeps dashboard access alive', async (t) => {
@@ -312,7 +312,7 @@ test('E2E: governance task scope and protected approvals persist over the HTTP s
   assert.equal(branchBody.branchGovernance.prNumber, '999');
 
   const stateRes = await fetch(apiUrl(port, '/v1/gates/task-scope'), {
-    headers: { Authorization: 'Bearer e2e-admin-key' },
+    headers: { Authorization: 'Bearer tg_pro_e2e_admin_key' },
   });
   assert.equal(stateRes.status, 200);
   const stateBody = await stateRes.json();
@@ -322,7 +322,7 @@ test('E2E: governance task scope and protected approvals persist over the HTTP s
   assert.equal(gatesEngine.loadConstraints().local_only.value, true);
 
   const integrityRes = await fetch(apiUrl(port, '/v1/ops/integrity?command=npm%20publish'), {
-    headers: { Authorization: 'Bearer e2e-admin-key' },
+    headers: { Authorization: 'Bearer tg_pro_e2e_admin_key' },
   });
   assert.equal(integrityRes.status, 200);
   const integrityBody = await integrityRes.json();
@@ -337,7 +337,7 @@ test('E2E: governance task scope and protected approvals persist over the HTTP s
   assert.equal(clearRes.status, 200);
 
   const clearedStateRes = await fetch(apiUrl(port, '/v1/gates/task-scope'), {
-    headers: { Authorization: 'Bearer e2e-admin-key' },
+    headers: { Authorization: 'Bearer tg_pro_e2e_admin_key' },
   });
   assert.equal(clearedStateRes.status, 200);
   const clearedState = await clearedStateRes.json();

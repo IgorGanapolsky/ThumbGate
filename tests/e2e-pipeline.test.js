@@ -205,7 +205,7 @@ test('E2E: API server feedback capture -> stats -> summary round-trip', async (t
   const origFeedbackDir = process.env.THUMBGATE_FEEDBACK_DIR;
   const origApiKey = process.env.THUMBGATE_API_KEY;
   process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
-  process.env.THUMBGATE_API_KEY = 'e2e-test-key';
+  process.env.THUMBGATE_API_KEY = 'tg_pro_e2e_test_key';
 
   const { startServer } = require('../src/api/server');
   const { server, port } = await startServer({ port: 0 });
@@ -220,7 +220,7 @@ test('E2E: API server feedback capture -> stats -> summary round-trip', async (t
   });
 
   const headers = {
-    Authorization: 'Bearer e2e-test-key',
+    Authorization: 'Bearer tg_pro_e2e_test_key',
     'Content-Type': 'application/json',
   };
 

@@ -252,7 +252,8 @@ function tryFastPath(env = process.env) {
   try {
     const text = stdinText();
     if (!text.trim()) return null;
-    return decideReadOnly(JSON.parse(text), env);
+    // Gemini CLI and Antigravity payloads are read in Claude Code's shape; '{}' means allow on all three.
+    return decideReadOnly(require('./google-agent-hooks').toGateInput(JSON.parse(text)), env);
   } catch {
     return null;
   }

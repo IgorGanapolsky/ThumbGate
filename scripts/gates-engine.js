@@ -6962,7 +6962,7 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   if (sendGate) return { hardFloor: sendGate, securityScan, advisories };
 
   // Emails and messages to a person: history read, one agent per contact, owner saw the reply, promises, do-not-contact
-  // (scripts/contact-guard.js). THUMBGATE_CONTACT_GUARD=warn turns all but do-not-contact into advice; =off disables.
+  // (scripts/contact-guard.js). By default all but do-not-contact are advice; THUMBGATE_CONTACT_GUARD=block makes them refuse; =off disables.
   const contact = require('./contact-guard').evaluateForHook(input, { record: false });
   if (contact) {
     if (contact.alwaysBlock || require('./contact-guard').mode() === 'block') return { hardFloor: contact, securityScan, advisories };
