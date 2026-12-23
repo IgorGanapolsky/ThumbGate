@@ -642,6 +642,12 @@ function isProCardTrialSession(session) {
   return session.payment_status === 'no_payment_required' || (session.metadata && session.metadata.proCardTrial === 'true') === true;
 }
 
+// A Team trial charges $0 at checkout and Stripe can already report it 'paid', so the email reads the amount too.
+function isTrialSession(session) {
+  if (isProCardTrialSession(session)) return true;
+  return String(session?.metadata?.planId || '').toLowerCase() === 'team' && session.amount_total === 0;
+}
+
 function computeTrialEndAt(session) {
   const sessionPlan = String(session && session.metadata && session.metadata.planId || '').toLowerCase();
   const realTrial = !session || isProCardTrialSession(session) || session.payment_status === undefined;
@@ -4324,7 +4330,7 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         customerName,
         trialEndAt,
-        trialing: isProCardTrialSession(session),
+        trialing: isTrialSession(session),
         apiKey: provisioned.key,
         planId: session.metadata?.planId || session.metadata?.packId || null,
         appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
@@ -4403,7 +4409,7 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         customerName,
         trialEndAt,
-        trialing: isProCardTrialSession(session),
+        trialing: isTrialSession(session),
         apiKey: provisioned.key,
         planId: session.metadata?.planId || session.metadata?.packId || null,
         appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
@@ -5032,7 +5038,7 @@ async function handleWebhook(rawBody, signature) {
           customerEmail,
           customerName,
           trialEndAt,
-          trialing: isProCardTrialSession(session),
+          trialing: isTrialSession(session),
           apiKey: result.key,
           planId: session.metadata?.planId || packId || null,
           appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,

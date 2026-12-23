@@ -434,7 +434,7 @@ test('Team trial welcome email says no card and how to set up the team; Pro keep
   assert.match(team.text, /add a card by .* at https:\/\/thumbgate\.ai\/portal/);
   assert.doesNotMatch(team.text, /card is charged|npx |up\.railway\.app|ThumbGate Pro/);
   assert.doesNotMatch(team.html, /card is charged|npx |up\.railway\.app|ThumbGate Pro/);
-  for (const step of ['install.sh && sh thumbgate-install.sh && thumbgate init --agent', 'thumbgate team login', 'thumbgate team create "My team"', 'thumbgate team invite', 'thumbgate team join', 'thumbgate team push']) {
+  for (const step of ['install.sh && sh thumbgate-install.sh && thumbgate init --agent', 'thumbgate team login', 'thumbgate team create "My team"', 'thumbgate team invite', 'thumbgate team join', 'thumbgate team push --all']) {
     assert.ok(team.text.includes(step), `text missing: ${step}`);
   }
   assert.ok(team.html.includes('thumbgate team join &lt;invite code&gt;'));

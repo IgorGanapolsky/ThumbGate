@@ -146,7 +146,7 @@ test('GET /success shows a Team buyer the Team setup steps, not the Pro page', a
   }
   assert.match(body, /Your team trial is ready\./);
   assert.match(body, /ThumbGate Team activated\./);
-  for (const step of ['thumbgate.ai/install.sh', 'thumbgate team login', 'thumbgate team create', 'thumbgate team invite', 'thumbgate team join', 'thumbgate team push']) {
+  for (const step of ['thumbgate.ai/install.sh', 'thumbgate team login', 'thumbgate team create', 'thumbgate team invite', 'thumbgate team join', 'thumbgate team push --all']) {
     assert.ok(body.includes(step), `missing: ${step}`);
   }
   assert.doesNotMatch(body, /Your local Pro dashboard is ready|ThumbGate Pro activated|npx /);

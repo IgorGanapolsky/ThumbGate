@@ -24,6 +24,28 @@ test('backup then restore into an empty dir returns identical files, and the fil
   assert.equal(fs.readFileSync(path.join(to, 'sub', 'a.jsonl'), 'utf8'), 'one\ntwo\n');
 });
 
+test('a SQLite database that a running server still holds open is backed up with its committed rows', () => {
+  const Database = require('better-sqlite3');
+  const data = tmp();
+  const live = new Database(path.join(data, 'lessons.sqlite'));
+  try {
+    live.pragma('journal_mode = WAL');
+    live.pragma('wal_autocheckpoint = 0');
+    live.exec('CREATE TABLE lessons (id TEXT)');
+    live.prepare('INSERT INTO lessons VALUES (?)').run('committed-row');
+    const out = path.join(tmp(), 'x.tgbak');
+    // One file: the database is snapshotted whole, so its -wal and -shm sidecars are not copied.
+    assert.equal(bk.backup(data, out, env).files, 1);
+    const to = path.join(tmp(), 'restored');
+    bk.restore(out, to, env);
+    const restored = new Database(path.join(to, 'lessons.sqlite'), { readonly: true });
+    assert.deepEqual(restored.prepare('SELECT id FROM lessons').all(), [{ id: 'committed-row' }]);
+    restored.close();
+  } finally {
+    live.close();
+  }
+});
+
 test('wrong key, short key, damaged file and non-empty target are all refused', () => {
   const data = tmp();
   fs.writeFileSync(path.join(data, 'f.json'), '{}');

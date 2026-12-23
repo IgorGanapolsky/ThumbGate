@@ -6147,8 +6147,8 @@ thumbgate team invite</pre>
       <p>Each teammate installs ThumbGate with the install command above, then runs:</p>
       <pre>thumbgate team login
 thumbgate team join &lt;invite code&gt;</pre>
-      <p>Share your rules with the team:</p>
-      <pre>thumbgate team push</pre>`;
+      <p>Share your rules with the team. This shares all your learned rules; to pick single rules, use <code>--gate=&lt;id&gt;</code> instead of <code>--all</code>:</p>
+      <pre>thumbgate team push --all</pre>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>

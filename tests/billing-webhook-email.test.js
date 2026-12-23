@@ -154,6 +154,31 @@ test('handleWebhook invokes mailer.sendTrialWelcomeEmail with license key + cust
   billing._mailer = null;
 });
 
+test('a $0 Team trial that Stripe marks paid is still emailed as a trial; a charged Team checkout is not', async () => {
+  for (const [suffix, amountTotal, expected] of [['teamtrial', 0, true], ['teampaid', 4800, false]]) {
+    primeEnv(suffix);
+    const billing = freshBilling();
+    const calls = [];
+    billing._mailer = {
+      sendTrialWelcomeEmail: async (args) => {
+        calls.push(args);
+        return { sent: true, id: `email_fake_${suffix}` };
+      },
+    };
+    await billing.handleWebhook(Buffer.from(JSON.stringify(makeCheckoutCompletedEvent({
+      email: 'buyer@example.com',
+      customerId: `cus_test_${suffix}`,
+      sessionId: `cs_test_${suffix}`,
+      trialEndUnix: Math.floor(Date.UTC(2027, 0, 6) / 1000),
+      amountTotal,
+      metadata: { planId: 'team', seatCount: '2' },
+    }))), null);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].trialing, expected, `amount ${amountTotal}`);
+    billing._mailer = null;
+  }
+});
+
 test('webhook reads trial_end from the Stripe subscription when the session carries only its id', async () => {
   primeEnv('subid');
   const billing = freshBilling();

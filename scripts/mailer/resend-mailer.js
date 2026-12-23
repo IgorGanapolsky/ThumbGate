@@ -399,7 +399,7 @@ function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialE
     { title: 'Link your account', note: 'Sign in with the email address this message was sent to.', code: 'thumbgate team login' },
     { title: 'Create your team and an invite code', code: 'thumbgate team create "My team"\nthumbgate team invite' },
     { title: 'Each teammate joins', note: 'They install ThumbGate with the command in step 1, then run:', code: 'thumbgate team login\nthumbgate team join <invite code>' },
-    { title: 'Share your rules with the team', code: 'thumbgate team push' },
+    { title: 'Share your rules with the team', note: 'This shares all your learned rules. To pick single rules, use --gate=<id> instead of --all.', code: 'thumbgate team push --all' },
   ];
   const feedbackStep = { title: 'Give one concrete thumbs up or thumbs down', note: 'Start with the failure you most want your agent to stop repeating.', code: exampleFeedback };
   const steps = [installStep, activateStep, ...(isTeam ? teamSteps : [feedbackStep])];

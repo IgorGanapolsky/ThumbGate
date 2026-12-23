@@ -16,6 +16,7 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const MAGIC = Buffer.from('TGBAK1\n');
@@ -38,10 +39,39 @@ function collect(root, dir = root, out = []) {
   return out;
 }
 
+const SQLITE_HEADER = Buffer.from('SQLite format 3\0');
+
+function isSqlite(file) {
+  const head = Buffer.alloc(SQLITE_HEADER.length);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
+  return head.equals(SQLITE_HEADER);
+}
+
+// Copying a live database and its write-ahead log one after the other can lose committed rows, so SQLite writes the
+// snapshot itself. The plaintext copy lives in a private temporary folder only until it is read.
+function snapshotSqlite(file) {
+  const Database = require('better-sqlite3');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tgbak-db-'));
+  const db = new Database(file, { readonly: true, fileMustExist: true });
+  try {
+    db.pragma('busy_timeout = 5000');
+    const copy = path.join(dir, 'snapshot.sqlite');
+    db.prepare('VACUUM INTO ?').run(copy);
+    return fs.readFileSync(copy);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function backup(dataDir, outFile, env = process.env) {
   const root = path.resolve(dataDir);
-  const files = collect(root).map((full) => {
-    const data = fs.readFileSync(full);
+  const found = collect(root);
+  const databases = new Set(found.filter(isSqlite));
+  const sidecar = (file) => ['-wal', '-shm', '-journal'].some((end) => file.endsWith(end) && databases.has(file.slice(0, -end.length)));
+  const files = found.filter((full) => !sidecar(full)).map((full) => {
+    const data = databases.has(full) ? snapshotSqlite(full) : fs.readFileSync(full);
     return { path: path.relative(root, full), mode: fs.statSync(full).mode & 0o777, sha256: crypto.createHash('sha256').update(data).digest('hex'), data: data.toString('base64') };
   });
   const plain = Buffer.from(JSON.stringify({ createdAt: new Date().toISOString(), files }));
