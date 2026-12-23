@@ -196,6 +196,29 @@ describe('classifyVisitor (analytics filtering)', () => {
         ['ai_agent/high', 'automated/high', 'automated/medium']);
     });
 
+    it('uses the visit facts, never against a customer, and never as proof of a person', () => {
+      const seen = { ipClass: 'unknown' };
+      const done = { status: 'complete', payment_status: 'no_payment_required', amount_total: 0 };
+      const fast = { ...seen, visitFromSite: 'no', visitSecondsToClick: 'under_2' };
+      const one = (metadata, extra) => short([row('a', AT, metadata, extra)])[0];
+      assert.equal(one({ ...seen, visitAutomated: 'yes' }), 'automated/high');
+      assert.equal(one({ ...seen, visitHeadless: 'yes' }), 'automated/high');
+      for (const agent of ['openai', 'google', 'other']) assert.equal(one({ ...seen, visitAgent: agent, visitAutomated: 'yes' }), 'ai_agent/medium');
+      assert.equal(one({ ipClass: 'agent', visitAgent: 'openai', visitAutomated: 'yes' }), 'ai_agent/high');
+      assert.equal(one(fast), 'automated/medium');
+      assert.equal(one({ ...fast, visitFromSite: 'yes' }), 'person_or_agent/medium');
+      assert.equal(one({ ...seen, visitAutomated: 'yes' }, done), 'person_or_agent/medium');
+      assert.equal(one(fast, done), 'person_or_agent/medium');
+      assert.equal(one({ ...seen, visitAgent: 'openai' }, done), 'ai_agent/medium');
+      assert.equal(one({ ...seen, visitAutomated: 'yes' }, { status: 'complete', payment_status: 'paid' }), 'buyer/certain');
+      assert.equal(one({ ...seen, visitAutomated: 'yes', source: 'qa_walk' }), 'own_test/high');
+      for (const word of ['unknown', 'not_recorded']) {
+        assert.equal(one({ ...seen, visitAutomated: word, visitHeadless: word, visitAgent: word, visitFromSite: word, visitSecondsToClick: word }), 'person_or_agent/medium');
+      }
+      assert.equal(one({ ...seen, visitAutomated: 'no', visitHeadless: 'no', visitAgent: 'none', visitFromSite: 'yes', visitSecondsToClick: '10_to_60' }), 'person_or_agent/medium');
+      assert.match(labels([row('a', AT, { ...seen, visitAgent: 'openai' })])[0].reason, /OpenAI's agent\. We did not check the signature/);
+    });
+
     it('a browser once tagged as our test stays our test, and nobody else is pulled in', () => {
       assert.deepEqual(short([row('a', AT, { source: 'qa_walk' }), row('a', AT + 5 * DAY + 7000), row('b', AT + 9000), row('a', AT + 9 * DAY + 3000, {}, { payment_status: 'paid' })]),
         ['own_test/high', 'own_test/high', 'person_or_agent/low', 'buyer/certain']);
