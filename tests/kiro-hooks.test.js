@@ -93,8 +93,10 @@ test('init --agent kiro writes the hooks file; --dry-run writes nothing and does
   assert.equal(real.status, 0, real.stderr);
   const hooks = JSON.parse(fs.readFileSync(path.join(dir, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
   assert.equal(hooks.version, 'v1');
-  assert.deepEqual(hooks.hooks.map((h) => h.trigger), ['PreToolUse', 'PromptSubmit']);
+  assert.deepEqual(hooks.hooks.map((h) => h.trigger), ['PreToolUse', 'UserPromptSubmit']);
   assert.ok(hooks.hooks.every((h) => /^thumbgate kiro-/.test(h.action.command)));
+  // kiro.dev/docs/hooks: timeout and enabled belong on the hook entry, not inside action.
+  assert.ok(hooks.hooks.every((h) => h.timeout === 20 && h.enabled === true && h.action.timeout === undefined));
 });
 
 test('kiro-sync-steering writes the lessons file from stored thumbs', () => {
