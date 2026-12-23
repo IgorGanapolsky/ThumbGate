@@ -894,7 +894,7 @@
             <li><b>1</b><span>Thumbs-down a bad command.</span></li>
             <li><b>2</b><span>It becomes a rule that flags the next match.</span></li>
           </ol>
-          <p class="hero-free">Free, MIT, runs on your machine. Works with Claude Code, <a href="#quick-setup">Grok Build, Codex (Beta), Gemini CLI (Beta)</a>.</p>
+          <p class="hero-free">Free, MIT, runs on your machine. Works with Claude Code, <a href="#quick-setup">Grok Build, Kiro, Codex (Beta), Gemini CLI (Beta)</a>.</p>
           <button type="button" class="hero-send" id="heroSend" data-cta-id="hero_send_to_computer">Send this to my computer</button>
           <script>
             (function () {
@@ -1323,10 +1323,13 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
             </details>
           </div>
           <div class="app-panel" id="apanel-kiro">
-            <p>Kiro · Advisory MCP and steering. No enforced stop.</p>
+            <p>Kiro (v1.104.0+) · Writes project-scoped <code>.kiro/settings/mcp.json</code>, <code>.kiro/steering/thumbgate.md</code>, and <code>.kiro/hooks/thumbgate.json</code> (<code>PreToolUse</code> gate + <code>PromptSubmit</code> thumbs capture). MCP/steering alone is advisory; live Kiro CLI V3 end-to-end hook enforcement is still being verified.</p>
+            <p class="step-note"><strong>Where to run:</strong> <code>cd</code> into the project folder you want wired (it adds files under <code>.kiro/</code> in that folder). Preview first with <code>--dry-run</code>. Already have <code>thumbgate</code> installed? Skip the installer script so you don't create a second copy.</p>
+            <pre class="cc-cmd"><code>thumbgate init --agent kiro --dry-run &amp;&amp; thumbgate init --agent kiro</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+            <p class="step-note">Need the CLI first (no existing ThumbGate install)? Run the GitHub tarball installer, then <code>thumbgate init --agent kiro</code> inside your project folder:</p>
             <pre class="cc-cmd"><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init --agent kiro</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-            <p class="step-note">Restart and check setup.</p>
-            <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+            <p class="step-note"><strong>Check:</strong> verify the Kiro hook blocks a force push (expect exit code <code>2</code> and <code>[GATE:force-push]</code>), then restart Kiro. Full guide &amp; removal steps: <a href="/install#kiro">/install#kiro</a>.</p>
+            <pre class="cc-cmd"><code>printf '{"tool_name":"shell","tool_input":{"command":"git push --force origin main"}}' | thumbgate kiro-gate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
           </div>
           <div class="app-panel" id="apanel-codex">
             <p>Codex CLI (Beta) · Hook wiring only. Live enforcement tests are pending.</p>
