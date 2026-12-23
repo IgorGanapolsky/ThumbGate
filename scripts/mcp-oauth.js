@@ -226,13 +226,14 @@ function isAllowedRedirectUri(uri) {
 }
 
 function registerClient(store, body = {}) {
-  const redirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris.filter(Boolean) : [];
+  const redirectUris = Array.isArray(body?.redirect_uris) ? body.redirect_uris.filter(Boolean) : [];
   if (redirectUris.length === 0) {
     return { error: 'invalid_redirect_uri', error_description: 'redirect_uris is required' };
   }
   for (const uri of redirectUris) {
-    if (!isAllowedRedirectUri(uri)) {
-      return { error: 'invalid_redirect_uri', error_description: `unsupported redirect_uri: ${uri}` };
+    // A string that parses and has no spaces or control characters: anything else cannot go in a Location header.
+    if (typeof uri !== 'string' || !/^[\x21-\x7e]+$/.test(uri) || !URL.canParse(uri) || !isAllowedRedirectUri(uri)) {
+      return { error: 'invalid_redirect_uri', error_description: `unsupported redirect_uri: ${typeof uri === 'string' ? uri : typeof uri}` };
     }
   }
   const clientId = `tg_${randomToken(16)}`;
