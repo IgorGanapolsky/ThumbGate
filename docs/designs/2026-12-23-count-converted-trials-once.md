@@ -38,16 +38,16 @@ Three causes, all in `scripts/billing.js`:
 
 `listStripeReconciledRevenueEvents` also resolves, one read at a time (only two Stripe reads may run at once):
 
-- every id from `configuredCheckoutPrices()` (Pro monthly, Pro annual, Team monthly) that the current price list does not already hold, by `prices.retrieve`;
+- every non-empty id from `configuredCheckoutPrices()` (Pro monthly, Pro annual, Team monthly) that the current price list does not already hold, by `prices.retrieve`;
 - the Team price by lookup key (`prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], limit: 1 })`), because checkout falls back to it when the configured id is wrong. Reporting never calls `ensureTeamSeatPrice`, which can create prices.
 
 These reads count against the 3.5-second reconciliation budget, so successfully read extra prices are kept in memory for an hour.
 
-`buildStripePriceCatalog(currentPrice, relatedPrices, extraPrices = [])` adds `extraPrices` (the two bullets above) to `prices` and keeps a set `productIds`: the current product plus each extra price's product. Both matchers test membership in that set. If any of these reads fails, Pro reconciliation still runs and the result is `complete: false`, status `partial`.
+`buildStripePriceCatalog(currentPrice, relatedPrices, extraPrices = [])` adds `extraPrices` (the two bullets above) to `prices` and keeps a set `productIds`: the current product plus each extra price's product. Both matchers test membership in that set. `matchStripeChargeFromSubscriptions` also treats `unit_amount` times the item's `quantity` (1 when absent) as an exact amount match, so a 2-seat Team charge of $48 matches without relying on its description; the description fallback stays. If any of these reads fails, Pro reconciliation still runs and the result is `complete: false`, status `partial`.
 
 ### 2. The session listing also returns converted trials
 
-While reading sessions, `listStripeCompletedCheckoutOrders` keeps each completed subscription session with `amount_total` 0 (a trial, or a fully discounted first invoice: in both the first paid invoice is the first payment), by subscription id. If there is at least one, it reads `stripe.invoices.list({ status: 'paid', created: { gte: <oldest kept session.created> }, limit: 100 })`, newest first, within the same 5-second deadline and `maxPages` (5). The subscription id of an invoice is `parent.subscription_details.subscription`, else `subscription`.
+While reading sessions, `listStripeCompletedCheckoutOrders` keeps each completed subscription session with `amount_total` 0 (a trial, or a fully discounted first invoice: in both the first paid invoice is the first payment), by subscription id. If there is at least one, it reads `stripe.invoices.list({ status: 'paid', created: { gte: <oldest kept session.created> }, limit: 100 })`, newest first, within the same 5-second deadline and `maxPages` (5), through `withStripeReadSlot` and `withTimeout` with `{ timeout, maxNetworkRetries: 0 }` like the session pages. The subscription id of an invoice is `parent.subscription_details.subscription`, else `subscription`.
 
 For each kept session it takes the earliest invoice of that subscription with `amount_paid` above 0 (the $0 trial invoice is skipped) and adds one row, but only if the invoices of that subscription were all read: the list ended, or the oldest invoice read has `created` no later than `session.created`. Otherwise a renewal could be dated as the first payment.
 
@@ -57,20 +57,20 @@ The invoice read has its own `try`. A failure, or an incomplete list, makes the 
 
 ### 3. The billing summary gets converted trials from the same listing
 
-Reconciliation by charge has a 3.5-second budget and times out in production, so the summary must not depend on it for a conversion. After reconciliation, `getBillingSummariesLive` calls `listStripeCompletedCheckoutOrders` (injectable as `listStripeCheckoutOrdersFn`, 5-second deadline), keeps the rows with `metadata.convertedTrial` and puts them before the charge rows. Status `partial` or `unavailable` marks the summary's `reconciliation` incomplete; `unconfigured` is ignored. This adds at most 5 seconds to a summary that takes 20 to 30.
+Reconciliation by charge has a 3.5-second budget and times out in production, so the summary must not depend on it for a conversion. `getBillingSummariesLive` calls `listStripeCompletedCheckoutOrders` (injectable as `listStripeCheckoutOrdersFn`, 5-second deadline) after `await depthPromise`, its `finally` block and the `signal?.aborted` check, so the depth lookup no longer holds one of the two Stripe read slots. The call is in a `try`; a throw counts as `unavailable`. It keeps the rows with `metadata.convertedTrial` and puts them before the charge rows. On `partial` or `unavailable` it sets `reconciliation.complete` to false, and changes `status` to `partial` only if it was `ok`; `unconfigured` is ignored. This adds at most 5 seconds to a summary that takes 20 to 30.
 
 ### 4. One payment, one order
 
 In `mergeRevenueEvents`, when a charge row matches nothing by the current rules, pair it with a row that is: provider `stripe`, event starting `stripe_checkout`, without `metadata.chargeId`, with the same customer id, amount and currency, and a timestamp within 72 hours. Pick the closest in time.
 
-The merged row is `{ ...charge, ...checkout }` with: `metadata` = checkout's then charge's (so `chargeId`, `paymentIntentId`, `invoiceId`, `priceId`, `productId` come from the charge); `amountRefundedCents` from the charge; buyer email and internal/test classification combined as the current override does. So `orderId`, `evidence`, `event` and `timestamp` stay the checkout row's. A ledger row keeps its source and campaign, which sit in its `attribution` object; a converted row has none, so there the charge's `{ source: 'stripe_reconciled' }` applies. Charge metadata holds no attribution. Because it now has a `chargeId`, it cannot pair twice: two payments stay two orders. A monthly renewal is about 30 days later and never pairs.
+`findCheckoutRowForCharge(merged, charge)` returns that row's index, or -1. The merged row is `{ ...charge, ...checkout }`, kept with `retainRevenueEvidence` over both rows as other merges are, with `identityEmails` the union of both and: `metadata` = checkout's then the charge's non-null values (so `chargeId`, `paymentIntentId`, `invoiceId`, `priceId`, `productId` come from the charge); `amountRefundedCents` from the charge; buyer email and internal/test classification combined as the current override does. So `orderId`, `evidence`, `event` and `timestamp` stay the checkout row's. A ledger row keeps its source and campaign, which sit in its `attribution` object; a converted row has none, so there the charge's `{ source: 'stripe_reconciled' }` applies. Charge metadata holds no attribution. Because it now has a `chargeId`, it cannot pair twice: two payments stay two orders. A monthly renewal is about 30 days later and never pairs.
 
 ### Walk-through: a 2-seat Team trial that converts
 
 | Step | Rows | Public count | Summary |
 | --- | --- | --- | --- |
 | Trial starts | ledger `cs_1`, $0 | 0 | 0 ($0 row dropped) |
-| Day 14, $48 paid | listing adds `cs_1` $48 (converted) | merges into ledger `cs_1` by order id: 1 | converted row overwrites the $0 ledger row: $48, dated at payment |
+| Day 14, $48 paid | listing adds `cs_1` $48 (converted) | the $0 ledger row is already dropped, so the converted row is added: 1 | the converted row overwrites the $0 ledger row by order id before $0 rows are dropped: $48, dated at payment |
 | Charge read succeeds | charge `ch_1` $48 | not used | pairs with `cs_1` (section 4): still 1 |
 | Day 44 renewal | charge `ch_2` $48 | not counted | a second payment: `revenue.paidOrders` reads 2, as for any renewal today |
 
@@ -109,9 +109,11 @@ The merged row is `{ ...charge, ...checkout }` with: `metadata` = checkout's the
 2. `listStripeReconciledRevenueEvents`: the extra price reads (section 1).
 3. `listStripeCompletedCheckoutOrders` and the cache rule (section 2).
 4. `getBillingSummariesLive` (section 3).
-5. `mergeRevenueEvents` with a helper `findCheckoutRowForCharge(merged, charge)` (section 4).
+5. `mergeRevenueEvents` with the helper `findCheckoutRowForCharge` (section 4). Steps 4 and 5 land together: with 4 alone a conversion whose charge is also read counts twice.
 6. Tests. Fake charges have no `invoice` field, as in production.
-   - The four problem-table cases each give 1 order with the charged amount; Team uses 2 seats.
+   - For each of the four problem-table cases, assert separately the public count, `revenue.external.paidOrders`, `revenue.paidOrders` (each 1) and the booked amount; Team uses 2 seats, and its charge appears in the output of `listStripeReconciledRevenueEvents`.
+   - With the configured Team price id wrong, a charge on the lookup-key price's product still reconciles.
+   - With `listStripeReconciledRevenueEventsFn` rejecting, `getBillingSummariesLive` still gives a converted trial 1 paid order, 1 external order, the invoiced amount and `complete: false`.
    - The $0 trial invoice is skipped; with a renewal present the order keeps the first payment's date; a canceled trial with no paid invoice counts 0.
    - Owner and test-mode converted trials are left out of the public count and `revenue.external`.
    - A $0 ledger row, its funnel records and the converted row give exactly 1.
@@ -119,7 +121,7 @@ The merged row is `{ ...charge, ...checkout }` with: `metadata` = checkout's the
    - A failed Team price read gives `partial` while Pro still reconciles; annual Pro on its own product matches.
    - A truncated invoice list emits nothing for a session it does not reach back to.
    - An invoice failure after a good count keeps the good public count.
-   - `tests/metrics-real-endpoint.test.js`: give its fake client `invoices`, so the listing status for its $0 session stays `ok`.
+   - `tests/metrics-real-endpoint.test.js`: give its $0 session a `subscription` id and its fake client `invoices`, and assert the listing status stays `ok`.
 
 ## Files
 
