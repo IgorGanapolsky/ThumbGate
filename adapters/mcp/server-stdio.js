@@ -2333,8 +2333,9 @@ function registerSessionIdentity() {
     });
     if (finalId && !process.env.THUMBGATE_SESSION_AGENT) {
       process.env.THUMBGATE_SESSION_AGENT = finalId;
-      // Only an id this server made up is "generated"; one the person set through THUMBGATE_AGENT_ID is theirs.
-      if (!envId) process.env.THUMBGATE_SESSION_AGENT_GENERATED = '1';
+      // This server exported the id (made up, or copied from THUMBGATE_AGENT_ID), so the hook process
+      // cannot see it: scope keying must not use it (see currentScopeSessionId).
+      process.env.THUMBGATE_SESSION_AGENT_GENERATED = '1';
     }
     // MCP tool telemetry (recordMcpToolTrace) attributes via THUMBGATE_AGENT_ID;
     // without this a generated identity would trace as agentId "unknown".

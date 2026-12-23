@@ -931,19 +931,21 @@ function projectScopeKey(cwd = process.cwd()) {
   try { start = fs.realpathSync(cwd); } catch { start = path.resolve(cwd); }
   if (projectKeyCache.has(start)) return projectKeyCache.get(start);
   let root = start;
+  let gitRooted = false;
   for (let dir = start; ; dir = path.dirname(dir)) {
     const dotGit = path.join(dir, '.git');
     let stat = null;
     try { stat = fs.statSync(dotGit); } catch { /* not here */ }
     if (stat) {
       try {
-        if (stat.isDirectory()) { root = fs.realpathSync(dotGit); break; }
+        if (stat.isDirectory()) { root = fs.realpathSync(dotGit); gitRooted = true; break; }
         const gitdir = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'));
         if (gitdir) {
           const linked = path.resolve(dir, gitdir[1].trim());
           let common = linked;
           try { common = path.resolve(linked, fs.readFileSync(path.join(linked, 'commondir'), 'utf8').trim()); } catch { /* plain gitdir */ }
           root = fs.realpathSync(common);
+          gitRooted = true;
           break;
         }
       } catch { /* fall through to the next parent */ }
@@ -951,7 +953,7 @@ function projectScopeKey(cwd = process.cwd()) {
     if (path.dirname(dir) === dir) break;
   }
   const key = `project-${root}`;
-  projectKeyCache.set(start, key);
+  if (gitRooted) projectKeyCache.set(start, key);  // a non-git start is re-read: `git init` later must change it
   return key;
 }
 
