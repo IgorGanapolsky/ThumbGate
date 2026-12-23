@@ -692,6 +692,19 @@ function pruneStaleHooksInFile(filePath, baseDir, dryRun) {
   return { changed, removedPaths: allRemovedPaths };
 }
 
+// Gemini and Antigravity hooks call ~/.thumbgate/bin/thumbgate-hook, so the launcher must exist before they are
+// written. Same source-checkout rule as wireClaudeHooks: developers run from source, worktrees use the launcher.
+function ensureShimForHooks(options) {
+  if (options.dryRun) return;
+  const sourceRoot = path.join(__dirname, '..');
+  if (require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot)) return;
+  try {
+    installShim();
+  } catch {
+    // Non-fatal: hooks fall back to their written command
+  }
+}
+
 function wireClaudeHooks(options) {
   const settingsPath = options.settingsPath || claudeSettingsPath();
   const sharedSettingsPath = options.sharedSettingsPath || claudeSharedSettingsPath();
@@ -1061,6 +1074,7 @@ const GEMINI_HOOKS = [
 ];
 
 function wireGeminiHooks(options) {
+  ensureShimForHooks(options);
   const settingsPath = options.settingsPath || geminiSettingsPath();
   const settings = readHookFile(settingsPath);
   if (!settings) return unreadableHookFile(settingsPath);
@@ -1093,6 +1107,7 @@ function antigravityHooksPath() {
 }
 
 function wireAntigravityHooks(options) {
+  ensureShimForHooks(options);
   const settingsPath = options.settingsPath || antigravityHooksPath();
   const settings = readHookFile(settingsPath);
   if (!settings) return unreadableHookFile(settingsPath);
