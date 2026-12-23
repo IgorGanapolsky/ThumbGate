@@ -73,6 +73,10 @@ function significantWords(text) {
   return new Set(String(text || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !COMMON_WORDS.has(w)));
 }
 
+function currentUsername() {
+  try { return os.userInfo().username.toLowerCase(); } catch { return ''; }
+}
+
 /** Is the lesson about this call: a shared file or command term, or at least two shared words that mean something. */
 function lessonSharesAction(lesson, { toolName, actionContext, termsOnly = false } = {}) {
   const blob = `${lesson.title || ''} ${lessonDisplayText(lesson)} ${(Array.isArray(lesson.tags) ? lesson.tags : []).join(' ')}`.toLowerCase();
@@ -80,7 +84,8 @@ function lessonSharesAction(lesson, { toolName, actionContext, termsOnly = false
   if (termsOnly) return false; // loose word overlap is not enough
   const action = String(actionContext || '').split(String(toolName || '\u0000')).join(' ');
   const words = significantWords(action);
-  words.delete(os.userInfo().username.toLowerCase());
+  const user = currentUsername();
+  if (user) words.delete(user);
   const inLesson = significantWords(blob);
   return [...words].filter((w) => inLesson.has(w)).length >= 2;
 }
@@ -98,7 +103,7 @@ function lessonBlob(lesson) {
     lesson.tool,
     lesson.metadata?.tool,
   ];
-  return `${lessonDisplayText(lesson)} ${tags.join(' ')} ${tools.join(' ')}`.toLowerCase();
+  return `${lesson.title || ''} ${lessonDisplayText(lesson)} ${tags.join(' ')} ${tools.join(' ')}`.toLowerCase();
 }
 
 function declaredToolMatches(lesson, toolName) {
@@ -156,9 +161,12 @@ function commandOverlapBonus(lesson, actionContext) {
     lesson?.lastAction?.command || lesson?.metadata?.command || lesson?.command || ''
   ).trim();
   if (!recorded) return 0;
+  const user = currentUsername();
   const cmdWords = significantWords(recorded);
+  if (user) cmdWords.delete(user);
   if (cmdWords.size === 0) return 0;
   const actionWords = significantWords(actionContext);
+  if (user) actionWords.delete(user);
   let overlap = 0;
   for (const w of cmdWords) if (actionWords.has(w)) overlap += 1;
   return overlap >= 2 ? overlap * 2 : 0;
@@ -171,8 +179,9 @@ function lessonMatchScore(lesson, { toolName, actionContext } = {}) {
   const hitTerms = terms.filter((term) => blob.includes(term));
   const action = String(actionContext || '').split(String(toolName || '\u0000')).join(' ');
   const actionWords = significantWords(action);
-  actionWords.delete(os.userInfo().username.toLowerCase());
-  const lessonWords = significantWords(`${lesson?.title || ''} ${blob}`);
+  const user = currentUsername();
+  if (user) actionWords.delete(user);
+  const lessonWords = significantWords(blob);
   const sharedWords = [...actionWords].filter((w) => lessonWords.has(w)).length;
   const cmdBonus = commandOverlapBonus(lesson, action);
   // A matching tool name only breaks ties: on its own it would match every call of that tool.
@@ -186,7 +195,7 @@ function lessonMatchScore(lesson, { toolName, actionContext } = {}) {
   return score;
 }
 
-function lessonMatchesToolCall(lesson, options = {}) {
+function lessonEligibleForToolCall(lesson, options = {}) {
   const text = lessonDisplayText(lesson);
   if (!text || isRawTranscriptFragment(text)) return false;
   const { isTranscriptShaped, inferProjectFromLesson } = require('./project-scope');
@@ -198,7 +207,11 @@ function lessonMatchesToolCall(lesson, options = {}) {
     const inferred = inferProjectFromLesson(lesson);
     if (inferred && inferred !== 'global' && normalizeProjectName(inferred) !== 'thumbgate') return false;
   }
-  return lessonMatchScore(lesson, options) > 0;
+  return true;
+}
+
+function lessonMatchesToolCall(lesson, options = {}) {
+  return lessonEligibleForToolCall(lesson, options) && lessonMatchScore(lesson, options) > 0;
 }
 
 function seenStorePath(sessionId, dir) {
@@ -219,6 +232,17 @@ function writeSeen(storePath, seen) {
   fs.writeFileSync(storePath, JSON.stringify(seen));
 }
 
+function markLessonsSeen(lessons, { sessionId = '', seenDir, seenStorePath: explicitPath, now = Date.now() } = {}) {
+  const storePath = explicitPath || (sessionId ? seenStorePath(sessionId, seenDir) : null);
+  if (!storePath || !Array.isArray(lessons) || lessons.length === 0) return;
+  const next = { ...readSeen(storePath) };
+  for (const lesson of lessons) {
+    const id = lessonIdentity(lesson);
+    if (id) next[id] = now;
+  }
+  try { writeSeen(storePath, next); } catch { /* remembering never blocks a call */ }
+}
+
 function rankInjectableLessons(lessons, options = {}) {
   const now = Number.isFinite(options.now) ? options.now : Date.now();
   const sessionId = options.sessionId || '';
@@ -226,7 +250,7 @@ function rankInjectableLessons(lessons, options = {}) {
   const seen = storePath ? readSeen(storePath) : (options.seen || {});
   const maxLessons = Number.isInteger(options.maxLessons) && options.maxLessons >= 0 ? options.maxLessons : MAX_INJECTED_LESSONS;
   const ranked = (Array.isArray(lessons) ? lessons : [])
-    .map((lesson, index) => ({ lesson, index, score: lessonMatchesToolCall(lesson, options) ? lessonMatchScore(lesson, options) : 0 }))
+    .map((lesson, index) => ({ lesson, index, score: lessonEligibleForToolCall(lesson, options) ? lessonMatchScore(lesson, options) : 0 }))
     .filter((row) => row.score > 0)
     .sort((a, b) => b.score - a.score || a.index - b.index);
   const unseen = [];
@@ -238,19 +262,14 @@ function rankInjectableLessons(lessons, options = {}) {
   const selected = [];
   for (const lesson of unseen) {
     if (selected.length >= maxLessons) break;
-    const trial = formatInjectableReminder([...selected, lesson]);
+    const trial = formatInjectableReminder([...selected, lesson], { maxLessons });
     if (trial.length > MAX_INJECTED_CHARS && selected.length > 0) break;
     selected.push(lesson);
   }
   const selectedSet = new Set(selected);
   const remaining = unseen.filter((lesson) => !selectedSet.has(lesson));
   if (options.record !== false && storePath && selected.length > 0) {
-    const next = { ...seen };
-    for (const lesson of selected) {
-      const id = lessonIdentity(lesson);
-      if (id) next[id] = now;
-    }
-    writeSeen(storePath, next);
+    markLessonsSeen(selected, { seenStorePath: storePath, now });
   }
   return { selected, remaining };
 }
@@ -259,29 +278,42 @@ function selectInjectableLessons(lessons, options = {}) {
   return rankInjectableLessons(lessons, options).selected;
 }
 
-/** Lessons not yet shown in this session; marks the ones returned. Without a session id nothing is remembered. */
-// `max` limits how many are returned; only those are marked seen, so a lesson cut by the per-call cap shows later.
-function takeUnseenLessons(lessons, { sessionId, seenDir, now = Date.now(), max = Infinity } = {}) {
-  if (!sessionId || lessons.length === 0) return lessons.slice(0, max);
+/** Partition lessons into unseen-selected (up to max) and unseen-remaining; marks only selected as seen. */
+function takeUnseenLessonsWithRemaining(lessons, { sessionId, seenDir, now = Date.now(), max = Infinity } = {}) {
+  if (!Array.isArray(lessons) || lessons.length === 0) return { selected: [], remainingCount: 0 };
+  if (!sessionId) {
+    const selected = lessons.slice(0, max);
+    return { selected, remainingCount: Math.max(0, lessons.length - selected.length) };
+  }
   const storePath = seenStorePath(sessionId, seenDir);
   const seen = readSeen(storePath);
-  const unseen = lessons.filter((l) => !seen[lessonIdentity(l)]).slice(0, max);
-  if (unseen.length) {
-    for (const l of unseen) seen[lessonIdentity(l)] = now;
+  const allUnseen = lessons.filter((l) => !seen[lessonIdentity(l)]);
+  const selected = allUnseen.slice(0, max);
+  const remainingCount = Math.max(0, allUnseen.length - selected.length);
+  if (selected.length) {
+    for (const l of selected) seen[lessonIdentity(l)] = now;
     try { writeSeen(storePath, seen); } catch { /* remembering never blocks a call */ }
   }
-  return unseen;
+  return { selected, remainingCount };
+}
+
+/** Lessons not yet shown in this session; marks the ones returned. Without a session id nothing is remembered. */
+// `max` limits how many are returned; only those are marked seen, so a lesson cut by the per-call cap shows later.
+function takeUnseenLessons(lessons, options = {}) {
+  return takeUnseenLessonsWithRemaining(lessons, options).selected;
 }
 
 function formatInjectableReminder(lessons, options = {}) {
   const maxChars = Number.isFinite(options.maxChars) && options.maxChars > 0 ? Math.floor(options.maxChars) : MAX_INJECTED_CHARS;
+  const maxLessons = Number.isInteger(options.maxLessons) && options.maxLessons >= 0 ? options.maxLessons : MAX_INJECTED_LESSONS;
   const remainingCount = Number.isInteger(options.remainingCount) && options.remainingCount > 0 ? options.remainingCount : 0;
   const header = '<system-reminder>\nThumbGate prior lesson for this tool call:';
-  const moreLine = remainingCount > 0 ? `\n(+${remainingCount} more: thumbgate lessons)` : '';
   const footer = '\n</system-reminder>';
+  let moreLine = remainingCount > 0 ? `\n(+${remainingCount} more: thumbgate lessons)` : '';
+  if (maxChars - (header.length + footer.length + moreLine.length + 4) < 16) moreLine = '';
   const bodies = [];
   let usedChars = header.length + footer.length + moreLine.length;
-  for (const lesson of (lessons || []).slice(0, MAX_INJECTED_LESSONS)) {
+  for (const lesson of (lessons || []).slice(0, maxLessons)) {
     const raw = lessonDisplayText(lesson);
     if (!raw || isRawTranscriptFragment(raw)) continue;
     let text = stripLessonMarkup(raw);
@@ -310,7 +342,9 @@ module.exports = {
   lessonMatchScore,
   lessonMatchesToolCall,
   lessonSharesAction,
+  markLessonsSeen,
   takeUnseenLessons,
+  takeUnseenLessonsWithRemaining,
   actionMatchTerms,
   rankInjectableLessons,
   selectInjectableLessons,

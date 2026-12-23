@@ -686,7 +686,7 @@ function main() {
   const hookCwd = input.cwd || process.cwd();
   if (input.cwd) require('./feedback-paths').noteActiveProject(input.cwd);
   const { resolveProjectFromCwd } = require('./project-scope');
-  const { rankInjectableLessons, formatInjectableReminder } = require('./lesson-hook-relevance');
+  const { rankInjectableLessons, markLessonsSeen, formatInjectableReminder } = require('./lesson-hook-relevance');
   const hookProject = resolveProjectFromCwd(hookCwd);
   // Lessons go in once per prompt, not before every tool call; THUMBGATE_HOOK_LESSONS=1 restores per-call lessons.
   const retrieved = isTrueEnv(process.env.THUMBGATE_HOOK_LESSONS)
@@ -697,6 +697,7 @@ function main() {
     actionContext,
     project: hookProject && hookProject.projectId ? hookProject.projectId : hookProject,
     sessionId: input.session_id || input.sessionId || '',
+    record: false,
   });
 
   try {
@@ -769,7 +770,8 @@ function main() {
     failOpen(err);
   }
 
-  const blockReason = maybeBlockOnRisk(lessons);
+  // Risk blocking evaluates all matched lessons, never starved by the 1-lesson display cap.
+  const blockReason = maybeBlockOnRisk([...lessons, ...remainingLessons]);
   if (blockReason) return block(blockReason);
 
   // Autonomous zero-thumb failure learner: evaluate read-only first so a downstream financial
@@ -815,11 +817,15 @@ function main() {
   if (lessons.length > 0) {
     // Shared with gate-check and the prompt hook: a lesson another hook already showed this session is not repeated.
     try {
+      const sid = input.session_id || input.sessionId || '';
       const { text } = require('./context-budget').budgetText(
         formatInjectableReminder(lessons, { remainingCount: remainingLessons.length }),
-        { sessionId: input.session_id || input.sessionId || '' }
+        { sessionId: sid }
       );
-      if (text) contextParts.push(text);
+      if (text) {
+        markLessonsSeen(lessons, { sessionId: sid });
+        contextParts.push(text);
+      }
     } catch (err) {
       failOpen(err);
     }

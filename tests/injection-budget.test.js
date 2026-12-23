@@ -208,3 +208,38 @@ test('session-start stops re-printing foresight and daily self-review after comp
   assert.doesNotMatch(compactOut, /ThumbGate daily self-review:/, 'daily self-review must not re-print after compaction');
   assert.doesNotMatch(compactOut, /ThumbGate foresight/, 'foresight must not re-print after compaction');
 });
+
+test('context-budget drops (+N more) when its parent lesson is already seen, and enforceInjectionBudget preserves valid UTF-8', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ctx-more-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cb = require('../scripts/context-budget');
+  const env = { HOME: dir };
+
+  const reminder1 = relevance.formatInjectableReminder(
+    [{ id: 'a', whatToChange: 'Always check wrangler dry-run output before deploying worker.' }],
+    { remainingCount: 2 },
+  );
+  const first = cb.budgetText(reminder1, { sessionId: 's-more', env });
+  assert.match(first.text, /wrangler dry-run/);
+  assert.match(first.text, /\(\+2 more: thumbgate lessons\)/);
+
+  // Re-sending the same already-seen lesson with (+2 more) must NOT emit an orphan (+2 more) reminder.
+  const repeat = cb.budgetText(reminder1, { sessionId: 's-more', env });
+  assert.equal(repeat.text, '', 'seen lesson + (+N more) must produce empty output, not an orphan hint');
+
+  // A different unseen lesson with the same (+2 more) count must STILL keep its (+2 more) hint.
+  const reminder2 = relevance.formatInjectableReminder(
+    [{ id: 'b', whatToChange: 'Always verify database migration rollback script before applying.' }],
+    { remainingCount: 2 },
+  );
+  const second = cb.budgetText(reminder2, { sessionId: 's-more', env });
+  assert.match(second.text, /migration rollback/);
+  assert.match(second.text, /\(\+2 more: thumbgate lessons\)/);
+
+  // Surrogate-safe UTF-8 truncation on 4-byte emoji never produces lone surrogates.
+  const emojiLine = `  • ${'🚀'.repeat(120)}`;
+  const truncated = dedupe.enforceInjectionBudget(emojiLine, 60);
+  assert.ok(Buffer.byteLength(truncated, 'utf8') <= 60);
+  assert.ok(!/[\uD800-\uDFFF]/.test(truncated.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')), 'must not split UTF-16 surrogate pairs');
+});
+

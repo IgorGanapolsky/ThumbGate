@@ -89,6 +89,7 @@ function fitsAction(text, { toolName, toolInput, tags } = {}) {
 }
 
 const BULLET = /^\s{2}[•-]\s/;
+const MORE_HINT = /^\s*\(\+\d+ more: thumbgate lessons\)\s*$/;
 
 /** Lesson lines in a context block. */
 function countLessons(block) {
@@ -111,8 +112,8 @@ function capLessonBlocks(blocks, max = MAX_LESSONS_PER_CALL) {
       if (BULLET.test(line)) {
         dropping = left <= 0;
         if (!dropping) { if (header !== null && !out.includes(header)) out.push(header); out.push(line); left -= 1; kept += 1; }
-      } else if (/^\s{4}/.test(line)) {
-        if (!dropping) out.push(line); // the "→ advice" line under a kept bullet
+      } else if (/^\s{4}/.test(line) || MORE_HINT.test(line)) {
+        if (!dropping && kept > 0) out.push(line); // "→ advice", example, or "(+N more: thumbgate lessons)" under a kept bullet
       } else if (!line.trim()) {
         header = null;
       } else {

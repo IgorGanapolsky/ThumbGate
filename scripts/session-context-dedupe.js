@@ -89,6 +89,16 @@ function markOverrideWarned(sessionId, gateId, options = {}) {
   return true;
 }
 
+function truncateUtf8(line, budget) {
+  const chars = Array.from(String(line));
+  let out = '';
+  for (const ch of chars) {
+    if (Buffer.byteLength(`${out}${ch}…`, 'utf8') > budget) break;
+    out += ch;
+  }
+  return out ? `${out.trimEnd()}…` : '…'.slice(0, budget);
+}
+
 /**
  * Enforce a per-call byte budget on injected lesson/context text, truncating cleanly at line boundaries.
  */
@@ -105,9 +115,11 @@ function enforceInjectionBudget(text, maxBytes = Number(process.env.THUMBGATE_MA
       const remaining = limit - used - (kept.length ? 1 : 0);
       if (kept.length === 0 || remaining >= 24) {
         const budget = kept.length === 0 ? limit : remaining;
-        let slice = line.slice(0, Math.max(1, budget));
-        while (Buffer.byteLength(`${slice}…`, 'utf8') > budget && slice.length > 1) slice = slice.slice(0, -1);
-        kept.push(`${slice.trimEnd()}…`);
+        kept.push(truncateUtf8(line, budget));
+      } else if (kept.length === 1 && /:\s*$/.test(kept[0])) {
+        // Never emit a bare orphan header with no lesson content underneath.
+        kept.length = 0;
+        kept.push(truncateUtf8(line, limit));
       }
       break;
     }

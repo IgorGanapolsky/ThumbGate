@@ -7469,7 +7469,7 @@ async function buildRelevantLessonContextAsync(toolName, toolInput, options = {}
  * negative lesson present is relevant enough to surface.
  */
 function formatNegativeLessonContext(lessons, options = {}) {
-  const { lessonSharesAction, lessonMatchScore, takeUnseenLessons, presentableLesson } = require('./lesson-hook-relevance');
+  const { lessonSharesAction, lessonMatchScore, takeUnseenLessonsWithRemaining, presentableLesson } = require('./lesson-hook-relevance');
   const shown = new Map();
   const relevant = (lessons || []).filter((l) => {
     if (l.signal !== 'negative') return false;
@@ -7489,7 +7489,7 @@ function formatNegativeLessonContext(lessons, options = {}) {
       || Number(b.rerankedScore ?? b.relevanceScore ?? 0) - Number(a.rerankedScore ?? a.relevanceScore ?? 0)
     ));
   }
-  const negative = takeUnseenLessons(relevant, { ...options, max: require('./action-lesson-filter').MAX_LESSONS_PER_CALL });
+  const { selected: negative, remainingCount } = takeUnseenLessonsWithRemaining(relevant, { ...options, max: require('./action-lesson-filter').MAX_LESSONS_PER_CALL });
   if (negative.length === 0) return null;
 
   const formatted = negative.map((l) => {
@@ -7499,8 +7499,7 @@ function formatNegativeLessonContext(lessons, options = {}) {
     const notes = [l.graph?.lineageNote, l.graph?.conflictNote].filter(Boolean);
     return body + notes.map(note => `\n    ↳ ${String(note).slice(0, 220)}`).join('');
   });
-  const moreCount = Math.max(0, relevant.length - negative.length);
-  const moreNote = moreCount > 0 ? `\n  (+${moreCount} more: thumbgate lessons)` : '';
+  const moreNote = remainingCount > 0 ? `\n    (+${remainingCount} more: thumbgate lessons)` : '';
 
   return `[ThumbGate] Past mistakes relevant to this action — read before proceeding:\n${formatted.join('\n')}${moreNote}`;
 }

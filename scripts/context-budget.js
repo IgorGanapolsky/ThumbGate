@@ -21,6 +21,7 @@ const KEEP_SESSIONS_MS = 2 * 24 * 60 * 60 * 1000;
 const MIN_LINE_CHARS = 12; // shorter lines (numbers, "→ yes") are kept without counting, never deduped
 const WARN_OR_GATE = /^\s*(?:\[GATE:[^\]\s]+\]|ThumbGate warning \()/i;
 const WRAPPER = /^\s*<\/?system-reminder>\s*$/i;
+const MORE_HINT = /^\s*\(\+\d+ more: thumbgate lessons\)\s*$/;
 // A header introduces the lines under it: "[ThumbGate] Past mistakes ...:" or "ThumbGate prior lesson for this tool call:".
 const HEADER = /:\s*$/;
 // A path under the person's home: ~/a/b, $HOME/a/b, /Users/<name>/a/b, /home/<name>/a/b.
@@ -131,10 +132,10 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   session.offered = (session.offered || 0) + input.length;
 
   const lines = input.split('\n');
-  const isSub = (l) => /^\s{2,}[→↳]/u.test(l);
+  const isSub = (l) => /^\s{2,}[→↳]/u.test(l) || MORE_HINT.test(l);
   // Pass 1: what each line is. 'pass' lines are kept and never counted (blank, wrappers, warnings, headers, short).
   const status = lines.map((line) => {
-    if (!line.trim() || WRAPPER.test(line) || WARN_OR_GATE.test(line)) return 'pass';
+    if (!line.trim() || WRAPPER.test(line) || WARN_OR_GATE.test(line) || MORE_HINT.test(line)) return 'pass';
     if (HEADER.test(line) && normalizeLine(line).length < 120) return 'pass'; // judged by what is under them
     if (staleHomePath(line, { home: home || os.homedir(), exists })) return 'stale';
     if (normalizeLine(line).length < MIN_LINE_CHARS) return 'pass';
@@ -143,7 +144,7 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   const parentOf = lines.map(() => -1);
   for (let i = 1, p = -1; i < lines.length; i += 1) {
     if (isSub(lines[i])) parentOf[i] = p;
-    else if (lines[i].trim()) p = i;
+    else if (lines[i].trim() && !WRAPPER.test(lines[i])) p = i;
   }
   // Pass 2: caps, in order. A sub-line goes with a parent that is gone (stale, or over the cap); a new sub-line under
   // a title already shown keeps that title as its context (charged again, not counted as new).
