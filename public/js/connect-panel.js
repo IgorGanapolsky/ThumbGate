@@ -396,6 +396,46 @@
     if (!host.hasAttribute('data-install-picker')) host.appendChild(el(doc, 'a', { href: '/preview?utm_source=connect_panel', 'data-cta-id': 'connect_panel_preview', text: 'Try a sample without installing' }));
   }
 
+  // Enhance the homepage only. The original list and diagram work without JS.
+  function renderSendReplay(doc) {
+    var grid = doc.querySelector('#what-is .what-grid');
+    if (!grid || doc.getElementById('ask-me-first')) return;
+    var diagram = grid.querySelector('.what-diagram');
+    var list = grid.querySelector('.what-list');
+    if (!diagram || !list) return;
+
+    var video = el(doc, 'video', {
+      controls: '', playsinline: '', preload: 'none', width: '540', height: '960',
+      poster: '/media/ask-me-first.webp', 'aria-label': 'Ask me first. Silent replay of a simulated send',
+      'aria-describedby': 'send-context send-results'
+    }, [
+      el(doc, 'source', { src: '/media/ask-me-first.mp4', type: 'video/mp4' }),
+      el(doc, 'track', { kind: 'descriptions', src: '/media/ask-me-first.vtt', srclang: 'en', label: 'English' }),
+      el(doc, 'a', { href: '/media/ask-me-first.mp4', text: 'Download replay' })
+    ]);
+    function result(label, text) {
+      return el(doc, 'li', {}, [el(doc, 'strong', { text: label }), el(doc, 'span', { text: text })]);
+    }
+    var caption = el(doc, 'figcaption', {}, [
+      el(doc, 'div', { 'class': 'section-kicker', text: 'Local replay · 26.5s' }),
+      el(doc, 'h3', { text: 'Stop the repeat send. Keep the preview.' }),
+      el(doc, 'p', { id: 'send-context', text: 'A script sent a notice to a simulated outbox. We gave it a thumbs-down for skipping approval.' }),
+      el(doc, 'ul', { id: 'send-results' }, [
+        result('WARN', 'By default, the retry could run.'),
+        result('DENY', 'With blocking enabled, ThumbGate stopped the retry.'),
+        result('ALLOW', 'Switching to --preview wrote a draft.')
+      ]),
+      el(doc, 'p', { 'class': 'hero-note', text: 'Longer feedback produced only a warning, even with blocking enabled.' }),
+      el(doc, 'a', { href: '#learned-blocks', 'data-cta-id': 'ask_me_first_setting', text: 'See the blocking setting →' })
+    ]);
+    var replay = el(doc, 'figure', { id: 'ask-me-first' }, [caption, video]);
+    var details = el(doc, 'details', { 'class': 'tg-how' }, [
+      el(doc, 'summary', { text: 'How the local check works' })
+    ]);
+    grid.replaceWith(replay, details);
+    details.appendChild(grid);
+  }
+
   function renderPreview(doc, win, host) {
     var modeTabs = el(doc, 'div', { role: 'tablist', 'aria-label': 'Preview mode', 'class': 'tg-tabs' });
     var commandsTab = el(doc, 'button', { type: 'button', role: 'tab', id: 'tg-mode-commands', 'aria-selected': 'true', text: 'Paste commands' });
@@ -566,6 +606,13 @@
     '.tg-list li[data-verdict="block"]{border-color:#fb7185}.tg-list li[data-verdict="approve"],.tg-list li[data-verdict="warn"]{border-color:#fbbf24}.tg-list li[data-verdict="allow"]{border-color:#4ade80}',
     '.tg-q{border:1px solid #27313d;border-radius:8px;margin:8px 0;padding:8px 12px}.tg-q legend{padding:0 6px}.tg-q label{margin-right:16px;cursor:pointer}',
     '.tg-score{font-size:1.6rem;font-weight:700;color:#22d3ee}.tg-offer{margin-top:20px;padding-top:12px;border-top:1px solid #27313d}',
+    '#ask-me-first{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,33%);align-items:center;gap:clamp(20px,5vw,76px);margin:28px auto;max-width:960px;scroll-margin-top:84px}',
+    '#ask-me-first video{display:block;width:min(330px,100%);height:auto;aspect-ratio:9/16;margin:auto;background:#081317;border:1px solid #304346;border-radius:18px}',
+    '#ask-me-first h3{margin:12px 0;font-size:clamp(28px,3.5vw,42px);line-height:1.08;letter-spacing:-.035em;max-width:18ch}',
+    '#ask-me-first p{line-height:1.5}#send-results{list-style:none;margin:20px 0;padding:0}',
+    '#send-results li{display:grid;grid-template-columns:5em 1fr;align-items:baseline;border-top:1px solid var(--line);padding:13px 0;line-height:1.45}',
+    '#send-results strong{font:700 15px ui-monospace,monospace;color:#ffd38f}#send-results li:nth-child(2) strong{color:#ff8a75}#send-results li:last-child strong{color:#72f1c2}',
+    '.tg-how summary{cursor:pointer;min-height:44px;padding:12px 0;color:var(--cyan)}@media(max-width:720px){#ask-me-first{grid-template-columns:minmax(0,1fr)}}',
     '@media (max-width:600px){#connect-panel,#preview-app{margin:16px;padding:16px}}'
   ].join('');
 
@@ -587,6 +634,7 @@
     });
     var panelHost = doc.getElementById('connect-panel');
     if (panelHost && !panelHost.hasAttribute('data-ready')) { panelHost.setAttribute('data-ready', '1'); renderPanel(doc, win, panelHost); }
+    renderSendReplay(doc);
     var previewHost = doc.getElementById('preview-app');
     if (previewHost && !previewHost.hasAttribute('data-ready')) { previewHost.setAttribute('data-ready', '1'); renderPreview(doc, win, previewHost); }
   }

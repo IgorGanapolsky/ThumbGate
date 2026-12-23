@@ -57,3 +57,13 @@ X, TikTok, Bluesky and Substack block `fetch` to GitHub raw, and the clipboard/O
 | Instagram | square meme or quote card | link in bio + caption |
 | Medium, dev.to | cover + diagram | closing CTA + canonical link |
 | TikTok captions | cover frame text matches the hook | CTA in caption |
+
+## Ask me first
+
+<a href="../../public/media/ask-me-first.mp4"><img src="../../public/media/ask-me-first.webp" alt="Ask me first. A thumbs-down flags a simulated send without approval." width="216"></a>
+
+**Stop the repeat send. Keep the preview.** A script sent a notice before review. After a sample thumbs-down, ThumbGate warned on the retry by default. With blocking enabled it denied that same send in a fresh session. Changing the flag to `--preview` still wrote a draft.
+
+[Watch the 26.5-second replay](../../public/media/ask-me-first.mp4) · [Poster](../../public/media/ask-me-first.webp) · [English descriptions](../../public/media/ask-me-first.vtt) · [Try ThumbGate](https://thumbgate.ai/install)
+
+This local demonstration used the ThumbGate 1.104.1 hook, synthetic agent events and a simulated outbox. “Ask me first” paraphrases the feedback. No email was sent. Blocking was opt-in with `THUMBGATE_THUMBS_DOWN_BLOCKS=1`. Adding “Preview before sending” to the feedback yielded a warning even with that setting enabled.

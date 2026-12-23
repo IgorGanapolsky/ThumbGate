@@ -1299,3 +1299,18 @@ test('GET /connectors serves the connectors page linked from /pricing', async ()
   const html = await res.text();
   assert.match(html, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/connectors">/);
 });
+
+test('Ask me first poster, descriptions and video ranges work without authentication', async () => {
+  const media = origin + '/media/ask-me-first';
+  const poster = await fetch(media + '.webp');
+  assert.equal(poster.status, 200);
+  assert.equal(poster.headers.get('content-type'), 'image/webp');
+  assert.equal(Buffer.from(await poster.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
+  const descriptions = await fetch(media + '.vtt');
+  assert.match(descriptions.headers.get('content-type'), /^text\/vtt/);
+  assert.match(await descriptions.text(), /^WEBVTT[\s\S]*00:00:26\.500/);
+  const video = await fetch(media + '.mp4', { headers: { Range: 'bytes=0-31' } });
+  assert.equal(video.status, 206);
+  assert.equal(video.headers.get('content-type'), 'video/mp4');
+  assert.equal(Buffer.from(await video.arrayBuffer()).toString('ascii', 4, 8), 'ftyp');
+});

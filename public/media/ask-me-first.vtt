@@ -1,0 +1,29 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.000
+Can one correction stop the next send?
+Real ThumbGate hook, simulated agent events. No email.
+
+00:00:04.000 --> 00:00:07.500
+The hook allows the first send.
+The script adds one entry to a simulated outbox.
+
+00:00:07.500 --> 00:00:11.500
+“Ask me first.” A thumbs-down marks the unapproved send.
+This is a paraphrase of the sample feedback.
+
+00:00:11.500 --> 00:00:15.500
+By default the hook warns on the retry.
+The command could still run.
+
+00:00:15.500 --> 00:00:19.500
+In a separate test we set THUMBGATE_THUMBS_DOWN_BLOCKS=1
+for both the initial send and the retry.
+
+00:00:19.500 --> 00:00:23.000
+In a fresh session the hook denies the repeat send.
+The simulated outbox still has one entry.
+
+00:00:23.000 --> 00:00:26.500
+The same script with the preview flag writes a draft.
+The outbox count stays at one.

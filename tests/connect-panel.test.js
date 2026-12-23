@@ -162,3 +162,38 @@ test('the Claude card names the release it was tested on and how to fix old vers
   assert.ok(a < x || (a === x && (b < y || (b === y && c <= z))), `stamp ${stamp} is not newer than the package`);
   assert.match(src, /'claude update'/, 'the card says how to fix an old Claude Code');
 });
+
+test('homepage replay mounts once, keeps its diagram and explains the results without playback', () => {
+  const nodes = {};
+  const children = { '.what-list': {}, '.what-diagram': {} };
+  const grid = {
+    querySelector: name => children[name],
+    replaceWith: (...nodes) => { grid.replaced = nodes; }
+  };
+  const doc = {
+    getElementById: key => nodes[key],
+    querySelectorAll: () => [],
+    querySelector: key => key === '#what-is .what-grid' ? grid : null,
+    head: { appendChild() {} },
+    createElement: tag => ({
+      tag, children: [],
+      setAttribute(k, v) { this[k] = v; if (k === 'id') nodes[v] = this; },
+      appendChild(node) { this.children.push(node); }
+    })
+  };
+  C.init(doc, {});
+  const [figure, details] = grid.replaced;
+  C.init(doc, {});
+  assert.equal(nodes['ask-me-first'], figure);
+  assert.equal(details.children[1], grid);
+  const video = figure.children[1];
+  assert.equal(video.tag, 'video');
+  assert.equal(video.controls, '');
+  assert.equal(video.preload, 'none');
+  assert.equal(video.autoplay, undefined);
+  assert.equal(video.poster, '/media/ask-me-first.webp');
+  assert.deepEqual(video.children.slice(0, 2).map(n => n.src), ['/media/ask-me-first.mp4', '/media/ask-me-first.vtt']);
+  assert.match(nodes['send-context'].textContent, /simulated outbox/);
+  assert.deepEqual(nodes['send-results'].children.map(row => row.children[0].textContent), ['WARN', 'DENY', 'ALLOW']);
+  assert.match(read('public', 'index.html'), /id="what-is"[\s\S]*class="what-grid"[\s\S]*class="what-list"[\s\S]*class="what-diagram"/);
+});
