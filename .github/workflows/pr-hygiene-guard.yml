@@ -1,0 +1,49 @@
+name: PR Hygiene Guard
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    branches: [main]
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-hygiene-guard-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-hygiene-guard:
+    name: pr-hygiene-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Bypass for Trunk merge_group and Dependabot PRs
+        if: github.event_name == 'merge_group' || github.event.pull_request.user.login == 'dependabot[bot]'
+        run: |
+          echo "::notice::Skipping PR hygiene guard on merge_group / Dependabot PR."
+
+      - name: Checkout trusted main
+        if: github.event_name != 'merge_group' && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node
+        if: github.event_name != 'merge_group' && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+
+      - name: Check PR WIP ceiling and duplicate/collision PRs
+        if: github.event_name != 'merge_group' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/pr-hygiene-guard.js --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --max-open-prs 35 --max-ready-prs 20

@@ -52,15 +52,21 @@ jobs:
           esac
 
       - name: Re-run the ship gate on open routine PRs
-        # Resolving a review thread fires no Actions event, so a routine PR the
-        # gate left waiting on an open thread is re-checked here every hour.
+        # Resolving a review thread fires no Actions event, so an eligible routine PR
+        # the gate left waiting on an open thread is re-checked here every hour.
+        # Guarded by Actions queue depth and per-hour cap so sweeps never starve runners.
         if: github.event.inputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # Checked assignment: a failed list fails the step instead of looping zero times.
-          prs="$(gh pr list --state open --label routine --limit 1000 --json number --jq '.[].number')"
+          queued="$(gh api 'repos/${{ github.repository }}/actions/runs?status=queued&per_page=1' --jq '.total_count' 2>/dev/null || echo '999')"
+          if [ "$queued" -ge 20 ]; then
+            echo "::notice::Skipping hourly ship-gate re-dispatch because $queued Actions runs are already queued (limit 20)."
+            exit 0
+          fi
+          # Exclude drafts, held, conflicting, stale, or failing PRs; cap to 5 oldest per hour.
+          prs="$(gh pr list --state open --label routine --limit 1000 --json number,isDraft,createdAt,labels --jq '[.[] | select((.isDraft | not) and (((.labels // []) | map(.name) | any(. == "do-not-merge" or . == "needs-rebase" or . == "stale" or . == "needs-fix")) | not))] | sort_by(.createdAt) | .[:5] | .[].number')"
           for n in $prs; do
             gh workflow run ship-gate.yml -f pr_number="$n" || echo "::warning::could not dispatch ship-gate for #$n"
           done
