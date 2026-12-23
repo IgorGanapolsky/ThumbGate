@@ -82,8 +82,9 @@ function isReadOnlyCommand(command) {
 }
 
 // `<tool> ... --help` prints usage and runs nothing, but only for a tool known not to execute the arguments' target:
-// a recently written helper script could ignore --help, so scripts and runners (node, npx, sh) never qualify.
-const HELP_PROGRAMS = new Set(['claude', 'gh', 'git', 'npm', 'pnpm', 'yarn', 'thumbgate', 'docker', 'kubectl', 'brew', 'pip', 'pip3', 'cargo', 'go']);
+// a recently written helper script could ignore --help, so scripts and runners (node, npx, sh) never qualify, and neither do
+// package managers and build tools (npm/yarn/pnpm run forward the flag to the package script, cargo and docker load plugins).
+const HELP_PROGRAMS = new Set(['claude', 'gh', 'git', 'thumbgate']);
 function isHelpOnlyCommand(command) {
   const text = String(command || '').trim();
   if (!text || CHAINING.test(text)) return false;

@@ -15,7 +15,6 @@ test('help screens and plain reads are inert', () => {
   for (const c of [
     'claude plugin install --help',
     'git push -h',
-    'npm install --help',
     'wc -c skills/a/SKILL.md skills/b/SKILL.md skills/c/SKILL.md',
     'ls -la skills',
   ]) assert.equal(inert(c), true, c);
@@ -32,6 +31,10 @@ test('commands that only look read-only are not inert', () => {
     'wc -c a > b',
     'wc -c $(rm x)',
     'wc -c a; rm b',
+    'npm install --help',
+    'yarn run build --help',
+    'pnpm run helper -h',
+    'cargo xtask --help',
     'node helper.js --help',
     'npx evil --help',
     'sh run.sh --help',
