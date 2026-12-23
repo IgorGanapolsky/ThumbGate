@@ -1652,7 +1652,7 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(summary.revenue.external.paidOrders, 0);
   });
 
-
+  test('handleGithubWebhook records booked revenue from webhook plan pricing before env mapping', () => {
     const billing = requireFreshBilling('');
     billing.handleGithubWebhook({
       action: 'purchased',
