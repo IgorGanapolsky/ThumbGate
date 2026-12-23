@@ -66,9 +66,21 @@ test('plain instructions to fix release the hold; other talk does not', () => {
   }
 });
 
-test('replay: thumbs down, then "fix all problems" through the real prompt hook releases the hold', () => {
+test('a thumbs-down whose rated reply cannot be read holds nothing (23 Dec 2026 field report)', () => {
   const dir = fresh();
   const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TELEMETRY: '1', HOME: dir };
+  delete env.THUMBGATE_HOLD_UNATTRIBUTED;
+  call(dir, ...bash('node scripts/deploy.js --go'), Date.now());
+  spawnSync(process.execPath, [CLI, 'hook-auto-capture'], {
+    cwd: dir, env: { ...env, CLAUDE_USER_PROMPT: 'thumbs down' }, input: JSON.stringify({ prompt: 'thumbs down', session_id: 's' }), encoding: 'utf8', timeout: 60000,
+  });
+  assert.equal(sg.listHolds({ feedbackDir: dir }).holds.length, 0, 'no transcript, so no action can be tied to the thumb');
+});
+
+test('replay: thumbs down, then "fix all problems" through the real prompt hook releases the hold', () => {
+  const dir = fresh();
+  // No transcript here, so ask for the old latest-action hold.
+  const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TELEMETRY: '1', HOME: dir, THUMBGATE_HOLD_UNATTRIBUTED: '1' };
   const prompt = (text) => spawnSync(process.execPath, [CLI, 'hook-auto-capture'], {
     cwd: dir, env: { ...env, CLAUDE_USER_PROMPT: text }, input: JSON.stringify({ prompt: text, session_id: 's' }), encoding: 'utf8', timeout: 60000,
   });

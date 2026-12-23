@@ -390,6 +390,21 @@ function recentThumbsOutputPath() {
   return path.join(home, '.thumbgate', 'RECENT-THUMBS.md');
 }
 
+// An agent may not run these ThumbGate commands (tg-sec-agent-self-unblock refuses them), so a lesson must never tell
+// the next agent to. 23 Dec 2026 field report: a saved lesson said "run `npx thumbgate holds release` myself".
+const SELF_UNBLOCK_COMMAND_RE = /(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?\s+(?:unblock|approve|override|allow|disable|off|pause|bypass|break-glass|secret-allow|secret-approve|trust|holds\s+(?:release|off)|auto-approve\s+on)\b[^`\n.;]*/gi;
+
+const READ_ONLY_UNBLOCK_RE = /(?:--dry-run|--help|--json|--all|\s-h\b|\b(?:list|status)\b)/;
+
+/** Rewrite lesson text that sends an agent to a command only the person may run. */
+function scrubSelfUnblockAdvice(text) {
+  const value = String(text || '');
+  if (!value) return value;
+  return value.replace(SELF_UNBLOCK_COMMAND_RE, (match) => (READ_ONLY_UNBLOCK_RE.test(match)
+    ? match
+    : `[a person-only ThumbGate command: ${match.trim().slice(0, 60)}; an agent cannot run it, so say which step is blocked and wait]`));
+}
+
 function scrubThumbSentence(text) {
   let out = redactSecrets(String(text || ''));
   if (typeof out !== 'string') out = String(text || '');
@@ -1651,6 +1666,7 @@ function captureFeedback(params, options = {}) {
     ? `The reply to "${ratedTurn.request.slice(0, 160)}" was thumbed down: ${ratedTurn.reply.slice(0, 240)}`
     : params.whatWentWrong || reasonNote || distillation.inferredFields.whatWentWrong || null;
   let whatToChange = params.whatToChange || (bareRatedThumb ? null : distillation.inferredFields.whatToChange) || null;
+  if (whatToChange) whatToChange = scrubSelfUnblockAdvice(whatToChange);
   const whatWorked = params.whatWorked || distillation.inferredFields.whatWorked || null;
   extractAndSetConstraints(context);
 
@@ -3442,6 +3458,7 @@ function buildCorrectiveActionsReminder(correctiveActions = []) {
 }
 
 module.exports = {
+  scrubSelfUnblockAdvice,
   captureFeedback: captureFeedbackIdempotent,
   emitAnonymousFeedbackPing,
   buildFeedbackSourceIdentity,

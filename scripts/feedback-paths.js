@@ -417,7 +417,46 @@ function ensureThumbgateIgnored(dir, { isGitRepo = isGitWorkTree } = {}) {
   return { changed: true, created: !exists, path: gitignorePath };
 }
 
+const STORE_SIZE_CAP_BYTES = 200 * 1024 * 1024;
+
+/**
+ * Measure a ThumbGate store, stopping once it is clearly over the cap so a huge store is not walked in full.
+ * 23 Dec 2026 field report: a store reached 2.9 GB in 42,633 files. This only reads: nothing is deleted or moved.
+ * @returns {{bytes: number, files: number, overCap: boolean, truncated: boolean}}
+ */
+function measureStore(dir, { capBytes = STORE_SIZE_CAP_BYTES, maxFiles = 200000 } = {}) {
+  let bytes = 0;
+  let files = 0;
+  let truncated = false;
+  const stack = [dir];
+  while (stack.length) {
+    const current = stack.pop();
+    let entries = [];
+    try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) { stack.push(full); continue; }
+      if (!entry.isFile()) continue;
+      try { bytes += fs.statSync(full).size; files += 1; } catch { /* a file that vanished is not counted */ }
+      if (files >= maxFiles) { truncated = true; stack.length = 0; break; }
+    }
+  }
+  return { bytes, files, overCap: bytes > capBytes, truncated };
+}
+
+/** A doctor line when the store is over the cap, else null. It points at the archive command and never deletes. */
+function storeSizeNote(dir, options = {}) {
+  const usage = measureStore(dir, options);
+  if (!usage.overCap) return null;
+  const mb = Math.round(usage.bytes / (1024 * 1024));
+  const cap = Math.round((options.capBytes || STORE_SIZE_CAP_BYTES) / (1024 * 1024));
+  return `Store size: ${usage.truncated ? 'over ' : ''}${mb} MB in ${usage.truncated ? 'over ' : ''}${usage.files} files at ${dir}, above the ${cap} MB guide. Nothing is deleted automatically; \`npx thumbgate compact\` archives old lessons to gzip.`;
+}
+
 module.exports = {
+  measureStore,
+  storeSizeNote,
+  STORE_SIZE_CAP_BYTES,
   sessionWorkingDir,
   loadStoreRoutes,
   routeForTags,

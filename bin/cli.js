@@ -4204,6 +4204,10 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
         ({ ratedCalls, ratedReply } = sendGate.ratedAttachment(rated));
       } catch (_) { ratedCalls = undefined; }
+      // 23 Dec 2026 field report: a thumb on a sentence froze an innocent earlier command because the rated reply could
+      // not be read, so the latest action was held. A mistake that cannot be tied to an action becomes a lesson and no
+      // hold; THUMBGATE_HOLD_UNATTRIBUTED=1 brings back the old latest-action hold for hosts without a transcript.
+      if (ratedCalls === undefined && process.env.THUMBGATE_HOLD_UNATTRIBUTED !== '1') ratedCalls = [];
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
       const attached = ratedReply ? ` Attached to the reply "${ratedReply}".` : '';
       const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls });
@@ -6393,6 +6397,11 @@ switch (COMMAND) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).formatAutoMode(autoMode)}\n`);
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
+      try {
+        const { resolveFeedbackDir: storeDirFor, storeSizeNote } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+        const sizeNote = storeSizeNote(storeDirFor({ cwd: CWD }));
+        if (sizeNote) process.stdout.write(`\n${sizeNote}\n`);
+      } catch (_) { /* a size check never stops doctor */ }
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.
       try {
         const { statusLineScriptMissing, thumbgateVersionForCommand } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
