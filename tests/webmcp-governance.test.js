@@ -130,9 +130,34 @@ test('public/js/webmcp.js parses, registers only read-only tools, and never auto
 
   const registrations = source.split('ctx.registerTool(').length - 1;
   const readOnlyHints = source.split('annotations: { readOnlyHint: true }').length - 1;
-  assert.ok(registrations >= 2, 'expected at least two registered tools');
+  assert.ok(registrations >= 6, 'expected at least six registered read-only tools');
   assert.equal(readOnlyHints, registrations, 'every registered tool must declare readOnlyHint: true');
   assert.equal(/toolautosubmit/i.test(source), false, 'page script must not use toolautosubmit');
+  assert.equal(/npm install -g thumbgate|npx thumbgate/i.test(source), false, 'webmcp.js must not recommend stale npm/npx commands');
+});
+
+test('public/js/webmcp.js registers valid tools on both document.modelContext and navigator.modelContext', async () => {
+  const vm = require('node:vm');
+  const scriptPath = path.join(root, 'public', 'js', 'webmcp.js');
+  const source = fs.readFileSync(scriptPath, 'utf8');
+
+  for (const surface of ['document', 'navigator']) {
+    const registered = [];
+    const sandbox = {
+      document: surface === 'document' ? { modelContext: { registerTool: (t) => registered.push(t) } } : {},
+      navigator: surface === 'navigator' ? { modelContext: { registerTool: (t) => registered.push(t) } } : {},
+      fetch: async () => ({ text: async () => '{"status":"ok"}' }),
+    };
+    vm.runInNewContext(source, sandbox);
+    assert.equal(registered.length, 6, `${surface}.modelContext should register 6 tools`);
+    const audit = auditToolRegistry(registered);
+    assert.equal(audit.ok, true, `${surface} tools failed governance audit: ${JSON.stringify(audit.results)}`);
+    assert.equal(audit.blocks, 0);
+
+    const kiroTool = registered.find((t) => t.name === 'thumbgate_get_install_instructions');
+    const kiroOut = JSON.parse(await kiroTool.execute({ agent: 'kiro' }));
+    assert.match(kiroOut.guide.install, /thumbgate init --agent kiro/);
+  }
 });
 
 test('index.html and pricing.html load the WebMCP script and carry the readiness marker', () => {
