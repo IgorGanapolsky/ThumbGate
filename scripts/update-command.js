@@ -185,6 +185,30 @@ function refreshRuntimeCopy(file, version, { dryRun, env }) {
   return { present: true, ok: result.ok };
 }
 
+/**
+ * What the newly installed version does right after an update: move the hook runtime to it (install.sh passes the
+ * tarball it verified) and replace Gemini CLI hooks that an older init wrote under names Gemini never runs.
+ * Without this the person had to run `thumbgate init` again before Gemini CLI was protected.
+ */
+function finishUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = {}) {
+  const tarball = (argv.find((a) => a.startsWith('--tarball=')) || '').slice('--tarball='.length);
+  const version = currentVersion(pkgRoot);
+  const runtime = readJson(path.join(home(env), '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json')).version;
+  let ok = true;
+  if (tarball && runtime && runtime !== version) ok = refreshRuntimeCopy(path.resolve(tarball), version, { env }).ok;
+  const repaired = require('./google-agent-hooks').repairGeminiHooks({ env });
+  return ok && !repaired.error ? 0 : 1;
+}
+
+/** Hand over to the version that was just installed: this process still runs the old code. */
+function finishWithInstalledVersion({ method, env }) {
+  const root = method === 'runtime' ? path.join(home(env), '.thumbgate', 'runtime', 'node_modules') : npmRootGlobal();
+  const cli = path.join(root, 'thumbgate', 'bin', 'cli.js');
+  // A rollback can install a version from before this command existed.
+  if (!root || !fs.existsSync(cli) || !fs.readFileSync(cli, 'utf8').includes("case 'finish-update'")) return;
+  spawnSync(process.execPath, [cli, 'finish-update'], { stdio: 'inherit', env });
+}
+
 async function installFromChannel(version, { dryRun, env, method }) {
   const { channelSha, downloadVerified } = require('./channel-update');
   const sha = await channelSha(version, { env });
@@ -199,6 +223,7 @@ async function installFromChannel(version, { dryRun, env, method }) {
     }
     const rt = refreshRuntimeCopy(file, version, { dryRun, env });
     if (method === 'runtime' && !rt.ok) return 1;
+    if (!dryRun) finishWithInstalledVersion({ method, env });
     return 0;
   } catch (err) {
     console.error(`Update failed before installing anything: ${err.message}`);
@@ -239,6 +264,7 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
   }
   if (!pinned && compare(current, target) >= 0) {
     console.log(`Already on the newest ${channel} version (${current}).`);
+    if (!dryRun && method !== 'source') require('./google-agent-hooks').repairGeminiHooks({ env });
     // The hook runtime copy can lag behind an up-to-date install; hooks run it, so bring it forward too.
     const rtVersion = readJson(path.join(home(env), '.thumbgate', 'runtime', 'package.json')).version;
     if (rtVersion && compare(rtVersion, current) < 0 && method !== 'plugin' && method !== 'source') {
@@ -358,4 +384,4 @@ function firstThumbNotice({ env = process.env, now = Date.now(), hasFeedback = (
   }
 }
 
-module.exports = { hasCapturedFeedback, detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };
+module.exports = { hasCapturedFeedback, detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, finishUpdate, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };

@@ -207,4 +207,41 @@ function takeNotes(payloadText) {
   }
 }
 
-module.exports = { detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
+// Self-heal for Gemini CLI hooks written by thumbgate <= 1.104.0. Their `init` used Claude Code's event names, which
+// Gemini CLI skips with a warning, so the hook never ran and cannot repair itself. Anything else that runs the new
+// version can: the installer, `thumbgate update`, the MCP server, another agent's session start, or a command typed by
+// the person. It only rewrites ThumbGate's own entries, and only where a person had already asked for them with `init`.
+// Opt out with THUMBGATE_DISABLE_GOOGLE_SELF_HEAL=1.
+
+const UNREAD_GEMINI_EVENTS = { PreToolUse: /\bgate-check\b|generate-pretool-hook\.sh/, UserPromptSubmit: /hook-auto-capture/ };
+
+/** True when Gemini's settings hold a ThumbGate command under an event name Gemini CLI does not have. */
+function hasUnreadGeminiHooks(filePath) {
+  try {
+    const hooks = JSON.parse(fs.readFileSync(filePath, 'utf8'))?.hooks;
+    if (!hooks || typeof hooks !== 'object') return false;
+    return Object.entries(UNREAD_GEMINI_EVENTS).some(([event, pattern]) => Array.isArray(hooks[event])
+      && hooks[event].some((group) => Array.isArray(group?.hooks)
+        && group.hooks.some((hook) => typeof hook?.command === 'string' && /thumbgate/i.test(hook.command) && pattern.test(hook.command))));
+  } catch {
+    return false; // missing, or not plain JSON: init says so when the person runs it
+  }
+}
+
+function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
+  if (!homeDir) return { changed: false, skipped: true, reason: 'no-home' };
+  if (env.THUMBGATE_DISABLE_GOOGLE_SELF_HEAL === '1') return { changed: false, skipped: true, reason: 'disabled' };
+  const settingsPath = path.join(homeDir, '.gemini', 'settings.json');
+  if (!hasUnreadGeminiHooks(settingsPath)) return { changed: false, skipped: true, reason: 'nothing-to-repair' };
+  try {
+    const result = require('./auto-wire-hooks').wireGeminiHooks({ settingsPath });
+    // stderr only: the MCP server speaks JSON-RPC on stdout.
+    if (result.error) console.error(`[thumbgate] Gemini CLI hooks need repair: ${result.error}`);
+    else if (result.changed) console.error('[thumbgate] Updated the Gemini CLI hooks in ~/.gemini/settings.json; the old ones were never run. They take effect in new Gemini CLI sessions.');
+    return result;
+  } catch (error) {
+    return { changed: false, skipped: true, reason: 'repair-failed', error };
+  }
+}
+
+module.exports = { repairGeminiHooks, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };

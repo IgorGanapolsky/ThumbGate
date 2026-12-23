@@ -1,0 +1,90 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+const ROOT = path.join(__dirname, '..');
+const CLI = path.join(ROOT, 'bin', 'cli.js');
+// What 1.104.0 wrote to ~/.gemini/settings.json, with one hook and one setting of the person's own beside it.
+const OLD = (sub) => `[ -x "$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate" ] && exec "$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate" "${sub}" || exec npm "exec" "--yes" "--package" "thumbgate@1.104.0" "--" "thumbgate" "${sub}"`;
+const oldSettings = () => ({
+  theme: 'Dracula',
+  hooks: {
+    PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: OLD('gate-check') }, { type: 'command', command: 'my-own-hook.sh' }] }],
+    UserPromptSubmit: [{ hooks: [{ type: 'command', command: OLD('hook-auto-capture') }] }],
+  },
+});
+
+function sandbox(settings) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-google-heal-'));
+  const file = path.join(home, '.gemini', 'settings.json');
+  if (settings !== undefined) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, typeof settings === 'string' ? settings : JSON.stringify(settings));
+  }
+  const run = (args, env = {}) => spawnSync(process.execPath, args, {
+    cwd: home, encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_NO_TELEMETRY: '1', DO_NOT_TRACK: '1', THUMBGATE_NO_AUTO_UPDATE: '1', ...env },
+  });
+  return { home, file, run, read: () => fs.readFileSync(file, 'utf8') };
+}
+
+function assertRepaired(box) {
+  const s = JSON.parse(box.read());
+  assert.match(s.hooks.BeforeTool[0].hooks[0].command, /gate-check/);
+  assert.match(s.hooks.BeforeAgent[0].hooks[0].command, /hook-auto-capture/);
+  assert.equal(s.theme, 'Dracula');
+  assert.deepEqual(s.hooks.PreToolUse, [{ matcher: '.*', hooks: [{ type: 'command', command: 'my-own-hook.sh' }] }]);
+  assert.equal(s.hooks.UserPromptSubmit, undefined);
+}
+
+for (const command of ['finish-update', 'version']) {
+  test(`${command} replaces the Gemini hooks an older init wrote, once, and keeps the person's own`, () => {
+    const box = sandbox(oldSettings());
+    const first = box.run([CLI, command]);
+    assert.equal(first.status, 0, first.stderr);
+    assert.match(first.stderr, /Updated the Gemini CLI hooks/);
+    assert.doesNotMatch(first.stdout, /Gemini/, 'stdout stays clean for scripts and JSON-RPC');
+    assertRepaired(box);
+    const after = box.read();
+    assert.doesNotMatch(box.run([CLI, command]).stderr, /Gemini/);
+    assert.equal(box.read(), after);
+  });
+}
+
+test('it never adds Gemini hooks for someone who had none, and never touches a file it cannot read', () => {
+  for (const settings of [undefined, { theme: 'x' }, '{ // comment\n "hooks": {"PreToolUse": []} }',
+    { hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'other-tool gate-check' }] }] } }]) {
+    const box = sandbox(settings);
+    const before = settings === undefined ? null : box.read();
+    assert.equal(box.run([CLI, 'finish-update']).status, 0);
+    if (before === null) assert.equal(fs.existsSync(box.file), false);
+    else assert.equal(box.read(), before);
+  }
+});
+
+test('the opt-out leaves the old hooks alone', () => {
+  const box = sandbox(oldSettings());
+  const before = box.read();
+  box.run([CLI, 'finish-update'], { THUMBGATE_DISABLE_GOOGLE_SELF_HEAL: '1' });
+  assert.equal(box.read(), before);
+});
+
+test('finish-update brings an older hook runtime to the installed version from the tarball it is given', () => {
+  const box = sandbox();
+  const pkg = path.join(box.home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json');
+  fs.mkdirSync(path.dirname(pkg), { recursive: true });
+  fs.writeFileSync(pkg, JSON.stringify({ name: 'thumbgate', version: '1.0.0' }));
+  const script = `const au = require(${JSON.stringify(path.join(ROOT, 'scripts', 'runtime-auto-update.js'))});
+    au.refreshRuntime = (dir, version, o) => { console.log(JSON.stringify({ dir, version, downgrade: o.allowDowngrade })); return { ok: true }; };
+    process.exit(require(${JSON.stringify(path.join(ROOT, 'scripts', 'update-command.js'))}).finishUpdate(['--tarball=/x/tg.tgz']));`;
+  const r = box.run(['-e', script]);
+  assert.equal(r.status, 0, r.stderr);
+  const call = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.equal(call.version, require('../package.json').version);
+  assert.equal(call.dir, path.join(box.home, '.thumbgate', 'runtime'));
+});

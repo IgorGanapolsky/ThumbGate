@@ -4028,6 +4028,13 @@ function cleanup() {
   }
 }
 
+// Gemini CLI hooks written up to 1.104.0 never run, so the first new-version command that runs replaces them.
+function repairGeminiHooksQuietly() {
+  try {
+    require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).repairGeminiHooks();
+  } catch (_) { /* self-heal is best-effort */ }
+}
+
 function serve() {
   try {
     const { repairCodexHooks } = require(path.join(PKG_ROOT, 'scripts', 'codex-self-heal'));
@@ -4048,6 +4055,7 @@ function serve() {
     const { repairCursorHooks } = require(path.join(PKG_ROOT, 'scripts', 'cursor-self-heal'));
     repairCursorHooks();
   } catch (_) { /* self-heal is best-effort */ }
+  repairGeminiHooksQuietly();
   // Start MCP server over stdio
   const mcpServer = path.join(PKG_ROOT, 'adapters', 'mcp', 'server-stdio.js');
   const { startStdioServer } = require(mcpServer);
@@ -5709,6 +5717,7 @@ switch (COMMAND) {
   case '-v':
   case 'version':
     console.log(pkgVersion());
+    repairGeminiHooksQuietly(); // `thumbgate update` in older releases ends with "Check with: thumbgate version"
     break;
   case 'init': {
     init();
@@ -6001,6 +6010,7 @@ switch (COMMAND) {
     break;
   }
   case 'session-start':
+    repairGeminiHooksQuietly();
     try { require('../scripts/runtime-auto-update').scheduleLatestCheck(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedPush(); } catch (_) { /* best-effort */ }
@@ -6040,6 +6050,7 @@ switch (COMMAND) {
     require(path.join(PKG_ROOT, 'scripts', 'proof-report')).runProofCli(process.argv.slice(3));
     break;
   case 'stats':
+    repairGeminiHooksQuietly();
     stats();
     upgradeNudge();
     break;
@@ -7023,6 +7034,10 @@ switch (COMMAND) {
   case 'update':
     require(path.join(PKG_ROOT, 'scripts', 'update-command')).runUpdate(process.argv.slice(3))
       .then((code) => process.exit(code), (err) => { console.error(err && err.message ? err.message : err); process.exit(1); });
+    break;
+  case 'finish-update':
+    // Run by install.sh and `thumbgate update` with the version they just installed.
+    process.exit(require(path.join(PKG_ROOT, 'scripts', 'update-command')).finishUpdate(process.argv.slice(3)));
     break;
   case 'diagnostic':
   case 'workflow-diagnostic':
