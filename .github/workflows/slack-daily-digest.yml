@@ -1,9 +1,12 @@
 name: Slack daily digest
 
-# Once a day (8 AM Eastern) posts a CTO-level summary to Slack #netlify: what is live, what shipped
-# in the last 24 hours, and what is waiting. Free: GitHub-hosted minutes plus a Netlify function
-# (deploy/netlify/functions/daily-digest.mjs). No secret is stored in GitHub, the function checks
-# this run's OIDC token instead.
+# Once a day (8 AM Eastern) posts one summary through the ThumbGate Alerts Slack app's incoming
+# webhook (repository secret SLACK_ALERTS_WEBHOOK_URL, the same one slack-compact-alerts.yml uses):
+# what shipped in the last 24 hours, what is waiting, and installs, visitors, checkout starts and
+# paid orders. Every number is read at post time; a source that fails prints "unavailable", never a
+# guess. Free: GitHub-hosted minutes only. It replaced the Netlify relay, whose Slack webhook
+# returned 404. Billing numbers need the optional read-only secret THUMBGATE_OPERATOR_KEY; without
+# it they say unavailable.
 
 on:
   schedule:
@@ -13,7 +16,6 @@ on:
 permissions:
   contents: read
   pull-requests: read
-  id-token: write
 
 jobs:
   digest:
@@ -24,36 +26,40 @@ jobs:
       - name: Build and post the digest
         env:
           GH_TOKEN: ${{ github.token }}
+          WEBHOOK: ${{ secrets.SLACK_ALERTS_WEBHOOK_URL }}
+          OPERATOR_KEY: ${{ secrets.THUMBGATE_OPERATOR_KEY }}
         run: |
+          set -uo pipefail
           since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          merged=$(gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 \
-            --jq '{count: .total_count, items: [.items[] | {number, title}]}')
-          open=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 \
-            --jq '[.[] | {number, title, draft, label: ([.labels[].name] | join(","))}]')
-          live=$(curl -fsS --max-time 20 https://thumbgate.ai/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s).version||""))}catch{}})' || true)
-          npmv=$(npm view thumbgate version 2>/dev/null || true)
-          body=$(MERGED="$merged" OPEN="$open" LIVE="$live" NPMV="$npmv" node -e '
-            const open = JSON.parse(process.env.OPEN);
-            const waiting = open.map((p) => ({ number: p.number, title: p.title, note: p.draft ? "draft" : /do-not-merge|igor-review/.test(p.label) ? "on hold" : "ready for review" }));
-            process.stdout.write(JSON.stringify({
-              date: new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric" }),
-              liveVersion: process.env.LIVE, npmVersion: process.env.NPMV,
-              merged: JSON.parse(process.env.MERGED).items, mergedCount: JSON.parse(process.env.MERGED).count, waiting, openCount: open.length,
-            }));
-          ')
-          token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=thumbgate-netlify" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value||""))')
-          code=$(curl -sS -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' -X POST https://thumbgate.netlify.app/hooks/daily-digest \
-            -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
-          echo "daily-digest hook: $code $(cat "$RUNNER_TEMP/post.txt")"
-          # The function ships with the Netlify production deploy of main; until then 404 is expected.
-          # 502 with a "slack <status>" body = the function ran but Slack rejected the post (dead or removed webhook,
-          # channel gone). That is a notifier outage, not a code failure, so warn instead of painting main red.
-          # Anything else (unreachable hook, 401/400, 5xx without the Slack body, "slack not configured") still fails.
-          case "$code" in 200|202|404) ;; *)
-            if [ "$code" = 502 ] && grep -Eq '^slack [0-9]+$' "$RUNNER_TEMP/post.txt"; then
-              echo "::warning title=Slack rejected the daily digest::The daily-digest function ran but its Slack webhook (SLACK_WEBHOOK_URL on the thumbgate Netlify site) was rejected: $(cat "$RUNNER_TEMP/post.txt"). No repo change fixes this. This job passes so the commit is not marked red for a notifier outage; the digest stays off until the webhook is replaced."
-              exit 0
-            fi
-            exit 1 ;;
-          esac
+          na="unavailable"
+          merged=$(gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 2>/dev/null) || merged=""
+          open=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 2>/dev/null) || open=""
+          live=$(curl -fsS --max-time 20 https://thumbgate.ai/health 2>/dev/null | jq -r '.version // empty') || live=""
+          npmv=$(npm view thumbgate version 2>/dev/null) || npmv=""
+          dl_day=$(curl -fsS --max-time 20 https://api.npmjs.org/downloads/point/last-day/thumbgate 2>/dev/null | jq -r '.downloads // empty') || dl_day=""
+          dl_week=$(curl -fsS --max-time 20 https://api.npmjs.org/downloads/point/last-week/thumbgate 2>/dev/null | jq -r '.downloads // empty') || dl_week=""
+          bill=""
+          if [ -n "${OPERATOR_KEY}" ]; then
+            bill=$(curl -fsS --max-time 25 -H "Authorization: Bearer ${OPERATOR_KEY}" \
+              "https://thumbgate-production.up.railway.app/v1/billing/summary?window=7d" 2>/dev/null) || bill=""
+          fi
+          visitors=$(printf '%s' "$bill" | jq -r '.funnel.uniqueVisitors // empty' 2>/dev/null)
+          checkouts=$(printf '%s' "$bill" | jq -r '.funnel.checkoutStarts // empty' 2>/dev/null)
+          paid=$(printf '%s' "$bill" | jq -r '.revenue.paidOrders // empty' 2>/dev/null)
+          lines_merged=$(printf '%s' "$merged" | jq -r --arg r "$GITHUB_REPOSITORY" '[.items[:8][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:90])"] | join("\n")' 2>/dev/null)
+          n_merged=$(printf '%s' "$merged" | jq -r '.total_count // empty' 2>/dev/null)
+          lines_wait=$(printf '%s' "$open" | jq -r --arg r "$GITHUB_REPOSITORY" '[.[:6][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:80]) _(" + (if .draft then "draft" elif ([.labels[].name] | map(test("do-not-merge|igor-review")) | any) then "on hold" else "ready for review" end) + ")_"] | join("\n")' 2>/dev/null)
+          n_open=$(printf '%s' "$open" | jq -r 'length' 2>/dev/null)
+          sync="out of sync, a release may still be rolling out"
+          if [ -n "$live" ] && [ "$live" = "$npmv" ]; then sync="in sync"; fi
+          text=$(printf '*ThumbGate daily digest, %s*\n*Live:* thumbgate.ai v%s, npm v%s (%s)\n*Installs (npm downloads):* %s yesterday, %s last 7 days\n*Last 7 days:* %s visitors, %s checkout starts, %s paid orders\n\n*Finished in 24h (%s)*\n%s\n\n*Stuck or waiting (%s open)*\n%s' \
+            "$(TZ=America/New_York date '+%a %b %-d')" "${live:-$na}" "${npmv:-$na}" "$sync" \
+            "${dl_day:-$na}" "${dl_week:-$na}" "${visitors:-$na}" "${checkouts:-$na}" "${paid:-$na}" \
+            "${n_merged:-$na}" "${lines_merged:-_Nothing merged, or unavailable._}" "${n_open:-$na}" "${lines_wait:-_Nothing waiting, or unavailable._}")
+          if [ -z "${WEBHOOK}" ]; then echo "::error::SLACK_ALERTS_WEBHOOK_URL is not set"; exit 1; fi
+          case "${WEBHOOK}" in https://hooks.slack.com/*) ;; *) echo "::error::webhook is not a hooks.slack.com URL"; exit 1 ;; esac
+          payload=$(jq -cn --arg t "$text" '{text: $t, unfurl_links: false, unfurl_media: false}')
+          code=$(curl -sS -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' --max-time 20 -H 'Content-Type: application/json' -d "$payload" "${WEBHOOK}")
+          echo "slack post: $code $(cat "$RUNNER_TEMP/post.txt")"
+          echo "$text"
+          [ "$code" = 200 ]
