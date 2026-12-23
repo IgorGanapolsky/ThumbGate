@@ -93,7 +93,10 @@ test('homepage navbar exposes paid-user Log in drawer and exchanges keys for an 
   assert.match(landingPage, /window\.tgSubmitPaidLogin/);
   assert.match(landingPage, /\/v1\/auth\/session/);
   assert.match(dashboardPage, /\/v1\/auth\/session/);
-  assert.doesNotMatch(landingPage, /tg_paid_api_key|localStorage\.setItem|sessionStorage\.setItem/);
+  // Only the non-sensitive "signed in" nav label may be stored; API keys never touch browser storage.
+  assert.doesNotMatch(landingPage, /tg_paid_api_key|sessionStorage\.setItem/);
+  assert.doesNotMatch(landingPage, /localStorage\.setItem\((?!AUTH_HINT_KEY,\s*label\))/);
+  assert.match(landingPage, /AUTH_HINT_KEY\s*=\s*'tg_nav_auth_hint'/);
   assert.doesNotMatch(dashboardPage, /tg_paid_api_key|localStorage\.setItem\(['"]tg_paid|sessionStorage\.setItem\(['"]tg_paid/);
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-paid-auth-session-'));
