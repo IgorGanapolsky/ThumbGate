@@ -518,6 +518,20 @@ describe('auto-wire-hooks', () => {
       assert.equal(settings.hooks.BeforeTool.length, 2);
     }));
 
+    test("keeps the user's command when it shares a matcher group with ours", inTmp((settingsPath) => {
+      const audit = { type: 'command', command: './my-audit.sh' };
+      fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+      fs.writeFileSync(settingsPath, JSON.stringify({ hooks: {
+        PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: 'thumbgate-hook gate-check' }, audit] }],
+        BeforeTool: [{ matcher: '.*', hooks: [{ type: 'command', command: 'old/thumbgate gate-check' }, audit] }],
+      } }));
+      wireGeminiHooks({ settingsPath });
+      const { hooks } = read(settingsPath);
+      assert.deepEqual(hooks.PreToolUse, [{ matcher: '.*', hooks: [audit] }]);
+      assert.deepEqual(hooks.BeforeTool[0], { matcher: '.*', hooks: [audit] });
+      assert.equal(wireGeminiHooks({ settingsPath }).changed, false);
+    }));
+
     test('leaves a settings file it cannot parse alone and says so', inTmp((settingsPath) => {
       const text = '{\n  // my comment\n  "theme": "x"\n}\n';
       fs.mkdirSync(path.dirname(settingsPath), { recursive: true });

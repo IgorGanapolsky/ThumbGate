@@ -1013,13 +1013,24 @@ function geminiSettingsPath() {
 const GATE_CHECK_COMMAND = /(generate-pretool-hook\.sh|\bgate-check\b)/;
 const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
 
-/** Drop ThumbGate's entries under one event, and the event itself when nothing of the user's is left there. */
-function removeThumbgateHooks(hooks, event, pattern) {
+/**
+ * Drop ThumbGate's commands under one event, except `keep`. A group shared with the user's own command keeps that
+ * command; a group or event left empty is removed. Returns whether anything changed.
+ */
+function removeThumbgateCommands(hooks, event, pattern, keep = null) {
   if (!Array.isArray(hooks[event])) return false;
-  const { hooks: kept, removed } = pruneLegacyHookEntries(hooks[event], null, pattern);
+  const isOurs = (hook) => typeof hook?.command === 'string' && hook.command !== keep && pattern.test(hook.command);
+  let changed = false;
+  const kept = [];
+  for (const group of hooks[event]) {
+    if (!Array.isArray(group?.hooks) || !group.hooks.some(isOurs)) { kept.push(group); continue; }
+    changed = true;
+    const others = group.hooks.filter((hook) => !isOurs(hook));
+    if (others.length) kept.push({ ...group, hooks: others });
+  }
   if (kept.length) hooks[event] = kept;
   else delete hooks[event];
-  return removed || kept.length === 0;
+  return changed || kept.length === 0;
 }
 
 /** The file's settings, {} when it is missing or empty, or null when it exists and does not parse (Gemini CLI allows comments). */
@@ -1059,10 +1070,9 @@ function wireGeminiHooks(options) {
 
   for (const { event, stale, pattern, matcher, command: buildCommand } of GEMINI_HOOKS) {
     const command = buildCommand();
-    if (removeThumbgateHooks(settings.hooks, stale, pattern)) changed = true;
-    const pruned = pruneLegacyHookEntries(settings.hooks[event], command, pattern);
-    if (pruned.removed) changed = true;
-    settings.hooks[event] = pruned.hooks;
+    if (removeThumbgateCommands(settings.hooks, stale, pattern)) changed = true;
+    if (removeThumbgateCommands(settings.hooks, event, pattern, command)) changed = true;
+    settings.hooks[event] = settings.hooks[event] || [];
     if (!hookAlreadyPresent(settings.hooks[event], command)) {
       settings.hooks[event].push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command }] });
       added.push({ lifecycle: event, command });

@@ -57,17 +57,40 @@ function mcpName(server, tool) {
   return server && tool ? `mcp__${server}__${tool}` : null;
 }
 
+/** The parsed payload when it is Gemini CLI's prompt event (BeforeAgent), else null. */
+function geminiPrompt(text) {
+  let payload;
+  try { payload = JSON.parse(text); } catch { return null; }
+  return isObject(payload) && payload.hook_event_name === 'BeforeAgent' ? payload : null;
+}
+
 /**
  * A Gemini CLI prompt payload (BeforeAgent) without its transcript path; any other text is returned untouched.
  * The thumbs-down learner reads that file as a Claude Code transcript, finds no turns in Gemini's format, and then
  * records the thumbs-down as having nothing to learn from.
  */
 function toPromptInput(text) {
-  let payload;
-  try { payload = JSON.parse(text); } catch { return text; }
-  if (!isObject(payload) || payload.hook_event_name !== 'BeforeAgent') return text;
+  const payload = geminiPrompt(text);
+  if (!payload) return text;
   const { transcript_path: _transcript, ...rest } = payload;
   return JSON.stringify(rest);
+}
+
+/**
+ * What the prompt hook prints, as Gemini CLI reads it: plain text would be shown to the person and never reach the
+ * model, so it goes out as `additionalContext`. JSON already carries both. Other hosts' output is returned untouched.
+ */
+function toPromptOutput(stdinText, output) {
+  if (!geminiPrompt(stdinText) || !String(output || '').trim()) return output;
+  try { if (isObject(JSON.parse(output))) return output; } catch { /* plain text */ }
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'BeforeAgent', additionalContext: String(output) } });
+}
+
+// An Antigravity server set to `eager` has its tools called as `mcp_<server>_<tool>`. The name does not say where the
+// server ends, so the first underscore is taken: a server with one in its name is matched by its first part only.
+function eagerMcpName(name) {
+  const m = /^mcp_([^_]+)_(.+)$/.exec(name);
+  return m ? mcpName(m[1], m[2]) : null;
 }
 
 /** The same call in the payload shape the gates read. A payload from any other host is returned untouched. */
@@ -95,7 +118,7 @@ function toGateInput(payload) {
       session_id: payload.conversationId,
       cwd: payload.cwd || roots[0],
       hook_event_name: 'PreToolUse',
-      tool_name: (isMcp && mcpName(args.ServerName, args.ToolName)) || own(ANTIGRAVITY_TOOLS, name) || name,
+      tool_name: (isMcp ? mcpName(args.ServerName, args.ToolName) : eagerMcpName(name)) || own(ANTIGRAVITY_TOOLS, name) || name,
       tool_input: toolInput,
       thumbgate_host: 'antigravity',
     };
@@ -123,4 +146,4 @@ function toHostOutput(host, output) {
   return JSON.stringify(host === 'antigravity' ? { decision: 'allow', reason: note } : { systemMessage: note });
 }
 
-module.exports = { detectHost, toGateInput, toHostOutput, toPromptInput };
+module.exports = { detectHost, toGateInput, toHostOutput, toPromptInput, toPromptOutput };

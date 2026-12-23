@@ -5844,9 +5844,11 @@ switch (COMMAND) {
       if (process.env.THUMBGATE_CAPTURE_CHILD === '1') setTimeout(() => process.exit(0), 5 * 60 * 1000).unref();
       hookAutoCapture();
     } else {
-      require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).toPromptInput(readStdinText()) }).then((captured) => {
+      const { toPromptInput, toPromptOutput } = require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks'));
+      const promptStdin = readStdinText();
+      require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: toPromptInput(promptStdin) }).then((captured) => {
         // Leave at once: the answer is ready, and nothing after it may hold the prompt past the host's limit.
-        process.stdout.write(require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).hookAnswer(captured.output), () => process.exit(0));
+        process.stdout.write(toPromptOutput(promptStdin, require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).hookAnswer(captured.output)), () => process.exit(0));
       });
     }
     break;

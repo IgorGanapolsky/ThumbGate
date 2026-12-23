@@ -10,7 +10,7 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { detectHost, toGateInput, toHostOutput, toPromptInput } = require('../scripts/google-agent-hooks');
+const { detectHost, toGateInput, toHostOutput, toPromptInput, toPromptOutput } = require('../scripts/google-agent-hooks');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-google-hooks-'));
@@ -72,6 +72,7 @@ test('tool names and arguments map onto what the gates match', () => {
   assert.deepEqual([write.tool_name, write.tool_input, write.cwd], ['Write', { file_path: '.env', content: 'A=1' }, '/w']);
   const agyMcp = toGateInput({ toolCall: { name: 'call_mcp_tool', args: { ServerName: 'mail', ToolName: 'send', Arguments: { Path: '/x' } } } });
   assert.deepEqual([agyMcp.tool_name, agyMcp.tool_input], ['mcp__mail__send', { Path: '/x' }]);
+  assert.equal(toGateInput({ toolCall: { name: 'mcp_mail_send_draft', args: {} } }).tool_name, 'mcp__mail__send_draft');
   const claude = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {} };
   assert.equal(detectHost(claude), null);
   assert.equal(toGateInput(claude), claude);
@@ -93,4 +94,12 @@ test("only a Gemini prompt loses its transcript path, and other hosts' text is u
   const claude = '{"hook_event_name": "UserPromptSubmit", "transcript_path": "x"}';
   assert.equal(toPromptInput(claude), claude);
   assert.equal(toPromptInput('plain text'), 'plain text');
+});
+
+test('prompt text for the model reaches Gemini as additionalContext, not as a message to the person', () => {
+  const prompt = JSON.stringify({ hook_event_name: 'BeforeAgent', prompt: 'p' });
+  assert.deepEqual(JSON.parse(toPromptOutput(prompt, 'a lesson\n')), { hookSpecificOutput: { hookEventName: 'BeforeAgent', additionalContext: 'a lesson\n' } });
+  assert.equal(toPromptOutput(prompt, '{"systemMessage":"x"}'), '{"systemMessage":"x"}');
+  assert.equal(toPromptOutput(prompt, ''), '');
+  assert.equal(toPromptOutput('{"hook_event_name":"UserPromptSubmit"}', 'a lesson'), 'a lesson');
 });
