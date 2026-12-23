@@ -832,9 +832,11 @@ async function collectMoney(deps, signal) {
           const kind = classifySession(row, { ownerEmails });
           const seen = evidence.get(row);
           evidenceCounts[seen.label] = (evidenceCounts[seen.label] || 0) + 1;
-          // An AI agent may be shopping for a person, so it is listed, but it still never counts as a start.
-          if (seen.label === 'ai_agent') log.push(checkoutLogRow(row, 'ai_agent', seen));
-          if (['bot', 'internal'].includes(kind)) continue;
+          if (['bot', 'internal'].includes(kind)) {
+            // An AI agent may be shopping for a person, so it is listed, paid or not, but never counted as a start.
+            if (['ai_agent', 'buyer'].includes(seen.label)) log.push(checkoutLogRow(row, seen.label, seen));
+            continue;
+          }
           startsByChannel[channelOf(row)] = (startsByChannel[channelOf(row)] || 0) + 1;
           log.push(checkoutLogRow(row, kind === 'human' ? 'person' : 'not_classified', seen));
         }
