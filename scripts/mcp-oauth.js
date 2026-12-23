@@ -15,7 +15,8 @@
  *   - RFC 8414 authorization-server metadata
  *   - RFC 7591 dynamic client registration (open registration)
  *   - Authorization-code grant with mandatory PKCE S256 (RFC 7636)
- *   - Bearer access tokens bound to a ThumbGate API key (so existing gating is unchanged)
+ *   - Bearer access tokens bound to a ThumbGate API key (so existing gating is unchanged),
+ *     or to the account a person signed in with (accountEmail), which carries no key at all
  *   - Refresh-token grant with rotation (RFC 6749 §6, OAuth 2.1 §4.3.1)
  *   - Optional durable store (persistPath) so connectors survive a redeploy
  *
@@ -85,7 +86,8 @@ function tokenDigest(token) {
  * token acts as is stored only as a digest (`boundKeyRef`). On load, a token is
  * kept only if its `boundKeyRef` matches one of `knownKeys` (the keys the
  * server is configured with right now), so rotating a key revokes every
- * connector session that was bound to the old one.
+ * connector session that was bound to the old one. A token bound to a signed-in
+ * account has no key: it is kept with its `accountEmail` and an empty boundKey.
  *
  * Still single-instance: a multi-instance deployment needs a shared backing.
  */
@@ -121,9 +123,9 @@ function loadStore(store, knownKeys = []) {
   const restore = (rows, map, max) => {
     for (const row of Array.isArray(rows) ? rows : []) {
       if (!row || !row.digest || !(row.expiresAt > t)) continue;
-      const boundKey = keyByRef.get(row.boundKeyRef);
-      if (!boundKey) continue; // key rotated or removed: drop the session
       const { digest, boundKeyRef, ...rest } = row;
+      const boundKey = row.accountEmail ? '' : keyByRef.get(boundKeyRef);
+      if (!boundKey && !row.accountEmail) continue; // key rotated or removed: drop the session
       capInsert(map, digest, { ...rest, boundKey }, max);
     }
   };
@@ -303,12 +305,9 @@ function requiredScopeForTool(tool = {}) {
 // Authorization code (PKCE S256)
 // ---------------------------------------------------------------------------
 
-/**
- * Issue an auth code. `boundKey` is the ThumbGate API key the resulting access
- * token will act as (resolved by the authorize step once the user consents).
- */
-function createAuthorizationCode(store, {
-  clientId, redirectUri, codeChallenge, codeChallengeMethod, scope, allowedScopes, boundKey, state, resource,
+/** Client, redirect address, PKCE and scope checks. The sign-in page runs them before it shows anything. */
+function validateAuthorizationRequest(store, {
+  clientId, redirectUri, codeChallenge, codeChallengeMethod, scope, allowedScopes,
 } = {}) {
   const client = getClient(store, clientId);
   if (!client) return { error: 'invalid_client' };
@@ -325,14 +324,26 @@ function createAuthorizationCode(store, {
       ].filter(Boolean).join('; ') || 'scope is required',
     };
   }
+  return { client, scope: normalizedScopes.scope };
+}
+
+/**
+ * Issue an auth code. The resulting access token acts as `boundKey` (a ThumbGate API key) or, after a
+ * Google or Apple sign-in, as `accountEmail`. Never both: an account token carries no key.
+ */
+function createAuthorizationCode(store, params = {}) {
+  const { clientId, redirectUri, codeChallenge, boundKey, accountEmail, state, resource } = params;
+  const valid = validateAuthorizationRequest(store, params);
+  if (valid.error) return valid;
 
   const code = randomToken(24);
   capInsert(store.codes, code, {
     clientId,
     redirectUri,
     codeChallenge,
-    scope: normalizedScopes.scope,
-    boundKey: boundKey || '',
+    scope: valid.scope,
+    boundKey: accountEmail ? '' : boundKey || '',
+    ...(accountEmail ? { accountEmail } : {}),
     resource: resource || '', // RFC 8707 resource indicator (the MCP server URL)
     expiresAt: now() + AUTH_CODE_TTL_MS,
     used: false,
@@ -375,24 +386,26 @@ function exchangeCode(store, { code, codeVerifier, clientId, redirectUri, resour
 
   return issueTokenPair(store, {
     boundKey: entry.boundKey,
+    accountEmail: entry.accountEmail,
     scope: entry.scope,
     clientId,
     aud: entry.resource || resource || '',
   });
 }
 
-function issueTokenPair(store, { boundKey, scope, clientId, aud }) {
+function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud }) {
+  const subject = accountEmail ? { boundKey: '', accountEmail } : { boundKey };
   const accessToken = `tgat_${randomToken(32)}`;
   const refreshToken = `tgrt_${randomToken(32)}`;
   capInsert(store.tokens, tokenDigest(accessToken), {
-    boundKey,
+    ...subject,
     scope,
     clientId,
     aud,
     expiresAt: now() + ACCESS_TOKEN_TTL_MS,
   }, MAX_TOKENS);
   capInsert(store.refreshTokens, tokenDigest(refreshToken), {
-    boundKey,
+    ...subject,
     scope,
     clientId,
     aud,
@@ -442,6 +455,7 @@ function refreshAccessToken(store, { refreshToken, clientId, scope, resource } =
   }
   return issueTokenPair(store, {
     boundKey: entry.boundKey,
+    accountEmail: entry.accountEmail,
     scope: grantedScope,
     clientId: entry.clientId,
     aud: entry.aud,
@@ -452,14 +466,15 @@ function refreshAccessToken(store, { refreshToken, clientId, scope, resource } =
 function resolveAccessToken(store, token) {
   if (!token) return null;
   const digest = tokenDigest(token);
-  const entry = store.tokens.get(digest) || store.tokens.get(token);
+  const entry = store.tokens.get(digest); // never by the raw value: a digest read from the file must not work as a token
   if (!entry) return null;
   if (now() > entry.expiresAt) {
     store.tokens.delete(digest);
-    store.tokens.delete(token);
     return null;
   }
-  return { boundKey: entry.boundKey, scope: entry.scope, clientId: entry.clientId, aud: entry.aud };
+  return {
+    boundKey: entry.boundKey, accountEmail: entry.accountEmail || null, scope: entry.scope, clientId: entry.clientId, aud: entry.aud,
+  };
 }
 
 /**
@@ -495,6 +510,7 @@ module.exports = {
   registerClient,
   getClient,
   createAuthorizationCode,
+  validateAuthorizationRequest,
   verifyPkce,
   exchangeCode,
   resolveAccessToken,

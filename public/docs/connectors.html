@@ -30,6 +30,7 @@
 
     <h2>Authentication & OAuth 2.1 PKCE Flow</h2>
     <p>Remote connections require authentication via <strong>OAuth 2.1 PKCE</strong> (Proof Key for Code Exchange) to ensure state-integrity and prevent authorization-code interception attacks. Interactive sessions redirect to authorize scopes before materializing transient bearer tokens.</p>
+    <p>When Claude opens ThumbGate, sign in with Google or Apple, check the account and the access shown, and press <strong>Approve</strong>. There is no key to paste. The connection carries that account's own access and nothing more. If you only have a key from <code>thumbgate connect</code>, choose <strong>Use a key instead</strong> on the sign-in page.</p>
 
     <h2>Reviewer Credential Policy</h2>
     <p>For automated evaluation, security audits, and zero-trust verification loops, ThumbGate provides a read-only <strong>reviewer credential</strong>. The reviewer credential permits diagnostic evaluation (<code>SELECT</code>, <code>DESCRIBE</code>, gate telemetry readout) without granting mutation or admin access.</p>
