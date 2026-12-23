@@ -22,6 +22,7 @@ const {
   clearSessionActions,
   setTaskScope,
   GOVERNANCE_STATE_PATH,
+  governanceStatePath,
   CUSTOM_CLAIM_GATES_PATH,
 } = require('../scripts/gates-engine');
 const {
@@ -48,6 +49,8 @@ function makeTempPath(name) {
 function cleanupGateState() {
   clearSessionActions();
   fs.rmSync(GOVERNANCE_STATE_PATH, { force: true });
+  // The scope is stored per project now, so clear that file too or it leaks into later test files.
+  fs.rmSync(governanceStatePath(), { force: true });
   fs.rmSync(CUSTOM_CLAIM_GATES_PATH, { force: true });
 }
 
