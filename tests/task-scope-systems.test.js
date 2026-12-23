@@ -50,7 +50,7 @@ test('a listed system is reachable, an unlisted one is denied', () => {
 test('built-in tools and ThumbGate\'s own server are never blocked by the system limit', () => {
   setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
   const state = loadGovernanceState();
-  for (const name of ['Bash', 'Edit', 'mcp__ThumbGate__set_task_scope', 'mcp__thumbgate__gate_check', 'mcp__remote-devices__thumbgate__set_task_scope']) {
+  for (const name of ['Bash', 'Edit', 'mcp__ThumbGate__set_task_scope', 'mcp__thumbgate__gate_check', 'mcp__remote-devices__thumbgate__set_task_scope', 'mcp__plugin_thumbgate_thumbgate__get_scope_state']) {
     assert.strictEqual(evaluateTaskScopeSystemGate(name, state), null, name);
   }
 });

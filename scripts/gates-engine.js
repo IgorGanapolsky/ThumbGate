@@ -2840,7 +2840,8 @@ function evaluateTaskScopeSystemGate(toolName, governanceState = {}) {
   const match = /^mcp__(.+?)__/.exec(name);
   if (!match) return null;
   const system = match[1].toLowerCase();
-  if (system === 'thumbgate' || /^mcp__remote-devices__thumbgate__/i.test(name)) return null;
+  if (system === 'thumbgate' || system === 'plugin_thumbgate_thumbgate'
+    || /^mcp__remote-devices__thumbgate__/i.test(name)) return null;
   if (allowed.includes(system)) return null;
   return {
     decision: 'deny',
