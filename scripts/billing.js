@@ -3970,7 +3970,8 @@ async function createCheckoutSession({ successUrl, cancelUrl, customerEmail, ins
     successUrl,
     cancelUrl,
     customerEmail,
-    checkoutMetadata: discountCouponId ? { ...checkoutMetadata, offerCode: offer.code } : checkoutMetadata,
+    // The visit facts go to Stripe only: checkoutMetadata is also written to our funnel log and returned below.
+    checkoutMetadata: { ...checkoutMetadata, ...(discountCouponId ? { offerCode: offer.code } : {}), ...humanClick.visitFacts },
     packId,
     appOrigin,
     activePriceId,

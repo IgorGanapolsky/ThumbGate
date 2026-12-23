@@ -1002,7 +1002,7 @@
           ],
           log.rows,
         );
-        parent.append(element('p', 'Read from Stripe. Checkouts from declared bots and tagged tests are left out. "Who" is a best guess from what the visit recorded. Only a payment proves a buyer, and a person and an AI agent using their browser look the same. Stripe does not keep why a buyer did not pay, so a card decline and simply leaving look the same.' + (log.total > log.shown ? ' Showing the newest ' + log.shown + ' of ' + log.total + '.' : '') + (log.complete ? '' : ' The Stripe list was cut short, so older sessions may be missing.'), 'muted'));
+        parent.append(element('p', 'Read from Stripe. Checkouts from declared bots, automated browsers and tagged tests are left out. "Who" is a best guess from what the visit recorded. Only a payment proves a buyer, and a person and an AI agent using their browser look the same. Stripe does not keep why a buyer did not pay, so a card decline and simply leaving look the same.' + (log.total > log.shown ? ' Showing the newest ' + log.shown + ' of ' + log.total + '.' : '') + (log.complete ? '' : ' The Stripe list was cut short, so older sessions may be missing.'), 'muted'));
       }
       function minutesWords(m) {
         if (m < 60) return Math.round(m) + ' min';

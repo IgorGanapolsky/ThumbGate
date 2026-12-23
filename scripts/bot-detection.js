@@ -372,9 +372,16 @@ function labelCheckouts(rows, kindOf) {
     if (row.payment_status === 'paid' && row.amount_total > 0) return result('buyer', 'certain', 'Paid. A person or an agent acting for them.');
     if (pattern?.internal) return result('own_test', 'high', 'Same browser as one of our tagged test checkouts.');
     if (meta.ipClass === 'agent') return result('ai_agent', 'high', "Came from an AI company's published address range. It may be shopping for a person.");
+    if (['openai', 'google', 'other'].includes(meta.visitAgent)) {
+      const company = { openai: "OpenAI's", google: "Google's" }[meta.visitAgent] || 'an';
+      return result('ai_agent', 'medium', `Signed in as ${company} agent. We did not check the signature. It may be shopping for a person.`);
+    }
+    const open = row.status !== 'complete';
+    if (open && (meta.visitAutomated === 'yes' || meta.visitHeadless === 'yes')) return result('automated', 'high', 'The browser said a program was driving it.');
     if (kind === 'bot') return meta.uaClass === 'bot' ? result('automated', 'high', 'Says it is a bot.') : result('automated', 'medium', 'Came from a cloud server address, not a home or office line.');
     if (pattern?.clock) return result('automated', pattern.clock > 1 ? 'high' : 'medium', 'The same browser came back at the same clock minute on another day, like a scheduled job.');
     if (pattern?.rapid) return result('automated', 'medium', `The same browser opened ${RAPID_RUN_MIN} or more checkouts within 15 minutes, like a test run.`);
+    if (open && meta.visitFromSite === 'no' && meta.visitSecondsToClick === 'under_2') return result('automated', 'medium', 'Came from outside our site and clicked within two seconds.');
     if (meta.uaClass !== 'browser') return result('unsure', 'low', 'No browser details were recorded for this checkout.');
     if (meta.ipClass === 'unknown') return result('person_or_agent', 'medium', 'Real browser and a real click, with nothing that points to a bot. An AI agent using their browser looks the same.');
     return result('person_or_agent', 'low', 'Real browser and a real click, but the network was not recorded.');
