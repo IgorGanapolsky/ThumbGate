@@ -4519,99 +4519,44 @@ function buildApiRateLimitHeaders(res, extraHeaders = {}) {
   return headers;
 }
 
-const PRIVATE_HTML_CACHE_PREFIXES = ['/admin', '/dashboard', '/team', '/signin', '/signout', '/login', '/auth', '/checkout', '/success', '/account', '/billing', '/api', '/mcp', '/connect', '/oauth'];
+const PRIVATE_HTML_PREFIXES = ['/admin', '/dashboard', '/team', '/signin', '/signout', '/login', '/auth', '/checkout', '/success', '/account', '/billing', '/api', '/mcp', '/connect', '/oauth'];
+const hdrKeyCI = (h, n) => Object.keys(h).find((k) => k.toLowerCase() === n);
+const getHdrCI = (h, n) => { const k = hdrKeyCI(h, n); return k ? String(h[k]) : ''; };
 
-function hasHeaderCI(headers, name) {
-  const lower = name.toLowerCase();
-  return Object.keys(headers).some((k) => k.toLowerCase() === lower);
-}
-
-function getHeaderCI(headers, name) {
-  const lower = name.toLowerCase();
-  const key = Object.keys(headers).find((k) => k.toLowerCase() === lower);
-  return key ? String(headers[key]) : '';
-}
-
-function mergeVaryHeader(headers, token) {
-  const key = Object.keys(headers).find((k) => k.toLowerCase() === 'vary');
-  if (!key) {
-    headers.Vary = token;
-    return;
-  }
-  const existing = String(headers[key]).split(',').map((s) => s.trim()).filter(Boolean);
-  if (!existing.some((v) => v.toLowerCase() === token.toLowerCase())) {
-    existing.push(token);
-    headers[key] = existing.join(', ');
-  }
-}
-
-function ifNoneMatchMatches(headerValue, etag) {
-  if (!headerValue || !etag) return false;
-  const norm = (v) => v.trim().replace(/^W\//i, '');
-  const target = norm(etag);
-  return String(headerValue).split(',').some((candidate) => {
-    const trimmed = candidate.trim();
-    return trimmed === '*' || norm(trimmed) === target;
-  });
-}
-
-function negotiateEncoding(acceptEncoding) {
-  const raw = String(acceptEncoding || '').toLowerCase();
-  if (!raw) return '';
-  if (/\bbr\b/.test(raw) && !/\bbr\s*;\s*q=0(?:\.0+)?\b/.test(raw)) return 'br';
-  if (/\bgzip\b/.test(raw) && !/\bgzip\s*;\s*q=0(?:\.0+)?\b/.test(raw)) return 'gzip';
-  return '';
-}
-
-function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, options = {}) {
-  const { headOnly = false } = options;
+function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, { headOnly = false } = {}) {
   const headers = { ...baseHeaders };
   const rawBuf = Buffer.isBuffer(bodyString) ? bodyString : Buffer.from(String(bodyString || ''), 'utf8');
-  const reqMethod = String((res.req && res.req.method) || 'GET').toUpperCase();
-  const isGetOrHead = reqMethod === 'GET' || reqMethod === 'HEAD';
-  const cacheControl = getHeaderCI(headers, 'cache-control');
-  const isNoStore = /\bno-store\b/i.test(cacheControl);
-
-  if (statusCode === 200 && isGetOrHead && !isNoStore) {
-    let etag = getHeaderCI(headers, 'etag');
-    if (!etag) {
-      etag = `W/"${crypto.createHash('sha256').update(rawBuf).digest('hex').slice(0, 16)}"`;
-      headers.ETag = etag;
-    }
-    const inm = res.req && res.req.headers && res.req.headers['if-none-match'];
-    if (inm && ifNoneMatchMatches(inm, etag)) {
-      const notModHeaders = { ETag: etag };
-      if (cacheControl) notModHeaders['Cache-Control'] = cacheControl;
-      const vary = getHeaderCI(headers, 'vary');
-      if (vary) notModHeaders.Vary = vary;
-      const acao = getHeaderCI(headers, 'access-control-allow-origin');
-      if (acao) notModHeaders['Access-Control-Allow-Origin'] = acao;
-      res.writeHead(304, notModHeaders);
-      res.end();
-      return;
+  const m = String(res.req?.method || 'GET').toUpperCase();
+  const cc = getHdrCI(headers, 'cache-control');
+  if (statusCode === 200 && (m === 'GET' || m === 'HEAD') && !/\bno-store\b/i.test(cc)) {
+    let etag = getHdrCI(headers, 'etag');
+    if (!etag) { etag = `W/"${crypto.createHash('sha256').update(rawBuf).digest('hex').slice(0, 16)}"`; headers.ETag = etag; }
+    const inm = res.req?.headers?.['if-none-match'];
+    const norm = (v) => v.trim().replace(/^W\//i, '');
+    if (inm && String(inm).split(',').some((c) => c.trim() === '*' || norm(c) === norm(etag))) {
+      const h304 = { ETag: etag };
+      for (const [k, l] of [['Cache-Control', 'cache-control'], ['Vary', 'vary'], ['Access-Control-Allow-Origin', 'access-control-allow-origin']]) {
+        const v = getHdrCI(headers, l);
+        if (v) h304[k] = v;
+      }
+      res.writeHead(304, h304);
+      return res.end();
     }
   }
-
   let outBuf = rawBuf;
-  if (statusCode >= 200 && statusCode < 300 && rawBuf.length >= 1024 && !hasHeaderCI(headers, 'content-encoding') && res.req && res.req.headers) {
-    const enc = negotiateEncoding(res.req.headers['accept-encoding']);
-    if (enc === 'br') {
-      const compressed = zlib.brotliCompressSync(rawBuf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } });
-      if (compressed.length < rawBuf.length) {
-        outBuf = compressed;
-        headers['Content-Encoding'] = 'br';
-        mergeVaryHeader(headers, 'Accept-Encoding');
-      }
-    } else if (enc === 'gzip') {
-      const compressed = zlib.gzipSync(rawBuf, { level: 6 });
-      if (compressed.length < rawBuf.length) {
-        outBuf = compressed;
-        headers['Content-Encoding'] = 'gzip';
-        mergeVaryHeader(headers, 'Accept-Encoding');
-      }
+  if (statusCode >= 200 && statusCode < 300 && rawBuf.length >= 1024 && !hdrKeyCI(headers, 'content-encoding') && res.req?.headers) {
+    const ae = String(res.req.headers['accept-encoding'] || '').toLowerCase();
+    const enc = /\bbr\b/.test(ae) && !/\bbr\s*;\s*q=0(?:\.0+)?\b/.test(ae) ? 'br' : (/\bgzip\b/.test(ae) && !/\bgzip\s*;\s*q=0(?:\.0+)?\b/.test(ae) ? 'gzip' : '');
+    const comp = enc === 'br' ? zlib.brotliCompressSync(rawBuf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }) : (enc === 'gzip' ? zlib.gzipSync(rawBuf, { level: 6 }) : null);
+    if (comp && comp.length < rawBuf.length) {
+      outBuf = comp;
+      headers['Content-Encoding'] = enc;
+      const vk = hdrKeyCI(headers, 'vary');
+      const vals = vk ? String(headers[vk]).split(',').map((s) => s.trim()).filter(Boolean) : [];
+      if (!vals.some((v) => v.toLowerCase() === 'accept-encoding')) vals.push('Accept-Encoding');
+      headers[vk || 'Vary'] = vals.join(', ');
     }
   }
-
   headers['Content-Length'] = outBuf.length;
   res.writeHead(statusCode, headers);
   res.end(headOnly ? '' : outBuf);
@@ -4753,12 +4698,10 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   const originTrialHeader = originTrialTokens.length > 0
     ? { 'Origin-Trial': originTrialTokens.join(', ') }
     : {};
-  const isPrivateHtmlPath = PRIVATE_HTML_CACHE_PREFIXES.some((prefix) => requestPath === prefix || requestPath.startsWith(`${prefix}/`));
-  const hasPerVisitorState = hasHeaderCI(extraHeaders, 'set-cookie') || /\bserverVisitorId\s*=/.test(html);
-  const defaultCacheHeader = (statusCode === 200 && !hasHeaderCI(extraHeaders, 'cache-control'))
-    ? (isPrivateHtmlPath || hasPerVisitorState
-      ? { 'Cache-Control': 'private, no-cache' }
-      : { 'Cache-Control': 'public, max-age=300, stale-while-revalidate=600' })
+  const isPriv = PRIVATE_HTML_PREFIXES.some((p) => requestPath === p || requestPath.startsWith(`${p}/`));
+  const hasState = Boolean(hdrKeyCI(extraHeaders, 'set-cookie')) || /\bserverVisitorId\s*=/.test(html);
+  const defaultCacheHeader = (statusCode === 200 && !hdrKeyCI(extraHeaders, 'cache-control'))
+    ? { 'Cache-Control': (isPriv || hasState) ? 'private, no-cache' : 'public, max-age=300, stale-while-revalidate=600' }
     : {};
   writeOptimizedResponse(res, statusCode, html, {
     'Content-Type': 'text/html; charset=utf-8',
