@@ -67,7 +67,7 @@ Failure behavior: an unreadable or locked `contacts.json`, a mail tool with no r
 *   A send through a tool with no ThumbGate hook is invisible to the guard.
 *   In `block` mode the claim is not atomic: the hook checks read-only and records after the allow, so two agents sending in the same moment can both pass. Recording inside the check was rejected above for a worse reason (a phantom holder). The second record re-judges under the lock and is discarded.
 *   Recording is best effort: with no agent identity, a lock timeout or an exception, the send is not recorded.
-*   An unknown value of `THUMBGATE_CONTACT_GUARD` (a typo such as `blok`) means `warn`. The doctor and docs name the three values.
+*   An unknown value of `THUMBGATE_CONTACT_GUARD` (a typo such as `blok`) means `warn`. The changeset and CLI reference name the three values.
 
 ## Risks and mitigations
 
