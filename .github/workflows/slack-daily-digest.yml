@@ -2,11 +2,11 @@ name: Slack daily digest
 
 # Once a day (8 AM Eastern) posts one summary through the ThumbGate Alerts Slack app's incoming
 # webhook (repository secret SLACK_ALERTS_WEBHOOK_URL, the same one slack-compact-alerts.yml uses):
-# what shipped in the last 24 hours, what is waiting, and installs, visitors, checkout starts and
-# paid orders. Every number is read at post time; a source that fails prints "unavailable", never a
+# what shipped in the last 24 hours, what is waiting, and installs, checkout views, Pro checkouts started and
+# paid orders (public endpoint /v1/metrics/real). Every number is read at post time; a source that fails prints "unavailable", never a
 # guess. Free: GitHub-hosted minutes only. It replaced the Netlify relay, whose Slack webhook
-# returned 404. Billing numbers need the optional read-only secret THUMBGATE_OPERATOR_KEY; without
-# it they say unavailable.
+# returned 404. A Slack error fails the run on purpose,
+# so an outage shows red instead of being swallowed.
 
 on:
   schedule:
@@ -27,7 +27,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WEBHOOK: ${{ secrets.SLACK_ALERTS_WEBHOOK_URL }}
-          OPERATOR_KEY: ${{ secrets.THUMBGATE_OPERATOR_KEY }}
         run: |
           set -uo pipefail
           since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
@@ -38,23 +37,21 @@ jobs:
           npmv=$(npm view thumbgate version 2>/dev/null) || npmv=""
           dl_day=$(curl -fsS --max-time 20 https://api.npmjs.org/downloads/point/last-day/thumbgate 2>/dev/null | jq -r '.downloads // empty') || dl_day=""
           dl_week=$(curl -fsS --max-time 20 https://api.npmjs.org/downloads/point/last-week/thumbgate 2>/dev/null | jq -r '.downloads // empty') || dl_week=""
-          bill=""
-          if [ -n "${OPERATOR_KEY}" ]; then
-            bill=$(curl -fsS --max-time 25 -H "Authorization: Bearer ${OPERATOR_KEY}" \
-              "https://thumbgate-production.up.railway.app/v1/billing/summary?window=7d" 2>/dev/null) || bill=""
-          fi
-          visitors=$(printf '%s' "$bill" | jq -r '.funnel.uniqueVisitors // empty' 2>/dev/null)
-          checkouts=$(printf '%s' "$bill" | jq -r '.funnel.checkoutStarts // empty' 2>/dev/null)
-          paid=$(printf '%s' "$bill" | jq -r '.revenue.paidOrders // empty' 2>/dev/null)
+          real=$(curl -fsS --max-time 30 https://thumbgate.ai/v1/metrics/real 2>/dev/null) || real=""
+          installs=$(printf '%s' "$real" | jq -r '.last30Days.uniqueInstalls // empty' 2>/dev/null)
+          active=$(printf '%s' "$real" | jq -r '.last30Days.activeInstalls // empty' 2>/dev/null)
+          checkviews=$(printf '%s' "$real" | jq -r '.last30Days.paidPath.firstBlockCheckoutViews // empty' 2>/dev/null)
+          checkouts=$(printf '%s' "$real" | jq -r '.last30Days.paidPath.proCheckoutsStarted // empty' 2>/dev/null)
+          paid=$(printf '%s' "$real" | jq -r '.last30Days.paidPath.paidOrdersAllProducts // empty' 2>/dev/null)
           lines_merged=$(printf '%s' "$merged" | jq -r --arg r "$GITHUB_REPOSITORY" '[.items[:8][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:90])"] | join("\n")' 2>/dev/null)
           n_merged=$(printf '%s' "$merged" | jq -r '.total_count // empty' 2>/dev/null)
           lines_wait=$(printf '%s' "$open" | jq -r --arg r "$GITHUB_REPOSITORY" '[.[:6][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:80]) _(" + (if .draft then "draft" elif ([.labels[].name] | map(test("do-not-merge|igor-review")) | any) then "on hold" else "ready for review" end) + ")_"] | join("\n")' 2>/dev/null)
           n_open=$(printf '%s' "$open" | jq -r 'length' 2>/dev/null)
           sync="out of sync, a release may still be rolling out"
           if [ -n "$live" ] && [ "$live" = "$npmv" ]; then sync="in sync"; fi
-          text=$(printf '*ThumbGate daily digest, %s*\n*Live:* thumbgate.ai v%s, npm v%s (%s)\n*Installs (npm downloads):* %s yesterday, %s last 7 days\n*Last 7 days:* %s visitors, %s checkout starts, %s paid orders\n\n*Finished in 24h (%s)*\n%s\n\n*Stuck or waiting (%s open)*\n%s' \
+          text=$(printf '*ThumbGate daily digest, %s*\n*Live:* thumbgate.ai v%s, npm v%s (%s)\n*Installs (npm downloads):* %s yesterday, %s last 7 days\n*Last 30 days (thumbgate.ai/v1/metrics/real):* %s installs (%s active), %s checkout views after a first block, %s Pro checkouts started, %s paid orders\n\n*Finished in 24h (%s)*\n%s\n\n*Stuck or waiting (%s open)*\n%s' \
             "$(TZ=America/New_York date '+%a %b %-d')" "${live:-$na}" "${npmv:-$na}" "$sync" \
-            "${dl_day:-$na}" "${dl_week:-$na}" "${visitors:-$na}" "${checkouts:-$na}" "${paid:-$na}" \
+            "${dl_day:-$na}" "${dl_week:-$na}" "${installs:-$na}" "${active:-$na}" "${checkviews:-$na}" "${checkouts:-$na}" "${paid:-$na}" \
             "${n_merged:-$na}" "${lines_merged:-_Nothing merged, or unavailable._}" "${n_open:-$na}" "${lines_wait:-_Nothing waiting, or unavailable._}")
           if [ -z "${WEBHOOK}" ]; then echo "::error::SLACK_ALERTS_WEBHOOK_URL is not set"; exit 1; fi
           case "${WEBHOOK}" in https://hooks.slack.com/*) ;; *) echo "::error::webhook is not a hooks.slack.com URL"; exit 1 ;; esac
