@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * server-data-backup.js — encrypted, restorable snapshot of the hosted server's data directory
+ * (team-store.json, sync-devices.json, key store, revenue ledger ...). It holds customers' team rules and
+ * device tokens, so the snapshot is always AES-256-GCM encrypted; the key comes from an environment variable and is never
+ * printed or written. Free: no Railway backup plan, no third-party service.
+ *
+ *   THUMBGATE_BACKUP_KEY=<passphrase> node scripts/server-data-backup.js backup  <dataDir> <out.tgbak>
+ *   THUMBGATE_BACKUP_KEY=<passphrase> node scripts/server-data-backup.js restore <in.tgbak> <emptyDir>
+ *   THUMBGATE_BACKUP_KEY=<passphrase> node scripts/server-data-backup.js verify  <in.tgbak>
+ *
+ * restore refuses a non-empty target, so it can never overwrite live data; copy files over by hand after checking.
+ */
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const MAGIC = Buffer.from('TGBAK1\n');
+const SKIP = new Set(['node_modules', '.git', 'lancedb']);
+const MIN_KEY_LENGTH = 16;
+
+function keyFrom(env, salt) {
+  const secret = String(env.THUMBGATE_BACKUP_KEY || '');
+  if (secret.length < MIN_KEY_LENGTH) throw new Error(`THUMBGATE_BACKUP_KEY must be set (at least ${MIN_KEY_LENGTH} characters)`);
+  return crypto.scryptSync(secret, salt, 32);
+}
+
+function collect(root, dir = root, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP.has(entry.name) || entry.isSymbolicLink()) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) collect(root, full, out);
+    else if (entry.isFile()) out.push(full);
+  }
+  return out;
+}
+
+function backup(dataDir, outFile, env = process.env) {
+  const root = path.resolve(dataDir);
+  const files = collect(root).map((full) => {
+    const data = fs.readFileSync(full);
+    return { path: path.relative(root, full), mode: fs.statSync(full).mode & 0o777, sha256: crypto.createHash('sha256').update(data).digest('hex'), data: data.toString('base64') };
+  });
+  const plain = Buffer.from(JSON.stringify({ createdAt: new Date().toISOString(), files }));
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', keyFrom(env, salt), iv);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+  fs.writeFileSync(outFile, Buffer.concat([MAGIC, salt, iv, cipher.getAuthTag(), body]), { mode: 0o600 });
+  return { files: files.length, bytes: fs.statSync(outFile).size };
+}
+
+function open(inFile, env = process.env) {
+  const raw = fs.readFileSync(inFile);
+  if (!raw.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('not a ThumbGate backup file');
+  let at = MAGIC.length;
+  const salt = raw.subarray(at, at += 16);
+  const iv = raw.subarray(at, at += 12);
+  const tag = raw.subarray(at, at += 16);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', keyFrom(env, salt), iv);
+  decipher.setAuthTag(tag);
+  let plain;
+  try { plain = Buffer.concat([decipher.update(raw.subarray(at)), decipher.final()]); } catch { throw new Error('wrong key or damaged backup'); }
+  const bundle = JSON.parse(plain.toString('utf8'));
+  for (const f of bundle.files) {
+    const data = Buffer.from(f.data, 'base64');
+    if (crypto.createHash('sha256').update(data).digest('hex') !== f.sha256) throw new Error(`checksum mismatch: ${f.path}`);
+  }
+  return bundle;
+}
+
+function restore(inFile, targetDir, env = process.env) {
+  const bundle = open(inFile, env);
+  const target = path.resolve(targetDir);
+  if (fs.existsSync(target) && fs.readdirSync(target).length) throw new Error('target directory is not empty; restore only into an empty directory');
+  fs.mkdirSync(target, { recursive: true });
+  for (const f of bundle.files) {
+    const dest = path.resolve(target, f.path);
+    if (!dest.startsWith(target + path.sep)) throw new Error(`unsafe path in backup: ${f.path}`);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, Buffer.from(f.data, 'base64'), { mode: f.mode || 0o600 });
+  }
+  return { files: bundle.files.length, createdAt: bundle.createdAt };
+}
+
+function main(argv, env = process.env) {
+  const [cmd, a, b] = argv;
+  if (cmd === 'backup' && a && b) return backup(a, b, env);
+  if (cmd === 'restore' && a && b) return restore(a, b, env);
+  if (cmd === 'verify' && a) { const bundle = open(a, env); return { files: bundle.files.length, createdAt: bundle.createdAt, ok: true }; }
+  throw new Error('usage: server-data-backup.js backup <dataDir> <out> | restore <in> <emptyDir> | verify <in>');
+}
+
+if (require.main === module) {
+  try { process.stdout.write(`${JSON.stringify(main(process.argv.slice(2)))}\n`); } catch (err) { process.stderr.write(`${err.message}\n`); process.exit(1); }
+}
+
+module.exports = { backup, restore, open, main };
