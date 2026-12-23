@@ -14,6 +14,18 @@ on the new build; one billing summary call took 20.6 s (200) at 6:19 PM; before 
 returned 503 after 40 s, six times between 3:17 and 4:09 PM ET. A call that queues behind a 23 s dashboard
 job passes the 40 s wait and is refused as busy. The web server stays up; the answer is late or missing.
 
+## What is proven and what is not
+
+Proven: the dashboard job spends more than 15 s of its 23 s in local work (its Stripe wait is capped at 8 s in
+the child), and `scripts/dashboard.js` parses the logs several times. Not proven: where the billing summary
+spends its 20 s. It does local ledger work (`getBillingSummary`), but it also reads Stripe: a reconciliation
+capped at 3.5 s and a checkout-session depth lookup that is awaited to the end and is not bounded by that cap.
+
+Step 0, shipped first in this PR: `getBillingSummariesLive` logs one line when a summary takes 2 s or more,
+split into Stripe reconcile, Stripe session depth and local ledgers. One production sample then says which
+part of the plan below is needed. If the time is in the Stripe depth lookup, the fix is a bound on it, not a
+snapshot.
+
 ## Plan
 
 1. Keep a snapshot per window on the volume: the computed totals, the byte offset reached in each ledger
