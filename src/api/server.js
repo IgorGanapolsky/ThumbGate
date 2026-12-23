@@ -2614,6 +2614,7 @@ async function buildLiveDashboardData(parsed, feedbackDir) {
     timeZone: parsed.searchParams.get('timezone'),
     now: parsed.searchParams.get('now'),
     projectKey: parseProjectSelection(parsed.searchParams),
+    day: summaryOptions.endLocalDate,
   };
   return { summaryOptions, data: await (buildsDashboardInChild() ? liveDashboardRunner.get(request) : buildLiveDashboard(request)) };
 }
@@ -2635,7 +2636,10 @@ function parseNonNegativeInteger(value, fallback) {
 function buildLiveDashboardCacheKey(parsed, feedbackDir) {
   const query = new URLSearchParams(parsed.searchParams);
   query.sort();
-  return `${dataScopeKey()}:${path.resolve(feedbackDir)}?${query.toString()}`;
+  let day = '';
+  // "today" changes at midnight, so an answer or a running build from before it is not reused after it.
+  try { day = resolveBillingSummaryOptions(parsed).endLocalDate; } catch { /* the build rejects an invalid window itself */ }
+  return `${dataScopeKey()}:${path.resolve(feedbackDir)}?${query.toString()}#${day}`;
 }
 
 async function loadCachedLiveDashboardData(parsed, feedbackDir, options = {}) {
@@ -3066,6 +3070,8 @@ function buildEnterpriseChatAnswer(prompt, dashboardData, status, opts = {}) {
 // cloud/LLM) from this install's own per-project dashboard data. Returns true if
 // it sent a response; false if the local snapshot was unavailable (caller then
 // falls through). Shared by the local-first path and the no-model fallback.
+// A dashboard that is only busy is answered here with 503: falling through would send a question that this
+// install can answer from its own data to the configured cloud model.
 async function trySendLocalDashboardChat(res, parsed, feedbackDir, prompt, suffix) {
   try {
     const dashboardResult = await loadChatDashboardData(parsed, feedbackDir);
@@ -3087,8 +3093,15 @@ async function trySendLocalDashboardChat(res, parsed, feedbackDir, prompt, suffi
       grounded: true,
     });
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (!['LIVE_DASHBOARD_BUSY', 'DASHBOARD_BUILD_CAPACITY'].includes(err?.code)) return false;
+    const seconds = err.retryAfterSeconds || 30;
+    sendJson(res, 503, {
+      ok: false,
+      error: 'dashboard_busy',
+      message: `Your data is still being prepared. Ask again in ${seconds} seconds.`,
+    }, { 'Retry-After': String(seconds) });
+    return true;
   }
 }
 
@@ -3355,6 +3368,20 @@ function consumePendingOauthAuthorizeRequest(token, now = Date.now()) {
   if (!entry) return null;
   pendingOauthAuthorizeRequests.delete(token);
   return entry.params;
+}
+
+// Answers an error that a route did not handle itself.
+function answerRequestError(res, error) {
+  const status = error?.statusCode || (error instanceof URIError || error?.code === 'ERR_INVALID_URL' ? 400 : 500);
+  if (status >= 500) console.error('[api] request failed:', error?.stack || error);
+  if (res.headersSent) { res.end(); return; }
+  sendJson(res, status, { error: status >= 500 ? 'internal_error' : 'invalid_request' });
+}
+
+function guardRequestCallback(res, handler) {
+  return async () => {
+    try { await handler(); } catch (error) { answerRequestError(res, error); }
+  };
 }
 
 function getOauthAuthorizeParamsFromQuery(searchParams) {
@@ -8744,7 +8771,7 @@ function createApiServer({ ownerAdminDependencies = {} } = {}) {
   server.removeListener('request', listener);
   server.on('request', (req, res) => posthogTelemetryContext.run(posthog, () => {
     req[CONTINUE_DATA_SCOPE] = (scope) => withDataScope(scope, () => listener(req, res));
-    return withoutDataScope(() => listener(req, res));
+    return withoutDataScope(() => listener(req, res)).catch((error) => answerRequestError(res, error));
   }));
   return server;
 }
@@ -11817,13 +11844,13 @@ async function addContext(){
     if (req.method === 'POST' && pathname === '/oauth/register') {
       let body = '';
       req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
-      req.on('end', () => {
+      req.on('end', guardRequestCallback(res, () => {
         let parsed = {};
         try { parsed = body ? JSON.parse(body) : {}; } catch { /* ignore */ }
         const reg = mcpOauth.registerClient(oauthStore, parsed);
         if (reg.error) { sendJson(res, 400, reg); return; }
         sendJson(res, 201, reg);
-      });
+      }));
       return;
     }
     // Authorization endpoint: GET renders consent, POST issues the code.
@@ -11850,7 +11877,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       if (req.method === 'POST') {
         let body = '';
         req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
-        req.on('end', () => {
+        req.on('end', guardRequestCallback(res, () => {
           const form = new URLSearchParams(body);
           const authorizationParams = getOauthAuthorizeParamsFromForm(form, hostedConfig);
           const redirectUri = authorizationParams.redirectUri;
@@ -11884,7 +11911,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           const loc = `${redirectUri}${sep}code=${encodeURIComponent(issued.code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`;
           res.writeHead(302, { Location: loc });
           res.end();
-        });
+        }));
         return;
       }
     }
@@ -11892,7 +11919,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
     if (req.method === 'POST' && pathname === '/oauth/token') {
       let body = '';
       req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
-      req.on('end', () => {
+      req.on('end', guardRequestCallback(res, () => {
         const form = new URLSearchParams(body);
         if (form.get('grant_type') === 'refresh_token') {
           const refreshed = mcpOauth.refreshAccessToken(oauthStore, {
@@ -11917,7 +11944,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         });
         if (tok.error) { sendJson(res, 400, tok); return; }
         sendJson(res, 200, tok, { 'Cache-Control': 'no-store' });
-      });
+      }));
       return;
     }
 
@@ -12431,7 +12458,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         }
         body += chunk;
       });
-      req.on('end', async () => {
+      req.on('end', guardRequestCallback(res, async () => {
         if (oversize) {
           sendJson(res, 413, { error: 'payload_too_large' });
           return;
@@ -12443,7 +12470,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           sendJson(res, 400, { error: 'invalid_json' });
           return;
         }
-        const rawEmail = typeof parsed.email === 'string' ? parsed.email.trim() : '';
+        const rawEmail = typeof parsed?.email === 'string' ? parsed.email.trim() : '';
         // RFC 5321-bounded email shape — same regex shape as the CLI side
         // to keep the contract honest.
         const emailValid = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{1,64}$/.test(rawEmail);
@@ -12533,7 +12560,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           mailerSent: !!mailerResult.sent,
           mailerReason: mailerResult.reason || null,
         });
-      });
+      }));
       return;
     }
 
