@@ -78,7 +78,7 @@ Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our ag
 
 ## Accepted trade-offs
 
-*   By default checks 2 and 3 only advise: a second agent can still write to the same person and is told who wrote last. An owner who wants a refusal sets `block`.
+*   By default checks 1 to 4 only advise: a second agent can still write to the same person and is told who wrote last, and a message that contradicts an open promise goes out with a warning. `block` is the only protection against the original incident; nothing ships to measure how often advice is heeded. An owner who wants a refusal sets `block`.
 *   While `contacts.json` is unreadable, the owner's own DNC entries in it are not applied. The shipped hashes and the private seed still are (`staticDoNotContact`), so the exposure is limited to the owner's own entries in the unreadable file (per-person and per-domain entries added with `thumbgate contacts dnc`). The advice tells the agent to stop and tell the owner.
 *   A send through a tool with no ThumbGate hook is invisible to the guard.
 *   In `block` mode the hold is not atomic: the hook checks read-only and records after the allow, so two agents sending in the same moment can both pass, and the second `recordAllowed` re-judges under the lock, returns a refusal that is discarded, and records nothing (the second send still goes out).
