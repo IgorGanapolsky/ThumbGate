@@ -1002,7 +1002,7 @@ function removeOwnWorkspaceKiroHooks() {
   try {
     const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
     const ours = Array.isArray(doc.hooks) && doc.hooks.length > 0
-      && doc.hooks.every((h) => h && h.action && /^thumbgate kiro-(gate|capture)$/.test(h.action.command));
+      && doc.hooks.every((h) => h && h.action && /^thumbgate kiro-(gate|capture|remember)$/.test(h.action.command));
     if (!ours) return false;
     fs.unlinkSync(file);
     console.log('  Kiro: removed .kiro/hooks/thumbgate.json (the global copy covers this folder; Kiro runs both)');
@@ -5840,6 +5840,14 @@ switch (COMMAND) {
         process.exit(out.exitCode);
       }, kiroGateFail);
     } catch (err) { kiroGateFail(err); }
+    break;
+  }
+  case 'kiro-remember': {
+    // Kiro Agent Stop hook: stdin JSON holds the agent's last reply when Kiro provides it. Never blocks, prints nothing.
+    let rememberRaw = '';
+    try { rememberRaw = require('node:fs').readFileSync(0, 'utf8'); } catch { /* no stdin */ }
+    require('../scripts/kiro-hook-gate').runKiroRemember(rememberRaw, { global: process.argv.includes('--global') });
+    process.exit(0);
     break;
   }
   case 'kiro-capture': {

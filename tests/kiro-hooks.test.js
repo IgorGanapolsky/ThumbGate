@@ -93,7 +93,7 @@ test('init --agent kiro writes the hooks file; --dry-run writes nothing and does
   assert.equal(real.status, 0, real.stderr);
   const hooks = JSON.parse(fs.readFileSync(path.join(dir, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
   assert.equal(hooks.version, 'v1');
-  assert.deepEqual(hooks.hooks.map((h) => h.trigger), ['PreToolUse', 'UserPromptSubmit']);
+  assert.deepEqual(hooks.hooks.map((h) => h.trigger), ['PreToolUse', 'UserPromptSubmit', 'Stop']);
   assert.ok(hooks.hooks.every((h) => /^thumbgate kiro-/.test(h.action.command)));
   // kiro.dev/docs/hooks: timeout and enabled belong on the hook entry, not inside action.
   assert.ok(hooks.hooks.every((h) => h.timeout === 20 && h.enabled === true && h.action.timeout === undefined));
@@ -255,8 +255,8 @@ test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in e
   const go = (args, cwd, input) => spawnSync(process.execPath, [CLI, ...args], { cwd, input, encoding: 'utf8', env, timeout: 60000 });
   assert.equal(go(['init', '--agent', 'kiro', '--global'], tmp()).status, 0);
   const installed = JSON.parse(fs.readFileSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
-  assert.deepEqual(installed.hooks.map((h) => h.action.command), ['thumbgate kiro-gate --global', 'thumbgate kiro-capture --global']);
-  assert.deepEqual(gate.KIRO_HOOKS.hooks.map((h) => h.action.command), ['thumbgate kiro-gate', 'thumbgate kiro-capture']);
+  assert.deepEqual(installed.hooks.map((h) => h.action.command), ['thumbgate kiro-gate --global', 'thumbgate kiro-capture --global', 'thumbgate kiro-remember --global']);
+  assert.deepEqual(gate.KIRO_HOOKS.hooks.map((h) => h.action.command), ['thumbgate kiro-gate', 'thumbgate kiro-capture', 'thumbgate kiro-remember']);
 
   // A folder with no store of its own: the thumb lands in the shared store and the folder stays clean.
   const bare = tmp();
@@ -283,4 +283,23 @@ test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in e
   const local = tmp();
   assert.equal(go(['kiro-capture'], local, JSON.stringify({ prompt: 'thumbs up', session_id: 'u', cwd: local })).status, 0);
   assert.ok(fs.existsSync(path.join(local, '.thumbgate')));
+});
+
+test('Agent Stop hook keeps the last reply so a typed thumbs up is saved with what it rated; no reply text stores nothing', () => {
+  const home = tmp();
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CI: '1', THUMBGATE_NO_TELEMETRY: '1' };
+  delete env.THUMBGATE_FEEDBACK_DIR;
+  const go = (args, cwd, input) => spawnSync(process.execPath, [CLI, ...args], { cwd, input, encoding: 'utf8', env, timeout: 60000 });
+  const bare = tmp();
+  assert.equal(go(['kiro-remember', '--global'], bare, JSON.stringify({ hook_event_name: 'Stop', cwd: bare, session_id: 's1' })).status, 0);
+  assert.equal(fs.existsSync(path.join(home, '.thumbgate', 'kiro', 'conversation-window.jsonl')), false, 'no reply text, nothing stored');
+  const stop = go(['kiro-remember', '--global'], bare, JSON.stringify({ hook_event_name: 'Stop', cwd: bare, session_id: 's1', assistant_response: 'I renamed fetchUser to loadUser in 4 files and the tests pass.' }));
+  assert.equal(stop.status, 0, stop.stderr);
+  assert.equal(stop.stdout, '', 'a Stop hook prints nothing: its output would be added to the agent context');
+  const thumb = go(['kiro-capture', '--global'], bare, JSON.stringify({ prompt: 'thumbs up', session_id: 's1', cwd: bare }));
+  assert.match(thumb.stdout, /stored a thumbs up/);
+  const log = fs.readFileSync(path.join(home, '.thumbgate', 'kiro', 'feedback-log.jsonl'), 'utf8');
+  assert.match(log, /renamed fetchUser to loadUser/, 'the lesson says what was rated');
+  assert.equal(fs.existsSync(path.join(bare, '.thumbgate')), false);
+  assert.equal(gate.runKiroRemember('{nope').exitCode, 0, 'bad JSON never blocks');
 });

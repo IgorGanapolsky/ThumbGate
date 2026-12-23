@@ -240,12 +240,38 @@ const KIRO_HOOKS = {
     // UserPromptSubmit: that wire string is in kiro-cli 3.14.0 (checked with `strings`); the docs only say "Prompt Submit".
     { name: 'ThumbGate gate check', trigger: 'PreToolUse', action: { type: 'command', command: 'thumbgate kiro-gate' }, timeout: 20, enabled: true },
     { name: 'ThumbGate thumbs capture', trigger: 'UserPromptSubmit', action: { type: 'command', command: 'thumbgate kiro-capture' }, timeout: 20, enabled: true },
+    // Agent Stop: keeps the agent's last reply so a later "thumbs up" says what it was about (see runKiroRemember).
+    { name: 'ThumbGate remember last reply', trigger: 'Stop', action: { type: 'command', command: 'thumbgate kiro-remember' }, timeout: 20, enabled: true },
   ],
 };
 
 // ~/.kiro/hooks fires in every folder Kiro opens, and the person did not pick each repo. With --global, a folder that has
 // no ThumbGate store of its own keeps its thumbs and gate lessons in one shared ~/.thumbgate/kiro, so no repo collects a
 // .thumbgate/ folder. A folder that already has a store, or an explicit THUMBGATE_FEEDBACK_DIR, is left alone.
+/**
+ * Kiro Agent Stop hook: stores the end of the agent's last reply in the conversation window, so a thumbs up or down typed
+ * next is saved with what it rated. The payload field is not documented for Stop; kiro-cli 3.14.0 names `assistant_response`
+ * and Subagent Stop documents `last_assistant_message`, so both are read. No text in the payload means nothing is stored.
+ * Never blocks and prints nothing (stdout of a hook is added to the agent's context).
+ */
+function runKiroRemember(stdinText, { global = false } = {}) {
+  const done = { exitCode: EXIT_ALLOW, stdout: '' };
+  try {
+    const payload = str(stdinText).trim() ? JSON.parse(stdinText) : {};
+    const reply = [payload.assistant_response, payload.last_assistant_message, payload.response].find((v) => typeof v === 'string' && v.trim());
+    if (!reply) return done;
+    const cwd = str(payload.cwd) || process.cwd();
+    if (global) applySharedStore(cwd);
+    const { loadOptionalModule } = require('./private-core-boundary');
+    const distiller = loadOptionalModule(path.join(__dirname, 'feedback-history-distiller'), () => ({ recordConversationEntry: () => ({ recorded: false }) }));
+    const { resolveFeedbackDir } = require('./feedback-paths');
+    const feedbackDir = resolveFeedbackDir({ cwd });
+    const res = distiller.recordConversationEntry({ author: 'assistant', text: reply.trim().slice(-1500), source: 'kiro_agent_stop' }, { feedbackDir, cwd });
+    if (res && res.recorded) recordHostEvent(cwd, { kind: 'remember' });
+  } catch { /* remembering a reply never changes what the agent does */ }
+  return done;
+}
+
 const KIRO_SHARED_STORE = () => path.join(os.homedir(), '.thumbgate', 'kiro');
 function applySharedStore(cwd, env = process.env) {
   if (env.THUMBGATE_FEEDBACK_DIR) return env.THUMBGATE_FEEDBACK_DIR;
@@ -262,4 +288,4 @@ const KIRO_HOOKS_GLOBAL = {
   hooks: KIRO_HOOKS.hooks.map((h) => ({ ...h, action: { ...h.action, command: `${h.action.command} --global` } })),
 };
 
-module.exports = { applySharedStore, KIRO_HOOKS_GLOBAL, selfProtectReason, isExplicitThumb, hostCounts, recordHostEvent, EXIT_ALLOW, EXIT_BLOCK, KIRO_HOOKS, kiroToolToClaude, runKiroGate, runKiroCapture, buildSteering, syncSteering };
+module.exports = { runKiroRemember, applySharedStore, KIRO_HOOKS_GLOBAL, selfProtectReason, isExplicitThumb, hostCounts, recordHostEvent, EXIT_ALLOW, EXIT_BLOCK, KIRO_HOOKS, kiroToolToClaude, runKiroGate, runKiroCapture, buildSteering, syncSteering };
