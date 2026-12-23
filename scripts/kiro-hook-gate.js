@@ -122,11 +122,15 @@ async function runKiroGate(stdinText, { global = false } = {}) {
   try {
     payload = str(stdinText).trim() ? JSON.parse(stdinText) : {};
   } catch (err) {
+    if (global) applySharedStore(process.cwd());
     recordHostEvent(process.cwd(), { kind: 'gate', decision: 'deny', error: true });
     return failClosed(new Error(`invalid hook JSON: ${err.message}`));
   }
   if (payload.hook_event_name && eventKey(payload.hook_event_name) !== 'pretooluse') return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
-  if (!str(payload.tool_name).trim()) recordHostEvent(payload.cwd, { kind: 'gate', decision: 'deny', error: true });
+  if (!str(payload.tool_name).trim()) {
+    if (global) applySharedStore(str(payload.cwd) || process.cwd());
+    recordHostEvent(payload.cwd, { kind: 'gate', decision: 'deny', error: true });
+  }
   if (!str(payload.tool_name).trim()) return failClosed(new Error('hook payload has no tool_name'));
   try {
     const cwd = str(payload.cwd) || process.cwd();
@@ -249,11 +253,15 @@ const KIRO_HOOKS = {
 const KIRO_SHARED_STORE = () => path.join(os.homedir(), '.thumbgate', 'kiro');
 function applySharedStore(cwd, env = process.env) {
   if (env.THUMBGATE_FEEDBACK_DIR) return env.THUMBGATE_FEEDBACK_DIR;
+  // The folder Kiro opened decides the store, not a project another tool exported into this shell.
+  delete env.CLAUDE_PROJECT_DIR;
+  delete env.THUMBGATE_PROJECT_DIR;
   try {
     const { resolveFeedbackDir } = require('./feedback-paths');
     if (fs.existsSync(resolveFeedbackDir({ cwd: cwd || process.cwd(), env }))) return null;
   } catch { /* fall through to the shared store */ }
   env.THUMBGATE_FEEDBACK_DIR = KIRO_SHARED_STORE();
+  try { fs.mkdirSync(env.THUMBGATE_FEEDBACK_DIR, { recursive: true, mode: 0o700 }); } catch { /* the store is created on first write */ }
   return env.THUMBGATE_FEEDBACK_DIR;
 }
 
