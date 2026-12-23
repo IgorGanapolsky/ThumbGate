@@ -1,5 +1,8 @@
 'use strict';
 
+// Isolate governance state from the developer's real one: the engine fixes its state dir when first loaded.
+process.env.THUMBGATE_STATE_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tg-state-'));
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
