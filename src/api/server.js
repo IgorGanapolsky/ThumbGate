@@ -9,6 +9,7 @@ const seoIndexPolicy = require('../../scripts/seo-index-policy');
 const opsLog = require('../../scripts/ops-log');
 const http = require('http');
 const https = require('https');
+const zlib = require('node:zlib');
 const { forwardTelemetryPing } = require('../../scripts/telemetry-analytics');
 const fs = require('fs');
 const path = require('path');
@@ -4518,6 +4519,104 @@ function buildApiRateLimitHeaders(res, extraHeaders = {}) {
   return headers;
 }
 
+const PRIVATE_HTML_CACHE_PREFIXES = ['/admin', '/dashboard', '/team', '/signin', '/signout', '/login', '/auth', '/checkout', '/success', '/account', '/billing', '/api', '/mcp', '/connect', '/oauth'];
+
+function hasHeaderCI(headers, name) {
+  const lower = name.toLowerCase();
+  return Object.keys(headers).some((k) => k.toLowerCase() === lower);
+}
+
+function getHeaderCI(headers, name) {
+  const lower = name.toLowerCase();
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === lower);
+  return key ? String(headers[key]) : '';
+}
+
+function mergeVaryHeader(headers, token) {
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === 'vary');
+  if (!key) {
+    headers.Vary = token;
+    return;
+  }
+  const existing = String(headers[key]).split(',').map((s) => s.trim()).filter(Boolean);
+  if (!existing.some((v) => v.toLowerCase() === token.toLowerCase())) {
+    existing.push(token);
+    headers[key] = existing.join(', ');
+  }
+}
+
+function ifNoneMatchMatches(headerValue, etag) {
+  if (!headerValue || !etag) return false;
+  const norm = (v) => v.trim().replace(/^W\//i, '');
+  const target = norm(etag);
+  return String(headerValue).split(',').some((candidate) => {
+    const trimmed = candidate.trim();
+    return trimmed === '*' || norm(trimmed) === target;
+  });
+}
+
+function negotiateEncoding(acceptEncoding) {
+  const raw = String(acceptEncoding || '').toLowerCase();
+  if (!raw) return '';
+  if (/\bbr\b/.test(raw) && !/\bbr\s*;\s*q=0(?:\.0+)?\b/.test(raw)) return 'br';
+  if (/\bgzip\b/.test(raw) && !/\bgzip\s*;\s*q=0(?:\.0+)?\b/.test(raw)) return 'gzip';
+  return '';
+}
+
+function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, options = {}) {
+  const { headOnly = false } = options;
+  const headers = { ...baseHeaders };
+  const rawBuf = Buffer.isBuffer(bodyString) ? bodyString : Buffer.from(String(bodyString || ''), 'utf8');
+  const reqMethod = String((res.req && res.req.method) || 'GET').toUpperCase();
+  const isGetOrHead = reqMethod === 'GET' || reqMethod === 'HEAD';
+  const cacheControl = getHeaderCI(headers, 'cache-control');
+  const isNoStore = /\bno-store\b/i.test(cacheControl);
+
+  if (statusCode === 200 && isGetOrHead && !isNoStore) {
+    let etag = getHeaderCI(headers, 'etag');
+    if (!etag) {
+      etag = `W/"${crypto.createHash('sha256').update(rawBuf).digest('hex').slice(0, 16)}"`;
+      headers.ETag = etag;
+    }
+    const inm = res.req && res.req.headers && res.req.headers['if-none-match'];
+    if (inm && ifNoneMatchMatches(inm, etag)) {
+      const notModHeaders = { ETag: etag };
+      if (cacheControl) notModHeaders['Cache-Control'] = cacheControl;
+      const vary = getHeaderCI(headers, 'vary');
+      if (vary) notModHeaders.Vary = vary;
+      const acao = getHeaderCI(headers, 'access-control-allow-origin');
+      if (acao) notModHeaders['Access-Control-Allow-Origin'] = acao;
+      res.writeHead(304, notModHeaders);
+      res.end();
+      return;
+    }
+  }
+
+  let outBuf = rawBuf;
+  if (statusCode >= 200 && statusCode < 300 && rawBuf.length >= 1024 && !hasHeaderCI(headers, 'content-encoding') && res.req && res.req.headers) {
+    const enc = negotiateEncoding(res.req.headers['accept-encoding']);
+    if (enc === 'br') {
+      const compressed = zlib.brotliCompressSync(rawBuf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } });
+      if (compressed.length < rawBuf.length) {
+        outBuf = compressed;
+        headers['Content-Encoding'] = 'br';
+        mergeVaryHeader(headers, 'Accept-Encoding');
+      }
+    } else if (enc === 'gzip') {
+      const compressed = zlib.gzipSync(rawBuf, { level: 6 });
+      if (compressed.length < rawBuf.length) {
+        outBuf = compressed;
+        headers['Content-Encoding'] = 'gzip';
+        mergeVaryHeader(headers, 'Accept-Encoding');
+      }
+    }
+  }
+
+  headers['Content-Length'] = outBuf.length;
+  res.writeHead(statusCode, headers);
+  res.end(headOnly ? '' : outBuf);
+}
+
 function sendJson(res, statusCode, payload, extraHeaders = {}, options = {}) {
   const { headOnly = false } = options;
   let body;
@@ -4536,24 +4635,20 @@ function sendJson(res, statusCode, payload, extraHeaders = {}, options = {}) {
     throw err;
   }
   const rateLimitHeaders = buildApiRateLimitHeaders(res, extraHeaders);
-  res.writeHead(statusCode, {
+  writeOptimizedResponse(res, statusCode, body, {
     'Content-Type': 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Length': Buffer.byteLength(body),
     ...rateLimitHeaders,
     ...extraHeaders,
-  });
-  res.end(headOnly ? '' : body);
+  }, { headOnly });
 }
 
 function sendText(res, statusCode, text, extraHeaders = {}, options = {}) {
   const { headOnly = false } = options;
-  res.writeHead(statusCode, {
+  writeOptimizedResponse(res, statusCode, text, {
     'Content-Type': 'text/plain; charset=utf-8',
-    'Content-Length': Buffer.byteLength(text),
     ...extraHeaders,
-  });
-  res.end(headOnly ? '' : text);
+  }, { headOnly });
 }
 
 function extractOriginTrialTokens(html) {
@@ -4658,13 +4753,19 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   const originTrialHeader = originTrialTokens.length > 0
     ? { 'Origin-Trial': originTrialTokens.join(', ') }
     : {};
-  res.writeHead(statusCode, {
+  const isPrivateHtmlPath = PRIVATE_HTML_CACHE_PREFIXES.some((prefix) => requestPath === prefix || requestPath.startsWith(`${prefix}/`));
+  const hasPerVisitorState = hasHeaderCI(extraHeaders, 'set-cookie') || /\bserverVisitorId\s*=/.test(html);
+  const defaultCacheHeader = (statusCode === 200 && !hasHeaderCI(extraHeaders, 'cache-control'))
+    ? (isPrivateHtmlPath || hasPerVisitorState
+      ? { 'Cache-Control': 'private, no-cache' }
+      : { 'Cache-Control': 'public, max-age=300, stale-while-revalidate=600' })
+    : {};
+  writeOptimizedResponse(res, statusCode, html, {
     'Content-Type': 'text/html; charset=utf-8',
-    'Content-Length': Buffer.byteLength(html),
+    ...defaultCacheHeader,
     ...originTrialHeader,
     ...extraHeaders,
-  });
-  res.end(headOnly ? '' : html);
+  }, { headOnly });
 }
 
 function getPublicBillingHeaders(traceId = '') {
@@ -10145,7 +10246,11 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       const llmsTxtPath = path.join(__dirname, '..', '..', '.well-known', 'llms.txt');
       try {
         const content = fs.readFileSync(llmsTxtPath, 'utf8');
-        sendText(res, 200, content, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' }, { headOnly: isHeadRequest });
+        sendText(res, 200, content, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400',
+          'Access-Control-Allow-Origin': '*',
+        }, { headOnly: isHeadRequest });
       } catch {
         sendJson(res, 404, { error: 'llms.txt not found' });
       }
@@ -10177,6 +10282,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     if (isGetLikeRequest && pathname === '/sitemap.xml') {
       sendText(res, 200, renderSitemapXml(hostedConfig), {
         'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+        'Access-Control-Allow-Origin': '*',
       }, {
         headOnly: isHeadRequest,
       });
@@ -12431,7 +12538,10 @@ async function addContext(){
         proof: discoveryManifest.proof,
         repository: 'https://github.com/IgorGanapolsky/ThumbGate',
         homepage: hostedConfig.appOrigin,
-      }, {}, {
+      }, {
+        'Cache-Control': 'public, max-age=300',
+        'Access-Control-Allow-Origin': '*',
+      }, {
         headOnly: isHeadRequest,
       });
       return;
@@ -13187,6 +13297,7 @@ async function addContext(){
           if (pathname === '/openapi.yaml') {
             sendText(res, 200, jsYaml.dump(spec, { lineWidth: 120, noRefs: false }), {
               'Content-Type': 'text/yaml; charset=utf-8',
+              'Cache-Control': 'public, max-age=3600',
               'Access-Control-Allow-Origin': '*',
             }, {
               headOnly: isHeadRequest,
@@ -13194,6 +13305,7 @@ async function addContext(){
             return;
           }
           sendJson(res, 200, spec, {
+            'Cache-Control': 'public, max-age=3600',
             'Access-Control-Allow-Origin': '*',
           }, {
             headOnly: isHeadRequest,
@@ -13201,6 +13313,7 @@ async function addContext(){
         } catch {
           sendText(res, 200, yaml, {
             'Content-Type': 'text/yaml; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
             'Access-Control-Allow-Origin': '*',
           }, {
             headOnly: isHeadRequest,
