@@ -2333,6 +2333,7 @@ function registerSessionIdentity() {
     });
     if (finalId && !process.env.THUMBGATE_SESSION_AGENT) {
       process.env.THUMBGATE_SESSION_AGENT = finalId;
+      process.env.THUMBGATE_SESSION_AGENT_GENERATED = '1';
     }
     // MCP tool telemetry (recordMcpToolTrace) attributes via THUMBGATE_AGENT_ID;
     // without this a generated identity would trace as agentId "unknown".

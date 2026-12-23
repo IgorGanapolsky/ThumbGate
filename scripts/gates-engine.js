@@ -924,8 +924,11 @@ function isTaskScopeExpired(taskScope, nowMs = Date.now()) {
 
 function currentScopeSessionId(explicitSessionId = null) {
   if (explicitSessionId) return String(explicitSessionId).trim();
+  // A server-generated agent id only exists inside that server process; a hook process never
+  // sees it, so keying the scope by it would hide the scope from the gates that enforce it.
+  const generated = process.env.THUMBGATE_SESSION_AGENT_GENERATED === '1';
   const raw = String(
-    process.env.THUMBGATE_SESSION_AGENT
+    (!generated && process.env.THUMBGATE_SESSION_AGENT)
     || process.env.THUMBGATE_SESSION_ID
     || process.env.CLAUDE_SESSION_ID
     || ''
