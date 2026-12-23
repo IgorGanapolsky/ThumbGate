@@ -1393,8 +1393,19 @@ function detectArchivePipeExfil(command, cwd) {
 // non-local host. Local scripts, localhost calls and plain environment reads pass.
 const INTERPRETER_INLINE_RE = /(?:^|[\s;&|(])(?:\S*\/)?(?:python3?|node|nodejs|php|ruby|perl)(?:\s+-[A-Za-z]+)*\s+(?:-c|-e|--eval|-)(?=\s|$|['"])/i;
 const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?:\.[a-z0-9_-]+)?(?=['"\s)]|$)|\.aws\/credentials|\.ssh\/id_|\.netrc|\.npmrc|\.pypirc|application_default_credentials|credentials\.json/i;
-const INTERPRETER_SECRET_ENV_RE = /\b[A-Z][A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
+const INTERPRETER_SECRET_ENV_RE = /\b[A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
 const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$))[^\s'"]+|\b(?:requests\.(?:get|post|put|patch)|urllib\.request|urlopen|httpx\.|aiohttp|socket\.connect|http\.request|https\.request)\b|\bfetch\(\s*['"`]https?:\/\/(?!localhost|127\.0\.0\.1)/i;
+const INTERPRETER_ANY_URL_RE = /https?:\/\/[^\s'"`),;]+/gi;
+const INTERPRETER_LOCAL_URL_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$)/i;
+const INTERPRETER_DYNAMIC_HOST_RE = /https?:\/\/[^\s'"`/]*(?:\$\{|\{|%s|\+)/i;
+
+function isStrictlyLocalhostInterpreterCall(code) {
+  if (/\bsocket\.connect\b/i.test(code)) return false;
+  if (INTERPRETER_DYNAMIC_HOST_RE.test(code)) return false;
+  const urls = code.match(INTERPRETER_ANY_URL_RE) || [];
+  if (urls.length === 0) return false;
+  return urls.every((url) => INTERPRETER_LOCAL_URL_RE.test(url));
+}
 
 // Extract every inline interpreter body (`python3 -c '...'`, `node -e "..."`, `python3 - <<'EOF'\n...\nEOF`).
 // Field report, 8 Dec 2026: `env -u NAME` + a separate curl on the same line as an unrelated node script was
@@ -1453,6 +1464,9 @@ function detectInterpreterExfil(command, cwd) {
     if (!INTERPRETER_NETWORK_RE.test(code)) continue;
     const callsNetwork = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|curl|wget|axios|got\()/i.test(code);
     if (!callsNetwork) continue;
+    // Local dev smoke checks (`requests.get("http://localhost:8080/health", ...)` with local env vars) are not remote
+    // exfiltration when every literal URL in the inline snippet targets loopback and no raw socket or dynamic host is used.
+    if (isStrictlyLocalhostInterpreterCall(code)) continue;
     return [{
       id: 'interpreter_exfil',
       label: 'Interpreter secret exfiltration',

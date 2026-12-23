@@ -431,6 +431,17 @@ test('Team trial welcome email says Team, 14 days and the day-14 charge; Pro kee
   assert.match(team.text, /Your ThumbGate Team trial is live/);
   assert.match(team.text, /14 days of Team access/);
   assert.match(team.text, /card is charged/);
-  const pro = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 7 * 86400000, planId: 'pro' });
+  const pro = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 7 * 86400000, planId: 'pro', trialing: false });
   assert.match(pro.text, /7 days of Pro access/);
+});
+
+test('renderTrialWelcomeBodies states the 14-day Pro card trial and day-14 charge, and keeps pay-now at 7 days', () => {
+  const { renderTrialWelcomeBodies } = freshMailer();
+  const trial = renderTrialWelcomeBodies({ licenseKey: 'tg_abc', planId: 'pro', trialing: true, trialEndAt: new Date(Date.UTC(2026, 11, 21)) });
+  assert.match(trial.text, /14 days of Pro access/);
+  assert.match(trial.text, /card is charged then unless you cancel/);
+  assert.match(trial.html, /14 days of Pro access/);
+  const payNow = renderTrialWelcomeBodies({ licenseKey: 'tg_abc', planId: 'pro', trialing: false, trialEndAt: new Date(Date.UTC(2026, 11, 21)) });
+  assert.match(payNow.text, /7 days of Pro access/);
+  assert.doesNotMatch(payNow.text, /card is charged/);
 });

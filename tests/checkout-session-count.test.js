@@ -90,6 +90,16 @@ test('network class maps onto the existing buckets and only an unmatched IPv4 st
   assert.equal(kind({ ipClass: 'datacenter' }), 'bot');
   assert.equal(kind({ ipClass: 'internal' }), 'internal');
   assert.equal(kind({ ipClass: 'unparsed' }), 'unclassified');
+  const seen = { ipClass: 'unknown' };
+  for (const fact of [{ visitAutomated: 'yes' }, { visitHeadless: 'yes' }, { visitAgent: 'openai' }, { visitAgent: 'google' }, { visitAgent: 'other' }]) {
+    assert.equal(kind({ ...seen, ...fact }), 'bot', JSON.stringify(fact));
+    for (const payment_status of ['paid', 'no_payment_required']) {
+      assert.equal(classifySession(session({ status: 'complete', payment_status, metadata: { uaClass: 'browser', ...seen, ...fact } }), { ownerEmails: OWNERS }), 'human', 'a completed checkout is a customer');
+    }
+    assert.equal(kind({ ...seen, ...fact, source: 'qa_walk' }), 'internal');
+  }
+  for (const word of ['no', 'none', 'unknown', 'not_recorded']) assert.equal(kind({ ...seen, visitAutomated: word, visitHeadless: word, visitAgent: word }), 'human', word);
+  assert.equal(kind({ ...seen, visitFromSite: 'no', visitSecondsToClick: 'under_2' }), 'human', 'a fast click alone changes no count');
   assert.equal(kind({}), 'unclassified', 'created before ipClass existed: unverified, never human');
   const counts = countSessions([
     session({ metadata: { uaClass: 'browser', ipClass: 'unknown' } }),
