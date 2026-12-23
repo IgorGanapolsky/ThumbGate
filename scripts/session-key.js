@@ -42,7 +42,7 @@ function writeState(state, env) {
  * @returns {string} never empty: the payload's id, a host env id, or `anon-<folder hash>-<n>`
  */
 function resolveSessionKey(input = {}, { env = process.env, now = Date.now() } = {}) {
-  const given = input.session_id || input.sessionId || (input.session && input.session.id);
+  const given = input.session_id || input.sessionId || input.conversation_id || input.conversationId || (input.session && input.session.id);
   if (given) return String(given);
   for (const name of ENV_NAMES) if (env[name]) return String(env[name]);
   const folder = String(input.cwd || input.workspace || process.cwd());

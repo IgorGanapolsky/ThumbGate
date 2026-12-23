@@ -293,6 +293,7 @@ function rankInjectableLessons(lessons, options = {}) {
     .map((lesson, index) => ({ lesson, index, score: lessonEligibleForToolCall(lesson, options) ? lessonMatchScore(lesson, options) : 0 }))
     .filter((row) => row.score > 0)
     .sort((a, b) => b.score - a.score || a.index - b.index);
+  const allMatched = ranked.map((row) => row.lesson);
   const unseen = [];
   for (const row of ranked) {
     const id = lessonIdentity(row.lesson);
@@ -311,7 +312,7 @@ function rankInjectableLessons(lessons, options = {}) {
   if (options.record !== false && storePath && selected.length > 0) {
     markLessonsSeen(selected, { seenStorePath: storePath, toolUseId: options.toolUseId, now });
   }
-  return { selected, remaining };
+  return { selected, remaining, allMatched };
 }
 
 function selectInjectableLessons(lessons, options = {}) {
@@ -355,7 +356,9 @@ function truncateChars(text, room) {
 }
 
 function formatInjectableReminder(lessons, options = {}) {
-  const maxChars = Number.isFinite(options.maxChars) && options.maxChars > 0 ? Math.floor(options.maxChars) : MAX_INJECTED_CHARS;
+  const envCap = Number(process.env.THUMBGATE_MAX_INJECTION_BYTES);
+  const defaultMaxChars = Number.isFinite(envCap) && envCap > 0 ? Math.floor(envCap) : MAX_INJECTED_CHARS;
+  const maxChars = Number.isFinite(options.maxChars) && options.maxChars > 0 ? Math.floor(options.maxChars) : defaultMaxChars;
   const maxLessons = Number.isInteger(options.maxLessons) && options.maxLessons >= 0 ? options.maxLessons : MAX_INJECTED_LESSONS;
   const remainingCount = Number.isInteger(options.remainingCount) && options.remainingCount > 0 ? options.remainingCount : 0;
   const header = '<system-reminder>\nThumbGate prior lesson for this tool call:';

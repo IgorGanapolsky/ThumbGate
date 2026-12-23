@@ -267,4 +267,67 @@ test('two-hook tool_use_id coordination prevents double-injection on the same to
   assert.equal(relevance.hasCallInjectedLesson({ sessionId: 'sess-duo', toolUseId: 'toolu_123', seenDir }), false);
 });
 
+test('allMatched retains already-seen lessons for risk blocking, env cap applies to Hook 1, and conversation_id resolves consistently', (t) => {
+  const seenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-all-matched-'));
+  t.after(() => fs.rmSync(seenDir, { recursive: true, force: true }));
+  const sessionKey = require('../scripts/session-key');
+
+  const highRiskLesson = {
+    id: 'lesson-deploy-prod',
+    title: 'MISTAKE: unverified prod deploy',
+    whatToChange: 'Always run smoke checks before deploy to prod cluster.',
+    tags: ['deploy-prod', 'deploy'],
+    metadata: { toolsUsed: ['Bash'], project: 'thumbgate' },
+    scope: { projectId: 'thumbgate' },
+  };
+  const opts = {
+    toolName: 'Bash',
+    actionContext: 'Bash deploy prod cluster',
+    project: 'thumbgate',
+    sessionId: 'sess-risk-1',
+    seenDir,
+  };
+
+  const first = relevance.rankInjectableLessons([highRiskLesson], opts);
+  assert.equal(first.selected.length, 1);
+  assert.equal(first.allMatched.length, 1);
+
+  // On a repeat call in the same session, selected is empty (already shown) but allMatched still carries it for maybeBlockOnRisk.
+  const second = relevance.rankInjectableLessons([highRiskLesson], opts);
+  assert.equal(second.selected.length, 0);
+  assert.equal(second.allMatched.length, 1);
+  assert.equal(second.allMatched[0].id, 'lesson-deploy-prod');
+
+  // Hook 1 reminder respects THUMBGATE_MAX_INJECTION_BYTES override.
+  const prevCap = process.env.THUMBGATE_MAX_INJECTION_BYTES;
+  process.env.THUMBGATE_MAX_INJECTION_BYTES = '420';
+  try {
+    const longLesson = {
+      id: 'lesson-long-cap',
+      whatToChange: 'Verify '.repeat(60),
+    };
+    const reminder = relevance.formatInjectableReminder([longLesson]);
+    assert.ok(reminder.length > 300 && reminder.length <= 420, `expected 300 < len <= 420, got ${reminder.length}`);
+  } finally {
+    if (prevCap === undefined) delete process.env.THUMBGATE_MAX_INJECTION_BYTES;
+    else process.env.THUMBGATE_MAX_INJECTION_BYTES = prevCap;
+  }
+
+  // Session key honors conversation_id / conversationId.
+  assert.equal(sessionKey.resolveSessionKey({ conversation_id: 'conv-abc' }), 'conv-abc');
+  assert.equal(sessionKey.resolveSessionKey({ conversationId: 'conv-xyz' }), 'conv-xyz');
+
+  // enforceInjectionBudget skips an overflowing second section header instead of emitting a truncated header.
+  const multiSection = [
+    '[ThumbGate] Past mistakes:',
+    '  • Keep wrangler env explicit when deploying workers.',
+    '',
+    '[ThumbGate] Recent corrective actions:',
+    '  • Another long line that does not fit.',
+  ].join('\n');
+  const budgeted = dedupe.enforceInjectionBudget(multiSection, 115);
+  assert.doesNotMatch(budgeted, /Recent corrective/);
+  assert.ok(!budgeted.endsWith('\n'), 'must strip trailing blank line after dropping overflowing header');
+});
+
 

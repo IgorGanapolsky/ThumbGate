@@ -116,18 +116,19 @@ function enforceInjectionBudget(text, maxBytes = Number(process.env.THUMBGATE_MA
     const lineBytes = Buffer.byteLength(line, 'utf8') + (kept.length ? 1 : 0);
     if (used + lineBytes > limit) {
       const remaining = limit - used - (kept.length ? 1 : 0);
-      if (kept.length === 0 || remaining >= 24) {
+      const isHeader = /:\s*$/.test(line);
+      if (kept.length === 0 || (remaining >= 24 && !isHeader)) {
         const budget = kept.length === 0 ? limit : remaining;
         const truncated = truncateUtf8(line, budget);
         if (truncated) kept.push(truncated);
-      } else if (kept.length === 1 && /:\s*$/.test(kept[0])) {
+      } else if (kept.length === 1 && /:\s*$/.test(kept[0]) && !isHeader) {
         // Never emit a bare orphan header with no lesson content underneath.
         kept.length = 0;
         const truncated = truncateUtf8(line, limit);
         if (truncated) kept.push(truncated);
       } else {
-        // Strip any trailing header left without a body line underneath.
-        while (kept.length > 0 && /:\s*$/.test(kept[kept.length - 1])) kept.pop();
+        // Strip any trailing header or blank line left without a body line underneath.
+        while (kept.length > 0 && (!kept[kept.length - 1].trim() || /:\s*$/.test(kept[kept.length - 1]))) kept.pop();
       }
       break;
     }
@@ -153,8 +154,8 @@ function resetSessionContext(sessionId, options = {}) {
 function logInjection(entry, options = {}) {
   try {
     const dir = options.logDir || process.env.THUMBGATE_CONTEXT_DEDUPE_LOG_DIR || storeDir(options);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, 'injection-bytes.jsonl'), `${JSON.stringify(entry)}\n`);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.appendFileSync(path.join(dir, 'injection-bytes.jsonl'), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
   } catch {
     // logging is best effort
   }

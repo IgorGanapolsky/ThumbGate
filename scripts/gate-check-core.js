@@ -228,6 +228,8 @@ function commitEmittedLessons(output, pendingSeen, input, env) {
     const hso = parsed && parsed.hookSpecificOutput;
     if (parsed && (parsed.decision === 'block' || parsed.continue === false || (hso && ['deny', 'ask'].includes(hso.permissionDecision)))) return;
     if (!hso || typeof hso.additionalContext !== 'string' || !hso.additionalContext.trim()) return;
+    // Only mark seen if lesson text itself survived context-budget (not merely a gate warning or designContext).
+    if (!hso.additionalContext.includes('[ThumbGate] Past mistakes')) return;
     const sessionId = require('./session-key').resolveSessionKey(input, { env });
     const toolUseId = input.tool_use_id || input.toolUseId || '';
     require('./lesson-hook-relevance').markLessonsSeen(pendingSeen, { sessionId, toolUseId });

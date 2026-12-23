@@ -694,7 +694,7 @@ function main() {
   const retrieved = isTrueEnv(process.env.THUMBGATE_HOOK_LESSONS)
     ? retrieveLessons(toolName, actionContext, { cwd: hookCwd, project: hookProject })
     : [];
-  const { selected: lessons, remaining: remainingLessons } = rankInjectableLessons(retrieved, {
+  const { selected: lessons, remaining: remainingLessons, allMatched } = rankInjectableLessons(retrieved, {
     toolName,
     actionContext,
     project: hookProject && hookProject.projectId ? hookProject.projectId : hookProject,
@@ -772,8 +772,8 @@ function main() {
     failOpen(err);
   }
 
-  // Risk blocking evaluates all matched lessons, never starved by the 1-lesson display cap.
-  const blockReason = maybeBlockOnRisk([...lessons, ...remainingLessons]);
+  // Risk blocking evaluates all matched lessons (including already-seen ones), never starved by display budgeting.
+  const blockReason = maybeBlockOnRisk(allMatched);
   if (blockReason) return block(blockReason);
 
   // Autonomous zero-thumb failure learner: evaluate read-only first so a downstream financial
@@ -816,7 +816,9 @@ function main() {
   const autogate = maybeRegisterPrCommitGate(toolName, effectiveInput);
 
   const contextParts = [];
-  if (lessons.length > 0) {
+  // When paired with gate-check (parallel PreToolUse hooks in hooks/hooks.json), gate-check owns lesson display
+  // so the two parallel hooks never double-inject on the same tool call.
+  if (lessons.length > 0 && !pairedWithGateCheck()) {
     // Shared with gate-check and the prompt hook: a lesson another hook already showed this session is not repeated.
     try {
       const { text } = require('./context-budget').budgetText(
@@ -824,7 +826,7 @@ function main() {
         { sessionId: hookSessionId }
       );
       if (text) {
-        markLessonsSeen(lessons, { sessionId: hookSessionId, toolUseId: hookToolUseId });
+        if (!pendingAsk) markLessonsSeen(lessons, { sessionId: hookSessionId, toolUseId: hookToolUseId });
         contextParts.push(text);
       }
     } catch (err) {

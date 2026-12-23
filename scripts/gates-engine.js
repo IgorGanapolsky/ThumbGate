@@ -7676,12 +7676,13 @@ async function runAsyncCore(rawInput, runOptions = {}) {
 
   
   const { hasCallInjectedLesson, markLessonsSeen } = require('./lesson-hook-relevance');
-  const resolvedSid = lessonSessionId(input, applyEnforcementPosture(result));
-  const toolUseId = input.tool_use_id || input.toolUseId || '';
-  const alreadyInjectedForCall = Boolean(resolvedSid && toolUseId && hasCallInjectedLesson({ sessionId: resolvedSid, toolUseId }));
-  const behavioralContext = safeSecretStorageWrite || alreadyInjectedForCall ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
+  const resolvedSid = lessonSessionId(input, posturedResult);
+  const toolUseId = input.tool_use_id || input.toolUseId || '';
+  const hooksLessonsOn = process.env.THUMBGATE_HOOK_LESSONS === '1' || process.env.THUMBGATE_HOOK_LESSONS === 'true';
+  const alreadyInjectedForCall = Boolean(hooksLessonsOn && resolvedSid && toolUseId && hasCallInjectedLesson({ sessionId: resolvedSid, toolUseId }));
+  const behavioralContext = safeSecretStorageWrite || alreadyInjectedForCall ? null : buildBehavioralContext(toolName, toolInput);
   // Lessons are scoped to this call's project (field report, 4 Dec 2026: no cwd reached retrieval, so other
   // projects' lessons leaked in). `skipLessons` (gate-check's default) leaves lessons to the prompt hook.
   const lessonCwd = input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;

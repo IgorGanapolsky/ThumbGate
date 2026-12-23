@@ -24,11 +24,11 @@ ThumbGate injects prior lessons (records created from prior user thumbs-down mis
 
 ### End-to-End `PreToolUse` Call Flow & Cross-Hook Coordination
 
-Claude Code's `hooks/hooks.json` registers two `PreToolUse` commands that run sequentially on a single tool call: Hook 1 (`scripts/hook-pre-tool-use.js`) and Hook 2 (`bin/cli.js gate-check --defer-financial`, which delegates to `scripts/gate-check-core.js` -> `scripts/gates-engine.js`). Both default `THUMBGATE_HOOK_LESSONS` to off (lessons normally inject once per user prompt via `UserPromptSubmit`). When per-call lessons are enabled (`THUMBGATE_HOOK_LESSONS=1`, or via direct engine calls), both hooks coordinate on three shared primitives so **a single tool call emits at most 1 lesson and <= 300 characters across both hooks combined**:
+Claude Code's `hooks/hooks.json` registers two `PreToolUse` commands that Claude Code executes **in parallel** on a single tool call: Hook 1 (`scripts/hook-pre-tool-use.js`) and Hook 2 (`bin/cli.js gate-check --defer-financial`, which delegates to `scripts/gate-check-core.js` -> `scripts/gates-engine.js`). Both default `THUMBGATE_HOOK_LESSONS` to off (lessons normally inject once per user prompt via `UserPromptSubmit`). When per-call lessons are enabled (`THUMBGATE_HOOK_LESSONS=1`, or via direct engine calls), both hooks coordinate on three shared mechanisms so **a single tool call emits at most 1 lesson and <= 300 characters across both hooks combined, with zero parallel race**:
 
-1. **Unified session key (`scripts/session-key.js` -> `resolveSessionKey(input)`):** Both Hook 1 and Hook 2 derive `sessionId` through `resolveSessionKey` (reading `session_id`, `sessionId`, `conversation_id`, host env vars, or a stable anonymous key) so cross-hook dedupe works even on hosts that omit `session_id`.
-2. **Shared atomic per-session seen & call-slot store (`seenStorePath` -> `<tmpdir>/thumbgate-lesson-inject/<sessionId>.json`, written via temp-file + `renameSync` with `0o700`/`0o600`):** Stores both emitted lesson IDs and `_calls[tool_use_id]` (capped to the latest 200 IDs). When Hook 1 emits a lesson for a tool call, it records `toolUseId` in `_calls`. When Hook 2 runs immediately afterward for the same `tool_use_id`, `hasCallInjectedLesson({ sessionId, toolUseId })` returns `true` and Hook 2 skips `lessonContext`, `recentContext`, and `behavioralContext` for that call—preventing two-hook double injection (2 lessons / 600 chars).
-3. **Shared cross-hook line budget (`scripts/context-budget.js` -> `~/.thumbgate/cache/context-budget.json`):** Invoked by both Hook 1 (`budgetText`) and Hook 2 (`applyContextBudget` in `gate-check-core.js`) so no lesson line shown by any hook (including `UserPromptSubmit`) repeats in the same session.
+1. **Single-owner lesson display when paired (`pairedWithGateCheck()`):** When `hook-pre-tool-use.js` runs paired with `gate-check` (via `hooks/hooks.json` where `CLAUDE_PLUGIN_ROOT` matches the plugin root, `--with-gate-check`, or `THUMBGATE_HOOK_PAIRED=1`), Hook 1 still evaluates `maybeBlockOnRisk(allMatched)` for enforcement, but delegates lesson display exclusively to `gate-check` (Hook 2). Because only one hook emits lessons under parallel execution, there is no read-modify-write TOCTOU race between parallel hooks for double injection. When Hook 1 runs standalone (not paired with `gate-check`), Hook 1 itself enforces the `<= 1` lesson / `<= 300` char cap.
+2. **Unified session key (`scripts/session-key.js` -> `resolveSessionKey(input)`):** Both Hook 1 and Hook 2 derive `sessionId` through `resolveSessionKey` (reading `session_id`, `sessionId`, `conversation_id`, `conversationId`, `session.id`, host env vars, or a stable anonymous key) so cross-hook dedupe and compaction resets work consistently even on hosts that emit `conversation_id` or omit `session_id`.
+3. **Shared atomic per-session seen & call-slot store (`seenStorePath` -> `<tmpdir>/thumbgate-lesson-inject/<sessionId>.json`, written via temp-file + `renameSync` with `0o700`/`0o600`) plus shared cross-hook line budget (`scripts/context-budget.js` -> `~/.thumbgate/cache/context-budget.json`):** Stores emitted lesson IDs and `_calls[tool_use_id]` (capped to the latest 200 IDs) for defense-in-depth when custom/sequential hook setups invoke both hooks without `pairedWithGateCheck()`, while `context-budget.js` ensures no lesson line shown by any hook (including `UserPromptSubmit`) repeats in the same session.
 
 ```text
 PreToolUse Hook 1: scripts/hook-pre-tool-use.js
@@ -36,16 +36,17 @@ PreToolUse Hook 1: scripts/hook-pre-tool-use.js
   hookToolUseId = input.tool_use_id || input.toolUseId || ''
   retrieveLessons()
     -> rankInjectableLessons(..., { sessionId: hookSessionId, record: false })
-       returns { selected (<= 1), remaining (unseen) }
-    -> maybeBlockOnRisk([...selected, ...remaining])   [enforcement sees ALL matches]
+       returns { selected (<= 1 unseen), remaining (other unseen), allMatched (seen + unseen) }
+    -> maybeBlockOnRisk(allMatched)   [enforcement sees ALL matched lessons, including seen ones]
     -> downstream gates (token-shunt, model-distress, siren, schema, vulnerability, financial)
-    -> formatInjectableReminder(selected, { remainingCount, maxChars: 300 })
-    -> context-budget.budgetText(..., { sessionId: hookSessionId })
-    -> if non-empty text:
-         markLessonsSeen(selected, { sessionId: hookSessionId, toolUseId: hookToolUseId })
+    -> if lessons.length > 0 && !pairedWithGateCheck():
+         formatInjectableReminder(selected, { remainingCount })  [<= 300 chars, honors THUMBGATE_MAX_INJECTION_BYTES]
+         -> context-budget.budgetText(..., { sessionId: hookSessionId })
+         -> if non-empty text && !pendingAsk:
+              markLessonsSeen(selected, { sessionId: hookSessionId, toolUseId: hookToolUseId })
 
 PreToolUse Hook 2: bin/cli.js gate-check -> scripts/gate-check-core.js -> scripts/gates-engine.js
-  alreadyInjectedForCall = hasCallInjectedLesson({ sessionId: resolvedSid, toolUseId })
+  alreadyInjectedForCall = hooksLessonsOn && hasCallInjectedLesson({ sessionId: resolvedSid, toolUseId })
   1. lessonContext     = alreadyInjectedForCall ? null : formatNegativeLessonContext()
                          [sorted by precomputed lessonMatchScore, record: false,
                           takeUnseenLessonsWithRemaining(max: 1), reserves room for (+N more)]
@@ -64,13 +65,14 @@ PreToolUse Hook 2: bin/cli.js gate-check -> scripts/gate-check-core.js -> script
   6. gate-check-core.js runs withBaseline, strictWarningsAsk, withPersonOverrides,
      warn-budget, context-budget.applyContextBudget, and Promise.race timeout check.
   7. commitEmittedLessons(): ONLY when not timed out, not a refusal (block/deny/ask),
-     and additionalContext is non-empty -> markLessonsSeen(pendingSeen, { sessionId, toolUseId }).
+     and additionalContext still contains '[ThumbGate] Past mistakes' ->
+     markLessonsSeen(pendingSeen, { sessionId, toolUseId }).
 ```
 
 ### 1. At Most One Command-Ranked Lesson Per Tool Call (<= 300 Characters)
 
 - **Hard cap constants:**
-  - `scripts/lesson-hook-relevance.js`: `MAX_INJECTED_LESSONS = 1`, `MAX_INJECTED_CHARS = 300`, `MAX_INJECTED_TOKENS = 75` (`Math.floor(300 / 4)`).
+  - `scripts/lesson-hook-relevance.js`: `MAX_INJECTED_LESSONS = 1`, `MAX_INJECTED_CHARS = 300`, `MAX_INJECTED_TOKENS = 75` (`Math.floor(300 / 4)`). `formatInjectableReminder` also honors `THUMBGATE_MAX_INJECTION_BYTES` as the default cap when `options.maxChars` is not passed, so operators have one env escape hatch across both Hook 1 and Hook 2.
   - `scripts/action-lesson-filter.js`: `MAX_LESSONS_PER_CALL = 1`.
   - `scripts/session-context-dedupe.js`: `DEFAULT_MAX_INJECTION_BYTES = 300` (overridable via `THUMBGATE_MAX_INJECTION_BYTES`). Because UTF-8 byte length is always `>=` UTF-16 `.length`, `<= 300` UTF-8 bytes strictly guarantees `<= 300` characters.
 - **Definitions for eligibility and command-match ranking (`scripts/lesson-hook-relevance.js`):**
@@ -87,10 +89,10 @@ PreToolUse Hook 2: bin/cli.js gate-check -> scripts/gate-check-core.js -> script
   - If `hitTerms.length === 0` and (`sharedWords >= 2` or `cmdBonus > 0`): return `sharedWords + cmdBonus + (toolHit ? 1 : 0)`.
   - If `hitTerms.length > 0`: return `hitTerms.length * 3 + sharedWords + cmdBonus + (toolHit ? 1 : 0)`, plus the existing domain bonuses (`+5` for git-mutation terms with `branch protection`; `+5` for `health` with `/health` or `health curl`).
 - **Engine sorting (`scripts/gates-engine.js` -> `formatNegativeLessonContext`):**
-  - Filters candidate lessons to `signal === 'negative'`, presentable (PII/markup-safe), passing `lessonSharesAction`, and meeting `MIN_LESSON_INJECTION_RELEVANCE`.
+  - Filters candidate lessons (retrieved with the existing `maxResults: 3` retrieval window) to `signal === 'negative'`, presentable (PII/markup-safe), passing `lessonSharesAction`, and meeting `MIN_LESSON_INJECTION_RELEVANCE`.
   - Precomputes `lessonMatchScore` once per surviving candidate and sorts descending by `(cmdScore, retrievalScore)` before selecting at most 1 unseen lesson via `takeUnseenLessonsWithRemaining(..., { record: false })`.
 - **Remaining lessons on demand & consistent `(+N more: thumbgate lessons)` handling:**
-  - `rankInjectableLessons(lessons, options)` returns `{ selected, remaining }` using only unseen candidates. `selectInjectableLessons` returns `.selected`.
+  - `rankInjectableLessons(lessons, options)` returns `{ selected, remaining, allMatched }` where `selected` (`<= 1`) and `remaining` contain only unseen candidates, while `allMatched` contains all eligible scored matches (both seen and unseen) so enforcement (`maybeBlockOnRisk`) is never starved by prior display. `selectInjectableLessons` returns `.selected`.
   - `takeUnseenLessonsWithRemaining(lessons, { sessionId, seenDir, toolUseId, max, record })` partitions unseen candidates into `{ selected, remainingCount }`, so `remainingCount` counts only remaining *unseen* lessons (decrementing accurately on subsequent calls) and skips disk writes when `record === false`.
   - `formatInjectableReminder` reserves exact character room for wrapper, header, `1. ` prefix, and `(+N more: thumbgate lessons)` (omitting the hint if `maxChars` leaves `< 16` chars for lesson text) and truncates with code-point-safe `truncateChars` so `output.length <= maxChars` without splitting UTF-16 surrogate pairs.
   - `formatNegativeLessonContext` similarly reserves UTF-8 byte room for `    (+N more: thumbgate lessons)` within `DEFAULT_MAX_INJECTION_BYTES` (300) so `enforceInjectionBudget` does not clip the hint on long advice lines.
@@ -98,7 +100,8 @@ PreToolUse Hook 2: bin/cli.js gate-check -> scripts/gate-check-core.js -> script
   - `scripts/context-budget.js` treats both `✗` example lines (`^\s{2,}[→↳✗]/u`) and `MORE_HINT` as sub-lines attached to the parent lesson bullet (`isSub`), marking `MORE_HINT` as `'pass'` (uncounted/non-deduped) so it never collides in `session.seen` across calls and always drops cleanly whenever its parent lesson is dropped.
 - **Safe UTF-8 truncation & no orphan headers (`scripts/session-context-dedupe.js`):**
   - `truncateUtf8(line, budget)` returns `''` when `budget < 3` and iterates Unicode code points (`Array.from(line)`) so 4-byte emoji/CJK characters are never bisected.
-  - In `enforceInjectionBudget`, when a line overflows `limit`: if `kept.length === 0` or `>= 24` bytes remain (minimum useful snippet length), the line is truncated with `…`. If `kept.length === 1` and that single line is a header ending in `:` with `< 24` bytes left, the header is replaced by the truncated body line; otherwise any trailing header line (`kept[kept.length - 1]` ending in `:`) is popped so no empty header is ever emitted.
+  - In `enforceInjectionBudget`, when a line overflows `limit`: if `kept.length === 0` or (`>= 24` bytes remain and the overflowing line is not a header ending in `:`), the line is truncated with `…`. If `kept.length === 1` and that single line is a header ending in `:` while the overflowing line is a body line (not a header), the header is replaced by the truncated body line; otherwise any trailing blank lines and trailing header lines (`kept[kept.length - 1]` empty or ending in `:`) are popped so no empty header or trailing blank line is ever emitted.
+  - `logInjection` also sets `0o700` dir and `0o600` file permissions on `injection-bytes.jsonl`.
 
 ### 2. Suppress Foresight and Daily Self-Review After Compaction
 
@@ -113,53 +116,56 @@ PreToolUse Hook 2: bin/cli.js gate-check -> scripts/gate-check-core.js -> script
 
 - `scripts/passive-learn.js`: both `foresightLines` and `sessionStartLines` (which emits only foresight lines and triggers a background scan) return `[]` when `source === 'compact'`.
 - `scripts/self-improve.js`: `sessionReminder(snapshot, options = {})` returns `null` when `options.source === 'compact'`.
-- `bin/cli.js` (`sessionStart()`): parses `stdin` (`hookInput`, `sessionSource`) before the self-review block, skips daily self-review and foresight on `source === 'compact'`, and calls `resetSeenSession(sid)` alongside `resetSession(sid)` and `resetSessionContext(sid)` on `compact`/`clear`.
+- `bin/cli.js` (`sessionStart()`): parses `stdin` (`hookInput`, `sessionSource`) before the self-review block, skips daily self-review and foresight on `source === 'compact'`, resolves `sid` across `session_id`, `sessionId`, `conversation_id`, `conversationId`, `session.id`, `CLAUDE_SESSION_ID`, and `CODEX_SESSION_ID`, and calls `resetSeenSession(sid)` alongside `resetSession(sid)` and `resetSessionContext(sid)` on `compact`/`clear`.
 
 ## Detailed Implementation Plan
 
-1. `scripts/lesson-hook-relevance.js`: set `MAX_INJECTED_LESSONS = 1`, `MAX_INJECTED_CHARS = 300`, `MAX_INJECTED_TOKENS = 75`; include `lesson.title` in `lessonBlob`; guard `currentUsername()` in `lessonSharesAction`, `commandOverlapBonus`, and `lessonMatchScore`; check `stripLessonMarkup` in `lessonEligibleForToolCall`; make `writeSeen` atomic (`0o700`/`0o600` + `renameSync`); add `hasCallInjectedLesson`, `markLessonsSeen` (with `_calls[toolUseId]` capped at 200), `resetSeenSession`, `rankInjectableLessons`, `takeUnseenLessonsWithRemaining` (with `record` flag), and code-point-safe `truncateChars` in `formatInjectableReminder`.
-2. `scripts/action-lesson-filter.js`: set `MAX_LESSONS_PER_CALL = 1` and preserve `MORE_HINT` under kept bullets in `capLessonBlocks`.
-3. `scripts/context-budget.js`: bind `✗` example lines and `MORE_HINT` as sub-lines (`isSub`) and mark `MORE_HINT` as `'pass'` (non-deduped).
-4. `scripts/session-context-dedupe.js`: lower `DEFAULT_MAX_INJECTION_BYTES = 300`, make `writeState` atomic (`0o700`/`0o600` + `renameSync`), add `truncateUtf8`, and strip trailing orphan headers.
-5. `scripts/gates-engine.js`: precompute `lessonMatchScore` once before sorting in `formatNegativeLessonContext`, reserve room for `(+N more)` within 300 bytes, support `record: false` / `onSelect` / `pendingSeen`, suppress lesson/recent/behavioral injection when `hasCallInjectedLesson` is true for `tool_use_id`, and resolve session IDs through `session-key.resolveSessionKey`.
-6. `scripts/gate-check-core.js`: pass `pendingSeen` into `gatesEngine.runAsync` and call `commitEmittedLessons` only after baseline, strict-ask, overrides, context-budget, and timeout checks confirm non-empty lesson emission.
-7. `scripts/hook-pre-tool-use.js`: use `session-key.resolveSessionKey(input)`, pass `record: false` to `rankInjectableLessons`, pass `[...lessons, ...remainingLessons]` to `maybeBlockOnRisk`, and call `markLessonsSeen(lessons, { sessionId, toolUseId })` only when `budgetText` returns non-empty output.
-8. `scripts/passive-learn.js`, `scripts/self-improve.js`, `bin/cli.js`: suppress foresight and daily self-review on `source === 'compact'`, and call `resetSeenSession` on `compact`/`clear`.
-9. Tests & verification:
-   - Update existing unit tests pinned to the prior 2-lesson cap (`tests/lesson-action-type.test.js`, `tests/lessons-fit-the-action.test.js`, `tests/lesson-hook-relevance.test.js`).
-   - Add synthetic fixture-only tests in `tests/injection-budget.test.js` (zero real user logs read) and register the file in `package.json` so `tests/test-suite-parity.test.js` (which verifies every `tests/**/*.test.js` file is reachable from `npm test`) passes.
-   - Add `.changeset/antigravity-injection-budget.md` and run `node scripts/changeset-check.js --base=origin/main --head=HEAD`.
-   - Run `tests/package-boundary.test.js` (which validates the `npm pack --dry-run --json` tarball manifest and unpacked runtime size) with `npm@10.9.2` on `PATH` (e.g., via `npx -y npm@10.9.2 ci` / prepending the cached npm 10.9.2 `.bin` dir to `PATH`), because `npm@12` changed `npm pack --json` output shape.
-   - Run `PR_BODY="Design-Doc: docs/designs/2026-12-23-injection-budget.md" node scripts/design-review-gate.js check --base origin/main --head HEAD` (and include `Design-Doc: docs/designs/2026-12-23-injection-budget.md` in the PR body).
+1. `scripts/session-key.js`: recognize `input.conversation_id` and `input.conversationId` in `resolveSessionKey` so Hook 1, Hook 2, and `session-start` derive identical session keys on all hosts.
+2. `scripts/lesson-hook-relevance.js`: set `MAX_INJECTED_LESSONS = 1`, `MAX_INJECTED_CHARS = 300`, `MAX_INJECTED_TOKENS = 75`; include `lesson.title` in `lessonBlob`; guard `currentUsername()` in `lessonSharesAction`, `commandOverlapBonus`, and `lessonMatchScore`; check `stripLessonMarkup` in `lessonEligibleForToolCall`; make `writeSeen` atomic (`0o700`/`0o600` + `renameSync`); add `hasCallInjectedLesson`, `markLessonsSeen` (with `_calls[toolUseId]` capped at 200), `resetSeenSession`, `rankInjectableLessons` (returning `{ selected, remaining, allMatched }`), `takeUnseenLessonsWithRemaining` (with `record` flag), and code-point-safe `truncateChars` plus `THUMBGATE_MAX_INJECTION_BYTES` default support in `formatInjectableReminder`.
+3. `scripts/action-lesson-filter.js`: set `MAX_LESSONS_PER_CALL = 1` and preserve `MORE_HINT` under kept bullets in `capLessonBlocks`.
+4. `scripts/context-budget.js`: bind `✗` example lines and `MORE_HINT` as sub-lines (`isSub`) and mark `MORE_HINT` as `'pass'` (non-deduped).
+5. `scripts/session-context-dedupe.js`: lower `DEFAULT_MAX_INJECTION_BYTES = 300`, make `writeState` atomic (`0o700`/`0o600` + `renameSync`), apply `0o700`/`0o600` in `logInjection`, add `truncateUtf8`, skip overflowing header lines when body content already exists, and strip trailing blank lines + orphan headers.
+6. `scripts/gates-engine.js`: precompute `lessonMatchScore` once before sorting in `formatNegativeLessonContext`, reserve room for `(+N more)` within 300 bytes, support `record: false` / `onSelect` / `pendingSeen`, hoist `posturedResult` once in `runAsyncCore`, gate `hasCallInjectedLesson` behind `THUMBGATE_HOOK_LESSONS` being enabled, and resolve session IDs through `session-key.resolveSessionKey`.
+7. `scripts/gate-check-core.js`: pass `pendingSeen` into `gatesEngine.runAsync` and call `commitEmittedLessons` only after baseline, strict-ask, overrides, context-budget, and timeout checks confirm `[ThumbGate] Past mistakes` survived in `additionalContext`.
+8. `scripts/hook-pre-tool-use.js`: use `session-key.resolveSessionKey(input)`, pass `record: false` to `rankInjectableLessons`, pass `allMatched` (seen + unseen) to `maybeBlockOnRisk`, delegate lesson display to `gate-check` when `pairedWithGateCheck()` is true, and (when standalone) call `markLessonsSeen` only when `budgetText` returns non-empty output and `!pendingAsk`.
+9. `scripts/passive-learn.js`, `scripts/self-improve.js`, `bin/cli.js`: suppress foresight and daily self-review on `source === 'compact'`, expand `sid` fallback on `compact`/`clear`, and call `resetSeenSession`.
+10. Tests & verification:
+    - Update existing unit tests pinned to the prior 2-lesson cap (`tests/lesson-action-type.test.js`, `tests/lessons-fit-the-action.test.js`, `tests/lesson-hook-relevance.test.js`).
+    - Add synthetic fixture-only tests in `tests/injection-budget.test.js` (zero real user logs read) and register the file in `package.json` so `tests/test-suite-parity.test.js` (which verifies every `tests/**/*.test.js` file is reachable from `npm test`) passes.
+    - Add `.changeset/antigravity-injection-budget.md` and run `node scripts/changeset-check.js --base=origin/main --head=HEAD`.
+    - Run `tests/package-boundary.test.js` (which validates the `npm pack --dry-run --json` tarball manifest and unpacked runtime size) with `npm@10.9.2` on `PATH`, because `npm@12` changed `npm pack --json` output shape.
+    - Run `PR_BODY="Design-Doc: docs/designs/2026-12-23-injection-budget.md" node scripts/design-review-gate.js check --base origin/main --head HEAD` (and include `Design-Doc: docs/designs/2026-12-23-injection-budget.md` in the PR body).
 
 ## Risks & Mitigations
 
 | Risk / Failure Mode | Impact | Mitigation |
 | --- | --- | --- |
-| **Two-hook double injection:** `hook-pre-tool-use.js` and `gate-check` both firing on one tool call | Up to 2 lessons / 600 chars emitted on a single tool call | Both hooks share `_calls[tool_use_id]` in `seenStorePath` via unified `session-key`; when Hook 1 emits, Hook 2 skips lesson/recent/behavioral injection for that `tool_use_id`. |
-| **Risk-blocking starvation:** 1-lesson display cap evicting a high-risk tagged lesson (`deploy-prod`) | Enforcement silently skipped when `THUMBGATE_HOOKS_ENFORCE=1` (opt-in risk blocking) | `hook-pre-tool-use.js` passes all matched lessons (`[...lessons, ...remainingLessons]`) to `maybeBlockOnRisk`, decoupling security blocking from display budgeting. |
-| **Premature seen-store mutation:** marking a lesson seen before a downstream gate blocks, drops, or times out | Agent never saw the lesson, yet it is suppressed for the rest of the session | Both Hook 1 (`rankInjectableLessons(..., { record: false })`) and Hook 2 (`gate-check-core.js` `commitEmittedLessons`) persist seen IDs only after all refusal/baseline/budget/timeout stages confirm non-empty emission. |
-| **Parallel tool-call races & temp-dir permissions:** concurrent hooks writing JSON files in `<tmpdir>` | Torn JSON reads or cross-user temp-dir exposure | Both `writeSeen` and `session-context-dedupe.writeState` use atomic write-to-tmp + `fs.renameSync` with `0o700` dir / `0o600` file permissions, and `_calls` is bounded to 200 entries. |
-| **Advice or hint truncation at 300 bytes / UTF-8 splitting** | Long entries truncated or multi-byte emoji corrupted | Both `formatInjectableReminder` and `formatNegativeLessonContext` reserve room for `(+N more)` up front; `truncateChars` and `truncateUtf8` iterate Unicode code points; orphan headers are replaced by truncated body text or stripped; operators can raise `THUMBGATE_MAX_INJECTION_BYTES` at runtime. |
-| **Rollback:** if 1-lesson / 300-char cap degrades task effectiveness | Higher repeat-mistake rate | Raise `THUMBGATE_MAX_INJECTION_BYTES=600` immediately as an escape hatch, or revert this single PR cleanly. |
+| **Parallel two-hook double injection:** Claude Code executes `hook-pre-tool-use.js` and `gate-check` in parallel on one tool call | Up to 2 lessons / 600 chars emitted on a single tool call, and file-based call-slot checks would race | When `pairedWithGateCheck()` is true (`hooks/hooks.json` with `CLAUDE_PLUGIN_ROOT`, `--with-gate-check`, or `THUMBGATE_HOOK_PAIRED=1`), Hook 1 delegates lesson display exclusively to `gate-check` (single-owner, zero race). `_calls[tool_use_id]` in `seenStorePath` provides additional defense-in-depth for sequential custom setups. |
+| **Risk-blocking starvation:** 1-lesson display cap or session seen-store evicting a high-risk tagged lesson (`deploy-prod`) | Enforcement silently skipped on first or subsequent calls when `THUMBGATE_HOOKS_ENFORCE=1` (opt-in risk blocking) | `rankInjectableLessons` returns `allMatched` (all eligible scored matches, both seen and unseen) and `hook-pre-tool-use.js` passes `allMatched` to `maybeBlockOnRisk`, decoupling security blocking from display budgeting and seen-store filtering. |
+| **Premature seen-store mutation:** marking a lesson seen before a downstream gate blocks, asks, drops, or times out | Agent never saw the lesson, yet it is suppressed for the rest of the session | Hook 1 passes `record: false` and marks seen only when `budgetText` returns non-empty output and `!pendingAsk`; Hook 2 (`gate-check-core.js` `commitEmittedLessons`) marks seen only after refusal/baseline/ask/budget/timeout checks confirm `[ThumbGate] Past mistakes` survived in `additionalContext`. |
+| **Concurrent writes & temp-file permissions:** concurrent hooks writing JSON files in `<tmpdir>` | Torn JSON reads or cross-user temp-file exposure | `writeSeen`, `session-context-dedupe.writeState`, and `logInjection` use `0o700` dir / `0o600` file permissions; state files use atomic write-to-tmp + `fs.renameSync`; `_calls` is bounded to 200 entries. |
+| **Advice or hint truncation at 300 bytes / UTF-8 splitting** | Long entries truncated, orphan headers emitted, or multi-byte emoji corrupted | Both `formatInjectableReminder` and `formatNegativeLessonContext` reserve room for `(+N more)` up front; `truncateChars` and `truncateUtf8` iterate Unicode code points; overflowing header lines are skipped when body text exists and trailing headers/blank lines are stripped; operators can raise `THUMBGATE_MAX_INJECTION_BYTES` at runtime across both hooks. |
+| **Rollback:** if 1-lesson / 300-char cap degrades task effectiveness | Higher repeat-mistake rate | Raise `THUMBGATE_MAX_INJECTION_BYTES=600` immediately as a byte-budget escape hatch (both hooks honor it), or revert this single PR cleanly to restore the prior 2-lesson / 600-byte default. |
 
 ## Accepted Trade-Offs
 
+- **Retrieval window stays `maxResults: 3` in `gates-engine.js`:** `retrieveRelevantLessons` / `retrieveRelevantLessonsAsync` continues fetching the top 3 lessons per tool call (unchanged from `main`), then `formatNegativeLessonContext` re-ranks those candidates by `lessonMatchScore` and injects at most 1 unseen lesson. Raising `maxResults` would expand retrieval cost on every call; if >3 negative lessons match the same command, the remaining ones surface once earlier ones are marked seen or on demand via `thumbgate lessons`.
+- **Non-locked read-modify-write on `seenStorePath`:** Atomic temp-file + `renameSync` eliminates torn JSON files. Under rare simultaneous parallel tool calls in the same session, a lost update at worst allows one lesson to re-inject once (and `context-budget.js` still deduplicates the line); adding a cross-platform file lock in the hot `PreToolUse` path is deferred to avoid latency regressions.
+- **Per-session temp directories in `<tmpdir>` (`thumbgate-lesson-inject`, `thumbgate-context-dedupe`):** Preserving the existing `<tmpdir>` store layout avoids breaking existing test/env overrides (`THUMBGATE_CONTEXT_DEDUPE_DIR`, `seenDir`). Files are written `0o600` inside `0o700` dirs, and OS `/tmp` cleanup reclaims old session files; migrating to `~/.thumbgate/cache/` with an explicit TTL GC sweep is deferred as a separate hygiene PR.
 - **Background scans skipped on `compact`:** Returning early on `source === 'compact'` skips spawning `startCycleInBackground` (self-improve) and `startScanInBackground` (passive-learn) mid-session. Both still run on `startup`, `resume`, and `clear`.
 - **Other `SessionStart` notices on `compact`:** Unrelated notices (`kiro-thumbs-loop`, `risk-register` pause lines, `mcp-wiring-doctor`, `Top high-risk tags`, `updateNotice`) are left untouched to stay strictly within this PR's scope.
-- **Per-session temp-file TTL in `<tmpdir>`:** Operating-system `/tmp` cleanup reclaims old session files; adding a custom background GC sweep in `lesson-hook-relevance.js` and `session-context-dedupe.js` is deferred as a small follow-up.
-- **Hook 1 byte telemetry:** `injection-bytes.jsonl` (written by `scripts/session-context-dedupe.js` inside `<tmpdir>/thumbgate-context-dedupe/` for Hook 2) is not duplicated from Hook 1 in this PR; Hook 1's 300-char ceiling is guaranteed structurally by `formatInjectableReminder`.
+- **Hook 1 byte telemetry:** `injection-bytes.jsonl` (written by `scripts/session-context-dedupe.js` inside `<tmpdir>/thumbgate-context-dedupe/` for Hook 2) is not duplicated from Hook 1 in this PR; Hook 1 is skipped for display when paired with Hook 2 and otherwise enforces the 300-char ceiling structurally in `formatInjectableReminder`.
 
 ## Success Metrics
 
-- **Hard fixture bar (CI-enforced):** Every `PreToolUse` injected lesson string in `tests/injection-budget.test.js` and `tests/lesson-hook-relevance.test.js` is `<= 300` characters (`<= 300` UTF-8 bytes in `enforceInjectionBudget`) with `<= 1` lesson bullet per call, and cross-hook `tool_use_id` coordination prevents double injection.
+- **Hard fixture bar (CI-enforced):** Every `PreToolUse` injected lesson string in `tests/injection-budget.test.js` and `tests/lesson-hook-relevance.test.js` is `<= 300` characters (`<= 300` UTF-8 bytes in `enforceInjectionBudget`) with `<= 1` lesson bullet per call, `allMatched` keeps seen high-risk lessons visible to `maybeBlockOnRisk`, and paired execution prevents two-hook double injection.
 - **Compaction bar (CI-enforced):** `SessionStart` with `source: 'compact'` emits neither `ThumbGate foresight` nor `ThumbGate daily self-review:`, while `source: 'startup'` continues to emit both.
 - **Post-rollout guardrail:** p95 `bytesAfter` in `<tmpdir>/thumbgate-context-dedupe/injection-bytes.jsonl` (written by `combineWithSessionDedupe`) stays `<= 300` bytes on `PreToolUse` calls with no regression in `repeatMissesPer100` in `<feedbackDir>/self-improvement-history.jsonl` (written by `scripts/self-improve.js`).
 
 ## Alternatives Considered
 
-1. **Single-owner `PreToolUse` lesson injection (disable lessons in Hook 1 completely when paired with Hook 2) vs. `tool_use_id` call-slot coordination:**
-   - Single-owner removal was rejected because `hook-pre-tool-use.js` and `gate-check` can also be installed or tested independently across plugin vs. CLI setups; coordinating via `_calls[tool_use_id]` in the shared `seenStorePath` guarantees `<= 1` lesson / `<= 300` chars both when paired in `hooks/hooks.json` and when either hook runs standalone.
+1. **Rely solely on `_calls[tool_use_id]` in `seenStorePath` without `pairedWithGateCheck()` single-owner display:**
+   - Rejected because Claude Code runs the two `PreToolUse` hooks in `hooks/hooks.json` **in parallel**, so both processes could read `_calls[tool_use_id] === undefined` simultaneously and double-inject. Delegating paired display to `gate-check` via `pairedWithGateCheck()` eliminates the parallel race completely, while keeping standalone Hook 1 capped at `<= 1` lesson / `<= 300` chars and `_calls[tool_use_id]` as sequential defense-in-depth.
 2. **Enforce the 300-character cap only in `scripts/context-budget.js` (`CALL_CAP = 300`):**
    - Rejected because `context-budget.js` also budgets `UserPromptSubmit` (`scripts/prompt-lessons.js`), which intentionally formats up to 3 prompt-level lessons once per user turn and is pinned by the 673-block replay test in `tests/context-budget.test.js`.
 3. **Silence `SessionStart` completely on `source === 'compact'`:**
@@ -170,6 +176,7 @@ PreToolUse Hook 2: bin/cli.js gate-check -> scripts/gate-check-core.js -> script
 ## Files
 
 Runtime and configuration:
+- `scripts/session-key.js`
 - `scripts/lesson-hook-relevance.js`
 - `scripts/action-lesson-filter.js`
 - `scripts/context-budget.js`
@@ -188,6 +195,7 @@ Tests:
 - `tests/lesson-action-type.test.js`
 - `tests/lesson-hook-relevance.test.js`
 - `tests/lessons-fit-the-action.test.js`
+- `tests/package-boundary.test.js`
 
 Design-review artifacts (non-runtime):
 - `docs/designs/2026-12-23-injection-budget.md`
