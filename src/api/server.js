@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const { withDataScope, withoutDataScope, currentDataScope, tenantDataScope, assertScopedDataPath, dataScopeKey } = require('../../scripts/feedback-scope');
 const { isProjectFolder, parseProjectSelection, projectForCapture, projectForRecord, matchesProject, validProjectKey } = require('../../scripts/project-identity');
-const { readProjectRows, buildProjectCatalog } = require('../../scripts/project-catalog');
+const { readProjectRows } = require('../../scripts/project-catalog');
 const ownerAdmin = require('../../scripts/owner-admin');
 const clarity = require('../../scripts/clarity');
 const gaTag = require('../../scripts/ga-tag');
@@ -159,10 +159,8 @@ const {
   readRecentConversationWindow: () => [],
 }));
 const {
-  readJSONL,
   exportDpoFromMemories,
   DPO_SELF_TEST_FIXTURE,
-  DEFAULT_LOCAL_MEMORY_LOG,
 } = require('../../scripts/export-dpo-pairs');
 const {
   exportDatabricksBundle,
@@ -374,14 +372,15 @@ const {
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
-const { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
+const { buildRealMetrics, clearRealMetricsCache, createPaidOrdersReader, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
 const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
 const { buildLiveDashboard, createLiveDashboardRunner, liveDashboardWorkerEnabled } = require('../../scripts/live-dashboard');
+const { createStoreQueryRunner, runStoreQuery, storeQueryWorkerEnabled } = require('../../scripts/store-query');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
   try {
-    return await countStripeVerifiedPaidOrdersLive();
+    return await (realMetricsWorkerEnabled() ? readPaidOrdersInChild() : countStripeVerifiedPaidOrdersLive());
   } catch {
     return { allTime: null, last30Days: null, last7Days: null, basis: 'unavailable', complete: false, asOf: new Date().toISOString() };
   }
@@ -511,9 +510,6 @@ const {
 const {
   getSettingsStatus,
 } = require('../../scripts/settings-hierarchy');
-const {
-  searchThumbgateAsync,
-} = require('../../scripts/thumbgate-search');
 const {
   appendTelemetryPing: persistTelemetryPing,
   headerHasPrivacyOptOut,
@@ -2588,9 +2584,31 @@ function loadLessonExport(request) {
 // Hosted: GET /v1/metrics/real is public and parses the whole telemetry log, so one child process computes it and the
 // answer is shared for a minute (2026-12-22: each call held every page for 1 to 4 seconds). Local servers compute it in place.
 const realMetricsRunner = createRealMetricsRunner();
+// Its paid-order count reads the billing ledgers every 10 minutes, for 7 seconds right after a deploy (2026-12-23).
+const readPaidOrdersInChild = createPaidOrdersReader();
 
 function loadRealMetrics(request) {
   return realMetricsWorkerEnabled() ? realMetricsRunner.get(request) : buildRealMetrics(request);
+}
+
+// Hosted: search, lesson search, the DPO export and the project list parse every log of the account, so one child process
+// answers them (2026-12-23: 2 to 5 seconds without a page per call, 18 right after a deploy). Tenant scopes and local servers
+// answer them in place.
+const storeQueryRunner = createStoreQueryRunner();
+
+async function sendStoreQuery(res, kind, input, { extra = {}, invalid = null } = {}) {
+  let answer;
+  try {
+    const request = { kind, input };
+    answer = await (storeQueryWorkerEnabled() && !tenantDataScope() ? storeQueryRunner.get(request) : runStoreQuery(request));
+  } catch (err) {
+    if (err?.code === 'STORE_QUERY_BUSY') {
+      sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Server busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
+      return;
+    }
+    throw invalid ? createHttpError(400, err.message || invalid) : err;
+  }
+  sendJson(res, 200, { ...answer, ...extra });
 }
 
 function forgetRealMetrics() {
@@ -7333,6 +7351,13 @@ const APPLE_CLIENT_SECRET_TTL_SECONDS = 3600;
 const SSO_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const SSO_OAUTH_MAX_PENDING_STATES = 2048;
 const OIDC_JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
+const OIDC_JWKS_MIN_REFRESH_MS = 60 * 1000;
+
+// The old authorization-code flow needs a client secret, and a stale secret for a deleted client may still be saved
+// in the environment, so it is an explicit opt-in rather than something a leftover variable can switch on.
+function googleUsesCodeFlow(env = process.env) {
+  return String(env.GOOGLE_SIGNIN_FLOW || '').trim().toLowerCase() === 'code' && Boolean(String(env.GOOGLE_CLIENT_SECRET || '').trim());
+}
 const ssoPendingStates = new Map();
 let googleOAuthFetch = (...args) => fetch(...args);
 let googleJwksCache = { keys: [], expiresAt: 0 };
@@ -7421,6 +7446,8 @@ function redirectSsoError(res, reason, statusCode = 302, next = '') {
 
 async function loadOidcJwks(fetchFn, jwksUrl, cacheRef, nowMs = Date.now(), forceRefresh = false) {
   if (!forceRefresh && cacheRef.expiresAt > nowMs && cacheRef.keys.length > 0) return cacheRef.keys;
+  // An unknown key id can be sent by anyone, so a forced refresh may hit Google at most once a minute.
+  if (forceRefresh && cacheRef.keys.length > 0 && nowMs - (cacheRef.fetchedAt || 0) < OIDC_JWKS_MIN_REFRESH_MS) return cacheRef.keys;
   const jwksRes = await fetchFn(jwksUrl, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -7430,6 +7457,7 @@ async function loadOidcJwks(fetchFn, jwksUrl, cacheRef, nowMs = Date.now(), forc
   const body = await jwksRes.json();
   cacheRef.keys = Array.isArray(body?.keys) ? body.keys : [];
   cacheRef.expiresAt = nowMs + OIDC_JWKS_CACHE_TTL_MS;
+  cacheRef.fetchedAt = nowMs;
   return cacheRef.keys;
 }
 
@@ -7481,7 +7509,7 @@ function assertCommonIdTokenClaims(payload, expectedClientId, nowMs) {
   if (!Number.isFinite(expSec) || expSec * 1000 <= nowMs) throw ssoError('expired_token', 'id_token expired');
 }
 
-async function verifyGoogleIdToken(idToken, expectedClientId, nowMs = Date.now()) {
+async function verifyGoogleIdToken(idToken, expectedClientId, nowMs = Date.now(), expectedNonce = null) {
   const { parts, header, payload } = parseJwtSegments(idToken);
   if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
     throw ssoError('invalid_id_token', 'Unsupported id_token header');
@@ -7492,6 +7520,9 @@ async function verifyGoogleIdToken(idToken, expectedClientId, nowMs = Date.now()
   }
   assertCommonIdTokenClaims(payload, expectedClientId, nowMs);
   if (!GOOGLE_VALID_ISSUERS.has(String(payload.iss || ''))) throw ssoError('invalid_issuer', 'id_token issuer mismatch');
+  if (expectedNonce !== null && !safeKeyEqual(String(payload.nonce || ''), String(expectedNonce))) {
+    throw ssoError('invalid_nonce', 'id_token nonce mismatch');
+  }
   const email = String(payload.email || '').trim().toLowerCase();
   const sub = String(payload.sub || '').trim();
   const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
@@ -8094,7 +8125,8 @@ ${apps.length ? `<form method="post" action="/oauth/connections">
 </form>` : ''}`, { headOnly });
 }
 
-const DEFAULT_HOSTED_OWNER_EMAILS =['iganapolsky@gmail.com', 'igor.ganapolsky@gmail.com', 'igor@thumbgate.ai'];
+// Owners come only from the THUMBGATE_OWNER_EMAILS setting; no personal address is kept in public source.
+const DEFAULT_HOSTED_OWNER_EMAILS = [];
 
 function isHostedOwnerEmail(address) {
   const value = String(address || '').trim().toLowerCase();
@@ -8277,6 +8309,59 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
     firstBlockRecorded: true,
     ...(backfill ? { backfill } : {}),
   }, corsHeaders);
+}
+
+async function handleGoogleIdTokenCallback(req, res, parsed) {
+  let stateEntry = null; // kept so a failure still returns to where sign-in began (connector sign-in uses this)
+  try {
+    if (String(parsed.searchParams.get('provider') || 'google').trim().toLowerCase() !== 'google') {
+      redirectSsoError(res, 'unsupported_provider', 303);
+      return;
+    }
+    const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+    // Only the ID-token flow sends a nonce, so a server opted into the code flow refuses this POST.
+    if (googleUsesCodeFlow()) {
+      redirectSsoError(res, 'invalid_state', 303);
+      return;
+    }
+    // No Origin check like Apple's: Google's POST has no fixed Origin; state cookie, nonce and signature cover it.
+    const form = await parseFormBody(req, 64 * 1024);
+    const state = String(form.state || '');
+    const reqCookies = parseCookies(req?.headers?.cookie || '');
+    // Double-submit check: the browser must hold the cookie set when sign-in started.
+    if (!state || !safeKeyEqual(String(reqCookies[SSO_STATE_COOKIE_NAME] || ''), state)) {
+      stateEntry = consumeSsoPendingState(state, 'google');
+      redirectSsoError(res, 'invalid_state', 303, stateEntry?.next);
+      return;
+    }
+    stateEntry = consumeSsoPendingState(state, 'google'); // single use: a replayed POST finds nothing
+    if (!stateEntry) {
+      redirectSsoError(res, 'invalid_state', 303);
+      return;
+    }
+    if (form.error) {
+      redirectSsoError(res, 'oauth_denied', 303, stateEntry.next);
+      return;
+    }
+    if (!googleClientId) {
+      redirectSsoError(res, 'sso_not_configured', 303, stateEntry.next);
+      return;
+    }
+    const idToken = String(form.id_token || '').trim();
+    if (!idToken) {
+      redirectSsoError(res, 'missing_id_token', 303, stateEntry.next);
+      return;
+    }
+    const claims = await verifyGoogleIdToken(idToken, googleClientId, Date.now(), stateEntry.nonce);
+    await completeSsoSessionAndRedirect(res, {
+      provider: 'google',
+      email: claims.email,
+      redirectStatus: 303,
+      next: stateEntry.next,
+    });
+  } catch (err) {
+    redirectSsoError(res, err?.ssoReason || 'callback_failed', 303, stateEntry?.next);
+  }
 }
 
 async function handleAppleSsoCallback(req, res) {
@@ -8955,16 +9040,6 @@ function resolveDpoExportPaths(body = {}, options = {}) {
       : null,
     fallbackMemoryLogPath,
   };
-}
-
-function loadDpoExportMemories({ inputPath, memoryLogPath, fallbackMemoryLogPath = null }) {
-  if (inputPath) {
-    const raw = fs.readFileSync(inputPath, 'utf-8');
-    const parsedMemories = JSON.parse(raw);
-    return Array.isArray(parsedMemories) ? parsedMemories : parsedMemories.memories || [];
-  }
-
-  return readJSONL(memoryLogPath || fallbackMemoryLogPath || DEFAULT_LOCAL_MEMORY_LOG);
 }
 
 function parseJobStatuses(value) {
@@ -10419,13 +10494,20 @@ async function addContext(){
       const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
       const appleClientId = String(process.env.APPLE_CLIENT_ID || '').trim();
       if (provider === 'google' && googleClientId) {
+        // Default: ask Google for a signed ID token and take it by form POST. Verifying it needs only the public
+        // client ID. The authorization-code flow runs only when GOOGLE_SIGNIN_FLOW=code and a secret is set.
+        const idTokenFlow = !googleUsesCodeFlow();
         const stateNonce = issueSsoPendingState('google', callbackUrl, Date.now(), nextPath);
-        const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(googleClientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&response_type=code&scope=openid%20email%20profile&state=${encodeURIComponent(stateNonce)}${parsed.searchParams.get('prompt') === 'select_account' ? '&prompt=select_account' : ''}`;
+        const flowParams = idTokenFlow
+          ? `response_type=id_token&response_mode=form_post&scope=openid%20email&nonce=${encodeURIComponent(ssoPendingStates.get(stateNonce).nonce)}`
+          : 'response_type=code&scope=openid%20email%20profile';
+        const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(googleClientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&${flowParams}&state=${encodeURIComponent(stateNonce)}${parsed.searchParams.get('prompt') === 'select_account' ? '&prompt=select_account' : ''}`;
         const ssoStateCookie = serializeCookie(SSO_STATE_COOKIE_NAME, stateNonce, {
           maxAge: Math.floor(SSO_OAUTH_STATE_TTL_MS / 1000),
           path: '/v1/cloud/sso',
           httpOnly: true,
-          sameSite: 'Lax',
+          // Google's form POST is cross-site, so the CSRF cookie must travel with it; Lax would drop it.
+          sameSite: idTokenFlow ? 'None' : 'Lax',
           secure: true,
         });
         if (parsed.searchParams.get('format') === 'json') {
@@ -10535,6 +10617,11 @@ async function addContext(){
       } catch (err) {
         redirectSsoError(res, err?.ssoReason || 'callback_failed', 302, stateEntry?.next);
       }
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/v1/cloud/sso/callback') {
+      await handleGoogleIdTokenCallback(req, res, parsed);
       return;
     }
 
@@ -13956,7 +14043,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       if (req.method === 'GET' && pathname === '/v1/projects') {
         // The folder the dashboard was opened for: the page's own projectDir (loopback only), else the server's.
         const catalogDir = getEffectiveRequestedProjectSelection(req, parsed) || projectOptions.projectDir || process.env.THUMBGATE_PROJECT_DIR || null;
-        sendJson(res, 200, { ...buildProjectCatalog(requestFeedbackDir, projectOptions), projectDir: catalogDir, projectDirIsProject: catalogDir ? isProjectFolder(catalogDir) : null });
+        await sendStoreQuery(res, 'projects', { feedbackDir: requestFeedbackDir, projectOptions }, { extra: { projectDir: catalogDir, projectDirIsProject: catalogDir ? isProjectFolder(catalogDir) : null } });
         return;
       }
       if (requestProjectKey != null && req.method === 'GET' && ['/v1/dashboard', '/v1/feedback/stats'].includes(pathname)) {
@@ -14755,16 +14842,18 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           .split(',')
           .map((tag) => tag.trim())
           .filter(Boolean);
-        const lessonSearch = requirePrivateApiModule('lessonSearch', 'Lesson search');
-        const results = lessonSearch.searchLessons(query, {
-          ...projectOptions,
-          limit: Number.isFinite(limit) ? limit : 10,
-          category,
-          tags,
-          feedbackDir: requestFeedbackDir,
-          projectKey: requestProjectKey,
+        requirePrivateApiModule('lessonSearch', 'Lesson search');
+        await sendStoreQuery(res, 'lessonSearch', {
+          query,
+          options: {
+            ...projectOptions,
+            limit: Number.isFinite(limit) ? limit : 10,
+            category,
+            tags,
+            feedbackDir: requestFeedbackDir,
+            projectKey: requestProjectKey,
+          },
         });
-        sendJson(res, 200, results);
         return;
       }
 
@@ -14778,28 +14867,22 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         const limit = Number(parsed.searchParams.get('limit') || 10);
         const source = parsed.searchParams.get('source') || 'all';
         const signal = parsed.searchParams.get('signal') || null;
-        let results;
-        try {
-          results = await searchThumbgateAsync({
-            ...projectOptions,
-            query,
-            limit: Number.isFinite(limit) ? limit : 10,
-            source,
-            signal,
-            feedbackDir: requestFeedbackDir,
+        await sendStoreQuery(res, 'search', {
+          ...projectOptions,
+          query,
+          limit: Number.isFinite(limit) ? limit : 10,
+          source,
+          signal,
+          feedbackDir: requestFeedbackDir,
           projectKey: requestProjectKey,
-            metadataFilters: {
-              tags: (parsed.searchParams.get('tags') || '').split(',').map((tag) => tag.trim()).filter(Boolean),
-              sourceFormat: parsed.searchParams.get('sourceFormat') || undefined,
-              sourceType: parsed.searchParams.get('sourceType') || undefined,
-            },
-            queryRewrite: parsed.searchParams.get('queryRewrite') !== 'false',
-            accessContext: requestDocumentAccessContext,
-          });
-        } catch (err) {
-          throw createHttpError(400, err.message || 'Invalid ThumbGate search request');
-        }
-        sendJson(res, 200, results);
+          metadataFilters: {
+            tags: (parsed.searchParams.get('tags') || '').split(',').map((tag) => tag.trim()).filter(Boolean),
+            sourceFormat: parsed.searchParams.get('sourceFormat') || undefined,
+            sourceType: parsed.searchParams.get('sourceType') || undefined,
+          },
+          queryRewrite: parsed.searchParams.get('queryRewrite') !== 'false',
+          accessContext: requestDocumentAccessContext,
+        }, { invalid: 'Invalid ThumbGate search request' });
         return;
       }
 
@@ -14810,23 +14893,17 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
         const body = await readProjectBody(req);
-        let results;
-        try {
-          results = await searchThumbgateAsync({
-            query: body.query || body.q || '',
-            limit: body.limit,
-            source: body.source,
-            signal: body.signal,
-            feedbackDir: requestFeedbackDir,
+        await sendStoreQuery(res, 'search', {
+          query: body.query || body.q || '',
+          limit: body.limit,
+          source: body.source,
+          signal: body.signal,
+          feedbackDir: requestFeedbackDir,
           projectKey: requestProjectKey,
-            metadataFilters: body.filters,
-            queryRewrite: body.queryRewrite !== false,
-            accessContext: requestDocumentAccessContext,
-          });
-        } catch (err) {
-          throw createHttpError(400, err.message || 'Invalid ThumbGate search request');
-        }
-        sendJson(res, 200, results);
+          metadataFilters: body.filters,
+          queryRewrite: body.queryRewrite !== false,
+          accessContext: requestDocumentAccessContext,
+        }, { invalid: 'Invalid ThumbGate search request' });
         return;
       }
 
@@ -15085,47 +15162,19 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
 
-        let memories = body.inputPath ? loadDpoExportMemories(paths).map((row) => ({ ...row, ...projectForRecord(row) })) : readProjectRows(requestFeedbackDir, 'memory-log.jsonl', projectOptions);
         // "All projects" on this machine also means the user's main ~/.thumbgate store. Loopback callers of a local
         // server only: never a hosted tenant, and never a deployed server reading its own home directory.
-        let home = null;
-        if (!body.inputPath && !body.memoryLogPath && parsed.searchParams.get('project') === 'all'
+        const withHomeStore = !body.inputPath && !body.memoryLogPath && parsed.searchParams.get('project') === 'all'
           && !requestDataIdentity.partition && !tenantDataScope() && !process.env.RAILWAY_ENVIRONMENT
-          && isLocalRequest(req) && /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '')) {
-          try {
-            home = require('../../scripts/export-dpo-pairs').homeStore(requestFeedbackDir, memories);
-          } catch (error) {
-            debugApiFallback('home store left out of the DPO export', error);
-          }
-          if (home) memories = home.memories;
-        }
-        // Strict pairing reads this request's feedback-log.jsonl, not the default store.
-        const result = exportDpoFromMemories(memories, body.inputPath ? projectOptions : { ...projectOptions, feedbackDir: requestFeedbackDir, extraFeedbackDirs: home ? home.feedbackDirs : [] });
-        if (paths.outputPath) {
-          fs.mkdirSync(path.dirname(paths.outputPath), { recursive: true });
-          fs.writeFileSync(paths.outputPath, result.jsonl);
-        }
-
-        const response = {
-          pairs: result.pairs.length,
-          pairCount: result.pairs.length,
-          errors: result.errors.length,
-          learnings: result.learnings.length,
-          unpairedErrors: result.unpairedErrors.length,
-          unpairedLearnings: result.unpairedLearnings.length,
-          // Why each record did not become a pair (counts only, no content), e.g. no_rejected_action_recorded.
-          droppedByReason: result.droppedByReason || {},
-          // Unpaired KTO rows ({ prompt, completion, label }) from every thumbs record with a prompt and an agent action.
-          ktoCount: (result.ktoRecords || []).length,
-          ktoSkippedByReason: result.ktoSkippedByReason || {},
-          homeStoreMemories: home ? home.memoriesAdded : 0,
+          && isLocalRequest(req) && /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '');
+        await sendStoreQuery(res, 'dpoExport', {
+          projectOptions,
+          feedbackDir: requestFeedbackDir,
+          inputPath: paths.inputPath,
           outputPath: paths.outputPath,
-        };
-        if (body.includePairs === true) {
-          response.records = result.pairs;
-          response.ktoRecords = result.ktoRecords || [];
-        }
-        sendJson(res, 200, response);
+          includePairs: body.includePairs === true,
+          withHomeStore,
+        });
         return;
       }
 
@@ -16474,6 +16523,7 @@ module.exports = {
     issueSsoPendingState,
     consumeSsoPendingState,
     clearInMemoryAuthSessionsForTests,
+    isHostedOwnerEmail,
     requestPrefersMarkdown,
     buildApiRateLimitHeaders,
     filterOriginTrialTokensForHost,
