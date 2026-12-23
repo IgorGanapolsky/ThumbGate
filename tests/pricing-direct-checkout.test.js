@@ -22,7 +22,7 @@ test('pricing page shows the Pro card before the Free card', () => {
 
 test('refund and cancel line sits between the Get Pro button and the yearly option', () => {
   const button = pricing.indexOf('data-cta-id="pricing_pro_checkout"');
-  const line = pricing.indexOf('Cancel anytime. Full refund within 7 days of your first charge.');
+  const line = pricing.indexOf('$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.');
   const yearly = pricing.indexOf('id="pro-annual"');
   assert.ok(button !== -1 && line > button && line < yearly);
   // Same policy the pro-charge facts block already states.

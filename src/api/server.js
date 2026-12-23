@@ -3456,12 +3456,12 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
         utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'pro_annual_149', utm_content: 'skip_form',
         cta_id: 'pro_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
       }, parsed, includeAttribution),
-      ctaLabel: 'Pay $149/yr with Stripe →',
+      ctaLabel: process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Pay $149/yr with Stripe →' : 'Start 14-day free trial, then $149/yr →',
     };
   }
   return {
     title: 'Start ThumbGate Pro',
-    blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears on the next screen right after payment.',
+    blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears on the next screen.',
     price: '$19',
     unit: '/mo',
     directAction: '/go/pro-direct',
@@ -3469,7 +3469,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
       utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'pro_upgrade', utm_content: 'skip_form',
       cta_id: 'pro_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
     }, parsed, includeAttribution),
-    ctaLabel: 'Pay $19/mo with Stripe →',
+    ctaLabel: process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Pay $19/mo with Stripe →' : 'Start 14-day free trial, then $19/mo →',
   };
 }
 
@@ -3642,7 +3642,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
   : `${planView.price}<small>${planView.unit}</small>`}</div>
 ${planView.team ? renderTeamSeatControls(planView.team) : ''}
-<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
+<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
@@ -3652,7 +3652,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-${planView.team ? '' : `<p class="cta-reassure">Cancel anytime · 7-day full refund · Instant Pro key</p>${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
+${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
 ${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
 <p class="choice-note">${planView.team && planView.team.trialOn ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
@@ -5120,7 +5120,23 @@ const loadHostMatrixPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtm
 const loadChangelogPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtml(CHANGELOG_PAGE_PATH, cfg, ctx);
 
 function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
-  return loadPublicMarketingTemplateHtml(PRICING_PAGE_PATH, runtimeConfig, pageContext);
+  let html = loadPublicMarketingTemplateHtml(PRICING_PAGE_PATH, runtimeConfig, pageContext);
+  if (process.env.THUMBGATE_PRO_TRIAL === '0') {
+    const proPrice = String(runtimeConfig && runtimeConfig.proPriceDollars || 19);
+    html = html
+      .replace('Try Pro free for 14 days', 'Get Pro')
+      .replace(
+        `Pro: 14 days free, $0 today, then $${proPrice}/month. Cancel before day 14 and pay nothing.`,
+        `Pro is $${proPrice}/month. Cancel anytime, 7-day full refund.`
+      )
+      .replace('Start 14-day free trial', `Get Pro — $${proPrice}/month`)
+      .replace(
+        '$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.',
+        'Cancel anytime. Full refund within 7 days of your first charge.'
+      )
+      .replace('Try Pro yearly free for 14 days', 'Get Pro yearly ($149/year)');
+  }
+  return html;
 }
 
 function loadOperatorFrameworkPageHtml(runtimeConfig, pageContext = {}) {

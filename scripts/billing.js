@@ -636,8 +636,16 @@ function appendTrialEmailRecord(payload) {
   });
 }
 
+// A Pro card trial is marked at creation; Stripe may report payment_status 'paid' once the $0 trial invoice settles, so never infer it from payment_status alone.
+function isProCardTrialSession(session) {
+  if (!session) return false;
+  return session.payment_status === 'no_payment_required' || (session.metadata && session.metadata.proCardTrial === 'true') === true;
+}
+
 function computeTrialEndAt(session) {
-  const trialDays = String(session && session.metadata && session.metadata.planId || '').toLowerCase() === 'team' ? 14 : 7;
+  const sessionPlan = String(session && session.metadata && session.metadata.planId || '').toLowerCase();
+  const realTrial = !session || isProCardTrialSession(session) || session.payment_status === undefined;
+  const trialDays = (sessionPlan === 'team' || (sessionPlan === 'pro' && realTrial)) ? 14 : 7;
   const TRIAL_DAYS_MS = trialDays * 24 * 60 * 60 * 1000;
   if (session && session.subscription && typeof session.subscription === 'object') {
     const trialEndUnix = session.subscription.trial_end;
@@ -651,7 +659,32 @@ function computeTrialEndAt(session) {
   return new Date(Date.now() + TRIAL_DAYS_MS);
 }
 
-function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, appOrigin } = {}) {
+// Webhook sessions carry only a subscription id, so read Stripe's own trial_end before the email names a charge date. A delayed or retried webhook would otherwise date the trial from processing time. Any lookup failure keeps the computed fallback.
+async function resolveWebhookTrialEndAt(session) {
+  const fallback = computeTrialEndAt(session);
+  const subscriptionId = session && typeof session.subscription === 'string' ? session.subscription : null;
+  // Only trial emails name a charge date, and fulfillment must never wait on an email-only read: bound the lookup.
+  const isTrialEmail = session && (isProCardTrialSession(session) || String(session.metadata && session.metadata.planId || '').toLowerCase() === 'team');
+  if (!subscriptionId || !isTrialEmail) return fallback;
+  try {
+    const lookup = getStripeClient().subscriptions.retrieve(subscriptionId);
+    lookup.catch(() => {});
+    let timer;
+    const subscription = await Promise.race([
+      lookup,
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), 2500); }),
+    ]);
+    clearTimeout(timer);
+    if (subscription && typeof subscription.trial_end === 'number' && subscription.trial_end > 0) {
+      return new Date(subscription.trial_end * 1000);
+    }
+  } catch (_) {
+    // Stripe unavailable or key missing: the 14-day fallback still applies.
+  }
+  return fallback;
+}
+
+function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, appOrigin, trialing } = {}) {
   const email = normalizeEmail(customerEmail);
   const origin = resolvePublicAppOrigin(appOrigin);
   const dashboardUrl = joinPublicUrl(origin, '/dashboard');
@@ -659,11 +692,14 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const supportEmail = process.env.THUMBGATE_SUPPORT_EMAIL || CONFIG.TRIAL_EMAIL_REPLY_TO || 'igor.ganapolsky@gmail.com';
   const command = `npx thumbgate pro --activate --key=${apiKey || ''}`;
   const isTeamTrial = planId === 'team';
-  const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : 'Your 7-day ThumbGate Pro trial is live';
-  const preheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
-  const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : 'Your 7-day ThumbGate Pro trial is live.';
+  // Team trials start with no card (#6777). A Pro session charged up front (pay-now after an opt-out) is not a card trial.
+  const isCardTrial = planId === 'pro' && trialing !== false;
+  const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live' : 'Your 7-day ThumbGate Pro trial is live');
+  const preheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : (isCardTrial ? 'Your card is charged on day 14. Cancel anytime before then from your billing portal.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.');
+  const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live.' : 'Your 7-day ThumbGate Pro trial is live.');
   const intro = 'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes before the next tool call. It keeps lessons local and turns repeated mistakes into Reliability Gateway blocks.';
   const exampleFeedback = 'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
+  const portalUrl = joinPublicUrl(origin, '/portal');
   const safeDashboardUrl = escapeHtml(dashboardUrl);
   const safeDocsUrl = escapeHtml(docsUrl);
   const safeSupportEmail = escapeHtml(supportEmail);
@@ -677,6 +713,8 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
     text: [
       headline,
       '',
+      isCardTrial ? `Your card is charged on day 14 unless you cancel before then. Cancel any time from your billing portal: ${portalUrl}` : null,
+      isCardTrial ? '' : null,
       intro,
       '',
       'Next 3 minutes:',
@@ -713,6 +751,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
             </tr>
             <tr>
               <td style="padding:26px;">
+                ${isCardTrial ? '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;font-weight:600;">Your card is charged on day 14 unless you cancel before then. Cancel any time from your <a href="' + escapeHtml(portalUrl) + '" style="color:#087a91;">billing portal</a>.</p>' : ''}
                 <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;">Run one command, open the dashboard, then give one concrete thumb signal. ThumbGate keeps the lesson local and turns repeated mistakes into Reliability Gateway blocks.</p>
                 <p style="margin:0 0 24px;">
                   <a href="${safeDashboardUrl}" style="display:inline-block;background:#45bfd8;color:#061015;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:6px;">Open your dashboard</a>
@@ -858,6 +897,7 @@ async function sendTrialActivationEmail(params = {}, options = {}) {
         customerName: params.customerName,
         trialEndAt: params.trialEndAt,
         planId,
+        trialing: params.trialing,
         idempotencyKey,
       });
       if (!response || response.sent !== true) {
@@ -891,6 +931,7 @@ async function sendTrialActivationEmail(params = {}, options = {}) {
         apiKey,
         sessionId,
         planId,
+        trialing: params.trialing,
         appOrigin: params.appOrigin,
       });
       message.idempotencyKey = idempotencyKey;
@@ -4172,16 +4213,21 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
   const trialFlag = (normalizeText(checkoutMetadata?.trial) || '').toLowerCase();
   // Team starts with a 14-day trial and no card. Stripe asks for one before day 14; without one the trial ends (trial_settings below).
   const teamTrial = !pack && checkoutSelection.planId === 'team' && process.env.THUMBGATE_TEAM_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
-  const shouldStartTrial = !pack && (
+  // Pro starts with the same 14-day card trial (Igor, 2026-12-21): 38 Pro checkouts reached Stripe in 30 days and none paid, so $0 today replaces "pay $19 now".
+  const proTrial = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
+  const proTrialKilled = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL === '0';
+  const shouldStartTrial = !pack && !proTrialKilled && (
     teamTrial
+    || proTrial
     || explicitTrialDays > 0
     || trialFlag === '1'
     || trialFlag === 'true'
     || trialFlag === 'yes'
   );
-  const trialPeriodDays = explicitTrialDays > 0
+  // The page and Stripe text promise 14 days for Pro, so a metadata trial length never changes it.
+  const trialPeriodDays = proTrial ? 14 : explicitTrialDays > 0
     ? Math.min(explicitTrialDays, 30)
-    : (teamTrial ? 14 : 7);
+    : ((teamTrial || proTrial) ? 14 : 7);
 
   const sessionPayload = {
     success_url: successUrl,
@@ -4205,17 +4251,20 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       priceId: pack ? checkoutMetadata.priceId : (activePriceId || priceGuard.activePriceIdOrNull(checkoutSelection.priceId)),
       packId: pack ? pack.id : null,
       credits: pack ? pack.credits : null,
+      proCardTrial: (!pack && proTrial && shouldStartTrial) ? 'true' : null,
     }),
     ...(pack ? {} : {
       payment_method_collection: teamTrial ? 'if_required' : 'always',
-      ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...(teamTrial ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
+      ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...((teamTrial || proTrial) ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
       custom_text: {
         submit: {
           message: checkoutSelection.planId === 'team'
             ? (teamTrial
                 ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends.`
                 : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
-            : 'Cancel anytime. 7-day no-questions-asked refund on your first payment. Your Pro key appears on the next screen right after payment.',
+            : (proTrial
+                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. Your card is charged on day 14. Cancel anytime before then; a full refund within 7 days of that first charge is in our terms. Your Pro key appears on the next screen.`
+                : 'Cancel anytime. Full refund within 7 days of your first charge, as in our terms. Your Pro key appears on the next screen right after payment.'),
         },
       },
     }),
@@ -4275,6 +4324,7 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         customerName,
         trialEndAt,
+        trialing: isProCardTrialSession(session),
         apiKey: provisioned.key,
         planId: session.metadata?.planId || session.metadata?.packId || null,
         appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
@@ -4308,7 +4358,7 @@ async function getCheckoutSessionStatus(sessionId) {
 
   try {
     const stripe = getStripeClient();
-    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ['subscription'] });
     const diagnosticOrder = isDiagnosticCheckoutSession(session);
     const provisioningGrant = resolveCheckoutProvisioningGrant(session);
     const isPaid = session.payment_status === 'paid'
@@ -4328,7 +4378,8 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         credits: provisioningGrant.credits,
         orderId: session.id,
-        subscriptionId: session.subscription,
+        // The status lookup expands `subscription` to read trial_end, so pass only its id on.
+        subscriptionId: (session.subscription && typeof session.subscription === 'object') ? session.subscription.id : session.subscription,
         orderCreatedAt: session.created,
         enforceCancellationHistory: provisioningGrant.kind === 'subscription',
         entitlementKind: provisioningGrant.kind,
@@ -4352,6 +4403,7 @@ async function getCheckoutSessionStatus(sessionId) {
         customerEmail,
         customerName,
         trialEndAt,
+        trialing: isProCardTrialSession(session),
         apiKey: provisioned.key,
         planId: session.metadata?.planId || session.metadata?.packId || null,
         appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
@@ -4922,7 +4974,7 @@ async function handleWebhook(rawBody, signature) {
       const traceId = session.metadata?.traceId || null;
       const packId = session.metadata?.packId || null;
       const customerName = session.customer_details?.name || null;
-      const trialEndAt = computeTrialEndAt(session);
+      const trialEndAt = await resolveWebhookTrialEndAt(session);
       // OpenAI Ads measurement: no-op without its env vars, live mode only, never blocks the webhook.
       void reportCompletedCheckout(session);
 
@@ -4980,6 +5032,7 @@ async function handleWebhook(rawBody, signature) {
           customerEmail,
           customerName,
           trialEndAt,
+          trialing: isProCardTrialSession(session),
           apiKey: result.key,
           planId: session.metadata?.planId || packId || null,
           appOrigin: process.env.THUMBGATE_PUBLIC_APP_ORIGIN,
