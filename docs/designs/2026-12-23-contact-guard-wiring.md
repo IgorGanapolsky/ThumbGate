@@ -18,14 +18,14 @@ Terms:
 *   **Unseen reply:** the person wrote back and the owner has not run `thumbgate contacts seen`. **Open promise:** a commitment stored with `thumbgate contacts commit`.
 *   **Do-not-contact (DNC):** a person who asked not to be contacted, from three sources: the owner's entries in `contacts.json`, domains in `config/dnc-domain-hashes.json` (SHA-256 hashes, so the public repo names no one), and the private outreach seed (`THUMBGATE_OUTREACH_SEED`).
 *   **Advice:** a warning the hook returns to the agent while the call still runs. **Refusal:** the hook denies the call.
-*   **`alwaysBlock`:** a flag on a refusal that no mode may soften. After this change only a DNC result carries it.
+*   **`alwaysBlock`:** a flag on a refusal that no mode except `off` may soften. `off` switches the whole guard off, DNC included, and is the owner's total opt-out. After this change only a DNC result carries it.
 *   **Hard floor:** the refusals the engine applies before any learned or configured gate (`evaluateUnconditionalHardFloorRaw`).
 
 ## Problem
 
 Agents on one machine wrote to the same person twice and contradicted what another agent had promised, because no agent could see what the others sent. Part 1 answers that but was inert. As merged it defaults to `block` and marks three refusals (`store-unreadable`, `unknown-recipient`, the lock failure) `alwaysBlock`. Once wired, it would refuse every send with no recorded history read, and every send through a mail tool whose recipient field the library does not recognise (for example `recipient_email`).
 
-Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our agents. all of our agents fully unleashed") that his own agents are not to be limited. The technical reason agrees: a refusal that depends on a record an agent must first create (a history read) stalls every agent that has not been told to create it, and a stalled agent sends nothing to anyone. Refusing a send to someone who asked not to be contacted is a different matter and stays.
+Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our agents. all of our agents fully unleashed") that his own agents are not to be limited. The technical reason agrees: a refusal that depends on a record an agent must first create (a history read) stops every agent that cannot create it. The block text names the command, so an agent with a shell recovers in one step, but one without a shell (a hosted MCP caller) cannot, and every agent pays an extra round trip per person. Refusing a send to someone who asked not to be contacted is a different matter and stays.
 
 ## Goals
 
@@ -56,7 +56,7 @@ Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our ag
 ## Alternatives
 
 *   **Default `block` (part 1 as merged).** Rejected: it stalls every agent without a recorded history read, the situation the owner ruled out.
-*   **Default `off` with DNC only.** Rejected: agents then get no history, holder or promise advice, which is the purpose of part 1.
+*   **Default `off`.** Rejected (and `off` has no DNC-only form): agents then get no history, holder or promise advice, which is the purpose of part 1.
 *   **Hybrid chosen: advice for checks 1 to 4, refusal when DNC is known or knowable.** Chosen over per-check modes (for example block only `other-agent`) because one switch is easier to explain and `block` is rarely wanted; per-check modes can follow if an owner asks. Escalating to refusal after N ignored advisories was rejected as unpredictable.
 *   **Record inside the check instead of after the allow.** Rejected: another gate could refuse after the guard recorded, leaving a holder for a send that never happened (a phantom holder).
 *   **Soften DNC in `warn`.** Rejected: it records a person's own request.
@@ -79,10 +79,13 @@ Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our ag
 ## Accepted trade-offs
 
 *   By default checks 2 and 3 only advise: a second agent can still write to the same person and is told who wrote last. An owner who wants a refusal sets `block`.
-*   While `contacts.json` is unreadable, the owner's own DNC entries in it are not applied. The shipped hashes and the private seed still are (`staticDoNotContact`), so the exposure is limited to entries the owner added with `thumbgate contacts dnc`. The advice tells the agent to stop and tell the owner.
+*   While `contacts.json` is unreadable, the owner's own DNC entries in it are not applied. The shipped hashes and the private seed still are (`staticDoNotContact`), so the exposure is limited to the owner's own entries in the unreadable file (per-person and per-domain entries added with `thumbgate contacts dnc`). The advice tells the agent to stop and tell the owner.
 *   A send through a tool with no ThumbGate hook is invisible to the guard.
 *   In `block` mode the hold is not atomic: the hook checks read-only and records after the allow, so two agents sending in the same moment can both pass, and the second `recordAllowed` re-judges under the lock, returns a refusal that is discarded, and records nothing (the second send still goes out).
 *   Recording is best effort: it is skipped with no agent identity, on a lock timeout, on any exception, and for an `ask` send that a person later approves.
+*   In `warn` mode a send that drew an `other-agent` advisory still goes out and `recordAllowed` then makes the sender the holder. Two agents alternating on one person each see the other as holder; the advice stays accurate (it names who sent last) but is not a lock.
+*   `staticDoNotContact` reads email addresses in the JSON of the call only. It does not decode base64 or MIME `raw` payloads, and it does not look for DNC phone numbers or Slack ids. At the three gap exits those sends advise rather than refuse. "Never reached through a gap" in the code comment means: not through an unknown field holding a plain address.
+*   A DNC match on any plain address in the call, such as a quoted reply chain, also stops that call at the three gap exits, and only `off` or editing the hashes lifts it.
 *   A typo in `THUMBGATE_CONTACT_GUARD` (for example `blok`) means `warn`. The changeset and CLI reference name the three values.
 *   `inbound` and `threads` in `contacts.json` are not capped (only `reviews` is). A person has few threads.
 *   Advice repeats on each send with no history read. It is the signal that tells an agent to read the history.

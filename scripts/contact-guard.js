@@ -429,7 +429,7 @@ function agentIdentity(sessionId = '') {
 }
 
 // When the store or the recipient cannot be read, the shipped hashes and the private seed can still judge every address
-// in the call (also ones in fields the guard does not know), so a do-not-contact person is never reached through a gap.
+// in the call (also ones in fields the guard does not know), so a do-not-contact person is not reached through an unknown field that holds a plain address.
 function staticDoNotContact(toolInput, known = []) {
   const found = new Set(known);
   let json = '';
@@ -453,7 +453,7 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   try { state = readState(feedbackDir); } catch {
     const known = staticDoNotContact(toolInput, recipientsOf(toolInput));
     if (known) return known;
-    return deny('store-unreadable', `ThumbGate cannot read ${statePath(feedbackDir)}. Stop and tell the owner: the file holds do-not-contact entries, so do not move it aside. The owner repairs it in a terminal (or sets THUMBGATE_CONTACT_GUARD=off).`);
+    return deny('store-unreadable', `ThumbGate cannot read ${statePath(feedbackDir)}. Stop and tell the owner: the file holds do-not-contact entries, so do not move it aside. The owner repairs it in a terminal.`);
   }
   const thread = threadOf(toolInput);
   let addrs = recipientsOf(toolInput);
