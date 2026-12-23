@@ -15,7 +15,7 @@ const home = path.join(root, 'home');
 const homeDir = path.join(home, '.thumbgate');
 const folder = path.join(home, 'workspace');
 const folderDir = path.join(folder, '.thumbgate');
-const key = crypto.randomUUID();
+const key = 'tg_pro_' + crypto.randomUUID().replace(/-/g, '');
 
 function seed(dir, name) {
   fs.mkdirSync(dir, { recursive: true });

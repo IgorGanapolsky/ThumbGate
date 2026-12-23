@@ -2904,7 +2904,7 @@ describe('bin/cli.js', () => {
     const isolatedDir = makeTmpDir();
     const result = runCliSync(['capture', '--feedback=up', '--context=cli test verification'], {
       cwd: isolatedDir,
-      env: { ...process.env, THUMBGATE_NO_RATE_LIMIT: '1' },
+      env: { ...process.env, HOME: isolatedDir, USERPROFILE: isolatedDir, THUMBGATE_API_KEY: 'tg_pro_cli_test_key' },
     });
     fs.rmSync(isolatedDir, { recursive: true, force: true });
     // Exit 0 (promoted) or 2 (signal logged only) are both valid
@@ -2915,7 +2915,7 @@ describe('bin/cli.js', () => {
     const isolatedDir = makeTmpDir();
     const result = runCliSync(
       ['capture', '--feedback=down', '--context=test failure', '--what-went-wrong=broke it'],
-      { cwd: isolatedDir, env: { ...process.env, THUMBGATE_NO_RATE_LIMIT: '1' } }
+      { cwd: isolatedDir, env: { ...process.env, HOME: isolatedDir, USERPROFILE: isolatedDir, THUMBGATE_API_KEY: 'tg_pro_cli_test_key' } }
     );
     fs.rmSync(isolatedDir, { recursive: true, force: true });
     assert.notEqual(result.status, 1, `capture should not exit 1:\n${result.stderr}`);
@@ -2925,7 +2925,7 @@ describe('bin/cli.js', () => {
     const isolatedDir = makeTmpDir();
     const result = runCliSync(
       ['capture', 'down', 'deleted prod config', 'ran rm on .env', 'never delete .env files'],
-      { cwd: isolatedDir, env: { ...process.env, THUMBGATE_NO_RATE_LIMIT: '1' } }
+      { cwd: isolatedDir, env: { ...process.env, HOME: isolatedDir, USERPROFILE: isolatedDir, THUMBGATE_API_KEY: 'tg_pro_cli_test_key' } }
     );
     fs.rmSync(isolatedDir, { recursive: true, force: true });
     assert.notEqual(result.status, 1, `capture should not exit 1:\n${result.stderr}`);
@@ -2940,10 +2940,12 @@ describe('bin/cli.js', () => {
         cwd: isolatedDir,
         env: {
           ...process.env,
+          HOME: isolatedDir,
+          USERPROFILE: isolatedDir,
           THUMBGATE_FEEDBACK_DIR: feedbackDir,
           THUMBGATE_NO_NUDGE: '1',
           THUMBGATE_FORESIGHT: '0',
-          THUMBGATE_NO_RATE_LIMIT: '1',
+          THUMBGATE_API_KEY: 'tg_pro_cli_test_key',
         },
       }
     );
