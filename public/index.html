@@ -1616,6 +1616,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <a href="/openapi.json">OpenAPI</a>
         <a href="/guide">Setup</a>
         <a href="/how-it-works">How it works</a>
+        <a href="/for-business">For owners</a>
         <a href="/dashboard">Dashboard</a>
         <a href="#thumbgate-dashboard-command">Local CLI</a>
         <a href="/terms">Terms</a>
@@ -2005,17 +2006,30 @@ $ ... "terraform destroy" | thumbgate gate-check
     var keyInput = document.getElementById('paidLoginKeyInput');
     var statusEl = document.getElementById('paidLoginStatus');
     var loginSubmitting = false;
+    // Remember the last confirmed signed-in label so Back / bfcache restores paint it at once,
+    // instead of flashing "Log in" until /v1/auth/session answers. The server stays the source of truth.
+    var AUTH_HINT_KEY = 'tg_nav_auth_hint';
+    function paintPaidAuth(label) {
+      if (dashLink) dashLink.style.display = label ? 'inline-flex' : 'none';
+      if (loginBtn) loginBtn.textContent = label || 'Log in';
+    }
     async function syncPaidAuthSession() {
       try {
-        var res = await fetch('/v1/auth/session', { credentials: 'same-origin' });
+        var res = await fetch('/v1/auth/session', { credentials: 'same-origin', cache: 'no-store' });
         if (!res.ok) return;
         var data = await res.json();
-        if (data && data.authenticated && dashLink) {
-          dashLink.style.display = 'inline-flex';
-          if (loginBtn) loginBtn.textContent = data.ssoProvider ? '✓ Signed in' : 'Switch key';
+        if (data && data.authenticated) {
+          var label = data.ssoProvider ? '✓ Signed in' : 'Switch key';
+          paintPaidAuth(label);
+          try { localStorage.setItem(AUTH_HINT_KEY, label); } catch (e) {}
+        } else {
+          paintPaidAuth('');
+          try { localStorage.removeItem(AUTH_HINT_KEY); } catch (e) {}
         }
       } catch (e) {}
     }
+    try { var hintedLabel = localStorage.getItem(AUTH_HINT_KEY); if (hintedLabel) paintPaidAuth(hintedLabel); } catch (e) {}
+    window.addEventListener('pageshow', function (event) { if (event.persisted) syncPaidAuthSession(); });
     window.tgTogglePaidKeyBox = function (forceOpen) {
       if (!keyPanel) return;
       var open = typeof forceOpen === 'boolean' ? forceOpen : keyPanel.hasAttribute('hidden');
