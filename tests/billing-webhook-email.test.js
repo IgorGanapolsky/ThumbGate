@@ -154,6 +154,21 @@ test('handleWebhook invokes mailer.sendTrialWelcomeEmail with license key + cust
   billing._mailer = null;
 });
 
+test('a repeated webhook for an earlier guest order keeps the customer its key was issued to', async () => {
+  primeEnv('guestreplay');
+  const billing = freshBilling();
+  billing._mailer = { sendTrialWelcomeEmail: async () => ({ sent: true, id: 'email_fake_guest' }) };
+  const issued = billing.provisionApiKey('guest_named_by_email', { customerEmail: 'guest@example.com', credits: 1000, orderId: 'cs_test_guest', entitlementKind: 'credit_pack' });
+  const event = makeCheckoutCompletedEvent({
+    email: 'guest@example.com', customerId: null, sessionId: 'cs_test_guest', amountTotal: 1000, mode: 'payment', metadata: {},
+    paymentLinkId: 'plink_1UYSOZGGBpd520QYsB3S18JB',
+  });
+  const res = await billing.handleWebhook(Buffer.from(JSON.stringify(event)), null);
+  assert.deepEqual([res.result.key, res.result.customerId], [issued.key, 'guest_named_by_email']);
+  assert.deepEqual([...new Set(billing.loadRevenueLedger().map((row) => row.customerId))], ['guest_named_by_email']);
+  billing._mailer = null;
+});
+
 test('webhook reads trial_end from the Stripe subscription when the session carries only its id', async () => {
   primeEnv('subid');
   const billing = freshBilling();

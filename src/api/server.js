@@ -7711,7 +7711,7 @@ function findLinkedKey(email) {
 function getPaidAuthSessionEntry(...args) {
   const entry = readAuthSessionEntry(...args);
   if (!entry || !['customer', 'sso_free'].includes(entry.subjectType)) return entry;
-  if (!entry.ssoEmail) return loadKeyStoreChecked().store.keys[entry.apiKey]?.active ? entry : null;
+  if (!entry.ssoEmail) return loadKeyStoreChecked().store.keys[entry.apiKey] && validateApiKey(entry.apiKey).valid ? entry : null;
   const linked = findLinkedKey(entry.ssoEmail);
   return linked ? { ...entry, ...linked, subjectType: 'customer' } : { ...entry, apiKey: '', customerId: null, subjectType: 'sso_free' };
 }
@@ -8646,7 +8646,11 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
   }
   if (req.method === 'POST' && pathname === '/v1/sync/device/token') {
     const body = await parseJsonBody(req, 4096).catch(() => ({}));
-    sendJson(res, 200, sync.exchangeDeviceCode(storeDir, String((body && body.deviceCode) || '')), noStore);
+    const exchanged = sync.exchangeDeviceCode(storeDir, String((body && body.deviceCode) || ''));
+    // An approval whose key or link ended in the meantime signs nothing in, so the machine keeps the sign-in it had.
+    const ended = exchanged.token && !linkedDevice(sync.resolveDeviceToken(storeDir, exchanged.token));
+    if (ended) sync.revokeDeviceToken(storeDir, exchanged.token);
+    sendJson(res, 200, ended ? { status: 'expired' } : exchanged, noStore);
     return true;
   }
   if (req.method === 'POST' && pathname === '/v1/sync/device/approve') {
@@ -8742,6 +8746,11 @@ async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOper
     if (body?.unlinkFrom) {
       const same = Boolean(accountHash) && body.unlinkFrom === current.ssoEmail;
       if (same) linkKeyAccount(null, accountHash);
+      const { store, healthy } = loadKeyStoreChecked();
+      if (same && (!healthy || Object.values(store.keys).some((meta) => meta?.linkedAccounts?.[accountHash]))) {
+        sendJson(res, 503, { ok: false, error: 'This could not be saved. Try again in a minute.' }, noStoreHeaders);
+        return;
+      }
       sendJson(res, same ? 200 : 409, { ok: same, ...(same ? { linked: false } : { error: 'Reload the page: another account is signed in.' }) }, noStoreHeaders);
       return;
     }

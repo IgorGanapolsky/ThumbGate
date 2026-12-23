@@ -326,10 +326,58 @@ test('unlinking with nothing linked, or an unreadable key store, never rewrites 
   const good = fs.readFileSync(file, 'utf8');
   fs.writeFileSync(file, good.slice(0, -5));
   try {
-    await post({ unlinkFrom: email }, cookie);
+    assert.equal((await post({ unlinkFrom: email }, cookie)).status, 503, 'and never says it is done');
     assert.equal(fs.readFileSync(file, 'utf8'), good.slice(0, -5));
   } finally {
     fs.writeFileSync(file, good);
+  }
+  const again = await post({ unlinkFrom: email }, cookie);
+  assert.deepEqual([again.status, (await again.json()).linked], [200, false]);
+});
+
+test('a used-up credit pack cannot approve a machine, and a code approved before its key was replaced signs nothing in', async () => {
+  const json = (route, body, cookie = '') => fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) });
+  const pack = buyKey(person('usedup'), { entitlementKind: 'credit_pack', credits: 1 });
+  const spent = cookieOf(await showKey(pack.key), 'thumbgate_auth_session');
+  assert.equal((await session(spent)).authenticated, true);
+  billing.recordUsage(pack.key);
+  const first = await (await json('/v1/sync/device/code', {})).json();
+  assert.equal((await json('/v1/sync/device/approve', { userCode: first.userCode }, spent)).status, 401);
+
+  const { key } = buyKey(person('late'));
+  const cookie = cookieOf(await showKey(key), 'thumbgate_auth_session');
+  const second = await (await json('/v1/sync/device/code', {})).json();
+  assert.equal((await json('/v1/sync/device/approve', { userCode: second.userCode }, cookie)).status, 200);
+  billing.rotateApiKey(key);
+  assert.deepEqual(await (await json('/v1/sync/device/token', { deviceCode: second.deviceCode })).json(), { status: 'expired' });
+});
+
+test('the dashboard adds or removes a plan only when the server confirmed it, and otherwise says why', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
+  const source = html.slice(html.indexOf('async function changePlanLink'), html.indexOf('function disconnectKey'));
+  const run = async (projectFetch) => {
+    const status = { className: '', textContent: '' };
+    const seen = { status, reloads: 0 };
+    const page = { projectFetch, SIGNED_IN_EMAIL: 'a@example.test', document: { getElementById: () => status }, window: { location: { reload: () => { seen.reloads += 1; } } } };
+    require('node:vm').createContext(page);
+    require('node:vm').runInContext(source, page);
+    await page.unlinkPlan();
+    seen.added = await page.changePlanLink({ apiKey: 'tg_made_up', linkTo: 'a@example.test' }, true);
+    return seen;
+  };
+  const answers = (ok, body) => async () => ({ ok, json: async () => body });
+  const done = await run(answers(true, { linked: false }));
+  assert.deepEqual([done.reloads, done.status.textContent], [1, '']);
+  assert.notEqual(done.added, '', 'a session without the link is not a success');
+  assert.equal((await run(answers(true, { linked: true }))).added, '');
+  const refused = await run(answers(false, { error: 'Reload the page: another account is signed in.' }));
+  assert.deepEqual([refused.reloads, refused.status.className], [0, 'auth-status err']);
+  assert.match(refused.status.textContent, /another account is signed in/);
+  for (const broken of [async () => { throw new Error('offline'); }, async () => ({ ok: true, json: async () => { throw new Error('not JSON'); } })]) {
+    const lost = await run(broken);
+    assert.equal(lost.reloads, 0);
+    assert.match(lost.status.textContent, /try again/i);
+    assert.match(lost.added, /try again/i);
   }
 });
 

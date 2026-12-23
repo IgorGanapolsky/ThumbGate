@@ -10,9 +10,10 @@ const path = require('node:path');
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const serverFeedbackDir = tmp('tg-team-server-');
-const saved = { dir: process.env.THUMBGATE_FEEDBACK_DIR, key: process.env.THUMBGATE_API_KEY, op: process.env.THUMBGATE_OPERATOR_KEY };
+const saved = { dir: process.env.THUMBGATE_FEEDBACK_DIR, key: process.env.THUMBGATE_API_KEY, op: process.env.THUMBGATE_OPERATOR_KEY, keys: process.env._TEST_API_KEYS_PATH };
 process.env.THUMBGATE_FEEDBACK_DIR = serverFeedbackDir;
 process.env.THUMBGATE_API_KEY = 'team-test-admin-key';
+process.env._TEST_API_KEYS_PATH = path.join(serverFeedbackDir, 'api-keys.json');
 delete process.env.THUMBGATE_OPERATOR_KEY;
 
 const team = require('../scripts/team-rules');
@@ -32,7 +33,7 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => handle.server.close(resolve));
-  for (const [k, v] of [['THUMBGATE_FEEDBACK_DIR', saved.dir], ['THUMBGATE_API_KEY', saved.key], ['THUMBGATE_OPERATOR_KEY', saved.op]]) {
+  for (const [k, v] of [['THUMBGATE_FEEDBACK_DIR', saved.dir], ['THUMBGATE_API_KEY', saved.key], ['THUMBGATE_OPERATOR_KEY', saved.op], ['_TEST_API_KEYS_PATH', saved.keys]]) {
     if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
 });

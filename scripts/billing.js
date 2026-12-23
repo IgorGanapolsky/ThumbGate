@@ -623,7 +623,8 @@ function findTrialEmailRecord({ sessionId, customerEmail, statuses = null } = {}
   return rows.find((row) => {
     if (!row || typeof row !== 'object') return false;
     if (statuses && !statuses.includes(row.status)) return false;
-    if (sessionId && row.sessionId === sessionId) return true;
+    // Each purchase mails its own key, so an email is only compared where a purchase is not named.
+    if (sessionId && row.sessionId) return row.sessionId === sessionId;
     return normalizedEmail && row.customerEmail === normalizedEmail;
   }) || null;
 }
@@ -4371,7 +4372,7 @@ async function getCheckoutSessionStatus(sessionId) {
 
     const installId = session.metadata?.installId || null;
     const customerEmail = session.customer_details?.email || session.customer_email || '';
-    const customerId = resolveStripeCustomerLedgerId(session, customerEmail);
+    let customerId = resolveStripeCustomerLedgerId(session, customerEmail);
     const provisioned = provisioningGrant.allowed
       ? provisionApiKey(customerId, {
         installId,
@@ -4386,6 +4387,7 @@ async function getCheckoutSessionStatus(sessionId) {
         source: 'stripe_checkout_session_lookup',
       })
       : null;
+    customerId = provisioned?.customerId || customerId; // an order fulfilled earlier keeps the customer its key was issued to
     const customerName = session.customer_details?.name || null;
     const trialEndAt = computeTrialEndAt(session);
     const trialEmail = !provisioned || !provisioned.key
@@ -4542,7 +4544,7 @@ function provisionApiKey(customerId, opts = {}) {
         const [key, metadata] = fulfilled;
         return {
           key: metadata.active ? key : null,
-          customerId,
+          customerId: metadata.customerId || customerId,
           createdAt: metadata.createdAt,
           installId: metadata.installId || null,
           reused: true,
@@ -4981,7 +4983,7 @@ async function handleWebhook(rawBody, signature) {
         };
       }
       const customerEmail = session.customer_details?.email || session.customer_email || '';
-      const customerId = resolveStripeCustomerLedgerId(session, customerEmail);
+      let customerId = resolveStripeCustomerLedgerId(session, customerEmail);
       const installId = session.metadata?.installId;
       const traceId = session.metadata?.traceId || null;
       const packId = session.metadata?.packId || null;
@@ -5029,6 +5031,7 @@ async function handleWebhook(rawBody, signature) {
           source: 'stripe_webhook_checkout_completed'
         })
         : null;
+      customerId = result?.customerId || customerId;
       const trialEmail = !result || !result.key
         ? {
           status: 'skipped',

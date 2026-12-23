@@ -1034,10 +1034,23 @@ function syncAuthBarVisibility(state, options) {
   }
 }
 
+// Adds a plan to this sign-in or takes it off. Returns '' once the server confirmed it, and otherwise what to tell the person.
+async function changePlanLink(body, linked) {
+  try {
+    var res = await projectFetch('/v1/auth/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    var result = await res.json();
+    if (res.ok && result.linked === linked) return '';
+    return result.error || 'That did not work. Try again.';
+  } catch (_) { return 'ThumbGate did not answer. Try again.'; }
+}
+
 // Takes the plan off this sign-in. The plan and its key stay as they are.
 async function unlinkPlan() {
-  await projectFetch('/v1/auth/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unlinkFrom: SIGNED_IN_EMAIL }) });
-  window.location.reload();
+  var problem = await changePlanLink({ unlinkFrom: SIGNED_IN_EMAIL }, false);
+  if (!problem) { window.location.reload(); return; }
+  var status = document.getElementById('authStatus');
+  status.className = 'auth-status err';
+  status.textContent = '✗ ' + problem;
 }
 
 function disconnectKey() {
@@ -1183,25 +1196,24 @@ async function connect(options) {
 
     status.className = 'auth-status ok';
     status.textContent = freeLocal ? '✓ Local dashboard connected (Free plan)' : (opts.localPro ? `✓ Local ${tierName} connected` : '✓ Connected');
-    if (!opts.localPro && API_KEY) {
+    if (!opts.localPro && API_KEY && SIGNED_IN_EMAIL) {
+      // Linked: the page opens again from the sign-in, not from the pasted key.
+      var problem = await changePlanLink({ apiKey: API_KEY, linkTo: SIGNED_IN_EMAIL }, true);
+      if (!problem) { window.location.reload(); return; }
+      API_KEY = '';
+      btn.disabled = false;
+      status.className = 'auth-status err';
+      status.textContent = '✗ ' + problem;
+      return;
+    } else if (!opts.localPro && API_KEY) {
       try {
         var sessionRes = await projectFetch('/v1/auth/session', {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ apiKey: API_KEY, linkTo: SIGNED_IN_EMAIL }),
+          body: JSON.stringify({ apiKey: API_KEY }),
         });
         if (sessionRes.ok) HAS_COOKIE_SESSION = true;
-        // Linked: the page opens again from the sign-in, not from the pasted key.
-        if (SIGNED_IN_EMAIL) {
-          var linkResult = await sessionRes.json();
-          if (linkResult.linked) { window.location.reload(); return; }
-          API_KEY = '';
-          btn.disabled = false;
-          status.className = 'auth-status err';
-          status.textContent = '✗ ' + (linkResult.error || 'Could not add this key. Try again.');
-          return;
-        }
       } catch (_) {}
     } else if (opts.cookieSession) {
       HAS_COOKIE_SESSION = true;
