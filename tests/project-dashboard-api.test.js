@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { projectFromRemote } = require('../scripts/project-identity');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'project-api-'));
-const key = crypto.randomUUID();
+const key = 'tg_pro_' + crypto.randomUUID().replace(/-/g, '');
 Object.assign(process.env, { THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_API_KEY: key, THUMBGATE_AGGREGATE_FEEDBACK: '0', _TEST_THUMBGATE_FALLBACK_FEEDBACK_DIR: dir, _TEST_LEGACY_FEEDBACK_DIR: dir, _TEST_API_KEYS_PATH: path.join(dir, 'api-keys.json'), _TEST_FUNNEL_LEDGER_PATH: path.join(dir, 'funnel.jsonl'), _TEST_REVENUE_LEDGER_PATH: path.join(dir, 'revenue.jsonl') });
 for (const name of ['THUMBGATE_PROJECT_DIR', 'CLAUDE_PROJECT_DIR', 'INIT_CWD']) delete process.env[name];
 const A = projectFromRemote('https://github.com/fixture/a');
