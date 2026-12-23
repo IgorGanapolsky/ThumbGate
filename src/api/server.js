@@ -8160,11 +8160,11 @@ async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
   const sessionEntry = () => getPaidAuthSessionEntry(parseCookies(req.headers?.cookie || '')[PAID_AUTH_COOKIE_NAME]);
 
   // The owner's page: sign in with the browser session; the audit history is for owners only.
-  if (req.method === 'GET' && pathname === '/team') {
+  if ((req.method === 'GET' || isHeadRequest) && pathname === '/team') {
     const identity = teamIdentityFromSession(sessionEntry());
     if (!identity) { res.writeHead(302, { ...noStore, Location: `/signin?next=${encodeURIComponent('/team')}` }); res.end(); return true; }
     const summary = team.teamStatus(storeDir, identity, hooks);
-    if (!summary.team) { sendHtml(res, 200, '<!doctype html><title>Team - ThumbGate</title><body style="font:16px system-ui;padding:24px"><p>You are not in a team. Run <code>npx thumbgate team create</code> or <code>team join</code> in your terminal.</p>', noStore, { headOnly: isHeadRequest }); return true; }
+    if (!summary.team) { sendHtml(res, 200, '<!doctype html><title>Team - ThumbGate</title><body style="font:16px system-ui;padding:24px"><p>You are not in a team. Run <code>thumbgate team create</code> or <code>team join</code> in your terminal.</p>', noStore, { headOnly: isHeadRequest }); return true; }
     const audit = team.readAudit(storeDir, identity);
     if (!audit.ok) { sendHtml(res, 403, '<!doctype html><title>Team - ThumbGate</title><body style="font:16px system-ui;padding:24px"><p>Only the team owner can see the audit history.</p>', noStore, { headOnly: isHeadRequest }); return true; }
     sendHtml(res, 200, renderTeamPage(summary, audit), { ...noStore, 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
@@ -8181,7 +8181,7 @@ async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
   }
 
   const device = sync.resolveDeviceToken(storeDir, extractBearerToken(req));
-  if (!device || device.identity.scope !== 'team') { sendJson(res, 401, { ok: false, error: 'Run: npx thumbgate team login' }, noStore); return true; }
+  if (!device || device.identity.scope !== 'team') { sendJson(res, 401, { ok: false, error: 'Run: thumbgate team login' }, noStore); return true; }
   const identity = device.identity;
   const body = req.method === 'POST' ? await parseJsonBody(req, SYNC_MAX_BODY_BYTES).catch(() => null) : {};
   if (body === null) { sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, noStore); return true; }
