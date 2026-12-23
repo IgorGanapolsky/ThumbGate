@@ -1721,7 +1721,8 @@ function loadResolvedRevenueEvents(options = {}) {
   }
 
   // Filtered after merging, so a $0 row still absorbs its own funnel records.
-  return mergeRevenueEvents(resolved, extraRevenueEvents).filter((e) => !(e && e.amountKnown && e.amountCents === 0));
+  // Stripe only: a free Marketplace plan keeps its row, so its funnel record still reconciles.
+  return mergeRevenueEvents(resolved, extraRevenueEvents).filter((e) => !(e && e.provider === 'stripe' && e.amountKnown && e.amountCents === 0));
 }
 
 function repairGithubMarketplaceRevenueLedger(options = {}) {

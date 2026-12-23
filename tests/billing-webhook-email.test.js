@@ -189,6 +189,7 @@ test('a $0 trial grants a key but appears in no sales total', async () => {
   })), 'unused');
   assert.equal(result.handled, true);
   assert.ok(billing.loadRevenueLedger().some((row) => row.orderId === 'cs_zero_trial'), 'the trial is still on record');
+  assert.ok(Object.values(billing.loadKeyStore().keys).some((meta) => meta.customerId === 'cus_zero' && meta.active), 'the trial buyer has a working key');
   const summary = billing.getBusinessAnalytics({});
   assert.equal(summary.revenue.paidOrders, 0);
   assert.equal(summary.revenue.paidCustomers, 0);
@@ -962,6 +963,11 @@ test('handleWebhook emits Plausible purchase event on checkout completion', asyn
     assert.equal(payload.props.customerId, 'cus_test_plausible');
     assert.equal(payload.props.amount, '1900');
     assert.equal(payload.props.currency, 'usd');
+
+    await billing.handleWebhook(Buffer.from(JSON.stringify(makeCheckoutCompletedEvent({
+      email: 'trial3@example.com', customerId: 'cus_test_plausible_zero', sessionId: 'cs_test_plausible_zero', amountTotal: 0,
+    }))), null);
+    assert.equal(requests.length, 1, 'a $0 trial is not reported as a purchase');
 
     billing._mailer = null;
   } finally {
