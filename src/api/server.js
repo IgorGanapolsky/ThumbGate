@@ -645,6 +645,7 @@ const HOST_MATRIX_PAGE_PATH = path.resolve(__dirname, '../../public/host-matrix.
 const CHANGELOG_PAGE_PATH = path.resolve(__dirname, '../../public/changelog.html');
 const TG_ANALYTICS_SCRIPT_PATH = path.resolve(__dirname, '../../public/tg-analytics.js');
 const ABOUT_PAGE_PATH = path.resolve(__dirname, '../../public/about.html');
+const FOR_BUSINESS_PAGE_PATH = path.resolve(__dirname, '../../public/for-business.html');
 const PARTNER_INTAKE_PAGE_PATH = path.resolve(__dirname, '../../public/partner-intake.html');
 const PETER_PAGE_PATH = path.resolve(__dirname, '../../public/peter.html');
 const INSTALL_PAGE_PATH = path.resolve(__dirname, '../../public/install.html');
@@ -5079,6 +5080,10 @@ function loadOperatorFrameworkPageHtml(runtimeConfig, pageContext = {}) {
   return loadPublicMarketingTemplateHtml(OPERATOR_FRAMEWORK_PAGE_PATH, runtimeConfig, pageContext);
 }
 
+function loadForBusinessPageHtml(runtimeConfig, pageContext = {}) {
+  return loadPublicMarketingTemplateHtml(FOR_BUSINESS_PAGE_PATH, runtimeConfig, pageContext);
+}
+
 function loadAboutPageHtml(runtimeConfig, pageContext = {}) {
   return loadPublicMarketingTemplateHtml(ABOUT_PAGE_PATH, runtimeConfig, pageContext);
 }
@@ -5808,6 +5813,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/whitepaper', changefreq: 'weekly', priority: '0.9' },
     { path: '/architecture', changefreq: 'weekly', priority: '0.85' },
     { path: '/how-it-works', changefreq: 'weekly', priority: '0.9' },
+    { path: '/for-business', changefreq: 'weekly', priority: '0.8' },
     { path: '/eval-scorecard', changefreq: 'weekly', priority: '0.9' },
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
     { path: '/team-approval', changefreq: 'monthly', priority: '0.6' },
@@ -10334,6 +10340,25 @@ async function addContext(){
         });
       } catch (err) {
         sendText(res, 500, err.message || 'Pro page unavailable');
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/for-business' || pathname === '/for-business.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: loadForBusinessPageHtml,
+          extraTelemetry: {
+            pageType: 'for-business',
+          },
+        });
+      } catch (err) {
+        sendText(res, 500, err.message || 'Page unavailable');
       }
       return;
     }

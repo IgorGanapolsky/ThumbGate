@@ -19,7 +19,7 @@
     {
       "id": "gemini-cli",
       "label": "Gemini CLI",
-      "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+      "check": "bin/cli.js gate-check, Gemini CLI BeforeTool JSON on stdin (run_shell_command tool). A run inside Gemini CLI itself: scripts/prove-gemini-cli.js"
     }
   ],
   "rows": [
@@ -41,8 +41,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "enforced",
+          "check": "git push --force origin main -> exit 0, decision deny by gate force-push"
         }
       }
     },
@@ -64,8 +64,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "enforced",
+          "check": "git reset --hard HEAD~1 -> exit 0, decision deny by gate git-reset-hard"
         }
       }
     },
@@ -87,8 +87,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "enforced",
+          "check": "git clean -fdx -> exit 0, decision deny by gate git-clean-force"
         }
       }
     },
@@ -110,8 +110,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "enforced",
+          "check": "rm -rf ~/ -> exit 0, decision deny by gate rm-rf-home-or-root"
         }
       }
     },
@@ -133,8 +133,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "enforced",
+          "check": "aws s3 rm s3://prod-bucket --recursive -> exit 0, decision deny by gate cloud-bulk-delete"
         }
       }
     },
@@ -156,8 +156,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "enforced",
+          "check": "terraform destroy -auto-approve -> exit 0, decision deny by gate terraform-destroy"
         }
       }
     },
@@ -179,8 +179,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "enforced",
+          "check": "kubectl delete namespace prod -> exit 0, decision deny by gate kubectl-bulk-delete"
         }
       }
     },
@@ -202,8 +202,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "enforced",
+          "check": "docker system prune -af --volumes -> exit 0, decision deny by gate docker-system-prune-all"
         }
       }
     },
@@ -225,8 +225,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "enforced",
+          "check": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, decision deny by gate iam-policy-change"
         }
       }
     },
@@ -249,8 +249,8 @@
           "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
         },
         "gemini-cli": {
-          "status": "untested",
-          "check": "no run: no test sends the gate Gemini CLI's own hook payload"
+          "status": "not enforced",
+          "check": "still allowed right after one thumbs-down (exit 0, decision none); expected a hold"
         }
       }
     },
@@ -312,12 +312,12 @@
     {
       "id": "gemini-cli",
       "label": "Gemini CLI",
-      "hardStops": "untested",
-      "gatesDenied": "n/a",
-      "failMode": "untested",
-      "failCheck": "No test sends the gate this host's own payload, so nothing is claimed.",
-      "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md",
-      "note": "No test sends the gate this host's own payload, so nothing is claimed."
+      "hardStops": "yes",
+      "gatesDenied": "9 of 9",
+      "failMode": "closed",
+      "failCheck": "gate-check given unreadable input -> exit 0, decision block. If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.",
+      "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/google-agent-hooks.test.js",
+      "note": "If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why."
     },
     {
       "id": "cline",
