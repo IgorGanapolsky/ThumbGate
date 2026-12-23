@@ -1,64 +1,67 @@
-# Incremental summary snapshots for the billing summary and the live dashboard
+# Faster billing summary and live dashboard
 
-Status: proposal (design only, no code). Date: 2026-12-23.
+Status: reviewed 2026-12-23 by three fresh reviewers (comprehension, adversarial, readiness). Verdict:
+NO-GO for the snapshot idea as first written, GO for phases 0 and 1 below. Phase 2 needs its own design.
 
 ## Problem
 
-`GET /v1/billing/summary` and the live dashboard each run in a child process, one job at a time
-(`scripts/billing-summary-worker.js`, `scripts/live-dashboard.js`, `scripts/child-job.js`). A finished
-summary is reused for 2 minutes. Every recompute re-reads the whole telemetry and funnel ledgers, which
-takes 20 to 30 seconds of child work on thumbgate.ai, more on a cold disk right after a deploy.
+`GET /v1/billing/summary` and the live dashboard each run in their own child process
+(`scripts/billing-summary-worker.js`, `scripts/live-dashboard.js`, `scripts/child-job.js`). Each runner has its
+own queue (one running job, two waiting). A finished billing summary is reused for 2 minutes; the dashboard is
+not reused. On 2026-12-23 production logs showed dashboard jobs of 23.2 s, 23.8 s and 30.7 s between 6:19 and
+6:24 PM ET, one billing summary call of 20.6 s (200) at 6:19 PM, and before the deploy six 503s after about
+40 s on the billing route (3:17 to 4:09 PM ET). The web server stayed up; the answer was late or refused.
 
-Evidence, Railway logs 2026-12-23: dashboard jobs of 23.2 s, 23.8 s and 30.7 s between 6:19 and 6:24 PM ET
-on the new build; one billing summary call took 20.6 s (200) at 6:19 PM; before the deploy the same route
-returned 503 after 40 s, six times between 3:17 and 4:09 PM ET. A call that queues behind a 23 s dashboard
-job passes the 40 s wait and is refused as busy. The web server stays up; the answer is late or missing.
+## What the code shows
 
-## What is proven and what is not
-
-Proven: the dashboard job spends more than 15 s of its 23 s in local work (its Stripe wait is capped at 8 s in
-the child), and `scripts/dashboard.js` parses the logs several times. Not proven: where the billing summary
-spends its 20 s. It does local ledger work (`getBillingSummary`), but it also reads Stripe: a reconciliation
-capped at 3.5 s and a checkout-session depth lookup that is awaited to the end and is not bounded by that cap.
-
-Step 0, shipped first in this PR: `getBillingSummariesLive` logs one line when a summary takes 2 s or more,
-split into Stripe reconcile, Stripe session depth and local ledgers. One production sample then says which
-part of the plan below is needed. If the time is in the Stripe depth lookup, the fix is a bound on it, not a
-snapshot.
+- The two runners are separate: a billing call does not queue behind a dashboard job. Both children run at once
+  and compete for CPU and disk. A billing 503 comes from billing's own 40 s wait or its queue limit.
+- Stripe time is bounded: reconciliation 3.5 s, session-depth lookup a 6 s deadline of its own
+  (`scripts/billing.js`). So a 20 s billing summary is mostly local work: `getBillingSummary` reads the funnel
+  ledger more than once, plus the telemetry, revenue and other ledgers. Not yet measured per part.
+- The dashboard child waits at most 8 s for Stripe, so more than 15 s of its 23 s is local parsing in
+  `scripts/dashboard.js`, which the file's own header says parses the logs several times.
 
 ## Plan
 
-1. Keep a snapshot per window on the volume: the computed totals, the byte offset reached in each ledger
-   file, and the time it was computed.
-2. A recompute reads only what was appended after the stored offsets and adds it to the snapshot. A ledger
-   that shrank or was rewritten (offset beyond its size, or a changed first-line hash) falls back to a full
-   read and replaces the snapshot.
-3. Jobs still run one at a time, but a job now takes about a second, so the queue stays short.
-4. Every response carries `computedAt` and `ageSeconds` from the snapshot. A summary is never shown without
-   its age. The dashboard shows the same age next to its numbers.
-5. A payment, refund or subscription webhook marks the affected windows stale. The next request recomputes
-   before answering (a small read), so a payment shows up on the next call, not after the 2 minute reuse.
-6. If a recompute fails, the old snapshot is served with `stale: true` and its age. It is never served as
-   current.
+Phase 0 (in this PR, done): `getBillingSummariesLive` logs one line when a summary takes 2 s or more, split into
+Stripe reconcile, Stripe session depth and local ledgers. Decision rule: if local ledgers are over half of a
+slow summary, phase 1 and 2 apply; if Stripe is, bound Stripe and stop.
+
+Phase 1 (code, next): read each ledger once per job and share the rows between the summary and the dashboard
+sections that need them, with no change to any number. Proof: for fixture ledgers the new output deep-equals
+the old `getBillingSummary` and `generateDashboard` output (tests/billing.test.js is the oracle). Add the same
+phase log line to the dashboard job. Flag `THUMBGATE_SUMMARY_SHARED_READ=0|1`, default on after the proof,
+rollback by setting it to 0.
+
+Phase 2 (only if phase 1 leaves local time over 5 s): incremental state on the volume. Not designed here. The
+reviews list what it must answer first:
+- Totals are not additive: refunds change earlier orders, first and last paid dates, distinct customer sets,
+  keyed merges, and rows are deduped across the primary and legacy ledger files. State must be per key.
+- Windows move: "today" resets at local midnight and rolling windows lose days. Needs per-day buckets keyed by
+  time zone, or a rebuild at each local date change; an explicit `now` bypasses snapshots.
+- Ledgers are not append-only (`writeJsonlRecords` rewrites in place); offsets need a rewrite check and a
+  generation counter; stop at the last newline; atomic write by temp file and rename; schema version.
+- Freshness: compare file size against stored offsets on every request instead of relying on webhooks;
+  `computedAt` and `ageSeconds` on every response; a stale snapshot is never shown as current; one status that
+  combines `stale` with the existing partial-Stripe flag; a failed recompute keeps the 503 unless the contract
+  change is agreed.
+- A feature flag, a drift check that runs off the request path and fails closed, a single-writer rule, and the
+  full test list from the readiness review.
 
 ## Alternatives considered
 
-- Raise the 40 s wait. Hides the delay and keeps the dashboard job blocking billing.
-- Run dashboard and billing jobs in parallel. Doubles the memory and disk use on a small volume.
-- Move the ledgers to SQLite. Larger change and a data migration; offsets give most of the gain.
+- Raise the 40 s wait: hides the delay.
+- Serve the last summary while recomputing, or raise the 2 minute reuse: cheap, but shows older numbers; only
+  with an age label.
+- SQLite ledgers: larger migration.
 
 ## Risks
 
-- A snapshot that drifts from the ledgers. Guard: a full recompute once a day compares totals with the
-  snapshot and reports any difference.
-- Stale numbers that look current. Guard: age is part of every response and a test asserts it.
+- Phase 1 changes a shared read path for billing numbers: guarded by the equivalence tests and the flag.
+- Stale numbers looking current: nothing in phases 0 and 1 caches across requests, so none.
 
-## Files (expected)
+## Files
 
-`scripts/billing-summary-worker.js`, `scripts/live-dashboard.js`, a new `scripts/summary-snapshot.js`,
-`src/api/server.js` (age fields, webhook invalidation), tests for each.
-
-## Open questions
-
-- Are the ledgers append-only everywhere? Compaction jobs would need to reset the offsets.
-- Where on the volume do snapshots live so a deploy keeps them?
+Phase 0: `scripts/billing.js`, `tests/billing.test.js`. Phase 1: `scripts/billing.js`, `scripts/dashboard.js`,
+`scripts/live-dashboard.js`, tests. Phase 2: not decided.
