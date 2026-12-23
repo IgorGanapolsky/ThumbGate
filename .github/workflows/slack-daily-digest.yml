@@ -1,12 +1,13 @@
 name: Slack daily digest
 
-# Once a day (8 AM Eastern) posts one summary through the ThumbGate Alerts Slack app's incoming
-# webhook (repository secret SLACK_ALERTS_WEBHOOK_URL, the same one slack-compact-alerts.yml uses):
-# what shipped in the last 24 hours, what is waiting, and installs, checkout views, Pro checkouts started and
-# paid orders (public endpoint /v1/metrics/real). Every number is read at post time; a source that fails prints "unavailable", never a
-# guess. Free: GitHub-hosted minutes only. It replaced the Netlify relay, whose Slack webhook
-# returned 404. A Slack error fails the run on purpose,
-# so an outage shows red instead of being swallowed.
+# Once a day (8 AM Eastern) posts one summary to Slack: what shipped in the last 24 hours, what is
+# stuck or waiting, installs, checkout views, Pro checkouts started and paid orders. Every number is
+# read at post time; a source that fails prints "unavailable", never a guess. Free: GitHub-hosted
+# minutes plus the Netlify function deploy/netlify/functions/daily-digest.mjs, which posts with the
+# ThumbGate Slack app bot token already on that site (the same one entire-to-slack uses). No secret
+# is stored in GitHub; the function checks this run's OIDC token instead. The previous webhook
+# route returned "slack 404" every day and the failure was hidden as a warning, so any non-2xx now
+# fails the run on purpose and shows red.
 
 on:
   schedule:
@@ -16,6 +17,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  id-token: write
 
 jobs:
   digest:
@@ -26,37 +28,42 @@ jobs:
       - name: Build and post the digest
         env:
           GH_TOKEN: ${{ github.token }}
-          WEBHOOK: ${{ secrets.SLACK_ALERTS_WEBHOOK_URL }}
         run: |
           set -uo pipefail
+          mergedOk=true; openOk=true
           since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          na="unavailable"
-          merged=$(gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 2>/dev/null) || merged=""
-          open=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 2>/dev/null) || open=""
+          gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 > "$RUNNER_TEMP/merged.json" 2>/dev/null || { echo '{}' > "$RUNNER_TEMP/merged.json"; mergedOk=false; }
+          gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 > "$RUNNER_TEMP/open.json" 2>/dev/null || { echo '[]' > "$RUNNER_TEMP/open.json"; openOk=false; }
           live=$(curl -fsS --max-time 20 https://thumbgate.ai/health 2>/dev/null | jq -r '.version // empty') || live=""
           npmv=$(npm view thumbgate version 2>/dev/null) || npmv=""
           dl_day=$(curl -fsS --max-time 20 https://api.npmjs.org/downloads/point/last-day/thumbgate 2>/dev/null | jq -r '.downloads // empty') || dl_day=""
           dl_week=$(curl -fsS --max-time 20 https://api.npmjs.org/downloads/point/last-week/thumbgate 2>/dev/null | jq -r '.downloads // empty') || dl_week=""
-          real=$(curl -fsS --max-time 30 https://thumbgate.ai/v1/metrics/real 2>/dev/null) || real=""
-          installs=$(printf '%s' "$real" | jq -r '.last30Days.uniqueInstalls // empty' 2>/dev/null)
-          active=$(printf '%s' "$real" | jq -r '.last30Days.activeInstalls // empty' 2>/dev/null)
-          checkviews=$(printf '%s' "$real" | jq -r '.last30Days.paidPath.firstBlockCheckoutViews // empty' 2>/dev/null)
-          checkouts=$(printf '%s' "$real" | jq -r '.last30Days.paidPath.proCheckoutsStarted // empty' 2>/dev/null)
-          paid=$(printf '%s' "$real" | jq -r '.last30Days.paidPath | if .paidOrdersComplete == true then .paidOrdersAllProducts // empty elif .paidOrdersAllProducts != null then "at least \(.paidOrdersAllProducts) (Stripe history incomplete)" else empty end' 2>/dev/null)
-          lines_merged=$(printf '%s' "$merged" | jq -r --arg r "$GITHUB_REPOSITORY" 'def e: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;"); [.items[:8][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:90] | e)"] | join("\n")' 2>/dev/null)
-          n_merged=$(printf '%s' "$merged" | jq -r '.total_count // empty' 2>/dev/null)
-          lines_wait=$(printf '%s' "$open" | jq -r --arg r "$GITHUB_REPOSITORY" 'def e: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;"); [.[:6][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:80] | e) _(" + (if .draft then "draft" elif ([.labels[].name] | map(test("do-not-merge|igor-review")) | any) then "on hold" else "ready for review" end) + ")_"] | join("\n")' 2>/dev/null)
-          n_open=$(printf '%s' "$open" | jq -r 'length' 2>/dev/null)
-          sync="out of sync, a release may still be rolling out"
-          if [ -n "$live" ] && [ "$live" = "$npmv" ]; then sync="in sync"; fi
-          text=$(printf '*ThumbGate daily digest, %s*\n*Live:* thumbgate.ai v%s, npm v%s (%s)\n*Installs (npm downloads):* %s yesterday, %s last 7 days\n*Last 30 days (thumbgate.ai/v1/metrics/real):* %s installs (%s active), %s checkout views after a first block, %s Pro checkouts started, %s paid orders\n\n*Finished in 24h (%s)*\n%s\n\n*Stuck or waiting (%s open)*\n%s' \
-            "$(TZ=America/New_York date '+%a %b %-d')" "${live:-$na}" "${npmv:-$na}" "$sync" \
-            "${dl_day:-$na}" "${dl_week:-$na}" "${installs:-$na}" "${active:-$na}" "${checkviews:-$na}" "${checkouts:-$na}" "${paid:-$na}" \
-            "${n_merged:-$na}" "${lines_merged:-_Nothing merged, or unavailable._}" "${n_open:-$na}" "${lines_wait:-_Nothing waiting, or unavailable._}")
-          if [ -z "${WEBHOOK}" ]; then echo "::error::SLACK_ALERTS_WEBHOOK_URL is not set"; exit 1; fi
-          case "${WEBHOOK}" in https://hooks.slack.com/*) ;; *) echo "::error::webhook is not a hooks.slack.com URL"; exit 1 ;; esac
-          payload=$(jq -cn --arg t "$text" '{text: $t, unfurl_links: false, unfurl_media: false}')
-          code=$(curl -sS -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' --max-time 20 -H 'Content-Type: application/json' -d "$payload" "${WEBHOOK}")
-          echo "slack post: $code $(cat "$RUNNER_TEMP/post.txt")"
-          echo "$text"
-          [ "$code" = 200 ]
+          curl -fsS --max-time 30 https://thumbgate.ai/v1/metrics/real > "$RUNNER_TEMP/real.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/real.json"
+          body=$(jq -cn \
+            --arg date "$(TZ=America/New_York date '+%a %b %-d')" --arg live "$live" --arg npm "$npmv" \
+            --arg dd "$dl_day" --arg dw "$dl_week" --argjson mok "$mergedOk" --argjson ook "$openOk" \
+            --slurpfile merged_f "$RUNNER_TEMP/merged.json" --slurpfile open_f "$RUNNER_TEMP/open.json" --slurpfile real_f "$RUNNER_TEMP/real.json" '
+            ($merged_f[0]) as $merged | ($open_f[0]) as $open | ($real_f[0]) as $real |
+            def n($v): if ($v|type) == "string" and $v != "" then ($v|tonumber? // null) else null end;
+            ($real.last30Days // {}) as $r | ($r.paidPath // {}) as $p |
+            {
+              date: $date, liveVersion: $live, npmVersion: $npm, mergedAvailable: $mok, openAvailable: $ook,
+              merged: [($merged.items // [])[] | {number, title}], mergedCount: ($merged.total_count // 0),
+              waiting: [$open[] | {number, title, note: (if .draft then "draft" elif ([.labels[].name] | map(test("do-not-merge|igor-review")) | any) then "on hold" else "ready for review" end)}],
+              openCount: ($open | length),
+              metrics: {
+                downloadsDay: n($dd), downloadsWeek: n($dw),
+                installs: $r.uniqueInstalls, activeInstalls: $r.activeInstalls,
+                checkoutViews: $p.firstBlockCheckoutViews, checkoutsStarted: $p.proCheckoutsStarted,
+                paidOrders: (if $p.paidOrdersComplete == true then $p.paidOrdersAllProducts
+                             elif $p.paidOrdersAllProducts != null then "at least \($p.paidOrdersAllProducts) (Stripe history incomplete)"
+                             else null end)
+              }
+            }') || { echo "::error::could not build the digest body"; exit 1; }
+          echo "$body"
+          token=$(curl -sS --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=thumbgate-netlify" | jq -r '.value // empty')
+          code=$(curl -sS --max-time 60 -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' -X POST https://thumbgate.netlify.app/hooks/daily-digest \
+            -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
+          echo "daily-digest hook: $code $(cat "$RUNNER_TEMP/post.txt")"
+          case "$code" in 200) grep -q '^sent digest-v2' "$RUNNER_TEMP/post.txt" || { echo "::error title=Slack digest not confirmed::the hook is not the bot-token version: $(cat "$RUNNER_TEMP/post.txt")"; exit 1; } ;; *) echo "::error title=Slack digest not delivered::hook answered $code: $(cat "$RUNNER_TEMP/post.txt")"; exit 1 ;; esac
