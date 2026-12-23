@@ -16,6 +16,11 @@
  * Docs: https://geminicli.com/docs/hooks/reference/ and https://antigravity.google/docs/hooks/
  */
 
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
 const GEMINI_TOOLS = {
   run_shell_command: 'Bash',
   write_file: 'Write',
@@ -156,4 +161,50 @@ function toHostOutput(host, output) {
   return JSON.stringify(host === 'antigravity' ? { decision: 'allow', reason: note } : { systemMessage: note });
 }
 
-module.exports = { detectHost, enterProject, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
+// Antigravity drops the reason of an allowed call, so a warning printed there never reaches the model. gate-check leaves
+// it in a file per conversation, and the PreInvocation hook (`thumbgate antigravity-notes`), which Antigravity runs before
+// each model call, hands it over. The model reads it right after the flagged command, not before it.
+const NOTE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function notesDir() {
+  return path.join(process.env.HOME || process.env.USERPROFILE || os.homedir(), '.thumbgate', 'antigravity-notes');
+}
+
+function notesFile(conversationId) {
+  if (typeof conversationId !== 'string' || !conversationId) return null;
+  return path.join(notesDir(), `${crypto.createHash('sha256').update(conversationId).digest('hex').slice(0, 32)}.jsonl`);
+}
+
+/** Keep the warning an allowed Antigravity call carries. Never throws: a lost note must not change a verdict. */
+function keepNote(conversationId, output) {
+  try {
+    const file = notesFile(conversationId);
+    const hso = JSON.parse(output).hookSpecificOutput;
+    if (!file || !isObject(hso) || hso.permissionDecision || typeof hso.additionalContext !== 'string' || !hso.additionalContext.trim()) return;
+    fs.mkdirSync(notesDir(), { recursive: true, mode: 0o700 });
+    for (const name of fs.readdirSync(notesDir())) { // left behind by a conversation that ended
+      const old = path.join(notesDir(), name);
+      try { if (Date.now() - fs.statSync(old).mtimeMs > NOTE_MAX_AGE_MS) fs.unlinkSync(old); } catch { /* another hook removed it */ }
+    }
+    fs.appendFileSync(file, `${JSON.stringify(hso.additionalContext)}\n`, { mode: 0o600 });
+  } catch { /* best effort */ }
+}
+
+/** The PreInvocation answer: the warnings kept since the last model call, each once, or '{}'. Never throws. */
+function takeNotes(payloadText) {
+  try {
+    const file = notesFile(JSON.parse(payloadText).conversationId);
+    if (!file || !fs.existsSync(file)) return '{}';
+    const taken = `${file}.${process.pid}`; // renamed first, so a warning written meanwhile starts a new file
+    fs.renameSync(file, taken);
+    const lines = fs.readFileSync(taken, 'utf8').split('\n').filter(Boolean);
+    fs.unlinkSync(taken);
+    const notes = [...new Set(lines)].map((line) => JSON.parse(line));
+    if (!notes.length) return '{}';
+    return JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: `ThumbGate warning about a command that just ran:\n${notes.join('\n')}` } }] });
+  } catch {
+    return '{}';
+  }
+}
+
+module.exports = { detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };

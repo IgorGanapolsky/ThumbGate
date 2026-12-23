@@ -3596,6 +3596,14 @@ function renderProCycleSwitch(planView, parsed, includeAttribution) {
   return `<p class="choice-note"><a href="/checkout/pro?${escapeHtmlAttribute(params.toString())}" style="display:inline;color:#22d3ee">Switch to ${price}</a></p>`;
 }
 
+// What a Pro trial buyer must know before a card is entered: first charge, renewal, and where to cancel.
+// /portal opens Stripe's customer portal from the Pro key, and cancelling is enabled there.
+function renderProTrialTerms(planView) {
+  if (process.env.THUMBGATE_PRO_TRIAL === '0') return '';
+  const every = planView.directAction === '/go/pro-annual' ? 'year' : 'month';
+  return `<p class="choice-note" id="pro-trial-terms">In 14 days your card is charged ${planView.price}, then ${planView.price} every ${every} until you cancel. To cancel, open <a href="/portal" style="display:inline;color:#22d3ee">thumbgate.ai/portal</a> with your Pro key.</p>`;
+}
+
 function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = {}) {
   const plausibleDomain = escapeHtmlAttribute(resolvePlausibleDataDomain({ host: 'thumbgate.ai' }));
   const noticeCode = String(options.gateNotice || parsed?.searchParams?.get('gate_notice') || '');
@@ -3661,7 +3669,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
+${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProTrialTerms(planView)}${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
 ${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
 <p class="choice-note">${planView.team && planView.team.trialOn ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
@@ -5143,6 +5151,7 @@ function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
         '$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.',
         'Cancel anytime. Full refund within 7 days of your first charge.'
       )
+      .replace('In 14 days your card is charged, then', 'Your card is charged today, then')
       .replace('Try Pro yearly free for 14 days', 'Get Pro yearly ($149/year)');
   }
   return html;
