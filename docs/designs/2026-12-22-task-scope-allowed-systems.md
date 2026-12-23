@@ -76,7 +76,7 @@ The denial has to reach a tool call made through any hook, so four more things f
 - `scripts/hook-pre-tool-use.js`: `settingsOnlyFloor` also applies the system limit in standalone installs.
 - `src/api/server.js`: the HTTP task-scope handler forwards `allowedSystems`.
 - `scripts/tool-registry.js`: adds `allowedSystems` to the `set_task_scope` input schema.
-- `tests/task-scope-systems.test.js`: ten tests, one per behaviour in step 5 plus the malformed-input error, the lookalike-name case, the posture case and a call through the public evaluators.
+- `tests/task-scope-systems.test.js`: ten tests, one per behaviour listed under Tests in the plan plus the malformed-input error, the lookalike-name case, the posture case and a call through the public evaluators.
 - `tests/task-scope-systems-process.test.js`: runs the stdio server and the hook as two processes.
 - `tests/default-hard-block-corpus.test.js`: the list cap goes from 20 to 21 and names the new id.
 - `tests/api-server.test.js`: sets and removes `allowedSystems` over HTTP.
@@ -86,12 +86,26 @@ The denial has to reach a tool call made through any hook, so four more things f
 
 ## Detailed Implementation Plan
 
-1. Add `sanitizeSystemList` above `setTaskScope`; store `allowedSystems` on the scope object.
-2. Add `evaluateTaskScopeSystemGate` above `getLocalOnlyScopeSources`; export it.
-3. Call it after the local-only gate in both evaluators; return through `recordStructuralGateBlock`.
-4. Pass `allowedSystems` in the `set_task_scope` case of the MCP server; add the property to the tool schema with a description that states the limit is MCP only.
-5. Tests (ten in the unit file, plus the two-process, API and cap tests): no list means no limit; listed allowed and unlisted denied, with names normalised; built-in, `thumbgate` and `remote-devices` ThumbGate tools never limited; clear lifts the limit; an expired lease still limits; re-declaring without the field keeps the list and `[]` removes it; malformed input throws; a lookalike name such as `thumbgate-evil` is denied; the denial survives the default posture; a real call through `evaluateGates` and `evaluateGatesAsync` is denied. The two-process test saves a scope through the stdio server (no session id set), reads it back with `get_scope_state` in the same server, and checks that `scripts/hook-pre-tool-use.js`, run as a separate process, denies an unlisted server.
-6. Run the new test files, `tests/api-server.test.js`, `tests/default-hard-block-corpus.test.js`, `tests/task-scope-lease.test.js`, `tests/tool-registry.test.js`, `tests/mcp-tools-gates.test.js`, then the full suite in CI.
+Phase 1: the gate. Closes with `node --test tests/task-scope-systems.test.js tests/task-scope-lease.test.js`.
 
-Rollback: revert the PR. Stored scopes without the field behave as before; the field on scopes stored after this change is ignored. Scopes saved to the shared file stay there and are read by id-less sessions as before; scopes saved under a generated-id file before this change stay orphaned.
+1. In `scripts/gates-engine.js`, add `sanitizeSystemList` above `setTaskScope` and store `allowedSystems` on the scope object.
+2. Add `evaluateTaskScopeSystemGate` above `getLocalOnlyScopeSources`; export it.
+3. Call it after the local-only gate (before the stateful-helper-bypass gate) in both `evaluateGatesAsyncInner` and `evaluateGatesInner`; return through `recordStructuralGateBlock`.
+4. Add `'task-scope-system-not-allowed'` to `DEFAULT_HARD_BLOCK_GATE_IDS`, and raise the cap in `tests/default-hard-block-corpus.test.js` from 20 to 21, naming the id in its list. These land together or the corpus test fails.
+
+Phase 2: reach every process. Closes with `node --test tests/task-scope-systems-process.test.js tests/mcp-identity-bootstrap.test.js tests/mcp-server.test.js`.
+
+5. In `adapters/mcp/server-stdio.js`, pass `allowedSystems` in the `set_task_scope` case, and set `THUMBGATE_SESSION_AGENT_GENERATED=1` next to the line that exports a generated `THUMBGATE_SESSION_AGENT`.
+6. In `currentScopeSessionId`, skip `THUMBGATE_SESSION_AGENT` when `THUMBGATE_SESSION_AGENT_GENERATED === '1'`; in `getScopeState`, forward only an explicit session id so the id comes from `currentScopeSessionId`.
+7. In `scripts/hook-pre-tool-use.js`, in `settingsOnlyFloor` after the blocking-floor deny and inside the same `try`, call `applyEnforcementPosture(evaluateTaskScopeSystemGate(toolName, loadGovernanceState()))` and deny with `[GATE:<id>] <message>`.
+
+Phase 3: surfaces and release. Closes with `node --test tests/api-server.test.js tests/tool-registry.test.js tests/test-suite-parity.test.js`, then the full suite in CI.
+
+8. In `src/api/server.js`, forward `body.allowedSystems` in the `POST /v1/gates/task-scope` handler.
+9. In `scripts/tool-registry.js`, add the `allowedSystems` property to the `set_task_scope` schema; its description says the limit is MCP calls only, so Bash and other built-in tools are not limited.
+10. Register `test:task-scope-systems-process` in `package.json` and in the `npm test` chain; add `.changeset/task-scope-allowed-systems.md` (minor).
+
+Tests. The unit file has ten cases: no list means no limit; listed allowed and unlisted denied, names normalised; built-in, `thumbgate` and `remote-devices` ThumbGate tools never limited; clear lifts the limit; an expired lease still limits; re-declaring without the field keeps the list and `[]` removes it; malformed input throws; a lookalike name such as `thumbgate-evil` is denied; the denial survives the default posture; a real call through `evaluateGates` and `evaluateGatesAsync` is denied. The process test saves a scope through the stdio server (no session id set), reads it back with `get_scope_state` in the same server, and checks that `scripts/hook-pre-tool-use.js`, run as a separate process, denies an unlisted server. `tests/api-server.test.js` sets a list over HTTP and removes it with `[]`.
+
+Rollback: revert the PR. Stored scopes without the field behave as before; the field on scopes stored after this change is ignored. The hard-block id, the cap test and the generated-id flag revert with the rest. Scopes saved to the shared file stay there and are read by id-less sessions as before; scopes saved under a generated-id file before this change stay orphaned.
 
