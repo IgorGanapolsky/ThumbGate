@@ -70,7 +70,8 @@ function assertDurableCodexTomlEntry(content, sectionName, subcommand) {
   assert.ok(section, `missing TOML section ${sectionName}`);
   assert.match(section, /command = "sh"/);
   if (sectionName.startsWith('hooks.')) {
-    assert.match(section, /\.thumbgate\/bin\/thumbgate-hook|thumbgate@latest/);
+    if (sectionName === 'hooks.user_prompt_submit') assert.match(section, /\.thumbgate\/bin\/thumbgate-hook/);
+    else assert.match(section, /thumbgate@latest/);
   } else {
     assert.match(section, /\.thumbgate\/runtime/);
     assert.match(section, /thumbgate@latest/);

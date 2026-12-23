@@ -4,12 +4,12 @@ const fs = require('fs');
 const path = require('path');
 const { wireCodexHooks } = require('./auto-wire-hooks');
 
-function codexDir(homeDir) {
-  return path.join(homeDir, '.codex');
+function codexDir(homeDir, env = process.env) {
+  return env.CODEX_HOME || path.join(homeDir, '.codex');
 }
 
-function codexConfigPath(homeDir) {
-  return path.join(codexDir(homeDir), 'config.json');
+function codexConfigPath(homeDir, env = process.env) {
+  return path.join(codexDir(homeDir, env), 'config.json');
 }
 
 function shouldAttemptCodexSelfHeal(options = {}) {
@@ -17,7 +17,7 @@ function shouldAttemptCodexSelfHeal(options = {}) {
   const homeDir = options.homeDir || env.HOME || env.USERPROFILE || '';
   if (!homeDir) return false;
   if (env.THUMBGATE_DISABLE_CODEX_SELF_HEAL === '1') return false;
-  return fs.existsSync(codexDir(homeDir));
+  return fs.existsSync(codexDir(homeDir, env));
 }
 
 function repairCodexHooks(options = {}) {
@@ -27,7 +27,7 @@ function repairCodexHooks(options = {}) {
     return { changed: false, skipped: true, reason: 'codex-not-detected' };
   }
 
-  const settingsPath = options.settingsPath || codexConfigPath(homeDir);
+  const settingsPath = options.settingsPath || codexConfigPath(homeDir, env);
   try {
     return wireCodexHooks({ settingsPath, dryRun: options.dryRun });
   } catch (error) {

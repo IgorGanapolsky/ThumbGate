@@ -1071,3 +1071,30 @@ describe('wireCodexHooks hooks.json', () => {
     }
   });
 });
+
+describe('wireCodexHooks keeps other tools safe', () => {
+  test('keeps another tool\'s command in a shared group and refuses an unreadable hooks.json', () => {
+    const tmpDir = makeTmpDir();
+    const dir = path.join(tmpDir, '.codex');
+    fs.mkdirSync(dir, { recursive: true });
+    const settingsPath = path.join(dir, 'config.json');
+    const hooksPath = path.join(dir, 'hooks.json');
+    try {
+      fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { SessionStart: [{ hooks: [
+        { type: 'command', command: 'other-tool session-start' },
+        { type: 'command', command: 'old thumbgate session-start' },
+      ] }] } }));
+      wireCodexHooks({ settingsPath });
+      const parsed = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
+      const commands = parsed.hooks.SessionStart.flatMap((g) => g.hooks.map((h) => h.command));
+      assert.ok(commands.includes('other-tool session-start'));
+
+      fs.writeFileSync(hooksPath, '{ not json');
+      const result = wireCodexHooks({ settingsPath });
+      assert.match(result.error, /left alone/);
+      assert.equal(fs.readFileSync(hooksPath, 'utf8'), '{ not json');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

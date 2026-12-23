@@ -567,18 +567,22 @@ function pruneLegacyHookEntries(hookArray, expectedCommand, legacyPattern) {
   }
 
   let removed = false;
-  const hooks = hookArray.filter((entry) => {
+  const isLegacy = (hook) => {
+    const command = hook && typeof hook.command === 'string' ? hook.command : '';
+    return command !== expectedCommand && legacyPattern.test(command);
+  };
+  const hooks = [];
+  for (const entry of hookArray) {
     const entryHooks = Array.isArray(entry && entry.hooks) ? entry.hooks : [];
-    const shouldRemove = entryHooks.some((hook) => {
-      const command = hook && typeof hook.command === 'string' ? hook.command : '';
-      return command !== expectedCommand && legacyPattern.test(command);
-    });
-    if (shouldRemove) {
-      removed = true;
-      return false;
+    if (!entryHooks.some(isLegacy)) {
+      hooks.push(entry);
+      continue;
     }
-    return true;
-  });
+    removed = true;
+    // Drop only ThumbGate's old command; a group shared with another tool keeps that tool's commands.
+    const others = entryHooks.filter((hook) => !isLegacy(hook));
+    if (others.length) hooks.push({ ...entry, hooks: others });
+  }
 
   return { hooks, removed };
 }
@@ -877,13 +881,14 @@ function codexConfigPath() {
 // Write the documented file next to config.json.
 function wireCodexHooksJson(configPath, dryRun) {
   const hooksPath = path.join(path.dirname(configPath), 'hooks.json');
-  const config = loadJsonFile(hooksPath) || {};
+  const config = readHookFile(hooksPath);
+  if (!config) return { hooksPath, changed: false, error: unreadableHookFile(hooksPath).error };
   config.hooks = config.hooks || {};
   const legacy = {
     PreToolUse: /(generate-pretool-hook\.sh|\bgate-check\b)/,
     UserPromptSubmit: /(hook-auto-capture\.sh|hook-auto-capture\b)/,
     PostToolUse: /(hook-thumbgate-cache-updater|cache-update\b)/,
-    SessionStart: /(thumbgate_session_start\.sh|session-start\b)/,
+    SessionStart: /(thumbgate_session_start\.sh|thumbgate\S*\s+session-start\b)/,
   };
   const added = [];
   for (const [lifecycle, defs] of Object.entries(CODEX_HOOKS)) {
@@ -993,6 +998,7 @@ function wireCodexHooks(options) {
   const desiredStatusLine = codexStatuslineCommand();
   const tomlResult = upsertCodexUserPromptToml(configPath, dryRun);
   const hooksJson = wireCodexHooksJson(configPath, dryRun);
+  if (hooksJson.error) return { changed: false, settingsPath: hooksJson.hooksPath, added: [], error: hooksJson.error };
 
   let config = loadJsonFile(configPath) || {};
   config.hooks = config.hooks || {};
@@ -1002,7 +1008,7 @@ function wireCodexHooks(options) {
     PreToolUse: /(generate-pretool-hook\.sh|\bgate-check\b)/,
     UserPromptSubmit: /(hook-auto-capture\.sh|hook-auto-capture\b)/,
     PostToolUse: /(hook-thumbgate-cache-updater|cache-update\b)/,
-    SessionStart: /(thumbgate_session_start\.sh|session-start\b)/,
+    SessionStart: /(thumbgate_session_start\.sh|thumbgate\S*\s+session-start\b)/,
   };
 
   for (const [lifecycle, hookDefOrList] of Object.entries(CODEX_HOOKS)) {
@@ -1022,8 +1028,9 @@ function wireCodexHooks(options) {
       return { changed: true, settingsPath: configPath, hooksJsonPath: hooksJson.hooksPath, added: statusAdded };
     }
     return {
-      changed: tomlResult.changed,
+      changed: tomlResult.changed || hooksJson.changed,
       settingsPath: configPath,
+      hooksJsonPath: hooksJson.hooksPath,
       added: tomlResult.changed
         ? [{ lifecycle: 'UserPromptSubmit', command: `${codexUserPromptHookCommand()} (${tomlResult.settingsPath})` }]
         : [],
