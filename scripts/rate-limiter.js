@@ -68,6 +68,16 @@ function isInTrialPeriod() {
   return age < TRIAL_DAYS;
 }
 
+// Marker keys and signed tokens are Pro only after verification (never by presence alone).
+function isVerifiedOnlyKey(value) {
+  try {
+    return require('./license').isVerifiedOnlyKey(value);
+  } catch (_) {
+    const v = String(value || '').trim();
+    return v.startsWith('tg_s_') || v.split('.').length === 3;
+  }
+}
+
 function trialDaysRemaining() {
   const age = getInstallAgeDays();
   if (age === null) return 0;
@@ -82,8 +92,9 @@ function isPaidPro(authContext) {
   // 2026-12-20 IP moat fix: a THUMBGATE_API_KEY of any value, or THUMBGATE_NO_RATE_LIMIT=1,
   // used to unlock Pro. Pro now requires a verified license (signed Ed25519 entitlement,
   // or a legacy key format that scripts/license.js still accepts while entitlement
-  // enforcement is off). No env flag and no test-runner exception grants Pro here;
-  // tests that need Pro set a license-format key.
+  // enforcement is off). Marker keys (tg_s_...) require a counted signed token.
+  // No env flag and no test-runner exception grants Pro here; tests that need Pro set
+  // a license-format key.
   // Creator/dogfooding bypass: when the owner has the dev secret + bypass
   // configured (env or ~/.config/thumbgate/dev.json), treat the install as Pro
   // so marketing nudges and rate limits stop firing on the maintainer's own

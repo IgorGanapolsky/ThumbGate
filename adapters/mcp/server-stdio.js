@@ -60,6 +60,7 @@ const {
   evaluateGatesAsync,
   evaluateSecretGuard,
   satisfyCondition,
+  satisfactionEvidenceError,
   loadStats: loadGateStats,
   setTaskScope,
   setBranchGovernance,
@@ -350,7 +351,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.103.0' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.104.0' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -511,12 +512,15 @@ function buildRecallResponse(args = {}) {
     query: args.query || '',
     maxItems: Number(args.limit || 5),
   });
-  const impact = analyzeCodeGraphImpact({
-    intentId: null,
-    context: args.query || '',
-    repoPath: args.repoPath,
-  });
-  const section = formatCodeGraphRecallSection(impact);
+  // Code-graph analysis reads the server's own checkout, so hosted account (tenant) calls skip it.
+  const impact = require('../../scripts/feedback-scope').tenantDataScope()
+    ? null
+    : analyzeCodeGraphImpact({
+      intentId: null,
+      context: args.query || '',
+      repoPath: args.repoPath,
+    });
+  const section = impact ? formatCodeGraphRecallSection(impact) : '';
   let text = section
     ? `${formatContextPack(pack)}\n\n${section}`
     : formatContextPack(pack);
@@ -1236,14 +1240,19 @@ async function callToolInner(name, args) {
       }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }
     case 'feedback_summary':
-      return toTextResult(feedbackSummary(Number(args.recent || 20), { humanOnly: true, projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }));
+      // Inside an authenticated tenant scope the whole store is the caller's own, so read all of it; the
+      // server checkout's project key would hide every record that caller saved.
+      return toTextResult(feedbackSummary(Number(args.recent || 20), {
+        humanOnly: true,
+        ...(require('../../scripts/feedback-scope').tenantDataScope() ? {} : { projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }),
+      }));
     case 'search_lessons': {
       const module = loadPrivateMcpModule('lessonSearch');
       if (!module) return unavailablePrivateMcpFeature('search_lessons');
       // Same route as capture_feedback, so a routed lesson is found where it was written.
       const routedDir = require('../../scripts/feedback-paths').routeForTags(args.tags);
       return toTextResult(module.searchLessons(args.query || '', {
-        projectKey: require('../../scripts/project-identity').resolveLocalProject(routedDir || resolveWorkspaceCwd(args.cwd)).projectKey,
+        ...(require('../../scripts/feedback-scope').tenantDataScope() ? {} : { projectKey: require('../../scripts/project-identity').resolveLocalProject(routedDir || resolveWorkspaceCwd(args.cwd)).projectKey }),
         ...(routedDir ? { feedbackDir: getFeedbackPaths({ projectDir: routedDir, cwd: routedDir }).FEEDBACK_DIR } : {}),
         limit: Number(args.limit || 10),
         category: args.category,
@@ -1643,12 +1652,10 @@ async function callToolInner(name, args) {
       // The gate hook reads the satisfy under the session's folder, so that is the default here, not this server's own
       // folder (9 Dec 2026 report: "satisfied": true here, then "not currently satisfied" at the next send).
       const satisfyCwd = args.cwd ? resolveWorkspaceCwd(args.cwd) : (require('../../scripts/feedback-paths').sessionWorkingDir() || undefined);
-      const entry = satisfyCondition(
-        gateName,
-        args.evidence || '',
-        args.structuredReasoning || null,
-        { ...require('../../scripts/project-identity').resolveLocalProject(satisfyCwd), cwd: satisfyCwd, source: 'mcp', actor: args.actor || 'agent' },
-      );
+      const satisfyOptions = { ...require('../../scripts/project-identity').resolveLocalProject(satisfyCwd), cwd: satisfyCwd, source: 'mcp', actor: args.actor || 'agent' };
+      const evidenceError = satisfactionEvidenceError(gateName, args.evidence || '', satisfyOptions);
+      if (evidenceError) return toTextResult({ satisfied: false, gate: gateName, reason: evidenceError });
+      const entry = satisfyCondition(gateName, args.evidence || '', args.structuredReasoning || null, satisfyOptions);
       const result = { satisfied: true, gate: gateName, ...entry };
       // Where it was saved, so a later refusal that looked elsewhere can be matched to it.
       try {
@@ -2340,6 +2347,8 @@ function registerSessionIdentity() {
 function startStdioServer() {
   acquireLock();
   registerSessionIdentity();
+  // MCP-only setups never run session-start hooks: renew a marker-key license token here too.
+  try { require('../../scripts/license-refresh').maybeSpawnLicenseRefresh(); } catch (_) { /* best-effort */ }
 
   process.stdin.resume();
 

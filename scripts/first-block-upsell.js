@@ -77,8 +77,18 @@ const STOPPED_PHRASES = {
 };
 const DEFAULT_PHRASE = 'a risky tool call';
 
+// The person's own thumbs-down paying off is the moment that shows ThumbGate learned something, so say it was theirs.
+const TAUGHT_PHRASE = 'a command you gave a thumbs-down';
+
+function taughtByPerson(gateId) {
+  if (!String(gateId || '').startsWith('auto-')) return false;
+  try {
+    return require('./auto-promote-gates').loadAutoGates().gates.some((g) => g.id === gateId && Number(g.humanCount) > 0);
+  } catch { return false; }
+}
+
 function stoppedPhrase(gateId) {
-  return STOPPED_PHRASES[gateId] || DEFAULT_PHRASE;
+  return STOPPED_PHRASES[gateId] || (taughtByPerson(gateId) ? TAUGHT_PHRASE : DEFAULT_PHRASE);
 }
 
 // How many learned rules this install has saved. The Pro line is about this number, so a free built-in block
@@ -127,8 +137,17 @@ function buildLine(gateId, kind = 'deny', count = learnedRuleCount(), blocksSeen
 
 // A paying, licensed, creator or owner install never sees the line. The 7-day trial is NOT exempt:
 // the first block almost always lands inside it, and that is exactly when this line should show.
+function isVerifiedOnlyKey(value) {
+  try {
+    return require('./license').isVerifiedOnlyKey(value);
+  } catch {
+    const v = String(value || '').trim();
+    return v.startsWith('tg_s_') || v.split('.').length === 3;
+  }
+}
+
 function defaultExempt(env, count = learnedRuleCount()) {
-  if (env.THUMBGATE_API_KEY) return 'paid';
+  if (env.THUMBGATE_API_KEY && !isVerifiedOnlyKey(env.THUMBGATE_API_KEY)) return 'paid';
   if (env.THUMBGATE_NO_RATE_LIMIT === '1') return 'paid';
   try { if (require('./pro-local-dashboard').isCreatorDev()) return 'creator'; } catch { /* unavailable */ }
   try { if (require('./license').isProLicensed()) return 'paid'; } catch { /* unavailable */ }
@@ -345,6 +364,8 @@ function attachUpsell(response, options = {}) {
     if (!gate || gate === 'financial-control') return response;
     const result = maybeUpsell({ ...options, gate, kind: isDeny ? 'deny' : 'warn' });
     if (result.show) response.systemMessage = result.line;
+    // The offer rests for 7 days; a rule the person taught still says it fired, with no offer attached.
+    else if (!['ci', 'sandbox'].includes(result.reason) && taughtByPerson(gate)) response.systemMessage = `ThumbGate just ${isDeny ? 'stopped' : 'flagged'} ${TAUGHT_PHRASE}.`;
     return response;
   } catch {
     return response;
@@ -546,6 +567,8 @@ module.exports = {
   upsellUrl,
   STOPPED_PHRASES,
   stoppedPhrase,
+  TAUGHT_PHRASE,
+  taughtByPerson,
   buildLine,
   maybeUpsell,
   SKIP_REASONS_REPORTED,

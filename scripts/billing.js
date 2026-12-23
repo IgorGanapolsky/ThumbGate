@@ -56,6 +56,7 @@ const {
 } = require('./analytics-window');
 const { ensureParentDir } = require('./fs-utils');
 const mailer = require('./mailer');
+const { isSigningConfigured } = require('./license-issuer');
 const { plausibleEvent, recordCheckoutFunnelEvent } = require('./plausible-server-events');
 const { parseCheckoutReference } = require('./checkout-attribution-reference');
 const { redactSecrets } = require('./secret-redaction');
@@ -3520,6 +3521,51 @@ function loadKeyStore() {
   } catch { return { keys: {}, canceledSubscriptions: {}, customerRevocations: {} }; }
 }
 
+const EMPTY_STORE = () => ({ keys: {}, canceledSubscriptions: {}, customerRevocations: {} });
+let keyStoreCheckedCache = null;
+
+/**
+ * Read-only view of the key store with a health flag, cached by mtime, size and inode.
+ * Unhealthy means the file is missing, unreadable, or its keys is not a plain object.
+ * Callers must not mutate the returned store.
+ */
+function loadKeyStoreChecked() {
+  const target = resolveKeyStoreReadPath();
+  let st;
+  try { st = fs.statSync(target); } catch { return { store: EMPTY_STORE(), healthy: false }; }
+  const sig = `${target}:${st.mtimeMs}:${st.size}:${st.ino}`;
+  if (keyStoreCheckedCache && keyStoreCheckedCache.sig === sig) return keyStoreCheckedCache.value;
+  let raw;
+  // A failed read is not cached: restoring permissions leaves the signature unchanged.
+  try { raw = fs.readFileSync(target, 'utf-8'); } catch { return { store: EMPTY_STORE(), healthy: false }; }
+  let value;
+  try {
+    const parsed = JSON.parse(raw);
+    const keys = parsed && parsed.keys;
+    const healthy = Boolean(keys) && typeof keys === 'object' && !Array.isArray(keys);
+    value = { store: healthy ? parsed : EMPTY_STORE(), healthy };
+  } catch { value = { store: EMPTY_STORE(), healthy: false }; }
+  keyStoreCheckedCache = { sig, value };
+  return value;
+}
+
+const REFRESH_PAID_TIERS = new Set(['pro', 'team', 'enterprise']);
+
+/** Decision for POST /v1/license/refresh once the key is found (rows 5 to 9 of the status table). */
+function getRefreshDecision(record, hasOtherActiveKey) {
+  if (!record.active) {
+    return hasOtherActiveKey
+      ? { status: 409, error: 'key_rotated', tier: null }
+      : { status: 401, error: 'license_inactive', tier: null };
+  }
+  const tier = normalizeText(record.tier || record.plan || 'pro').toLowerCase();
+  if (!REFRESH_PAID_TIERS.has(tier)) return { status: 403, error: 'not_paid', tier };
+  if (typeof record.remainingCredits === 'number' && record.remainingCredits <= 0) {
+    return { status: 402, error: 'credits_exhausted', tier };
+  }
+  return { status: 200, error: null, tier };
+}
+
 function saveKeyStore(store) {
   const target = CONFIG.API_KEYS_PATH;
   ensureParentDir(target);
@@ -3577,7 +3623,10 @@ function withKeyStoreLock(mutator) {
 // never open live Checkout sessions: each one shows up as an abandoned checkout.
 const AUTOMATED_CHECKOUT_SOURCES = new Set([
   'internal_audit', 'probe', 'health_check', 'smoke_test', 'codex_audit', 'synthetic', 'e2e_probe',
+  // Tags our own agents put on QA walk-throughs (seen on live sessions Dec 2026).
+  'qa', 'qa_test', 'qa_walk', 'qa_check', 'claude_qa', 'claude_verify', 'eden_verify',
 ]);
+const AUTOMATED_CHECKOUT_MEDIUMS = new Set(['internal_check', 'qa', 'qa_test', 'synthetic']);
 const AUTOMATED_CHECKOUT_MARKER_PATTERN = /(?:^|[^a-z0-9])(?:internal[-_]audit|smoke[-_]test|health[-_]check|codex[-_]verification|codex[-_]audit|e2e[-_]probe|checkout[-_]probe|money-v\d+-audit)(?:$|[^a-z0-9])/i;
 const SYNTHETIC_CHECKOUT_EMAIL_PATTERN = /^(?:[^@\s]+@(?:example\.(?:com|org|net)|formtests\.info|mailinator\.com|acme\.(?:io|com)|invalid)|test@test\.com|founder@agent-startup\.io|audit@thumbgate\.ai|(?:e2e[-_]?probe|test[-_]?checkout[-_]?probe|probe|smoke[-_]?test)@[^@\s]+)$/i;
 
@@ -3604,6 +3653,8 @@ function isAutomatedCheckoutRequest(metadata = {}, customerEmail = '') {
   const source = String(metadata.source || metadata.utmSource || '').toLowerCase();
   const installId = String(metadata.installId || '').toLowerCase();
   if (AUTOMATED_CHECKOUT_SOURCES.has(source)) return true;
+  const medium = String(metadata.utmMedium || metadata.medium || '').toLowerCase();
+  if (AUTOMATED_CHECKOUT_MEDIUMS.has(medium)) return true;
   if (installId.endsWith('_probe') || installId.startsWith('probe_')) return true;
   if (metadata.probe === true || metadata.probe === '1' || metadata.probe === 'true'
     || metadata.isBot === true || metadata.isBot === 'true') {
@@ -3742,15 +3793,17 @@ function isLiveStripeKey(key) {
 }
 
 // Where a session came from. Always present on a session our server creates; a
-// missing value is the word "unknown" so the key is never absent.
-const CLICK_METADATA_KEYS = ['landingPage', 'referrer', 'uaClass', 'buttonId'];
+// missing value is the word "unknown" so the key is never absent. The one
+// exception is ipClass: a missing tag is "unparsed", so a caller that did not
+// supply it can never be counted as a possible person.
+const CLICK_METADATA_KEYS = ['landingPage', 'referrer', 'uaClass', 'buttonId', 'ipClass'];
 
 function resolveClickMetadata(humanClick) {
   const given = humanClick && typeof humanClick.metadata === 'object' && humanClick.metadata ? humanClick.metadata : {};
   const resolved = {};
   for (const key of CLICK_METADATA_KEYS) {
     const value = String(given[key] == null ? '' : given[key]).trim();
-    resolved[key] = value ? value.slice(0, 200) : 'unknown';
+    resolved[key] = value ? value.slice(0, 200) : (key === 'ipClass' ? 'unparsed' : 'unknown');
   }
   return resolved;
 }
@@ -4521,7 +4574,10 @@ function provisionApiKey(customerId, opts = {}) {
       return { key, customerId, createdAt: meta.createdAt, installId: meta.installId || null, reused: true, remainingCredits: meta.remainingCredits };
     }
 
-    const key = `tg_${crypto.randomBytes(16).toString('hex')}`;
+    // Marker keys (tg_s_) are Pro only with a signed token, so mint them for new subscriptions once signing is configured.
+    const refreshOff = String(process.env.THUMBGATE_LICENSE_REFRESH || '').trim().toLowerCase() === 'off';
+    const prefix = opts.entitlementKind === 'subscription' && !refreshOff && isSigningConfigured() ? 'tg_s_' : 'tg_';
+    const key = `${prefix}${crypto.randomBytes(16).toString('hex')}`;
     const createdAt = new Date().toISOString();
     store.keys[key] = {
       customerId,
@@ -4555,7 +4611,7 @@ function rotateApiKey(oldKey) {
     meta.disabledAt = new Date().toISOString();
     const fulfilledOrderIds = Array.isArray(meta.fulfilledOrderIds) ? [...meta.fulfilledOrderIds] : [];
     meta.fulfilledOrderIds = [];
-    const newKey = `tg_${crypto.randomBytes(16).toString('hex')}`;
+    const newKey = `${String(oldKey).startsWith('tg_s_') ? 'tg_s_' : 'tg_'}${crypto.randomBytes(16).toString('hex')}`;
     store.keys[newKey] = {
       customerId: meta.customerId,
       customerEmail: meta.customerEmail || null,
@@ -5546,10 +5602,16 @@ function handleGithubWebhook(event, provenance = {}) {
   const customerId = `github_${String(mp.account.type).toLowerCase()}_${mp.account.id}`;
   const marketplaceOrderId = normalizeText(mp.id) || `github_marketplace_${String(mp.account.id)}_${String(mp.plan?.id || 'unknown')}`;
   const planPricing = resolveGithubPlanPricing(mp.plan?.id, mp);
+  const isFreeGithubPlan = String(mp.plan?.price_model || '').toUpperCase() === 'FREE'
+    || (planPricing.amountKnown && planPricing.amountCents === 0)
+    || /\bfree\b/i.test(String(mp.plan?.name || ''));
+  const githubTierOpts = isFreeGithubPlan
+    ? { tier: 'free', plan: 'free' }
+    : { tier: 'pro', plan: 'pro', entitlementKind: 'subscription' };
   const githubMetadata = buildGithubMarketplaceRevenueMetadata(mp, marketplaceOrderId, planPricing, provenance);
   switch (action) {
     case 'purchased': {
-      const result = provisionApiKey(customerId, { source: 'github_marketplace_purchased' });
+      const result = provisionApiKey(customerId, { source: 'github_marketplace_purchased', ...githubTierOpts });
       const funnelRecord = {
         stage: 'paid',
         event: 'github_marketplace_purchased',
@@ -5635,7 +5697,7 @@ function handleGithubWebhook(event, provenance = {}) {
           metadata: githubMetadata,
         });
       }
-      return { handled: true, action: 'plan_changed', result: provisionApiKey(customerId, { source: 'github_marketplace_changed' }) };
+      return { handled: true, action: 'plan_changed', result: provisionApiKey(customerId, { source: 'github_marketplace_changed', ...githubTierOpts }) };
     }
     default: return { handled: false, reason: `unhandled_action:${action}` };
   }
@@ -5724,7 +5786,7 @@ module.exports = {
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,
-  CONFIG, createCheckoutSession, isAutomatedCheckoutRequest, isSyntheticOrOwnerCheckoutEmail, createBillingPortalSession, getCheckoutSessionStatus, provisionApiKey, resolvePaidEntitlementForEmail, rotateApiKey, validateApiKey, recordUsage, recordAccountFirstBlock, disableCustomerKeys, handleWebhook, verifyWebhookSignature, verifyGithubWebhookSignature, verifyPayPalWebhookSignature, recordGithubMarketplaceWebhookDelivery, recordPayPalWebhookDelivery, handleGithubWebhook, loadKeyStore, appendFunnelEvent, appendRevenueEvent, loadFunnelLedger, loadRevenueLedger, loadGithubMarketplaceWebhookLedger, loadPayPalWebhookLedger, loadNewsletterSubscribers, loadResolvedRevenueEvents, getFunnelAnalytics, getBusinessAnalytics, getBillingSummary, getBillingSummaryLive, getBillingSummariesLive, listStripeReconciledRevenueEvents, listStripeCheckoutSessionDepth, classifyCheckoutSessionDepth, summarizeCheckoutSessionDepth, verifyPaidCheckoutSession, repairGithubMarketplaceRevenueLedger,
+  CONFIG, createCheckoutSession, isAutomatedCheckoutRequest, isSyntheticOrOwnerCheckoutEmail, createBillingPortalSession, getCheckoutSessionStatus, provisionApiKey, loadKeyStoreChecked, getRefreshDecision, resolvePaidEntitlementForEmail, rotateApiKey, validateApiKey, recordUsage, recordAccountFirstBlock, disableCustomerKeys, handleWebhook, verifyWebhookSignature, verifyGithubWebhookSignature, verifyPayPalWebhookSignature, recordGithubMarketplaceWebhookDelivery, recordPayPalWebhookDelivery, handleGithubWebhook, loadKeyStore, appendFunnelEvent, appendRevenueEvent, loadFunnelLedger, loadRevenueLedger, loadGithubMarketplaceWebhookLedger, loadPayPalWebhookLedger, loadNewsletterSubscribers, loadResolvedRevenueEvents, getFunnelAnalytics, getBusinessAnalytics, getBillingSummary, getBillingSummaryLive, getBillingSummariesLive, listStripeReconciledRevenueEvents, listStripeCheckoutSessionDepth, classifyCheckoutSessionDepth, summarizeCheckoutSessionDepth, verifyPaidCheckoutSession, repairGithubMarketplaceRevenueLedger,
   _buildCheckoutSessionPayload: buildCheckoutSessionPayload, _buildSubscriptionPriceData: buildSubscriptionPriceData, _assertPositiveCheckoutAmount: assertPositiveCheckoutAmount,
   _SEASONAL_OFFERS: SEASONAL_OFFERS,
   _activeOffer: activeOffer,

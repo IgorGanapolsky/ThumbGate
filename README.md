@@ -35,7 +35,7 @@ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 
 ![ThumbGate blocking dangerous commands](public/media/thumbgate-demo.gif)
 
-Learn more at [thumbgate.ai](https://thumbgate.ai).
+Free keeps three learned checks active. Pro ($19/mo) keeps every rule: [see pricing](https://thumbgate.ai/pricing?utm_source=github&utm_medium=readme&utm_campaign=readme_quickstart). Learn more at [thumbgate.ai](https://thumbgate.ai).
 
 ## What is ThumbGate?
 

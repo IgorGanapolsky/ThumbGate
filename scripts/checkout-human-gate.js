@@ -12,6 +12,7 @@
  */
 
 const crypto = require('node:crypto');
+const net = require('node:net');
 const { classifyRequester } = require('./bot-detection');
 
 const TOKEN_TTL_MS = 120 * 1000;
@@ -34,15 +35,23 @@ function shortHash(value) {
   return crypto.createHash('sha256').update(String(value || '')).digest('base64url').slice(0, 22);
 }
 
+// The visitor address Cloudflare reports, or ''. Anyone can send cf-connecting-ip (a Worker can even send it from a
+// Cloudflare address), so it counts only next to the key our own Cloudflare zone adds. Unset, it is always ignored.
+function edgeClientIp(headers = {}, env = process.env) {
+  const key = headerValue(headers, 'x-thumbgate-edge-key');
+  if (!key || crypto.createHash('sha256').update(key).digest('hex') !== (env && env.THUMBGATE_EDGE_KEY_SHA256)) return '';
+  const ip = headerValue(headers, 'cf-connecting-ip').trim();
+  return net.isIP(ip) ? ip : '';
+}
+
 // Same trust rule the intake alert limiter uses (buildIntakeAlertRateLimitKey in
 // src/api/server.js): behind Railway, x-real-ip is overwritten at the ingress and
 // can be trusted; anywhere else every forwarding header is caller controlled and
-// is ignored. cf-connecting-ip and x-forwarded-for are never used: no Cloudflare
-// fronts this site, so a client can set both.
+// is ignored. x-forwarded-for is never used; cf-connecting-ip only through edgeClientIp.
 function clientIpKey(headers = {}, remoteAddress = '', env = process.env) {
   const behindRailway = Boolean(env && (env.RAILWAY_ENVIRONMENT_ID || env.RAILWAY_PROJECT_ID));
   const realIp = headerValue(headers, 'x-real-ip').trim();
-  if (behindRailway && /^[0-9a-f:.]{3,64}$/i.test(realIp)) return realIp;
+  if (behindRailway && /^[0-9a-f:.]{3,64}$/i.test(realIp)) return edgeClientIp(headers, env) || realIp;
   return String(remoteAddress || '').trim() || 'no-ip';
 }
 
@@ -176,13 +185,81 @@ function cleanButtonId(raw) {
   return BUTTON_ID_PATTERN.test(text) ? text : '';
 }
 
-// Always returns the four keys; a missing or invalid value is the word "unknown".
-function buildClickMetadata({ headers = {}, claims = null } = {}) {
+// Which known non-human network a click came from. Tag only: the gate never refuses a click for it.
+//   internal  the owner's own address(es), from THUMBGATE_INTERNAL_IPS (exact IPv4 or CIDR, comma separated)
+//   agent     a published AI-agent range
+//   datacenter a cloud block that produced an observed burst of clicks
+//   unknown   a valid IPv4 that matched none of the above ("no known non-human range matched", not "a person")
+//   unparsed  not a dotted IPv4 (IPv6, no-ip, host:port, malformed): nothing can be said about it
+// Ranges are cited, dated and narrow on purpose. Add one only after seeing a burst from it.
+const IP_RANGES = [
+  { cidr: '160.79.104.0/21', class: 'agent', source: 'https://docs.claude.com/en/api/ip-addresses', asOf: '2026-12-21' },
+  { cidr: '20.14.0.0/16', class: 'datacenter', source: 'Microsoft Azure IP Ranges and Service Tags; Dec 18 2026 burst of 6 clicks', asOf: '2026-12-21' },
+];
+
+function parseIpv4(text) {
+  const parts = String(text).split('.');
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (const part of parts) {
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
+    const octet = Number(part);
+    if (octet > 255) return null;
+    value = value * 256 + octet;
+  }
+  return value;
+}
+
+function parseCidr(text) {
+  const [addr, bits, extra] = String(text).split('/');
+  if (extra !== undefined) return null;
+  const base = parseIpv4(addr.trim());
+  if (base === null) return null;
+  if (bits === undefined) return { base, mask: 0xffffffff };
+  if (!/^\d{1,2}$/.test(bits.trim())) return null;
+  const n = Number(bits);
+  if (n > 32) return null;
+  // A 32-bit shift by 32 is a no-op in JavaScript, so /0 is spelled out.
+  const mask = n === 0 ? 0 : (0xffffffff << (32 - n)) >>> 0;
+  return { base, mask };
+}
+
+function inRange(ip, cidr) {
+  const range = parseCidr(cidr);
+  return Boolean(range) && ((ip & range.mask) >>> 0) === ((range.base & range.mask) >>> 0);
+}
+
+function classifyIp(ip, { env = process.env } = {}) {
+  try {
+    const text = String(ip == null ? '' : ip).trim().replace(/^::ffff:/i, '');
+    const value = parseIpv4(text);
+    if (value === null) return 'unparsed';
+    const owned = String((env && env.THUMBGATE_INTERNAL_IPS) || '').split(',').map((entry) => entry.trim()).filter(Boolean);
+    if (owned.some((entry) => inRange(value, entry))) return 'internal';
+    const hit = IP_RANGES.find((range) => inRange(value, range.cidr));
+    return hit ? hit.class : 'unknown';
+  } catch {
+    return 'unparsed';
+  }
+}
+
+// Goes through module.exports so a test can replace classifyIp; a classifier bug must never break checkout.
+function safeIpClass(ipKey, env) {
+  try {
+    return module.exports.classifyIp(ipKey, { env });
+  } catch {
+    return 'unparsed';
+  }
+}
+
+// Always returns the five keys; a missing or invalid value is the word "unknown", except ipClass, which is "unparsed".
+function buildClickMetadata({ headers = {}, claims = null, ipKey = '', env = process.env } = {}) {
   return {
     landingPage: cleanLandingPage(claims && claims.lp) || 'unknown',
     referrer: cleanReferrer(headerValue(headers, 'referer') || headerValue(headers, 'referrer')) || 'unknown',
     uaClass: classifyUserAgentClass(headers),
     buttonId: cleanButtonId(claims && claims.btn) || 'unknown',
+    ipClass: safeIpClass(ipKey, env),
   };
 }
 
@@ -229,7 +306,7 @@ function createHumanGate({
       ok: true,
       status: 200,
       reason: null,
-      humanClick: { admitted: true, metadata: buildClickMetadata({ headers, claims: checked.claims }) },
+      humanClick: { admitted: true, metadata: buildClickMetadata({ headers, claims: checked.claims, ipKey, env }) },
     };
   }
 
@@ -242,9 +319,11 @@ module.exports = {
   BURST_WINDOW_MS,
   GLOBAL_MAX,
   clientIpKey,
+  edgeClientIp,
   classifyUserAgentClass,
   createTokenService,
   createBurstLimiter,
   buildClickMetadata,
+  classifyIp,
   createHumanGate,
 };

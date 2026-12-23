@@ -22,6 +22,17 @@ test('probe and audit requests are recognised as automated', () => {
   assert.equal(billing.isAutomatedCheckoutRequest({ source: 'health_check' }), true);
 });
 
+test('our own QA walk-throughs are recognised as automated by source or medium', () => {
+  for (const source of ['qa', 'qa_walk', 'qa_check', 'claude_qa', 'claude_verify', 'eden_verify']) {
+    assert.equal(billing.isAutomatedCheckoutRequest({ source }), true, source);
+  }
+  assert.equal(billing.isAutomatedCheckoutRequest({ utmSource: 'cli', utmMedium: 'qa_test' }), true);
+  assert.equal(billing.isAutomatedCheckoutRequest({ utmSource: 'eden_verify', utmMedium: 'synthetic' }), true);
+  assert.equal(billing.isAutomatedCheckoutRequest({ utmSource: 'website', medium: 'internal_check' }), true);
+  // A real CLI upsell click keeps working.
+  assert.equal(billing.isAutomatedCheckoutRequest({ utmSource: 'cli', utmMedium: 'first_block' }), false);
+});
+
 test('visitor checkouts are not treated as automated', () => {
   assert.equal(billing.isAutomatedCheckoutRequest({ installId: 'unknown', utmMedium: 'cta_button' }), false);
   assert.equal(billing.isAutomatedCheckoutRequest({ installId: 'inst_8f2a' }), false);

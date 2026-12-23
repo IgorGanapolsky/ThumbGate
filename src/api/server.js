@@ -189,7 +189,7 @@ const {
 
 const rapidCheckoutGuard = createRapidCheckoutGuard();
 
-const { createHumanGate } = require('../../scripts/checkout-human-gate');
+const { createHumanGate, edgeClientIp } = require('../../scripts/checkout-human-gate');
 // Adds /js/site-funnel.js (direct-to-Stripe Pro links, data-cta-id and install-copy events) to public HTML pages.
 // Checkout and owner pages are skipped: the checkout page has its own one-button form, and owner pages send no
 // funnel events. Kept here rather than in scripts/ so the npm bundle does not grow; the script itself is not in
@@ -376,6 +376,8 @@ const {
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
+const { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
+const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
@@ -414,13 +416,6 @@ const {
   approveProtectedAction,
   approveProtectedActionFromAgent,
 } = require('../../scripts/gates-engine');
-const { summarizeAiAgentFunnel } = require('../../scripts/ai-referrer');
-const {
-  summarizeFirstBlockEvents,
-  summarizeActivationFunnel,
-  summarizePaidPath,
-  summarizeInstallVersions,
-} = require('../../scripts/activation-tracker');
 const {
   evaluateOperationalIntegrity,
 } = require('../../scripts/operational-integrity');
@@ -567,9 +562,23 @@ function resolveOauthStorePath(env = process.env) {
   if (env.THUMBGATE_FEEDBACK_DIR) return path.join(env.THUMBGATE_FEEDBACK_DIR, 'mcp-oauth-store.json');
   return null;
 }
+// Active keys from the key store, so key-bound OAuth sessions survive a restart. Every call still
+// re-checks the key against the key store, so a key revoked in the meantime stops working.
+function listActiveStoreKeys() {
+  try {
+    return Object.entries(loadKeyStore().keys || {})
+      .filter(([, meta]) => meta && meta.active)
+      .map(([key]) => key);
+  } catch {
+    return [];
+  }
+}
 const oauthStore = mcpOauth.createStore({
   persistPath: resolveOauthStorePath(),
-  knownKeys: [process.env.THUMBGATE_API_KEY, process.env.THUMBGATE_OPERATOR_KEY, process.env.THUMBGATE_REVIEWER_KEY],
+  knownKeys: [
+    process.env.THUMBGATE_API_KEY, process.env.THUMBGATE_OPERATOR_KEY, process.env.THUMBGATE_REVIEWER_KEY,
+    ...listActiveStoreKeys(),
+  ],
 });
 const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
@@ -1463,7 +1472,8 @@ function buildHostedTenantIdentity(validation = {}) {
   const keyMeta = validation.metadata || {};
   const creditPack = keyMeta.entitlementKind === 'credit_pack' && Number(keyMeta.remainingCredits) > 0;
   const subscribed = keyMeta.entitlementKind === 'subscription' || Boolean(keyMeta.subscriptionId) || creditPack;
-  const tier = paidNames.has(tierName) || paidNames.has(planName) || subscribed ? 'pro' : 'free';
+  const explicitFree = tierName === 'free' || planName === 'free';
+  const tier = !explicitFree && (paidNames.has(tierName) || paidNames.has(planName) || subscribed) ? 'pro' : 'free';
   return {
     partition: tenantId,
     authContext: { tier },
@@ -2564,6 +2574,27 @@ function sendBillingSummaryBusy(res, err) {
     status: 503,
     detail: err.message,
   }, { 'Retry-After': String(err.retryAfterSeconds) });
+}
+
+// Hosted: the CLI's session-start sync calls the export in bursts, so one child process builds it and callers share it
+// (2026-12-21). Tenant scopes and local servers read small stores and build it in place as before.
+const lessonExportRunner = createLessonExportRunner();
+
+function loadLessonExport(request) {
+  return lessonExportWorkerEnabled() && !tenantDataScope() ? lessonExportRunner.get(request) : buildLessonExport(request);
+}
+
+// Hosted: GET /v1/metrics/real is public and parses the whole telemetry log, so one child process computes it and the
+// answer is shared for a minute (2026-12-22: each call held every page for 1 to 4 seconds). Local servers compute it in place.
+const realMetricsRunner = createRealMetricsRunner();
+
+function loadRealMetrics(request) {
+  return realMetricsWorkerEnabled() ? realMetricsRunner.get(request) : buildRealMetrics(request);
+}
+
+function forgetRealMetrics() {
+  clearRealMetricsCache();
+  realMetricsRunner.clear();
 }
 
 async function buildLiveDashboardData(parsed, feedbackDir) {
@@ -5280,13 +5311,6 @@ function loadLessonsPageHtml(req, expectedApiKey) {
 
 function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-function normalizeLessonSignal(signal) {
-  const value = String(signal || '').toLowerCase();
-  if (value === 'up' || value === 'positive' || value === 'thumbs_up') return 'up';
-  if (value === 'down' || value === 'negative' || value === 'thumbs_down') return 'down';
-  return 'down';
-}
-
 function splitLessonTitlePrefix(titleText) {
   const prefixMatch = /^(MISTAKE|SUCCESS|LEARNING|PREFERENCE):\s*(.*)/i.exec(titleText);
   if (!prefixMatch) return { prefix: '', rest: titleText };
@@ -7031,17 +7055,124 @@ async function parseFormBody(req, maxBytes = 1024 * 1024) {
   return Object.fromEntries(params.entries());
 }
 
-function buildIntakeAlertRateLimitKey(req, env = process.env) {
+function getTrustedClientIp(req, env = process.env) {
   const transportPeer = String(req.socket?.remoteAddress || 'unknown');
   const railwayRealIp = String(req.headers['x-real-ip'] || '').trim();
   const runningBehindRailway = Boolean(env.RAILWAY_ENVIRONMENT_ID || env.RAILWAY_PROJECT_ID);
   const hasValidRailwayIp = /^[0-9a-f:.]{3,64}$/i.test(railwayRealIp);
   // Railway overwrites X-Real-IP at its ingress. Outside that explicit trust
   // boundary, forwarding headers remain caller-controlled and are ignored.
-  const clientAddress = runningBehindRailway && hasValidRailwayIp
-    ? railwayRealIp
-    : transportPeer;
-  return crypto.createHash('sha256').update(clientAddress).digest('hex');
+  return runningBehindRailway && hasValidRailwayIp ? edgeClientIp(req.headers, env) || railwayRealIp : transportPeer;
+}
+
+function buildIntakeAlertRateLimitKey(req, env = process.env) {
+  return crypto.createHash('sha256').update(getTrustedClientIp(req, env)).digest('hex');
+}
+
+// Limiter bucket for one address: IPv4 as is, ::ffff:a.b.c.d as IPv4, IPv6 by its first four groups (a /64).
+// Anything that does not parse is its own bucket.
+function limiterBucket(address) {
+  const raw = String(address);
+  const mapped = raw.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return mapped[1];
+  if (!raw.includes(':')) return raw;
+  const halves = raw.split('::');
+  if (halves.length > 2) return raw;
+  let groups;
+  if (halves.length === 2) {
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves[1] ? halves[1].split(':') : [];
+    const missing = 8 - left.length - right.length;
+    if (missing < 1) return raw;
+    groups = [...left, ...Array(missing).fill('0'), ...right];
+  } else {
+    groups = raw.split(':');
+  }
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return raw;
+  return `v6:${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}`;
+}
+
+const LICENSE_REFRESH_LIMIT_PER_MINUTE = 120;
+const LICENSE_REFRESH_WINDOW_MS = 60_000;
+const LICENSE_REFRESH_MAX_BUCKETS = 10_000;
+const licenseRefreshBuckets = new Map();
+const licenseRefreshCounters = { ok: 0, limited: 0, unauthorized: 0, unknown: 0, rotated: 0, unavailable: 0, other: 0 };
+let legacyKeyCountCache = { at: 0, value: null };
+
+function takeLicenseRefreshSlot(bucket, now = Date.now()) {
+  const entry = licenseRefreshBuckets.get(bucket);
+  if (entry && now - entry.windowStart < LICENSE_REFRESH_WINDOW_MS) {
+    entry.count += 1;
+    return entry.count <= LICENSE_REFRESH_LIMIT_PER_MINUTE;
+  }
+  if (entry) {
+    entry.count = 1;
+    entry.windowStart = now;
+    return true;
+  }
+  if (licenseRefreshBuckets.size >= LICENSE_REFRESH_MAX_BUCKETS) {
+    licenseRefreshBuckets.delete(licenseRefreshBuckets.keys().next().value);
+  }
+  licenseRefreshBuckets.set(bucket, { count: 1, windowStart: now });
+  return true;
+}
+
+function resetLicenseRefreshState() {
+  licenseRefreshBuckets.clear();
+  for (const name of Object.keys(licenseRefreshCounters)) licenseRefreshCounters[name] = 0;
+  legacyKeyCountCache = { at: 0, value: null };
+}
+
+function countLegacySubscriptionKeys(now = Date.now()) {
+  if (now - legacyKeyCountCache.at < 60_000) return legacyKeyCountCache.value;
+  const { store, healthy } = require('../../scripts/billing').loadKeyStoreChecked();
+  const value = healthy
+    ? Object.entries(store.keys).filter(([key, record]) => record && record.active
+      && record.entitlementKind === 'subscription' && !key.startsWith('tg_s_')).length
+    : null;
+  legacyKeyCountCache = { at: now, value };
+  return value;
+}
+
+function getLicenseRefreshMetrics() {
+  return { ...licenseRefreshCounters, legacySubscriptionKeys: countLegacySubscriptionKeys() };
+}
+
+// POST /v1/license/refresh: a marker key (tg_s_...) in, a signed 7-day Pro token out.
+// Design: docs/designs/2026-12-22-signed-pro-keys-server.md. Runs before the global auth gate.
+function handleLicenseRefresh(req, res) {
+  const env = process.env;
+  const reply = (status, counter, body, headers = {}) => {
+    licenseRefreshCounters[counter] += 1;
+    sendJson(res, status, body, { 'Cache-Control': 'no-store', ...headers });
+  };
+  if (!takeLicenseRefreshSlot(limiterBucket(getTrustedClientIp(req, env)))) {
+    return reply(429, 'limited', { error: 'rate_limited' }, { 'Retry-After': '60' });
+  }
+  const key = extractBearerToken(req);
+  if (key.length > 128 || !/^tg_s_[0-9a-f]{32}$/.test(key)) {
+    return reply(403, 'unauthorized', { error: 'not_a_marker_key' });
+  }
+  const { isSigningConfigured, issueProToken } = require('../../scripts/license-issuer');
+  const killed = String(env.THUMBGATE_LICENSE_REFRESH || '').trim().toLowerCase() === 'off';
+  const billing = require('../../scripts/billing');
+  const { store, healthy } = billing.loadKeyStoreChecked();
+  if (killed || !isSigningConfigured(env) || !healthy) {
+    return reply(503, 'unavailable', { error: 'license_unavailable' });
+  }
+  const record = Object.prototype.hasOwnProperty.call(store.keys, key) ? store.keys[key] : null;
+  if (!record || typeof record !== 'object') return reply(404, 'unknown', { error: 'unknown_key' });
+  const accountId = typeof record.customerId === 'string' ? record.customerId : '';
+  const hasOtherActiveKey = !record.active && accountId !== '' && Object.entries(store.keys)
+    .some(([otherKey, other]) => otherKey !== key && other && other.active && other.customerId === accountId);
+  const decision = billing.getRefreshDecision(record, hasOtherActiveKey);
+  if (decision.status !== 200) {
+    const counter = decision.status === 409 ? 'rotated' : decision.status === 401 ? 'unauthorized' : 'other';
+    return reply(decision.status, counter, { error: decision.error });
+  }
+  const issued = issueProToken({ tier: decision.tier, customerId: accountId || undefined }, { env });
+  if (!issued) return reply(503, 'unavailable', { error: 'license_unavailable' });
+  return reply(200, 'ok', { token: issued.token, exp: issued.exp, tier: decision.tier });
 }
 
 function parseOptionalObject(input, name) {
@@ -7098,7 +7229,8 @@ function isAuthorized(req, expected) {
 
   if (token) {
     const result = validateApiKey(token);
-    return result.valid === true;
+    // A key from `thumbgate connect` is for the hosted /mcp connector only, where its tool list and daily allowance apply.
+    return result.valid === true && !isConnectorOnlyKey(result.metadata);
   }
 
   return false;
@@ -8214,7 +8346,7 @@ function recordOnboardingFirstBlockPing(req, gateId, latencyMs, signupToFirstBlo
     elapsedSinceOpenMs,
     visitorType: cls.type,
   }, req.headers);
-  delete global._metricsRealCache;
+  forgetRealMetrics();
 }
 
 async function handleOnboardingTryBlock(req, res, expectedApiKey, expectedOperatorKey) {
@@ -8346,6 +8478,38 @@ function resolveKeyRole(key) {
   if (safeKeyEqual(k, operatorKey)) return 'operator';
   if (safeKeyEqual(k, reviewerKey)) return 'reviewer';
   return null;
+}
+
+// Tools a paying account's key may call on the hosted connector. Each one reads or writes only the
+// caller's own tenant store (see the withDataScope wrap in the /mcp handler). Everything else, including
+// every governance, approval, escalation and operator tool, needs a server-level key.
+const ACCOUNT_MCP_TOOLS = new Set([
+  'capture_feedback', 'feedback_stats', 'feedback_summary',
+  'search_lessons', 'retrieve_lessons', 'recall', 'prevention_rules',
+]);
+
+// Arguments that name a file or folder. An account key may not choose where the server reads or writes.
+const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
+  'outputPath', 'output_path', 'path', 'filePath', 'file_path', 'cwd', 'projectDir', 'project_dir',
+  'feedbackDir', 'feedback_dir', 'rootDir', 'root_dir', 'dir', 'directory', 'repoPath', 'repo_path',
+]);
+
+/**
+ * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
+ * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
+ */
+const { isFreePlan, isConnectorOnlyKey, issueFreeKey, releaseFreeCapture, checkFreeAllowance, FREE_ACCOUNT_TOOLS } = require('../../scripts/free-account-key');
+
+function resolveAccountKeyIdentity(key) {
+  const k = String(key || '').trim();
+  if (!k) return null;
+  return buildHostedTenantIdentity(validateApiKey(k));
+}
+
+function isServerLevelKey(key) {
+  const k = String(key || '').trim();
+  return ['THUMBGATE_API_KEY', 'THUMBGATE_OPERATOR_KEY', 'THUMBGATE_REVIEWER_KEY']
+    .some((name) => safeKeyEqual(k, String(process.env[name] || '').trim()));
 }
 
 /**
@@ -8570,6 +8734,7 @@ function createApiServer({ ownerAdminDependencies = {} } = {}) {
   server.once('close', () => posthog.stop());
   // The once-a-minute heartbeat the owner console's uptime figure counts gaps in. Not under the test runner.
   if (!process.env.NODE_TEST_CONTEXT) server.once('listening', () => opsLog.startHeartbeat(withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR)));
+  if (process.env.RAILWAY_ENVIRONMENT && !process.env.NODE_TEST_CONTEXT) server.once('listening', () => server.once('close', opsLog.startStallLog()));
   const [listener] = server.listeners('request');
   server.removeListener('request', listener);
   server.on('request', (req, res) => posthogTelemetryContext.run(posthog, () => {
@@ -8846,11 +9011,20 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               res.writeHead(202);
               res.end();
             } else if (msg.method === 'tools/list') {
+              // An account key (or its OAuth token) is offered only the tools it can call.
+              const listBearer = extractBearerToken(req);
+              const listSession = mcpOauth.resolveAccessToken(oauthStore, listBearer);
+              const listKey = listSession ? String(listSession.boundKey || '').trim() : String(listBearer || '').trim();
+              const listAccount = !isServerLevelKey(listKey) && resolveAccountKeyIdentity(listKey);
               sendJson(res, 200, {
                 jsonrpc: '2.0',
                 id: msg.id,
                 result: {
-                  tools: getPublicMcpTools(),
+                  tools: listAccount
+                    ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name)
+                      && (!isFreePlan(validateApiKey(listKey).metadata) || FREE_ACCOUNT_TOOLS.has(tool.name))
+                      && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
+                    : getPublicMcpTools(),
                 },
               });
             } else if (msg.method === 'tools/call') {
@@ -8867,9 +9041,18 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               const operatorKey = String(process.env.THUMBGATE_OPERATOR_KEY || '').trim();
               const reviewerKey = String(process.env.THUMBGATE_REVIEWER_KEY || '').trim();
               const rawKeyValid = Boolean(bearer) && (safeKeyEqual(bearer, adminKey) || safeKeyEqual(bearer, operatorKey) || safeKeyEqual(bearer, reviewerKey));
+              // An account key (from `npx thumbgate init`) is a third kind of credential: it opens only the
+              // account tool list, inside that account's own data scope, and never a server role. It is
+              // re-checked on every call so a revoked key stops working even with a live OAuth token.
+              let freeCaptureReservation = null;
+              const callerKey = oauthSession ? String(oauthSession.boundKey || '').trim() : String(bearer || '').trim();
+              const serverKeysConfigured = Boolean(adminKey || operatorKey || reviewerKey);
+              const accountIdentity = isServerLevelKey(callerKey) ? null : resolveAccountKeyIdentity(callerKey);
+              const oauthKeyRevoked = Boolean(oauthSession) && serverKeysConfigured
+                && !isServerLevelKey(callerKey) && !accountIdentity;
               const authed = oauthSession
-                ? mcpOauth.tokenAudienceValid(oauthSession, resourceUrl)
-                : rawKeyValid;
+                ? mcpOauth.tokenAudienceValid(oauthSession, resourceUrl) && !oauthKeyRevoked
+                : (rawKeyValid || Boolean(accountIdentity));
               if (!authed) {
                 const deniedName = msg.params?.name || 'unknown';
                 const deniedTool = MCP_TOOLS.find((t) => t.name === deniedName);
@@ -8903,7 +9086,25 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // only invoke tools annotated readOnlyHint:true. This makes a credential
               // safe to share (e.g. with a directory reviewer) without granting the
               // ability to mutate shared server state.
-              const effectiveKey = oauthSession ? String(oauthSession.boundKey || '') : bearer;
+              const effectiveKey = callerKey;
+              if (accountIdentity && !ACCOUNT_MCP_TOOLS.has(msg.params && msg.params.name)) {
+                const name = (msg.params && msg.params.name) || 'unknown';
+                recordToolCall({
+                  toolName: name,
+                  serverName: 'mcp-http',
+                  latencyMs: 0,
+                  success: false,
+                  outcome: 'blocked',
+                  blocked: true,
+                  agentId: 'account-key',
+                  metadata: { denied: true, deniedReason: 'account_key_tool_not_allowed' },
+                });
+                sendJson(res, 200, {
+                  jsonrpc: '2.0', id: msg.id,
+                  error: { code: -32002, message: `Tool "${name}" is not available to account keys.` },
+                });
+                return;
+              }
               const isReviewer = Boolean(reviewerKey) && safeKeyEqual(effectiveKey, reviewerKey);
               if (isReviewer) {
                 const name = msg.params && msg.params.name;
@@ -8977,12 +9178,78 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                   }
                   // Attribution rides as callTool options (not tool args) so KPI
                   // can bind human OAuth client/session without polluting schemas.
-                  const result = await callTool(name, args, {
+                  const runTool = () => callTool(name, args, {
                     clientId: oauthSession?.clientId || null,
                     sessionId: oauthSession?.sessionId || oauthSession?.id || null,
                     agentId: oauthSession?.clientId || (isReviewer ? 'reviewer' : 'mcp-http'),
                     serverName: 'mcp-http',
                   });
+                  // Account keys run inside that account's own tenant store; nothing else is reachable.
+                  // A caller-chosen path or folder would point outside it, so those arguments are refused.
+                  if (accountIdentity) {
+                    const pathArg = Object.keys(args).find((key) => ACCOUNT_MCP_BLOCKED_ARGS.has(key));
+                    if (pathArg) {
+                      recordToolCall({
+                        toolName: msg.params.name,
+                        serverName: 'mcp-http',
+                        latencyMs: 0,
+                        success: false,
+                        outcome: 'blocked',
+                        blocked: true,
+                        agentId: 'account-key',
+                        metadata: { denied: true, deniedReason: 'account_key_path_argument', argument: pathArg },
+                      });
+                      sendJson(res, 200, {
+                        jsonrpc: '2.0', id: msg.id,
+                        error: { code: -32602, message: `Argument "${pathArg}" is not available to account keys; results are kept in your own store.` },
+                      });
+                      return;
+                    }
+                    // A free account has a small daily allowance and no Pro-only tools.
+                    if (isFreePlan(validateApiKey(callerKey).metadata)) {
+                      const allowance = checkFreeAllowance({
+                        key: callerKey,
+                        toolName: name,
+                        feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR,
+                        count: true, // reserved now (synchronously), so overlapping calls cannot all pass; refunded below if nothing was saved
+                      });
+                      if (allowance.allowed && name === 'capture_feedback') {
+                        freeCaptureReservation = { feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR };
+                      }
+                      if (!allowance.allowed) {
+                        recordToolCall({
+                          toolName: name || 'unknown', serverName: 'mcp-http', latencyMs: 0, success: false,
+                          outcome: 'blocked', blocked: true, agentId: 'account-key',
+                          metadata: { denied: true, deniedReason: 'free_plan_limit' },
+                        });
+                        sendJson(res, 200, {
+                          jsonrpc: '2.0', id: msg.id,
+                          result: { isError: true, content: [{ type: 'text', text: allowance.message }] },
+                        });
+                        return;
+                      }
+                    }
+                    // Credit-pack accounts spend one credit per call, as on the REST routes.
+                    recordUsage(callerKey);
+                  }
+                  let result;
+                  try {
+                    result = accountIdentity
+                      ? await withDataScope({
+                        kind: 'tenant',
+                        feedbackDir: partitionFeedbackPaths(withoutDataScope(() => getFeedbackPaths()), accountIdentity).FEEDBACK_DIR,
+                        tenantId: accountIdentity.partition,
+                        principalId: accountIdentity.accessContext?.principalId,
+                      }, runTool)
+                      : await runTool();
+                  } catch (toolErr) {
+                    if (freeCaptureReservation) releaseFreeCapture({ key: callerKey, feedbackDir: freeCaptureReservation.feedbackDir });
+                    throw toolErr;
+                  }
+                  // A free thumb is spent only when the capture was accepted; refused or failed calls give it back.
+                  if (freeCaptureReservation && (result?.isError || result?.structuredContent?.accepted === false)) {
+                    releaseFreeCapture({ key: callerKey, feedbackDir: freeCaptureReservation.feedbackDir });
+                  }
                   sendJson(res, 200, {
                     jsonrpc: '2.0', id: msg.id,
                     result,
@@ -11567,7 +11834,8 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           // are configured (production) the key MUST match a configured admin /
           // operator / reviewer key — otherwise OAuth would authenticate nobody.
           // In insecure/dev mode (no keys configured) any non-empty key is accepted.
-          const keyRole = resolveKeyRole(form.get('api_key') || '');
+          const presentedKey = String(form.get('api_key') || '').trim();
+          const keyRole = resolveKeyRole(presentedKey) || (resolveAccountKeyIdentity(presentedKey) ? 'account' : null);
           if (!keyRole) {
             sendJson(res, 400, { error: 'access_denied', error_description: 'invalid ThumbGate API key' });
             return;
@@ -11939,158 +12207,23 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       await handleOnboardingTryBlock(req, res, expectedApiKey, expectedOperatorKey);
       return;
     }
+    if (req.method === 'POST' && pathname === '/v1/license/refresh') {
+      handleLicenseRefresh(req, res);
+      return;
+    }
     if (req.method === 'GET' && pathname === '/v1/metrics/real') {
-      const bd = require('../../scripts/bot-detection');
-      const { FEEDBACK_DIR: metricsDir } = getFeedbackPaths();
-      const telemetryPath = path.join(metricsDir, 'telemetry-pings.jsonl');
-
-      // Cache parsed entries for 60s to avoid re-parsing 72K+ JSON lines per request
-      const cacheKey = '_metricsRealCache';
-      const cacheTTL = 60_000;
-      let entries;
-      if (global[cacheKey] && (Date.now() - global[cacheKey].ts) < cacheTTL) {
-        entries = global[cacheKey].entries;
-      } else {
-        entries = [];
-        try {
-          if (fs.existsSync(telemetryPath)) {
-            entries = fs.readFileSync(telemetryPath, 'utf8')
-              .split('\n').filter(Boolean)
-              .map(l => { try { return JSON.parse(l); } catch(_e) { return null; } })
-              .filter(Boolean);
-          }
-        } catch { entries = []; }
-        global[cacheKey] = { entries, ts: Date.now() };
-      }
-
-      const now = Date.now();
-      const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
-
-      const classified = entries.map(e => {
-        if (e.visitorType) return e;
-        // A CLI ping comes from node, not a browser, so an empty User-Agent says nothing about it;
-        // UA classification would label every unclassified CLI event (e.g. first_block) a bot.
-        // The CLI marks CI and owner installs itself; one that didn't is a real install.
-        if ((e.clientType || e.client) === 'cli') return { ...e, visitorType: 'real_user' };
-        const cls = bd.classifyVisitor({ headers: { 'user-agent': e.userAgent || '' }, email: e.email || '' });
-        return { ...e, visitorType: cls.type };
-      });
-
-      const recent = classified.filter(e => {
-        const ts = e.timestamp || e.receivedAt;
-        return ts && new Date(ts).getTime() > sevenDaysAgo;
-      });
-
-      const uniqueInstallIds = new Set(classified.filter(e => e.installId).map(e => e.installId));
-      const recentInstallIds = new Set(recent.filter(e => e.installId).map(e => e.installId));
-
-      const byEventType = {};
-      classified.forEach(e => {
-        const et = e.eventType || 'unknown';
-        byEventType[et] = (byEventType[et] || 0) + 1;
-      });
-
-      const byVisitorType = {};
-      classified.forEach(e => {
-        byVisitorType[e.visitorType] = (byVisitorType[e.visitorType] || 0) + 1;
-      });
-
-      // ---------------------------------------------------------------
-      // Active user analytics: group by installId to distinguish real
-      // users from bots/mirrors. "Active" = performed a meaningful CLI
-      // action (capture, recall, search, gate-check, stats) — not just init.
-      // ---------------------------------------------------------------
-      // Only events that prove a human used the product beyond init.
-      // cli_pro_view excluded: browsing the upgrade page is not "using" the product.
-      // cli_gate_check excluded: runs as subprocess, never fires trackEvent().
-      // cli_search excluded: event name doesn't exist in production telemetry.
-      const ACTIVE_EVENTS = new Set([
-        'cli_capture', 'cli_recall', 'cli_stats',
-        'activation_first_rule_promoted',
-        'first_blocked_tool_call',
-        // What production CLIs actually send for the first gate firing.
-        'first_block',
-      ]);
-      const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
-      const last30 = classified.filter(e => {
-        const ts = e.timestamp || e.receivedAt;
-        return ts && new Date(ts).getTime() > thirtyDaysAgo;
-      });
-
-      // Per-install activity (all-time and recent windows)
-      const activeInstalls7d = new Set();
-      const activeInstalls30d = new Set();
-      const allTimeActiveInstalls = new Set();
-      const uniqueSessions7d = new Set();
-      const uniqueSessions30d = new Set();
-
-      for (const e of classified) {
-        if (!e.installId) continue;
-        const et = e.eventType || '';
-        if (!ACTIVE_EVENTS.has(et)) continue;
-        if (e.visitorType === 'bot' || e.visitorType === 'ci') continue;
-        allTimeActiveInstalls.add(e.installId);
-      }
-      for (const e of recent) {
-        if (!e.installId) continue;
-        if (e.visitorType === 'bot' || e.visitorType === 'ci') continue;
-        if (ACTIVE_EVENTS.has(e.eventType || '')) activeInstalls7d.add(e.installId);
-        if (e.sessionId) uniqueSessions7d.add(e.sessionId);
-      }
-      for (const e of last30) {
-        if (!e.installId) continue;
-        if (e.visitorType === 'bot' || e.visitorType === 'ci') continue;
-        if (ACTIVE_EVENTS.has(e.eventType || '')) activeInstalls30d.add(e.installId);
-        if (e.sessionId) uniqueSessions30d.add(e.sessionId);
-      }
-
-      const paidOrderCounts = await readPublicPaidOrderCounts();
-      let pilotRequestRows = [];
+      const { FEEDBACK_DIR: feedbackDir } = getFeedbackPaths();
+      const paidOrders = await readPublicPaidOrderCounts();
+      let metrics;
       try {
-        const pilotModule = require('../../scripts/pilot-request');
-        pilotRequestRows = pilotModule.readPilotRequests(getFeedbackPaths().FEEDBACK_DIR);
-      } catch { /* pilot requests are optional */ }
-      const pilotModuleForSummary = require('../../scripts/pilot-request');
-      sendJson(res, 200, {
-        allTime: {
-          total: classified.length,
-          real_users: classified.filter(e => e.visitorType === 'real_user').length,
-          bots: classified.filter(e => e.visitorType === 'bot').length,
-          owner: classified.filter(e => e.visitorType === 'owner').length,
-          ci: classified.filter(e => e.visitorType === 'ci').length,
-          uniqueInstalls: uniqueInstallIds.size,
-          activeInstalls: allTimeActiveInstalls.size,
-          firstBlockedToolCall: summarizeFirstBlockEvents(classified),
-        },
-        last30Days: {
-          uniqueInstalls: new Set(last30.filter(e => e.installId).map(e => e.installId)).size,
-          activeInstalls: activeInstalls30d.size,
-          uniqueSessions: uniqueSessions30d.size,
-          firstBlockedToolCall: summarizeFirstBlockEvents(last30),
-          activationFunnel: summarizeActivationFunnel(last30),
-          aiAgents: summarizeAiAgentFunnel(last30, paidOrderCounts && paidOrderCounts.complete ? paidOrderCounts.last30Days : null),
-          paidPath: summarizePaidPath(last30, paidOrderCounts && paidOrderCounts.last30Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 30)),
-          installVersions: summarizeInstallVersions(last30, pkg.version),
-        },
-        last7Days: {
-          total: recent.length,
-          real_users: recent.filter(e => e.visitorType === 'real_user').length,
-          bots: recent.filter(e => e.visitorType === 'bot').length,
-          owner: recent.filter(e => e.visitorType === 'owner').length,
-          ci: recent.filter(e => e.visitorType === 'ci').length,
-          uniqueInstalls: recentInstallIds.size,
-          activeInstalls: activeInstalls7d.size,
-          uniqueSessions: uniqueSessions7d.size,
-          firstBlockedToolCall: summarizeFirstBlockEvents(recent),
-          activationFunnel: summarizeActivationFunnel(recent),
-          aiAgents: summarizeAiAgentFunnel(recent, paidOrderCounts && paidOrderCounts.complete ? paidOrderCounts.last7Days : null),
-          paidPath: summarizePaidPath(recent, paidOrderCounts && paidOrderCounts.last7Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 7)),
-          installVersions: summarizeInstallVersions(recent, pkg.version),
-        },
-        paidOrders: paidOrderCounts,
-        byEventType,
-        byVisitorType,
-      });
+        metrics = await loadRealMetrics({ feedbackDir, paidOrders, currentVersion: pkg.version });
+      } catch (err) {
+        if (err?.code !== 'REAL_METRICS_BUSY') throw err;
+        sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Metrics busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
+        return;
+      }
+      const { byEventType, byVisitorType, ...windows } = metrics;
+      sendJson(res, 200, { ...windows, paidOrders, licenseRefresh: getLicenseRefreshMetrics(), byEventType, byVisitorType });
       return;
     }
 
@@ -13111,6 +13244,29 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       return;
     }
 
+    // POST /v1/keys/free: one free hosted key per install, for the Claude connector sign-in.
+    if (req.method === 'POST' && pathname === '/v1/keys/free') {
+      try {
+        const body = await readProjectBody(req);
+        // The last entry is the one our proxy appended; earlier ones are client-supplied and can be forged.
+        const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+        const issued = issueFreeKey({
+          installId: body && body.installId,
+          clientId: forwarded || (req.socket && req.socket.remoteAddress) || 'unknown',
+          billing: { provisionApiKey },
+        });
+        if (!issued.ok) {
+          sendJson(res, issued.status, { error: issued.error }, getPublicBillingHeaders(''));
+          return;
+        }
+        const { ok, ...payload } = issued;
+        sendJson(res, 200, payload, getPublicBillingHeaders(''));
+      } catch (err) {
+        sendJson(res, err.statusCode || 400, { error: 'Unable to issue a free key.' }, getPublicBillingHeaders(''));
+      }
+      return;
+    }
+
     if (req.method === 'POST' && pathname === '/v1/boost/evaluate') {
       try {
         const body = await readProjectBody(req);
@@ -13166,7 +13322,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         const forwardedList = req.headers['x-forwarded-for']
           ? String(req.headers['x-forwarded-for']).split(',').map((s) => s.trim()).filter(Boolean)
           : [];
-        const clientIp = String(
+        const clientIp = edgeClientIp(req.headers) || String(
           (forwardedList.length > 0 ? forwardedList[forwardedList.length - 1] : '')
           || (req.socket && req.socket.remoteAddress)
           || ''
@@ -14628,71 +14784,20 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       // --- Team Lesson Export: POST /v1/lessons/export ---
       if (req.method === 'POST' && pathname === '/v1/lessons/export') {
         const body = await readProjectBody(req);
-        const feedbackDir = requestSafeDataDir;
-        const memoryLogPath = path.join(feedbackDir, 'memory-log.jsonl');
-        const feedbackLogPath = path.join(feedbackDir, 'feedback-log.jsonl');
-        const memories = readProjectRows(feedbackDir, 'memory-log.jsonl', projectOptions);
-        const feedbacks = readProjectRows(feedbackDir, 'feedback-log.jsonl', projectOptions);
-
-        // Merge into unified lesson records
-        const lessonMap = new Map();
-        for (const rec of feedbacks) {
-          if (rec.id) lessonMap.set(rec.projectKey + ':' + rec.id, { feedbackEvent: rec, memoryRecord: null });
-        }
-        for (const rec of memories) {
-          if (rec.id) {
-            const existing = lessonMap.get(rec.projectKey + ':' + rec.id);
-            if (existing) { existing.memoryRecord = rec; }
-            else { lessonMap.set(rec.projectKey + ':' + rec.id, { feedbackEvent: null, memoryRecord: rec }); }
-          }
-        }
-
-        // Filter by tags/signal if requested
-        const filterTags = Array.isArray(body.tags) ? body.tags : [];
-        const filterSignal = body.signal || null; // 'up' | 'down' | null
-        let lessons = Array.from(lessonMap.values());
-        if (filterTags.length > 0) {
-          lessons = lessons.filter((l) => {
-            const merged = { ...(l.feedbackEvent || {}), ...(l.memoryRecord || {}) };
-            const tags = Array.isArray(merged.tags) ? merged.tags : [];
-            return filterTags.some((t) => tags.includes(t));
-          });
-        }
-        if (filterSignal) {
-          lessons = lessons.filter((l) => {
-            const merged = { ...(l.feedbackEvent || {}), ...(l.memoryRecord || {}) };
-            return normalizeLessonSignal(merged.signal) === filterSignal;
-          });
-        }
-
-        const bundle = {
-          version: '1.0.0',
-          exportedAt: new Date().toISOString(),
-          source: {
+        let bundle;
+        try {
+          bundle = await loadLessonExport({
+            feedbackDir: requestSafeDataDir,
             projectKey: requestProjectKey,
-            label: requestProjectKey ? 'Project export' : 'Account export',
-          },
-          lessonCount: lessons.length,
-          lessons: lessons.map((l) => {
-            const merged = { ...(l.feedbackEvent || {}), ...(l.memoryRecord || {}) };
-            return {
-              ...projectForRecord(merged),
-              id: merged.id,
-              signal: normalizeLessonSignal(merged.signal),
-              title: merged.title || merged.context || '',
-              context: merged.context || '',
-              whatWentWrong: merged.whatWentWrong || '',
-              whatWorked: merged.whatWorked || '',
-              whatToChange: merged.whatToChange || '',
-              tags: Array.isArray(merged.tags) ? merged.tags : [],
-              timestamp: merged.timestamp || null,
-              failureType: merged.failureType || null,
-              skill: merged.skill || null,
-              structuredRule: merged.structuredRule || merged.rule || null,
-              diagnosis: merged.diagnosis || null,
-            };
-          }),
-        };
+            tags: Array.isArray(body.tags) ? body.tags : [],
+            signal: body.signal || null, // 'up' | 'down' | null
+            localPathEvidence: projectOptions.localPathEvidence,
+          });
+        } catch (err) {
+          if (err?.code !== 'LESSON_EXPORT_BUSY') throw err;
+          sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Lesson export busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
+          return;
+        }
 
         if (body.outputPath) {
           const safePath = resolveSafePath(body.outputPath, { safeDataDir: requestSafeDataDir });
@@ -16001,9 +16106,15 @@ module.exports = {
     answerEnterpriseDialogflowChat,
     buildLossAnalyticsResponse,
     buildIntakeAlertRateLimitKey,
+    getTrustedClientIp,
+    limiterBucket,
+    takeLicenseRefreshSlot,
+    resetLicenseRefreshState,
     sanitizeHtmlUnsafeJsonValue,
     buildHostedTenantIdentity,
     partitionFeedbackPaths,
+    listActiveStoreKeys,
+    isAuthorized,
     buildLiveDashboardCacheKey,
     loadCachedLiveDashboardData,
     setGoogleOAuthFetchForTests,

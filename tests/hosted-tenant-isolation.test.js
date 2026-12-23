@@ -338,3 +338,34 @@ test('one tenant has independent project streams, lesson access and gate satisfa
     withDataScope({ kind: 'tenant', tenantId: 'other', feedbackDir: dirs[1] }, () => assert.equal(gates.isConditionSatisfied('fixture-ready', a), false));
   } finally { streams.forEach((stream) => stream.close()); }
 });
+
+test('GitHub Marketplace paid purchase grants hosted Pro access and downgrade to free revokes it', async () => {
+  const paid = billing.handleGithubWebhook({
+    action: 'purchased',
+    marketplace_purchase: {
+      id: 9001001,
+      billing_cycle: 'monthly',
+      unit_count: 1,
+      account: { id: 424201, type: 'User' },
+      plan: { id: 7001, name: 'Pro', price_model: 'FLAT_RATE', monthly_price_in_cents: 1900 },
+    },
+  }, { verified: true, deliveryId: 'gh-paid-test-1', eventName: 'marketplace_purchase' });
+  assert.equal(paid.handled, true);
+  assert.ok(paid.result.key);
+  const paidSearch = await request('/v1/lessons/search?q=smoke', paid.result.key);
+  assert.equal(paidSearch.status, 200, 'paid GitHub Marketplace customer must retain Pro search access');
+
+  const downgraded = billing.handleGithubWebhook({
+    action: 'changed',
+    marketplace_purchase: {
+      id: 9001002,
+      billing_cycle: 'monthly',
+      unit_count: 1,
+      account: { id: 424201, type: 'User' },
+      plan: { id: 7000, name: 'Free', price_model: 'FREE', monthly_price_in_cents: 0 },
+    },
+  }, { verified: true, deliveryId: 'gh-free-test-2', eventName: 'marketplace_purchase' });
+  assert.equal(downgraded.handled, true);
+  const freeSearch = await request('/v1/lessons/search?q=smoke', paid.result.key);
+  assert.equal(freeSearch.status, 429, 'downgraded Free GitHub Marketplace customer must be classified Free');
+});
