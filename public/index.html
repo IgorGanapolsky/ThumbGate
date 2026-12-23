@@ -483,6 +483,7 @@
     .final { text-align: center; }
     .final .section-title, .final .section-lede { margin-left: auto; margin-right: auto; }
     .final .nav-buy { margin-top: 26px; }
+    .final .final-pro-link { display:inline-flex; align-items:center; min-height:44px; padding:0 8px; color:var(--muted); font:650 14px/1 inherit; text-decoration:underline; }
     footer { padding: 32px 0 46px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
     .footer-inner { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 18px; }
     .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
@@ -790,6 +791,8 @@
       .hero-copy .actions .button-primary { min-height: 44px !important; padding: 0 !important; background: none !important; color: var(--muted) !important; font: 650 14px/1 inherit !important; text-decoration: underline !important; }
       .hero-right .hero-demo { order: 7; }
     }
+    .hero-send{display:none}
+    @media (max-width: 700px) { .hero-send{display:block;order:4;margin:0;padding:0;border:0;background:none;color:var(--cyan);font:650 14px/1 inherit;min-height:44px;text-align:left;text-decoration:underline;cursor:pointer} }
     .hero-steps { display: none; }
     @media (max-width: 700px) { .hero-steps { display: grid; } }
   </style>
@@ -892,6 +895,33 @@
             <li><b>2</b><span>It becomes a rule that flags the next match.</span></li>
           </ol>
           <p class="hero-free">Free, MIT, runs on your machine. Works with Claude Code, <a href="#quick-setup">Grok Build, Codex (Beta), Gemini CLI (Beta)</a>.</p>
+          <button type="button" class="hero-send" id="heroSend" data-cta-id="hero_send_to_computer">Send this to my computer</button>
+          <script>
+            (function () {
+              var b = document.getElementById('heroSend');
+              if (!b) return;
+              b.addEventListener('click', function () {
+                var t = document.getElementById('heroInstallText');
+                var cmd = t ? t.textContent : 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate';
+                var url = 'https://thumbgate.ai/?utm_source=phone_share&utm_medium=send_to_computer';
+                var text = 'Install ThumbGate (free) on your computer. In a terminal, run:\n' + cmd + '\nMore: ' + url;
+                var method = (navigator.share) ? 'share_sheet' : 'copy';
+                if (typeof window.tgTrack === 'function') window.tgTrack('send_to_computer_tap', { method: method, placement: 'hero' });
+                function copyText() {
+                  if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(function () { b.textContent = 'Copied. Paste it into a message to yourself'; }).catch(failed);
+                  } else { failed(); }
+                }
+                function failed() { b.textContent = 'Could not send. On your computer run: ' + cmd; }
+                if (navigator.share) {
+                  navigator.share({ title: 'Install ThumbGate', text: text }).catch(function (err) {
+                    if (err && err.name === 'AbortError') return;
+                    copyText();
+                  });
+                } else { copyText(); }
+              });
+            })();
+          </script>
         </div>
       </div>
     </section>
@@ -1543,7 +1573,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <h2 class="section-title">Stop your agent before it repeats last week's mistake.</h2>
         <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:22px">
           <a class="nav-buy" href="#install" data-cta-id="final_install_free">Install free</a>
-          <a class="nav-buy" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Get Pro</a>
+          <a class="final-pro-link" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Or get Pro</a>
         </div>
         <form id="launch-list" class="launch-list" action="/api/launch-list" method="POST" data-cta-id="launch_list_submit" style="max-width:520px;margin:32px auto 0;display:grid;gap:10px;text-align:left">
           <p style="margin:0;font-weight:600">Not installing today? Get the release notes.</p>
