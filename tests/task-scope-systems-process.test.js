@@ -75,6 +75,11 @@ test('a scope saved by a stdio server is enforced by a separate hook process, pe
       assert.strictEqual(d.permissionDecision, 'deny', `${label}: ${r.stdout}${r.stderr}`);
       assert.match(String(d.permissionDecisionReason), /task-scope-system-not-allowed/, label);
     };
+    // Allowed controls use a read-only tool of a listed server, so no other gate denies it either.
+    const assertAllowed = (r, label) => {
+      const d = decision(r);
+      assert.notStrictEqual(d.permissionDecision, 'deny', `${label}: ${r.stdout}${r.stderr}`);
+    };
     const assertNotSystemDenied = (r, label) => {
       const d = decision(r);
       assert.doesNotMatch(String(d.permissionDecisionReason || ''), /task-scope-system-not-allowed/, label);
@@ -82,7 +87,7 @@ test('a scope saved by a stdio server is enforced by a separate hook process, pe
     // The same project from a subfolder, a symlink and a git worktree reaches the same scope.
     for (const cwd of [repoA, path.join(repoA, 'deep', 'er'), link, worktree]) {
       assertDenied(hook(cwd, 'mcp__Stripe__send_money'), `cwd=${cwd}`);
-      assertNotSystemDenied(hook(cwd, 'mcp__Slack__post_message'), `allowed cwd=${cwd}`);
+      assertAllowed(hook(cwd, 'mcp__Slack__slack_read_channel'), `allowed cwd=${cwd}`);
     }
     // A different project does not see this project's limit.
     assertNotSystemDenied(hook(repoB, 'mcp__Stripe__send_money'), 'repoB isolated');
@@ -92,7 +97,7 @@ test('a scope saved by a stdio server is enforced by a separate hook process, pe
       { id: 2, method: 'tools/call', params: { name: 'set_task_scope', arguments: { taskId: 'proc-b', allowedPaths: ['src/**'], allowedSystems: ['Gmail'] } } },
     ]);
     assertDenied(hook(repoB, 'mcp__Stripe__send_money'), 'server launched from home, CLAUDE_PROJECT_DIR=repoB');
-    assertNotSystemDenied(hook(repoB, 'mcp__Gmail__send'), 'repoB allowed');
+    assertAllowed(hook(repoB, 'mcp__Gmail__list_labels'), 'repoB allowed');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
