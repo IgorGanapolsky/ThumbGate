@@ -362,6 +362,17 @@ function canonicalizeTelemetryEmail(rawEmail = '') {
   return localPart && domainPart ? `${localPart}@${domainPart}` : '';
 }
 
+// Script clients on web page events. The CLI pings from Node, so these say nothing about an install.
+const SCRIPT_CLIENT_TOKENS = ['python-requests', 'python-httpx', 'aiohttp', 'go-http-client', 'okhttp', 'axios/', 'node-fetch', 'undici'];
+// A browser string cut off before the browser's name: a credential scanner sends it (seen Dec 2026), no browser does.
+const TRUNCATED_BROWSER_USER_AGENT = 'mozilla/5.0 (windows nt 10.0; win64; x64) applewebkit/537.36';
+
+function isScriptClientOnWeb(entry, userAgent) {
+  if ((entry.clientType || entry.client) !== 'web') return false;
+  const agent = userAgent.trim().toLowerCase();
+  return agent === 'node' || agent === TRUNCATED_BROWSER_USER_AGENT || includesAnyToken([agent], SCRIPT_CLIENT_TOKENS);
+}
+
 function classifyTelemetryAudience(entry = {}, raw = {}, options = {}) {
   const reasons = [];
   for (const persisted of Array.isArray(options.persistedAudienceReasons) ? options.persistedAudienceReasons : []) {
@@ -419,7 +430,7 @@ function classifyTelemetryAudience(entry = {}, raw = {}, options = {}) {
     'fuzz faster u fool',
     'ffuf',
     'firstpage/',
-  ])) {
+  ]) || isScriptClientOnWeb(entry, userAgent)) {
     addAudienceReason(reasons, 'bot_or_automation_user_agent');
   }
 

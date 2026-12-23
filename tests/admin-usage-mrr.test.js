@@ -60,8 +60,8 @@ test('the newest 7 days are set against the 7 days before them', async () => {
     cli(1, 'cli_capture', 'i1'),
     cli(1, 'cli_init', 'i2'),
   ]);
-  assert.deepEqual(weeks.last7, { realVisitors: 2, engagedVisitors: 0, browserConfirmedVisitors: 0, pageViews: 3, checkoutStarts: 0, activeInstalls: 2 });
-  assert.deepEqual(weeks.prior7, { realVisitors: 1, engagedVisitors: 1, browserConfirmedVisitors: 0, pageViews: 1, checkoutStarts: 1, activeInstalls: 1 });
+  assert.deepEqual(weeks.last7, { realVisitors: 2, engagedVisitors: 0, browserConfirmedVisitors: 0, botOrInternalVisitors: 1, pageViews: 3, checkoutStarts: 0, activeInstalls: 2 });
+  assert.deepEqual(weeks.prior7, { realVisitors: 1, engagedVisitors: 1, browserConfirmedVisitors: 0, botOrInternalVisitors: 0, pageViews: 1, checkoutStarts: 1, activeInstalls: 1 });
 });
 
 test('MRR is each active item at list price scaled to one month, and pending cancels are counted', () => {
