@@ -37,19 +37,50 @@ function isIgnored(dir, rel) {
   }
 }
 
-/** True when a project or user-wide Claude Code settings file wires a PreToolUse hook. */
-function hasPreToolUseHook(dir) {
+const PROHIBITION_RULE = /\b(never|do\s+not|don't|must\s+not|forbidden)\b/i;
+
+function listClaudeSettingsFiles(dir) {
   const files = [path.join(dir, '.claude', 'settings.json'), path.join(dir, '.claude', 'settings.local.json')];
   const home = process.env.HOME || process.env.USERPROFILE;
   if (home) files.push(path.join(home, '.claude', 'settings.json'));
-  return files.some((file) => {
+  return files;
+}
+
+/** Inspects Claude Code PreToolUse hooks in project & user settings. */
+function inspectPreToolUseHooks(dir) {
+  let hasAny = false;
+  let hasFailOpenThumbGate = false;
+  const filled = (v) => typeof v === 'string' && v.trim() !== '';
+  for (const file of listClaudeSettingsFiles(dir)) {
     try {
       const hooks = JSON.parse(fs.readFileSync(file, 'utf8')).hooks;
-      const filled = (v) => typeof v === 'string' && v.trim() !== '';
-      return Boolean(hooks && Array.isArray(hooks.PreToolUse) && hooks.PreToolUse.some((group) => group && Array.isArray(group.hooks)
-        && group.hooks.some((h) => h && ((h.type === 'command' && filled(h.command)) || (h.type === 'prompt' && filled(h.prompt))))));
-    } catch { return false; }
-  });
+      if (!hooks || !Array.isArray(hooks.PreToolUse)) continue;
+      for (const group of hooks.PreToolUse) {
+        if (!group || !Array.isArray(group.hooks)) continue;
+        for (const h of group.hooks) {
+          if (!h) continue;
+          const isCmd = h.type === 'command' && filled(h.command);
+          const isPrompt = h.type === 'prompt' && filled(h.prompt);
+          if (!isCmd && !isPrompt) continue;
+          hasAny = true;
+          if (isCmd && /thumbgate/i.test(h.command) && h.onFailure !== 'block') {
+            hasFailOpenThumbGate = true;
+          }
+        }
+      }
+    } catch { /* ignore unreadable or missing settings */ }
+  }
+  return { hasAny, hasFailOpenThumbGate };
+}
+
+function countUnenforcedRules(dir) {
+  for (const name of ['CLAUDE.md', 'AGENTS.md']) {
+    if (!exists(dir, name)) continue;
+    const lines = read(dir, name).split(/\r?\n/);
+    const count = lines.filter((line) => PROHIBITION_RULE.test(line)).length;
+    if (count > 0) return { file: name, count };
+  }
+  return null;
 }
 
 /** Returns [{ id, severity, title, why, fix }] sorted high first. Never throws. */
@@ -87,11 +118,31 @@ function scanRepo(dir = process.cwd()) {
     }
   }
 
+  const hookState = inspectPreToolUseHooks(dir);
   if (!exists(dir, 'CLAUDE.md') && !exists(dir, 'AGENTS.md')) {
     add('no-agent-rules', 'medium', 'No CLAUDE.md or AGENTS.md', 'Your agent has no written rules, so every session starts blind.', 'Create a CLAUDE.md or AGENTS.md with your rules (commands to run, files never to touch)');
+  } else if (!hookState.hasAny) {
+    const unenforced = countUnenforcedRules(dir);
+    if (unenforced) {
+      add(
+        'unenforced-agent-rules',
+        'medium',
+        `${unenforced.file} has ${unenforced.count} prohibition rule(s) with no PreToolUse enforcement`,
+        'Markdown rules sit inside prompt context and can be ignored or dropped after compaction.',
+        'Run thumbgate init so hard rules are enforced at PreToolUse before execution',
+      );
+    }
   }
-  if (!hasPreToolUseHook(dir)) {
+  if (!hookState.hasAny) {
     add('no-hooks', 'medium', 'No Claude Code hook settings in this project', 'Nothing checks tool calls before they run.', 'Run thumbgate init so the PreToolUse check is installed');
+  } else if (hookState.hasFailOpenThumbGate) {
+    add(
+      'fail-open-hook',
+      'high',
+      'ThumbGate PreToolUse hook is fail-open (missing onFailure: "block")',
+      'If the hook binary crashes or times out, Claude Code allows the tool call without checking it (GHSA-8rxm-722f-5g35).',
+      'Run thumbgate init --force (or update to the latest plugin) to add onFailure: "block"',
+    );
   }
 
   const order = { high: 0, medium: 1, low: 2 };
