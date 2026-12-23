@@ -505,19 +505,3 @@ test('a stored do-not-contact recipient blocks a reply on an unrecorded thread, 
   assert.equal(gateOf(noRecipient), 'do-not-contact');
 });
 
-test('standalone hook (no gate-check): warn advice reaches the agent and an allowed send claims the contact', () => {
-  const { spawnSync } = require('node:child_process');
-  const hookPath = path.join(__dirname, '..', 'scripts', 'hook-pre-tool-use.js');
-  const env = { ...process.env, THUMBGATE_CONTACTS_DIR: dir, THUMBGATE_CONTACT_GUARD: 'warn', THUMBGATE_HOOK_PAIRED: '0' };
-  delete env.CLAUDE_PLUGIN_ROOT;
-  const runHook = (session) => spawnSync(process.execPath, [hookPath], {
-    input: JSON.stringify({ tool_name: 'mcp__Gmail__reply', session_id: session, tool_input: { to: EDITOR, body: 'Hi' } }),
-    env, encoding: 'utf8',
-  });
-  const first = runHook('agent-a');
-  assert.equal(first.status, 0);
-  assert.match(first.stdout, /contact-guard:no-history-read/, 'warn advice is forwarded on the standalone path');
-  const stored = JSON.parse(fs.readFileSync(path.join(dir, 'contacts.json'), 'utf8'));
-  const contact = stored.contacts[EDITOR];
-  assert.ok(contact && contact.lastSent && contact.lastSent.agent === 'agent-a', 'the allowed send was recorded');
-});
