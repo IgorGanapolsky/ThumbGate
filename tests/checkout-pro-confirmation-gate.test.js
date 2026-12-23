@@ -1,4 +1,6 @@
 'use strict';
+// These assertions describe the default 14-day trial offer; an inherited THUMBGATE_PRO_TRIAL=0 kill switch would render the pay-now copy.
+delete process.env.THUMBGATE_PRO_TRIAL;
 
 /**
  * Test: GET /checkout/pro with a real-browser User-Agent and no confirm=1
@@ -87,6 +89,7 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.match(body, /\$96/);
     assert.match(body, /name="plan_id" value="team"/);
     assert.match(body, /name="seat_count" value="4"/);
+    assert.doesNotMatch(body, /Start 14-day free trial, then \$19\/mo/);
     assert.doesNotMatch(body, /Pay \$19\/mo with Stripe/);
     assert.match(body, /No card needed today/);
     assert.match(body, /no card until day 14/);
@@ -105,7 +108,7 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     // One button straight to Stripe: no email form, upsells or internal wording (2026-12-02 roast).
     assert.doesNotMatch(body, /action="\/checkout\/pro" method="POST"/);
     assert.match(body, /\/go\/pro-direct/);
-    assert.match(body, /Pay \$19\/mo with Stripe/);
+    assert.match(body, /Start 14-day free trial, then \$19\/mo/);
     // AGENT-3818: what Pro adds, in the plugin's own words (Igor approved this sentence on 2026-12-11).
     assert.match(body, /Free keeps 3 learned checks active\. Pro keeps all of them active in Claude Code, plus recall and search of every lesson\./);
     assert.doesNotMatch(body, /Every learned rule stays active \(free keeps 3\)/);
@@ -295,7 +298,7 @@ describe('/checkout/pro conversion layout', () => {
   const render = (query) => renderCheckoutIntentPage('', new URL('https://thumbgate.ai/checkout/pro' + query));
 
   it('puts the Pay button above the billing switch and shows reassurance under it (monthly and annual)', () => {
-    for (const [query, label, action] of [['', 'Pay $19/mo with Stripe', '/go/pro-direct'], ['?billing_cycle=annual', 'Pay $149/yr with Stripe', '/go/pro-annual']]) {
+    for (const [query, label, action] of [['', 'Start 14-day free trial, then $19/mo', '/go/pro-direct'], ['?billing_cycle=annual', 'Start 14-day free trial, then $149/yr', '/go/pro-annual']]) {
       const html = render(query);
       const cta = html.indexOf('id="checkout-cta"');
       const blurb = html.indexOf('Pro keeps all of them active').toString() && html.search(/<p>(Free keeps 3 learned checks active|Every learned rule stays active)/);
@@ -305,7 +308,11 @@ describe('/checkout/pro conversion layout', () => {
       assert.ok(blurb > 0 && blurb < cta, 'description stays above the button');
       assert.match(html, new RegExp(`action="${action}"`));
       assert.ok(html.includes(label));
-      assert.match(html, /Cancel anytime · 7-day full refund · Instant Pro key/);
+      assert.match(html, /14 days free, \$0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key/);
+      const terms = query ? 'In 14 days your card is charged $149, then $149 every year until you cancel' : 'In 14 days your card is charged $19, then $19 every month until you cancel';
+      assert.ok(html.includes(terms), 'first charge and renewal are stated before Stripe');
+      assert.match(html, /To cancel, open <a href="\/portal"/, 'the page says where to cancel');
+      assert.doesNotMatch(html, /no card/i, 'a Pro trial takes a card');
       assert.match(html, /name="click_token" value=""/, 'bot-guard click token field stays');
       assert.match(html, /\/v1\/checkout\/click-token/, 'bot-guard token request stays');
     }
@@ -316,6 +323,19 @@ describe('/checkout/pro conversion layout', () => {
     assert.ok(html.indexOf('id="team-seat-count"') < html.indexOf('id="checkout-cta"'));
     assert.doesNotMatch(html, /class="cta-reassure"/);
     assert.doesNotMatch(html, /Switch to \$/);
+    assert.doesNotMatch(html, /id="pro-trial-terms"/);
+    assert.match(html, /no card until day 14/);
+  });
+
+  it('drops the trial terms when the Pro trial is switched off', () => {
+    const prev = process.env.THUMBGATE_PRO_TRIAL;
+    process.env.THUMBGATE_PRO_TRIAL = '0';
+    try {
+      assert.doesNotMatch(render(''), /id="pro-trial-terms"/);
+    } finally {
+      if (prev === undefined) delete process.env.THUMBGATE_PRO_TRIAL;
+      else process.env.THUMBGATE_PRO_TRIAL = prev;
+    }
   });
 });
 

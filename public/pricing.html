@@ -207,9 +207,9 @@
         <p class="lede">Free covers built-in checks and your first 3 active learned rules. Pro keeps all learned rules active and adds recall, search and exports.</p>
         <div class="pricing-start" aria-label="Choose a plan">
           <a class="button free-link" href="/install" data-cta-id="pricing_hero_free" data-cta-placement="hero">Install free</a>
-          <a class="button button-primary" href="/checkout/pro" data-offer-link data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_hero_pro" data-cta-placement="hero" data-plan-id="pro">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
+          <a class="button button-primary" href="/checkout/pro" data-offer-link data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_hero_pro" data-cta-placement="hero" data-plan-id="pro">Try Pro free for 14 days</a>
         </div>
-        <p class="price-note">Free starts with a 7-day local Pro trial, no card required.</p>
+        <p class="price-note">Pro: 14 days free, $0 today, then $__PRO_PRICE_DOLLARS__/month. Cancel before day 14 and pay nothing. Or install free: 7 days of full Pro on your machine, no card.</p>
 
         <div class="stage-picker" id="stage-picker">
           <h2>Where are you right now?</h2>
@@ -283,9 +283,10 @@
             <label class="checkout-email" for="pricing-checkout-email">Email for your receipt and Pro key <span>(optional)</span></label>
             <input class="checkout-email-input" type="email" id="pricing-checkout-email" name="customer_email" autocomplete="email" inputmode="email" placeholder="you@example.com" maxlength="254">
             <p class="checkout-email-note">Leave it blank to type it on Stripe instead. If you fill it in, we pass it to Stripe so you don't type it twice. We don't add it to any list.</p>
-            <a class="button button-primary" href="/checkout/pro" data-offer-link data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro</a>
-            <p class="cta-reassure">Cancel anytime. Full refund within 7 days of your first charge.</p>
-            <p class="annual-option" id="pro-annual">Or pay yearly: <strong>$149/year</strong> (about $12.42/month, saves $79 against twelve monthly payments). <a href="/checkout/pro?billing_cycle=annual" data-offer-link data-value="149" data-revenue-cta data-cta-id="pricing_pro_annual_checkout" data-cta-placement="offers" data-plan-id="pro_annual">Get Pro yearly</a></p>
+            <a class="button button-primary" href="/checkout/pro" data-offer-link data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Start 14-day free trial</a>
+            <p class="cta-reassure">$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.</p>
+            <p class="cta-reassure" id="pro-trial-terms">In 14 days your card is charged, then every month (or every year on the yearly plan) until you cancel. To cancel, open <a href="/portal">thumbgate.ai/portal</a> with your Pro key.</p>
+            <p class="annual-option" id="pro-annual">Or pay yearly: <strong>$149/year</strong> (about $12.42/month, saves $79 against twelve monthly payments). <a href="/checkout/pro?billing_cycle=annual" data-offer-link data-value="149" data-revenue-cta data-cta-id="pricing_pro_annual_checkout" data-cta-placement="offers" data-plan-id="pro_annual">Try Pro yearly free for 14 days</a></p>
             <p><a href="/install">Start with the free CLI</a></p>
           </aside>
         <aside id="free-card" class="card" aria-labelledby="free-card-title">
@@ -609,6 +610,20 @@ document.addEventListener('DOMContentLoaded', function () {
     return form;
   }
 
+  // How the click was made, for the checkout record in Stripe (see the privacy page). Never blocks a purchase.
+  function visitFacts() {
+    try {
+      var nav = root.navigator;
+      if (nav.globalPrivacyControl === true || nav.doNotTrack === '1' || root.doNotTrack === '1') return { optOut: true };
+      var from = root.document.referrer;
+      return {
+        automated: typeof nav.webdriver === 'boolean' ? nav.webdriver : null,
+        fromSite: !!from && new URL(from).origin === root.location.origin,
+        seconds: root.performance.now() / 1000
+      };
+    } catch (_) {}
+  }
+
   function onClick(ev) {
     if (!ev || !ev.isTrusted || ev.defaultPrevented) return;
     if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
@@ -624,7 +639,7 @@ document.addEventListener('DOMContentLoaded', function () {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ buttonId: 'pro_checkout_direct_stripe', landingPage: root.location.pathname })
+      body: JSON.stringify({ buttonId: 'pro_checkout_direct_stripe', landingPage: root.location.pathname, visit: visitFacts() })
     }).then(function (r) {
       if (!r.ok) throw new Error('token ' + r.status);
       return r.json();

@@ -988,18 +988,21 @@
         }
         const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET' : 'Not recorded');
         const from = (r) => [r.source, r.medium, r.campaign].filter(Boolean).join(' / ') + (r.referrerHost ? ' · via ' + r.referrerHost : '') + ' · landed on ' + (r.landingPath || 'not recorded');
+        const WHO = { buyer: 'Paid buyer', own_test: 'Our own test', ai_agent: 'AI agent', automated: 'Bot or script', person_or_agent: 'Person or their AI agent', unsure: 'Not sure' };
+        const who = (r) => (r.evidence ? WHO[r.evidence.label] + ' (' + r.evidence.confidence + ' confidence). ' + r.evidence.reason : 'Not sure');
+        cards(parent, Object.fromEntries(Object.entries(WHO).map(([key, words]) => [words, String(log.evidenceCounts?.[key] || 0)])), true);
         table(
           parent,
           [
             ['When', (r) => when(r.createdAt)],
             ['From', from],
             ['Plan', (r) => (r.plan || 'Not recorded') + (r.amount !== null && r.currency ? ' · ' + money(r.amount, r.currency) : '')],
-            ['Who', (r) => (r.who === 'person' ? 'Person' : 'Not classified')],
+            ['Who', who],
             ['Outcome', (r) => r.why],
           ],
           log.rows,
         );
-        parent.append(element('p', 'Read from Stripe. Bots and your own checkouts are left out. "Not classified" means the browser check is missing or was inconclusive for that session. Stripe does not keep why a buyer did not pay, so a card decline and simply leaving look the same.' + (log.total > log.shown ? ' Showing the newest ' + log.shown + ' of ' + log.total + '.' : '') + (log.complete ? '' : ' The Stripe list was cut short, so older sessions may be missing.'), 'muted'));
+        parent.append(element('p', 'Read from Stripe. Checkouts from declared bots, automated browsers and tagged tests are left out. "Who" is a best guess from what the visit recorded. Only a payment proves a buyer, and a person and an AI agent using their browser look the same. Stripe does not keep why a buyer did not pay, so a card decline and simply leaving look the same.' + (log.total > log.shown ? ' Showing the newest ' + log.shown + ' of ' + log.total + '.' : '') + (log.complete ? '' : ' The Stripe list was cut short, so older sessions may be missing.'), 'muted'));
       }
       function minutesWords(m) {
         if (m < 60) return Math.round(m) + ' min';

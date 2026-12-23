@@ -39,10 +39,12 @@ async function loadBillingSummary(analyticsWindow, waitMs) {
   }
 }
 
-// request: { feedbackDir, window, timeZone, now, projectKey }, the window fields as the caller typed them.
+// request: { feedbackDir, window, timeZone, now, projectKey, day }, the window fields as the caller typed them. `day` is only
+// there to tell requests apart: "today" asked after midnight must not share a job that started before it.
 async function buildLiveDashboard({ feedbackDir, window, timeZone, now, projectKey }, { billingWaitMs = IN_PLACE_BILLING_WAIT_MS } = {}) {
   const analyticsWindow = resolveAnalyticsWindow({ window, timeZone, now });
-  const waitMs = Number(process.env.THUMBGATE_DASHBOARD_BILLING_TIMEOUT_MS || billingWaitMs);
+  const override = Number(process.env.THUMBGATE_DASHBOARD_BILLING_TIMEOUT_MS);
+  const waitMs = override > 0 ? override : billingWaitMs;
   return generateDashboard(feedbackDir, {
     analyticsWindow,
     projectKey,

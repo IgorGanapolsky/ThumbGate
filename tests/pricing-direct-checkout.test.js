@@ -22,7 +22,7 @@ test('pricing page shows the Pro card before the Free card', () => {
 
 test('refund and cancel line sits between the Get Pro button and the yearly option', () => {
   const button = pricing.indexOf('data-cta-id="pricing_pro_checkout"');
-  const line = pricing.indexOf('Cancel anytime. Full refund within 7 days of your first charge.');
+  const line = pricing.indexOf('$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.');
   const yearly = pricing.indexOf('id="pro-annual"');
   assert.ok(button !== -1 && line > button && line < yearly);
   // Same policy the pro-charge facts block already states.
@@ -34,7 +34,7 @@ test('pricing page carries the direct-checkout script and never inlines a Stripe
   assert.ok(!/buy\.stripe\.com|checkout\.stripe\.com/.test(pricing), 'bot-guard contract: no Stripe URL in static HTML');
 });
 
-function harness({ tokenOk = true, emailValue } = {}) {
+function harness({ tokenOk = true, page = {}, emailValue } = {}) {
   const calls = { fetch: [], submitted: null, assigned: null };
   function makeEl(tag) {
     const el = { tag, children: [], attrs: {}, appendChild(c) { this.children.push(c); } };
@@ -53,13 +53,14 @@ function harness({ tokenOk = true, emailValue } = {}) {
     addEventListener(type, fn) { if (type === 'click') handler = fn; },
     createElement: makeEl,
     body: makeEl('body'),
+    referrer: page.referrer || '',
   };
   if (emailValue !== undefined) {
     doc.getElementById = (id) => (id === 'pricing-checkout-email' ? { value: emailValue } : null);
   }
   const ctx = {
     document: doc,
-    location: { href: 'https://thumbgate.ai/pricing', pathname: '/pricing', assign(u) { calls.assigned = u; } },
+    location: { href: 'https://thumbgate.ai/pricing', origin: 'https://thumbgate.ai', pathname: '/pricing', assign(u) { calls.assigned = u; } },
     fetch(url, opts) {
       calls.fetch.push({ url, opts });
       return Promise.resolve(tokenOk
@@ -67,6 +68,8 @@ function harness({ tokenOk = true, emailValue } = {}) {
         : { ok: false, json: () => Promise.resolve({}) });
     },
     URL,
+    navigator: page.navigator,
+    performance: page.navigator && { now: () => 1500 },
     module: { exports: {} },
   };
   vm.runInNewContext(script.replace("typeof window !== 'undefined' ? window : globalThis", 'ctx'), { ...ctx, ctx });
@@ -97,6 +100,21 @@ test('a trusted click fetches a click token and POSTs it to /go/pro-direct', asy
   assert.equal(fields.cta_id, 'pricing_pro_checkout');
   assert.equal(fields.utm_medium, 'pricing_page');
   assert.equal(fields.utm_campaign, 'pro_upgrade');
+});
+
+test('the token request says how the click was made, nothing more for a do-not-track visitor, and never blocks', async () => {
+  const sent = async (page) => {
+    const { handler, calls, event } = harness({ page });
+    handler(event());
+    await tick(); await tick(); await tick();
+    assert.ok(calls.submitted, 'the buyer goes on to Stripe');
+    return JSON.parse(calls.fetch[0].opts.body).visit;
+  };
+  assert.deepEqual(await sent({ navigator: { webdriver: false }, referrer: 'https://thumbgate.ai/' }), { automated: false, fromSite: true, seconds: 1.5 });
+  assert.deepEqual(await sent({ navigator: { webdriver: true }, referrer: 'https://example.com/x' }), { automated: true, fromSite: false, seconds: 1.5 });
+  assert.deepEqual(await sent({ navigator: { webdriver: false, globalPrivacyControl: true } }), { optOut: true });
+  assert.deepEqual(await sent({ navigator: { webdriver: false, doNotTrack: '1' } }), { optOut: true });
+  assert.equal(await sent({}), undefined);
 });
 
 test('the yearly link posts to /go/pro-annual', async () => {

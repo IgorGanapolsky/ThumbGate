@@ -20,6 +20,15 @@ describe('live dashboard response cache', () => {
     );
   });
 
+  it('does not reuse an answer from before midnight in the time zone asked for', (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T04:59:00Z') });
+    const key = (zone) => buildLiveDashboardCacheKey(new URL(`https://thumbgate.ai/v1/dashboard?window=today&timezone=${zone}`), '/feedback');
+    const [newYork, utc] = [key('America/New_York'), key('UTC')];
+    t.mock.timers.setTime(Date.parse('2026-12-24T05:01:00Z'));
+    assert.notEqual(key('America/New_York'), newYork);
+    assert.equal(key('UTC'), utc);
+  });
+
   it('coalesces concurrent builds and reuses the result during the TTL', async () => {
     const cache = new Map();
     const parsed = new URL('https://thumbgate.ai/v1/dashboard?window=today');
