@@ -359,20 +359,21 @@ test('a Slack direct message by id is a send to a person and is checked like an 
   assert.equal(guard.isSend('mcp__slack__post_message', { channel: 'C0123456789', text: 'hi' }), false, 'a public channel is not a person');
 });
 
-test('a draft sent by its id alone is checked once the draft is recorded, and refused (even in warn mode) before', () => {
+test('a draft sent by its id alone is checked once the draft is recorded, and flagged (advice in warn mode, a refusal in block mode) before', () => {
   const sendDraft = (now) => guard.evaluate({ feedbackDir: dir, toolName: 'mcp__Gmail__send_draft', sessionId: 'a', now, toolInput: { draftId: 'r1' } });
   process.env.THUMBGATE_CONTACT_GUARD = 'warn';
-  assert.equal(sendDraft(D(10)).alwaysBlock, true);
-  delete process.env.THUMBGATE_CONTACT_GUARD;
+  assert.equal(gateOf(sendDraft(D(10))), 'unknown-recipient');
+  assert.ok(!sendDraft(D(10)).alwaysBlock, 'warn mode never limits an agent for a recipient it cannot read');
+  process.env.THUMBGATE_CONTACT_GUARD = 'block';
   guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'owner only' });
   guard.review({ feedbackDir: dir, to: EDITOR, sources: ['anywhere'], threads: ['draft:r1'], now: D(10) });
   assert.equal(gateOf(sendDraft(D(10, '12:05'))), 'do-not-contact');
 });
 
-test('a reply to a thread ThumbGate does not know is refused even with an explicit CC', () => {
+test('a reply to a thread ThumbGate does not know is flagged even with an explicit CC', () => {
   const r = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { threadId: 'unknown-thread', cc: 'other@elsewhere.example', body: 'hi' } });
   assert.equal(gateOf(r), 'unknown-recipient');
-  assert.equal(r.alwaysBlock, true);
+  assert.ok(!r.alwaysBlock, 'only block mode refuses it');
 });
 
 test('a history review by another agent does not count for the sender', () => {
@@ -419,4 +420,23 @@ test('a seeded do-not-contact phone number matches a phone recipient', () => {
     const r = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__sms__send_text', sessionId: 'a', now: D(10), toolInput: { phone: '2015550188', text: 'hi' } });
     assert.equal(gateOf(r), 'do-not-contact');
   } finally { if (saved === undefined) delete process.env.THUMBGATE_OUTREACH_SEED; else process.env.THUMBGATE_OUTREACH_SEED = saved; }
+});
+
+test('default warn mode: an unknown recipient or an unreadable store advises and the send runs; block mode refuses', () => {
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  const engine = require('../scripts/gates-engine');
+  const hook = (input) => engine.evaluateUnconditionalHardFloor({ ...input, session_id: 'agent-a', cwd: dir });
+  const odd = { tool_name: 'mcp__mail__send_mail', tool_input: { recipient_email: EDITOR, body: 'b' } };
+  delete process.env.THUMBGATE_CONTACT_GUARD;
+  const warned = hook(odd);
+  assert.ok(!warned || !warned.hardFloor || !/contact-guard/.test(warned.hardFloor.gate), 'the default never refuses for an unreadable recipient field');
+  assert.ok(warned.advisories.some((a) => /contact-guard:unknown-recipient/.test(a.gate || '') && /THUMBGATE_CONTACT_GUARD=block/.test(a.message)), 'and names the opt-in');
+  fs.writeFileSync(path.join(dir, 'contacts.json'), '{not json');
+  const broken = hook({ tool_name: SEND, tool_input: { to: EDITOR, subject: 's', body: 'b' } });
+  assert.ok(!broken || !broken.hardFloor || !/contact-guard/.test(broken.hardFloor.gate), 'an unreadable store advises in the default');
+  assert.ok(broken.advisories.some((a) => /contact-guard:store-unreadable/.test(a.gate || '')));
+  process.env.THUMBGATE_CONTACT_GUARD = 'block';
+  assert.match(hook({ tool_name: SEND, tool_input: { to: EDITOR, subject: 's', body: 'b' } }).hardFloor.gate, /contact-guard:store-unreadable/);
+  fs.rmSync(path.join(dir, 'contacts.json'));
+  assert.match(hook(odd).hardFloor.gate, /contact-guard:unknown-recipient/);
 });

@@ -6966,7 +6966,7 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   const contact = require('./contact-guard').evaluateForHook(input, { record: false });
   if (contact) {
     if (contact.alwaysBlock || require('./contact-guard').mode() === 'block') return { hardFloor: contact, securityScan, advisories };
-    advisories.push(warnOnlyResult(contact));
+    advisories.push(warnOnlyResult({ ...contact, advisoryMessage: `${contact.message} (advice only: THUMBGATE_CONTACT_GUARD=block makes this refuse the send.)` }));
   }
 
   // Content warnings, never blocks: a public social post with no hashtags or no link (scripts/social-post-check.js),

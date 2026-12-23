@@ -6,19 +6,19 @@
  *   1. History read. The agent must have reviewed its history with the person (inbox, sent AND trash; or "anywhere")
  *      in the last 24 hours, and the review must list every thread ThumbGate already knows about with them.
  *   2. One agent per contact. Another agent that sent to them in the last 60 minutes holds the contact; a second
- *      agent's send is refused with who sent last and when. After the holder goes quiet the next agent takes over,
+ *      agent's send is flagged (refused in block mode) with who sent last and when. After the holder goes quiet the next agent takes over,
  *      once it has read the history (check 1).
  *   3. Owner in the loop. When the person replied and the owner has not seen it (`thumbgate contacts seen`, run in a
- *      terminal), the next send is refused.
+ *      terminal), the next send is flagged (refused in block mode).
  *   4. Promises. Open commitments are printed by `contacts review` and the review goes stale when they change. A message
- *      that matches a commitment's `contradictedBy` pattern is refused.
+ *      that matches a commitment's `contradictedBy` pattern is flagged (refused in block mode).
  *   5. Do-not-contact is a hard block that THUMBGATE_CONTACT_GUARD=warn (the default) does not soften.
  *
  * ThumbGate only knows what is recorded (`contacts review|inbound|commit`) and what its own hook saw sent. A send made
  * through a tool with no ThumbGate hook is invisible to it.
  *
  * Setting THUMBGATE_CONTACT_GUARD: warn (default: checks 1-4 are advice, the send runs), block (checks 1-4 refuse the send, opt-in), off (everything).
- * Do-not-contact blocks in every mode but off.
+ * Do-not-contact blocks in every mode but off. Everything else, including an unreadable recipient field or store, only advises in warn mode.
  * State: <feedback dir>/contacts.json. Do-not-contact also reads the private outreach seed (THUMBGATE_OUTREACH_SEED or ~/.thumbgate/outreach-seed.json) and config/dnc-domain-hashes.json.
  */
 
@@ -437,7 +437,7 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   const agent = agentIdentity(sessionId);
   let state;
   try { state = readState(feedbackDir); } catch {
-    return deny('store-unreadable', `ThumbGate cannot read ${statePath(feedbackDir)}. Move that file aside and send again (the guard then starts empty), or set THUMBGATE_CONTACT_GUARD=off.`, { alwaysBlock: true });
+    return deny('store-unreadable', `ThumbGate cannot read ${statePath(feedbackDir)}. Stop and tell the owner: the file holds do-not-contact entries, so do not move it aside. The owner repairs it in a terminal (or sets THUMBGATE_CONTACT_GUARD=off).`);
   }
   const thread = threadOf(toolInput);
   let addrs = recipientsOf(toolInput);
@@ -447,12 +447,12 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   if (thread && !isForward) {
     // A reply goes to the thread's correspondent whatever CC/BCC says, so the thread must be one ThumbGate knows.
     if (!(state.threads[thread] || []).length) {
-      return deny('unknown-recipient', `ThumbGate cannot tell who thread ${thread} goes to. Record it first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread}`, { alwaysBlock: true });
+      return deny('unknown-recipient', `ThumbGate cannot tell who thread ${thread} goes to. Record it first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread}`);
     }
     addrs = [...new Set([...addrs, ...state.threads[thread]])];
   }
   if (!addrs.length) {
-    return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread or draft first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`, { alwaysBlock: true });
+    return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread or draft first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`);
   }
   const text = textOf(toolInput);
   // Hard blocks win over every soft refusal, whichever recipient they belong to.
@@ -489,7 +489,7 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
       return refusal;
     });
   } catch {
-    return deny('store-unreadable', `ThumbGate could not record this send in ${statePath(feedbackDir)} (locked or unwritable), so it cannot tell whether another agent is writing to the same person. Try again in a moment.`, { alwaysBlock: true });
+    return deny('store-unreadable', `ThumbGate could not record this send in ${statePath(feedbackDir)} (locked or unwritable), so it cannot tell whether another agent is writing to the same person. Try again in a moment.`);
   }
 }
 
