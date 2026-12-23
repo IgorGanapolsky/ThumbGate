@@ -26,10 +26,10 @@ test('hook wiring: captureFromHook dedupes, uses dedicated thumbs-loop.jsonl, an
  const existingLog=path.join(d,'.thumbgate','feedback-log.jsonl');
  fs.mkdirSync(path.dirname(existingLog),{recursive:true});
  fs.writeFileSync(existingLog,JSON.stringify({signal:'positive',timestamp:new Date().toISOString(),context:'ok'})+'\n');
- const a=m.captureFromHook({prompt:'👎',agent:'claude-code',projectDir:d,lastReply:'done?',toolCalls:[{name:'Bash',summary:'git push origin main'}]});
+ const a=m.captureFromHook({prompt:'👎',agent:'claude-code',projectDir:d,lastReply:'done?',toolCalls:[{name:'Bash',summary:'git push origin main'}],eventId:'evt-1'});
  assert.equal(a.agent,'claude-code');assert.match(a.ack,/stored a thumbs down/);
  assert.ok(a.tags.includes('reply:asked-question'));assert.ok(a.tags.includes('cmd:git-push'));
- assert.equal(m.captureFromHook({prompt:'👎',agent:'claude-code',projectDir:d}).duplicate,true);
+ assert.equal(m.captureFromHook({prompt:'👎',agent:'claude-code',projectDir:d,eventId:'evt-1'}).duplicate,true);
  assert.equal(m.readRecords(d).length,1);
  assert.equal(fs.readFileSync(existingLog,'utf8').trim().split('\n').length,1,'hook loop must not corrupt feedback-log.jsonl');
  assert.ok(m.sessionContextFromDir(d).length>=1&&m.sessionContextFromDir(d).length<=5);});
@@ -52,13 +52,44 @@ test('redacts secrets at rest before writing thumbs-loop.jsonl even if prompt se
 test('kiro CLI path: thumbgate capture populates thumbs-loop.jsonl and thumbgate session-start surfaces scored reminder',()=>{
  const { execFileSync }=require('node:child_process');
  const d=fs.mkdtempSync(path.join(os.tmpdir(),'tg-kiro-cli-'));
+ const sub=path.join(d,'src');fs.mkdirSync(sub,{recursive:true});
  const home=fs.mkdtempSync(path.join(os.tmpdir(),'tg-kiro-home-'));
  const cliPath=path.join(__dirname,'..','bin','cli.js');
- const env={...process.env,HOME:home,THUMBGATE_NO_TELEMETRY:'1',THUMBGATE_NO_NUDGE:'1',THUMBGATE_AGENT:'kiro'};
+ const env={...process.env,HOME:home,THUMBGATE_NO_TELEMETRY:'1',THUMBGATE_NO_NUDGE:'1',THUMBGATE_AGENT:'kiro',THUMBGATE_PROJECT_DIR:d};
  delete env.THUMBGATE_FEEDBACK_DIR;
- execFileSync('node',[cliPath,'capture','--feedback=down','--context=done without proof','--command=git push origin main'],{cwd:d,env,encoding:'utf8'});
- const records=m.readRecords(d);
- assert.equal(records.length,1);assert.equal(records[0].agent,'kiro');
+ // Run from subdirectory with THUMBGATE_PROJECT_DIR pointing to project root; capture down then up with --command
+ execFileSync('node',[cliPath,'capture','--feedback=down','--context=done without proof','--command=git push origin main'],{cwd:sub,env,encoding:'utf8'});
+ assert.equal(fs.existsSync(path.join(sub,'.thumbgate','thumbs-loop.jsonl')),false,'subdirectory must not fragment thumbs-loop store');
+ let records=m.readRecords(d);
+ assert.equal(records.length,1);assert.equal(records[0].agent,'kiro');assert.ok(records[0].sourceFeedbackId);
  assert.ok(records[0].tags.includes('cmd:git-push'));
  const out=execFileSync('node',[cliPath,'session-start'],{cwd:d,env,encoding:'utf8'});
- assert.match(out,/Avoid cmd:git-push/);});
+ assert.match(out,/Avoid cmd:git-push/);
+ // Positive CLI capture with --command must also carry cmd:git-push so it offsets the score
+ execFileSync('node',[cliPath,'capture','--feedback=up','--context=verified push','--command=git push origin main'],{cwd:sub,env,encoding:'utf8'});
+ records=m.readRecords(d);
+ assert.equal(records.length,2);assert.ok(records[1].tags.includes('cmd:git-push'));
+ // Forgetting canonical feedback ID also removes mirrored thumbs-loop.jsonl row
+ const forget=require('../scripts/lesson-forget');
+ const p=forget.plan({feedbackDir:path.join(d,'.thumbgate'),target:records[0].sourceFeedbackId});
+ assert.ok(p.perLog.some(l=>l.name==='thumbs-loop.jsonl'&&l.remove.length===1),'forget plan must include mirrored thumbs-loop record');
+ forget.apply(p);
+ assert.equal(m.readRecords(d).length,1,'forget apply must remove mirrored thumbs-loop record');});
+test('hook entrypoints: hook-auto-capture preserves legacy store & distinct turns, cursor-prompt prints only continue JSON',()=>{
+ const { execFileSync }=require('node:child_process');
+ const d=fs.mkdtempSync(path.join(os.tmpdir(),'tg-hook-cli-'));
+ const legacyDir=path.join(d,'.claude','memory','feedback');fs.mkdirSync(legacyDir,{recursive:true});
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'tg-hook-home-'));
+ const cliPath=path.join(__dirname,'..','bin','cli.js');
+ const env={...process.env,HOME:home,THUMBGATE_NO_TELEMETRY:'1',THUMBGATE_NO_NUDGE:'1'};
+ delete env.THUMBGATE_FEEDBACK_DIR;delete env.THUMBGATE_AGENT;
+ // Distinct turns with identical bare 👎 text must both be retained; legacy .claude/memory/feedback must stay active
+ const a=m.captureFromHook({prompt:'👎',agent:'claude-code',storeDir:legacyDir,lastReply:'pushed',toolCalls:[{name:'Bash',command:'git push'}]});
+ const b=m.captureFromHook({prompt:'👎',agent:'claude-code',storeDir:legacyDir,lastReply:'wiped',toolCalls:[{name:'Bash',command:'rm -rf /tmp/x'}]});
+ assert.ok(!a.duplicate&&!b.duplicate,'distinct turns with same bare thumb text must not be dropped');
+ // cursor-prompt must store under agent=cursor and emit ONLY {"continue":true}\n
+ const cursorOut=execFileSync('node',[cliPath,'cursor-prompt'],{cwd:d,env,input:JSON.stringify({prompt:'👎 bad command'}),encoding:'utf8'});
+ assert.equal(cursorOut,'{"continue":true}\n');
+ assert.equal(fs.existsSync(path.join(d,'.thumbgate')),false,'legacy .claude/memory/feedback store must not be hijacked by .thumbgate creation');
+ const stored=m.readRecords(d,m.LOOP_LOG_FILE,legacyDir);
+ assert.ok(stored.some(r=>r.agent==='cursor'&&r.signal==='down'),'cursor-prompt must persist cursor agent record in active feedback dir');});

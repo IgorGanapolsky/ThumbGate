@@ -19,12 +19,12 @@ function behaviorTags({toolCalls=[],reply=''}={}){const tags=new Set();
  if(/\?\s*$/.test(String(reply).trim()))tags.add('reply:asked-question');
  if(/\b(done|shipped|fixed)\b/i.test(reply)&&!/(https?:|#\d+|verified|test)/i.test(reply))tags.add('reply:claimed-done-no-proof');
  return[...tags];}
-function captureSignal({prompt,agent='kiro',projectDir=process.cwd(),storeDir=null,lastReply='',toolCalls=[],now=new Date(),logFile='feedback-log.jsonl'}={}){
+function captureSignal({prompt,agent='kiro',projectDir=process.cwd(),storeDir=null,lastReply='',toolCalls=[],now=new Date(),logFile='feedback-log.jsonl',sourceFeedbackId=null,eventId=null}={}){
  const c=classifyPrompt(prompt);if(!c)return null;
  const safePrompt=redactSecrets(String(prompt??'')).slice(0,200);
  const safeContext=redactSecrets(String(lastReply??'')).slice(0,500);
- const rec={id:crypto.randomUUID(),ts:now.toISOString(),agent,...c,tags:behaviorTags({toolCalls,reply:lastReply}),
-  context:safeContext,prompt:safePrompt};
+ const rec={id:crypto.randomUUID(),ts:now.toISOString(),agent:String(agent||'kiro'),...c,tags:behaviorTags({toolCalls,reply:lastReply}),
+  context:safeContext,prompt:safePrompt,...(sourceFeedbackId?{sourceFeedbackId:String(sourceFeedbackId)}:{}),...(eventId?{eventId:String(eventId)}:{})};
  const dir=storeDir||path.join(projectDir,'.thumbgate');fs.mkdirSync(dir,{recursive:true});
  fs.appendFileSync(path.join(dir,logFile),JSON.stringify(rec)+'\n');
  return{...rec,ack:`ThumbGate stored a thumbs ${c.signal} for ${rec.tags.join(', ')||'last reply'}`};}
@@ -69,11 +69,17 @@ function honestStats(events=[]){const by={};let refused=0,warned=0,repeats=0;con
 /** Hook wiring (2026-12-20): use dedicated thumbs-loop.jsonl so feedback-log.jsonl schema stays pure, and dedupe duplicate hook delivery. */
 const LOOP_LOG_FILE='thumbs-loop.jsonl';
 function readRecords(projectDir=process.cwd(),logFile=LOOP_LOG_FILE,storeDir=null){try{return fs.readFileSync(path.join(storeDir||path.join(projectDir,'.thumbgate'),logFile),'utf8').split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);}catch{return[];}}
-function captureFromHook({prompt,agent='claude-code',projectDir=process.cwd(),storeDir=null,lastReply='',toolCalls=[],now=new Date()}={}){
+function captureFromHook({prompt,agent='claude-code',projectDir=process.cwd(),storeDir=null,lastReply='',toolCalls=[],now=new Date(),sourceFeedbackId=null,eventId=null}={}){
  const c=classifyPrompt(prompt);if(!c)return null;
+ const agentStr=String(agent||'claude-code');
  const safePrompt=redactSecrets(String(prompt??'')).slice(0,200);
- const dup=readRecords(projectDir,LOOP_LOG_FILE,storeDir).some(r=>r.agent===agent&&r.prompt===safePrompt&&Math.abs(now-new Date(r.ts))<120000);
+ const safeContext=redactSecrets(String(lastReply??'')).slice(0,500);
+ const tagsKey=JSON.stringify(behaviorTags({toolCalls,reply:lastReply}));
+ const records=readRecords(projectDir,LOOP_LOG_FILE,storeDir);
+ const dup=eventId
+  ? records.some(r=>r.eventId===String(eventId))
+  : records.some(r=>r.agent===agentStr&&r.prompt===safePrompt&&r.context===safeContext&&JSON.stringify(r.tags||[])===tagsKey&&Math.abs(now-new Date(r.ts))<120000);
  if(dup)return{duplicate:true,ack:`ThumbGate already stored that thumbs ${c.signal}.`};
- return captureSignal({prompt,agent,projectDir,storeDir,lastReply,toolCalls,now,logFile:LOOP_LOG_FILE});}
+ return captureSignal({prompt,agent:agentStr,projectDir,storeDir,lastReply,toolCalls,now,logFile:LOOP_LOG_FILE,sourceFeedbackId,eventId});}
 function sessionContextFromDir(projectDir=process.cwd(),now=new Date(),storeDir=null){return sessionContext(readRecords(projectDir,LOOP_LOG_FILE,storeDir),now);}
 module.exports={LOOP_LOG_FILE,classifyPrompt,behaviorTags,captureSignal,captureFromHook,readRecords,sessionContextFromDir,tagScores,sessionContext,kbDraft,retireFlags,holdoutReplay,isReadOnlyCall,overrideFailMessage,honestStats};

@@ -1762,17 +1762,27 @@ function capture() {
     const ev = result.feedbackEvent;
     const mem = result.memoryRecord;
     // Mirror explicit CLI captures into the decayed behavior-tag loop store so Kiro and other
-    // non-hook agents populate the same .thumbgate/thumbs-loop.jsonl that `thumbgate session-start` reads.
+    // non-hook agents populate the same thumbs-loop.jsonl that `thumbgate session-start` reads.
     try {
       const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
+      const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       const loopPrompt = context ? `thumbs ${normalized}: ${context}` : `thumbs ${normalized}`;
+      const ratedCommand = (typeof args.command === 'string' && args.command.trim()) ? args.command.trim() : failedCommand;
+      const agentName = process.env.THUMBGATE_AGENT
+        || (typeof who.agentIdentity === 'string'
+          ? who.agentIdentity
+          : (who.agentIdentity && (who.agentIdentity.host || who.agentIdentity.agent || who.agentIdentity.id)))
+        || who.actor
+        || 'cli';
       loop.captureFromHook({
         prompt: loopPrompt,
-        agent: process.env.THUMBGATE_AGENT || who.agentIdentity || 'cli',
+        agent: String(agentName),
         projectDir: CWD,
-        storeDir: process.env.THUMBGATE_FEEDBACK_DIR || null,
+        storeDir: resolveFeedbackDir({ cwd: CWD }),
         lastReply: context || whatWentWrong || '',
-        toolCalls: failedCommand ? [{ name: 'Bash', command: failedCommand }] : [],
+        toolCalls: ratedCommand ? [{ name: 'Bash', command: ratedCommand }] : [],
+        sourceFeedbackId: ev && ev.id ? ev.id : null,
+        eventId: ev && ev.id ? `cli:${ev.id}` : null,
       });
     } catch { /* learning loop never blocks capture */ }
 
@@ -4318,36 +4328,42 @@ function hookAutoCapture() {
   // releases it (scripts/send-gate.js).
   const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
   if (holdNote) process.stdout.write(`${holdNote}\n`);
-  // Kiro thumbs loop wiring: typed/implicit signal -> dedicated .thumbgate/thumbs-loop.jsonl with behavior tags + 1-line ack.
-  // Explicit thumbs also flow through processInlineFeedback below (lessons); this store feeds per-tag decay scores.
-  try {
-    const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
-    const loopSignal = loop.classifyPrompt(prompt);
-    if (loopSignal) {
-      let loopReply = '';
-      let loopToolCalls = [];
-      try {
-        const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
-        const tPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH
-          || tp.findTranscript({ sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID, projectDir: promptEnvelope.projectDir || CWD });
-        const turn = tp.ratedTurn(tPath, { signal: loopSignal.signal });
-        if (turn) {
-          loopReply = turn.reply || '';
-          loopToolCalls = (turn.calls || []).map((c) => ({ name: c.name, command: c.summary || c.command || '' }));
-        }
-      } catch { /* no transcript: still capture the thumb */ }
-      const rec = loop.captureFromHook({
-        prompt,
-        agent: process.env.THUMBGATE_AGENT || 'claude-code',
-        projectDir: promptEnvelope.projectDir || CWD,
-        storeDir: process.env.THUMBGATE_FEEDBACK_DIR || null,
-        lastReply: loopReply,
-        toolCalls: loopToolCalls,
-      });
-      if (rec && rec.ack && (!detected || !rec.duplicate)) process.stdout.write(`${rec.ack}\n`);
-    }
-  } catch { /* learning loop never blocks a prompt */ }
+  const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+  const loopStoreDir = resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD });
   if (!detected) {
+    // Implicit thumbs (e.g. "are you sure?", "fix this") still populate thumbs-loop.jsonl in the resolved feedback dir.
+    try {
+      const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
+      const loopSignal = loop.classifyPrompt(prompt);
+      if (loopSignal) {
+        let loopReply = '';
+        let loopToolCalls = [];
+        let loopReplyId = null;
+        try {
+          const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+          const tPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH
+            || tp.findTranscript({ sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID, projectDir: promptEnvelope.projectDir || CWD });
+          const turn = tp.ratedTurn(tPath, { signal: loopSignal.signal });
+          if (turn) {
+            loopReply = turn.reply || '';
+            loopReplyId = turn.replyId || null;
+            loopToolCalls = (turn.calls || []).map((c) => ({ name: c.name, command: c.summary || c.command || '' }));
+          }
+        } catch { /* no transcript: still capture the implicit signal */ }
+        const rec = loop.captureFromHook({
+          prompt,
+          agent: process.env.THUMBGATE_AGENT || 'claude-code',
+          projectDir: promptEnvelope.projectDir || CWD,
+          storeDir: loopStoreDir,
+          lastReply: loopReply,
+          toolCalls: loopToolCalls,
+          eventId: promptEnvelope.promptId
+            ? `hook:${promptEnvelope.promptId}`
+            : (loopReplyId ? `hook-implicit:${loopReplyId}:${loopSignal.signal}` : null),
+        });
+        if (rec && rec.ack && !rec.duplicate) process.stdout.write(`${rec.ack}\n`);
+      }
+    } catch { /* learning loop never blocks a prompt */ }
     recordConversationEntry({
       author: 'user',
       text: prompt,
@@ -4441,6 +4457,28 @@ function hookAutoCapture() {
     replyId: (rated && rated.replyId) || undefined,
   });
   if (!result.feedbackResult || !result.feedbackResult.duplicate) {
+    // Mirror explicit hook thumbs into thumbs-loop.jsonl after canonical capture so legacy stores are preserved
+    // and sourceFeedbackId links the mirror for `thumbgate forget`.
+    try {
+      const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
+      const loopToolCalls = rated && Array.isArray(rated.calls) && rated.calls.length
+        ? rated.calls.map((c) => ({ name: c.name, command: c.summary || c.command || '' }))
+        : (failedCommand ? [{ name: 'Bash', command: failedCommand }] : []);
+      const fbId = result.feedbackResult && result.feedbackResult.feedbackEvent ? result.feedbackResult.feedbackEvent.id : null;
+      const evId = (sourceEvent && (sourceEvent.eventId || sourceEvent.key))
+        || (promptEnvelope.promptId ? `hook:${promptEnvelope.promptId}` : (fbId ? `hook-fb:${fbId}` : null));
+      const rec = loop.captureFromHook({
+        prompt,
+        agent: process.env.THUMBGATE_AGENT || 'claude-code',
+        projectDir: promptEnvelope.projectDir || CWD,
+        storeDir: loopStoreDir,
+        lastReply: (rated && rated.reply) || '',
+        toolCalls: loopToolCalls,
+        sourceFeedbackId: fbId,
+        eventId: evId,
+      });
+      if (rec && rec.ack && !rec.duplicate) process.stdout.write(`${rec.ack}\n`);
+    } catch { /* learning loop never blocks a prompt */ }
     recordConversationEntry({
       author: 'user',
       text: prompt,
@@ -4634,10 +4672,11 @@ function sessionStart() {
 
   // Kiro thumbs loop: worst decayed behavior tags, at most 5 lines.
   try {
+    const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
     const lines = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop')).sessionContextFromDir(
       CWD,
       new Date(),
-      process.env.THUMBGATE_FEEDBACK_DIR || null
+      resolveFeedbackDir({ cwd: CWD })
     );
     if (lines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lines.slice(0, 5)); }
   } catch (_) { /* never blocks a session start */ }
