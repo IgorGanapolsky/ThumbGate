@@ -103,6 +103,11 @@ Read the [push policy](docs/agents/superpowers-and-cost-rules.md).
 - **Rule:** One worktree per parallel task, two or three sessions, add more only while review keeps up. Use the checked-in subagents in `.claude/agents/` (`verifier` before "done", `researcher`, `simplifier`); read `docs/agents/parallel-sessions.md`. Check the indicators with `npm run parallel:indicators`.
 - **Why:** Igor, 2026-12-16: "get to 100/100" on the Claude Academy parallel-sessions lesson.
 
+## Session Hygiene (Igor, 2026-12-23)
+
+- **Rule:** One task per session; start in `~/workspace/ThumbGate`, never `~/workspace`; hand off and restart at about 200K tokens or day's end; no multi-day orchestrator sessions. Details: `docs/agents/session-hygiene.md`.
+- **Why:** 2 sessions used 61% of 838M tokens in one week.
+
 ## Compact instructions
 
 When compacting, keep: the task goal, branch and last pushed SHA, failing tests with exact names, open PR numbers, and every unmet Igor directive. Drop raw tool output.
