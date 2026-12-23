@@ -215,7 +215,7 @@ async function readTrafficWindow(options) {
     if (seen.lastMs >= nowMs - 7 * DAY_MS) active7 += 1;
   }
   const confirmedOf = (ids, flaggedIds) => { let n = 0; for (const who of ids) if (!flaggedIds.has(who)) n += 1; return n; };
-  const weekNumbers = (week) => ({ realVisitors: week.visitors.size - week.flagged.size, engagedVisitors: engagedOf(week.activity, week.flagged), browserConfirmedVisitors: confirmedOf(week.beacon, week.flagged), pageViews: week.pageViews, checkoutStarts: week.checkoutStarts, activeInstalls: week.activeInstalls.size });
+  const weekNumbers = (week) => ({ realVisitors: week.visitors.size - week.flagged.size, engagedVisitors: engagedOf(week.activity, week.flagged), browserConfirmedVisitors: confirmedOf(week.beacon, week.flagged), botOrInternalVisitors: week.flagged.size, pageViews: week.pageViews, checkoutStarts: week.checkoutStarts, activeInstalls: week.activeInstalls.size });
   return {
     ...meta,
     // CLI installs, from the anonymous install id the CLI sends. The owner's machines, CI and flagged pings are left out.
