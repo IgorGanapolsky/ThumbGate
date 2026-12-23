@@ -987,7 +987,7 @@ const KIRO_STEERING = [
 function writeKiroHooks({ global = false } = {}) {
   const hooksFile = global ? path.join(os.homedir(), '.kiro', 'hooks', 'thumbgate.json') : path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
   const shown = global ? '~/.kiro/hooks/thumbgate.json' : '.kiro/hooks/thumbgate.json';
-  const hooksText = JSON.stringify(require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).KIRO_HOOKS, null, 2) + '\n';
+  const hooksText = JSON.stringify(require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate'))[global ? 'KIRO_HOOKS_GLOBAL' : 'KIRO_HOOKS'], null, 2) + '\n';
   if (fs.existsSync(hooksFile) && fs.readFileSync(hooksFile, 'utf8') === hooksText) return false;
   fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
   fs.writeFileSync(hooksFile, hooksText);
@@ -5834,7 +5834,7 @@ switch (COMMAND) {
     const kiroGateFail = (err) => { process.stderr.write(`ThumbGate could not check this tool call (${err && err.message ? err.message : err}), so it was blocked.\n`, () => process.exit(2)); };
     try {
       const kiroStdin = require('node:fs').readFileSync(0, 'utf8');
-      require('../scripts/kiro-hook-gate').runKiroGate(kiroStdin).then((out) => {
+      require('../scripts/kiro-hook-gate').runKiroGate(kiroStdin, { global: process.argv.includes('--global') }).then((out) => {
         // Kiro adds stdout to the agent's context on exit 0 and sends stderr only on a non-zero exit.
         if (out.stderr) (out.exitCode === 0 ? process.stdout : process.stderr).write(out.stderr);
         process.exit(out.exitCode);
@@ -5855,7 +5855,7 @@ switch (COMMAND) {
         if (!kiroSession && env && env.session_id) kiroSession = String(env.session_id);
       } catch { /* no stdin */ }
     }
-    const captured = require('../scripts/kiro-hook-gate').runKiroCapture({ prompt: promptText, sessionId: kiroSession, cwd: CWD });
+    const captured = require('../scripts/kiro-hook-gate').runKiroCapture({ prompt: promptText, sessionId: kiroSession, cwd: CWD, global: process.argv.includes('--global') });
     process.stdout.write(captured.stdout, () => process.exit(captured.exitCode));
     break;
   }

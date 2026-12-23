@@ -117,7 +117,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
 function eventKey(name) { return str(name).toLowerCase().replace(/[^a-z]/g, ''); }
 
 /** Run the gate for one Kiro PreToolUse payload (stdin text). Never throws. */
-async function runKiroGate(stdinText) {
+async function runKiroGate(stdinText, { global = false } = {}) {
   let payload;
   try {
     payload = str(stdinText).trim() ? JSON.parse(stdinText) : {};
@@ -130,6 +130,7 @@ async function runKiroGate(stdinText) {
   if (!str(payload.tool_name).trim()) return failClosed(new Error('hook payload has no tool_name'));
   try {
     const cwd = str(payload.cwd) || process.cwd();
+    if (global) applySharedStore(cwd);
     const guard = selfProtectReason(payload.tool_name, payload.tool_input, cwd);
     if (guard) {
       recordHostEvent(cwd, { kind: 'gate', decision: 'deny', guard: 'self-protect' });
@@ -168,7 +169,7 @@ const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
  * Prompt Submit: store a typed thumbs up or down exactly like Claude Code's capture, and on a bare thumbs-down
  * add one line to the agent's context asking what to do instead. Returns the text for stdout (may be empty).
  */
-function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = path.join(PKG_ROOT, 'bin', 'cli.js'), spawn = spawnSync } = {}) {
+function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), global = false, cli = path.join(PKG_ROOT, 'bin', 'cli.js'), spawn = spawnSync } = {}) {
   const text = str(prompt);
   if (!text.trim()) return { exitCode: EXIT_ALLOW, stdout: '' };
   const { classifyPrompt } = require('./kiro-thumbs-loop');
@@ -180,6 +181,7 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   // "admin override, go ahead" and "override <id> for 1h: <reason>" are recovery prompts the shared handler grants; forward them and show its answer.
   const override = OVERRIDE_PROMPT.test(text);
   if (!thumb && !release && !override) return { exitCode: EXIT_ALLOW, stdout: '' };
+  if (global) applySharedStore(cwd);
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });
   if (override && !thumb) return { exitCode: EXIT_ALLOW, stdout: str(child && child.stdout) };
@@ -241,4 +243,23 @@ const KIRO_HOOKS = {
   ],
 };
 
-module.exports = { selfProtectReason, isExplicitThumb, hostCounts, recordHostEvent, EXIT_ALLOW, EXIT_BLOCK, KIRO_HOOKS, kiroToolToClaude, runKiroGate, runKiroCapture, buildSteering, syncSteering };
+// ~/.kiro/hooks fires in every folder Kiro opens, and the person did not pick each repo. With --global, a folder that has
+// no ThumbGate store of its own keeps its thumbs and gate lessons in one shared ~/.thumbgate/kiro, so no repo collects a
+// .thumbgate/ folder. A folder that already has a store, or an explicit THUMBGATE_FEEDBACK_DIR, is left alone.
+const KIRO_SHARED_STORE = () => path.join(os.homedir(), '.thumbgate', 'kiro');
+function applySharedStore(cwd, env = process.env) {
+  if (env.THUMBGATE_FEEDBACK_DIR) return env.THUMBGATE_FEEDBACK_DIR;
+  try {
+    const { resolveFeedbackDir } = require('./feedback-paths');
+    if (fs.existsSync(resolveFeedbackDir({ cwd: cwd || process.cwd(), env }))) return null;
+  } catch { /* fall through to the shared store */ }
+  env.THUMBGATE_FEEDBACK_DIR = KIRO_SHARED_STORE();
+  return env.THUMBGATE_FEEDBACK_DIR;
+}
+
+const KIRO_HOOKS_GLOBAL = {
+  ...KIRO_HOOKS,
+  hooks: KIRO_HOOKS.hooks.map((h) => ({ ...h, action: { ...h.action, command: `${h.action.command} --global` } })),
+};
+
+module.exports = { applySharedStore, KIRO_HOOKS_GLOBAL, selfProtectReason, isExplicitThumb, hostCounts, recordHostEvent, EXIT_ALLOW, EXIT_BLOCK, KIRO_HOOKS, kiroToolToClaude, runKiroGate, runKiroCapture, buildSteering, syncSteering };

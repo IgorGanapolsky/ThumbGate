@@ -242,8 +242,45 @@ test('init --agent kiro --global also writes ~/.kiro/hooks/thumbgate.json; defau
   assert.equal(go(['--global'], fresh).status, 0);
   assert.equal(fs.existsSync(path.join(fresh, '.kiro', 'hooks', 'thumbgate.json')), false);
   const global = JSON.parse(fs.readFileSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
-  assert.deepEqual(global, gate.KIRO_HOOKS);
+  assert.deepEqual(global, gate.KIRO_HOOKS_GLOBAL);
   const hookOnly = go(['--wire-hooks', '--global'], tmp());
   assert.equal(hookOnly.status, 0, hookOnly.stderr);
   assert.match(hookOnly.stdout, /already wired for kiro at ~\/\.kiro\/hooks\/thumbgate\.json/);
+});
+
+test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in every repo; per-project stays local', () => {
+  const home = tmp();
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CI: '1', THUMBGATE_NO_TELEMETRY: '1' };
+  delete env.THUMBGATE_FEEDBACK_DIR;
+  const go = (args, cwd, input) => spawnSync(process.execPath, [CLI, ...args], { cwd, input, encoding: 'utf8', env, timeout: 60000 });
+  assert.equal(go(['init', '--agent', 'kiro', '--global'], tmp()).status, 0);
+  const installed = JSON.parse(fs.readFileSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
+  assert.deepEqual(installed.hooks.map((h) => h.action.command), ['thumbgate kiro-gate --global', 'thumbgate kiro-capture --global']);
+  assert.deepEqual(gate.KIRO_HOOKS.hooks.map((h) => h.action.command), ['thumbgate kiro-gate', 'thumbgate kiro-capture']);
+
+  // A folder with no store of its own: the thumb lands in the shared store and the folder stays clean.
+  const bare = tmp();
+  const typed = JSON.stringify({ prompt: 'thumbs up', session_id: 's', cwd: bare });
+  const captured = go(['kiro-capture', '--global'], bare, typed);
+  assert.equal(captured.status, 0, captured.stderr);
+  assert.match(captured.stdout, /stored a thumbs up/);
+  assert.equal(fs.existsSync(path.join(bare, '.thumbgate')), false, 'no .thumbgate/ in the repo');
+  assert.ok(fs.readFileSync(path.join(home, '.thumbgate', 'kiro', 'feedback-log.jsonl'), 'utf8').includes('up'));
+
+  // The gate runs from any folder and counts its checks in the same shared store.
+  const gateIn = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'execute_bash', tool_input: { command: 'git status' }, cwd: bare });
+  assert.equal(go(['kiro-gate', '--global'], bare, gateIn).status, 0);
+  assert.equal(fs.existsSync(path.join(bare, '.thumbgate')), false);
+  assert.ok(fs.existsSync(path.join(home, '.thumbgate', 'kiro', 'host-events.jsonl')));
+
+  // A project that already has its own store keeps using it.
+  const owned = tmp();
+  fs.mkdirSync(path.join(owned, '.thumbgate'));
+  assert.equal(go(['kiro-capture', '--global'], owned, JSON.stringify({ prompt: 'thumbs up', session_id: 't', cwd: owned })).status, 0);
+  assert.ok(fs.existsSync(path.join(owned, '.thumbgate', 'feedback-log.jsonl')));
+
+  // Without --global (per-project hooks) the project still gets its own store, as before.
+  const local = tmp();
+  assert.equal(go(['kiro-capture'], local, JSON.stringify({ prompt: 'thumbs up', session_id: 'u', cwd: local })).status, 0);
+  assert.ok(fs.existsSync(path.join(local, '.thumbgate')));
 });
