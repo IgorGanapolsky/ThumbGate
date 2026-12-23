@@ -284,6 +284,16 @@ test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in e
   assert.equal(fs.existsSync(path.join(other, '.thumbgate', 'feedback-log.jsonl')), false, 'another tool\'s project dir does not take the thumb');
   assert.equal(fs.statSync(path.join(home, '.thumbgate', 'kiro')).mode & 0o077, 0, 'the shared store is private to the user');
 
+  // Kiro opened in a subfolder of a repo that has its own store uses the repo's store, and the folder stays clean.
+  const repo = tmp();
+  fs.mkdirSync(path.join(repo, '.thumbgate'));
+  fs.mkdirSync(path.join(repo, '.git'));
+  const sub = path.join(repo, 'packages', 'a');
+  fs.mkdirSync(sub, { recursive: true });
+  assert.equal(go(['kiro-capture', '--global'], sub, JSON.stringify({ prompt: 'thumbs up', session_id: 'sub', cwd: sub })).status, 0);
+  assert.ok(fs.existsSync(path.join(repo, '.thumbgate', 'feedback-log.jsonl')), 'the repo store got the thumb');
+  assert.equal(fs.existsSync(path.join(sub, '.thumbgate')), false);
+
   // A project that already has its own store keeps using it.
   const owned = tmp();
   fs.mkdirSync(path.join(owned, '.thumbgate'));
