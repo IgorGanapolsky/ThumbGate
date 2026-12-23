@@ -256,12 +256,28 @@ function applySharedStore(cwd, env = process.env) {
   // The folder Kiro opened decides the store, not a project another tool exported into this shell.
   delete env.CLAUDE_PROJECT_DIR;
   delete env.THUMBGATE_PROJECT_DIR;
+  const start = path.resolve(cwd || process.cwd());
   try {
     const { resolveFeedbackDir } = require('./feedback-paths');
-    if (fs.existsSync(resolveFeedbackDir({ cwd: cwd || process.cwd(), env }))) return null;
-  } catch { /* fall through to the shared store */ }
+    if (fs.existsSync(resolveFeedbackDir({ cwd: start, env }))) return null;
+  } catch { return null; } // a data scope or an unreadable path: change nothing, never write outside it
+  // Kiro can be opened in a subfolder of a repo that has its own store: use that store, not the shared one. Only the repo
+  // root counts (the nearest parent holding .git, below the home folder); an unrelated parent such as /tmp never does.
+  const home = path.resolve(os.homedir());
+  let dir = path.dirname(start);
+  for (let i = 0; i < 12 && dir !== home && dir !== path.dirname(dir); i += 1, dir = path.dirname(dir)) {
+    if (!fs.existsSync(path.join(dir, '.git'))) continue;
+    for (const rel of ['.thumbgate', '.thumbgate-compat', path.join('.claude', 'memory', 'feedback')]) {
+      const candidate = path.join(dir, rel);
+      if (fs.existsSync(candidate)) { env.THUMBGATE_FEEDBACK_DIR = candidate; return candidate; }
+    }
+    break;
+  }
   env.THUMBGATE_FEEDBACK_DIR = KIRO_SHARED_STORE();
-  try { fs.mkdirSync(env.THUMBGATE_FEEDBACK_DIR, { recursive: true, mode: 0o700 }); } catch { /* the store is created on first write */ }
+  try {
+    fs.mkdirSync(env.THUMBGATE_FEEDBACK_DIR, { recursive: true, mode: 0o700 });
+    fs.chmodSync(env.THUMBGATE_FEEDBACK_DIR, 0o700); // an older, wider folder is tightened too
+  } catch { /* the store is created on first write */ }
   return env.THUMBGATE_FEEDBACK_DIR;
 }
 
