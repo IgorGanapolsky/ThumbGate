@@ -35,7 +35,7 @@ Terms. The *revenue ledger* and the *funnel ledger* are append-only files the St
 | Where (`scripts/billing.js` unless named) | Change for a $0 checkout |
 | --- | --- |
 | `isTrialSession` (new): the three welcome-email calls in `getCheckoutSessionStatus` and `handleWebhook` | `trialing` is true for a Pro card trial, or `planId` `team` with `amount_total` 0 |
-| `dropZeroAmountPaidEvents` (new): `loadResolvedRevenueEvents`, `getFunnelAnalytics`, `getBusinessAnalytics` | funnel `paid` rows whose session has `metadata.amount` 0 are ignored |
+| `dropZeroAmountPaidEvents` (new): `loadResolvedRevenueEvents`, `getFunnelAnalytics`, `getBusinessAnalytics` | funnel `paid` rows whose session has `metadata.amount` 0 are ignored. Rows are matched on `evidence` (the Checkout Session id), never `metadata.sessionId`, which the webhook overwrites with the visitor's session id or null |
 | `loadResolvedRevenueEvents`, after merging | Stripe rows with a known amount of 0 are dropped, which covers paid orders, paid customers, attribution and the dashboard |
 | `summarizeExternalRevenue` | a group with a known amount and none above 0 is skipped before it is classified; a group with a positive amount counts that amount |
 | `classifyCheckoutSessionDepth` | not `paid`; classified like any other unpaid session |
@@ -68,15 +68,18 @@ Entitlement code reads the raw revenue ledger (`loadRevenueLedger`), not the res
 - A $0 subscription that is `active` for another reason (a 100% coupon) still counts as a subscriber in the Money view.
 - A Team checkout that is $0 for another reason (a 100% code with `THUMBGATE_TEAM_TRIAL=0`) gets trial wording.
 - Not changed: `scripts/stripe-checkout-diagnostic.js`, a read-only diagnostic (run by hand and by a workflow on pushes that touch billing), still reports Stripe's status, so its paid rate includes $0 sessions. `buildTrialActivationEmail`, the fallback used only with an injected transport, already words every Team email as a trial.
-- Also not changed, and still showing a $0 trial as a completion: the raw funnel export read by `scripts/visitor-journey.js`; `scripts/checkout-follow-up.js`, which rightly stops chasing a trial buyer but labels the count "Paid"; the client event "Checkout Pro Success Page Confirmed"; the legacy `/webhook/stripe` subscriber counter; and the diagnostic-order Plausible event, which needs a $0 diagnostic marked `paid` to fire.
+- Also not changed, and still showing a $0 trial as a completion: the raw funnel export read by `scripts/visitor-journey.js`; `scripts/checkout-follow-up.js`, which rightly stops chasing a trial buyer but labels the count "Paid"; the client event "Checkout Pro Success Page Confirmed"; the legacy `/webhook/stripe` subscriber counter; `scripts/external-customer-audit.js`, which counts $0 sessions in its paid totals and also reports them separately; and the diagnostic-order Plausible event, which needs a $0 diagnostic marked `paid` to fire.
 
 ## Detailed Implementation Plan
 
 1. `scripts/billing.js`: add `isTrialSession` and `dropZeroAmountPaidEvents`; apply the rows of the table above.
 2. `scripts/checkout-session-count.js`, `scripts/cohort-funnel.js` and `scripts/owner-admin.js`: add the amount condition.
 3. `src/api/server.js`: gate the telemetry event, the GA purchase and `checkout_paid_confirmed`; choose the Team headline by `amount_total`.
-4. Tests: `tests/billing-webhook-email.test.js` (a $0 trial is fulfilled and appears in no sales total; Team trial sends `trialing: true`; no Plausible purchase for $0), `tests/cohort-funnel.test.js` (a $0 row is not Paid), `tests/api-server.test.js` (the $0 success page), `tests/owner-admin.test.js` (identity-less $0 row, and a group with a real charge), `tests/checkout-session-count.test.js`.
-5. No data migration. Rollback is a revert.
+4. Run after steps 1 to 3 and again after the tests are added: the test files listed below, all of which must pass.
+5. Tests: `tests/billing.test.js` (a free Marketplace plan keeps `revenue.paidOrders` 1 with no unreconciled events, and 0 external paid orders), `tests/billing-webhook-email.test.js` (a $0 trial is fulfilled and appears in no sales total; Team trial sends `trialing: true`; no Plausible purchase for $0), `tests/cohort-funnel.test.js` (a $0 row is not Paid), `tests/api-server.test.js` (the $0 success page), `tests/owner-admin.test.js` (identity-less $0 row, and a group with a real charge), `tests/checkout-session-count.test.js`.
+6. No data migration. Rollback is a revert.
+
+The pull request that carries this change also edits Team onboarding copy. Those files are listed because they ship with it, and they hold no billing rule: the welcome email (`scripts/mailer/resend-mailer.js`) and the success page (`renderCheckoutSuccessPage`) replace the Pro steps for a Team buyer with `thumbgate team login`, `thumbgate team create`, `thumbgate team invite` (once per teammate, each code works once), `thumbgate team join <invite code>` and `thumbgate team push --all`; `tests/mailer.test.js` and `tests/billing-portal-routes.test.js` assert that copy.
 
 ## Files
 
@@ -86,6 +89,7 @@ Entitlement code reads the raw revenue ledger (`loadRevenueLedger`), not the res
 - `scripts/cohort-funnel.js`
 - `scripts/mailer/resend-mailer.js`
 - `src/api/server.js`
+- `tests/billing.test.js`
 - `tests/billing-webhook-email.test.js`
 - `tests/api-server.test.js`
 - `tests/billing-portal-routes.test.js`
