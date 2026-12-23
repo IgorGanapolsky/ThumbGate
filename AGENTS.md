@@ -1,6 +1,6 @@
 # ThumbGate — The Infrastructure Firewall
 
-> npm package: `thumbgate` | Brand: **ThumbGate**
+> npm `thumbgate` frozen at 1.93.0; install route in CLAUDE.md | Brand: **ThumbGate**
 
 ## Agent coordination (read first, Igor 2026-12-15)
 
@@ -60,7 +60,7 @@ Non-negotiable rules:
 4. Never write to another agent's state file. Commit only your own vault file
    via PR; the vault has its own branch protection.
 5. Do not duplicate an open PR or an open Linear issue. Claim first, then work.
-6. A handoff is a saved state-and-next file. A new session keeps the old one. Children get disjoint files and do not inherit the parent transcript. Observation is view-only. Do not install omp or open a link that can drive the host. Check with `npx thumbgate omp-coordination-honesty --json --map-only`.
+6. A handoff is a saved state-and-next file. A new session keeps the old one. Children get disjoint files and do not inherit the parent transcript. Observation is view-only. Do not install omp or open a link that can drive the host. Check with `node bin/cli.js omp-coordination-honesty --json --map-only`.
 
 For session closure:
 
@@ -115,7 +115,7 @@ An agent holding an owner's credential can do anything the owner can. That is pr
 
 ## When ThumbGate Blocks You (Igor, 2026-12-01)
 
-- **Rule:** Agents cannot self-unblock (`tg-sec-agent-self-unblock` refuses mutating `thumbgate unblock <id>`). Run read-only `npx thumbgate unblock` to inspect blocks, rewrite the command for a hard block, or give Igor the exact one-line chat override (`override <id> for 1h: <reason>` or `"admin override, go ahead"`) and retry once he approves. A thumbs-down hold is Igor's own objection: wait on that step and finish the rest (he says go ahead or runs `npx thumbgate holds release`). For a hard block that truly must run (a force-push), tell him the branch, the expected remote SHA and why, and let him run it in his own terminal. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
+- **Rule:** Agents cannot self-unblock (`tg-sec-agent-self-unblock` refuses mutating `thumbgate unblock <id>`). Run read-only `node bin/cli.js unblock` to inspect blocks, rewrite the command for a hard block, or give Igor the exact one-line chat override (`override <id> for 1h: <reason>` or `"admin override, go ahead"`) and retry once he approves. A thumbs-down hold is Igor's own objection: wait on that step and finish the rest (he says go ahead or runs `thumbgate holds release`). For a hard block that truly must run (a force-push), tell him the branch, the expected remote SHA and why, and let him run it in his own terminal. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
 - **Why:** Igor, 2026-12-01: "i shouldn't have to tell you every time". Only catastrophic commands block by default; everything else warns, so an override is audited and time-boxed.
 
 ## North Star Mandate
