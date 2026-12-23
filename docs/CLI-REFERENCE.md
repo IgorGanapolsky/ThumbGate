@@ -1008,6 +1008,10 @@ Report potential post-quantum migration work in source files
 
 PreToolUse hook: pipe tool JSON via stdin, get ALLOW/BLOCK verdict
 
+### antigravity-notes
+
+Antigravity PreInvocation hook: hands the model the warnings gate-check left for this conversation
+
 ### skill-shell-gate
 
 PreSkillShellCommand hook: checks shell commands skills run while loading (warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce)

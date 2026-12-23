@@ -11,6 +11,7 @@ const {
   shouldExcludeFromAnalytics,
   getOwnerEmails,
   BOT_PATTERNS,
+  labelCheckouts,
 } = require('../scripts/bot-detection');
 
 const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
@@ -165,6 +166,87 @@ describe('classifyVisitor (analytics filtering)', () => {
 
   it('bot patterns list covers key categories', () => {
     assert.ok(BOT_PATTERNS.length >= 20);
+  });
+
+  describe('checkout evidence labels', () => {
+    const { classifySession } = require('../scripts/checkout-session-count');
+    const AT = Date.UTC(2026, 10, 2, 9, 30) / 1000;
+    const DAY = 86400;
+    const row = (visitorId, created, metadata = {}, extra = {}) => ({ created, payment_status: 'unpaid', amount_total: 1900, metadata: { uaClass: 'browser', visitorId, ...metadata }, ...extra });
+    const labels = (rows) => {
+      const map = labelCheckouts(rows, (r) => classifySession(r, { ownerEmails: ['owner@example.test'] }));
+      return rows.map((r) => map.get(r));
+    };
+    const short = (rows) => labels(rows).map((l) => `${l.label}/${l.confidence}`);
+
+    it('only a payment is certain, and an unpaid browser is never called a person', () => {
+      const rows = [
+        row('a', AT, { ipClass: 'unknown' }, { payment_status: 'paid' }),
+        row('b', AT, { ipClass: 'unknown' }),
+        row('c', AT),
+        row('d', AT, { ipClass: 'unknown' }, { status: 'complete', payment_status: 'no_payment_required', amount_total: 0 }),
+        row('e', AT, { uaClass: undefined }),
+      ];
+      assert.deepEqual(short(rows), ['buyer/certain', 'person_or_agent/medium', 'person_or_agent/low', 'person_or_agent/medium', 'unsure/low']);
+      assert.equal(labels(rows).filter((l) => l.confidence === 'certain').length, 1);
+    });
+
+    it("a buyer's AI agent is its own class, apart from bots and cloud servers", () => {
+      assert.deepEqual(short([row('a', AT, { ipClass: 'agent' }), row('b', AT, { uaClass: 'bot' }), row('c', AT, { ipClass: 'datacenter' })]),
+        ['ai_agent/high', 'automated/high', 'automated/medium']);
+    });
+
+    it('uses the visit facts, never against a customer, and never as proof of a person', () => {
+      const seen = { ipClass: 'unknown' };
+      const done = { status: 'complete', payment_status: 'no_payment_required', amount_total: 0 };
+      const fast = { ...seen, visitFromSite: 'no', visitSecondsToClick: 'under_2' };
+      const one = (metadata, extra) => short([row('a', AT, metadata, extra)])[0];
+      assert.equal(one({ ...seen, visitAutomated: 'yes' }), 'automated/high');
+      assert.equal(one({ ...seen, visitHeadless: 'yes' }), 'automated/high');
+      for (const agent of ['openai', 'google', 'other']) assert.equal(one({ ...seen, visitAgent: agent, visitAutomated: 'yes' }), 'ai_agent/medium');
+      assert.equal(one({ ipClass: 'agent', visitAgent: 'openai', visitAutomated: 'yes' }), 'ai_agent/high');
+      assert.equal(one(fast), 'automated/medium');
+      assert.equal(one({ ...fast, visitFromSite: 'yes' }), 'person_or_agent/medium');
+      assert.equal(one({ ...seen, visitAutomated: 'yes' }, done), 'person_or_agent/medium');
+      assert.equal(one(fast, done), 'person_or_agent/medium');
+      assert.equal(one({ ...seen, visitAgent: 'openai' }, done), 'ai_agent/medium');
+      assert.equal(one({ ...seen, visitAutomated: 'yes' }, { status: 'complete', payment_status: 'paid' }), 'buyer/certain');
+      assert.equal(one({ ...seen, visitAutomated: 'yes', source: 'qa_walk' }), 'own_test/high');
+      for (const word of ['unknown', 'not_recorded']) {
+        assert.equal(one({ ...seen, visitAutomated: word, visitHeadless: word, visitAgent: word, visitFromSite: word, visitSecondsToClick: word }), 'person_or_agent/medium');
+      }
+      assert.equal(one({ ...seen, visitAutomated: 'no', visitHeadless: 'no', visitAgent: 'none', visitFromSite: 'yes', visitSecondsToClick: '10_to_60' }), 'person_or_agent/medium');
+      assert.match(labels([row('a', AT, { ...seen, visitAgent: 'openai' })])[0].reason, /OpenAI's agent\. We did not check the signature/);
+    });
+
+    it('a browser once tagged as our test stays our test, and nobody else is pulled in', () => {
+      assert.deepEqual(short([row('a', AT, { source: 'qa_walk' }), row('a', AT + 5 * DAY + 7000), row('b', AT + 9000), row('a', AT + 9 * DAY + 3000, {}, { payment_status: 'paid' })]),
+        ['own_test/high', 'own_test/high', 'person_or_agent/low', 'buyer/certain']);
+    });
+
+    it('returning at the same clock minute on another day reads as a scheduled job, more surely each time', () => {
+      assert.deepEqual(short([row('a', AT), row('a', AT + 9 * DAY + 6)]), ['automated/medium', 'automated/medium']);
+      assert.deepEqual(short([row('a', AT), row('a', AT + DAY - 20), row('a', AT + 2 * DAY + 5)]), ['automated/high', 'automated/high', 'automated/high']);
+      // Two quick clicks on one day and one on another are one match, not two.
+      assert.deepEqual(short([row('a', AT), row('a', AT + 20), row('a', AT + DAY + 10)]), ['automated/medium', 'automated/medium', 'automated/medium']);
+      // Ten minutes off, a second click the same day, or two different visitors: no pattern.
+      assert.deepEqual(short([row('a', AT), row('a', AT + DAY + 600)]), ['person_or_agent/low', 'person_or_agent/low']);
+      assert.deepEqual(short([row('a', AT), row('a', AT + 30)]), ['person_or_agent/low', 'person_or_agent/low']);
+      assert.deepEqual(short([row('a', AT), row('b', AT + DAY)]), ['person_or_agent/low', 'person_or_agent/low']);
+    });
+
+    it('five checkouts in fifteen minutes read as a test run, four do not', () => {
+      const run = (n) => Array.from({ length: n }, (_, i) => row('a', AT + i * 120));
+      assert.ok(short(run(5)).every((l) => l === 'automated/medium'));
+      assert.ok(short(run(4)).every((l) => l === 'person_or_agent/low'));
+      assert.ok(short(Array.from({ length: 5 }, (_, i) => row('a', AT + i * 3700))).every((l) => l === 'person_or_agent/low'));
+    });
+
+    it('sessions with no visitor id are never grouped, and the id never leaves', () => {
+      for (const missing of [undefined, '', 'unknown']) assert.deepEqual(short([row(missing, AT), row(missing, AT + DAY)]), ['person_or_agent/low', 'person_or_agent/low']);
+      assert.ok(!JSON.stringify(labels([row('visitor_secret', AT), row('visitor_secret', AT + DAY)])).includes('visitor_secret'));
+      assert.equal(labelCheckouts(null, classifySession).size, 0);
+    });
   });
 
   it('shipped module source contains no email address literals', () => {

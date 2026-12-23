@@ -1193,9 +1193,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.40 -> 14.42 MB (2026-12-22): the contact guard's Slack, draft and own-review checks (about 9 KB) on top of the people-only metrics and learning loop from main. Measured 14,404,974.
   //   14.42 -> 14.45 MB (2026-12-22): public/for-business.html (owner page, about 24 KB) on top of main. Measured under this ceiling locally.
   //   14.45 -> 14.47 MB (2026-12-23): scripts/live-dashboard.js (hosted dashboard child process) and the open requests in the stall log, about 5 KB. Measured 14,450,067.
-  //   14.47 -> 14.49 MB (2026-12-23, TG-23): repo-root hash isolation keys across .thumbgate/ rule stores + cross-agent export compilation (Claude, Cursor, Codex, advisory-only MCP), about 21 KB (0 new files). Measured 14,474,586 unpacked.
-  manifest.unpackedSize <= 14_490_000,
-  `npm package should stay <= 14.49 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.47 -> 14.50 MB (2026-12-23): bare-thumb enrichment, probe foresight filter, and chat hold-override phrases (#6842).
+  //   14.50 -> 14.52 MB (2026-12-23, TG-23): repo-root hash isolation keys across .thumbgate/ rule stores + cross-agent export compilation (Claude, Cursor, Codex, advisory-only MCP), about 21 KB (0 new files). Measured 14,474,586 unpacked.
+  manifest.unpackedSize <= 14_520_000,
+  `npm package should stay <= 14.52 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

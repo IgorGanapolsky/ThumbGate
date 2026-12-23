@@ -309,7 +309,21 @@ function canonicalizer(fingerprints) {
   return (fp) => map.get(fp) || fp;
 }
 
+// Read-only probe commands that routinely exit non-zero when probing missing files/matches (e.g. `ls`, `grep`, `test`).
+// Reporting "ls failed in 49 of 397 recent sessions" adds prompt noise without actionable signal (field report 2026-12-23).
+const TRIVIAL_PROBE_COMMANDS = new Set([
+  'ls', 'cat', 'head', 'tail', 'pwd', 'echo', 'which', 'test', '[', 'stat',
+  'find', 'grep', 'rg', 'wc', 'du', 'df', 'file', 'basename', 'dirname',
+  'true', 'false', 'id', 'whoami', 'uname', 'date', 'env', 'printenv',
+]);
+
 function kindOf(fp) { const k = fp.split(':')[0]; return k === 'fail' ? 'tool-failure' : k === 'correct' ? 'correction' : k; }
+function isTrivialForesight(fp) {
+  if (kindOf(fp) !== 'tool-failure') return false;
+  if (fp.endsWith(':test')) return true; // red tests are normal in test-first work
+  const cmd = String(fp.split(':')[1] || '').split('.')[0].toLowerCase();
+  return TRIVIAL_PROBE_COMMANDS.has(cmd);
+}
 
 // rows: [{kind, fingerprint, sessionId, at}]; sessions: [{sessionId, at}]. Pure.
 function buildForesight(rows, sessions, { now = Date.now(), halfLifeDays = HALF_LIFE_DAYS, windowDays = WINDOW_DAYS, minSessions = MIN_SESSIONS, topN = KEEP_ENTRIES } = {}) {
@@ -332,7 +346,7 @@ function buildForesight(rows, sessions, { now = Date.now(), halfLifeDays = HALF_
   for (const [fp, byId] of groups) {
     const kind = kindOf(fp);
     if (byId.size < minSessions) continue;
-    if (kind === 'tool-failure' && fp.endsWith(':test')) continue; // red tests are normal in test-first work
+    if (isTrivialForesight(fp)) continue;
     let score = 0; let first = Infinity; let last = 0;
     for (const at of byId.values()) { score += 0.5 ** (Math.max(0, now - at) / DAY_MS / halfLifeDays); first = Math.min(first, at); last = Math.max(last, at); }
     entries.push({ fingerprint: fp, kind, sessions: byId.size, window: 0, firstSeen: first, lastSeen: last, score: Math.round(score * 1000) / 1000 });
@@ -363,6 +377,7 @@ function formatLine(entry) {
 
 function visibleEntries(entries, shown) {
   return (entries || []).filter((e) => {
+    if (isTrivialForesight(e.fingerprint)) return false;
     const s = shown && shown[e.fingerprint];
     const count = s && !(e.lastSeen > Date.parse(s.resetAt || 0)) ? s.count || 0 : 0;
     return count < SHOWN_RETIRE;
@@ -371,7 +386,7 @@ function visibleEntries(entries, shown) {
 
 // Lines for the session-start reminder. Reads two small files, never a transcript.
 function foresightLines(feedbackDir, projectKey, { source = '', record = true, env = process.env } = {}) {
-  if (!enabled(env) || !feedbackDir || !projectKey) return [];
+  if (!enabled(env) || !feedbackDir || !projectKey || source === 'compact') return [];
   const dir = passiveDir(feedbackDir, projectKey);
   const cache = readJson(path.join(dir, 'foresight.json'), null);
   if (!cache || !Array.isArray(cache.entries)) return [];

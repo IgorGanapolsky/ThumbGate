@@ -61,3 +61,35 @@ test('lessons page escHtml escapes quotes so values are safe in attributes and h
   assert.equal(escHtml(`"><img src=x onerror=alert(1)>'`), '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&#39;');
   assert.equal(escHtml(null), '');
 });
+
+test('lessons page shows rules and timeline when only the dashboard is busy', async () => {
+  const source = lessonsPage.match(/async function loadLive\(\) \{[\s\S]*?\n\}/)[0];
+  const run = async (statuses) => {
+    const shown = { text: {}, metrics: [], mode: '' };
+    const element = (id) => ({ style: {}, set textContent(value) { shown.text[id] = value; } });
+    const answers = [{ recentRate: 0.5 }, { results: [] }, { results: [] }, { gateStats: { blocked: 7 } }];
+    let call = 0;
+    const stubs = {
+      hasBootstrapKey: () => true, BOOTSTRAP_API_KEY: 'k', getHeaders: () => ({}), resolvePaidCookieSession: async () => null, loadDemo() {},
+      projectFetch: async () => { const i = call++; return { status: statuses[i], ok: statuses[i] === 200, json: async () => answers[i] }; },
+      document: { getElementById: element }, window: { ThumbGateProjects: { refresh() {} } },
+      mapLiveRules: () => [{ id: 'r1', severity: 'critical' }], mapTimelineItems: () => [{ id: 't1' }],
+      renderRules: (rules) => { shown.rules = rules; }, renderTimeline: (items) => { shown.timeline = items; }, renderInsights() {},
+      renderImprovementMetrics: (stats, data) => { shown.metrics.push(data); },
+      resolveLessonsTierName: () => 'Pro', formatLessonsModePrefix: () => 'Pro connected', setMode: (text) => { shown.mode = text; }, setProRequiredMode() {},
+    };
+    const load = new Function(...Object.keys(stubs), `var API_KEY, allRules, allTimeline, activeTimelineSignal, activeTimelineDay, isDemo, dashboardSnapshot; ${source}; return loadLive;`);
+    await load(...Object.values(stubs))();
+    return shown;
+  };
+  const busy = await run([200, 200, 200, 503]);
+  assert.deepEqual([busy.rules.length, busy.timeline.length, busy.metrics], [1, 1, [null]]);
+  assert.equal(busy.text.statBlocked, '–', 'an unknown count is not shown as a number');
+  assert.match(busy.mode, /still being prepared/);
+  const ready = await run([200, 200, 200, 200]);
+  assert.equal(ready.text.statBlocked, 7);
+  assert.doesNotMatch(ready.mode, /still being prepared/);
+  const down = await run([200, 500, 200, 200]);
+  assert.equal(down.rules, undefined);
+  assert.match(down.mode, /temporarily unavailable/);
+});

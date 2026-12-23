@@ -114,6 +114,10 @@ function toolResultScanHookCommand() {
   return buildPortableHookCommand('tool-result-scan');
 }
 
+function antigravityNotesHookCommand() {
+  return buildPortableHookCommand('antigravity-notes');
+}
+
 function skillShellHookCommand() {
   return buildPortableHookCommand('skill-shell-gate');
 }
@@ -166,6 +170,7 @@ function cursorCliHookCommand(subcommand) {
 }
 
 module.exports = {
+  antigravityNotesHookCommand,
   buildPortableHookCommand,
   cursorCliHookCommand,
   buildCodexPortableHookCommand,

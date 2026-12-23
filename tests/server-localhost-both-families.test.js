@@ -80,3 +80,33 @@ test('a connection from another machine is not local, whatever Host it sends', (
   for (const remoteAddress of ['192.168.1.20', '203.0.113.9', '::ffff:10.0.0.4', 'fe80::1', undefined]) assert.equal(isLocalRequest({ headers, socket: { remoteAddress } }), false, String(remoteAddress));
   assert.equal(isLocalRequest(undefined), false);
 });
+
+// Up to 1.104.0 the local dashboards listened on every network address.
+test('the local dashboard commands answer on this computer only, unless the person opens them to the network', async (t) => {
+  const external = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
+  if (!external) return t.skip('this machine has no network address to test from');
+  const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '0.0.0.0', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
+  const root = path.join(__dirname, '..');
+  const open = async (extra) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-host-'));
+    const port = await freePort();
+    // HOST is set the way conda does it: it must not decide where the dashboard listens.
+    const env = { ...process.env, HOME: home, USERPROFILE: home, HOST: '0.0.0.0', PORT: String(port), THUMBGATE_DASHBOARD_NO_OPEN: '1', THUMBGATE_NO_TELEMETRY: '1', ...extra };
+    delete env.THUMBGATE_API_KEY;
+    const { stdout } = await require('node:util').promisify(require('node:child_process').execFile)(process.execPath, [path.join(root, 'bin', 'cli.js'), 'dashboard', '--open'], { cwd: home, env, timeout: 30000 });
+    const [, started, pid] = stdout.match(/^API (\d+) pid (\d+)$/m);
+    t.after(() => { try { process.kill(Number(pid)); } catch { /* already gone */ } });
+    return Number(started);
+  };
+  const port = await open({});
+  assert.equal(await health('127.0.0.1', port), 200, 'this computer can open it');
+  assert.equal(await health(external.address, port), null, 'the network cannot');
+  assert.equal(await health(external.address, await open({ THUMBGATE_DASHBOARD_HOST: '0.0.0.0' })), 200, 'unless asked to');
+
+  const { startLocalProDashboard } = require('../scripts/pro-local-dashboard');
+  const hosts = [];
+  const startServerImpl = async ({ host }) => { hosts.push(host); return { server: {}, port: 1 }; };
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pro-host-'));
+  for (const env of [{ HOST: '0.0.0.0' }, { THUMBGATE_DASHBOARD_HOST: '0.0.0.0' }]) await startLocalProDashboard({ key: 'tg_pro_0123456789abcdef', env, homeDir, startServerImpl });
+  assert.deepEqual(hosts, ['localhost', '0.0.0.0'], 'thumbgate pro follows the same rule');
+});
