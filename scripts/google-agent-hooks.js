@@ -126,6 +126,16 @@ function toGateInput(payload) {
   return payload;
 }
 
+/**
+ * Antigravity starts hooks in the folder that holds hooks.json (~/.gemini/config) and names the agent's folder only in
+ * the payload. Learned checks are kept per project and looked up from the process folder, so without this none is found.
+ * PWD goes along because the project lookup reads it first. A folder that is gone leaves the hook where it was.
+ */
+function enterProject(cwd) {
+  if (typeof cwd !== 'string' || !cwd) return;
+  try { process.chdir(cwd); process.env.PWD = cwd; } catch { /* keep the hook's own folder */ }
+}
+
 /** Rewrite a gate-check verdict into the one this host acts on. `host` null returns the verdict untouched. */
 function toHostOutput(host, output) {
   if (!host) return output;
@@ -146,4 +156,4 @@ function toHostOutput(host, output) {
   return JSON.stringify(host === 'antigravity' ? { decision: 'allow', reason: note } : { systemMessage: note });
 }
 
-module.exports = { detectHost, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
+module.exports = { detectHost, enterProject, toGateInput, toHostOutput, toPromptInput, toPromptOutput };

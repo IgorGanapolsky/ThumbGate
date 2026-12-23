@@ -4084,6 +4084,7 @@ async function gateCheck() {
     const raw = payload ? JSON.parse(payload) : {};
     googleHost = googleHooks.detectHost(raw);
     const input = googleHooks.toGateInput(raw);
+    if (googleHost === 'antigravity') googleHooks.enterProject(input.cwd);
     if (process.argv.includes('--defer-financial')) input.thumbgate_defer_financial = true;
     const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const { output, timedOut } = await evaluateGateCheckBudgeted(input);
