@@ -229,6 +229,12 @@ describe('GET /v1/dashboard with the worker on', () => {
     }
   });
 
+  it('shows that message, not the error code, in both chat panels', () => {
+    const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
+    assert.match(page, /chatEscape\(\(data && data\.message\)/);
+    assert.match(page, /new Error\(data\.detail \|\| data\.message \|\| data\.error/);
+  });
+
   it('answers 400 for a bad window and 503 with Retry-After when the dashboard cannot be built', async (t) => {
     assert.equal((await load('/v1/dashboard?window=never')).status, 400);
     t.mock.method(console, 'error', () => {});
