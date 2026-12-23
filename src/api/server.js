@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const { withDataScope, withoutDataScope, currentDataScope, tenantDataScope, assertScopedDataPath, dataScopeKey } = require('../../scripts/feedback-scope');
 const { isProjectFolder, parseProjectSelection, projectForCapture, projectForRecord, matchesProject, validProjectKey } = require('../../scripts/project-identity');
-const { readProjectRows, buildProjectCatalog } = require('../../scripts/project-catalog');
+const { readProjectRows } = require('../../scripts/project-catalog');
 const ownerAdmin = require('../../scripts/owner-admin');
 const clarity = require('../../scripts/clarity');
 const gaTag = require('../../scripts/ga-tag');
@@ -159,10 +159,8 @@ const {
   readRecentConversationWindow: () => [],
 }));
 const {
-  readJSONL,
   exportDpoFromMemories,
   DPO_SELF_TEST_FIXTURE,
-  DEFAULT_LOCAL_MEMORY_LOG,
 } = require('../../scripts/export-dpo-pairs');
 const {
   exportDatabricksBundle,
@@ -374,14 +372,15 @@ const {
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
-const { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
+const { buildRealMetrics, clearRealMetricsCache, createPaidOrdersRunner, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
 const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
 const { buildLiveDashboard, createLiveDashboardRunner, liveDashboardWorkerEnabled } = require('../../scripts/live-dashboard');
+const { createStoreQueryRunner, runStoreQuery, storeQueryWorkerEnabled } = require('../../scripts/store-query');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
   try {
-    return await countStripeVerifiedPaidOrdersLive();
+    return await countStripeVerifiedPaidOrdersLive(realMetricsWorkerEnabled() ? { compute: () => paidOrdersRunner.get({}) } : {});
   } catch {
     return { allTime: null, last30Days: null, last7Days: null, basis: 'unavailable', complete: false, asOf: new Date().toISOString() };
   }
@@ -511,9 +510,6 @@ const {
 const {
   getSettingsStatus,
 } = require('../../scripts/settings-hierarchy');
-const {
-  searchThumbgateAsync,
-} = require('../../scripts/thumbgate-search');
 const {
   appendTelemetryPing: persistTelemetryPing,
   headerHasPrivacyOptOut,
@@ -2587,9 +2583,31 @@ function loadLessonExport(request) {
 // Hosted: GET /v1/metrics/real is public and parses the whole telemetry log, so one child process computes it and the
 // answer is shared for a minute (2026-12-22: each call held every page for 1 to 4 seconds). Local servers compute it in place.
 const realMetricsRunner = createRealMetricsRunner();
+// Its paid-order count reads the billing ledgers every 10 minutes, for 7 seconds right after a deploy (2026-12-23).
+const paidOrdersRunner = createPaidOrdersRunner();
 
 function loadRealMetrics(request) {
   return realMetricsWorkerEnabled() ? realMetricsRunner.get(request) : buildRealMetrics(request);
+}
+
+// Hosted: search, lesson search, the DPO export and the project list parse every log of the account, so one child process
+// answers them (2026-12-23: 2 to 5 seconds without a page per call, 18 right after a deploy). Tenant scopes and local servers
+// answer them in place.
+const storeQueryRunner = createStoreQueryRunner();
+
+async function sendStoreQuery(res, kind, input, { extra = {}, invalid = null } = {}) {
+  let answer;
+  try {
+    const request = { kind, input };
+    answer = await (storeQueryWorkerEnabled() && !tenantDataScope() ? storeQueryRunner.get(request) : runStoreQuery(request));
+  } catch (err) {
+    if (err?.code === 'STORE_QUERY_BUSY') {
+      sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Server busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
+      return;
+    }
+    throw invalid ? createHttpError(400, err.message || invalid) : err;
+  }
+  sendJson(res, 200, { ...answer, ...extra });
 }
 
 function forgetRealMetrics() {
@@ -8689,16 +8707,6 @@ function resolveDpoExportPaths(body = {}, options = {}) {
   };
 }
 
-function loadDpoExportMemories({ inputPath, memoryLogPath, fallbackMemoryLogPath = null }) {
-  if (inputPath) {
-    const raw = fs.readFileSync(inputPath, 'utf-8');
-    const parsedMemories = JSON.parse(raw);
-    return Array.isArray(parsedMemories) ? parsedMemories : parsedMemories.memories || [];
-  }
-
-  return readJSONL(memoryLogPath || fallbackMemoryLogPath || DEFAULT_LOCAL_MEMORY_LOG);
-}
-
 function parseJobStatuses(value) {
   if (!value) return [];
   return String(value)
@@ -13698,7 +13706,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       if (req.method === 'GET' && pathname === '/v1/projects') {
         // The folder the dashboard was opened for: the page's own projectDir (loopback only), else the server's.
         const catalogDir = getEffectiveRequestedProjectSelection(req, parsed) || projectOptions.projectDir || process.env.THUMBGATE_PROJECT_DIR || null;
-        sendJson(res, 200, { ...buildProjectCatalog(requestFeedbackDir, projectOptions), projectDir: catalogDir, projectDirIsProject: catalogDir ? isProjectFolder(catalogDir) : null });
+        await sendStoreQuery(res, 'projects', { feedbackDir: requestFeedbackDir, projectOptions }, { extra: { projectDir: catalogDir, projectDirIsProject: catalogDir ? isProjectFolder(catalogDir) : null } });
         return;
       }
       if (requestProjectKey != null && req.method === 'GET' && ['/v1/dashboard', '/v1/feedback/stats'].includes(pathname)) {
@@ -14497,16 +14505,18 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           .split(',')
           .map((tag) => tag.trim())
           .filter(Boolean);
-        const lessonSearch = requirePrivateApiModule('lessonSearch', 'Lesson search');
-        const results = lessonSearch.searchLessons(query, {
-          ...projectOptions,
-          limit: Number.isFinite(limit) ? limit : 10,
-          category,
-          tags,
-          feedbackDir: requestFeedbackDir,
-          projectKey: requestProjectKey,
+        requirePrivateApiModule('lessonSearch', 'Lesson search');
+        await sendStoreQuery(res, 'lessonSearch', {
+          query,
+          options: {
+            ...projectOptions,
+            limit: Number.isFinite(limit) ? limit : 10,
+            category,
+            tags,
+            feedbackDir: requestFeedbackDir,
+            projectKey: requestProjectKey,
+          },
         });
-        sendJson(res, 200, results);
         return;
       }
 
@@ -14520,28 +14530,22 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         const limit = Number(parsed.searchParams.get('limit') || 10);
         const source = parsed.searchParams.get('source') || 'all';
         const signal = parsed.searchParams.get('signal') || null;
-        let results;
-        try {
-          results = await searchThumbgateAsync({
-            ...projectOptions,
-            query,
-            limit: Number.isFinite(limit) ? limit : 10,
-            source,
-            signal,
-            feedbackDir: requestFeedbackDir,
+        await sendStoreQuery(res, 'search', {
+          ...projectOptions,
+          query,
+          limit: Number.isFinite(limit) ? limit : 10,
+          source,
+          signal,
+          feedbackDir: requestFeedbackDir,
           projectKey: requestProjectKey,
-            metadataFilters: {
-              tags: (parsed.searchParams.get('tags') || '').split(',').map((tag) => tag.trim()).filter(Boolean),
-              sourceFormat: parsed.searchParams.get('sourceFormat') || undefined,
-              sourceType: parsed.searchParams.get('sourceType') || undefined,
-            },
-            queryRewrite: parsed.searchParams.get('queryRewrite') !== 'false',
-            accessContext: requestDocumentAccessContext,
-          });
-        } catch (err) {
-          throw createHttpError(400, err.message || 'Invalid ThumbGate search request');
-        }
-        sendJson(res, 200, results);
+          metadataFilters: {
+            tags: (parsed.searchParams.get('tags') || '').split(',').map((tag) => tag.trim()).filter(Boolean),
+            sourceFormat: parsed.searchParams.get('sourceFormat') || undefined,
+            sourceType: parsed.searchParams.get('sourceType') || undefined,
+          },
+          queryRewrite: parsed.searchParams.get('queryRewrite') !== 'false',
+          accessContext: requestDocumentAccessContext,
+        }, { invalid: 'Invalid ThumbGate search request' });
         return;
       }
 
@@ -14552,23 +14556,17 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
         const body = await readProjectBody(req);
-        let results;
-        try {
-          results = await searchThumbgateAsync({
-            query: body.query || body.q || '',
-            limit: body.limit,
-            source: body.source,
-            signal: body.signal,
-            feedbackDir: requestFeedbackDir,
+        await sendStoreQuery(res, 'search', {
+          query: body.query || body.q || '',
+          limit: body.limit,
+          source: body.source,
+          signal: body.signal,
+          feedbackDir: requestFeedbackDir,
           projectKey: requestProjectKey,
-            metadataFilters: body.filters,
-            queryRewrite: body.queryRewrite !== false,
-            accessContext: requestDocumentAccessContext,
-          });
-        } catch (err) {
-          throw createHttpError(400, err.message || 'Invalid ThumbGate search request');
-        }
-        sendJson(res, 200, results);
+          metadataFilters: body.filters,
+          queryRewrite: body.queryRewrite !== false,
+          accessContext: requestDocumentAccessContext,
+        }, { invalid: 'Invalid ThumbGate search request' });
         return;
       }
 
@@ -14827,47 +14825,19 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
 
-        let memories = body.inputPath ? loadDpoExportMemories(paths).map((row) => ({ ...row, ...projectForRecord(row) })) : readProjectRows(requestFeedbackDir, 'memory-log.jsonl', projectOptions);
         // "All projects" on this machine also means the user's main ~/.thumbgate store. Loopback callers of a local
         // server only: never a hosted tenant, and never a deployed server reading its own home directory.
-        let home = null;
-        if (!body.inputPath && !body.memoryLogPath && parsed.searchParams.get('project') === 'all'
+        const withHomeStore = !body.inputPath && !body.memoryLogPath && parsed.searchParams.get('project') === 'all'
           && !requestDataIdentity.partition && !tenantDataScope() && !process.env.RAILWAY_ENVIRONMENT
-          && isLocalRequest(req) && /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '')) {
-          try {
-            home = require('../../scripts/export-dpo-pairs').homeStore(requestFeedbackDir, memories);
-          } catch (error) {
-            debugApiFallback('home store left out of the DPO export', error);
-          }
-          if (home) memories = home.memories;
-        }
-        // Strict pairing reads this request's feedback-log.jsonl, not the default store.
-        const result = exportDpoFromMemories(memories, body.inputPath ? projectOptions : { ...projectOptions, feedbackDir: requestFeedbackDir, extraFeedbackDirs: home ? home.feedbackDirs : [] });
-        if (paths.outputPath) {
-          fs.mkdirSync(path.dirname(paths.outputPath), { recursive: true });
-          fs.writeFileSync(paths.outputPath, result.jsonl);
-        }
-
-        const response = {
-          pairs: result.pairs.length,
-          pairCount: result.pairs.length,
-          errors: result.errors.length,
-          learnings: result.learnings.length,
-          unpairedErrors: result.unpairedErrors.length,
-          unpairedLearnings: result.unpairedLearnings.length,
-          // Why each record did not become a pair (counts only, no content), e.g. no_rejected_action_recorded.
-          droppedByReason: result.droppedByReason || {},
-          // Unpaired KTO rows ({ prompt, completion, label }) from every thumbs record with a prompt and an agent action.
-          ktoCount: (result.ktoRecords || []).length,
-          ktoSkippedByReason: result.ktoSkippedByReason || {},
-          homeStoreMemories: home ? home.memoriesAdded : 0,
+          && isLocalRequest(req) && /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '');
+        await sendStoreQuery(res, 'dpoExport', {
+          projectOptions,
+          feedbackDir: requestFeedbackDir,
+          inputPath: paths.inputPath,
           outputPath: paths.outputPath,
-        };
-        if (body.includePairs === true) {
-          response.records = result.pairs;
-          response.ktoRecords = result.ktoRecords || [];
-        }
-        sendJson(res, 200, response);
+          includePairs: body.includePairs === true,
+          withHomeStore,
+        });
         return;
       }
 

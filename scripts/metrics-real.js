@@ -196,6 +196,7 @@ async function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
 }
 
 const CHILD_FLAG = '--real-metrics-child';
+const PAID_ORDERS_CHILD_FLAG = '--paid-orders-child';
 
 function createRealMetricsRunner(overrides = {}) {
   return createChildJobRunner({
@@ -207,11 +208,22 @@ function createRealMetricsRunner(overrides = {}) {
   });
 }
 
+// The paid-order count of the same endpoint. The server keeps the last one (countStripeVerifiedPaidOrdersLive in scripts/billing.js).
+function createPaidOrdersRunner(overrides = {}) {
+  return createChildJobRunner({
+    name: 'Paid orders',
+    code: 'PAID_ORDERS_BUSY',
+    compute: (request, options) => runInChild(__filename, PAID_ORDERS_CHILD_FLAG, request, options),
+    ...overrides,
+  });
+}
+
 // Hosted deployments only. THUMBGATE_REAL_METRICS_WORKER=1 or 0 overrides.
 function realMetricsWorkerEnabled(env = process.env) {
   return childJobEnabled('THUMBGATE_REAL_METRICS_WORKER', env);
 }
 
 if (isChildJob(module, CHILD_FLAG)) serveChildJob(buildRealMetrics);
+if (isChildJob(module, PAID_ORDERS_CHILD_FLAG)) serveChildJob(() => require('./billing').computePublicPaidOrders());
 
-module.exports = { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled };
+module.exports = { buildRealMetrics, clearRealMetricsCache, createPaidOrdersRunner, createRealMetricsRunner, realMetricsWorkerEnabled };
