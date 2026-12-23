@@ -42,10 +42,10 @@ jobs:
           active=$(printf '%s' "$real" | jq -r '.last30Days.activeInstalls // empty' 2>/dev/null)
           checkviews=$(printf '%s' "$real" | jq -r '.last30Days.paidPath.firstBlockCheckoutViews // empty' 2>/dev/null)
           checkouts=$(printf '%s' "$real" | jq -r '.last30Days.paidPath.proCheckoutsStarted // empty' 2>/dev/null)
-          paid=$(printf '%s' "$real" | jq -r '.last30Days.paidPath.paidOrdersAllProducts // empty' 2>/dev/null)
-          lines_merged=$(printf '%s' "$merged" | jq -r --arg r "$GITHUB_REPOSITORY" '[.items[:8][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:90])"] | join("\n")' 2>/dev/null)
+          paid=$(printf '%s' "$real" | jq -r '.last30Days.paidPath | if .paidOrdersComplete == true then .paidOrdersAllProducts // empty elif .paidOrdersAllProducts != null then "at least \(.paidOrdersAllProducts) (Stripe history incomplete)" else empty end' 2>/dev/null)
+          lines_merged=$(printf '%s' "$merged" | jq -r --arg r "$GITHUB_REPOSITORY" 'def e: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;"); [.items[:8][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:90] | e)"] | join("\n")' 2>/dev/null)
           n_merged=$(printf '%s' "$merged" | jq -r '.total_count // empty' 2>/dev/null)
-          lines_wait=$(printf '%s' "$open" | jq -r --arg r "$GITHUB_REPOSITORY" '[.[:6][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:80]) _(" + (if .draft then "draft" elif ([.labels[].name] | map(test("do-not-merge|igor-review")) | any) then "on hold" else "ready for review" end) + ")_"] | join("\n")' 2>/dev/null)
+          lines_wait=$(printf '%s' "$open" | jq -r --arg r "$GITHUB_REPOSITORY" 'def e: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;"); [.[:6][] | "• <https://github.com/\($r)/pull/\(.number)|#\(.number)> \(.title[:80] | e) _(" + (if .draft then "draft" elif ([.labels[].name] | map(test("do-not-merge|igor-review")) | any) then "on hold" else "ready for review" end) + ")_"] | join("\n")' 2>/dev/null)
           n_open=$(printf '%s' "$open" | jq -r 'length' 2>/dev/null)
           sync="out of sync, a release may still be rolling out"
           if [ -n "$live" ] && [ "$live" = "$npmv" ]; then sync="in sync"; fi
