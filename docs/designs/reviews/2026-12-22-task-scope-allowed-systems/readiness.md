@@ -2,21 +2,13 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-22-task-scope-allowed-systems.md
-doc_sha256: 468a3141561d1ce102547a350a7a78b5eee2e1df2f4615f622fd81d4ca076d42
-reviewer_run: a18ab6681dbdcc340
+doc_sha256: 5c7f10a785344317a7b62d5865cde20c124e7a46ccc0666962977f5cea41cfe5
+reviewer_run: ab8d434dcb7d43f2b
 verdict: GO
 blockers: 0
 ---
+Checked the Files list and phased plan against the code (gates-engine, hook, server, HTTP handler, tool registry, tests). Every behavioural claim matches, including the THUMBGATE_AGENT_ID statements. All five adversarial Majors are recorded under Accepted trade-offs or fixed. No Blocker, no Major.
 
-Round 3, on the final text. An earlier readiness run (ae9b2786d0cd26149, GO) found the plan omitted most of the Files list and had no phases; the plan was rewritten in three phases with one step per file and a closing check per phase, and this run read that text.
+Nits, accepted: no numbered step for the task-scope-lease test edit; no test for a person who sets only THUMBGATE_AGENT_ID; run-only test files not marked as such; unit-case list is a run-on paragraph.
 
-Blocker: none. The reviewer confirmed the Files list, the phased plan and the code agree (gate, call sites, hard-block id, key change, hook, HTTP, schema, tests, changeset).
-
-Major (documentation gaps):
-1. Process-test setup not spelled out (temp HOME and state dirs, deleted environment variables, stdin session id different from the key).
-2. The process test sets strict enforcement; the doc does not say the posture is covered by the unit test.
-3. HTTP behaviour for malformed allowedSystems (status code) not pinned.
-
-Resolution: accepted. The test file itself carries the setup; the posture case is covered by the unit test `the denial survives the default (warn-by-default) enforcement posture`; the HTTP route returns the generic handler's error for a malformed list, the same as the MCP route's thrown error. Nits (denial field list, package.json script wording, verification-only files) accepted.
-
-Verdict: GO.
+Verdict: GO
