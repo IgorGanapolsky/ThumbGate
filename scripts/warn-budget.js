@@ -47,9 +47,10 @@ function budget(env) {
   return Number.isFinite(n) && n > 0 ? n : MAX_PER_SESSION;
 }
 
-// A rule learned from a person's thumbs-down (auto-promoted gate), not a shipped check.
+// A rule a person taught (auto-promoted gate from a thumbs-down, or a rule shared through ThumbGate Team), not a shipped check.
+// A team rule has the id team-<id>; without it a teammate's second attempt at the same command got an empty hook answer.
 function isLearnedGate(gate) {
-  return /^auto-/.test(String(gate || ''));
+  return /^(?:auto|team)-/.test(String(gate || ''));
 }
 
 function learnedRepeatsShown(env) {
