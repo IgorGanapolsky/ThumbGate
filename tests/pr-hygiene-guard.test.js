@@ -162,16 +162,20 @@ test('flattenPaginatedFiles flattens multi-page --slurp GitHub API responses', (
   assert.deepEqual(flattenPaginatedFiles([{ filename: 'scripts/single.js' }]), ['scripts/single.js']);
 });
 
-test('pr-hygiene-guard workflow uses read-only permissions, runs on edited bodies, refreshes on peer close, and runs from trusted main', () => {
+test('pr-hygiene-guard runs inside existing pr-size workflow from trusted main without adding a new workflow', () => {
+  assert.equal(
+    fs.existsSync(path.join(__dirname, '..', '.github', 'workflows', 'pr-hygiene-guard.yml')),
+    false,
+    'must integrate into existing pr-size.yml instead of adding a new workflow',
+  );
   const wf = fs.readFileSync(
-    path.join(__dirname, '..', '.github', 'workflows', 'pr-hygiene-guard.yml'),
+    path.join(__dirname, '..', '.github', 'workflows', 'pr-size.yml'),
     'utf8',
   );
   assert.match(wf, /contents:\s*read/);
   assert.match(wf, /pull-requests:\s*read/);
   assert.match(wf, /types:\s*\[[^\]]*edited[^\]]*closed[^\]]*\]/);
+  assert.match(wf, /refs\/remotes\/origin\/main:scripts\/pr-hygiene-guard\.js/);
   assert.match(wf, /refresh-colliding-prs:/);
   assert.match(wf, /gh run rerun/);
-  assert.match(wf, /ref:\s*main/);
-  assert.match(wf, /node scripts\/pr-hygiene-guard\.js/);
 });

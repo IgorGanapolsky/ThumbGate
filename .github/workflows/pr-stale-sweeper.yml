@@ -65,12 +65,17 @@ jobs:
             echo "::notice::Skipping hourly ship-gate re-dispatch because $queued Actions runs are already queued (limit 20)."
             exit 0
           fi
-          # Exclude drafts, held, conflicting, or stale PRs; keep needs-fix eligible so
-          # routine PRs waiting on resolved review threads still get re-checked hourly.
-          # Rotate by UTC hour under the 5-run cap so blocked older PRs never starve later ones.
+          # Filter on live draft/conflict state and manual do-not-merge holds (never sticky
+          # diagnostic labels like stale/needs-rebase/needs-fix) so recovered or review-unblocked
+          # routine PRs stay eligible. Rotate by UTC hour under the 5-run cap.
           hour="$(date -u +%H)"
-          prs="$(gh pr list --state open --label routine --limit 1000 --json number,isDraft,createdAt,labels | jq -r --argjson h "$((10#$hour))" '
-            [.[] | select((.isDraft | not) and (((.labels // []) | map(.name) | any(. == "do-not-merge" or . == "needs-rebase" or . == "stale")) | not))]
+          prs="$(gh pr list --state open --label routine --limit 1000 --json number,isDraft,mergeable,mergeStateStatus,createdAt,labels | jq -r --argjson h "$((10#$hour))" '
+            [.[] | select(
+              (.isDraft | not)
+              and ((.mergeable // "") != "CONFLICTING")
+              and ((.mergeStateStatus // "") != "DIRTY")
+              and (((.labels // []) | map(.name) | any(. == "do-not-merge")) | not)
+            )]
             | sort_by(.createdAt)
             | length as $n
             | if $n == 0 then empty
