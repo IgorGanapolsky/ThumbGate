@@ -1195,8 +1195,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.45 -> 14.47 MB (2026-12-23): scripts/live-dashboard.js (hosted dashboard child process) and the open requests in the stall log, about 5 KB. Measured 14,450,067.
   //   14.47 -> 14.50 MB (2026-12-23): bare-thumb enrichment, probe foresight filter, and chat hold-override phrases (#6842).
   //   14.50 -> 14.52 MB (2026-12-23): Google and Apple sign-in and Connected apps for the Claude connector, about 17 KB. Measured 14,505,332.
-  manifest.unpackedSize <= 14_520_000,
-  `npm package should stay <= 14.52 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.52 -> 14.54 MB (2026-12-23): linking a plan to a dashboard sign-in with its key, about 8 KB. Measured 14,525,705.
+  manifest.unpackedSize <= 14_540_000,
+  `npm package should stay <= 14.54 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

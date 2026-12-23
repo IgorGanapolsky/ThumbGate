@@ -28,7 +28,6 @@ Object.assign(process.env, {
   _TEST_REVENUE_LEDGER_PATH: path.join(tmpDir, 'revenue-events.jsonl'),
   _TEST_LOCAL_CHECKOUT_SESSIONS_PATH: path.join(tmpDir, 'local-checkout-sessions.json'),
   GOOGLE_CLIENT_ID: 'session-link.apps.googleusercontent.com',
-  GOOGLE_CLIENT_SECRET: 'session-link-secret',
 });
 for (const name of ['THUMBGATE_ALLOW_INSECURE', 'THUMBGATE_PRO_MODE', 'THUMBGATE_PROJECT_DIR', 'CLAUDE_PROJECT_DIR', 'INIT_CWD']) delete process.env[name];
 
@@ -41,12 +40,11 @@ const idp = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const segment = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 let base;
 let handle;
-let nextToken = '';
 test.before(async () => {
-  hooks.setGoogleOAuthFetchForTests(async (url) => ({
+  hooks.setGoogleOAuthFetchForTests(async () => ({
     ok: true,
     status: 200,
-    json: async () => (String(url).endsWith('/token') ? { access_token: 'at', id_token: nextToken } : { keys: [{ ...idp.publicKey.export({ format: 'jwk' }), kid: 'k', alg: 'RS256', use: 'sig' }] }),
+    json: async () => ({ keys: [{ ...idp.publicKey.export({ format: 'jwk' }), kid: 'k', alg: 'RS256', use: 'sig' }] }),
   }));
   handle = await serverMod.startServer({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${handle.port}`;
@@ -73,9 +71,10 @@ async function signIn(email) {
     iss: 'https://accounts.google.com', aud: process.env.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 600,
     email, email_verified: true, sub: `g_${email}`, nonce: url.searchParams.get('nonce') || undefined,
   })}`;
-  nextToken = `${input}.${crypto.sign('RSA-SHA256', Buffer.from(input), idp.privateKey).toString('base64url')}`;
-  const back = await fetch(`${base}/v1/cloud/sso/callback?provider=google&code=c&state=${encodeURIComponent(url.searchParams.get('state'))}`, {
-    redirect: 'manual', headers: { Cookie: cookieOf(start, 'thumbgate_sso_state') },
+  const idToken = `${input}.${crypto.sign('RSA-SHA256', Buffer.from(input), idp.privateKey).toString('base64url')}`;
+  const back = await fetch(`${base}/v1/cloud/sso/callback?provider=google`, {
+    method: 'POST', redirect: 'manual', headers: { Cookie: cookieOf(start, 'thumbgate_sso_state') },
+    body: new URLSearchParams({ state: url.searchParams.get('state'), id_token: idToken }),
   });
   const cookie = cookieOf(back, 'thumbgate_auth_session');
   assert.ok(cookie, 'signing in starts a session');

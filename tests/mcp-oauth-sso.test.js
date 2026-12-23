@@ -125,8 +125,9 @@ async function signIn(provider, email, signinPath) {
   const idpUrl = new URL(start.headers.get('location'));
   const state = idpUrl.searchParams.get('state');
   nextToken = idToken({ provider, email, nonce: idpUrl.searchParams.get('nonce') || undefined });
+  assert.equal(idpUrl.searchParams.get('response_mode'), 'form_post');
   const back = provider === 'google'
-    ? await get(`/v1/cloud/sso/callback?provider=google&code=c&state=${encodeURIComponent(state)}`, cookieOf(start, 'thumbgate_sso_state'))
+    ? await postForm('/v1/cloud/sso/callback?provider=google', { state, id_token: nextToken }, { Cookie: cookieOf(start, 'thumbgate_sso_state') })
     // Apple returns with a cross-site POST, which carries none of our cookies.
     : await postForm('/v1/cloud/sso/apple/callback', { code: 'c', state }, { Origin: 'https://appleid.apple.com', 'sec-fetch-site': 'cross-site' });
   return { landed: back.headers.get('location'), cookie: cookieOf(back, 'thumbgate_auth_session'), idpUrl };
@@ -251,18 +252,24 @@ test('a different account: the link asks Google to show the account picker and k
 });
 
 test('a refused or broken Google or Apple sign-in goes back to sign-in with the request kept', async () => {
-  for (const [provider, reason, token] of ['google', 'apple'].flatMap((p) => [[p, 'oauth_denied'], [p, 'missing_code', null], [p, 'missing_id_token', ''], [p, 'invalid_id_token', 'x.y.z']])) {
+  const codeFlow = [['oauth_denied', { error: 'access_denied' }], ['missing_code', {}], ['missing_id_token', { code: 'c' }, ''], ['invalid_id_token', { code: 'c' }, 'x.y.z']];
+  const tokenFlow = [['oauth_denied', { error: 'access_denied' }], ['missing_id_token', {}], ['invalid_id_token', { id_token: 'x.y.z' }]];
+  for (const [flow, reason, fields, token] of [...tokenFlow.map((c) => ['google', ...c]), ...codeFlow.map((c) => ['google-code', ...c]), ...codeFlow.map((c) => ['apple', ...c])]) {
+    if (flow === 'google-code') process.env.GOOGLE_SIGNIN_FLOW = 'code'; else delete process.env.GOOGLE_SIGNIN_FLOW;
+    const provider = flow.split('-')[0];
     const signin = (await get((await startConnect()).url)).headers.get('location');
     const next = new URL(signin, ORIGIN).searchParams.get('next');
     const start = await get(`/v1/cloud/sso/authorize?provider=${provider}&next=${encodeURIComponent(next)}`);
     const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const Cookie = cookieOf(start, 'thumbgate_sso_state');
     nextToken = token;
-    const query = new URLSearchParams({ provider, state, ...(token === undefined ? { error: 'access_denied' } : token !== null && { code: 'c' }) }).toString();
-    const back = provider === 'google'
-      ? await get(`/v1/cloud/sso/callback?${query}`, cookieOf(start, 'thumbgate_sso_state'))
-      : await postForm('/v1/cloud/sso/apple/callback', query, { Origin: 'https://appleid.apple.com' });
+    const back = await {
+      google: () => postForm('/v1/cloud/sso/callback?provider=google', { state, ...fields }, { Cookie }),
+      'google-code': () => get(`/v1/cloud/sso/callback?${new URLSearchParams({ provider, state, ...fields })}`, Cookie),
+      apple: () => postForm('/v1/cloud/sso/apple/callback', { state, ...fields }, { Origin: 'https://appleid.apple.com' }),
+    }[flow]();
     const target = new URL(back.headers.get('location'), ORIGIN);
-    assert.equal(target.pathname, '/signin', `${provider} ${reason}`);
+    assert.equal(target.pathname, '/signin', `${flow} ${reason}`);
     assert.equal(target.searchParams.get('next'), next);
     assert.equal(target.searchParams.get('sso_error'), reason);
   }
