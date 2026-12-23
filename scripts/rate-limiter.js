@@ -172,8 +172,9 @@ function checkLimit(action, authContext) {
   usage.counts = usage.counts || {};
   usage.lifetime = usage.lifetime || {};
 
-  const dailyCurrent = usage.counts[action] || 0;
-  const lifetimeCurrent = usage.lifetime[action] || 0;
+  const bucketKey = authContext && authContext.tenantId ? `${authContext.tenantId}:${action}` : action;
+  const dailyCurrent = usage.counts[bucketKey] || 0;
+  const lifetimeCurrent = usage.lifetime[bucketKey] || 0;
 
   const upgradeMessage = `Pro: ${PRO_PRICE_LABEL} — every learned rule active, unlimited thumbs, recall, lesson search and exports (the local dashboard is free): ${PRO_MONTHLY_PAYMENT_LINK}\n  Details: npx thumbgate upgrade\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
 
@@ -202,8 +203,8 @@ function checkLimit(action, authContext) {
   }
 
   // Increment both counters
-  usage.counts[action] = dailyCurrent + 1;
-  usage.lifetime[action] = lifetimeCurrent + 1;
+  usage.counts[bucketKey] = dailyCurrent + 1;
+  usage.lifetime[bucketKey] = lifetimeCurrent + 1;
   saveUsage(usage);
 
   // With no total cap, the daily cap is the one the caller should show and warn about.

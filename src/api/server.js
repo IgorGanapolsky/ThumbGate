@@ -1476,7 +1476,7 @@ function buildHostedTenantIdentity(validation = {}) {
   const tier = !explicitFree && (paidNames.has(tierName) || paidNames.has(planName) || subscribed) ? 'pro' : 'free';
   return {
     partition: tenantId,
-    authContext: { tier },
+    authContext: { tier, tenantId },
     accessContext: {
       tenantId,
       principalId: hashDataIdentity('principal', principalSeed),

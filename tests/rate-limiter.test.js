@@ -232,4 +232,28 @@ describe('rate-limiter: no test-only Pro bypass in runtime code', () => {
       restore();
     }
   });
+
+  it('scopes hosted Free capture counters per tenantId so tenant A cannot exhaust tenant B', () => {
+    const { moduleExports, restore } = require('./helpers/license-env').loadWithIsolatedLicenseEnv(
+      require.resolve('../scripts/rate-limiter'),
+      [require.resolve('../scripts/license')]
+    );
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-tenant-scope-'));
+    const origUsage = moduleExports.USAGE_FILE;
+    moduleExports.USAGE_FILE = path.join(dir, 'usage-limits.json');
+    try {
+      const a1 = moduleExports.checkLimit('capture_feedback', { tier: 'free', tenantId: 'tenant_a' });
+      const a2 = moduleExports.checkLimit('capture_feedback', { tier: 'free', tenantId: 'tenant_a' });
+      const a3 = moduleExports.checkLimit('capture_feedback', { tier: 'free', tenantId: 'tenant_a' });
+      const b1 = moduleExports.checkLimit('capture_feedback', { tier: 'free', tenantId: 'tenant_b' });
+      assert.equal(a1.allowed, true);
+      assert.equal(a2.allowed, true);
+      assert.equal(a3.allowed, false, 'tenant A should hit its own Free daily limit');
+      assert.equal(b1.allowed, true, 'tenant B must retain its own independent Free daily limit');
+    } finally {
+      moduleExports.USAGE_FILE = origUsage;
+      fs.rmSync(dir, { recursive: true, force: true });
+      restore();
+    }
+  });
 });

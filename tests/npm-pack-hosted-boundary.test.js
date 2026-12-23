@@ -20,7 +20,9 @@ function packedFiles() {
     maxBuffer: 64 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'ignore'],
   });
-  return JSON.parse(out)[0].files.map((f) => f.path);
+  const parsed = JSON.parse(out);
+  const pkg = Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0];
+  return pkg.files.map((f) => f.path);
 }
 
 // Hosted-surface markers: route registrations and grant writers that belong to the

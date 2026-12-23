@@ -339,7 +339,21 @@ test('one tenant has independent project streams, lesson access and gate satisfa
   } finally { streams.forEach((stream) => stream.close()); }
 });
 
-test('GitHub Marketplace paid purchase grants hosted Pro access and downgrade to free revokes it', async () => {
+test('GitHub Marketplace paid purchase grants hosted Pro access and downgrade to free revokes it', async (t) => {
+  const savedPro = {
+    THUMBGATE_PRO_KEY: process.env.THUMBGATE_PRO_KEY,
+    THUMBGATE_LICENSE_KEY: process.env.THUMBGATE_LICENSE_KEY,
+    THUMBGATE_PRO_MODE: process.env.THUMBGATE_PRO_MODE,
+  };
+  delete process.env.THUMBGATE_PRO_KEY;
+  delete process.env.THUMBGATE_LICENSE_KEY;
+  delete process.env.THUMBGATE_PRO_MODE;
+  t.after(() => {
+    for (const [k, v] of Object.entries(savedPro)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
   const paid = billing.handleGithubWebhook({
     action: 'purchased',
     marketplace_purchase: {
