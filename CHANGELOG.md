@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.104.1
+
+### Patch Changes
+
+- f999b81: Pro now needs a real license key. Any other `THUMBGATE_API_KEY` value, or `THUMBGATE_NO_RATE_LIMIT=1`, no longer unlocks it; installs that relied on that go back to the free limits.
+- 47a175c: Checkout: treat our own QA walk-throughs (qa, qa_walk, qa_check, claude_qa, claude_verify, eden_verify sources, and internal_check, qa, qa_test, synthetic mediums) as automated, so they no longer open live Stripe sessions or count as abandoned checkouts.
+- 3ec869f: Owner console: each checkout of the past 30 days now shows who likely opened it (paid buyer, person or their AI agent, AI agent, bot or script, our own test, not sure), how sure that is, and why. Only a payment is called certain. No new visitor data is collected and nobody is blocked.
+- 4cbab9c: The hosted server can read a visitor's real address when Cloudflare is in front of it. Off unless `THUMBGATE_EDGE_KEY_SHA256` is set.
+- 5cdaed6: Ops: the daily Slack digest now posts through the ThumbGate app bot token, shows live installs, checkout views and paid orders, says unavailable instead of zero when a source fails, and fails its run on any Slack error.
+- 916af2a: Hosted: when the dashboard is busy, the chat asks you to try again instead of sending a question it can answer from your own data to a cloud model, and the lessons page still shows your rules and timeline.
+- d5b025f: Hosted: the dashboard is built in a child process, so loading it no longer stops every page of the site for 30 seconds. The server's stall log now names the requests that were open.
+- 20b1684: Security: the local dashboards (`thumbgate dashboard --open` and `thumbgate pro`) now answer on this computer only. Earlier versions listened on every network address. After you update, close any dashboard that is still running and open it again. To allow your network on purpose, set `THUMBGATE_DASHBOARD_HOST=0.0.0.0`.
+- 034db29: Add high-intent comparison and migration pages (`/compare/claude-md`, `/compare/dangerously-skip-permissions`, and `/guides/import-claude-md-rules`) with local-privacy trust boxes, incident-cost ROI breakdown, and out-of-the-box rule summaries.
+- 14fa3a6: Activation counts leave out installs created by a script that tries many ThumbGate releases in a row, and report how many were left out as `versionSweepInstallsExcluded`.
+- 897ad45: Upgrade `thumbgate scan` (`scripts/first-run-report.js`) to flag fail-open Claude Code `PreToolUse` hooks missing `onFailure: "block"` (`GHSA-8rxm-722f-5g35`) and count unenforced prohibition rules in `CLAUDE.md` / `AGENTS.md` when no `PreToolUse` hook is wired.
+- 1ad358e: Add a plain-English /for-business page for owners whose AI helpers send email and posts: what ThumbGate checks before a message goes out, what works today, and an early-access form.
+- fc0243a: Add a free hosted key for the Claude connector. `npx thumbgate connect` asks thumbgate.ai for one free key per install and saves it to an owner-only file; `npx thumbgate init` now points to it. The key signs in to the hosted `/mcp` connector with 2 thumbs a day and read-only stats (capture_feedback, feedback_stats, feedback_summary). Recall and lesson search need Pro. Key requests are limited to 5 an hour per network.
+- c599efa: The hourly limit on free hosted keys counts each visitor behind Cloudflare separately, instead of everyone who shares one Cloudflare address.
+- f91f533: Gemini CLI: ThumbGate now stops commands there. Earlier releases wrote hook names Gemini CLI skips (PreToolUse, UserPromptSubmit), answered in a shape it ignores, and learned nothing from a thumbs-down typed there. `thumbgate init --agent gemini` now writes BeforeTool and BeforeAgent, removes the old entries, and leaves a settings file it cannot parse alone; `thumbgate uninstall` removes them. Update, then run it again. `node scripts/prove-gemini-cli.js` runs the checks inside a real Gemini CLI with a stand-in model.
+- 0904f2a: Gemini CLI, ForgeCode and Cursor: `thumbgate init` now installs the same launcher Claude Code gets. Without it their hooks asked npm for this exact version, and a version released only on GitHub is not there, so on a fresh install the hook failed and Gemini CLI ran the command anyway. If the launcher cannot be installed, setup now says so, exits with an error and adds no hooks.
+- Updating from 1.104.0 or earlier: run `thumbgate init` once more after the update and the hooks move to the new version in the background, also when that version is only on GitHub. Before, it asked npm for it and failed without a word, so the hooks kept running the old version until the next periodic check.
+- 756a32f: The hook that `thumbgate init --agent antigravity` writes now looks for learned checks in the project named in the hook's payload. Before, it looked in the folder that holds `hooks.json` and found none.
+- bdb1764: `thumbgate init --agent antigravity` now also adds a `PreInvocation` hook (`thumbgate antigravity-notes`). It passes a warning on to the model once, after the command it is about has run, because Antigravity drops the reason of an allowed call. Run init again to add it to an existing setup.
+- 70bd70f: Improve input handling on sign-in endpoints.
+- 633617f: Pro checkout now starts with a 14-day card trial ($0 today, charged on day 14, cancel before then and pay nothing), for monthly and yearly. The pricing page and the checkout page say so.
+- cf8b708: Checkouts now record five coarse facts about the click (automated browser, headless browser, signed AI agent, reached from our site, seconds to click), kept with the checkout in Stripe and skipped for GPC or DNT visitors, so the owner page can tell scripts and AI agents from people. Nothing from the CLI is recorded.
+- 144ebce: When an agent adds the lesson to a thumbs-down you typed without a reason, the lesson is saved and the thumb is not counted twice. Failed look-ups such as `ls` and `grep` no longer show up as warnings. A message that only says "clear the hold" or "admin override" now releases a hold.
+- 9facb60: The secret check lets an inline Python or Node snippet call a server on this computer with a local key, when that is the only thing the snippet can reach.
+- c647e58: Homepage: stop the "Log in" button flashing when a signed-in visitor comes back from the dashboard with Back. The nav now paints the last confirmed signed-in state at once and re-checks the session in the background, including on back-forward cache restores.
+- f58333a: `GET /v1/metrics/real` no longer calls telemetry events "real users". `real_users` is now `unflaggedEvents`, `byVisitorType.real_user` is now `unflagged`, and a `definitions` block says these are not counts of people. The downloads blog post now says installs, not people.
+- 53a56e2: `GET /v1/metrics/real` now has a `people` block for the last 7 and 30 days: visitors whose browser ran the page script, shown apart from unknown and automated visitors. Script clients such as python-requests, and a truncated browser string used by a credential scanner, are flagged as automated on web page events.
+- 08497c4: Phone homepage: add a "Send this to my computer" button that opens the share sheet (or copies the text to paste to yourself) with the install command, tracked as `send_to_computer_tap`.
+  
+  Homepage closing band: Install free is the one primary call to action; Pro becomes a quiet "Or get Pro" link to the same checkout.
+- e5df08a: README quick start now says what the free tier keeps (three learned checks) and that Pro ($19/mo) keeps every rule, with a link to pricing.
+- f999b81: Register the npm pack hosted-boundary guard in npm test.
+- 90ef00d: fix(steward): the Stale PR Steward updates at most three ready PRs per run, oldest first, and defers branch updates while 20 or more Actions runs are queued or the queue depth cannot be read.
+- af1854f: The first session now says how to teach ThumbGate: type `thumbs down: <what it did wrong>` in chat, instead of a long terminal command that plugin installs could not easily run. In Claude Code, a typed thumbs-down now shows you one line saying what ThumbGate learned, and when a rule you taught fires later, the message says it was your thumbs-down.
+- c0d340c: Wire Kiro thumbs learning loop into CLI hooks with transcript turn context, isolated thumbs-loop.jsonl storage, and npm package inclusion.
+- 000d578: The Pro checkout and pricing pages now say when the card is first charged, that Pro renews until you cancel, and where to cancel.
+- cd7fcf8: Remove dead `thumbgate.app` links from one guide and one blog post, now that the separate hosted Hermes domain is retired.
+- 49a7999: Two checks no longer stop a plain help or version screen (`--help`, `-h`, `--version`), and the check on risky actions no longer stops commands that only read. Test runs keep their entries out of `~/.thumbgate/blocks.log`, and the start-of-session warnings are not repeated after a session is compacted.
+- a27a9f6: The package now carries a library that checks an agent's messages to people. Nothing uses it yet, so no message is checked or blocked because of it.
+
 ## 1.104.0
 
 ### Minor Changes
