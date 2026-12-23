@@ -98,6 +98,11 @@ test('hook entrypoints: hook-auto-capture preserves legacy store & distinct turn
  execFileSync('node',[cliPath,'hook-auto-capture'],{cwd:d,env,input:JSON.stringify({prompt:'👎 <task-notification>noise</task-notification>'}),encoding:'utf8'});
  execFileSync('node',[cliPath,'hook-auto-capture'],{cwd:d,env,input:JSON.stringify({prompt:'are you sure? <task-notification>noise</task-notification>'}),encoding:'utf8'});
  assert.equal(m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).length,countBefore,'rejected explicit or implicit transport noise must not write to thumbs-loop.jsonl');
+ // Numeric prose ("-1 is the return value", "+1.0 is supported") must NOT be misclassified as feedback by hook-auto-capture
+ const beforeNum=m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).length;
+ execFileSync('node',[cliPath,'hook-auto-capture'],{cwd:d,env,input:JSON.stringify({prompt:'-1 is the return value'}),encoding:'utf8'});
+ execFileSync('node',[cliPath,'hook-auto-capture'],{cwd:d,env,input:JSON.stringify({prompt:'+1.0 is supported'}),encoding:'utf8'});
+ assert.equal(m.readRecords(d,m.LOOP_LOG_FILE,legacyDir).length,beforeNum,'numeric prompts must not be captured as feedback');
  // Implicit captureFromHook must preserve explicit:false and weight:0.3 (must not qualify for kbDraft)
  const impA=m.captureFromHook({prompt:'are you sure?',agent:'claude-code',storeDir:legacyDir,lastReply:'done',toolCalls:[{name:'Bash',command:'git push'}],eventId:'imp-1'});
  const impB=m.captureFromHook({prompt:'are you sure?',agent:'claude-code',storeDir:legacyDir,lastReply:'done',toolCalls:[{name:'Bash',command:'git push'}],eventId:'imp-2'});

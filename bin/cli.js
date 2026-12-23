@@ -4344,7 +4344,7 @@ function hookAutoCapture() {
       const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
       const { isTranscriptShaped } = require(path.join(PKG_ROOT, 'scripts', 'project-scope'));
       const loopSignal = loop.classifyPrompt(prompt);
-      if (loopSignal && !isTranscriptShaped({ context: prompt })) {
+      if (loopSignal && !loopSignal.explicit && !isTranscriptShaped({ context: prompt })) {
         let loopReply = '';
         let loopToolCalls = [];
         let loopReplyId = null;
@@ -4472,9 +4472,11 @@ function hookAutoCapture() {
     // and sourceFeedbackId links the mirror for `thumbgate forget`.
     try {
       const loop = require(path.join(PKG_ROOT, 'scripts', 'kiro-thumbs-loop'));
-      const loopToolCalls = rated && Array.isArray(rated.calls) && rated.calls.length
-        ? rated.calls.map((c) => ({ name: c.name, command: c.summary || c.command || '' }))
-        : (failedCommand ? [{ name: 'Bash', command: failedCommand }] : []);
+      const loopToolCalls = aboutAClaim
+        ? []
+        : (rated && Array.isArray(rated.calls) && rated.calls.length
+          ? rated.calls.map((c) => ({ name: c.name, command: c.summary || c.command || '' }))
+          : (failedCommand ? [{ name: 'Bash', command: failedCommand }] : []));
       const fbEv = result.feedbackResult.feedbackEvent || null;
       const fbId = fbEv ? fbEv.id : null;
       const evId = promptEnvelope.promptId
