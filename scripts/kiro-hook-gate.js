@@ -89,10 +89,47 @@ function failClosed(err) {
 
 // Best effort, not a sandbox: the person owns the hook file and the CLI (init) rewrites it; the agent should not.
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
-// content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
-// restore is denied too.
-const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+// content exception. A shell command that names .kiro is denied when any part of it could write, move or delete
+// (shellMayMutate); plain reads such as ls, cat, grep, tail and find without -delete/-exec pass.
+const KIRO_NAME_RE = /(\.kiro|\.k[^\s/'"]*[*?[]\S*|\.\[[^\s/]*iro)/i; // .kiro in any case, or a glob that can expand to it
+const KIRO_CWD_RE = /(^|[\\/])\.kiro([\\/]|$)/i; // a shell that already sits inside .kiro needs no .kiro in its text
+// A shell command that names .kiro passes only when every part of it is a known read. Anything the check cannot read as a
+// plain read (an unknown word, a wrapper, a variable or substitution as the command, a shell or interpreter, a heredoc, a
+// redirect that writes a file) is refused, so a missed form fails closed. Nothing here is a sandbox: see the note above.
+const READ_WORDS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'stat', 'du', 'grep', 'egrep', 'fgrep', 'pwd', 'echo', 'printf',
+  'basename', 'dirname', 'realpath', 'readlink', 'jq', 'cut', 'tr', 'nl', 'diff', 'cmp', 'which', 'true', 'test', '[', 'cd', 'find', 'sort', 'git']);
+const GIT_READ_SUBCOMMANDS = new Set(['log', 'show', 'diff', 'status', 'ls-files', 'blame', 'rev-parse', 'shortlog', 'describe']);
+const FIND_WRITE_FLAGS = /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/;
+
+function segmentIsRead(words) {
+  const word = words[0];
+  const rest = words.slice(1);
+  if (!word || !READ_WORDS.has(word)) return false;
+  if (word === 'find') return !rest.some((w) => FIND_WRITE_FLAGS.test(w));
+  if (word === 'sort') return rest.every((w) => !w.startsWith('-') || /^-[bdfgiMhnRrsuVz]+$/.test(w)) && rest.filter((w) => !w.startsWith('-')).length <= 8; // short read-only flags only: no -o, no long options
+  if (word === 'tail') return !rest.some((w) => /^-[A-Za-z]*[fF]|^--(f|follow|retry)/.test(w)); // follow never ends
+  if (word === 'git') {
+    const args = rest[0] === '--no-pager' ? rest.slice(1) : rest;
+    if (!GIT_READ_SUBCOMMANDS.has(args[0])) return false;
+    // git and GNU tools accept unambiguous abbreviations of long options (--out for --output), so match by prefix.
+    const abbreviates = (w, full) => w.startsWith('--') && w.length > 2 && full.startsWith(w.split('=')[0]);
+    return !args.slice(1).some((w) => /^-[A-Za-z]*[oc]/.test(w) || ['--output', '--ext-diff', '--textconv', '--exec-path', '--config', '--open-files-in-pager'].some((full) => abbreviates(w, full)));
+  }
+  return true;
+}
+
+/** True unless the shell command is made only of known reads. Used when the command names .kiro. */
+function shellMayMutate(command) {
+  const cmd = str(command);
+  if (/<<|\$|\x60|[(){}]|<\(|>\(/.test(cmd)) return true; // heredoc, any variable or substitution, subshell, group, process substitution
+  if (/(^|[^<&\d])\d*>>?\|?\s*(?!&)(?!\/dev\/null\b)\S/.test(cmd.replace(/\d?>&\d/g, ''))) return true; // a redirect that writes a file
+  for (const seg of cmd.replace(/\d?>&\d/g, '').split(/;|&&|\|\||\||&|\n/)) {
+    const words = seg.replace(/['"]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    if (!segmentIsRead(words)) return true;
+  }
+  return false;
+}
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -102,7 +139,8 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    return KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
+    const plain = c.replace(/['"\\]/g, ''); // .k""iro and .k\\iro name the same folder
+    return (KIRO_NAME_RE.test(c) || KIRO_NAME_RE.test(plain) || /thumbgate\.json/i.test(plain) || KIRO_CWD_RE.test(str(cwd))) && shellMayMutate(c) ? SELF_PROTECT_REASON : null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');

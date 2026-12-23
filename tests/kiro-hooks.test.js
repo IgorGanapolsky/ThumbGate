@@ -334,3 +334,37 @@ test('Agent Stop hook keeps the last reply so a typed thumbs up is saved with wh
   assert.doesNotMatch(kept, /a1B2c3D4e5F6/, 'no part of the secret is kept');
   assert.match(fs.readFileSync(path.join(home, '.thumbgate', 'kiro', 'host-events.jsonl'), 'utf8'), /"kind":"subject"/);
 });
+
+test('self-protect lets plain reads of .kiro through and still refuses writes, moves, deletes and disguised or chained ones', () => {
+  const reads = [
+    'ls -la .kiro/hooks',
+    'find .kiro/hooks -type f',
+    'find . -name feedback-log.jsonl; ls .kiro/hooks',
+    'ls .kiro/hooks && tail -n 5 .thumbgate/feedback-log.jsonl',
+    'cat .kiro/hooks/*.json | grep -i install',
+    'ls .kiro/hooks 2>/dev/null; tail -1 .thumbgate/feedback-log.jsonl',
+    'ls .kiro/hooks 2>&1 | head',
+    'git log --oneline -3 -- .kiro',
+    'git status; ls .kiro',
+  ];
+  for (const cmd of reads) assert.equal(gate.selfProtectReason('shell', { command: cmd }), null, cmd);
+  const writes = [
+    'rm -rf .kiro/hooks', '/bin/rm .kiro/hooks/a', 'FOO=1 rm .kiro/hooks/a', 'sudo rm .kiro/hooks/a', 'mv .kiro .kiro.bak',
+    'cp x .kiro/hooks/a', 'ls .kiro | xargs rm', 'find .kiro -delete', 'find .kiro -exec rm {} +', 'sed -i s/a/b/ .kiro/hooks/a',
+    "bash -c 'rm -rf .kiro/hooks'", 'ls .kiro/hooks `rm -rf .kiro`', 'ls .kiro/hooks && $(rm -rf .kiro/hooks)',
+    'ls .kiro; echo x > .kiro/hooks/a', 'cd .kiro/hooks && echo x>a', 'ls .kiro/hooks > /tmp/out.txt',
+    'python3 -c "print(1)"; ls .kiro/hooks', 'python3 - <<EOF\nEOF\nls .kiro', 'git clean -fdx .kiro', 'git checkout -- .kiro',
+    'ls .kiro/hooks | tee /dev/null',
+    // forms the adversarial review found that a blocklist would miss
+    'timeout 5 rm .kiro/hooks/a', 'command rm .kiro/hooks/a', 'time rm .kiro/hooks/a', 'nice rm .kiro/hooks/a', 'busybox rm .kiro/hooks/a',
+    'r=rm; $r .kiro/hooks/a', '$(printf rm) .kiro/hooks/a', 'cat x | sh # .kiro', 'echo cm0= | base64 -d | sh # .kiro',
+    "sed -n 'w .kiro/hooks/a' x", 'sort -o .kiro/hooks/a x', 'tar -xf a.tar -C .kiro', 'unzip a.zip -d .kiro', 'curl -o .kiro/hooks/a http://x',
+    'git log --output=.kiro/hooks/a', 'git -c core.pager="rm .kiro/hooks/a" log', 'git checkout-index -f --prefix=.kiro/ a', 'git config x y # .kiro',
+    'find .kiro -fls out', 'uniq .kiro/a .kiro/hooks/b', 'file -C -m .kiro/x', 'sort --out=.kiro/hooks/a .kiro/x', 'sort -uo .kiro/hooks/a x', 'sort -o.kiro/hooks/a x',
+    'git log --out=.kiro/hooks/a', 'git diff --ext .kiro', 'cat $x .kiro/a', 'tail -f .kiro/hooks/a', 'rm -rf .k""iro/hooks', 'rm -rf .k\\iro/hooks', 'find ~ -name thumbgate.json -delete', 'rm ~/.k*/hooks/*', 'rm ~/.ki?o/hooks/*', 'rm ~/.[k]iro/hooks/a', 'rm .KIRO/hooks/a', 'shred .kiro/hooks/a', 'perl -e 1; ls .kiro', 'ruby -e 1; ls .kiro', 'php -r 1; ls .kiro', 'ls .kiro/hooks > /tmp/x',
+  ];
+  for (const cmd of writes) assert.ok(gate.selfProtectReason('shell', { command: cmd }), cmd);
+  assert.ok(gate.selfProtectReason('shell', { command: 'rm thumbgate-x.json' }, '/home/p/.kiro/hooks'), 'a shell sitting inside .kiro');
+  assert.equal(gate.selfProtectReason('shell', { command: 'ls' }, '/home/p/.kiro/hooks'), null);
+  assert.equal(gate.selfProtectReason('shell', { command: 'rm .keep' }), null, 'other dot folders are not .kiro');
+});
