@@ -1,0 +1,6 @@
+{
+  "_note": "SHA-256 of lowercase registrable domains that agents must never email. Matching covers subdomains. Hashes keep names out of the public repo; the readable list lives in the private outreach seed.",
+  "domains": [
+    { "sha256": "b0f6ca2421e2d0319a464e2495e2c1b62ab3cf18acaa88a6ff5601cb0c4fbefe", "reason": "Owner-only contact since 2026-12-15: an accepted essay was pulled after uncoordinated agent emails. Igor replies by hand." }
+  ]
+}
