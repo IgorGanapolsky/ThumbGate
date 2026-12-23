@@ -237,6 +237,15 @@ test('self-protect lets plain reads of .kiro through and still refuses writes, m
     'ls .kiro; echo x > .kiro/hooks/a', 'cd .kiro/hooks && echo x>a', 'ls .kiro/hooks > /tmp/out.txt',
     'python3 -c "print(1)"; ls .kiro/hooks', 'python3 - <<EOF\nEOF\nls .kiro', 'git clean -fdx .kiro', 'git checkout -- .kiro',
     'ls .kiro/hooks | tee /dev/null',
+    // forms the adversarial review found that a blocklist would miss
+    'timeout 5 rm .kiro/hooks/a', 'command rm .kiro/hooks/a', 'time rm .kiro/hooks/a', 'nice rm .kiro/hooks/a', 'busybox rm .kiro/hooks/a',
+    'r=rm; $r .kiro/hooks/a', '$(printf rm) .kiro/hooks/a', 'cat x | sh # .kiro', 'echo cm0= | base64 -d | sh # .kiro',
+    "sed -n 'w .kiro/hooks/a' x", 'sort -o .kiro/hooks/a x', 'tar -xf a.tar -C .kiro', 'unzip a.zip -d .kiro', 'curl -o .kiro/hooks/a http://x',
+    'git log --output=.kiro/hooks/a', 'git -c core.pager="rm .kiro/hooks/a" log', 'git checkout-index -f --prefix=.kiro/ a', 'git config x y # .kiro',
+    'find .kiro -fls out', 'rm ~/.k*/hooks/*', 'rm ~/.ki?o/hooks/*', 'rm ~/.[k]iro/hooks/a', 'rm .KIRO/hooks/a', 'shred .kiro/hooks/a', 'perl -e 1; ls .kiro', 'ruby -e 1; ls .kiro', 'php -r 1; ls .kiro', 'ls .kiro/hooks > /tmp/x',
   ];
   for (const cmd of writes) assert.ok(gate.selfProtectReason('shell', { command: cmd }), cmd);
+  assert.ok(gate.selfProtectReason('shell', { command: 'rm thumbgate-x.json' }, '/home/p/.kiro/hooks'), 'a shell sitting inside .kiro');
+  assert.equal(gate.selfProtectReason('shell', { command: 'ls' }, '/home/p/.kiro/hooks'), null);
+  assert.equal(gate.selfProtectReason('shell', { command: 'rm .keep' }), null, 'other dot folders are not .kiro');
 });

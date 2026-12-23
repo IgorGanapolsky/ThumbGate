@@ -91,38 +91,39 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro is denied when any part of it could write, move or delete
 // (shellMayMutate); plain reads such as ls, cat, grep, tail and find without -delete/-exec pass.
-const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
-// Commands that change or remove files, matched as the command word of a segment (so "grep install" or "ls | tail" are
-// reads and pass). Interpreters with inline code, shells with -c, eval and heredocs can hide any write, so they count too.
-const MUTATING_WORDS = new Set(['rm', 'mv', 'cp', 'tee', 'truncate', 'dd', 'install', 'ln', 'chmod', 'chown', 'chattr', 'unlink', 'rmdir',
-  'rsync', 'touch', 'mkdir', 'patch', 'ed', 'ex', 'vi', 'vim', 'nano', 'emacs', 'sponge', 'shred', 'eval', 'source', '.', 'exec']);
-const WRAPPER_WORDS = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'nohup', 'time', 'nice', 'ionice', 'xargs', 'stdbuf', 'timeout', 'watch']);
-const INLINE_CODE_RE = /^(sh|bash|zsh|dash|ksh|fish|python3?|node|nodejs|ruby|perl|php|pwsh|powershell|osascript|deno|bun)$/;
-const GIT_MUTATING = new Set(['clean', 'checkout', 'restore', 'reset', 'stash', 'rm', 'mv', 'apply', 'am', 'switch', 'revert', 'rebase', 'merge', 'pull', 'cherry-pick']);
+const KIRO_NAME_RE = /(^|[\\/\s'"=~])(\.kiro|\.k[^\s/'"]*[*?[]\S*|\.\[[^\s/]*iro)(?=$|[\\/\s'";|&)>*?])/i; // .kiro in any case, or a glob that can expand to it
+const KIRO_CWD_RE = /(^|[\\/])\.kiro([\\/]|$)/i; // a shell that already sits inside .kiro needs no .kiro in its text
+// A shell command that names .kiro passes only when every part of it is a known read. Anything the check cannot read as a
+// plain read (an unknown word, a wrapper, a variable or substitution as the command, a shell or interpreter, a heredoc, a
+// redirect that writes a file) is refused, so a missed form fails closed. Nothing here is a sandbox: see the note above.
+const READ_WORDS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'stat', 'file', 'du', 'grep', 'egrep', 'fgrep', 'pwd', 'echo', 'printf',
+  'basename', 'dirname', 'realpath', 'readlink', 'jq', 'cut', 'tr', 'uniq', 'nl', 'diff', 'cmp', 'which', 'true', 'test', '[', 'cd', 'find', 'sort', 'git']);
+const GIT_READ_SUBCOMMANDS = new Set(['log', 'show', 'diff', 'status', 'ls-files', 'blame', 'rev-parse', 'shortlog', 'describe']);
+const FIND_WRITE_FLAGS = /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/;
 
-/** True when a shell command could write, move or delete files. Reads such as ls, cat, grep, tail and plain find pass. */
+function segmentIsRead(words) {
+  const word = words[0];
+  const rest = words.slice(1);
+  if (!word || !READ_WORDS.has(word)) return false;
+  if (word === 'find') return !rest.some((w) => FIND_WRITE_FLAGS.test(w));
+  if (word === 'sort') return !rest.some((w) => /^(-[A-Za-z]*o|--output|--compress-program|--files0-from)/.test(w));
+  if (word === 'git') {
+    const args = rest[0] === '--no-pager' ? rest.slice(1) : rest;
+    if (!GIT_READ_SUBCOMMANDS.has(args[0])) return false;
+    return !args.some((w) => /^(--output|-o$|--ext-diff|--textconv|--exec-path|-c$|--config)/.test(w));
+  }
+  return true;
+}
+
+/** True unless the shell command is made only of known reads. Used when the command names .kiro. */
 function shellMayMutate(command) {
   const cmd = str(command);
-  if (/<<-?\s*['"]?\w/.test(cmd)) return true; // a heredoc feeds hidden code or content to something
-  if (/(^|[^<&\d])\d*>>?\|?\s*(?!&)(?!\/dev\/null\b)\S/.test(cmd.replace(/\d?>&\d/g, ''))) return true; // any redirect that writes a file
-  const segments = cmd.replace(/['"]/g, ' ').split(/[;&|\n(){}`]|\$\(/);
-  for (const seg of segments) {
-    const words = seg.trim().split(/\s+/).filter(Boolean);
-    let i = 0;
-    while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || WRAPPER_WORDS.has(words[i]) || (i > 0 && words[i].startsWith('-') && WRAPPER_WORDS.has(words[0])))) i += 1;
-    const word = (words[i] || '').replace(/^.*\//, '');
-    const rest = words.slice(i + 1);
-    if (!word) continue;
-    if (MUTATING_WORDS.has(word)) return true;
-    if (INLINE_CODE_RE.test(word) && rest.some((w) => /^-[A-Za-z]*[ceCErp]/.test(w) || w === '-' || w === '--eval')) return true;
-    if (word === 'sed' && rest.some((w) => /^-[A-Za-z]*i|^--in-place/.test(w))) return true;
-    if (word === 'perl' && rest.some((w) => /^-[A-Za-z]*i/.test(w))) return true;
-    if (word === 'awk' && rest.some((w) => /inplace/.test(w))) return true;
-    if (word === 'find' && rest.some((w) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(w))) return true;
-    if (word === 'git') {
-      const sub = rest.find((w) => !w.startsWith('-') && !/^[^/]*=/.test(w));
-      if (sub && GIT_MUTATING.has(sub)) return true;
-    }
+  if (/<<|\$\(|\$\{|\x60|[(){}]|<\(|>\(/.test(cmd)) return true; // heredoc, substitution, subshell, group, process substitution
+  if (/(^|[^<&\d])\d*>>?\|?\s*(?!&)(?!\/dev\/null\b)\S/.test(cmd.replace(/\d?>&\d/g, ''))) return true; // a redirect that writes a file
+  for (const seg of cmd.replace(/\d?>&\d/g, '').split(/;|&&|\|\||\||&|\n/)) {
+    const words = seg.replace(/['"]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    if (!segmentIsRead(words)) return true;
   }
   return false;
 }
@@ -135,7 +136,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    return KIRO_NAME_RE.test(c) && shellMayMutate(c) ? SELF_PROTECT_REASON : null;
+    return (KIRO_NAME_RE.test(c) || KIRO_CWD_RE.test(str(cwd))) && shellMayMutate(c) ? SELF_PROTECT_REASON : null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');
