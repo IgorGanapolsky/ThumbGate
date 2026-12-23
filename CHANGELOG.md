@@ -8,7 +8,7 @@
 
 ### Patch Changes
 
-- 756a32f: Antigravity CLI: checks learned from a thumbs-down now apply there. Antigravity starts the hook in the folder that holds `hooks.json`, not in the project, so ThumbGate looked for the project's learned checks in the wrong place and found none. Built-in checks were not affected.
+- 756a32f: Antigravity CLI: checks learned from a thumbs-down now apply there. Antigravity starts the hook in the folder that holds `hooks.json`, not in the project, so ThumbGate looked for the project's learned checks in the wrong place and found none. Built-in checks were not affected. Checked against Antigravity's documented hook payload, not yet inside the Antigravity app.
 - 47a175c: Checkout: treat our own QA walk-throughs (qa, qa_walk, qa_check, claude_qa, claude_verify, eden_verify sources, and internal_check, qa, qa_test, synthetic mediums) as automated, so they no longer open live Stripe sessions or count as abandoned checkouts.
 - 3ec869f: Owner console: each checkout of the past 30 days now shows who likely opened it (paid buyer, person or their AI agent, AI agent, bot or script, our own test, not sure), how sure that is, and why. Only a payment is called certain. No new visitor data is collected and nobody is blocked.
 - 4cbab9c: The hosted server can read a visitor's real address when Cloudflare is in front of it. Off unless `THUMBGATE_EDGE_KEY_SHA256` is set.
