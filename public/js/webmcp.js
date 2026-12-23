@@ -109,4 +109,21 @@
       });
     },
   });
+
+  ctx.registerTool({
+    name: 'thumbgate_get_discovery_links',
+    description: 'Read-only list of ThumbGate machine-readable pages for agents: llms.txt, OpenAPI, MCP server card, sitemap, health and source.',
+    inputSchema: noInput,
+    annotations: { readOnlyHint: true },
+    execute: function () {
+      return Promise.resolve(JSON.stringify({
+        llmsTxt: 'https://thumbgate.ai/llms.txt',
+        openApi: 'https://thumbgate.ai/openapi.json',
+        mcpServerCard: 'https://thumbgate.ai/.well-known/mcp/server-card.json',
+        sitemap: 'https://thumbgate.ai/sitemap.xml',
+        health: 'https://thumbgate.ai/health',
+        source: 'https://github.com/IgorGanapolsky/ThumbGate',
+      }));
+    },
+  });
 })();

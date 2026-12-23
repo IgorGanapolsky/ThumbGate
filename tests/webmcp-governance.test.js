@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 
 const {
@@ -133,6 +134,23 @@ test('public/js/webmcp.js parses, registers only read-only tools, and never auto
   assert.ok(registrations >= 2, 'expected at least two registered tools');
   assert.equal(readOnlyHints, registrations, 'every registered tool must declare readOnlyHint: true');
   assert.equal(/toolautosubmit/i.test(source), false, 'page script must not use toolautosubmit');
+});
+
+test('public/js/webmcp.js runs: every tool registers, passes the audit and answers', async () => {
+  const source = fs.readFileSync(path.join(root, 'public', 'js', 'webmcp.js'), 'utf8');
+  const tools = [];
+  vm.runInNewContext(source, {
+    document: { modelContext: { registerTool: (tool) => tools.push(tool) } },
+    fetch: async () => ({ text: async () => '{"status":"ok"}' }),
+  });
+  assert.equal(tools.length, 6);
+  const audit = auditToolRegistry(tools);
+  assert.equal(audit.blocks, 0, JSON.stringify(audit.results));
+  for (const tool of tools) {
+    const out = await tool.execute({});
+    assert.equal(typeof JSON.parse(out), 'object', tool.name);
+    assert.doesNotMatch(out, /npm install|npx thumbgate/, tool.name);
+  }
 });
 
 test('product, installation and pricing pages load the WebMCP script and carry the readiness marker', () => {
