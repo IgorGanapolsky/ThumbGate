@@ -579,7 +579,7 @@ const FIX_PROMPT_RE = /^\s*(?:(?:ok(?:ay)?|please|now|then|just)[,\s]+)*(?:fix|r
 
 // Explicit owner order to clear or override a hold: "do an admin override and remove that hold", "clear the hold", "lift all holds".
 // The order has to be the whole message: "override the padding in the CSS" or "drop the hold music" is work, not a release.
-const OVERRIDE_HOLD_RE = /^\s*(?:(?:ok(?:ay)?|please|now|then|just)[,\s]+)*(?:(?:do|run|use|apply)\s+(?:an?\s+)?)?(?:admin\s+override|(?:(?:admin\s+)?override|(?:(?:admin\s+)?override\s+(?:and\s+)?)?(?:remove|clear|drop|lift|release))\s+(?:that|the|this|all(?:\s+(?:of\s+)?the)?)\s+holds?)(?:[,\s]+(?:please|now|for\s+me|and\s+(?:continue|proceed|go\s+(?:on|ahead))))*\s*[.!]*\s*$/i;
+const OVERRIDE_HOLD_RE = /^\s*(?:(?:ok(?:ay)?|please|now|then|just)[,\s]+)*(?:(?:do|run|use|apply)\s+(?:an?\s+)?)?(?:admin\s+override|(?:(?:admin\s+)?override|(?:(?:admin\s+)?override\s+(?:and\s+)?)?(?:remove|clear|drop|lift|release))\s+(?:that|the|this|all(?:\s+(?:of\s+)?the)?)\s+holds?)(?:[,\s]+(?:please|now|for\s+me|(?:and\s+)?(?:continue|proceed|go\s+(?:on|ahead))))*\s*[.!]*\s*$/i;
 
 function isReleasePrompt(prompt) {
   const text = String(prompt || '');

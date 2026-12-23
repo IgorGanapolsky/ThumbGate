@@ -1399,12 +1399,14 @@ const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\
 const LOOPBACK_CALL_RE = /\b(?:requests\.(?:get|post|put|patch|delete|head|options)|(?:urllib\.request\.)?(?:urlopen|Request)|httpx\.(?:get|post|put|patch|delete|head|options)|fetch)\(\s*\\?(["'`])https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?:[/?][^"'`\\]*)?\\?\1\s*(?=[,)])/g;
 const LOOPBACK_REQUEST_OPEN_RE = /\b(?:urllib\.request\.)?urlopen\(\s*LOOPBACK\b/g;
 const PLAIN_IMPORT_RE = /\bimport\s+[\w.]+(?:\s*,\s*[\w.]+)*\s*(?=[;\n]|\\n|$)/g;
+// `from urllib.request import Request, urlopen`, unaliased: both names stay visible to the checks around this one.
+const URLLIB_FROM_IMPORT_RE = /\bfrom\s+urllib\.request\s+import\s+(?:Request|urlopen)(?:\s*,\s*(?:Request|urlopen))*\s*(?=[;\n]|\\n|$)/g;
 // Anything left that can reach a network, start a program or hide a call.
 const OTHER_REACH_RE = /https?:\/\/|\b(?:requests|urllib|urlopen|httpx|aiohttp|https?|socket|net|tls|dgram|fetch|axios|got|curl|wget|smtplib|ftplib|\w*Connection|Session|WebSocket|XMLHttpRequest|subprocess|child_process|system|popen|spawn\w*|exec\w*|eval|getattr|compile|require|import|__import__|globals)\b/i;
 
 // True when the snippet's only way out is calls to written-out loopback addresses. Everything else is not local.
 function isStrictlyLocalhostInterpreterCall(code) {
-  const rest = code.replace(LOOPBACK_CALL_RE, 'LOOPBACK').replace(LOOPBACK_REQUEST_OPEN_RE, 'LOOPBACK').replace(PLAIN_IMPORT_RE, '');
+  const rest = code.replace(LOOPBACK_CALL_RE, 'LOOPBACK').replace(LOOPBACK_REQUEST_OPEN_RE, 'LOOPBACK').replace(URLLIB_FROM_IMPORT_RE, '').replace(PLAIN_IMPORT_RE, '');
   return rest.includes('LOOPBACK') && !OTHER_REACH_RE.test(rest);
 }
 
