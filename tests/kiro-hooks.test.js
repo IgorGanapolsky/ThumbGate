@@ -216,3 +216,19 @@ test('kiro-capture forwards protected-file approval and break-glass prompts', ()
     assert.equal(gate.runKiroCapture({ prompt, cwd: tmp(), spawn }).stdout, 'Approved.\n');
   }
 });
+
+test('init --agent kiro --global also writes ~/.kiro/hooks/thumbgate.json; default does not', () => {
+  const home = tmp();
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CI: '1', THUMBGATE_NO_TELEMETRY: '1' };
+  const go = (extra, dir) => spawnSync(process.execPath, [CLI, 'init', '--agent', 'kiro', ...extra], { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
+  const a = go([], tmp());
+  assert.equal(a.status, 0, a.stderr);
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json')), false);
+  const b = go(['--global'], tmp());
+  assert.equal(b.status, 0, b.stderr);
+  const global = JSON.parse(fs.readFileSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
+  assert.deepEqual(global, gate.KIRO_HOOKS);
+  const hookOnly = go(['--wire-hooks', '--global'], tmp());
+  assert.equal(hookOnly.status, 0, hookOnly.stderr);
+  assert.match(hookOnly.stdout, /already wired for kiro at ~\/\.kiro\/hooks\/thumbgate\.json/);
+});

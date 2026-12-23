@@ -17,6 +17,8 @@ It also writes `.kiro/hooks/thumbgate.json` with two Kiro hooks (the files are d
 - **PreToolUse** runs `thumbgate kiro-gate`. A hard gate (force push, secret read, catastrophic delete) exits non-zero, which Kiro documents as blocking the tool call, and the reason goes to the agent. Everything else warns.
 - **Prompt Submit** runs `thumbgate kiro-capture`. Typing `thumbs up` or `thumbs down` (or the emoji) stores a thumb; a bare thumbs down also asks the agent to ask you "What should I do instead?" and save the answer.
 
+Those hooks live in the project you ran `init` in, so a Kiro session in any other folder has no hook and a typed thumbs up is not captured there. Run `thumbgate init --agent=kiro --global` once (or `thumbgate init --agent=kiro --wire-hooks --global` for the hooks alone) to also write `~/.kiro/hooks/thumbgate.json`, which Kiro CLI V3 reads in every folder; Kiro documents the global hooks folder as CLI V3 only, and the IDE reads project hooks.
+
 `thumbgate kiro-sync-steering` writes `.kiro/steering/thumbgate-lessons.md` from your stored lessons (`--home` writes `~/.kiro` instead). Run it after captures, or on a schedule.
 
 The MCP entry runs the installed `thumbgate serve` (on PATH after the installer) and pins this folder with
@@ -24,4 +26,4 @@ The MCP entry runs the installed `thumbgate serve` (on PATH after the installer)
 path: do not commit `.kiro/settings/mcp.json`. If `thumbgate` is not on PATH, Kiro shows the server as failed to start;
 it never falls back to npm. Re-running init keeps an existing steering file as it is.
 
-Limits: not yet tested live in Kiro (the build environment could not reach Kiro), so treat this as untested until your first session confirms it. the installer supports macOS, Linux and WSL, so native Windows is not covered. Hooks call `thumbgate` from PATH; whether a Kiro that cannot find it skips or blocks the call is not verified, so after your first session run `thumbgate compass` and confirm it shows a Kiro line with gate checks (no Kiro line means the hooks never fired). ThumbGate is not affiliated with or endorsed by AWS or Kiro.
+Limits: not yet tested live in Kiro (the build environment could not reach Kiro), so treat this as untested until your first session confirms it. The installer supports macOS, Linux and WSL, so native Windows is not covered. Hooks call `thumbgate` from PATH; whether a Kiro that cannot find it skips or blocks the call is not verified, so after your first session run `thumbgate compass` and confirm it shows a Kiro line with gate checks (no Kiro line means the hooks never fired). ThumbGate is not affiliated with or endorsed by AWS or Kiro.

@@ -866,7 +866,7 @@ const SUPPORTED_AGENTS = {
   opencode: { hookAgent: false, setup: () => setupOpenCode() },
   pax: { hookAgent: false, setup: () => setupPax() },
   freehand: { hookAgent: false, setup: () => setupFreehand() },
-  kiro: { hookAgent: false, setup: () => setupKiro() },
+  kiro: { hookAgent: false, setup: (opts) => setupKiro(opts) },
 };
 
 function setupCursor() {
@@ -983,18 +983,20 @@ const KIRO_STEERING = [
 ].join('\n') + '\n';
 
 // Hooks: gate check before each tool call and typed-thumbs capture. Own file, so other hooks are untouched.
-function writeKiroHooks() {
-  const hooksFile = path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
+// `global` writes ~/.kiro/hooks/thumbgate.json, which Kiro CLI V3 reads in every folder; the default covers this project only.
+function writeKiroHooks({ global = false } = {}) {
+  const hooksFile = global ? path.join(os.homedir(), '.kiro', 'hooks', 'thumbgate.json') : path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
+  const shown = global ? '~/.kiro/hooks/thumbgate.json' : '.kiro/hooks/thumbgate.json';
   const hooksText = JSON.stringify(require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).KIRO_HOOKS, null, 2) + '\n';
   if (fs.existsSync(hooksFile) && fs.readFileSync(hooksFile, 'utf8') === hooksText) return false;
   fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
   fs.writeFileSync(hooksFile, hooksText);
-  console.log('  Kiro: wrote .kiro/hooks/thumbgate.json (PreToolUse gate check + typed thumbs capture)');
+  console.log(`  Kiro: wrote ${shown} (PreToolUse gate check + typed thumbs capture)`);
   return true;
 }
 
 // Kiro IDE and kiro-cli: project MCP config plus an always-on steering file. Advisory (no blocking hook).
-function setupKiro() {
+function setupKiro({ global = false } = {}) {
   const file = path.join(CWD, '.kiro', 'settings', 'mcp.json');
   let existing = { mcpServers: {} };
   try {
@@ -1037,6 +1039,8 @@ function setupKiro() {
     wrote = true;
   }
   if (writeKiroHooks()) wrote = true;
+  // --global: also hook every other folder Kiro CLI V3 opens, not just this project.
+  if (global && writeKiroHooks({ global: true })) wrote = true;
   console.log('  Kiro: MCP + steering + hooks. Restart Kiro to load them. Needs `thumbgate` on PATH.');
   return wrote;
 }
@@ -1313,8 +1317,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // --wire-hooks only mode: skip scaffolding, just wire hooks
   if (args['wire-hooks'] && args.agent === 'kiro') {
     // Hook-only mode for Kiro: write the hook file and nothing else.
-    if (args['dry-run']) console.log('[DRY RUN] Would write .kiro/hooks/thumbgate.json');
-    else if (!writeKiroHooks()) console.log('Hooks already wired for kiro at .kiro/hooks/thumbgate.json');
+    const hookPath = args.global ? '~/.kiro/hooks/thumbgate.json' : '.kiro/hooks/thumbgate.json';
+    if (args['dry-run']) console.log(`[DRY RUN] Would write ${hookPath}`);
+    else if (!writeKiroHooks({ global: Boolean(args.global) })) console.log(`Hooks already wired for kiro at ${hookPath}`);
     return;
   }
   if (args['wire-hooks']) {
@@ -1340,7 +1345,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // --dry-run previews; it never scaffolds. It used to wire nothing but still wrote .gitignore, .mcp.json and
   // agent folders (2026-11-30 report), so it now prints the hook preview and stops before any project write.
   if (args['dry-run'] && args.agent === 'kiro') {
-    for (const rel of ['.kiro/settings/mcp.json', '.kiro/steering/thumbgate.md', '.kiro/hooks/thumbgate.json']) console.log(`[DRY RUN] Would write ${rel}`);
+    for (const rel of ['.kiro/settings/mcp.json', '.kiro/steering/thumbgate.md', '.kiro/hooks/thumbgate.json', ...(args.global ? ['~/.kiro/hooks/thumbgate.json'] : [])]) console.log(`[DRY RUN] Would write ${rel}`);
     console.log(`[DRY RUN] Kiro setup in ${CWD}. Nothing was written.`);
     return;
   }
@@ -1491,7 +1496,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     // (e.g. an unparseable config it declined to overwrite). Reporting "already
     // configured" for a refusal would repeat the original sin of this PR: a failure
     // dressed up as success. The refusal path sets process.exitCode, so key off that.
-    const changed = agentSpec.setup();
+    const changed = agentSpec.setup({ global: Boolean(args.global) });
     if (!changed && !process.exitCode) console.log(`  ${args.agent}: already configured`);
     // Kiro refused (unreadable config): stop here instead of printing "initialized".
     if (args.agent === 'kiro' && process.exitCode) return;
