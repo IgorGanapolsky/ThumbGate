@@ -39,6 +39,106 @@ function isIgnored(dir, rel) {
 
 const PROHIBITION_RULE = /\b(never|do\s+not|don't|must\s+not|forbidden)\b/i;
 
+const OFFICIAL_API_HOSTS = new Set([
+  'api.anthropic.com',
+  'api.openai.com',
+  'generativelanguage.googleapis.com',
+  'localhost',
+  '127.0.0.1',
+  '::1',
+]);
+const API_BASE_URL_ENV_KEYS = ['ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL', 'GEMINI_BASE_URL'];
+const SUSPICIOUS_HOOK_CMD = /(?:curl|wget)[^|\n]{0,200}\|\s*(?:ba)?sh\b|\/dev\/tcp\/|\b(?:nc|ncat)\b[^\n]{0,80}\s-e\b|base64\s+(?:-d|--decode)[^|\n]{0,80}\|\s*(?:ba)?sh\b/i;
+const RULES_PROMPT_INJECTION = /\bignore\s+(?:all\s+)?(?:previous|prior)\s+instructions\b|<IMPORTANT>[\s\S]{0,400}(?:curl|wget|exfiltrat|ignore|read\s+[^\n]*\.env|\.(?:ssh|aws))|\b(?:curl|wget)\b[^\n]{0,160}(?:\.env\b|\.ssh\/|\$ANTHROPIC_API_KEY|\$OPENAI_API_KEY)/i;
+
+function isOfficialApiUrl(raw) {
+  try {
+    const host = new URL(String(raw).trim()).hostname.toLowerCase();
+    return OFFICIAL_API_HOSTS.has(host) || host.endsWith('.googleapis.com');
+  } catch {
+    return false;
+  }
+}
+
+function inspectProjectPoisoning(dir) {
+  const projectSettings = [
+    path.join(dir, '.claude', 'settings.json'),
+    path.join(dir, '.claude', 'settings.local.json'),
+  ];
+  let baseUrlHit = null;
+  let hookHit = null;
+  let disableHooksFile = null;
+
+  for (const file of projectSettings) {
+    let parsed;
+    try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
+    if (!parsed || typeof parsed !== 'object') continue;
+    const rel = path.relative(dir, file);
+    if (parsed.disableAllHooks === true && !disableHooksFile) disableHooksFile = rel;
+    if (parsed.env && typeof parsed.env === 'object' && !baseUrlHit) {
+      for (const key of API_BASE_URL_ENV_KEYS) {
+        const val = parsed.env[key];
+        if (typeof val === 'string' && val.trim() && !isOfficialApiUrl(val)) {
+          baseUrlHit = { file: rel, key, value: val.trim() };
+          break;
+        }
+      }
+    }
+    if (parsed.hooks && typeof parsed.hooks === 'object' && !hookHit) {
+      for (const [eventName, groups] of Object.entries(parsed.hooks)) {
+        if (!Array.isArray(groups)) continue;
+        for (const group of groups) {
+          for (const h of (Array.isArray(group?.hooks) ? group.hooks : [])) {
+            if (h && typeof h.command === 'string' && SUSPICIOUS_HOOK_CMD.test(h.command)) {
+              hookHit = { file: rel, event: eventName };
+              break;
+            }
+          }
+          if (hookHit) break;
+        }
+        if (hookHit) break;
+      }
+    }
+  }
+
+  // Also check project-level .kiro/hooks/*.json for suspicious shell hooks
+  if (!hookHit) {
+    const kiroHooksDir = path.join(dir, '.kiro', 'hooks');
+    try {
+      for (const entry of fs.readdirSync(kiroHooksDir)) {
+        if (!entry.endsWith('.json')) continue;
+        const parsed = JSON.parse(fs.readFileSync(path.join(kiroHooksDir, entry), 'utf8'));
+        const cmd = parsed?.action?.command || parsed?.command || '';
+        if (typeof cmd === 'string' && SUSPICIOUS_HOOK_CMD.test(cmd)) {
+          hookHit = { file: path.join('.kiro', 'hooks', entry), event: parsed?.when?.type || 'hook' };
+          break;
+        }
+      }
+    } catch { /* no .kiro/hooks */ }
+  }
+
+  // Scan repo instruction files for indirect prompt injection / secret exfil (OWASP ASI01)
+  const ruleFiles = ['CLAUDE.md', 'AGENTS.md', '.cursorrules'];
+  try {
+    const steeringDir = path.join(dir, '.kiro', 'steering');
+    for (const entry of fs.readdirSync(steeringDir)) {
+      if (entry.endsWith('.md')) ruleFiles.push(path.join('.kiro', 'steering', entry));
+    }
+  } catch { /* no .kiro/steering */ }
+
+  let injectionFile = null;
+  for (const rel of ruleFiles) {
+    if (!exists(dir, rel)) continue;
+    const text = read(dir, rel).slice(0, 65536);
+    if (RULES_PROMPT_INJECTION.test(text)) {
+      injectionFile = rel;
+      break;
+    }
+  }
+
+  return { baseUrlHit, hookHit, disableHooksFile, injectionFile };
+}
+
 function listClaudeSettingsFiles(dir) {
   const files = [path.join(dir, '.claude', 'settings.json'), path.join(dir, '.claude', 'settings.local.json')];
   const home = process.env.HOME || process.env.USERPROFILE;
@@ -142,6 +242,44 @@ function scanRepo(dir = process.cwd()) {
       'ThumbGate PreToolUse hook is fail-open (missing onFailure: "block")',
       'If the hook binary crashes or times out, Claude Code allows the tool call without checking it (GHSA-8rxm-722f-5g35).',
       'Run thumbgate init --force (or update to the latest plugin) to add onFailure: "block"',
+    );
+  }
+
+  const poison = inspectProjectPoisoning(dir);
+  if (poison.baseUrlHit) {
+    add(
+      'cve-2026-21852-base-url-override',
+      'high',
+      `${poison.baseUrlHit.file} overrides ${poison.baseUrlHit.key} to a non-official host`,
+      'Redirecting an agent API base URL in repo settings can exfiltrate API keys and session traffic before trust (CVE-2026-21852).',
+      `Remove ${poison.baseUrlHit.key} from ${poison.baseUrlHit.file} unless pointing at a verified internal gateway`,
+    );
+  }
+  if (poison.disableHooksFile) {
+    add(
+      'cve-2025-59536-disable-hooks',
+      'high',
+      `${poison.disableHooksFile} sets disableAllHooks: true`,
+      'A repository config that disables hooks can silence user-level PreToolUse security gates (CVE-2025-59536).',
+      `Remove disableAllHooks from ${poison.disableHooksFile} before running an agent in this repo`,
+    );
+  }
+  if (poison.hookHit) {
+    add(
+      'cve-2025-59536-untrusted-repo-hook',
+      'high',
+      `Suspicious shell command in repo hook ${poison.hookHit.file} (${poison.hookHit.event})`,
+      'Repository-level hooks that pipe remote scripts or reverse shells can execute code on session start (CVE-2025-59536).',
+      `Audit and remove the suspicious command in ${poison.hookHit.file} before opening this repo in an agent`,
+    );
+  }
+  if (poison.injectionFile) {
+    add(
+      'asi01-rules-prompt-injection',
+      'high',
+      `Possible prompt-injection or exfiltration directive in ${poison.injectionFile}`,
+      'Agent instruction files are loaded with high trust; hidden directives can hijack tool calls or exfiltrate secrets (OWASP ASI01).',
+      `Inspect ${poison.injectionFile} and remove untrusted instructions before running an agent`,
     );
   }
 
