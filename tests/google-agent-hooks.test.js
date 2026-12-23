@@ -16,10 +16,14 @@ const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-google-hooks-'));
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
+// npm sets INIT_CWD to the checkout, which would point the store at this repo instead of the throwaway folder.
+const cleanEnv = { ...process.env };
+for (const name of ['INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR', 'THUMBGATE_API_KEY']) delete cleanEnv[name];
+
 function cli(command, payload, env = {}) {
   const res = cp.spawnSync(process.execPath, [CLI, command], {
     cwd: home, encoding: 'utf8', timeout: 90000, input: typeof payload === 'string' ? payload : JSON.stringify(payload),
-    env: { ...process.env, HOME: home, USERPROFILE: home, PWD: home, THUMBGATE_FEEDBACK_DIR: path.join(home, '.thumbgate'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_RATE_LIMIT: '1', ...env },
+    env: { ...cleanEnv, HOME: home, USERPROFILE: home, PWD: home, THUMBGATE_FEEDBACK_DIR: path.join(home, '.thumbgate'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_RATE_LIMIT: '1', ...env },
   });
   assert.equal(res.status, 0, res.stderr);
   return res.stdout.trim();
