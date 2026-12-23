@@ -89,7 +89,7 @@ test('a link to an empty project moves to the project with data, and Download sa
   t.after(() => browser.close());
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-training-export-'));
-  const key = crypto.randomUUID();
+  const key = 'tg_pro_' + crypto.randomUUID().replace(/-/g, '');
   const previous = { ...process.env };
   Object.assign(process.env, { THUMBGATE_FEEDBACK_DIR: root, THUMBGATE_API_KEY: key, THUMBGATE_PRO_MODE: '1', THUMBGATE_AGGREGATE_FEEDBACK: '0', _TEST_THUMBGATE_FALLBACK_FEEDBACK_DIR: root, _TEST_LEGACY_FEEDBACK_DIR: root, _TEST_API_KEYS_PATH: path.join(root, 'keys.json'), _TEST_FUNNEL_LEDGER_PATH: path.join(root, 'funnel.jsonl'), _TEST_REVENUE_LEDGER_PATH: path.join(root, 'revenue.jsonl') });
   for (const name of ['THUMBGATE_PROJECT_DIR', 'CLAUDE_PROJECT_DIR', 'INIT_CWD']) delete process.env[name];
@@ -127,7 +127,7 @@ test('a link to an empty project moves to the project with data, and Download sa
 
 test('the dashboard scripts are served as JavaScript, and the export endpoint returns the KTO rows', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-training-api-'));
-  const key = crypto.randomUUID();
+  const key = 'tg_pro_' + crypto.randomUUID().replace(/-/g, '');
   const previous = { ...process.env };
   Object.assign(process.env, { THUMBGATE_FEEDBACK_DIR: root, THUMBGATE_API_KEY: key, THUMBGATE_AGGREGATE_FEEDBACK: '0', _TEST_THUMBGATE_FALLBACK_FEEDBACK_DIR: root, _TEST_LEGACY_FEEDBACK_DIR: root, _TEST_API_KEYS_PATH: path.join(root, 'keys.json'), _TEST_FUNNEL_LEDGER_PATH: path.join(root, 'funnel.jsonl'), _TEST_REVENUE_LEDGER_PATH: path.join(root, 'revenue.jsonl') });
   for (const name of ['THUMBGATE_PROJECT_DIR', 'CLAUDE_PROJECT_DIR', 'INIT_CWD']) delete process.env[name];
