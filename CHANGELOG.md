@@ -39,6 +39,7 @@
 - 90ef00d: fix(steward): the Stale PR Steward updates at most three ready PRs per run, oldest first, and defers branch updates while 20 or more Actions runs are queued or the queue depth cannot be read.
 - af1854f: The first session now says how to teach ThumbGate: type `thumbs down: <what it did wrong>` in chat, instead of a long terminal command that plugin installs could not easily run. In Claude Code, a typed thumbs-down now shows you one line saying what ThumbGate learned, and when a rule you taught fires later, the message says it was your thumbs-down.
 - c0d340c: Wire Kiro thumbs learning loop into CLI hooks with transcript turn context, isolated thumbs-loop.jsonl storage, and npm package inclusion.
+- 49a7999: Two checks no longer stop a plain help or version screen (`--help`, `-h`, `--version`), and the check on risky actions no longer stops commands that only read. Test runs keep their entries out of `~/.thumbgate/blocks.log`, and the start-of-session warnings are not repeated after a session is compacted.
 - a27a9f6: The package now carries a library that checks an agent's messages to people. Nothing uses it yet, so no message is checked or blocked because of it.
 
 ## 1.104.0

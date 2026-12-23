@@ -386,7 +386,7 @@ function visibleEntries(entries, shown) {
 
 // Lines for the session-start reminder. Reads two small files, never a transcript.
 function foresightLines(feedbackDir, projectKey, { source = '', record = true, env = process.env } = {}) {
-  if (!enabled(env) || !feedbackDir || !projectKey) return [];
+  if (!enabled(env) || !feedbackDir || !projectKey || source === 'compact') return [];
   const dir = passiveDir(feedbackDir, projectKey);
   const cache = readJson(path.join(dir, 'foresight.json'), null);
   if (!cache || !Array.isArray(cache.entries)) return [];
