@@ -7466,7 +7466,7 @@ function assertCommonIdTokenClaims(payload, expectedClientId, nowMs) {
   if (!Number.isFinite(expSec) || expSec * 1000 <= nowMs) throw ssoError('expired_token', 'id_token expired');
 }
 
-async function verifyGoogleIdToken(idToken, expectedClientId, nowMs = Date.now()) {
+async function verifyGoogleIdToken(idToken, expectedClientId, nowMs = Date.now(), expectedNonce = null) {
   const { parts, header, payload } = parseJwtSegments(idToken);
   if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
     throw ssoError('invalid_id_token', 'Unsupported id_token header');
@@ -7477,6 +7477,9 @@ async function verifyGoogleIdToken(idToken, expectedClientId, nowMs = Date.now()
   }
   assertCommonIdTokenClaims(payload, expectedClientId, nowMs);
   if (!GOOGLE_VALID_ISSUERS.has(String(payload.iss || ''))) throw ssoError('invalid_issuer', 'id_token issuer mismatch');
+  if (expectedNonce !== null && !safeKeyEqual(String(payload.nonce || ''), String(expectedNonce))) {
+    throw ssoError('invalid_nonce', 'id_token nonce mismatch');
+  }
   const email = String(payload.email || '').trim().toLowerCase();
   const sub = String(payload.sub || '').trim();
   const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
@@ -8010,6 +8013,52 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
     firstBlockRecorded: true,
     ...(backfill ? { backfill } : {}),
   }, corsHeaders);
+}
+
+async function handleGoogleIdTokenCallback(req, res, parsed) {
+  try {
+    if (String(parsed.searchParams.get('provider') || 'google').trim().toLowerCase() !== 'google') {
+      redirectSsoError(res, 'unsupported_provider', 303);
+      return;
+    }
+    const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+    const form = await parseFormBody(req, 64 * 1024);
+    const state = String(form.state || '');
+    const reqCookies = parseCookies(req?.headers?.cookie || '');
+    // Double-submit check: the browser must hold the cookie set when sign-in started.
+    if (!state || !safeKeyEqual(String(reqCookies[SSO_STATE_COOKIE_NAME] || ''), state)) {
+      consumeSsoPendingState(state, 'google');
+      redirectSsoError(res, 'invalid_state', 303);
+      return;
+    }
+    const stateEntry = consumeSsoPendingState(state, 'google'); // single use: a replayed POST finds nothing
+    if (!stateEntry) {
+      redirectSsoError(res, 'invalid_state', 303);
+      return;
+    }
+    if (form.error) {
+      redirectSsoError(res, 'oauth_denied', 303);
+      return;
+    }
+    if (!googleClientId) {
+      redirectSsoError(res, 'sso_not_configured', 303);
+      return;
+    }
+    const idToken = String(form.id_token || '').trim();
+    if (!idToken) {
+      redirectSsoError(res, 'missing_id_token', 303);
+      return;
+    }
+    const claims = await verifyGoogleIdToken(idToken, googleClientId, Date.now(), stateEntry.nonce);
+    await completeSsoSessionAndRedirect(res, {
+      provider: 'google',
+      email: claims.email,
+      redirectStatus: 303,
+      next: stateEntry.next,
+    });
+  } catch (err) {
+    redirectSsoError(res, err?.ssoReason || 'callback_failed', 303);
+  }
 }
 
 async function handleAppleSsoCallback(req, res) {
@@ -10153,13 +10202,20 @@ async function addContext(){
       const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
       const appleClientId = String(process.env.APPLE_CLIENT_ID || '').trim();
       if (provider === 'google' && googleClientId) {
+        // No client secret configured: ask Google for a signed ID token and take it by form POST. Verifying it
+        // needs only the public client ID. With a secret, the original authorization-code flow still runs.
+        const idTokenFlow = !String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
         const stateNonce = issueSsoPendingState('google', callbackUrl, Date.now(), nextPath);
-        const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(googleClientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&response_type=code&scope=openid%20email%20profile&state=${encodeURIComponent(stateNonce)}`;
+        const flowParams = idTokenFlow
+          ? `response_type=id_token&response_mode=form_post&scope=openid%20email&nonce=${encodeURIComponent(ssoPendingStates.get(stateNonce).nonce)}`
+          : 'response_type=code&scope=openid%20email%20profile';
+        const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(googleClientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&${flowParams}&state=${encodeURIComponent(stateNonce)}`;
         const ssoStateCookie = serializeCookie(SSO_STATE_COOKIE_NAME, stateNonce, {
           maxAge: Math.floor(SSO_OAUTH_STATE_TTL_MS / 1000),
           path: '/v1/cloud/sso',
           httpOnly: true,
-          sameSite: 'Lax',
+          // Google's form POST is cross-site, so the CSRF cookie must travel with it; Lax would drop it.
+          sameSite: idTokenFlow ? 'None' : 'Lax',
           secure: true,
         });
         if (parsed.searchParams.get('format') === 'json') {
@@ -10268,6 +10324,11 @@ async function addContext(){
       } catch (err) {
         redirectSsoError(res, err?.ssoReason || 'callback_failed');
       }
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/v1/cloud/sso/callback') {
+      await handleGoogleIdTokenCallback(req, res, parsed);
       return;
     }
 
