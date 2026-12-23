@@ -47,3 +47,16 @@ test('home install says how to update, explains the plugin id and Node, and uses
   assert.match(panel, /Run <code>\/reload-plugins<\/code> \(or restart\)/, 'one reload wording right after the install command');
   assert.match(read('install.html'), /claude plugin marketplace update thumbgate-marketplace &amp;&amp; claude plugin update/);
 });
+
+test('Kiro install says where to run it, the gate-only check and removal, and stays advisory', () => {
+  const home = read('index.html');
+  const kiro = home.slice(home.indexOf('id="apanel-kiro"'), home.indexOf('id="apanel-codex"'));
+  assert.match(kiro, /inside the project folder you open in Kiro/);
+  assert.match(kiro, /Not yet tested live in Kiro/);
+  assert.match(kiro, /href="\/install#kiro"/);
+  const card = read('install.html').match(/<article class="card" id="kiro">[\s\S]*?<\/article>/)[0];
+  assert.match(card, /thumbgate kiro-gate/);
+  assert.match(card, /does not cover Kiro yet/);
+  assert.match(card, /advisory/);
+  assert.doesNotMatch(card, /--global/, '--global waits for a release that includes it');
+});

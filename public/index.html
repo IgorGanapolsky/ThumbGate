@@ -1327,8 +1327,9 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
           <div class="app-panel" id="apanel-kiro">
             <p>Kiro · Advisory MCP and steering. No enforced stop.</p>
             <pre class="cc-cmd"><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init --agent kiro</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-            <p class="step-note">Restart and check setup.</p>
+            <p class="step-note">Run it inside the project folder you open in Kiro. It writes <code>.kiro/</code> files there only. Not yet tested live in Kiro. Restart Kiro, then check setup.</p>
             <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+            <p class="step-note">Already installed another way? This adds a second copy for Kiro; <code>thumbgate doctor</code> lists every copy. <a href="/install#kiro">Kiro check and removal</a></p>
           </div>
           <div class="app-panel" id="apanel-codex">
             <p>Codex CLI (Beta) · Hook wiring only. Live enforcement tests are pending.</p>

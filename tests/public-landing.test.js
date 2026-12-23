@@ -672,8 +672,9 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
   // 21 Dec 2026: the hero's BLOCKED terminal is HTML text (was a video still), so it counts; the cap stays at 3450.
   // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents. 3500: phone-only "Send this to my computer" button (22 Dec 2026).
+  // 3600: the Kiro tab says where to run init, that it is untested live, and links the Kiro card (23 Dec 2026).
   // 3540: the Claude tab gains the update command, the full plugin id and why Node is needed (23 Dec 2026 install-clarity critique).
-  assert.ok(words.length <= 3540,`visible homepage is ${words.length} words`);
+  assert.ok(words.length <= 3600,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
