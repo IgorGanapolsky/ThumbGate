@@ -28,8 +28,15 @@ export function formatDigest(d) {
   const m = d.metrics && typeof d.metrics === 'object' ? d.metrics : {};
   const stat = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? String(v) : typeof v === 'string' && v ? clean(v, 60) : 'unavailable');
   const numbers = `*Installs (npm downloads):* ${stat(m.downloadsDay)} yesterday, ${stat(m.downloadsWeek)} last 7 days\n*Last 30 days:* ${stat(m.installs)} installs (${stat(m.activeInstalls)} active), ${stat(m.checkoutViews)} checkout views after a first block, ${stat(m.checkoutsStarted)} Pro checkouts started, ${stat(m.paidOrders)} paid orders`;
+  const sections = [
+    `Daily digest ${clean(d.date, 20)}: thumbgate.ai v${live}, npm v${npm}.`,
+    numbers.replace(/\*/g, ''),
+    `Finished in the last 24 hours: ${d.mergedAvailable === false ? 'unavailable' : mergedTotal}. ${d.mergedAvailable === false ? '' : merged.slice(0, 8).map((p) => `#${Number(p.number)} ${clean(headline(p.title), 90)}`).join('; ')}`,
+    `Stuck or waiting: ${d.openAvailable === false ? 'unavailable' : total}. ${d.openAvailable === false ? '' : waiting.slice(0, 5).map((p) => `#${Number(p.number)} ${clean(headline(p.title), 90)}${p.note ? ` (${clean(p.note, 40)})` : ''}`).join('; ')}`,
+  ];
+  const plain = sections.join('\n').slice(0, 3000);
   return {
-    text: `Daily digest: ${d.mergedAvailable === false ? 'shipped unavailable' : `${mergedTotal} shipped`}, ${d.openAvailable === false ? 'waiting unavailable' : `${total} waiting`}. Live ${live}.`,
+    text: plain,
     blocks: [
       { type: 'header', text: { type: 'plain_text', text: `ThumbGate daily digest · ${clean(d.date, 20)}` } },
       {
@@ -64,7 +71,7 @@ export default async (req) => {
   if (!bot) return new Response('slack bot token not configured', { status: 500 });
   try {
     await post(bot, CHANNEL_NAME, payload);
-    return new Response('sent', { status: 200 });
+    return new Response('sent digest-v2', { status: 200 });
   } catch (err) {
     const detail = String((err && err.message) || err).slice(0, 200);
     console.error('daily-digest: post failed:', detail);

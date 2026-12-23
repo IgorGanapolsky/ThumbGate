@@ -67,12 +67,12 @@ test('formatDigest summarises live version, shipped PRs and the waiting queue', 
     waiting: [{ number: 5891, title: 'feat: spend checkpoints', note: 'draft' }],
   });
   const flat = JSON.stringify(d);
-  assert.equal(d.text, 'Daily digest: 1 shipped, 3 waiting. Live 1.90.8.');
+  assert.match(d.text, /Finished in the last 24 hours: 1\./);
   assert.match(flat, /v1\.90\.8\*, npm shows \*v1\.90\.8\*\./);
   assert.match(flat, /#5890.*Maintenance \(release\): 1\.90\.8/);
   assert.match(flat, /Stuck or waiting \(3 open\)/);
   assert.match(formatDigest({ merged: [], waiting: [], liveVersion: 'x' }).blocks[4].text.text, /Nothing waiting/);
-  assert.equal(formatDigest({ merged: Array.from({ length: 30 }, (_, i) => ({ number: i + 1, title: 'fix: x' })), mergedCount: 42, liveVersion: '1.0.0' }).text, 'Daily digest: 42 shipped, 0 waiting. Live 1.0.0.');
+  assert.match(formatDigest({ merged: Array.from({ length: 30 }, (_, i) => ({ number: i + 1, title: 'fix: x' })), mergedCount: 42, liveVersion: '1.0.0' }).text, /Finished in the last 24 hours: 42\./);
   assert.equal(formatDigest(null), null);
 });
 

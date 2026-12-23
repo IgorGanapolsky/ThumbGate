@@ -32,17 +32,18 @@ jobs:
           set -uo pipefail
           mergedOk=true; openOk=true
           since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          merged=$(gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 2>/dev/null) || { merged="{}"; mergedOk=false; }
-          open=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 2>/dev/null) || { open="[]"; openOk=false; }
+          gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 > "$RUNNER_TEMP/merged.json" 2>/dev/null || { echo '{}' > "$RUNNER_TEMP/merged.json"; mergedOk=false; }
+          gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 > "$RUNNER_TEMP/open.json" 2>/dev/null || { echo '[]' > "$RUNNER_TEMP/open.json"; openOk=false; }
           live=$(curl -fsS --max-time 20 https://thumbgate.ai/health 2>/dev/null | jq -r '.version // empty') || live=""
           npmv=$(npm view thumbgate version 2>/dev/null) || npmv=""
           dl_day=$(curl -fsS --max-time 20 https://api.npmjs.org/downloads/point/last-day/thumbgate 2>/dev/null | jq -r '.downloads // empty') || dl_day=""
           dl_week=$(curl -fsS --max-time 20 https://api.npmjs.org/downloads/point/last-week/thumbgate 2>/dev/null | jq -r '.downloads // empty') || dl_week=""
-          real=$(curl -fsS --max-time 30 https://thumbgate.ai/v1/metrics/real 2>/dev/null) || real="{}"
+          curl -fsS --max-time 30 https://thumbgate.ai/v1/metrics/real > "$RUNNER_TEMP/real.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/real.json"
           body=$(jq -cn \
             --arg date "$(TZ=America/New_York date '+%a %b %-d')" --arg live "$live" --arg npm "$npmv" \
             --arg dd "$dl_day" --arg dw "$dl_week" --argjson mok "$mergedOk" --argjson ook "$openOk" \
-            --argjson merged "$merged" --argjson open "$open" --argjson real "$real" '
+            --slurpfile merged_f "$RUNNER_TEMP/merged.json" --slurpfile open_f "$RUNNER_TEMP/open.json" --slurpfile real_f "$RUNNER_TEMP/real.json" '
+            ($merged_f[0]) as $merged | ($open_f[0]) as $open | ($real_f[0]) as $real |
             def n($v): if ($v|type) == "string" and $v != "" then ($v|tonumber? // null) else null end;
             ($real.last30Days // {}) as $r | ($r.paidPath // {}) as $p |
             {
@@ -60,9 +61,9 @@ jobs:
               }
             }') || { echo "::error::could not build the digest body"; exit 1; }
           echo "$body"
-          token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          token=$(curl -sS --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=thumbgate-netlify" | jq -r '.value // empty')
-          code=$(curl -sS -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' -X POST https://thumbgate.netlify.app/hooks/daily-digest \
+          code=$(curl -sS --max-time 60 -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' -X POST https://thumbgate.netlify.app/hooks/daily-digest \
             -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
           echo "daily-digest hook: $code $(cat "$RUNNER_TEMP/post.txt")"
-          case "$code" in 200|202) ;; *) echo "::error title=Slack digest not delivered::hook answered $code: $(cat "$RUNNER_TEMP/post.txt")"; exit 1 ;; esac
+          case "$code" in 200) grep -q '^sent digest-v2' "$RUNNER_TEMP/post.txt" || { echo "::error title=Slack digest not confirmed::the hook is not the bot-token version: $(cat "$RUNNER_TEMP/post.txt")"; exit 1; } ;; *) echo "::error title=Slack digest not delivered::hook answered $code: $(cat "$RUNNER_TEMP/post.txt")"; exit 1 ;; esac
