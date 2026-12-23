@@ -115,9 +115,9 @@ test('the public evaluators apply the limit to a real tool call', async () => {
 
 test('the timeout fallback (blocking floor) keeps the system limit', () => {
   setTaskScope({ allowedPaths: ['src/**'], allowedSystems: ['Slack'] });
-  const floor = gatesEngine.evaluateBlockingFloor({ tool_name: 'mcp__Stripe__send_money', tool_input: {} });
+  const floor = gatesEngine.evaluateBlockingFloor({ tool_name: 'mcp__Linear__ListIssues', tool_input: {} });
   assert.ok(floor && floor.decision === 'deny' && floor.gate === 'task-scope-system-not-allowed', JSON.stringify(floor));
-  const ok = gatesEngine.evaluateBlockingFloor({ tool_name: 'mcp__Slack__post_message', tool_input: {} });
+  const ok = gatesEngine.evaluateBlockingFloor({ tool_name: 'mcp__Slack__slack_read_channel', tool_input: {} });
   assert.ok(!ok || ok.gate !== 'task-scope-system-not-allowed');
 });
 
