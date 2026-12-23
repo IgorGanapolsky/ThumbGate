@@ -2614,6 +2614,7 @@ async function buildLiveDashboardData(parsed, feedbackDir) {
     timeZone: parsed.searchParams.get('timezone'),
     now: parsed.searchParams.get('now'),
     projectKey: parseProjectSelection(parsed.searchParams),
+    day: summaryOptions.endLocalDate,
   };
   return { summaryOptions, data: await (buildsDashboardInChild() ? liveDashboardRunner.get(request) : buildLiveDashboard(request)) };
 }
@@ -2635,7 +2636,10 @@ function parseNonNegativeInteger(value, fallback) {
 function buildLiveDashboardCacheKey(parsed, feedbackDir) {
   const query = new URLSearchParams(parsed.searchParams);
   query.sort();
-  return `${dataScopeKey()}:${path.resolve(feedbackDir)}?${query.toString()}`;
+  let day = '';
+  // "today" changes at midnight, so an answer or a running build from before it is not reused after it.
+  try { day = resolveBillingSummaryOptions(parsed).endLocalDate; } catch { /* the build rejects an invalid window itself */ }
+  return `${dataScopeKey()}:${path.resolve(feedbackDir)}?${query.toString()}#${day}`;
 }
 
 async function loadCachedLiveDashboardData(parsed, feedbackDir, options = {}) {
@@ -3066,6 +3070,8 @@ function buildEnterpriseChatAnswer(prompt, dashboardData, status, opts = {}) {
 // cloud/LLM) from this install's own per-project dashboard data. Returns true if
 // it sent a response; false if the local snapshot was unavailable (caller then
 // falls through). Shared by the local-first path and the no-model fallback.
+// A dashboard that is only busy is answered here with 503: falling through would send a question that this
+// install can answer from its own data to the configured cloud model.
 async function trySendLocalDashboardChat(res, parsed, feedbackDir, prompt, suffix) {
   try {
     const dashboardResult = await loadChatDashboardData(parsed, feedbackDir);
@@ -3087,8 +3093,15 @@ async function trySendLocalDashboardChat(res, parsed, feedbackDir, prompt, suffi
       grounded: true,
     });
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (!['LIVE_DASHBOARD_BUSY', 'DASHBOARD_BUILD_CAPACITY'].includes(err?.code)) return false;
+    const seconds = err.retryAfterSeconds || 30;
+    sendJson(res, 503, {
+      ok: false,
+      error: 'dashboard_busy',
+      message: `Your data is still being prepared. Ask again in ${seconds} seconds.`,
+    }, { 'Retry-After': String(seconds) });
+    return true;
   }
 }
 

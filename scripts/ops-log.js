@@ -84,17 +84,26 @@ function startHeartbeat(dir) {
 // Logs each time the server thread stopped for a second or more, with what the process did meanwhile. A stop can begin just after
 // a tick, so the length is up to one tick short and the test allows for that. Processor time near the
 // length of the stop means our own code ran that long. Little of it with many page loads or blocks read means the disk was slow.
-// With `server`, the line also names the requests that were open, without their query strings: one of them is the likely cause.
-// One that ended after the last tick counts as open, because an answer sent right after the stop can close before the next tick.
+// With `server`, the line also names the requests that were open: one of them is the likely cause. The last few that ended since
+// the last tick count as open, because an answer sent right after the stop can close before the next tick.
+const MAX_NAMED = 5;
+
+// "GET /v1/documents/...": the query string and the later parts of a path can hold a title, an email or a token.
+function describeRequest({ method, url }) {
+  const parts = String(url).split('?')[0].split('/').slice(1);
+  const keep = ['v1', 'api'].includes(parts[0]) ? 2 : 1;
+  return `${method} /${parts.slice(0, keep).join('/').slice(0, 40)}${parts.length > keep ? '/...' : ''}`;
+}
+
 function startStallLog({ server, everyMs = 100, minMs = 1000, log = console.warn, clock = () => performance.now(), usage = () => process.resourceUsage() } = {}) {
   let at = clock();
   let before = usage();
   const open = new Map();
   let ended = [];
   const track = (req, res) => {
-    open.set(res, `${req.method} ${String(req.url).split('?')[0].slice(0, 80)}`);
+    open.set(res, describeRequest(req));
     res.once('close', () => {
-      ended.push(open.get(res));
+      ended = [open.get(res), ...ended].slice(0, MAX_NAMED);
       open.delete(res);
     });
   };
@@ -106,8 +115,9 @@ function startStallLog({ server, everyMs = 100, minMs = 1000, log = console.warn
     const lateMs = now - at - everyMs;
     if (lateMs >= minMs - everyMs) {
       const cpuMs = (after.userCPUTime + after.systemCPUTime - before.userCPUTime - before.systemCPUTime) / 1000;
-      const requests = [...ended, ...open.values()];
-      const names = requests.length ? `; open requests: ${requests.slice(0, 5).join(', ')}${requests.length > 5 ? ` and ${requests.length - 5} more` : ''}` : '';
+      const requests = [...ended, ...[...open.values()].slice(0, MAX_NAMED)];
+      const more = open.size > MAX_NAMED ? ` and ${open.size - MAX_NAMED} more` : '';
+      const names = requests.length ? `; open requests: ${requests.join(', ')}${more}` : '';
       log(`[stall] server thread stopped for about ${Math.round(lateMs)} ms: ${Math.round(cpuMs)} ms of processor time, ${after.majorPageFault - before.majorPageFault} page loads from disk, ${after.fsRead - before.fsRead} disk blocks read${names}`);
     }
     ended = [];
