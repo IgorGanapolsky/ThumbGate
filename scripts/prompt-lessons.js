@@ -307,7 +307,12 @@ function run({ prompt, sessionId, cwd }) {
   const { text } = require('./context-budget').budgetText(formatted, { sessionId });
   const lines = formatted.split('\n');
   const shown = chosen.filter((_, i) => text.includes(lines[i + 2]));
-  if (shown.length) logInjections(feedbackDir, shown, logOpts);
+  if (shown.length) {
+    logInjections(feedbackDir, shown, logOpts);
+    if (sessionId) {
+      try { require('./lesson-hook-relevance').markLessonsSeen(shown, { sessionId }); } catch { /* best effort */ }
+    }
+  }
   return text;
 }
 

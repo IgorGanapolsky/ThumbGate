@@ -7676,11 +7676,12 @@ async function runAsyncCore(rawInput, runOptions = {}) {
 
   
   const { hasCallInjectedLesson, markLessonsSeen } = require('./lesson-hook-relevance');
+  const runEnv = runOptions.env || process.env;
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
-  const resolvedSid = lessonSessionId(input, posturedResult);
+  const resolvedSid = lessonSessionId(input, posturedResult, runEnv);
   const toolUseId = input.tool_use_id || input.toolUseId || '';
-  const hooksLessonsOn = process.env.THUMBGATE_HOOK_LESSONS === '1' || process.env.THUMBGATE_HOOK_LESSONS === 'true';
+  const hooksLessonsOn = ['1', 'true', 'yes', 'on'].includes(String(runEnv.THUMBGATE_HOOK_LESSONS || '').trim().toLowerCase());
   const alreadyInjectedForCall = Boolean(hooksLessonsOn && resolvedSid && toolUseId && hasCallInjectedLesson({ sessionId: resolvedSid, toolUseId }));
   const behavioralContext = safeSecretStorageWrite || alreadyInjectedForCall ? null : buildBehavioralContext(toolName, toolInput);
   // Lessons are scoped to this call's project (field report, 4 Dec 2026: no cwd reached retrieval, so other
@@ -7715,7 +7716,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   
   const recentContext = alreadyInjectedForCall ? null : buildRecentCorrectiveActionsContext({ toolName, toolInput, cwd: lessonCwd });
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
-  const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext);
+  const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext, { env: runEnv });
   if (combinedContext && selectedForSeen.length) {
     if (deferSeen) runOptions.pendingSeen.push(...selectedForSeen);
     else if (resolvedSid) markLessonsSeen(selectedForSeen, { sessionId: resolvedSid, toolUseId });
@@ -7760,10 +7761,12 @@ function runCore(rawInput, runOptions = {}) {
   }
 
   const { hasCallInjectedLesson, markLessonsSeen } = require('./lesson-hook-relevance');
+  const runEnv = runOptions.env || process.env;
   const posturedResult = applyEnforcementPosture(result);
-  const resolvedSid = lessonSessionId(input, posturedResult);
+  const resolvedSid = lessonSessionId(input, posturedResult, runEnv);
   const toolUseId = input.tool_use_id || input.toolUseId || '';
-  const alreadyInjectedForCall = Boolean(resolvedSid && toolUseId && hasCallInjectedLesson({ sessionId: resolvedSid, toolUseId }));
+  const hooksLessonsOn = ['1', 'true', 'yes', 'on'].includes(String(runEnv.THUMBGATE_HOOK_LESSONS || '').trim().toLowerCase());
+  const alreadyInjectedForCall = Boolean(hooksLessonsOn && resolvedSid && toolUseId && hasCallInjectedLesson({ sessionId: resolvedSid, toolUseId }));
   const behavioralContext = safeSecretStorageWrite || alreadyInjectedForCall ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const lessonCwd = input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;
@@ -7794,7 +7797,7 @@ function runCore(rawInput, runOptions = {}) {
   
   const recentContext = alreadyInjectedForCall ? null : buildRecentCorrectiveActionsContext({ toolName, toolInput, cwd: lessonCwd });
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
-  const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext);
+  const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext, { env: runEnv });
   if (combinedContext && selectedForSeen.length && resolvedSid) {
     markLessonsSeen(selectedForSeen, { sessionId: resolvedSid, toolUseId });
   }
@@ -7803,17 +7806,17 @@ function runCore(rawInput, runOptions = {}) {
 }
 
 // The session to record a shown lesson under: none when this result will not print the lesson text.
-function lessonSessionId(input, result) {
+function lessonSessionId(input, result, env = process.env) {
   if (result && result.decision !== 'warn') return undefined;
-  return require('./session-key').resolveSessionKey(input);
+  return require('./session-key').resolveSessionKey(input, { env });
 }
 
 // Recent-corrections and recurring-pattern text is identical call after call; inject it
 // only when it changed since the last injection in this session. Lesson context (matched to
 // the current tool call) and design context (derived from this call's content) always pass.
-function combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext) {
+function combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext, { env = process.env } = {}) {
   const { dedupeSessionContext, enforceInjectionBudget, logInjection } = require('./session-context-dedupe');
-  const sessionId = input.session_id || input.sessionId || input.conversation_id || '';
+  const sessionId = require('./session-key').resolveSessionKey(input, { env });
   [lessonContext, recentContext, behavioralContext] = require('./action-lesson-filter').capLessonBlocks([lessonContext, recentContext, behavioralContext]);
   const staticContext = mergeContextStrings(recentContext, behavioralContext);
   const injectedStatic = dedupeSessionContext(sessionId, staticContext);

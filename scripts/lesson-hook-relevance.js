@@ -300,11 +300,14 @@ function rankInjectableLessons(lessons, options = {}) {
     if (id && seen[id]) continue; // once per session
     unseen.push(row.lesson);
   }
+  const envCap = Number(process.env.THUMBGATE_MAX_INJECTION_BYTES);
+  const defaultCap = Number.isFinite(envCap) && envCap > 0 ? Math.floor(envCap) : MAX_INJECTED_CHARS;
+  const maxBytes = Number.isFinite(options.maxChars) && options.maxChars > 0 ? Math.floor(options.maxChars) : defaultCap;
   const selected = [];
   for (const lesson of unseen) {
     if (selected.length >= maxLessons) break;
-    const trial = formatInjectableReminder([...selected, lesson], { maxLessons });
-    if (trial.length > MAX_INJECTED_CHARS && selected.length > 0) break;
+    const trial = formatInjectableReminder([...selected, lesson], { maxLessons, maxChars: maxBytes });
+    if (Buffer.byteLength(trial, 'utf8') > maxBytes && selected.length > 0) break;
     selected.push(lesson);
   }
   const selectedSet = new Set(selected);
@@ -343,42 +346,48 @@ function takeUnseenLessons(lessons, options = {}) {
   return takeUnseenLessonsWithRemaining(lessons, options).selected;
 }
 
-function truncateChars(text, room) {
-  if (text.length <= room) return text;
-  if (room <= 1) return room === 1 ? '…' : '';
-  const codePoints = Array.from(text);
+function truncateChars(text, roomBytes) {
+  if (Buffer.byteLength(text, 'utf8') <= roomBytes) return text;
+  if (roomBytes < 3) return '';
+  const ellipsisBytes = 3; // UTF-8 byte length of '…'
   let out = '';
-  for (const cp of codePoints) {
-    if (out.length + cp.length > room - 1) break;
+  let used = 0;
+  for (const cp of Array.from(text)) {
+    const b = Buffer.byteLength(cp, 'utf8');
+    if (used + b > roomBytes - ellipsisBytes) break;
     out += cp;
+    used += b;
   }
   return `${out.trimEnd()}…`;
 }
 
 function formatInjectableReminder(lessons, options = {}) {
   const envCap = Number(process.env.THUMBGATE_MAX_INJECTION_BYTES);
-  const defaultMaxChars = Number.isFinite(envCap) && envCap > 0 ? Math.floor(envCap) : MAX_INJECTED_CHARS;
-  const maxChars = Number.isFinite(options.maxChars) && options.maxChars > 0 ? Math.floor(options.maxChars) : defaultMaxChars;
+  const defaultMax = Number.isFinite(envCap) && envCap > 0 ? Math.floor(envCap) : MAX_INJECTED_CHARS;
+  const maxBytes = Number.isFinite(options.maxChars) && options.maxChars > 0 ? Math.floor(options.maxChars) : defaultMax;
   const maxLessons = Number.isInteger(options.maxLessons) && options.maxLessons >= 0 ? options.maxLessons : MAX_INJECTED_LESSONS;
   const remainingCount = Number.isInteger(options.remainingCount) && options.remainingCount > 0 ? options.remainingCount : 0;
   const header = '<system-reminder>\nThumbGate prior lesson for this tool call:';
   const footer = '\n</system-reminder>';
   let moreLine = remainingCount > 0 ? `\n(+${remainingCount} more: thumbgate lessons)` : '';
-  if (maxChars - (header.length + footer.length + moreLine.length + 4) < 16) moreLine = '';
+  const baseBytes = (m) => Buffer.byteLength(header, 'utf8') + Buffer.byteLength(footer, 'utf8') + Buffer.byteLength(m, 'utf8');
+  if (maxBytes - (baseBytes(moreLine) + 4) < 16) moreLine = '';
   const bodies = [];
-  let usedChars = header.length + footer.length + moreLine.length;
+  let usedBytes = baseBytes(moreLine);
   for (const lesson of (lessons || []).slice(0, maxLessons)) {
     const raw = lessonDisplayText(lesson);
     if (!raw || isRawTranscriptFragment(raw)) continue;
     let text = stripLessonMarkup(raw);
     if (!text || isRawTranscriptFragment(text)) continue;
     const prefix = `\n${bodies.length + 1}. `;
-    const room = maxChars - usedChars - prefix.length;
+    const prefixBytes = Buffer.byteLength(prefix, 'utf8');
+    const room = maxBytes - usedBytes - prefixBytes;
     if (room < 16) break;
     text = truncateChars(text, room);
+    if (!text) break;
     const line = `${prefix}${text}`;
     bodies.push(line);
-    usedChars += line.length;
+    usedBytes += Buffer.byteLength(line, 'utf8');
   }
   if (bodies.length === 0) return '';
   return `${header}${bodies.join('')}${moreLine}${footer}`;

@@ -28,7 +28,8 @@ function hookRunOptions(env = process.env) {
   // THUMBGATE_HOOK_LESSONS=1 brings per-call lessons back, scoped to this call's project.
   // Strict knowledge-conflict mode denies from lesson retrieval itself, so an owner who turned it on keeps it.
   const strictKnowledge = env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === '1' || env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === 'true';
-  const skipLessons = env.THUMBGATE_HOOK_LESSONS !== '1' && !strictKnowledge;
+  const hookLessonsOn = ['1', 'true', 'yes', 'on'].includes(String(env.THUMBGATE_HOOK_LESSONS || '').trim().toLowerCase());
+  const skipLessons = !hookLessonsOn && !strictKnowledge;
   return { lexicalLessons, skipLessons };
 }
 
@@ -91,9 +92,13 @@ function withPersonOverrides(output, input, env) {
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
   const ownPending = Array.isArray(options._pendingSeenOut) ? null : [];
-  const engineOut = await evaluateGateCheckInner(input, ownPending ? { ...options, _pendingSeenOut: ownPending } : options);
+  const budgetMeta = options._budgetMetaOut || { seenDropped: 0 };
+  const engineOut = await evaluateGateCheckInner(
+    input,
+    ownPending ? { ...options, _pendingSeenOut: ownPending, _budgetMetaOut: budgetMeta } : { ...options, _budgetMetaOut: budgetMeta },
+  );
   const finalOut = withPersonOverrides(strictWarningsAsk(withBaseline(engineOut, input, env), env), input, env);
-  if (ownPending && ownPending.length) commitEmittedLessons(finalOut, ownPending, input, env);
+  if (ownPending && ownPending.length) commitEmittedLessons(finalOut, ownPending, input, env, budgetMeta);
   return options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions);
 }
 
@@ -147,7 +152,7 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
 
   const { lexicalLessons, skipLessons } = hookRunOptions(env);
   const pendingSeen = [];
-  const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons, skipLessons, pendingSeen }), warnings);
+  const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons, skipLessons, pendingSeen, env }), warnings);
   // Probe-storm (docs/designs/2026-12-03-probe-storm.md): count this call's guard trips per session before the warn
   // budget hides repeats; its warning is added after the budgets below.
   // Fails open: a missing or broken module must never turn an engine deny into the CLI's error-allow.
@@ -161,7 +166,11 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   const sessionId = require('./session-key').resolveSessionKey(input, { env });
   const warned = require('./warn-budget').applyWarnBudget(approved, { sessionId, env }).output;
   // One lesson-text budget across every hook: once per session, capped per call and per session (scripts/context-budget.js).
-  const budgeted = require('./context-budget').applyContextBudget(warned, { sessionId, env }).output;
+  const budgetRes = require('./context-budget').applyContextBudget(warned, { sessionId, env });
+  const budgeted = budgetRes.output;
+  if (options._budgetMetaOut && budgetRes.seenDropped > 0) {
+    options._budgetMetaOut.seenDropped = (options._budgetMetaOut.seenDropped || 0) + budgetRes.seenDropped;
+  }
   if (Array.isArray(options._pendingSeenOut) && pendingSeen.length) options._pendingSeenOut.push(...pendingSeen);
   if (!storm) return budgeted;
   try { return require('./probe-storm-gate').apply(budgeted, storm, { env, gatesEngine, toolName, toolInput }); } catch { return budgeted; }
@@ -221,18 +230,29 @@ function timeoutVerdictInner(input, limit, env, error = null) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `ThumbGate: the full check took over ${limit} ms; the hard-block floor passed, so this call was allowed.${configNote}` } });
 }
 
-function commitEmittedLessons(output, pendingSeen, input, env) {
+function commitEmittedLessons(output, pendingSeen, input, env, budgetMeta = null) {
   if (!pendingSeen.length) return;
   try {
     const parsed = JSON.parse(output);
     const hso = parsed && parsed.hookSpecificOutput;
     if (parsed && (parsed.decision === 'block' || parsed.continue === false || (hso && ['deny', 'ask'].includes(hso.permissionDecision)))) return;
-    if (!hso || typeof hso.additionalContext !== 'string' || !hso.additionalContext.trim()) return;
-    // Only mark seen if lesson text itself survived context-budget (not merely a gate warning or designContext).
-    if (!hso.additionalContext.includes('[ThumbGate] Past mistakes')) return;
+    const ctx = (hso && typeof hso.additionalContext === 'string') ? hso.additionalContext : '';
+    const lessonSurvived = Boolean(ctx.trim()) && (
+      ctx.includes('[ThumbGate] Past mistakes')
+      || pendingSeen.some((l) => {
+        const title = String(l.title || l.whatToChange || l.content || '').replace(/^MISTAKE:\s*/i, '').trim().slice(0, 20);
+        return title.length >= 6 && ctx.includes(title);
+      })
+    );
     const sessionId = require('./session-key').resolveSessionKey(input, { env });
-    const toolUseId = input.tool_use_id || input.toolUseId || '';
-    require('./lesson-hook-relevance').markLessonsSeen(pendingSeen, { sessionId, toolUseId });
+    if (lessonSurvived) {
+      const toolUseId = input.tool_use_id || input.toolUseId || '';
+      require('./lesson-hook-relevance').markLessonsSeen(pendingSeen, { sessionId, toolUseId });
+    } else if (budgetMeta && budgetMeta.seenDropped > 0) {
+      // Context-budget confirmed this lesson was already shown earlier (e.g. UserPromptSubmit);
+      // sync seenStorePath without recording toolUseId so remaining matching lessons are not starved.
+      require('./lesson-hook-relevance').markLessonsSeen(pendingSeen, { sessionId });
+    }
   } catch { /* best effort */ }
 }
 
@@ -242,13 +262,14 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
   const limit = options.budgetMs || hookBudgetMs(env);
   let timer = null;
   const pendingSeen = [];
+  const budgetMeta = { seenDropped: 0 };
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), limit); });
   // A full check that throws is treated like one that ran out of time: the floor decides, and a floor error denies.
-  const full = require('./audit-trail').runWithAuditSession(input.session_id || input.sessionId || input.conversation_id, () => evaluateGateCheck(input, { ...options, _pendingSeenOut: pendingSeen })).then((output) => ({ output, timedOut: false }), (err) => ({ timedOut: true, error: err }));
+  const full = require('./audit-trail').runWithAuditSession(input.session_id || input.sessionId || input.conversation_id, () => evaluateGateCheck(input, { ...options, _pendingSeenOut: pendingSeen, _budgetMetaOut: budgetMeta })).then((output) => ({ output, timedOut: false }), (err) => ({ timedOut: true, error: err }));
   try {
     const first = await Promise.race([full, timeout]);
     if (!first.timedOut) {
-      commitEmittedLessons(first.output, pendingSeen, input, env);
+      commitEmittedLessons(first.output, pendingSeen, input, env, budgetMeta);
       return first;
     }
     return { output: timeoutVerdict(input, limit, env, first.error), timedOut: true };

@@ -4691,8 +4691,7 @@ function sessionStart() {
   try {
     // Compaction and /clear drop prior reminders from context: reset the lesson budget, seen-lesson store, and static-context dedupe so reminders can re-inject.
     if (hookInput && (hookInput.source === 'compact' || hookInput.source === 'clear')) {
-      const sid = hookInput.session_id || hookInput.sessionId || hookInput.conversation_id || hookInput.conversationId
-        || (hookInput.session && hookInput.session.id) || process.env.CLAUDE_SESSION_ID || process.env.CODEX_SESSION_ID;
+      const sid = require(path.join(PKG_ROOT, 'scripts', 'session-key')).resolveSessionKey(hookInput);
       try { require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(sid); } catch (_) { /* best-effort */ }
       try { require(path.join(PKG_ROOT, 'scripts', 'session-context-dedupe')).resetSessionContext(sid); } catch (_) { /* best-effort */ }
       try { require(path.join(PKG_ROOT, 'scripts', 'lesson-hook-relevance')).resetSeenSession(sid); } catch (_) { /* best-effort */ }

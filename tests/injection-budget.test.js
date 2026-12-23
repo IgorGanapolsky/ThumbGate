@@ -328,6 +328,259 @@ test('allMatched retains already-seen lessons for risk blocking, env cap applies
   const budgeted = dedupe.enforceInjectionBudget(multiSection, 115);
   assert.doesNotMatch(budgeted, /Recent corrective/);
   assert.ok(!budgeted.endsWith('\n'), 'must strip trailing blank line after dropping overflowing header');
+
+  // Indented lesson bullet ending with ':' must NEVER be misclassified as a header or wiped.
+  const colonBullet = [
+    '[ThumbGate] Past mistakes relevant to this action:',
+    '  • Never run prod deploy without checking:',
+    '    → Verify dry-run output and migration rollback script before applying changes to production.',
+  ].join('\n');
+  const colonOut = dedupe.enforceInjectionBudget(colonBullet, 110);
+  assert.match(colonOut, /Never run prod deploy without checking:/, 'indented colon bullet must survive');
+  assert.equal(filter.countLessons(colonOut), 1);
+
+  // Hook 1 reminder enforces UTF-8 byte cap (<= 300 bytes) on 4-byte emoji.
+  const emojiReminder = relevance.formatInjectableReminder([{ id: 'emoji-1', whatToChange: '🚀'.repeat(100) }]);
+  assert.ok(Buffer.byteLength(emojiReminder, 'utf8') <= 300, `expected <= 300 UTF-8 bytes, got ${Buffer.byteLength(emojiReminder, 'utf8')}`);
+});
+
+test('paired hook-pre-tool-use suppresses display, maybeBlockOnRisk blocks via allMatched even when seen, and compact deletes seenStorePath', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-paired-hook-'));
+  const home = path.join(root, 'home');
+  const project = path.join(root, 'thumbgate');
+  const feedbackDir = path.join(home, '.thumbgate');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  fs.mkdirSync(project, { recursive: true });
+  fs.mkdirSync(feedbackDir, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: project });
+
+  const proj = require('../scripts/project-identity').resolveLocalProject(project);
+  const scopeProj = require('../scripts/project-scope').resolveProjectFromCwd(project);
+  const highRiskMemory = {
+    id: 'mem-prod-risk-1',
+    category: 'error',
+    title: 'MISTAKE: unverified prod cluster deploy',
+    content: 'What went wrong: skipped smoke test on prod deploy\nHow to avoid: Run smoke test before prod cluster deploy.',
+    tags: ['negative', 'deploy-prod', 'deploy', 'prod'],
+    projectKey: proj.projectKey,
+    projectName: proj.projectName,
+    identitySource: proj.identitySource,
+    metadata: { toolsUsed: ['Bash'], project: scopeProj },
+    scope: { projectId: scopeProj },
+    timestamp: new Date(Date.now() - 48 * 3600_000).toISOString(),
+  };
+  fs.writeFileSync(path.join(feedbackDir, 'memory-log.jsonl'), `${JSON.stringify(highRiskMemory)}\n`);
+
+  const hookScript = path.join(__dirname, '..', 'scripts', 'hook-pre-tool-use.js');
+  const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+  const sessionId = `sess-paired-${process.pid}-${Date.now()}`;
+  const seenFile = relevance.seenStorePath(sessionId);
+  t.after(() => { try { fs.unlinkSync(seenFile); } catch {} });
+
+  const baseEnv = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    THUMBGATE_FEEDBACK_DIR: feedbackDir,
+    THUMBGATE_HOOK_LESSONS: 'true',
+    THUMBGATE_NO_TELEMETRY: '1',
+    THUMBGATE_TELEMETRY: '0',
+    THUMBGATE_NO_AUTO_UPDATE: '1',
+    CURSOR_SESSION_ID: sessionId,
+  };
+  const payload = JSON.stringify({
+    tool_name: 'Bash',
+    tool_input: { command: 'deploy prod cluster --release' },
+    tool_use_id: 'toolu_paired_1',
+    cwd: project,
+  });
+
+  // 1. Paired mode suppresses lesson display (delegated to gate-check) and skips writing seenStorePath.
+  const pairedAllow = spawnSync(process.execPath, [hookScript], {
+    cwd: project,
+    env: { ...baseEnv, THUMBGATE_HOOK_PAIRED: '1' },
+    input: payload,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(pairedAllow.status, 0, pairedAllow.stderr);
+  assert.doesNotMatch(pairedAllow.stdout, /ThumbGate prior lesson/);
+  assert.equal(fs.existsSync(seenFile), false, 'paired Hook 1 must not emit or mark seen');
+
+  // 2. Standalone mode emits <= 300 UTF-8 bytes and records seenStorePath under CURSOR_SESSION_ID.
+  const standalone = spawnSync(process.execPath, [hookScript], {
+    cwd: project,
+    env: { ...baseEnv, THUMBGATE_HOOK_PAIRED: '0' },
+    input: payload,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(standalone.status, 0, standalone.stderr);
+  const standaloneJson = JSON.parse(standalone.stdout || '{}');
+  const standaloneCtx = standaloneJson.hookSpecificOutput && standaloneJson.hookSpecificOutput.additionalContext || '';
+  assert.match(standaloneCtx, /ThumbGate prior lesson/);
+  assert.ok(Buffer.byteLength(standaloneCtx, 'utf8') <= 300, `standalone Hook 1 exceeded 300 bytes: ${Buffer.byteLength(standaloneCtx, 'utf8')}`);
+  assert.equal(fs.existsSync(seenFile), true, 'standalone Hook 1 must persist seenStorePath');
+
+  // 3. Even after mem-prod-risk-1 is already seen (selected === []), rankInjectableLessons.allMatched
+  //    keeps it visible to hook-pre-tool-use.maybeBlockOnRisk when THUMBGATE_HOOKS_ENFORCE=1.
+  const repeatRank = relevance.rankInjectableLessons([highRiskMemory], {
+    toolName: 'Bash',
+    actionContext: 'Bash deploy prod cluster --release',
+    project: scopeProj,
+    sessionId,
+    record: false,
+  });
+  assert.equal(repeatRank.selected.length, 0, 'already-seen lesson must not re-display');
+  assert.equal(repeatRank.allMatched.length, 1, 'already-seen lesson must remain in allMatched');
+
+  const riskScorerPath = require.resolve('../scripts/risk-scorer');
+  const origRiskExports = require.cache[riskScorerPath];
+  require.cache[riskScorerPath] = {
+    id: riskScorerPath,
+    filename: riskScorerPath,
+    loaded: true,
+    exports: { getRiskSummary: () => ({ highRiskTags: [{ key: 'deploy-prod', risk: 9 }] }) },
+  };
+  const prevEnforce = process.env.THUMBGATE_HOOKS_ENFORCE;
+  process.env.THUMBGATE_HOOKS_ENFORCE = '1';
+  try {
+    const hook = require('../scripts/hook-pre-tool-use');
+    const blockReason = hook.maybeBlockOnRisk(repeatRank.allMatched);
+    assert.ok(typeof blockReason === 'string' && blockReason.length > 0, 'maybeBlockOnRisk must block via allMatched');
+    assert.match(blockReason, /ThumbGate blocked.*deploy-prod/);
+  } finally {
+    if (prevEnforce === undefined) delete process.env.THUMBGATE_HOOKS_ENFORCE;
+    else process.env.THUMBGATE_HOOKS_ENFORCE = prevEnforce;
+    if (origRiskExports) require.cache[riskScorerPath] = origRiskExports;
+    else delete require.cache[riskScorerPath];
+  }
+
+  // 4. session-start with source='compact' resolves CURSOR_SESSION_ID via resolveSessionKey and deletes seenFile.
+  const compactRes = spawnSync(process.execPath, [cli, 'session-start'], {
+    cwd: project,
+    env: baseEnv,
+    input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'compact', cwd: project }),
+    encoding: 'utf8',
+    timeout: 60000,
+  });
+  assert.equal(compactRes.status, 0, compactRes.stderr);
+  assert.equal(fs.existsSync(seenFile), false, 'compact must delete seenStorePath resolved via CURSOR_SESSION_ID');
+});
+
+test('evaluateGateCheck defers seen-store commit on block and avoids UserPromptSubmit cross-store head-of-line starvation', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-gate-core-seen-'));
+  const home = path.join(root, 'home');
+  const project = path.join(root, 'project');
+  const feedbackDir = path.join(home, '.thumbgate');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  fs.mkdirSync(project, { recursive: true });
+  fs.mkdirSync(feedbackDir, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: project });
+
+  const proj = require('../scripts/project-identity').resolveLocalProject(project);
+  const scopeProj = require('../scripts/project-scope').resolveProjectFromCwd(project);
+  // Timestamp 48h ago so recent-mistakes (24h window) stays empty and lessonContext is isolated.
+  const oldTs = new Date(Date.now() - 48 * 3600_000).toISOString();
+  const lessonA = {
+    id: 'mem-wrangler-a',
+    category: 'error',
+    title: 'MISTAKE: wrangler deploy missing production env',
+    content: 'What went wrong: deployed to wrong worker\nHow to avoid: Always pass --env production to wrangler deploy.',
+    lastAction: { tool: 'Bash', command: 'npx wrangler deploy --env production' },
+    tags: ['negative', 'wrangler', 'deploy'],
+    projectKey: proj.projectKey,
+    projectName: proj.projectName,
+    identitySource: proj.identitySource,
+    metadata: { toolsUsed: ['Bash'], project: scopeProj },
+    scope: { projectId: scopeProj },
+    timestamp: oldTs,
+  };
+  const lessonB = {
+    id: 'mem-wrangler-b',
+    category: 'error',
+    title: 'MISTAKE: wrangler deploy skipped dry run',
+    content: 'What went wrong: broken bundle shipped\nHow to avoid: Run wrangler deploy --dry-run before publishing.',
+    tags: ['negative', 'wrangler', 'deploy'],
+    projectKey: proj.projectKey,
+    projectName: proj.projectName,
+    identitySource: proj.identitySource,
+    metadata: { toolsUsed: ['Bash'], project: scopeProj },
+    scope: { projectId: scopeProj },
+    timestamp: oldTs,
+  };
+  fs.writeFileSync(path.join(feedbackDir, 'memory-log.jsonl'), `${JSON.stringify(lessonA)}\n${JSON.stringify(lessonB)}\n`);
+
+  const sessionId = `sess-gatecore-${process.pid}-${Date.now()}`;
+  const seenFile = relevance.seenStorePath(sessionId);
+  t.after(() => { try { fs.unlinkSync(seenFile); } catch {} });
+
+  const prevFeedbackDir = process.env.THUMBGATE_FEEDBACK_DIR;
+  process.env.THUMBGATE_FEEDBACK_DIR = feedbackDir;
+  t.after(() => {
+    if (prevFeedbackDir === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR;
+    else process.env.THUMBGATE_FEEDBACK_DIR = prevFeedbackDir;
+  });
+
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    THUMBGATE_FEEDBACK_DIR: feedbackDir,
+    THUMBGATE_HOOK_LESSONS: 'true',
+    THUMBGATE_NO_TELEMETRY: '1',
+  };
+  const gateCore = require('../scripts/gate-check-core');
+  const cb = require('../scripts/context-budget');
+
+  // 1. Blocked call must NOT mark any lesson seen.
+  const deniedOut = await gateCore.evaluateGateCheck({
+    tool_name: 'Bash',
+    tool_input: { command: 'rm -rf / && npx wrangler deploy --env production' },
+    session_id: sessionId,
+    tool_use_id: 'toolu_deny_1',
+    cwd: project,
+  }, { env, skipBaselineUpsell: true });
+  assert.match(deniedOut, /"permissionDecision":"deny"/);
+  assert.equal(fs.existsSync(seenFile), false, 'blocked call must not mutate seenStorePath');
+
+  // 2. Simulate Lesson A already shown in context-budget.json while NOT yet in seenStorePath:
+  //    Call 1 drops Lesson A as seen and syncs seenStorePath; Call 2 immediately emits Lesson B
+  //    (no head-of-line starvation!).
+  cb.budgetText(
+    [
+      '[ThumbGate] Past mistakes relevant to this action — read before proceeding:',
+      '  • wrangler deploy missing production env',
+      '    → Always pass --env production to wrangler deploy.',
+      '    ✗ thumbed down: `npx wrangler deploy --env production`',
+    ].join('\n'),
+    { sessionId, env },
+  );
+
+  const call1 = await gateCore.evaluateGateCheck({
+    tool_name: 'Bash',
+    tool_input: { command: 'npx wrangler deploy --env production' },
+    session_id: sessionId,
+    tool_use_id: 'toolu_sync_1',
+    cwd: project,
+  }, { env, skipBaselineUpsell: true });
+  const parsed1 = JSON.parse(call1);
+  assert.equal(parsed1.hookSpecificOutput && parsed1.hookSpecificOutput.additionalContext || '', '');
+  assert.equal(fs.existsSync(seenFile), true, 'seenDropped must sync Lesson A into seenStorePath');
+
+  const call2 = await gateCore.evaluateGateCheck({
+    tool_name: 'Bash',
+    tool_input: { command: 'npx wrangler deploy --env production' },
+    session_id: sessionId,
+    tool_use_id: 'toolu_sync_2',
+    cwd: project,
+  }, { env, skipBaselineUpsell: true });
+  const parsed2 = JSON.parse(call2);
+  const ctx2 = parsed2.hookSpecificOutput && parsed2.hookSpecificOutput.additionalContext || '';
+  assert.match(ctx2, /wrangler deploy skipped dry run/, 'Lesson B must surface on follow-up call without starvation');
+  assert.ok(Buffer.byteLength(ctx2, 'utf8') <= 300, `Lesson B injection must stay <= 300 bytes, got ${Buffer.byteLength(ctx2, 'utf8')}`);
 });
 
 

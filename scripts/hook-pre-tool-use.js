@@ -691,7 +691,10 @@ function main() {
   const hookSessionId = require('./session-key').resolveSessionKey(input);
   const hookToolUseId = input.tool_use_id || input.toolUseId || '';
   // Lessons go in once per prompt, not before every tool call; THUMBGATE_HOOK_LESSONS=1 restores per-call lessons.
-  const retrieved = isTrueEnv(process.env.THUMBGATE_HOOK_LESSONS)
+  const paired = pairedWithGateCheck();
+  const needHookLessons = isTrueEnv(process.env.THUMBGATE_HOOK_LESSONS)
+    && (!paired || isTrueEnv(process.env.THUMBGATE_HOOKS_ENFORCE));
+  const retrieved = needHookLessons
     ? retrieveLessons(toolName, actionContext, { cwd: hookCwd, project: hookProject })
     : [];
   const { selected: lessons, remaining: remainingLessons, allMatched } = rankInjectableLessons(retrieved, {
@@ -818,16 +821,18 @@ function main() {
   const contextParts = [];
   // When paired with gate-check (parallel PreToolUse hooks in hooks/hooks.json), gate-check owns lesson display
   // so the two parallel hooks never double-inject on the same tool call.
-  if (lessons.length > 0 && !pairedWithGateCheck()) {
+  if (lessons.length > 0 && !paired) {
     // Shared with gate-check and the prompt hook: a lesson another hook already showed this session is not repeated.
     try {
-      const { text } = require('./context-budget').budgetText(
+      const { text, seenDropped } = require('./context-budget').budgetText(
         formatInjectableReminder(lessons, { remainingCount: remainingLessons.length }),
         { sessionId: hookSessionId }
       );
       if (text) {
         if (!pendingAsk) markLessonsSeen(lessons, { sessionId: hookSessionId, toolUseId: hookToolUseId });
         contextParts.push(text);
+      } else if (seenDropped > 0 && !pendingAsk) {
+        markLessonsSeen(lessons, { sessionId: hookSessionId });
       }
     } catch (err) {
       failOpen(err);

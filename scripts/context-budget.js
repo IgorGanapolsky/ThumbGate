@@ -151,6 +151,7 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   let callChars = 0;
   let dropped = 0;
   let staleDropped = 0;
+  let seenDropped = 0;
   let overCap = false;
   const keep = new Array(lines.length).fill(false);
   const perCallLimit = callCap(env);
@@ -168,11 +169,11 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
     const p = parentOf[i];
     if (st === 'pass') { keep[i] = p === -1 || status[p] === 'pass' || keep[p]; continue; }
     if (st === 'stale' || (p !== -1 && status[p] === 'stale')) { staleDropped += st === 'stale' ? 1 : 0; continue; }
-    if (st === 'seen') { dropped += 1; continue; }
+    if (st === 'seen') { dropped += 1; seenDropped += 1; continue; }
     // st === 'new'
     if (p !== -1 && status[p] !== 'pass' && !keep[p]) {
       if (status[p] !== 'seen' || !charge(p)) { dropped += 1; continue; }
-      keep[p] = true; dropped -= 1; // the title comes back as context for its new advice
+      keep[p] = true; dropped -= 1; seenDropped -= 1; // the title comes back as context for its new advice
     }
     if (!charge(i)) { dropped += 1; continue; }
     keep[i] = true;
@@ -203,22 +204,22 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   }
   session.dropped += dropped;
   if (sessionId && !given) writeState(state, env);
-  return { text: result, dropped, staleDropped, chars: callChars };
+  return { text: result, dropped, staleDropped, seenDropped, chars: callChars };
 }
 
 /** Apply the budget to a hook's JSON output (hookSpecificOutput.additionalContext). Refusals pass unchanged. */
 function applyContextBudget(output, { sessionId, env = process.env, now = Date.now() } = {}) {
-  if (sessionCap(env) === null) return { output, dropped: 0 };
+  if (sessionCap(env) === null) return { output, dropped: 0, seenDropped: 0 };
   let parsed;
-  try { parsed = JSON.parse(output); } catch { return { output, dropped: 0 }; }
-  if (!parsed || typeof parsed !== 'object' || isRefusal(parsed)) return { output, dropped: 0 };
+  try { parsed = JSON.parse(output); } catch { return { output, dropped: 0, seenDropped: 0 }; }
+  if (!parsed || typeof parsed !== 'object' || isRefusal(parsed)) return { output, dropped: 0, seenDropped: 0 };
   const hso = parsed.hookSpecificOutput;
-  if (!hso || typeof hso.additionalContext !== 'string' || !hso.additionalContext.trim()) return { output, dropped: 0 };
+  if (!hso || typeof hso.additionalContext !== 'string' || !hso.additionalContext.trim()) return { output, dropped: 0, seenDropped: 0 };
   const res = budgetText(hso.additionalContext, { sessionId, env, now });
-  if (res.text === hso.additionalContext) return { output, dropped: 0 };
+  if (res.text === hso.additionalContext) return { output, dropped: 0, seenDropped: res.seenDropped || 0 };
   hso.additionalContext = res.text;
   for (const key of ['systemReminder', 'thumbgateSystemReminder']) if (typeof hso[key] === 'string') hso[key] = res.text;
-  return { output: JSON.stringify(parsed), dropped: res.dropped + res.staleDropped };
+  return { output: JSON.stringify(parsed), dropped: res.dropped + res.staleDropped, seenDropped: res.seenDropped || 0 };
 }
 
 /** After a compaction the summary dropped what was shown: let this session show it again. */

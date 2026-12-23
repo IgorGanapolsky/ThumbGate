@@ -112,23 +112,24 @@ function enforceInjectionBudget(text, maxBytes = Number(process.env.THUMBGATE_MA
   const lines = text.split('\n');
   const kept = [];
   let used = 0;
+  const isHeaderLine = (l) => !/^\s/.test(l) && /:\s*$/.test(l);
   for (const line of lines) {
     const lineBytes = Buffer.byteLength(line, 'utf8') + (kept.length ? 1 : 0);
     if (used + lineBytes > limit) {
       const remaining = limit - used - (kept.length ? 1 : 0);
-      const isHeader = /:\s*$/.test(line);
+      const isHeader = isHeaderLine(line);
       if (kept.length === 0 || (remaining >= 24 && !isHeader)) {
         const budget = kept.length === 0 ? limit : remaining;
         const truncated = truncateUtf8(line, budget);
         if (truncated) kept.push(truncated);
-      } else if (kept.length === 1 && /:\s*$/.test(kept[0]) && !isHeader) {
+      } else if (kept.length === 1 && isHeaderLine(kept[0]) && !isHeader) {
         // Never emit a bare orphan header with no lesson content underneath.
         kept.length = 0;
         const truncated = truncateUtf8(line, limit);
         if (truncated) kept.push(truncated);
       } else {
         // Strip any trailing header or blank line left without a body line underneath.
-        while (kept.length > 0 && (!kept[kept.length - 1].trim() || /:\s*$/.test(kept[kept.length - 1]))) kept.pop();
+        while (kept.length > 0 && (!kept[kept.length - 1].trim() || isHeaderLine(kept[kept.length - 1]))) kept.pop();
       }
       break;
     }
