@@ -12,5 +12,5 @@ Measured on Igor's Mac (Claude Code logs, usage fields only), Monday Dec 21 12 P
 
 ## What actually enforces this
 
-- `.claude/settings.json` sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000`. The Claude Code env-vars docs list it as the auto-compact window in tokens (100000 or more) and say `env` entries in settings files reach Claude Code's environment. Public issue reports say the related `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is ignored from the `env` block in some versions, so this is not verified on Igor's Mac (Claude Code 2.1.357). Compaction shrinks context; it does not end a session.
+- `.claude/settings.json` sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`. Igor's local `compact-window-guard` hook refuses anything below 400000 (a small window made autocompact thrash on Dec 18, 2026), so 200000 was too low; the 200K handoff in rule 3 is a habit, not this setting. The Claude Code env-vars docs list it as the auto-compact window in tokens (100000 or more) and say `env` entries in settings files reach Claude Code's environment. Public issue reports say the related `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is ignored from the `env` block in some versions, so this is not verified on Igor's Mac (Claude Code 2.1.357). Compaction shrinks context; it does not end a session.
 - Rules 1 to 4 are written rules only. Nothing stops a session from running for days.

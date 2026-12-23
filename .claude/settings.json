@@ -1,7 +1,7 @@
 {
   "env": {
     "ENABLE_PROMPT_CACHING_1H": "1",
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000"
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"
   },
   "permissions": {
     "deny": [
