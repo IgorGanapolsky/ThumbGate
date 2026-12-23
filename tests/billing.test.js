@@ -1093,11 +1093,21 @@ describe('billing.js — funnel ledger', () => {
               traceId: 'trace_webhook_email',
               planId: 'pro',
               billingCycle: 'monthly',
+              visitAutomated: 'no',
+              visitHeadless: 'no',
+              visitAgent: 'none',
+              visitFromSite: 'yes',
+              visitSecondsToClick: '10_to_60',
             },
           },
         },
       })), null);
 
+      const ledgers = [process.env._TEST_FUNNEL_LEDGER_PATH, process.env._TEST_REVENUE_LEDGER_PATH].map((file) => fs.readFileSync(file, 'utf8'));
+      for (const text of ledgers) {
+        assert.match(text, /webhook_email/);
+        assert.doesNotMatch(text, /visitAutomated|visitHeadless|visitAgent|visitFromSite|visitSecondsToClick/, 'the visit facts stay in Stripe');
+      }
       assert.equal(result.handled, true);
       assert.equal(result.action, 'provisioned_api_key');
       assert.ok(result.result.key.startsWith('tg_'));

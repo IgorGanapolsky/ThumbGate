@@ -3689,6 +3689,18 @@ ${planView.team
     gateNote.style.display = 'block';
     gateNote.textContent = text;
   }
+  // How the click was made, for the checkout record in Stripe (see the privacy page). Never blocks a purchase.
+  function visitFacts() {
+    try {
+      if (navigator.globalPrivacyControl === true || navigator.doNotTrack === '1' || window.doNotTrack === '1') return { optOut: true };
+      var from = document.referrer;
+      return {
+        automated: typeof navigator.webdriver === 'boolean' ? navigator.webdriver : null,
+        fromSite: !!from && new URL(from).origin === location.origin,
+        seconds: performance.now() / 1000
+      };
+    } catch (_) {}
+  }
   // A checkout session opens only after a trusted pointer or keyboard event and a
   // single-use token from the server. The submit button is disabled after the first
   // submit so a double click cannot spend a second token.
@@ -3713,7 +3725,7 @@ ${planView.team
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ buttonId: buttonId, landingPage: pick('landing_path') || window.location.pathname })
+        body: JSON.stringify({ buttonId: buttonId, landingPage: pick('landing_path') || window.location.pathname, visit: visitFacts() })
       }).then(function(r) {
         if (!r.ok) throw new Error('token ' + r.status);
         return r.json();
@@ -13397,6 +13409,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         remoteAddress: req.socket && req.socket.remoteAddress,
         buttonId: tokenBody && tokenBody.buttonId,
         landingPage: tokenBody && tokenBody.landingPage,
+        visit: tokenBody && tokenBody.visit,
       });
       if (!token) {
         sendJson(res, 403, { error: 'Browser request required', code: 'HUMAN_CLICK_REQUIRED' }, tokenHeaders);

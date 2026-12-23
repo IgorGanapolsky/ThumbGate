@@ -139,3 +139,17 @@ No file is added to the npm package.
 - The page sends its three values to our own server in a plain request body. A consented recorder that captured request bodies could see them, but any script in the page can already read the same flag, referrer and timing.
 - Opted-out visitors stay harder to place. That is the point of the opt-out.
 - The page function exists three times because the three pages share no script; the tests check each.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 683f9e84f4cbb6c44b3e6b59fb4241b216430d89a322efd4bd4c6dec99f4fefa
+author_run: session_01XTbxEXwBuqLu5J6ToJddrP
+stamped_at: 2026-12-23T15:31:37Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-23-checkout-visit-facts/comprehension.md
+report_sha256 comprehension: d207d3eada3319c2b6d06dbb09e9793ae504079a4a9a20e636088ae49c8f2d2d
+review adversarial: docs/designs/reviews/2026-12-23-checkout-visit-facts/adversarial.md
+report_sha256 adversarial: 3672eb7938013e9fcdd4d9d86ac61ab25cf147052d63e6bdfa78d7a0debc5f45
+review readiness: docs/designs/reviews/2026-12-23-checkout-visit-facts/readiness.md
+report_sha256 readiness: 670562dd05270a77d60789ebb71f6349d37f574e804253d1c92c45e30b153319
+-->

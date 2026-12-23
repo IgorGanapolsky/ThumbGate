@@ -1192,8 +1192,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.38 -> 14.40 MB (2026-12-22): scripts/contact-guard.js (five pre-send contact checks) and its gates-engine hook, about 26 KB, on top of the free hosted key. Measured 14,393,397.
   //   14.40 -> 14.42 MB (2026-12-22): the contact guard's Slack, draft and own-review checks (about 9 KB) on top of the people-only metrics and learning loop from main. Measured 14,404,974.
   //   14.42 -> 14.45 MB (2026-12-22): public/for-business.html (owner page, about 24 KB) on top of main. Measured under this ceiling locally.
-  manifest.unpackedSize <= 14_450_000,
-  `npm package should stay <= 14.45 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.45 -> 14.46 MB (2026-12-23): five visit facts at the checkout click (gate, owner labels, privacy page), about 7 KB. Measured 14,457,334.
+  manifest.unpackedSize <= 14_460_000,
+  `npm package should stay <= 14.46 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

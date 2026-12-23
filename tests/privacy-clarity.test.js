@@ -18,6 +18,11 @@ test('REQ-02: privacy page no longer claims advertising storage is denied or a t
   assert.doesNotMatch(html, /time[- ]?zone/i);
 });
 
+test('the privacy page names the five checkout facts, where they stay and who is skipped', () => {
+  const bullet = /<li>Starting a checkout:[\s\S]*?<\/li>/.exec(html)[0];
+  for (const part of [/it is automated/, /without a screen/, /AI company's agent/, /another page on our site/, /seconds passed/, /only with the checkout record in Stripe/, /never block/, /GPC or DNT/]) assert.match(bullet, part);
+});
+
 test('REQ-03: the Clarity bullet is well formed (no stray punctuation before the parenthesis closes)', () => {
   assert.doesNotMatch(html, /pages,\)/);
 });
