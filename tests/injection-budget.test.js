@@ -389,6 +389,7 @@ test('paired hook-pre-tool-use suppresses display, maybeBlockOnRisk blocks via a
     THUMBGATE_NO_AUTO_UPDATE: '1',
     CURSOR_SESSION_ID: sessionId,
   };
+  delete baseEnv.CLAUDE_PLUGIN_ROOT;
   const payload = JSON.stringify({
     tool_name: 'Bash',
     tool_input: { command: 'deploy prod cluster --release' },
@@ -469,7 +470,7 @@ test('paired hook-pre-tool-use suppresses display, maybeBlockOnRisk blocks via a
   assert.equal(fs.existsSync(seenFile), false, 'compact must delete seenStorePath resolved via CURSOR_SESSION_ID');
 });
 
-test('evaluateGateCheck defers seen-store commit on block and avoids UserPromptSubmit cross-store head-of-line starvation', async (t) => {
+test('evaluateGateCheck and evaluateGateCheckBudgeted defer seen-store commit on block/ask/timeout and avoid cross-store starvation', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-gate-core-seen-'));
   const home = path.join(root, 'home');
   const project = path.join(root, 'project');
@@ -535,7 +536,7 @@ test('evaluateGateCheck defers seen-store commit on block and avoids UserPromptS
   const gateCore = require('../scripts/gate-check-core');
   const cb = require('../scripts/context-budget');
 
-  // 1. Blocked call must NOT mark any lesson seen.
+  // 1a. Blocked call must NOT mark any lesson seen.
   const deniedOut = await gateCore.evaluateGateCheck({
     tool_name: 'Bash',
     tool_input: { command: 'rm -rf / && npx wrangler deploy --env production' },
@@ -545,6 +546,54 @@ test('evaluateGateCheck defers seen-store commit on block and avoids UserPromptS
   }, { env, skipBaselineUpsell: true });
   assert.match(deniedOut, /"permissionDecision":"deny"/);
   assert.equal(fs.existsSync(seenFile), false, 'blocked call must not mutate seenStorePath');
+
+  // 1b. 'ask' refusal must NOT mark any lesson seen.
+  const ge = require('../scripts/gates-engine');
+  const origRunAsync = ge.runAsync;
+  ge.runAsync = async (inp, opts) => {
+    if (Array.isArray(opts && opts.pendingSeen)) opts.pendingSeen.push(lessonA);
+    return JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason: 'owner approval required',
+        additionalContext: '[ThumbGate] Past mistakes\n  • wrangler deploy missing production env',
+      },
+    });
+  };
+  try {
+    const askOut = await gateCore.evaluateGateCheck({
+      tool_name: 'Bash',
+      tool_input: { command: 'npx wrangler deploy --env production' },
+      session_id: sessionId,
+      tool_use_id: 'toolu_ask_1',
+      cwd: project,
+    }, { env, skipBaselineUpsell: true });
+    assert.equal(JSON.parse(askOut).hookSpecificOutput.permissionDecision, 'ask');
+    assert.equal(fs.existsSync(seenFile), false, 'ask refusal must not mutate seenStorePath');
+  } finally {
+    ge.runAsync = origRunAsync;
+  }
+
+  // 1c. Timed-out evaluateGateCheckBudgeted must abort seen-store commit.
+  ge.runAsync = async (inp, opts) => {
+    await new Promise((r) => setTimeout(r, 80));
+    if (Array.isArray(opts && opts.pendingSeen)) opts.pendingSeen.push(lessonA);
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: '[ThumbGate] Past mistakes\n  • slow' } });
+  };
+  try {
+    const timed = await gateCore.evaluateGateCheckBudgeted({
+      tool_name: 'Bash',
+      tool_input: { command: 'npx wrangler deploy --env production' },
+      session_id: sessionId,
+      tool_use_id: 'toolu_timeout_1',
+      cwd: project,
+    }, { env, budgetMs: 10, skipBaselineUpsell: true });
+    assert.equal(timed.timedOut, true);
+    assert.equal(fs.existsSync(seenFile), false, 'timed-out gate-check must not commit seenStorePath');
+  } finally {
+    ge.runAsync = origRunAsync;
+  }
 
   // 2. Simulate Lesson A already shown in context-budget.json while NOT yet in seenStorePath:
   //    Call 1 drops Lesson A as seen and syncs seenStorePath; Call 2 immediately emits Lesson B
@@ -559,25 +608,26 @@ test('evaluateGateCheck defers seen-store commit on block and avoids UserPromptS
     { sessionId, env },
   );
 
-  const call1 = await gateCore.evaluateGateCheck({
+  const call1 = await gateCore.evaluateGateCheckBudgeted({
     tool_name: 'Bash',
     tool_input: { command: 'npx wrangler deploy --env production' },
     session_id: sessionId,
     tool_use_id: 'toolu_sync_1',
     cwd: project,
   }, { env, skipBaselineUpsell: true });
-  const parsed1 = JSON.parse(call1);
+  const parsed1 = JSON.parse(call1.output);
+  assert.equal(call1.timedOut, false);
   assert.equal(parsed1.hookSpecificOutput && parsed1.hookSpecificOutput.additionalContext || '', '');
   assert.equal(fs.existsSync(seenFile), true, 'seenDropped must sync Lesson A into seenStorePath');
 
-  const call2 = await gateCore.evaluateGateCheck({
+  const call2 = await gateCore.evaluateGateCheckBudgeted({
     tool_name: 'Bash',
     tool_input: { command: 'npx wrangler deploy --env production' },
     session_id: sessionId,
     tool_use_id: 'toolu_sync_2',
     cwd: project,
   }, { env, skipBaselineUpsell: true });
-  const parsed2 = JSON.parse(call2);
+  const parsed2 = JSON.parse(call2.output);
   const ctx2 = parsed2.hookSpecificOutput && parsed2.hookSpecificOutput.additionalContext || '';
   assert.match(ctx2, /wrangler deploy skipped dry run/, 'Lesson B must surface on follow-up call without starvation');
   assert.ok(Buffer.byteLength(ctx2, 'utf8') <= 300, `Lesson B injection must stay <= 300 bytes, got ${Buffer.byteLength(ctx2, 'utf8')}`);

@@ -274,16 +274,19 @@ function logInjections(feedbackDir, lessons, { sessionId = '', prompt = '', surf
 
 function readPromptInput(env, stdinText) {
   let prompt = env.CLAUDE_USER_PROMPT || '';
-  let sessionId = env.CLAUDE_SESSION_ID || '';
+  let parsed = {};
   let cwd = env.CLAUDE_PROJECT_DIR || process.cwd();
   if (stdinText) {
     try {
-      const parsed = JSON.parse(stdinText);
-      if (typeof parsed.prompt === 'string') prompt = parsed.prompt;
-      sessionId = parsed.session_id || parsed.sessionId || sessionId;
-      cwd = parsed.cwd || cwd;
+      const obj = JSON.parse(stdinText);
+      if (obj && typeof obj === 'object') {
+        parsed = obj;
+        if (typeof obj.prompt === 'string') prompt = obj.prompt;
+        cwd = obj.cwd || cwd;
+      }
     } catch { /* plain text prompts are fine */ }
   }
+  const sessionId = require('./session-key').resolveSessionKey({ ...parsed, cwd }, { env });
   return { prompt, sessionId, cwd };
 }
 

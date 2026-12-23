@@ -533,6 +533,7 @@ const {
 function pairedWithGateCheck(argv = process.argv, env = process.env) {
   if (argv.includes('--with-gate-check')) return true;
   if (env.THUMBGATE_HOOK_PAIRED === '1') return true;
+  if (env.THUMBGATE_HOOK_PAIRED === '0' || env.THUMBGATE_HOOK_PAIRED === 'false') return false;
   const pluginRoot = env.CLAUDE_PLUGIN_ROOT;
   if (!pluginRoot) return false;
   try { return fs.realpathSync(pluginRoot) === fs.realpathSync(path.resolve(__dirname, '..')); } catch { return false; }

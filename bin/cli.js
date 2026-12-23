@@ -4397,7 +4397,10 @@ function hookAutoCapture() {
     try {
       const reminder = require(path.join(PKG_ROOT, 'scripts', 'prompt-lessons')).run({
         prompt,
-        sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '',
+        sessionId: require(path.join(PKG_ROOT, 'scripts', 'session-key')).resolveSessionKey({
+          session_id: promptEnvelope.sessionId,
+          cwd: promptEnvelope.projectDir || CWD,
+        }),
         cwd: promptEnvelope.projectDir || CWD,
       });
       // run() applies the session's context budget itself, before it logs which lessons were shown.
