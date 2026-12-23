@@ -9765,7 +9765,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         const script = fs.readFileSync(WEBMCP_SCRIPT_PATH, 'utf-8');
         res.writeHead(200, {
           'Content-Type': 'application/javascript; charset=utf-8',
-          'Cache-Control': 'public, max-age=86400',
+          // Tool guidance can change independently of the HTML templates.
+          'Cache-Control': 'no-cache',
         });
         if (!isHeadRequest) {
           res.end(script);

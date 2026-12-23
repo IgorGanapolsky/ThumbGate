@@ -93,16 +93,26 @@ test('WebMCP meta and response header agree on all three public pages and stay o
   const server = require('../src/api/server').createApiServer();
   t.after(() => server.close());
   const [handle] = server.listeners('request');
-  async function get(url, host = 'thumbgate.ai', proto = 'https') {
+  async function get(url, host = 'thumbgate.ai', proto = 'https', status = 200) {
     const req = new http.IncomingMessage(new PassThrough());
     Object.assign(req, { method: 'GET', url, headers: { host, 'x-forwarded-proto': proto, dnt: '1' } });
     const res = new http.ServerResponse(req);
     let body;
     res.end = (value) => { body = value; res.emit('finish'); };
     await handle(req, res);
-    assert.equal(res.statusCode, 200, url);
-    return { body, header: res.getHeader('Origin-Trial'), length: res.getHeader('Content-Length') };
+    assert.equal(res.statusCode, status, url);
+    return {
+      body, header: res.getHeader('Origin-Trial'), length: res.getHeader('Content-Length'),
+      cache: res.getHeader('Cache-Control'), location: res.getHeader('Location'),
+    };
   }
+  const redirect = await get('/install?agent=claude&utm_source=webmcp', 'www.thumbgate.ai', 'https', 301);
+  assert.equal(redirect.location, 'https://thumbgate.ai/install?agent=claude&utm_source=webmcp');
+  assert.equal(redirect.header, undefined);
+  const signIn = await get('/signin');
+  assert.equal(signIn.header, undefined);
+  assert.deepEqual(trialTokens(signIn.body), []);
+  assert.doesNotMatch(signIn.body, /webmcp\.js/);
   for (const url of ['/', '/pricing', '/install']) {
     const page = await get(url);
     assert.ok(page.header, url);
@@ -111,10 +121,13 @@ test('WebMCP meta and response header agree on all three public pages and stay o
     const script = page.body.match(/src="(\/js\/webmcp\.js\?v=\d+)"/);
     assert.ok(script, url);
     assert.ok(page.body.indexOf(page.header) < page.body.indexOf(script[1]));
-    assert.match((await get(script[1])).body, /registerTool/);
+    const asset = await get(script[1]);
+    assert.match(asset.body, /registerTool/);
+    assert.equal(asset.cache, 'no-cache', 'revalidate WebMCP guidance on each visit');
     for (const alt of [await get(url, 'preview.example'), await get(url, 'thumbgate.ai', 'http')]) {
       assert.equal(alt.header, undefined);
       assert.deepEqual(trialTokens(alt.body), []);
+      assert.ok(alt.body.includes(script[1]), 'native WebMCP remains available without a trial');
       assert.equal(Number(alt.length), Buffer.byteLength(alt.body));
     }
   }
