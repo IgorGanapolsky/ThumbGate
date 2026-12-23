@@ -91,3 +91,17 @@ Igor, the owner, decided on 2026-12-23 (project chat, "never limit any of our ag
 *   Advice repeats on each send with no history read. It is the signal that tells an agent to read the history.
 *   `warnOnlyResult` counts warn fires, and the hard floor can run more than once per call, so the `contact-guard` warn counts can run high. No success metric ships here; a follow-up can count advisories per send.
 *   Cost: `isSend` exits early for every non-send call. A send does one read of `contacts.json`, and after the allow one locked read and write (3 s lock).
+
+<!-- design-review
+verdict: GO
+doc_sha256: f27bd5f5914bcaa0b6e7cc88c71ceecb27b5ddf5a5f656517e4a61869165d39e
+author_run: session_01XTbxEZapcndBaMxw8LNN2A
+stamped_at: 2026-12-23T14:39:56Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-23-contact-guard-wiring/comprehension.md
+report_sha256 comprehension: 32df6574b3fb895a974b9fabd3a1c89070151bcf87c3ecdcacd9edc4eda548df
+review adversarial: docs/designs/reviews/2026-12-23-contact-guard-wiring/adversarial.md
+report_sha256 adversarial: f73b9e5de9db783f290ef3f5f07dcb93a8dad79cbf97c26d73f76a21bccbe4f2
+review readiness: docs/designs/reviews/2026-12-23-contact-guard-wiring/readiness.md
+report_sha256 readiness: c974e0ce8780a1e9dbc8e8a6d8bc474ede08b5f426047d92352d9b5a50eb04ae
+-->
