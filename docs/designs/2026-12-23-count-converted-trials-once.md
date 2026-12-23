@@ -27,6 +27,7 @@ Three causes, all in `scripts/billing.js`:
 - **Charge row:** what `buildStripeReconciledRevenueEvent` builds from a Stripe charge (event `stripe_charge_reconciled`, marked `metadata.stripeReconciled`).
 - **Public paid-order count:** `countStripeVerifiedPaidOrdersLive` = ledger merged with `listStripeCompletedCheckoutOrders`. It counts groups that have a known amount above 0, so $0 rows never count. The result is cached for 10 minutes. The listing's status sets its `basis`: `ok` = `stripe_reconciled`, `partial` = `stripe_partial`, anything else = `ledger_only` (retried after 60 seconds; it never replaces a better cached value).
 - **Billing summary:** `getBillingSummariesLive` = ledger and funnel records plus `listStripeReconciledRevenueEvents`, then drops Stripe rows whose known amount is 0. `revenue.paidOrders` counts rows; `revenue.external` groups rows that share an id and needs a buyer email.
+- **Processes:** the hosted service computes each public count, billing summary and live dashboard in a new child process, so nothing kept in memory there survives to the next one.
 - **Funnel records:** for a completed checkout the webhook also writes `paid` funnel records whose evidence is the session id. The summary and the public count derive a row from each, merge it into the ledger row of that session, and drop $0 ones.
 - **Merging** (`mergeRevenueEvents`): an incoming row matches an existing one when they share an order key, payment intent id or charge id. A matching row marked `stripeReconciled` overwrites every field it carries: the buyer email is the incoming one else the existing one, the classification is internal if either is, else test if either is. Any other match leaves the existing row as it is.
 - **Exclusions:** `classifyRevenueRecord` marks a row test (`livemode` false, test metadata, automated or synthetic buyer) or internal (owner or internal metadata). The public count and `revenue.external` leave those out; `revenue.paidOrders` includes them, as today.
@@ -36,14 +37,14 @@ Three causes, all in `scripts/billing.js`:
 
 ### 1. The price catalog knows every product checkout sells
 
-`listStripeReconciledRevenueEvents` also resolves, one read at a time (only two Stripe reads may run at once):
+Today `listStripeReconciledRevenueEvents` makes two price reads (`prices.retrieve(STRIPE_PRICE_ID)`, then that product's price list). Instead it makes one, `prices.list({ limit: 100 })`, which returns the account's active prices with their `product` and `lookup_key`. From it:
 
-- every non-empty id from `configuredCheckoutPrices()` (Pro monthly, Pro annual, Team monthly) that the current price list does not already hold, by `prices.retrieve`;
-- the Team price by lookup key (`prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], limit: 1 })`), because checkout falls back to it when the configured id is wrong. Reporting never calls `ensureTeamSeatPrice`, which can create prices.
+- the wanted ids are `STRIPE_PRICE_ID` and every non-empty id from `configuredCheckoutPrices()` (Pro monthly, Pro annual, Team monthly); any that the list does not hold is read by `prices.retrieve`, one at a time (only two Stripe reads may run at once);
+- the Team price carrying `TEAM_SEAT_LOOKUP_KEY` is also wanted, because checkout falls back to it when the configured id is wrong. Reporting never calls `ensureTeamSeatPrice`, which can create prices.
 
-These reads count against the 3.5-second reconciliation budget, so successfully read extra prices are kept in memory for an hour.
+`buildStripePriceCatalog(currentPrice, relatedPrices, extraPrices = [])` keeps a set `productIds`: the current product (`STRIPE_PRODUCT_ID`, else the current price's) plus the product of each other wanted price. `relatedPrices` are the listed prices on those products; retrieved ones are passed as `extraPrices`. Both matchers test membership in that set. `matchStripeChargeFromSubscriptions` also treats `unit_amount` times the item's `quantity` (1 when absent) as an exact amount match, so a 2-seat Team charge of $48 matches without relying on its description; the description fallback stays.
 
-`buildStripePriceCatalog(currentPrice, relatedPrices, extraPrices = [])` adds `extraPrices` (the two bullets above) to `prices` and keeps a set `productIds`: the current product plus each extra price's product. Both matchers test membership in that set. `matchStripeChargeFromSubscriptions` also treats `unit_amount` times the item's `quantity` (1 when absent) as an exact amount match, so a 2-seat Team charge of $48 matches without relying on its description; the description fallback stays. If any of these reads fails, Pro reconciliation still runs and the result is `complete: false`, status `partial`.
+The usual case is one read fewer than today, so the 3.5-second budget is not put under more pressure. A failed retrieve leaves the rest running and marks the result `complete: false`, status `partial`; the one exception is the configured Team id when the lookup-key price was found, which is ignored.
 
 ### 2. The session listing also returns converted trials
 
@@ -51,13 +52,17 @@ While reading sessions, `listStripeCompletedCheckoutOrders` keeps each completed
 
 For each kept session it takes the earliest invoice of that subscription with `amount_paid` above 0 (the $0 trial invoice is skipped) and adds one row, but only if the invoices of that subscription were all read: the list ended, or the oldest invoice read has `created` no later than `session.created`. Otherwise a renewal could be dated as the first payment.
 
-Row: `timestamp` = `status_transitions.paid_at`, else invoice `created`; `provider: 'stripe'`; `event: 'stripe_checkout_session_paid'`; `status: 'paid'`; `orderId` and `evidence` = session id; `customerId`, `customerEmail`, `livemode` from the session; `amountCents` = `amount_paid`; `currency` = the invoice's; `amountKnown: true`; `metadata` = the session's plus `sessionId`, `invoiceId`, `subscriptionId`, `convertedTrial: true`, `stripeReconciled: true`.
+Row: `timestamp` = `status_transitions.paid_at`, else invoice `created`; `provider: 'stripe'`; `event: 'stripe_checkout_session_paid'`; `status: 'paid'`; `orderId` and `evidence` = session id; `customerId`, `customerEmail`, `livemode` from the session; `amountCents` = `normalizeInteger(invoice.amount_paid)`; `currency` = `normalizeCurrency(invoice.currency)`, upper case like a charge row's; `amountKnown: true`; `metadata` = the session's plus `sessionId`, `invoiceId`, `subscriptionId`, `convertedTrial: true`, `stripeReconciled: true`.
 
-The invoice read has its own `try`. A failure, or an incomplete list, makes the status `partial`; the paid sessions already listed are kept. One cache rule is added: a `stripe_partial` result with a lower `allTime` than a cached `stripe_reconciled` one does not replace it. The caller gets the cached value, and the listing is retried after 60 seconds.
+The invoice read runs only when the session pass did not throw, and has its own `try`. A failure, or an incomplete list, changes status `ok` to `partial`; the paid sessions already listed are kept.
+
+One cache rule is added in both places a public count is kept: a `stripe_partial` result with a lower `allTime` than a kept `stripe_reconciled` one does not replace it, the caller gets the kept value, and the read is retried after 60 seconds. The places are `publicPaidOrdersCache` in `countStripeVerifiedPaidOrdersLive` (a server that counts in its own process) and `createPaidOrdersReader` in `scripts/metrics-real.js` (the hosted service, where every count runs in a new child process and only the parent keeps a value).
 
 ### 3. The billing summary gets converted trials from the same listing
 
-Reconciliation by charge has a 3.5-second budget and times out in production, so the summary must not depend on it for a conversion. `getBillingSummariesLive` calls `listStripeCompletedCheckoutOrders` (injectable as `listStripeCheckoutOrdersFn`, 5-second deadline) after `await depthPromise`, its `finally` block and the `signal?.aborted` check, so the depth lookup no longer holds one of the two Stripe read slots. The call is in a `try`; a throw counts as `unavailable`. It keeps the rows with `metadata.convertedTrial` and puts them before the charge rows. On `partial` or `unavailable` it sets `reconciliation.complete` to false, and changes `status` to `partial` only if it was `ok`; `unconfigured` is ignored. This adds at most 5 seconds to a summary that takes 20 to 30.
+Reconciliation by charge has a 3.5-second budget and times out in production, so the summary must not depend on it for a conversion. `getBillingSummariesLive` calls `listStripeCompletedCheckoutOrders` (injectable as `listStripeCheckoutOrdersFn`, 5-second deadline) after `await depthPromise`, its `finally` block and the `signal?.aborted` check, so the depth lookup no longer holds one of the two Stripe read slots. The call is in a `try`; a throw counts as `unavailable`. It keeps the rows with `metadata.convertedTrial` and puts them before the charge rows. On `partial` or `unavailable` it sets `reconciliation.complete` to false, and changes `status` to `partial` only if it was `ok`; `unconfigured` is ignored. After the listing it checks `signal?.aborted` again and throws the same `collection_timeout`, so no summary is computed for a caller that gave up.
+
+This adds at most 5 seconds. The live dashboard's child job waits `CHILD_BILLING_WAIT_MS` (8000, set to cover the 6-second Stripe limit) before it falls back to local ledgers; it becomes 12000 in `scripts/live-dashboard.js`, and its comment is updated.
 
 ### 4. One payment, one order
 
@@ -101,16 +106,21 @@ In `mergeRevenueEvents`, when a charge row matches nothing by the current rules,
 - Both listings read at most 500 sessions and 500 invoices and then report `partial`.
 - Refunds of a converted invoice are not subtracted in the public count, as for checkout sessions today.
 - Buyers who paid at checkout still need reconciliation for an email in the summary; that is unchanged.
+- A summary job takes 20 to 30 seconds and a caller queued behind it gets 503 after 40; up to 5 more seconds makes that somewhat more likely.
+- A dashboard built in its own process (not hosted) still waits 4 seconds, so it may fall back to local ledgers more often when a Stripe key is set.
+- While reads stay partial, the public count keeps serving the last complete value.
 - A revert restores every figure: no stored row changes.
 
 ## Detailed Implementation Plan
 
+All steps land in one change; a part of them can count a payment twice.
+
 1. `buildStripePriceCatalog` and the two matchers (section 1).
-2. `listStripeReconciledRevenueEvents`: the extra price reads (section 1).
-3. `listStripeCompletedCheckoutOrders` and the cache rule (section 2).
-4. `getBillingSummariesLive` (section 3).
-5. `mergeRevenueEvents` with the helper `findCheckoutRowForCharge` (section 4). Steps 4 and 5 land together: with 4 alone a conversion whose charge is also read counts twice.
-6. Tests. Fake charges have no `invoice` field, as in production.
+2. `listStripeReconciledRevenueEvents`: the price reads (section 1).
+3. `listStripeCompletedCheckoutOrders` and both cache rules (section 2).
+4. `getBillingSummariesLive` and `CHILD_BILLING_WAIT_MS` (section 3).
+5. `mergeRevenueEvents` with the helper `findCheckoutRowForCharge` (section 4).
+6. Tests, run with `node --test tests/billing.test.js tests/metrics-real-endpoint.test.js tests/store-query-worker.test.js`. Fake charges have no `invoice` field, as in production.
    - For each of the four problem-table cases, assert separately the public count, `revenue.external.paidOrders`, `revenue.paidOrders` (each 1) and the booked amount; Team uses 2 seats, and its charge appears in the output of `listStripeReconciledRevenueEvents`.
    - With the configured Team price id wrong, a charge on the lookup-key price's product still reconciles.
    - With `listStripeReconciledRevenueEventsFn` rejecting, `getBillingSummariesLive` still gives a converted trial 1 paid order, 1 external order, the invoiced amount and `complete: false`.
@@ -120,12 +130,16 @@ In `mergeRevenueEvents`, when a charge row matches nothing by the current rules,
    - A paired row keeps source, campaign and `orderId`; two checkouts with two charges stay 2; a charge 30 days later stays separate.
    - A failed Team price read gives `partial` while Pro still reconciles; annual Pro on its own product matches.
    - A truncated invoice list emits nothing for a session it does not reach back to.
-   - An invoice failure after a good count keeps the good public count.
+   - An invoice failure after a good count keeps the good public count, in `countStripeVerifiedPaidOrdersLive` and in the `createPaidOrdersReader` test in `tests/store-query-worker.test.js`.
+   - A caller that aborts during `listStripeCheckoutOrdersFn` gets `collection_timeout`.
    - `tests/metrics-real-endpoint.test.js`: give its $0 session a `subscription` id and its fake client `invoices`, and assert the listing status stays `ok`.
 
 ## Files
 
 - `scripts/billing.js`
+- `scripts/metrics-real.js`
+- `scripts/live-dashboard.js`
 - `tests/billing.test.js`
 - `tests/metrics-real-endpoint.test.js`
-- `.changeset/count-converted-trials-once.md`
+- `tests/store-query-worker.test.js`
+- `.changeset/count-converted-trials-once.md` (`"thumbgate": patch`: "Sales figures count a converted trial once, read Team charges, and no longer count one payment twice.")
