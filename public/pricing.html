@@ -117,6 +117,10 @@
     .price-note,.fine { color:var(--muted); }
     .button { margin-top:11px; }
     .annual-option { font-size:.92rem; }
+    .checkout-email { display:block; font-size:.9rem; margin:14px 0 6px; }
+    .checkout-email span,.checkout-email-note { color:var(--muted, #9ca8ba); }
+    .checkout-email-input { width:100%; padding:12px 14px; border:1px solid rgba(148,163,184,.35); border-radius:10px; background:#0b1018; color:inherit; font-size:15px; box-sizing:border-box; }
+    .checkout-email-note { font-size:.82rem; margin:6px 0 10px; }
     .annual-option a,.offer-links a { color:var(--cyan); }
     section { padding-top:72px; }
     table.compare { width:100%; border-collapse:collapse; margin:16px 0; font-size:.95rem; background:rgba(17,23,34,.7); }
@@ -276,6 +280,9 @@
 </ul>
 <!-- product-facts:pro-charge:end -->
             <p>Pro keeps every learned rule active and adds recall, lesson search and exports. The free local CLI includes local capture, the local dashboard and PreToolUse gates.</p>
+            <label class="checkout-email" for="pricing-checkout-email">Email for your receipt and Pro key <span>(optional)</span></label>
+            <input class="checkout-email-input" type="email" id="pricing-checkout-email" name="customer_email" autocomplete="email" inputmode="email" placeholder="you@example.com" maxlength="254">
+            <p class="checkout-email-note">Leave it blank to type it on Stripe instead. If you fill it in, we pass it to Stripe so you don't type it twice. We don't add it to any list.</p>
             <a class="button button-primary" href="/checkout/pro" data-offer-link data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro</a>
             <p class="cta-reassure">Cancel anytime. Full refund within 7 days of your first charge.</p>
             <p class="annual-option" id="pro-annual">Or pay yearly: <strong>$149/year</strong> (about $12.42/month, saves $79 against twelve monthly payments). <a href="/checkout/pro?billing_cycle=annual" data-offer-link data-value="149" data-revenue-cta data-cta-id="pricing_pro_annual_checkout" data-cta-placement="offers" data-plan-id="pro_annual">Get Pro yearly</a></p>
@@ -569,6 +576,15 @@ document.addEventListener('DOMContentLoaded', function () {
     return { url: url, route: annual ? ROUTES.annual : ROUTES.monthly };
   }
 
+  // Optional email from the Pro card. Blank or malformed values are dropped, so the
+  // click goes to Stripe exactly as before; Stripe still asks for an email there.
+  function optionalCheckoutEmail(doc) {
+    var input = doc && doc.getElementById ? doc.getElementById('pricing-checkout-email') : null;
+    var value = input && typeof input.value === 'string' ? input.value.trim().toLowerCase() : '';
+    if (!value || value.length > 254) return '';
+    return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(value) ? value : '';
+  }
+
   function buildForm(doc, link, resolved, token) {
     var form = doc.createElement('form');
     form.method = 'POST';
@@ -581,7 +597,7 @@ document.addEventListener('DOMContentLoaded', function () {
     fields.cta_id = link.getAttribute('data-cta-id') || fields.cta_id || 'pricing_pro_checkout';
     fields.cta_placement = link.getAttribute('data-cta-placement') || fields.cta_placement || 'pricing';
     fields.landing_path = fields.landing_path || '/pricing';
-    fields.customer_email = fields.customer_email || '';
+    fields.customer_email = fields.customer_email || optionalCheckoutEmail(doc);
     fields.click_token = token;
     Object.keys(fields).forEach(function (key) {
       var input = doc.createElement('input');
