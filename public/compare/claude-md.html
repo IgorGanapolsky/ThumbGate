@@ -102,7 +102,7 @@
       "name": "What happens to my local rules if I cancel ThumbGate Pro?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Your local rules, PreToolUse gates, and hash-chained receipts stay on your computer forever. Free local protection stays free."
+        "text": "All of your stored local rules, PreToolUse hooks, and hash-chained receipts remain on your computer. On the Free tier, built-in protections stay active alongside up to 3 active personal learned rules (additional stored rules stay on disk until Pro resumes), and inactive auto-promoted rules expire automatically."
       }
     }
   ]
@@ -143,12 +143,12 @@
             <div class="proof-card">
               <div class="proof-meta">You · Thumbs-Down</div>
               <p>&ldquo;Never run <code>npm test</code> in this <code>pnpm</code> workspace.&rdquo;</p>
-              <p><span class="badge-learn">RULE LEARNED</span> — promoted into a deterministic pre-action check.</p>
+              <p><span class="badge-learn">PATTERN CAPTURED</span> — repeated command-shaped mistakes promote into a warning or block (unmatchable prose is skipped, and noisy rules quarantine to warning).</p>
             </div>
             <div class="proof-card">
-              <div class="proof-meta">Codex / Kiro / Grok Build · 2h later</div>
-              <p>Tried running <code>npm test</code> or printing <code>.env</code> secrets</p>
-              <p><span class="badge-block">STOPPED BEFORE EXEC</span> — same learned rule enforced across agents.</p>
+              <div class="proof-meta">Next Session · Verified Gate</div>
+              <p>Agent tries matching command or reading <code>.env</code> secrets</p>
+              <p><span class="badge-block">FLAGGED / BLOCKED</span> — built-in secret &amp; force-push gates hard-block; inspect active rules with <code>thumbgate improve</code>.</p>
             </div>
           </div>
         </section>
@@ -232,7 +232,7 @@
           </details>
           <details class="faq-item">
             <summary>What happens if I cancel Pro?</summary>
-            <p>Cancel anytime. Your local rules, PreToolUse gates, and hash-chained receipts stay on your computer forever — free local protection never locks you out.</p>
+            <p>Cancel anytime. All of your stored local rules, PreToolUse hooks, and hash-chained receipts stay on your computer. Free local protection keeps all built-in rules plus up to <strong>3 active personal learned rules</strong> (extra learned rules remain stored on disk, and inactive auto-promoted rules expire automatically).</p>
           </details>
           <details class="faq-item">
             <summary>How does this compare to raw <code>--dangerously-skip-permissions</code>?</summary>

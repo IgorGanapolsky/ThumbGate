@@ -11,7 +11,7 @@ const NEW_PAGES = [
   {
     file: 'public/compare/claude-md.html',
     canonical: 'https://thumbgate.ai/compare/claude-md',
-    mustContain: ['CLAUDE.md', 'PreToolUse', 'Sent to ThumbGate cloud', 'Kept on your computer', '$149/yr'],
+    mustContain: ['CLAUDE.md', 'PreToolUse', 'Sent to ThumbGate cloud', 'Kept on your computer', '$149/yr', '3 active personal learned rules'],
   },
   {
     file: 'public/compare/dangerously-skip-permissions.html',
@@ -21,7 +21,13 @@ const NEW_PAGES = [
   {
     file: 'public/guides/import-claude-md-rules.html',
     canonical: 'https://thumbgate.ai/guides/import-claude-md-rules',
-    mustContain: ['/plugin install thumbgate@thumbgate', 'thumbgate scan', 'CLAUDE.md', 'Kiro'],
+    mustContain: [
+      'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
+      '/plugin install thumbgate@thumbgate-marketplace',
+      '/reload-plugins',
+      'read-only',
+      'thumbgate init --agent kiro',
+    ],
   },
 ];
 
@@ -33,6 +39,7 @@ test('Enjoy.dev-inspired comparison and import wedge pages ship with canonical m
     assert.ok(html.includes(`rel="canonical" href="${page.canonical}"`), `${page.file} missing canonical link`);
     assert.ok(!/\$99\s*\/?\s*seat/i.test(html), `${page.file} must not reference stale $99/seat pricing`);
     assert.ok(!/npx\s+thumbgate/i.test(html), `${page.file} must stay plugin-first and avoid npx thumbgate`);
+    assert.ok(!/thumbgate@thumbgate(?![-a-z])/i.test(html), `${page.file} must use thumbgate@thumbgate-marketplace`);
     for (const phrase of page.mustContain) {
       assert.ok(html.includes(phrase), `${page.file} missing expected content: ${phrase}`);
     }

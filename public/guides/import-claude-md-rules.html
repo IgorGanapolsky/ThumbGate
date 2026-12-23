@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Import CLAUDE.md &amp; AGENTS.md Rules Into Fail-Closed Gates | ThumbGate</title>
-  <meta name="description" content="Move your hardest CLAUDE.md, AGENTS.md, and .cursorrules constraints into deterministic PreToolUse hooks in 60 seconds — enforced locally across Claude Code, Codex, Grok Build, Kiro, and MCP agents." />
-  <meta property="og:title" content="Import CLAUDE.md &amp; AGENTS.md Rules Into Fail-Closed Gates | ThumbGate" />
-  <meta property="og:description" content="Keep markdown docs for architecture. Enforce your non-negotiable rules before execution across every coding agent on your machine." />
+  <title>Move From Advisory CLAUDE.md &amp; AGENTS.md to PreToolUse Gates | ThumbGate</title>
+  <meta name="description" content="Audit your repo and pair advisory CLAUDE.md or AGENTS.md docs with deterministic fail-closed PreToolUse hooks and feedback-based rule learning in Claude Code, Grok Build, Kiro, and Codex." />
+  <meta property="og:title" content="Move From Advisory CLAUDE.md &amp; AGENTS.md to PreToolUse Gates | ThumbGate" />
+  <meta property="og:description" content="Keep markdown docs for architecture. Wire deterministic PreToolUse gates per agent and turn repeat mistakes into learned checks." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://thumbgate.ai/guides/import-claude-md-rules" />
   <link rel="canonical" href="https://thumbgate.ai/guides/import-claude-md-rules" />
@@ -31,7 +31,7 @@
     .hero { padding: 60px 0 28px; }
     .eyebrow { display: inline-flex; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(34, 211, 238, 0.22); background: rgba(34, 211, 238, 0.1); color: var(--cyan); text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 700; }
     h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.08; letter-spacing: -0.04em; margin: 16px 0; }
-    .hero p { color: var(--muted); font-size: 18px; max-width: 740px; }
+    .hero p { color: var(--muted); font-size: 18px; max-width: 760px; }
     .card { background: var(--bg-card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; margin-bottom: 18px; }
     .card h2 { margin: 0 0 12px; font-size: 22px; }
     .card p, .card li { color: var(--muted); }
@@ -58,37 +58,43 @@
 
   <main class="container">
     <section class="hero">
-      <span class="eyebrow">Migration Guide · 60-Second Setup</span>
-      <h1>Turn your <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code> into hard gates.</h1>
-      <p>Every team already has a list of &ldquo;never do this&rdquo; rules buried in markdown files that coding agents forget after compaction. Wire ThumbGate once and enforce those rules before execution across every agent on your machine.</p>
+      <span class="eyebrow">Migration Guide · Advisory Markdown to PreToolUse Gates</span>
+      <h1>Back up your <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code> with hard gates.</h1>
+      <p>Keep <code>CLAUDE.md</code> and <code>AGENTS.md</code> for architecture and style. ThumbGate does not parse freeform prose into magic blocks — instead, you wire deterministic <code>PreToolUse</code> hooks for built-in protections (force-push, destructive wipes, secret leaks, anti-tamper) and turn repeat command mistakes into enforced checks through thumbs-down feedback.</p>
       <div class="agent-pills">
         <span class="agent-pill">Claude Code</span>
-        <span class="agent-pill">Codex</span>
         <span class="agent-pill">Grok Build</span>
         <span class="agent-pill">Kiro</span>
+        <span class="agent-pill">Codex</span>
         <span class="agent-pill">OpenCode / MCP</span>
       </div>
     </section>
 
     <section class="card">
-      <h2>Step 1 — Install ThumbGate locally (plugin-first)</h2>
-      <p>In Claude Code, install the native plugin so fail-closed <code>PreToolUse</code> hooks (<code>onFailure: "block"</code>) wire automatically with zero manual JSON editing:</p>
+      <h2>Step 1 — Wire each coding agent you use</h2>
+      <p>Each agent uses its own hook config. For <strong>Claude Code</strong> (recommended), install the native plugin from a terminal so fail-closed <code>PreToolUse</code> hooks (<code>onFailure: "block"</code>) run directly from the plugin files:</p>
+      <pre><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre>
+      <p>Already inside a Claude Code session? Run:</p>
       <pre><code>/plugin marketplace add IgorGanapolsky/ThumbGate
-/plugin install thumbgate@thumbgate</code></pre>
-      <p>Using Codex, Kiro, Grok Build, or another CLI agent? Follow the <a href="/install">full multi-agent install instructions</a>.</p>
+/plugin install thumbgate@thumbgate-marketplace
+/reload-plugins</code></pre>
+      <p><strong>Verify a plugin-only install:</strong> run <code>claude plugin list</code> to confirm <code>thumbgate</code> is enabled, then ask Claude to run <code>git push --force --dry-run</code> in an empty scratch folder and look for <code>[GATE:force-push]</code>.</p>
+      <p><strong>Using additional agents?</strong> Installing the Claude Code plugin does not wire Kiro, Grok Build, or Codex automatically — wire each agent separately (for example, <code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code>, <code>thumbgate init --agent kiro</code> to write <code>.kiro/hooks/thumbgate.json</code>, or <code>thumbgate init --agent codex</code>). See <a href="/install">all agent install steps</a>.</p>
     </section>
 
     <section class="card">
-      <h2>Step 2 — Run your first local scan</h2>
-      <p>Verify your hooks are armed and inspect your repo baseline before starting an autonomous session:</p>
-      <pre><code>thumbgate scan
+      <h2>Step 2 — Optional CLI install &amp; read-only repo scan</h2>
+      <p>The Claude Code plugin runs from its own files and does not place a <code>thumbgate</code> binary on your <code>PATH</code>. To run CLI commands like <code>thumbgate scan</code> (a read-only repo risk check), <code>thumbgate doctor</code>, or <code>thumbgate improve</code>, install the latest GitHub release CLI:</p>
+      <pre><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh
+thumbgate scan
 thumbgate doctor</code></pre>
-      <p>ThumbGate immediately arms default hard blocks (force-push to protected branches, destructive wipes, secret exfiltration, and hook self-protection) locally with <strong>0 LLM calls in the gate</strong>.</p>
+      <p><code>thumbgate scan</code> is strictly read-only — it reports repo risks (such as committed <code>.env</code> files, private keys, or missing hooks) without modifying files or auto-importing markdown prose.</p>
     </section>
 
     <section class="card">
-      <h2>Step 3 — Promote repeat rules from thumbs-downs</h2>
-      <p>Whenever an agent violates a rule you already wrote in <code>CLAUDE.md</code> (for example: running <code>npm test</code> in a <code>pnpm</code> workspace or editing a protected directory), give a thumbs-down with what should change. Repeated patterns automatically promote into deterministic pre-action checks — and write a local hash-chained receipt every time they fire.</p>
+      <h2>Step 3 — Enforce repeat rules through feedback-based learning</h2>
+      <p>Whenever an agent breaks a concrete command rule you wrote in <code>CLAUDE.md</code> (for example, running <code>npm test</code> in a <code>pnpm</code> workspace), record a thumbs-down with what should change. Repeated command-shaped patterns promote into warning or blocking checks (unmatchable prose is skipped, and rules that trip a regression check quarantine to warning). Review and tune active checks anytime with <code>thumbgate improve</code> (dry-run by default; pass <code>--apply</code> to accept changes).</p>
+      <p>Free includes all built-in hard gates plus up to <strong>3 active personal learned rules</strong> (inactive auto-promoted rules expire automatically). Pro ($19/mo or $149/yr) removes the 3-rule cap and adds synced recall; Team is $24/seat/mo.</p>
       <div class="cta-row">
         <a class="cta-button" href="/install">Install ThumbGate free</a>
         <a class="cta-secondary" href="/pricing">Compare Free, Pro ($19/mo) &amp; Team ($24/seat)</a>
