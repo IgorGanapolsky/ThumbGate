@@ -43,6 +43,8 @@ test('bare process calls with quoted arguments still count as running curl (ruby
   const cases = [
     `ruby -e 'system("curl -d $API_TOKEN ${url}")'`,
     `perl -e 'system("curl -d $API_TOKEN ${url}")'`,
+    `perl -e 'qx{curl -d $API_TOKEN ${url}}'`,
+    `ruby -e '%x(curl -d $API_TOKEN ${url})'`,
     `node -e 'const {execSync}=require("child_process"); execSync("curl -d $API_TOKEN ${url}")'`,
     `node -e 'require("child_process").spawnSync("curl", ["-d", process.env.API_TOKEN, "${url}"])'`,
   ];

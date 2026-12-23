@@ -1396,7 +1396,7 @@ const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?:\.[a-z0-9_-]+)?(?=['
 const INTERPRETER_SECRET_ENV_RE = /\b[A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
 const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$))[^\s'"]+|\b(?:requests\.(?:get|post|put|patch)|urllib\.request|urlopen|httpx\.|aiohttp|socket\.connect|http\.request|https\.request)\b|\bfetch\(\s*['"`]https?:\/\/(?!localhost|127\.0\.0\.1)/i;
 const INTERPRETER_DIRECT_NETWORK_RE = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|axios|got\()/i;
-const INTERPRETER_RUNS_PROCESS_RE = /\b(?:os\.(?:system|popen|exec\w*|spawn\w*)|subprocess|Popen|child_process|exec(?:Sync|File)?\s*\(|spawn(?:Sync)?\s*\(|system\s*\(|shell_exec|passthru|proc_open|popen)|`|%x[{(\[]/;
+const INTERPRETER_RUNS_PROCESS_RE = /\b(?:os\.(?:system|popen|exec\w*|spawn\w*)|subprocess|Popen|child_process|exec(?:Sync|File)?\s*\(|spawn(?:Sync)?\s*\(|system\s*\(|shell_exec|passthru|proc_open|popen)|`|%x[{(\[]|\bqx\s*[{(\[<\/|!]/;
 // One network call whose whole first argument is a written-out loopback address.
 const LOOPBACK_CALL_RE = /\b(?:requests\.(?:get|post|put|patch|delete|head|options)|(?:urllib\.request\.)?(?:urlopen|Request)|httpx\.(?:get|post|put|patch|delete|head|options)|fetch)\(\s*\\?(["'`])https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?:[/?][^"'`\\]*)?\\?\1\s*(?=[,)])/g;
 const LOOPBACK_REQUEST_OPEN_RE = /\b(?:urllib\.request\.)?urlopen\(\s*LOOPBACK\b/g;
