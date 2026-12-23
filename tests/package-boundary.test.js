@@ -1191,8 +1191,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.36 -> 14.38 MB (2026-12-22): scripts/free-account-key.js, /v1/keys/free and `thumbgate connect` (free hosted key), about 11 KB. Measured 14,360,731.
   //   14.38 -> 14.40 MB (2026-12-22): scripts/contact-guard.js (five pre-send contact checks) and its gates-engine hook, about 26 KB, on top of the free hosted key. Measured 14,393,397.
   //   14.40 -> 14.42 MB (2026-12-22): the contact guard's Slack, draft and own-review checks (about 9 KB) on top of the people-only metrics and learning loop from main. Measured 14,404,974.
-  manifest.unpackedSize <= 14_420_000,
-  `npm package should stay <= 14.42 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.42 -> 14.44 MB (2026-12-23): scripts/google-agent-hooks.js and the Gemini CLI and Antigravity wiring and uninstall. Measured 14,420,688 locally, 14,421,503 in CI.
+  manifest.unpackedSize <= 14_440_000,
+  `npm package should stay <= 14.44 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
