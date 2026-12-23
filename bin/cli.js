@@ -1702,11 +1702,12 @@ function capture() {
   // back to the typed words, and the gate never matches a tool call (found 7 Dec 2026: a corrected `./deploy.sh`
   // ran again in a new session). Same source as the typed 👎 hook: --command, else the last command the hook recorded.
   let failedCommand;
+  let aboutAClaim = false;
   if (normalized === 'down') {
     failedCommand = typeof args.command === 'string' && args.command.trim() ? args.command.trim() : undefined;
     // A thumbs-down on what the agent SAID (an unchecked status claim) is not about the last command; the claim rule
     // handles it. Same exclusion as the typed hook, so the check itself never becomes a gate.
-    const aboutAClaim = (() => {
+    aboutAClaim = (() => {
       try {
         return require(path.join(PKG_ROOT, 'scripts', 'claim-gate-rules'))
           .isClaimComplaint([context, whatWentWrong].filter(Boolean).join(' '));
@@ -1768,7 +1769,9 @@ function capture() {
       const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       const { resolveLocalProject } = require(path.join(PKG_ROOT, 'scripts', 'project-identity'));
       const loopPrompt = context ? `thumbs ${normalized}: ${context}` : `thumbs ${normalized}`;
-      const ratedCommand = (typeof args.command === 'string' && args.command.trim()) ? args.command.trim() : failedCommand;
+      const ratedCommand = aboutAClaim
+        ? undefined
+        : ((typeof args.command === 'string' && args.command.trim()) ? args.command.trim() : failedCommand);
       const agentName = process.env.THUMBGATE_AGENT
         || (typeof who.agentIdentity === 'string'
           ? who.agentIdentity
