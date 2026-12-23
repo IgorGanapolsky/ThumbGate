@@ -2400,7 +2400,7 @@ function resetPublicPaidOrdersCache() {
   publicPaidOrdersInFlight = null;
 }
 
-async function computePublicPaidOrders({ now = Date.now(), reconcile = listStripeCompletedCheckoutOrders } = {}) {
+async function computePublicPaidOrders({ now, reconcile }) {
   let basis = 'stripe_reconciled';
   let reconciled = [];
   try {
@@ -2478,11 +2478,10 @@ async function listStripeCompletedCheckoutOrders({ deadline = Date.now() + 5000,
   return finish(status);
 }
 
-// `compute` lets the hosted server have the count made in a child process (scripts/metrics-real.js); the cache stays here.
-async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile = listStripeCompletedCheckoutOrders, compute = () => computePublicPaidOrders({ now, reconcile }) } = {}) {
+async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile = listStripeCompletedCheckoutOrders } = {}) {
   if (publicPaidOrdersCache && now < publicPaidOrdersCache.expiresAt) return publicPaidOrdersCache.value;
   if (!publicPaidOrdersInFlight) {
-    publicPaidOrdersInFlight = compute().then((value) => {
+    publicPaidOrdersInFlight = computePublicPaidOrders({ now, reconcile }).then((value) => {
       const previous = publicPaidOrdersCache && publicPaidOrdersCache.value;
       const degraded = value.basis === 'ledger_only';
       const keepPrevious = degraded && previous && previous.basis !== 'ledger_only';
@@ -2491,9 +2490,6 @@ async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile =
         expiresAt: now + (degraded ? 60 * 1000 : PUBLIC_PAID_ORDERS_CACHE_MS),
       };
       return publicPaidOrdersCache.value;
-    }, (error) => {
-      if (publicPaidOrdersCache) return publicPaidOrdersCache.value;
-      throw error;
     }).finally(() => { publicPaidOrdersInFlight = null; });
   }
   return publicPaidOrdersInFlight;
@@ -5840,7 +5836,7 @@ function getSeasonalOfferStatus() {
 
 module.exports = {
   configuredCheckoutPrices, refreshCheckoutPriceStatus, refreshSeasonalOfferStatus, getSeasonalOfferStatus,
-  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, countStripeVerifiedPaidOrdersLive, computePublicPaidOrders, resetPublicPaidOrdersCache, listStripeCompletedCheckoutOrders, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
+  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, countStripeVerifiedPaidOrdersLive, resetPublicPaidOrdersCache, listStripeCompletedCheckoutOrders, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,

@@ -25,7 +25,7 @@ const savedEnv = Object.fromEntries([...Object.keys(ENV), 'NODE_OPTIONS'].map((k
 Object.assign(process.env, ENV);
 
 const { createStoreQueryRunner, storeQueryWorkerEnabled } = require('../scripts/store-query');
-const billing = require('../scripts/billing');
+const { createPaidOrdersReader } = require('../scripts/metrics-real');
 
 const restore = (key) => { if (savedEnv[key] === undefined) delete process.env[key]; else process.env[key] = savedEnv[key]; };
 after(() => {
@@ -62,14 +62,29 @@ describe('store query runner', () => {
 });
 
 describe('paid-order count', () => {
-  it('keeps the last count when a new one cannot be made', async (t) => {
-    billing.resetPublicPaidOrdersCache();
-    t.after(() => billing.resetPublicPaidOrdersCache());
-    const failing = async () => { throw new Error('busy'); };
-    await assert.rejects(billing.countStripeVerifiedPaidOrdersLive({ compute: failing }), /busy/);
-    const count = { allTime: 4, basis: 'stripe_reconciled' };
-    assert.deepEqual(await billing.countStripeVerifiedPaidOrdersLive({ now: 1, compute: async () => count }), count);
-    assert.deepEqual(await billing.countStripeVerifiedPaidOrdersLive({ now: 1e9, compute: failing }), count);
+  it('is kept for 10 minutes, and longer when a new one is worse or cannot be made', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const MINUTE = 60_000;
+    let clock = 0;
+    let answer = new Error('no child');
+    let calls = 0;
+    const read = createPaidOrdersReader({ now: () => clock, compute: async () => { calls += 1; if (answer instanceof Error) throw answer; return answer; } });
+    const full = { allTime: 4, basis: 'stripe_reconciled' };
+    const ledgerOnly = { allTime: 0, basis: 'ledger_only' };
+    await assert.rejects(read(), { code: 'PAID_ORDERS_BUSY' });
+    for (const [minutes, next, expected, expectedCalls] of [
+      [1, ledgerOnly, ledgerOnly, 2], // nothing better yet
+      [2.5, full, full, 3], // a count without Stripe is kept for a minute
+      [12, ledgerOnly, full, 3], // still inside the 10 minutes
+      [13, ledgerOnly, full, 4],
+      [13.5, new Error('no child'), full, 4],
+      [15, new Error('no child'), full, 5],
+    ]) {
+      clock = minutes * MINUTE;
+      answer = next;
+      assert.deepEqual(await read(), expected, `at ${minutes} minutes`);
+      assert.equal(calls, expectedCalls, `at ${minutes} minutes`);
+    }
   });
 });
 
@@ -175,7 +190,6 @@ describe('store routes with the worker on', () => {
   });
 
   it('counts the paid orders of the public metrics outside the server too', async (t) => {
-    billing.resetPublicPaidOrdersCache();
     const started = watchChildren(t);
     const [res] = await whilePagesAnswer([['/v1/metrics/real']]);
     assert.equal(res.status, 200);

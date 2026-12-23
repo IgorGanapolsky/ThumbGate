@@ -372,7 +372,7 @@ const {
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
-const { buildRealMetrics, clearRealMetricsCache, createPaidOrdersRunner, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
+const { buildRealMetrics, clearRealMetricsCache, createPaidOrdersReader, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
 const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
 const { buildLiveDashboard, createLiveDashboardRunner, liveDashboardWorkerEnabled } = require('../../scripts/live-dashboard');
 const { createStoreQueryRunner, runStoreQuery, storeQueryWorkerEnabled } = require('../../scripts/store-query');
@@ -380,7 +380,7 @@ const { createStoreQueryRunner, runStoreQuery, storeQueryWorkerEnabled } = requi
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
   try {
-    return await countStripeVerifiedPaidOrdersLive(realMetricsWorkerEnabled() ? { compute: () => paidOrdersRunner.get({}) } : {});
+    return await (realMetricsWorkerEnabled() ? readPaidOrdersInChild() : countStripeVerifiedPaidOrdersLive());
   } catch {
     return { allTime: null, last30Days: null, last7Days: null, basis: 'unavailable', complete: false, asOf: new Date().toISOString() };
   }
@@ -2584,7 +2584,7 @@ function loadLessonExport(request) {
 // answer is shared for a minute (2026-12-22: each call held every page for 1 to 4 seconds). Local servers compute it in place.
 const realMetricsRunner = createRealMetricsRunner();
 // Its paid-order count reads the billing ledgers every 10 minutes, for 7 seconds right after a deploy (2026-12-23).
-const paidOrdersRunner = createPaidOrdersRunner();
+const readPaidOrdersInChild = createPaidOrdersReader();
 
 function loadRealMetrics(request) {
   return realMetricsWorkerEnabled() ? realMetricsRunner.get(request) : buildRealMetrics(request);
