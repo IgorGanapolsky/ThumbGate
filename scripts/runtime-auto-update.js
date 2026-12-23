@@ -637,26 +637,40 @@ function consumeUpdateNotice({ env = process.env, now = Date.now(), dir } = {}) 
   }
 }
 
+// Channel update: fetch and verify the tarball first (async), then run the same staged install as npm.
+async function refreshFromChannel(dir, version, sha256, { allowDowngrade = false, download = channelUpdate.downloadVerified, refresh = refreshRuntime } = {}) {
+  let tmp;
+  try {
+    tmp = fs.mkdtempSync(path.join(path.dirname(dir), '.channel-'));
+    const tgz = await download(tmp, version, sha256);
+    return refresh(dir, version, { allowDowngrade, install: (staging, v) => defaultInstall(staging, v, npmArgsRunner, tgz) });
+  } catch (err) {
+    return { ok: false, before: readRuntimeVersion(dir), reason: err && err.message === 'sha256-mismatch' ? 'sha256-mismatch' : 'download-failed' };
+  } finally {
+    if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ } }
+  }
+}
+
+/**
+ * The refresh that `init` or a newer MCP server asks for. npm first; a version npm does not have (released only on the
+ * GitHub channel) comes from the channel, checked against its published SHA-256. Without this, hooks stay on the old
+ * runtime after an update until the next periodic check.
+ */
+async function refreshToRunningVersion(dir, version, { allowDowngrade = false, refresh = refreshRuntime, channelSha = channelUpdate.channelSha, download } = {}) {
+  const result = refresh(dir, version, { allowDowngrade });
+  if (result.ok || result.reason !== 'install-failed') return result;
+  const sha256 = await channelSha(version);
+  return sha256 ? refreshFromChannel(dir, version, sha256, { allowDowngrade, refresh, download }) : result;
+}
+
 async function runChild(argv) {
   const [dir, version, source] = argv;
   if (!dir || !VERSION_RE.test(String(version || ''))) return;
   const allowDowngrade = argv.includes('--allow-downgrade');
   const channelArg = argv.find((a) => typeof a === 'string' && a.startsWith('--channel='));
-  let result;
-  if (channelArg) {
-    // Channel update: fetch and verify the tarball first (async), then run the same staged install as npm.
-    const tmp = fs.mkdtempSync(path.join(path.dirname(dir), '.channel-'));
-    try {
-      const tgz = await channelUpdate.downloadVerified(tmp, version, channelArg.slice('--channel='.length));
-      result = refreshRuntime(dir, version, { allowDowngrade, install: (staging, v) => defaultInstall(staging, v, npmArgsRunner, tgz) });
-    } catch (err) {
-      result = { ok: false, before: readRuntimeVersion(dir), reason: err && err.message === 'sha256-mismatch' ? 'sha256-mismatch' : 'download-failed' };
-    } finally {
-      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
-    }
-  } else {
-    result = refreshRuntime(dir, version, { allowDowngrade });
-  }
+  const result = channelArg
+    ? await refreshFromChannel(dir, version, channelArg.slice('--channel='.length), { allowDowngrade })
+    : await refreshToRunningVersion(dir, version, { allowDowngrade });
   const file = path.join(path.dirname(dir), STATE_FILE);
   const state = readState(file);
   const next = { ...state, finishedAt: Date.now(), ok: result.ok, reason: result.reason || null, after: result.after || null };
@@ -694,6 +708,7 @@ module.exports = {
   refreshInProgress,
   refreshRuntime,
   refreshRuntimeOnInit,
+  refreshToRunningVersion,
   runningFromRuntime,
   runtimeCliPath,
   scheduleLatestCheck,
