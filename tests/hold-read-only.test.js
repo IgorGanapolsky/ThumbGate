@@ -57,11 +57,17 @@ test('read-only classification is strict', () => {
   ]) assert.equal(sg.isReadOnlyCall(toolName, input), false, `${toolName} ${input.command || ''}`);
 });
 
-test('plain instructions to fix release the hold; other talk does not', () => {
-  for (const prompt of ['fix it', 'fix all problems', 'Please fix this', 'ok, now fix them', 'repair it', 'go ahead']) {
+test('plain instructions to fix or override release the hold; other talk does not', () => {
+  for (const prompt of [
+    'fix it', 'fix all problems', 'Please fix this', 'ok, now fix them', 'repair it', 'go ahead',
+    'do an admin override and remove that hold', 'admin override', 'please remove that hold', 'clear the hold', 'lift all holds',
+  ]) {
     assert.equal(sg.isReleasePrompt(prompt), true, prompt);
   }
-  for (const prompt of ['do not fix it', 'why did you fix that?', 'what is the fix', 'fixing it was wrong', 'no']) {
+  for (const prompt of [
+    'do not fix it', 'why did you fix that?', 'what is the fix', 'fixing it was wrong', 'no',
+    'do not remove that hold', 'why did you remove that hold?', 'what is an admin override?',
+  ]) {
     assert.equal(sg.isReleasePrompt(prompt), false, prompt);
   }
 });

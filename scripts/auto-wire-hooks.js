@@ -311,6 +311,8 @@ function wireCursorBeforeShellGate(options = {}) {
 }
 
 function wireCursorHooks(options = {}) {
+  const launcherFailed = installLauncher(options);
+  if (launcherFailed) return launcherFailed;
   const mcpPath = cursorMcpConfigPath();
   const dir = path.dirname(mcpPath);
   const thumbgateServer = {
@@ -692,6 +694,30 @@ function pruneStaleHooksInFile(filePath, baseDir, dryRun) {
   return { changed, removedPaths: allRemovedPaths };
 }
 
+// The hook commands every host gets call ~/.thumbgate/bin/thumbgate-hook, so install it before resolving them. Without it
+// they fall back to `npm exec thumbgate@<version>`, and a version that only shipped through the GitHub release channel is
+// not on npm: the hook fails and the agent runs the command anyway. So a launcher that cannot be installed is an error, and
+// nothing is wired. Source checkouts use direct node commands; worktree checkouts get hooks that call the launcher.
+// Returns null, or the result the caller returns when the launcher could not be installed.
+function installLauncher({ dryRun = false } = {}) {
+  const sourceRoot = path.join(__dirname, '..');
+  if (dryRun || (require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot))) return null;
+  try {
+    installShim();
+  } catch (err) {
+    return { changed: false, added: [], error: `could not install the hook launcher (${err.message}). No hooks were added, so nothing is protected yet. Make ~/.thumbgate writable, then run this again.` };
+  }
+  // The hooks run the cached runtime, so a newer package than the runtime means init must refresh it
+  // (it used to print "already configured" and leave the runtime behind). Detached, opt-out with
+  // THUMBGATE_NO_AUTO_UPDATE=1.
+  try {
+    require('./runtime-auto-update').refreshRuntimeOnInit({ packageVersion: require('../package.json').version });
+  } catch {
+    // Best effort: the shim's daily check and the MCP path still catch up.
+  }
+  return null;
+}
+
 function wireClaudeHooks(options) {
   const settingsPath = options.settingsPath || claudeSettingsPath();
   const sharedSettingsPath = options.sharedSettingsPath || claudeSharedSettingsPath();
@@ -700,27 +726,8 @@ function wireClaudeHooks(options) {
   const dryRun = options.dryRun || false;
   const projectDir = options.projectDir || process.cwd();
 
-  // --- Install stable shim before resolving hook commands ---
-  // The shim at ~/.thumbgate/bin/thumbgate-hook always resolves @latest,
-  // so hooks never go stale across version bumps (Volta-style pattern).
-  // Skip in source-checkout mode — developers use direct node commands.
-  // Worktree checkouts get hooks that call the stable launcher, so it must exist.
-  const sourceRoot = path.join(__dirname, '..');
-  if (!dryRun && (!require('./mcp-config').isSourceCheckout(sourceRoot) || isDisposableCheckout(sourceRoot))) {
-    try {
-      installShim();
-    } catch {
-      // Non-fatal: fall back to version-pinned commands
-    }
-    // The hooks run the cached runtime, so a newer package than the runtime means init must refresh it
-    // (it used to print "already configured" and leave the runtime behind). Detached, opt-out with
-    // THUMBGATE_NO_AUTO_UPDATE=1.
-    try {
-      require('./runtime-auto-update').refreshRuntimeOnInit({ packageVersion: require('../package.json').version });
-    } catch {
-      // Best effort: the shim's daily check and the MCP path still catch up.
-    }
-  }
+  const launcherFailed = installLauncher({ dryRun });
+  if (launcherFailed) return launcherFailed;
 
   const desiredStatusLine = statuslineCommand();
 
@@ -1061,6 +1068,8 @@ const GEMINI_HOOKS = [
 ];
 
 function wireGeminiHooks(options) {
+  const launcherFailed = installLauncher(options);
+  if (launcherFailed) return launcherFailed;
   const settingsPath = options.settingsPath || geminiSettingsPath();
   const settings = readHookFile(settingsPath);
   if (!settings) return unreadableHookFile(settingsPath);
@@ -1093,6 +1102,8 @@ function antigravityHooksPath() {
 }
 
 function wireAntigravityHooks(options) {
+  const launcherFailed = installLauncher(options);
+  if (launcherFailed) return launcherFailed;
   const settingsPath = options.settingsPath || antigravityHooksPath();
   const settings = readHookFile(settingsPath);
   if (!settings) return unreadableHookFile(settingsPath);
@@ -1112,6 +1123,8 @@ function forgeConfigPath() {
 
 function wireForgeHooks(options) {
   const dryRun = options.dryRun || false;
+  const launcherFailed = installLauncher({ dryRun });
+  if (launcherFailed) return launcherFailed;
 
   const preToolCmd = preToolHookCommand();
   const userPromptCmd = userPromptHookCommand();

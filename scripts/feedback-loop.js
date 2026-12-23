@@ -1603,6 +1603,10 @@ function captureFeedback(params, options = {}) {
   }
 
   // An agent logging a thumb the person already gave (same sign, same project, within minutes) would count it twice.
+  // Exception (field report 2026-12-23): if the person's hook row was a bare thumb with no reusable lesson yet and the
+  // agent now supplies real lesson details (whatWentWrong/whatToChange/whatWorked), enrich that thumb into a memory
+  // record WITHOUT appending a second feedback-log row or incrementing the human thumb counter.
+  let enrichedDuplicateOf = null;
   if (params.actor === 'agent') {
     try {
       const actorMod = require('./feedback-actor');
@@ -1611,15 +1615,25 @@ function captureFeedback(params, options = {}) {
       const dupe = actorMod.findNearDuplicate(FEEDBACK_LOG_PATH, {
         signal,
         projectId,
+        memoryLogPath: MEMORY_LOG_PATH,
         // The same event, not just the same sign: an unrelated agent correction after a person's thumb is its own thumb.
         candidate: { signal, context: params.context || '', reviewOrigin: 'automated', actor: 'agent', sessionId: ref.sessionId, replyId: ref.replyId, scope: { projectId }, timestamp: new Date().toISOString() },
       });
       if (dupe) {
-        return {
-          accepted: false,
-          duplicateOf: dupe.id,
-          reason: `Already recorded as the person's own thumb ${dupe.minutesAgo} min ago (${dupe.id}); not counted twice.`,
-        };
+        const suppliesLesson = Boolean(
+          String(params.whatWentWrong || '').trim()
+          || String(params.whatToChange || '').trim()
+          || String(params.whatWorked || '').trim()
+        );
+        if (!dupe.hasLesson && suppliesLesson) {
+          enrichedDuplicateOf = dupe.id;
+        } else {
+          return {
+            accepted: false,
+            duplicateOf: dupe.id,
+            reason: `Already recorded as the person's own thumb ${dupe.minutesAgo} min ago (${dupe.id}); not counted twice.`,
+          };
+        }
       }
     } catch { /* the check never blocks a capture */ }
   }
@@ -2012,31 +2026,40 @@ function captureFeedback(params, options = {}) {
   const historyEntries = readJSONL(FEEDBACK_LOG_PATH).slice(-SEQUENCE_WINDOW);
 
   // The same thumb already sits in one of this machine's logs (the person's row and an agent's, or two stores):
-  // keep the one row, never count it twice.
-  try {
-    const twin = require('./feedback-actor').findTwinAcrossStores(feedbackEvent, { feedbackDir: FEEDBACK_DIR });
-    if (twin) {
-      return {
-        accepted: true,
-        duplicate: true,
-        status: 'duplicate',
-        reason: 'thumb_already_recorded',
-        message: `This thumb is already recorded (${twin.id}); no counters or lessons were changed.`,
-        feedbackEvent: { id: twin.id },
-        memoryRecord: null,
-      };
-    }
-  } catch { /* the check never blocks a capture */ }
+  // keep the one row, never count it twice. Skip when explicitly enriching a bare human thumb into a lesson.
+  if (!enrichedDuplicateOf) {
+    try {
+      const twin = require('./feedback-actor').findTwinAcrossStores(feedbackEvent, { feedbackDir: FEEDBACK_DIR });
+      if (twin) {
+        return {
+          accepted: true,
+          duplicate: true,
+          status: 'duplicate',
+          reason: 'thumb_already_recorded',
+          message: `This thumb is already recorded (${twin.id}); no counters or lessons were changed.`,
+          feedbackEvent: { id: twin.id },
+          memoryRecord: null,
+        };
+      }
+    } catch { /* the check never blocks a capture */ }
+  }
 
   const summary = loadSummary(options);
-  // Only count real user feedback in the summary, not audit-trail gate events
+  // Only count real user feedback in the summary, not audit-trail gate events or enrichments of an existing thumb
   const isAuditEntry = Array.isArray(tags) && tags.includes(AUDIT_TRAIL_TAG);
-  if (!tenantDataScope() && !isAuditEntry) {
+  if (!tenantDataScope() && !isAuditEntry && !enrichedDuplicateOf) {
     summary.total += 1;
     summary[signal] += 1;
   }
 
   if (action.type === 'no-action') {
+    if (enrichedDuplicateOf) {
+      return {
+        accepted: false,
+        duplicateOf: enrichedDuplicateOf,
+        reason: `Already recorded as the person's own thumb (${enrichedDuplicateOf}) and follow-up lacked actionable lesson details; not counted twice.`,
+      };
+    }
     const firewallBlocked = maybeBlockMemoryIngress({ feedbackEvent, summary, now, options });
     if (firewallBlocked) {
       return firewallBlocked;
@@ -2114,17 +2137,19 @@ function captureFeedback(params, options = {}) {
         || issue === 'oversized_blob'
       );
       if (hardIssues.length > 0) {
-        summary.rejected += 1;
-        summary.lastUpdated = now;
-        saveSummary(summary, options);
         const blockedEvent = {
           ...feedbackEvent,
           lifecycleDecision: lifecycle.decision,
           lifecycleIssues: lifecycle.issues,
         };
-        appendJSONL(FEEDBACK_LOG_PATH, blockedEvent);
-        emitAnonymousFeedbackPing(signal);
-        refreshStatuslineCounts();
+        if (!enrichedDuplicateOf) {
+          summary.rejected += 1;
+          summary.lastUpdated = now;
+          saveSummary(summary, options);
+          appendJSONL(FEEDBACK_LOG_PATH, blockedEvent);
+          emitAnonymousFeedbackPing(signal);
+          refreshStatuslineCounts();
+        }
         return {
           accepted: true,
           captured: true,
@@ -2149,15 +2174,17 @@ function captureFeedback(params, options = {}) {
     if (firewallBlocked) {
       return firewallBlocked;
     }
-    summary.rejected += 1;
-    summary.lastUpdated = now;
-    saveSummary(summary, options);
-    appendJSONL(FEEDBACK_LOG_PATH, {
-      ...feedbackEvent,
-      validationIssues: prepared.issues,
-    });
-    emitAnonymousFeedbackPing(signal);
-    refreshStatuslineCounts();
+    if (!enrichedDuplicateOf) {
+      summary.rejected += 1;
+      summary.lastUpdated = now;
+      saveSummary(summary, options);
+      appendJSONL(FEEDBACK_LOG_PATH, {
+        ...feedbackEvent,
+        validationIssues: prepared.issues,
+      });
+      emitAnonymousFeedbackPing(signal);
+      refreshStatuslineCounts();
+    }
     try { appendRejectionLedger(feedbackEvent, `Schema validation failed: ${prepared.issues.join('; ')}`, options); } catch { /* non-critical */ }
     try {
       appendSequence(historyEntries, feedbackEvent, getFeedbackPaths(options), { accepted: false });
@@ -2193,7 +2220,8 @@ function captureFeedback(params, options = {}) {
     distillation: feedbackEvent.distillation || null,
     diagnosis: storedDiagnosis,
     structuredRule: structuredRule || null,
-    sourceFeedbackId: feedbackEvent.id,
+    sourceFeedbackId: enrichedDuplicateOf || feedbackEvent.id,
+    ...(enrichedDuplicateOf ? { enrichedFromFeedbackId: enrichedDuplicateOf } : {}),
     reviewOrigin: feedbackEvent.reviewOrigin,
     verificationStatus: 'unverified',
     verifications: [],
@@ -2264,8 +2292,10 @@ function captureFeedback(params, options = {}) {
   const rewardScore = scoreFeedbackReward(feedbackEvent);
   if (rewardScore) feedbackEvent.rewardScore = rewardScore;
 
-  appendJSONL(FEEDBACK_LOG_PATH, feedbackEvent);
-  emitAnonymousFeedbackPing(signal);
+  if (!enrichedDuplicateOf) {
+    appendJSONL(FEEDBACK_LOG_PATH, feedbackEvent);
+    emitAnonymousFeedbackPing(signal);
+  }
 
   // Synthesis: merge similar lessons instead of creating duplicates
   let synthesisResult = null;
@@ -2393,6 +2423,9 @@ function captureFeedback(params, options = {}) {
     // Graph enrichment is optional; JSONL remains the source of truth.
   }
 
+  if (enrichedDuplicateOf && summary.rejected > 0) {
+    summary.rejected -= 1;
+  }
   summary.accepted += 1;
   summary.lastUpdated = now;
   saveSummary(summary, options);
@@ -2455,9 +2488,12 @@ function captureFeedback(params, options = {}) {
     promoted: true,
     promotionAccepted: true,
     status: 'promoted',
-    message: signal === 'negative'
-      ? 'Feedback promoted to reusable memory. This lesson is advice only: it blocks nothing until a gate is built from it.'
-      : 'Feedback promoted to reusable memory.',
+    ...(enrichedDuplicateOf ? { enriched: true, duplicateOf: enrichedDuplicateOf } : {}),
+    message: enrichedDuplicateOf
+      ? `Enriched recent thumb (${enrichedDuplicateOf}) with reusable memory without double-counting.`
+      : (signal === 'negative'
+        ? 'Feedback promoted to reusable memory. This lesson is advice only: it blocks nothing until a gate is built from it.'
+        : 'Feedback promoted to reusable memory.'),
     feedbackEvent,
     memoryRecord,
     _captureMs,

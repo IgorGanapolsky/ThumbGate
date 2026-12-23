@@ -2639,7 +2639,7 @@ async function sendEnterpriseChat() {
       body: JSON.stringify({ question: prompt })
     });
     var data = await res.json();
-    if (!res.ok) throw new Error(data.detail || data.error || data.message || 'chat failed');
+    if (!res.ok) throw new Error(data.detail || data.message || data.error || 'chat failed');
     answer.className = 'enterprise-answer';
     answer.textContent = data.answer || data.message || 'No answer returned.';
     var list = Array.isArray(data.sources) ? data.sources : [];
