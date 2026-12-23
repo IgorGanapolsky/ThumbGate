@@ -214,18 +214,35 @@ test('a token with an unknown key id cannot make the server refetch Google keys 
   }
 });
 
-test('the POST callback is refused when a client secret is configured', async () => {
+test('a leftover client secret in the environment does not switch sign-in off the ID-token flow', async () => {
+  process.env.GOOGLE_CLIENT_SECRET = 'stale-secret-for-a-deleted-client';
+  try {
+    const s = await start();
+    assert.equal(s.url.searchParams.get('response_type'), 'id_token');
+    const res = await postBack({ state: s.state, idToken: sign({ nonce: s.nonce }), cookie: s.stateCookie });
+    assert.equal(res.headers.get('location'), '/dashboard');
+    assert.ok(cookieOf(res, 'thumbgate_auth_session'));
+  } finally {
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    delete process.env.GOOGLE_SIGNIN_FLOW;
+  }
+});
+
+test('the POST callback is refused when the code flow is opted into', async () => {
   const s = await start();
   process.env.GOOGLE_CLIENT_SECRET = 'configured-secret';
+  process.env.GOOGLE_SIGNIN_FLOW = 'code';
   try {
     failedWith(await postBack({ state: s.state, idToken: sign({ nonce: s.nonce }), cookie: s.stateCookie }), 'invalid_state');
   } finally {
     delete process.env.GOOGLE_CLIENT_SECRET;
+    delete process.env.GOOGLE_SIGNIN_FLOW;
   }
 });
 
-test('with a client secret set, the original authorization-code flow still runs', async () => {
+test('with GOOGLE_SIGNIN_FLOW=code and a secret, the original authorization-code flow still runs', async () => {
   process.env.GOOGLE_CLIENT_SECRET = 'configured-secret';
+  process.env.GOOGLE_SIGNIN_FLOW = 'code';
   try {
     const s = await start();
     assert.equal(s.url.searchParams.get('response_type'), 'code');
@@ -233,5 +250,6 @@ test('with a client secret set, the original authorization-code flow still runs'
     assert.match((s.res.headers.get('set-cookie') || ''), /SameSite=Lax/);
   } finally {
     delete process.env.GOOGLE_CLIENT_SECRET;
+    delete process.env.GOOGLE_SIGNIN_FLOW;
   }
 });

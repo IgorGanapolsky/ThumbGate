@@ -7325,6 +7325,12 @@ const SSO_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const SSO_OAUTH_MAX_PENDING_STATES = 2048;
 const OIDC_JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
 const OIDC_JWKS_MIN_REFRESH_MS = 60 * 1000;
+
+// The old authorization-code flow needs a client secret, and a stale secret for a deleted client may still be saved
+// in the environment, so it is an explicit opt-in rather than something a leftover variable can switch on.
+function googleUsesCodeFlow(env = process.env) {
+  return String(env.GOOGLE_SIGNIN_FLOW || '').trim().toLowerCase() === 'code' && Boolean(String(env.GOOGLE_CLIENT_SECRET || '').trim());
+}
 const ssoPendingStates = new Map();
 let googleOAuthFetch = (...args) => fetch(...args);
 let googleJwksCache = { keys: [], expiresAt: 0 };
@@ -8026,8 +8032,8 @@ async function handleGoogleIdTokenCallback(req, res, parsed) {
       return;
     }
     const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
-    // Only the no-secret flow sends a nonce, so a secret-configured server takes the code flow instead.
-    if (String(process.env.GOOGLE_CLIENT_SECRET || '').trim()) {
+    // Only the ID-token flow sends a nonce, so a server opted into the code flow refuses this POST.
+    if (googleUsesCodeFlow()) {
       redirectSsoError(res, 'invalid_state', 303);
       return;
     }
@@ -10212,9 +10218,9 @@ async function addContext(){
       const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
       const appleClientId = String(process.env.APPLE_CLIENT_ID || '').trim();
       if (provider === 'google' && googleClientId) {
-        // No client secret configured: ask Google for a signed ID token and take it by form POST. Verifying it
-        // needs only the public client ID. With a secret, the original authorization-code flow still runs.
-        const idTokenFlow = !String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+        // Default: ask Google for a signed ID token and take it by form POST. Verifying it needs only the public
+        // client ID. The authorization-code flow runs only when GOOGLE_SIGNIN_FLOW=code and a secret is set.
+        const idTokenFlow = !googleUsesCodeFlow();
         const stateNonce = issueSsoPendingState('google', callbackUrl, Date.now(), nextPath);
         const flowParams = idTokenFlow
           ? `response_type=id_token&response_mode=form_post&scope=openid%20email&nonce=${encodeURIComponent(ssoPendingStates.get(stateNonce).nonce)}`
