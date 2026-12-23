@@ -15,7 +15,9 @@ const ORIGINAL = {
   GOVERNANCE_STATE_PATH: gatesEngine.GOVERNANCE_STATE_PATH,
   STATE_PATH: gatesEngine.STATE_PATH,
   CONSTRAINTS_PATH: gatesEngine.CONSTRAINTS_PATH,
+  STATS_PATH: gatesEngine.STATS_PATH,
 };
+const ORIGINAL_FEEDBACK_DIR = process.env.THUMBGATE_FEEDBACK_DIR;
 let sandbox;
 
 test.beforeEach(() => {
@@ -24,12 +26,15 @@ test.beforeEach(() => {
   gatesEngine.STATE_PATH = path.join(sandbox, 'gate-state.json');
   gatesEngine.CONSTRAINTS_PATH = path.join(sandbox, 'session-constraints.json');
   gatesEngine.STATS_PATH = path.join(sandbox, 'gate-stats.json');
+  process.env.THUMBGATE_FEEDBACK_DIR = path.join(sandbox, 'feedback');
   delete process.env.THUMBGATE_SESSION_AGENT;
   delete process.env.THUMBGATE_SESSION_ID;
   delete process.env.CLAUDE_SESSION_ID;
 });
 test.afterEach(() => {
   Object.assign(gatesEngine, ORIGINAL);
+  if (ORIGINAL_FEEDBACK_DIR === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR;
+  else process.env.THUMBGATE_FEEDBACK_DIR = ORIGINAL_FEEDBACK_DIR;
   fs.rmSync(sandbox, { recursive: true, force: true });
 });
 
