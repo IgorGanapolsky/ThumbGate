@@ -96,8 +96,8 @@ function isHelpOnlyCommand(command) {
 
 // `sed -n 1,5p file` and `awk '{print $1}'` read and print only. The same programs also write (`sed -i`, `w out`,
 // awk `system()`), so only these two exact script shapes count, and any other flag or script stays an unknown action.
-const SED_PRINT_ONLY = /^sed\s+-n\s+(['"]?)\d+(?:,(?:\d+|\$))?p\1(?:\s+[\w./@%+=,:~*-]+)*$/;
-const AWK_PRINT_ONLY = /^awk\s+'\{\s*print(?:\s+\$(?:\d+|NF)(?:\s*,\s*\$(?:\d+|NF))*)?\s*\}'(?:\s+[\w./@%+=,:~*-]+)*$/;
+const SED_PRINT_ONLY = /^sed\s+-n\s+(['"]?)\d+(?:,(?:\d+|\$))?p\1(?:\s+[\w./@%+=,:~*][\w./@%+=,:~*-]*)*$/;
+const AWK_PRINT_ONLY = /^awk\s+'\{\s*print(?:\s+\$(?:\d+|NF)(?:\s*,\s*\$(?:\d+|NF))*)?\s*\}'(?:\s+[\w./@%+=,:~*][\w./@%+=,:~*-]*)*$/;
 
 /** Plain reads joined by pipes, where a stage may also be a print-only sed or awk. No redirect, chain or substitution. */
 function isReadPipeline(command) {
