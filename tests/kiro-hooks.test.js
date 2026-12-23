@@ -93,8 +93,10 @@ test('init --agent kiro writes the hooks file; --dry-run writes nothing and does
   assert.equal(real.status, 0, real.stderr);
   const hooks = JSON.parse(fs.readFileSync(path.join(dir, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
   assert.equal(hooks.version, 'v1');
-  assert.deepEqual(hooks.hooks.map((h) => h.trigger), ['PreToolUse', 'PromptSubmit']);
+  assert.deepEqual(hooks.hooks.map((h) => h.trigger), ['PreToolUse', 'UserPromptSubmit']);
   assert.ok(hooks.hooks.every((h) => /^thumbgate kiro-/.test(h.action.command)));
+  // kiro.dev/docs/hooks: timeout and enabled belong on the hook entry, not inside action.
+  assert.ok(hooks.hooks.every((h) => h.timeout === 20 && h.enabled === true && h.action.timeout === undefined));
 });
 
 test('kiro-sync-steering writes the lessons file from stored thumbs', () => {
@@ -224,8 +226,17 @@ test('init --agent kiro --global also writes ~/.kiro/hooks/thumbgate.json; defau
   const a = go([], tmp());
   assert.equal(a.status, 0, a.stderr);
   assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json')), false);
-  const b = go(['--global'], tmp());
+  const proj = tmp();
+  assert.equal(go([], proj).status, 0);
+  const projHooks = path.join(proj, '.kiro', 'hooks', 'thumbgate.json');
+  assert.equal(fs.existsSync(projHooks), true);
+  const b = go(['--global'], proj);
   assert.equal(b.status, 0, b.stderr);
+  // Kiro runs global and workspace hooks together: --global must leave one copy, not two.
+  assert.equal(fs.existsSync(projHooks), false);
+  const fresh = tmp();
+  assert.equal(go(['--global'], fresh).status, 0);
+  assert.equal(fs.existsSync(path.join(fresh, '.kiro', 'hooks', 'thumbgate.json')), false);
   const global = JSON.parse(fs.readFileSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
   assert.deepEqual(global, gate.KIRO_HOOKS);
   const hookOnly = go(['--wire-hooks', '--global'], tmp());

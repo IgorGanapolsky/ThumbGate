@@ -995,7 +995,22 @@ function writeKiroHooks({ global = false } = {}) {
   return true;
 }
 
-// Kiro IDE and kiro-cli: project MCP config plus an always-on steering file. Advisory (no blocking hook).
+function removeOwnWorkspaceKiroHooks() {
+  const file = path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
+  try {
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const ours = Array.isArray(doc.hooks) && doc.hooks.length > 0
+      && doc.hooks.every((h) => h && h.action && /^thumbgate kiro-(gate|capture)$/.test(h.action.command));
+    if (!ours) return false;
+    fs.unlinkSync(file);
+    console.log('  Kiro: removed .kiro/hooks/thumbgate.json (the global copy covers this folder; Kiro runs both)');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Kiro IDE and kiro-cli: project MCP config plus an always-on steering file, and PreToolUse/prompt hooks.
 function setupKiro({ global = false } = {}) {
   const file = path.join(CWD, '.kiro', 'settings', 'mcp.json');
   let existing = { mcpServers: {} };
@@ -1038,9 +1053,14 @@ function setupKiro({ global = false } = {}) {
     console.log('  Kiro: wrote .kiro/steering/thumbgate.md');
     wrote = true;
   }
-  if (writeKiroHooks()) wrote = true;
-  // --global: also hook every other folder Kiro CLI V3 opens, not just this project.
-  if (global && writeKiroHooks({ global: true })) wrote = true;
+  if (global) {
+    // --global: one copy in ~/.kiro/hooks covers every folder Kiro CLI V3 opens. Kiro runs global and workspace
+    // hooks together, so a project copy of ours would fire each hook twice: drop it (only if ThumbGate wrote it).
+    if (writeKiroHooks({ global: true })) wrote = true;
+    if (removeOwnWorkspaceKiroHooks()) wrote = true;
+  } else if (writeKiroHooks()) {
+    wrote = true;
+  }
   console.log('  Kiro: MCP + steering + hooks. Restart Kiro to load them. Needs `thumbgate` on PATH.');
   return wrote;
 }
