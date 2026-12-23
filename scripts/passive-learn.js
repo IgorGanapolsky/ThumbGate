@@ -371,7 +371,7 @@ function visibleEntries(entries, shown) {
 
 // Lines for the session-start reminder. Reads two small files, never a transcript.
 function foresightLines(feedbackDir, projectKey, { source = '', record = true, env = process.env } = {}) {
-  if (!enabled(env) || !feedbackDir || !projectKey) return [];
+  if (!enabled(env) || !feedbackDir || !projectKey || source === 'compact') return [];
   const dir = passiveDir(feedbackDir, projectKey);
   const cache = readJson(path.join(dir, 'foresight.json'), null);
   if (!cache || !Array.isArray(cache.entries)) return [];
@@ -538,7 +538,7 @@ function startScanInBackground(cliPath, { feedbackDir, projectKey, env = process
 // One call for session start: lines to show, and a detached scan when one is due. Never throws.
 function sessionStartLines({ cliPath, cwd = process.cwd(), source = '', env = process.env } = {}) {
   try {
-    if (!enabled(env)) return [];
+    if (!enabled(env) || source === 'compact') return [];
     const { getFeedbackPaths } = require('./feedback-loop');
     const feedbackDir = getFeedbackPaths().FEEDBACK_DIR;
     const ctx = projectContext(cwd);

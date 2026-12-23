@@ -76,9 +76,9 @@ test('only lessons that fit the call are shown, and never more than 2', () => {
     '[ThumbGate] Recent mistakes (last 24h) — do NOT repeat:\n  • two\n  • three',
     '[ThumbGate] Recurring failure patterns (enforce these):\n  - four',
   ]);
-  assert.equal(capped.reduce((n, b) => n + filter.countLessons(b), 0), 2);
+  assert.equal(capped.reduce((n, b) => n + filter.countLessons(b), 0), 1);
   assert.equal(capped[0], '[ThumbGate] Past mistakes relevant to this action — read before proceeding:\n  • one\n    → fix one');
-  assert.equal(capped[1], '[ThumbGate] Recent mistakes (last 24h) — do NOT repeat:\n  • two');
+  assert.equal(capped[1], null);
   assert.equal(capped[2], null);
 });
 
@@ -118,7 +118,7 @@ test('end to end: writing a text file gets none of the unrelated warnings; the m
   const kick = await contextFor('Bash', { command: 'launchctl kickstart -k gui/501/com.example.sync' });
   assert.match(kick, /LaunchAgent|launchctl/i, kick);
   assert.doesNotMatch(kick, /Teams|status band/i, kick);
-  assert.ok(filter.countLessons(kick) <= 2, kick);
+  assert.ok(filter.countLessons(kick) <= 1, kick);
 });
 
 test('a lesson cut by the per-call cap is not marked seen, so a later call can show it', (t) => {
@@ -127,7 +127,9 @@ test('a lesson cut by the per-call cap is not marked seen, so a later call can s
   const { takeUnseenLessons } = require('../scripts/lesson-hook-relevance');
   const lessons = ['a', 'b', 'c'].map((id) => ({ id, title: `push lesson ${id}`, signal: 'negative' }));
   const first = takeUnseenLessons(lessons, { sessionId: 's1', seenDir, max: filter.MAX_LESSONS_PER_CALL });
-  assert.equal(first.length, 2);
+  assert.deepEqual(first.map((l) => l.id), ['a']);
   const second = takeUnseenLessons(lessons, { sessionId: 's1', seenDir, max: filter.MAX_LESSONS_PER_CALL });
-  assert.deepEqual(second.map((l) => l.id), ['c']);
+  assert.deepEqual(second.map((l) => l.id), ['b']);
+  const third = takeUnseenLessons(lessons, { sessionId: 's1', seenDir, max: filter.MAX_LESSONS_PER_CALL });
+  assert.deepEqual(third.map((l) => l.id), ['c']);
 });

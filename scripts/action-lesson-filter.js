@@ -7,7 +7,7 @@
 // with the call (a read-only call needs the file or command term) (lesson-hook-relevance.lessonSharesAction), and all lesson blocks together show at most
 // MAX_LESSONS_PER_CALL lines.
 
-const MAX_LESSONS_PER_CALL = 2;
+const MAX_LESSONS_PER_CALL = 1;
 
 function actionContextOf(toolName, toolInput) {
   if (!toolInput || typeof toolInput !== 'object') return String(toolName || '');

@@ -7469,7 +7469,7 @@ async function buildRelevantLessonContextAsync(toolName, toolInput, options = {}
  * negative lesson present is relevant enough to surface.
  */
 function formatNegativeLessonContext(lessons, options = {}) {
-  const { lessonSharesAction, takeUnseenLessons, presentableLesson } = require('./lesson-hook-relevance');
+  const { lessonSharesAction, lessonMatchScore, takeUnseenLessons, presentableLesson } = require('./lesson-hook-relevance');
   const shown = new Map();
   const relevant = (lessons || []).filter((l) => {
     if (l.signal !== 'negative') return false;
@@ -7483,6 +7483,12 @@ function formatNegativeLessonContext(lessons, options = {}) {
     const score = Number(l.rerankedScore ?? l.relevanceScore ?? 0);
     return score >= MIN_LESSON_INJECTION_RELEVANCE;
   });
+  if (options.actionContext) {
+    relevant.sort((a, b) => (
+      lessonMatchScore(b, options) - lessonMatchScore(a, options)
+      || Number(b.rerankedScore ?? b.relevanceScore ?? 0) - Number(a.rerankedScore ?? a.relevanceScore ?? 0)
+    ));
+  }
   const negative = takeUnseenLessons(relevant, { ...options, max: require('./action-lesson-filter').MAX_LESSONS_PER_CALL });
   if (negative.length === 0) return null;
 
@@ -7493,8 +7499,10 @@ function formatNegativeLessonContext(lessons, options = {}) {
     const notes = [l.graph?.lineageNote, l.graph?.conflictNote].filter(Boolean);
     return body + notes.map(note => `\n    ↳ ${String(note).slice(0, 220)}`).join('');
   });
+  const moreCount = Math.max(0, relevant.length - negative.length);
+  const moreNote = moreCount > 0 ? `\n  (+${moreCount} more: thumbgate lessons)` : '';
 
-  return `[ThumbGate] Past mistakes relevant to this action — read before proceeding:\n${formatted.join('\n')}`;
+  return `[ThumbGate] Past mistakes relevant to this action — read before proceeding:\n${formatted.join('\n')}${moreNote}`;
 }
 
 function isStrictKnowledgeConflictMode() {

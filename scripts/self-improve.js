@@ -160,8 +160,8 @@ function isCycleDue(feedbackDir, nowMs = Date.now()) {
 }
 
 // One line for the agent's session context from a snapshot (the latest history row), or null.
-function sessionReminder(snapshot) {
-  if (!snapshot) return null;
+function sessionReminder(snapshot, options = {}) {
+  if (!snapshot || (options && options.source === 'compact')) return null;
   const changes = Array.isArray(snapshot.changes) ? snapshot.changes : [];
   const parts = [];
   if (snapshot.repeatMissesPer100 != null) parts.push(`repeat misses ${snapshot.repeatMissesPer100} per 100 lesson injections`);

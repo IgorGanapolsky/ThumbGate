@@ -31,6 +31,6 @@ test('a push lesson does not show before a read', () => {
   assert.equal(f.fitsAction(PUSH, { toolName: 'Bash', toolInput: { command: 'git status' } }), false);
 });
 
-test('at most two lessons per call', () => {
-  assert.equal(f.MAX_LESSONS_PER_CALL, 2);
+test('at most one lesson per call', () => {
+  assert.equal(f.MAX_LESSONS_PER_CALL, 1);
 });

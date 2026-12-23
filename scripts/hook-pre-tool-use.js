@@ -686,13 +686,13 @@ function main() {
   const hookCwd = input.cwd || process.cwd();
   if (input.cwd) require('./feedback-paths').noteActiveProject(input.cwd);
   const { resolveProjectFromCwd } = require('./project-scope');
-  const { selectInjectableLessons, formatInjectableReminder } = require('./lesson-hook-relevance');
+  const { rankInjectableLessons, formatInjectableReminder } = require('./lesson-hook-relevance');
   const hookProject = resolveProjectFromCwd(hookCwd);
   // Lessons go in once per prompt, not before every tool call; THUMBGATE_HOOK_LESSONS=1 restores per-call lessons.
   const retrieved = isTrueEnv(process.env.THUMBGATE_HOOK_LESSONS)
     ? retrieveLessons(toolName, actionContext, { cwd: hookCwd, project: hookProject })
     : [];
-  const lessons = selectInjectableLessons(retrieved, {
+  const { selected: lessons, remaining: remainingLessons } = rankInjectableLessons(retrieved, {
     toolName,
     actionContext,
     project: hookProject && hookProject.projectId ? hookProject.projectId : hookProject,
@@ -815,7 +815,10 @@ function main() {
   if (lessons.length > 0) {
     // Shared with gate-check and the prompt hook: a lesson another hook already showed this session is not repeated.
     try {
-      const { text } = require('./context-budget').budgetText(formatInjectableReminder(lessons), { sessionId: input.session_id || input.sessionId || '' });
+      const { text } = require('./context-budget').budgetText(
+        formatInjectableReminder(lessons, { remainingCount: remainingLessons.length }),
+        { sessionId: input.session_id || input.sessionId || '' }
+      );
       if (text) contextParts.push(text);
     } catch (err) {
       failOpen(err);

@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const MAX_SEEN_HASHES = 500;
-const DEFAULT_MAX_INJECTION_BYTES = 600;
+const DEFAULT_MAX_INJECTION_BYTES = 300;
 
 function storeDir(options = {}) {
   return options.dir || process.env.THUMBGATE_CONTEXT_DEDUPE_DIR
@@ -102,11 +102,12 @@ function enforceInjectionBudget(text, maxBytes = Number(process.env.THUMBGATE_MA
   for (const line of lines) {
     const lineBytes = Buffer.byteLength(line, 'utf8') + (kept.length ? 1 : 0);
     if (used + lineBytes > limit) {
-      if (kept.length === 0) {
-        // Keep a truncated first line so we never return empty when text was non-empty
-        let slice = line.slice(0, Math.max(16, limit - 4));
-        while (Buffer.byteLength(slice + '…', 'utf8') > limit && slice.length > 1) slice = slice.slice(0, -1);
-        kept.push(slice + '…');
+      const remaining = limit - used - (kept.length ? 1 : 0);
+      if (kept.length === 0 || remaining >= 24) {
+        const budget = kept.length === 0 ? limit : remaining;
+        let slice = line.slice(0, Math.max(1, budget));
+        while (Buffer.byteLength(`${slice}…`, 'utf8') > budget && slice.length > 1) slice = slice.slice(0, -1);
+        kept.push(`${slice.trimEnd()}…`);
       }
       break;
     }

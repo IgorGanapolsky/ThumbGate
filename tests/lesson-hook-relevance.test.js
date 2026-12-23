@@ -108,7 +108,7 @@ test('nothing matches means no reminder and no hot-risk filler', () => {
   assert.doesNotMatch(formatInjectableReminder([]), /HOT RISK SIGNALS/);
 });
 
-test('injection is capped at two lessons and 150 tokens, and a lesson shows once per session', () => {
+test('injection is capped at one lesson and 300 chars, and remaining lessons stay available on demand', () => {
   const lessons = [1, 2, 3].map((n) => ({
     id: `lesson-${n}`,
     whatToChange: `Fix scripts/billing.js path ${n} ${'detail '.repeat(40)}`,
@@ -126,11 +126,13 @@ test('injection is capped at two lessons and 150 tokens, and a lesson shows once
     now: 1_000,
   });
   assert.equal(first.length, MAX_INJECTED_LESSONS);
+  assert.equal(first[0].id, 'lesson-1');
   const reminder = formatInjectableReminder(first);
+  assert.ok(reminder.length <= 300, `reminder is ${reminder.length} chars`);
   assert.ok(estimateTokens(reminder) <= MAX_INJECTED_TOKENS, `reminder is ${estimateTokens(reminder)} tokens`);
   assert.doesNotMatch(reminder, /HOT RISK SIGNALS/);
 
-  const repeated = selectInjectableLessons(lessons, {
+  const second = selectInjectableLessons(lessons, {
     toolName: 'Bash',
     actionContext: 'node scripts/billing.js',
     project: 'thumbgate',
@@ -138,8 +140,17 @@ test('injection is capped at two lessons and 150 tokens, and a lesson shows once
     seenDir: dir,
     now: 1_000 + 1,
   });
-  assert.ok(repeated.every((lesson) => lesson.id === 'lesson-3'));
-  assert.ok(!repeated.some((lesson) => lesson.id === 'lesson-1' || lesson.id === 'lesson-2'));
+  assert.deepEqual(second.map((lesson) => lesson.id), ['lesson-2']);
+
+  const third = selectInjectableLessons(lessons, {
+    toolName: 'Bash',
+    actionContext: 'node scripts/billing.js',
+    project: 'thumbgate',
+    sessionId: 'sess-relevance',
+    seenDir: dir,
+    now: 1_000 + 2,
+  });
+  assert.deepEqual(third.map((lesson) => lesson.id), ['lesson-3']);
 
   const later = selectInjectableLessons(lessons, {
     toolName: 'Bash',
@@ -239,7 +250,10 @@ test('labeled ThumbGate calls recall the matching lesson and stay quiet otherwis
       project: 'thumbgate',
       record: false,
     });
-    tokens += estimateTokens(formatInjectableReminder(selected));
+    assert.ok(selected.length <= 1, `at most 1 lesson per call for ${command}`);
+    const reminder = formatInjectableReminder(selected);
+    assert.ok(reminder.length <= 300, `injected text must be <= 300 chars (${reminder.length})`);
+    tokens += estimateTokens(reminder);
     const ids = selected.map((lesson) => lesson.id);
     if (expectIds.some((id) => ids.includes(id))) recall += 1;
   }
@@ -256,6 +270,6 @@ test('labeled ThumbGate calls recall the matching lesson and stay quiet otherwis
   const tokensPerCall = Math.round((tokens / (relevant.length + irrelevant.length)) * 10) / 10;
   assert.equal(recall, 10, `recall ${recall}/10 tokens/call ${tokensPerCall}`);
   assert.equal(falseHits, 0, `false ${falseHits}/10 tokens/call ${tokensPerCall}`);
-  assert.equal(tokensPerCall, 41.8);
+  assert.ok(tokensPerCall <= 30, `expected <= 30 tokens/call with 1-lesson 300-char cap, got ${tokensPerCall}`);
   assert.ok(tokensPerCall <= MAX_INJECTED_TOKENS);
 });

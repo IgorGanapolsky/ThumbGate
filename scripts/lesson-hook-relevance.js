@@ -4,8 +4,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const MAX_INJECTED_LESSONS = 2;
-const MAX_INJECTED_TOKENS = 150;
+const MAX_INJECTED_LESSONS = 1;
+const MAX_INJECTED_CHARS = 300;
+const MAX_INJECTED_TOKENS = 75;
 const CHARS_PER_TOKEN = 4;
 
 const TRANSCRIPT_PREFIXES = Object.freeze([
@@ -150,14 +151,35 @@ function lessonInCallRepo(lesson, project) {
   return normalized === 'thumbgate';
 }
 
+function commandOverlapBonus(lesson, actionContext) {
+  const recorded = String(
+    lesson?.lastAction?.command || lesson?.metadata?.command || lesson?.command || ''
+  ).trim();
+  if (!recorded) return 0;
+  const cmdWords = significantWords(recorded);
+  if (cmdWords.size === 0) return 0;
+  const actionWords = significantWords(actionContext);
+  let overlap = 0;
+  for (const w of cmdWords) if (actionWords.has(w)) overlap += 1;
+  return overlap >= 2 ? overlap * 2 : 0;
+}
+
 function lessonMatchScore(lesson, { toolName, actionContext } = {}) {
   const toolHit = declaredToolMatches(lesson, toolName);
   const terms = actionMatchTerms(toolName, actionContext);
   const blob = lessonBlob(lesson);
   const hitTerms = terms.filter((term) => blob.includes(term));
+  const action = String(actionContext || '').split(String(toolName || '\u0000')).join(' ');
+  const actionWords = significantWords(action);
+  actionWords.delete(os.userInfo().username.toLowerCase());
+  const lessonWords = significantWords(`${lesson?.title || ''} ${blob}`);
+  const sharedWords = [...actionWords].filter((w) => lessonWords.has(w)).length;
+  const cmdBonus = commandOverlapBonus(lesson, action);
   // A matching tool name only breaks ties: on its own it would match every call of that tool.
-  if (hitTerms.length === 0) return lessonSharesAction(lesson, { toolName, actionContext }) ? 1 : 0;
-  let score = hitTerms.length + (toolHit ? 1 : 0);
+  if (hitTerms.length === 0) {
+    return sharedWords >= 2 ? sharedWords + cmdBonus + (toolHit ? 1 : 0) : 0;
+  }
+  let score = hitTerms.length * 3 + sharedWords + cmdBonus + (toolHit ? 1 : 0);
   const gitMutation = hitTerms.some((term) => ['push', 'merge', 'force', 'approve', 'admin'].includes(term));
   if (gitMutation && blob.includes('branch protection')) score += 5;
   if (hitTerms.includes('health') && (blob.includes('/health') || blob.includes('health curl'))) score += 5;
@@ -197,37 +219,44 @@ function writeSeen(storePath, seen) {
   fs.writeFileSync(storePath, JSON.stringify(seen));
 }
 
-function selectInjectableLessons(lessons, options = {}) {
+function rankInjectableLessons(lessons, options = {}) {
   const now = Number.isFinite(options.now) ? options.now : Date.now();
   const sessionId = options.sessionId || '';
   const storePath = options.seenStorePath || (sessionId ? seenStorePath(sessionId, options.seenDir) : null);
   const seen = storePath ? readSeen(storePath) : (options.seen || {});
-  const matched = [];
+  const maxLessons = Number.isInteger(options.maxLessons) && options.maxLessons >= 0 ? options.maxLessons : MAX_INJECTED_LESSONS;
   const ranked = (Array.isArray(lessons) ? lessons : [])
     .map((lesson, index) => ({ lesson, index, score: lessonMatchesToolCall(lesson, options) ? lessonMatchScore(lesson, options) : 0 }))
     .filter((row) => row.score > 0)
     .sort((a, b) => b.score - a.score || a.index - b.index);
+  const unseen = [];
   for (const row of ranked) {
     const id = lessonIdentity(row.lesson);
     if (id && seen[id]) continue; // once per session
-    matched.push(row.lesson);
-    if (matched.length >= MAX_INJECTED_LESSONS) break;
+    unseen.push(row.lesson);
   }
-  const kept = [];
-  for (const lesson of matched) {
-    const trial = formatInjectableReminder([...kept, lesson]);
-    if (estimateTokens(trial) > MAX_INJECTED_TOKENS && kept.length > 0) break;
-    kept.push(lesson);
+  const selected = [];
+  for (const lesson of unseen) {
+    if (selected.length >= maxLessons) break;
+    const trial = formatInjectableReminder([...selected, lesson]);
+    if (trial.length > MAX_INJECTED_CHARS && selected.length > 0) break;
+    selected.push(lesson);
   }
-  if (options.record !== false && storePath && kept.length > 0) {
+  const selectedSet = new Set(selected);
+  const remaining = unseen.filter((lesson) => !selectedSet.has(lesson));
+  if (options.record !== false && storePath && selected.length > 0) {
     const next = { ...seen };
-    for (const lesson of kept) {
+    for (const lesson of selected) {
       const id = lessonIdentity(lesson);
       if (id) next[id] = now;
     }
     writeSeen(storePath, next);
   }
-  return kept;
+  return { selected, remaining };
+}
+
+function selectInjectableLessons(lessons, options = {}) {
+  return rankInjectableLessons(lessons, options).selected;
 }
 
 /** Lessons not yet shown in this session; marks the ones returned. Without a session id nothing is remembered. */
@@ -244,43 +273,46 @@ function takeUnseenLessons(lessons, { sessionId, seenDir, now = Date.now(), max 
   return unseen;
 }
 
-function formatInjectableReminder(lessons) {
+function formatInjectableReminder(lessons, options = {}) {
+  const maxChars = Number.isFinite(options.maxChars) && options.maxChars > 0 ? Math.floor(options.maxChars) : MAX_INJECTED_CHARS;
+  const remainingCount = Number.isInteger(options.remainingCount) && options.remainingCount > 0 ? options.remainingCount : 0;
+  const header = '<system-reminder>\nThumbGate prior lesson for this tool call:';
+  const moreLine = remainingCount > 0 ? `\n(+${remainingCount} more: thumbgate lessons)` : '';
+  const footer = '\n</system-reminder>';
   const bodies = [];
-  let used = estimateTokens('<system-reminder>\nThumbGate prior lesson for this tool call:\n</system-reminder>');
+  let usedChars = header.length + footer.length + moreLine.length;
   for (const lesson of (lessons || []).slice(0, MAX_INJECTED_LESSONS)) {
     const raw = lessonDisplayText(lesson);
     if (!raw || isRawTranscriptFragment(raw)) continue;
     let text = stripLessonMarkup(raw);
     if (!text || isRawTranscriptFragment(text)) continue;
-    const prefix = `${bodies.length + 1}. `;
-    let room = (MAX_INJECTED_TOKENS - used - estimateTokens(prefix) - 1) * CHARS_PER_TOKEN;
-    if (room < 24) break;
+    const prefix = `\n${bodies.length + 1}. `;
+    const room = maxChars - usedChars - prefix.length;
+    if (room < 16) break;
     if (text.length > room) text = `${text.slice(0, Math.max(0, room - 1)).trim()}…`;
     const line = `${prefix}${text}`;
     bodies.push(line);
-    used += estimateTokens(line) + 1;
+    usedChars += line.length;
   }
   if (bodies.length === 0) return '';
-  return [
-    '<system-reminder>',
-    'ThumbGate prior lesson for this tool call:',
-    ...bodies,
-    '</system-reminder>',
-  ].join('\n');
+  return `${header}${bodies.join('')}${moreLine}${footer}`;
 }
 
 module.exports = {
   MAX_INJECTED_LESSONS,
+  MAX_INJECTED_CHARS,
   MAX_INJECTED_TOKENS,
   estimateTokens,
   isRawTranscriptFragment,
   presentableLesson,
   stripLessonMarkup,
   lessonDisplayText,
+  lessonMatchScore,
   lessonMatchesToolCall,
   lessonSharesAction,
   takeUnseenLessons,
   actionMatchTerms,
+  rankInjectableLessons,
   selectInjectableLessons,
   formatInjectableReminder,
   seenStorePath,

@@ -4643,16 +4643,28 @@ function sessionStart() {
       if (res && res.changed && res.notice) pluginStatusLineNotice = res.notice;
     } catch (_) { /* best-effort */ }
   }
+  let hookInput = null;
+  let sessionSource = '';
+  let carryover = null;
+  try {
+    let stdinText = '';
+    if (!process.stdin.isTTY) { try { stdinText = fs.readFileSync(0, 'utf8'); } catch (_) { /* no stdin */ } }
+    carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
+    hookInput = carryover.readHookInput(stdinText);
+    sessionSource = hookInput && typeof hookInput.source === 'string' ? hookInput.source : '';
+  } catch (_) { /* never blocks a session start */ }
+
   // Daily self-improvement cycle: tune learned gates from their own evidence and snapshot the repeat-miss rate.
   // The cycle replays the audit trail, so it runs detached; this session reports the latest finished cycle.
+  // Do not re-print the daily self-review after compaction (it was already shown at session start).
   let selfReviewLine = null;
   try {
-    if (process.env.THUMBGATE_SELF_IMPROVE !== '0') {
+    if (process.env.THUMBGATE_SELF_IMPROVE !== '0' && sessionSource !== 'compact') {
       const selfImprove = require(path.join(PKG_ROOT, 'scripts', 'self-improve'));
       const { getFeedbackPaths } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
       const feedbackDir = getFeedbackPaths().FEEDBACK_DIR;
       const history = selfImprove.readHistory(feedbackDir);
-      selfReviewLine = selfImprove.sessionReminder(history[history.length - 1]);
+      selfReviewLine = selfImprove.sessionReminder(history[history.length - 1], { source: sessionSource });
       if (selfImprove.isCycleDue(feedbackDir)) selfImprove.startCycleInBackground(path.join(PKG_ROOT, 'bin', 'cli.js'));
     }
   } catch (_) { /* best-effort */ }
@@ -4674,32 +4686,31 @@ function sessionStart() {
   const reminderLines = [];
   if (selfReviewLine) reminderLines.push(selfReviewLine);
 
-  let sessionSource = '';
   // Right after a compaction Claude Code runs SessionStart with "source":"compact" on stdin. Re-show the lessons this
   // session already saw, since the summary dropped the reminders that carried them.
   try {
-    let stdinText = '';
-    if (!process.stdin.isTTY) { try { stdinText = fs.readFileSync(0, 'utf8'); } catch (_) { /* no stdin */ } }
-    const carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
-    const hookInput = carryover.readHookInput(stdinText);
-    sessionSource = hookInput && typeof hookInput.source === 'string' ? hookInput.source : '';
     // Compaction and /clear drop prior reminders from context: reset the lesson budget and static-context dedupe so reminders can re-inject.
     if (hookInput && (hookInput.source === 'compact' || hookInput.source === 'clear')) {
       const sid = hookInput.session_id || hookInput.sessionId;
       try { require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(sid); } catch (_) { /* best-effort */ }
       try { require(path.join(PKG_ROOT, 'scripts', 'session-context-dedupe')).resetSessionContext(sid); } catch (_) { /* best-effort */ }
     }
-    const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
-    if (lines.length > 0) reminderLines.push(...lines);
+    if (carryover) {
+      const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
+      if (lines.length > 0) reminderLines.push(...lines);
+    }
   } catch (_) { /* never blocks a session start */ }
 
   // Foresight (scripts/passive-learn.js): up to 3 lines about mistakes that repeated across this project's sessions,
   // read from a small cache; the scan that fills it runs detached when due. THUMBGATE_FORESIGHT=0 turns it off.
+  // Do not re-print foresight after compaction.
   try {
-    const foresight = require(path.join(PKG_ROOT, 'scripts', 'passive-learn')).sessionStartLines({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js'), cwd: CWD, source: sessionSource });
-    if (foresight.length > 0) {
-      if (reminderLines.length > 0) reminderLines.push('');
-      reminderLines.push(...foresight);
+    if (sessionSource !== 'compact') {
+      const foresight = require(path.join(PKG_ROOT, 'scripts', 'passive-learn')).sessionStartLines({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js'), cwd: CWD, source: sessionSource });
+      if (foresight.length > 0) {
+        if (reminderLines.length > 0) reminderLines.push('');
+        reminderLines.push(...foresight);
+      }
     }
   } catch (_) { /* never blocks a session start */ }
 
