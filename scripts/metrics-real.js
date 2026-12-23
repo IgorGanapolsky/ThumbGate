@@ -14,6 +14,7 @@ const { classifyVisitor } = require('./bot-detection');
 const { summarizeAiAgentFunnel } = require('./ai-referrer');
 const { summarizeActivationFunnel, summarizeFirstBlockEvents, summarizeInstallVersions, summarizePaidPath } = require('./activation-tracker');
 const { readPilotRequests, summarizePilotRequests } = require('./pilot-request');
+const { readTrafficWindow } = require('./owner-telemetry');
 const { childJobEnabled, createChildJobRunner, isChildJob, runInChild, serveChildJob } = require('./child-job');
 
 const CACHE_KEY = '_metricsRealCache';
@@ -38,8 +39,31 @@ function clearRealMetricsCache() {
   delete global[CACHE_KEY];
 }
 
+// The visitor numbers to quote: browsers that ran the page's script, apart from the rest. Same counter as the owner admin.
+async function summarizePeople(feedbackDir) {
+  const { traffic, weeks, usage, partial } = await readTrafficWindow({ feedbackDir, days: 30 });
+  const pick = (visitors, activeInstalls) => ({
+    people: visitors.browserConfirmedVisitors,
+    unknown: Math.max(0, visitors.realVisitors - visitors.browserConfirmedVisitors),
+    automated: visitors.botOrInternalVisitors,
+    activeInstalls,
+  });
+  return {
+    last7Days: pick(weeks.last7, usage.activeInstalls7d),
+    last30Days: pick(traffic, usage.activeInstalls30d),
+    partial: partial === true,
+    definitions: {
+      people: 'Visitors whose browser ran the page script and who are not flagged as bot, internal or test. The closest count of people; one person on two devices counts twice.',
+      unknown: 'Visitors with no flag and no sign that a browser ran the page script. Mostly scripts and crawlers; can include people who block scripts.',
+      automated: 'Visitors flagged as bot, internal or test.',
+      activeInstalls: 'Installs that sent any CLI event, without owner and CI installs. Not a count of people.',
+      partial: 'True when the telemetry log was too large to read back to the start of the window, so the counts are low.',
+    },
+  };
+}
+
 // request: { feedbackDir, paidOrders, currentVersion }. paidOrders is the server's own cached Stripe count, or null.
-function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
+async function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
   const entries = readEntries(feedbackDir);
   const now = Date.now();
   const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
@@ -125,6 +149,7 @@ function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
 
   const pilotRequestRows = readPilotRequests(feedbackDir);
   return {
+    people: await summarizePeople(feedbackDir),
     allTime: {
       total: classified.length,
       unflaggedEvents: classified.filter(e => e.visitorType === 'real_user').length,
