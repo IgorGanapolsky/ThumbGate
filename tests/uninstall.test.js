@@ -238,3 +238,21 @@ test('Findings 8-10: uninstall removes Kiro hooks/MCP/steering, removes ThumbGat
     w.done();
   }
 });
+
+test('uninstall removes the Gemini CLI and Antigravity hooks and keeps the user\'s own', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-uninstall-google-')));
+  try {
+    const mine = { matcher: 'write_file', hooks: [{ type: 'command', command: './my-lint.sh' }] };
+    const ours = { hooks: [{ type: 'command', command: 'thumbgate-hook gate-check' }] };
+    const gemini = path.join(home, '.gemini', 'settings.json');
+    const antigravity = path.join(home, '.gemini', 'config', 'hooks.json');
+    fs.mkdirSync(path.dirname(antigravity), { recursive: true });
+    fs.writeFileSync(gemini, JSON.stringify({ theme: 'x', hooks: { BeforeTool: [mine, ours], BeforeAgent: [ours] } }));
+    fs.writeFileSync(antigravity, JSON.stringify({ 'my-linter': { PostToolUse: [mine] }, thumbgate: { PreToolUse: [ours] } }));
+    uninstall({ home, projectDir: home });
+    assert.deepEqual(JSON.parse(fs.readFileSync(gemini, 'utf8')), { theme: 'x', hooks: { BeforeTool: [mine] } });
+    assert.deepEqual(JSON.parse(fs.readFileSync(antigravity, 'utf8')), { 'my-linter': { PostToolUse: [mine] } });
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

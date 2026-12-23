@@ -4,7 +4,7 @@
 /**
  * auto-wire-hooks.js — Auto-wire PreToolUse hooks into AI agent settings.
  *
- * Detects the AI agent (claude-code, codex, gemini) and injects ThumbGate gate
+ * Detects the AI agent (claude-code, codex, gemini, antigravity) and injects ThumbGate gate
  * hooks into the agent's settings file. Preserves existing hooks.
  *
  * Usage:
@@ -179,7 +179,8 @@ function detectAgent(flagAgent) {
     const normalized = flagAgent.toLowerCase().replace(/[_\s]/g, '-');
     if (['claude-code', 'claude'].includes(normalized)) return 'claude-code';
     if (['codex'].includes(normalized)) return 'codex';
-    if (['gemini'].includes(normalized)) return 'gemini';
+    if (['gemini', 'gemini-cli'].includes(normalized)) return 'gemini';
+    if (['antigravity', 'agy'].includes(normalized)) return 'antigravity';
     if (['forge', 'forgecode', 'forge-code'].includes(normalized)) return 'forge';
     if (['cursor'].includes(normalized)) return 'cursor';
     return null;
@@ -1009,50 +1010,98 @@ function geminiSettingsPath() {
   return path.join(getHome(), '.gemini', 'settings.json');
 }
 
+const GATE_CHECK_COMMAND = /(generate-pretool-hook\.sh|\bgate-check\b)/;
+const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
+
+/**
+ * Drop ThumbGate's commands under one event, except `keep`. A group shared with the user's own command keeps that
+ * command; a group or event left empty is removed. Returns whether anything changed.
+ */
+function removeThumbgateCommands(hooks, event, pattern, keep = null) {
+  if (!Array.isArray(hooks[event])) return false;
+  const isOurs = (hook) => typeof hook?.command === 'string' && hook.command !== keep && pattern.test(hook.command);
+  let changed = false;
+  const kept = [];
+  for (const group of hooks[event]) {
+    if (!Array.isArray(group?.hooks) || !group.hooks.some(isOurs)) { kept.push(group); continue; }
+    changed = true;
+    const others = group.hooks.filter((hook) => !isOurs(hook));
+    if (others.length) kept.push({ ...group, hooks: others });
+  }
+  if (kept.length) hooks[event] = kept;
+  else delete hooks[event];
+  return changed || kept.length === 0;
+}
+
+/** The file's settings, {} when it is missing or empty, or null when it exists and does not parse (Gemini CLI allows comments). */
+function readHookFile(settingsPath) {
+  if (!fs.existsSync(settingsPath)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8').trim() || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function unreadableHookFile(settingsPath) {
+  return { changed: false, settingsPath, added: [], error: `${settingsPath} is not plain JSON, so it was left alone. Remove any comments or fix it, then run init again.` };
+}
+
+function saveHookFile(settingsPath, settings) {
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+}
+
+// Gemini CLI has its own event names. Releases up to 1.104.0 wrote Claude Code's (PreToolUse, UserPromptSubmit) here:
+// Gemini prints `Invalid hook event name: "PreToolUse"`, skips the hook, and nothing was ever checked.
+const GEMINI_HOOKS = [
+  { event: 'BeforeTool', stale: 'PreToolUse', pattern: GATE_CHECK_COMMAND, matcher: '.*', command: preToolHookCommand },
+  { event: 'BeforeAgent', stale: 'UserPromptSubmit', pattern: AUTO_CAPTURE_COMMAND, command: userPromptHookCommand },
+];
+
 function wireGeminiHooks(options) {
   const settingsPath = options.settingsPath || geminiSettingsPath();
-  const dryRun = options.dryRun || false;
-
-  let settings = loadJsonFile(settingsPath) || {};
+  const settings = readHookFile(settingsPath);
+  if (!settings) return unreadableHookFile(settingsPath);
   settings.hooks = settings.hooks || {};
-
   const added = [];
-  const preToolCmd = preToolHookCommand();
-  const userPromptCmd = userPromptHookCommand();
+  let changed = false;
 
-  const preToolPruned = pruneLegacyHookEntries(settings.hooks.PreToolUse, preToolCmd, /(generate-pretool-hook\.sh|\bgate-check\b)/);
-  settings.hooks.PreToolUse = preToolPruned.hooks;
-  const userPromptPruned = pruneLegacyHookEntries(settings.hooks.UserPromptSubmit, userPromptCmd, /(hook-auto-capture\.sh|hook-auto-capture\b)/);
-  settings.hooks.UserPromptSubmit = userPromptPruned.hooks;
-
-  if (!hookAlreadyPresent(settings.hooks.PreToolUse, preToolCmd)) {
-    settings.hooks.PreToolUse = settings.hooks.PreToolUse || [];
-    settings.hooks.PreToolUse.push({
-      matcher: '.*',
-      hooks: [{ type: 'command', command: preToolCmd }],
-    });
-    added.push({ lifecycle: 'PreToolUse', command: preToolCmd });
+  for (const { event, stale, pattern, matcher, command: buildCommand } of GEMINI_HOOKS) {
+    const command = buildCommand();
+    if (removeThumbgateCommands(settings.hooks, stale, pattern)) changed = true;
+    if (removeThumbgateCommands(settings.hooks, event, pattern, command)) changed = true;
+    settings.hooks[event] = settings.hooks[event] || [];
+    if (!hookAlreadyPresent(settings.hooks[event], command)) {
+      settings.hooks[event].push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command }] });
+      added.push({ lifecycle: event, command });
+      changed = true;
+    }
   }
 
-  if (!hookAlreadyPresent(settings.hooks.UserPromptSubmit, userPromptCmd)) {
-    settings.hooks.UserPromptSubmit = settings.hooks.UserPromptSubmit || [];
-    settings.hooks.UserPromptSubmit.push({
-      hooks: [{ type: 'command', command: userPromptCmd }],
-    });
-    added.push({ lifecycle: 'UserPromptSubmit', command: userPromptCmd });
-  }
+  if (changed && !options.dryRun) saveHookFile(settingsPath, settings);
+  return { changed, settingsPath, added };
+}
 
-  if (added.length === 0) {
-    return { changed: false, settingsPath, added: [] };
-  }
+// --- Antigravity wiring ---
+// hooks.json maps a hook name to its events; ThumbGate owns only the "thumbgate" entry. The app, the CLI (agy) and the
+// IDE all read this user-level file. Only the tool gate is wired: Antigravity has no hook for a prompt being typed.
 
-  if (!dryRun) {
-    const dir = path.dirname(settingsPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
-  }
+function antigravityHooksPath() {
+  return path.join(getHome(), '.gemini', 'config', 'hooks.json');
+}
 
-  return { changed: true, settingsPath, added };
+function wireAntigravityHooks(options) {
+  const settingsPath = options.settingsPath || antigravityHooksPath();
+  const settings = readHookFile(settingsPath);
+  if (!settings) return unreadableHookFile(settingsPath);
+  const command = preToolHookCommand();
+  const desired = { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command, timeout: 30 }] }] };
+  if (JSON.stringify(settings.thumbgate) === JSON.stringify(desired)) return { changed: false, settingsPath, added: [] };
+  settings.thumbgate = desired;
+  if (!options.dryRun) saveHookFile(settingsPath, settings);
+  return { changed: true, settingsPath, added: [{ lifecycle: 'PreToolUse', command }] };
 }
 
 // --- ForgeCode wiring ---
@@ -1112,7 +1161,7 @@ function wireHooks(options) {
   const agent = detectAgent(options.agent);
   if (!agent) {
     return {
-      error: 'Could not detect AI agent. Use --agent=claude-code|codex|gemini|forge|cursor',
+      error: 'Could not detect AI agent. Use --agent=claude-code|codex|gemini|antigravity|forge|cursor',
       agent: null,
       changed: false,
     };
@@ -1128,6 +1177,9 @@ function wireHooks(options) {
       break;
     case 'gemini':
       result = wireGeminiHooks(options);
+      break;
+    case 'antigravity':
+      result = wireAntigravityHooks(options);
       break;
     case 'forge':
       result = wireForgeHooks(options);
@@ -1173,6 +1225,7 @@ module.exports = {
   wireCursorBeforeShellGate,
   wireCodexHooks,
   wireGeminiHooks,
+  wireAntigravityHooks,
   wireForgeHooks,
   hookAlreadyPresent,
   loadJsonFile,
@@ -1184,6 +1237,7 @@ module.exports = {
   codexTomlConfigPath,
   upsertCodexUserPromptToml,
   geminiSettingsPath,
+  antigravityHooksPath,
   syncClaudeStatusLine,
   forgeConfigPath,
   pruneStaleFileHooks,
@@ -1203,7 +1257,7 @@ module.exports = {
 // Read at access time so the commands reflect whether the shim exists now.
 Object.defineProperty(module.exports, 'CLAUDE_HOOKS', { enumerable: true, get: claudeHooks });
 
-const USAGE = `Usage: node scripts/auto-wire-hooks.js [--agent=<claude-code|codex|gemini|forge|cursor>] [--dry-run] [--help]
+const USAGE = `Usage: node scripts/auto-wire-hooks.js [--agent=<claude-code|codex|gemini|antigravity|forge|cursor>] [--dry-run] [--help]
 
   --dry-run   print the entries that would be written; write nothing
   --help, -h  print this text; write nothing
