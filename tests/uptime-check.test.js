@@ -190,6 +190,7 @@ test('uptime-check workflow: schedule, queue, cache state and secrets only throu
   assert.match(wf, /run: bash scripts\/uptime-check\.sh/);
   assert.match(wf, /permissions:\n  contents: read\n  issues: write\n/);
   assert.match(wf, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(wf, /UPTIME_SIGNIN_URL: https:\/\/thumbgate\.ai\/v1\/cloud\/sso\/authorize\?provider=google&format=json/);
   for (const line of wf.split('\n').filter((l) => /^\s*run:/.test(l))) {
     assert.doesNotMatch(line, /\$\{\{\s*secrets/);
   }
@@ -243,4 +244,78 @@ test('a failed issue close is retried on the next run without repeating the reco
   assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
   // The retry only closes the issue; the recovery alert is not sent again.
   assert.equal(slackMessages.length, 1);
+});
+
+test('a deleted Google client alerts once, with its own issue, while the pages still answer 200', async (t) => {
+  let google = { error: 'deleted_client', error_description: 'The OAuth client was deleted.' };
+  const asked = [];
+  const site = await listen((req, res) => {
+    res.writeHead(200);
+    if (req.url.startsWith('/authorize')) {
+      res.end(JSON.stringify({ redirectUrl: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=123-abc.apps.googleusercontent.com&state=x' }));
+      return;
+    }
+    if (req.url === '/token') {
+      let body = '';
+      req.on('data', (d) => { body += d; });
+      req.on('end', () => { asked.push(new URLSearchParams(body)); res.end(JSON.stringify(google)); });
+      return;
+    }
+    res.end('ok');
+  });
+  const issues = [];
+  const api = await listen((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method === 'POST' && req.url === '/repos/o/r/issues') {
+        const issue = { number: issues.length + 1, state: 'open', ...JSON.parse(body) };
+        issues.push(issue);
+        res.writeHead(201); res.end(JSON.stringify(issue)); return;
+      }
+      if (req.method === 'GET') { res.writeHead(200); res.end(JSON.stringify(issues.filter((i) => i.state === 'open'))); return; }
+      const m = req.url.match(/^\/repos\/o\/r\/issues\/(\d+)/);
+      if (m && req.method === 'PATCH') issues[Number(m[1]) - 1].state = JSON.parse(body).state;
+      res.writeHead(req.method === 'POST' ? 201 : 200); res.end('{}');
+    });
+  });
+  t.after(() => { site.close(); api.close(); });
+  const origin = `http://127.0.0.1:${site.address().port}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
+  const stateFile = path.join(dir, 'state');
+  const base = {
+    UPTIME_STATE_FILE: stateFile,
+    UPTIME_URLS: `${origin}/health`,
+    UPTIME_SIGNIN_URL: `${origin}/authorize`,
+    UPTIME_GOOGLE_TOKEN_URL: `${origin}/token`,
+    GH_TOKEN: 'test-token',
+    GITHUB_REPOSITORY: 'o/r',
+    GITHUB_API_URL: `http://127.0.0.1:${api.address().port}`,
+  };
+
+  let r = await run(base);
+  assert.equal(r.code, 1, r.stdout + r.stderr);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].title, 'Google sign-in on thumbgate.ai is broken (uptime check)');
+  assert.match(issues[0].body, /deleted_client/);
+  assert.equal(asked[0].get('client_id'), '123-abc.apps.googleusercontent.com');
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
+
+  r = await run(base);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(issues.length, 1);
+
+  // Google having a bad moment is not a recovery and not a new outage.
+  google = { error: 'temporarily_unavailable' };
+  r = await run(base);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(issues[0].state, 'open');
+
+  // A live client refuses only because no credential was sent: that is the healthy answer.
+  google = { error: 'invalid_request', error_description: 'client_secret is missing.' };
+  r = await run(base);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(issues[0].state, 'closed');
+  assert.match(fs.readFileSync(`${stateFile}-signin`, 'utf8'), /^up /);
 });
