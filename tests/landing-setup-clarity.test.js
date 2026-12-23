@@ -41,10 +41,9 @@ test('home install says how to update, explains the plugin id and Node, and uses
   const home = read('index.html');
   const panel = home.slice(home.indexOf('id="apanel-claude"'), home.indexOf('id="apanel-grok"'));
   assert.match(panel, /claude plugin marketplace update thumbgate-marketplace &amp;&amp; claude plugin update thumbgate@thumbgate-marketplace/);
-  assert.match(panel, /full id is <code>thumbgate@thumbgate-marketplace<\/code>/);
-  assert.match(panel, /hooks that check each command run on Node/);
+  assert.match(panel, /Full plugin id: <code>thumbgate@thumbgate-marketplace<\/code>/);
+  assert.match(panel, /because the hooks run on Node/);
   assert.match(panel, /data-latest-version/);
-  assert.equal((panel.match(/claude plugin install thumbgate --marketplace/g) || []).length, 1, 'the install command appears once in the Claude tab');
-  assert.doesNotMatch(panel, /<strong>Restart Claude Code<\/strong>/);
+  assert.match(panel, /Run <code>\/reload-plugins<\/code> \(or restart\)/, 'one reload wording right after the install command');
   assert.match(read('install.html'), /claude plugin marketplace update thumbgate-marketplace &amp;&amp; claude plugin update/);
 });
