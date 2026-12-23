@@ -156,8 +156,10 @@ function saveStore(store) {
     const tmp = `${store.persistPath}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
     fs.renameSync(tmp, store.persistPath);
+    store.unsaved = false;
     return true;
   } catch {
+    store.unsaved = true;
     return false; // never fail an auth request because the disk write failed
   }
 }
@@ -489,6 +491,21 @@ function tokenAudienceValid(session, expectedResource) {
   return session.aud === expectedResource;
 }
 
+/** Names of the apps connected to a signed-in account. A connection made with a key is not listed: its key controls it. */
+function listAccountConnections(store, accountEmail) {
+  const ids = new Set([...store.refreshTokens.values(), ...store.tokens.values()]
+    .filter((row) => accountEmail && row.accountEmail === accountEmail && row.expiresAt > now()).map((row) => row.clientId));
+  return [...ids].map((id) => getClient(store, id)?.client_name || 'An app');
+}
+
+/** End every connection of a signed-in account, codes not yet exchanged included. */
+function disconnectAccount(store, accountEmail) {
+  for (const map of [store.codes, store.tokens, store.refreshTokens]) {
+    for (const [id, row] of map) if (accountEmail && row.accountEmail === accountEmail) map.delete(id);
+  }
+  saveStore(store);
+}
+
 /** Best-effort GC of expired codes/tokens (call opportunistically). */
 function pruneExpired(store) {
   const t = now();
@@ -516,6 +533,8 @@ module.exports = {
   exchangeCode,
   resolveAccessToken,
   tokenAudienceValid,
+  listAccountConnections,
+  disconnectAccount,
   pruneExpired,
   isAllowedRedirectUri,
   base64UrlSha256,

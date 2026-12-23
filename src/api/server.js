@@ -3350,13 +3350,13 @@ function prunePendingOauthAuthorizeRequests(now = Date.now()) {
       pendingOauthAuthorizeRequests.delete(token);
     }
   }
-  while (pendingOauthAuthorizeRequests.size >= OAUTH_AUTHORIZE_MAX_PENDING) {
-    pendingOauthAuthorizeRequests.delete(pendingOauthAuthorizeRequests.keys().next().value);
-  }
 }
 
 function createPendingOauthAuthorizeRequest(params, now = Date.now()) {
   prunePendingOauthAuthorizeRequests(now);
+  while (pendingOauthAuthorizeRequests.size >= OAUTH_AUTHORIZE_MAX_PENDING) {
+    pendingOauthAuthorizeRequests.delete(pendingOauthAuthorizeRequests.keys().next().value);
+  }
   const token = crypto.randomBytes(32).toString('base64url');
   pendingOauthAuthorizeRequests.set(token, {
     params,
@@ -7406,7 +7406,7 @@ function redirectSsoError(res, reason, statusCode = 302, next = '') {
   const raw = String(reason || '').trim().toLowerCase();
   const safeReason = /^[a-z0-9_]{1,48}$/.test(raw) ? raw : 'sso_failed';
   opsLog.recordSignInFailure(safeReason);
-  res.writeHead(statusCode, { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', Location: isConnectorNext(next) ? `/signin?next=${encodeURIComponent(next)}&sso_error=${safeReason}` : `/dashboard?sso_error=${safeReason}` });
+  res.writeHead(statusCode, { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', Location: isConnectorNext(next) || next === '/oauth/connections' ? `/signin?next=${encodeURIComponent(next)}&sso_error=${safeReason}` : `/dashboard?sso_error=${safeReason}` });
   res.end();
 }
 
@@ -7816,6 +7816,8 @@ function renderSigninPage(nextPath, ssoError, switchAccount = false) {
   const next = encodeURIComponent(safeNext);
   const connector = isConnectorNext(safeNext);
   const reason = /^[a-z0-9_]{1,48}$/.test(String(ssoError || '')) ? String(ssoError).replaceAll('_', ' ') : '';
+  const configured = getConfiguredSsoProviders();
+  const providers = configured.google || configured.apple ? configured : { google: true, apple: true };
   const notice = reason ? `<p role="alert" style="color:#f87171">Sign-in did not finish (${reason}). Please try again.</p>` : '';
   return `<!doctype html>
 <html lang="en">
@@ -7831,8 +7833,8 @@ function renderSigninPage(nextPath, ssoError, switchAccount = false) {
   <h1>${connector ? 'Sign in to connect ThumbGate' : 'Sign in to ThumbGate'}</h1>
   <p>Use your Google or Apple account. ThumbGate never asks for a typed email address.</p>
   ${notice}
-  <a class="btn" id="signinGoogle" href="/v1/cloud/sso/authorize?provider=google&amp;next=${next}${switchAccount ? '&amp;prompt=select_account' : ''}">Continue with Google</a>
-  <a class="btn" id="signinApple" href="/v1/cloud/sso/authorize?provider=apple&amp;next=${next}">Continue with Apple</a>
+  ${providers.google ? `<a class="btn" id="signinGoogle" href="/v1/cloud/sso/authorize?provider=google&amp;next=${next}${switchAccount ? '&amp;prompt=select_account' : ''}">Continue with Google</a>` : ''}
+  ${providers.apple ? `<a class="btn" id="signinApple" href="/v1/cloud/sso/authorize?provider=apple&amp;next=${next}">Continue with Apple</a>` : ''}
   ${connector ? `<small>Only have a ThumbGate key? <a href="${escapeHtmlAttribute(safeNext)}&amp;use=key">Use a key instead</a></small>` : ''}
 </main>
 </body>
@@ -7937,11 +7939,17 @@ function resolveConnectorAccount(req, expectedApiKey, expectedOperatorKey) {
   if (!accountEmail) return null;
   const { free, planKey } = resolveConnectorCaller({ accountEmail }, '');
   const plan = free ? 'Free' : resolvePaidSessionTier(planKey, expectedApiKey, expectedOperatorKey) || 'Free';
-  return { accountEmail, free, plan, sessionHash: hashSessionToken(sessionToken) };
+  // Only this browser session can work out disconnectToken, so another site cannot send the Disconnect press.
+  const disconnectToken = crypto.createHmac('sha256', sessionToken).update('disconnect-apps').digest('base64url');
+  return { accountEmail, free, plan, sessionHash: hashSessionToken(sessionToken), disconnectToken };
+}
+
+function connectAppName(name) {
+  return escapeHtml(String(name || 'An app').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').trim().slice(0, 60) || 'An app');
 }
 
 function renderConnectConsent(requestToken, pending, client, account) {
-  const app = escapeHtml(String(client.client_name || 'An app').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').trim().slice(0, 60) || 'An app');
+  const app = connectAppName(client.client_name);
   const host = new URL(pending.params.redirectUri).hostname;
   const returnsTo = ['localhost', '127.0.0.1'].includes(host) ? 'an app on this computer' : escapeHtml(host);
   const scope = pending.params.scope || mcpOauth.DEFAULT_SCOPE;
@@ -7959,6 +7967,7 @@ function renderConnectConsent(requestToken, pending, client, account) {
 <ul>${can.map((line) => `<li>${line}</li>`).join('')}</ul>
 <h2>It will not be able to</h2>
 <ul><li>Change your plan or billing</li><li>Approve blocked commands</li><li>See anyone else's account</li></ul>
+<small>It stays connected until you disconnect your apps in <a href="/oauth/connections">Connected apps</a> or leave it unused for 30 days. If your plan changes, what it can read and the credits it uses change too.</small>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="auth_request_token" value="${escapeHtmlAttribute(requestToken)}">
 <input type="hidden" name="csrf_token" value="${escapeHtmlAttribute(pending.csrf)}">
@@ -8042,6 +8051,38 @@ function handleOauthDecision(req, res, form, hostedConfig, { expectedApiKey, exp
     return;
   }
   redirectToOauthClient(res, params.redirectUri, { code: issued.code, state: params.state });
+}
+
+// Connected apps: what this account approved, and one button that ends all of it. GET shows, POST disconnects.
+function handleOauthConnections(req, res, form, hostedConfig, { headOnly, expectedApiKey, expectedOperatorKey }) {
+  if (form && !isSameOriginCheckoutRequest(req, hostedConfig.appOrigin)) {
+    sendJson(res, 403, { error: 'access_denied', error_description: 'cross-site request refused' });
+    return;
+  }
+  const account = resolveConnectorAccount(req, expectedApiKey, expectedOperatorKey);
+  if (!account) {
+    res.writeHead(302, { 'Cache-Control': 'no-store', Location: `/signin?next=${encodeURIComponent('/oauth/connections')}` });
+    res.end();
+    return;
+  }
+  let notice = '';
+  if (form && safeKeyEqual(form.csrf_token, account.disconnectToken)) {
+    mcpOauth.disconnectAccount(oauthStore, account.accountEmail);
+    notice = '<p role="status">Disconnected. Those apps can no longer use this account.</p>';
+  }
+  // A failed save would bring an ended connection back after a restart: every visit retries it and says so until it works.
+  if (oauthStore.unsaved && !mcpOauth.saveStore(oauthStore)) {
+    notice = '<p role="alert">The latest change is not saved yet. If you just disconnected, open this page again in a minute.</p>';
+  }
+  const apps = mcpOauth.listAccountConnections(oauthStore, account.accountEmail);
+  const list = apps.length ? `<ul>${apps.map((name) => `<li>${connectAppName(name)}</li>`).join('')}</ul>` : '<p>No app is connected.</p>';
+  sendConnectPage(res, 200, 'Connected apps', `<h1>Connected apps</h1>
+<p>Apps you approved for ${escapeHtml(account.accountEmail)}. A connection made with a key ends when you replace that key.</p>
+${notice}${list}
+${apps.length ? `<form method="post" action="/oauth/connections">
+<input type="hidden" name="csrf_token" value="${escapeHtmlAttribute(account.disconnectToken)}">
+<button class="primary" type="submit">Disconnect all</button>
+</form>` : ''}`, { headOnly });
 }
 
 const DEFAULT_HOSTED_OWNER_EMAILS =['iganapolsky@gmail.com', 'igor.ganapolsky@gmail.com', 'igor@thumbgate.ai'];
@@ -8230,6 +8271,7 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
 }
 
 async function handleAppleSsoCallback(req, res) {
+  let stateEntry = null;
   try {
     const form = await parseFormBody(req, 64 * 1024);
     const reqOrigin = String(req.headers.origin || '').trim().toLowerCase();
@@ -8239,8 +8281,8 @@ async function handleAppleSsoCallback(req, res) {
     const isLoopbackOrigin = isLoopbackServer && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(reqOrigin);
     const allowedPostOrigins = new Set([APPLE_ISSUER, publicOrigin]);
     if (!reqOrigin || (!allowedPostOrigins.has(reqOrigin) && !isLoopbackOrigin) || (secFetchSite === 'cross-site' && reqOrigin !== APPLE_ISSUER && !isLoopbackOrigin)) {
-      consumeSsoPendingState(form.state, 'apple');
-      redirectSsoError(res, 'invalid_origin', 303);
+      stateEntry = consumeSsoPendingState(form.state, 'apple');
+      redirectSsoError(res, 'invalid_origin', 303, stateEntry?.next);
       return;
     }
     if (form.error) {
@@ -8250,18 +8292,18 @@ async function handleAppleSsoCallback(req, res) {
     }
     const code = String(form.code || '').trim();
     if (!code) {
-      consumeSsoPendingState(form.state, 'apple');
-      redirectSsoError(res, 'missing_code', 303);
+      stateEntry = consumeSsoPendingState(form.state, 'apple');
+      redirectSsoError(res, 'missing_code', 303, stateEntry?.next);
       return;
     }
-    const stateEntry = consumeSsoPendingState(form.state, 'apple');
+    stateEntry = consumeSsoPendingState(form.state, 'apple');
     if (!stateEntry) {
       redirectSsoError(res, 'invalid_state', 303);
       return;
     }
     const appleEnv = readAppleOAuthEnv();
     if (!appleEnv) {
-      redirectSsoError(res, 'sso_not_configured', 303);
+      redirectSsoError(res, 'sso_not_configured', 303, stateEntry.next);
       return;
     }
     const clientSecret = buildAppleClientSecret(appleEnv);
@@ -8283,13 +8325,13 @@ async function handleAppleSsoCallback(req, res) {
       signal: AbortSignal.timeout(8000),
     });
     if (!tokenRes?.ok) {
-      redirectSsoError(res, 'token_exchange_failed', 303);
+      redirectSsoError(res, 'token_exchange_failed', 303, stateEntry.next);
       return;
     }
     const tokenBody = await tokenRes.json();
     const idToken = String(tokenBody?.id_token || '').trim();
     if (!idToken) {
-      redirectSsoError(res, 'missing_id_token', 303);
+      redirectSsoError(res, 'missing_id_token', 303, stateEntry.next);
       return;
     }
     const claims = await verifyAppleIdToken(idToken, appleEnv.clientId, stateEntry.nonce);
@@ -8302,7 +8344,7 @@ async function handleAppleSsoCallback(req, res) {
       next: stateEntry.next,
     });
   } catch (err) {
-    redirectSsoError(res, err?.ssoReason || 'callback_failed', 303);
+    redirectSsoError(res, err?.ssoReason || 'callback_failed', 303, stateEntry?.next);
   }
 }
 
@@ -10412,6 +10454,7 @@ async function addContext(){
     }
 
     if (isGetLikeRequest && pathname === '/v1/cloud/sso/callback') {
+      let stateEntry = null;
       try {
         const rawProvider = String(parsed.searchParams.get('provider') || 'google').trim().toLowerCase();
         if (rawProvider !== 'google') {
@@ -10425,18 +10468,18 @@ async function addContext(){
         }
         const code = String(parsed.searchParams.get('code') || '').trim();
         if (!code) {
-          consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
-          redirectSsoError(res, 'missing_code');
+          stateEntry = consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
+          redirectSsoError(res, 'missing_code', 302, stateEntry?.next);
           return;
         }
         const stateParam = parsed.searchParams.get('state');
         const reqCookies = parseCookies(req?.headers?.cookie || '');
         if (!stateParam || !safeKeyEqual(String(reqCookies[SSO_STATE_COOKIE_NAME] || ''), String(stateParam))) {
-          consumeSsoPendingState(stateParam, 'google');
-          redirectSsoError(res, 'invalid_state');
+          stateEntry = consumeSsoPendingState(stateParam, 'google');
+          redirectSsoError(res, 'invalid_state', 302, stateEntry?.next);
           return;
         }
-        const stateEntry = consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
+        stateEntry = consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
         if (!stateEntry) {
           redirectSsoError(res, 'invalid_state');
           return;
@@ -10444,7 +10487,7 @@ async function addContext(){
         const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
         const googleClientSecret = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
         if (!googleClientId || !googleClientSecret) {
-          redirectSsoError(res, 'sso_not_configured');
+          redirectSsoError(res, 'sso_not_configured', 302, stateEntry.next);
           return;
         }
         const tokenParams = new URLSearchParams({
@@ -10464,13 +10507,13 @@ async function addContext(){
           signal: AbortSignal.timeout(8000),
         });
         if (!tokenRes || !tokenRes.ok) {
-          redirectSsoError(res, 'token_exchange_failed');
+          redirectSsoError(res, 'token_exchange_failed', 302, stateEntry.next);
           return;
         }
         const tokenBody = await tokenRes.json();
         const idToken = String((tokenBody && tokenBody.id_token) || '').trim();
         if (!idToken) {
-          redirectSsoError(res, 'missing_id_token');
+          redirectSsoError(res, 'missing_id_token', 302, stateEntry.next);
           return;
         }
         const claims = await verifyGoogleIdToken(idToken, googleClientId);
@@ -10481,7 +10524,7 @@ async function addContext(){
           next: stateEntry.next,
         });
       } catch (err) {
-        redirectSsoError(res, err?.ssoReason || 'callback_failed');
+        redirectSsoError(res, err?.ssoReason || 'callback_failed', 302, stateEntry?.next);
       }
       return;
     }
@@ -12117,12 +12160,7 @@ async function addContext(){
         req.on('end', guardRequestCallback(res, () => {
           const form = new URLSearchParams(body);
           if (form.has('decision')) {
-            try {
-              handleOauthDecision(req, res, form, hostedConfig, { expectedApiKey, expectedOperatorKey });
-            } catch (err) {
-              debugApiFallback('connector approval failed', err);
-              if (!res.headersSent) sendConnectRequestError(res);
-            }
+            handleOauthDecision(req, res, form, hostedConfig, { expectedApiKey, expectedOperatorKey });
             return;
           }
           const authorizationParams = getOauthAuthorizeParamsFromForm(form, hostedConfig);
@@ -12157,6 +12195,11 @@ async function addContext(){
         }));
         return;
       }
+    }
+    if (pathname === '/oauth/connections' && (isGetLikeRequest || req.method === 'POST')) {
+      const form = req.method === 'POST' ? await parseFormBody(req, 16384) : null;
+      handleOauthConnections(req, res, form, hostedConfig, { headOnly: isHeadRequest, expectedApiKey, expectedOperatorKey });
+      return;
     }
     // Token endpoint (authorization_code + PKCE).
     if (req.method === 'POST' && pathname === '/oauth/token') {
@@ -16362,6 +16405,7 @@ module.exports = {
   startServer,
   __test__: {
     oauthStore,
+    pendingOauthAuthorizeRequests,
     hashDataIdentity,
     isLocalRequest,
     createPosthogTelemetry,

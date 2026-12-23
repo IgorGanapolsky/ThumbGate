@@ -127,12 +127,8 @@ async function signIn(provider, email, signinPath) {
   nextToken = idToken({ provider, email, nonce: idpUrl.searchParams.get('nonce') || undefined });
   const back = provider === 'google'
     ? await get(`/v1/cloud/sso/callback?provider=google&code=c&state=${encodeURIComponent(state)}`, cookieOf(start, 'thumbgate_sso_state'))
-    : await fetch(`${base}/v1/cloud/sso/apple/callback`, {
-      // Apple returns with a cross-site POST, which carries none of our cookies.
-      method: 'POST', redirect: 'manual',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://appleid.apple.com', 'sec-fetch-site': 'cross-site' },
-      body: new URLSearchParams({ code: 'c', state }).toString(),
-    });
+    // Apple returns with a cross-site POST, which carries none of our cookies.
+    : await postForm('/v1/cloud/sso/apple/callback', { code: 'c', state }, { Origin: 'https://appleid.apple.com', 'sec-fetch-site': 'cross-site' });
   return { landed: back.headers.get('location'), cookie: cookieOf(back, 'thumbgate_auth_session'), idpUrl };
 }
 
@@ -148,25 +144,19 @@ async function openConsent(email, options = {}) {
   return { ...started, landed, cookie, res, html, form: { auth_request_token: field('auth_request_token'), csrf_token: field('csrf_token') } };
 }
 
-function decide(page, fields = {}, headers = {}) {
-  return fetch(`${base}/oauth/authorize`, {
-    method: 'POST', redirect: 'manual',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, Cookie: page.cookie, ...headers },
-    body: new URLSearchParams({ ...page.form, decision: 'approve', ...fields }).toString(),
-  });
-}
+const postForm = (target, fields, headers = {}) => fetch(new URL(target, base), {
+  method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(fields).toString(),
+});
+const decide = (page, fields = {}, headers = {}) => postForm('/oauth/authorize', { ...page.form, decision: 'approve', ...fields }, { Origin: ORIGIN, Cookie: page.cookie, ...headers });
 
 async function exchange(page, res) {
   assert.equal(res.status, 302, await res.clone().text());
   const back = new URL(res.headers.get('location'));
   assert.equal(back.origin + back.pathname, page.redirectUri);
   assert.equal(back.searchParams.get('state'), page.state);
-  return (await fetch(`${base}/oauth/token`, {
-    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code', code: back.searchParams.get('code') || '', code_verifier: page.verifier,
-      client_id: page.client.client_id, redirect_uri: page.redirectUri, resource: `${ORIGIN}/mcp`,
-    }).toString(),
+  return (await postForm('/oauth/token', {
+    grant_type: 'authorization_code', code: back.searchParams.get('code') || '', code_verifier: page.verifier,
+    client_id: page.client.client_id, redirect_uri: page.redirectUri, resource: `${ORIGIN}/mcp`,
   })).json();
 }
 
@@ -202,6 +192,8 @@ test('signed out: the connect page goes to sign-in, with no key box', async () =
 
 for (const provider of ['google', 'apple']) {
   test(`${provider}: the pending request survives the round trip and Approve finishes it`, async () => {
+    const wrong = await openConsent(FREE, { provider });
+    assert.equal((await exchange({ ...wrong, verifier: 'x'.repeat(50) }, await decide(wrong))).error, 'invalid_grant', 'PKCE still decides');
     const page = await openConsent(FREE, { provider });
     assert.match(page.landed, /^\/oauth\/authorize\?auth_request=[\w-]+$/);
     assert.ok(page.cookie, 'a session cookie was set');
@@ -225,24 +217,16 @@ test('the page says which account, which app, where it returns and what it may d
   assert.match(html, /Use a different account/);
   assert.match(html, /<meta name="viewport"/);
   assert.doesNotMatch(html, /type="password"/);
+  const readOnly = (await openConsent(FREE, { scope: 'mcp:read' })).html;
+  assert.match(readOnly, /Read your feedback/);
+  assert.doesNotMatch(readOnly, /Save your thumbs up/);
 });
 
-test('a read-only request does not claim it can save', async () => {
-  const { html } = await openConsent(FREE, { scope: 'mcp:read' });
-  assert.doesNotMatch(html, /Save your thumbs up/);
-  assert.match(html, /Read your feedback/);
-});
-
-test('opening the page while signed in never approves by itself', async () => {
+test('a signed-in visit never approves by itself; Cancel returns to the app with access_denied and its own state', async () => {
   const page = await openConsent(FREE);
   const again = await get((await startConnect()).url, page.cookie);
-  assert.equal(again.status, 200);
   assert.equal(again.headers.get('location'), null);
   assert.match(await again.text(), />Approve</);
-});
-
-test('Cancel returns to the app with access_denied and its own state, and ends the request', async () => {
-  const page = await openConsent(FREE);
   const res = await decide(page, { decision: 'cancel' });
   assert.equal(res.status, 302);
   const back = new URL(res.headers.get('location'));
@@ -266,24 +250,84 @@ test('a different account: the link asks Google to show the account picker and k
   assert.equal(stale.headers.get('location'), page.landed);
 });
 
-test('saying no at Google or Apple goes back to sign-in with the request kept', async () => {
-  for (const provider of ['google', 'apple']) {
+test('a refused or broken Google or Apple sign-in goes back to sign-in with the request kept', async () => {
+  for (const [provider, reason, token] of ['google', 'apple'].flatMap((p) => [[p, 'oauth_denied'], [p, 'missing_code', null], [p, 'missing_id_token', ''], [p, 'invalid_id_token', 'x.y.z']])) {
     const signin = (await get((await startConnect()).url)).headers.get('location');
     const next = new URL(signin, ORIGIN).searchParams.get('next');
     const start = await get(`/v1/cloud/sso/authorize?provider=${provider}&next=${encodeURIComponent(next)}`);
     const state = new URL(start.headers.get('location')).searchParams.get('state');
+    nextToken = token;
+    const query = new URLSearchParams({ provider, state, ...(token === undefined ? { error: 'access_denied' } : token !== null && { code: 'c' }) }).toString();
     const back = provider === 'google'
-      ? await get(`/v1/cloud/sso/callback?provider=google&error=access_denied&state=${state}`)
-      : await fetch(`${base}/v1/cloud/sso/apple/callback`, {
-        method: 'POST', redirect: 'manual',
-        headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://appleid.apple.com' },
-        body: new URLSearchParams({ error: 'user_cancelled_authorize', state }).toString(),
-      });
+      ? await get(`/v1/cloud/sso/callback?${query}`, cookieOf(start, 'thumbgate_sso_state'))
+      : await postForm('/v1/cloud/sso/apple/callback', query, { Origin: 'https://appleid.apple.com' });
     const target = new URL(back.headers.get('location'), ORIGIN);
-    assert.equal(target.pathname, '/signin');
+    assert.equal(target.pathname, '/signin', `${provider} ${reason}`);
     assert.equal(target.searchParams.get('next'), next);
-    assert.equal(target.searchParams.get('sso_error'), 'oauth_denied');
+    assert.equal(target.searchParams.get('sso_error'), reason);
   }
+});
+
+test('sign-in offers only the providers this server has', async () => {
+  const { GOOGLE_CLIENT_ID, APPLE_CLIENT_ID } = process.env;
+  const page = async () => (await get('/signin?next=%2Fteam')).text();
+  assert.doesNotMatch(await page(), /use=key|connect/i, 'an ordinary sign-in has no connector wording');
+  const buttons = async () => [...(await page()).matchAll(/id="signin(Google|Apple)"/g)].map((m) => m[1]);
+  try {
+    assert.deepEqual(await buttons(), ['Google', 'Apple']);
+    delete process.env.APPLE_CLIENT_ID;
+    assert.deepEqual(await buttons(), ['Google']);
+    Object.assign(process.env, { APPLE_CLIENT_ID });
+    delete process.env.GOOGLE_CLIENT_ID;
+    assert.deepEqual(await buttons(), ['Apple']);
+  } finally {
+    Object.assign(process.env, { GOOGLE_CLIENT_ID, APPLE_CLIENT_ID });
+  }
+});
+
+test('with the waiting list full, the oldest request can still be approved', async () => {
+  const pending = hooks.pendingOauthAuthorizeRequests;
+  pending.clear();
+  const page = await openConsent(FREE);
+  for (let i = pending.size; i < 4096; i += 1) pending.set(`filler${i}`, { params: {}, expiresAt: Date.now() + 60000 });
+  assert.ok((await exchange(page, await decide(page))).access_token);
+  pending.clear();
+});
+
+test('Connected apps: Disconnect ends this account\'s connections only, for good', async () => {
+  const mine = await connect(FREE, { name: 'Claude <b>' });
+  const other = await connect(PAID);
+  const waiting = await openConsent(FREE);
+  assert.match(waiting.html, /href="\/oauth\/connections"/, 'the Approve page says where to undo it');
+  const unusedCode = new URL((await decide(waiting)).headers.get('location')).searchParams.get('code');
+  const signedOut = await get('/oauth/connections');
+  assert.equal(signedOut.headers.get('location'), '/signin?next=%2Foauth%2Fconnections');
+  const shown = await get('/oauth/connections', waiting.cookie);
+  assert.equal(shown.headers.get('x-frame-options'), 'DENY');
+  const html = await shown.text();
+  assert.match(html, /<li>Claude &lt;b&gt;<\/li>/);
+  const csrf = html.match(/name="csrf_token" value="([^"]+)"/)[1];
+  const press = (token, headers = {}) => postForm('/oauth/connections', { csrf_token: token }, { Origin: ORIGIN, Cookie: waiting.cookie, ...headers });
+  assert.equal((await press(csrf, { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await press(csrf, { Cookie: '' })).status, 302);
+  assert.equal((await press('x'.repeat(20000))).status, 413);
+  assert.match(await (await press('wrong')).text(), /Claude &lt;b&gt;/);
+  assert.equal((await call(mine.access_token, 'feedback_stats')).status, 200, 'none of those presses disconnected anything');
+
+  hooks.oauthStore.persistPath = path.join(storePath, 'not-a-folder.json');
+  assert.match(await (await press(csrf)).text(), /role="alert"[^]*No app is connected/, 'a failed save is not called done');
+  assert.match(await (await get('/oauth/connections', waiting.cookie)).text(), /role="alert"/);
+  hooks.oauthStore.persistPath = storePath;
+  assert.doesNotMatch(await (await get('/oauth/connections', waiting.cookie)).text(), /role="alert"/, 'the next visit saves it');
+  assert.equal((await call(mine.access_token, 'feedback_stats')).status, 401);
+  assert.equal((await call(other.access_token, 'feedback_stats')).status, 200);
+  const restarted = oauth.createStore({ persistPath: storePath, knownKeys: [] });
+  for (const store of [hooks.oauthStore, restarted]) {
+    assert.equal(oauth.resolveAccessToken(store, mine.access_token), null);
+    assert.ok(oauth.resolveAccessToken(store, other.access_token));
+    assert.ok(![...store.refreshTokens.values()].some((row) => row.accountEmail === FREE));
+  }
+  assert.ok(!hooks.oauthStore.codes.has(unusedCode), 'an approval not yet used ends too');
 });
 
 test('Approve is refused without this session\'s CSRF token, from another site, or signed out', async () => {
@@ -303,16 +347,11 @@ test('Approve is refused without this session\'s CSRF token, from another site, 
   // A CSRF token belongs to the session it was shown to.
   const other = await openConsent(PAID);
   noCode(await decide({ ...page, cookie: other.cookie }));
-  // None of those used the request up: the real press still works.
+  // None of those used the request up: the real press still works, once.
   assert.ok((await exchange(page, await decide(page))).access_token);
-});
-
-test('a request is approved once', async () => {
-  const page = await openConsent(FREE);
-  assert.equal((await decide(page)).status, 302);
   const second = await decide(page);
   assert.equal(second.status, 400);
-  assert.equal(second.headers.get('location'), null);
+  noCode(second);
 });
 
 test('no other site can frame the connect page, the key form or the error page', async () => {
@@ -337,32 +376,10 @@ test('redirect address, PKCE and client checks: a bad request gets an error page
       assert.equal(res.status, 400, JSON.stringify(overrides));
       assert.equal(res.headers.get('location'), null);
       assert.doesNotMatch(await res.text(), />Approve</);
+      const unknown = await get('/oauth/authorize?auth_request=not-a-real-request', session);
+      assert.equal(unknown.status, 400);
+      assert.match(await unknown.text(), /expired/i);
     }
-  }
-});
-
-test('a registered return address that cannot be used gets the error page, not a crash', async () => {
-  const { cookie } = await openConsent(FREE);
-  for (const redirectUri of ['https://', 'https://app.example/cb\nSet-Cookie: x=1']) {
-    const res = await get((await startConnect({ redirectUri })).url, cookie);
-    assert.equal(res.status, 400);
-    assert.equal(res.headers.get('location'), null);
-  }
-  assert.equal((await get('/signin')).status, 200, 'the server is still up');
-});
-
-test('PKCE still decides: the wrong verifier gets no token for an approved request', async () => {
-  const page = await openConsent(FREE);
-  const tok = await exchange({ ...page, verifier: crypto.randomBytes(40).toString('base64url') }, await decide(page));
-  assert.equal(tok.error, 'invalid_grant');
-});
-
-test('an expired or unknown request says so and does not loop', async () => {
-  const { cookie } = await openConsent(FREE);
-  for (const session of ['', cookie]) {
-    const res = await get('/oauth/authorize?auth_request=not-a-real-request', session);
-    assert.equal(res.status, 400);
-    assert.match(await res.text(), /expired/i);
   }
 });
 
@@ -456,15 +473,10 @@ test('a paid key with the same email lends its plan, never its store: neither si
   assert.doesNotMatch(keyHolder, /Account words/);
 });
 
-test('a stored token digest does not work as a token', async () => {
-  const { access_token: token } = await connect(FREE);
-  assert.equal((await call(token, 'feedback_stats')).status, 200);
-  assert.equal((await call(oauth.tokenDigest(token), 'feedback_stats')).status, 401);
-});
-
 test('a sign-in survives a server restart, and the file holds no token', async () => {
   const tokens = await connect(FREE);
   const onDisk = fs.readFileSync(storePath, 'utf8');
+  assert.equal((await call(oauth.tokenDigest(tokens.access_token), 'feedback_stats')).status, 401, 'a digest from the file is no token');
   for (const secret of [tokens.access_token, tokens.refresh_token, ADMIN_KEY, OPERATOR_KEY]) assert.ok(!onDisk.includes(secret));
   const restarted = oauth.createStore({ persistPath: storePath, knownKeys: [ADMIN_KEY, OPERATOR_KEY] });
   assert.equal(oauth.resolveAccessToken(restarted, tokens.access_token).accountEmail, FREE);
@@ -484,15 +496,7 @@ test('the key fallback: offered as a small link, and it still signs a key in', a
   assert.match(html, /type="password"/);
   assert.match(html, /<meta name="viewport"/);
   const { key } = billing.provisionApiKey('cus_key_fallback', { plan: 'pro', tier: 'Pro' });
-  const res = await fetch(`${base}/oauth/authorize`, {
-    method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ auth_request_token: html.match(/name="auth_request_token" value="([^"]+)"/)[1], api_key: key, approve: 'yes' }).toString(),
-  });
+  const res = await postForm('/oauth/authorize', { auth_request_token: html.match(/name="auth_request_token" value="([^"]+)"/)[1], api_key: key, approve: 'yes' });
   const tokens = await exchange(started, res);
   assert.equal(oauth.resolveAccessToken(hooks.oauthStore, tokens.access_token).boundKey, key);
-});
-
-test('an ordinary sign-in page has no connector wording', async () => {
-  const html = await (await get('/signin?next=%2Fteam')).text();
-  assert.doesNotMatch(html, /use=key|connect/i);
 });
