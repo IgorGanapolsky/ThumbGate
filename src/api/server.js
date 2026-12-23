@@ -5007,9 +5007,18 @@ function normalizePublicMarketingHtml(html, runtimeConfig, requestHost) {
   return output;
 }
 
+// Google clients that were deleted at Google: every sign-in with one ends on Google's "deleted_client" page. A server
+// still set to one offers no Google button; it comes back by itself when GOOGLE_CLIENT_ID names another client.
+const DELETED_GOOGLE_CLIENT_IDS = new Set(['66999466317-45al0ubueb56tad43nrsc31sb3fkljji.apps.googleusercontent.com']);
+
+function getGoogleClientId(env = process.env) {
+  const id = String(env?.GOOGLE_CLIENT_ID || '').trim();
+  return DELETED_GOOGLE_CLIENT_IDS.has(id) ? '' : id;
+}
+
 function getConfiguredSsoProviders(env = process.env) {
   return {
-    google: Boolean(String((env && env.GOOGLE_CLIENT_ID) || '').trim()),
+    google: Boolean(getGoogleClientId(env)),
     apple: Boolean(String((env && env.APPLE_CLIENT_ID) || '').trim()),
   };
 }
@@ -7827,6 +7836,7 @@ function renderSigninPage(nextPath, ssoError, switchAccount = false) {
   const reason = /^[a-z0-9_]{1,48}$/.test(String(ssoError || '')) ? String(ssoError).replaceAll('_', ' ') : '';
   const configured = getConfiguredSsoProviders();
   const providers = configured.google || configured.apple ? configured : { google: true, apple: true };
+  const providerNames = [providers.google && 'Google', providers.apple && 'Apple'].filter(Boolean).join(' or ');
   const notice = reason ? `<p role="alert" style="color:#f87171">Sign-in did not finish (${reason}). Please try again.</p>` : '';
   return `<!doctype html>
 <html lang="en">
@@ -7840,7 +7850,7 @@ function renderSigninPage(nextPath, ssoError, switchAccount = false) {
 <body>
 <main>
   <h1>${connector ? 'Sign in to connect ThumbGate' : 'Sign in to ThumbGate'}</h1>
-  <p>Use your Google or Apple account. ThumbGate never asks for a typed email address.</p>
+  <p>Use your ${providerNames} account. ThumbGate never asks for a typed email address.</p>
   ${notice}
   ${providers.google ? `<a class="btn" id="signinGoogle" href="/v1/cloud/sso/authorize?provider=google&amp;next=${next}${switchAccount ? '&amp;prompt=select_account' : ''}">Continue with Google</a>` : ''}
   ${providers.apple ? `<a class="btn" id="signinApple" href="/v1/cloud/sso/authorize?provider=apple&amp;next=${next}">Continue with Apple</a>` : ''}
@@ -7903,7 +7913,7 @@ function sendConnectKeyForm(res, requestToken, signinHref, options) {
 <input type="hidden" name="auth_request_token" value="${escapeHtmlAttribute(requestToken)}">
 <input type="password" name="api_key" placeholder="ThumbGate API key" aria-label="ThumbGate API key" autocomplete="off" required>
 <button class="primary" type="submit" name="approve" value="yes">Approve</button>
-${signinHref ? `<small><a href="${escapeHtmlAttribute(signinHref)}">Sign in with Google or Apple instead</a></small>` : ''}
+${signinHref ? `<small><a href="${escapeHtmlAttribute(signinHref)}">Sign in instead</a></small>` : ''}
 </form>`, options);
 }
 
@@ -10416,8 +10426,14 @@ async function addContext(){
       const appOrigin = hostedConfig.appOrigin || 'https://thumbgate.ai';
       const callbackUrl = `${appOrigin}/v1/cloud/sso/callback?provider=${encodeURIComponent(provider)}`;
       const nextPath = safeNextPath(parsed.searchParams.get('next'));
-      const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+      const googleClientId = getGoogleClientId();
       const appleClientId = String(process.env.APPLE_CLIENT_ID || '').trim();
+      if (provider === 'google' && !googleClientId && process.env.GOOGLE_CLIENT_ID) {
+        // A page opened before the button went away: back to sign-in, not to Google's error page.
+        res.writeHead(302, { 'Cache-Control': 'no-store', Location: `/signin?next=${encodeURIComponent(nextPath)}&sso_error=google_sign_in_unavailable` });
+        res.end();
+        return;
+      }
       if (provider === 'google' && googleClientId) {
         const stateNonce = issueSsoPendingState('google', callbackUrl, Date.now(), nextPath);
         const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(googleClientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&response_type=code&scope=openid%20email%20profile&state=${encodeURIComponent(stateNonce)}${parsed.searchParams.get('prompt') === 'select_account' ? '&prompt=select_account' : ''}`;
@@ -10493,7 +10509,7 @@ async function addContext(){
           redirectSsoError(res, 'invalid_state');
           return;
         }
-        const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+        const googleClientId = getGoogleClientId();
         const googleClientSecret = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
         if (!googleClientId || !googleClientSecret) {
           redirectSsoError(res, 'sso_not_configured', 302, stateEntry.next);

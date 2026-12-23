@@ -222,6 +222,27 @@ test('the page says which account, which app, where it returns and what it may d
   assert.doesNotMatch(readOnly, /Save your thumbs up/);
 });
 
+test('a Google client that Google deleted: no Google button, Apple and the key still connect, and a new client brings it back', async () => {
+  const { GOOGLE_CLIENT_ID } = process.env;
+  try {
+    process.env.GOOGLE_CLIENT_ID = '66999466317-45al0ubueb56tad43nrsc31sb3fkljji.apps.googleusercontent.com';
+    const signin = (await get((await startConnect()).url)).headers.get('location');
+    const html = await (await get(signin)).text();
+    assert.match(html, /Use your Apple account\./);
+    assert.match(html, /id="signinApple"[^]*use=key/);
+    assert.doesNotMatch(html, /signinGoogle/);
+    for (const page of ['/', '/dashboard']) assert.doesNotMatch(await (await get(page)).text(), /sso\/authorize\?provider=google/, page);
+    const next = new URL(signin, ORIGIN).searchParams.get('next');
+    const stale = await get(`/v1/cloud/sso/authorize?provider=google&next=${encodeURIComponent(next)}`);
+    const back = new URL(stale.headers.get('location'), ORIGIN);
+    assert.deepEqual([back.pathname, back.searchParams.get('next')], ['/signin', next]);
+    assert.ok((await connect(FREE, { provider: 'apple' })).access_token);
+  } finally {
+    process.env.GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID;
+  }
+  assert.match(await (await get('/signin')).text(), /id="signinGoogle"[^]*id="signinApple"/);
+});
+
 test('a signed-in visit never approves by itself; Cancel returns to the app with access_denied and its own state', async () => {
   const page = await openConsent(FREE);
   const again = await get((await startConnect()).url, page.cookie);
