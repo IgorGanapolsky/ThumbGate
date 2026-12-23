@@ -920,6 +920,7 @@ test('admin API sets, reads, and clears task scope via HTTP', async () => {
   assert.deepEqual(setBody.scope.allowedPaths, ['scripts/**', 'tests/**']);
   assert.ok(setBody.scope.protectedPaths.includes('AGENTS.md'));
 
+
   const stateRes = await fetch(apiUrl('/v1/gates/task-scope'), { headers: authHeader });
   assert.equal(stateRes.status, 200);
   const stateBody = await stateRes.json();
@@ -940,6 +941,20 @@ test('admin API sets, reads, and clears task scope via HTTP', async () => {
   assert.equal(clearedStateRes.status, 200);
   const clearedState = await clearedStateRes.json();
   assert.equal(clearedState.taskScope, null);
+
+  const systemsRes = await fetch(apiUrl('/v1/gates/task-scope'), {
+    method: 'POST',
+    headers: { ...authHeader, 'content-type': 'application/json' },
+    body: JSON.stringify({ taskId: '1733520', allowedPaths: ['scripts/**'], allowedSystems: ['Slack'] }),
+  });
+  assert.equal(systemsRes.status, 200);
+  assert.deepEqual((await systemsRes.json()).scope.allowedSystems, ['slack']);
+  const keptRes = await fetch(apiUrl('/v1/gates/task-scope'), {
+    method: 'POST',
+    headers: { ...authHeader, 'content-type': 'application/json' },
+    body: JSON.stringify({ taskId: '1733520', allowedPaths: ['scripts/**'], allowedSystems: [] }),
+  });
+  assert.deepEqual((await keptRes.json()).scope.allowedSystems, []);
 });
 
 test('admin API persists protected approvals via HTTP', async () => {

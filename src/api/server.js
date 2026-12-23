@@ -14227,6 +14227,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           repoPath: body.repoPath,
           localOnly: body.localOnly === true,
           ttlMs: body.ttlMs,
+          allowedSystems: body.allowedSystems,
           clear: body.clear === true,
         });
         sendJson(res, 200, { scope });
