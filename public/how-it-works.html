@@ -252,6 +252,14 @@
     <li><strong><code>.thumbgate/</code>.</strong> Where lessons and rules are kept, per repo. See <a href="#data">where data lives</a>.</li>
   </ul>
 
+  <h2 id="engineer-steps">The four steps, in engineer terms</h2>
+  <p>The homepage tells this in everyday words. Here is the same loop with the real names. The free local CLI does all four on your machine.</p>
+  <ol>
+    <li><strong>Capture feedback.</strong> A thumbs-down on a tool call is recorded with its context.</li>
+    <li><strong>Remember locally.</strong> The lesson is stored in a local database in your project's hidden folder.</li>
+    <li><strong>Rank and refine.</strong> Repeats of the same pattern are scored and promoted to a rule.</li>
+    <li><strong>Gate the next action.</strong> A PreToolUse hook checks each call; a matching one warns or denies it.</li>
+  </ol>
   <h2 id="lessons">From a thumbs-down to a rule</h2>
   <ol class="steps">
     <li><strong>The agent does something you do not want.</strong> For example it runs a command you told it not to.</li>
@@ -360,6 +368,61 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
     <li>It does not retrain the model, and it does not run your commands for you.</li>
   </ul>
 
+
+  <div id="more-detail">
+  <!-- moved from the homepage on 24 Dec 2026 so the main page stays plain -->
+<section id="what-is">
+      <div class="shell">
+        <div class="section-kicker">What is ThumbGate?</div>
+        <h2 class="section-title">A check that runs before your agent's command does.</h2>
+        <div class="what-grid">
+          <ul class="what-list">
+            <li><strong>Stop the repeat mistake.</strong> A thumbs-down with a reason becomes a rule that flags the next matching command, in any session.</li>
+            <li><strong>Checks run locally.</strong> A PreToolUse hook matches command text against your rules. No cloud required for the enforcement path.</li>
+            <li><strong>Your rules stay yours.</strong> Rules are files you can read, version or delete. Free, MIT.</li>
+          </ul>
+          <figure class="what-diagram">
+            <a href="/media/thumbgate-how-it-works.svg" aria-label="Open the how-it-works diagram full size"><img src="/media/thumbgate-how-it-works.svg" width="1200" height="560" loading="lazy" alt="Your coding agent proposes a tool call. The ThumbGate hook on your machine checks it against default gates and your saved rules, then allows, warns or denies. A thumbs-down with a reason becomes a new saved rule."></a><figcaption>Tap diagram to open full size. On phones, swipe sideways to read every label.</figcaption>
+          </figure>
+        </div>
+        <p class="hero-note">Not a sandbox: it only checks what it ships with or what you taught it. <a href="#coverage">What it misses</a>.</p>
+        
+        <h3 class="usecase-heading" id="use-cases">What can you do with ThumbGate?</h3>
+        <div class="usecase-grid">
+          <article id="uc-repeat" class="usecase"><strong>Stop the same correction twice</strong><a href="/learn/learning-replay" data-cta-id="usecase_replay">Replay real hook results</a></article>
+          <article id="uc-destructive" class="usecase"><strong>Deny destructive commands</strong><a href="/learn/claude-code-force-pushed-to-main" data-cta-id="usecase_force_push">A force-push story</a></article>
+          <article id="uc-claims" class="usecase"><strong>Make "deployed" mean deployed</strong><a href="/learn/proof-before-claim-deploy-gate" data-cta-id="usecase_deploy_claim">How the Stop hook works</a></article>
+          <article id="uc-sessions" class="usecase"><strong>Carry lessons across sessions</strong><a href="#try" data-cta-id="usecase_try">Try your commands</a></article>
+        </div>
+      </div>
+    </section>
+<section id="why-not-claude-md" aria-labelledby="standing-rules">
+      <div class="shell">
+        <div class="section-kicker">For teams using Claude Code and Claude Duet</div>
+        <h2 id="standing-rules" class="section-title">Write the rule in CLAUDE.md. Enforce it before the push.</h2>
+        <p class="section-lede">When you step away from Duet, who stops a force push in Claude Code?</p>
+        <div class="gate-demo">
+          <div>
+            <strong>Standing rule</strong>
+            <p>“Never force-push to a shared branch.”</p>
+            <p><code>CLAUDE.md</code> guides the model. Claude Code can also enforce permission rules in <code>settings.json</code>.</p>
+          </div>
+          <div>
+            <strong>Local execution gate</strong>
+            <p>ThumbGate checks the proposed command in Claude Code’s <code>PreToolUse</code> hook. A matching force push is denied by default, before Git runs.</p>
+            <samp><b>Pass</b> &nbsp;git status --short<br><b class="deny">Deny</b> &nbsp;git push --force --dry-run</samp>
+          </div>
+        </div>
+        <p class="section-lede" id="learned-blocks">Learned rules warn by default. To block matching retries, set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> in the hook environment.</p>
+        <p class="hero-note">Local replay of two command strings. Neither command ran. Coverage depends on the hook installed in each session. Connecting Duet alone does not protect other connectors.</p>
+        <div class="gate-steps">
+          <a class="button button-primary" href="#install" data-cta-id="standing_rules_install" data-cta-placement="standing_rules">Install the local gate</a>
+          <a href="#coverage" data-cta-id="standing_rules_examples" data-cta-placement="standing_rules">View PreToolUse policy examples</a>
+        </div>
+      </div>
+    </section>
+
+  </div>
   <h2>Next</h2>
   <p>
     <a class="cta" href="/install">Install it free</a>

@@ -38,6 +38,12 @@
 - #6930: Phone homepage: Get Pro is a clear outlined button in every link state instead of a grey underlined link that looked disabled.
 - #6757: The site keeps campaign and referrer host on page views and counts `/udemy` clicks, without path or query details.
 - #6891: A paid plan and a Google or Apple sign-in are now connected through the plan's key. A signed-in buyer pastes the key once on the dashboard, which says where to find it, and from then on every sign-in opens the plan, whatever email the receipt names. The Claude connector and `thumbgate sync` follow the same link, so feedback saved from Claude appears on the paid dashboard. Replacing a key ends its links, the browser sessions it opened, the machines approved with it, and what the page after payment shows. Keys and the command line work as before. After updating the server, a dashboard opened with a key alone asks for it once more, and approved machines run `thumbgate sync login` or `thumbgate team login` once more. Each credit pack bought without a Stripe customer now has its own key.
+- #6948: Stop sending visitors to the retired ThumbGate custom GPT (it returns 404 on chatgpt.com). `/go/gpt` now lands on `/chatgpt-app`, which points to the connector docs and says the GPT is retired.
+- #6951: Let the owner name email addresses in `THUMBGATE_COMPLIMENTARY_PRO_EMAILS` that get a linked Pro key when they sign in, with no card and no Stripe record; every other signed-in address is unchanged.
+- #6954: Rewrite the welcome emails in plain words, lead with "Stop correcting your AI for the same mistake", add the before-and-after picture, link the install button to the install steps, and make the button readable.
+- #6956: Homepage first screen, problems section, four steps and install choice rewritten in everyday words, with a labelled everyday example and an "I'm not a developer" route. Technical detail moved to For engineers.
+- #6956: Homepage text is larger for older readers and low vision: 16px minimum, 18px body, bigger guardrail headline and intro, and red step titles in "Four steps, all on your machine".
+- #6956: Homepage typography: self-hosted Inter for text and Bricolage Grotesque (OFL) for headlines at 62px on desktop, one size scale (12/14/16/18/20/24/28/32/40/48px) and three weights (400/600/800), marketing labels in sans instead of monospace, and the invalid `font: ... inherit` lines fixed so chips and buttons get their intended weights.
 
 ## 1.104.1
 
