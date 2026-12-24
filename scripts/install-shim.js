@@ -204,13 +204,12 @@ channel_fetch_and_install() {
   channel_native_ok "$PKG" || return 1
   [ -x "$CHANNEL_STAGE/rt/node_modules/.bin/thumbgate" ] || return 1
   # The install above takes about 20 seconds. Something else (an MCP launcher running mkdir -p, a state writer) may have created
-  # the runtime dir meanwhile, so look again: an empty dir is replaced, a state-only dir is filled in, anything else stays.
+  # the runtime dir meanwhile, so look again: an empty or state-only dir is filled in, anything else stays. It is never removed
+  # here, because a state writer can be between its mkdir and its write.
   if [ "$STATE_ONLY" != "1" ] && [ -e "$RUNTIME_DIR" ]; then
     [ ! -L "$RUNTIME_DIR" ] || return 1
-    if ! rmdir "$RUNTIME_DIR" 2>/dev/null; then
-      runtime_state_only || return 1
-      STATE_ONLY=1
-    fi
+    runtime_state_only || return 1
+    STATE_ONLY=1
   fi
   # Under the lock, with the target absent: a rename, never a move into an existing directory.
   if [ "$STATE_ONLY" != "1" ]; then [ ! -e "$RUNTIME_DIR" ] || return 1; fi
