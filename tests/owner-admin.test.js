@@ -152,6 +152,20 @@ test('classification and shared external totals exclude historical internal/test
   assert.equal(report.paidOrders, 2);
 });
 
+test('a $0 trial row is not an external paid order, and a later real payment on it is', () => {
+  const row = (amountCents, orderId) => ({ provider: 'stripe', status: 'paid', orderId, amountKnown: true, amountCents, currency: 'usd', customerEmail: 'buyer@example.invalid', metadata: { paymentIntentId: 'pi_trial' } });
+  assert.equal(billing.summarizeExternalRevenue([row(0, 'trial')]).paidOrders, 0);
+  const report = billing.summarizeExternalRevenue([row(0, 'trial'), row(4800, 'first-charge')]);
+  assert.equal(report.paidOrders, 1);
+  assert.deepEqual(report.bookedRevenueByCurrency, { USD: 4800 });
+});
+
+test('a $0 record with no buyer identity is not counted as an unidentified order', () => {
+  const report = billing.summarizeExternalRevenue([{ provider: 'stripe', status: 'paid', orderId: 'cs_zero', amountKnown: true, amountCents: 0, currency: 'usd', metadata: {} }]);
+  assert.equal(report.paidOrders, 0);
+  assert.deepEqual(report.excluded, { internal: 0, test: 0, unknown: 0 });
+});
+
 test('shared batch distinguishes successful empty, unconfigured, rejection, timeout and incomplete source', async () => {
   for (const status of ['ok', 'unconfigured', 'partial']) {
     const result = await billing.getBillingSummariesLive({ month: { window: '30d' } }, { listStripeReconciledRevenueEventsFn: async () => Object.assign([], { reconciliation: { status, complete: status === 'ok' } }) });
