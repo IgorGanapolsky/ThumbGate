@@ -39,7 +39,7 @@
     <p>Entire captures the full context behind agent-authored code: Trails, checkpoints, and the exact session transcripts that produced every commit. ThumbGate is the deterministic <strong>Infrastructure Firewall</strong> that blocks destructive shell commands, credential exfiltration, and unsafe tool calls in milliseconds — with zero LLM in the gate.</p>
     <p>Together, they close both halves of agent governance:</p>
     <ul>
-      <li><strong>Before execution (local):</strong> <code>npx thumbgate init</code> intercepts catastrophic commands and secret leaks inside Claude Code, Cursor, Codex, and Gemini CLI before they touch your machine.</li>
+      <li><strong>Before execution (local):</strong> the local CLI (<code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init</code>) intercepts catastrophic commands and secret leaks inside Claude Code, Cursor, Codex, and Gemini CLI before they touch your machine.</li>
       <li><strong>At review &amp; merge (Entire forge):</strong> The ThumbGate Entire plugin inspects every push and Trail change, scans linked Entire checkpoints and commit metadata, reports a blocking <code>thumbgate</code> Check Suite, and publishes redacted Trail Review Findings.</li>
     </ul>
 
@@ -49,7 +49,7 @@
     <h2>Need custom CI or Service Account automation?</h2>
     <p>For internal automation on your own Entire projects, pair Entire's OIDC Service Accounts and Go SDK with our open-source bridge in <code>integrations/entire/thumbgate-entire-bridge.js</code> — no stored secrets required.</p>
     <pre><code>entire service-account create my-org/thumbgate-ci
-npx thumbgate init</code></pre>
+(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init</code></pre>
 
     <div class="cta">
       <p style="margin-top:0"><strong>Install ThumbGate on your Entire project in 30 seconds:</strong></p>
