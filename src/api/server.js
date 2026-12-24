@@ -348,6 +348,7 @@ const {
   getReliability,
   samplePosteriors,
 } = require('../../scripts/thompson-sampling');
+const { ensureComplimentaryPro } = require('../../scripts/complimentary-pro');
 const {
   CONFIG: billingConfig,
   appendFunnelEvent,
@@ -7834,6 +7835,18 @@ function resolveOwnerEnterpriseSessionAuth() {
 
 async function completeSsoSessionAndRedirect(res, { provider, email, ssoName = null, redirectStatus = 302, next = '/dashboard' }) {
   const isOwner = isConfiguredOwnerEmail(email);
+  // An address the owner named for complimentary Pro gets its own linked key before the plan is read below.
+  if (!isOwner) {
+    try {
+      ensureComplimentaryPro(email, {
+        billing: { provisionApiKey, linkKeyAccount },
+        accountHash: (value) => hashDataIdentity('sso_free', value),
+        hasLinkedKey: (value) => Boolean(findLinkedKey(value)),
+      });
+    } catch (err) {
+      console.warn(`[complimentary-pro] grant failed: ${err?.code || err?.name || 'error'}`);
+    }
+  }
   // Known buyers get no new-signup mail. The key found here is not put in the session: see getPaidAuthSessionEntry.
   const isPaid = !isOwner && Boolean(findLinkedKey(email) || (await resolvePaidEntitlementForEmail(email))?.entitled);
   const ownerAuth = isOwner ? resolveOwnerEnterpriseSessionAuth() : null;
@@ -8008,6 +8021,19 @@ function resolveConnectorCaller(oauthSession, bearer) {
   const email = oauthSession?.accountEmail || '';
   if (email) {
     const tenantId = hashDataIdentity('sso_free', email);
+    // The owner's own addresses and the owner's complimentary list are Pro: each call checks, so an app connected
+    // before the grant needs no new sign-in.
+    try {
+      ensureComplimentaryPro(email, {
+        // Plan only: the key is not linked, so the account keeps its own store (see findPaidKeyForEmail).
+        billing: { provisionApiKey, linkKeyAccount: () => true },
+        accountHash: (value) => hashDataIdentity('sso_free', value),
+        hasLinkedKey: (value) => Boolean(findLinkedKey(value) || findPaidKeyForEmail(value)),
+        alsoAllow: (value) => isConfiguredOwnerEmail(value),
+      });
+    } catch (err) {
+      console.warn(`[complimentary-pro] grant failed: ${err?.code || err?.name || 'error'}`);
+    }
     const linked = findLinkedKey(email);
     if (linked) return { ...resolveConnectorCaller(null, linked.apiKey), key: '' };
     const planKey = findPaidKeyForEmail(email);

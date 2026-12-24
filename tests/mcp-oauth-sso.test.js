@@ -397,20 +397,25 @@ test('the address after sign-in cannot leave this site', async () => {
   }
 });
 
-test('the owner\'s token is an ordinary account: no admin or operator tool, key or data', async () => {
+test('the owner\'s token is the owner\'s own account on Pro: unlimited thumbs, no admin or operator tool, key or data', async () => {
   const { access_token: token } = await connect(OWNER);
-  assert.deepEqual(await toolNames(token), FREE_TOOLS);
-  for (const name of ['set_branch_governance', 'approve_protected_action', 'session_report', 'search_lessons']) {
+  assert.deepEqual(await toolNames(token), [...FREE_TOOLS, 'prevention_rules', 'recall', 'retrieve_lessons', 'search_lessons'].sort());
+  for (const name of ['set_branch_governance', 'approve_protected_action', 'session_report']) {
     const res = await call(token, name);
     assert.ok(res.body.error || res.body.result?.isError, `${name} was allowed`);
   }
   const session = oauth.resolveAccessToken(hooks.oauthStore, token);
   assert.deepEqual([session.boundKey, session.accountEmail], ['', OWNER]);
-  const saved = await call(token, 'capture_feedback', { signal: 'up', context: 'Owner connector thumb kept in the owner account store only', whatWorked: 'Checked the tenant folder' });
-  assert.ok(saved.body.result && !saved.body.result.isError, JSON.stringify(saved.body).slice(0, 300));
+  // Past the 2 a day Free limit, on the same connection that was open before any grant.
+  for (const n of [1, 2, 3, 4]) {
+    const saved = await call(token, 'capture_feedback', { signal: 'down', context: `Owner connector thumb number ${n} kept in the owner account store only`, whatWentWrong: 'x', whatToChange: 'y' });
+    assert.ok(saved.body.result && !saved.body.result.isError, JSON.stringify(saved.body).slice(0, 300));
+  }
   await waitForBackgroundSideEffects();
   assert.equal(fs.existsSync(path.join(tmpDir, 'feedback-log.jsonl')), false, 'nothing lands in the server\'s own store');
-  assert.ok(fs.existsSync(path.join(tmpDir, 'tenants', hooks.hashDataIdentity('sso_free', OWNER), 'feedback-log.jsonl')));
+  assert.match(accountLog(OWNER), /thumb number 4/);
+  const grants = Object.values(billing.loadKeyStore().keys).filter((meta) => meta.customerEmail === OWNER);
+  assert.deepEqual(grants.map((meta) => [meta.plan, meta.entitlementKind, meta.source]), [['pro', 'complimentary', 'complimentary_grant']]);
 });
 
 test('a browser signed in with a pasted key alone cannot approve; it is asked to sign in', async () => {
