@@ -411,7 +411,7 @@ test('renderTrialWelcomeBodies embeds license key, activation command, dashboard
 
 test('welcome emails close with a concrete hands-on offer instead of a generic questions line', () => {
   const { HANDS_ON_OFFER, renderTrialWelcomeBodies, renderNewsletterWelcomeBodies, renderSignupWelcomeBodies } = freshMailer();
-  assert.match(HANDS_ON_OFFER, /Reply with the one your agent keeps repeating/);
+  assert.match(HANDS_ON_OFFER, /tell me the one mistake your AI keeps repeating/);
   const bodies = [
     renderTrialWelcomeBodies({ licenseKey: 'tg_abc', customerId: 'cus_42', customerName: 'Ada', trialEndAt: new Date(Date.UTC(2026, 3, 24)) }),
     renderNewsletterWelcomeBodies(),
@@ -419,7 +419,7 @@ test('welcome emails close with a concrete hands-on offer instead of a generic q
   ];
   for (const { html, text } of bodies) {
     assert.ok(text.includes(HANDS_ON_OFFER), 'text missing hands-on offer');
-    assert.ok(html.includes('write the gate for you'), 'html missing hands-on offer');
+    assert.ok(html.includes('set ThumbGate up to catch it'), 'html missing hands-on offer');
     assert.ok(!/Questions\? (?:Just )?[Rr]eply/.test(text), 'generic questions line should be gone');
   }
 });
@@ -438,6 +438,8 @@ test('Team trial welcome email says no card and how to set up the team; Pro keep
     assert.ok(team.text.includes(step), `text missing: ${step}`);
   }
   assert.ok(team.html.includes('thumbgate team join &lt;invite code&gt;'));
+  assert.match(team.text, /paste your key there once[\s\S]*thumbgate team login/);
+  assert.doesNotMatch(team.text, /Sign in with the email address/);
   const paidTeam = renderTrialWelcomeBodies({ licenseKey: 'k', planId: 'team', trialing: false });
   assert.match(paidTeam.text, /Team plan is live/);
   assert.doesNotMatch(paidTeam.text, /14 days/);

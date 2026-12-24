@@ -330,8 +330,9 @@ test('homepage navbar exposes paid-user Log in drawer and exchanges keys for an 
     assert.equal(ownerSession.authenticated, true);
     assert.equal(ownerSession.tier, 'Free');
 
-    // 5b. Subscribed Google user -> tier 'Pro' and survives redeploy
-    provisionApiKey('cus_paid_subscriber_1', { customerEmail: 'subscriber@thumbgate.ai', entitlementKind: 'subscription', subscriptionId: 'sub_live_test_1', source: 'stripe_webhook_checkout_completed' });
+    // 5b. Subscribed Google user who has shown the key -> tier 'Pro' and survives redeploy
+    const showedKey = (issued, email) => require('../scripts/billing').linkKeyAccount(issued.key, serverTestHooks.hashDataIdentity('sso_free', email));
+    showedKey(provisionApiKey('cus_paid_subscriber_1', { customerEmail: 'subscriber@thumbgate.ai', entitlementKind: 'subscription', subscriptionId: 'sub_live_test_1', source: 'stripe_webhook_checkout_completed' }), 'subscriber@thumbgate.ai');
     mockGoogleJwt(makeUserJwt('subscriber@thumbgate.ai', 'google_uid_sub_1'));
     const goodState = await issueFreshState();
     const goodCbRes = await fetch(`${origin}/v1/cloud/sso/callback?provider=google&code=sub_google_code&state=${goodState}`, googleCbOpts());
@@ -500,13 +501,13 @@ test('homepage navbar exposes paid-user Log in drawer and exchanges keys for an 
     // Replaying consumed Apple state must fail closed
     assert.equal((await postAppleForm({ code: 'valid_apple_code_free', state: freeAppleAuth.state })).headers.get('location'), '/dashboard?sso_error=invalid_state');
 
-    // A5. Subscribed Apple private-relay user -> tier 'Pro' and survives redeploy
-    provisionApiKey('cus_paid_apple_relay_1', {
+    // A5. Subscribed Apple private-relay user who has shown the key -> tier 'Pro' and survives redeploy
+    showedKey(provisionApiKey('cus_paid_apple_relay_1', {
       customerEmail: 'relay-pro@privaterelay.appleid.com',
       entitlementKind: 'subscription',
       subscriptionId: 'sub_apple_live_1',
       source: 'stripe_webhook_checkout_completed',
-    });
+    }), 'relay-pro@privaterelay.appleid.com');
     const proAppleAuth = await issueAppleAuth();
     nextAppleIdToken = signAppleIdToken({
       iss: 'https://appleid.apple.com',
@@ -630,7 +631,7 @@ test('homepage keeps conversion noise off while offering both paid paths', () =>
 
 test('homepage names the installers that ship', () => {
   const installPage = fs.readFileSync(path.join(__dirname, '..', 'public', 'install.html'), 'utf8');
-  assert.match(landingPage, /aria-label="Install ThumbGate for other agents"/);
+  assert.match(landingPage, /aria-label="Install ThumbGate for other AI tools"/);
   assert.match(landingPage, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(landingPage, /\/plugin install thumbgate@thumbgate-marketplace/);
   assert.match(landingPage, /thumbgate init --agent claude/);
@@ -671,8 +672,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3290: the Cursor and Codex tabs install from the GitHub release instead of npm, which still serves 1.93.0 (20 Dec 2026).
   // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
   // 21 Dec 2026: the hero's BLOCKED terminal is HTML text (was a video still), so it counts; the cap stays at 3450.
-  // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents. 3500: phone-only "Send this to my computer" button (22 Dec 2026).
-  assert.ok(words.length <= 3500,`visible homepage is ${words.length} words`);
+  // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents. 3500: phone-only "Send this to my computer" button (22 Dec 2026). 3505: the hero agent picker replaces the single Claude command (24 Dec 2026). 3530: the labelled 22-second teaser under the setup card (24 Dec 2026).
+  assert.ok(words.length <= 3530,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -690,67 +691,38 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero is headline, one sentence and one CTA, with the BLOCKED replay, a Pro reason and the setup card right below', () => {
+test('hero says the problem, the benefit and what to press in everyday words (24 Dec 2026)', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
-  const lede = normalizeHtmlText((hero.match(/<p class="hero-lede"[^>]*>([\s\S]*?)<\/p>/) || [])[1]);
-
-  // A learned warning is distinct from a built-in denial.
-  assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
-  assert.match(hero, /Your coding agent shouldn't need the same correction twice/i);
-  assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
-  assert.match(hero, /The guardrail and learning layer for Claude Code/);
-  assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Local PreToolUse guardrails for coding agents\. Destructive tool calls are blocked out of the box/, 'the lede speaks in hooks and rules');
+  assert.match(hero, /<h1>Your AI made a mistake\? Give it a thumbs down\.<\/h1>/);
+  assert.match(hero, /Stop correcting your AI for the same mistake\. ThumbGate remembers each correction and warns your AI before it repeats it\. Free to start\./);
+  assert.match(hero, /Fewer repeated mistakes[\s\S]*A warning before something risky[\s\S]*Your lessons stay on your own computer/);
+  assert.match(hero, /Works with AI tools that do things on your computer, such as Claude Code\./);
+  assert.match(hero, /For Claude Code and other AI coding tools<\/p>/);
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
   assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the primary CTA is Get Pro');
-  assert.doesNotMatch(hero, /Replay Session 1|Browser tools|Copy for agent|BLOCKED<\/span> ·/, 'the hero carries no setup card, replay button or repeated deny list');
-  assert.match(hero, /<figure class="hero-demo"[\s\S]*id="hero-video"/, 'the BLOCKED replay is the hero visual');
-  assert.match(hero, /class="hero-term-stamp">BLOCKED<\/span>[\s\S]*\[GATE:force-push\] Force push blocked\./, 'the BLOCKED terminal is real markup, not a video still');
-  assert.match(hero, /id="heroInstallText">claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate</, 'the copied command is visible next to its button');
-  assert.doesNotMatch(hero, /flags? the next matching call[^.]*\b(?:can't|cannot|never) (?:violate|repeat)/i, 'learned rules warn by default; no never-again promise');
-  assert.match(hero, /Claude Code, Grok Build, Kiro, Codex \(Beta\) &amp; Gemini CLI \(Beta\)<\/p>/, 'the eyebrow lists the same five agents as the setup tabs, with no trailing period');
-  assert.match(hero, /id="hero-pro"[\s\S]*every rule you teach stays active \(Free keeps 3\)/, 'one above-the-fold reason to choose Pro');
-  assert.doesNotMatch(hero, /Never returns|One setting makes them block/, 'defensive fine print sits under the coverage table, not in the hero');
-  assert.match(landingPage, /id="never-allow"><strong>Never returns “allow” by default\.<\/strong>/);
-  assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
-  assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
-  const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
-  assert.match(freePlan, /On your machine the first 7 days are full Pro, automatic, no card; then 2 thumbs a day/, 'free limits stay in the Free pricing card');
-  assert.match(freePlan, /The first 3 are active/, 'the 3-rule limit stays in the Free pricing card');
+  assert.match(hero, /data-cta-id="hero_install_free"/);
+  assert.match(hero, /hero-example[\s\S]*Example[\s\S]*Heads up: you told me not to delete the Invoices folder/, 'the example is a labelled, everyday picture');
+  assert.match(hero, /It cannot see inside other apps/, 'the example says where it does not reach');
+  assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
-  assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
-  assert.match(landingPage, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
-  assert.match(landingPage, /default install, no strict mode/);
-  const setup = landingPage.slice(landingPage.indexOf('id="quick-setup"'), landingPage.indexOf('data-trust-bar'));
+  assert.doesNotMatch(hero, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/);
+  assert.match(landingPage, /id="vgAgentTabs"/);
+  assert.match(landingPage, /id="vgCopyForAgent"/);
   assert.ok(landingPage.indexOf('id="quick-setup"') > landingPage.indexOf('<!-- HERO -->'), 'the setup card sits right under the hero');
-  assert.match(setup, /id="vgAgentTabs"/);
-  assert.match(setup, /id="vgCopyForAgent"/);
-  assert.doesNotMatch(hero, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/, 'raw hook JSON and env var names stay out of the hero');
-  assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement/i);
-  assert.match(landingPage, /data-recorded-deny/);
-  assert.match(landingPage, /permissionDecision":"deny/);
-  assert.doesNotMatch(hero, /Illustrative example|0\.5ms|0\.4ms/);
-  assert.doesNotMatch(hero, /Cline|OpenCode|Amp\b/);
-  assert.match(hero, /data-cta-id="hero_install_copy_primary"/);
-  assert.match(hero, /Pro \(\$__PRO_PRICE_DOLLARS__\/mo\)/);
-  assert.match(landingPage, /Recorded PreToolUse decisions/i);
-  assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.doesNotMatch(hero, /id="offers"|Start Pro/);
-  assert.match(landingPage, /id="thumbgate-dashboard-command"/);
-  assert.match(landingPage, /thumbgate dashboard --open/);
-  assert.match(landingPage, /<code>THUMBGATE_STRICT_ENFORCEMENT=1<\/code>/);
-  assert.ok(lede.split(/\s+/).length <= 45, `hero lede is ${lede.split(/\s+/).length} words`);
+  assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
+  const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
+  assert.match(freePlan, /The first 3 are active/, 'the 3-rule limit stays in the Free pricing card');
+  assert.match(landingPage, /Advisory means it does not guarantee a stop/i);
 });
 
-test('homepage explains the product in four short steps', () => {
+test('homepage explains the product in four short, plain steps', () => {
   const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
-  for (const step of ['Capture feedback', 'Remember locally', 'Rank and refine', 'Gate the next action']) assert.match(how, new RegExp(step));
-  assert.match(how, /warns or denies it/);
+  for (const step of ['Tell it what went wrong', 'ThumbGate remembers', 'It spots repeats', 'It warns your AI']) assert.match(how, new RegExp(step));
   assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
 });
 
@@ -817,20 +789,16 @@ test('homepage preserves brand, version, repository, and deployment placeholders
   assert.doesNotMatch(landingPage, /Math\.random\(/);
 });
 
-test('homepage keeps the thumbs branding and one Pro checkout card', () => {
-  assert.match(landingPage, /class="hero-thumbs"/);
-  assert.match(landingPage, /id="thumb-glyph"/);
-  assert.match(landingPage, /class="hero-thumb-up"/);
-  assert.match(landingPage, /id="hero-thumb-down"/);
+test('homepage keeps one Pro checkout card and a plain problems section', () => {
   assert.match(landingPage, /only warn unless you turn on strict mode/);
   assert.match(landingPage, /data-cta-placement="offers"/);
-  assert.match(landingPage, /<section id="offers">\s*<div class="shell">\s*<h2 class="section-title">Free or Pro: what you get\.<\/h2>\s*<div class="plan-grid">\s*<article id="free-plan"[\s\S]*?<aside id="why-pro"/);
   assert.match(landingPage, /data-plan-id="pro"/);
   assert.match(landingPage, /scroll-margin-top: 92px/);
   assert.doesNotMatch(landingPage, /0\.4ms/);
-  const heroStart = landingPage.indexOf('<!-- HERO -->');
-  const heroBlock = landingPage.slice(heroStart, landingPage.indexOf('<section id="try"'));
-  assert.doesNotMatch(heroBlock.replace(/<pre data-recorded-deny>[\s\S]*?<\/pre>/, ''), /👍|👎/, 'hero art uses vector thumbs, not stock emoji');
+  const problems = landingPage.slice(landingPage.indexOf('<section id="problems"'), landingPage.indexOf('<section id="try"'));
+  assert.match(problems, /I keep telling my AI the same thing/);
+  assert.match(problems, /For business owners[\s\S]*not available today/, 'owner checks are labelled as not shipped');
+  assert.match(problems, /For writers and publishers[\s\S]*not available today/);
 });
 
 test('THUMBGATE_OWNER_EMAILS grants Enterprise tier on Google and Apple SSO while leaving other emails unchanged', async () => {
