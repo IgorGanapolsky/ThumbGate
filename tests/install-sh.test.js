@@ -168,11 +168,15 @@ test('install.sh lets the version it installed finish the update, and copes with
   fs.writeFileSync(cli, body);
   const go = (extra) => spawnSync('sh', [script], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, THUMBGATE_BASE_URL: `file://${dir}`, ...extra } });
 
-  assert.equal(go().status, 0);
-  assert.equal(fs.existsSync(log), false, 'an older pinned version has no finish-update');
+  const old = go();
+  assert.equal(old.status, 0);
+  assert.equal(fs.existsSync(log), false, 'an older version has no finish-update');
+  assert.doesNotMatch(old.stderr + old.stdout, /does not need it again/, 'an older version still needs init after an update');
 
   fs.writeFileSync(cli, `// case 'finish-update'\n${body}`);
-  assert.equal(go().status, 0);
+  const current = go();
+  assert.equal(current.status, 0);
+  assert.match(current.stderr + current.stdout, /an update does not need it again/);
   assert.equal(fs.readFileSync(log, 'utf8'), 'finish-update thumbgate-9.9.9.tgz true');
 
   const failed = go({ FAKE_EXIT: '1' });

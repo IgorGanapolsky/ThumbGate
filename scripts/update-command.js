@@ -171,9 +171,9 @@ function installGlobal(file, { dryRun }) {
 }
 
 /** Hooks hand off to ~/.thumbgate/runtime when it is newer, so it moves with the update (and with a rollback). */
-function refreshRuntimeCopy(file, version, { dryRun, env }) {
+function refreshRuntimeCopy(file, version, { dryRun, env, create = false }) {
   const dir = path.join(home(env), '.thumbgate', 'runtime');
-  if (!fs.existsSync(dir)) return { present: false, ok: true };
+  if (!create && !fs.existsSync(dir)) return { present: false, ok: true };
   console.log(`  runtime copy: ${dir}`);
   if (dryRun) return { present: true, ok: true };
   const au = require('./runtime-auto-update');
@@ -194,9 +194,12 @@ function finishUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = {})
   const tarball = (argv.find((a) => a.startsWith('--tarball=')) || '').slice('--tarball='.length);
   const version = currentVersion(pkgRoot);
   const runtime = readJson(path.join(home(env), '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json')).version;
+  const { geminiRepairSkipped, repairGeminiHooks } = require('./google-agent-hooks');
   let ok = true;
-  if (tarball && runtime && runtime !== version) ok = refreshRuntimeCopy(path.resolve(tarball), version, { env }).ok;
-  const repaired = require('./google-agent-hooks').repairGeminiHooks({ env });
+  // Hooks about to be repaired need a runtime even when none is there yet: the first session may be offline.
+  const create = !runtime && !geminiRepairSkipped({ env });
+  if (tarball && runtime !== version && (runtime || create)) ok = refreshRuntimeCopy(path.resolve(tarball), version, { env, create }).ok;
+  const repaired = repairGeminiHooks({ env });
   return ok && !repaired.error ? 0 : 1;
 }
 
