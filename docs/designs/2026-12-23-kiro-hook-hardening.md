@@ -68,7 +68,9 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 
 **`thumbgate holds`.** `holdsCommand` in `bin/cli.js` asks `kiroHoldStores(cwd)` which stores to cover. When the folder has a Kiro store, it returns that store, plus the folder's own store if there is one. Otherwise it returns nothing and the command reads the usual store, as before. `list`, `release`, `wait`, `off` and `on` cover every store returned.
 
-**Undo.** Delete `~/.kiro/hooks/thumbgate.json` (or run `thumbgate uninstall`). Kiro stores stay on disk, and a project copy keeps using its folder's Kiro store. Removing a store directory loses its holds and lessons.
+**Undo.** Delete `~/.kiro/hooks/thumbgate.json`. Kiro stores stay on disk, and a project copy keeps using its folder's Kiro store. Removing a store directory loses its holds and lessons. `thumbgate uninstall` is not the undo for this: it removes ThumbGate from other agents too.
+
+**Working with PR 6909.** Both PRs change `runKiroGate`. When 6861 takes in 6909, the Kiro gate must keep 6909's check on the engine's verdict, after the store is chosen.
 
 ## Alternatives
 
@@ -82,10 +84,11 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 ## Risks and mitigations
 
 *   *A subfolder is a separate project.* A thumb given in `repo/pkg` is not seen when Kiro opens `repo`, and a repo root's `.thumbgate/` is not used from a subfolder. This matches the project copy, which also works on the opened folder. In the README.
-*   *The project copy is present but Kiro does not run it*, or `thumbgate` is not on PATH: that folder has no gate. Accepted.
+*   *The project copy is present but Kiro does not run it*, or `thumbgate` is not on PATH: that folder has no gate. This can start mid-session, when `init` (run by the person or the agent) or a `git pull` adds the file before Kiro has loaded it. Accepted for the draft; the live run checks it.
+*   *Only `thumbgate holds` covers Kiro stores.* The dashboard, `thumbgate unblock holds`, `doctor` and `compass` read the usual store, and a hold message that mentions the dashboard does not apply to a Kiro store. Approving in Kiro and `thumbgate holds release` work.
 *   *A folder with a project copy and no Kiro store* behaves as before this PR, including writing `.thumbgate/` and the usual store's folder-name fallback.
 *   *`thumbgate holds` in a folder with no Kiro store* reads the usual store, so its fallbacks still apply, and `off` or `on` in a folder with no store at all writes `<folder>/.thumbgate`, as before.
-*   *Split data.* `init --agent=kiro` points the MCP server at the folder, not at its Kiro store. What MCP, the CLI or another agent writes there is not read by Kiro hooks that use a Kiro store, and the reverse. There is no merge.
+*   *Split data.* `init --agent=kiro` points the MCP server at the folder, not at its Kiro store. What MCP, the CLI or another agent writes there is not read by Kiro hooks that use a Kiro store, and the reverse. There is no merge. Once a folder has a Kiro store, `thumbgate holds` there also no longer reaches another agent's hold in a folder-name store under `~/.thumbgate/projects`.
 *   *The answer to "What should I do instead?" is not saved* in a Kiro store. The thumb and its hold are.
 *   *Moved or renamed folder*: it starts an empty store; the old one stays, unused. In the README.
 *   *Same user can read and, from outside Kiro's tools, change every store.* Indirect changes from inside Kiro are not detected either, and were not tested.
@@ -109,10 +112,14 @@ Only the opened folder is looked at. So no run in one folder can create a store 
     *   In a throwaway folder with no project copy, a typed thumbs up is stored in the Kiro store and the folder gains no file.
     *   After a typed thumbs down, the next call on that action is warned, which shows that gate and capture use the same folder.
     *   With a project copy added, one thumb is stored once.
+    *   After `init --agent=kiro` runs inside a session, a force push is still refused. If it is not, stepping aside must change before the PR leaves draft.
+    *   The agent is refused when it tries to switch holds off.
 
 ## Accepted trade-offs
 
 *   `compass` does not show counts kept in Kiro stores; run it with `THUMBGATE_FEEDBACK_DIR` set to one. Store names are hashes, so finding the right one means looking at its log.
 *   With an explicit `THUMBGATE_FEEDBACK_DIR` and `--global` in a storeless folder, the thumbs-down message also leaves out "save the answer".
 *   The risks above are not fixed here.
+*   A few plain reads of a store, such as `find` on it, are refused.
+*   An explicit `THUMBGATE_FEEDBACK_DIR` is not tested through the hooks.
 *   "No file appears in a repo" covers hook runs only; `init` writes `.kiro/settings/mcp.json`, the steering file and `.thumbgate/` in the folder it runs in.
