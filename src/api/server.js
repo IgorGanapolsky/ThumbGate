@@ -4519,15 +4519,35 @@ function buildApiRateLimitHeaders(res, extraHeaders = {}) {
   return headers;
 }
 
-const PRIVATE_HTML_PREFIXES = ['/admin', '/dashboard', '/team', '/signin', '/signout', '/login', '/auth', '/checkout', '/success', '/account', '/billing', '/api', '/mcp', '/connect', '/oauth'];
+const PRIVATE_HTML_PREFIXES = ['/admin', '/dashboard', '/lessons', '/team', '/signin', '/signout', '/login', '/auth', '/checkout', '/success', '/account', '/billing', '/api', '/mcp', '/connect', '/oauth'];
 const hdrKeyCI = (h, n) => Object.keys(h).find((k) => k.toLowerCase() === n);
 const getHdrCI = (h, n) => { const k = hdrKeyCI(h, n); return k ? String(h[k]) : ''; };
+function mergeVaryHeader(res, headers, token) {
+  const vk = hdrKeyCI(headers, 'vary');
+  const priorRes = typeof res.getHeader === 'function' ? res.getHeader('vary') : '';
+  const combined = [priorRes, vk ? headers[vk] : ''].flatMap((v) => (Array.isArray(v) ? v : [v])).filter(Boolean).join(',');
+  const vals = combined.split(',').map((s) => s.trim()).filter(Boolean);
+  if (token && !vals.some((v) => v.toLowerCase() === token.toLowerCase())) vals.push(token);
+  if (vals.length > 0) headers[vk || 'Vary'] = vals.join(', ');
+}
+function acceptsEncoding(aeHeader, name) {
+  for (const part of String(aeHeader || '').toLowerCase().split(',')) {
+    const [tok, ...params] = part.trim().split(';').map((s) => s.trim());
+    if (tok !== name) continue;
+    const qParam = params.find((p) => /^q\s*=/.test(p));
+    const q = qParam ? Number(qParam.split('=')[1]) : 1;
+    return Number.isFinite(q) && q > 0;
+  }
+  return false;
+}
 
 function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, { headOnly = false } = {}) {
   const headers = { ...baseHeaders };
   const rawBuf = Buffer.isBuffer(bodyString) ? bodyString : Buffer.from(String(bodyString || ''), 'utf8');
   const m = String(res.req?.method || 'GET').toUpperCase();
   const cc = getHdrCI(headers, 'cache-control');
+  const compressible = statusCode >= 200 && statusCode < 300 && rawBuf.length >= 1024 && !hdrKeyCI(headers, 'content-encoding');
+  if (compressible) mergeVaryHeader(res, headers, 'Accept-Encoding');
   if (statusCode === 200 && (m === 'GET' || m === 'HEAD') && !/\bno-store\b/i.test(cc)) {
     let etag = getHdrCI(headers, 'etag');
     if (!etag) { etag = `W/"${crypto.createHash('sha256').update(rawBuf).digest('hex').slice(0, 16)}"`; headers.ETag = etag; }
@@ -4544,17 +4564,13 @@ function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, { head
     }
   }
   let outBuf = rawBuf;
-  if (statusCode >= 200 && statusCode < 300 && rawBuf.length >= 1024 && !hdrKeyCI(headers, 'content-encoding') && res.req?.headers) {
-    const ae = String(res.req.headers['accept-encoding'] || '').toLowerCase();
-    const enc = /\bbr\b/.test(ae) && !/\bbr\s*;\s*q=0(?:\.0+)?\b/.test(ae) ? 'br' : (/\bgzip\b/.test(ae) && !/\bgzip\s*;\s*q=0(?:\.0+)?\b/.test(ae) ? 'gzip' : '');
+  if (compressible && res.req?.headers) {
+    const ae = String(res.req.headers['accept-encoding'] || '');
+    const enc = acceptsEncoding(ae, 'br') ? 'br' : (acceptsEncoding(ae, 'gzip') ? 'gzip' : '');
     const comp = enc === 'br' ? zlib.brotliCompressSync(rawBuf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }) : (enc === 'gzip' ? zlib.gzipSync(rawBuf, { level: 6 }) : null);
     if (comp && comp.length < rawBuf.length) {
       outBuf = comp;
       headers['Content-Encoding'] = enc;
-      const vk = hdrKeyCI(headers, 'vary');
-      const vals = vk ? String(headers[vk]).split(',').map((s) => s.trim()).filter(Boolean) : [];
-      if (!vals.some((v) => v.toLowerCase() === 'accept-encoding')) vals.push('Accept-Encoding');
-      headers[vk || 'Vary'] = vals.join(', ');
     }
   }
   headers['Content-Length'] = outBuf.length;
@@ -4699,9 +4715,10 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
     ? { 'Origin-Trial': originTrialTokens.join(', ') }
     : {};
   const isPriv = PRIVATE_HTML_PREFIXES.some((p) => requestPath === p || requestPath.startsWith(`${p}/`));
+  const hasAuth = Boolean(res.req?.headers?.authorization || /\bthumbgate_session=/.test(String(res.req?.headers?.cookie || '')));
   const hasState = Boolean(hdrKeyCI(extraHeaders, 'set-cookie')) || /\bserverVisitorId\s*=/.test(html);
   const defaultCacheHeader = (statusCode === 200 && !hdrKeyCI(extraHeaders, 'cache-control'))
-    ? { 'Cache-Control': (isPriv || hasState) ? 'private, no-cache' : 'public, max-age=300, stale-while-revalidate=600' }
+    ? { 'Cache-Control': (isPriv || hasAuth) ? 'private, no-store' : (hasState ? 'private, no-cache' : 'public, max-age=300, stale-while-revalidate=600') }
     : {};
   writeOptimizedResponse(res, statusCode, html, {
     'Content-Type': 'text/html; charset=utf-8',

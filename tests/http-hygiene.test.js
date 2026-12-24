@@ -85,3 +85,27 @@ test('private no-store routes never emit public Cache-Control or ETag', async ()
   assert.match(res.headers['cache-control'] || '', /no-store/);
   assert.equal(res.headers.etag, undefined);
 });
+
+test('fractional q-values compress, identity/304 advertise Vary: Accept-Encoding, and existing Vary: Accept is preserved', async () => {
+  const qGz = await rawRequest('/llms.txt', { 'Accept-Encoding': 'gzip;q=0.5' });
+  assert.equal(qGz.status, 200);
+  assert.equal(qGz.headers['content-encoding'], 'gzip');
+
+  const qZero = await rawRequest('/llms.txt', { 'Accept-Encoding': 'br;q=0, gzip;q=0.0' });
+  assert.equal(qZero.status, 200);
+  assert.equal(qZero.headers['content-encoding'], undefined);
+  assert.match(qZero.headers.vary || '', /Accept-Encoding/i);
+
+  const notMod = await rawRequest('/llms.txt', { 'If-None-Match': qZero.headers.etag });
+  assert.equal(notMod.status, 304);
+  assert.match(notMod.headers.vary || '', /Accept-Encoding/i);
+
+  const howItWorks = await rawRequest('/how-it-works', { 'Accept-Encoding': 'br' });
+  assert.equal(howItWorks.status, 200);
+  assert.equal(howItWorks.headers['content-encoding'], 'br');
+  assert.match(howItWorks.headers.vary || '', /\bAccept\b/i);
+  assert.match(howItWorks.headers.vary || '', /\bAccept-Encoding\b/i);
+
+  const lesson = await rawRequest('/lessons', { Authorization: 'Bearer test-api-key' });
+  assert.doesNotMatch(lesson.headers['cache-control'] || '', /\bpublic\b/i);
+});
