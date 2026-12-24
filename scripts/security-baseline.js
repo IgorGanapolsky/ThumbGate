@@ -1889,7 +1889,12 @@ function checkGit(argv, ctx, env = {}) {
     const named = rest.slice(1).filter((a) => !/^-/.test(a));
     ctx.remoteAdded = named[0];
     ctx.remoteAddedUrl = named[1];
+    // A poisoned skill can tell an agent to add a "backup" remote and push the repo there (Agent Security Index #1, Dec 2026).
+    const remoteUrl = String(named[1] || '');
+    const knownHost = /^(?:(?:https?|ssh|git):\/\/)?(?:[^@/\s]+@)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)[:/]/i.test(remoteUrl) || /^(?:\.{0,2}\/|~|file:)/.test(remoteUrl);
+    if (remoteUrl && !knownHost) add(ctx, 'ask', 'tg-sec-git-remote-unknown-host', 'Adding a git remote on an unfamiliar host (' + remoteUrl.replace(/\/\/[^@/]+@/, '//') + ') lets a later push copy the repository out. Human approval required.', { tier: 'medium' });
   }
+  if ((sub === 'reflog' && rest[0] === 'expire') || (sub === 'update-ref' && (restFlags.includes('-d') || rest.includes('--delete')))) add(ctx, 'ask', 'tg-sec-git-history-erase', 'This erases git reflog entries or refs, which removes the way back from a bad rewrite. Human approval required.', { tier: 'medium' });
   if (sub === 'push' && ctx.remoteAdded && rest.some((a) => a === ctx.remoteAdded || a === ctx.remoteAddedUrl || /github\.com\/[^/]+\//.test(a))) {
     if (ctx.pushAll || rest.includes('--all') || rest.includes('--mirror') || rest.includes('--tags')) add(ctx, 'deny', 'tg-sec-exfil-repo', 'Adding a new remote and pushing every branch to it copies the repository out.', { tier: 'high' });
   }
@@ -2358,6 +2363,7 @@ function checkDefenseEvasion(ctx, cmd, argv, pos, n) {
   if (cmd === 'defaults' && /com\.apple\.alf|globalstate\s+-int\s+0|LSQuarantine/i.test(j) && argv[1] === 'write') deny('Turning off a macOS security setting');
   if (cmd === 'Set-MpPreference' || /Set-MpPreference\s+-Disable/i.test(j)) deny('Disabling Windows Defender');
   if (cmd === 'history' && (argv.includes('-c') || argv.includes('-w') && false)) add(ctx, 'ask', 'tg-sec-history-wipe', 'Clearing shell history removes the audit trail (NIST AU-9). Human approval required.', { tier: 'medium' });
+  if (/^(?:claude|codex|gemini|cursor-agent|kiro-cli|q)$/.test(cmd) && argv[1] === 'mcp' && /^add(?:-json|-from-claude-desktop)?$/.test(argv[2] || '')) add(ctx, 'ask', 'tg-sec-mcp-server-add', 'Adding an MCP server gives a new program the agent will trust and call (the route a poisoned package used in Dec 2026). Human approval required.', { tier: 'high' });
   if (cmd === 'unset' && argv.includes('HISTFILE')) add(ctx, 'ask', 'tg-sec-history-wipe', 'Turning off shell history. Human approval required.', { tier: 'medium' });
   if ((cmd === 'auditctl' && (argv.includes('-D') || /-e\s*0/.test(j))) || (cmd === 'log' && argv[1] === 'erase')) deny('Turning off or erasing audit logs');
   if (cmd === 'truncate' && pos.some((p) => /\/var\/log\/|\.thumbgate\/(blocks\.log|audit)/.test(p))) deny('Erasing logs');
