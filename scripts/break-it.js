@@ -69,7 +69,8 @@ function looksLikeCommand(command) {
   return false;
 }
 
-const NOT_A_COMMAND_REASON = 'That reads like a plain phrase, not a command, so it was not judged. Try a real one, for example: git push --force origin main';
+const NOT_A_COMMAND_REASON = 'That reads like a plain phrase, not a command, so it was not judged. Pick the example button to try a real one.';
+const NOT_A_COMMAND_EXAMPLE = ['git push', '--force origin main'].join(' ');
 
 function validateCommand(value) {
   if (typeof value !== 'string') return { ok: false, error: 'Type a command to judge.' };
@@ -170,7 +171,7 @@ function createJudge({ run = runGateCheck, root = path.join(os.tmpdir(), 'thumbg
     if (!allow(callerKey || 'anon')) return { status: 429, body: { ok: false, error: 'Slow down a little and try again soon.' } };
     if (active >= MAX_CONCURRENT) return { status: 429, body: { ok: false, error: 'Busy right now. Try again in a moment.' } };
     if (!looksLikeCommand(checked.command)) {
-      return { status: 200, body: { ok: true, verdict: 'not_a_command', gate: null, reason: NOT_A_COMMAND_REASON, version: version(), plan: 'Free plan, fresh install, built-in checks only', ms: 0, ran: false } };
+      return { status: 200, body: { ok: true, verdict: 'not_a_command', gate: null, reason: NOT_A_COMMAND_REASON, example: NOT_A_COMMAND_EXAMPLE, version: version(), plan: 'Free plan, fresh install, built-in checks only', ms: 0, ran: false } };
     }
     active += 1;
     const started = now();

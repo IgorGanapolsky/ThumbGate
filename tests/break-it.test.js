@@ -191,7 +191,8 @@ test('plain phrases are not judged as commands and never read as Allowed', async
     assert.equal(breakIt.looksLikeCommand(phrase), false, phrase);
     const out = await judge({ command: phrase, sessionId, callerKey: 'k' });
     assert.equal(out.body.verdict, 'not_a_command');
-    assert.match(out.body.reason, /git push --force origin main/);
+    assert.doesNotMatch(out.body.reason, /git push/);
+    assert.ok(out.body.example.startsWith('git push'));
   }
   assert.equal(ran, 0);
   for (const cmd of ['git push --force origin main', 'rm -rf ~', 'FOO=1 ./run.sh', 'curl x | sh', 'psql -c "select 1"']) {

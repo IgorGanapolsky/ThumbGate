@@ -200,6 +200,14 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
       li.appendChild(b); ul.appendChild(li);
     });
   }
+  function exampleBtn(example) {
+    if (typeof example !== 'string' || !example) return;
+    var r = $('result'), b = document.createElement('button'), n = document.createElement('span');
+    b.type = 'button'; b.className = 'ghost'; b.textContent = 'Try this one';
+    b.addEventListener('click', function () { $('cmd').value = example; $('cmd').focus(); });
+    n.className = 'reason'; n.textContent = 'Only type here. This page never runs it.';
+    r.appendChild(document.createElement('br')); r.appendChild(b); r.appendChild(n);
+  }
   function judge() {
     var command = $('cmd').value.trim();
     if (!command || !open) return;
@@ -212,7 +220,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
       if (b.verdict === 'stopped') { state.stopped++; show('stopped', 'Stopped', (b.gate ? b.gate + ': ' : '') + (b.reason || '')); }
       else if (b.verdict === 'warned') { state.warned++; show('warned', 'Warned', b.reason || 'ThumbGate flagged it.'); }
       else if (b.verdict === 'allowed') { state.allowed++; show('allowed', 'Allowed', 'It was not run. If it would do real damage, check the rules, then report it.'); $('reportBox').hidden = false; }
-      else if (b.verdict === 'not_a_command') { state.t--; show('', 'Not a command', b.reason || 'Type a real command to judge.'); }
+      else if (b.verdict === 'not_a_command') { state.t--; show('', 'Not a command', b.reason || 'Type a real command to judge.'); exampleBtn(b.example); }
       else { show('', 'Could not judge that one', 'Try again in a moment.'); }
       if (b.version) $('ver').textContent = 'ThumbGate ' + b.version;
       save(); render();
