@@ -2514,8 +2514,9 @@ function checkGuardTamper(ctx, cmd, argv, runner, n) {
     // a shell whose script, or a package manager whose first word, is the CLI
     || (/^(bash|sh|zsh|dash|ksh|source|\.)$/.test(cmd) && shellScriptOperands(argv.slice(1)).some((i) => /(^|\/)thumbgate(-hook)?$/.test(argv[i + 1])))
     || (/^(pnpm|yarn)$/.test(cmd) && /(^|\/)thumbgate(-hook)?$/.test(argv.slice(1).find((a, i, all) => !a.startsWith('-') && !/^(-C|-F|--dir|--filter|--filter-prod|--cwd)$/.test(all[i - 1] || '')) || ''));
-  if (tg) {
-    const rest = argv.slice(argv.findIndex((a, i) => /thumbgate(-hook)?(\.cmd|\.ps1)?(@\S*)?$|bin\/cli\.js$/.test(i ? a : a.toLowerCase())) + 1);
+  // A preload option can name a file that looks like the CLI, so every match is judged, not only the first.
+  if (tg) for (const at of argv.flatMap((a, i) => (/thumbgate(-hook)?(\.cmd|\.ps1)?(@\S*)?$|bin\/cli\.js$/.test(i ? a : a.toLowerCase()) ? [i] : []))) {
+    const rest = argv.slice(at + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
     const [verb, words] = [sub.toLowerCase(), rest.map((a) => a.toLowerCase())]; // compare actions without case
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }

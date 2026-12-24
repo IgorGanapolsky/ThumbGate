@@ -165,9 +165,9 @@ function finalVerdict(engineOut, input, { host }) {
   // Only a baseline deny reaches this. The person is told these can be overridden, so the override has to work.
   try { out = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(checked, input, env); } catch { /* keep the verdict */ }
   if (verdictToPax(out).exitCode === EXIT_BLOCK) return out;
-  const found = baseline.evaluateSecurityBaseline(input, { env }).findings.find((f) => ALWAYS_BLOCKED.has(f.gate));
+  const found = baseline.evaluateSecurityBaseline(input, { env }).findings.find((f) => ALWAYS_BLOCKED.has(f.gate) || (f.decision === 'deny' && !f.demoted && baseline.isCatastrophicBaselineGate(f.gate)));
   if (!found) return out;
-  const next = found.gate.startsWith('tg-sec-') && found.gate !== 'tg-sec-parse-error' ? 'Only the person can do this.' : 'Use a shorter, simpler command, or ask the person to run it.';
+  const next = found.gate.startsWith('shell-') || found.gate === 'tg-sec-parse-error' ? 'Use a shorter, simpler command, or ask the person to run it.' : 'Only the person can do this.';
   return denyOutput(found.gate, `${found.message} This agent cannot show an approval prompt, so the call is blocked. ${next}`);
 }
 

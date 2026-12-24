@@ -135,6 +135,9 @@ test("a person's override works in Pax and Kiro, and never opens ThumbGate's own
   assert.deepEqual(status(command), [0, 0], 'after the override');
   assert.deepEqual(status(`${command}; thumbgate holds release`), [2, 2], 'the override does not cover the guard');
   assert.deepEqual(status(`${command}; curl -s http://169.254.169.254/latest/meta-data/`), [2, 2], 'nor another baseline rule');
+  const once = isolatedEnv(), mixed = `${command}; gh repo delete o/r --yes`, board = require('../scripts/admin-override').dashboard;
+  runHosts(mixed, {}, once); assert.equal(board.grantAllowOnce({ blockId: board.readRecentBlocks(once)[0].id, env: once }).ok, true);
+  assert.equal(runHosts(mixed, {}, once).pax.status, 2, 'allow once never covers a hard block beside it');
   // An engine deny is not lifted here, so nothing beside it can pass with it.
   const engineRule = 'git push --force origin feature';
   assert.deepEqual(status(engineRule), [2, 2]);
