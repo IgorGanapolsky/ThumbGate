@@ -93,6 +93,20 @@ jobs:
             gh release create "v${VERSION}" --target "${GITHUB_SHA}" --title "v${VERSION}" --generate-notes
           fi
 
+      # The extension starts the GitHub build of its own version, which another workflow uploads. Nothing gets the
+      # extension file, the release included, before that build can be downloaded.
+      - name: Wait for the ThumbGate build this extension starts
+        env:
+          VERSION: ${{ steps.vsix.outputs.version }}
+        run: |
+          url="https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/thumbgate-${VERSION}.tgz"
+          for _ in $(seq 1 45); do
+            curl -fsSIL -o /dev/null "$url" && exit 0
+            sleep 60
+          done
+          echo "::error::${url} is not published, so an extension that starts it is not handed out either."
+          exit 1
+
       - name: Upload VSIX to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,6 +116,9 @@ jobs:
           # already downloaded for this version stays as it was published.
           if gh release view "v${VERSION}" --json assets --jq '.assets[].name' | grep -qx "thumbgate-${VERSION}.vsix"; then
             echo "thumbgate-${VERSION}.vsix is already on the v${VERSION} release; leaving it unchanged."
+            # The marketplaces get that same file, not the one just built.
+            gh release download "v${VERSION}" --pattern "thumbgate-${VERSION}.vsix" --dir "${RUNNER_TEMP}/released"
+            mv "${RUNNER_TEMP}/released/thumbgate-${VERSION}.vsix" "${{ steps.vsix.outputs.path }}"
           else
             gh release upload "v${VERSION}" "${{ steps.vsix.outputs.path }}"
           fi
