@@ -95,8 +95,10 @@ function validateRuleInput(input) {
   return { ok: true, rule: { id: `tr_${sha256(pattern.toLowerCase()).slice(0, 16)}`, pattern, message, mode } };
 }
 
+// Someone who joined with their email stays in that team once their sign-in opens a paid plan of their own.
 function teamFor(store, identity) {
-  const key = memberKeyFor(identity);
+  const byEmail = identity?.customerId && memberKeyFor({ email: identity.email });
+  const key = [memberKeyFor(identity), byEmail].find((k) => k && store.members[k]);
   const teamId = key && store.members[key];
   const team = teamId && store.teams[teamId];
   return team ? { key, team, member: team.members[key] } : null;
@@ -260,7 +262,7 @@ function createTeam(dir, identity, input = {}, hooks = {}) {
   const key = memberKeyFor(identity);
   if (!key) return { ok: false, status: 401, error: 'not_signed_in' };
   const store = readStore(dir);
-  if (store.members[key]) return { ok: false, status: 409, error: 'already_in_a_team' };
+  if (store.members[key] || teamFor(store, identity)) return { ok: false, status: 409, error: 'already_in_a_team' };
   const candidate = { ownerKey: key, owner: { customerId: identity.customerId || null, email: identity.email || null, subjectType: identity.subjectType } };
   if (!entitled(store, candidate, hooks.planAllows)) return { ok: false, status: 402, error: 'team_plan_required' };
   const id = `team_${crypto.randomBytes(8).toString('hex')}`;
@@ -297,7 +299,7 @@ function joinTeam(dir, identity, code, hooks = {}) {
   const key = memberKeyFor(identity);
   if (!key) return { ok: false, status: 401, error: 'not_signed_in' };
   const store = readStore(dir);
-  if (store.members[key]) return { ok: false, status: 409, error: 'already_in_a_team' };
+  if (store.members[key] || teamFor(store, identity)) return { ok: false, status: 409, error: 'already_in_a_team' };
   const hash = sha256(String(code || ''));
   const invite = store.invites[hash];
   if (!invite || invite.expiresAt <= Date.now()) return { ok: false, status: 400, error: 'invalid_or_expired_invite' };
@@ -680,7 +682,7 @@ async function teamCommand(argv = [], options = {}) {
   const base = { ...options, ...(flag('base-url') ? { baseUrl: flag('base-url') } : {}) };
   const out = (value, text) => say(json ? JSON.stringify(value) : text);
   const link = readLink(base);
-  const needLink = () => { if (!link) { say('Not linked to a team account. Run: npx thumbgate team login'); return false; } return true; };
+  const needLink = () => { if (!link) { say('Not linked to a team account. Run: thumbgate team login'); return false; } return true; };
   if (sub === 'login') {
     const result = await teamLogin({ ...base, open: !rest.includes('--no-open') });
     out(result, result.ok ? `Linked${result.email ? ` as ${result.email}` : ''}. Next: team create <name>, or team join <invite code>.` : `Link failed: ${result.error}`);
@@ -694,17 +696,17 @@ async function teamCommand(argv = [], options = {}) {
   if (!needLink()) return 1;
   if (sub === 'create') {
     const res = await api(link, 'POST', '/v1/team/create', { name: rest.find((a) => !a.startsWith('--')) }, base);
-    out(res.body, res.ok ? `Team "${res.body.team.name}" created. Invite teammates with: npx thumbgate team invite` : `Could not create team: ${res.body.error || res.status}${res.body.error === 'team_plan_required' ? ' (Team plan or pilot needed: https://thumbgate.ai/pilot)' : ''}`);
+    out(res.body, res.ok ? `Team "${res.body.team.name}" created. Invite teammates with: thumbgate team invite` : `Could not create team: ${res.body.error || res.status}${res.body.error === 'team_plan_required' ? ' (Team plan or pilot needed: https://thumbgate.ai/pricing#team-seats. Already bought one? Paste its key on https://thumbgate.ai/dashboard, then run: thumbgate team login)' : ''}`);
     return res.ok ? 0 : 1;
   }
   if (sub === 'invite') {
     const res = await api(link, 'POST', '/v1/team/invite', {}, base);
-    out(res.body, res.ok ? `Invite code (single use, ${res.body.expiresInDays} days): ${res.body.code}\nA teammate runs: npx thumbgate team login && npx thumbgate team join ${res.body.code}` : `Could not invite: ${res.body.error || res.status}`);
+    out(res.body, res.ok ? `Invite code (single use, ${res.body.expiresInDays} days): ${res.body.code}\nA teammate runs: thumbgate team login && thumbgate team join ${res.body.code}` : `Could not invite: ${res.body.error || res.status}`);
     return res.ok ? 0 : 1;
   }
   if (sub === 'join') {
     const code = rest.find((a) => !a.startsWith('--'));
-    if (!code) { say('Usage: npx thumbgate team join <invite code>'); return 1; }
+    if (!code) { say('Usage: thumbgate team join <invite code>'); return 1; }
     const res = await api(link, 'POST', '/v1/team/join', { code }, base);
     if (!res.ok) { out(res.body, `Could not join: ${res.body.error || res.status}`); return 1; }
     const pulled = await pullFromTeam(base);

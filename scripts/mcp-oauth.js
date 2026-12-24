@@ -15,7 +15,8 @@
  *   - RFC 8414 authorization-server metadata
  *   - RFC 7591 dynamic client registration (open registration)
  *   - Authorization-code grant with mandatory PKCE S256 (RFC 7636)
- *   - Bearer access tokens bound to a ThumbGate API key (so existing gating is unchanged)
+ *   - Bearer access tokens bound to a ThumbGate API key (so existing gating is unchanged),
+ *     or to the account a person signed in with (accountEmail), which carries no key at all
  *   - Refresh-token grant with rotation (RFC 6749 §6, OAuth 2.1 §4.3.1)
  *   - Optional durable store (persistPath) so connectors survive a redeploy
  *
@@ -85,7 +86,8 @@ function tokenDigest(token) {
  * token acts as is stored only as a digest (`boundKeyRef`). On load, a token is
  * kept only if its `boundKeyRef` matches one of `knownKeys` (the keys the
  * server is configured with right now), so rotating a key revokes every
- * connector session that was bound to the old one.
+ * connector session that was bound to the old one. A token bound to a signed-in
+ * account has no key: it is kept with its `accountEmail` and an empty boundKey.
  *
  * Still single-instance: a multi-instance deployment needs a shared backing.
  */
@@ -121,9 +123,9 @@ function loadStore(store, knownKeys = []) {
   const restore = (rows, map, max) => {
     for (const row of Array.isArray(rows) ? rows : []) {
       if (!row || !row.digest || !(row.expiresAt > t)) continue;
-      const boundKey = keyByRef.get(row.boundKeyRef);
-      if (!boundKey) continue; // key rotated or removed: drop the session
       const { digest, boundKeyRef, ...rest } = row;
+      const boundKey = row.accountEmail ? '' : keyByRef.get(boundKeyRef);
+      if (!boundKey && !row.accountEmail) continue; // key rotated or removed: drop the session
       capInsert(map, digest, { ...rest, boundKey }, max);
     }
   };
@@ -154,8 +156,10 @@ function saveStore(store) {
     const tmp = `${store.persistPath}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
     fs.renameSync(tmp, store.persistPath);
+    store.unsaved = false;
     return true;
   } catch {
+    store.unsaved = true;
     return false; // never fail an auth request because the disk write failed
   }
 }
@@ -224,13 +228,14 @@ function isAllowedRedirectUri(uri) {
 }
 
 function registerClient(store, body = {}) {
-  const redirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris.filter(Boolean) : [];
+  const redirectUris = Array.isArray(body?.redirect_uris) ? body.redirect_uris.filter(Boolean) : [];
   if (redirectUris.length === 0) {
     return { error: 'invalid_redirect_uri', error_description: 'redirect_uris is required' };
   }
   for (const uri of redirectUris) {
-    if (!isAllowedRedirectUri(uri)) {
-      return { error: 'invalid_redirect_uri', error_description: `unsupported redirect_uri: ${uri}` };
+    // A string that parses and has no spaces or control characters: anything else cannot go in a Location header.
+    if (typeof uri !== 'string' || !/^[\x21-\x7e]+$/.test(uri) || !URL.canParse(uri) || !isAllowedRedirectUri(uri)) {
+      return { error: 'invalid_redirect_uri', error_description: `unsupported redirect_uri: ${typeof uri === 'string' ? uri : typeof uri}` };
     }
   }
   const clientId = `tg_${randomToken(16)}`;
@@ -303,12 +308,9 @@ function requiredScopeForTool(tool = {}) {
 // Authorization code (PKCE S256)
 // ---------------------------------------------------------------------------
 
-/**
- * Issue an auth code. `boundKey` is the ThumbGate API key the resulting access
- * token will act as (resolved by the authorize step once the user consents).
- */
-function createAuthorizationCode(store, {
-  clientId, redirectUri, codeChallenge, codeChallengeMethod, scope, allowedScopes, boundKey, state, resource,
+/** Client, redirect address, PKCE and scope checks. The sign-in page runs them before it shows anything. */
+function validateAuthorizationRequest(store, {
+  clientId, redirectUri, codeChallenge, codeChallengeMethod, scope, allowedScopes,
 } = {}) {
   const client = getClient(store, clientId);
   if (!client) return { error: 'invalid_client' };
@@ -325,14 +327,26 @@ function createAuthorizationCode(store, {
       ].filter(Boolean).join('; ') || 'scope is required',
     };
   }
+  return { client, scope: normalizedScopes.scope };
+}
+
+/**
+ * Issue an auth code. The resulting access token acts as `boundKey` (a ThumbGate API key) or, after a
+ * Google or Apple sign-in, as `accountEmail`. Never both: an account token carries no key.
+ */
+function createAuthorizationCode(store, params = {}) {
+  const { clientId, redirectUri, codeChallenge, boundKey, accountEmail, state, resource } = params;
+  const valid = validateAuthorizationRequest(store, params);
+  if (valid.error) return valid;
 
   const code = randomToken(24);
   capInsert(store.codes, code, {
     clientId,
     redirectUri,
     codeChallenge,
-    scope: normalizedScopes.scope,
-    boundKey: boundKey || '',
+    scope: valid.scope,
+    boundKey: accountEmail ? '' : boundKey || '',
+    ...(accountEmail ? { accountEmail } : {}),
     resource: resource || '', // RFC 8707 resource indicator (the MCP server URL)
     expiresAt: now() + AUTH_CODE_TTL_MS,
     used: false,
@@ -375,24 +389,26 @@ function exchangeCode(store, { code, codeVerifier, clientId, redirectUri, resour
 
   return issueTokenPair(store, {
     boundKey: entry.boundKey,
+    accountEmail: entry.accountEmail,
     scope: entry.scope,
     clientId,
     aud: entry.resource || resource || '',
   });
 }
 
-function issueTokenPair(store, { boundKey, scope, clientId, aud }) {
+function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud }) {
+  const subject = accountEmail ? { boundKey: '', accountEmail } : { boundKey };
   const accessToken = `tgat_${randomToken(32)}`;
   const refreshToken = `tgrt_${randomToken(32)}`;
   capInsert(store.tokens, tokenDigest(accessToken), {
-    boundKey,
+    ...subject,
     scope,
     clientId,
     aud,
     expiresAt: now() + ACCESS_TOKEN_TTL_MS,
   }, MAX_TOKENS);
   capInsert(store.refreshTokens, tokenDigest(refreshToken), {
-    boundKey,
+    ...subject,
     scope,
     clientId,
     aud,
@@ -442,6 +458,7 @@ function refreshAccessToken(store, { refreshToken, clientId, scope, resource } =
   }
   return issueTokenPair(store, {
     boundKey: entry.boundKey,
+    accountEmail: entry.accountEmail,
     scope: grantedScope,
     clientId: entry.clientId,
     aud: entry.aud,
@@ -452,14 +469,15 @@ function refreshAccessToken(store, { refreshToken, clientId, scope, resource } =
 function resolveAccessToken(store, token) {
   if (!token) return null;
   const digest = tokenDigest(token);
-  const entry = store.tokens.get(digest) || store.tokens.get(token);
+  const entry = store.tokens.get(digest); // never by the raw value: a digest read from the file must not work as a token
   if (!entry) return null;
   if (now() > entry.expiresAt) {
     store.tokens.delete(digest);
-    store.tokens.delete(token);
     return null;
   }
-  return { boundKey: entry.boundKey, scope: entry.scope, clientId: entry.clientId, aud: entry.aud };
+  return {
+    boundKey: entry.boundKey, accountEmail: entry.accountEmail || null, scope: entry.scope, clientId: entry.clientId, aud: entry.aud,
+  };
 }
 
 /**
@@ -471,6 +489,21 @@ function tokenAudienceValid(session, expectedResource) {
   if (!session) return false;
   if (!session.aud) return true; // no audience recorded — accept (back-compat)
   return session.aud === expectedResource;
+}
+
+/** Names of the apps connected to a signed-in account. A connection made with a key is not listed: its key controls it. */
+function listAccountConnections(store, accountEmail) {
+  const ids = new Set([...store.refreshTokens.values(), ...store.tokens.values(), ...store.codes.values()]
+    .filter((row) => accountEmail && row.accountEmail === accountEmail && row.expiresAt > now()).map((row) => row.clientId));
+  return [...ids].map((id) => getClient(store, id)?.client_name || 'An app');
+}
+
+/** End every connection of a signed-in account, codes not yet exchanged included. */
+function disconnectAccount(store, accountEmail) {
+  for (const map of [store.codes, store.tokens, store.refreshTokens]) {
+    for (const [id, row] of map) if (accountEmail && row.accountEmail === accountEmail) map.delete(id);
+  }
+  saveStore(store);
 }
 
 /** Best-effort GC of expired codes/tokens (call opportunistically). */
@@ -495,10 +528,13 @@ module.exports = {
   registerClient,
   getClient,
   createAuthorizationCode,
+  validateAuthorizationRequest,
   verifyPkce,
   exchangeCode,
   resolveAccessToken,
   tokenAudienceValid,
+  listAccountConnections,
+  disconnectAccount,
   pruneExpired,
   isAllowedRedirectUri,
   base64UrlSha256,

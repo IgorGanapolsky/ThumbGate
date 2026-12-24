@@ -197,7 +197,7 @@ async function probePublicFunnel({ appOrigin, fetchImpl = globalThis.fetch, time
       ...extractPlausibleDataDomains(checkoutBody),
     ];
     const rootSignals = parseHtmlSignals(root.text || '');
-    const checkoutHasFocusedProCta = /Pay \$19\/mo with Stripe/.test(checkoutBody);
+    const checkoutHasFocusedProCta = /(Pay \$19\/mo with Stripe|Start 14-day free trial, then \$19\/mo)/.test(checkoutBody);
     const checkoutHasFallback = /Send the workflow first/.test(checkoutBody);
     const checkoutHasEmailInput = /name=["']customer_email["']/i.test(checkoutBody);
     const checkoutRequiresEmailBeforeStripe = /name=["']customer_email["'][^>]*\brequired\b/i.test(checkoutBody);

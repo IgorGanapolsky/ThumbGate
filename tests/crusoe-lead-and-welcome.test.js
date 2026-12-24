@@ -95,7 +95,9 @@ test('day-0 signup welcome email renders two CTA buttons, postal address, and op
     assert.match(rendered.html, /2261 Market Street #4242, San Francisco, CA 94114/);
     assert.match(rendered.html, /Unsubscribe/);
     assert.doesNotMatch(rendered.html, /checkout\.stripe\.com/i);
-    assert.match(rendered.text, /npx thumbgate init/);
+    // The npm package is frozen: the email links the install section instead of an npx command.
+    assert.match(rendered.text, /Install free in 30 seconds: https:\/\/thumbgate\.ai\/#install/);
+    assert.doesNotMatch(`${rendered.text}${rendered.html}`, /npx /);
     assert.match(rendered.text, /https:\/\/thumbgate\.ai\/pilot/);
     assert.match(rendered.text, /Unsubscribe: igor@igorganapolsky\.com/);
     assert.match(rendered.text, /2261 Market Street #4242, San Francisco, CA 94114/);

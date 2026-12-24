@@ -28,6 +28,7 @@ const {
   codexUserPromptHookCommand,
   preToolHookCommand,
   sessionStartHookCommand,
+  antigravityNotesHookCommand,
   skillShellHookCommand,
   statuslineCommand,
   userPromptHookCommand,
@@ -1132,11 +1133,15 @@ function wireAntigravityHooks(options) {
   const settings = readHookFile(settingsPath);
   if (!settings) return unreadableHookFile(settingsPath);
   const command = preToolHookCommand();
-  const desired = { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command, timeout: 30 }] }] };
+  const notes = antigravityNotesHookCommand();
+  const desired = {
+    PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command, timeout: 30 }] }],
+    PreInvocation: [{ type: 'command', command: notes, timeout: 10 }], // this event takes no matcher: a flat list
+  };
   if (JSON.stringify(settings.thumbgate) === JSON.stringify(desired)) return { changed: false, settingsPath, added: [] };
   settings.thumbgate = desired;
   if (!options.dryRun) saveHookFile(settingsPath, settings);
-  return { changed: true, settingsPath, added: [{ lifecycle: 'PreToolUse', command }] };
+  return { changed: true, settingsPath, added: [{ lifecycle: 'PreToolUse', command }, { lifecycle: 'PreInvocation', command: notes }] };
 }
 
 // --- ForgeCode wiring ---

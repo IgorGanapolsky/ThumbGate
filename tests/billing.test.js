@@ -347,7 +347,7 @@ describe('billing.js — provisionApiKey', () => {
     assert.equal(subscriptionAfter.remainingCredits, null);
   });
 
-  test('cancellation tombstone blocks delayed checkout and rotation preserves recovery', () => {
+  test('cancellation tombstone blocks delayed checkout, and an old order never reveals a replaced key', () => {
     const billing = requireFreshBilling('');
     billing.disableCustomerKeys('cus_cancelled_before_provision', {
       subscriptionId: 'sub_cancelled_before_provision',
@@ -386,12 +386,13 @@ describe('billing.js — provisionApiKey', () => {
       entitlementKind: 'subscription',
     });
     const rotated = billing.rotateApiKey(original.key);
-    const recovered = billing.provisionApiKey('cus_rotation_recovery', {
+    const replayed = billing.provisionApiKey('cus_rotation_recovery', {
       orderId: 'cs_rotation_recovery',
       entitlementKind: 'subscription',
     });
-    assert.equal(recovered.key, rotated.key);
-    assert.equal(recovered.entitlementActive, true);
+    // Replacing a key cuts off everyone who had the old one, so the page after payment does not show the new one.
+    assert.equal(replayed.key, null);
+    assert.equal(billing.validateApiKey(rotated.key).valid, true);
   });
 });
 
@@ -456,7 +457,7 @@ describe('billing.js — funnel ledger', () => {
         allow_promotion_codes: true,
       },
     });
-    assert.equal(Object.prototype.hasOwnProperty.call(withoutEmail, 'subscription_data'), false);
+    assert.deepEqual(withoutEmail.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
     assert.equal(withoutEmail.metadata.priceId, billing.CONFIG.STRIPE_PRICE_ID_PRO_MONTHLY);
     assert.equal(withoutEmail.line_items[0].price_data.unit_amount, 1900);
     assert.equal(withoutEmail.line_items[0].price_data.recurring.interval, 'month');
@@ -483,7 +484,7 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(annual.line_items[0].price_data.recurring.interval, 'year');
     assert.equal(annual.line_items[0].quantity, 1);
     assert.equal(annual.payment_method_collection, 'always');
-    assert.equal(Object.prototype.hasOwnProperty.call(annual, 'subscription_data'), false);
+    assert.deepEqual(annual.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
     assert.equal(annual.metadata.billingCycle, 'annual');
 
     const team = billing._buildCheckoutSessionPayload({
@@ -527,7 +528,7 @@ describe('billing.js — funnel ledger', () => {
     });
 
     assert.equal(trial.payment_method_collection, 'always');
-    assert.deepEqual(trial.subscription_data, { trial_period_days: 7 });
+    assert.deepEqual(trial.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
 
     const customTrial = billing._buildCheckoutSessionPayload({
       successUrl: 'https://example.com/success',
@@ -538,7 +539,49 @@ describe('billing.js — funnel ledger', () => {
       },
     });
 
-    assert.deepEqual(customTrial.subscription_data, { trial_period_days: 14 });
+    assert.deepEqual(customTrial.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
+  });
+
+  test('Pro trial length cannot be changed by metadata, and the email states the day-14 charge', () => {
+    const billing = require('../scripts/billing');
+    const longer = billing._buildCheckoutSessionPayload({
+      successUrl: 'https://example.com/success',
+      cancelUrl: 'https://example.com/cancel',
+      checkoutMetadata: { traceId: 't_len', trial_days: '30' },
+    });
+    assert.equal(longer.subscription_data.trial_period_days, 14);
+    const email = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: true });
+    assert.match(email.text, /charged on day 14 unless you cancel/);
+    assert.match(email.html, /<p[^>]*>Your card is charged on day 14 unless you cancel/);
+    // Cancellation must point at the working billing portal, not a dashboard link that does not exist.
+    assert.match(email.text, /billing portal: https?:\/\/[^\s]+\/portal/);
+    assert.match(email.html, /<a href="https?:\/\/[^"]+\/portal"[^>]*>billing portal<\/a>/);
+    assert.equal(longer.metadata.proCardTrial, 'true');
+    const payNow = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: false });
+    assert.doesNotMatch(payNow.text, /charged on day 14/);
+    assert.doesNotMatch(payNow.html, /charged on day 14 unless/);
+  });
+
+  test('Pro starts a 14-day card trial unless trial=0 or THUMBGATE_PRO_TRIAL=0 opts out', () => {
+    const billing = require('../scripts/billing');
+    const base = { successUrl: 'https://example.com/success', cancelUrl: 'https://example.com/cancel' };
+    const optOut = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_optout', trial: '0' } });
+    assert.equal(Object.prototype.hasOwnProperty.call(optOut, 'subscription_data'), false);
+    assert.match(optOut.custom_text.submit.message, /refund/i);
+    const on = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_on' } });
+    assert.match(on.custom_text.submit.message, /14-day free trial, then \$19 per month/);
+    const prev = process.env.THUMBGATE_PRO_TRIAL;
+    process.env.THUMBGATE_PRO_TRIAL = '0';
+    try {
+      const off = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_env' } });
+      assert.equal(Object.prototype.hasOwnProperty.call(off, 'subscription_data'), false);
+      const stillOff = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_env2', trial: 'true', trial_period_days: '7' } });
+      assert.equal(Object.prototype.hasOwnProperty.call(stillOff, 'subscription_data'), false);
+      const payNow = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: false });
+      assert.equal(payNow.subject, 'Your 7-day ThumbGate Pro trial is live');
+    } finally {
+      if (prev === undefined) delete process.env.THUMBGATE_PRO_TRIAL; else process.env.THUMBGATE_PRO_TRIAL = prev;
+    }
   });
 
   test('checkout session status preserves trace id for cross-service lookup', async () => {
@@ -576,7 +619,7 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(result.status, 'sent');
     assert.equal(result.customerEmail, 'buyer@example.com');
     assert.equal(delivered.length, 1);
-    assert.equal(delivered[0].subject, 'Your 7-day ThumbGate Pro trial is live');
+    assert.equal(delivered[0].subject, 'Your 14-day ThumbGate Pro trial is live');
     assert.match(delivered[0].text, /npx thumbgate pro --activate --key=tg_test_activation_key/);
     assert.match(delivered[0].text, /Pre-Action Checks/);
     assert.match(delivered[0].text, /Give one concrete thumbs up or thumbs down/);
@@ -644,6 +687,14 @@ describe('billing.js — funnel ledger', () => {
         throw new Error('duplicate send attempted');
       },
     });
+    const otherPurchase = await billing._sendTrialActivationEmail({
+      sessionId: 'cs_test_email_second_purchase',
+      customerEmail: 'buyer@example.com',
+      apiKey: 'tg_test_second_key',
+      planId: 'pro',
+      source: 'unit_test',
+    }, { transport: async () => ({ ok: true, body: { id: 'email_second_001' } }) });
+    assert.equal(otherPurchase.status, 'sent', 'each purchase mails its own key');
     const failed = await billing._sendTrialActivationEmail({
       sessionId: 'cs_test_email_failed',
       customerEmail: 'fail@example.com',
@@ -664,11 +715,9 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(delivered.length, 1);
 
     const rows = readTrialEmailRows();
-    assert.equal(rows.length, 2);
-    assert.equal(rows[0].status, 'sent');
-    assert.equal(rows[1].status, 'failed');
-    assert.equal(rows[1].error, 'provider rejected message');
-    assert.equal(Object.prototype.hasOwnProperty.call(rows[1], 'apiKey'), false);
+    assert.deepEqual(rows.map((row) => row.status), ['sent', 'sent', 'failed']);
+    assert.equal(rows[2].error, 'provider rejected message');
+    assert.equal(Object.prototype.hasOwnProperty.call(rows[2], 'apiKey'), false);
   });
 
   test('trial activation email records missing provider once per checkout session', async () => {
@@ -719,7 +768,7 @@ describe('billing.js — funnel ledger', () => {
       assert.equal(sent.providerId, 'resend_email_001');
       assert.equal(acceptedBodies.length, 1);
       assert.deepEqual(acceptedBodies[0].to, ['buyer@example.com']);
-      assert.equal(acceptedBodies[0].subject, 'Your 7-day ThumbGate Pro trial is live');
+      assert.equal(acceptedBodies[0].subject, 'Your 14-day ThumbGate Pro trial is live');
       assert.match(acceptedBodies[0].text, /npx thumbgate pro --activate --key=tg_resend_success/);
       assert.match(acceptedBodies[0].html, /Pre-Action Checks/);
     } finally {
@@ -869,6 +918,43 @@ describe('billing.js — funnel ledger', () => {
       assert.equal(status.remainingCredits, null, 'subscription entitlements are unlimited; client metadata cannot constrain or inflate them');
       assert.equal(status.trialEmail.status, 'skipped');
       assert.equal(status.trialEmail.reason, 'missing_resend_api_key');
+    } finally {
+      restoreStripe();
+    }
+  });
+
+  test('status lookup expands the subscription yet stores only its id and reports Stripe trial_end', async () => {
+    let retrieveArgs = null;
+    const restoreStripe = installStripeMock(function Stripe() {
+      return {
+        checkout: {
+          sessions: {
+            retrieve: async (sessionId, opts) => {
+              retrieveArgs = opts;
+              return {
+                id: sessionId,
+                customer: 'cus_expanded_sub',
+                customer_details: { email: 'buyer@example.com' },
+                payment_status: 'paid',
+                status: 'complete',
+                mode: 'subscription',
+                subscription: { id: 'sub_expanded_1', trial_end: 1893456000 },
+                metadata: { planId: 'pro', proCardTrial: 'true', traceId: 'trace_expanded_sub' },
+              };
+            },
+          },
+        },
+      };
+    });
+    try {
+      setupTempStore();
+      const billing = requireFreshBilling('sk_test_expanded_sub');
+      const status = await billing.getCheckoutSessionStatus('cs_expanded_sub');
+      assert.deepEqual(retrieveArgs, { expand: ['subscription'] });
+      assert.equal(status.paid, true);
+      const stored = fs.readFileSync(testApiKeysPath, 'utf8');
+      assert.match(stored, /sub_expanded_1/);
+      assert.doesNotMatch(stored, /\[object Object\]/);
     } finally {
       restoreStripe();
     }
@@ -1093,11 +1179,21 @@ describe('billing.js — funnel ledger', () => {
               traceId: 'trace_webhook_email',
               planId: 'pro',
               billingCycle: 'monthly',
+              visitAutomated: 'no',
+              visitHeadless: 'no',
+              visitAgent: 'none',
+              visitFromSite: 'yes',
+              visitSecondsToClick: '10_to_60',
             },
           },
         },
       })), null);
 
+      const ledgers = [process.env._TEST_FUNNEL_LEDGER_PATH, process.env._TEST_REVENUE_LEDGER_PATH].map((file) => fs.readFileSync(file, 'utf8'));
+      for (const text of ledgers) {
+        assert.match(text, /webhook_email/);
+        assert.doesNotMatch(text, /visitAutomated|visitHeadless|visitAgent|visitFromSite|visitSecondsToClick/, 'the visit facts stay in Stripe');
+      }
       assert.equal(result.handled, true);
       assert.equal(result.action, 'provisioned_api_key');
       assert.ok(result.result.key.startsWith('tg_'));
@@ -1544,6 +1640,23 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(revenueEvents[0].amountCents, 4900);
     assert.equal(revenueEvents[0].currency, 'USD');
     assert.equal(revenueEvents[0].recurringInterval, null);
+  });
+
+  test('a free GitHub Marketplace plan keeps its row and reconciles, but is not an external paid order', () => {
+    const billing = requireFreshBilling('');
+    billing.handleGithubWebhook({
+      action: 'purchased',
+      marketplace_purchase: {
+        billing_cycle: 'monthly',
+        account: { type: 'User', id: 79, login: 'free-plan' },
+        plan: { id: 9, name: 'Free', price_model: 'FREE', monthly_price_in_cents: 0 },
+      },
+    });
+
+    const summary = billing.getBusinessAnalytics({});
+    assert.equal(summary.revenue.paidOrders, 1);
+    assert.equal(summary.revenue.unreconciledPaidEvents, 0);
+    assert.equal(summary.revenue.external.paidOrders, 0);
   });
 
   test('handleGithubWebhook records booked revenue from webhook plan pricing before env mapping', () => {

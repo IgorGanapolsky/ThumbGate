@@ -602,6 +602,7 @@ describe('auto-wire-hooks', () => {
         assert.deepEqual(file['my-linter'], other);
         assert.equal(file.thumbgate.PreToolUse[0].matcher, '*');
         assert.match(file.thumbgate.PreToolUse[0].hooks[0].command, /gate-check/);
+        assert.match(file.thumbgate.PreInvocation[0].command, /antigravity-notes/);
         assert.equal(wireAntigravityHooks({ settingsPath }).changed, false);
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
