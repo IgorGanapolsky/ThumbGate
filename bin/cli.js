@@ -691,13 +691,22 @@ function claudeHookTarget(options = {}) {
   return { settingsPath: projectSettings, sharedSettingsPath: projectSettings, projectDir: CWD };
 }
 
+// True when init could not install the Claude Code launcher or runtime, so no hooks were added.
+let claudeUnprotected = false;
+
 function setupClaude(options = {}) {
   const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
   const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireHooks({ agent: 'claude-code', ...claudeHookTarget(options) });
 
   if (hookResult.error) {
-    console.log(`  Claude Code hooks: ${hookResult.error}`);
+    if (hookResult.launcherFailed) {
+      claudeUnprotected = true;
+      process.exitCode = 1;
+      console.error(`  Claude Code hooks: ${hookResult.error}`);
+    } else {
+      console.log(`  Claude Code hooks: ${hookResult.error}`);
+    }
     return mcpChanged;
   }
 
@@ -1223,6 +1232,7 @@ function quickStart() {
 
   // 1. Run init with the resolved agent so hook wiring uses the same target.
   init({ ...qsArgs, agent });
+  if (process.exitCode) return; // init said what failed; never claim the setup is complete
 
   // 2. Copy default gates
   const defaultGates = path.join(PKG_ROOT, 'config', 'gates', 'default.json');
@@ -1419,6 +1429,12 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('Scaffolded custom slash commands directories (.claude, .gemini, .antigravitycli)');
   }
 
+  // .gitignore first: the agent setup below can fail and return early, and .thumbgate/ already has files.
+  try {
+    const ignored = require('../scripts/feedback-paths').ensureThumbgateIgnored(CWD);
+    if (ignored.changed) console.log(ignored.created ? 'Created .gitignore with .thumbgate/' : 'Added .thumbgate/ to .gitignore');
+  } catch (_) { /* never fail init over .gitignore */ }
+
   // Auto-detect and configure platform-specific locations
   console.log('');
   console.log('Detecting platforms...');
@@ -1463,9 +1479,10 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     if (detectPlatform(p.name, p.detect)) {
       const didSetup = p.setup();
       if (didSetup) configured++;
-      else console.log(`  ${p.name}: already configured`);
+      else if (!(claudeUnprotected && p.agent === 'claude-code')) console.log(`  ${p.name}: already configured`);
     }
   }
+  if (claudeUnprotected && args.agent === 'claude-code') return; // the same wiring would only fail again below
 
   // ChatGPT — cannot be automated
   const chatgptSpec = [
@@ -1478,7 +1495,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log(`  ChatGPT: import ${path.relative(CWD, projectChatgptSpec)} in GPT Builder > Actions`);
   }
 
-  if (configured === 0) console.log('  All detected platforms already configured.');
+  if (configured === 0 && !claudeUnprotected) console.log('  All detected platforms already configured.');
 
   // Agents without a native pre-tool hook surface (cline, amp, opencode) are wired
   // by their own setup function. Previously only cline was handled here: `--agent amp`
@@ -1517,14 +1534,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // After every integration's setup, so Cursor's .cursor/mcp.json gets the memory tool too.
   applyMemoryTool(memoryToolWanted);
 
-  // .gitignore
-  try {
-    const ignored = require('../scripts/feedback-paths').ensureThumbgateIgnored(CWD);
-    if (ignored.changed) console.log(ignored.created ? 'Created .gitignore with .thumbgate/' : 'Added .thumbgate/ to .gitignore');
-  } catch (_) { /* never fail init over .gitignore */ }
-
   console.log('');
-  console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
+  if (claudeUnprotected) console.error('Setup is not finished: Claude Code has no ThumbGate hooks. Run init again when the problem above is fixed.');
+  else console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
   const onboardingEmail = typeof args.email === 'string'
     ? args.email.trim()
     : (typeof args['onboarding-email'] === 'string' ? args['onboarding-email'].trim() : '');
@@ -4080,7 +4092,9 @@ function install() {
     setupForge()
   ];
   const success = results.some(r => r === true);
-  if (success) {
+  if (claudeUnprotected) {
+    console.error('\nSetup is not finished: Claude Code has no ThumbGate hooks. Run install again when the problem above is fixed.');
+  } else if (success) {
     console.log('\nSuccess! ThumbGate is now available to your agents.');
     console.log('Try asking your agent: "Capture positive feedback for this task"');
   } else {
