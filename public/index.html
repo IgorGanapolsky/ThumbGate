@@ -859,9 +859,9 @@
     :root[data-theme="light"] .terminal, :root[data-theme="light"] .teach-demo, :root[data-theme="light"] #install pre.cc-cmd, :root[data-theme="light"] .itab-panel, :root[data-theme="light"] .try-panel, :root[data-theme="light"] .gate-demo > div {
       --bg: #080b10; --panel: #111722; --text: #f5f7fb; --muted: #9ca8ba; --line: #273246; --cyan: #38d7ff; --green: #56e39f; --yellow: #ffd166; --red: #ff647c;
     }
-    .ba-figure { margin: 0 0 24px; max-width: 360px; } .ba-figure img { display: block; width: 100%; height: auto; border-radius: 16px; }
-    .theme-img-dark { display: none; }
-    :root[data-theme="dark"] .theme-img-light { display: none; } :root[data-theme="dark"] .theme-img-dark { display: block; }
+    .problem-fig { margin: 0 0 12px; } .problem-fig img { display: block; width: 100%; max-width: 300px; height: auto; border-radius: 14px; }
+    .problem-fig img.theme-img-dark { display: none; }
+    :root[data-theme="dark"] .problem-fig img.theme-img-light { display: none; } :root[data-theme="dark"] .problem-fig img.theme-img-dark { display: block; }
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -1179,10 +1179,6 @@
     <section id="answers" class="band">
       <div class="shell">
         <h2>Five quick answers</h2>
-        <figure class="ba-figure">
-          <img class="theme-img-light" src="/assets/graphics/before-after-light.png" width="640" height="800" loading="lazy" alt="Two cards. Without ThumbGate: Monday a mistake, Tuesday the same mistake. With ThumbGate: Monday you type thumbs down, Tuesday it warns first.">
-          <img class="theme-img-dark" src="/assets/graphics/before-after-dark.png" width="640" height="800" loading="lazy" alt="Two cards. Without ThumbGate: Monday a mistake, Tuesday the same mistake. With ThumbGate: Monday you type thumbs down, Tuesday it warns first.">
-        </figure>
         <div class="problem-grid">
           <article class="problem"><p class="problem-q">Where do I give a thumbs down?</p><p>There is no button. In Claude Code, type "thumbs down:" in the chat and say what went wrong, like the example above.</p></article>
           <article class="problem"><p class="problem-q">Who sees the warning?</p><p>You do, and so does your AI. By default it is a warning and the action can still go ahead. The most dangerous commands are stopped. Stricter blocking is a setting you turn on.</p></article>
@@ -1198,11 +1194,11 @@
         <h2>Problems it solves, for everyone</h2>
         <p class="lede">What you might say, and what ThumbGate does today.</p>
         <div class="problem-grid">
-          <article class="problem"><p class="problem-q">"I keep telling my AI the same thing."</p><p>Give a mistake a thumbs down once. ThumbGate saves it as a lesson and warns your AI when it is about to repeat it. <em>Example:</em> you say "never delete my Invoices folder", and next time it tries, you get a warning first.</p></article>
-          <article class="problem"><p class="problem-q">"I'm afraid it will delete something important."</p><p>The most dangerous commands, like overwriting your shared code, are stopped on the spot. Others, like deleting a folder you marked off limits, get a warning.</p></article>
-          <article class="problem"><p class="problem-q">"It forgets what I told it yesterday."</p><p>Lessons are saved on your computer, so a new session starts with them. This works inside AI coding tools like Claude Code. In chat apps, it cannot see or stop what your AI does.</p></article>
-          <article class="problem"><p class="problem-q">For business owners: "My AI helper emailed the same person twice."</p><p>Checks for this are planned for the next release and not available today. <a href="/for-business">See what is coming</a>. For now, thumbs-down the mistake so it is remembered.</p></article>
-          <article class="problem"><p class="problem-q">For writers and publishers: "A helper contacted someone who asked not to be."</p><p>A do-not-contact list that always refuses is planned, not available today. <a href="/for-business">Read the plan</a>.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-contract-light.png" width="480" height="600" loading="lazy" alt="Mistake: edited contract-final. You type thumbs down. Warned before it edits again."><img class="theme-img-dark" src="/assets/graphics/problem-contract-dark.png" width="480" height="600" loading="lazy" alt="Mistake: edited contract-final. You type thumbs down. Warned before it edits again."></figure><p class="problem-q">"I keep telling my AI the same thing."</p><p>Give a mistake a thumbs down once. ThumbGate saves it as a lesson and warns your AI when it is about to repeat it. <em>Example:</em> you say "never delete my Invoices folder", and next time it tries, you get a warning first.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-deleted-light.png" width="480" height="600" loading="lazy" alt="Three boxes. Mistake: deleted your Invoices folder. You type thumbs down. ThumbGate warns before it repeats."><img class="theme-img-dark" src="/assets/graphics/problem-deleted-dark.png" width="480" height="600" loading="lazy" alt="Three boxes. Mistake: deleted your Invoices folder. You type thumbs down. ThumbGate warns before it repeats."></figure><p class="problem-q">"I'm afraid it will delete something important."</p><p>The most dangerous commands, like overwriting your shared code, are stopped on the spot. Others, like deleting a folder you marked off limits, get a warning.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-forgets-light.png" width="480" height="600" loading="lazy" alt="Mistake: repeats an old mistake. You tell it once. Next chat, it is reminded."><img class="theme-img-dark" src="/assets/graphics/problem-forgets-dark.png" width="480" height="600" loading="lazy" alt="Mistake: repeats an old mistake. You tell it once. Next chat, it is reminded."></figure><p class="problem-q">"It forgets what I told it yesterday."</p><p>Lessons are saved on your computer, so a new session starts with them. This works inside AI coding tools like Claude Code. In chat apps, it cannot see or stop what your AI does.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-numbers-light.png" width="480" height="600" loading="lazy" alt="Mistake: sent last month's numbers. You type thumbs down. Warned before it sends again."><img class="theme-img-dark" src="/assets/graphics/problem-numbers-dark.png" width="480" height="600" loading="lazy" alt="Mistake: sent last month's numbers. You type thumbs down. Warned before it sends again."></figure><p class="problem-q">For business owners: "My AI helper emailed the same person twice."</p><p>Checks for this are planned for the next release and not available today. <a href="/for-business">See what is coming</a>. For now, thumbs-down the mistake so it is remembered.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-chapter-light.png" width="480" height="600" loading="lazy" alt="Mistake: overwrote chapter 3. You type thumbs down. Warned before it overwrites."><img class="theme-img-dark" src="/assets/graphics/problem-chapter-dark.png" width="480" height="600" loading="lazy" alt="Mistake: overwrote chapter 3. You type thumbs down. Warned before it overwrites."></figure><p class="problem-q">For writers and publishers: "A helper contacted someone who asked not to be."</p><p>A do-not-contact list that always refuses is planned, not available today. <a href="/for-business">Read the plan</a>.</p></article>
         </div>
       </div>
     </section>
