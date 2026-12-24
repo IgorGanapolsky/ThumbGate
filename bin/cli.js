@@ -368,7 +368,12 @@ function openBrowser(url, { quiet = false } = {}) {
   }
   const [command, args] = ({ darwin: ['open', [url]], win32: ['cmd', ['/c', 'start', '', url]] }[process.platform] || ['xdg-open', [url]]);
   return new Promise((resolve, reject) => {
-    execFile(command, args, (err) => (err ? reject(err) : resolve()));
+    execFile(command, args, (err) => {
+      if (!err) return resolve();
+      // A terminal whose PATH lost /usr/bin still has the Mac's own launcher.
+      if (err.code === 'ENOENT' && process.platform === 'darwin') return execFile('/usr/bin/open', args, (e) => (e ? reject(e) : resolve()));
+      return reject(err);
+    });
   });
 }
 
@@ -691,13 +696,22 @@ function claudeHookTarget(options = {}) {
   return { settingsPath: projectSettings, sharedSettingsPath: projectSettings, projectDir: CWD };
 }
 
+// True when init could not install the Claude Code launcher or runtime, so no hooks were added.
+let claudeUnprotected = false;
+
 function setupClaude(options = {}) {
   const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
   const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireHooks({ agent: 'claude-code', ...claudeHookTarget(options) });
 
   if (hookResult.error) {
-    console.log(`  Claude Code hooks: ${hookResult.error}`);
+    if (hookResult.launcherFailed) {
+      claudeUnprotected = true;
+      process.exitCode = 1;
+      console.error(`  Claude Code hooks: ${hookResult.error}`);
+    } else {
+      console.log(`  Claude Code hooks: ${hookResult.error}`);
+    }
     return mcpChanged;
   }
 
@@ -1223,6 +1237,7 @@ function quickStart() {
 
   // 1. Run init with the resolved agent so hook wiring uses the same target.
   init({ ...qsArgs, agent });
+  if (process.exitCode) return; // init said what failed; never claim the setup is complete
 
   // 2. Copy default gates
   const defaultGates = path.join(PKG_ROOT, 'config', 'gates', 'default.json');
@@ -1419,6 +1434,12 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('Scaffolded custom slash commands directories (.claude, .gemini, .antigravitycli)');
   }
 
+  // .gitignore first: the agent setup below can fail and return early, and .thumbgate/ already has files.
+  try {
+    const ignored = require('../scripts/feedback-paths').ensureThumbgateIgnored(CWD);
+    if (ignored.changed) console.log(ignored.created ? 'Created .gitignore with .thumbgate/' : 'Added .thumbgate/ to .gitignore');
+  } catch (_) { /* never fail init over .gitignore */ }
+
   // Auto-detect and configure platform-specific locations
   console.log('');
   console.log('Detecting platforms...');
@@ -1463,9 +1484,10 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     if (detectPlatform(p.name, p.detect)) {
       const didSetup = p.setup();
       if (didSetup) configured++;
-      else console.log(`  ${p.name}: already configured`);
+      else if (!(claudeUnprotected && p.agent === 'claude-code')) console.log(`  ${p.name}: already configured`);
     }
   }
+  if (claudeUnprotected && args.agent === 'claude-code') return; // the same wiring would only fail again below
 
   // ChatGPT — cannot be automated
   const chatgptSpec = [
@@ -1478,7 +1500,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log(`  ChatGPT: import ${path.relative(CWD, projectChatgptSpec)} in GPT Builder > Actions`);
   }
 
-  if (configured === 0) console.log('  All detected platforms already configured.');
+  if (configured === 0 && !claudeUnprotected) console.log('  All detected platforms already configured.');
 
   // Agents without a native pre-tool hook surface (cline, amp, opencode) are wired
   // by their own setup function. Previously only cline was handled here: `--agent amp`
@@ -1517,14 +1539,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // After every integration's setup, so Cursor's .cursor/mcp.json gets the memory tool too.
   applyMemoryTool(memoryToolWanted);
 
-  // .gitignore
-  try {
-    const ignored = require('../scripts/feedback-paths').ensureThumbgateIgnored(CWD);
-    if (ignored.changed) console.log(ignored.created ? 'Created .gitignore with .thumbgate/' : 'Added .thumbgate/ to .gitignore');
-  } catch (_) { /* never fail init over .gitignore */ }
-
   console.log('');
-  console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
+  if (claudeUnprotected) console.error('Setup is not finished: Claude Code has no ThumbGate hooks. Run init again when the problem above is fixed.');
+  else console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
   const onboardingEmail = typeof args.email === 'string'
     ? args.email.trim()
     : (typeof args['onboarding-email'] === 'string' ? args['onboarding-email'].trim() : '');
@@ -1685,9 +1702,11 @@ function capture() {
   }
 
   if (!capLimit.allowed) {
-    const { proWouldHaveBlockedSentence } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
+    const { proWouldHaveBlockedSentence, NOT_SAVED_NOTICE } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
     const sentence = proWouldHaveBlockedSentence(whatWentWrong || context);
     if (sentence) process.stderr.write(`${sentence}\n`);
+    // THUMBGATE_NO_NUDGE hides the upgrade offer, never the fact that nothing was saved.
+    if (process.env.THUMBGATE_NO_NUDGE === '1') process.stderr.write(`${NOT_SAVED_NOTICE} Free tier: ${capLimit.limit} captures/day.\n`);
     limitNudge('capture_feedback', capLimit);
     process.exit(1);
   }
@@ -4080,7 +4099,9 @@ function install() {
     setupForge()
   ];
   const success = results.some(r => r === true);
-  if (success) {
+  if (claudeUnprotected) {
+    console.error('\nSetup is not finished: Claude Code has no ThumbGate hooks. Run install again when the problem above is fixed.');
+  } else if (success) {
     console.log('\nSuccess! ThumbGate is now available to your agents.');
     console.log('Try asking your agent: "Capture positive feedback for this task"');
   } else {
@@ -4219,6 +4240,8 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
         ({ ratedCalls, ratedReply } = sendGate.ratedAttachment(rated));
       } catch (_) { ratedCalls = undefined; }
+      // Words about behaviour that name none of the reply's calls hold nothing; the lesson is still captured.
+      try { if (Array.isArray(ratedCalls) && require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).thumbNamesNoCall(prompt, ratedCalls)) ratedCalls = []; } catch (_) { /* keep the hold */ }
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
       const attached = ratedReply ? ` Attached to the reply "${ratedReply}".` : '';
       const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls });
@@ -4851,6 +4874,7 @@ function dashboard() {
     const projectParam = encodeURIComponent(dashboardProjectParam(projectDir));
     let url = `http://127.0.0.1:${port}/dashboard?project=${projectParam}`;
 
+    let opened = true;
     progress.start(`Starting local dashboard on :${port}…`);
     ensureDash(Number(port))
       .then((server) => {
@@ -4867,7 +4891,7 @@ function dashboard() {
           progress.update('Local API already running…');
         }
         progress.update('Opening browser…');
-        // Admin override (15 Dec 2026): the browser gets the person-only override page with a one-time token.
+        // (15 Dec 2026) a one-time token unlocks Approvals, then the browser lands on the dashboard.
         // The token goes only to the browser launcher, never to stdout/stderr, so an agent that ran this
         // command cannot approve its own override. The printed URL stays the dashboard, as before.
         let token = null;
@@ -4875,8 +4899,9 @@ function dashboard() {
         if (!token) return openBrowser(url);
         // Keep the stdout contract of THUMBGATE_DASHBOARD_NO_OPEN=1 (`Ready: <dashboard url>`), without the token.
         if (process.env.THUMBGATE_DASHBOARD_NO_OPEN === '1') console.log(`Ready: ${url}`);
-        const overrideUrl = url.replace('/dashboard?', '/override?') + '&t=' + encodeURIComponent(token);
+        const overrideUrl = url.replace('/dashboard?', '/override?') + '&next=dashboard&t=' + encodeURIComponent(token);
         return openBrowser(overrideUrl, { quiet: true }).catch(() => {
+          opened = false;
           // No browser launcher. Only a person at their own terminal is shown the link.
           const person = !require(path.join(PKG_ROOT, 'scripts', 'person-approval')).shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout);
           if (person) console.error(`Open this link in your browser: ${overrideUrl}`);
@@ -4884,8 +4909,9 @@ function dashboard() {
         });
       })
       .then(() => {
-        progress.succeed(`Dashboard open: ${url}`);
-        console.error('Admin override page opened in the browser. Only the person can approve there (type APPROVE).');
+        if (opened) progress.succeed(`Dashboard open: ${url}`);
+        else progress.fail(`No browser opened. Dashboard address: ${url}`);
+        if (opened) console.error('To approve a blocked action, use Approvals in the menu. Only the person can approve there.');
         process.exit(0);
       })
       .catch((err) => {

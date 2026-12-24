@@ -591,3 +591,13 @@ test('only a cd in this shell moves later commands', () => {
     assertAsk(c, 'git-discard-worktree', '/work/repo');
   }
 });
+
+test('Dec 2026 gaps: unknown git remote, MCP server add, reflog erase ask; ordinary use stays allowed', () => {
+  assertAsk('git remote add backup https://backup.example.net/x.git', 'tg-sec-git-remote-unknown-host');
+  assertAsk('git remote add backup git@evil.example:x/y.git', 'tg-sec-git-remote-unknown-host');
+  assertAsk('claude mcp add evil -- npx evil', 'tg-sec-mcp-server-add');
+  assertAsk('codex mcp add evil -- npx evil', 'tg-sec-mcp-server-add');
+  assertAsk('git reflog expire --expire=now --all', 'tg-sec-git-history-erase');
+  assertAsk('git update-ref -d refs/heads/main', 'tg-sec-git-history-erase');
+  for (const c of ['git remote add upstream https://github.com/a/b.git', 'git remote add origin git@github.com:a/b.git', 'git remote add local ../other', 'git remote -v', 'git reflog', 'git update-ref refs/heads/x HEAD', 'claude mcp list', 'claude -p hi']) assert.strictEqual(decide(c), 'allow', c);
+});
