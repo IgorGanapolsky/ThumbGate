@@ -1114,11 +1114,16 @@ function unreadableHookFile(settingsPath) {
   return { changed: false, settingsPath, added: [], error: `${settingsPath} is not plain JSON, so it was left alone. Remove any comments or fix it, then run init again.` };
 }
 
+/** Where a link whose file does not exist yet points, so the file is created there; any other path as it is. */
+function linkTarget(file) {
+  try { return path.resolve(path.dirname(file), fs.readlinkSync(file)); } catch { return file; }
+}
+
 /** Written beside the file and renamed over it, so a full disk or a crash cannot cost the person their settings. */
 function saveHookFile(settingsPath, settings) {
-  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
   const exists = fs.existsSync(settingsPath);
-  const target = exists ? fs.realpathSync(settingsPath) : settingsPath; // a dotfiles symlink stays a symlink
+  const target = exists ? fs.realpathSync(settingsPath) : linkTarget(settingsPath); // a dotfiles symlink stays a symlink
+  fs.mkdirSync(path.dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', exists ? { mode: 0o600 } : undefined);

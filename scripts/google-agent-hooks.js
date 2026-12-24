@@ -240,6 +240,10 @@ function geminiRuntimeWarning(homeDir) {
     return ''; // no runtime yet: the hook installs a current one on its first call
   }
   if (!require('./check-update').isOlder(version, FIRST_GEMINI_RUNTIME)) return '';
+  // A hook that names a ThumbGate CLI of its own never reaches the cached runtime, which only takes over when newer.
+  const settings = path.join(homeDir, '.gemini', 'settings.json');
+  const gate = (pattern) => hasThumbgateGeminiHooks(settings, { BeforeTool: pattern });
+  if (gate(/\bgate-check\b/) && !gate(/\.thumbgate[\\/"']/)) return '';
   return `Gemini CLI is NOT protected yet: its hooks run ThumbGate ${version} from ~/.thumbgate/runtime, which cannot block in Gemini CLI. Run: curl -fsSL https://thumbgate.ai/install.sh | sh`;
 }
 

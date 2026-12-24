@@ -451,6 +451,27 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     assert.equal(r.stdout.trim(), '--tarball=/x/tg.tgz');
   });
 
+  test('a settings link whose file does not exist yet stays a link', () => {
+    const box = sandbox();
+    fs.mkdirSync(path.dirname(box.file), { recursive: true });
+    fs.symlinkSync(path.join('..', 'dotfiles', 'gemini.json'), box.file);
+    const wire = `require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))}).wireGeminiHooks({ settingsPath: ${JSON.stringify(box.file)} })`;
+    assert.equal(box.run(['-e', wire]).status, 0);
+    assert.ok(fs.lstatSync(box.file).isSymbolicLink());
+    assert.match(fs.readFileSync(path.join(box.home, 'dotfiles', 'gemini.json'), 'utf8'), /gate-check/);
+  });
+
+  test('an old cached runtime is not reported for a hook that runs a CLI of its own', () => {
+    for (const [command, warned] of [['"$HOME/.thumbgate/bin/thumbgate-hook" gate-check', true], ['node /work/ThumbGate/bin/cli.js gate-check', false]]) {
+      const box = sandbox({ hooks: { BeforeTool: [{ hooks: [{ type: 'command', command }] }] } });
+      const pkg = path.join(box.home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json');
+      fs.mkdirSync(path.dirname(pkg), { recursive: true });
+      fs.writeFileSync(pkg, JSON.stringify({ name: 'thumbgate', version: '1.104.0' }));
+      const script = `console.log(require(${JSON.stringify(path.join(ROOT, 'scripts', 'google-agent-hooks.js'))}).geminiRuntimeWarning(process.env.HOME))`;
+      assert.equal(/NOT protected/.test(box.run(['-e', script]).stdout), warned, command);
+    }
+  });
+
   test('the opt-out leaves the old hooks alone', () => {
     const box = sandbox(oldSettings());
     const before = box.read();

@@ -192,4 +192,7 @@ test('a merge without a version bump does not replace the VSIX already published
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/publish-ide-marketplace.yml'), 'utf8');
   assert.doesNotMatch(workflow, /--clobber/);
   assert.match(workflow, /already on the v\$\{VERSION\} release; leaving it unchanged/);
+  assert.match(workflow, /gh release download "v\$\{VERSION\}" --pattern/, 'the marketplaces get the retained file');
+  const waits = workflow.indexOf('Wait for the ThumbGate build this extension starts');
+  assert.ok(waits > 0 && waits < workflow.indexOf('ovsx publish'), 'no marketplace publish before the build it starts');
 });
