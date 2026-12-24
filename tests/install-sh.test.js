@@ -151,3 +151,35 @@ test('install.sh --version pins and --channel stable picks the newest release th
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /channel must be latest or stable/);
 });
+
+test('install.sh lets the version it installed finish the update, and copes with one that cannot', () => {
+  const dir = channel();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fake-npm-'));
+  const log = path.join(bin, 'finish.log');
+  const pkg = path.join(bin, 'thumbgate');
+  fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\n[ "$1" = root ] && echo "${bin}"\nexit 0\n`, { mode: 0o755 });
+  const cli = path.join(pkg, 'bin', 'cli.js');
+  const body = `
+    const [command, tarball] = process.argv.slice(2);
+    const file = tarball.slice('--tarball='.length);
+    require('fs').writeFileSync(${JSON.stringify(log)}, command + ' ' + require('path').basename(file) + ' ' + require('fs').existsSync(file));
+    process.exit(Number(process.env.FAKE_EXIT || 0));`;
+  fs.writeFileSync(cli, body);
+  const go = (extra) => spawnSync('sh', [script], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, THUMBGATE_BASE_URL: `file://${dir}`, ...extra } });
+
+  const old = go();
+  assert.equal(old.status, 0);
+  assert.equal(fs.existsSync(log), false, 'an older version has no finish-update');
+  assert.doesNotMatch(old.stderr + old.stdout, /does not need it again/, 'an older version still needs init after an update');
+
+  fs.writeFileSync(cli, `// case 'finish-update'\n${body}`);
+  const current = go();
+  assert.equal(current.status, 0);
+  assert.match(current.stderr + current.stdout, /an update does not need it again/);
+  assert.equal(fs.readFileSync(log, 'utf8'), 'finish-update thumbgate-9.9.9.tgz true');
+
+  const failed = go({ FAKE_EXIT: '1' });
+  assert.equal(failed.status, 0, 'the install itself worked');
+  assert.match(failed.stderr, /hooks were not updated; run {2}thumbgate init/);
+});

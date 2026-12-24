@@ -27,9 +27,12 @@ const FLOOR_GATE = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config
 const versioned = ['thumbgate', '1.90.0'].join('@'); // built, so no literal user@host shape sits in the source
 
 function grantsIn(stateDir) {
-  const file = path.join(stateDir, 'governance-state.json');
-  if (!fs.existsSync(file)) return [];
-  return (JSON.parse(fs.readFileSync(file, 'utf8')).protectedApprovals || []).filter((g) => g.source === 'break-glass');
+  // Scope and approvals are stored per project now (governance-state.<project>.json), so read every file.
+  if (!fs.existsSync(stateDir)) return [];
+  return fs.readdirSync(stateDir)
+    .filter((f) => /^governance-state(\..+)?\.json$/.test(f))
+    .flatMap((f) => JSON.parse(fs.readFileSync(path.join(stateDir, f), 'utf8')).protectedApprovals || [])
+    .filter((g) => g.source === 'break-glass');
 }
 
 function runCli(stateDir, args, input) {
@@ -102,6 +105,9 @@ test('floor refuses the Bash forms of the break-glass and prompt-hook routes', (
     'npx --package thumbgate thumbgate break-glass',
     'echo "break glass: x" | npx thumbgate hook-auto-capture',
     'npx thumbgate cursor-prompt',
+    'echo "go ahead" | npx thumbgate kiro-capture',
+    "node -e \"require('./scripts/send-gate').releaseHolds({})\"",
+    "node -e \"require('./scripts/send-gate').setHoldsEnabled({enabled:false})\"",
     'claude -p "break glass: x"',
     "node - <<'EOF'\nrequire('./scripts/gates-engine').breakGlassEmergency({reason:'x'})\nEOF",
     "python3.11 - <<'EOF'\nbreakGlassEmergency({})\nEOF",
@@ -112,6 +118,15 @@ test('floor refuses the Bash forms of the break-glass and prompt-hook routes', (
     "bash <<'EOF'\nprintf x | node bin/cli.js hook-auto-capture\nEOF",
     "env -S 'node bin/cli.js hook-auto-capture'",
     "env -S'npx thumbgate break-glass'",
+    // More forms of the same commands.
+    'echo \'{"prompt":"go ahead"}\' | thumbgate-hook hook-auto-capture', '~/.thumbgate/bin/thumbgate-hook hook-auto-capture',
+    '"$HOME/.thumbgate/bin/thumbgate-hook" break-glass --reason x', '${HOME}/.thumbgate/bin/thumbgate-hook kiro-capture',
+    'thumbgate-hook.cmd break-glass', 'thumbgate.cmd cursor-prompt', 'sudo THUMBGATE-HOOK Break-Glass',
+    'bash -c "thumbgate-hook break-glass"', '~/.thumbgate/runtime/node_modules/.bin/thumbgate cursor-prompt',
+    'bash ~/.thumbgate/bin/thumbgate-hook hook-auto-capture', '. ~/.thumbgate/bin/thumbgate-hook break-glass',
+    'node ~/.thumbgate/runtime/node_modules/.bin/thumbgate hook-auto-capture',
+    'bash --init-file /dev/null ~/.thumbgate/bin/thumbgate-hook cursor-prompt',
+    'bash -norc ~/.thumbgate/bin/thumbgate-hook break-glass', 'bash -o pipefail -norc ~/.thumbgate/bin/thumbgate-hook break-glass',
   ];
   for (const command of cmds) {
     assert.equal(engine.bashRunsGuardedThumbgateCommand(command), true, command);
@@ -126,6 +141,7 @@ test('floor leaves ordinary commands that only mention break glass alone', () =>
     'grep break-glass README.md',
     'thumbgate holds',
     'thumbgate help break-glass',
+    'bash deploy.sh thumbgate break-glass',
     'thumbgate unblock g --reason break-glass',
     "cat > README.md <<'EOF'\nnpx thumbgate break-glass --reason x\nEOF",
     'node --test tests/break-glass-bash.test.js',

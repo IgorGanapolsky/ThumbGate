@@ -65,6 +65,7 @@ test('scheduleRuntimeAutoUpdate never spawns under the test runner without an in
 test('refreshRuntime swaps in a verified staged install and keeps the old one on failure', () => {
   const dir = path.join(tmpHome(), '.thumbgate', 'runtime');
   writeRuntime(dir, '1.39.1');
+  fs.writeFileSync(path.join(dir, 'active-project.json'), '{"p":1}'); // state the hooks keep beside the install
 
   const bad = au.refreshRuntime(dir, '1.41.0', { selfTest: PASS, install: () => { throw new Error('offline'); } });
   assert.equal(bad.ok, false);
@@ -77,6 +78,7 @@ test('refreshRuntime swaps in a verified staged install and keeps the old one on
   const good = au.refreshRuntime(dir, '1.41.0', { selfTest: PASS, install: (prefix, v) => writeRuntime(prefix, v) });
   assert.deepEqual(good, { ok: true, before: '1.39.1', after: '1.41.0' });
   assert.equal(cu.readRuntimeVersion(dir), '1.41.0');
+  assert.equal(fs.readFileSync(path.join(dir, 'active-project.json'), 'utf8'), '{"p":1}');
 
   // The previous runtime is kept once, for rollback; nothing else is left behind.
   const leftovers = fs.readdirSync(path.dirname(dir)).filter((n) => n !== 'runtime');
