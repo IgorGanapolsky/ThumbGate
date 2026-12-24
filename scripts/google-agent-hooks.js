@@ -257,7 +257,9 @@ function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPR
     const result = require('./auto-wire-hooks').wireGeminiHooks({ settingsPath, repairOnly: true });
     // stderr only: the MCP server speaks JSON-RPC on stdout.
     if (result.error) console.error(`[thumbgate] Gemini CLI hooks need repair: ${result.error}`);
-    else if (result.changed) {
+    else if (result.changed && !result.gated) {
+      console.error('[thumbgate] Moved the Gemini CLI prompt hook in ~/.gemini/settings.json. Gemini CLI has no ThumbGate gate, so nothing is blocked there. To add it, run: thumbgate init --agent gemini');
+    } else if (result.changed) {
       console.error('[thumbgate] Updated the Gemini CLI hooks in ~/.gemini/settings.json; the old ones were never run. They take effect in new Gemini CLI sessions.');
       const warning = geminiRuntimeWarning(homeDir);
       if (warning) console.error(`[thumbgate] ${warning}`);

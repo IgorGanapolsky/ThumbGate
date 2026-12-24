@@ -313,13 +313,45 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     }
   });
 
+  test('a mention of thumbgate in another tool\'s arguments does not make it ThumbGate\'s', () => {
+    const { isThumbgateCommand } = require('../scripts/auto-wire-hooks');
+    for (const command of ['node /opt/company/bin/cli.js gate-check --profile=thumbgate', 'company-guard gate-check --project /home/me/thumbgate',
+      'company-guard gate-check thumbgate', '/opt/company/guard gate-check --config "/home/me/my repos/thumbgate"', 'npx company-guard gate-check thumbgate',
+      'npx company-guard --package thumbgate gate-check', 'npx @other/thumbgate gate-check', 'echo thumbgate gate-check', 'company-guard gate-check && echo thumbgate',
+      'bash /opt/company/guard.sh gate-check /x/generate-pretool-hook.sh']) {
+      assert.equal(isThumbgateCommand(command), false, command);
+    }
+    for (const version of ['1.104.0', 'latest']) {
+      assert.equal(isThumbgateCommand(require('../scripts/published-cli').publishedCliShellCommand(version, ['gate-check'])), true, version);
+    }
+    for (const command of ['npx --yes --package thumbgate@1.104.0 thumbgate gate-check', 'npx --package=https://thumbgate.ai/t.tgz thumbgate gate-check',
+      'THUMBGATE_NOTE="two words" thumbgate gate-check', 'bash -c "thumbgate gate-check"', 'timeout 10 thumbgate gate-check', 'cd /tmp && thumbgate gate-check',
+      '"/home/u/a folder/.thumbgate/bin/thumbgate-hook" gate-check 2>&1', '/x/scripts/generate-pretool-hook.sh']) {
+      assert.equal(isThumbgateCommand(command), true, command);
+    }
+  });
+
+  test('another tool\'s gate-check under BeforeTool does not stop the repair from adding ThumbGate\'s', () => {
+    const theirs = { matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/company/bin/cli.js gate-check --profile=thumbgate' }] };
+    const settings = oldSettings();
+    settings.hooks.BeforeTool = [theirs];
+    const box = sandbox(settings);
+    const result = box.run([CLI, 'finish-update']);
+    const { hooks } = JSON.parse(box.read());
+    assert.deepEqual(hooks.BeforeTool[0], theirs);
+    assert.equal(hooks.BeforeTool.length, 2);
+    assert.match(result.stderr, /Updated the Gemini CLI hooks/);
+  });
+
   test('the repair moves only the hooks the person still has', () => {
     const settings = oldSettings();
     delete settings.hooks.PreToolUse; // they removed the gate and kept the prompt hook
     const box = sandbox(settings);
-    box.run([CLI, 'finish-update']);
+    const result = box.run([CLI, 'finish-update']);
     const { hooks } = JSON.parse(box.read());
     assert.deepEqual(Object.keys(hooks), ['BeforeAgent']);
+    assert.doesNotMatch(result.stderr, /Updated the Gemini CLI hooks/, 'no gate was added, so no claim of one');
+    assert.match(result.stderr, /no ThumbGate gate/);
   });
 
   test('`version` run in a source clone does not point the hooks into that clone', () => {

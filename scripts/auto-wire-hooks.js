@@ -1021,21 +1021,56 @@ function geminiSettingsPath() {
 const GATE_CHECK_COMMAND = /(generate-pretool-hook\.sh|\bgate-check\b)/;
 const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
 
-// Another tool may have a subcommand called gate-check too: a command is ours only when it runs the thumbgate program or
-// package, a script only ThumbGate ships, or the bin/cli.js of a ThumbGate checkout, which may sit in a folder of any name.
-// "thumbgate" elsewhere in a path (~/thumbgate-project/other-tool) proves nothing.
-const THUMBGATE_PROGRAM = /(^|[\s"'\\/@=])thumbgate(-hook)?(@[\w.^~-]+)?(\.(cmd|ps1|exe))?(?=$|[\s"';|&)]|[\\/]+bin[\\/]+cli\.js)/i;
+// Another tool may have a subcommand called gate-check too: a command is ours only when the program it runs is ThumbGate's
+// (the thumbgate program or package, a script only ThumbGate ships, or the bin/cli.js of a ThumbGate checkout, which may sit
+// in a folder of any name). "thumbgate" in an argument (--profile=thumbgate) or elsewhere in a path proves nothing.
+const THUMBGATE_NAME = /^thumbgate(-hook)?(@[^\\/]*)?(\.(cmd|ps1|exe))?$/i;
+const THUMBGATE_SCRIPT = /(^|[\\/])(generate-pretool-hook\.sh|hook-auto-capture\.sh|thumbgate(@[^\\/]*)?[\\/]+bin[\\/]+cli\.js)$/i;
+const PACKAGE_RUNNER_OPTIONS_WITH_VALUE = /^(--prefix|--package|-p|--registry|--cache|--userconfig)$/;
 
-function isThumbgateCommand(command) {
-  if (THUMBGATE_PROGRAM.test(command) || /generate-pretool-hook\.sh|hook-auto-capture\.sh/i.test(command)) return true;
-  const [, a, b, c] = /"([^"]*bin[\\/]+cli\.js)"|'([^']*bin[\\/]+cli\.js)'|(\S*bin[\\/]+cli\.js)/.exec(command) || [];
-  try {
-    return JSON.parse(fs.readFileSync(path.join(path.dirname(a || b || c), '..', 'package.json'), 'utf8')).name === 'thumbgate';
-  } catch {
-    return false;
+/** The commands in a shell line, each as its words with the quotes taken off. */
+function shellCommands(line) {
+  const commands = [[]];
+  for (const [, operator, word] of line.matchAll(/(&&|\|\||[;|&\n])|((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s"';|&])+)/g)) {
+    if (operator) commands.push([]);
+    else commands.at(-1).push(word.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (_, double, single) => double ?? single));
   }
+  return commands;
 }
 
+function isThumbgateScript(script) {
+  if (THUMBGATE_NAME.test(script.split(/[\\/]+/).pop()) || THUMBGATE_SCRIPT.test(script)) return true;
+  if (!/(^|[\\/])bin[\\/]+cli\.js$/.test(script)) return false;
+  try {
+    return JSON.parse(fs.readFileSync(path.join(path.dirname(script), '..', 'package.json'), 'utf8')).name === 'thumbgate';
+  } catch { return false; }
+}
+
+function runsThumbgate(words) {
+  const start = words.findIndex((word) => !/^(\w+=.*|exec|env|command|nohup|time|timeout|\d+[smh]?)$/s.test(word));
+  if (start < 0) return false;
+  const [program, ...args] = words.slice(start);
+  const name = program.split(/[\\/]+/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase();
+  if (name === 'node') return isThumbgateScript(args.find((arg) => !arg.startsWith('-')) || '');
+  if (name === 'bash' || name === 'sh') {
+    const inline = args.indexOf('-c');
+    if (inline >= 0) return isThumbgateCommand(args[inline + 1] || '');
+    return isThumbgateScript(args.find((arg) => !arg.startsWith('-')) || '');
+  }
+  if (['npx', 'bunx', 'npm', 'pnpm', 'pnpx', 'yarn'].includes(name)) {
+    // The first word that is neither a runner option nor its value names what is run.
+    for (let i = 0; i < args.length; i += 1) {
+      if (PACKAGE_RUNNER_OPTIONS_WITH_VALUE.test(args[i])) i += 1;
+      else if (!args[i].startsWith('-') && !['exec', 'dlx'].includes(args[i])) return /^thumbgate(@[^\\/]*)?$/i.test(args[i]);
+    }
+    return false;
+  }
+  return isThumbgateScript(program);
+}
+
+function isThumbgateCommand(command) {
+  return shellCommands(command).some(runsThumbgate);
+}
 function isThumbgateHook(hook, pattern) {
   return typeof hook?.command === 'string' && pattern.test(hook.command) && isThumbgateCommand(hook.command);
 }
@@ -1129,7 +1164,8 @@ function wireGeminiHooks(options) {
   }
 
   if (changed && !options.dryRun) saveHookFile(settingsPath, settings);
-  return { changed, settingsPath, added };
+  // A repair moves only what the person had, so a changed file does not always hold the gate.
+  return { changed, settingsPath, added, gated: hasThumbgateHook(settings.hooks.BeforeTool, GATE_CHECK_COMMAND) };
 }
 
 // --- Antigravity wiring ---
