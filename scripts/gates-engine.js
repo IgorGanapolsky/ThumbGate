@@ -283,6 +283,8 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
 // THUMBGATE_THUMBS_DOWN_BLOCKS=1 (docs/decisions/2026-12-01-one-thumb-blocks.md, section 6).
 // THUMBGATE_STRICT_ENFORCEMENT=1 (or THUMBGATE_GOVERNANCE_MODE=live) restores every deny.
 const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
+  // A scope that names allowedSystems is an explicit, opt-in boundary: posture must not turn it into a warning.
+  'task-scope-system-not-allowed',
   // A message posted as a person with no claim-evidence file (critique item 1, 1 Dec 2026). The evidence file lets it through.
   'outbound-message-as-user',
   'force-push',
@@ -920,15 +922,62 @@ function isTaskScopeExpired(taskScope, nowMs = Date.now()) {
   return nowMs >= deadline;
 }
 
-function currentScopeSessionId(explicitSessionId = null) {
+// A session with no supplied id is keyed by its project, so the stdio server and the hook, which
+// run in the same checkout, read one scope file while other projects stay apart. A worktree and
+// a subfolder resolve to the repository's common git directory; outside git the real cwd is used.
+const projectKeyCache = new Map();
+function projectScopeKey(cwd = null) {
+  // The session's project (CLAUDE_PROJECT_DIR) wins over the launch directory, as feedback paths do.
+  if (!cwd) {
+    // Not the shared active-project hint: another project's hook may have written it last.
+    const fromEnv = process.env.CLAUDE_PROJECT_DIR;
+    cwd = fromEnv && fs.existsSync(fromEnv) ? fromEnv : process.cwd();
+  }
+  let start;
+  try { start = fs.realpathSync(cwd); } catch { start = path.resolve(cwd); }
+  if (projectKeyCache.has(start)) return projectKeyCache.get(start);
+  let root = start;
+  let gitRooted = false;
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    const dotGit = path.join(dir, '.git');
+    let stat = null;
+    try { stat = fs.statSync(dotGit); } catch { /* not here */ }
+    if (stat) {
+      try {
+        if (stat.isDirectory()) { root = fs.realpathSync(dotGit); gitRooted = true; break; }
+        const gitdir = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+        if (gitdir) {
+          const linked = path.resolve(dir, gitdir[1].trim());
+          let common = linked;
+          try { common = path.resolve(linked, fs.readFileSync(path.join(linked, 'commondir'), 'utf8').trim()); } catch { /* plain gitdir */ }
+          root = fs.realpathSync(common);
+          gitRooted = true;
+          break;
+        }
+      } catch { /* fall through to the next parent */ }
+    }
+    if (path.dirname(dir) === dir) break;
+  }
+  const key = `project-${root}`;
+  if (gitRooted) projectKeyCache.set(start, key);  // a non-git start is re-read: `git init` later must change it
+  return key;
+}
+
+function suppliedScopeSessionId(explicitSessionId = null) {
   if (explicitSessionId) return String(explicitSessionId).trim();
-  const raw = String(
-    process.env.THUMBGATE_SESSION_AGENT
+  // A server-generated agent id only exists inside that server process; a hook process never
+  // sees it, so keying the scope by it would hide the scope from the gates that enforce it.
+  const generated = process.env.THUMBGATE_SESSION_AGENT_GENERATED === '1';
+  return String(
+    (!generated && process.env.THUMBGATE_SESSION_AGENT)
     || process.env.THUMBGATE_SESSION_ID
     || process.env.CLAUDE_SESSION_ID
     || ''
   ).trim();
-  return raw || null;
+}
+
+function currentScopeSessionId(explicitSessionId = null) {
+  return suppliedScopeSessionId(explicitSessionId) || projectScopeKey();
 }
 
 function sanitizeScopeSessionId(sessionId) {
@@ -952,7 +1001,14 @@ function governanceStatePath(explicitSessionId = null) {
 }
 
 function loadGovernanceState(explicitSessionId = null) {
-  const raw = loadJSON(governanceStatePath(explicitSessionId));
+  const statePath = governanceStatePath(explicitSessionId);
+  let raw = loadJSON(statePath);
+  // A project with no saved file yet reads the legacy shared file (written by older versions);
+  // the first save writes its own project file.
+  if (statePath !== module.exports.GOVERNANCE_STATE_PATH && !fs.existsSync(statePath)
+    && !suppliedScopeSessionId(explicitSessionId)) {
+    raw = loadJSON(module.exports.GOVERNANCE_STATE_PATH);
+  }
   const state = {
     taskScope: raw && raw.taskScope && typeof raw.taskScope === 'object' ? raw.taskScope : null,
     protectedApprovals: Array.isArray(raw && raw.protectedApprovals) ? raw.protectedApprovals : [],
@@ -1100,6 +1156,19 @@ function evaluateAdminOverride(gate, toolName, toolInput, options = {}) {
   };
 }
 
+// Systems an agent may reach, named by MCP server ("Slack", "Gmail"). Case-insensitive; the
+// `mcp__<server>__` prefix is accepted too. Empty means the scope does not limit systems.
+function sanitizeSystemList(systems) {
+  if (systems === undefined) return [];
+  // Malformed input must not silently mean "no limit": a string, null or a blank entry is an error.
+  const bad = (message) => Object.assign(new Error(message), { statusCode: 400 });
+  if (!Array.isArray(systems)) throw bad('allowedSystems must be an array of MCP server names');
+  if (systems.some((s) => typeof s !== 'string')) throw bad('allowedSystems entries must be strings');
+  const names = systems.map((s) => String(s).trim().toLowerCase().replace(/^mcp__/, '').replace(/__.*$/, ''));
+  if (names.some((n) => !n)) throw bad('allowedSystems entries must be non-empty MCP server names');
+  return [...new Set(names)];
+}
+
 function setTaskScope(scopeInput = {}) {
   const explicitSessionId = scopeInput && scopeInput.sessionId ? String(scopeInput.sessionId).trim() : null;
   if (scopeInput && scopeInput.clear === true) {
@@ -1138,6 +1207,7 @@ function setTaskScope(scopeInput = {}) {
     allowedPaths,
     protectedPaths,
     localOnly: scopeInput.localOnly === true,
+    allowedSystems: sanitizeSystemList(scopeInput.allowedSystems),
     repoPath,
     createdAt: new Date().toISOString(),
     timestamp: scopeNow,
@@ -1145,6 +1215,11 @@ function setTaskScope(scopeInput = {}) {
     expiresAt: leaseMs == null ? null : scopeNow + leaseMs,
   };
   const state = loadGovernanceState(explicitSessionId);
+  // Re-declaring a scope for new paths must not silently drop the system limit: omit the field to
+  // keep the current list, pass [] to remove it.
+  if (scopeInput.allowedSystems === undefined && state.taskScope && Array.isArray(state.taskScope.allowedSystems)) {
+    taskScope.allowedSystems = state.taskScope.allowedSystems;
+  }
   state.taskScope = taskScope;
   state.workflowContract = scopeInput.workflowContract && typeof scopeInput.workflowContract === 'object'
     ? scopeInput.workflowContract
@@ -1275,7 +1350,7 @@ function setBranchGovernance(input = {}) {
 }
 
 function getScopeState(options = {}) {
-  const sessionId = typeof options === 'string' ? options : (options?.sessionId || process.env.THUMBGATE_SESSION_AGENT || null);
+  const sessionId = typeof options === 'string' ? options : (options?.sessionId || null);
   return loadGovernanceState(sessionId);
 }
 
@@ -2756,6 +2831,33 @@ function evaluatePendingPrThreadResolutionGate(toolName, toolInput = {}, options
   };
 }
 
+// A task scope with allowedSystems limits which MCP servers the agent may call: a mistake inside the
+// boundary is still possible, but nothing outside it is reachable. ThumbGate's own server is always
+// reachable so the scope can be inspected and cleared. A lapsed lease still applies the limit:
+// expiry revokes authority, it never lifts a boundary.
+function evaluateTaskScopeSystemGate(toolName, governanceState = {}) {
+  const scope = governanceState && governanceState.taskScope;
+  const allowed = scope && Array.isArray(scope.allowedSystems) ? scope.allowedSystems : [];
+  if (allowed.length === 0) return null;
+  const name = String(toolName || '');
+  const match = /^mcp__(.+?)__/.exec(name);
+  if (!match) return null;
+  const system = match[1].toLowerCase();
+  // A tool name that still contains "__" after the server could be another connector's name cut short
+  // ("mcp__thumbgate__x__tool" is server "thumbgate__x"); only an unambiguous ThumbGate name is exempt.
+  const toolPart = name.slice(match[0].length);
+  const ownServer = system === 'thumbgate' || system === 'plugin_thumbgate_thumbgate';
+  if ((ownServer && !toolPart.includes('__')) || /^mcp__remote-devices__thumbgate__(?!.*__)/i.test(name)) return null;
+  if (allowed.includes(system)) return null;
+  return {
+    decision: 'deny',
+    gate: 'task-scope-system-not-allowed',
+    message: `Task scope allows only these systems: ${allowed.join(', ')}. "${match[1]}" is outside it; call set_task_scope to widen the scope if this is intended.`,
+    severity: 'critical',
+    reasoning: [`Blocked tool: ${name.slice(0, 120)}`, `Allowed systems: ${allowed.join(', ')}`],
+  };
+}
+
 function getLocalOnlyScopeSources(governanceState = {}, constraints = {}) {
   const sources = [];
   if (governanceState.taskScope && governanceState.taskScope.localOnly) {
@@ -2855,8 +2957,8 @@ function helperBypassActionKey() {
   return sessionId ? `${HELPER_BYPASS_ACTION}:${sessionId}` : HELPER_BYPASS_ACTION;
 }
 
-const STANDALONE_HELP_FLAG_RE = /^[A-Za-z][A-Za-z0-9_.-]*(?:\s+[A-Za-z0-9_.-]+){0,6}\s+(?:--help|-h|--version)$/;
-const INTERPRETER_RUNNER_RE = /^(?:sh|bash|zsh|dash|ksh|fish|node|nodejs|python[\d.]*|ruby|perl|php|deno|bun|tsx|ts-node|npx|pnpm|yarn|uv|env|exec|eval)\s+\S+\s+(?:--help|-h|--version)$/i;
+const STANDALONE_HELP_FLAG_RE = /^[A-Za-z][A-Za-z0-9_.-]*(?:\s+(?!--(?:\s|$))[A-Za-z0-9_.-]+){0,6}\s+(?:--help|-h|--version)$/;
+const INTERPRETER_RUNNER_RE = /^(?:sh|bash|zsh|dash|ksh|fish|node|nodejs|python[\d.]*|ruby|perl|php|deno|bun|tsx|ts-node|npm|npx|pnpm|yarn|uv|env|exec|eval)\s+\S+(?:\s+\S+)*\s+(?:--help|-h|--version)$/i;
 function isStandaloneHelpFlag(command) {
   const cmd = String(command || '').trim();
   return Boolean(cmd && STANDALONE_HELP_FLAG_RE.test(cmd) && !INTERPRETER_RUNNER_RE.test(cmd));
@@ -2996,6 +3098,11 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
   if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
   const blocked = evaluateDeclarativeBlocks(input);
   if (blocked) return blocked;
+  // A timeout fallback must keep the task scope's system limit (a default hard block).
+  try {
+    const systemBlock = applyEnforcementPosture(evaluateTaskScopeSystemGate(input.tool_name || '', loadGovernanceState()));
+    if (systemBlock) return systemBlock;
+  } catch { /* unreadable scope state is not a limit */ }
   // Last, as in a full run: an allow consumes a single-use financial reservation, so one approval cannot pay twice.
   // A caller that already ran the financial floor (the settings-only plugin hook, #6387) passes skipFinancial.
   if (options.skipFinancial) return null;
@@ -4673,10 +4780,10 @@ function bashSettingsEditKeepsGuard(command) {
 // impersonate the person's prompt (the CLI dispatches on its first argument), plus the one-line engine calls. A short list
 // of common shell forms, not a shell interpreter: scripts, variables and unsplit syntax are a stated non-goal of the design
 // (docs/designs/2026-12-08-person-only-break-glass.md).
-const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt']);
+const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt', 'kiro-capture']);
 const AGENT_CLI_EXECUTABLES = new Set(['claude', 'codex', 'gemini', 'cursor-agent']);
 const SCAN_EXTRA_INTERPRETERS = new Set(['bun', 'deno', 'tsx', 'ts-node']);
-const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate)\s*\(/;
+const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate|releaseHolds|setHoldsEnabled)\s*\(/;
 const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]|\b(?:admin(?:istrator)?\s+override|override\s+tg-sec-[\w-]+|(?:override|unblock)\s+(?:it|that|this|the\s+(?:block|gate))\b|unblock\s+[a-z0-9]+(?:-[a-z0-9]+)+)/i;
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx']);
 const WRAPPER_VALUE_FLAGS = {
@@ -4723,8 +4830,12 @@ function resolveSegmentCommand(segment) {
 // Candidate argument lists after a thumbgate invocation (empty when the segment does not run the thumbgate CLI). A package
 // runner can name thumbgate twice (`npx --package thumbgate thumbgate break-glass`), so every thumbgate token is a candidate.
 function thumbgateArgsAfter(exe, args) {
-  const isThumbgate = (tok) => /^thumbgate(?:@.*)?$/i.test(String(tok).split('/').at(-1) || '');
+  const isThumbgate = (tok) => /^thumbgate(?:-hook)?(?:\.cmd|\.ps1)?(?:@.*)?$/i.test(String(tok).split('/').at(-1) || '');
   if (isThumbgate(exe)) return [args];
+  if (/^(?:bash|sh|zsh|dash|ksh|source|\.)$/.test(exe)) { // a shell given a script by path
+    const operands = require('./security-baseline').shellScriptOperands(args);
+    return operands.filter((at) => isThumbgate(args[at])).map((at) => args.slice(at + 1));
+  }
   let search = null;
   if (PACKAGE_RUNNERS.has(exe)) search = args;
   else if (['pnpm', 'npm', 'yarn'].includes(exe) && ['dlx', 'exec'].includes(String(args[0] || '').toLowerCase())) search = args.slice(1);
@@ -4736,7 +4847,7 @@ function thumbgateArgsAfter(exe, args) {
       const arg = args[i];
       if (/^(?:-r|--require|--import|--loader|--experimental-loader)$/.test(arg)) { i += 1; continue; }
       if (arg.startsWith('-')) continue;
-      return /(?:^|\/)cli(?:\.js)?$/.test(arg) ? [args.slice(i + 1)] : [];
+      return /(?:^|\/)(?:cli(?:\.js)?|thumbgate)$/.test(arg) ? [args.slice(i + 1)] : [];
     }
   }
   return [];
@@ -5351,6 +5462,10 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   if (localOnlyRemoteSideEffectGate) {
     return recordStructuralGateBlock(toolName, toolInput, localOnlyRemoteSideEffectGate, execution);
   }
+  const taskScopeSystemGate = evaluateTaskScopeSystemGate(toolName, governanceState);
+  if (taskScopeSystemGate) {
+    return recordStructuralGateBlock(toolName, toolInput, taskScopeSystemGate, execution);
+  }
   const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput);
   if (statefulHelperBypassGate) {
     return recordStructuralGateBlock(toolName, toolInput, statefulHelperBypassGate, execution);
@@ -5712,6 +5827,10 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   );
   if (localOnlyRemoteSideEffectGate) {
     return recordStructuralGateBlock(toolName, toolInput, localOnlyRemoteSideEffectGate, execution);
+  }
+  const taskScopeSystemGate = evaluateTaskScopeSystemGate(toolName, governanceState);
+  if (taskScopeSystemGate) {
+    return recordStructuralGateBlock(toolName, toolInput, taskScopeSystemGate, execution);
   }
   const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput);
   if (statefulHelperBypassGate) {
@@ -7102,7 +7221,15 @@ function isBlockingDecision(result) {
 
 function runHardFloor(input, options = {}) {
   const { hardFloor } = evaluateUnconditionalHardFloor(input, options);
-  return hardFloor ? formatOutput(hardFloor) : null;
+  if (hardFloor) return formatOutput(hardFloor);
+  // The operator bypass stops at this floor, and the task scope's system limit is a default hard block.
+  try {
+    const systemBlock = applyEnforcementPosture(
+      evaluateTaskScopeSystemGate(canonicalizeHookInput(input).tool_name || '', loadGovernanceState())
+    );
+    if (systemBlock && systemBlock.decision === 'deny') return formatOutput(systemBlock);
+  } catch { /* unreadable scope state is not a limit */ }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -7625,7 +7752,8 @@ function rememberAllowedShellCommand(rawInput, output) {
 async function runAsync(rawInput, runOptions = {}) {
   const output = await runAsyncCore(rawInput, runOptions);
   rememberContactSend(rawInput, output);
-  rememberAllowedShellCommand(rawInput, output);
+  // Pax and Kiro record it themselves, after their own final verdict.
+  if (runOptions.recordAllowed !== false) rememberAllowedShellCommand(rawInput, output);
   rememberDeniedCall(rawInput, output);
   try {
     return require('./first-block-upsell').withFirstBlockUpsell(output);
@@ -8306,6 +8434,7 @@ module.exports = {
   loadGovernanceState,
   saveGovernanceState,
   setTaskScope,
+  evaluateTaskScopeSystemGate,
   isTaskScopeExpired,
   TASK_SCOPE_LEASE_EXPIRED_GATE_ID,
   applyEnforcementPosture,
@@ -8419,6 +8548,7 @@ module.exports = {
   evaluateLocalOnlyRemoteSideEffectGate,
   recordHelperScriptWrite,
   evaluateStatefulHelperBypassGate,
+  isStandaloneHelpFlag,
   evaluateStealthMemoryInjection,
   isAgentHookSettingsFile,
   isBreakGlassSettingsRecoveryAction,

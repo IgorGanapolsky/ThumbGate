@@ -926,6 +926,7 @@ test('admin API sets, reads, and clears task scope via HTTP', async () => {
   assert.deepEqual(setBody.scope.allowedPaths, ['scripts/**', 'tests/**']);
   assert.ok(setBody.scope.protectedPaths.includes('AGENTS.md'));
 
+
   const stateRes = await fetch(apiUrl('/v1/gates/task-scope'), { headers: authHeader });
   assert.equal(stateRes.status, 200);
   const stateBody = await stateRes.json();
@@ -946,6 +947,20 @@ test('admin API sets, reads, and clears task scope via HTTP', async () => {
   assert.equal(clearedStateRes.status, 200);
   const clearedState = await clearedStateRes.json();
   assert.equal(clearedState.taskScope, null);
+
+  const systemsRes = await fetch(apiUrl('/v1/gates/task-scope'), {
+    method: 'POST',
+    headers: { ...authHeader, 'content-type': 'application/json' },
+    body: JSON.stringify({ taskId: '1733520', allowedPaths: ['scripts/**'], allowedSystems: ['Slack'] }),
+  });
+  assert.equal(systemsRes.status, 200);
+  assert.deepEqual((await systemsRes.json()).scope.allowedSystems, ['slack']);
+  const keptRes = await fetch(apiUrl('/v1/gates/task-scope'), {
+    method: 'POST',
+    headers: { ...authHeader, 'content-type': 'application/json' },
+    body: JSON.stringify({ taskId: '1733520', allowedPaths: ['scripts/**'], allowedSystems: [] }),
+  });
+  assert.deepEqual((await keptRes.json()).scope.allowedSystems, []);
 });
 
 test('admin API persists protected approvals via HTTP', async () => {
@@ -1027,7 +1042,7 @@ test('root serves the landing page by default', async () => {
 
   const body = await res.text();
   assert.match(body, /ThumbGate/);
-  assert.match(body, /The guardrail and learning layer for Claude Code, Grok Build, Kiro, Codex \(Beta\) &amp; Gemini CLI \(Beta\)<\/p>/i);
+  assert.match(body, /For Claude Code and other AI coding tools<\/p>/i);
   assert.match(body, /warn by default/i);
   assert.match(body, /strict mode/i);
   assert.doesNotMatch(body, /learns from every mistake/i);
@@ -1812,7 +1827,7 @@ test('tracked link router redirects allowlisted marketing slugs and records firs
   assert.equal(gptRes.status, 302);
   assert.equal(gptRes.headers.get('x-thumbgate-link-slug'), 'gpt');
   const gptLocation = new URL(gptRes.headers.get('location'));
-  assert.equal(gptLocation.host, 'chatgpt.com');
+  assert.equal(gptLocation.pathname, '/chatgpt-app');
   assert.equal(gptLocation.searchParams.get('utm_source'), 'linkedin');
   assert.equal(gptLocation.searchParams.get('utm_campaign'), 'founder_reply');
   assert.equal(gptLocation.searchParams.get('cta_id'), 'reply_open_gpt');
@@ -1843,7 +1858,7 @@ test('tracked link router redirects allowlisted marketing slugs and records firs
   assert.ok(gptClick);
   assert.equal(gptClick.source, 'linkedin');
   assert.equal(gptClick.linkSlug, 'gpt');
-  assert.equal(gptClick.destinationPath, 'chatgpt.com');
+  assert.equal(gptClick.destinationPath, '/chatgpt-app');
 
   const proClick = telemetryEvents.find((entry) => (
     entry.eventType === 'cta_click' &&
@@ -1934,7 +1949,7 @@ test('tracked link router lowercases and strips characters outside the slug alph
   const gptRes = await fetch(apiUrl('/go/GPT'), { redirect: 'manual' });
   assert.equal(gptRes.status, 302);
   assert.equal(gptRes.headers.get('x-thumbgate-link-slug'), 'gpt');
-  assert.equal(new URL(gptRes.headers.get('location')).host, 'chatgpt.com');
+  assert.equal(new URL(gptRes.headers.get('location')).pathname, '/chatgpt-app');
 
   const proRes = await fetch(apiUrl('/go/Pro!'), { redirect: 'manual' });
   assert.equal(proRes.status, 302);

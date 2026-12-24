@@ -59,7 +59,7 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 ## Design Reviews: Elephant-Goldfish (Igor, 2026-12-01)
 
-- **Rule:** Before building a change of 20+ lines to gate logic, release or billing (`config/design-review-policy.json`), run `/design-review` (`.claude/skills/design-review/SKILL.md`): Elephant brainstorm (no code), a design doc in `docs/designs/`, three fresh Goldfish reviews (comprehension, adversarial, readiness), resolve, then `node scripts/design-review-gate.js stamp`. Put `Design-Doc: docs/designs/<doc>.md` in the PR body. The `design-review` check fails without a GO stamp, and the ship gate will not merge while it is red. The doc must change in the same PR; there is no label bypass. Never fake a review report or split a change to dodge the threshold. EGM is vendored at `vendor/elephant-goldfish-model`; `/egm-*` commands run it.
+- **Rule:** Before building a change of 20+ lines to gate logic, release or billing (`config/design-review-policy.json`), run `/design-review` (`.claude/skills/design-review/SKILL.md`): Elephant brainstorm (no code), a design doc in `docs/designs/`, three fresh Goldfish reviews, resolve, then `node scripts/design-review-gate.js stamp`. Put `Design-Doc: docs/designs/<doc>.md` in the PR body. The `design-review` check fails without a GO stamp, and the ship gate will not merge while it is red. The doc must change in the same PR; there is no label bypass. Never fake a review report or split a change to dodge the threshold.
 - **Why:** Igor, 2026-12-01: "get to 100/100 and A+". A reader without the author's context catches design mistakes before code exists.
 
 ## When ThumbGate Blocks You (Igor, 2026-12-01)
@@ -109,6 +109,10 @@ Read the [push policy](docs/agents/superpowers-and-cost-rules.md).
 
 - **Rule:** One worktree per parallel task, two or three sessions, add more only while review keeps up. Use the checked-in subagents in `.claude/agents/` (`verifier` before "done", `researcher`, `simplifier`); read `docs/agents/parallel-sessions.md`. Check the indicators with `npm run parallel:indicators`.
 - **Why:** Igor, 2026-12-16: "get to 100/100" on the Claude Academy parallel-sessions lesson.
+
+## Homepage First Screen (Igor, 2026-12-24)
+
+- **Rule:** Hero keeps every agent chip and a tappable Get Pro: `docs/agents/first-screen.md`.
 
 ## Compact instructions
 

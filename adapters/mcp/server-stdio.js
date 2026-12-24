@@ -351,7 +351,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.104.1' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.105.0' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -1696,6 +1696,7 @@ async function callToolInner(name, args) {
           repoPath: args.repoPath,
           localOnly: args.localOnly === true,
           ttlMs: args.ttlMs,
+          allowedSystems: args.allowedSystems,
           clear: args.clear === true,
         }),
       });
@@ -2332,6 +2333,9 @@ function registerSessionIdentity() {
     });
     if (finalId && !process.env.THUMBGATE_SESSION_AGENT) {
       process.env.THUMBGATE_SESSION_AGENT = finalId;
+      // This server exported the id (made up, or copied from THUMBGATE_AGENT_ID), so the hook process
+      // cannot see it: scope keying must not use it (see currentScopeSessionId).
+      process.env.THUMBGATE_SESSION_AGENT_GENERATED = '1';
     }
     // MCP tool telemetry (recordMcpToolTrace) attributes via THUMBGATE_AGENT_ID;
     // without this a generated identity would trace as agentId "unknown".

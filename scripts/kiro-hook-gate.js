@@ -110,20 +110,6 @@ const STORE_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-store]: this wou
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
-const KIRO_VAR_ASSIGN_RE = /\b[A-Za-z_][A-Za-z0-9_]*=[^\s;&|]*\.kiro(?=$|[\\/\s'";|&)>])/;
-function splitTopLevelSegments(cmd) {
-  const segs = []; let cur = ''; let q = '';
-  for (let i = 0; i < cmd.length; i += 1) {
-    const ch = cmd[i];
-    if (ch === '\\' && q !== '\'' && i + 1 < cmd.length) { cur += ch + cmd[++i]; continue; }
-    if (q) { if (ch === q) q = ''; cur += ch; continue; }
-    if (ch === '\'' || ch === '"') { q = ch; cur += ch; continue; }
-    if (ch === ';' || ch === '\n' || ((ch === '&' || ch === '|') && cmd[i + 1] === ch)) { segs.push(cur); cur = ''; if (ch === '&' || ch === '|') i += 1; continue; }
-    cur += ch;
-  }
-  return cur ? [...segs, cur] : segs;
-}
-
 /** Deny reason when a Kiro call would rewrite or delete the ThumbGate hooks, else null. */
 function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const mapped = kiroToolToClaude(toolName, toolInput);
@@ -131,9 +117,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
     if (namesKiroStore(c) && [SHELL_MUTATION_RE,STORE_REDIRECT_RE, STORE_CHANGE_RE].some((re) => re.test(c))) return STORE_PROTECT_REASON;
-    if (!KIRO_NAME_RE.test(c) || require('./send-gate').isReadOnlyCall('Bash', { command: c })) return null;
-    if ((KIRO_VAR_ASSIGN_RE.test(c) || /(?:^|[\s;|&(])(?:cd|pushd)\s+/i.test(c)) && SHELL_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
-    return splitTopLevelSegments(c).some((seg) => KIRO_NAME_RE.test(seg) && SHELL_MUTATION_RE.test(seg)) ? SELF_PROTECT_REASON : null;
+    return KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');
@@ -169,8 +153,10 @@ async function runKiroGate(stdinText, { global = false } = {}) {
     // The same id the capture uses (bin/cli.js), so one session has one record.
     if (global && stepsAside(cwd, 'gate', process.env.KIRO_SESSION_ID || payload.session_id)) return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
     useKiroStore(cwd, global);
+    const ran = () => { if (!global) recordProjectRun(cwd, 'gate', process.env.KIRO_SESSION_ID || payload.session_id); };
     const guard = selfProtectReason(payload.tool_name, payload.tool_input, cwd);
     if (guard) {
+      ran();
       recordHostEvent(cwd, { kind: 'gate', decision: 'deny', guard: 'self-protect' });
       return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     }
@@ -180,10 +166,13 @@ async function runKiroGate(stdinText, { global = false } = {}) {
       thumbgate_host: 'kiro',
       ...(payload.session_id ? { session_id: String(payload.session_id) } : {}),
     };
-    const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-    const verdict = await runAsync(input);
-    const out = require('./pax-hook-gate').verdictToPax(verdict);
+    const { runAsync, rememberAllowedShellCommand } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
+    const { verdictToPax, finalVerdict } = require('./pax-hook-gate');
+    const engineOut = await runAsync(input, { recordAllowed: false });
+    const out = verdictToPax(finalVerdict(engineOut, input, { host: 'kiro' }));
+    if (out.exitCode !== EXIT_BLOCK) rememberAllowedShellCommand(input, engineOut);
     recordHostEvent(cwd, { kind: 'gate', decision: out.decision });
+    ran();
     return out;
   } catch (err) {
     recordHostEvent(payload && payload.cwd, { kind: 'gate', decision: 'deny', error: true });
@@ -209,7 +198,7 @@ const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
  */
 function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), global = false, cli = path.join(PKG_ROOT, 'bin', 'cli.js'), spawn = spawnSync } = {}) {
   const text = str(prompt);
-  // Asked on every prompt, so a session is first seen before the agent has run a tool.
+  if (!global) recordProjectRun(cwd, 'capture', sessionId);
   const aside = global && stepsAside(cwd, 'capture', sessionId);
   if (!text.trim()) return { exitCode: EXIT_ALLOW, stdout: '' };
   const { classifyPrompt } = require('./kiro-thumbs-loop');
@@ -222,12 +211,15 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), global = 
   const override = OVERRIDE_PROMPT.test(text);
   if (!thumb && !release && !override) return { exitCode: EXIT_ALLOW, stdout: '' };
   if (aside) return { exitCode: EXIT_ALLOW, stdout: '' };
+  const claim = sessionId ? { skip: false } : claimPrompt(cwd, text, global ? 'global' : 'project');
+  if (claim.skip) return { exitCode: EXIT_ALLOW, stdout: '' };
   useKiroStore(cwd, global);
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });
   if (override && !thumb) return { exitCode: EXIT_ALLOW, stdout: str(child && child.stdout) };
   if (!thumb) return { exitCode: EXIT_ALLOW, stdout: '' };
   if (!child || child.error || child.signal || child.status !== 0) {
+    try { if (claim.file) fs.unlinkSync(claim.file); } catch { /* it expires */ } // let the other copy try
     return { exitCode: EXIT_ALLOW, stdout: `ThumbGate could not store that thumbs ${signal.signal}. Tell the person it was not saved.\n` };
   }
   recordHostEvent(cwd, { kind: 'capture', signal: signal.signal });
@@ -391,28 +383,60 @@ function projectHookCovers(cwd, job) {
   }
 }
 
+const sha32 = (text) => require('crypto').createHash('sha256').update(String(text)).digest('hex').slice(0, 32);
+const globalHooksInstalled = () => fs.existsSync(path.join(os.homedir(), '.kiro', 'hooks', 'thumbgate.json'));
+const proofFile = (sessionId, job) => path.join(KIRO_STORES(), 'sessions', `${sha32(sessionId)}.${job}`);
+
 /**
- * True when a global hook should leave the job to the project copy. Kiro may not load a hook file added while a session
- * runs, so the copy must have been there when this session was first seen, in the folder it was first seen in. That
- * record sits under the Kiro store root, which the agent is stopped from changing. Anything unknown answers false: the
- * global hook then runs.
+ * Called by a project copy once it runs: proof that Kiro loaded that job's hook in this session. A hook file on disk is no
+ * proof, because Kiro may not load one added while a session runs. Written only when the global hooks are installed. It
+ * sits under the Kiro store root, which the agent is stopped from changing.
+ */
+function recordProjectRun(cwd, job, sessionId) {
+  if (!sessionId || !globalHooksInstalled()) return;
+  try {
+    const file = proofFile(sessionId, job);
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, realDir(cwd || process.cwd()), { mode: 0o600 });
+  } catch { /* without the record the global hook runs too */ }
+}
+
+/**
+ * True when a global hook should leave the job to the project copy: that copy of the same job has run in this session and
+ * folder, and the file still declares it. Anything unknown answers false, so the global hook runs.
  */
 function stepsAside(cwd, job, sessionId) {
   const folder = realDir(cwd || process.cwd());
   if (!sessionId || selectKiroStore(folder).kind === 'none') return false;
-  const sessions = path.join(KIRO_STORES(), 'sessions');
-  const record = path.join(sessions, require('crypto').createHash('sha256').update(String(sessionId)).digest('hex').slice(0, 32));
   try {
-    fs.mkdirSync(sessions, { recursive: true, mode: 0o700 });
-    const seen = { folder, gate: projectHookCovers(folder, 'gate'), capture: projectHookCovers(folder, 'capture') };
-    fs.writeFileSync(record, JSON.stringify(seen), { flag: 'wx', mode: 0o600 });
-  } catch { /* already recorded */ }
-  try {
-    const seen = JSON.parse(fs.readFileSync(record, 'utf8'));
-    return seen.folder === folder && seen[job] === true && projectHookCovers(folder, job);
+    return fs.readFileSync(proofFile(sessionId, job), 'utf8') === folder && projectHookCovers(folder, job);
   } catch {
     return false;
   }
+}
+
+/**
+ * With no session id the capture cannot tell that both copies were handed one prompt. So when both may run, each claims it,
+ * and the one that finds the other's fresh claim leaves it. Returns { skip, file }. A person who types the same words again
+ * is still counted: the claim goes once the second copy has seen it, and a copy never yields to its own.
+ */
+function claimPrompt(cwd, text, role) {
+  const folder = realDir(cwd || process.cwd());
+  if (!globalHooksInstalled() || !projectHookCovers(folder, 'capture')) return { skip: false };
+  const file = path.join(KIRO_STORES(), 'prompts', sha32(`${folder}\n${text}`));
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, role, { flag: 'wx', mode: 0o600 });
+  } catch {
+    try {
+      if (fs.readFileSync(file, 'utf8') !== role && Date.now() - fs.statSync(file).mtimeMs < 30000) {
+        fs.unlinkSync(file);
+        return { skip: true };
+      }
+      fs.writeFileSync(file, role, { mode: 0o600 });
+    } catch { return { skip: false }; }
+  }
+  return { skip: false, file };
 }
 
 const KIRO_HOOKS_GLOBAL = {
