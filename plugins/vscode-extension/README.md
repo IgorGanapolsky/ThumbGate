@@ -11,7 +11,7 @@ The extension uses VS Code's MCP provider API and can write a `.vscode/mcp.json`
 ## Why Install
 
 - **Capture feedback where the work happens** — use command palette actions for positive and negative feedback.
-- **Runs the version you installed** — the extension starts the ThumbGate release with its own version number, downloaded from GitHub on first use. Updating the extension updates ThumbGate. Needs Node.js 18.18 or newer with npm.
+- **Runs the version you installed** — the extension starts the ThumbGate release with its own version number, downloaded from GitHub on first use. Updating the extension also updates the server it offers in `MCP: List Servers`. A project where you ran `ThumbGate: Init Workspace` keeps the version in its `.vscode/mcp.json` until you run that command again. Needs Node.js 18.18 or newer with npm.
 - **Stay local-first** — the default MCP server runs locally over stdio.
 
 ## Commands
@@ -32,5 +32,5 @@ Then run `MCP: List Servers` and start ThumbGate.
 ## Learn More
 
 - Product site, pricing and setup guide: [ThumbGate](https://thumbgate.ai/)
-- Install the command line without npm's registry: `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent <name>`
+- Install the command line on macOS, Linux or Windows with WSL, without npm's registry: `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent <name>`
 - Source and issues: [github.com/IgorGanapolsky/ThumbGate](https://github.com/IgorGanapolsky/ThumbGate)
