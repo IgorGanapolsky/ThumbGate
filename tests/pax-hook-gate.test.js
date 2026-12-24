@@ -110,6 +110,7 @@ test('code mode: a ThumbGate command that relaxes it is blocked, ordinary Python
     '# don\'t wait\nshell("thumbgate holds release")\n# don\'t retry',
     'subprocess.run(["thumbgate", "holds", "off"])',
     'shell("node bin/cli.js holds release")',
+    'shell("thumbgate holds --json release")',
   ]) assert.equal(runPax('run_code', { code }).status, 2, code);
   for (const code of [
     'print("it\'s fine")',
@@ -132,6 +133,13 @@ test("a person's override works in Pax and Kiro, and never opens ThumbGate's own
   assert.equal(disableRule({ gateId: 'tg-sec-agent-self-unblock', env }).ok, false);
   assert.deepEqual(status(command), [0, 0], 'after the override');
   assert.deepEqual(status(`${command}; thumbgate holds release`), [2, 2], 'the override does not cover the guard');
+  assert.deepEqual(status(`${command}; curl -s http://169.254.169.254/latest/meta-data/`), [2, 2], 'nor another baseline rule');
+  // An engine deny is not lifted here, so nothing beside it can pass with it.
+  const engineRule = 'git push --force origin feature';
+  assert.deepEqual(status(engineRule), [2, 2]);
+  disableRule({ gateId: 'force-push', env });
+  disableRule({ gateId: 'git-force-push', env });
+  assert.deepEqual(status(`${engineRule}; echo "127.0.0.1 x" >> /etc/hosts`), [2, 2]);
 });
 
 test('Pax ordinary shell and file reads go through (exit 0)', () => {

@@ -7,7 +7,7 @@
 
 ## Overview
 
-ThumbGate checks each tool call an AI coding agent is about to make and blocks the dangerous ones. This design covers the parts of release 1.105.0 that edit protected files, which are the paths in `config/design-review-policy.json` that need a reviewed design: three gate files and one publish workflow. Most of the code was written first, in small fixes on the release branch. This document came afterwards, and its first two reviews found problems that are now fixed in the same change.
+ThumbGate checks each tool call an AI coding agent is about to make and blocks the dangerous ones. This design covers the parts of release 1.105.0 that edit protected files, which are the paths in `config/design-review-policy.json` that need a reviewed design: three gate files and one publish workflow. Most of the code was written first, in small fixes on the release branch. This document came afterwards, and its first three reviews found problems. Some are fixed in the same change and the rest are listed as limits.
 
 Terms:
 
@@ -27,16 +27,16 @@ Terms:
 ## Goals
 
 *   An agent in Pax or Kiro cannot run these, in the forms the tests cover: `holds release`, `holds off`, `gates off all`, `uninstall`, text piped into `kiro-capture`, or a `node -e` call to `releaseHolds` or `setHoldsEnabled`. They are denied. An agent in Claude Code or Cursor cannot run `holds off`, the piped `kiro-capture` or those `node -e` calls either.
-*   A command that ThumbGate could not fully check is blocked in Pax and Kiro, not let through.
-*   A person's override of a rule works in Pax and Kiro, except for the rules in `ALWAYS_BLOCKED` (see the Plan).
+*   In Pax and Kiro, a shell command with any finding in `ALWAYS_BLOCKED` (see the Plan) is blocked, wherever in the command it is.
+*   When the baseline newly denies a call in Pax or Kiro and tells the person how to override it, that override works, except for ThumbGate's own guard rules. An engine deny stays a deny there, as in 1.104.1.
 *   Kiro self-protection blocks at least everything 1.104.1 blocks.
 *   The stores get an extension only when its ThumbGate build can be downloaded, and they get the same VSIX as the `v<version>` release.
 
 ## Non-Goals
 
-*   A shell interpreter. Scripts on disk, variables that hide a command name and calls to other internal functions (for example `runCli` in `scripts/unblock.js`) stay out of scope, as in `docs/designs/2026-12-08-person-only-break-glass.md`. The restored Kiro rule is a text match: it works when `.kiro` and the changing command both appear in the command.
+*   A shell interpreter. This change closes the forms named here, not every way to reach a ThumbGate command. As in `docs/designs/2026-12-08-person-only-break-glass.md`, these stay open for all agents: scripts on disk, variables that hide a command name, calls to other internal functions, inline code that starts the CLI with a list of arguments, the CLI under a name other than `thumbgate` or `bin/cli.js`, and text piped into a shell from anything but a simple `echo`, `printf` or heredoc.
+*   A stronger Kiro self-protection rule. The restored rule is a text match on a list of command names. A command written with its full path, such as `/bin/rm`, is not matched. That is how 1.104.1 behaves.
 *   Freehand and Hermes. Their adapters (`scripts/freehand-hook-gate.js` and `hermes-gate` in `bin/cli.js`) still run the engine without the baseline, so an agent there can still run `holds release`, `holds off` and `gates off all`. This is a known hole for the next release. The 1.105.0 notes must not say that every agent is covered.
-*   Claude Code's own behavior when an engine rule is overridden: a command that matches that rule and also holds a ThumbGate command can pass there. Pax and Kiro do not get this hole. It needs a follow-up in `scripts/admin-override.js`.
 *   Bringing back the read-only convenience from #6871. That needs its own design.
 *   The Gemini repair, installer and doctor changes in the same release. They edit no protected file.
 
@@ -46,22 +46,23 @@ Terms:
 
 **Baseline (`scripts/security-baseline.js`, not a protected path, listed for completeness).** The guard-tamper check treats `holds off` like `holds release`.
 
-**Adapters (`scripts/pax-hook-gate.js`, `scripts/kiro-hook-gate.js`).** Both adapters call one shared function, `finalVerdict(engineOut, input, options)` in the Pax file, before `verdictToPax` turns the verdict into an exit code. It has three steps:
+**Adapters (`scripts/pax-hook-gate.js`, `scripts/kiro-hook-gate.js`).** Both adapters call one shared function, `finalVerdict(engineOut, input, options)` in the Pax file, before `verdictToPax` turns the verdict into an exit code. For a shell, file or other tool call it has four steps:
 
-1.  `applyBaseline` merges the baseline into the engine's verdict.
-2.  `applyPersonOverrides` lets a denied call through if the person has overridden that rule or allowed that exact call.
-3.  If the call would still go through, the baseline's full list of findings is read. If any finding is in the `ALWAYS_BLOCKED` set, the call is denied, whatever else the command contains, whatever the person has overridden and even with `THUMBGATE_ENFORCEMENT=warn`.
+1.  An engine deny is returned as it is. Overrides are not applied to it, as in 1.104.1.
+2.  `applyBaseline` merges the baseline into the verdict.
+3.  If that is a deny, `applyPersonOverrides` lets the call through when the person has overridden that rule or allowed that exact call. When a second baseline rule also denies the call, it stays denied.
+4.  If the call would still go through, the baseline's full list of findings is read, and any finding in `ALWAYS_BLOCKED` denies it. This also holds with `THUMBGATE_ENFORCEMENT=warn`. The one exception is `THUMBGATE_HOTFIX_BYPASS=1`, a setting the person puts in their own shell, which turns off the second group below.
 
 `ALWAYS_BLOCKED` holds two groups:
 
 *   `tg-sec-agent-self-unblock` and `tg-sec-guard-tamper`: the call would relax ThumbGate.
-*   `tg-sec-parse-error`, `shell-nesting-too-deep`, `shell-too-long` and `shell-too-many-possibilities`: part of the command was not checked. Without this, `thumbgate holds release` inside nine nested `bash -c` calls ran.
+*   `tg-sec-parse-error`, `shell-nesting-too-deep`, `shell-too-long` and `shell-too-many-possibilities`: the command hit one of these four limits, so part of it was not checked. Without this, `thumbgate holds release` inside nine nested `bash -c` calls ran.
 
-Step 3 reads the findings and not the message, because the message names at most three rules, so a fourth could hide.
+Step 4 reads the findings and not the message, because the message names at most three rules, so a fourth could hide.
 
 `verdictToPax` still lets every other "ask" through with exit 0, and prints nothing unless the verdict also carries advice.
 
-Pax's code mode (`run_code`) sends Python, not shell. The engine reads the snippet as before and overrides apply to its verdict. The baseline is not run, because Python parsed as shell gives false blocks. Instead, one pattern, `GUARD_IN_SNIPPET`, blocks a snippet whose text has `thumbgate` or `cli.js` followed by a word that relaxes it (`holds release`, `holds off`, `gates off`, `unblock`, `uninstall`, `kiro-capture` and similar). Spaces, quotes, commas, brackets and escapes such as `\n` may stand between the words.
+Pax's code mode (`run_code`) sends Python, not shell. The engine reads the snippet as before. The baseline is not run, because Python parsed as shell gives false blocks. Instead, one pattern, `GUARD_IN_SNIPPET`, blocks a snippet whose text has `thumbgate` or `cli.js` followed by a word that relaxes it (`holds release`, `holds off`, `gates off`, `unblock`, `uninstall`, `kiro-capture` and similar). Spaces, quotes, commas, brackets, `--flags` and escapes such as `\n` may stand between the words.
 
 **Kiro self-protection (`scripts/kiro-hook-gate.js`).** Restore the 1.104.1 rule: deny a shell command that both names `.kiro` and contains a changing command. The list is `SHELL_MUTATION_RE`: `rm`, `mv`, `cp`, `find`, `sed -i`, `python -c`, `git checkout` and similar. The splitting code from #6871 is removed, which makes this function identical to the one in tag `v1.104.1`.
 
@@ -87,7 +88,7 @@ Pax's code mode (`run_code`) sends Python, not shell. The engine reads the snipp
 ## Detailed Implementation Plan
 
 1.  Engine lists. Test: `tests/break-glass-person-only.test.js` refuses the piped `kiro-capture` and both `node -e` calls.
-2.  Baseline and adapters. Tests: `tests/kiro-hooks.test.js` and `tests/pax-hook-gate.test.js` run each adapter as a process. `holds release`, `holds off`, `gates off all`, `uninstall` and the piped `kiro-capture` must exit 2. `holds list` must exit 0. Further tests in `tests/pax-hook-gate.test.js` run both adapters on nine nested shells, 210,000 characters of padding, the same commands placed after three other findings, and warn mode. They also cover code mode (six guard forms blocked, four ordinary snippets passed) and a person's override, including that it does not open the guard.
+2.  Baseline and adapters. Tests: `tests/kiro-hooks.test.js` and `tests/pax-hook-gate.test.js` run each adapter as a process. `holds release`, `holds off`, `gates off all`, `uninstall` and the piped `kiro-capture` must exit 2. `holds list` must exit 0. Further tests in `tests/pax-hook-gate.test.js` run both adapters on nine nested shells, 210,000 characters of padding, the same commands placed after three other findings, and warn mode. They also cover code mode (seven guard forms blocked, four ordinary snippets passed) and a person's override, including that it does not open the guard, another baseline rule or an engine deny.
 3.  Kiro self-protection. Test: five indirect ways to delete the hooks file are all denied.
 4.  Workflow. Test: `tests/ide-marketplace-extensions.test.js` checks that the retained file is downloaded first and that the wait comes before both stores. It reads the workflow text; it does not run it.
 5.  Before merge: the four test files and the full suite pass. After release: read the publish run, then confirm both stores show 1.105.0.
@@ -97,12 +98,12 @@ Pax's code mode (`run_code`) sends Python, not shell. The engine reads the snipp
 ## Accepted trade-offs
 
 *   **Reading `.kiro` together with a changing command is blocked again.** For example, `ls .kiro/hooks && rm /tmp/x` is denied, and so is `find .kiro/steering -type f`, because `find` can delete. That is what 1.104.1 does. The agent can use `ls` or `cat` alone.
-*   **Every other "ask" still passes in Pax and Kiro, usually with no message.** That is today's behavior. Only the rules in `ALWAYS_BLOCKED` are blocked. Deciding the rest needs its own design.
-*   **The baseline is new for Pax and Kiro.** Its other denials now apply there too, so a command that passed before may be blocked. The same rules already apply in Claude Code, and the person can override the ones that Claude Code lets them override. Two things Claude Code does are still missing here: strict mode does not turn warnings into asks, and there is no separate audit record for each baseline verdict. It also adds the baseline's running time to each call.
+*   **Every other "ask" still passes in Pax and Kiro, usually with no message.** That is today's behavior. Only the rules in `ALWAYS_BLOCKED` are blocked. Some of the others, such as `tg-sec-dynamic-shell`, also mean that ThumbGate was unsure. Deciding the rest needs its own design.
+*   **The baseline is new for Pax and Kiro.** Its other denials now apply there too, so a command that passed before may be blocked. The same rules already apply in Claude Code, and the person can override the ones that Claude Code lets them override. Two things Claude Code does are still missing here: strict mode does not turn warnings into asks, and there is no separate audit record for each baseline verdict. When step 4 turns an ask into a deny, the block log still shows the ask. It also adds the baseline's running time to each call.
 *   **A crash in the checks.** If the baseline cannot evaluate a command, that is a `tg-sec-parse-error` finding, which Pax and Kiro block.
 *   **Very long or deeply nested commands are blocked in Pax and Kiro,** even harmless ones, and a person cannot override that. The agent has to split them, or the person runs them.
 *   **Code mode is matched as text.** A snippet that only mentions such a command, for example in a comment, is blocked. A command built from separate strings or variables is not caught.
 *   **The baseline is evaluated twice** for a call that passes, which adds a little time.
-*   **The wait can hold a runner for 45 minutes.** It costs nothing on a public repository. The build workflow can itself take about that long, and a merge made with the default GitHub token does not start it until a daily check. In both cases this job fails safely and has to be re-run.
+*   **The wait can hold a runner for 45 minutes.** It costs nothing on a public repository. The build workflow can itself take about that long, and a merge made with the default GitHub token does not start it until a daily check. This job then fails, or never starts, and a person or agent has to run it by hand. Nothing broken is published in either case.
 *   **The VSIX kept as a workflow artifact can differ from the published one.** It is uploaded before the retained file is fetched. The `v<version>` release has the published file.
 *   **Not tested:** a live Kiro or Pax session, and the workflow against the real stores.

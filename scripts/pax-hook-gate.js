@@ -151,25 +151,27 @@ const ALWAYS_BLOCKED = new Set(['tg-sec-agent-self-unblock', 'tg-sec-guard-tampe
 
 // Code mode is Python, which the shell checks cannot read, so a ThumbGate command that relaxes it is matched as text.
 // Quotes, commas, brackets, spaces and escapes such as \n may stand between the words: shell("..."), ["thumbgate", "holds", "off"].
-const GUARD_IN_SNIPPET = /(?:thumbgate|cli\.js)(?:@[\w.]+)?(?:[\s"'`,[\]()]|\\.)+(?:holds(?:[\s"'`,[\]()]|\\.)+(?:release|off)|gates(?:[\s"'`,[\]()]|\\.)+off|auto-approve(?:[\s"'`,[\]()]|\\.)+on|unblock|override|approve|disable|uninstall|bypass|break-?glass|kiro-capture|hook-auto-capture|cursor-prompt)\b/i;
+const GUARD_IN_SNIPPET = /(?:thumbgate|cli\.js)(?:@[\w.]+)?(?:[\s"'`,[\]()]|\\.|--[\w-]+)+(?:holds(?:[\s"'`,[\]()]|\\.|--[\w-]+)+(?:release|off)|gates(?:[\s"'`,[\]()]|\\.|--[\w-]+)+off|auto-approve(?:[\s"'`,[\]()]|\\.|--[\w-]+)+on|unblock|override|approve|disable|uninstall|bypass|break-?glass|kiro-capture|hook-auto-capture|cursor-prompt)\b/i;
 
 function denyOutput(gate, message) {
   const reason = `[GATE:${gate}] ${message}`;
   return JSON.stringify({ decision: 'block', reason, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 }
 
-/** Engine verdict -> final verdict for a host without prompts: baseline, the person's overrides, then ALWAYS_BLOCKED. */
+/** Engine verdict -> final verdict for a host without prompts. An engine deny stands, as it did before the baseline ran here. */
 function finalVerdict(engineOut, input, { host, snippet = false }) {
-  const env = process.env;
-  const baseline = require(path.join(PKG_ROOT, 'scripts', 'security-baseline'));
-  const checked = snippet ? engineOut : baseline.applyBaseline(engineOut, input, { env, host });
-  let out = checked;
-  try { out = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(checked, input, env); } catch { /* keep the verdict */ }
-  if (verdictToPax(out).exitCode === EXIT_BLOCK) return out;
+  if (verdictToPax(engineOut).exitCode === EXIT_BLOCK) return engineOut;
   if (snippet) {
     return GUARD_IN_SNIPPET.test(str(input.tool_input.command))
-      ? denyOutput('tg-sec-agent-self-unblock', 'This snippet names a ThumbGate command that relaxes its checks. Only the person can run it.') : out;
+      ? denyOutput('tg-sec-agent-self-unblock', 'This snippet names a ThumbGate command that relaxes its checks. Only the person can run it.') : engineOut;
   }
+  const env = process.env;
+  const baseline = require(path.join(PKG_ROOT, 'scripts', 'security-baseline'));
+  const checked = baseline.applyBaseline(engineOut, input, { env, host });
+  let out = checked;
+  // Only a baseline deny reaches this. The person is told these can be overridden, so the override has to work.
+  try { out = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(checked, input, env); } catch { /* keep the verdict */ }
+  if (verdictToPax(out).exitCode === EXIT_BLOCK) return out;
   const found = baseline.evaluateSecurityBaseline(input, { env }).findings.find((f) => ALWAYS_BLOCKED.has(f.gate));
   return found ? denyOutput(found.gate, `${found.message} This agent cannot show an approval prompt, so the call is blocked. Use a shorter, simpler command, or ask the person to run it.`) : out;
 }
