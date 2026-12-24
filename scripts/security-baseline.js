@@ -20,6 +20,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { applyPatchInput, patchText } = require('./harness-tool-names');
 
 const MAX_DEPTH = 6;
 const MAX_LEN = 200000;
@@ -2598,6 +2599,15 @@ function evaluateToolCall(toolName, toolInput, ctx) {
   const bare = name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
   const isMcp = /^mcp__/.test(name);
   const execLike = isMcp && (EXEC_NAME.test(bare) || EXEC_NAME.test(name.slice(5)));
+  // Codex sends a file edit as a patch in `command`: judge each file it names as an edit of that file.
+  if (name === 'apply_patch') {
+    const patched = applyPatchInput(input, ctx.cwd);
+    if (patched) {
+      for (const section of patched.sections) evaluateToolCall('Edit', { file_path: section.file, new_string: section.added }, ctx);
+      return;
+    }
+    if (patchText(input).includes('*** Begin Patch')) add(ctx, 'ask', 'tg-sec-parse-error', 'ThumbGate could not read which files this patch changes. Human approval required.', { tier: 'medium' });
+  }
   if (SHELL_TOOLS.test(name) || execLike) {
     for (const c of fieldValues(input, COMMAND_FIELDS)) { analyzeShell(c, ctx); scanSecrets(c, ctx, 'the command'); }
   }

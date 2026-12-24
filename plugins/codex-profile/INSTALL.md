@@ -138,7 +138,7 @@ command = "sh"
 args = ["-lc", "[ -x \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" ] && exec \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" \"serve\" || mkdir -p \"$HOME/.thumbgate/runtime\" && exec npm \"exec\" \"--prefix\" \"$HOME/.thumbgate/runtime\" \"--yes\" \"--package\" \"thumbgate@latest\" \"--\" \"thumbgate\" \"serve\""]
 ```
 
-The launcher resolves `thumbgate@latest` each time Codex starts the MCP server instead of reusing a stale installed binary. If you are developing from an unpublished local checkout, `npx thumbgate init --agent codex` falls back to the local `adapters/mcp/server-stdio.js` path so work-in-progress code still runs.
+The launcher resolves `thumbgate@latest` each time Codex starts the MCP server instead of reusing a stale installed binary. If you are developing from an unpublished local checkout, `node bin/cli.js init --agent codex` from that checkout falls back to the local `adapters/mcp/server-stdio.js` path so work-in-progress code still runs.
 
 The repo-local Codex app plugin ships the same auto-updating runtime path through `plugins/codex-profile/.mcp.json`, so the manual config and plugin metadata stay aligned.
 
@@ -149,13 +149,18 @@ The repo-local Codex app plugin ships the same auto-updating runtime path throug
   "hooks": {
     "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" gate-check" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" hook-auto-capture" }] }],
-    "PostToolUse": [{ "matcher": "mcp__thumbgate__feedback_stats|mcp__thumbgate__dashboard", "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" cache-update" }] }],
+    "PostToolUse": [
+      { "matcher": "mcp__thumbgate__feedback_stats|mcp__thumbgate__dashboard", "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" cache-update" }] },
+      { "matcher": ".*", "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" observe-tool-result" }] }
+    ],
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" session-start" }] }]
   }
 }
 ```
 
 The generated file holds your home folder's full path in place of `$HOME`. Open Codex and run `/hooks` once to trust the hooks; Codex skips hooks you have not reviewed.
+
+Codex cannot show ThumbGate's approval prompt, so a call that would ask you in another agent is refused in Codex, with the way to allow it once.
 
 ## Verify
 

@@ -82,17 +82,31 @@ function canonicalizeToolInput(toolInput) {
 }
 
 // Codex reports every file edit as apply_patch, with the patch text in `command`. Gates read file paths, so hand them
-// the files the patch names (absolute, from the session's folder) and the lines it adds.
-const PATCH_FILE_LINE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/gm;
+// the files the patch names (absolute, from the session's folder) and the lines it adds, per file and together.
+// Codex trims a header line before reading it, so leading space does not hide one.
+const PATCH_FILE_LINE = /^\s*\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/;
 
-function applyPatchInput(toolInput, cwd) {
+function patchText(toolInput) {
   const value = toolInput?.command ?? toolInput?.input ?? toolInput?.patch;
   const patch = Array.isArray(value) ? value.find((item) => String(item).includes('*** ')) : value;
-  if (typeof patch !== 'string') return null;
-  const files = [...new Set([...patch.matchAll(PATCH_FILE_LINE)].map((match) => path.resolve(cwd || process.cwd(), match[1])))];
-  if (!files.length) return null;
-  const added = patch.split('\n').filter((line) => line.startsWith('+')).map((line) => line.slice(1)).join('\n');
-  return { file_path: files[0], file_paths: files, new_string: added };
+  return typeof patch === 'string' ? patch : '';
+}
+
+function applyPatchInput(toolInput, cwd) {
+  const sections = [];
+  for (const line of patchText(toolInput).split('\n')) {
+    const header = PATCH_FILE_LINE.exec(line);
+    if (header) sections.push({ file: path.resolve(cwd || process.cwd(), header[1]), added: [] });
+    else if (line.startsWith('+') && sections.length) sections[sections.length - 1].added.push(line.slice(1));
+  }
+  if (!sections.length) return null;
+  const files = [...new Set(sections.map((section) => section.file))];
+  return {
+    file_path: files[0],
+    file_paths: files,
+    new_string: sections.flatMap((section) => section.added).join('\n'),
+    sections: sections.map((section) => ({ file: section.file, added: section.added.join('\n') })),
+  };
 }
 
 function canonicalizeToolCall(toolName, toolInput, { cwd } = {}) {
@@ -106,6 +120,7 @@ function canonicalizeToolCall(toolName, toolInput, { cwd } = {}) {
 
 module.exports = {
   applyPatchInput,
+  patchText,
   canonicalizeToolCall,
   canonicalizeToolName,
   canonicalizeToolInput,

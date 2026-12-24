@@ -187,6 +187,22 @@ const TOML_SECTION_HEADER = new RegExp(`^${TOML_HEADER}`, 'm');
 const TOML_SECTION_START = new RegExp(`^(?=${TOML_HEADER.replace(`(${TOML_PATH})`, () => `(?:${TOML_PATH})`)})`, 'm');
 const TOML_KEY_PART = new RegExp(TOML_KEY, 'g');
 
+// A [hooks.*] table is ThumbGate's when what it runs is ThumbGate, not when it only mentions the name.
+function tomlHookRunsThumbGate(section) {
+  const read = (key) => {
+    const raw = new RegExp(String.raw`^[ \t]*${key}[ \t]*=[ \t]*(.+?)[ \t]*\r?$`, 'm').exec(section)?.[1];
+    if (raw === undefined) return '';
+    try { return JSON.parse(raw); } catch { return /^'.*'$/.test(raw) ? raw.slice(1, -1) : null; }
+  };
+  const command = read('command');
+  const args = read('args');
+  // A value this cannot read (a multi-line array): fall back to whether it names a ThumbGate launcher.
+  if (command === null || args === null) return THUMBGATE_LAUNCHER.some((re) => re.test(section));
+  const list = Array.isArray(args) ? args : [];
+  const script = /^-\w*c$/.test(list[0] || '') ? list[1] : [command, ...list].join(' ');
+  return require('./auto-wire-hooks').isThumbgateCodexCommand(script);
+}
+
 // Codex keeps its MCP registration in TOML. Drop ThumbGate's tables (and their sub-tables); keep the rest.
 function stripThumbGateToml(text) {
   const sections = String(text).split(TOML_SECTION_START);
@@ -200,7 +216,7 @@ function stripThumbGateToml(text) {
   const removed = [];
   const next = sections.filter((section) => {
     const ours = ourServers.has(serverName(section))
-      || (keys(section)[0] === 'hooks' && keys(section).length > 1 && MENTIONS_THUMBGATE.test(section));
+      || (keys(section)[0] === 'hooks' && keys(section).length > 1 && tomlHookRunsThumbGate(section));
     if (ours) removed.push(`[${header(section)}]`);
     return !ours;
   }).join('');

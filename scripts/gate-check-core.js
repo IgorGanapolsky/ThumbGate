@@ -82,6 +82,25 @@ function strictWarningsAsk(output, env) {
   return JSON.stringify(parsed);
 }
 
+// Codex (its PreToolUse payload carries turn_id) does not support "ask" or decision "approve": it marks the hook as
+// failed and runs the call. So what would ask is refused there, and an approval is just no verdict.
+function forCodex(output, input = {}) {
+  if (!(input.thumbgate_host === 'codex' || (input.turn_id && input.hook_event_name === 'PreToolUse'))) return output;
+  let parsed;
+  try { parsed = JSON.parse(output); } catch { return output; }
+  if (!parsed) return output;
+  const hso = parsed.hookSpecificOutput;
+  if (hso?.permissionDecision === 'ask') {
+    const reason = `${hso.permissionDecisionReason || 'ThumbGate flagged this call for a person to approve.'} Codex cannot ask you, so it is refused.`;
+    Object.assign(hso, { permissionDecision: 'deny', permissionDecisionReason: reason });
+    Object.assign(parsed, { decision: 'block', reason });
+  } else {
+    if (parsed.decision === 'approve') { delete parsed.decision; delete parsed.reason; }
+    if (hso?.permissionDecision === 'allow' && !hso.updatedInput) { delete hso.permissionDecision; delete hso.permissionDecisionReason; }
+  }
+  return JSON.stringify(parsed);
+}
+
 // Admin override page (15 Dec 2026): a deny the person allowed once, or whose rule the person disabled, is let
 // through; any other deny tells the agent how the person can override (scripts/admin-override-dashboard.js).
 function withPersonOverrides(output, input, env) {
@@ -91,7 +110,7 @@ function withPersonOverrides(output, input, env) {
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
   const engineOut = await evaluateGateCheckInner(input, options);
-  const finalOut = withPersonOverrides(strictWarningsAsk(withBaseline(engineOut, input, env), env), input, env);
+  const finalOut = withPersonOverrides(forCodex(strictWarningsAsk(withBaseline(engineOut, input, env), env), input), input, env);
   return options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions);
 }
 
@@ -179,7 +198,7 @@ function hookBudgetMs(env = process.env) {
 function timeoutVerdict(input, limit, env, error = null) {
   const useEnv = env || process.env;
   const innerOut = timeoutVerdictInner(input, limit, useEnv, error);
-  const finalOut = withPersonOverrides(withBaseline(innerOut, input, useEnv), input, useEnv);
+  const finalOut = withPersonOverrides(forCodex(withBaseline(innerOut, input, useEnv), input), input, useEnv);
   return require('./first-block-upsell').applyBaselineActivationAndUpsell(innerOut, finalOut, useEnv);
 }
 

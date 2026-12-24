@@ -1,6 +1,7 @@
 # Codex MCP profile (copy into ~/.codex/config.toml or merge section)
-# Preferred: run `npx thumbgate init --agent codex` to also wire
-# ~/.codex/hooks.json with the ThumbGate hooks (status line: ~/.codex/config.json).
+# Preferred: install ThumbGate, then let it wire ~/.codex/hooks.json (status line: ~/.codex/config.json):
+#   curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent codex
+# Then open Codex and run /hooks once to trust the hooks. plugins/codex-profile/INSTALL.md says how to remove them.
 [mcp_servers.thumbgate]
 command = "sh"
 args = ["-lc", "[ -x \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" ] && exec \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" \"serve\" || mkdir -p \"$HOME/.thumbgate/runtime\" && exec npm \"exec\" \"--prefix\" \"$HOME/.thumbgate/runtime\" \"--yes\" \"--package\" \"thumbgate@latest\" \"--\" \"thumbgate\" \"serve\""]

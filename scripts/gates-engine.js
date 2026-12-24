@@ -458,7 +458,15 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   'i',
 );
 // Codex reads hooks.json and config.toml from $CODEX_HOME, which need not be a folder named .codex.
-const CODEX_HOMES = [String.raw`\.codex`, String.raw`\$\{?CODEX_HOME\}?`, String(process.env.CODEX_HOME || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)];
+// A custom home under the person's HOME can also be spelled ~/… or $HOME/… in a shell command.
+function codexHomeSpellings(custom = process.env.CODEX_HOME, userHome = os.homedir()) {
+  const slashes = (value) => String(value || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const literal = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  const home = slashes(custom);
+  const under = home && home.startsWith(`${slashes(userHome)}/`) ? literal(home.slice(slashes(userHome).length + 1)) : '';
+  return [literal(home), under && String.raw`(?:~|\$\{?HOME\}?["']?)\/${under}`];
+}
+const CODEX_HOMES = [String.raw`\.codex`, String.raw`\$\{?CODEX_HOME\}?`, ...codexHomeSpellings()];
 const CODEX_HOOK_FILES = String.raw`(?:${CODEX_HOMES.filter(Boolean).join('|')})\/(?:config\.toml|hooks\.json)(?![\w.-])`;
 const SELF_PROTECT_HOOK_TARGET_PATTERN = new RegExp(String.raw`(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/]+\.(?:js|sh)|hooks\/hooks\.json)$`, 'i');
 // A shell argument that IS a store directory (or one of its parents inside the project), so
@@ -4985,7 +4993,9 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       : SELF_PROTECT_HOOK_TARGET_PATTERN;
     if (EDIT_LIKE_TOOLS.has(toolName)) {
       matchText = affectedFiles.join(' ');
-      if (!targetPattern.test(matchText) && !(gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(toolInput))) return null;
+      // One patch names several files and the patterns end at a file name, so each is judged on its own.
+      const protectedFile = affectedFiles.some((file) => targetPattern.test(file));
+      if (!protectedFile && !(gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(toolInput))) return null;
       if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'

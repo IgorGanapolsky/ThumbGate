@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { wireCodexHooks } = require('./auto-wire-hooks');
+const { wireCodexHooks, isThumbgateCodexCommand } = require('./auto-wire-hooks');
 
 function codexDir(homeDir, env = process.env) {
   return env.CODEX_HOME || path.join(homeDir, '.codex');
@@ -20,6 +20,19 @@ function shouldAttemptCodexSelfHeal(options = {}) {
   return fs.existsSync(codexDir(homeDir, env));
 }
 
+// Repair only what was set up: ThumbGate's MCP server or one of its hooks. Removal takes both out, so it stays removed.
+function codexHasThumbGate(dir) {
+  const read = (name) => { try { return fs.readFileSync(path.join(dir, name), 'utf8'); } catch { return ''; } };
+  if (/^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(["']?)thumbgate\1[ \t]*[\].]/im.test(read('config.toml'))) return true;
+  return ['hooks.json', 'config.json'].some((name) => {
+    try {
+      return Object.values(JSON.parse(read(name)).hooks || {}).flat()
+        .flatMap((group) => group?.hooks || [])
+        .some((hook) => isThumbgateCodexCommand(hook?.command));
+    } catch { return false; }
+  });
+}
+
 function repairCodexHooks(options = {}) {
   const env = options.env || process.env;
   const homeDir = options.homeDir || env.HOME || env.USERPROFILE || '';
@@ -28,6 +41,7 @@ function repairCodexHooks(options = {}) {
   }
 
   const settingsPath = options.settingsPath || codexConfigPath(homeDir, env);
+  if (!codexHasThumbGate(path.dirname(settingsPath))) return { changed: false, skipped: true, reason: 'thumbgate-not-registered' };
   try {
     // No runtime download here: this runs at MCP start, and the server must answer at once.
     const result = wireCodexHooks({ settingsPath, dryRun: options.dryRun, fetchRuntime: false });

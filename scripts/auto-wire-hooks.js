@@ -964,7 +964,12 @@ function pruneCodexConfigJsonHooks(config) {
   for (const [lifecycle, defs] of Object.entries(CODEX_HOOKS)) {
     for (const hookDef of hookDefinitionList(defs)) {
       const pattern = hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle];
-      changed = removeThumbgateCommands(config.hooks, lifecycle, pattern) || changed;
+      // The whole command is judged, as in hooks.json: one that also runs another tool stays.
+      const pruned = pruneLegacyHookEntries(config.hooks[lifecycle], null, codexLegacyHook(pattern, null));
+      if (!pruned.removed) continue;
+      changed = true;
+      if (pruned.hooks.length) config.hooks[lifecycle] = pruned.hooks;
+      else delete config.hooks[lifecycle];
     }
   }
   if (Object.keys(config.hooks).length === 0) delete config.hooks;
