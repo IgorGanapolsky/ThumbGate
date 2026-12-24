@@ -178,7 +178,7 @@ async function rpc(token, method, params = {}) {
 const call = (token, name, args = {}) => rpc(token, 'tools/call', { name, arguments: args });
 const toolNames = async (token) => (await rpc(token, 'tools/list')).body.result.tools.map((tool) => tool.name).sort();
 const accountLog = (email) => fs.readFileSync(path.join(tmpDir, 'tenants', hooks.hashDataIdentity('sso_free', email), 'feedback-log.jsonl'), 'utf8');
-const FREE_TOOLS = ['capture_feedback', 'feedback_stats', 'feedback_summary'];
+const FREE_TOOLS = ['capture_feedback', 'feedback_stats', 'feedback_summary', 'recall'];
 
 test('signed out: the connect page goes to sign-in, with no key box', async () => {
   const res = await get((await startConnect()).url);
@@ -439,7 +439,14 @@ test('two free accounts keep separate stores, and the free limits apply', async 
   assert.doesNotMatch(logA, /second account alone|number 3/);
   assert.match(logB, /second account alone/);
   assert.doesNotMatch(logB, /Separate store check/);
-  assert.match(JSON.stringify((await call(b, 'recall', { query: 'x' })).body), /needs Pro/);
+  // Recall is on the free plan (3 a day), reads only the caller's own store, and carries no link.
+  const recalled = await call(b, 'recall', { query: 'Kept result' });
+  assert.ok(!recalled.body.result.isError, JSON.stringify(recalled.body));
+  assert.doesNotMatch(JSON.stringify(recalled.body), /http|Kept result/);
+  const ownRecall = await call(a, 'recall', { query: 'Kept result' });
+  assert.match(JSON.stringify(ownRecall.body), /Kept result/);
+  const search = await call(b, 'search_lessons', { query: 'x' });
+  assert.match(JSON.stringify(search.body), /is not on your plan/);
 });
 
 test('a free account that upgrades gets Pro tools without reconnecting, in the same store, and drops back when it ends', async () => {
