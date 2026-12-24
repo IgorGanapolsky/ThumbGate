@@ -1098,16 +1098,20 @@ test('CI workflow runs on PRs and merges to main and cancels stale non-main runs
   assert.match(workflow, /name: Check repository ruleset congruence[\s\S]*?npm run rulesets:check/);
 });
 
-test('CI runs the suite and coverage lanes in parallel and the required check needs both', () => {
+test('CI runs the sharded suite and coverage lanes in parallel and the required check needs every lane', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 
   // Coverage re-runs every test file (about 17 minutes). It runs as its own job so the two lanes
   // overlap, and "CI full suite" (the required check) stays red unless both are green.
   assert.match(workflow, /^  suite:\n(?:    #.*\n)*    name: CI suite \(tests, proofs, evals\)$/m);
   assert.match(workflow, /^  coverage:\n    name: CI coverage lane$/m);
-  assert.match(workflow, /^  test:\n(?:    #.*\n)*    name: CI full suite\n    runs-on: ubuntu-latest\n    needs: \[suite, coverage\]/m);
-  assert.match(workflow, /SUITE_RESULT: \$\{\{ needs\.suite\.result \}\}[\s\S]*?COVERAGE_RESULT: \$\{\{ needs\.coverage\.result \}\}/);
-  assert.match(workflow, /\[ "\$\{SUITE_RESULT\}" = "success" \] && \[ "\$\{COVERAGE_RESULT\}" = "success" \]/);
+  assert.match(workflow, /^  test:\n(?:    #.*\n)*    name: CI full suite\n    runs-on: ubuntu-latest\n    needs: \[suite, suite-shards, lcov, coverage\]/m);
+  assert.match(workflow, /SUITE_RESULT: \$\{\{ needs\.suite\.result \}\}[\s\S]*?SHARDS_RESULT: \$\{\{ needs\.suite-shards\.result \}\}[\s\S]*?LCOV_RESULT: \$\{\{ needs\.lcov\.result \}\}[\s\S]*?COVERAGE_RESULT: \$\{\{ needs\.coverage\.result \}\}/);
+  assert.match(workflow, /\[ "\$\{SUITE_RESULT\}" = "success" \] && \[ "\$\{SHARDS_RESULT\}" = "success" \] && \[ "\$\{LCOV_RESULT\}" = "success" \] && \[ "\$\{COVERAGE_RESULT\}" = "success" \]/);
+  // The npm test chain runs as 3 shards (1 in `suite`, 2 and 3 in `suite-shards`), 3 in total, never fewer.
+  assert.match(workflow, /run: node scripts\/ci-test-shards\.js run --shard 1 --of 3/);
+  assert.match(workflow, /run: node scripts\/ci-test-shards\.js run --shard \$\{\{ matrix\.shard \}\} --of 3/);
+  assert.match(workflow, /shard: \[2, 3\]/);
   // Coverage must not also sit inside the suite job, or the lanes would run it twice.
   const suiteJob = workflow.slice(workflow.indexOf('\n  suite:'), workflow.indexOf('\n  coverage:'));
   assert.doesNotMatch(suiteJob, /npm run test:coverage/);
@@ -1136,7 +1140,7 @@ test('CI workflow runs the full suite on every PR, with no focused scope modes',
   // Focused web/deps modes skipped npm test and the regression gates on PRs,
   // so their failures could first show up on main.
   assert.doesNotMatch(workflow, /ci-scope|Run focused (web|deps)/);
-  assert.match(workflow, /name:\s*Run tests\n(?:\s*#.*\n)*\s*env:[\s\S]*?run:\s*npm test/);
+  assert.match(workflow, /name:\s*Run tests\n(?:\s*#.*\n)*\s*env:[\s\S]*?run:\s*node scripts\/ci-test-shards\.js run --shard 1 --of 3/);
   assert.match(workflow, /name:\s*Verify holdout verdicts \(regression gate\)\n(?:\s*#.*\n)*\s*run:\s*npm run eval:holdout:verify/);
   // Coverage runs on PRs too.
   assert.match(workflow, /name:\s*Run coverage\n(?:\s*#.*\n)*\s*env:/);

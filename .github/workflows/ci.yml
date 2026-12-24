@@ -172,33 +172,15 @@ jobs:
           THUMBGATE_PUBLISH_STATE: unpublished
           THUMBGATE_PUBLISHED_CLI_STATE: unavailable
           NODE_V8_COVERAGE: .coverage/raw
-        run: npm test
+        run: node scripts/ci-test-shards.js run --shard 1 --of 3
 
-      - name: Generate LCOV coverage for SonarCloud
-        # c8 merges every raw V8 profile from the ~500-step suite in one
-        # process, which needs more than Node's default ~2 GB heap.
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
-        run: |
-          npx c8 report \
-            --temp-directory .coverage/raw \
-            --reports-dir coverage \
-            --reporter=lcov \
-            --reporter=text-summary \
-            --include='.claude/**/*.js' \
-            --include='adapters/**/*.js' \
-            --include='bin/**/*.js' \
-            --include='plugins/**/*.js' \
-            --include='scripts/**/*.js' \
-            --include='src/**/*.js' \
-            --exclude='tests/**/*.js' \
-            --exclude='scripts/social-reply-monitor.js'
-
-      - name: Upload LCOV coverage for SonarCloud
+      - name: Upload raw V8 coverage (the lcov job merges every shard's)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: coverage-lcov
-          path: coverage/lcov.info
+          name: v8-raw-1
+          path: .coverage/raw
+          include-hidden-files: true
+          compression-level: 1
           retention-days: 1
           if-no-files-found: error
 
@@ -309,6 +291,127 @@ jobs:
             proof/prompt-eval-suite.generated.json
             proof/agent-outcome-eval-report.json
 
+  suite-shards:
+    # The `npm test` chain is split into 3 shards (scripts/ci-test-shards.js; `suite` runs shard 1, these run 2 and 3).
+    # The split is a proven partition: the runner refuses to start unless every step is in exactly one shard.
+    name: CI test shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [2, 3]
+    env:
+      STRIPE_SECRET_KEY: ${{ github.event_name != 'pull_request' && secrets.STRIPE_SECRET_KEY || '' }}
+      STRIPE_PRICE_ID: ${{ github.event_name != 'pull_request' && secrets.STRIPE_PRICE_ID || '' }}
+      STRIPE_PRODUCT_ID: ${{ github.event_name != 'pull_request' && secrets.STRIPE_PRODUCT_ID || '' }}
+      STRIPE_PUBLISHABLE_KEY: ${{ github.event_name != 'pull_request' && secrets.STRIPE_PUBLISHABLE_KEY || '' }}
+      STRIPE_WEBHOOK_SECRET: ${{ github.event_name != 'pull_request' && secrets.STRIPE_WEBHOOK_SECRET || '' }}
+      THUMBGATE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.THUMBGATE_API_KEY || '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Python deps
+        run: pip install pytest scikit-learn joblib
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            workers/package-lock.json
+
+      - name: Install deps
+        run: npm ci --onnxruntime-node-install-cuda=skip
+
+      - name: Run tests
+        # Same hermetic overrides and V8 coverage collection as shard 1 in the `suite` job.
+        env:
+          THUMBGATE_PUBLISH_STATE: unpublished
+          THUMBGATE_PUBLISHED_CLI_STATE: unavailable
+          NODE_V8_COVERAGE: .coverage/raw
+        run: node scripts/ci-test-shards.js run --shard ${{ matrix.shard }} --of 3
+
+      - name: Upload raw V8 coverage (the lcov job merges every shard's)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: v8-raw-${{ matrix.shard }}
+          path: .coverage/raw
+          include-hidden-files: true
+          compression-level: 1
+          retention-days: 1
+          if-no-files-found: error
+
+  lcov:
+    # SonarCloud reads the `coverage-lcov` artifact. It is built here from the raw V8 profiles of all three shards,
+    # so it covers exactly the tests the single suite job covered before.
+    name: CI lcov (merge shard coverage)
+    runs-on: ubuntu-latest
+    needs: [suite, suite-shards]
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            workers/package-lock.json
+
+      - name: Install deps
+        run: npm ci --onnxruntime-node-install-cuda=skip
+
+      - name: Download every shard's raw V8 coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: v8-raw-*
+          merge-multiple: true
+          path: .coverage/raw
+
+      - name: Generate LCOV coverage for SonarCloud
+        # c8 merges every raw V8 profile from the ~500-step suite in one
+        # process, which needs more than Node's default ~2 GB heap.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          npx c8 report \
+            --temp-directory .coverage/raw \
+            --reports-dir coverage \
+            --reporter=lcov \
+            --reporter=text-summary \
+            --include='.claude/**/*.js' \
+            --include='adapters/**/*.js' \
+            --include='bin/**/*.js' \
+            --include='plugins/**/*.js' \
+            --include='scripts/**/*.js' \
+            --include='src/**/*.js' \
+            --exclude='tests/**/*.js' \
+            --exclude='scripts/social-reply-monitor.js'
+
+      - name: Upload LCOV coverage for SonarCloud
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          retention-days: 1
+          if-no-files-found: error
+
   coverage:
     name: CI coverage lane
     runs-on: ubuntu-latest
@@ -361,15 +464,17 @@ jobs:
     # It depends on both lanes, so a red coverage lane or a red suite keeps it red.
     name: CI full suite
     runs-on: ubuntu-latest
-    needs: [suite, coverage]
+    needs: [suite, suite-shards, lcov, coverage]
     # A cancelled run (stale PR push) skips this job instead of reporting a false red.
     if: ${{ !cancelled() }}
     timeout-minutes: 5
     steps:
-      - name: Require both lanes green
+      - name: Require every lane green
         env:
           SUITE_RESULT: ${{ needs.suite.result }}
+          SHARDS_RESULT: ${{ needs.suite-shards.result }}
+          LCOV_RESULT: ${{ needs.lcov.result }}
           COVERAGE_RESULT: ${{ needs.coverage.result }}
         run: |
-          echo "suite=${SUITE_RESULT} coverage=${COVERAGE_RESULT}"
-          [ "${SUITE_RESULT}" = "success" ] && [ "${COVERAGE_RESULT}" = "success" ]
+          echo "suite=${SUITE_RESULT} shards=${SHARDS_RESULT} lcov=${LCOV_RESULT} coverage=${COVERAGE_RESULT}"
+          [ "${SUITE_RESULT}" = "success" ] && [ "${SHARDS_RESULT}" = "success" ] && [ "${LCOV_RESULT}" = "success" ] && [ "${COVERAGE_RESULT}" = "success" ]
