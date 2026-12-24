@@ -1042,7 +1042,7 @@ test('root serves the landing page by default', async () => {
 
   const body = await res.text();
   assert.match(body, /ThumbGate/);
-  assert.match(body, /Guardrails that learn, for Claude Code and other coding agents<\/p>/i);
+  assert.match(body, /For Claude Code and other AI coding tools<\/p>/i);
   assert.match(body, /warn by default/i);
   assert.match(body, /strict mode/i);
   assert.doesNotMatch(body, /learns from every mistake/i);

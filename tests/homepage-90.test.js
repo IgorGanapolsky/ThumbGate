@@ -8,7 +8,7 @@ const landingPage = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.
 
 test('the two setup menus offer the same agents in order and lead with the Claude terminal check', () => {
   const hero = [...landingPage.matchAll(/data-vg-agent="(\w+)"[^>]*>([^<]+)<\/button>/g)].map(m => m.slice(1));
-  const lower = [...landingPage.matchAll(/<label for="app-(\w+)"><strong>([^<]+)<\/strong>/g)].map(m => m.slice(1));
+  const lower = [...landingPage.matchAll(/<label for="app-(\w+)"><strong>([^<]+)<\/strong>/g)].map(m => m.slice(1)).filter(([key]) => key !== 'nodev');
   assert.deepEqual(lower, hero);
   assert.deepEqual(hero.map(([key]) => key), ['claude', 'grok', 'kiro', 'codex', 'gemini']);
   assert.deepEqual(hero[3], ['codex', 'ChatGPT (Codex)']);

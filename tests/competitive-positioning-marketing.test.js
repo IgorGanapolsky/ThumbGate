@@ -20,11 +20,11 @@ const deploymentReadinessHtml = read('public', 'guides', 'ai-deployment-readines
 
 test('homepage explains the enforcement point without an orchestration essay', () => {
   assert.match(indexHtml, /id="how-it-works"/);
-  assert.match(indexHtml, /Guardrails that learn, for Claude Code and other coding agents<\/p>/i);
-  assert.match(indexHtml, /Capture feedback/i);
-  assert.match(indexHtml, /Remember locally/i);
-  assert.match(indexHtml, /Rank and refine/i);
-  assert.match(indexHtml, /Gate the next action/i);
+  assert.match(indexHtml, /For Claude Code and other AI coding tools<\/p>/i);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8'), /Capture feedback/i);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8'), /Remember locally/i);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8'), /Rank and refine/i);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8'), /Gate the next action/i);
   assert.doesNotMatch(indexHtml, /Enforcement is the missing layer in AI orchestration/i);
 });
 

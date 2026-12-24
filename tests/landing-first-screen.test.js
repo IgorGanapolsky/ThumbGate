@@ -18,7 +18,7 @@ test('first screen shows every supported agent as a chip, and each chip has its 
     assert.match(hero, new RegExp(`data-hero-agent="${key}"`), `chip for ${key}`);
     assert.match(html, new RegExp(`\\n\\s+${key}: \\{\\n\\s+auto:`), `setup text for ${key}`);
   }
-  assert.match(hero, /Claude Code<\/a>[\s\S]*Grok Build<\/a>[\s\S]*Kiro <small>\(advisory\)<\/small>[\s\S]*ChatGPT \(Codex\) <small>\(still testing\)<\/small>[\s\S]*Gemini CLI <small>\(Beta\)<\/small>/);
+  assert.match(hero, /Claude Code<\/a>[\s\S]*Grok Build<\/a>[\s\S]*Kiro <small>\(advisory\)<\/small>[\s\S]*ChatGPT \(Codex\) <small>\(still testing\)<\/small>[\s\S]*Gemini <small>\(Beta\)<\/small>/);
 });
 
 test('first screen never leads with one agent\'s command', () => {

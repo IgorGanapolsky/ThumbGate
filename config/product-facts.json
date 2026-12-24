@@ -7,9 +7,9 @@
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
-    "headline": "Your coding agent shouldn't need the same correction twice.",
+    "headline": "Your AI made a mistake? Give it a thumbs down.",
     "title": "ThumbGate — The guardrail and learning layer for Claude Code, Grok Build & ChatGPT (Codex)",
-    "lede": "Stops your AI coding agent before it runs something destructive, like a force-push or a deleted folder. Each thumbs-down you give becomes a local rule that flags the next matching command, in any later session.",
+    "lede": "Stop correcting your AI for the same mistake. ThumbGate remembers each correction and warns your AI before it repeats it. Free to start.",
     "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },
