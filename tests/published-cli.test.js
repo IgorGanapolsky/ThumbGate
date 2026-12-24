@@ -94,3 +94,24 @@ test('generated shell commands never embed the generating machine home', () => {
       'shell command lost its runtime-expanded $HOME prefix');
   }
 });
+
+test('without a runtime, generated commands use the init launcher before npm', () => {
+  const { execFileSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-launcher-'));
+  const put = (file, says) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `#!/bin/sh\necho "${says} $@"\n`, { mode: 0o755 });
+  };
+  put(path.join(home, 'fakebin', 'npm'), 'npm');
+  const command = publishedCliShellCommand('latest', ['serve']);
+  const run = () => execFileSync('/bin/sh', ['-c', command], { encoding: 'utf8', env: { HOME: home, PATH: `${path.join(home, 'fakebin')}:/usr/bin:/bin` } }).trim();
+
+  assert.match(run(), /^npm exec .*thumbgate@latest/, 'nothing installed: the old last resort');
+  put(path.join(home, '.thumbgate', 'bin', 'thumbgate-hook'), 'launcher');
+  assert.equal(run(), 'launcher serve');
+  put(path.join(home, '.thumbgate', 'runtime', 'node_modules', '.bin', 'thumbgate'), 'runtime');
+  assert.equal(run(), 'runtime serve');
+});

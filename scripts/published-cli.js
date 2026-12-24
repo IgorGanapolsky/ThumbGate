@@ -20,6 +20,8 @@ function runtimePrefixDir(prefixDir) {
 // $HOME expands at RUNTIME on whichever machine runs the command. Non-shell consumers
 // (execFileSync paths) must keep using runtimePrefixDir, which returns a real filesystem path.
 const SHELL_RUNTIME_PREFIX = '$HOME/.thumbgate/runtime';
+// Written by `thumbgate init` (scripts/install-shim.js). It installs the SHA-256-checked GitHub release, never npm's frozen one.
+const SHELL_LAUNCHER = '$HOME/.thumbgate/bin/thumbgate-hook';
 
 function installedRuntimeBin(prefixDir) {
   return path.join(runtimePrefixDir(prefixDir), 'node_modules', '.bin', 'thumbgate');
@@ -47,7 +49,9 @@ function publishedCliShellCommand(pkgVersion, commandArgs = [], options = {}) {
   const escapedArgs = commandArgs.map(shellQuote).join(' ');
   const fastPath = `[ -x ${shellQuote(runtimeBin)} ] && exec ${shellQuote(runtimeBin)}${escapedArgs ? ` ${escapedArgs}` : ''}`;
   const installPath = `mkdir -p ${shellQuote(prefixDir)} && exec npm ${publishedCliArgs(pkgVersion, commandArgs, { prefixDir }).map(shellQuote).join(' ')}`;
-  return `${fastPath} || ${installPath}`;
+  if (options.prefixDir) return `${fastPath} || ${installPath}`;
+  const launcher = `[ -x ${shellQuote(SHELL_LAUNCHER)} ] && exec ${shellQuote(SHELL_LAUNCHER)}${escapedArgs ? ` ${escapedArgs}` : ''}`;
+  return `${fastPath} || ${launcher} || ${installPath}`;
 }
 
 function runPublishedCli(pkgVersion, commandArgs = [], options = {}) {
