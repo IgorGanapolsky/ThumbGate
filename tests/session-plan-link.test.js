@@ -82,20 +82,27 @@ async function signIn(email) {
 }
 const session = async (cookie) => (await fetch(`${base}/v1/auth/session`, { headers: { Cookie: cookie } })).json();
 const stats = async (cookie) => (await fetch(`${base}/v1/feedback/stats`, { headers: { Cookie: cookie } })).status;
-const post = (body, cookie = '', headers = {}) => fetch(`${base}/v1/auth/session`, {
-  method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...headers }, body: JSON.stringify(body),
-});
+const json = (route, body, headers = {}) => fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+const post = (body, cookie = '', headers = {}) => json('/v1/auth/session', body, { ...(cookie ? { Cookie: cookie } : {}), ...headers });
 // As the dashboard's key box does: it names the account it shows.
 const showKey = async (key, cookie, headers) => post({ apiKey: key, linkTo: cookie ? (await session(cookie)).ssoEmail : '' }, cookie, headers);
+
+// A session in the file as the previous version wrote it.
+function savedSession(fields) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const file = path.join(tmpDir, 'auth-sessions.json');
+  const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  saved[crypto.createHash('sha256').update(token).digest('hex')] = { subjectType: 'customer', createdAt: Date.now(), expiresAt: Date.now() + 3600_000, ...fields };
+  fs.writeFileSync(file, JSON.stringify(saved));
+  return `thumbgate_auth_session=${token}`;
+}
 
 test('a plan bought with someone\'s email does not open for them, or take in their data, by itself', async () => {
   const email = person('named');
   buyKey(email);
   const cookie = await signIn(email);
   const seen = await session(cookie);
-  assert.equal(seen.tier, 'Free');
-  assert.equal(seen.ssoEmail, email);
-  assert.equal(seen.unlinkedPlan, true, 'the dashboard can tell them a plan is waiting for its key');
+  assert.deepEqual([seen.tier, seen.ssoEmail, seen.unlinkedPlan], ['Free', email, true], 'the dashboard can say a plan waits for its key');
   assert.equal(await stats(cookie), 401, 'the session does not carry the key');
   hooks.clearInMemoryAuthSessionsForTests();
   const restored = await session(cookie);
@@ -149,19 +156,19 @@ test('an account opens one plan, the last it linked, and never falls back to an 
   await showKey(other.key, await signIn(email));
   const cookie = cookieOf(await showKey(own.key, await signIn(email)), 'thumbgate_auth_session');
   assert.equal((await session(cookie)).tier, 'Pro');
-  const [accountHash] = Object.keys(billing.loadKeyStore().keys[own.key].linkedAccounts);
-  assert.equal(billing.linkKeyAccount('tg_no_such_key', accountHash), false);
+  assert.equal(billing.linkKeyAccount('tg_no_such_key', accountHash(email)), false);
   assert.equal((await session(cookie)).tier, 'Pro', 'a link that cannot be made leaves the earlier one');
   billing.recordUsage(own.key);
   assert.equal((await session(cookie)).tier, 'Free', 'the pack ran out: back to their own, not the colleague\'s Team store');
   assert.equal(await stats(cookie), 401);
 });
 
-test('a key shown outside the dashboard\'s key box opens one session and links nothing', async () => {
+test('a key shown outside the dashboard\'s key box, or without signing in, opens one session and links nothing', async () => {
   const email = person('drawer');
   const { key } = buyKey(email);
   const opened = await post({ apiKey: key }, await signIn(email));
   assert.equal((await opened.json()).linked, false);
+  assert.equal((await session(cookieOf(await showKey(key), 'thumbgate_auth_session'))).tier, 'Pro');
   assert.deepEqual([(await session(cookieOf(opened, 'thumbgate_auth_session'))).tier, (await session(await signIn(email))).tier], ['Pro', 'Free']);
 });
 
@@ -177,14 +184,6 @@ test('a plan can be taken off the sign-in again; the key keeps working', async (
   assert.deepEqual([after.tier, after.linkedPlan], ['Free', false]);
   assert.equal((await session(await signIn(email))).tier, 'Free');
   assert.equal(billing.validateApiKey(key).valid, true);
-});
-
-test('a key shown without signing in works as before and links nothing', async () => {
-  const email = person('keyonly');
-  const { key } = buyKey(email);
-  const shown = await showKey(key);
-  assert.equal((await session(cookieOf(shown, 'thumbgate_auth_session'))).tier, 'Pro');
-  assert.equal((await session(await signIn(email))).tier, 'Free');
 });
 
 test('another site cannot start a key session in a visitor\'s browser', async () => {
@@ -213,26 +212,14 @@ test('replacing a key ends its links and the sessions it opened, also after a re
 test('a session saved before this rule, matched on email alone, comes back as the person\'s own', async () => {
   const email = person('older');
   const { customerId } = buyKey(email);
-  const token = crypto.randomBytes(32).toString('hex');
-  const file = path.join(tmpDir, 'auth-sessions.json');
-  const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  saved[crypto.createHash('sha256').update(token).digest('hex')] = {
-    subjectType: 'customer', customerId, ssoProvider: 'google', ssoEmail: email, createdAt: Date.now(), expiresAt: Date.now() + 3600_000,
-  };
-  fs.writeFileSync(file, JSON.stringify(saved));
-  const cookie = `thumbgate_auth_session=${token}`;
+  const cookie = savedSession({ customerId, ssoProvider: 'google', ssoEmail: email });
   assert.equal((await session(cookie)).tier, 'Free');
   assert.equal(await stats(cookie), 401);
 });
 
 test('a key-only session saved before sessions remembered their key asks for the key again', async () => {
   const { customerId } = buyKey(person('legacy'));
-  const token = crypto.randomBytes(32).toString('hex');
-  const file = path.join(tmpDir, 'auth-sessions.json');
-  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-  saved[crypto.createHash('sha256').update(token).digest('hex')] = { subjectType: 'customer', customerId, createdAt: Date.now(), expiresAt: Date.now() + 3600_000 };
-  fs.writeFileSync(file, JSON.stringify(saved));
-  assert.equal((await session(`thumbgate_auth_session=${token}`)).authenticated, false);
+  assert.equal((await session(savedSession({ customerId }))).authenticated, false);
 });
 
 test('a machine linked by an account syncs to the plan only while the account is linked to its key', async () => {
@@ -262,9 +249,9 @@ test('a machine linked by an account syncs to the plan only while the account is
 test('a machine approved with a key alone works until that key is replaced', async () => {
   const { key } = buyKey(person('machinekey'));
   const cookie = cookieOf(await showKey(key), 'thumbgate_auth_session');
-  const started = await (await fetch(`${base}/v1/sync/device/code`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
-  await fetch(`${base}/v1/sync/device/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ userCode: started.userCode }) });
-  const { token } = await (await fetch(`${base}/v1/sync/device/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceCode: started.deviceCode }) })).json();
+  const started = await (await json('/v1/sync/device/code', {})).json();
+  await json('/v1/sync/device/approve', { userCode: started.userCode }, { Cookie: cookie });
+  const { token } = await (await json('/v1/sync/device/token', { deviceCode: started.deviceCode })).json();
   const status = async () => (await fetch(`${base}/v1/sync/status`, { headers: { Authorization: `Bearer ${token}` } })).status;
   assert.equal(await status(), 200);
   const upload = require('node:http').request(`${base}/v1/sync/ingest`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Expect: '100-continue' } });
@@ -277,13 +264,12 @@ test('a machine approved with a key alone works until that key is replaced', asy
 });
 
 test('an open live-updates stream ends when its key is replaced, before anything more is sent', async () => {
-  const { key, customerId } = buyKey(person('stream'));
+  const { key } = buyKey(person('stream'));
   const cookie = cookieOf(await showKey(key), 'thumbgate_auth_session');
   const stream = await fetch(`${base}/v1/events`, { headers: { Cookie: cookie } });
   const reader = stream.body.getReader();
   assert.match(new TextDecoder().decode((await reader.read()).value), /connected/);
   const next = billing.rotateApiKey(key).key;
-  assert.ok(customerId);
   const saved = await fetch(`${base}/v1/feedback/capture`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${next}` }, body: JSON.stringify({ signal: 'down', context: 'The deploy script ran migrations before the backup finished', whatWentWrong: 'Migrations ran before the backup was complete', whatToChange: 'Wait for the backup to finish before running migrations' }) });
   assert.ok(saved.status < 300, String(saved.status));
   let rest = '';
@@ -319,9 +305,7 @@ test('a key that names someone\'s email leaves that person\'s own records alone'
   const email = person('records');
   const mine = buyKey(email);
   const theirs = buyKey(email);
-  const res = await fetch(`${base}/v1/activation/first-block`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${theirs.key}` }, body: JSON.stringify({ installId: 'someone-elses-machine' }),
-  });
+  const res = await json('/v1/activation/first-block', { installId: 'someone-elses-machine' }, { Authorization: `Bearer ${theirs.key}` });
   assert.equal(res.status, 200);
   const record = billing.loadKeyStore().keys[mine.key];
   assert.deepEqual([record.firstBlockAt, record.installId], [null, null]);
@@ -344,18 +328,17 @@ test('unlinking with nothing linked, or an unreadable key store, never rewrites 
 });
 
 test('a used-up credit pack cannot approve a machine, and a code approved before its key was replaced signs nothing in', async () => {
-  const json = (route, body, cookie = '') => fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) });
   const pack = buyKey(person('usedup'), { entitlementKind: 'credit_pack', credits: 1 });
   const spent = cookieOf(await showKey(pack.key), 'thumbgate_auth_session');
   assert.equal((await session(spent)).authenticated, true);
   billing.recordUsage(pack.key);
   const first = await (await json('/v1/sync/device/code', {})).json();
-  assert.equal((await json('/v1/sync/device/approve', { userCode: first.userCode }, spent)).status, 401);
+  assert.equal((await json('/v1/sync/device/approve', { userCode: first.userCode }, { Cookie: spent })).status, 401);
 
   const { key } = buyKey(person('late'));
   const cookie = cookieOf(await showKey(key), 'thumbgate_auth_session');
   const second = await (await json('/v1/sync/device/code', {})).json();
-  assert.equal((await json('/v1/sync/device/approve', { userCode: second.userCode }, cookie)).status, 200);
+  assert.equal((await json('/v1/sync/device/approve', { userCode: second.userCode }, { Cookie: cookie })).status, 200);
   billing.rotateApiKey(key);
   assert.deepEqual(await (await json('/v1/sync/device/token', { deviceCode: second.deviceCode })).json(), { status: 'expired' });
 });
@@ -405,7 +388,6 @@ test('a Team buyer creates the team after showing the key once; before that the 
   const { key, customerId } = buyKey(email);
   billing.appendRevenueEvent({ provider: 'stripe', event: 'stripe_checkout_completed', status: 'paid', customerId, orderId: `cs_${customerId}`, metadata: { planId: 'team', seatCount: 2 } });
   const cookie = await signIn(email);
-  const json = async (route, body, headers = {}) => (await fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }));
   const createTeam = async () => {
     const code = await (await json('/v1/sync/device/code', { scope: 'team' })).json();
     // As a signed-out person gets there: sent to the sign-in, and back to the address it names.
