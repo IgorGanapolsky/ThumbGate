@@ -193,7 +193,7 @@
         <div class="card">
           <h3>Step 2 — Pair with local pre-action blocking</h3>
           <p>Install the free open-source ThumbGate CLI so Claude Code, Cursor, Codex, and Gemini CLI are protected before commands execute — not only at review time.</p>
-          <pre><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init
+          <pre><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init
 thumbgate doctor</code></pre>
         </div>
       </div>

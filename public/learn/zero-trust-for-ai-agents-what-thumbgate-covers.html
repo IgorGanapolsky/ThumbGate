@@ -91,7 +91,7 @@
   <div class="cta-box">
     <h2>One honest layer</h2>
     <p>Pre-action gates built from your own thumbs-down.</p>
-    <div class="cta-install">curl -fsSL https://thumbgate.ai/install.sh | sh</div>
+    <div class="cta-install">(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init</div>
     <div class="cta-actions">
       <a class="cta-link" href="/guide?utm_source=zero_trust_map&amp;utm_medium=learn&amp;utm_campaign=zero_trust">Setup guide</a>
     </div>
@@ -107,7 +107,7 @@
 
 <div class="sticky-cta">
   <span>A gate before every tool call</span>
-  <code>curl -fsSL https://thumbgate.ai/install.sh | sh</code>
+  <code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init</code>
   <a href="/guide?utm_source=zero_trust_map&amp;utm_medium=learn&amp;utm_campaign=zero_trust">Setup guide</a>
 </div>
 
