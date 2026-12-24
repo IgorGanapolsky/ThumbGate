@@ -336,6 +336,7 @@ function syncClaudeHistoryFeedback(options = {}) {
           praisedReplyId = (praised && praised.replyId) || undefined;
         } catch { /* the reference stays empty */ }
       }
+      const captureCwd = candidate.projectDir || projectDir || undefined;
       const captureResult = captureFeedback({
         signal: candidate.signal,
         context: candidate.promptText, // kept as typed: the dedupe against hook captures matches on it
@@ -347,8 +348,9 @@ function syncClaudeHistoryFeedback(options = {}) {
         replyId: (rated && rated.replyId) || praisedReplyId || undefined,
         tags: ['claude-history-sync', 'auto-capture-fallback'],
         sourceEvent,
+        ...(captureCwd ? { cwd: captureCwd } : {}),
         reviewOrigin: 'human',
-      });
+      }, captureCwd ? { cwd: captureCwd } : {});
 
       if (captureResult?.duplicate) {
         processedIds.add(candidate.externalId);

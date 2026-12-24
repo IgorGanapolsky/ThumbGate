@@ -541,6 +541,7 @@ const {
   TRIAL_DAYS,
   FREE_TIER_MAX_GATES,
   UPGRADE_MESSAGE: RATE_LIMIT_MESSAGE,
+  NOT_SAVED_NOTICE,
 } = require('../../scripts/rate-limiter');
 const { sendProblem, PROBLEM_TYPES } = require('../../scripts/problem-detail');
 const { TOOLS: MCP_TOOLS } = require('../../scripts/tool-registry');
@@ -578,6 +579,15 @@ const oauthStore = mcpOauth.createStore({
     ...listActiveStoreKeys(),
   ],
 });
+// One log line per token request, so "sign in again" can be traced: grant type and refusal reason only, never a token,
+// key, code or email. Silent in tests.
+function logOauthTokenResult(grant, result) {
+  if (process.env.NODE_ENV === 'test') return;
+  console.log(JSON.stringify({ event: 'oauth_token', grant, ok: !result.error, error: result.error || undefined, reason: result.error_description || undefined }));
+}
+if (oauthStore.persistPath && process.env.NODE_ENV !== 'test') {
+  console.log(JSON.stringify({ event: 'oauth_store_loaded', ...oauthStore.restored }));
+}
 const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
 const OAUTH_AUTHORIZE_MAX_PENDING = 4096;
@@ -5358,10 +5368,12 @@ function renderSignedInAppNav({ activeTab = 'dashboard' } = {}) {
     <div class="nav-links">
       <a href="/dashboard" class="nav-tab${dashboardActive ? ' active' : ''}"${dashboardActive ? ' aria-current="page"' : ''}>Dashboard</a>
       <a href="/lessons" class="nav-tab${lessonsActive ? ' active' : ''}"${lessonsActive ? ' aria-current="page"' : ''}>Lessons</a>
+      <a href="/override" class="nav-tab" id="approvalsLink" hidden>Approvals</a>
       <a href="https://github.com/IgorGanapolsky/ThumbGate" class="nav-github" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">${GITHUB_MARK_SVG}</a>
     </div>
   </div>
-</nav>`;
+</nav>
+<style>@media(max-width:640px){.container:has(#approvalsLink:not([hidden])) .logo-text{display:none}}</style><script>(function(l){if(/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname)){l.href+=location.search;l.hidden=false}})(document.getElementById('approvalsLink'))</script>`;
 }
 
 function injectSignedInAppNav(html, { activeTab }) {
@@ -10538,7 +10550,8 @@ async function addContext(){
         if (t) {
           const secret = sessions.redeemLaunchToken(t);
           const project = parsed.searchParams.get('project');
-          const next = '/override' + (project ? '?project=' + encodeURIComponent(project) : '');
+          const page = parsed.searchParams.get('next') === 'dashboard' ? '/dashboard' : '/override';
+          const next = page + (project ? '?project=' + encodeURIComponent(project) : '');
           const headers = { ...pageHeaders, Location: next };
           if (secret) headers['Set-Cookie'] = `${sessions.COOKIE}=${encodeURIComponent(secret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(sessions.SESSION_TTL_MS / 1000)}`;
           res.writeHead(303, headers);
@@ -12459,10 +12472,12 @@ async function addContext(){
             scope: form.get('scope') || undefined,
             resource: form.get('resource') || undefined,
           });
+          logOauthTokenResult('refresh_token', refreshed);
           sendJson(res, refreshed.error ? 400 : 200, refreshed, { 'Cache-Control': 'no-store' });
           return;
         }
         if (form.get('grant_type') !== 'authorization_code') {
+          logOauthTokenResult(form.get('grant_type') || 'none', { error: 'unsupported_grant_type' });
           sendJson(res, 400, { error: 'unsupported_grant_type' });
           return;
         }
@@ -12473,6 +12488,7 @@ async function addContext(){
           redirectUri: form.get('redirect_uri') || '',
           resource: form.get('resource') || undefined,
         });
+        logOauthTokenResult('authorization_code', tok);
         if (tok.error) { sendJson(res, 400, tok); return; }
         sendJson(res, 200, tok, { 'Cache-Control': 'no-store' });
       }));
@@ -15109,7 +15125,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             type: PROBLEM_TYPES.RATE_LIMIT,
             title: 'Free tier limit reached',
             status: 429,
-            detail: sentence || RATE_LIMIT_MESSAGE,
+            detail: `${NOT_SAVED_NOTICE} ${sentence || RATE_LIMIT_MESSAGE}`,
           });
           return;
         }

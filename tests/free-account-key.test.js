@@ -131,6 +131,7 @@ test('a free key allows 2 thumbs a day and then says how to upgrade', async () =
   assert.equal(third.body.result?.isError, true, JSON.stringify(third.body));
   assert.match(JSON.stringify(third.body), /used up for today/);
   assert.doesNotMatch(JSON.stringify(third.body), /http/, 'the refusal carries no link');
+  assert.match(JSON.stringify(third.body), /This feedback was not saved/);
   const stats = await call(body.key, 'feedback_stats');
   assert.equal(failed(stats), false, 'reading stats is still allowed');
 });

@@ -6,6 +6,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { NOT_SAVED_NOTICE } = require('./rate-limiter');
 
 const FREE_PLAN = 'free';
 // Same numbers as the local free tier (scripts/rate-limiter.js): 2 thumbs a day, read-only stats.
@@ -124,7 +125,7 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
   const digest = freeUsageDigest(key);
   const entry = usage[digest] && usage[digest].day === day ? usage[digest] : { day, captures: 0, recalls: 0 };
   if ((entry[counted.field] || 0) >= counted.limit) {
-    return { allowed: false, message: `Free plan: ${counted.limit} ${counted.label} a day, used up for today. It resets at midnight UTC.` };
+    return { allowed: false, message: `Free plan: ${counted.limit} ${counted.label} a day, used up for today. It resets at midnight UTC.${toolName === 'capture_feedback' ? ` ${NOT_SAVED_NOTICE}` : ''}` };
   }
   if (count) {
     entry[counted.field] = (entry[counted.field] || 0) + 1;
