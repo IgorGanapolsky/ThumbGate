@@ -120,6 +120,8 @@ function world({ tier = 'free' } = {}) {
     THUMBGATE_NO_NUDGE: '1', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1',
   };
   for (const n of ['THUMBGATE_THUMBS_DOWN_BLOCKS', 'THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI', 'CLAUDE_USER_PROMPT', 'CODEX_USER_PROMPT', 'THUMBGATE_USER_PROMPT', 'USER_PROMPT', 'CLAUDE_TRANSCRIPT_PATH', 'CLAUDE_SESSION_ID']) delete env[n];
+  // A license or entitlement setting inherited from the shell would change the tier, so each tier starts with none.
+  for (const n of Object.keys(env)) if (/^THUMBGATE_(LICENSE$|ENFORCE_ENTITLEMENTS$|.*(_API_KEY|_PRO_KEY)$)/.test(n)) delete env[n];
   if (tier === 'pro-fixture') env.THUMBGATE_PRO_KEY = PRO_FIXTURE_KEY;
   const transcript = path.join(home, 'transcript.jsonl');
   fs.writeFileSync(transcript, '');

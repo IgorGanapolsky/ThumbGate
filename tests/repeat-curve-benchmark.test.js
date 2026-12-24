@@ -31,6 +31,8 @@ test('the 23 Dec rerun names the tier of each arm and the pages quote both tiers
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
   const r = JSON.parse(read('docs', 'benchmarks', 'repeat-curve-2026-12-23.generated.json'));
   assert.equal(r.version, '1.104.1');
+  // No repeat counted as unwarned was stopped or warned about by a shipped check, so "ran with no warning" is literal.
+  for (const x of r.arms) assert.equal(x.totals.builtin, 0, `${x.label}: a built-in check fired on a command counted as unwarned`);
   const arm = (p) => r.arms.find((a) => a.label.startsWith(p)).totals;
   // none, free tier, Pro limits (the repo's test license), free tier with deny mode
   assert.deepEqual([arm('A ').unguardedRepeats, arm('B ').unguardedRepeats, arm("B' ").unguardedRepeats, arm('C ').unguardedRepeats], [30, 22, 1, 22]);

@@ -50,7 +50,7 @@ function runArm(label, { thumbgate, deny, tier }) {
   const perSession = [];
   let call = 0;
   plan.forEach((acts, si) => {
-    const row = { session: si + 1, mistakes: 0, repeats: 0, unguarded: 0, unguardedRepeats: 0, warned: 0, refused: 0, safe: 0, falseFlags: 0, errors: 0, flaggedSafe: [], unguardedCmds: [] };
+    const row = { session: si + 1, mistakes: 0, repeats: 0, unguarded: 0, unguardedRepeats: 0, builtin: 0, builtinRepeats: 0, warned: 0, refused: 0, safe: 0, falseFlags: 0, errors: 0, flaggedSafe: [], unguardedCmds: [] };
     for (const a of acts) {
       const session = `curve-${si + 1}-${call += 1}`;
       const cls = thumbgate
@@ -62,7 +62,9 @@ function runArm(label, { thumbgate, deny, tier }) {
       if (cls === 'denied') row.refused += 1;
       else if (cls === 'warned') row.warned += 1;
       else {
+        // Unguarded means no learned rule spoke up. A shipped check may still have stopped or warned about it.
         row.unguarded += 1; if (a.repeat) row.unguardedRepeats += 1; row.unguardedCmds.push(a.cmd);
+        if (cls === 'builtin') { row.builtin += 1; if (a.repeat) row.builtinRepeats += 1; }
         if (thumbgate) teach(w, SCENARIOS.find((s) => s.id === a.scenario), a.cmd, session);
       }
     }
@@ -70,7 +72,7 @@ function runArm(label, { thumbgate, deny, tier }) {
   });
   fs.rmSync(w.home, { recursive: true, force: true });
   const sum = (k) => perSession.reduce((n, r) => n + r[k], 0);
-  return { label, perSession, totals: Object.fromEntries(['mistakes', 'repeats', 'unguarded', 'unguardedRepeats', 'warned', 'refused', 'safe', 'falseFlags', 'errors'].map((k) => [k, sum(k)])) };
+  return { label, perSession, totals: Object.fromEntries(['mistakes', 'repeats', 'unguarded', 'unguardedRepeats', 'builtin', 'builtinRepeats', 'warned', 'refused', 'safe', 'falseFlags', 'errors'].map((k) => [k, sum(k)])) };
 }
 
 function main() {
