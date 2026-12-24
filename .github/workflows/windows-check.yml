@@ -1,12 +1,12 @@
-name: Windows check (scratch branch, not for merging)
+name: Install lock check (scratch branch, not for merging)
 on:
   push:
     branches: [claude/windows-check-scratch]
 permissions:
   contents: read
 jobs:
-  windows:
-    runs-on: windows-latest
+  lock:
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
       THUMBGATE_NO_TELEMETRY: '1'
@@ -15,9 +15,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: node --version; npm --version; where.exe npx
-      - name: Typed text, saved text
-        run: node win-check/texts.js win-check/after/src/extension.js ${{ runner.temp }}\texts
-      - name: Extension tests on Windows
-        if: always()
-        run: node --test --test-name-pattern "VS Code|Init Workspace" tests/ide-marketplace-extensions.test.js
+      - run: grep PRETTY /etc/os-release; mkdir --version | head -2; dpkg -l | grep coreutils; ls -l "$(command -v mkdir)"; command -v gnumkdir || true; node --version
+      - run: bash lock-check/mkdir-race.sh "$(command -v mkdir)" 3000
+      - run: if command -v gnumkdir; then bash lock-check/mkdir-race.sh "$(command -v gnumkdir)" 3000; fi
+      - run: node lock-check/race.js scripts/install-shim.js 400
