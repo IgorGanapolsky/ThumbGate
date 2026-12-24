@@ -125,8 +125,8 @@ test('sendTrialWelcomeEmail POSTs to Resend with correct headers, reply_to, and 
   // License key + activation command present in both bodies.
   assert.ok(body.html && body.html.includes('tg_09239a0a433649ba442467567af1825b'));
   assert.ok(body.text && body.text.includes('tg_09239a0a433649ba442467567af1825b'));
-  assert.ok(body.html.includes('npx thumbgate pro --activate --key=tg_09239a0a433649ba442467567af1825b'));
-  assert.ok(body.text.includes('npx thumbgate pro --activate --key=tg_09239a0a433649ba442467567af1825b'));
+  assert.ok(body.html.includes('thumbgate pro --activate --key=tg_09239a0a433649ba442467567af1825b'));
+  assert.ok(body.text.includes('thumbgate pro --activate --key=tg_09239a0a433649ba442467567af1825b'));
 
   // Greeting uses the first name, not "Hi there".
   assert.ok(body.html.includes('Hi Igor,'), 'html greeting must use first name');
@@ -158,12 +158,12 @@ test('sendTrialWelcomeEmail POSTs to Resend with correct headers, reply_to, and 
   const hrefMatch = body.html.match(/href="([^"]+\/dashboard[^"]*)"/);
   assert.ok(hrefMatch, 'dashboard href missing in html body');
   const htmlDashUrl = new URL(hrefMatch[1]);
-  assert.equal(htmlDashUrl.host, 'thumbgate-production.up.railway.app');
+  assert.equal(htmlDashUrl.host, 'thumbgate.ai');
   assert.equal(htmlDashUrl.pathname, '/dashboard');
   const textUrlMatch = body.text.match(/(https?:\/\/\S+\/dashboard\S*)/);
   assert.ok(textUrlMatch, 'dashboard URL missing in text body');
   const textDashUrl = new URL(textUrlMatch[1]);
-  assert.equal(textDashUrl.host, 'thumbgate-production.up.railway.app');
+  assert.equal(textDashUrl.host, 'thumbgate.ai');
   assert.equal(textDashUrl.pathname, '/dashboard');
   restore();
 });
@@ -379,7 +379,7 @@ test('renderTrialWelcomeBodies embeds license key, activation command, dashboard
     customerName: 'Ada Lovelace',
     trialEndAt: new Date(Date.UTC(2026, 3, 24)),
   });
-  assert.equal(activationCommand, 'npx thumbgate pro --activate --key=tg_abc');
+  assert.equal(activationCommand, 'thumbgate pro --activate --key=tg_abc');
   assert.equal(trialEndLabel, 'Apr 24, 2026');
   assert.equal(greeting, 'Hi Ada,');
   assert.equal(unsubscribeEmail, 'igor@igorganapolsky.com');
@@ -387,8 +387,8 @@ test('renderTrialWelcomeBodies embeds license key, activation command, dashboard
   assert.ok(businessAddress.length > 0);
   for (const fragment of [
     'tg_abc',
-    'npx thumbgate pro --activate --key=tg_abc',
-    'https://thumbgate-production.up.railway.app/dashboard',
+    'thumbgate pro --activate --key=tg_abc',
+    'https://thumbgate.ai/dashboard',
     'ThumbGate Pro',
     'Apr 24, 2026',
     'Hi Ada,',
@@ -425,12 +425,33 @@ test('welcome emails close with a concrete hands-on offer instead of a generic q
 });
 
 
-test('Team trial welcome email says Team, 14 days and the day-14 charge; Pro keeps 7 days', () => {
+test('Team trial welcome email says no card and how to set up the team; Pro keeps 7 days', () => {
   const { renderTrialWelcomeBodies } = require('../scripts/mailer/resend-mailer');
   const team = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 14 * 86400000, planId: 'team' });
   assert.match(team.text, /Your ThumbGate Team trial is live/);
   assert.match(team.text, /14 days of Team access/);
-  assert.match(team.text, /card is charged/);
-  const pro = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 7 * 86400000, planId: 'pro' });
+  assert.match(team.text, /no card on file/);
+  assert.match(team.text, /add a card by .* at https:\/\/thumbgate\.ai\/portal/);
+  assert.doesNotMatch(team.text, /card is charged|npx |up\.railway\.app|ThumbGate Pro/);
+  assert.doesNotMatch(team.html, /card is charged|npx |up\.railway\.app|ThumbGate Pro/);
+  for (const step of ['install.sh && sh thumbgate-install.sh && thumbgate init --agent', 'thumbgate team login', 'thumbgate team create "My team"', 'thumbgate team invite', 'thumbgate team join', 'thumbgate team push --all']) {
+    assert.ok(team.text.includes(step), `text missing: ${step}`);
+  }
+  assert.ok(team.html.includes('thumbgate team join &lt;invite code&gt;'));
+  const paidTeam = renderTrialWelcomeBodies({ licenseKey: 'k', planId: 'team', trialing: false });
+  assert.match(paidTeam.text, /Team plan is live/);
+  assert.doesNotMatch(paidTeam.text, /14 days/);
+  const pro = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 7 * 86400000, planId: 'pro', trialing: false });
   assert.match(pro.text, /7 days of Pro access/);
+});
+
+test('renderTrialWelcomeBodies states the 14-day Pro card trial and day-14 charge, and keeps pay-now at 7 days', () => {
+  const { renderTrialWelcomeBodies } = freshMailer();
+  const trial = renderTrialWelcomeBodies({ licenseKey: 'tg_abc', planId: 'pro', trialing: true, trialEndAt: new Date(Date.UTC(2026, 11, 21)) });
+  assert.match(trial.text, /14 days of Pro access/);
+  assert.match(trial.text, /card is charged then unless you cancel/);
+  assert.match(trial.html, /14 days of Pro access/);
+  const payNow = renderTrialWelcomeBodies({ licenseKey: 'tg_abc', planId: 'pro', trialing: false, trialEndAt: new Date(Date.UTC(2026, 11, 21)) });
+  assert.match(payNow.text, /7 days of Pro access/);
+  assert.doesNotMatch(payNow.text, /card is charged/);
 });

@@ -4096,10 +4096,12 @@ async function gateCheck() {
     const raw = payload ? JSON.parse(payload) : {};
     googleHost = googleHooks.detectHost(raw);
     const input = googleHooks.toGateInput(raw);
+    if (googleHost === 'antigravity') googleHooks.enterProject(input.cwd);
     if (process.argv.includes('--defer-financial')) input.thumbgate_defer_financial = true;
     const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const { output, timedOut } = await evaluateGateCheckBudgeted(input);
     process.stdout.write(googleHooks.toHostOutput(googleHost, output) + '\n');
+    if (googleHost === 'antigravity') googleHooks.keepNote(raw.conversationId, output);
     try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: input.thumbgate_host || 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
     // The full check may still be running; the verdict is out, so stop instead of holding the tool call.
     // A floor deny never carries the upgrade line: record that it was skipped (telemetry only, nothing shown).
@@ -5432,6 +5434,7 @@ const SUBCOMMAND_HELP = {
   search:        'Usage: npx thumbgate search <query>\n\nSearch ThumbGate knowledge base (Pro feature).',
   'gate-check':  'Usage: npx thumbgate gate-check\n\nPreToolUse hook interface: reads tool call JSON from stdin, outputs gate verdict.',
   'decision-check': 'Usage: npx thumbgate decision-check [--json]\n\nRun sample commands through the default gates of a fresh install and print what would be allowed, warned or blocked. Nothing is executed, and your learned rules, stats and session state are not read or changed. Tests decisions only.',
+  'antigravity-notes': 'Usage: npx thumbgate antigravity-notes\n\nAntigravity PreInvocation hook interface: hands the model the warnings gate-check left for this conversation. Never blocks.',
   'skill-shell-gate': 'Usage: npx thumbgate skill-shell-gate\n\nPreSkillShellCommand hook interface (Claude Code 2.1.332+): checks shell commands that skills run while they load. Warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce.',
   'claim-stop-check': 'Usage: npx thumbgate claim-stop-check [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nClaude Stop hook interface: reads hook JSON from stdin, rechecks configured factual claims before Claude stops.',
   'ci-gha-buildkite-patterns': 'Usage: npx thumbgate ci-gha-buildkite-patterns [--jobs-json=path] [--workflow=path] [--json] [--map-only]\n\nBuildkite pipeline FORMAT on GitHub Actions: first-fail step, PR fail-fast, needs:/skip/annotations. Does not add Buildkite.',
@@ -5991,6 +5994,9 @@ switch (COMMAND) {
     break;
   case 'claim-stop-check':
     claimStopCheckCmd();
+    break;
+  case 'antigravity-notes': // Antigravity PreInvocation hook
+    process.stdout.write(require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).takeNotes(readStdinText()) + '\n');
     break;
   case 'observe-tool-result':
     observeToolResult();
@@ -7066,6 +7072,9 @@ switch (COMMAND) {
     break;
   case 'unblock':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'unblock')).runCli(process.argv.slice(3), { cwd: CWD });
+    break;
+  case 'contacts':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'contact-guard')).runCli(process.argv.slice(3), { cwd: CWD });
     break;
   case 'rule-preview':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'rule-preview')).runCli(process.argv.slice(3));
