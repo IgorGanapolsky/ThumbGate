@@ -10,6 +10,8 @@ blockers: 0
 
 # Adversarial review
 
+Details of forms that are still not covered were removed from this public copy on 2026-12-24 and are kept in private notes. Verdicts and severities are unchanged.
+
 Five fresh critics read five drafts. The first four said NO-GO. After the third, the change was narrowed instead of extended, as the review rules ask. The fifth critic read the narrowed draft and said GO. Each critic worked by reading code and ran nothing.
 
 ## Fifth review (the verdict above)
@@ -27,7 +29,7 @@ Five fresh critics read five drafts. The first four said NO-GO. After the third,
 3. "Very long or deeply nested" left out other commands that ThumbGate cannot finish reading. *Resolved.*
 4. The message for a guard finding advised a shorter command. *Resolved:* it now says only the person can do it.
 
-**Not verified by the critic, checked by the author:** `selfProtectReason` and its patterns are identical to tag `v1.104.1` (compared as text). The related tests pass. The baseline adds under 0.1 seconds on commands up to 48,000 characters. The engine takes about 35 seconds at that length, the same as on main; this is tracked separately.
+**Not verified by the critic, checked by the author:** `selfProtectReason` and its patterns are identical to tag `v1.104.1` (compared as text). The related tests pass. The baseline adds under 0.1 seconds on commands up to 48,000 characters. An engine timing note is tracked privately.
 
 ## Earlier reviews
 
@@ -37,15 +39,15 @@ Five fresh critics read five drafts. The first four said NO-GO. After the third,
 - Major: nesting and padding hid a command, because "could not check" was only an ask. *Resolved:* blocked.
 - Major: the text on baseline crashes was wrong. *Resolved.*
 - Major: plain `thumbgate uninstall` was already denied. *Resolved* in the text.
-- Major: Freehand and Hermes keep the hole. *Accepted* and stated under Non-Goals.
-- Major: Pax's code mode is not covered. *Accepted* and stated under Non-Goals; tracked as an urgent bug.
-- Major: another internal function also releases holds. *Accepted* and stated under Non-Goals.
+- Major: Freehand and Hermes are not covered. *Accepted* and stated under Non-Goals.
+- Major: Pax's code mode is not covered. *Accepted* and stated under Non-Goals.
+- Major: one more form is not covered. *Accepted* and stated under Non-Goals.
 - Nits: message matching, `find` counted as a change, no margin in the wait, a differing workflow artifact, a stale comment. *Resolved* or stated.
 
 **Second (run af1d105e8fcc5a6cc, NO-GO, 2 Blockers).**
 
 - Blocker: three harmless findings in front of a hidden command pushed its name out of the message. *Resolved:* the decision reads every finding.
-- Blocker: an escape inside a code-mode string hid the command. *Resolved* by removing the code-mode check from this change.
+- Blocker: the code-mode check did not hold. *Resolved* by removing the code-mode check from this change.
 - Major: warn mode let unchecked commands through. *Resolved.*
 - Major: overriding one engine rule also skipped ThumbGate's guard. *Resolved:* an engine deny is final in Pax and Kiro.
 - Nits: a missing step in the comparison with Claude Code, and test gaps. *Resolved.*
@@ -54,7 +56,7 @@ Five fresh critics read five drafts. The first four said NO-GO. After the third,
 
 - Blocker: the goal "a command ThumbGate could not fully check is blocked" was false. *Resolved:* the goal names `ALWAYS_BLOCKED`, and the open forms are listed.
 - Major: overriding an engine rule dropped every other baseline denial. *Resolved,* as above.
-- Major: other names for the CLI, inline code with an argument list, and full-path commands against the Kiro rule are open. *Accepted* and stated.
+- Major: some command forms are not covered, here and in the Kiro rule. *Accepted* and stated.
 - Major: `THUMBGATE_HOTFIX_BYPASS=1` is an exception. *Resolved* in the text.
 
 **Fourth (run a0a94d0fcf9a394cd, NO-GO, 3 Blockers).**

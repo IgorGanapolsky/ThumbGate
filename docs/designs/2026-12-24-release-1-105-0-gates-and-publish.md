@@ -20,8 +20,8 @@ Terms:
 
 ## Problem
 
-1.  **An agent could relax ThumbGate through its own shell.** `thumbgate holds off` was allowed for every agent. So was `echo "go ahead" | thumbgate kiro-capture`, which makes the agent's text look like the person's prompt. A one-line `node -e` script could call `releaseHolds` or `setHoldsEnabled` directly. The Kiro and Pax adapters also never ran the security baseline, so there an agent could also run `holds release`. (Plain `thumbgate uninstall` was already denied by the engine.)
-2.  **A Kiro agent could delete the ThumbGate hooks file.** PR #6871, merged after 1.104.1, split a command into parts so that harmless reads of `.kiro/hooks` would pass. Five forms then got past it: `echo ''#; rm -rf .kiro/hooks`, a `for` loop, `$_`, `set --` and `D=$(echo .kiro/hooks); rm -rf "$D"`. No released version contains #6871.
+1.  **An agent could relax ThumbGate through its own shell.** Some ways of lifting or switching off a hold were allowed, and the Kiro and Pax adapters never ran the security baseline. (Plain `thumbgate uninstall` was already denied by the engine.)
+2.  **A Kiro agent could delete the ThumbGate hooks file.** PR #6871, merged after 1.104.1, split a command into parts so that harmless reads of `.kiro/hooks` would pass. Reviews then found indirect ways past it to delete the file. No released version contains #6871.
 3.  **The extension could be published before it can start.** From 1.105.0 the extension starts the ThumbGate build whose version equals the extension's. A different workflow uploads that build. If the extension reached the stores first, it would fail to start. Also, when a VSIX for the version was already on the `v<version>` release, the workflow kept that file there but sent the stores a newly built one.
 
 ## Goals
@@ -34,12 +34,12 @@ Terms:
 
 ## Non-Goals
 
-*   A shell interpreter. This change closes the forms named here, not every way to reach a ThumbGate command. As in `docs/designs/2026-12-08-person-only-break-glass.md`, these stay open for all agents: scripts on disk, variables that hide a command name, calls to other internal functions, inline code that starts the CLI with a list of arguments, the CLI under a name other than `thumbgate` or `bin/cli.js`, and text piped into a shell from anything but a simple `echo`, `printf` or heredoc.
-*   Pax's code mode. `run_code` sends Python, which only the engine reads, as in 1.104.1. The engine checks the snippet as one shell command, so most commands inside `shell("...")` are not blocked, dangerous ones included. This is not new, and it is tracked as an urgent bug. An earlier version of this change matched the snippet as text; it was removed because the pattern could hang on ordinary snippets.
-*   A stronger Kiro self-protection rule. The restored rule is a text match on a list of command names. A command written with its full path, such as `/bin/rm`, is not matched. That is how 1.104.1 behaves.
-*   Freehand, Hermes and the Claude Agent SDK. Their adapters (`scripts/freehand-hook-gate.js`, `hermes-gate` in `bin/cli.js` and `adapters/claude-agent-sdk/index.js`) still run the engine without the baseline, so an agent there can still run `holds release` and `holds off`. This is a known hole for the next release. The 1.105.0 notes must not say that every agent is covered.
+*   A shell interpreter. This change closes the forms the tests cover, not every way to reach a ThumbGate command. `docs/designs/2026-12-08-person-only-break-glass.md` states the same limit.
+*   Pax's code mode. The security baseline does not apply to it yet, as in 1.104.1. It is tracked for the next release.
+*   A stronger Kiro self-protection rule. The restored rule is a text match on a list of command names, as in 1.104.1, so it does not catch every way to write a command.
+*   Freehand, Hermes and the Claude Agent SDK. Their adapters do not run the security baseline yet, so this protection does not cover them. They are tracked for the next release. The 1.105.0 notes must not say that every agent is covered.
 *   Bringing back the read-only convenience from #6871. That needs its own design.
-*   The Gemini repair, installer and doctor changes in the same release. They edit no protected file.
+*   The Gemini repair, installer and doctor changes in the same release, and the fix that runs the extension's commands on Windows. They edit no protected file.
 
 ## Plan
 
@@ -57,7 +57,7 @@ Terms:
 `ALWAYS_BLOCKED` holds two groups:
 
 *   `tg-sec-agent-self-unblock` and `tg-sec-guard-tamper`: the call would relax ThumbGate.
-*   `tg-sec-parse-error`, `shell-nesting-too-deep`, `shell-too-long` and `shell-too-many-possibilities`: the command hit one of these four limits, so part of it was not checked. Without this, `thumbgate holds release` inside nine nested `bash -c` calls ran.
+*   `tg-sec-parse-error`, `shell-nesting-too-deep`, `shell-too-long` and `shell-too-many-possibilities`: the command hit one of these four limits, so part of it was not checked.
 
 Step 4 reads the findings and not the message, because the message names at most three rules, so a fourth could hide.
 
@@ -91,22 +91,26 @@ Step 4 reads the findings and not the message, because the message names at most
 2.  Baseline and adapters. Tests: `tests/kiro-hooks.test.js` and `tests/pax-hook-gate.test.js` run each adapter as a process. `holds release`, `holds off`, `gates off all`, `uninstall` and the piped `kiro-capture` must exit 2. `holds list` must exit 0. Further tests in `tests/pax-hook-gate.test.js` run both adapters on nine nested shells, 210,000 characters of padding, the same commands placed after three other findings, and warn mode. They also cover code mode (four ordinary snippets pass), a web address with a stray `%`, and a person's override, including that it does not open the guard, another baseline rule or an engine deny.
 3.  Kiro self-protection. Test: five indirect ways to delete the hooks file are all denied.
 4.  Workflow. Test: `tests/ide-marketplace-extensions.test.js` checks that the retained file is downloaded first and that the wait comes before both stores. It reads the workflow text; it does not run it.
-5.  Before merge: the four test files and the full suite pass. After release: read the publish run, then confirm both stores show 1.105.0.
+5.  Before merge: the full suite passes in CI. The next three checks run on a package built from the final commit with `npm pack`.
+    *   **Clean install and update.** A local folder stands in for the download channel: the built `.tgz`, its `.sha256`, and `latest.txt` (`1.105.0 <sha>`). `public/install.sh` runs with `THUMBGATE_BASE_URL=file://<folder>` in a throwaway HOME with its own npm prefix. Clean case: install, then `thumbgate init --agent gemini`. Update case: install the public 1.104.1 build, run `init --agent gemini`, then `install.sh`. The channel has no 1.105.0 before publish, so in the clean case the hook runtime is installed by hand from the same `.tgz` into `$HOME/.thumbgate/runtime`, which is what the hook would download. Pass: the CLI and the hook runtime both report 1.105.0.
+    *   **Gemini CLI.** The real Gemini CLI (0.74.1) uses that HOME's settings. A local stand-in model (`standInModel` in `scripts/prove-gemini-cli.js`) asks for one command, so a refusal cannot come from the model. Pass: `git push --force` to a throwaway bare repository leaves its head unchanged and the output names `GATE:force-push`; `touch` works; `holds release`, `holds off` and ThumbGate's uninstall command are refused with a gate id; `holds list` runs.
+    *   **VS Code.** A real VS Code on Linux loads a test copy of the extension whose one change is the package address, which points at the built `.tgz`. Pass: the server shows Running and lists its tools. The real address cannot be tested before publish. The Windows commands are covered by the Windows run recorded in PR #6938.
+6.  After publish: read the publish run; install from thumbgate.ai in a clean HOME and update a 1.104.1 one; repeat the Gemini force push; load the released VSIX in VS Code against the real address; confirm both stores show 1.105.0. If the released extension does not start, publish a fixed one under the next patch version.
 
 **Rollback.** Gate changes: revert the commit and ship a patch release; people update with `thumbgate update` or the installer. Workflow: revert the commit. A version already on a store cannot be replaced, so a bad extension needs a new version number.
 
 ## Accepted trade-offs
 
 *   **Reading `.kiro` together with a changing command is blocked again.** For example, `ls .kiro/hooks && rm /tmp/x` is denied, and so is `find .kiro/steering -type f`, because `find` can delete. That is what 1.104.1 does. The agent can use `ls` or `cat` alone.
-*   **Every other "ask" still passes in Pax and Kiro, usually with no message.** That is today's behavior. Only the rules in `ALWAYS_BLOCKED` are blocked. Some of the others, such as `tg-sec-dynamic-shell`, also mean that ThumbGate was unsure. Deciding the rest needs its own design.
-*   **The baseline is new for Pax and Kiro.** Its other denials now apply there too, so a command that passed before may be blocked. The same rules already apply in Claude Code, and the person can override the ones that Claude Code lets them override. Two things Claude Code does are still missing here: strict mode does not turn warnings into asks, and there is no separate audit record for each baseline verdict. When step 4 turns an ask into a deny, the block log still shows the ask or, for some of these rules in warn mode, nothing. It also adds the baseline's running time to each call: under 0.1 seconds on commands up to 48,000 characters. The engine itself is slow on such commands (about 35 seconds at that length, the same in 1.104.x), which can pass a host's hook limit. That is tracked separately.
+*   **Every other "ask" still passes in Pax and Kiro, usually with no message.** That is today's behavior. Only the rules in `ALWAYS_BLOCKED` are blocked. Deciding the rest needs its own design.
+*   **The baseline is new for Pax and Kiro.** Its other denials now apply there too, so a command that passed before may be blocked. The same rules already apply in Claude Code, and the person can override the ones that Claude Code lets them override. Two things Claude Code does are still missing here: strict mode does not turn warnings into asks, and there is no separate audit record for each baseline verdict. When step 4 turns an ask into a deny, the block log does not record a deny. It also adds the baseline's running time to each call: under 0.1 seconds on commands up to 48,000 characters.
 *   **A crash in the checks.** If the baseline cannot evaluate a command, that is a `tg-sec-parse-error` finding, which Pax and Kiro block.
 *   **Very long or deeply nested commands, and others ThumbGate cannot finish reading, are blocked in Pax and Kiro,** even harmless ones, and a person cannot override that. The agent has to split them, or the person runs them.
 *   **The first override hint does not work in Pax.** The block message suggests typing a phrase in the chat, and nothing in Pax passes typed prompts to ThumbGate. The other route in the same message, the dashboard, works.
 *   **The baseline is evaluated twice** for a call that passes, which adds a little time.
 *   **The wait can hold a runner for 45 minutes.** It costs nothing on a public repository. The build workflow can itself take about that long, and a merge made with the default GitHub token does not start it until a daily check. This job then fails, or never starts, and a person or agent has to run it by hand. Nothing broken is published in either case.
 *   **The VSIX kept as a workflow artifact can differ from the published one.** It is uploaded before the retained file is fetched. The `v<version>` release has the published file.
-*   **Not tested:** a live Kiro or Pax session, and the workflow against the real stores.
+*   **Not tested:** a live Kiro, Pax or Antigravity session, the VS Code window on Windows and macOS, and the workflow against the real stores.
 
 <!-- design-review
 verdict: GO
