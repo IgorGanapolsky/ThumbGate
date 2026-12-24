@@ -676,7 +676,8 @@ function main() {
     const verdict = settingsOnlyFloor(toolName, effectiveInput, input, hardFloorChecked);
     if (verdict && verdict.decision === 'deny') return block(verdict.reason);
     if (verdict && verdict.decision === 'ask') pendingAsk = verdict.reason;
-    standaloneContact = { tool_name: toolName, tool_input: effectiveInput, session_id: input.session_id || input.sessionId || '', ...(input.cwd ? { cwd: input.cwd } : {}) };
+    // The whole hook input, so the guard sees the same agent identity (session_id or conversation_id) and workspace as the hard floor.
+    standaloneContact = { ...input, tool_name: toolName, tool_input: effectiveInput };
   }
 
   try {
@@ -851,10 +852,10 @@ function main() {
   if (standaloneContact) {
     try {
       const guard = require('./contact-guard');
-      const advice = guard.evaluateForHook(standaloneContact, { record: false });
+      // A call that waits on the user's approval is not yet a send: advise only. Otherwise record the send; the record
+      // judges the contact under its lock and returns that finding, which becomes the advice.
+      const advice = pendingAsk ? guard.evaluateForHook(standaloneContact, { record: false }) : guard.recordAllowed(standaloneContact);
       if (advice && advice.message) contextParts.push(`ThumbGate contact check (${advice.gate}): ${advice.message} (advice only: THUMBGATE_CONTACT_GUARD=block makes this refuse the send.)`);
-      // A call that waits on the user's approval is not yet a send.
-      if (!pendingAsk) guard.recordAllowed(standaloneContact);
     } catch (err) {
       failOpen(err);
     }

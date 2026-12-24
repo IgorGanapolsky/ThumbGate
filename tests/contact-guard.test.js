@@ -522,25 +522,41 @@ test('contradictedBy treats regex metacharacters as literal case-insensitive phr
 });
 
 
-test('standalone hook (no gate-check): warn advice reaches the agent and an allowed send claims the contact', () => {
+function runHook(extraEnv, payload) {
   const { spawnSync } = require('node:child_process');
   const hook = path.join(__dirname, '..', 'scripts', 'hook-pre-tool-use.js');
-  const env = { ...process.env, THUMBGATE_CONTACTS_DIR: dir, THUMBGATE_CONTACT_GUARD: 'warn', THUMBGATE_HOOK_PAIRED: '0' };
+  const env = { ...process.env, THUMBGATE_CONTACTS_DIR: dir, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_CONTACT_GUARD: 'warn', THUMBGATE_HOOK_PAIRED: '0', ...extraEnv };
   delete env.CLAUDE_PLUGIN_ROOT;
-  const call = (session) => spawnSync(process.execPath, [hook], {
-    input: JSON.stringify({ tool_name: 'mcp__Gmail__reply', session_id: session, tool_input: { to: EDITOR, body: 'Hi' } }),
-    env, encoding: 'utf8', timeout: 60000,
-  });
-  const first = call('agent-a');
-  assert.equal(first.status, 0, first.stderr);
-  const out = JSON.parse(first.stdout || '{}');
-  const ctx = (out.hookSpecificOutput && out.hookSpecificOutput.additionalContext) || '';
-  assert.notEqual(out.hookSpecificOutput && out.hookSpecificOutput.permissionDecision, 'deny');
-  assert.match(ctx, /ThumbGate contact check \(contact-guard:no-history-read\)/);
-  assert.match(ctx, /advice only/);
-  const contact = guard.readState(dir).contacts[EDITOR];
-  assert.ok(contact && contact.lastSent && contact.lastSent.agent === 'agent-a', 'the allowed send was recorded');
+  delete env.THUMBGATE_AGENT_ID;
+  const r = spawnSync(process.execPath, [hook], { input: JSON.stringify(payload), env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout || '{}').hookSpecificOutput || {};
+  return { decision: out.permissionDecision, context: out.additionalContext || '' };
+}
+const replyCall = (ids) => ({ tool_name: 'mcp__Gmail__reply', ...ids, tool_input: { to: EDITOR, body: 'Hi' } });
+const stored = () => (fs.existsSync(path.join(dir, 'contacts.json')) ? guard.readState(dir).contacts[EDITOR] : undefined);
+
+test('standalone hook (no gate-check): warn advice reaches the agent and an allowed send claims the contact', () => {
+  const first = runHook({}, replyCall({ session_id: 'agent-a' }));
+  assert.notEqual(first.decision, 'deny');
+  assert.match(first.context, /ThumbGate contact check \(contact-guard:no-history-read\)/);
+  assert.match(first.context, /advice only/);
+  assert.equal(stored().lastSent.agent, 'agent-a', 'the allowed send was recorded');
   // A second agent now sees agent-a as the holder.
-  const second = JSON.parse(call('agent-b').stdout || '{}');
-  assert.match((second.hookSpecificOutput && second.hookSpecificOutput.additionalContext) || '', /contact-guard:other-agent/);
+  assert.match(runHook({}, replyCall({ session_id: 'agent-b' })).context, /contact-guard:other-agent/);
+});
+
+test('standalone hook: a host that sends only conversation_id is identified like the hard floor identifies it', () => {
+  const first = runHook({}, replyCall({ conversation_id: 'c1' }));
+  assert.doesNotMatch(first.context, /unknown-agent/);
+  assert.equal(stored().lastSent.agent, 'c1');
+  assert.match(runHook({}, replyCall({ conversation_id: 'c2' })).context, /contact-guard:other-agent/);
+});
+
+test('hook paired with gate-check, or guard off: the hook itself records nothing', () => {
+  runHook({ THUMBGATE_HOOK_PAIRED: '1' }, replyCall({ session_id: 'agent-a' }));
+  assert.equal(stored(), undefined, 'a paired hook leaves recording to gate-check');
+  const off = runHook({ THUMBGATE_CONTACT_GUARD: 'off' }, replyCall({ session_id: 'agent-a' }));
+  assert.doesNotMatch(off.context, /contact check/);
+  assert.equal(stored(), undefined, 'off writes nothing');
 });
