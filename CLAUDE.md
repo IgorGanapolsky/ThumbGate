@@ -110,6 +110,11 @@ Read the [push policy](docs/agents/superpowers-and-cost-rules.md).
 - **Rule:** One worktree per parallel task, two or three sessions, add more only while review keeps up. Use the checked-in subagents in `.claude/agents/` (`verifier` before "done", `researcher`, `simplifier`); read `docs/agents/parallel-sessions.md`. Check the indicators with `npm run parallel:indicators`.
 - **Why:** Igor, 2026-12-16: "get to 100/100" on the Claude Academy parallel-sessions lesson.
 
+## Homepage First Screen (Igor, 2026-12-24)
+
+- **Rule:** The hero must show every supported agent as a pickable chip, never lead with one agent's command, keep Get Pro a clear tappable button, and link `/for-business`. Guard: `tests/landing-first-screen.test.js`; rules in `docs/agents/first-screen.md`. Any PR changing it needs before and after phone pictures.
+- **Why:** Igor, 2026-12-24: "instead of advertising for all coding agents, we're just putting one bogus prompt for Claude".
+
 ## Compact instructions
 
 When compacting, keep: the task goal, branch and last pushed SHA, failing tests with exact names, open PR numbers, and every unmet Igor directive. Drop raw tool output.
