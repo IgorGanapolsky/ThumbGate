@@ -158,6 +158,9 @@ function evaluateSequenceState(toolName, toolInput) {
   // Fall back to the base governance-state.json when the engine returns no
   // taskScope — keeps agents that write the base path enforceable.
   let taskScope = null;
+  // An existing engine state file is authoritative, even when its scope was cleared: the base-file
+  // fallback below must not revive a legacy scope the agent already cleared.
+  let engineFileAuthoritative = false;
   try {
     const engine = require('./gates-engine');
     if (typeof engine.loadGovernanceState === 'function') {
@@ -165,9 +168,13 @@ function evaluateSequenceState(toolName, toolInput) {
       if (gov && gov.taskScope && typeof gov.taskScope === 'object') {
         taskScope = gov.taskScope;
       }
+      if (typeof engine.governanceStatePath === 'function') {
+        const enginePath = engine.governanceStatePath();
+        engineFileAuthoritative = enginePath !== GOVERNANCE_STATE_PATH && fs.existsSync(enginePath);
+      }
     }
   } catch { /* fall through to base file */ }
-  if (!taskScope) {
+  if (!taskScope && !engineFileAuthoritative) {
     try {
       if (fs.existsSync(GOVERNANCE_STATE_PATH)) {
         const gov = JSON.parse(fs.readFileSync(GOVERNANCE_STATE_PATH, 'utf8'));

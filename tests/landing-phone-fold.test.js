@@ -43,7 +43,17 @@ test('footer and offer link rows give standalone links a 24px target (WCAG 2.5.8
 test('phone hero leads with the free install command, then the two-step thumbs-down to rule strip, Pro last (22 Dec 2026)', () => {
   assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Thumbs-down a bad command[\s\S]*?becomes a rule[\s\S]*?<\/ol>/);
   const phone = html.slice(html.indexOf('@media (max-width: 700px) {\n      /* 22 Dec 2026: phone page'));
-  const order = (sel) => Number((phone.match(new RegExp(sel.replace(/[.]/g, '\\.') + '[^}]*order: (\\d+)')) || [])[1]);
+  const order = (sel) => {
+    let pos = 0;
+    while ((pos = phone.indexOf(sel, pos)) !== -1) {
+      const end = phone.indexOf('}', pos);
+      const block = end === -1 ? phone.slice(pos) : phone.slice(pos, end);
+      const match = block.match(/order:\s*(\d+)/);
+      if (match) return Number(match[1]);
+      pos += sel.length;
+    }
+    return NaN;
+  };
   assert.ok(order('.hero-right .hero-install') < order('.hero-steps'), 'install before the strip');
   assert.ok(order('.hero-steps') < order('.hero-copy .actions'), 'Pro link after the strip');
   assert.ok(order('.hero-copy .actions') < order('.hero-right .hero-demo'), 'terminal replay last');
@@ -67,7 +77,13 @@ test('closing band repeats one install call to action and keeps Pro as a quiet l
 
 test('send-to-computer handler shares, falls back to copy, stays quiet on cancel and shows the command when both fail (22 Dec 2026)', async () => {
   const vm = require('node:vm');
-  const script = html.match(/<script>\s*\(function \(\) \{\s*var b = document\.getElementById\('heroSend'\);[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g, '');
+  const marker = "var b = document.getElementById('heroSend');";
+  const markerPos = html.indexOf(marker);
+  assert.ok(markerPos > 0, 'heroSend script marker not found');
+  const openTagStart = html.lastIndexOf('<script>', markerPos);
+  const closeTagStart = html.indexOf('</script>', markerPos);
+  assert.ok(openTagStart >= 0 && closeTagStart > openTagStart, 'heroSend script tags not found');
+  const script = html.slice(openTagStart + '<script>'.length, closeTagStart);
   const run = async (nav) => {
     let click; const types = [];
     const button = { textContent: 'Send this to my computer', addEventListener: (type, fn) => { types.push(type); click = fn; } };

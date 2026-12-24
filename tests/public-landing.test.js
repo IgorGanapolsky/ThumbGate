@@ -330,8 +330,9 @@ test('homepage navbar exposes paid-user Log in drawer and exchanges keys for an 
     assert.equal(ownerSession.authenticated, true);
     assert.equal(ownerSession.tier, 'Free');
 
-    // 5b. Subscribed Google user -> tier 'Pro' and survives redeploy
-    provisionApiKey('cus_paid_subscriber_1', { customerEmail: 'subscriber@thumbgate.ai', entitlementKind: 'subscription', subscriptionId: 'sub_live_test_1', source: 'stripe_webhook_checkout_completed' });
+    // 5b. Subscribed Google user who has shown the key -> tier 'Pro' and survives redeploy
+    const showedKey = (issued, email) => require('../scripts/billing').linkKeyAccount(issued.key, serverTestHooks.hashDataIdentity('sso_free', email));
+    showedKey(provisionApiKey('cus_paid_subscriber_1', { customerEmail: 'subscriber@thumbgate.ai', entitlementKind: 'subscription', subscriptionId: 'sub_live_test_1', source: 'stripe_webhook_checkout_completed' }), 'subscriber@thumbgate.ai');
     mockGoogleJwt(makeUserJwt('subscriber@thumbgate.ai', 'google_uid_sub_1'));
     const goodState = await issueFreshState();
     const goodCbRes = await fetch(`${origin}/v1/cloud/sso/callback?provider=google&code=sub_google_code&state=${goodState}`, googleCbOpts());
@@ -500,13 +501,13 @@ test('homepage navbar exposes paid-user Log in drawer and exchanges keys for an 
     // Replaying consumed Apple state must fail closed
     assert.equal((await postAppleForm({ code: 'valid_apple_code_free', state: freeAppleAuth.state })).headers.get('location'), '/dashboard?sso_error=invalid_state');
 
-    // A5. Subscribed Apple private-relay user -> tier 'Pro' and survives redeploy
-    provisionApiKey('cus_paid_apple_relay_1', {
+    // A5. Subscribed Apple private-relay user who has shown the key -> tier 'Pro' and survives redeploy
+    showedKey(provisionApiKey('cus_paid_apple_relay_1', {
       customerEmail: 'relay-pro@privaterelay.appleid.com',
       entitlementKind: 'subscription',
       subscriptionId: 'sub_apple_live_1',
       source: 'stripe_webhook_checkout_completed',
-    });
+    }), 'relay-pro@privaterelay.appleid.com');
     const proAppleAuth = await issueAppleAuth();
     nextAppleIdToken = signAppleIdToken({
       iss: 'https://appleid.apple.com',
