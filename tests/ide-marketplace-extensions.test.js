@@ -98,11 +98,16 @@ test('VS Code workspace MCP writer creates the official .vscode/mcp.json shape',
 
     // The server VS Code starts by itself must be the same one, labelled with the version it runs.
     let provider;
-    vscodeStub.McpStdioServerDefinition = class { constructor(options) { Object.assign(this, options); } };
+    // Same parameters as the real class in @types/vscode.
+    vscodeStub.McpStdioServerDefinition = class {
+      constructor(label, command, args = [], env = {}, version) { Object.assign(this, { label, command, args, env, version }); }
+    };
     vscodeStub.lm = { registerMcpServerDefinitionProvider(_id, value) { provider = value; return {}; } };
     vscodeStub.commands.registerCommand = () => ({});
     extension.activate({ subscriptions: [] });
     const [definition] = provider.provideMcpServerDefinitions();
+    assert.equal(definition.label, 'ThumbGate');
+    assert.equal(definition.command, 'npx');
     assert.deepEqual(definition.args, mcp.servers.thumbgate.args);
     assert.equal(definition.version, version);
   } finally {
