@@ -4832,8 +4832,12 @@ function resolveSegmentCommand(segment) {
 function thumbgateArgsAfter(exe, args) {
   const isThumbgate = (tok) => /^thumbgate(?:-hook)?(?:\.cmd|\.ps1)?(?:@.*)?$/i.test(String(tok).split('/').at(-1) || '');
   if (isThumbgate(exe)) return [args];
-  let search = null; // a shell or `source` can be given a script by path
-  if (PACKAGE_RUNNERS.has(exe) || /^(?:bash|sh|zsh|dash|ksh|source|\.)$/.test(exe)) search = args;
+  if (/^(?:bash|sh|zsh|dash|ksh|source|\.)$/.test(exe)) { // a shell given a script by path
+    const at = args.findIndex((a, i) => !/^[-+]/.test(a) && !/^[-+][a-z]*o$/i.test(args[i - 1] || ''));
+    return at >= 0 && isThumbgate(args[at]) ? [args.slice(at + 1)] : [];
+  }
+  let search = null;
+  if (PACKAGE_RUNNERS.has(exe)) search = args;
   else if (['pnpm', 'npm', 'yarn'].includes(exe) && ['dlx', 'exec'].includes(String(args[0] || '').toLowerCase())) search = args.slice(1);
   if (search) {
     return search.map((tok, at) => (isThumbgate(tok) ? search.slice(at + 1) : null)).filter(Boolean);
@@ -4843,7 +4847,7 @@ function thumbgateArgsAfter(exe, args) {
       const arg = args[i];
       if (/^(?:-r|--require|--import|--loader|--experimental-loader)$/.test(arg)) { i += 1; continue; }
       if (arg.startsWith('-')) continue;
-      return /(?:^|\/)cli(?:\.js)?$/.test(arg) ? [args.slice(i + 1)] : [];
+      return /(?:^|\/)(?:cli(?:\.js)?|thumbgate)$/.test(arg) ? [args.slice(i + 1)] : [];
     }
   }
   return [];

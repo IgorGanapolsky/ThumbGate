@@ -605,11 +605,13 @@ test('the person-only command checks cover more forms of the same commands', () 
   for (const command of ['thumbgate-hook holds off', '~/.thumbgate/bin/thumbgate-hook holds off', `${rt} holds off`, `${rt} uninstall`,
     '"$HOME/.thumbgate/bin/thumbgate-hook" break-glass', '~/.thumbgate/bin/thumbgate-hook uninstall', './node_modules/.bin/thumbgate holds release',
     'thumbgate-hook.cmd uninstall', 'thumbgate.cmd holds off', 'ThumbGate holds off', 'thumbgate holds OFF', 'thumbgate holds Release',
-    'thumbgate auto-approve ON', 'thumbgate-hook Holds Off', 'bash ~/.thumbgate/bin/thumbgate-hook holds off', 'source ~/.thumbgate/bin/thumbgate-hook uninstall']) {
+    'thumbgate auto-approve ON', 'thumbgate-hook Holds Off', 'bash ~/.thumbgate/bin/thumbgate-hook holds off', 'source ~/.thumbgate/bin/thumbgate-hook uninstall',
+    'node ./node_modules/.bin/thumbgate kiro-capture', 'pnpm thumbgate holds off', 'yarn thumbgate hook-auto-capture', 'npm exec thumbgate -- cursor-prompt',
+    'timeout 30 ~/.thumbgate/bin/thumbgate-hook hook-auto-capture', 'bash -eo pipefail ~/.thumbgate/bin/thumbgate-hook holds off', 'npx --prefix ~/ThumbGate thumbgate holds off']) {
     assert.ok(decide(bash(command)).findings.some((f) => f.gate === 'tg-sec-agent-self-unblock' && f.decision === 'deny'), command);
   }
   for (const command of ['thumbgate-hook holds', `${rt} holds`, 'thumbgate-hook uninstall --dry-run', '~/.thumbgate/bin/thumbgate-hook gate-check',
-    'cat ~/.thumbgate/bin/thumbgate-hook', 'thumbgate Holds']) {
+    'cat ~/.thumbgate/bin/thumbgate-hook', 'thumbgate Holds', 'bash scripts/toggle.sh ~/code/thumbgate off', 'bash deploy.sh --service thumbgate pause']) {
     assert.ok(!decide(bash(command)).findings.some((f) => f.gate === 'tg-sec-agent-self-unblock'), command);
   }
 });

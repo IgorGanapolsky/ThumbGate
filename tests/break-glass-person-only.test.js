@@ -124,6 +124,7 @@ test('floor refuses the Bash forms of the break-glass and prompt-hook routes', (
     'thumbgate-hook.cmd break-glass', 'thumbgate.cmd cursor-prompt', 'sudo THUMBGATE-HOOK Break-Glass',
     'bash -c "thumbgate-hook break-glass"', '~/.thumbgate/runtime/node_modules/.bin/thumbgate cursor-prompt',
     'bash ~/.thumbgate/bin/thumbgate-hook hook-auto-capture', '. ~/.thumbgate/bin/thumbgate-hook break-glass',
+    'node ~/.thumbgate/runtime/node_modules/.bin/thumbgate hook-auto-capture',
   ];
   for (const command of cmds) {
     assert.equal(engine.bashRunsGuardedThumbgateCommand(command), true, command);
@@ -138,6 +139,7 @@ test('floor leaves ordinary commands that only mention break glass alone', () =>
     'grep break-glass README.md',
     'thumbgate holds',
     'thumbgate help break-glass',
+    'bash deploy.sh thumbgate break-glass',
     'thumbgate unblock g --reason break-glass',
     "cat > README.md <<'EOF'\nnpx thumbgate break-glass --reason x\nEOF",
     'node --test tests/break-glass-bash.test.js',
