@@ -162,7 +162,13 @@ test('the listed gates match config/gates/default.json, and odd agent names fall
   const actions = new Map((config.gates || config).map((gate) => [gate.id, gate.action]));
   const listed = JSON.parse(await tools.get('thumbgate_list_blocked_actions').execute({})).gates;
   assert.ok(listed.length > 0);
-  for (const gate of listed) assert.equal(actions.get(gate.id), gate.action, gate.id);
+  const engine = require('../scripts/gates-engine');
+  // protected-branch-push blocks by default through the overridable list.
+  const blocksByDefault = new Set([...engine.DEFAULT_HARD_BLOCK_GATE_IDS, 'protected-branch-push']);
+  for (const gate of listed) {
+    assert.equal(actions.get(gate.id), gate.action, gate.id);
+    assert.equal(gate.byDefault, blocksByDefault.has(gate.id) ? 'blocks' : 'warns', gate.id);
+  }
   for (const agent of ['constructor', 'toString', '__proto__']) {
     const out = JSON.parse(await tools.get('thumbgate_get_install_command').execute({ agent }));
     assert.equal(out.agent, 'claude-code', agent);
