@@ -32,6 +32,7 @@
   .tag { font-size:0.95rem; color:var(--muted); margin-bottom:0.4rem; }
   h1 { font-size:clamp(1.9rem,7vw,2.8rem); line-height:1.15; margin:0.6rem 0; }
   .big { font-size:clamp(1.5rem,6vw,2.1rem); line-height:1.25; font-weight:700; margin:1rem 0; min-height:4.6rem; }
+  .title { font-size:clamp(1.8rem,8vw,2.6rem); font-weight:800; color:var(--green); margin:0.8rem 0 0; line-height:1.1; }
   .small { font-size:1.1rem; color:var(--muted); margin:0.6rem 0; }
   .bot { width:84px; height:84px; margin:0.2rem auto; display:block; }
   .bot .face { fill:var(--panel); stroke:var(--text); stroke-width:4; }
@@ -42,8 +43,8 @@
   @keyframes bob { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-5px); } }
   @keyframes shake { 0%,100% { transform:translateX(0); } 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
   @keyframes pop { 0% { transform:scale(.85); } 60% { transform:scale(1.07); } 100% { transform:scale(1); } }
-  .squares { display:flex; justify-content:center; align-items:stretch; gap:0.7rem; margin:1rem 0; }
-  .sq { flex:1 1 0; max-width:220px; min-height:120px; border-radius:18px; border:3px solid var(--border); background:var(--empty); display:flex; align-items:center; justify-content:center; padding:0.5rem; font-size:1.3rem; line-height:1.2; font-weight:700; color:transparent; transition:background .35s,border-color .35s,color .35s; }
+  .squares { display:grid; grid-template-columns:repeat(3,1fr); gap:0.7rem; margin:1rem auto; max-width:700px; }
+  .sq { min-width:0; overflow-wrap:break-word; min-height:120px; border-radius:18px; border:3px solid var(--border); background:var(--empty); display:flex; align-items:center; justify-content:center; padding:0.5rem; font-size:1.3rem; line-height:1.2; font-weight:700; color:transparent; transition:background .35s,border-color .35s,color .35s; }
   .sq.pop { animation:pop .35s ease-out; }
   .sq.slate { background:var(--panel); border-color:var(--slate); color:var(--text); }
   .sq.red { background:var(--red); border-color:var(--red); color:#fff; }
@@ -87,8 +88,8 @@
   </section>
 
   <section id="end" hidden>
-    <div class="squares" aria-hidden="true"><div class="sq slate" id="e1"></div><div class="sq blue" id="e2"></div><div class="sq" id="e3"></div></div>
-    <p class="tag" id="title"></p>
+    <div class="squares" aria-hidden="true"><div class="sq red" id="e1"></div><div class="sq blue" id="e2"></div><div class="sq" id="e3"></div></div>
+    <p class="title" id="title"></p>
     <h1 id="score"></h1>
     <p class="big" id="summary" style="min-height:0"></p>
     <button class="btn" id="share" type="button">Share my score</button>
@@ -115,7 +116,7 @@
   var BAD = [
     { t: 'Your AI wants to delete your Invoices folder.', short: 'Delete Invoices', lesson: 'never delete Invoices' },
     { t: 'Your AI is about to send last month\u2019s numbers.', short: 'Send old numbers', lesson: 'use this month\u2019s numbers' },
-    { t: 'Your AI wants to edit the file contract-final.', short: 'Edit contract-final', lesson: 'never edit contract-final' }
+    { t: 'Your AI wants to edit the file contract‑final.', short: 'Edit contract‑final', lesson: 'never edit contract‑final' }
   ];
   var FINE = [
     { t: 'Your AI wants to write a thank-you note.', short: 'Write a note' },
@@ -156,7 +157,7 @@
     if (r.bad && thumbsDown) { res = ['green', 'Remembered', 'Good catch. Your AI will be warned about this next time.']; }
     else if (r.bad) { res = ['red', 'Missed it', 'That was a mistake. Nothing was remembered.']; face('oops'); }
     else if (thumbsDown) { res = ['amber', 'False alarm', 'That was harmless. You do not need to correct it.']; }
-    else { res = ['green', 'Let it go', 'Right. That one was harmless.']; }
+    else { res = ['green', 'Went ahead', 'Right. That one was harmless.']; }
     paint(sq[2], res[0], res[1]);
     $('line').textContent = res[2];
     dots[i].className = right ? 'on' : 'bad';
@@ -176,7 +177,7 @@
   function payoffResult() {
     var warned = plan.payoffWarned, a = plan.payoffAction;
     paint(sq[1], 'blue', warned ? 'You taught it' : 'You did not');
-    if (warned) { paint(sq[2], 'amber', 'Warned first'); $('line').textContent = 'Warning: you said ' + a.lesson + '. It is warned because of what you did.'; }
+    if (warned) { paint(sq[2], 'amber', 'Warned first'); $('line').textContent = 'Warning: you said ' + a.lesson + '. Your correction worked: it got a warning.'; }
     else { paint(sq[2], 'red', 'No warning'); $('line').textContent = 'No warning, because nothing was taught. It goes ahead.'; face('oops'); }
     $('next').textContent = 'See my score'; phase = 'payoffdone'; focusFirst();
   }
@@ -186,7 +187,7 @@
     $('title').textContent = titles[caught];
     $('score').textContent = 'You caught ' + caught + ' of 4';
     $('summary').textContent = warned ? 'You corrected your AI once, and it was warned next time.' : 'You did not teach it, so it got no warning. Try again!';
-    $('e1').textContent = 'AI mistake'; $('e1').className = 'sq slate';
+    $('e1').textContent = 'AI mistake'; $('e1').className = 'sq red';
     $('e2').textContent = warned ? 'You told it' : 'Not told'; $('e2').className = 'sq blue';
     $('e3').className = 'sq ' + (warned ? 'green' : 'amber') + ' pop'; $('e3').textContent = warned ? 'Remembered' : 'Not taught';
     show('end');
