@@ -24,6 +24,7 @@
 - 43de6de: Date-window filters reuse one date formatter per time zone instead of making one per log row. The hosted billing summary took over 40 seconds and answered its first caller with 503; on test logs of similar size it now takes about a third of the time, with the same numbers.
 - #6884: Help-flag exemption is tighter: `npm run`, package runners and arguments after `--` still go through the helper-bypass and memory gates.
 - #6906: Hardening for license and free-key file handling (CodeQL findings).
+- #6913: The contact guard matches phrases literally instead of building patterns from them (CodeQL finding).
 - #6757: The site keeps campaign and referrer host on page views and counts `/udemy` clicks, without path or query details.
 
 ## 1.104.1
