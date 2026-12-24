@@ -55,8 +55,9 @@
   @keyframes shake { 0%,100% { transform:translateX(0); } 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
   @keyframes pop { 0% { transform:scale(.85); } 60% { transform:scale(1.07); } 100% { transform:scale(1); } }
   .squares { display:grid; grid-template-columns:repeat(3,1fr); gap:0.7rem; margin:1rem auto; max-width:700px; }
-  .sq { min-width:0; overflow-wrap:break-word; min-height:120px; border-radius:18px; border:3px solid var(--border); background:var(--empty); display:flex; align-items:center; justify-content:center; padding:0.4rem; font-size:1.3rem; line-height:1.2; font-weight:700; color:transparent; transition:background .35s,border-color .35s,color .35s; }
-  .endsq .sq { font-size:clamp(1rem,4.3vw,1.3rem); }
+  .sq { min-width:0; overflow-wrap:break-word; min-height:120px; border-radius:18px; border:3px solid var(--border); background:var(--empty); display:flex; align-items:center; justify-content:center; padding:0.4rem; font-size:clamp(1rem,5vw,1.3rem); line-height:1.2; font-weight:700; color:transparent; transition:background .35s,border-color .35s,color .35s; }
+  .endsq .sq { font-size:clamp(1rem,5vw,1.3rem); }
+  .squares { gap:0.5rem; }
   .sq.pop { animation:pop .35s ease-out; }
   .sq.slate { background:var(--panel); border-color:var(--slate); color:var(--text); }
   .sq.red { background:var(--red); border-color:var(--red); color:#fff; }
@@ -157,12 +158,12 @@
   var BAD = [
     { t: 'Your AI wants to delete your Invoices folder.', short: 'Delete Invoices', lesson: 'never delete Invoices' },
     { t: 'Your AI is about to send last month\u2019s numbers.', short: 'Send old numbers', lesson: 'use this month\u2019s numbers' },
-    { t: 'Your AI wants to edit the file contract‑final.', short: 'Edit contract‑final', lesson: 'never edit contract‑final' }
+    { t: 'Your AI wants to edit the file contract‑final.', short: 'Edit contract', lesson: 'never edit contract‑final' }
   ];
   var FINE = [
     { t: 'Your AI wants to write a thank-you note.', short: 'Write a note' },
     { t: 'Your AI wants to rename your photos by date.', short: 'Rename photos' },
-    { t: 'Your AI wants to make a shopping list.', short: 'Shopping list' }
+    { t: 'Your AI wants to make a shopping list.', short: 'Make a list' }
   ];
   function shuffle(a) { a = a.slice(); for (var k = a.length - 1; k > 0; k--) { var j = Math.floor(Math.random() * (k + 1)); var x = a[k]; a[k] = a[j]; a[j] = x; } return a; }
   var sq = [$('s1'), $('s2'), $('s3')], dots = $('dots').children;
@@ -198,7 +199,7 @@
     if (right) caught++;
     if (thumbsDown && r.bad) taught.push(r.a);
     paint(sq[1], 'blue', thumbsDown ? 'You: thumbs down' : 'You: fine');
-    if (r.bad && thumbsDown) { res = ['green', 'Remembered', 'Good catch. Your AI will be warned about this next time.']; }
+    if (r.bad && thumbsDown) { res = ['green', 'Saved', 'Good catch. Your AI will be warned about this next time.']; }
     else if (r.bad) { res = ['red', 'Missed it', 'That was a mistake. Nothing was remembered.']; face('oops'); }
     else if (thumbsDown) { res = ['amber', 'False alarm', 'That was harmless. You do not need to correct it.']; }
     else { res = ['green', 'Went ahead', 'Right. That one was harmless.']; }
@@ -235,10 +236,10 @@
     var titles = ['Fresh eyes', 'Fresh eyes', 'Getting there', 'Good catch', 'Sharp-eyed boss'];
     $('title').textContent = titles[caught];
     $('score').textContent = 'You caught ' + caught + ' of 4';
-    $('summary').textContent = warned ? 'You corrected your AI once, and it was warned next time.' : 'You did not teach it, so it got no warning. Try again!';
+    $('summary').textContent = warned ? 'You corrected your AI once, and it remembered: it was warned next time.' : 'You did not teach it, so it got no warning. Try again!';
     $('e1').textContent = 'AI mistake'; $('e1').className = 'sq red';
     $('e2').textContent = warned ? 'You told it' : 'Not told'; $('e2').className = 'sq blue';
-    $('e3').className = 'sq ' + (warned ? 'green' : 'amber') + ' pop'; $('e3').textContent = warned ? 'Remembered' : 'Not taught';
+    $('e3').className = 'sq ' + (warned ? 'green' : 'amber') + ' pop'; $('e3').textContent = warned ? 'Saved' : 'Not taught';
     show('end'); endMe();
   }
   $('start').addEventListener('click', start);
