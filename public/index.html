@@ -1298,14 +1298,16 @@
             </details>
             <details class="install-fold install-other">
               <summary>Other ways to install</summary>
-              <p><strong>Already inside Claude Code?</strong> Use slash commands.</p>
+              <p><strong>Inside Claude Code:</strong></p>
               <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <p>Remove: <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
-              <p><strong>Without the plugin:</strong></p>
+              <p id="install-homebrew"><strong>macOS, Linux</strong>, then <a href="/install#homebrew">turn it on</a>:</p>
+              <pre class="cc-cmd"><code>brew install igorganapolsky/tap/thumbgate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+              <p><strong>Without plugin:</strong></p>
               <pre class="cc-cmd"><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-              <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> in your terminal.</p>
+              <p>Run in your project, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: <code>thumbgate uninstall</code>.</p>
               <p><a href="/grok">Grok Build quick start</a></p>
             </details>
             <details class="install-fold"><summary>See the real terminal run and how the check works</summary>

@@ -77,6 +77,13 @@ function checkReceipt(r, ledgerByHash, publicKey) {
   if (sha256(Buffer.from(canonicalJson(body), 'utf8')) !== entryHash) bad('ledger entryHash does not match the entry contents');
   if (!ed25519Signature || !crypto.verify(null, Buffer.from(entryHash, 'utf8'), publicKey, Buffer.from(ed25519Signature, 'base64'))) bad('ledger Ed25519 signature does not verify with the public key');
   if (pair.ed25519_signature !== ed25519Signature) bad('pairing signature differs from the ledger signature');
+  // Unsigned convenience fields in thumbgate_pairing must match the signed ledger entry so a tampered
+  // pairing block cannot verify with a spoofed decision, rule_id, sequence, prev_hash, or key id.
+  if (pair.decision !== entry.decision) bad('thumbgate_pairing.decision differs from the signed ledger decision');
+  if ('rule_id' in pair && pair.rule_id !== (entry.ruleId || null)) bad('thumbgate_pairing.rule_id differs from the signed ledger ruleId');
+  if ('ledger_seq' in pair && pair.ledger_seq !== (entry.seq === undefined ? null : entry.seq)) bad('thumbgate_pairing.ledger_seq differs from the signed ledger seq');
+  if ('ledger_prev_hash' in pair && pair.ledger_prev_hash !== (entry.prevHash || null)) bad('thumbgate_pairing.ledger_prev_hash differs from the signed ledger prevHash');
+  if ('ed25519_key_id' in pair && pair.ed25519_key_id !== (entry.ed25519KeyId || null)) bad('thumbgate_pairing.ed25519_key_id differs from the signed ledger ed25519KeyId');
   // Every committed field must equal the one rebuilt from the signed ledger entry. Only tool_input may be absent
   // (an export made with --omit-input); if present it must equal the ledger's.
   const expected = {
