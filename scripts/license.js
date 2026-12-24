@@ -6,7 +6,13 @@ const {
   isEnforced: isEntitlementEnforced,
 } = require('./entitlement');
 
-const { readLicenseData, tokenForKey, writeLicenseFile } = require('./license-file');
+const {
+  readLicenseData,
+  tokenForKey,
+  isLegacyTokenForTag,
+  tokenMatchesKey,
+  writeLicenseFile,
+} = require('./license-file');
 
 const VALID_PREFIXES = ['tg_pro_', 'tg_'];
 const LEGACY_COMPATIBLE_KEY = /^[a-z]{4,16}_[a-f0-9]{24,}$/i;
@@ -131,8 +137,16 @@ function findCountedToken(key, options = {}) {
   let result = null;
   try {
     const data = JSON.parse(fs.readFileSync(licensePath, 'utf8'));
-    if (data && data.tokenFor === tokenForKey(key)) {
+    if (data && tokenMatchesKey(data, key)) {
       result = verifyCountedToken(key, data.token, { now, trustedKeys: options.trustedKeys });
+      if (result && isLegacyTokenForTag(data.tokenFor)) {
+        try {
+          writeLicenseFile({ tokenFor: tokenForKey(key) }, {
+            homeDir: options.homeDir,
+            when: (cur) => cur.key === data.key && cur.token === data.token && cur.tokenFor === data.tokenFor,
+          });
+        } catch { /* read-only home or busy lock: keep using the verified token */ }
+      }
     }
   } catch {
     if (prior && prior.result && now < prior.exp && Date.now() - prior.at < LAST_GOOD_MS) return prior.result;
