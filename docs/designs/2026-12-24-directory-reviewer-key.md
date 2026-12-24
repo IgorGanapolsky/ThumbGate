@@ -129,3 +129,17 @@ Live check after the next daily deploy: mint, sign in on `/mcp` from a throwaway
 ## Open risks for the reviews
 
 Cross-tenant leakage through retrieval paths not covered by the canaries; the sweep deleting a directory still in use; extra lock call sites from the new key operations; a second server instance sharing counters.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 3c3ab5b771f7c8ef025f0ef7b172ceb0ed822611563f92a17bcdb0009e9c8cfd
+author_run: author-reviewer-key-r8
+stamped_at: 2026-12-24T15:46:45Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-24-directory-reviewer-key/comprehension.md
+report_sha256 comprehension: 4682f46d4f340d02440bc3871ead29a39b16fb84e0198a641a08334429897fb6
+review adversarial: docs/designs/reviews/2026-12-24-directory-reviewer-key/adversarial.md
+report_sha256 adversarial: 3134a7c6362cc689a8aa8737084cd54eaf73c183495e3f2c0e14a304d876487a
+review readiness: docs/designs/reviews/2026-12-24-directory-reviewer-key/readiness.md
+report_sha256 readiness: 0c660b80d8a60c5dc81dc08a8011c5d096b9bec17debb1541dbceca7b6f67567
+-->
