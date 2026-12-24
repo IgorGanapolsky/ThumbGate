@@ -503,14 +503,6 @@ function upsertCodexServerConfig(content) {
     .map((section) => ({ ...section, match: content.match(section.regex) }))
     .filter((section) => section.match);
 
-  if (matches.length === 0) {
-    const prefix = content.trimEnd();
-    return {
-      changed: true,
-      content: `${prefix}${prefix ? '\n\n' : ''}${canonicalBlock}\n${canonicalHookBlock}\n${canonicalUserPromptHookBlock}`,
-    };
-  }
-
   let nextContent = content;
   let changed = false;
   let canonicalPresent = false;
@@ -541,7 +533,8 @@ function upsertCodexServerConfig(content) {
   const hookRegex = tomlSectionRegex('hooks.pre_tool_use');
   if (hookRegex.test(nextContent)) {
     const current = nextContent.match(hookRegex)[0];
-    if (current !== canonicalHookBlock) {
+    // Someone else's hook in this table is theirs; a TOML table cannot be declared twice.
+    if (current !== canonicalHookBlock && /thumbgate|gate-check/i.test(current)) {
       nextContent = nextContent.replace(hookRegex, canonicalHookBlock);
       changed = true;
     }
@@ -554,7 +547,7 @@ function upsertCodexServerConfig(content) {
   const userPromptHookRegex = tomlSectionRegex('hooks.user_prompt_submit');
   if (userPromptHookRegex.test(nextContent)) {
     const current = nextContent.match(userPromptHookRegex)[0];
-    if (current !== canonicalUserPromptHookBlock) {
+    if (current !== canonicalUserPromptHookBlock && /thumbgate|hook-auto-capture/i.test(current)) {
       nextContent = nextContent.replace(userPromptHookRegex, canonicalUserPromptHookBlock);
       changed = true;
     }
@@ -733,6 +726,11 @@ function setupCodex() {
 
   const { wireCodexHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireCodexHooks({});
+  if (hookResult.error) {
+    console.error(`  Codex hooks were not wired: ${hookResult.error}`);
+    process.exitCode = 1;
+    return true; // never report "already configured" for a failed setup
+  }
   if (hookResult.changed) {
     console.log(`  Codex: wrote hooks to ${hookResult.hooksJsonPath || 'hooks.json'}`);
   }
@@ -1434,7 +1432,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       () => fs.existsSync(path.join(HOME, '.claude')),
       () => fs.existsSync(path.join(CWD, '.claude')),
     ], setup: () => setupClaude({ project: args.project === true }) },
-    { agent: 'codex', name: 'Codex', detect: [() => whichExists('codex'), () => fs.existsSync(path.join(HOME, '.codex'))], setup: setupCodex },
+    { agent: 'codex', name: 'Codex', detect: [() => whichExists('codex'), () => fs.existsSync(process.env.CODEX_HOME || path.join(HOME, '.codex'))], setup: setupCodex },
     {
       agent: 'gemini',
       name: 'Gemini',

@@ -58,6 +58,9 @@ function candidateFiles({ home, projectDir }) {
     // Gemini CLI, and the hooks file the Antigravity app, CLI and IDE share.
     path.join(home, '.gemini', 'settings.json'),
     path.join(home, '.gemini', 'config', 'hooks.json'),
+    // Codex hooks, and the config.json older releases wrote them (and the status line) into.
+    path.join(codexHomeFor(home), 'hooks.json'),
+    path.join(codexHomeFor(home), 'config.json'),
     // MCP registrations matter: a ThumbGate MCP server that still starts would re-wire the hooks (self-heal).
     path.join(projectDir, '.mcp.json'),
     path.join(projectDir, '.cursor', 'mcp.json'),
@@ -175,8 +178,42 @@ function stripThumbGate(settings) {
   return { next, removed };
 }
 
+// Codex keeps its MCP registration in TOML. Drop ThumbGate's tables (and their sub-tables); keep the rest.
+function stripThumbGateToml(text) {
+  const sections = String(text).split(/^(?=[ \t]*\[{1,2}[\w."'-]+\]{1,2}[ \t\r]*(?:#.*)?$)/m);
+  const header = (section) => (/^[ \t]*\[{1,2}([\w."'-]+)\]/.exec(section) || [])[1] || '';
+  const serverName = (section) => (/^mcp_servers\.["']?([\w-]+)/.exec(header(section)) || [])[1];
+  const ourServers = new Set(sections.filter((section) => {
+    const name = serverName(section);
+    return name && (MENTIONS_THUMBGATE.test(name) || THUMBGATE_LAUNCHER.some((re) => re.test(section)));
+  }).map(serverName));
+  const removed = [];
+  const next = sections.filter((section) => {
+    const ours = ourServers.has(serverName(section))
+      || (header(section).startsWith('hooks.') && MENTIONS_THUMBGATE.test(section));
+    if (ours) removed.push(`[${header(section)}]`);
+    return !ours;
+  }).join('');
+  return { next, removed };
+}
+
+// CODEX_HOME belongs to the real home only, so a run against another home never edits the real Codex config.
+function codexHomeFor(home) {
+  const custom = path.resolve(home) === path.resolve(homeDir()) && process.env.CODEX_HOME;
+  return custom || path.join(home, '.codex');
+}
+
 function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd() } = {}) {
   const changes = [];
+  const codexToml = path.join(codexHomeFor(home), 'config.toml');
+  if (fs.existsSync(codexToml)) {
+    // Removing the MCP server also stops its startup self-heal from wiring the hooks again.
+    const { next, removed } = stripThumbGateToml(fs.readFileSync(codexToml, 'utf8'));
+    if (removed.length) {
+      if (!dryRun) fs.writeFileSync(codexToml, next);
+      changes.push({ file: codexToml, removed });
+    }
+  }
   for (const file of candidateFiles({ home, projectDir })) {
     if (!fs.existsSync(file)) continue;
     let settings;

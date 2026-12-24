@@ -13,7 +13,8 @@ npx thumbgate init --agent codex
 That installs:
 
 - the ThumbGate MCP server in `~/.codex/config.toml`
-- Codex hooks plus the ThumbGate status line target in `~/.codex/config.json`
+- Codex hooks in `~/.codex/hooks.json` (run `/hooks` in Codex once to trust them)
+- the ThumbGate status line target in `~/.codex/config.json`
 
 Immediately verify the feedback loop:
 
@@ -139,24 +140,20 @@ The launcher resolves `thumbgate@latest` each time Codex starts the MCP server i
 
 The repo-local Codex app plugin ships the same auto-updating runtime path through `plugins/codex-profile/.mcp.json`, so the manual config and plugin metadata stay aligned.
 
-The Codex status line and hook bundle live in `~/.codex/config.json`. `npx thumbgate init --agent codex` writes:
+`thumbgate init --agent codex` writes the hooks to `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`) and the status line to `~/.codex/config.json`. Every entry calls the launcher `~/.thumbgate/bin/thumbgate-hook`:
 
 ```json
 {
   "hooks": {
-    "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "[ -x ~/.thumbgate/runtime/node_modules/.bin/thumbgate ] && exec ~/.thumbgate/runtime/node_modules/.bin/thumbgate gate-check || mkdir -p ~/.thumbgate/runtime && exec npm exec --prefix ~/.thumbgate/runtime --yes --package thumbgate@latest -- thumbgate gate-check" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "[ -x ~/.thumbgate/runtime/node_modules/.bin/thumbgate ] && exec ~/.thumbgate/runtime/node_modules/.bin/thumbgate hook-auto-capture || mkdir -p ~/.thumbgate/runtime && exec npm exec --prefix ~/.thumbgate/runtime --yes --package thumbgate@latest -- thumbgate hook-auto-capture" }] }],
-    "PostToolUse": [{ "matcher": "mcp__thumbgate__feedback_stats|mcp__thumbgate__dashboard", "hooks": [{ "type": "command", "command": "[ -x ~/.thumbgate/runtime/node_modules/.bin/thumbgate ] && exec ~/.thumbgate/runtime/node_modules/.bin/thumbgate cache-update || mkdir -p ~/.thumbgate/runtime && exec npm exec --prefix ~/.thumbgate/runtime --yes --package thumbgate@latest -- thumbgate cache-update" }] }],
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "[ -x ~/.thumbgate/runtime/node_modules/.bin/thumbgate ] && exec ~/.thumbgate/runtime/node_modules/.bin/thumbgate session-start || mkdir -p ~/.thumbgate/runtime && exec npm exec --prefix ~/.thumbgate/runtime --yes --package thumbgate@latest -- thumbgate session-start" }] }]
-  },
-  "statusLine": {
-    "type": "command",
-    "command": "[ -x ~/.thumbgate/runtime/node_modules/.bin/thumbgate ] && exec ~/.thumbgate/runtime/node_modules/.bin/thumbgate statusline-render || mkdir -p ~/.thumbgate/runtime && exec npm exec --prefix ~/.thumbgate/runtime --yes --package thumbgate@latest -- thumbgate statusline-render"
+    "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" gate-check" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" hook-auto-capture" }] }],
+    "PostToolUse": [{ "matcher": "mcp__thumbgate__feedback_stats|mcp__thumbgate__dashboard", "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" cache-update" }] }],
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "\"$HOME/.thumbgate/bin/thumbgate-hook\" session-start" }] }]
   }
 }
 ```
 
-The real generated command fast-starts from the installed runtime binary and only resolves `thumbgate@latest` via `npm exec` (npx) when that binary is absent, so Codex never blocks MCP/hook startup on a per-launch reinstall.
+The generated file holds your home folder's full path in place of `$HOME`. Open Codex and run `/hooks` once to trust the hooks; Codex skips hooks you have not reviewed.
 
 ## Verify
 
@@ -174,7 +171,7 @@ node adapters/mcp/server-stdio.js
 # Press Ctrl+C to stop
 ```
 
-Then restart Codex. The `thumbgate` MCP server will appear in the tool list, and `~/.codex/config.json` will contain the ThumbGate hook bundle plus the `statusLine` command target for your local Codex build to exercise.
+Then restart Codex. The `thumbgate` MCP server will appear in the tool list, `~/.codex/hooks.json` holds the ThumbGate hooks, and `~/.codex/config.json` holds the `statusLine` command for your local Codex build.
 
 ## Available Tools (via MCP)
 

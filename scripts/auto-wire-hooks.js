@@ -36,7 +36,7 @@ const {
   cursorCliHookCommand,
   isDisposableCheckout,
 } = require('./hook-runtime');
-const { installShim } = require('./install-shim');
+const { installShim, shimInstalled } = require('./install-shim');
 
 function getHome() {
   return process.env.HOME || process.env.USERPROFILE || '';
@@ -189,7 +189,7 @@ function detectAgent(flagAgent) {
   // Auto-detect by checking for config files
   const home = getHome();
   if (fs.existsSync(path.join(home, '.claude'))) return 'claude-code';
-  if (fs.existsSync(path.join(home, '.codex'))) return 'codex';
+  if (fs.existsSync(codexHomeDir())) return 'codex';
   if (fs.existsSync(path.join(home, '.gemini'))) return 'gemini';
   if (fs.existsSync(path.join(process.cwd(), 'forge.yaml'))) return 'forge';
   if (fs.existsSync(path.join(process.cwd(), '.cursor'))) return 'cursor';
@@ -702,15 +702,19 @@ function pruneStaleHooksInFile(filePath, baseDir, dryRun) {
 // they fall back to `npm exec thumbgate@<version>`, and a version that only shipped through the GitHub release channel is
 // not on npm: the hook fails and the agent runs the command anyway. So a launcher that cannot be installed is an error, and
 // nothing is wired. Source checkouts use direct node commands; worktree checkouts get hooks that call the launcher.
+// Codex hooks call the launcher from a stable source checkout too (`always`): one that is missing is installed there,
+// one that exists is left alone.
 // Returns null, or the result the caller returns when the launcher could not be installed.
-function installLauncher({ dryRun = false } = {}) {
+function installLauncher({ dryRun = false, always = false } = {}) {
   const sourceRoot = path.join(__dirname, '..');
-  if (dryRun || (require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot))) return null;
+  const stableCheckout = require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot);
+  if (dryRun || (stableCheckout && !(always && !shimInstalled()))) return null;
   try {
     installShim();
   } catch (err) {
     return { changed: false, added: [], error: `could not install the hook launcher (${err.message}). No hooks were added, so nothing is protected yet. Make ~/.thumbgate writable, then run this again.` };
   }
+  if (stableCheckout) return null; // no runtime refresh from a source checkout
   // The hooks run the cached runtime, so a newer package than the runtime means init must refresh it
   // (it used to print "already configured" and leave the runtime behind). Detached, opt-out with
   // THUMBGATE_NO_AUTO_UPDATE=1.
@@ -877,6 +881,14 @@ function codexConfigPath() {
   return path.join(codexHomeDir(), 'config.json');
 }
 
+// ThumbGate's own commands, current and past, per event. Only these are replaced or removed.
+const CODEX_LEGACY_PATTERNS = {
+  PreToolUse: /(generate-pretool-hook\.sh|\bgate-check\b)/,
+  UserPromptSubmit: /(hook-auto-capture\.sh|hook-auto-capture\b)/,
+  PostToolUse: /(hook-thumbgate-cache-updater|cache-update\b)/,
+  SessionStart: /(thumbgate_session_start\.sh|thumbgate\S*\s+session-start\b)/,
+};
+
 // Codex reads hooks from hooks.json (or [hooks] in config.toml), never config.json.
 // Write the documented file next to config.json.
 function wireCodexHooksJson(configPath, dryRun) {
@@ -884,20 +896,28 @@ function wireCodexHooksJson(configPath, dryRun) {
   const config = readHookFile(hooksPath);
   if (!config) return { hooksPath, changed: false, error: unreadableHookFile(hooksPath).error };
   config.hooks = config.hooks || {};
-  const legacy = {
-    PreToolUse: /(generate-pretool-hook\.sh|\bgate-check\b)/,
-    UserPromptSubmit: /(hook-auto-capture\.sh|hook-auto-capture\b)/,
-    PostToolUse: /(hook-thumbgate-cache-updater|cache-update\b)/,
-    SessionStart: /(thumbgate_session_start\.sh|thumbgate\S*\s+session-start\b)/,
-  };
   const added = [];
   for (const [lifecycle, defs] of Object.entries(CODEX_HOOKS)) {
     for (const hookDef of hookDefinitionList(defs)) {
-      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, hookDef.legacyPattern || legacy[lifecycle]));
+      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle]));
     }
   }
   if (added.length) writeJsonFile(hooksPath, config, dryRun);
-  return { hooksPath, changed: added.length > 0 };
+  return { hooksPath, changed: added.length > 0, added };
+}
+
+// Releases up to 1.104.1 wrote the hooks into config.json too. Take ThumbGate's back out; keep everything else.
+function pruneCodexConfigJsonHooks(config) {
+  if (!config.hooks || typeof config.hooks !== 'object') return false;
+  let changed = false;
+  for (const [lifecycle, defs] of Object.entries(CODEX_HOOKS)) {
+    for (const hookDef of hookDefinitionList(defs)) {
+      const pattern = hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle];
+      changed = removeThumbgateCommands(config.hooks, lifecycle, pattern) || changed;
+    }
+  }
+  if (Object.keys(config.hooks).length === 0) delete config.hooks;
+  return changed;
 }
 
 function codexTomlConfigPath(configPath = codexConfigPath()) {
@@ -928,7 +948,8 @@ function upsertCodexUserPromptToml(configPath, dryRun = false) {
 
   if (existingMatch) {
     const existingBlock = existingMatch[0];
-    if (existingBlock === canonicalBlock) {
+    // Someone else's hook in this table is theirs: a TOML table cannot be declared twice, so leave it.
+    if (existingBlock === canonicalBlock || !/thumbgate|hook-auto-capture/i.test(existingBlock)) {
       return { changed: false, settingsPath: tomlPath };
     }
     next = current.replace(sectionRegex, canonicalBlock);
@@ -991,7 +1012,7 @@ function syncCodexStatusLine(config, desiredStatusLine) {
 }
 
 function wireCodexHooks(options) {
-  const launcherFailed = installLauncher(options);
+  const launcherFailed = installLauncher({ ...options, always: true });
   if (launcherFailed) return launcherFailed;
   const configPath = options.settingsPath || codexConfigPath();
   const dryRun = options.dryRun || false;
@@ -1000,51 +1021,18 @@ function wireCodexHooks(options) {
   const hooksJson = wireCodexHooksJson(configPath, dryRun);
   if (hooksJson.error) return { changed: false, settingsPath: hooksJson.hooksPath, added: [], error: hooksJson.error };
 
-  let config = loadJsonFile(configPath) || {};
-  config.hooks = config.hooks || {};
+  const config = loadJsonFile(configPath) || {};
+  const pruned = pruneCodexConfigJsonHooks(config);
+  const statusChanged = syncCodexStatusLine(config, desiredStatusLine);
+  if (pruned || statusChanged) writeJsonFile(configPath, config, dryRun);
 
-  const added = [];
-  const legacyPatterns = {
-    PreToolUse: /(generate-pretool-hook\.sh|\bgate-check\b)/,
-    UserPromptSubmit: /(hook-auto-capture\.sh|hook-auto-capture\b)/,
-    PostToolUse: /(hook-thumbgate-cache-updater|cache-update\b)/,
-    SessionStart: /(thumbgate_session_start\.sh|thumbgate\S*\s+session-start\b)/,
-  };
-
-  for (const [lifecycle, hookDefOrList] of Object.entries(CODEX_HOOKS)) {
-    for (const hookDef of hookDefinitionList(hookDefOrList)) {
-      const legacyPattern = hookDef.legacyPattern || legacyPatterns[lifecycle];
-      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, legacyPattern));
-    }
-  }
-
-  if (added.length === 0) {
-    if (syncCodexStatusLine(config, desiredStatusLine)) {
-      writeJsonFile(configPath, config, dryRun);
-      const statusAdded = [{ lifecycle: 'statusLine', command: desiredStatusLine }];
-      if (tomlResult.changed) {
-        statusAdded.push({ lifecycle: 'UserPromptSubmit', command: `${codexUserPromptHookCommand()} (${tomlResult.settingsPath})` });
-      }
-      return { changed: true, settingsPath: configPath, hooksJsonPath: hooksJson.hooksPath, added: statusAdded };
-    }
-    return {
-      changed: tomlResult.changed || hooksJson.changed,
-      settingsPath: configPath,
-      hooksJsonPath: hooksJson.hooksPath,
-      added: tomlResult.changed
-        ? [{ lifecycle: 'UserPromptSubmit', command: `${codexUserPromptHookCommand()} (${tomlResult.settingsPath})` }]
-        : [],
-    };
-  }
-
-  syncCodexStatusLine(config, desiredStatusLine);
-  writeJsonFile(configPath, config, dryRun);
-
-  added.push({ lifecycle: 'statusLine', command: desiredStatusLine });
+  const added = [...hooksJson.added];
+  if (statusChanged) added.push({ lifecycle: 'statusLine', command: desiredStatusLine });
   if (tomlResult.changed) {
     added.push({ lifecycle: 'UserPromptSubmit', command: `${codexUserPromptHookCommand()} (${tomlResult.settingsPath})` });
   }
-  return { changed: true, settingsPath: configPath, hooksJsonPath: hooksJson.hooksPath, added };
+  const changed = pruned || statusChanged || tomlResult.changed || hooksJson.changed;
+  return { changed, settingsPath: configPath, hooksJsonPath: hooksJson.hooksPath, added };
 }
 
 // --- Gemini wiring ---

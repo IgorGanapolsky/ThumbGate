@@ -381,18 +381,20 @@ describe('auto-wire-hooks', () => {
         assert.equal(result.added[0].lifecycle, 'PreToolUse');
 
         const config = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-        assert.ok(config.hooks.PreToolUse);
-        assert.ok(config.hooks.UserPromptSubmit);
-        assert.ok(config.hooks.PostToolUse);
-        assert.ok(config.hooks.SessionStart);
+        assert.equal(config.hooks, undefined, 'Codex ignores config.json hooks, so none are written there');
+        const { hooks } = JSON.parse(fs.readFileSync(path.join(tmpDir, '.codex', 'hooks.json'), 'utf8'));
+        assert.ok(hooks.PreToolUse);
+        assert.ok(hooks.UserPromptSubmit);
+        assert.ok(hooks.PostToolUse);
+        assert.ok(hooks.SessionStart);
         assert.ok(config.statusLine);
-        assert.equal(config.hooks.PreToolUse[0].hooks[0].command, require('../scripts/hook-runtime').codexPreToolHookCommand());
-        assert.equal(config.hooks.UserPromptSubmit[0].hooks[0].command, require('../scripts/hook-runtime').codexUserPromptHookCommand());
-        assert.equal(config.hooks.PostToolUse[0].hooks[0].command, require('../scripts/hook-runtime').codexCacheUpdateHookCommand());
-        assert.equal(config.hooks.PostToolUse.length, 2);
-        assert.match(config.hooks.PostToolUse[1].hooks[0].command, /observe-tool-result/);
-        assert.equal(config.hooks.PostToolUseFailure, undefined);
-        assert.equal(config.hooks.SessionStart[0].hooks[0].command, require('../scripts/hook-runtime').codexSessionStartHookCommand());
+        assert.equal(hooks.PreToolUse[0].hooks[0].command, require('../scripts/hook-runtime').codexPreToolHookCommand());
+        assert.equal(hooks.UserPromptSubmit[0].hooks[0].command, require('../scripts/hook-runtime').codexUserPromptHookCommand());
+        assert.equal(hooks.PostToolUse[0].hooks[0].command, require('../scripts/hook-runtime').codexCacheUpdateHookCommand());
+        assert.equal(hooks.PostToolUse.length, 2);
+        assert.match(hooks.PostToolUse[1].hooks[0].command, /observe-tool-result/);
+        assert.equal(hooks.PostToolUseFailure, undefined);
+        assert.equal(hooks.SessionStart[0].hooks[0].command, require('../scripts/hook-runtime').codexSessionStartHookCommand());
         assert.equal(config.statusLine.command, require('../scripts/hook-runtime').codexStatuslineCommand());
         const toml = fs.readFileSync(path.join(tmpDir, '.codex', 'config.toml'), 'utf8');
         assert.match(toml, /\[hooks\.user_prompt_submit\]/);
@@ -415,26 +417,31 @@ describe('auto-wire-hooks', () => {
       }
     });
 
-    test('replaces legacy codex hooks and reports the replacement', () => {
+    test('replaces legacy codex hooks, takes them out of config.json and keeps other tools', () => {
       const tmpDir = makeTmpDir();
       const settingsDir = path.join(tmpDir, '.codex');
       const settingsPath = path.join(settingsDir, 'config.json');
+      const hooksPath = path.join(settingsDir, 'hooks.json');
+      const legacy = { type: 'command', command: '/tmp/generate-pretool-hook.sh' };
 
       fs.mkdirSync(settingsDir, { recursive: true });
       fs.writeFileSync(settingsPath, JSON.stringify({
-        hooks: {
-          PreToolUse: [{ hooks: [{ type: 'command', command: '/tmp/generate-pretool-hook.sh' }] }],
-        },
-      }, null, 2) + '\n');
+        model: 'keep-me',
+        hooks: { PreToolUse: [{ hooks: [legacy, { type: 'command', command: 'other-tool pre' }] }] },
+      }));
+      fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [legacy] }] } }));
 
       try {
         const result = wireCodexHooks({ settingsPath });
         assert.equal(result.changed, true);
         assert.ok(result.added.some((entry) => entry.command.includes('replaced legacy ThumbGate hook')));
 
+        const { hooks } = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
+        assert.equal(hooks.PreToolUse.length, 1);
+        assert.equal(hooks.PreToolUse[0].hooks[0].command, require('../scripts/hook-runtime').codexPreToolHookCommand());
         const config = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-        assert.equal(config.hooks.PreToolUse.length, 1);
-        assert.equal(config.hooks.PreToolUse[0].hooks[0].command, require('../scripts/hook-runtime').codexPreToolHookCommand());
+        assert.equal(config.model, 'keep-me');
+        assert.deepEqual(config.hooks, { PreToolUse: [{ hooks: [{ type: 'command', command: 'other-tool pre' }] }] });
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
@@ -1073,6 +1080,40 @@ describe('wireCodexHooks hooks.json', () => {
 });
 
 describe('wireCodexHooks keeps other tools safe', () => {
+  test('keeps the Entire hooks checked into this repository', () => {
+    const tmpDir = makeTmpDir();
+    const dir = path.join(tmpDir, '.codex');
+    fs.mkdirSync(dir, { recursive: true });
+    const hooksPath = path.join(dir, 'hooks.json');
+    const repoFile = path.join(__dirname, '..', '.codex', 'hooks.json');
+    const entireCommands = (file) => Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).hooks)
+      .flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)))
+      .filter((command) => command.includes('entire'))
+      .sort();
+    try {
+      fs.copyFileSync(repoFile, hooksPath);
+      wireCodexHooks({ settingsPath: path.join(dir, 'config.json') });
+      assert.ok(entireCommands(repoFile).length > 0);
+      assert.deepEqual(entireCommands(hooksPath), entireCommands(repoFile));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('leaves another tool\'s TOML prompt hook alone', () => {
+    const tmpDir = makeTmpDir();
+    const dir = path.join(tmpDir, '.codex');
+    fs.mkdirSync(dir, { recursive: true });
+    const theirs = '[hooks.user_prompt_submit]\ncommand = "other-tool"\n';
+    fs.writeFileSync(path.join(dir, 'config.toml'), theirs);
+    try {
+      wireCodexHooks({ settingsPath: path.join(dir, 'config.json') });
+      assert.equal(fs.readFileSync(path.join(dir, 'config.toml'), 'utf8'), theirs);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   test('keeps another tool\'s command in a shared group and refuses an unreadable hooks.json', () => {
     const tmpDir = makeTmpDir();
     const dir = path.join(tmpDir, '.codex');

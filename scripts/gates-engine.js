@@ -453,7 +453,10 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   + String.raw`|(?:^|\/)governance-state(?:\.[A-Za-z0-9._-]+)?\.json$`,
   'i',
 );
-const SELF_PROTECT_HOOK_TARGET_PATTERN = /(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/]+\.(?:js|sh)|hooks\/hooks\.json)$/i;
+// Codex reads hooks.json and config.toml from $CODEX_HOME, which need not be a folder named .codex.
+const CODEX_HOMES = [String.raw`\.codex`, String.raw`\$\{?CODEX_HOME\}?`, String(process.env.CODEX_HOME || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)];
+const CODEX_HOOK_FILES = String.raw`(?:${CODEX_HOMES.filter(Boolean).join('|')})\/(?:config\.toml|hooks\.json)`;
+const SELF_PROTECT_HOOK_TARGET_PATTERN = new RegExp(String.raw`(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/]+\.(?:js|sh)|hooks\/hooks\.json)$`, 'i');
 // A shell argument that IS a store directory (or one of its parents inside the project), so
 // `mv .thumbgate /tmp/x`, `rm -rf .claude/memory` or `rm -rf .thumbgate/*` cannot remove every
 // learned rule at once. Anchored to the whole argument: `.thumbgate/notes.md` does not match.
@@ -467,7 +470,7 @@ const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
 );
-const SELF_PROTECT_HOOK_COMMAND_PATTERN = /(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/\s'";|]+\.(?:js|sh)|(?:^|[^\w.-])hooks\/hooks\.json(?![\w.-]))/i;
+const SELF_PROTECT_HOOK_COMMAND_PATTERN = new RegExp(String.raw`(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/\s'";|]+\.(?:js|sh)|(?:^|[^\w.-])hooks\/hooks\.json(?![\w.-]))`, 'i');
 const SHELL_FILE_MUTATION_PATTERN = /\b(?:sed\s+-i|perl\s+-pi|python\d*\s+-c|node\s+-e|ruby\s+-e|tee|truncate|rm|mv|cp|install|patch|jq)\b|(?:^|[\s;&|])>{1,2}\s*\S/i;
 
 /** True when a path is a self-protect config or store file; export tools refuse to write there (they run outside the Edit/Write floor). */

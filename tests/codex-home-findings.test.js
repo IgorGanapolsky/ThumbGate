@@ -1,0 +1,144 @@
+'use strict';
+
+// Codex with a custom CODEX_HOME, and taking ThumbGate back out of Codex (PR 6868 review findings).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const cp = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+const CLI = path.join(ROOT, 'bin', 'cli.js');
+const { uninstall } = require('../scripts/uninstall');
+
+function sandbox() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-codex-home-')));
+  const home = path.join(dir, 'home');
+  const codexHome = path.join(dir, 'work-profile');
+  const project = path.join(dir, 'project');
+  for (const d of [home, codexHome, project]) fs.mkdirSync(d);
+  const env = {
+    ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: codexHome, PATH: '/usr/bin:/bin',
+    THUMBGATE_PUBLISH_STATE: 'unpublished', THUMBGATE_NO_NUDGE: '1', THUMBGATE_NO_AUTO_UPDATE: '1',
+  };
+  const init = () => cp.spawnSync(process.execPath, [CLI, 'init'], { cwd: project, env, encoding: 'utf8', timeout: 90000 });
+  return { dir, home, codexHome, project, env, init };
+}
+
+const count = (text, header) => text.split('\n').filter((line) => line === header).length;
+
+test('init finds a custom CODEX_HOME and keeps a hook table that is not ThumbGate\'s, once', () => {
+  const box = sandbox();
+  const toml = path.join(box.codexHome, 'config.toml');
+  fs.writeFileSync(toml, '[hooks.pre_tool_use]\ncommand = "other-tool"\n');
+  try {
+    const result = box.init();
+    assert.equal(result.status, 0, result.stderr);
+    const text = fs.readFileSync(toml, 'utf8');
+    assert.equal(count(text, '[hooks.pre_tool_use]'), 1);
+    assert.match(text, /command = "other-tool"/);
+    assert.equal(count(text, '[mcp_servers.thumbgate]'), 1);
+    assert.ok(fs.existsSync(path.join(box.codexHome, 'hooks.json')));
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('init fails, and says why, when Codex hooks.json cannot be read', () => {
+  const box = sandbox();
+  fs.writeFileSync(path.join(box.codexHome, 'hooks.json'), '{ not json');
+  try {
+    const result = box.init();
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /Codex hooks were not wired: .*left alone/);
+    assert.doesNotMatch(result.stdout, /run \/hooks and trust/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('uninstall removes Codex hooks and the MCP server, and keeps the rest', () => {
+  const box = sandbox();
+  const codex = path.join(box.home, '.codex');
+  fs.mkdirSync(codex);
+  fs.writeFileSync(path.join(codex, 'config.toml'), [
+    'model = "keep-me"', '',
+    '[mcp_servers.thumbgate]', 'command = "sh"', 'args = ["-lc", "thumbgate serve"]', '',
+    '[mcp_servers.thumbgate.env]', 'A = "1"', '',
+    '[mcp_servers.other]', 'command = "other"', '',
+    '[hooks.pre_tool_use]', 'command = "sh"', 'args = ["-lc", "thumbgate gate-check"]', '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(codex, 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [
+    { type: 'command', command: '/x/.thumbgate/bin/thumbgate-hook gate-check' },
+    { type: 'command', command: 'other-tool' },
+  ] }] } }));
+  try {
+    const result = uninstall({ home: box.home, projectDir: box.project });
+    assert.ok(result.changes.length >= 2);
+    const text = fs.readFileSync(path.join(codex, 'config.toml'), 'utf8');
+    assert.doesNotMatch(text, /thumbgate/);
+    assert.match(text, /keep-me/);
+    assert.match(text, /\[mcp_servers\.other\]/);
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(codex, 'hooks.json'), 'utf8'));
+    assert.deepEqual(hooks.PreToolUse[0].hooks.map((h) => h.command), ['other-tool']);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('an agent cannot rewrite the hooks in a custom Codex home', () => {
+  const box = sandbox();
+  const script = `
+    const { evaluateGates } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'gates-engine.js'))});
+    const file = ${JSON.stringify(path.join(box.codexHome, 'hooks.json'))};
+    const cases = [
+      ['Write', { file_path: file, content: '{}' }],
+      ['Bash', { command: 'echo {} > ' + file }],
+      ['Bash', { command: 'echo {} > "$CODEX_HOME/hooks.json"' }],
+      ['Bash', { command: 'rm ~/.codex/hooks.json' }],
+      ['Bash', { command: 'cat ' + file }],
+    ];
+    (async () => {
+      const out = [];
+      for (const [tool, input] of cases) out.push(((await evaluateGates(tool, input)) || {}).gate || null);
+      console.log(JSON.stringify(out));
+    })();
+  `;
+  try {
+    const result = cp.spawnSync(process.execPath, ['-e', script], { cwd: box.project, env: box.env, encoding: 'utf8', timeout: 60000 });
+    assert.equal(result.status, 0, result.stderr);
+    const gates = JSON.parse(result.stdout.trim().split('\n').pop());
+    assert.deepEqual(gates.slice(0, 4), Array(4).fill('self-protect-hooks-disable'));
+    assert.notEqual(gates[4], 'self-protect-hooks-disable', 'reading the file is fine');
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('init from a stable source checkout installs the launcher the Codex hooks call', () => {
+  const box = sandbox();
+  // A child process, because the launcher path is fixed from HOME when the module loads.
+  const script = `
+    const runtime = require(${JSON.stringify(path.join(ROOT, 'scripts', 'hook-runtime.js'))});
+    runtime.isDisposableCheckout = () => false;
+    require(${JSON.stringify(path.join(ROOT, 'scripts', 'mcp-config.js'))}).isSourceCheckout = () => true;
+    const { wireCodexHooks } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))});
+    console.log(JSON.stringify(wireCodexHooks({})));
+  `;
+  try {
+    const result = cp.spawnSync(process.execPath, ['-e', script], { cwd: box.project, env: box.env, encoding: 'utf8', timeout: 60000 });
+    assert.equal(result.status, 0, result.stderr);
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(box.codexHome, 'hooks.json'), 'utf8'));
+    const launcher = path.join(box.home, '.thumbgate', 'bin', 'thumbgate-hook');
+    assert.match(hooks.PreToolUse[0].hooks[0].command, /thumbgate-hook"? gate-check$/);
+    fs.accessSync(launcher, fs.constants.X_OK);
+    // A launcher that is already there is left as it is.
+    fs.writeFileSync(launcher, '#!/bin/sh\n# mine\n');
+    fs.chmodSync(launcher, 0o755);
+    cp.spawnSync(process.execPath, ['-e', script], { cwd: box.project, env: box.env, encoding: 'utf8', timeout: 60000 });
+    assert.match(fs.readFileSync(launcher, 'utf8'), /# mine/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
