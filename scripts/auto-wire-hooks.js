@@ -1033,14 +1033,17 @@ function isThumbgateCommand(command) {
   }
 }
 
+function isThumbgateHook(hook, pattern) {
+  return typeof hook?.command === 'string' && pattern.test(hook.command) && isThumbgateCommand(hook.command);
+}
+
 /**
  * Drop ThumbGate's commands under one event, except `keep`. A group shared with the user's own command keeps that
  * command; a group or event left empty is removed. Returns whether anything changed.
  */
 function removeThumbgateCommands(hooks, event, pattern, keep = null) {
   if (!Array.isArray(hooks[event])) return false;
-  const isOurs = (hook) => typeof hook?.command === 'string' && hook.command !== keep
-    && pattern.test(hook.command) && isThumbgateCommand(hook.command);
+  const isOurs = (hook) => hook?.command !== keep && isThumbgateHook(hook, pattern);
   let changed = false;
   const kept = [];
   for (const group of hooks[event]) {
@@ -1069,9 +1072,20 @@ function unreadableHookFile(settingsPath) {
   return { changed: false, settingsPath, added: [], error: `${settingsPath} is not plain JSON, so it was left alone. Remove any comments or fix it, then run init again.` };
 }
 
+/** Written beside the file and renamed over it, so a full disk or a crash cannot cost the person their settings. */
 function saveHookFile(settingsPath, settings) {
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-  fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  const exists = fs.existsSync(settingsPath);
+  const target = exists ? fs.realpathSync(settingsPath) : settingsPath; // a dotfiles symlink stays a symlink
+  const tmp = `${target}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n');
+    if (exists) fs.chmodSync(tmp, fs.statSync(target).mode);
+    fs.renameSync(tmp, target);
+  } catch (error) {
+    fs.rmSync(tmp, { force: true });
+    throw error;
+  }
 }
 
 // Gemini CLI has its own event names. Releases up to 1.104.0 wrote Claude Code's (PreToolUse, UserPromptSubmit) here:
@@ -1094,6 +1108,9 @@ function wireGeminiHooks(options) {
   for (const { event, stale, pattern, matcher, command: buildCommand } of GEMINI_HOOKS) {
     const command = buildCommand();
     if (removeThumbgateCommands(settings.hooks, stale, pattern)) changed = true;
+    // The automatic repair leaves a hook that already runs as the person set it up, settings in front of it included.
+    if (options.keepExisting && Array.isArray(settings.hooks[event])
+      && settings.hooks[event].some((group) => Array.isArray(group?.hooks) && group.hooks.some((hook) => isThumbgateHook(hook, pattern)))) continue;
     if (removeThumbgateCommands(settings.hooks, event, pattern, command)) changed = true;
     settings.hooks[event] = settings.hooks[event] || [];
     if (!hookAlreadyPresent(settings.hooks[event], command)) {
