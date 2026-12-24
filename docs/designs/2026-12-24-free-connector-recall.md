@@ -127,7 +127,7 @@ Phases, each leaving the build and its tests passing:
 *   Storage: each uncached recall appends up to about 6,000 characters to two files (`packs.jsonl`, the semantic cache) with no retention cleanup; at 3 a day this is roughly 13 MB per account per year, accepted. Reads scan those files per call; at this size that is milliseconds.
 *   One person with several free credentials (a connect key plus SSO emails) gets 3 recalls per credential. Each credential's store holds only its own data, so the worst case is more reads of data that person already owns. The per-credential limit is stated as per credential, not per person. Key minting is limited per network (5 an hour, in memory).
 *   The usage file is read and rewritten by one process synchronously, as captures are today. With several server replicas the counter could be off by a call; same limitation as captures, accepted.
-*   Public claims drift: step 5 and the two claim tests.
+*   Public claims drift: the reviewed-and-unchanged list in Plan, and `tests/skill-pricing-claims.test.js` and `tests/funnel-invariants.test.js`, which still assert the local tier's recall limit of 0.
 *   Usage file shape: missing `recalls` is read as 0.
 
 ## Accepted trade-offs
