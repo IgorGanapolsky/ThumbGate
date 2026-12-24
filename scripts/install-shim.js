@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { spawnSync } = require('child_process');
 
 const SHIM_DIR = path.join(os.homedir(), '.thumbgate', 'bin');
 const SHIM_PATH = path.join(SHIM_DIR, 'thumbgate-hook');
@@ -251,6 +252,19 @@ function installShim() {
   return SHIM_PATH;
 }
 
+/**
+ * Run the launcher once so it installs the verified runtime while a person is waiting for `init`, not inside a timed hook.
+ * Skipped when a runtime exists, in CI and tests, on Windows (the launcher is a Bash script) and with THUMBGATE_UPDATE_CHANNEL=0.
+ */
+function prepareRuntime({ env = process.env, platform = process.platform, shim = SHIM_PATH, runtimeBin = RUNTIME_BIN, run = spawnSync } = {}) {
+  if (platform === 'win32' || env.CI || env.NODE_TEST_CONTEXT || env.THUMBGATE_UPDATE_CHANNEL === '0' || fs.existsSync(runtimeBin)) return { ok: true, ran: false };
+  // An earlier failure pauses downloads for an hour. A person running init again wants a new try now.
+  fs.rmSync(path.join(path.dirname(path.dirname(shim)), 'channel-fail'), { force: true });
+  console.error('Preparing ThumbGate (one time, about 30 seconds)...');
+  const r = run(shim, ['version'], { stdio: 'ignore', timeout: 5 * 60 * 1000, env });
+  return { ok: r.status === 0 && fs.existsSync(runtimeBin), ran: true };
+}
+
 function shimInstalled() {
   try {
     return fs.existsSync(SHIM_PATH) && (fs.statSync(SHIM_PATH).mode & 0o111) !== 0;
@@ -265,6 +279,7 @@ function shimPath() {
 
 module.exports = {
   installShim,
+  prepareRuntime,
   shimInstalled,
   shimPath,
   shimContent,

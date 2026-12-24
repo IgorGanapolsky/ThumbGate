@@ -37,7 +37,7 @@ const {
   cursorCliHookCommand,
   isDisposableCheckout,
 } = require('./hook-runtime');
-const { installShim } = require('./install-shim');
+const { installShim, prepareRuntime } = require('./install-shim');
 
 function getHome() {
   return process.env.HOME || process.env.USERPROFILE || '';
@@ -707,6 +707,12 @@ function installLauncher({ dryRun = false } = {}) {
     installShim();
   } catch (err) {
     return { changed: false, added: [], error: `could not install the hook launcher (${err.message}). No hooks were added, so nothing is protected yet. Make ~/.thumbgate writable, then run this again.` };
+  }
+  // Fetch the runtime now. Left to the first hook, the download (about 30 seconds) outlasts Cursor's 10-second hook
+  // limit, and the launcher then blocks every shell command for an hour.
+  const prepared = prepareRuntime();
+  if (!prepared.ok) {
+    return { changed: false, added: [], error: 'could not download the ThumbGate runtime. No hooks were added, so nothing is protected yet. Check your connection, then run this again.' };
   }
   // The hooks run the cached runtime, so a newer package than the runtime means init must refresh it
   // (it used to print "already configured" and leave the runtime behind). Detached, opt-out with

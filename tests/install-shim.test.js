@@ -382,3 +382,24 @@ fi
     assert.equal(run(['status'], {}).status, 1, 'only gate-check is blocked');
   });
 });
+
+test('init prepares the runtime once, and says so when it cannot', () => {
+  const { prepareRuntime } = require('../scripts/install-shim');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-prepare-'));
+  const shim = path.join(dir, 'bin', 'thumbgate-hook');
+  const runtimeBin = path.join(dir, 'runtime-bin');
+  const failStamp = path.join(dir, 'channel-fail');
+  fs.writeFileSync(failStamp, '');
+  let runs = 0;
+  const install = () => { runs += 1; fs.writeFileSync(runtimeBin, ''); return { status: 0 }; };
+  const base = { env: {}, platform: 'linux', shim, runtimeBin };
+
+  assert.deepEqual(prepareRuntime({ ...base, run: () => ({ status: 1 }) }), { ok: false, ran: true });
+  assert.equal(fs.existsSync(failStamp), false, 'an old failure does not block a new try');
+  for (const skip of [{ platform: 'win32' }, { env: { CI: 'true' } }, { env: { THUMBGATE_UPDATE_CHANNEL: '0' } }]) {
+    assert.deepEqual(prepareRuntime({ ...base, ...skip, run: install }), { ok: true, ran: false });
+  }
+  assert.deepEqual(prepareRuntime({ ...base, run: install }), { ok: true, ran: true });
+  assert.deepEqual(prepareRuntime({ ...base, run: install }), { ok: true, ran: false }, 'an existing runtime is kept');
+  assert.equal(runs, 1);
+});
