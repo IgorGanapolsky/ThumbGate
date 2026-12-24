@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * cloud-setup.js — `npx thumbgate cloud-setup`
+ * cloud-setup.js — `thumbgate cloud-setup`
  *
  * Makes ThumbGate enforce in cloud agents, where nothing from the laptop install exists:
  *   - Claude Code cloud sessions (claude.ai/code, Claude project threads, `claude -p` in CI): wires the user-level
@@ -9,7 +9,7 @@
  *     Run it from the cloud environment's setup script; project threads start outside the repo, so repo-level
  *     .claude/settings.json hooks never load there.
  *   - Cursor cloud agents: with --cursor, writes project-level .cursor/hooks.json (commit it). Cursor cloud agents
- *     run project hooks; the commands use `npx --yes thumbgate@<version>`, or `node bin/cli.js` inside this repo.
+ *     run project hooks; the commands use `thumbgate`, or `node bin/cli.js` inside this repo.
  *   - Rules: refreshes an existing `thumbgate export-rules` file so the agent reads the learned rules too.
  *   - Feedback: a thumbs-down typed in a cloud chat is captured locally (and holds the action at once). When
  *     THUMBGATE_API_KEY is set it is also forwarded to the hosted store, which the laptop pulls with `sync-hosted`.
@@ -51,10 +51,10 @@ function isCloudSession(env = process.env) {
   return Boolean(env.CLAUDE_CODE_REMOTE || env.CURSOR_AGENT || env.CURSOR_BACKGROUND_AGENT || env.CODEX_CLOUD || env.THUMBGATE_CLOUD === '1');
 }
 
-/** The runner a committed .cursor/hooks.json uses: repo-relative inside ThumbGate itself, else a pinned npx. */
+/** The runner a committed .cursor/hooks.json uses: repo-relative inside ThumbGate itself, else the installed CLI. */
 function cursorRunner(projectDir, options = {}) {
   if (options.runner) return options.runner;
-  return isThumbgateRepo(projectDir) ? 'node bin/cli.js' : `npx --yes thumbgate@${options.version || packageVersion()}`;
+  return isThumbgateRepo(projectDir) ? 'node bin/cli.js' : 'thumbgate';
 }
 
 function sameHook(entry, subcommand, prefix = '') {
@@ -221,7 +221,7 @@ function forwardCloudFeedback(payload = {}, options = {}) {
 }
 
 /**
- * A fresh clone has no git hooks until the installer runs, and `npm install` is not part of every cloud session, so
+ * A fresh clone has no git hooks until the installer runs, and a dependency install is not part of every cloud session, so
  * pre-commit and pre-push were silently off there. Runs the repo's own installer; a failure is reported, never thrown.
  */
 function installRepoGitHooks({ projectDir, dryRun = false } = {}) {
@@ -297,7 +297,7 @@ function formatReport(report) {
   if (report.gitHooks) lines.push(`  Git hooks (pre-commit, pre-push): ${report.gitHooks.error ? `not installed, ${report.gitHooks.error}` : report.gitHooks.changed ? `installed (${report.gitHooks.mode})` : 'already installed'}`);
   const why = { disabled: 'forwarding is off (THUMBGATE_FORWARD_FEEDBACK=0)', not_cloud: 'not forwarded outside a cloud session (THUMBGATE_FORWARD_FEEDBACK=1 forces it)', no_key: 'set THUMBGATE_API_KEY to also forward it to your hosted store' };
   lines.push(`  Thumbs feedback: captured in this session${report.feedbackForwarding ? ' and forwarded to the hosted store, best effort with retries' : `; ${why[report.feedbackForwardingBlocker] || 'not forwarded'}`}`);
-  lines.push('  Enforcement: catastrophic commands and secrets block; everything else warns. Escape hatch: npx thumbgate unblock <gate-id> --reason "..." --ttl 1h');
+  lines.push('  Enforcement: catastrophic commands and secrets block; everything else warns. Escape hatch: thumbgate unblock <gate-id> --reason "..." --ttl 1h');
   return lines.join('\n');
 }
 

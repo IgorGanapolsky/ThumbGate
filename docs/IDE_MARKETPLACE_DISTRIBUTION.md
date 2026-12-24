@@ -12,7 +12,7 @@ Status: implementation-ready. Open VSX has a published ThumbGate listing, but th
 ## VS Code / Open VSX
 
 - Extension root: `plugins/vscode-extension/`
-- Runtime: the ThumbGate release with the extension's own version, started with `npx` from the GitHub release (not npm's `latest`)
+- Runtime: the VSIX includes its matching CLI under `runtime/bin/cli.js`. The provider launches it with the editor host or Node.js 22.13+.
 - MCP provider: `contributes.mcpServerDefinitionProviders`
 - Workspace fallback: `.vscode/mcp.json`
 - Commands:
@@ -28,14 +28,13 @@ Verified state on 2026-06-03:
 - Open VSX `igorganapolsky/thumbgate`: published, version `1.16.22`, stale relative to repo package metadata.
 - VS Code Marketplace `igorganapolsky.thumbgate`: no listing found through the public gallery API.
 
-Publish or refresh once the Marketplace assets are reviewed:
+Build the direct-install archive from the repository root on macOS or Linux with Node.js 22.13+ and `/usr/bin/zip`.
 
 ```bash
-cd plugins/vscode-extension
-npx --yes @vscode/vsce package
-npx --yes @vscode/vsce publish
-npx --yes ovsx publish *.vsix
+node scripts/build-vscode-extension.js
 ```
+
+Attach the generated `plugins/vscode-extension/thumbgate-<version>.vsix` to the matching GitHub release. Test a clean, disconnected install before submitting the same archive to a store.
 
 ## Antigravity
 
@@ -48,7 +47,7 @@ npx --yes ovsx publish *.vsix
 
 - Plugin source: `plugins/cursor-marketplace/`
 - Manifest: `plugins/cursor-marketplace/.cursor-plugin/plugin.json`
-- Runtime: `npx --yes --package thumbgate@latest thumbgate serve`
+- Runtime: prefer the bundled CLI or a locally installed `thumbgate`.
 - Public submission path: `https://cursor.com/dashboard/plugins`
 - Team fallback: import this repository through `Dashboard -> Settings -> Plugins -> Team Marketplaces`
 - Current evidence: the user-provided Cursor dashboard screenshot from 2026-06-03 shows no installed ThumbGate plugin in that account.

@@ -83,35 +83,10 @@ async function getLatestReleaseInfo(force = false) {
     }
   }
 
-  // First attempt: NPM Registry (very reliable, fast, no rate limits)
-  let npmVersion = null;
-  try {
-    const npmMeta = await httpsGetJson('https://registry.npmjs.org/thumbgate/latest');
-    npmVersion = npmMeta.version;
-  } catch (_) {
-    // Ignore and let GitHub releases handle it or fall back
-  }
-
-  // Second attempt: GitHub releases for changelog / backup version check
-  let githubVersion = null;
-  let changelog = null;
-  let htmlUrl = null;
-  try {
-    const ghRelease = await httpsGetJson(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`);
-    githubVersion = ghRelease.tag_name ? ghRelease.tag_name.replace(/^v/, '') : null;
-    changelog = ghRelease.body || null;
-    htmlUrl = ghRelease.html_url || null;
-  } catch (_) {
-    // Ignore GitHub API errors (e.g. offline, rate-limited)
-  }
-
-  // Only npm decides what is installable: a GitHub tag can exist for minutes before npm serves it
-  // (or forever, if the publish failed), so the tag never counts as an available update.
-  const latestVersion = npmVersion;
-  if (githubVersion && githubVersion !== npmVersion) {
-    changelog = null;
-    htmlUrl = null;
-  }
+  let latestVersion = null;
+  try { latestVersion = (await require('./channel-update').channelLatest())?.version || null; } catch { /* offline */ }
+  const changelog = null;
+  const htmlUrl = latestVersion ? 'https://github.com/IgorGanapolsky/ThumbGate/releases/tag/channel-portable' : null;
   const data = {
     latestVersion,
     changelog,
@@ -210,8 +185,6 @@ async function checkUpdate(options = {}) {
 
 const SKEW_REPORT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const STATE_FILE = 'runtime-skew-reported.json';
-// npm is frozen at 1.93.0 while the publisher account is suspended, so `npx thumbgate@latest self-update` would
-// leave hooks on that version. `thumbgate update` reads the GitHub release channel; a plugin updates through Claude Code.
 const UPDATE_COMMAND = 'thumbgate update';
 const PLUGIN_UPDATE_COMMAND = 'claude plugin update thumbgate@thumbgate-marketplace';
 
@@ -250,8 +223,6 @@ function isOlder(a, b) {
   return false;
 }
 
-// Before 1.40.15 a first `thumbgate init` wired hooks as `npm exec ... thumbgate@<init version>`
-// (the hook table was built before the shim existed), and `npm exec` never fills the runtime folder.
 // Those hooks run their init version forever, so read the pin from the hook commands themselves.
 const PINNED_HOOK_RE = /thumbgate@(\d+\.\d+\.\d+)\b/g;
 
@@ -298,15 +269,8 @@ function detectSkew({ currentVersion, dir, settingsFiles } = {}) {
   return { skewed: false, runtimeVersion: null, currentVersion };
 }
 
-function buildSkewNotice(runtimeVersion, currentVersion, { updating = false } = {}) {
-  if (updating) {
-    return `ThumbGate's hooks on this machine run v${runtimeVersion}; they are being updated to v${currentVersion} in the background `
-      + `and pick it up on the next hook run. If the person asks about ThumbGate or its gates and the hooks still look old, `
-      + `\`${updateAdvice()}\` updates them by hand.`;
-  }
-  return `ThumbGate's hooks on this machine run v${runtimeVersion}, but v${currentVersion} is installed for the MCP server, `
-    + `so fixes since v${runtimeVersion} are not active in the hooks. If the person asks about ThumbGate or its gates, `
-    + `tell them once that \`${updateAdvice()}\` updates the hooks.`;
+function buildSkewNotice(runtimeVersion, currentVersion) {
+  return `Hooks use ThumbGate v${runtimeVersion}. The MCP server uses v${currentVersion}. Update the host plugin or install the portable CLI and run thumbgate init to reconnect local hooks.`;
 }
 
 /**
@@ -339,34 +303,8 @@ function reportSkewOnce({ skew, env = process.env, now = Date.now(), stateDir, t
   }
 }
 
-// npm.cmd needs cmd.exe, which expands %VARS% even inside quotes, so on Windows run npm-cli.js with node.
-function npmRunner(platform = process.platform, nodePath = process.execPath) {
-  if (platform !== 'win32') return (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
-  const cli = path.join(path.dirname(nodePath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  return (cmd, args) => execFileSync(nodePath, [cli, ...args], { stdio: 'inherit' });
-}
-
-// Hooks run the cached runtime first (published-cli.js), so self-update refreshes it too. Never throws.
-function refreshHookRuntime(options = {}) {
-  const dir = options.dir || runtimeDir();
-  // Pinned hook commands (see readPinnedHookVersion) run the runtime folder first, so filling it
-  // is what moves them off their pin; create it when such hooks exist.
-  if (!fs.existsSync(dir)) {
-    const pinned = options.pinnedVersion !== undefined ? options.pinnedVersion : readPinnedHookVersion(options.settingsFiles);
-    if (!pinned) return { refreshed: false, reason: 'no-runtime' };
-    try { fs.mkdirSync(dir, { recursive: true }); } catch { return { refreshed: false, reason: 'no-runtime' }; }
-  }
-  const before = readRuntimeVersion(dir);
-  const run = options.run || npmRunner();
-  try {
-    console.log(`Updating hook runtime in ${dir} (was ${before ? `v${before}` : 'unknown'})`);
-    run('npm', ['install', '--prefix', dir, '--location=project', '--global=false', '--no-save', '--omit=dev', '--no-audit', '--no-fund', 'thumbgate@latest']);
-    return { refreshed: true, before, after: readRuntimeVersion(dir) };
-  } catch (err) {
-    console.error(`⚠️  Hook runtime update failed: ${err.message}. Run: npm install --prefix "${dir}" thumbgate@latest`);
-    return { refreshed: false, reason: 'install-failed', before };
-  }
-}
+// An old runtime is never rewritten on startup. Re-running init installs the local shim.
+function refreshHookRuntime() { return {refreshed:false,reason:'explicit-reinstall'}; }
 
 function selfUpdate(options = {}) {
   const current = getLocalVersion();
@@ -378,9 +316,6 @@ function selfUpdate(options = {}) {
     return false;
   }
 
-  // npm is frozen at 1.93.0 while the publisher account is suspended, so `npm install thumbgate@latest` would put an
-  // older build over a newer one. `thumbgate update` reads the GitHub release channel, refreshes the hook runtime
-  // and the global install, and never installs anything older than what it was asked for.
   const { spawnSync } = require('child_process');
   const updated = spawnSync(process.execPath, [path.join(PROJECT_ROOT, 'bin', 'cli.js'), 'update'], { stdio: 'inherit' });
   if (updated.status !== 0) {
@@ -406,8 +341,8 @@ function selfUpdate(options = {}) {
       console.log(`⚠️  ${rc.stale.length} ThumbGate cop${rc.stale.length === 1 ? 'y is' : 'ies are'} still behind v${rc.newest}:`);
       for (const c of rc.stale) console.log(`   - ${c.role} v${c.version} ${c.path || ''}`.trimEnd());
       const checkouts = rc.stale.filter((c) => c.path && fs.existsSync(path.join(c.path, '.git')));
-      if (checkouts.length) console.log('   A checkout is updated with `git pull` in that folder, not with npm.');
-      if (rc.stale.length > checkouts.length) console.log('   A copy outside this npm prefix (another node install) needs `thumbgate update` run with that npm; an MCP server picks the update up when its agent restarts.');
+      if (checkouts.length) console.log('   A checkout is updated with `git pull` in that folder.');
+      if (rc.stale.length > checkouts.length) console.log('   A copy outside this installation (another node install) needs `thumbgate update` run there; an MCP server picks the update up when its agent restarts.');
     }
   } catch { /* the report is advisory */ }
   console.log('✨ Self-update complete! Run `thumbgate version` to verify.');
@@ -418,7 +353,6 @@ module.exports = {
   checkUpdate,
   selfUpdate,
   refreshHookRuntime,
-  npmRunner,
   runtimeDir,
   readRuntimeVersion,
   isOlder,

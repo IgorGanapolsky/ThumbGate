@@ -82,7 +82,7 @@ test('claude mcpb staging writes a submission-ready bundle directory', () => {
     assert.match(readme, /relatedFeedbackId/);
     assert.match(readme, /Privacy Policy/i);
     assert.match(readme, /Data Collection/i);
-    assert.match(readme, /build:claude-mcpb/i);
+    assert.match(readme, /build-claude-mcpb/i);
     assert.match(launcher, /cliPath = path\.join/);
     assert.match(launcher, /serve/);
   } finally {
@@ -100,7 +100,7 @@ test('claude review zip staging writes a review-ready packet and zip', () => {
     assert.equal(fs.existsSync(path.join(stageDir, 'docs', 'CLAUDE_DESKTOP_EXTENSION.md')), true);
     assert.equal(fs.existsSync(path.join(stageDir, 'README.md')), true);
     assert.equal(fs.existsSync(path.join(stageDir, 'LICENSE')), true);
-    assert.equal(fs.existsSync(path.join(stageDir, 'server.json')), true);
+    assert.equal(fs.existsSync(path.join(stageDir, 'server.json')), false);
     // plugin.json runs `node ${CLAUDE_PLUGIN_ROOT}/bin/cli.js serve`, so the packet must carry it.
     assert.equal(fs.existsSync(path.join(stageDir, 'bin', 'cli.js')), true);
     assert.equal(fs.existsSync(path.join(stageDir, 'scripts', 'hook-pre-tool-use.js')), true);

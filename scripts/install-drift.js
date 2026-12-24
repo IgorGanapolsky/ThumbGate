@@ -3,7 +3,7 @@
 // Every copy of ThumbGate on a machine, side by side (field audit, 8 Dec 2026: five versions at once on one Mac and
 // `doctor` called the hook runtime "current" because it only compared it with the copy that ran the check).
 //
-// scanInstalls() reads the copies without running any of them: the hook runtime, the global npm install, the
+// scanInstalls() reads the copies without running any of them: the hook runtime, the installed CLI, the
 // ~/.thumbgate/checkout clone, the Cursor extension folders and the LaunchAgents that point at ThumbGate paths.
 // applyDriftFixes() is what `thumbgate self-update --all` runs afterwards. Neither throws.
 
@@ -114,7 +114,7 @@ function scanInstalls(options = {}) {
   const runtime = readPackageVersion(path.join(home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate'));
   if (runtime) copies.push({ kind: 'runtime', label: 'hook runtime (~/.thumbgate/runtime)', version: runtime });
   const global = options.skipGlobal ? null : findGlobalInstall(home, env);
-  if (global && global.version) copies.push({ kind: 'global', label: `global npm install (${global.dir})`, version: global.version });
+  if (global && global.version) copies.push({ kind: 'global', label: `installed CLI (${global.dir})`, version: global.version });
   const checkoutDir = path.join(home, '.thumbgate', 'checkout', 'ThumbGate');
   const checkout = readPackageVersion(checkoutDir);
   if (checkout) copies.push({ kind: 'checkout', label: 'checkout (~/.thumbgate/checkout/ThumbGate)', version: checkout, dir: checkoutDir });

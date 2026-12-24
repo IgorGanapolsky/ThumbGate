@@ -107,12 +107,7 @@ function portableMcpEntry(pkgVersion) {
 }
 
 function codexAutoUpdateCliEntry(commandArgs = []) {
-  // Fast-start from the installed runtime binary; only resolve @latest via npx
-  // when the runtime is absent (e.g. first launch). This matches the hook
-  // commands and must never block MCP server startup on a per-launch reinstall
-  // (a blocking `npm install thumbgate@latest` on every launch caused
-  // capture/serve timeouts on slow or offline networks — a failed install left
-  // the chained `exec` unreached, so the server never started).
+  // Start the locally installed CLI without downloading code.
   return {
     command: 'sh',
     args: ['-lc', publishedCliShellCommand('latest', commandArgs)],
@@ -152,18 +147,8 @@ function isVersionPublished(pkgVersion) {
     return publicationCache.get(pkgVersion);
   }
 
-  let published = false;
-  try {
-    execFileSync('npm', ['view', `thumbgate@${pkgVersion}`, 'version'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 5000,
-    });
-    published = true;
-  } catch (_) {
-    published = false;
-  }
-
+  const published = require('../package.json').version === pkgVersion &&
+    fs.existsSync(path.resolve(__dirname,'../bin/cli.js'));
   publicationCache.set(pkgVersion, published);
   return published;
 }
@@ -203,7 +188,7 @@ function publishedCliAvailable(pkgVersion) {
  * So: absolute paths may only ever go to HOME-scope config (machine-local by definition).
  * Project scope gets a repo-relative path when the project IS the ThumbGate checkout
  * (dogfooding unpublished source still works — project MCP servers launch with cwd at the
- * project root), and the portable npx launcher otherwise.
+ * project root), and the local ThumbGate launcher otherwise.
  */
 function relativeLocalMcpEntry(pkgRoot, targetDir) {
   const rel = path.relative(targetDir, resolveLocalServerPath(pkgRoot, 'project'));

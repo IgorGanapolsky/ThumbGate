@@ -6,34 +6,30 @@ const cp = require('node:child_process');
 const vscode = require('vscode');
 
 const SERVER_NAME = 'thumbgate';
+const VERSION = require('../package.json').version;
+const RUNTIME = path.resolve(__dirname, '..', 'runtime', 'bin', 'cli.js');
 const DASHBOARD_URL = 'https://thumbgate.ai/dashboard?utm_source=vscode&utm_medium=extension&utm_campaign=dashboard';
 const PRO_URL = 'https://thumbgate.ai/checkout/pro?utm_source=vscode&utm_medium=extension&utm_campaign=pro_follow_on&plan_id=pro';
 const GUIDE_URL = 'https://thumbgate.ai/guide?utm_source=vscode&utm_medium=extension&utm_campaign=setup';
 
-// The same version as this extension, from the GitHub release that publishes both: npm's `latest` can stay on an old
-// build. npm 12 blocks URL packages and install scripts unless a command names them, so this one allows exactly its own
-// package and the SQLite module it needs. Older npm versions ignore both flags.
-const VERSION = require('../package.json').version;
-const PACKAGE_URL = `https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/thumbgate-${VERSION}.tgz`;
-
-function npxArgs(...args) {
-  return ['--yes', '--allow-remote=root', '--allow-scripts=better-sqlite3', '--package', PACKAGE_URL, 'thumbgate', ...args];
+// Prefer the extension host's runtime, including on remote workspaces. Older
+// hosts may use a local Node installation. Never resolve a CLI from the project.
+function launch(args) {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  const useHost = major > 22 || (major === 22 && minor >= 13);
+  const env = { THUMBGATE_NO_AUTO_UPDATE: '1', THUMBGATE_NO_DELEGATE: '1' };
+  if (useHost && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
+  return { command: useHost ? process.execPath : 'node', args: [RUNTIME, ...args], env };
 }
 
 function thumbgateMcpServerConfig() {
-  return { command: 'npx', args: npxArgs('serve') };
+  return launch(['serve']);
 }
 
 function vscodeMcpServerDefinition() {
-  if (typeof vscode.McpStdioServerDefinition !== 'function') {
-    return null;
-  }
-  return new vscode.McpStdioServerDefinition({
-    label: 'ThumbGate',
-    command: 'npx',
-    args: npxArgs('serve'),
-    version: VERSION, // VS Code restarts the server when this changes
-  });
+  if (typeof vscode.McpStdioServerDefinition !== 'function') return null;
+  const { command, args, env } = thumbgateMcpServerConfig();
+  return new vscode.McpStdioServerDefinition('ThumbGate', command, args, env, VERSION);
 }
 
 function workspaceRoot() {
@@ -47,11 +43,13 @@ function workspaceMcpPath(root = workspaceRoot()) {
 
 function readJsonIfPresent(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return {};
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return {};
+  // Preserve an existing file if it isn't plain JSON (for example, JSONC).
+  const value = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  const isObject = (item) => item && typeof item === 'object' && !Array.isArray(item);
+  if (!isObject(value) || ('servers' in value && !isObject(value.servers))) {
+    throw new Error('Invalid workspace server configuration. No changes were made.');
   }
+  return value;
 }
 
 function writeWorkspaceMcpConfig(filePath = workspaceMcpPath()) {
@@ -68,9 +66,11 @@ function writeWorkspaceMcpConfig(filePath = workspaceMcpPath()) {
 
 function runThumbgate(args, cwd = workspaceRoot()) {
   return new Promise((resolve) => {
-    cp.execFile('npx', npxArgs(...args), {
+    const runtime = launch(args);
+    cp.execFile(runtime.command, runtime.args, {
+      env: { ...process.env, ...runtime.env },
       cwd: cwd || process.cwd(),
-      timeout: 180000, // the first run downloads the package
+      timeout: 60000,
       windowsHide: true,
     }, (error, stdout, stderr) => {
       resolve({
@@ -110,10 +110,18 @@ async function showStats() {
 }
 
 async function initWorkspace() {
-  const filePath = writeWorkspaceMcpConfig();
-  await runThumbgate(['init']);
-  const relative = vscode.workspace.asRelativePath(filePath);
-  vscode.window.showInformationMessage(`ThumbGate MCP installed in ${relative}. Start it from MCP: List Servers.`);
+  try {
+    const filePath = writeWorkspaceMcpConfig();
+    const result = await runThumbgate(['init', '--no-demo', '--no-memory-tool']);
+    if (!result.ok) {
+      vscode.window.showErrorMessage('MCP configuration written. ThumbGate setup failed. ' + (result.stderr || result.message));
+      return;
+    }
+    const relative = vscode.workspace.asRelativePath(filePath);
+    vscode.window.showInformationMessage(`ThumbGate MCP installed in ${relative}. Start it from MCP: List Servers.`);
+  } catch (error) {
+    vscode.window.showErrorMessage('ThumbGate setup failed. ' + error.message);
+  }
 }
 
 function registerMcpProvider(context) {
@@ -130,6 +138,10 @@ function registerMcpProvider(context) {
 }
 
 function activate(context) {
+  if (!fs.existsSync(RUNTIME)) {
+    vscode.window.showErrorMessage('ThumbGate runtime is missing. Reinstall the complete ThumbGate VSIX.');
+    return;
+  }
   registerMcpProvider(context);
   context.subscriptions.push(
     vscode.commands.registerCommand('thumbgate.initWorkspace', initWorkspace),

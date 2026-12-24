@@ -11,40 +11,7 @@ const {
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const DEFAULT_OUTPUT_DIR = path.join(PROJECT_ROOT, '.artifacts', 'claude-desktop');
-const RUNTIME_COPY_PATHS = [
-  'bin',
-  'src',
-  'scripts',
-  'adapters',
-  'config',
-  'plugins',
-  'skills',
-  'public',
-  '.well-known',
-  '.claude-plugin',
-  'README.md',
-  'LICENSE',
-  'SECURITY.md',
-  'server.json',
-];
-const REVIEW_PACKET_COPY_PATHS = [
-  '.claude-plugin',
-  // The plugin's MCP server and hooks run from the plugin directory (node ${CLAUDE_PLUGIN_ROOT}/bin/cli.js),
-  // so a reviewer who unzips this packet needs the same runtime files a marketplace install has.
-  'bin',
-  'src',
-  'scripts',
-  'adapters',
-  'config',
-  'hooks',
-  'skills',
-  'package.json',
-  'docs/CLAUDE_DESKTOP_EXTENSION.md',
-  'README.md',
-  'LICENSE',
-  'SECURITY.md',
-  'server.json',
-];
+const {build} = require('./build-claude-plugin-dist');
 
 function readJson(relativePath) {
   return JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, relativePath), 'utf8'));
@@ -139,14 +106,8 @@ function stageClaudeMcpbBundle(outputDir = DEFAULT_OUTPUT_DIR) {
   const outputFile = path.join(outputDir, getClaudePluginVersionedAssetName(packageJson.version));
 
   fs.rmSync(outputDir, { recursive: true, force: true });
-  fs.mkdirSync(path.join(stageDir, 'server'), { recursive: true });
-
-  for (const relativePath of RUNTIME_COPY_PATHS) {
-    copyEntry(relativePath, stageDir);
-  }
-
-  copyEntry('package.json', stageDir);
-  copyEntry('package-lock.json', stageDir);
+  build(stageDir);
+  fs.mkdirSync(path.join(stageDir,'server'),{recursive:true});
 
   fs.writeFileSync(
     path.join(stageDir, 'server', 'index.js'),
@@ -174,15 +135,10 @@ function stageClaudeMcpbBundle(outputDir = DEFAULT_OUTPUT_DIR) {
 function buildClaudeMcpb(outputDir = DEFAULT_OUTPUT_DIR) {
   const { stageDir, outputFile } = stageClaudeMcpbBundle(outputDir);
 
-  exec('npm', ['ci', '--omit=dev'], { cwd: stageDir });
-  exec('npx', ['-y', '@anthropic-ai/mcpb', 'pack', stageDir, outputFile], { cwd: PROJECT_ROOT });
-
-  const info = execFileSync('npx', ['-y', '@anthropic-ai/mcpb', 'info', outputFile], {
-    cwd: PROJECT_ROOT,
-    encoding: 'utf8',
-  });
-
-  process.stdout.write(info);
+  exec('zip', ['-q','-r',path.resolve(outputFile),'.'], {cwd:stageDir});
+  exec('unzip', ['-tq',path.resolve(outputFile)], {cwd:stageDir});
+  const info = execFileSync('unzip',['-p',path.resolve(outputFile),'manifest.json'],{encoding:'utf8'});
+  if (JSON.parse(info).version !== readJson('package.json').version) throw new Error('Bundle version mismatch');
 
   return {
     stageDir,
@@ -201,9 +157,8 @@ function buildClaudeReviewZip(outputDir = DEFAULT_OUTPUT_DIR) {
   fs.rmSync(reviewRoot, { recursive: true, force: true });
   fs.mkdirSync(stageDir, { recursive: true });
 
-  for (const relativePath of REVIEW_PACKET_COPY_PATHS) {
-    copyEntry(relativePath, stageDir);
-  }
+  build(stageDir);
+  for (const relativePath of ['docs/CLAUDE_DESKTOP_EXTENSION.md','SECURITY.md']) copyEntry(relativePath,stageDir);
 
   fs.rmSync(outputFile, { force: true });
   exec('zip', ['-qr', outputFile, reviewDirName], { cwd: reviewRoot });

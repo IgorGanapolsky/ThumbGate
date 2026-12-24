@@ -55,11 +55,11 @@ function resolveCliCommand(subcommand) {
     }
     return `node ${shellQuote(path.join(PKG_ROOT, 'bin', 'cli.js'))} ${subcommand}`;
   }
-  // Prefer stable shim — always resolves @latest, survives version bumps
+  // Prefer stable shim — uses the managed launcher, survives version bumps
   if (shimInstalled()) {
     return `${shellQuote(shimPath())} ${subcommand}`;
   }
-  // Both branches used to return this same command, so the npm registry lookup behind
+  // Both branches used to return this same command, so the external lookup behind
   // publishedHookCommandsAvailable() changed nothing and only slowed module load (up to 5 s offline).
   return publishedCliShellCommand(packageVersion(), [subcommand]);
 }
@@ -151,8 +151,8 @@ function codexStatuslineCommand() {
 }
 
 // The Cursor shell gate goes through the same portable runtime as every other hook. It used to pin
-// `node <install>/scripts/cursor-shell-gate.js`; with failClosed: true, a cleared npx cache or a deleted worktree then
-// blocked every shell command in every Cursor project. The shim and the pinned npm-exec runtime cannot go missing that way.
+// `node <install>/scripts/cursor-shell-gate.js`; with failClosed: true, a cleared temporary cache or a deleted worktree then
+// blocked every shell command in every Cursor project. The shim and the managed launcher cannot go missing that way.
 function cursorShellGateHookCommand() {
   return buildPortableHookCommand('cursor-gate');
 }
@@ -163,7 +163,7 @@ function isPinnedCursorShellGateCommand(command) {
 }
 
 /** A Cursor hook that runs one ThumbGate CLI subcommand (cursor-prompt, cursor-mcp-gate, cursor-record, cursor-stop). */
-// Portable like the Claude Code hooks: ~/.cursor/hooks.json is user-wide, so it must not point into an npx cache or
+// Portable like the Claude Code hooks: ~/.cursor/hooks.json is user-wide, so it must not point into a temporary cache or
 // a disposable worktree that will be gone tomorrow (beforeMCPExecution is failClosed, so a dead path blocks MCP).
 function cursorCliHookCommand(subcommand) {
   return buildPortableHookCommand(subcommand);

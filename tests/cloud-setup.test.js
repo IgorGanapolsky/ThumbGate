@@ -26,7 +26,7 @@ function sandbox() {
 
 function cleanEnv(extra = {}) {
   const env = { ...process.env, ...extra };
-  // PWD, INIT_CWD and the project-dir variables point at this checkout when the suite runs under npm. Left in, the
+  // PWD, INIT_CWD and the project-dir variables point at this checkout when the suite runs from this repository. Left in, the
   // child resolves its feedback store to the repo's .thumbgate and the thumbs-down below leaks into every later test.
   for (const key of ['THUMBGATE_API_KEY', 'THUMBGATE_API_BASE_URL', 'THUMBGATE_API_URL', 'THUMBGATE_FEEDBACK_DIR', 'THUMBGATE_STRICT_ENFORCEMENT',
     'PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR']) {
@@ -91,13 +91,13 @@ test('a thumbs-down typed in a cloud chat is captured there', () => {
   assert.match(out, /Feedback ID: fb_/);
 });
 
-test('--cursor writes committed project hooks with a pinned npx runner outside this repo', () => {
+test('--cursor writes committed project hooks with a local CLI outside this repo', () => {
   const { proj } = sandbox();
   const result = cloud.wireCursorProjectHooks({ projectDir: proj, version: '9.9.9' });
   assert.equal(result.changed, true);
   const doc = JSON.parse(fs.readFileSync(path.join(proj, '.cursor', 'hooks.json'), 'utf8'));
   assert.equal(doc.version, 1);
-  assert.equal(doc.hooks.beforeShellExecution[0].command, 'npx --yes thumbgate@9.9.9 cursor-gate');
+  assert.equal(doc.hooks.beforeShellExecution[0].command, 'thumbgate cursor-gate');
   assert.equal(doc.hooks.beforeShellExecution[0].failClosed, true);
   assert.match(doc.hooks.beforeSubmitPrompt[0].command, /cursor-prompt$/);
   assert.equal(cloud.wireCursorProjectHooks({ projectDir: proj, version: '9.9.9' }).changed, false);
@@ -108,7 +108,7 @@ test('--cursor also gives Cursor cloud agents the ThumbGate MCP server, and keep
   const first = cloud.wireCursorProjectMcp({ projectDir: proj, version: '9.9.9' });
   assert.equal(first.changed, true);
   const doc = JSON.parse(fs.readFileSync(path.join(proj, '.cursor', 'mcp.json'), 'utf8'));
-  assert.deepEqual(doc.mcpServers.thumbgate, { command: 'npx', args: ['--yes', 'thumbgate@9.9.9', 'serve'] });
+  assert.deepEqual(doc.mcpServers.thumbgate, { command: 'thumbgate', args: ['serve'] });
   assert.equal(cloud.wireCursorProjectMcp({ projectDir: proj, version: '1.0.0' }).changed, false);
   const repo = JSON.parse(fs.readFileSync(path.join(ROOT, '.cursor', 'mcp.json'), 'utf8'));
   assert.deepEqual(repo.mcpServers.thumbgate, { command: 'node', args: ['bin/cli.js', 'serve'] });

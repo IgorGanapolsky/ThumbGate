@@ -23,17 +23,9 @@ function readJson(relativePath) {
   return JSON.parse(fs.readFileSync(path.join(root, relativePath), 'utf-8'));
 }
 
-function assertCodexLatestShellEntry(entry) {
-  assert.equal(entry.command, 'sh');
-  assert.deepEqual(entry.args.slice(0, 1), ['-lc']);
-  assert.match(entry.args[1], /thumbgate@latest/);
-  assert.match(entry.args[1], /\.thumbgate\/runtime/);
-  assert.match(entry.args[1], /thumbgate/);
-  assert.match(entry.args[1], /serve/);
-  // Fast-start form: exec the installed runtime binary; resolve @latest via npx
-  // only when it is absent. Must not block MCP startup on a per-launch reinstall.
-  assert.match(entry.args[1], /\[ -x /);
-  assert.doesNotMatch(entry.args[1], /npm \\?"install\\?"|npm "install"/);
+function assertLocalServe(entry) {
+  assert.equal(entry.command, 'thumbgate');
+  assert.deepEqual(entry.args, ['serve']);
 }
 
 test('codex plugin marketplace points at the shipped codex profile', () => {
@@ -79,18 +71,18 @@ test('codex plugin manifest uses ThumbGate branding and local MCP config', () =>
     plugin.interface.defaultPrompt.some((prompt) => /prevention gates/i.test(prompt)),
     'default prompts should advertise prevention-gate checks'
   );
-  assertCodexLatestShellEntry(mcpConfig.mcpServers.thumbgate);
+  assertLocalServe(mcpConfig.mcpServers.thumbgate);
   assert.match(readme, /CLI-first setup path/i);
   assert.match(readme, /Fastest supported path: CLI setup/i);
   assert.match(readme, /Codex plugin directory or marketplace/i);
   assert.match(readme, /not a double-click macOS installer/i);
-  assert.match(readme, /auto-refreshes the Codex MCP\/hook runtime/i);
+  assert.match(readme, /runs the installed CLI locally/i);
   assert.match(readme, new RegExp(getCodexPluginLatestDownloadUrl(root).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.match(readme, /build:codex-plugin/i);
+  assert.match(readme, /node scripts\/build-codex-plugin\.js/i);
   assert.match(readme, /Pre-Action Checks/i);
   assert.match(install, /thumbgate-codex-plugin\.zip/i);
-  assert.match(install, /build:codex-plugin/i);
-  assert.match(install, /thumbgate@latest/i);
+  assert.match(install, /node scripts\/build-codex-plugin\.js/i);
+  assert.match(install, /thumbgate --version/i);
   assert.match(install, /Fastest supported path: CLI setup/i);
   assert.match(install, /not a double-click macOS installer/i);
   assert.match(install, /not a guaranteed one-click Codex Desktop import path/i);
@@ -109,12 +101,12 @@ test('codex plugin install UX research keeps CLI first and zip last', () => {
   const operations = fs.readFileSync(path.join(root, 'docs/CODEX_PLUGIN_OPERATIONS.md'), 'utf-8');
 
   assert.match(research, /Date: 2026-06-03/);
-  assert.match(research, /npx thumbgate init --agent codex/);
+  assert.match(research, /thumbgate init --agent codex/);
   assert.match(research, /The zip is a portable plugin folder, not a double-click installer/i);
   assert.match(research, /https:\/\/developers\.openai\.com\/codex\/plugins/);
   assert.match(research, /https:\/\/developers\.openai\.com\/codex\/plugins\/build/);
   assert.match(research, /https:\/\/developers\.openai\.com\/codex\/mcp/);
-  assert.match(operations, /Primary CTA: `npx thumbgate init --agent codex`/);
+  assert.match(operations, /thumbgate init --agent codex/);
   assert.match(operations, /Do not present the release zip as a one-click Codex Desktop installer/i);
   assert.match(operations, /Install page: `https:\/\/thumbgate\.ai\/codex-plugin`/);
   assert.match(operations, /Setup guide: `https:\/\/thumbgate\.ai\/guide`/);
@@ -131,7 +123,7 @@ test('root README promotes the Codex plugin as a first-class install path', () =
 });
 
 test('codex plugin staging writes a standalone bundle with self-contained marketplace metadata', () => {
-  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-plugin-stage-'));
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex plugin stage '));
 
   try {
     const { stageDir, outputFile } = stageCodexPluginBundle(outputDir);
@@ -164,18 +156,24 @@ test('codex plugin staging writes a standalone bundle with self-contained market
     const configToml = fs.readFileSync(configTomlPath, 'utf8');
 
     assert.equal(plugin.version, packageJson.version);
-    assertCodexLatestShellEntry(mcpConfig.mcpServers.thumbgate);
+    assertLocalServe(mcpConfig.mcpServers.thumbgate);
     assert.equal(marketplace.plugins[0].source.path, './');
     assert.match(readme, /thumbgate-codex-plugin\.zip/i);
-    assert.match(readme, /build:codex-plugin/i);
+    assert.match(readme, /node scripts\/build-codex-plugin\.js/i);
     assert.match(readme, /self-contained plugin root/i);
-    assert.match(readme, /auto-updating manual MCP profile/i);
-    assert.match(readme, /CLI setup path for normal users/i);
+    assert.match(readme, /runtime\/bin\/cli.js/i);
+    assert.match(readme, /thumbgate init --agent codex/i);
     assert.match(install, /Portable release bundle/i);
     assert.match(install, /not a double-click macOS installer/i);
-    assert.match(configToml, /thumbgate@latest/);
-    assert.match(configToml, /\[ -x /, 'config.toml serve launcher must fast-start from the installed runtime');
-    assert.doesNotMatch(configToml, /npm \\"install\\"/, 'config.toml must not block startup on a per-launch reinstall');
+    assert.match(configToml, /command = "thumbgate"\s+args = \["serve"\]/);
+    assert.ok(fs.existsSync(path.join(stageDir, 'runtime/bin/cli.js')));
+    assert.ok(fs.existsSync(path.join(stageDir, 'bin/thumbgate.cmd')));
+    const exe = path.join(stageDir, 'bin/thumbgate');
+    const entry = path.join(stageDir, 'runtime/bin/cli.js');
+    // Keep the proof independent of the project cwd, even when the path has spaces.
+    fs.writeFileSync(entry, 'process.stdout.write(JSON.stringify(process.argv.slice(2)))');
+    const actual = require('node:child_process').execFileSync(exe, ['serve', 'two words'], {cwd: outputDir, encoding: 'utf8'});
+    assert.deepEqual(JSON.parse(actual), ['serve', 'two words']);
   } finally {
     fs.rmSync(outputDir, { recursive: true, force: true });
   }

@@ -2064,7 +2064,7 @@ async function callToolInner(name, args) {
         iterations,
         targetName: args.targetName || undefined,
         nextValue: Number.isFinite(args.nextValue) ? args.nextValue : undefined,
-        testCommand: args.testCommand || 'npm test',
+        testCommand: args.testCommand || 'node --test',
         holdoutCommands,
         timeoutMs,
         cwd: resolveWorkspaceCwd(args.cwd),
@@ -2146,7 +2146,7 @@ async function handleRequest(message) {
     // place that can notice the gap. It starts a detached background refresh (at most once a day,
     // THUMBGATE_NO_AUTO_UPDATE=1 opts out) and never waits for it. Best-effort.
     // A Claude Code plugin runs its hooks from its own files, not ~/.thumbgate/runtime, so a leftover older runtime
-    // there says nothing about the hooks, and npm (frozen at 1.93.0) cannot update it anyway (review, 12 Dec 2026:
+    // there says nothing about the hooks (review, 12 Dec 2026:
     // the plugin told people its hooks ran v1.93.0). Older hooks in settings next to the plugin get their own
     // session-start line (scripts/plugin-dedupe.js).
     try {

@@ -25,16 +25,20 @@ test('native and heavy packages stay out of the plugin install', () => {
   }
 });
 
-test('a dependency missing from the root package.json is an error, not a silent drop', () => {
-  assert.throws(() => pluginPackageJson({ name: 'x', version: '1.0.0', dependencies: {} }), /no dependency/);
+test('reject a different or unversioned product', () => {
+  assert.throws(() => pluginPackageJson({ name: 'x', version: '1.0.0', dependencies: {} }), /versioned ThumbGate/);
 });
 
 test('the built tree has the plugin manifest, hooks and the CLI the hooks call, at the package version', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-plugin-dist-'));
   try {
-    const result = build(out, { lock: false });
+    const result = build(out);
     assert.ok(result.files > 100);
     const pkg = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
+    assert.deepEqual(pkg.dependencies, {});
+    assert.equal(pkg.private,true);
+    assert.equal(pkg.thumbgatePortable,1);
+    assert.ok(!fs.existsSync(path.join(out,'package-lock.json')));
     assert.equal(pkg.overrides, undefined);
     const plugin = JSON.parse(fs.readFileSync(path.join(out, '.claude-plugin', 'plugin.json'), 'utf8'));
     assert.equal(plugin.version, pkg.version);

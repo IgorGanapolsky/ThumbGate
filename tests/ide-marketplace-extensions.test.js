@@ -42,8 +42,8 @@ test('VS Code extension registers ThumbGate MCP provider and conversion commands
   );
   assert.match(extension, /registerMcpServerDefinitionProvider/);
   assert.match(extension, /McpStdioServerDefinition/);
-  assert.doesNotMatch(extension, /thumbgate@/, 'npm can stay on an old build');
-  assert.doesNotMatch(readme, /thumbgate@latest/);
+  assert.match(extension, /cp\.execFile\(runtime\.command, runtime\.args/);
+  assert.match(extension, /'runtime', 'bin', 'cli\.js'/);
   assert.match(extension, /writeWorkspaceMcpConfig/);
   assert.doesNotMatch(extension, /--agent', 'vscode/);
   assert.match(readme, /Open VSX/i);
@@ -65,8 +65,6 @@ test('VS Code extension registers ThumbGate MCP provider and conversion commands
 test('VS Code workspace MCP writer creates the official .vscode/mcp.json shape', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-vscode-mcp-'));
   const extensionPath = path.join(root, 'plugins/vscode-extension/src/extension.js');
-  const { version } = readJson('package.json');
-  const packageUrl = `https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/thumbgate-${version}.tgz`;
   const vscodeStub = {
     workspace: {},
     window: {},
@@ -87,24 +85,18 @@ test('VS Code workspace MCP writer creates the official .vscode/mcp.json shape',
     const writtenPath = extension.writeWorkspaceMcpConfig(path.join(tmp, '.vscode', 'mcp.json'));
     const mcp = JSON.parse(fs.readFileSync(writtenPath, 'utf8'));
 
-    assert.deepEqual(mcp, {
-      servers: {
-        thumbgate: {
-          command: 'npx',
-          args: ['--yes', '--allow-remote=root', '--allow-scripts=better-sqlite3', '--package', packageUrl, 'thumbgate', 'serve'],
-        },
-      },
-    });
-
-    // The server VS Code starts by itself must be the same one, labelled with the version it runs.
-    let provider;
-    vscodeStub.McpStdioServerDefinition = class { constructor(options) { Object.assign(this, options); } };
-    vscodeStub.lm = { registerMcpServerDefinitionProvider(_id, value) { provider = value; return {}; } };
-    vscodeStub.commands.registerCommand = () => ({});
-    extension.activate({ subscriptions: [] });
-    const [definition] = provider.provideMcpServerDefinitions();
-    assert.deepEqual(definition.args, mcp.servers.thumbgate.args);
-    assert.equal(definition.version, version);
+    const server = mcp.servers.thumbgate;
+    assert.deepEqual(server, extension.thumbgateMcpServerConfig());
+    assert.deepEqual(server.args, [path.join(root, 'plugins/vscode-extension/runtime/bin/cli.js'), 'serve']);
+    assert.equal(server.env.THUMBGATE_NO_AUTO_UPDATE, '1');
+    assert.equal(server.env.THUMBGATE_NO_DELEGATE, '1');
+    assert.ok([process.execPath, 'node'].includes(server.command));
+    fs.writeFileSync(writtenPath, '{"servers":{"other":{"command":"tool"}}}');
+    extension.writeWorkspaceMcpConfig(writtenPath);
+    assert.equal(JSON.parse(fs.readFileSync(writtenPath)).servers.other.command, 'tool');
+    fs.writeFileSync(writtenPath, '// JSONC config');
+    assert.throws(() => extension.writeWorkspaceMcpConfig(writtenPath), SyntaxError);
+    assert.equal(fs.readFileSync(writtenPath, 'utf8'), '// JSONC config');
   } finally {
     Module._load = originalLoad;
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -117,8 +109,8 @@ test('Antigravity install path is VSIX/Open VSX-compatible without overclaiming 
   assert.match(install, /VS Code-compatible/i);
   assert.match(install, /Open VSX/i);
   assert.match(install, /direct VSIX/i);
-  assert.match(install, /Do not say: "Published in the Antigravity Marketplace"/);
-  assert.match(install, /thumbgate@latest/);
+  assert.match(install, /no claim of a first-party Antigravity Marketplace listing/);
+  assert.match(install, /runtime\/bin\/cli\.js/);
 });
 
 test('JetBrains scaffold points to the same ThumbGate runtime and Marketplace path', () => {
@@ -137,7 +129,8 @@ test('JetBrains scaffold points to the same ThumbGate runtime and Marketplace pa
   assert.match(build, /intellijIdeaCommunity/);
   assert.match(pluginXml, /ai\.thumbgate\.jetbrains/);
   assert.match(pluginXml, /ThumbGate: Init Project/);
-  assert.match(actions, /thumbgate@latest/);
+  assert.match(actions, /"command": "thumbgate"/);
+  assert.match(actions, /"args": \["serve"\]/);
   assert.match(actions, /\.mcp\.json/);
   assert.match(readme, /JetBrains Marketplace/);
   assert.match(readme, /Do not claim installs/);
@@ -170,7 +163,7 @@ test('README and distribution docs promote IDE marketplaces without claiming pub
   assert.match(publishWorkflow, /OVSX_PAT/);
   assert.doesNotMatch(publishWorkflow, /VSCE_PAT/);
   assert.match(publishWorkflow, /id-token: write/);
-  assert.match(publishWorkflow, /@vscode\/vsce@[\d.]+ publish .*--oidc/);
+  assert.match(publishWorkflow, /vsce publish .*--oidc/);
   assert.match(publishWorkflow, /Verify marketplace publishing credentials/);
   assert.match(publishWorkflow, /Missing marketplace publish secrets/);
   assert.match(publishWorkflow, /IDE Marketplace Publish Skipped/);
@@ -178,13 +171,65 @@ test('README and distribution docs promote IDE marketplaces without claiming pub
   assert.match(publishWorkflow, /publish_ready == 'true'/);
   assert.match(publishWorkflow, /PUBLISH_IDE_MARKETPLACE_REQUIRED/);
   assert.doesNotMatch(publishWorkflow, /IDE Marketplace Publish Blocked/);
-  assert.match(publishWorkflow, /npm run build:vscode-extension/);
+  assert.match(publishWorkflow, /node scripts\/build-vscode-extension\.js/);
   assert.match(publishWorkflow, /ovsx publish/);
-  assert.match(publishWorkflow, /@vscode\/vsce(@[\d.]+)? publish/);
+  assert.match(publishWorkflow, /for tool in ovsx vsce/);
+  assert.match(publishWorkflow, /package-manager-cache: false/);
+  assert.match(publishWorkflow, /gh release upload .*\.sha256/);
+  assert.ok(publishWorkflow.indexOf('gh release upload') < publishWorkflow.indexOf('Verify marketplace publishing credentials'));
 });
 
-test('a merge without a version bump does not replace the VSIX already published for that version', () => {
-  const workflow = fs.readFileSync(path.join(root, '.github/workflows/publish-ide-marketplace.yml'), 'utf8');
-  assert.doesNotMatch(workflow, /--clobber/);
-  assert.match(workflow, /already on the v\$\{VERSION\} release; leaving it unchanged/);
+test('direct VSIX carries the matching CLI and launches both MCP and stats without downloads', async (t) => {
+  const cp = require('node:child_process');
+  const { packageVsix } = require('../scripts/build-vscode-extension');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate vsix '));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const { version } = readJson('plugins/vscode-extension/package.json');
+  function writeRuntime(dir, extra = {}) {
+    fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version, ...extra }));
+    fs.writeFileSync(path.join(dir, 'bin/cli.js'), 'console.log(process.argv[2], process.env.THUMBGATE_NO_DELEGATE)');
+  }
+  assert.throws(() => packageVsix(tmp, dir => writeRuntime(dir, { version: '0.0.1' })), /matching dependency-free/);
+  assert.throws(() => packageVsix(tmp, dir => writeRuntime(dir, { dependencies: { external: '*' } })), /matching dependency-free/);
+  if (!fs.existsSync('/usr/bin/zip') || !fs.existsSync('/usr/bin/unzip')) {
+    t.skip('Direct archive packaging needs zip and unzip');
+    return;
+  }
+  const vsix = packageVsix(tmp, writeRuntime);
+  cp.execFileSync('/usr/bin/unzip', ['-q', vsix, '-d', tmp]);
+  const xml = fs.readFileSync(path.join(tmp, 'extension.vsixmanifest'), 'utf8');
+  assert.ok(xml.includes('Version="' + version + '"'));
+  assert.ok(fs.readFileSync(path.join(tmp, '[Content_Types].xml'), 'utf8').includes('Extension="vsixmanifest"'));
+  const Module = require('node:module');
+  const load = Module._load;
+  const commands = {};
+  let provider, stats;
+  const api = {
+    commands: { registerCommand(id, fn) { commands[id] = fn; } },
+    lm: { registerMcpServerDefinitionProvider(id, p) { provider = p; } },
+    McpStdioServerDefinition: class {
+      constructor(label, command, args, env, serverVersion) {
+        Object.assign(this, { label, command, args, env, serverVersion });
+      }
+    },
+    workspace: { workspaceFolders: [{ uri: { fsPath: tmp } }] },
+    window: { createOutputChannel: () => ({ clear() {}, appendLine(line) { stats = line; }, show() {} }) },
+  };
+  try {
+    Module._load = function (name, ...args) {
+      return name === 'vscode' ? api : load.call(this, name, ...args);
+    };
+    const extension = require(path.join(tmp, 'extension/src/extension.js'));
+    extension.activate({ subscriptions: [] });
+    const [server] = provider.provideMcpServerDefinitions();
+    assert.equal(server.serverVersion, version);
+    assert.equal(server.label, 'ThumbGate');
+    assert.equal(server.args[0], fs.realpathSync(path.join(tmp, 'extension/runtime/bin/cli.js')));
+    assert.equal(cp.execFileSync(server.command, server.args, { cwd: tmp, env: { PATH: process.env.PATH, ...server.env }, encoding: 'utf8' }).trim(), 'serve 1');
+    await commands['thumbgate.showStats']();
+    assert.equal(stats, 'stats 1');
+  } finally {
+    Module._load = load;
+  }
 });

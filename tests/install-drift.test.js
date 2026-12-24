@@ -19,7 +19,7 @@ function fakeHome() {
   const pkg = (version) => JSON.stringify({ name: 'thumbgate', version });
   write(path.join(home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json'), pkg('1.90.6'));
   write(path.join(home, '.thumbgate', 'checkout', 'ThumbGate', 'package.json'), pkg('1.90.3'));
-  // A global npm install: <prefix>/lib/node_modules/thumbgate/bin/cli.js, linked from <prefix>/bin/thumbgate.
+  // A installed CLI: <prefix>/lib/node_modules/thumbgate/bin/cli.js, linked from <prefix>/bin/thumbgate.
   const globalDir = path.join(home, 'prefix', 'lib', 'node_modules', 'thumbgate');
   write(path.join(globalDir, 'package.json'), pkg('1.90.4'));
   write(path.join(globalDir, 'bin', 'cli.js'), '#!/usr/bin/env node\n');
@@ -44,7 +44,7 @@ test('scanInstalls lists every copy and what is behind', () => {
   assert.deepEqual(scan.staleExtensions.map((e) => e.version), ['1.80.0', '1.50.1']);
   assert.deepEqual(scan.deadLaunchAgents.map((a) => a.label), ['com.thumbgate.main-hooks-ff']);
   assert.equal(scan.drifted, true);
-  assert.match(drift.describeDrift(scan).join(' '), /global npm install .* is 1\.90\.4/);
+  assert.match(drift.describeDrift(scan).join(' '), /installed CLI .* is 1\.90\.4/);
 });
 
 test('a machine with one current copy is not drifted', () => {

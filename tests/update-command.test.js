@@ -27,14 +27,75 @@ test('pickStable returns the newest tarball that has been public for a day', () 
   assert.equal(uc.pickStable(null, { now }), null);
 });
 
-test('detectInstallMethod tells plugin, runtime, npx and global apart', () => {
-  const mk = (...parts) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-method-')); const p = path.join(d, ...parts); fs.mkdirSync(p, { recursive: true }); return p; };
-  assert.equal(uc.detectInstallMethod({ pkgRoot: mk('.claude', 'plugins', 'cache', 'm', 'thumbgate', '1.0.0'), env: {} }), 'plugin');
-  assert.equal(uc.detectInstallMethod({ pkgRoot: mk('.thumbgate', 'runtime', 'node_modules', 'thumbgate'), env: {} }), 'runtime');
-  assert.equal(uc.detectInstallMethod({ pkgRoot: mk('.npm', '_npx', 'abc', 'node_modules', 'thumbgate'), env: {} }), 'npx');
-  assert.equal(uc.detectInstallMethod({ pkgRoot: mk('lib', 'node_modules', 'thumbgate'), env: {} }), 'global');
-  const src = mk('checkout'); fs.mkdirSync(path.join(src, '.git'));
-  assert.equal(uc.detectInstallMethod({ pkgRoot: src, env: {} }), 'source');
+function installation(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg update-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const env = { HOME: home, PATH: process.env.PATH };
+  const mk = (dir, portable = false) => {
+    const pkgRoot = path.join(home, dir);
+    fs.mkdirSync(pkgRoot, { recursive: true });
+    const pkg = { version: '1.0.0', ...(portable ? { thumbgatePortable: 1 } : {}) };
+    fs.writeFileSync(path.join(pkgRoot, 'package.json'), JSON.stringify(pkg));
+    return { pkgRoot, env };
+  };
+  return { home, mk };
+}
+
+test('install method distinguishes source, plugins, embedded, portable and older installations', (t) => {
+  const { mk } = installation(t);
+  assert.equal(uc.detectInstallMethod(mk('.claude/plugins/cache/m/thumbgate/1.0.0', true)), 'plugin');
+  assert.equal(uc.detectInstallMethod(mk('.thumbgate/runtime/node_modules/thumbgate')), 'runtime');
+  assert.equal(uc.detectInstallMethod(mk('lib/thumbgate/1.0.0')), 'legacy');
+  assert.equal(uc.detectInstallMethod(mk('lib/thumbgate/2.0.0', true)), 'portable');
+  assert.equal(uc.detectInstallMethod(mk('extension/runtime', true)), 'embedded');
+  const src = mk('checkout');
+  fs.mkdirSync(path.join(src.pkgRoot, '.git'));
+  assert.equal(uc.detectInstallMethod(src), 'source');
+});
+
+test('a pinned update runs the bundled installer only in a managed portable prefix', { skip: process.platform === 'win32' }, async (t) => {
+  const { home, mk } = installation(t);
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const script = (dir, portable) => {
+    const opt = mk(dir, portable);
+    fs.mkdirSync(path.join(opt.pkgRoot, 'public'));
+    fs.writeFileSync(path.join(opt.pkgRoot, 'public', 'install.sh'), `#!/bin/sh
+printf '%s\n' "$THUMBGATE_PREFIX" "$THUMBGATE_BASE_URL" "$THUMBGATE_DRY_RUN" "$@" > "$HOME/call"
+`);
+    return opt;
+  };
+  const call = path.join(home, 'call');
+  const args = ['--version', '2.0.0'];
+  for (const opts of [script('extension/runtime', true), script('lib/thumbgate/0.9.0', false),
+    script('.thumbgate/runtime/node_modules/thumbgate', false), script('.claude/plugins/cache/app', true)]) {
+    assert.equal(await uc.runUpdate(args, opts), 1);
+    assert.equal(fs.existsSync(call), false);
+  }
+  const opts = script('lib/thumbgate/1.0.0', true);
+  assert.equal(await uc.runUpdate([...args, '--check'], opts), 0);
+  assert.equal(fs.existsSync(call), false);
+  for (const dry of [true, false]) {
+    assert.equal(await uc.runUpdate(dry ? [...args, '--dry-run'] : args, opts), 0);
+    assert.deepEqual(fs.readFileSync(call, 'utf8').trim().split('\n'), [
+      home, require('../scripts/channel-update').DEFAULT_BASE, dry ? '1' : '0', '--version', '2.0.0',
+    ]);
+    fs.unlinkSync(call);
+  }
+  fs.unlinkSync(path.join(opts.pkgRoot, 'public', 'install.sh'));
+  assert.equal(await uc.runUpdate(args, opts), 1);
+  assert.equal(fs.existsSync(call), false);
+});
+
+test('stable versions come from the portable channel and fail safely on bad listings', async () => {
+  const seen = [];
+  const fetchText = async (url) => {
+    seen.push(url);
+    return JSON.stringify({ assets: [{ name: 'thumbgate-1.0.1.tgz', created_at: '2020-01-01T00:00:00Z' }] });
+  };
+  assert.equal(await uc.targetVersion({ channel: 'stable', fetchText }), '1.0.1');
+  assert.deepEqual(seen, ['https://api.github.com/repos/IgorGanapolsky/ThumbGate/releases/tags/channel-portable']);
+  assert.equal(await uc.stableVersion({ fetchText: async () => 'invalid' }), null);
 });
 
 test('dailyNotice shows once a day, only when a newer version is cached', () => {

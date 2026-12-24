@@ -1,20 +1,13 @@
 'use strict';
 
-// Second source for the silent runtime update: the `channel-github` GitHub release that
-// .github/workflows/publish-github-tarball.yml fills (docs/designs/2026-12-10-github-tarball-channel.md).
-// scripts/runtime-auto-update.js asks it only when npm's `latest` is not ahead of the runtime, so a stuck npm
-// publisher cannot freeze installs on an old build. Same cooldown, self-test and rollback as the npm path.
-//
-// Trust, stated plainly: this tarball has no npm provenance. What backs it is TLS to github.com, the
-// release the main-only workflow wrote, and a SHA-256 that must agree in two files. That is an integrity
-// check, not a second signature. Opt out with THUMBGATE_UPDATE_CHANNEL=0 (the auto-update opt-outs apply too).
-
+// The portable channel checks release integrity using TLS and a SHA-256
+// supplied by the same publisher. This does not establish independent trust.
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
 
-const DEFAULT_BASE = 'https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github';
+const DEFAULT_BASE = 'https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-portable';
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
 const MAX_BYTES = 80 * 1024 * 1024;

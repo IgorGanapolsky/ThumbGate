@@ -29,31 +29,27 @@ describe('mcp-config', () => {
     assert.deepStrictEqual(parseWorktreePaths(null), []);
   });
 
-  it('portableMcpEntry returns a shell wrapper that pins the published package version', () => {
-    const entry = portableMcpEntry('1.2.3');
+  function assertLocalLauncher(entry, subcommand = 'serve') {
     assert.strictEqual(entry.command, 'sh');
     assert.deepStrictEqual(entry.args.slice(0, 1), ['-lc']);
-    assert.match(entry.args[1], /thumbgate@1\.2\.3/);
-    assert.match(entry.args[1], /thumbgate/);
-    assert.match(entry.args[1], /serve/);
-    assert.match(entry.args[1], /\.thumbgate\/runtime/);
+    const command = entry.args[1];
+    assert.ok(command.includes('[ -x "$HOME/.local/bin/thumbgate" ]'));
+    assert.ok(command.includes(`exec "$HOME/.local/bin/thumbgate" '${subcommand}'`));
+    assert.ok(command.includes(`exec thumbgate '${subcommand}'`));
+    assert.match(command, /exit 2/);
+    assert.doesNotMatch(command, /thumbgate@|\b(?:curl|wget)\b|node_modules/);
+  }
+
+  it('portableMcpEntry selects the local launcher across versions', () => {
+    assertLocalLauncher(portableMcpEntry('1.2.3'));
+    assert.deepStrictEqual(portableMcpEntry('1.2.3'), portableMcpEntry('2.0.0'));
   });
 
-  it('codexAutoUpdateMcpEntry fast-starts from the installed runtime and resolves @latest via npx only when absent', () => {
-    const entry = codexAutoUpdateMcpEntry();
-    assert.strictEqual(entry.command, 'sh');
-    assert.deepStrictEqual(entry.args.slice(0, 1), ['-lc']);
-    assert.match(entry.args[1], /thumbgate@latest/);
-    assert.match(entry.args[1], /thumbgate/);
-    assert.match(entry.args[1], /serve/);
-    assert.match(entry.args[1], /\.thumbgate\/runtime/);
-    assert.match(entry.args[1], /\[ -x /, 'must include the [ -x fast-path guard');
-    const [fastPath] = entry.args[1].split(' || ');
-    assert.match(fastPath, /exec\s+"[^"]+"\s+"serve"/, 'fast-path must exec the runtime with serve');
-    assert.doesNotMatch(entry.args[1], /npm "install"/, 'must not block startup on a per-launch npm install');
+  it('Codex starts the local MCP server without downloading a runtime', () => {
+    assertLocalLauncher(codexAutoUpdateMcpEntry());
   });
 
-  it('resolveMcpEntry uses a latest-resolving launcher for published external installs', () => {
+  it('resolveMcpEntry uses a local launcher for published external installs', () => {
     process.env.THUMBGATE_PUBLISH_STATE = 'published';
     process.env.THUMBGATE_PUBLISHED_CLI_STATE = 'available';
     try {
@@ -64,18 +60,14 @@ describe('mcp-config', () => {
         targetDir: path.join(path.sep, 'tmp', 'external-thumbgate-consumer'),
       });
 
-      assert.strictEqual(entry.command, 'sh');
-      assert.match(entry.args[1], /thumbgate@latest/);
-      assert.match(entry.args[1], /\[ -x /);
-      assert.doesNotMatch(entry.args[1], /npm "install"/);
-      assert.doesNotMatch(entry.args[1], /thumbgate@1\.2\.3/);
+      assertLocalLauncher(entry);
     } finally {
       delete process.env.THUMBGATE_PUBLISH_STATE;
       delete process.env.THUMBGATE_PUBLISHED_CLI_STATE;
     }
   });
 
-  it('resolveMcpEntry uses a latest-resolving launcher outside source checkouts', () => {
+  it('resolveMcpEntry uses a local launcher outside source checkouts', () => {
     const pkgRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-non-source-'));
     try {
       const entry = resolveMcpEntry({
@@ -85,24 +77,13 @@ describe('mcp-config', () => {
         targetDir: pkgRoot,
       });
 
-      assert.strictEqual(entry.command, 'sh');
-      assert.match(entry.args[1], /thumbgate@latest/);
-      assert.match(entry.args[1], /\[ -x /);
-      assert.doesNotMatch(entry.args[1], /npm "install"/);
-      assert.doesNotMatch(entry.args[1], /thumbgate@1\.2\.3/);
+      assertLocalLauncher(entry);
     } finally {
       fs.rmSync(pkgRoot, { recursive: true, force: true });
     }
   });
   it('codexAutoUpdateCliEntry supports hook commands with the same fast-start policy', () => {
-    const entry = codexAutoUpdateCliEntry(['gate-check']);
-    assert.strictEqual(entry.command, 'sh');
-    assert.match(entry.args[1], /thumbgate@latest/);
-    assert.match(entry.args[1], /gate-check/);
-    assert.match(entry.args[1], /\[ -x /);
-    assert.doesNotMatch(entry.args[1], /npm "install"/);
-    const [fastPath] = entry.args[1].split(' || ');
-    assert.match(fastPath, /exec\s+"[^"]+"\s+"gate-check"/, 'fast-path must exec the runtime with the subcommand');
+    assertLocalLauncher(codexAutoUpdateCliEntry(['gate-check']), 'gate-check');
   });
 
   it('localMcpEntry returns node command pointing to server-stdio.js', () => {

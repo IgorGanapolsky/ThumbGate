@@ -94,7 +94,7 @@ test('cursor plugin docs explain runtime updates versus listing updates', () => 
   assert.match(readme, /ThumbGate/);
   assert.match(readme, /thumbgate/);
   assert.match(readme, new RegExp(canonicalDescription.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.match(readme, /thumbgate@latest/);
+  assert.match(readme, /thumbgate serve/);
   assert.match(readme, /History-aware lesson distillation/i);
   assert.match(readme, /up to 8 prior recorded entries/i);
   assert.match(readme, /60-second follow-up/i);
@@ -105,7 +105,8 @@ test('cursor plugin docs explain runtime updates versus listing updates', () => 
   assert.match(opsDoc, /Cursor Directory/i);
   assert.match(opsDoc, /Display name: `ThumbGate`/);
   assert.match(opsDoc, /Plugin slug: `thumbgate`/);
-  assert.match(opsDoc, /npm publish/i);
+  assert.match(opsDoc, /GitHub release installer/i);
+  assert.doesNotMatch(opsDoc, /\b(?:npx|npm)\b/i);
   assert.match(opsDoc, /VERIFICATION_EVIDENCE\.md/);
   assert.match(opsDoc, /history-aware lesson distillation/i);
   assert.match(opsDoc, /up to 8 prior recorded entries/i);

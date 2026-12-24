@@ -1,93 +1,62 @@
 #!/usr/bin/env node
 'use strict';
 
-/**
- * Build the tree that `claude plugin install thumbgate@thumbgate-marketplace` installs.
- *
- * Why a separate tree: Claude Code installs a plugin's npm packages only when the plugin's package.json has no
- * `overrides` (we keep ours, they are security pins) and only from a lockfile of registry packages, without running
- * install scripts. Installing from the repository root therefore printed "The packages it lists were not installed,
- * because its package.json sets overrides" and installed nothing. The tree built here is what `npm pack` would ship
- * (the same file list, so nothing new can leak in), with a plugin-only package.json: pure-JavaScript runtime
- * dependencies at the root package's own versions, no `overrides`, no scripts. A lockfile is generated next to it.
- *
- * Design: docs/designs/2026-12-12-claude-plugin-dist-branch.md
- * Usage:  node scripts/build-claude-plugin-dist.js <outDir> [--no-lock]
- */
-
+// A single runtime for host plugins and the downloadable CLI. Only tracked,
+// explicitly allowed files are eligible. No lifecycle scripts or downloads.
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-
+const {execFileSync} = require('node:child_process');
 const ROOT = path.join(__dirname, '..');
+const PLUGIN_DEPENDENCIES = Object.freeze([]);
 
-// Pure JavaScript only: install scripts do not run during the plugin install, so native modules would arrive
-// without a binary. better-sqlite3, lancedb, apache-arrow, playwright-core and the protobuf packages stay out.
-const PLUGIN_DEPENDENCIES = ['@anthropic-ai/sdk', 'dotenv', 'js-yaml', 'stripe'];
-
-function readJson(file) {
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+function pluginPackageJson(pkg) {
+  const {name, version, description, license, homepage, repository, bin} = pkg;
+  if (name !== 'thumbgate' || !/^\d+\.\d+\.\d+$/.test(version) || bin?.thumbgate !== 'bin/cli.js') {
+    throw new Error('Expected a versioned ThumbGate release with a CLI entry point');
+  }
+  return {name, version, description, license, homepage, repository, bin,
+    private: true, contentPolicy: pkg.contentPolicy, engines: {node: '>=22.13.0'}, dependencies: {}, thumbgatePortable: 1};
 }
 
-/** The files `npm pack` would put in the package, relative to the repository root. */
 function packedFiles(root = ROOT) {
-  const res = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (res.status !== 0) throw new Error(`npm pack --dry-run failed: ${(res.stderr || '').trim().slice(0, 400)}`);
-  const parsed = JSON.parse(res.stdout);
-  return parsed[0].files.map((f) => f.path);
+  const {files} = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const keep = new Set(files.filter(f => !f.startsWith('!') && !f.endsWith('/')));
+  const dirs = files.filter(f => f.endsWith('/') && !f.startsWith('!'));
+  const skip = files.filter(f => f.startsWith('!')).map(f => f.slice(1));
+  const tracked = execFileSync('git', ['ls-files','-z','--cached'], {cwd:root, encoding:'utf8', maxBuffer:16*1024*1024});
+  return tracked.split('\0').filter(f => {
+    if (!f || (!keep.has(f) && !dirs.some(d => f.startsWith(d)))) return false;
+    if (skip.some(s => s.endsWith('/') ? f.startsWith(s) : path.matchesGlob(f, s))) return false;
+    if (/^(?:\.agents\/|marketing\/|docs\/|evals\/|\.github\/|tests\/)/.test(f)) return false;
+    if (/^public\//.test(f) && !/^public\/(?:install\.sh|dashboard\.html|js\/|favicon\.ico|thumbgate-(?:logo|icon)\.png)/.test(f)) return false;
+    if (/^(?:glama.json|server.json|smithery.yaml|CONTRIBUTING.md|package.json)$/.test(f)) return false;
+    return !/(?:^|\/)(?:\.env(?:\..*)?|.*\.(?:key|pem|db|sqlite|sqlite3|pyc)|node_modules|\.git)(?:$|\/)/i.test(f);
+  }).sort();
 }
 
-/** Plugin package.json: same name and version as the root package, only the plugin's own dependencies. */
-function pluginPackageJson(rootPkg, deps = PLUGIN_DEPENDENCIES) {
-  const dependencies = {};
-  for (const name of deps) {
-    const spec = rootPkg.dependencies && rootPkg.dependencies[name];
-    if (!spec) throw new Error(`root package.json has no dependency "${name}" to carry into the plugin`);
-    dependencies[name] = spec;
-  }
-  return {
-    name: rootPkg.name,
-    version: rootPkg.version,
-    description: rootPkg.description,
-    license: rootPkg.license,
-    homepage: rootPkg.homepage,
-    repository: rootPkg.repository,
-    bin: rootPkg.bin,
-    engines: rootPkg.engines,
-    dependencies,
-  };
-}
-
-function build(outDir, { lock = true, root = ROOT } = {}) {
-  const rootPkg = readJson(path.join(root, 'package.json'));
-  const files = packedFiles(root).filter((f) => f !== 'package.json');
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.mkdirSync(outDir, { recursive: true });
+function build(output,{root=ROOT}={}) {
+  const pkg = pluginPackageJson(JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')));
+  const out = path.resolve(output);
+  fs.mkdirSync(out,{recursive:true});
+  if (fs.lstatSync(out).isSymbolicLink() || fs.readdirSync(out).length) throw new Error('An empty output directory is required');
+  const files = packedFiles(root);
   for (const rel of files) {
-    const from = path.join(root, rel);
-    if (!fs.existsSync(from)) continue;
-    const to = path.join(outDir, rel);
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.copyFileSync(from, to);
+    const src=path.resolve(root,rel), dest=path.join(out,rel);
+    if (!src.startsWith(path.resolve(root)+path.sep) || !fs.lstatSync(src).isFile() ||
+        fs.realpathSync(src) !== path.join(fs.realpathSync(root),rel)) throw new Error('Unsafe package path: '+rel);
+    fs.mkdirSync(path.dirname(dest),{recursive:true});
+    fs.copyFileSync(src,dest,fs.constants.COPYFILE_EXCL);
   }
-  const pkg = pluginPackageJson(rootPkg);
-  fs.writeFileSync(path.join(outDir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
-  if (lock) {
-    const res = spawnSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: outDir, encoding: 'utf8' });
-    if (res.status !== 0) throw new Error(`npm install --package-lock-only failed: ${(res.stderr || '').trim().slice(0, 400)}`);
+  for(const rel of ['bin/cli.js','hooks/hooks.json','.claude-plugin/plugin.json','scripts/gates-engine.js']) {
+    if(!fs.existsSync(path.join(out,rel))) throw new Error('Missing runtime file: '+rel);
   }
-  return { outDir, files: files.length, version: pkg.version, dependencies: Object.keys(pkg.dependencies) };
+  const plugin=JSON.parse(fs.readFileSync(path.join(out,'.claude-plugin/plugin.json'),'utf8'));
+  if (plugin.version!==pkg.version) throw new Error('Plugin and runtime versions differ');
+  fs.writeFileSync(path.join(out,'package.json'),JSON.stringify(pkg,null,2)+'\n');
+  return {outDir:out,files:files.length+1,version:pkg.version,dependencies:[]};
 }
-
-module.exports = { build, packedFiles, pluginPackageJson, PLUGIN_DEPENDENCIES };
-
-if (require.main === module) {
-  const args = process.argv.slice(2);
-  const outDir = args.find((a) => !a.startsWith('--'));
-  if (!outDir) {
-    console.error('usage: node scripts/build-claude-plugin-dist.js <outDir> [--no-lock]');
-    process.exit(2);
-  }
-  const result = build(path.resolve(outDir), { lock: !args.includes('--no-lock') });
-  console.log(`claude plugin dist ${result.version}: ${result.files} files, dependencies ${result.dependencies.join(', ')} -> ${result.outDir}`);
+module.exports={build, packedFiles, pluginPackageJson, PLUGIN_DEPENDENCIES};
+if(require.main===module) {
+  if(!process.argv[2]) throw Error('Supply an empty destination directory');
+  console.log(JSON.stringify(build(process.argv[2])));
 }

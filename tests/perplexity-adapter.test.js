@@ -16,7 +16,8 @@ describe('Perplexity adapter configs', () => {
     assert.ok(config.mcpServers.thumbgate, 'should have thumbgate server');
     assert.ok(config.mcpServers.perplexity, 'should have perplexity server');
     assert.ok(config.mcpServers.perplexity.env.PERPLEXITY_API_KEY, 'should reference API key env var');
-    assert.ok(config.mcpServers.perplexity.args.includes('@perplexity-ai/mcp-server'), 'should use official MCP package');
+    assert.equal(config.mcpServers.perplexity.command, 'perplexity-mcp');
+    assert.deepEqual(config.mcpServers.perplexity.args, []);
     assert.ok(config.hooks.preToolUse, 'should have preToolUse hook');
   });
 
@@ -24,7 +25,7 @@ describe('Perplexity adapter configs', () => {
     const raw = fs.readFileSync(path.join(adapterDir, 'config.toml'), 'utf8');
     assert.ok(raw.includes('[mcp_servers.thumbgate]'), 'should have thumbgate section');
     assert.ok(raw.includes('[mcp_servers.perplexity]'), 'should have perplexity section');
-    assert.ok(raw.includes('@perplexity-ai/mcp-server'), 'should use official MCP package');
+    assert.match(raw, /\[mcp_servers\.perplexity\]\s*command = "perplexity-mcp"\s*args = \[\]/);
     assert.ok(raw.includes('PERPLEXITY_API_KEY'), 'should reference API key');
   });
 
@@ -33,6 +34,7 @@ describe('Perplexity adapter configs', () => {
     const config = JSON.parse(raw);
     assert.ok(config.mcp.thumbgate, 'should have thumbgate');
     assert.ok(config.mcp.perplexity, 'should have perplexity');
+    assert.deepEqual(config.mcp.perplexity.command, ['perplexity-mcp']);
     assert.ok(config.mcp.perplexity.enabled, 'perplexity should be enabled');
     assert.ok(config.mcp.perplexity.env.PERPLEXITY_API_KEY, 'should reference API key env var');
   });

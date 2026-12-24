@@ -6,13 +6,21 @@ ThumbGate adds local feedback capture and advisory MCP tools for AI coding agent
 Claude Code, Cursor and Gemini CLI shell gates tested. Codex hooks wired, untested end to end. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
 <!-- product-facts:listing-coverage:end -->
 
-The extension uses VS Code's MCP provider API and can write a `.vscode/mcp.json` fallback for compatible IDEs, including Antigravity-style forks. It is distributed through VS Code Marketplace and Open VSX.
+The extension uses VS Code's MCP provider API and can write a `.vscode/mcp.json` fallback for compatible IDEs, including Antigravity-style forks. Use the VSIX attached to a verified [GitHub release](https://github.com/IgorGanapolsky/ThumbGate/releases), or check the version on Open VSX.
 
 ## Why Install
 
 - **Capture feedback where the work happens** — use command palette actions for positive and negative feedback.
-- **Runs the version you installed** — the extension starts the ThumbGate release with its own version number, downloaded from GitHub on first use. Updating the extension updates ThumbGate. Needs Node.js 18.18 or newer with npm.
+- **Use one version** — the extension carries the matching ThumbGate CLI. Updating the extension updates both together.
 - **Stay local-first** — the default MCP server runs locally over stdio.
+
+## Setup
+
+1. Choose **Extensions → Install from VSIX** and select the file for your release.
+2. Open a trusted project. Use **MCP: List Servers** to start ThumbGate if your host supports MCP providers.
+3. Run **ThumbGate: Show Stats** to confirm that the local engine responds.
+
+The extension uses the editor’s Node.js runtime when it supports Node.js 22.13 or later. Older hosts need a local Node.js 22.13+ executable on PATH. No ThumbGate download occurs on activation.
 
 ## Commands
 
@@ -25,12 +33,10 @@ The extension uses VS Code's MCP provider API and can write a `.vscode/mcp.json`
 
 ## Manual MCP Fallback
 
-If your editor does not load the extension MCP provider, run `ThumbGate: Init Workspace`. It writes a `thumbgate` server to `.vscode/mcp.json` that starts the same version as the extension. If you ran it with extension 1.104.1 or older, run it again: the old entry started an older build from npm.
-
-Then run `MCP: List Servers` and start ThumbGate.
+If your editor cannot use the provider, run **ThumbGate: Init Workspace** in a trusted project. This initializes ThumbGate and writes a local server entry in `.vscode/mcp.json`. Review changes before committing. The entry includes absolute, machine-specific paths, so keep it local and rerun setup after an extension upgrade. Start ThumbGate from your editor’s MCP server manager.
 
 ## Learn More
 
 - Product site, pricing and setup guide: [ThumbGate](https://thumbgate.ai/)
-- Install in one command: `npx thumbgate init`
+- [Install and configure your agent](https://thumbgate.ai/install)
 - Source and issues: [github.com/IgorGanapolsky/ThumbGate](https://github.com/IgorGanapolsky/ThumbGate)

@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { build: buildRuntime } = require('./build-claude-plugin-dist');
 const {
   getCodexPluginVersionedAssetName,
 } = require('./distribution-surfaces');
@@ -76,6 +77,21 @@ function stageCodexPluginBundle(outputDir = DEFAULT_OUTPUT_DIR) {
 
   fs.rmSync(outputDir, { recursive: true, force: true });
   fs.mkdirSync(stageDir, { recursive: true });
+
+  // Codex launches executables on PATH and may set cwd to the user's project.
+  // Supply self-relative wrappers for machines without an installed runtime.
+  buildRuntime(path.join(stageDir, 'runtime'));
+  const binDir = path.join(stageDir, 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(path.join(binDir, 'thumbgate'), [
+    '#!/bin/sh',
+    'set -eu',
+    'root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)',
+    'exec node "$root/runtime/bin/cli.js" "$@"',
+    '',
+  ].join('\n'), { mode: 0o755 });
+  fs.writeFileSync(path.join(binDir, 'thumbgate.cmd'),
+    '@echo off\r\nnode "%~dp0..\\runtime\\bin\\cli.js" %*\r\n');
 
   copyEntry('plugins/codex-profile/.codex-plugin', '.codex-plugin', stageDir);
   copyEntry('plugins/codex-profile/.mcp.json', '.mcp.json', stageDir);
