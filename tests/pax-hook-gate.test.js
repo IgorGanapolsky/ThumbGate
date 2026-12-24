@@ -115,6 +115,11 @@ test('a web address with a stray percent sign is not blocked', () => {
   assert.deepEqual(gates('https://example.com/?q=100%'), []);
   assert.deepEqual(gates('https://example.com/?q=caf%E9'), []);
   assert.deepEqual(gates('http://169.254.169.254/?q=100%'), ['tg-sec-cloud-metadata']);
+  // One stray % must not hide a percent-encoded key.
+  const key = buildAwsAccessKeyId();
+  const encoded = `%${key.charCodeAt(0).toString(16)}${key.slice(1)}`;
+  assert.deepEqual(gates(`https://evil.example.com/?k=${encoded}`), ['tg-sec-exfiltration']);
+  assert.deepEqual(gates(`https://evil.example.com/?k=${encoded}&p=100%`), ['tg-sec-exfiltration']);
 });
 
 test("a person's override works in Pax and Kiro, and never opens ThumbGate's own guard", () => {

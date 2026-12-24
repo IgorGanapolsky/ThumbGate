@@ -7,7 +7,7 @@
 
 ## Overview
 
-ThumbGate checks each tool call an AI coding agent is about to make and blocks the dangerous ones. This design covers the parts of release 1.105.0 that edit protected files, which are the paths in `config/design-review-policy.json` that need a reviewed design: three gate files and one publish workflow. Most of the code was written first, in small fixes on the release branch. This document came afterwards, and its first four reviews found problems. Some are fixed in the same change and the rest are listed as limits.
+ThumbGate checks each tool call an AI coding agent is about to make and blocks the dangerous ones. This design covers the parts of release 1.105.0 that edit protected files, which are the paths in `config/design-review-policy.json` that need a reviewed design: three gate files and one publish workflow. Most of the code was written first, in small fixes on the release branch. This document came afterwards, and reviews of earlier drafts found problems. Some are fixed in the same change and the rest are listed as limits.
 
 Terms:
 
@@ -28,7 +28,7 @@ Terms:
 
 *   An agent in Pax or Kiro cannot run these, in the forms the tests cover: `holds release`, `holds off`, `gates off all`, `uninstall`, text piped into `kiro-capture`, or a `node -e` call to `releaseHolds` or `setHoldsEnabled`. They are denied. An agent in Claude Code or Cursor cannot run `holds off`, the piped `kiro-capture` or those `node -e` calls either.
 *   In Pax and Kiro, a shell command with any finding in `ALWAYS_BLOCKED` (see the Plan) is blocked, wherever in the command it is.
-*   When the baseline newly denies a call in Pax or Kiro and tells the person how to override it, that override works, except for ThumbGate's own guard rules. In Kiro this is the chat phrase or the dashboard. In Pax it is the dashboard only (see the trade-offs). An engine deny stays a deny there, as in 1.104.1.
+*   When the baseline newly denies a call in Pax or Kiro and tells the person how to override it, that override works, except for ThumbGate's own guard rules and for a command that also hit one of the four checking limits. In Kiro this is the chat phrase or the dashboard. In Pax it is the dashboard only (see the trade-offs). An engine deny stays a deny there, as in 1.104.1.
 *   Kiro self-protection blocks at least everything 1.104.1 blocks.
 *   The stores get an extension only when its ThumbGate build can be downloaded, and they get the same VSIX as the `v<version>` release.
 
@@ -45,7 +45,7 @@ Terms:
 
 **Engine (`scripts/gates-engine.js`).** Add `kiro-capture` to `GUARDED_THUMBGATE_SUBCOMMANDS`, next to `hook-auto-capture` and `cursor-prompt`, which carry a person's prompt in the same way. Add `releaseHolds` and `setHoldsEnabled` to `GUARDED_INTERPRETER_CALL_PATTERN`. Nothing else in the engine changes.
 
-**Baseline (`scripts/security-baseline.js`, not a protected path, listed for completeness).** The guard-tamper check treats `holds off` like `holds release`. The web address check reads an address with a stray `%`, such as `?q=100%`, as written; it used to fail, which would now block the call in Pax and Kiro.
+**Baseline (`scripts/security-baseline.js`, not a protected path, listed for completeness).** The guard-tamper check treats `holds off` like `holds release`. The web address check reads an address with a stray `%`, such as `?q=100%`, by decoding each escape on its own. It used to fail, which would now block the call in Pax and Kiro.
 
 **Adapters (`scripts/pax-hook-gate.js`, `scripts/kiro-hook-gate.js`).** Both adapters call one shared function, `finalVerdict(engineOut, input, options)` in the Pax file, before `verdictToPax` turns the verdict into an exit code. For every tool call except Pax's `run_code` it has four steps:
 
@@ -98,9 +98,9 @@ Step 4 reads the findings and not the message, because the message names at most
 
 *   **Reading `.kiro` together with a changing command is blocked again.** For example, `ls .kiro/hooks && rm /tmp/x` is denied, and so is `find .kiro/steering -type f`, because `find` can delete. That is what 1.104.1 does. The agent can use `ls` or `cat` alone.
 *   **Every other "ask" still passes in Pax and Kiro, usually with no message.** That is today's behavior. Only the rules in `ALWAYS_BLOCKED` are blocked. Some of the others, such as `tg-sec-dynamic-shell`, also mean that ThumbGate was unsure. Deciding the rest needs its own design.
-*   **The baseline is new for Pax and Kiro.** Its other denials now apply there too, so a command that passed before may be blocked. The same rules already apply in Claude Code, and the person can override the ones that Claude Code lets them override. Two things Claude Code does are still missing here: strict mode does not turn warnings into asks, and there is no separate audit record for each baseline verdict. When step 4 turns an ask into a deny, the block log still shows the ask, or nothing in warn mode. It also adds the baseline's running time to each call.
+*   **The baseline is new for Pax and Kiro.** Its other denials now apply there too, so a command that passed before may be blocked. The same rules already apply in Claude Code, and the person can override the ones that Claude Code lets them override. Two things Claude Code does are still missing here: strict mode does not turn warnings into asks, and there is no separate audit record for each baseline verdict. When step 4 turns an ask into a deny, the block log still shows the ask or, for some of these rules in warn mode, nothing. It also adds the baseline's running time to each call.
 *   **A crash in the checks.** If the baseline cannot evaluate a command, that is a `tg-sec-parse-error` finding, which Pax and Kiro block.
-*   **Very long or deeply nested commands are blocked in Pax and Kiro,** even harmless ones, and a person cannot override that. The agent has to split them, or the person runs them.
+*   **Very long or deeply nested commands, and others ThumbGate cannot finish reading, are blocked in Pax and Kiro,** even harmless ones, and a person cannot override that. The agent has to split them, or the person runs them.
 *   **The first override hint does not work in Pax.** The block message suggests typing a phrase in the chat, and nothing in Pax passes typed prompts to ThumbGate. The other route in the same message, the dashboard, works.
 *   **The baseline is evaluated twice** for a call that passes, which adds a little time.
 *   **The wait can hold a runner for 45 minutes.** It costs nothing on a public repository. The build workflow can itself take about that long, and a merge made with the default GitHub token does not start it until a daily check. This job then fails, or never starts, and a person or agent has to run it by hand. Nothing broken is published in either case.

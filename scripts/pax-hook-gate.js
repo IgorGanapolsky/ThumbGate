@@ -165,7 +165,9 @@ function finalVerdict(engineOut, input, { host }) {
   try { out = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(checked, input, env); } catch { /* keep the verdict */ }
   if (verdictToPax(out).exitCode === EXIT_BLOCK) return out;
   const found = baseline.evaluateSecurityBaseline(input, { env }).findings.find((f) => ALWAYS_BLOCKED.has(f.gate));
-  return found ? denyOutput(found.gate, `${found.message} This agent cannot show an approval prompt, so the call is blocked. Use a shorter, simpler command, or ask the person to run it.`) : out;
+  if (!found) return out;
+  const next = found.gate.startsWith('tg-sec-') && found.gate !== 'tg-sec-parse-error' ? 'Only the person can do this.' : 'Use a shorter, simpler command, or ask the person to run it.';
+  return denyOutput(found.gate, `${found.message} This agent cannot show an approval prompt, so the call is blocked. ${next}`);
 }
 
 /** Claude PreToolUse verdict JSON -> {exitCode, stderr, decision}. */
