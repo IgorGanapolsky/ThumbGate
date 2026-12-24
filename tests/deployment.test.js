@@ -1098,6 +1098,21 @@ test('CI workflow runs on PRs and merges to main and cancels stale non-main runs
   assert.match(workflow, /name: Check repository ruleset congruence[\s\S]*?npm run rulesets:check/);
 });
 
+test('CI runs the suite and coverage lanes in parallel and the required check needs both', () => {
+  const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+
+  // Coverage re-runs every test file (about 17 minutes). It runs as its own job so the two lanes
+  // overlap, and "CI full suite" (the required check) stays red unless both are green.
+  assert.match(workflow, /^  suite:\n(?:    #.*\n)*    name: CI suite \(tests, proofs, evals\)$/m);
+  assert.match(workflow, /^  coverage:\n    name: CI coverage lane$/m);
+  assert.match(workflow, /^  test:\n(?:    #.*\n)*    name: CI full suite\n    runs-on: ubuntu-latest\n    needs: \[suite, coverage\]/m);
+  assert.match(workflow, /SUITE_RESULT: \$\{\{ needs\.suite\.result \}\}[\s\S]*?COVERAGE_RESULT: \$\{\{ needs\.coverage\.result \}\}/);
+  assert.match(workflow, /\[ "\$\{SUITE_RESULT\}" = "success" \] && \[ "\$\{COVERAGE_RESULT\}" = "success" \]/);
+  // Coverage must not also sit inside the suite job, or the lanes would run it twice.
+  const suiteJob = workflow.slice(workflow.indexOf('\n  suite:'), workflow.indexOf('\n  coverage:'));
+  assert.doesNotMatch(suiteJob, /npm run test:coverage/);
+});
+
 test('CI workflow gives the full suite enough runtime budget', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   const timeoutMatch = workflow.match(/timeout-minutes:\s*(\d+)/);
