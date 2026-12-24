@@ -383,7 +383,7 @@ fi
   });
 });
 
-test('init prepares the runtime once, and says so when it cannot', () => {
+test('prepareRuntime installs once, keeps an existing runtime and reports a failure', () => {
   const { prepareRuntime } = require('../scripts/install-shim');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-prepare-'));
   const shim = path.join(dir, 'bin', 'thumbgate-hook');
