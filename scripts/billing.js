@@ -2574,8 +2574,9 @@ async function addConvertedTrials(events, stripe, trials, { deadline, maxPages }
       else startingAfter = rows[rows.length - 1].id;
     }
   } catch {
-    // Keep what was read: the reach-back rule below says which trials it can still date.
+    // A partial list still dates the trials it reaches back to.
   }
+  const paidAt = (invoice) => Number(invoice.status_transitions?.paid_at || invoice.created);
   const oldestRead = invoices.reduce((oldest, invoice) => Math.min(oldest, Number(invoice.created)), Infinity);
   for (const [subscriptionId, session] of trials) {
     // Without every invoice since checkout, a renewal could pass for the first payment.
@@ -2584,11 +2585,11 @@ async function addConvertedTrials(events, stripe, trials, { deadline, maxPages }
       .filter((invoice) => Number(invoice.amount_paid) > 0
         && normalizeText(invoice.parent?.subscription_details?.subscription?.id
           || invoice.parent?.subscription_details?.subscription || invoice.subscription) === subscriptionId)
-      .sort((a, b) => Number(a.created) - Number(b.created));
+      .sort((a, b) => paidAt(a) - paidAt(b));
     if (!first) continue;
     const amountCents = normalizeInteger(first.amount_paid);
     events.push({
-      timestamp: new Date(Number(first.status_transitions?.paid_at || first.created) * 1000).toISOString(),
+      timestamp: new Date(paidAt(first) * 1000).toISOString(),
       provider: 'stripe',
       event: 'stripe_checkout_session_paid',
       status: 'paid',
@@ -2680,7 +2681,16 @@ async function readStripePriceCatalog(stripe, request, checkDeadline, diagnostic
   const listed = await request((options) => stripe.prices.list({ limit: 100 }, options), { paged: false });
   const listedPrices = Array.isArray(listed?.data) ? listed.data : [];
   // Checkout falls back to this Team price when the configured id is wrong.
-  const teamPrice = listedPrices.find((price) => price.lookup_key === TEAM_SEAT_LOOKUP_KEY);
+  let teamPrice = listedPrices.find((price) => price.lookup_key === TEAM_SEAT_LOOKUP_KEY);
+  if (!teamPrice && listed?.has_more) {
+    // Past the first page: ask by key, as checkout does.
+    try {
+      const found = await request((options) => stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], limit: 1 }, options), { paged: false });
+      teamPrice = (found?.data || []).find((price) => price.lookup_key === TEAM_SEAT_LOOKUP_KEY);
+    } catch {
+      checkDeadline();
+    }
+  }
   if (listed?.has_more && !teamPrice) diagnostics.complete = false;
   const wantedIds = new Set([CONFIG.STRIPE_PRICE_ID, ...configuredCheckoutPrices().map((price) => price.id)]
     .map((id) => normalizeText(id)).filter(Boolean));

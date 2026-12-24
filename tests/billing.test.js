@@ -2381,9 +2381,14 @@ describe('billing.js — a sale is one order, at checkout or when a trial conver
 
   // Fake Stripe account: Pro and Team on separate products, charges with no `invoice` field.
   function world() {
-    const state = { sessions: [], charges: [], invoices: [], subscriptions: [], invoicePages: null };
+    const state = { sessions: [], charges: [], invoices: [], subscriptions: [], invoicePages: null, pastFirstPage: [] };
     const fake = {
-      prices: { list: async () => ({ data: state.prices }), retrieve: async (id) => { throw new Error(`no price ${id}`); } },
+      prices: {
+        list: async (params) => (params?.lookup_keys
+          ? { data: state.pastFirstPage.filter((p) => params.lookup_keys.includes(p.lookup_key)) }
+          : { data: state.prices, has_more: state.pastFirstPage.length > 0 }),
+        retrieve: async (id) => { throw new Error(`no price ${id}`); },
+      },
       charges: { list: async () => ({ data: state.charges }) },
       subscriptions: { list: async () => ({ data: state.subscriptions }), retrieve: async () => ({ id: 'sub_1', trial_end: null }) },
       invoices: { list: async (params) => (state.invoicePages ? state.invoicePages(params) : { data: state.invoices, has_more: false }) },
@@ -2477,6 +2482,11 @@ describe('billing.js — a sale is one order, at checkout or when a trial conver
     assert.deepEqual(listed.map((e) => [e.orderId, e.amountCents, e.currency, e.timestamp]),
       [['cs_live_1', 1900, 'USD', new Date(first.created * 1000).toISOString()]]);
 
+    // An earlier invoice collected late is not the first payment.
+    state.invoices = [first, invoice(4800, sale.created + 10 * DAY, { status_transitions: { paid_at: sale.created + 50 * DAY } })];
+    assert.deepEqual((await billing.listStripeCompletedCheckoutOrders()).map((e) => [e.amountCents, e.timestamp]),
+      [[1900, new Date(first.created * 1000).toISOString()]]);
+
     state.invoices = [invoice(0, sale.created + 5)];
     assert.equal((await billing.listStripeCompletedCheckoutOrders()).length, 0, 'a canceled trial is not a sale');
 
@@ -2539,7 +2549,14 @@ describe('billing.js — a sale is one order, at checkout or when a trial conver
     assert.deepEqual(reconciled.map((e) => [e.orderId, e.metadata.productId]), [['ch_1', 'prod_team_new'], ['ch_2', 'prod_annual']]);
     assert.equal(reconciled.reconciliation.complete, true, 'a stale configured Team id is fine when the lookup key resolves');
 
+    // A lookup-key price past the first page is asked for by key, as checkout does.
     state.prices = [state.pro, annual];
+    state.pastFirstPage = [state.team];
+    const paged = await billing.listStripeReconciledRevenueEvents();
+    assert.deepEqual(paged.map((e) => e.orderId), ['ch_1', 'ch_2']);
+    assert.equal(paged.reconciliation.complete, true);
+
+    state.pastFirstPage = [];
     const without = await billing.listStripeReconciledRevenueEvents();
     assert.deepEqual([without.reconciliation.status, without.reconciliation.complete], ['partial', false]);
     assert.deepEqual(without.map((e) => e.orderId), ['ch_2'], 'Pro still reconciles when the Team price cannot be read');
