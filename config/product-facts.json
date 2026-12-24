@@ -9,7 +9,7 @@
   "positioning": {
     "headline": "Your AI made a mistake? Give it a thumbs down.",
     "title": "ThumbGate — The guardrail and learning layer for Claude Code, Grok Build & ChatGPT (Codex)",
-    "lede": "Stop correcting your AI for the same mistake. ThumbGate remembers each correction and warns your AI before it repeats it. Free to start.",
+    "lede": "A sticky note for your AI. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again. Free to start.",
     "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },
