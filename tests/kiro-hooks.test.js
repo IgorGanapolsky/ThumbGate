@@ -216,3 +216,14 @@ test('kiro-capture forwards protected-file approval and break-glass prompts', ()
     assert.equal(gate.runKiroCapture({ prompt, cwd: tmp(), spawn }).stdout, 'Approved.\n');
   }
 });
+
+test('self-protect still denies changes to the hooks file written around a plain rm', () => {
+  const hooks = '.kiro' + '/hooks';
+  for (const command of [
+    `echo ''#; rm -rf ${hooks}`,
+    `for f in ${hooks}/*; do rm "$f"; done`,
+    `set -- ${hooks}/thumbgate.json; rm "$1"`,
+    `ls ${hooks}/thumbgate.json && rm "$_"`,
+    `D=$(echo ${hooks}); rm -rf "$D"`,
+  ]) assert.ok(gate.selfProtectReason('execute_bash', { command }, os.tmpdir()), command);
+});
