@@ -7,12 +7,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const {
+  evaluateMergeGroupFreeze,
   evaluatePrHygiene,
   extractDeclaredReferences,
+  extractPrNumberFromMergeGroupRef,
   flattenPaginatedFiles,
   isCodeFile,
   isReleasePr,
   parseArgs,
+  parseMergeFreeze,
   renderSummaryMarkdown,
   scanFilePatchesForSecuritySmells,
 } = require('../scripts/pr-hygiene-guard');
@@ -216,6 +219,70 @@ test('pr-hygiene-guard runs inside existing pr-size workflow from trusted main w
   assert.match(wf, /pull-requests:\s*read/);
   assert.match(wf, /types:\s*\[[^\]]*edited[^\]]*closed[^\]]*\]/);
   assert.match(wf, /refs\/remotes\/origin\/main:scripts\/pr-hygiene-guard\.js/);
+  assert.match(wf, /THUMBGATE_MERGE_FREEZE:\s*\$\{\{\s*vars\.THUMBGATE_MERGE_FREEZE\s*\}\}/);
+  assert.match(wf, /Enforce repository merge freeze \(merge_group \/ Dependabot\)/);
   assert.match(wf, /refresh-colliding-prs:/);
   assert.match(wf, /gh run rerun/);
+});
+
+test('parseMergeFreeze handles inactive, freeze-all, allowlists, and fails closed on free-text notes', () => {
+  assert.equal(parseMergeFreeze('').active, false);
+  assert.equal(parseMergeFreeze('false').active, false);
+  assert.equal(parseMergeFreeze('off').active, false);
+
+  const all = parseMergeFreeze('all');
+  assert.equal(all.active, true);
+  assert.equal(all.allowlist.size, 0);
+
+  const allow = parseMergeFreeze('#6893, 6911');
+  assert.equal(allow.active, true);
+  assert.deepEqual([...allow.allowlist].sort((a, b) => a - b), [6893, 6911]);
+
+  // Free-text freeze reasons like "1.105.0 hold" must fail closed without matching version digits.
+  const prose = parseMergeFreeze('1.105.0 release hold');
+  assert.equal(prose.active, true);
+  assert.equal(prose.allowlist.size, 0);
+});
+
+test('evaluatePrHygiene enforces THUMBGATE_MERGE_FREEZE on ready human and Dependabot PRs while allowing drafts and allowlisted PRs', () => {
+  const readyOther = { number: 6999, title: 'feat: unrelated', isDraft: false, files: ['scripts/x.js'] };
+  const readyRelease = { number: 6893, title: 'release 1.105.0', isDraft: false, files: ['package.json'] };
+  const draftOther = { number: 6916, title: 'ops hardening', isDraft: true, files: ['scripts/y.js'] };
+  const readyDependabot = { number: 6754, title: 'bump actions', isDraft: false, author: { login: 'dependabot[bot]' }, files: ['.github/workflows/ci.yml'] };
+
+  const blocked = evaluatePrHygiene({ currentPr: readyOther, openPrs: [readyOther], mergeFreeze: '6893' });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.mergeFreeze.active, true);
+  assert.equal(blocked.mergeFreeze.allowed, false);
+  assert.match(blocked.errors[0], /THUMBGATE_MERGE_FREEZE=6893/);
+
+  const depBlocked = evaluatePrHygiene({ currentPr: readyDependabot, openPrs: [readyDependabot], mergeFreeze: '6893' });
+  assert.equal(depBlocked.ok, false);
+  assert.equal(depBlocked.skipped, false);
+  assert.match(depBlocked.errors[0], /#6754/);
+
+  const allowedRelease = evaluatePrHygiene({ currentPr: readyRelease, openPrs: [readyRelease], mergeFreeze: '6893' });
+  assert.equal(allowedRelease.ok, true);
+  assert.equal(allowedRelease.mergeFreeze.allowed, true);
+
+  const allowedDraft = evaluatePrHygiene({ currentPr: draftOther, openPrs: [draftOther], mergeFreeze: 'all' });
+  assert.equal(allowedDraft.ok, true);
+  assert.ok(allowedDraft.warnings.some((w) => /merge freeze is active/i.test(w)));
+
+  const md = renderSummaryMarkdown(blocked, 6999);
+  assert.match(md, /Merge freeze.*ACTIVE.*BLOCKED/);
+});
+
+test('evaluateMergeGroupFreeze parses gh-readonly-queue refs and blocks non-allowlisted merge groups', () => {
+  assert.equal(extractPrNumberFromMergeGroupRef('refs/heads/gh-readonly-queue/main/pr-6893-abc1234'), 6893);
+  assert.equal(extractPrNumberFromMergeGroupRef('refs/heads/main'), null);
+
+  assert.equal(evaluateMergeGroupFreeze({ mergeFreeze: '', headRef: 'refs/heads/gh-readonly-queue/main/pr-6999-abc' }).ok, true);
+  assert.equal(evaluateMergeGroupFreeze({ mergeFreeze: '6893', headRef: 'refs/heads/gh-readonly-queue/main/pr-6893-abc' }).ok, true);
+  const blocked = evaluateMergeGroupFreeze({ mergeFreeze: '6893', headRef: 'refs/heads/gh-readonly-queue/main/pr-6999-abc' });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /PR #6999/);
+
+  const unparseable = evaluateMergeGroupFreeze({ mergeFreeze: '6893', headRef: 'refs/heads/unknown-ref' });
+  assert.equal(unparseable.ok, false);
 });
