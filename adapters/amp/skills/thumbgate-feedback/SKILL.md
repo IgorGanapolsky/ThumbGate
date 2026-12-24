@@ -17,6 +17,6 @@ Do not claim promotion from a bare `thumbs up/down`. Ask for one sentence descri
 Before major implementation:
 
 ```bash
-npm run feedback:summary
-npm run feedback:rules
+thumbgate stats
+thumbgate rules
 ```

@@ -5,7 +5,7 @@
 // Thin, dependency-free Gemini / Vertex AI client so ThumbGate scoring &
 // planning prompts can run on Google models INSIDE the customer's GCP tenant —
 // no conversational data leaves to Anthropic/OpenAI. Uses fetch + REST only (no
-// SDK), so it adds zero weight to the published npm bundle.
+// SDK), so it adds zero weight to the standard bundle.
 //
 // Two transports, auto-selected by env:
 //   1. Vertex AI (preferred for enterprise / in-VPC):
@@ -14,7 +14,7 @@
 //        GEMINI_API_KEY
 //
 // Default model: gemini-2.5-flash (override with THUMBGATE_GEMINI_MODEL).
-// Enterprise add-on — not part of the published npm bundle.
+// Enterprise add-on — not part of the standard bundle.
 // -----------------------------------------------------------------------------
 
 const DEFAULT_MODEL = 'gemini-2.5-flash';

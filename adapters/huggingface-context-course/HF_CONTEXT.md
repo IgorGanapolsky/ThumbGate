@@ -20,12 +20,12 @@ Add ThumbGate gates to each supported code agent:
 
 ```bash
 # Claude Code — add to settings.json hooks
-npx thumbgate serve
+thumbgate serve
 
 # Codex — add to ~/.codex/config.toml
 # [hooks.pre_tool_use]
-# command = "npx"
-# args = ["--yes", "--package", "thumbgate@latest", "thumbgate", "gate-check"]
+# command = "thumbgate"
+# args = ["gate-check"]
 
 # OpenCode — add MCP server to ~/.config/opencode.json
 ```
@@ -34,16 +34,16 @@ npx thumbgate serve
 
 ```bash
 # Ensure AGENTS.md freshness for every exercise repo
-npx thumbgate gate-templates | grep "agent-context-freshness"
+thumbgate gate-templates | grep "agent-context-freshness"
 
 # Validate synthesized skills against prevention rules
-npx thumbgate gate-templates | grep "validate-synthesized-skills"
+thumbgate gate-templates | grep "validate-synthesized-skills"
 ```
 
 ### 3. Capture Feedback From Exercises
 
 ```bash
-npx thumbgate capture \
+thumbgate capture \
   --signal down \
   --context "Agent generated code without checking AGENTS.md" \
   --tags "context-engineering,missing-context,claude-code" \
@@ -56,7 +56,7 @@ npx thumbgate capture \
 ### Unit 0: Onboarding
 - Install ThumbGate hooks on day 1
 - Enable `local-only-git-writes` for practice repos
-- Gate `npx` and install scripts with `blocked-npx-content`
+- Review third-party launchers and install scripts before enabling them.
 - Auto-capture feedback from the onboarding exercise
 
 ### Unit 1: Agent Skills
@@ -87,7 +87,7 @@ npx thumbgate capture \
 ### Unit 6: Nano Harness
 - Build your mini agent loop with ThumbGate gates as the pre-action layer
 - See `scripts/prove-hf-context.js` for a context-engineering proof harness
-- Run `npm run prove:hf-context` to validate your harness
+- Run `node --test tests/hf-context-course.test.js` to validate your harness
 
 ## Adapter Files
 
@@ -96,7 +96,7 @@ npx thumbgate capture \
 - `opencode.json`: For OpenCode (copy into ~/.config/opencode.json)
 - `.mcp.json`: For Claude Code (copy into project .mcp.json)
 
-All configs run `thumbgate@latest`, so they follow each new release.
+All configs use the local `thumbgate` executable on PATH.
 
 ## Model Candidates
 

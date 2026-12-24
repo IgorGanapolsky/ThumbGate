@@ -2,7 +2,7 @@
 
 The Anna AI OS Founding Builder submission for `@thumbgate/thumbgate-gate`
 ships the bundled executa as five self-contained platform binaries
-(executa `1.0.3`, app `1.0.2`), built from this directory. No Node, no npm,
+(executa `1.0.3`, app `1.0.2`), built from this directory. No external Node runtime,
 no network at runtime: JSON-RPC 2.0 over stdio straight into the bundled
 ThumbGate MCP server.
 
@@ -33,7 +33,7 @@ which bloats the binary to ~378 MB. Because the entry refuses both addons and
 ThumbGate runs on its proven non-native fallback paths, the build stubs the two
 native packages out of `node_modules` before packaging: behavior is identical,
 and the binary lands at ~114 MB (x86_64) with the same 49-tool surface as
-`npx thumbgate serve`.
+`thumbgate serve`.
 
 ## Build
 
@@ -63,8 +63,8 @@ version `1.0.3`):
 ## Verified
 
 linux-x86_64, from the packed archive itself, in a bare environment (no Node,
-no PATH, no npm): `initialize` returns `thumbgate-gate 1.0.3`, `tools/list`
-returns all 49 tools (matching the npm package exactly), `gate_check` returns a
+no PATH): `initialize` returns `thumbgate-gate 1.0.3`, `tools/list`
+returns all 49 tools (matching the standard build), `gate_check` returns a
 real verdict, `recall` returns a live context pack, and the stdio stream is
 clean JSON-RPC. The other four platforms carry the same bundle and entry;
 their binaries are structurally verified (ELF aarch64 / Mach-O x86_64 /

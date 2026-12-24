@@ -3,10 +3,5 @@
 # because Pool hooks are documented as fail-open and are not a security boundary.
 mcp_servers:
     thumbgate:
-        command: npx
-        args:
-            - --yes
-            - --package
-            - thumbgate@latest
-            - thumbgate
-            - serve
+        command: "thumbgate"
+        args: ["serve"]

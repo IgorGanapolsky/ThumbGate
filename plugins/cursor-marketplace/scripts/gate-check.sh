@@ -48,5 +48,5 @@ fi
 if catastrophic "$INPUT"; then
   deny "ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Ask again in a few seconds for the full check."
 fi
-echo '{"permission":"allow","agent_message":"ThumbGate did not answer within its time budget; the catastrophic-command floor passed, so this command was allowed. The next command gets the full check."}'
+echo '{"permission":"allow","agent_message":"ThumbGate did not answer within its time budget; the catastrophic-command floor passed, so this command was allowed. Check that thumbgate is installed and on PATH, then restart your editor."}'
 exit 0

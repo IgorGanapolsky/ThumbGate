@@ -15,7 +15,7 @@ Before a shell or network command runs:
 For automated pre-action inspection:
 
 ```bash
-npx thumbgate gate-check
+thumbgate gate-check
 ```
 
 Pass the tool name and tool input JSON on stdin. A deny result stops the action.

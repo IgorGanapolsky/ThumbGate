@@ -36,7 +36,7 @@ footer{color:var(--mut);font-size:13px;margin-top:18px}a{color:var(--acc)}.note{
 <div class="card"><h2 id="verdict">Press Check it.</h2><ul class="test" id="res"></ul>
 <p class="note">A quick regex check in the page. The real check runs inside your agent's hook; the one-liner below runs it on your machine. Rules marked "ships by default" mirror a built-in gate, written more simply here.</p>
 <pre id="verify"></pre><p style="margin:8px 0 0"><button class="sec" id="cp">Copy</button></p></div>
-<div class="card cta"><h2>Use it on your own agent</h2><p style="margin:0 0 10px">ThumbGate checks each tool call your coding agent is about to make (a Claude Code PreToolUse hook, plus a CLI and an MCP server; adapters for Cursor, Codex and Gemini CLI). Open source, free local gates.</p><pre>npx thumbgate init</pre><p style="margin:10px 0 0"><a class="btn" href="https://thumbgate.ai/?utm_source=claude_profile&utm_medium=artifact&utm_campaign=rule_check_demo" target="_blank" rel="noopener">See thumbgate.ai</a> &nbsp; <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a></p></div>
+<div class="card cta"><h2>Use it on your own agent</h2><p style="margin:0 0 10px">ThumbGate checks each tool call your coding agent is about to make (a Claude Code PreToolUse hook, plus a CLI and an MCP server; adapters for Cursor, Codex and Gemini CLI). Open source, free local gates.</p><pre>thumbgate init</pre><p style="margin:10px 0 0"><a class="btn" href="https://thumbgate.ai/?utm_source=claude_profile&utm_medium=artifact&utm_campaign=rule_check_demo" target="_blank" rel="noopener">See thumbgate.ai</a> &nbsp; <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a></p></div>
 </main>
 <script>
 var RULES=[
@@ -70,7 +70,7 @@ function run(){var c=$("cmd").value,res=$("res");res.innerHTML="";var hits=RULES
  var blk=hits.filter(function(r){return r.a==="block"})[0];
  $("verdict").innerHTML=!hits.length?'<span class="pass">No rule matches. The agent would run it.</span>':(blk?'<span class="hit">DENIED [GATE:'+blk.k+']</span> '+blk.m:'<span class="err">Warned: </span>'+hits[0].m);
  hits.forEach(function(r){var li=document.createElement("li");li.className="hit";li.textContent="MATCH ("+r.a+") "+r.n+(r.d?"  [ships by default]":"");res.appendChild(li)});
- $("verify").textContent="printf '%s\\n' "+sh(JSON.stringify({tool_name:"Bash",tool_input:{command:c},session_id:"demo"}))+" | npx thumbgate gate-check"}
+ $("verify").textContent="printf '%s\\n' "+sh(JSON.stringify({tool_name:"Bash",tool_input:{command:c},session_id:"demo"}))+" | thumbgate gate-check"}
 $("go").onclick=run;$("cmd").onkeydown=function(e){if(e.key==="Enter")run()};
 document.querySelectorAll("[data-x]").forEach(function(b){b.onclick=function(){$("cmd").value=b.getAttribute("data-x");run()}});
 $("cp").onclick=function(){navigator.clipboard&&navigator.clipboard.writeText($("verify").textContent)};run();

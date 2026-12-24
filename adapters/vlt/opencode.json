@@ -3,14 +3,7 @@
   "mcp": {
     "thumbgate": {
       "type": "local",
-      "command": [
-        "npx",
-        "--yes",
-        "--package",
-        "thumbgate@latest",
-        "thumbgate",
-        "serve"
-      ],
+      "command": ["thumbgate", "serve"],
       "enabled": true
     }
   },

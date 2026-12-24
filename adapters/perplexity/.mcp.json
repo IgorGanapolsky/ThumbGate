@@ -1,12 +1,12 @@
 {
   "mcpServers": {
     "thumbgate": {
-      "command": "npx",
-      "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "serve"]
+      "command": "thumbgate",
+      "args": ["serve"]
     },
     "perplexity": {
-      "command": "npx",
-      "args": ["-y", "@perplexity-ai/mcp-server"],
+      "command": "perplexity-mcp",
+      "args": [],
       "env": {
         "PERPLEXITY_API_KEY": "${PERPLEXITY_API_KEY}"
       }
@@ -14,24 +14,12 @@
   },
   "hooks": {
     "preToolUse": {
-      "command": "npx",
-      "args": [
-        "--yes",
-        "--package",
-        "thumbgate@latest",
-        "thumbgate",
-        "gate-check"
-      ]
+      "command": "thumbgate",
+      "args": ["gate-check"]
     },
     "userPromptSubmit": {
-      "command": "npx",
-      "args": [
-        "--yes",
-        "--package",
-        "thumbgate@latest",
-        "thumbgate",
-        "hook-auto-capture"
-      ]
+      "command": "thumbgate",
+      "args": ["hook-auto-capture"]
     }
   },
   "notes": "Side-by-side for Claude Code. For Perplexity hybrid local-cloud inference (Personal Computer, Computex 2026): see HYBRID.md. Add custom preToolUse gates for cloud-escalation on sensitive paths. Use perplexity/hybrid-* in model routing."

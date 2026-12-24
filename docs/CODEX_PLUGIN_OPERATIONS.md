@@ -7,9 +7,9 @@
 - Codex marketplace or plugin directory: actual Codex plugin install surface
 - GitHub release bundle: portable plugin review, offline handoff, and manual marketplace surface
 
-## June 2026 install policy
+## Install policy
 
-- Primary CTA: `npx thumbgate init --agent codex`
+- Primary CTA: [Install the CLI](https://thumbgate.ai/install), then run `thumbgate init --agent codex`.
 - Secondary CTA: Codex Plugins or marketplace install when a user's Codex build exposes it
 - Tertiary CTA: download the zip for review, offline delivery, or manual marketplace wiring
 
@@ -19,20 +19,20 @@ Do not present the release zip as a one-click Codex Desktop installer. A user mu
 
 - Display name: `ThumbGate`
 - Plugin slug: `thumbgate`
-- npm package: `thumbgate`
+- CLI executable: `thumbgate`
 - MCP server label inside the plugin config: `thumbgate`
 
 ## Update behavior
 
-- Runtime path: the Codex plugin installs or launches `thumbgate@latest` through the local runtime path.
-- npm releases: publishing a new npm package can update the runtime that Codex resolves after restart.
-- Install page copy: `npm publish` does not update the Codex install page, setup guide, screenshots, or proof-linked operator copy.
+- Runtime path: Codex launches `thumbgate serve` from PATH.
+- Update the CLI with the GitHub release installer, then restart Codex.
+- Install page copy: updating the runtime does not update the Codex install page, setup guide, screenshots, or proof-linked operator copy.
 - Bundle refresh: the direct zip and the install docs need their own release verification path.
 
 ## Release workflow
 
-1. Merge the version bump to `main`; the release workflows publish the npm package and the matching GitHub release asset.
-2. Verify the latest package is available with `npm view thumbgate version`.
+1. Merge the version bump to `main` and verify the matching GitHub release asset.
+2. Check the installed version against the release using `thumbgate --version`.
 3. Verify the latest direct bundle is available at `https://github.com/IgorGanapolsky/ThumbGate/releases/latest/download/thumbgate-codex-plugin.zip`.
 4. Verify the install page leads with CLI setup before the zip download.
 5. Refresh the install page, setup guide, and release-bundle positioning when proof links or offer order change.

@@ -44,24 +44,24 @@ Merge the corresponding template in `adapters/hermes/` into your agent's configu
 ### 2. Enable Gating Rules
 To activate the new templates, enable them in your local `.thumbgate/rules.json` or run:
 ```bash
-npx thumbgate gate-templates --enable block-unauthorized-multi-channel-posts
+thumbgate gate-templates --enable block-unauthorized-multi-channel-posts
 ```
 
 ### 3. Capture Feedback for DPO
 When running evaluations on Hermes tasks, capture structured feedback with relevant tags. This allows you to generate DPO training sets for model tuning later:
 
 ```bash
-npx thumbgate capture --signal down --context "Hermes agent leaked raw API credentials in a Telegram reply" --tags "hermes,telegram,credentials-leak,security-failure"
+thumbgate capture --signal down --context "Hermes agent leaked raw API credentials in a Telegram reply" --tags "hermes,telegram,credentials-leak,security-failure"
 ```
 
 To export the training pairs:
 ```bash
-npx thumbgate export-dpo --output ./hermes-dpo-dataset.json
+thumbgate export-dpo --output ./hermes-dpo-dataset.json
 ```
 
 ---
 
 ## Next Steps
 
-1. **Verify setup:** Run `npx thumbgate doctor` to verify hooks are correctly configured.
-2. **Scan custom skills:** Set up a pre-commit hook or file watcher on the agent's `skills/` folder to run `npx thumbgate gate-check` whenever a skill is synthesized.
+1. **Verify setup:** Run `thumbgate doctor` to verify hooks are correctly configured.
+2. **Scan custom skills:** Set up a pre-commit hook or file watcher on the agent's `skills/` folder to run `thumbgate gate-check` whenever a skill is synthesized.

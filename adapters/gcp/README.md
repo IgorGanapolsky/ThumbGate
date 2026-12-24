@@ -1,6 +1,6 @@
 # ThumbGate Enterprise — GCP / Dialogflow CX guardrails
 
-Enterprise add-on. **Not shipped in the public npm package** — it lives in-repo so a pilot can deploy it as Cloud Run / Cloud Functions middleware inside the customer's GCP tenant.
+Enterprise add-on. **Not shipped in the standard CLI distribution** — it lives in-repo so a pilot can deploy it as Cloud Run / Cloud Functions middleware inside the customer's GCP tenant.
 
 Important setup note: do **not** use the old alpha gcloud CX command group as proof of a live DFCX agent. That command group is not available in current gcloud installs. Verify agents through the Google Cloud Conversational Agents / Dialogflow CX console or the official Dialogflow CX REST API (`projects.locations.agents`).
 
@@ -35,10 +35,10 @@ It does **not** call any Google API, mutate Playbooks, or replace your fulfillme
 
 ## Syncing Local Rules
 
-When you capture feedback locally via the CLI (`npx thumbgate capture`), ThumbGate generates prevention rules. To enforce these rules on your production DFCX fulfillment, sync them to GCP Cloud Storage:
+When you capture feedback locally via the CLI (`thumbgate capture`), ThumbGate generates prevention rules. To enforce these rules on your production DFCX fulfillment, sync them to GCP Cloud Storage:
 
 ```bash
-npx thumbgate sync-gcp
+thumbgate sync-gcp
 ```
 
 This creates a `gs://thumbgate-enterprise-policies-<projectId>` bucket and uploads your `memory-log.jsonl` and `prevention-rules.md`. The Cloud Run gate will fetch these policies on boot.

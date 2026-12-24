@@ -24,7 +24,7 @@ Guard (secret-free):
 
 ```bash
 node scripts/workos-production-guard.js --json
-npm run prove:workos
+node scripts/prove-workos.js
 ```
 
 ## MCP OAuth scopes (hierarchy)

@@ -11,7 +11,7 @@
   ],
   "hook": {
     "surface": "PreToolUse",
-    "command": "npx thumbgate gate-check --adapter=openmono",
+    "command": "thumbgate gate-check --adapter=openmono",
     "timeoutMs": 5000,
     "failClosed": false
   },

@@ -1,5 +1,7 @@
 # Perplexity Hybrid Local-Cloud Inference Adapter for ThumbGate
 
+These examples expect local `thumbgate` and `perplexity-mcp` executables on PATH. Set the latter to the absolute path of your existing Perplexity server or omit the optional Perplexity block.
+
 Perplexity's hybrid local-server inference orchestrator (announced at Computex 2026, part of Personal Computer) intelligently routes AI workloads: sensitive or routine work stays on-device (local models on AI PCs like Intel Core Ultra or NVIDIA RTX), while high-capability work escalates to frontier cloud models — all autonomously, mid-task, based on privacy, cost, latency, and accuracy.
 
 This is a **high-ROI integration point** for ThumbGate because:
@@ -61,7 +63,7 @@ Example capture for hybrid decision:
 - **Cost-optimized agent fleets**: Use hybrid-local for routine pre-gates and triage; escalate only ambiguous/high-value to cloud. Track savings in your Thompson posteriors.
 - **Privacy-preserving "chat with your data"**: For ThumbGate dashboard RAG over lessons (currently Gemini), route via Perplexity hybrid when available — keep sensitive feedback local.
 - **New prevention rules**: Templates like "require-hybrid-local-for-pii", "audit-cloud-escalation-decisions".
-- **Benchmarking**: Use the new model candidates in `npx thumbgate model-candidates` or `thumbgate eval` to compare hybrid vs pure cloud vs self-hosted on your workloads.
+- **Benchmarking**: Use the new model candidates in `thumbgate model-candidates` or `thumbgate eval` to compare hybrid vs pure cloud vs self-hosted on your workloads.
 
 ## Recommended Gates / Rules (add to your config/gates or use via CLI)
 
@@ -89,6 +91,6 @@ See `scripts/gates-engine.js` and `hybrid-feedback-context.js` for how to extend
 
 This makes ThumbGate the governance layer for the emerging hybrid agentic era. Local power + cloud intelligence, governed end-to-end.
 
-Run `npx thumbgate model-candidates --workload=pretool-gating --json` (after updating catalog) to see the new candidates in your routing decisions.
+Run `thumbgate model-candidates --workload=pretool-gating --json` (after updating catalog) to see the new candidates in your routing decisions.
 
 For questions or to contribute hybrid-specific lessons, use ThumbGate capture on your Perplexity hybrid agent sessions.

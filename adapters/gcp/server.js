@@ -17,7 +17,7 @@
 //   THUMBGATE_DFCX_FULFILLMENT_URL  the customer's existing fulfillment webhook URL
 //   THUMBGATE_DFCX_BLOCK_MESSAGE    optional caller-facing message shown on block
 //
-// Enterprise add-on code — not part of the published npm bundle.
+// Enterprise add-on code — not part of the standard bundle.
 // -----------------------------------------------------------------------------
 
 const http = require('http');
@@ -79,7 +79,7 @@ function createServer() {
 // convention (more robust than require.main under some bundlers/loaders).
 if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) {
   // If VERTEX_PROJECT_ID is provided, fetch enterprise rules from Cloud Storage on boot
-  // synced via `npx thumbgate sync-gcp`
+  // synced via `thumbgate sync-gcp`
   const projectId = process.env.VERTEX_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT;
   if (projectId) {
     // eslint-disable-next-line no-console

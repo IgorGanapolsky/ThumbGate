@@ -12,7 +12,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent pax
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent pax`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
+Use the GitHub release installer, then ensure the host can find `thumbgate` on PATH.
 
 This adds one `before_tool` entry to `.clai/settings.json` (existing hooks are kept, and running it twice
 adds nothing). Pax keeps project hooks off until you approve them, so start Pax and run:
@@ -31,7 +31,7 @@ Manual config (also in `settings.json` next to this file in the repository):
 {
   "hooks": {
     "before_tool": [
-      {"command": ["npx", "--yes", "--package", "thumbgate@latest", "thumbgate", "pax-gate"], "timeout": 30}
+      {"command": ["thumbgate", "pax-gate"], "timeout": 30}
     ]
   }
 }
@@ -51,9 +51,9 @@ Default policy is unchanged: catastrophic commands and secrets exit `2`, everyth
 If ThumbGate itself cannot decide (bad input, engine error) it exits `2` and says why: it fails closed.
 The agent also cannot switch ThumbGate off: a `write_file`, `edit_file` or shell call that would remove or rewrite the
 hooks table in `.clai/settings.json` is blocked (`self-protect-pax-hooks`), the same way `.claude/settings.json` is protected.
-Every checked call lands in `npx thumbgate scorecard`, the same proof of value Claude Code users get.
+Every checked call lands in `thumbgate scorecard`, the same proof of value Claude Code users get.
 
-Thumbs-down feedback works the same as elsewhere: `npx thumbgate capture --feedback=down --context "..."`
+Thumbs-down feedback works the same as elsewhere: `thumbgate capture --feedback=down --context "..."`
 or the ThumbGate MCP server (`.clai/mcp_servers.json` or `.mcp.json`, approved with `/mcp trust accept`).
 
 Pax is MIT-licensed by Pydantic Services Inc. This adapter is ThumbGate's own code; it only follows the

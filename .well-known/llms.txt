@@ -63,7 +63,7 @@ In Claude Code, one line at a time:
 /plugin install thumbgate@thumbgate-marketplace
 ```
 
-Then ask Claude to run a dry-run force-push; ThumbGate blocks it. The npm package is frozen at 1.93.0, so the plugin is the way to the newest build.
+Then ask Claude to run a dry-run force-push; ThumbGate blocks it. For other hosts, choose an installer at https://thumbgate.ai/install.
 
 ## Pricing
 
@@ -74,7 +74,7 @@ Then ask Claude to run a dry-run force-push; ThumbGate blocks it. The npm packag
 - 14-day team pilot: request-only, no self-serve checkout. A team tells us its size and coding agent at https://thumbgate.ai/pilot, and a person replies by email with how the pilot would run. There is no one-time setup service.
 
 <!-- product-facts:facts-txt:start -->
-## Product facts (verified 2026-12-11, npm 1.93.0)
+## Product facts (verified 2026-12-11, release 1.93.0)
 
 ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 
@@ -85,7 +85,7 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - git push origin main (a push to the default branch). Default: Denied (lift it for an hour with thumbgate unblock protected-branch-push --reason "why you need it"). Strict mode: Denied.
 - A command you gave a thumbs-down, right after and each time it runs again. Default: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. Strict mode: Denied (a rule that would have blocked your past safe calls stays a Warning).
 - A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls). Default: Denied. Strict mode: Denied.
-- Other flagged actions, for example npm publish or git commit --no-verify. Default: Warning. Strict mode: Denied.
+- Other flagged actions, such as a production deployment. Default: Warning. Strict mode: Denied.
 - Claude Code runs a deploy (a push, a merge, kubectl apply, aws ecs update-service) and says it is deployed or live with no health or status read after it (Stop hook). Default: Reply sent back once to add proof. It checks that proof is present, not that it is true. Strict mode: Same as default.
 - The same action, reworded (for example python3 -c "shutil.rmtree(...)" after a thumbs-down on rm -rf). Default: Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks). Strict mode: Warning for common rewordings, not caught for the rest.
 - Damage from a command ThumbGate allows. Default: Not contained. ThumbGate is not a sandbox. Strict mode: Not contained.
@@ -136,4 +136,4 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 
 ## Technical stack
 
-Node.js >=18.18, SQLite+FTS5 lesson DB, Thompson Sampling, LanceDB vectors, MCP protocol, PreToolUse hooks
+Node.js >=22.13, SQLite+FTS5 lesson DB, Thompson Sampling, LanceDB vectors, MCP protocol, PreToolUse hooks

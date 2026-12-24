@@ -8,16 +8,10 @@ service in this path and no mobile package: a mobile app talks to a small HTTP s
 
 ## Node or web backend
 
-While the npm publisher is suspended, install into your project from the GitHub release channel (use the version in
-[`latest.txt`](https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/latest.txt); the SDK is in
-the first release cut after it merged):
-
-```bash
-npm install https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/thumbgate-<version>.tgz
-```
+Use the ThumbGate source checkout at `./thumbgate/` alongside your existing Node project. Adjust the relative import if your checkout lives elsewhere.
 
 ```js
-const { createChatbotGuard } = require('thumbgate/adapters/chatbot');
+const { createChatbotGuard } = require('./thumbgate/adapters/chatbot');
 
 const guard = createChatbotGuard({ onBlock: (b) => console.log('blocked', b.toolName, b.reason) });
 
@@ -48,7 +42,7 @@ yourself.
 Run the server next to your backend:
 
 ```js
-const { createGuardServer } = require('thumbgate/adapters/chatbot');
+const { createGuardServer } = require('./thumbgate/adapters/chatbot');
 createGuardServer({ token: process.env.THUMBGATE_TOKEN }).listen(8787, '127.0.0.1');  // token: 8+ characters
 ```
 

@@ -6,8 +6,8 @@
     options = ClaudeAgentOptions(hooks=thumbgate_hooks())
 
 Copy this file into your project (it has no dependencies beyond the SDK). Each hook call runs ThumbGate's Node
-bridge, so Node 18+ must be on PATH. By default it runs `npx --yes thumbgate sdk-bridge`; set THUMBGATE_SDK_BRIDGE to
-a command (for example "node /path/to/node_modules/thumbgate/adapters/claude-agent-sdk/bridge.js") to skip npx.
+bridge, so Node 18+ must be on PATH. By default it runs `thumbgate sdk-bridge`; set THUMBGATE_SDK_BRIDGE to
+a command (for example "node /path/to/node_modules/thumbgate/adapters/claude-agent-sdk/bridge.js") to choose a different local bridge.
 
 PreToolUse runs the same gate check as the Claude Code hook. PostToolUse redacts secrets from tool output through
 updatedToolOutput and flags instruction-like text (prompt injection) with additionalContext, or removes it with
@@ -24,7 +24,7 @@ try:  # Optional: HookMatcher only exists once the SDK is installed.
 except Exception:  # pragma: no cover
     HookMatcher = None
 
-DEFAULT_BRIDGE = "npx --yes thumbgate sdk-bridge"
+DEFAULT_BRIDGE = "thumbgate sdk-bridge"
 
 
 class BridgeError(RuntimeError):
@@ -61,7 +61,7 @@ async def _bridge(event, hook_input, options=None, timeout=30):
         return result
     except BaseException as error:
         if proc is not None and proc.returncode is None:
-            # Stop the bridge and anything it started (npx spawns node), then reap it.
+            # Stop the bridge and anything it started, then reap it.
             try:
                 os.killpg(proc.pid, 9)
             except Exception:

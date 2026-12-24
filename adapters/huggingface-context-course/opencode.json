@@ -3,16 +3,9 @@
   "mcp": {
     "thumbgate": {
       "type": "local",
-      "command": [
-        "npx",
-        "--yes",
-        "--package",
-        "thumbgate@latest",
-        "thumbgate",
-        "serve"
-      ],
+      "command": ["thumbgate", "serve"],
       "enabled": true
     }
   },
-  "notes": "For Hugging Face Context Course exercises (https://huggingface.co/learn/context-course): enable ThumbGate gates for context freshness, skill validation, MCP tool safety, and agent identity separation. See adapters/huggingface-context-course/HF_CONTEXT.md and docs/guides/huggingface-context-course-governance.md. Uses vlt/gate templates for supply-chain safety on npm/vlt installs. Runs thumbgate@latest."
+  "notes": "For Hugging Face Context Course exercises (https://huggingface.co/learn/context-course): enable ThumbGate gates for context freshness, skill validation, MCP tool safety, and agent identity separation. See adapters/huggingface-context-course/HF_CONTEXT.md and docs/guides/huggingface-context-course-governance.md. Uses vlt/gate templates for supply-chain safety on package installs. Uses the local thumbgate executable."
 }

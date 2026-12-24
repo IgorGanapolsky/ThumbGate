@@ -3,13 +3,11 @@
 Your thumbs-down rules, the default gates and secret scrubbing, in an agent you build with
 [Mastra](https://mastra.ai). ThumbGate is not made by Mastra.
 
-```bash
-npm install thumbgate @mastra/core
-```
+Use the ThumbGate source checkout at `./thumbgate/` alongside your existing Mastra SDK. Adjust the relative import if your checkout lives elsewhere.
 
 ```js
 import { Agent } from '@mastra/core/agent';
-import { ThumbGateProcessor } from 'thumbgate/adapters/mastra/index.js';
+import { ThumbGateProcessor } from './thumbgate/adapters/mastra/index.js';
 
 const agent = new Agent({
   id: 'ops-agent',

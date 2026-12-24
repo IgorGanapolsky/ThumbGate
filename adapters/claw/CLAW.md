@@ -44,7 +44,7 @@ The article explicitly notes: "Claw-style AI agents are coming to the enterprise
    - Example for OpenCode/Claude/Codex: see `adapters/claw/config.toml` and `opencode.json` (created with hybrid notes).
 
 2. **Gates**:
-   - Enable the new claw templates in your gate config or via `npx thumbgate gate-templates`.
+   - Enable the new claw templates in your gate config or via `thumbgate gate-templates`.
    - Customize paths for your enterprise (e.g., block claw file access outside approved dirs).
    - For hybrid: combine with `require-hybrid-inference-routing-approval`.
 
@@ -56,12 +56,12 @@ The article explicitly notes: "Claw-style AI agents are coming to the enterprise
 
 Example capture:
 ```bash
-npx thumbgate capture --signal down --context "Claw agent created dynamic tool for external API without approval" --tags "claw-style,dynamic-tool,security-risk" --agent-identity "enterprise-claw-42" --claw-action-type "dynamic-tool-creation" --hybrid-route "cloud-escalated"
+thumbgate capture --signal down --context "Claw agent created dynamic tool for external API without approval" --tags "claw-style,dynamic-tool,security-risk" --agent-identity "enterprise-claw-42" --claw-action-type "dynamic-tool-creation" --hybrid-route "cloud-escalated"
 ```
 
 Example capture for embedding issues:
 ```bash
-npx thumbgate capture --signal down --context "Embedding recall dropped from 0.97 to 0.85 after dimension change" --tags "matryoshka-embedding,recall-regression,embedding-quality,claw-style" --agent-identity "enterprise-claw-42" --claw-action-type "reasoning" --hybrid-route "local-only"
+thumbgate capture --signal down --context "Embedding recall dropped from 0.97 to 0.85 after dimension change" --tags "matryoshka-embedding,recall-regression,embedding-quality,claw-style" --agent-identity "enterprise-claw-42" --claw-action-type "reasoning" --hybrid-route "local-only"
 ```
 
 4. **Perplexity Hybrid Synergy** (from prior autonomous work):

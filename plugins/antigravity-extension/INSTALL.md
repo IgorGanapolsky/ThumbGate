@@ -1,37 +1,11 @@
 # ThumbGate for Google Antigravity
 
-Antigravity is treated as a VS Code-compatible distribution lane until Google exposes a stable first-party Antigravity plugin marketplace.
+Use the shared VS Code-compatible ThumbGate extension if your editor supports it. Choose a direct VSIX from the matching [GitHub release](https://github.com/IgorGanapolsky/ThumbGate/releases) or check the version on Open VSX.
 
-## Recommended Install Path
+1. Install the VSIX using the editor's extension manager.
+2. Open a trusted project and run **ThumbGate: Show Stats**.
+3. If your editor cannot discover the provider, run **ThumbGate: Init Workspace**. This initializes the project and creates a local server entry in `.vscode/mcp.json`.
+4. Check that the entry launches the extension's `runtime/bin/cli.js` with `serve`. The absolute paths are specific to this machine. Rerun setup after updating the VSIX.
+5. Start ThumbGate in your editor's MCP server manager.
 
-1. Install the ThumbGate VSIX from the latest GitHub Release or Open VSX once published.
-2. Open the Antigravity workspace you want to protect.
-3. Run `ThumbGate: Init Workspace`.
-4. Confirm the workspace has `.vscode/mcp.json` with:
-
-```json
-{
-  "servers": {
-    "thumbgate": {
-      "command": "npx",
-      "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "serve"]
-    }
-  }
-}
-```
-
-5. Start or trust the ThumbGate MCP server from the editor's MCP server manager.
-
-## Positioning
-
-- Say: "ThumbGate works in Antigravity-compatible VS Code extension/MCP setups."
-- Do not say: "Published in the Antigravity Marketplace" until Google provides a marketplace and the listing is live.
-- Use Open VSX and direct VSIX as the distribution path for now.
-
-## Revenue Follow-On
-
-The Antigravity lane should route serious users to the same conversion stack:
-
-- Setup guide: `https://thumbgate.ai/guide?utm_source=antigravity&utm_medium=vsix&utm_campaign=setup`
-- Pro checkout: `https://thumbgate.ai/checkout/pro?utm_source=antigravity&utm_medium=vsix&utm_campaign=pro_follow_on&plan_id=pro`
-- Setup Sprint: `https://thumbgate.ai/?utm_source=antigravity&utm_medium=vsix&utm_campaign=workflow_sprint#workflow-sprint-intake`
+The extension bundles the ThumbGate engine. Older hosts need Node.js 22.13+ on PATH. An MCP connection provides advisory tools. Verify hook support separately for the agent you use. This compatibility guide makes no claim of a first-party Antigravity Marketplace listing.

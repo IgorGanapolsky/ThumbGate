@@ -1,6 +1,6 @@
 # Gates that never unblock
 
-These refuse a call by default and `npx thumbgate unblock` refuses to override them:
+These refuse a call by default and `thumbgate unblock` refuses to override them:
 
 | Gate | What it stops | Change the command to |
 | --- | --- | --- |
@@ -22,5 +22,5 @@ Everything else warns by default. It only blocks under `THUMBGATE_STRICT_ENFORCE
 ## Secret-scan false positive on a commit
 
 When `secret-exfiltration` refuses a `git commit` and the flagged file holds no real key (a regex fixture, an example
-value), run `npx thumbgate unblock secret-path <file> --reason "<why it is not a key>"`. It pins only the lines flagged
+value), run `thumbgate unblock secret-path <file> --reason "<why it is not a key>"`. It pins only the lines flagged
 today; a new or changed key line in that file, and any private key block, still block.

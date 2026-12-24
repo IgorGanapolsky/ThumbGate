@@ -2,7 +2,7 @@
 
 > "The way a harness manages the surrounding agent machinery can materially affect cost and performance, even when the underlying model stays the same." — Marc Brooker, VP & Distinguished Engineer, AWS (The New Stack, 2026-10)
 
-AWS Strands Harness (open-sourced in Python via `pip install strands-harness` and TypeScript via `npm install @strands-agents/harness`) demonstrates that harness-layer engineering yields **45% lower token costs overall** and **77% lower costs on Terminal-Bench 2.1 ($56.29 vs $248.05)** by enforcing three context-management defaults:
+AWS Strands Harness (open-sourced in Python via `pip install strands-harness` and TypeScript via the Strands SDK) demonstrates that harness-layer engineering yields **45% lower token costs overall** and **77% lower costs on Terminal-Bench 2.1 ($56.29 vs $248.05)** by enforcing three context-management defaults:
 1. Truncating large tool outputs.
 2. Compacting context once available window passes a set threshold (e.g., 75%).
 3. Recovering within the agent loop if context overflows.
@@ -74,7 +74,7 @@ import json
 def thumbgate_pre_tool_hook(tool_name: str, tool_input: dict):
     """Intercept tool calls via ThumbGate CLI diode."""
     res = subprocess.run(
-        ["npx", "thumbgate", "check", "--tool", tool_name, "--input", json.dumps(tool_input), "--json"],
+        ["thumbgate", "check", "--tool", tool_name, "--input", json.dumps(tool_input), "--json"],
         capture_output=True,
         text=True
     )

@@ -1,7 +1,7 @@
 ---
 name: thumbgate-guard
 description: Turn the last agent mistake into a hard prevention rule the agent cannot bypass. Use after a bad tool call, a wrong action, or a thumbs-down — "guard against this", "block this from happening again", "never do that again", "promote this to a rule".
-allowed-tools: mcp__thumbgate__capture_feedback, Bash(npx thumbgate force-gate:*), Bash(npx thumbgate quickstart:*)
+allowed-tools: mcp__thumbgate__capture_feedback, Bash(node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js" force-gate:*), Bash(node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js" quickstart:*)
 ---
 
 # ThumbGate Guard
@@ -22,12 +22,12 @@ This command wraps existing ThumbGate capability. It adds **no new logic** — i
    - If the user only gave a vague signal, pass the recent turns through `conversationWindow` / `chatHistory` for history-aware distillation instead of refusing.
 3. Promote it to an enforced block gate using the existing force-promote path:
    ```bash
-   npx thumbgate force-gate "<one-sentence context of the mistake>"
+   node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js" force-gate "<one-sentence context of the mistake>"
    ```
    This prints the new `gateId` and the total active gate count.
 4. Show the user the promoted rule and confirm it is now enforced as a PreToolUse block.
 
-> First rule of the project and want the guided walkthrough (capture → promote → watch it block once)? Run `npx thumbgate quickstart` instead.
+> First rule of the project and want the guided walkthrough (capture → promote → watch it block once)? Run `node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js" quickstart` instead.
 
 ## Example
 

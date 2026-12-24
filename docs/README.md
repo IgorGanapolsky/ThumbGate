@@ -19,7 +19,7 @@ ThumbGate runs a check on your machine before an AI coding agent's tool call exe
 
 ## 5-minute quickstart
 
-1. Install the newest release and wire the hooks: the install script, then `thumbgate init` ([root README](../README.md#install-in-60-seconds)). `npx thumbgate` gets the npm copy, which was still 1.93.0 on 15 Dec 2026.
+1. Choose your agent in the [install guide](https://thumbgate.ai/install) or follow the [Claude Code quick start](../README.md#quick-start).
 2. Confirm it is active: `thumbgate status`.
 3. See what the default gates do, without running anything: `thumbgate decision-check`.
 4. Give your agent a thumbs-down on a mistake, then run `thumbgate rules`.
@@ -76,7 +76,7 @@ These pages passed the scripted checks in the 15 Dec 2026 audit (links, commands
 | Rules for coding agents in this repo | [AGENTS.md](../AGENTS.md), [WORKFLOW.md](WORKFLOW.md) |
 | Technical notes on internals | [PRINCIPLES.md](PRINCIPLES.md), [CONTEXTFS.md](CONTEXTFS.md), [RAG_PIPELINE.md](RAG_PIPELINE.md), [PRAGMATIC_HYBRID_RETRIEVAL.md](PRAGMATIC_HYBRID_RETRIEVAL.md), [INTENT_ROUTER.md](INTENT_ROUTER.md), [RISK_AWARE_MODEL_ROUTING.md](RISK_AWARE_MODEL_ROUTING.md), [OBSERVABILITY.md](OBSERVABILITY.md), [PRODUCTION_P0_OBSERVABILITY.md](PRODUCTION_P0_OBSERVABILITY.md), [SEVEN_LAYER_HARNESS.md](SEVEN_LAYER_HARNESS.md), [UNIVERSAL_CLAIM_EVALUATOR.md](UNIVERSAL_CLAIM_EVALUATOR.md), [UL.md](UL.md), [bayes-optimal-gate.md](bayes-optimal-gate.md), [assurance-report.md](assurance-report.md), [desktop-app-boundary.md](desktop-app-boundary.md), [SESSION-REVIEW.md](SESSION-REVIEW.md), [ML-EVALUATION.md](ML-EVALUATION.md) |
 | Agent capability notes and technical articles | [agents/](agents/), [articles/](articles/) |
-| Docs audit (a grade for each file) and the docs health check | [DOCS-AUDIT.md](DOCS-AUDIT.md), `npm run docs:health` |
+| Docs audit (a grade for each file) and the docs health check | [DOCS-AUDIT.md](DOCS-AUDIT.md), `node scripts/docs-health-check.js` |
 
 ## Design archive
 

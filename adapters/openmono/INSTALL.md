@@ -40,7 +40,7 @@ Two integrations specific to OpenMono's design:
 ## Install
 
 **Not installable yet.** `thumbgate init` dispatches on `--agent`, and `openmono` is not
-a supported agent or auto-hook target, so `npx thumbgate init --adapter=openmono` would
+a supported agent or auto-hook target, so `thumbgate init --adapter=openmono` would
 exit 0 **without creating any hook configuration** — a success message for work that did
 not happen. This file previously documented that command; it was wrong and is removed
 rather than left to mislead.

@@ -16,8 +16,8 @@ Future AGI (`future-agi/future-agi`) provides an open-source platform collapsing
 ## Quickstart
 ```bash
 # Evaluate a tool call payload with the Future AGI simulation rubric:
-npx --package=thumbgate futureagi-bridge --simulate '{"tool": "Bash", "command": "publish_release"}'
+node adapters/future-agi/future-agi-bridge.js --simulate '{"tool": "Bash", "command": "publish_release"}'
 
 # Run the Doctor check on the Future AGI bridge:
-npx --package=thumbgate futureagi-bridge --doctor
+node adapters/future-agi/future-agi-bridge.js --doctor
 ```

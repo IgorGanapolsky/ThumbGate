@@ -19,8 +19,8 @@
 #    MCP only EXPOSES tools to Hermes; it does NOT gate — gating is the hook below.
 mcp_servers:
   thumbgate:
-    command: "npx"
-    args: ["--yes", "--package", "thumbgate", "thumbgate", "serve"]
+    command: "thumbgate"
+    args: ["serve"]
     enabled: true
 
 # 2) Gate every risky tool call before it runs.
@@ -31,7 +31,7 @@ mcp_servers:
 hooks:
   pre_tool_call:
     - matcher: "terminal|process|patch|write_file|skill_manage|execute_code"
-      command: "npx --yes --package thumbgate thumbgate hermes-gate"
+      command: "thumbgate hermes-gate"
       timeout: 5
 
 # Require the model/human to see hook decisions rather than auto-accepting them.

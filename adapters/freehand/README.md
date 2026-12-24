@@ -12,7 +12,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent freehand
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent freehand`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
+Use the GitHub release installer, then ensure the host can find `thumbgate` on PATH.
 
 This adds one `pre_bash` entry to `$FREEHAND_HOME/config.json` (else `~/.freehand/config.json`). Other keys and hooks
 are kept, running it twice adds nothing, and a file that is not valid JSON is left alone. Freehand reads hooks only
@@ -25,7 +25,7 @@ Manual config:
 {
   "hooks": {
     "pre_bash": [
-      {"command": "npx --yes --package thumbgate@latest thumbgate freehand-gate", "timeout_s": 60}
+      {"command": "thumbgate freehand-gate", "timeout_s": 60}
     ]
   }
 }
@@ -44,8 +44,7 @@ stderr is the reason Freehand hands to the model. Everything else runs, and the 
 
 - Warnings are silent: Freehand discards a hook's output on exit `0`, so only denials reach the model.
 - Fail closed. Freehand blocks a command when its hook times out or cannot start, and ThumbGate blocks when it cannot
-  decide, hence `timeout_s: 60` (Freehand's default is 15 s) for a cold `npx` start. Without network access to `npx`,
-  bash commands are refused.
+  decide. Verify that the editor can run `thumbgate --version` locally before enabling the hook.
 - ThumbGate refuses ordinary shell writes to the Freehand `config.json` or `config.lock` (they would remove the hook).
   An interpreter (`python -c`), a glob or a symlink swap can still rewrite it, and a config that stops naming the hook
   or stops parsing is never reported. This guards against mistakes; it is not a sandbox, so use a container for code

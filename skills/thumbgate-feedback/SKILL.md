@@ -44,8 +44,8 @@ If the user only says `thumbs up`, `thumbs down`, `that worked`, or `that failed
 At session start, run:
 
 ```bash
-npm run feedback:summary
-npm run feedback:rules
+thumbgate stats
+thumbgate rules
 ```
 
 ## Gotchas

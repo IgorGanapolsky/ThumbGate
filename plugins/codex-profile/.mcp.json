@@ -1,11 +1,8 @@
 {
   "mcpServers": {
     "thumbgate": {
-      "command": "sh",
-      "args": [
-        "-lc",
-        "[ -x \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" ] && exec \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" \"serve\" || mkdir -p \"$HOME/.thumbgate/runtime\" && exec npm \"exec\" \"--prefix\" \"$HOME/.thumbgate/runtime\" \"--yes\" \"--package\" \"thumbgate@latest\" \"--\" \"thumbgate\" \"serve\""
-      ]
+      "command": "thumbgate",
+      "args": ["serve"]
     }
   }
 }

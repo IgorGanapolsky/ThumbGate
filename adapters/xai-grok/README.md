@@ -15,7 +15,7 @@ xAI's first agentic CLI ([x.ai/cli](https://x.ai/cli)), launched in early beta M
 Use the existing `adapters/claude/.mcp.json` — Grok Build picks it up unchanged. If your project doesn't have one yet:
 
 ```bash
-npx --yes thumbgate init
+thumbgate init
 ```
 
 That writes the Claude-compatible config that Grok Build also reads.

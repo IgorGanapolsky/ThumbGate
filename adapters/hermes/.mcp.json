@@ -1,30 +1,18 @@
 {
   "mcpServers": {
     "thumbgate": {
-      "command": "npx",
-      "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "serve"]
+      "command": "thumbgate",
+      "args": ["serve"]
     }
   },
   "hooks": {
     "preToolUse": {
-      "command": "npx",
-      "args": [
-        "--yes",
-        "--package",
-        "thumbgate@latest",
-        "thumbgate",
-        "gate-check"
-      ]
+      "command": "thumbgate",
+      "args": ["gate-check"]
     },
     "userPromptSubmit": {
-      "command": "npx",
-      "args": [
-        "--yes",
-        "--package",
-        "thumbgate@latest",
-        "thumbgate",
-        "hook-auto-capture"
-      ]
+      "command": "thumbgate",
+      "args": ["hook-auto-capture"]
     }
   },
   "notes": "Claude Code config with ThumbGate. For Nous Research Hermes Agent: see HERMES.md. Add preToolUse gates for skill-synthesis validation and multi-channel post safety."

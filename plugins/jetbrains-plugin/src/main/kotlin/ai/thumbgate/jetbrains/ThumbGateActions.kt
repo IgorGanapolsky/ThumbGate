@@ -19,8 +19,8 @@ class ThumbGateInitProjectAction : AnAction() {
             {
               "mcpServers": {
                 "thumbgate": {
-                  "command": "npx",
-                  "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "serve"]
+                  "command": "thumbgate",
+                  "args": ["serve"]
                 }
               }
             }

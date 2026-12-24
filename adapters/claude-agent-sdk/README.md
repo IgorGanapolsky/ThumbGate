@@ -5,13 +5,11 @@ Your thumbs-down rules, the default gates and secret scrubbing, in an agent you 
 
 ## TypeScript / JavaScript
 
-```bash
-npm install thumbgate @anthropic-ai/claude-agent-sdk
-```
+Use the ThumbGate source checkout at `./thumbgate/` alongside your existing Claude Agent SDK. Adjust the relative import if your checkout lives elsewhere.
 
 ```js
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { thumbgateHooks } from 'thumbgate/adapters/claude-agent-sdk/index.js';
+import { thumbgateHooks } from './thumbgate/adapters/claude-agent-sdk/index.js';
 
 for await (const message of query({
   prompt: 'Clean up the build folder',
@@ -55,7 +53,7 @@ Claude's [memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool
 runs on your side: Claude asks to view or edit files under `/memories`, and your code does it. `memory-tool.js` is a
 ready handler backed by a local folder, with ThumbGate's checks on each write. Nothing uses it until you wire it in.
 
-In Claude Code, Cursor or any MCP client, run `npx thumbgate init --memory-tool` (or answer yes when `init` asks), or set
+In Claude Code, Cursor or any MCP client, run `thumbgate init --memory-tool` (or answer yes when `init` asks), or set
 `THUMBGATE_MEMORY_TOOL=1` in the ThumbGate MCP server's `env`, and the
 same handler is served as the `claude_memory` tool, stored in the project's `.thumbgate/memories` (or
 `THUMBGATE_MEMORY_DIR`). It is local stdio only; the hosted `/mcp` endpoint never lists it. This repo's own `.mcp.json`
@@ -63,7 +61,7 @@ turns it on.
 
 ```js
 const Anthropic = require('@anthropic-ai/sdk');
-const { createMemoryTool } = require('thumbgate/adapters/claude-agent-sdk/memory-tool.js');
+const { createMemoryTool } = require('./thumbgate/adapters/claude-agent-sdk/memory-tool.js');
 
 const memory = createMemoryTool({ root: './agent-memory' });
 const client = new Anthropic();
@@ -94,7 +92,7 @@ main().then((res) => console.log(res.content.filter((b) => b.type === 'text').ma
 | `memory.pruneStale({ days: 90 })` deletes files nobody viewed or edited in that time | Old notes drift; the docs suggest expiring them |
 
 Read-only access: `createMemoryTool({ readOnly: true })`, or `THUMBGATE_MEMORY_TOOL=read` for the MCP tool, lets Claude view
-memory and your rules while every write is refused. To take everything with you, `npx thumbgate memory-export [--out dir]`
+memory and your rules while every write is refused. To take everything with you, `thumbgate memory-export [--out dir]`
 writes one Markdown file per lesson, `rules.md` and the memory-tool notes, with secrets redacted.
 
 Each memory command sends one anonymous ping per process: the command name and `sdk` or `mcp`, never a path or

@@ -1,5 +1,5 @@
 // ThumbGate Gate executa (self-contained compiled binary): JSON-RPC 2.0 over stdio
-// bridging to the bundled ThumbGate MCP server. No external Node/npm at runtime. MIT, thumbgate.ai
+// bridging to the bundled ThumbGate MCP server. No external Node at runtime. MIT, thumbgate.ai
 const fs = require('fs');
 const readline = require('readline');
 const Module = require('module');

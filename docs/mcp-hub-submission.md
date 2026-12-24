@@ -16,7 +16,7 @@ Claude Code, Cursor and Gemini CLI shell gates tested. Codex hooks wired, untest
 ## Install
 
 ```bash
-claude mcp add thumbgate -- npx -y thumbgate@latest serve
+claude mcp add thumbgate -- thumbgate serve
 ```
 
 ## Version
@@ -27,7 +27,7 @@ claude mcp add thumbgate -- npx -y thumbgate@latest serve
 
 - **mcp.so** — Update the [existing ThumbGate listing](https://mcp.so/server/thumbgate/IgorGanapolsky) with the name, website and description above. Ask mcp.so to retire any separate listing under the former names so discovery points to the current entry.
 - **MCP Registry** — The release workflow publishes the root `server.json`. The prior `io.github.IgorGanapolsky/mcp-memory-gateway` and `io.github.IgorGanapolsky/rlhf-feedback-loop` entries are deprecated.
-- **npm** — The release uses the root `package.json` and `README.md`.
+- **GitHub Releases** — [Install the CLI](https://thumbgate.ai/install) and ensure the host can find `thumbgate` on PATH.
 - **VS Code Marketplace and Open VSX** — Both releases use the manifest and README in `plugins/vscode-extension/`.
 
 [Verification evidence](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md)

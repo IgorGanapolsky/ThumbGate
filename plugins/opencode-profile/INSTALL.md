@@ -25,7 +25,7 @@ The portable profile adds this MCP server entry:
   "mcp": {
     "thumbgate": {
       "type": "local",
-      "command": ["npx", "--yes", "--package", "thumbgate@latest", "thumbgate", "serve"],
+      "command": ["thumbgate", "serve"],
       "enabled": true
     }
   }
@@ -50,7 +50,7 @@ For this repository specifically, the committed `opencode.json` also enables:
 
 - OpenCode with MCP support
 - Node.js 18+ in PATH
-- `npx` available in PATH
+- `thumbgate` available on PATH (verify with `thumbgate --version`)
 
 ## Uninstall
 

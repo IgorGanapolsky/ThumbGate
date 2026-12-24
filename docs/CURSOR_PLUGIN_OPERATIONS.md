@@ -10,20 +10,20 @@
 
 - Display name: `ThumbGate`
 - Plugin slug: `thumbgate`
-- npm package: `thumbgate`
+- CLI executable: `thumbgate`
 - MCP server label inside the plugin config: `thumbgate`
 
 ## Update behavior
 
-- Runtime path: the Cursor plugin launches `npx -y thumbgate@latest serve`.
-- npm releases: publishing a new npm package can update the runtime that Cursor installs or launches.
-- Marketplace metadata: `npm publish` does not update the listing description, screenshots, README copy, or directory profile.
+- Runtime path: the Cursor plugin launches `thumbgate serve`.
+- Run the [GitHub release installer](https://thumbgate.ai/install) and restart Cursor to update the runtime.
+- Marketplace metadata: updating the CLI does not update the listing description, screenshots, README copy, or directory profile.
 - Team refresh: if a Team Marketplace is repo-backed, enable Auto Refresh when the admin UI exposes it.
 
 ## Release workflow
 
-1. Merge the version bump to `main`; a GitHub Release is cut for it. The npm `latest` tag is held at an older version (1.93.0 on 15 Dec 2026), so `npx thumbgate@latest` and `npm view thumbgate version` report that held version, not the newest GitHub release.
-2. Verify the newest release with `gh release view --repo IgorGanapolsky/ThumbGate`, and compare it with `npm view thumbgate version`.
+1. Merge the version bump to `main` and verify the matching GitHub release.
+2. Compare `thumbgate --version` after installation with `gh release view --repo IgorGanapolsky/ThumbGate`.
 3. Bump plugin manifests when plugin copy, assets, or packaging changed.
 4. Refresh the public Marketplace submission or Team Marketplace repo when metadata changed.
 5. Refresh Cursor Directory copy separately when the positioning changes.
@@ -36,15 +36,15 @@
 - Keep `DPO` and `Thompson Sampling` in the body or tags, not the first sentence.
 - Keep proof near the pitch by linking [VERIFICATION_EVIDENCE.md](./VERIFICATION_EVIDENCE.md).
 - In manual forms, use the display name for `Name` and keep the slug for package/config paths only.
-- **Marketplace-listing claims must reflect review status.** The Cursor Marketplace submission was filed 2026-05-19. On 16 Dec 2026, `npm run cursor:marketplace:doctor:json` still reports `publicStatus: not_live`.
+- **Marketplace-listing claims must reflect review status.** The Cursor Marketplace submission was filed 2026-05-19. On 16 Dec 2026, `node scripts/cursor-marketplace-doctor.js --json` still reports `publicStatus: not_live`.
 
 ## Publication Doctor
 
 Run this before making any Cursor Marketplace claim:
 
 ```bash
-npm run cursor:marketplace:doctor
-npm run cursor:marketplace:doctor:json
+node scripts/cursor-marketplace-doctor.js
+node scripts/cursor-marketplace-doctor.js --json
 ```
 
 The doctor validates the local bundle and checks the public listing URL. If it reports `publicStatus: not_live`, the only authoritative next check is the logged-in dashboard at `https://cursor.com/dashboard/plugins`, because only the private dashboard can distinguish draft, pending, rejected, approved, or absent submission state.

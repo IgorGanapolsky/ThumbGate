@@ -6,7 +6,7 @@ This is the JetBrains Marketplace scaffold for ThumbGate.
 
 - Adds `Tools -> ThumbGate: Init Project` to write a project `.mcp.json`.
 - Adds `Tools -> ThumbGate: Open Dashboard`.
-- Reuses the same `thumbgate@latest` MCP runtime as VS Code, Cursor, Codex, Claude Desktop, and Open VSX-compatible installs.
+- Reuses the same local `thumbgate serve` command as VS Code, Cursor, Codex, Claude Desktop, and Open VSX-compatible installs.
 
 ## Marketplace Path
 

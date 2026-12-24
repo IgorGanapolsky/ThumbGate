@@ -44,20 +44,20 @@ For this repo, that means:
 
 ## Local install path
 
-Use the portable install command in Claude Desktop today:
+For Claude Desktop, follow the [extension installation guide](https://thumbgate.ai/install#claude-desktop). For Claude Code with an installed CLI, register the local server over stdio.
 
 ```bash
-claude mcp add thumbgate -- npx --yes --package thumbgate thumbgate serve
+claude mcp add thumbgate -- thumbgate serve
 ```
 
-Or bootstrap from the package:
+To install the CLI and wire your agent on macOS, Linux or WSL, use Node.js 22.13 or later and add `~/.local/bin` to PATH.
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
 thumbgate init
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
+The script checks the SHA-256 of the GitHub release before installing.
 
 Claude Code users can also add the repo marketplace immediately while Anthropic review is pending:
 
@@ -121,7 +121,7 @@ The Claude extension README includes three examples:
 Every buyer-facing or directory-facing claim should point back to:
 
 - [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md)
-- the compatibility and automation reports, generated locally by `npm run prove:adapters` and `npm run prove:automation` (not committed)
+- the compatibility and automation reports, generated locally by `node --test tests/prove-adapters.test.js` and `node --test tests/prove-automation.test.js` (not committed)
 
 ## History-aware feedback distillation
 
@@ -147,7 +147,7 @@ Anthropic's current guide requires a working `.mcpb`, not just marketplace metad
 Build the bundle locally with:
 
 ```bash
-npm run build:claude-mcpb
+node scripts/build-claude-mcpb.js
 ```
 
 That command:
@@ -207,7 +207,7 @@ Keep the generated MCPB manifest aligned with:
 
 1. Re-run the standard verification suite.
 2. Keep Claude plugin metadata version-aligned with `package.json`.
-3. Run `npm run build:claude-mcpb`.
+3. Run `node scripts/build-claude-mcpb.js`.
 4. Confirm the GitHub Release asset exists at `releases/latest/download/thumbgate-claude-desktop.mcpb`.
 5. Confirm the GitHub Release asset exists at `releases/latest/download/thumbgate-claude-plugin-review.zip`.
 6. Confirm privacy, support, and proof links resolve.

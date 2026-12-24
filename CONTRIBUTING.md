@@ -10,7 +10,7 @@ This project follows the [Contributor Covenant Code of Conduct](.github/CODE_OF_
 2. Fork the repository and create a feature branch.
 3. Follow the existing two-space indentation and single-quote style.
 4. Add or update tests for any changed behavior.
-5. Run the relevant test suites (`npm test` and targeted tests) before opening a
+5. Run the relevant test suites (for example, `node --test tests/connect-panel.test.js`) before opening a
    pull request.
 6. Use [Conventional Commits](https://www.conventionalcommits.org/) for commit
    messages.

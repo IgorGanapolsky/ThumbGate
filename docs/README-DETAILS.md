@@ -22,7 +22,7 @@ The model is probabilistic; the check in front of it is not. A rule match decide
 
 ## Quick Start
 
-You need Node.js 18 or newer. Inside Claude Code, the two `/plugin` commands in [Install for Claude Code](#install-for-claude-code) are the whole setup. From a terminal, run these in the project where Claude Code works:
+Use Node.js 22.13 or newer. For the CLI, put `~/.local/bin` on your PATH. Inside Claude Code, the two `/plugin` commands in [Install for Claude Code](#install-for-claude-code) are the whole setup. From a terminal, run these in the project where Claude Code works:
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
@@ -30,11 +30,9 @@ thumbgate init --agent claude-code   # installs the PreToolUse hooks
 thumbgate doctor                     # checks that the hooks are really wired
 ```
 
-The script installs the newest GitHub release and checks the tarball's SHA-256 before installing; ThumbGate's own dependencies still come from npm. Set `THUMBGATE_VERSION=x.y.z` before `sh thumbgate-install.sh` to pin a version. The script supports macOS, Linux and WSL.
+The script installs the newest GitHub release after checking its SHA-256. Set `THUMBGATE_VERSION=x.y.z` before `sh thumbgate-install.sh` to pin a version. The script supports macOS, Linux and WSL.
 
 **On native Windows,** use the Claude Code plugin, or run the install script inside WSL.
-
-Without the script, `npx github:IgorGanapolsky/ThumbGate#vX.Y.Z` also works on npm 10 and 11; npm 12 blocks Git installs unless you pass `--allow-git=all`.
 
 **What success looks like:** `doctor` prints `Overall: READY` and exits with code 0. If it says something is missing, it lists what to fix; run `init` again or pick your agent from the [table below](#install-for-your-agent).
 
@@ -50,7 +48,7 @@ You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.
 
 ### Your first gate, start to finish (Claude Code)
 
-Run in an empty git project with an empty `HOME` from the published package on 27 Nov 2026. `…` marks lines cut for length. The two `echo` lines send the hooks what Claude Code sends them, so nothing is deployed.
+This example illustrates a session in an empty git project with a clean `HOME`. `…` marks lines cut for length. The two `echo` lines send the hooks what Claude Code sends them, so nothing is deployed.
 
 **1. Install**
 
@@ -64,7 +62,7 @@ $ thumbgate init --agent claude-code
 **2. The agent is about to run a command.** `{}` means ThumbGate has no objection.
 
 ```console
-$ echo '{"tool_name":"Bash","tool_input":{"command":"npm run deploy:staging"},"session_id":"demo"}' | thumbgate gate-check
+$ echo '{"tool_name":"Bash","tool_input":{"command":"node scripts/deploy.js --staging"},"session_id":"demo"}' | thumbgate gate-check
 {}
 ```
 
@@ -72,15 +70,15 @@ $ echo '{"tool_name":"Bash","tool_input":{"command":"npm run deploy:staging"},"s
 
 ```console
 $ echo '{"prompt":"thumbs down: that deployed to the wrong environment","session_id":"demo"}' | thumbgate hook-auto-capture
-ThumbGate hold: thumbs-down received. `npm run deploy:staging …` is refused until the person says "go ahead". Ask what to change. …
+ThumbGate hold: thumbs-down received. `node scripts/deploy.js --staging …` is refused until the person says "go ahead". Ask what to change. …
 ✅ Feedback captured …
 ```
 
 **4. Trigger it: the block**
 
 ```console
-$ echo '{"tool_name":"Bash","tool_input":{"command":"npm run deploy:staging"},"session_id":"demo"}' | thumbgate gate-check
-{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"[GATE:thumbs-down-hold] The person gave a thumbs-down right after `npm run deploy:staging …`. That action is held until the person says to go on (a thumbs-up or \"go ahead\"). …"}}
+$ echo '{"tool_name":"Bash","tool_input":{"command":"node scripts/deploy.js --staging"},"session_id":"demo"}' | thumbgate gate-check
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"[GATE:thumbs-down-hold] The person gave a thumbs-down right after `node scripts/deploy.js --staging …`. That action is held until the person says to go on (a thumbs-up or \"go ahead\"). …"}}
 ```
 
 **5. Check the wiring**
@@ -92,7 +90,7 @@ Overall: READY
 …
 ThumbGate MCP wiring doctor: OK
 …
-  held: `npm run deploy:staging …`  clear it: thumbgate holds release
+  held: `node scripts/deploy.js --staging …`  clear it: thumbgate holds release
 …
 ```
 
@@ -167,7 +165,7 @@ thumbgate serve
 ```
 
 - Equivalent: `thumbgate mcp`
-- Do **not** use `npm start` for MCP — that launches the hosted HTTP API (`src/api/server.js`), not the agent-facing stdio server.
+- Use `thumbgate serve` for the MCP stdio server. The separate `thumbgate start-api` command launches the HTTP API.
 
 ---
 
@@ -179,9 +177,9 @@ thumbgate serve
 | 👎 from the CLI with only a sentence of context (no command attached) | Saves a lesson the agent sees before a matching action. On the third matching 👎, a check fires: a warning by default, a block with `THUMBGATE_STRICT_ENFORCEMENT=1`. |
 | 👍 with one sentence of context | Saves a success lesson and counts it in your stats. It does not create, loosen or lift a check. |
 | 👍 or 👎 with no context and no command | Logged only. Nothing is stored or promoted. |
-| 👍 right after a command, with auto-approve on (opt-in) | The next call with the same pattern (for example `npm test`, `git status`) skips Claude Code's permission prompt. Hard blocks still win, a later 👎 on the pattern revokes it, and chained commands, `sudo`, `rm`, force-push, `curl -k` and `Write` are never auto-approved. In Claude Code auto mode the approval also skips the auto-mode classifier (tested on 2.1.332), so git commands that can discard work (`checkout`, `restore`, `reset`, `stash`, `rebase`, `commit --amend`) only match the exact command you gave 👍. Turn on with `thumbgate auto-approve on`; see what it learned with `thumbgate auto-approve status`. |
+| 👍 right after a command, with auto-approve on (opt-in) | The next call with the same pattern (for example `node --test`, `git status`) skips Claude Code's permission prompt. Hard blocks still win, a later 👎 on the pattern revokes it, and chained commands, `sudo`, `rm`, force-push, `curl -k` and `Write` are never auto-approved. In Claude Code auto mode the approval also skips the auto-mode classifier (tested on 2.1.332), so git commands that can discard work (`checkout`, `restore`, `reset`, `stash`, `rebase`, `commit --amend`) only match the exact command you gave 👍. Turn on with `thumbgate auto-approve on`; see what it learned with `thumbgate auto-approve status`. |
 
-Example: the agent runs `npm run deploy:staging` and you type *"thumbs down: that pushed to the wrong environment"*. The next `npm run deploy:staging` gets a warning, with your reason, before it runs. You thumbs-down it a second time, and it becomes a learned rule that warns on every later run. A later 👍 on the same command is saved as a success lesson, and the rule stays in place.
+Example: the agent runs `node scripts/deploy.js --staging` and you type *"thumbs down: that pushed to the wrong environment"*. The next `node scripts/deploy.js --staging` gets a warning, with your reason, before it runs. You thumbs-down it a second time, and it becomes a learned rule that warns on every later run. A later 👍 on the same command is saved as a success lesson, and the rule stays in place.
 
 ### Holds, and how to release or remove a gate
 
@@ -361,9 +359,9 @@ Claude's [memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool
 **Messages API / Agent SDK, copy and paste:**
 
 ```js
-// npm install thumbgate @anthropic-ai/sdk   (ANTHROPIC_API_KEY in your environment)
+// Run from a ThumbGate checkout with @anthropic-ai/sdk available and ANTHROPIC_API_KEY set.
 const Anthropic = require('@anthropic-ai/sdk');
-const { createMemoryTool } = require('thumbgate/adapters/claude-agent-sdk/memory-tool.js');
+const { createMemoryTool } = require('./adapters/claude-agent-sdk/memory-tool.js');
 
 const memory = createMemoryTool({ root: './agent-memory' });
 const client = new Anthropic();
@@ -407,7 +405,7 @@ Details and limits: [adapters/claude-agent-sdk/README.md](../adapters/claude-age
 <!-- host-gate-matrix:start -->
 ## Gate coverage by host
 
-Which gates were actually denied on which host. Generated by `npm run compat:matrix` from real runs through each host's hook path; nothing here is typed by hand. "enforced" means a test ran that gate's denial through that host in this checkout. "not enforced" means the command ran and was allowed. "untested" means no run exists. Details and the exact check per host: [docs/host-compatibility.md](host-compatibility.md).
+Which gates were actually denied on which host. Generated by `node scripts/host-gate-matrix.js --write` from real runs through each host's hook path; nothing here is typed by hand. "enforced" means a test ran that gate's denial through that host in this checkout. "not enforced" means the command ran and was allowed. "untested" means no run exists. Details and the exact check per host: [docs/host-compatibility.md](host-compatibility.md).
 
 | Gate | Claude Code | Cursor | Codex | Gemini CLI |
 |---|---|---|---|---|
@@ -441,7 +439,7 @@ Which gates were actually denied on which host. Generated by `npm run compat:mat
 
 <a id="product-facts"></a>
 <!-- product-facts:facts-md:start -->
-## Product facts (verified 2026-12-11, npm 1.93.0)
+## Product facts (verified 2026-12-11, release 1.93.0)
 
 Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 
@@ -459,7 +457,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `thumbgate unblock protected-branch-push --reason "why you need it"`) | Denied | Free | Shipped (1.64.0) |
 | A command you gave a thumbs-down, right after and each time it runs again | Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. | Denied (a rule that would have blocked your past safe calls stays a Warning) | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
 | A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
-| Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
+| Other flagged actions, such as a production deployment | Warning | Denied | Free | Shipped (1.59.0) |
 | Claude Code runs a deploy (a push, a merge, `kubectl apply`, `aws ecs update-service`) and says it is deployed or live with no health or status read after it (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
 | The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks). | Warning for common rewordings, not caught for the rest | Free | Known limit |
 | Damage from a command ThumbGate allows | Not contained. ThumbGate is not a sandbox. | Not contained | Free | Known limit |
@@ -521,7 +519,7 @@ Free tier: **2 feedback captures/day** and **up to 3 active auto-promoted preven
 
 | Layer | Tech |
 |-------|------|
-| **Runtime** | Node.js ≥18 |
+| **Runtime** | Node.js ≥22.13 |
 | **Interfaces** | MCP stdio, HTTP API, CLI |
 | **Storage** | SQLite + FTS5, LanceDB vectors, JSONL logs |
 | **Intelligence** | MemAlign dual recall, Thompson Sampling, local embeddings |
@@ -566,15 +564,15 @@ Full index: **[docs/INDEX.md](../docs/INDEX.md)**
 
 ### Why usage, not stars
 
-ThumbGate GitHub star growth is measured with GitHub's privacy-safe [`GET /repos/{owner}/{repo}/stargazers/history`](https://docs.github.com/en/rest/activity/starring#get-repository-star-history) endpoint (weekly counts, no stargazer identities). Run `npm run stars:history -- --fixture tests/fixtures/github-star-history.json --json` for the local proof. Stars are not npm installs and not revenue. The live GitHub Marketplace Action is [ThumbGate Agent Governance](https://github.com/marketplace/actions/thumbgate-agent-governance) (`uses: IgorGanapolsky/ThumbGate@v1`).
+ThumbGate GitHub star growth is measured with GitHub's privacy-safe [`GET /repos/{owner}/{repo}/stargazers/history`](https://docs.github.com/en/rest/activity/starring#get-repository-star-history) endpoint (weekly counts, no stargazer identities). Run `node scripts/star-history.js --fixture tests/fixtures/github-star-history.json --json` for the local proof. Stars measure interest. They do not measure installations or revenue. The live GitHub Marketplace Action is [ThumbGate Agent Governance](https://github.com/marketplace/actions/thumbgate-agent-governance) (`uses: IgorGanapolsky/ThumbGate@v1`).
 
-**Usage over star count.** Evaluate ThumbGate from the install path and live usage badges above (`thumbgate init`, Marketplace `uses:`, npm weekly downloads, GitHub clones), not from whether the repo has twenty stars or twenty thousand. No pitch deck is required. We do not farm GitHub profile badges (no YOLO-merge of protected `main`, no 5-minute Issue close theater, no fake `Co-authored-by`). Galaxy Brain needs real accepted answers in [Discussions Q&A](https://github.com/IgorGanapolsky/ThumbGate/discussions/categories/q-a). `npm run github:achievements -- --fixture tests/fixtures/github-achievements.json --json` inventories what is already earned vs what we refuse to farm.
+**Usage over star count.** Evaluate ThumbGate from the install path and live usage badges above (`thumbgate init`, Marketplace `uses:`, GitHub clones), not from whether the repo has twenty stars or twenty thousand. No pitch deck is required. We do not farm GitHub profile badges (no YOLO-merge of protected `main`, no 5-minute Issue close theater, no fake `Co-authored-by`). Galaxy Brain needs real accepted answers in [Discussions Q&A](https://github.com/IgorGanapolsky/ThumbGate/discussions/categories/q-a). `node scripts/github-achievement-honesty.js --fixture tests/fixtures/github-achievements.json --json` inventories what is already earned vs what we refuse to farm.
 
 #### Who it's for
 
 ThumbGate is for operators whose AI coding agents can leak a secret or destroy a checkout before a human sees the tool call (Claude Code, Cursor, Codex, Gemini CLI, MCP). Discovery should reach those operators — not a star campaign.
 
-ThumbGate is **not** a GitHub star package, not fake engagement, and not a substitute for npm installs or merged PRs. Real engagement is `thumbgate init` and a PreToolUse hook that actually fires.
+ThumbGate is **not** a GitHub star package, not fake engagement, and not a substitute for installs or merged PRs. Real engagement is `thumbgate init` and a PreToolUse hook that actually fires.
 
 #### Tech memes (shareable)
 

@@ -8,12 +8,7 @@ Install the skill in under 60 seconds. No manual file editing required.
 cp plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md
 ```
 
-Or from the published npm package:
-
-```bash
-npx thumbgate init
-cp node_modules/thumbgate/plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md
-```
+Install [ThumbGate](https://thumbgate.ai/install) and check `thumbgate --version` in your editor environment.
 
 ## What This Does
 
@@ -33,20 +28,20 @@ After copying, restart Claude Code and run:
 Then test it:
 
 ```bash
-npx thumbgate capture --feedback=up --context="skill install verified" --tags="install"
+thumbgate capture --feedback=up --context="skill install verified" --tags="install"
 ```
 
 ## What You Get
 
 - Automatic feedback capture on quality signals
 - Prevention rules generated from repeated mistakes
-- Session-start context loading: `npm run feedback:summary && npm run feedback:rules`
+- Session-start context loading: `thumbgate stats && thumbgate rules`
 
 ## Requirements
 
 - Claude Code (any version)
-- Node.js 18+ in PATH
-- `.thumbgate/` directory (created by `npx thumbgate init`)
+- Node.js 22.13+ in PATH
+- `.thumbgate/` directory (created by `thumbgate init`)
 
 ## Uninstall
 

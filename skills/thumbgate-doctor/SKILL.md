@@ -18,12 +18,12 @@ doctor + integrity checks.
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js" doctor
    ```
-   (That path is this plugin's own copy of the CLI, so it needs Node but not npm or the npm registry. If `${CLAUDE_PLUGIN_ROOT}` shows up unexpanded, you are not running the plugin: use `thumbgate doctor`, or `npx thumbgate doctor` as a last resort.)
+   (The plugin includes its own CLI and needs Node.js 22.13 or later. Outside the plugin, use `thumbgate doctor` after [installing the CLI](https://thumbgate.ai/install).)
    (Add `--json` for a machine-readable report.) It exits non-zero when the project is not `ready`.
 2. **Verify the runtime path** with the `check_operational_integrity` MCP tool — this confirms the
    server-side enforcement path is live, not just the local config.
 3. **Summarize:** ✅ what's wired (hooks, MCP, store, statusline) and ❌ what's missing, each with
-   its exact fix command (usually `npx thumbgate init`).
+   its exact fix command (usually `thumbgate init`).
 4. **Lead with the fix.** If everything is green, say so plainly with the readiness status; if not,
    lead with the single highest-impact fix.
 
@@ -36,22 +36,22 @@ Input: "why aren't my gates firing? is ThumbGate even wired up?"
 
 Action: run the doctor command above, then `check_operational_integrity`, then:
 
-> ❌ PreToolUse hook not installed — run `npx thumbgate init`. ✅ MCP server reachable.
+> ❌ PreToolUse hook not installed — run `thumbgate init`. ✅ MCP server reachable.
 > ✅ Lesson store present. Fix the hook and your promoted rules will start blocking.
 
 ## Troubleshooting
 
 - **The doctor command exits non-zero:** that's the point — read which checks failed and apply
-  the printed fix (usually `npx thumbgate init`).
+  the printed fix (usually `thumbgate init`).
 - **Doctor green but gates still don't fire:** the rule may not be active — check the thumbgate-rules
   skill — or no gated action has been attempted yet — check the thumbgate-blocked skill.
 - **`check_operational_integrity` unreachable while doctor is green:** local config is fine but the
-  MCP server isn't running — restart it (`npx thumbgate serve`).
+  MCP server isn't running — restart it (`thumbgate serve`).
 
 ## Quality checklist (self-verify before delivering)
 
 - [ ] I ran the real doctor command and reported its actual readiness status, not a guess.
 - [ ] I confirmed the runtime path with `check_operational_integrity`, not just local config.
-- [ ] I listed each ❌ with its exact fix command (e.g. `npx thumbgate init`).
+- [ ] I listed each ❌ with its exact fix command (e.g. `thumbgate init`).
 - [ ] If green, I said so with the readiness status; if not, I led with the single highest-impact fix.
 - [ ] I added no new logic — only ran the existing doctor + integrity checks.

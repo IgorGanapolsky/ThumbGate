@@ -4,14 +4,8 @@
 #   tg_run <subcommand>   feeds $INPUT to `thumbgate <subcommand>`; sets TG_RESULT and TG_STATUS.
 #                         Returns 1 when ThumbGate did not answer inside the time budget, failed, or printed nothing.
 #
-# Field report, 7 Dec 2026 (Cursor rated ThumbGate 30/100): the hooks ran `npx --yes --package thumbgate@latest` on
-# every call, which asks the npm registry for `latest` each time, and a slow or offline npx then hit Cursor's own
-# timeout and blocked work the person had already asked for. Now:
-#   1. the plugin's own checkout is used first when it is on disk (see tg_plugin_cli), then an installed runtime (the
-#      stable shim, then a `thumbgate` on PATH); npx is the last resort and
-#      runs with --prefer-offline, so a warm cache never asks the registry;
-#   2. the whole call gets THUMBGATE_HOOK_BUDGET_SECONDS (default 4, max 8), well inside Cursor's 10 s limit;
-#   3. the caller decides what a missing answer means (gate-check.sh keeps a catastrophic-command floor).
+# Resolve the plugin copy first, then the installed local executable.
+# Startup must work offline. The caller still applies its own failure policy.
 # THUMBGATE_CLI overrides the command for tests.
 
 tg_budget_tenths() {
@@ -22,10 +16,7 @@ tg_budget_tenths() {
   echo $((s * 10))
 }
 
-# The ThumbGate checkout this plugin was installed from, when it is on disk (12 Dec 2026: a fresh Grok Build install
-# waited about 14 s for npm to download ThumbGate, which also only serves the frozen 1.93.0). A Grok or Cursor install
-# of 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' keeps the plugin two folders below the repository root, so
-# bin/cli.js there is this plugin's own release and runs without npm or node_modules, like the Claude Code plugin.
+# A Cursor/Grok checkout places this plugin two folders below the project root.
 tg_plugin_cli() {
   local here root
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || return 1
@@ -43,20 +34,27 @@ tg_plugin_cli() {
 tg_cmd() {
   local plugin_cli
   if [ -n "${THUMBGATE_CLI:-}" ]; then
-    # shellcheck disable=SC2086
-    ${THUMBGATE_CLI} "$1"
+    if [ -x "$THUMBGATE_CLI" ]; then
+      "$THUMBGATE_CLI" "$1"
+    else
+      # Existing tests also pass "node path/to/cli.js" as the override.
+      local -a cmd
+      read -r -a cmd <<< "$THUMBGATE_CLI"
+      "${cmd[@]}" "$1"
+    fi
   elif command -v node >/dev/null 2>&1 && plugin_cli="$(tg_plugin_cli)"; then
     node "$plugin_cli" "$1"
-  elif [ -x "${HOME:-}/.thumbgate/bin/thumbgate-hook" ]; then
-    "${HOME}/.thumbgate/bin/thumbgate-hook" "$1"
+  elif [ -n "${HOME:-}" ] && [ -x "$HOME/.local/bin/thumbgate" ]; then
+    "$HOME/.local/bin/thumbgate" "$1"
   elif command -v thumbgate >/dev/null 2>&1; then
     thumbgate "$1"
   else
-    npx --yes --prefer-offline --no-update-notifier --package thumbgate@latest thumbgate "$1"
+    printf '%s\n' 'ThumbGate is missing. Install the local runtime from https://thumbgate.ai/install and restart your editor.' >&2
+    return 127
   fi
 }
 
-# Kill a process and every descendant (pkill -P only reaches direct children, so npx -> node would survive).
+# Kill a process and every descendant, including nested launchers.
 tg_kill_tree() {
   local child
   for child in $(pgrep -P "$1" 2>/dev/null); do tg_kill_tree "$child"; done

@@ -1,7 +1,7 @@
 # vlt Registry Governance Adapter for ThumbGate
 
 vlt (launched Aug 2026) is a new foundation for the JavaScript package ecosystem: a powerful
-package manager client, a hosted registry service with a secure npm mirror, a self-hosted
+package manager client, a hosted registry service with a secure package mirror, a self-hosted
 serverless registry (VSR), and a universal Dependency Selector Syntax (DSS). ThumbGate is the
 pre-action enforcement, feedback capture, and prevention-rules layer for agents that consume
 and publish packages through vlt.
@@ -10,7 +10,7 @@ and publish packages through vlt.
 
 ## Why High-ROI
 
-- **New attack surface**: vlt's hosted registry and self-hosted VSR replace npm for many
+- **New attack surface**: vlt's hosted registry and self-hosted VSR replace a shared public registry for many
   teams. Every `vlt install`, `vlt add`, and `vlt publish` is a supply-chain decision that
   agents make autonomously — exactly what ThumbGate governs.
 - **Enterprise on-prem/air-gapped fit**: VSR (self-hosted serverless registry) is built for
@@ -33,7 +33,7 @@ New templates in `config/gate-templates.json` under the
 | `gate-vlt-package-publishing` | critical | block |
 | `block-vlt-private-registry-bypass` | critical | block |
 
-Enable any of these via `npx thumbgate gate-templates` or by adding them to your
+Enable any of these via `thumbgate gate-templates` or by adding them to your
 `config/gates/default.json`.
 
 ## Setup
@@ -43,19 +43,19 @@ Enable any of these via `npx thumbgate gate-templates` or by adding them to your
 **`adapters/vlt/config.toml`** — Codex profile:
 ```toml
 [mcp_servers.thumbgate]
-command = "npx"
-args = ["--yes", "--package", "thumbgate@latest", "thumbgate", "serve"]
+command = "thumbgate"
+args = ["serve"]
 
 [hooks.pre_tool_use]
-command = "npx"
-args = ["--yes", "--package", "thumbgate@latest", "thumbgate", "gate-check"]
+command = "thumbgate"
+args = ["gate-check"]
 ```
 
 **`adapters/vlt/opencode.json`** — OpenCode profile (see file).
 
 **`adapters/vlt/.mcp.json`** — Claude Code profile with `preToolUse` hook.
 
-All configs run `thumbgate@latest`, so they follow each new release.
+All configs use the local `thumbgate` executable on PATH.
 
 ### 2. Custom Gate Rules (Optional)
 
@@ -78,7 +78,7 @@ Add vlt-specific rules to your `config/gates/default.json`:
 When vlt agents make risky decisions, capture feedback with context:
 
 ```bash
-npx thumbgate capture --signal down \
+thumbgate capture --signal down \
   --context "vlt install pulled package with known CVE" \
   --tags "vlt,security-risk,supply-chain" \
   --whatWentWrong "Agent installed vulnerable package without running vulnerability scan" \
@@ -97,7 +97,7 @@ Two vlt candidates are registered in `config/model-candidates.json`:
 - `vlt/vlt-registry-hosted` — hosted registry service
 - `vlt/vlt-vsr-self-hosted` — self-hosted VSR for on-prem/air-gapped
 
-Use `npx thumbgate model-candidates --workload=js-package-registry-governance --json`
+Use `thumbgate model-candidates --workload=js-package-registry-governance --json`
 to see recommendations.
 
 ## References

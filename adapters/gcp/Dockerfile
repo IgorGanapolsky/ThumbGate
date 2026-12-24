@@ -12,14 +12,14 @@ FROM node:22-bookworm-slim
 
 WORKDIR /app
 
-# Install only production deps for a slim runtime image.
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts --onnxruntime-node-install-cuda=skip || npm ci --omit=dev --ignore-scripts
+# The gate uses local modules. Verify the entrypoint before shipping the image.
+COPY package.json ./
 
 # App code (scripts/ holds the gate engine; adapters/gcp holds the DFCX middleware).
 COPY scripts ./scripts
 COPY adapters ./adapters
 COPY config ./config
+RUN node -e "require('./adapters/gcp/dfcx-webhook-gate')"
 
 ENV NODE_ENV=production
 ENV PORT=8080

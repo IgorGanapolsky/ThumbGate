@@ -37,7 +37,7 @@ footer{color:var(--mut);font-size:13px;margin-top:18px}a{color:var(--acc)}.note{
 <div class="card"><h2 id="stage">Nothing yet.</h2><div class="term" id="out">The agent has not been marked wrong.</div>
 <p class="note">A simulation in the page of what the README describes: a thumbs-down holds the same command, the agent is warned with your reason on the next matching run, and after three thumbs-downs on it a learned rule warns on every later run (it blocks with <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). Real capture: </p>
 <pre id="real"></pre><p style="margin:8px 0 0"><button class="sec" id="cp">Copy</button></p></div>
-<div class="card cta"><h2>Use it on your own agent</h2><p style="margin:0 0 10px">ThumbGate checks each tool call your coding agent is about to make (a Claude Code PreToolUse hook, plus a CLI and an MCP server; adapters for Cursor, Codex and Gemini CLI). Open source, free local gates.</p><pre>npx thumbgate init</pre><p style="margin:10px 0 0"><a class="btn" href="https://thumbgate.ai/?utm_source=claude_profile&utm_medium=artifact&utm_campaign=thumbs_down_demo" target="_blank" rel="noopener">See thumbgate.ai</a> &nbsp; <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a></p></div>
+<div class="card cta"><h2>Use it on your own agent</h2><p style="margin:0 0 10px">ThumbGate checks each tool call your coding agent is about to make (a Claude Code PreToolUse hook, plus a CLI and an MCP server; adapters for Cursor, Codex and Gemini CLI). Open source, free local gates.</p><pre>thumbgate init</pre><p style="margin:10px 0 0"><a class="btn" href="https://thumbgate.ai/?utm_source=claude_profile&utm_medium=artifact&utm_campaign=thumbs_down_demo" target="_blank" rel="noopener">See thumbgate.ai</a> &nbsp; <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a></p></div>
 </main>
 <script>
 var RULES=[
@@ -70,7 +70,7 @@ var n=0;
 function words(c){return c.trim().split(/\s+/).slice(0,3).join(" ")}
 function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}
 function draw(){var c=$("cmd").value,w=$("why").value;
- $("real").textContent="npx thumbgate capture --feedback=down --command="+sh(c)+" --context="+sh(w);
+ $("real").textContent="thumbgate capture --feedback=down --command="+sh(c)+" --context="+sh(w);
  if(n===0){$("stage").textContent="Nothing yet.";$("out").textContent="The agent has not been marked wrong.";return}
  var m=words(c);
  if(n<3){$("stage").textContent="Thumbs-down "+n+" of 3: the command is held";$("out").innerHTML="Agent tries <b>"+c.replace(/</g,"&lt;")+"</b> again.<br><span class=\"err\">ThumbGate: thumbs-down received. Held until you say go ahead. Your reason: "+w.replace(/</g,"&lt;")+"</span>"}

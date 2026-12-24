@@ -88,10 +88,10 @@ footer{color:var(--mut);font-size:13px;margin-top:18px}a{color:var(--acc)}.note{
   <label>2. Verify it on your machine (this is the real check; the tester above is only a quick regex test)</label>
   <pre id="verify"></pre>
   <p style="margin:8px 0 0"><button class="sec" data-copy="verify">Copy</button></p>
-  <p class="note">Needs a ThumbGate release that reads <code>~/.config/thumbgate/extra-gates.json</code> (version 1.94 or later; the npm latest may still be older). If the verify line does not deny, your installed version does not read it yet. Check with <code>npx thumbgate --version</code>. To replay a pattern on your own history first: <code>npx thumbgate rule-preview --pattern "&lt;pattern&gt;"</code>.</p>
+  <p class="note">Needs a ThumbGate release that reads <code>~/.config/thumbgate/extra-gates.json</code> (version 1.94 or later). If the verify line does not deny, your installed version does not read it yet. Check with <code>thumbgate --version</code>. To replay a pattern on your own history first: <code>thumbgate rule-preview --pattern "&lt;pattern&gt;"</code>.</p>
 </div>
 
-<div class="card cta"><h2>Use it on your own agent</h2><p style="margin:0 0 10px">ThumbGate checks each tool call your coding agent is about to make (a Claude Code PreToolUse hook, plus a CLI and an MCP server; adapters for Cursor, Codex and Gemini CLI). Open source, free local gates.</p><pre>npx thumbgate init</pre><p style="margin:10px 0 0"><a class="btn" href="https://thumbgate.ai/?utm_source=claude_profile&utm_medium=artifact&utm_campaign=rule_builder" target="_blank" rel="noopener">See thumbgate.ai</a> &nbsp; <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a></p><p class="note" style="margin:10px 0 0">More demos: <a href="https://claude.ai/artifact/ERxar5qPfy4qfa3f9uBvqo" target="_blank" rel="noopener">which rule stops this command</a> · <a href="https://claude.ai/artifact/WAwEJmqAPc85g58D2n9xvx" target="_blank" rel="noopener">thumbs-down to rule</a></p></div>
+<div class="card cta"><h2>Use it on your own agent</h2><p style="margin:0 0 10px">ThumbGate checks each tool call your coding agent is about to make (a Claude Code PreToolUse hook, plus a CLI and an MCP server; adapters for Cursor, Codex and Gemini CLI). Open source, free local gates.</p><pre>thumbgate init</pre><p style="margin:10px 0 0"><a class="btn" href="https://thumbgate.ai/?utm_source=claude_profile&utm_medium=artifact&utm_campaign=rule_builder" target="_blank" rel="noopener">See thumbgate.ai</a> &nbsp; <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a></p><p class="note" style="margin:10px 0 0">More demos: <a href="https://claude.ai/artifact/ERxar5qPfy4qfa3f9uBvqo" target="_blank" rel="noopener">which rule stops this command</a> · <a href="https://claude.ai/artifact/WAwEJmqAPc85g58D2n9xvx" target="_blank" rel="noopener">thumbs-down to rule</a></p></div>
 <footer>Make your own copy of this page in Claude and add your own incident rules. Source: <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/adapters/claude-explore">github.com/IgorGanapolsky/ThumbGate</a>. Rules marked "ships by default" mirror a built-in gate, written more simply here.</footer>
 </main>
 <script>
@@ -130,7 +130,7 @@ function render(){
  var file={version:1,gates:[g]};
  $("apply").textContent="mkdir -p ~/.config/thumbgate && printf '%s\\n' "+sh(JSON.stringify(file))+" > ~/.config/thumbgate/extra-gates.json";
  var cmd=($("demoCmd").value||"").trim()||"git push --force origin main";
- $("verify").textContent="printf '%s\\n' "+sh(JSON.stringify({tool_name:g.toolNames[0]||"Bash",tool_input:{command:cmd},session_id:"demo"}))+" | npx thumbgate gate-check";
+ $("verify").textContent="printf '%s\\n' "+sh(JSON.stringify({tool_name:g.toolNames[0]||"Bash",tool_input:{command:cmd},session_id:"demo"}))+" | thumbgate gate-check";
 }
 function setRule(r){
  $("id").value=r.k==="custom"?r.id:r.k;$("action").value=r.a;$("severity").value=r.s;$("tools").value=r.t;$("pattern").value=r.p;$("message").value=r.m;

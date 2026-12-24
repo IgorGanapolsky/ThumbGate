@@ -5,8 +5,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent kiro
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). Use it, not
-`npx thumbgate`: npm is frozen at 1.93.0, which has no Kiro setup and an older gate engine.
+Use the GitHub release installer, then ensure the host can find `thumbgate` on PATH.
 
 This writes the ThumbGate MCP server into `.kiro/settings/mcp.json` (other servers are kept) and a
 `.kiro/steering/thumbgate.md` steering file. Kiro IDE and `kiro-cli` both read these files. Restart Kiro afterwards.
@@ -22,6 +21,6 @@ It also writes `.kiro/hooks/thumbgate.json` with two Kiro hooks (the files are d
 The MCP entry runs the installed `thumbgate serve` (on PATH after the installer) and pins this folder with
 `THUMBGATE_PROJECT_DIR`, so a session in another project cannot read this project's lessons. That pin is this machine's
 path: do not commit `.kiro/settings/mcp.json`. If `thumbgate` is not on PATH, Kiro shows the server as failed to start;
-it never falls back to npm. Re-running init keeps an existing steering file as it is.
+it runs the local executable. Re-running init keeps an existing steering file as it is.
 
 Limits: not yet tested live in Kiro (the build environment could not reach Kiro), so treat this as untested until your first session confirms it. the installer supports macOS, Linux and WSL, so native Windows is not covered. Hooks call `thumbgate` from PATH; whether a Kiro that cannot find it skips or blocks the call is not verified, so after your first session run `thumbgate compass` and confirm it shows a Kiro line with gate checks (no Kiro line means the hooks never fired). ThumbGate is not affiliated with or endorsed by AWS or Kiro.

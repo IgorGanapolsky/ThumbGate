@@ -131,7 +131,7 @@
         "name": "How does ThumbGate handle feedback-to-enforcement pipelines?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "It implements an npm package 'thumbgate' that captures thumbs-up/down signals locally, stores reusable lessons, and automates generation of prevention rules so repeated agent failures become shared enforcement instead of repeated review churn."
+          "text": "The ThumbGate plugin captures thumbs-up/down signals locally, stores reusable lessons, and automates generation of prevention rules so repeated agent failures become shared enforcement instead of repeated review churn."
         }
       },
       {
@@ -139,7 +139,7 @@
         "name": "Is ThumbGate compatible with local AI agent setups?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes, it's designed as local-first, running via npm without cloud dependencies. It integrates with MCP servers for reusable memories, prompts, workflow governance, and isolated execution guidance for risky local runs."
+          "text": "Yes, it's designed as local-first, running on your machine without cloud dependencies. It integrates with MCP servers for reusable memories, prompts, workflow governance, and isolated execution guidance for risky local runs."
         }
       },
       {
@@ -179,7 +179,7 @@
         "name": "Can I install ThumbGate as a Claude Desktop extension?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. The local Claude install path is available now via npm, and the repo ships Claude-specific plugin metadata, privacy policy links, support docs, and a submission packet. Directory inclusion depends on Anthropic review and should not be claimed before approval."
+          "text": "Yes. The local Claude install path is available now via the Claude Code plugin, and the repo ships Claude-specific plugin metadata, privacy policy links, support docs, and a submission packet. Directory inclusion depends on Anthropic review and should not be claimed before approval."
         }
       }
     ]
@@ -725,7 +725,7 @@
             <a class='button secondary' href='https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/COMMERCIAL_TRUTH.md'>Current commercial truth</a>
             <a class='button secondary' href='https://thumbgate-production.up.railway.app'>View hosted demo</a>
           </div>
-          <p class='note'>Early-stage product. Engineering proof is real, but GitHub stars, npm downloads, and solo-maintainer activity are not customer proof.</p>
+          <p class='note'>Early-stage product. Engineering proof is real, but GitHub stars, release downloads, and solo-maintainer activity are not customer proof.</p>
           <p class='note'>The public commercial motion starts with the Setup Sprint, then can expand after proof into a $15,000 30-day Enterprise pilot for up to three local workflows and $10,000/month for those workflows after a completed pilot. Pro at $19/mo or $149/yr stays available for solo operators who want a personal dashboard.</p>
         </div>
 
@@ -771,7 +771,7 @@
           <h3>Terminal</h3>
           <pre style='margin:0;font-family:"SFMono-Regular",Consolas,monospace;font-size:15px;line-height:1.7;color:#d8cec1;'><span style='color:#e06c75;'>[check] &#x26D4; Blocked: git push --force main</span>
           <span style='color:#abb2bf;'>         rule: no-force-push &bull; severity: critical &bull; action: abort</span>
-<span style='color:#98c379;'>[check] &#x2705; Passed:  npm test &amp;&amp; git push origin feature-branch</span>
+<span style='color:#98c379;'>[check] &#x2705; Passed:  node --test &amp;&amp; git push origin feature-branch</span>
           <span style='color:#abb2bf;'>         rule: test-before-push &bull; evidence: logged</span></pre>
         </div>
       </div>
@@ -857,7 +857,7 @@
         <div class='section-head'>
           <span class='eyebrow'>Distribution</span>
           <h2>ChatGPT GPT Actions path: the public front door for ThumbGate.</h2>
-          <p>ThumbGate's ChatGPT lane is a Custom GPT plus Actions, not an old ChatGPT plugin. Users can open the published GPT to check proposed AI actions, save thumbs-up/down lessons, and get setup help before installing anything. They do not have to keep chatting inside the GPT for enforcement: real blocking for coding agents still runs locally through ThumbGate hooks after <code>npx thumbgate init</code>. Developers can import the same OpenAPI Actions spec into their own GPT and point it at the hosted API.</p>
+          <p>ThumbGate's ChatGPT lane is a Custom GPT plus Actions, not an old ChatGPT plugin. Users can open the published GPT to check proposed AI actions, save thumbs-up/down lessons, and get setup help before installing anything. They do not have to keep chatting inside the GPT for enforcement: real blocking for coding agents still runs locally through ThumbGate hooks after <code>thumbgate init</code>. Developers can import the same OpenAPI Actions spec into their own GPT and point it at the hosted API.</p>
         </div>
         <div class='grid-3'>
           <div class='card'>
@@ -892,8 +892,8 @@
         <div class='grid-3'>
           <div class='card'>
             <h3>Install locally today</h3>
-            <p>Use the portable npm launcher in Claude Desktop immediately instead of waiting on a directory decision.</p>
-            <p><code>claude mcp add thumbgate -- npx --yes --package thumbgate thumbgate serve</code></p>
+            <p>For Claude Desktop, use the <a href="https://thumbgate.ai/install#claude-desktop">extension guide</a>. For Claude Code, register your installed CLI as an MCP server.</p>
+            <p><code>claude mcp add thumbgate -- thumbgate serve</code></p>
           </div>
           <div class='card'>
             <h3>Carry the trust layer</h3>
@@ -901,7 +901,7 @@
           </div>
           <div class='card'>
             <h3>Build, then pitch honestly</h3>
-            <p>Use <code>npm run build:claude-mcpb</code> plus the review-ready source zip to package the real bundle, then market Claude workflow hardening, Pre-Action Checks, and proof-backed reliability without claiming approval before it exists.</p>
+            <p>Use <code>node scripts/build-claude-mcpb.js</code> plus the review-ready source zip to package the real bundle, then market Claude workflow hardening, Pre-Action Checks, and proof-backed reliability without claiming approval before it exists.</p>
           </div>
         </div>
         <p class='note'>Official directory review is separate. Claude Code users can install now with <code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> and <code>/plugin install thumbgate@thumbgate-marketplace</code>.</p>
@@ -1087,7 +1087,7 @@
           </div>
           <div class='card'>
             <h3>ThumbGate Bench</h3>
-            <p>Deterministic safety/capability benchmark covering GitHub, npm, database, Railway, shell, and filesystem scenarios.</p>
+            <p>Deterministic safety/capability benchmark covering GitHub, package publishing, database, Railway, shell, and filesystem scenarios.</p>
             <p><a href='__GITHUB_URL__/blob/main/docs/THUMBGATE_BENCH.md'>Open <code>docs/THUMBGATE_BENCH.md</code></a></p>
           </div>
         </div>

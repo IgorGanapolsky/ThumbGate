@@ -1,7 +1,7 @@
 # ThumbGate — for Cursor
 
 `ThumbGate` is the human-facing plugin name in Cursor listings.
-`thumbgate` stays the plugin slug, npm package, and launcher target.
+`thumbgate` stays the plugin slug and local launcher target.
 
 The canonical short description is:
 
@@ -22,7 +22,7 @@ How it works:
 
 | File | Always on | Description |
 |------|-----------|-------------|
-| `rules/pre-action-gates.mdc` | Yes | Before risky tool calls (git push, rm -rf, npm publish, deploy), check prevention rules via the thumbgate MCP server. Blocks and explains if a rule matches. |
+| `rules/pre-action-gates.mdc` | Yes | Before risky tool calls (git push, rm -rf, package publishing, deploy), check prevention rules via the thumbgate MCP server. Blocks and explains if a rule matches. |
 | `rules/feedback-capture.mdc` | No | After any mistake or unexpected behavior, prompt to capture structured feedback with context and tags. |
 | `rules/session-continuity.mdc` | No | At session start, recall past context; at session end, hand off state for next session. |
 
@@ -53,7 +53,7 @@ How it works:
 
 | Hook | Trigger | Description |
 |------|---------|-------------|
-| `beforeShellExecution` | `git push`, `rm -rf`, `npm publish`, `deploy` | Runs `scripts/gate-check.sh` to evaluate the command through ThumbGate `gate-check` before execution. |
+| `beforeShellExecution` | `git push`, `rm -rf`, `package publishing`, `deploy` | Runs `scripts/gate-check.sh` to evaluate the command through ThumbGate `gate-check` before execution. |
 | `beforeShellExecution` | `swarm-claim.py`, `az repos pr update`, `git commit`, `but commit`, `but push` | Runs `scripts/gate-check.sh` before a losing agent's next commit or push, a second-risk draft publish, and the claim script itself. |
 | `afterShellExecution` | `swarm-claim.py` | Runs after the command finishes, including a non-zero exit. Exit 3 ends the turn and arms the next edit, commit, or push deny for that session only. |
 
@@ -61,13 +61,13 @@ How it works:
 
 | Server | Command |
 |--------|---------|
-| `thumbgate` | `npx --yes --package thumbgate@latest thumbgate serve` |
+| `thumbgate` | `thumbgate serve` |
 
 ## Install
 
 ### Cursor Marketplace Status
 
-ThumbGate has a Cursor plugin bundle in this repo, but do not claim public Cursor Marketplace availability until the Cursor dashboard shows the listing live. As of 2026-06-24, `npm run cursor:marketplace:doctor:json` reports `publicStatus: not_live`; the public listing page title is `Marketplace Plugin Not Found | Cursor Plugins`.
+ThumbGate has a Cursor plugin bundle in this repo, but do not claim public Cursor Marketplace availability until the Cursor dashboard shows the listing live. As of 2026-06-24, `node scripts/cursor-marketplace-doctor.js --json` reports `publicStatus: not_live`; the public listing page title is `Marketplace Plugin Not Found | Cursor Plugins`.
 
 Use this path when publishing or refreshing the public listing:
 
@@ -85,7 +85,7 @@ This is the most honest install path for a buyer before public marketplace appro
 
 ### Cursor Directory
 
-Treat Cursor Directory as a discoverability surface, not the runtime distribution channel. It helps people find the plugin, but npm releases do not rewrite directory copy on their own. The Cursor Directory does not auto-refresh from npm.
+Treat Cursor Directory as a discoverability surface, not the runtime distribution channel. The Cursor Directory does not auto-refresh when the runtime changes.
 
 If a manual submission form asks for `Name`, use `ThumbGate` instead of the slug.
 
@@ -98,7 +98,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent cursor
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, install with the same script inside WSL, then run `thumbgate init --agent cursor`.
+Use the GitHub release installer, then ensure the host can find `thumbgate` on PATH.
 
 Or copy the plugin MCP config into `.cursor/mcp.json`:
 
@@ -118,7 +118,7 @@ Full setup guide: https://thumbgate.ai/guide
 ## Update behavior
 
 - Runtime updates: the plugin runs the `thumbgate` you installed; update it with `thumbgate update`.
-- Metadata updates: `npm publish` does not refresh the marketplace description, screenshots, README, or directory listing copy. Republish the plugin bundle when those assets change.
+- Metadata updates: Updating the executable does not refresh the marketplace description, screenshots, README, or directory listing copy. Republish the plugin bundle when those assets change.
 - Guaranteed rollouts: if you need deterministic behavior for a specific release, pin a version manually in local config instead of relying on `@latest`.
 
 ## Feedback
