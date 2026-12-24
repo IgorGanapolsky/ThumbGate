@@ -286,9 +286,9 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Pydantic AI Pax | before_tool hook | Denied and Warning |
 | Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
 
-**Free:** Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (thumbgate dashboard --open); Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed); All supported agents.
+**Free:** Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules. Typed thumbs and the local MCP tool have no daily limit; the command line, VS Code, local server and hosted connector save 2 a day. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (thumbgate dashboard --open); Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed); All supported agents.
 
-**Pro:** Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
+**Pro:** Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures on every route; Recall and lesson search across everything you have taught it; DPO and training-data exports.
 
 **Not shipped in any plan:** SAML single sign-on.
 

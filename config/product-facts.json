@@ -131,7 +131,7 @@
   ],
   "proOnly": [
     "Unlimited active learned rules (free keeps {freeRules})",
-    "Unlimited thumbs-up and thumbs-down captures",
+    "Unlimited thumbs-up and thumbs-down captures on every route",
     "Recall and lesson search across everything you have taught it",
     "DPO and training-data exports"
   ],
@@ -159,6 +159,7 @@
     {"pattern": "cannot repeat this mistake", "why": "A learned rule warns by default and can be reworded around; say the saved mode, never that the agent cannot repeat it"},
     {"pattern": "synced across every machine", "why": "Rules synced across machines are not shipped"},
     {"pattern": "follows your whole team", "why": "Team-shared rules are not shipped"},
+    {"pattern": "records (?:2|two) thumbs a day|rules(?:,| and) (?:2|two) thumbs a day|10 captures/day", "why": "Thumbs typed in the chat and the local MCP tool have no daily limit on Free; only the command line, VS Code, the local server and the hosted connector save 2 a day (tested 24 Dec 2026)"},
     {"pattern": "block all in strict mode", "why": "A rule learned from one thumbs-down still warns in strict mode"},
     {"pattern": "self-improving firewall", "why": "Learning comes from your thumbs and repeated failures; nothing improves itself unsupervised (audit, 12 Dec 2026)"},
     {"pattern": "learns and adapts automatically", "why": "Learned rules come from your thumbs-downs; foresight and improve only advise or propose (audit, 12 Dec 2026)"},

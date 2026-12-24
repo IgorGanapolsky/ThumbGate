@@ -79,7 +79,7 @@ Bounded retrieval of relevant feedback history for the current task. The agent g
 
 | | Free | Pro | Team |
 |---|---|---|---|
-| Feedback capture | 3/day | Unlimited | Unlimited |
+| Feedback capture | No daily limit in the chat or the local MCP tool, 2/day elsewhere | Unlimited | Unlimited |
 | Lesson search | 5/day | Unlimited | Unlimited |
 | Active gates | 5 | Unlimited | Unlimited |
 | Dashboard | - | Yes | Yes |

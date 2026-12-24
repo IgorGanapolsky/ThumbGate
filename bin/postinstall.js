@@ -24,7 +24,7 @@ process.stderr.write(`
   │  Start now:  npx thumbgate init                     │
   │  Updates:    npx thumbgate subscribe you@company.com│
   │                                                     │
-  │  Free after trial: 3 rules, 2 captures/day.        │
+  │  Free after trial: 3 rules, 2 CLI captures/day.    │
   │  Teams: request a 14-day pilot at thumbgate.ai/pilot│
   ╰─────────────────────────────────────────────────────╯
 

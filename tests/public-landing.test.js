@@ -719,7 +719,7 @@ test('hero is headline, one sentence and one CTA, with the BLOCKED replay, a Pro
   assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
   assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
   const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
-  assert.match(freePlan, /On your machine the first 7 days are full Pro, automatic, no card; then 2 thumbs a day/, 'free limits stay in the Free pricing card');
+  assert.match(freePlan, /On your machine the first 7 days are full Pro, automatic, no card; typed thumbs then have no daily limit/, 'free limits stay in the Free pricing card');
   assert.match(freePlan, /The first 3 are active/, 'the 3-rule limit stays in the Free pricing card');
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);

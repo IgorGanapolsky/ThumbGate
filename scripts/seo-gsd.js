@@ -577,7 +577,7 @@ const PRETOOLUSE_HOOK_GUIDE_SPEC = Object.freeze({
     ],
     [
       'What does it cost?',
-      'Free includes every default Denied check, 3 active learned rules and 2 thumbs a day. Pro is $19/month or $149/year and keeps every learned rule active, with recall and lesson search.',
+      'Free includes every default Denied check, 3 active learned rules and no daily limit on thumbs typed in the chat (2 a day from the command line or VS Code). Pro is $19/month or $149/year and keeps every learned rule active, with recall and lesson search.',
     ],
   ],
   relatedPaths: ['/guides/stop-repeated-ai-agent-mistakes', '/guides/local-ai-agent-guardrails', '/guides/claude-code-feedback'],
@@ -2307,7 +2307,7 @@ const PAGE_BLUEPRINTS = [
       },
       {
         question: 'What does it cost?',
-        answer: 'Free includes every default Denied check, 3 active learned rules and 2 thumbs a day. Pro is $19/month or $149/year and keeps every learned rule active, with recall and lesson search.',
+        answer: 'Free includes every default Denied check, 3 active learned rules and no daily limit on thumbs typed in the chat (2 a day from the command line or VS Code). Pro is $19/month or $149/year and keeps every learned rule active, with recall and lesson search.',
       },
     ],
     relatedPaths: ['/guides/claude-code-pretooluse-hook', '/guides/stop-repeated-ai-agent-mistakes', '/guides/claude-code-feedback'],
@@ -4034,7 +4034,7 @@ ${renderWebPageJsonLd(page, { appOrigin })}
           <h2>Try it on your commands</h2>
           <p>Paste a few commands into the free tester to see which ThumbGate denies by default.</p>
           <a class="cta-button" href="/#try">Test your commands</a>
-          <p><strong>Free:</strong> every default Denied check, 3 active learned rules, 2 thumbs a day. <strong>Pro:</strong> $19/month or $149/year. Teams can ask for a <a href="/pilot">14-day pilot</a>.</p>
+          <p><strong>Free:</strong> every default Denied check, 3 active learned rules, no daily limit on thumbs typed in the chat (2 a day from the command line or VS Code). <strong>Pro:</strong> $19/month or $149/year. Teams can ask for a <a href="/pilot">14-day pilot</a>.</p>
           <div class="proof-links">${proofLinks}</div>
           <a class="secondary-cta" href="${escapeHtml(page.cta.href)}" rel="noopener">${escapeHtml(page.cta.label)}</a>
         </div>
