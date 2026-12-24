@@ -60,7 +60,7 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 
 `applySharedStore` removes `CLAUDE_PROJECT_DIR` and `THUMBGATE_PROJECT_DIR` from the hook's own environment and, unless the kind is `none`, sets `THUMBGATE_FEEDBACK_DIR` to the chosen directory, which the capture child process and the gate engine inherit. Only for `kiro` does it create directories and set mode 0700. `runKiroGate` and `runKiroCapture` reach it through `useKiroStore(cwd, global)`, including on error paths, before any hook-run line is written. With `--global` it always applies the choice. Without it (the project copy) it applies only when the folder's Kiro store already exists. Where none exists, the project copy behaves as before this PR: it uses the usual store and creates `<folder>/.thumbgate` on first write.
 
-**Stepping aside.** `projectHookCovers(cwd, 'gate' | 'capture')` is true only when the opened folder's own project copy declares that job: the right trigger (`PreToolUse` or `UserPromptSubmit`), the exact command, not `enabled: false`, no `matcher`. It does not look at parent folders. When true, the global gate allows and the global capture prints nothing, so that Kiro CLI does not check and store everything twice. ThumbGate cannot check that Kiro loads the project copy. A file in the repository therefore decides whether the global hooks act in that folder. The error paths do not check it, so bad input can be denied by both copies. `init --agent=kiro --global` leaves the project copy in place.
+**Stepping aside.** `projectHookCovers(cwd, 'gate' | 'capture')` is true only when the opened folder's own project copy declares that job: the right trigger (`PreToolUse` or `UserPromptSubmit`), the exact command, not `enabled: false`, no `matcher`. It does not look at parent folders. When true, the global gate allows and the global capture prints nothing, so that Kiro CLI does not check and store everything twice. ThumbGate cannot check that Kiro loads the project copy. A file in the repository therefore decides whether the global hooks act in that folder. The error paths do not check it, so bad input can be denied by both copies. `init --agent=kiro --global` writes the global file instead of a project one, and leaves an existing project copy in place. In the home folder the project path is the global file, so a plain `init` there leaves a `--global` file as it is.
 
 **Protecting the stores.** `selfProtectReason` (the Kiro gate's check that stops the agent editing ThumbGate's hooks) also denies file writes and edits under `~/.thumbgate/kiro`, and shell commands that name `.thumbgate/kiro` or the whole `~/.thumbgate` and also change files: a mutation command (bare or called by its path), a redirect into the store, or a redirect after `cd` or `pushd`. It is a text match and not a sandbox: a change made indirectly, through a script, a variable or another program, is not detected.
 
@@ -70,7 +70,7 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 
 **Undo.** Delete `~/.kiro/hooks/thumbgate.json`. Kiro stores stay on disk, and a project copy keeps using its folder's Kiro store. Removing a store directory loses its holds and lessons. `thumbgate uninstall` is not the undo for this: it removes ThumbGate from other agents too.
 
-**Working with PR 6909.** Both PRs change `runKiroGate`. When 6861 takes in 6909, the Kiro gate must keep 6909's check on the engine's verdict, after the store is chosen.
+**Working with PR 6909.** Both PRs change `runKiroGate`. When 6861 takes in 6909, the engine's verdict must pass through 6909's `applyBaseline(verdict, input, {env: process.env, host: 'kiro'})` (`scripts/security-baseline.js`), after the store is chosen. For the rest of the Kiro gate file, this PR's side is kept.
 
 ## Alternatives
 
@@ -122,4 +122,6 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 *   The risks above are not fixed here.
 *   A few plain reads of a store, such as `find` on it, are refused.
 *   An explicit `THUMBGATE_FEEDBACK_DIR` is not tested through the hooks.
+*   Mode 0700 is best effort: if the folder cannot be created or changed, the hook carries on.
+*   The write and edit check covers the Kiro tool names the gate recognizes; a file tool under another name is not checked.
 *   "No file appears in a repo" covers hook runs only; `init` writes `.kiro/settings/mcp.json`, the steering file and `.thumbgate/` in the folder it runs in.

@@ -249,6 +249,9 @@ test('init --agent kiro --global also writes ~/.kiro/hooks/thumbgate.json; defau
   assert.equal(fs.existsSync(path.join(fresh, '.kiro', 'hooks', 'thumbgate.json')), false);
   const global = JSON.parse(fs.readFileSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json'), 'utf8'));
   assert.deepEqual(global, gate.KIRO_HOOKS_GLOBAL);
+  // A plain init run from the home folder does not turn the global hooks back into project ones.
+  assert.equal(go([], home).status, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.kiro', 'hooks', 'thumbgate.json'), 'utf8')), gate.KIRO_HOOKS_GLOBAL);
   const hookOnly = go(['--wire-hooks', '--global'], tmp());
   assert.equal(hookOnly.status, 0, hookOnly.stderr);
   assert.match(hookOnly.stdout, /already wired for kiro at ~\/\.kiro\/hooks\/thumbgate\.json/);

@@ -2,28 +2,26 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-23-kiro-hook-hardening.md
-doc_sha256: 170beed388a1f0bdbabb5dc48cf2fed12e00082b91a7133e103fbd756ab7dbc9
-reviewer_run: a0d1ff90c8f0d0d7b
+doc_sha256: 3365827be727e27449bb87ac812c7d08c5898c50e1175c826ed844b6693ee537
+reviewer_run: a42e6d7b95afcf4d1
 verdict: GO
 blockers: 0
 ---
 
-Reviewer read the doc and the working-tree code, read-only. Findings, copied from its report, with how each was resolved in the doc (commit after this review):
-
-**Blocker:** none.
+Reviewer read the doc and the working-tree code, read-only. An earlier round on a previous revision (run aaf5f478c6972008a) was NO-GO: a store keyed on the repository root could replace a subfolder's own store. The design was narrowed to one store per opened folder, and this round reviewed that. Findings, summarised from its report, with how each was resolved:
 
 **Major**
-1. Data-scope guarantee has a hole: in a scope whose feedback directory does not exist yet, `resolveFeedbackDir` does not throw and `applySharedStore` can create the shared store outside the scope. Resolution: doc now states the gap in Plan step 3 and lists the fix as a follow-up (Accepted trade-offs).
-2. The per-folder-hash alternative was rejected on a wrong reason (it is a small change inside `applySharedStore`). Resolution: Alternatives rewritten; it is the recommended follow-up.
-3. The cross-project leak is worse than stated: any agent running as the user can read `~/.thumbgate/kiro/*.jsonl`. Resolution: Risks says so; README says the store mixes projects.
-4. Concurrency claim too narrow (`writeFileSync` of the summary file). Resolution: Risks extended, other writers marked unverified.
 
-**Doc/code mismatches (5-8):** init removal regex and `--wire-hooks --global` do not remove the project copy; capture uses the process cwd, not the payload cwd; listed tests that do not exist. Resolution: all corrected in the doc and README.
+1. A project copy appearing mid-session (by the person, the agent or `git pull`) can switch the global hooks off before Kiro loads it. Accepted for the draft: stated in Risks, and the live run must check that a force push is still refused, else stepping aside changes before the PR leaves draft.
+2. The documented `thumbgate compass` check shows nothing for global stores. Resolved: the README scopes that check to project hooks and says where to look otherwise.
+3. Only `thumbgate holds` finds Kiro-store holds; the dashboard, `unblock holds` and doctor do not. Accepted: stated in Risks and the README.
+4. `thumbgate uninstall` is not the undo for `--global`. Resolved in the doc and README.
 
-**Further code risks (9-13)** (nested repos borrow the parent's store, transient cwd uses the last active project, legacy store matches on folder name, permission details, sticky `process.env`): recorded as "Edge cases of the store lookup" in Risks; not fixed in this change.
+**Nit**
 
-**Nits:** "seven files" unverified; project key claim unverified; `init` still writes project settings files; missing alternatives (drop the thumb, XDG path); undo text accurate.
-
-Could not verify: shell behaviour, test results, whether a data scope is ever set inside a Kiro hook process.
-
-Verdict: GO
+1. State the 6909 merge contract and test `holds off` live: added.
+2. Some plain reads of a store are refused: accepted trade-off.
+3. README overstated the protection: qualified.
+4. A store may not be identifiable from its log: accepted, with the hashes trade-off.
+5. `holds` no longer reaches another agent's folder-name store once a Kiro store exists: added to "Split data".
+6. `--dry-run` message and no hook-level test for `THUMBGATE_FEEDBACK_DIR`: the test gap is an accepted trade-off; the dry-run message is left as is.

@@ -989,6 +989,10 @@ function writeKiroHooks({ global = false } = {}) {
   const shown = global ? '~/.kiro/hooks/thumbgate.json' : '.kiro/hooks/thumbgate.json';
   const hooksText = JSON.stringify(require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate'))[global ? 'KIRO_HOOKS_GLOBAL' : 'KIRO_HOOKS'], null, 2) + '\n';
   if (fs.existsSync(hooksFile) && fs.readFileSync(hooksFile, 'utf8') === hooksText) return false;
+  // Run from the home folder, the project path is the global file: a plain init never downgrades a --global install.
+  const homeFile = path.join(os.homedir(), '.kiro', 'hooks', 'thumbgate.json');
+  if (!global && fs.existsSync(hooksFile) && fs.existsSync(homeFile) && fs.realpathSync(hooksFile) === fs.realpathSync(homeFile)
+    && fs.readFileSync(homeFile, 'utf8').includes('kiro-gate --global')) return false;
   fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
   fs.writeFileSync(hooksFile, hooksText);
   console.log(`  Kiro: wrote ${shown} (PreToolUse gate check + typed thumbs capture)`);
