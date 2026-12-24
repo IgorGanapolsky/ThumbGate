@@ -113,6 +113,18 @@ describe('install-shim', () => {
     });
   });
 
+  test('two hooks install once where mkdir reports success to both of them', () => {
+    const run = concurrentHook();
+    // uutils mkdir 0.10.0 (Ubuntu 26.04) returns 0 when another process creates the folder at the same moment.
+    fs.writeFileSync(path.join(tmpDir, 'fakebin', 'mkdir'), '#!/bin/sh\nif [ $# -eq 1 ]; then /bin/mkdir "$1" 2>/dev/null || [ -d "$1" ]; else exec /bin/mkdir "$@"; fi\n', { mode: 0o755 });
+    return Promise.all([run(), run()]).then(([a, b]) => {
+      assert.match(a, /runtime-ran/);
+      assert.match(b, /runtime-ran/);
+      assert.equal(npmCalls(), 1, 'one installer');
+      assert.equal(fs.existsSync(rt('rt')), false, 'no second runtime inside the first');
+    });
+  });
+
   test('a hook that starts a second after the installer began still waits for it', () => {
     const run = concurrentHook();
     const first = run();
@@ -130,7 +142,7 @@ describe('install-shim', () => {
 if [ "$1" = "$HOME/.thumbgate/channel-fail" ] && [ -f "$1" ]; then
   /usr/bin/find "$@"
   i=0
-  while [ -d "$HOME/.thumbgate/channel-install.lock" ] && [ "$i" -lt 160 ]; do sleep 0.05; i=$((i+1)); done
+  while [ -e "$HOME/.thumbgate/channel-install.lock" ] && [ "$i" -lt 160 ]; do sleep 0.05; i=$((i+1)); done
 else
   exec /usr/bin/find "$@"
 fi
@@ -144,56 +156,59 @@ fi
     assert.equal(npmCalls(), 1);
   });
 
-  test('a hook that loses the lock never deletes it', () => {
-    const r = runShim({ pre: (h) => { fs.mkdirSync(path.join(h, '.thumbgate', 'channel-install.lock'), { recursive: true }); } });
-    assert.match(r.stderr, /install\.sh/);
-    assert.equal(r.stdout.includes('npx-fallback'), false);
-    assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), true, 'the holder lock survives');
-    assert.equal(npmCalls(), 0);
-    assert.equal(fs.existsSync(rt()), false, 'no runtime dir created for the winner to nest into');
-  });
+  // The lock is a file. Older hooks made a folder, which must still be respected and expire.
+  for (const [kind, makeLock] of [['file', (p) => fs.writeFileSync(p, '')], ['folder from an older hook', (p) => fs.mkdirSync(p)]]) {
+    test(`a hook that loses the lock never deletes it (${kind})`, () => {
+      const r = runShim({ pre: (h) => { makeLock(path.join(h, '.thumbgate', 'channel-install.lock')); } });
+      assert.match(r.stderr, /install\.sh/);
+      assert.equal(r.stdout.includes('npx-fallback'), false);
+      assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), true, 'the holder lock survives');
+      assert.equal(npmCalls(), 0);
+      assert.equal(fs.existsSync(rt()), false, 'no runtime dir created for the winner to nest into');
+    });
 
-  test('only one hook may reclaim a stale lock while another is replacing it', () => {
-    const lock = path.join(tmpDir, '.thumbgate', 'channel-install.lock');
-    const r = runShim({ pre: () => {
-      fs.mkdirSync(lock);
-      const old = new Date(Date.now() - 30 * 60 * 1000);
-      fs.utimesSync(lock, old, old);
-      fs.mkdirSync(lock + '.reap');
-    } });
-    assert.equal(npmCalls(), 0, 'a second reaper must not begin installation');
-    assert.equal(fs.existsSync(lock), true);
-    assert.equal(fs.existsSync(lock + '.reap'), true);
-    assert.match(r.stderr, /install\.sh/);
-  });
+    test(`only one hook may reclaim a stale lock while another is replacing it (${kind})`, () => {
+      const lock = path.join(tmpDir, '.thumbgate', 'channel-install.lock');
+      const r = runShim({ pre: () => {
+        makeLock(lock);
+        const old = new Date(Date.now() - 30 * 60 * 1000);
+        fs.utimesSync(lock, old, old);
+        makeLock(lock + '.reap');
+      } });
+      assert.equal(npmCalls(), 0, 'a second reaper must not begin installation');
+      assert.equal(fs.existsSync(lock), true);
+      assert.equal(fs.existsSync(lock + '.reap'), true);
+      assert.match(r.stderr, /install\.sh/);
+    });
 
-  test('locks left by a killed installer and a killed reaper expire', () => {
-    const lock = path.join(tmpDir, '.thumbgate', 'channel-install.lock');
-    const r = runShim({ pre: () => {
-      const old = new Date(Date.now() - 30 * 60 * 1000);
-      for (const dir of [lock, lock + '.reap']) {
-        fs.mkdirSync(dir);
-        fs.utimesSync(dir, old, old);
-      }
-    } });
-    assert.match(r.stdout, /runtime-ran/);
-    assert.equal(npmCalls(), 1);
-    assert.equal(fs.existsSync(lock), false);
-    assert.equal(fs.existsSync(lock + '.reap'), false);
-  });
+    test(`locks left by a killed installer and a killed reaper expire (${kind})`, () => {
+      const lock = path.join(tmpDir, '.thumbgate', 'channel-install.lock');
+      const r = runShim({ pre: () => {
+        const old = new Date(Date.now() - 30 * 60 * 1000);
+        for (const dir of [lock, lock + '.reap']) {
+          makeLock(dir);
+          fs.utimesSync(dir, old, old);
+        }
+      } });
+      assert.match(r.stdout, /runtime-ran/);
+      assert.equal(npmCalls(), 1);
+      assert.equal(fs.existsSync(lock), false);
+      assert.equal(fs.existsSync(lock + '.reap'), false);
+    });
 
-  test('an expired lock is reclaimed even while the pause stamp is fresh', () => {
-    const r = runShim({ pre: (h) => {
-      const dir = path.join(h, '.thumbgate'); fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, 'channel-fail'), '');
-      const l = path.join(dir, 'channel-install.lock'); fs.mkdirSync(l);
-      const old = new Date(Date.now() - 30 * 60 * 1000); fs.utimesSync(l, old, old);
-    } });
-    // The stamp is fresh and no lock is held after reclaiming it, so the pause applies: npx, quickly, no 45 second wait.
-    assert.match(r.stderr, /install\.sh/);
-    assert.equal(r.stdout.includes('npx-fallback'), false);
-    assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), false, 'the dead lock was removed');
-  });
+    test(`an expired lock is reclaimed even while the pause stamp is fresh (${kind})`, () => {
+      const r = runShim({ pre: (h) => {
+        const dir = path.join(h, '.thumbgate'); fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'channel-fail'), '');
+        const l = path.join(dir, 'channel-install.lock'); makeLock(l);
+        const old = new Date(Date.now() - 30 * 60 * 1000); fs.utimesSync(l, old, old);
+      } });
+      // The stamp is fresh and no lock is held after reclaiming it, so the pause applies: npx, quickly, no 45 second wait.
+      assert.match(r.stderr, /install\.sh/);
+      assert.equal(r.stdout.includes('npx-fallback'), false);
+      assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), false, 'the dead lock was removed');
+    });
+  }
 
   test('with the channel unreachable the shim stops with an install hint, says so and pauses channel tries', () => {
     const r = runShim({ version: 'not-a-version' });
