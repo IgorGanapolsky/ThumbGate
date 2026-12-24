@@ -56,6 +56,16 @@ const MAX_CODES = 10000;
 const MAX_TOKENS = 50000;
 const STORE_FILE_VERSION = 1;
 
+// Lost-response protection (docs/designs/2026-12-24-oauth-refresh-lost-response.md).
+// A consumed refresh token keeps a sealed copy of the pair that replaced it, so a retry of the old
+// token inside the window gets the same pair back. Late reuse is detected; revoking on it is off
+// until the logs show how often honest clients hit it (createStore option `reuseRevoke`).
+const REFRESH_REPLAY_WINDOW_MS = 60 * 1000;
+const CONSUMED_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_CONSUMED_PER_FAMILY = 3;
+const MAX_CONSUMED = 20000;
+const SEAL_SALT = Buffer.from('thumbgate.refresh.seal.v1');
+
 function now() {
   return Date.now();
 }
@@ -97,6 +107,8 @@ function createStore(options = {}) {
     codes: new Map(),
     tokens: new Map(),
     refreshTokens: new Map(),
+    consumedRefresh: new Map(),
+    reuseRevoke: options.reuseRevoke === true,
     persistPath: options.persistPath || null,
   };
   store.restored = { clients: 0, tokens: 0, refreshTokens: 0 };
@@ -135,6 +147,15 @@ function loadStore(store, knownKeys = []) {
   };
   restore(raw.tokens, store.tokens, MAX_TOKENS);
   restore(raw.refreshTokens, store.refreshTokens, MAX_TOKENS);
+  const consumedRows = (Array.isArray(raw.consumedRefresh) ? raw.consumedRefresh : [])
+    .filter((row) => row && row.digest && row.expiresAt > t)
+    .sort((a, b) => (a.usedAt - b.usedAt) || String(a.digest).localeCompare(String(b.digest)));
+  for (const row of consumedRows) {
+    const { digest, boundKeyRef, sealed, ...rest } = row;
+    const boundKey = row.accountEmail ? '' : keyByRef.get(boundKeyRef);
+    if (!boundKey && !row.accountEmail) continue; // key rotated or removed
+    addConsumed(store, digest, { ...rest, boundKey, sealed: t <= row.replayUntil ? String(sealed || '') : '' });
+  }
   return store;
 }
 
@@ -154,6 +175,12 @@ function saveStore(store) {
     clients: [...store.clients.values()],
     tokens: dump(store.tokens),
     refreshTokens: dump(store.refreshTokens),
+    consumedRefresh: [...store.consumedRefresh.entries()]
+      .filter(([, v]) => v && v.expiresAt > t)
+      .map(([digest, v]) => {
+        const { boundKey, sealed, ...rest } = v;
+        return { ...rest, digest, boundKeyRef: tokenDigest(boundKey || ''), ...(t <= v.replayUntil && sealed ? { sealed } : {}) };
+      }),
   };
   try {
     fs.mkdirSync(path.dirname(store.persistPath), { recursive: true });
@@ -166,6 +193,67 @@ function saveStore(store) {
     store.unsaved = true;
     return false; // never fail an auth request because the disk write failed
   }
+}
+
+/** Result objects carry `reason` and `delayS` as non-enumerable properties: they reach the logs, never the HTTP body. */
+function withOutcome(result, reason, delayS) {
+  Object.defineProperty(result, 'reason', { value: reason, enumerable: false });
+  if (delayS !== undefined) Object.defineProperty(result, 'delayS', { value: Math.max(0, delayS), enumerable: false });
+  return result;
+}
+
+function sealKey(oldRefreshToken, familyId) {
+  return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(String(oldRefreshToken), 'utf8'), SEAL_SALT, Buffer.from(String(familyId)), 32));
+}
+
+/** base64( nonce(12) | tag(16) | ciphertext ), keyed from the old refresh token, which is never stored. */
+function sealPair(oldRefreshToken, digest, familyId, payload) {
+  const nonce = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', sealKey(oldRefreshToken, familyId), nonce);
+  cipher.setAAD(Buffer.from(digest));
+  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  return Buffer.concat([nonce, cipher.getAuthTag(), ct]).toString('base64');
+}
+
+function unsealPair(oldRefreshToken, digest, familyId, sealed) {
+  try {
+    const raw = Buffer.from(String(sealed || ''), 'base64');
+    if (raw.length < 29) return null;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', sealKey(oldRefreshToken, familyId), raw.subarray(0, 12));
+    decipher.setAAD(Buffer.from(digest));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    const payload = JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8'));
+    return payload && payload.access_token && payload.refresh_token ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Add a consumed-refresh row, keeping at most MAX_CONSUMED_PER_FAMILY per family and MAX_CONSUMED overall. */
+function addConsumed(store, digest, row) {
+  const map = store.consumedRefresh;
+  const t = now();
+  const lowest = (entries, field) => entries.reduce((min, e) => (min === null || e[1][field] < min[1][field] ? e : min), null);
+  if (row.familyId) {
+    const family = [...map.entries()].filter(([, v]) => v.familyId === row.familyId && v.sealed && t > v.replayUntil);
+    for (const [, v] of family) v.sealed = ''; // the window is over: the sealed copy is no longer needed
+    const same = [...map.entries()].filter(([k, v]) => v.familyId === row.familyId && k !== digest);
+    if (same.length >= MAX_CONSUMED_PER_FAMILY) map.delete(lowest(same, 'usedAt')[0]);
+  }
+  if (map.size >= MAX_CONSUMED && !map.has(digest)) {
+    const victim = lowest([...map.entries()], 'expiresAt');
+    if (victim) map.delete(victim[0]);
+  }
+  map.set(digest, row);
+}
+
+/** End a whole authorization: every access token, refresh token and consumed row of one family. */
+function revokeFamily(store, familyId) {
+  if (!familyId) return;
+  for (const map of [store.tokens, store.refreshTokens, store.consumedRefresh]) {
+    for (const [k, v] of map) if (v.familyId === familyId) map.delete(k);
+  }
+  saveStore(store);
 }
 
 /** Insert into a Map, evicting the oldest entry (FIFO) once `max` is reached. */
@@ -397,10 +485,11 @@ function exchangeCode(store, { code, codeVerifier, clientId, redirectUri, resour
     scope: entry.scope,
     clientId,
     aud: entry.resource || resource || '',
+    familyId: randomToken(16),
   });
 }
 
-function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud }) {
+function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud, familyId, save = true }) {
   const subject = accountEmail ? { boundKey: '', accountEmail } : { boundKey };
   const accessToken = `tgat_${randomToken(32)}`;
   const refreshToken = `tgrt_${randomToken(32)}`;
@@ -409,6 +498,7 @@ function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud })
     scope,
     clientId,
     aud,
+    ...(familyId ? { familyId } : {}),
     expiresAt: now() + ACCESS_TOKEN_TTL_MS,
   }, MAX_TOKENS);
   capInsert(store.refreshTokens, tokenDigest(refreshToken), {
@@ -416,9 +506,10 @@ function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud })
     scope,
     clientId,
     aud,
+    ...(familyId ? { familyId } : {}),
     expiresAt: now() + REFRESH_TOKEN_TTL_MS,
   }, MAX_TOKENS);
-  saveStore(store);
+  if (save) saveStore(store);
   return {
     access_token: accessToken,
     token_type: 'Bearer',
@@ -432,41 +523,108 @@ function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud })
  * Refresh-token grant. Refresh tokens are single-use and rotate (OAuth 2.1
  * §4.3.1 for public clients): the presented one is consumed and a new pair is
  * issued. The scope may be narrowed, never widened.
+ *
+ * A bad request is validated BEFORE the token is consumed, so it no longer burns a healthy session.
+ * A retry of an already-consumed token is answered from its consumed row (see the design doc).
+ * Every result carries a non-enumerable `reason` (and `delayS` on consumed-row paths) for the logs.
  */
 function refreshAccessToken(store, { refreshToken, clientId, scope, resource } = {}) {
+  const unknown = () => ({ error: 'invalid_grant', error_description: 'unknown refresh token' });
+  if (!refreshToken) return withOutcome(unknown(), 'unknown');
   const digest = tokenDigest(refreshToken);
-  const entry = refreshToken ? store.refreshTokens.get(digest) : null;
-  if (!entry) return { error: 'invalid_grant', error_description: 'unknown refresh token' };
-  store.refreshTokens.delete(digest);
+  const entry = store.refreshTokens.get(digest);
+  if (!entry) return refreshFromConsumed(store, digest, refreshToken, { clientId, scope, resource });
+
   if (now() > entry.expiresAt) {
-    saveStore(store);
-    return { error: 'invalid_grant', error_description: 'refresh token expired' };
+    return withOutcome({ error: 'invalid_grant', error_description: 'refresh token expired' }, 'expired');
   }
-  if (entry.clientId !== clientId) {
-    saveStore(store);
-    return { error: 'invalid_grant', error_description: 'client mismatch' };
+  if (!clientId || entry.clientId !== clientId) {
+    return withOutcome({ error: 'invalid_grant', error_description: 'client mismatch' }, 'validation_failed');
   }
   if (entry.aud && resource && entry.aud !== resource) {
-    saveStore(store);
-    return { error: 'invalid_target', error_description: 'resource indicator mismatch' };
+    return withOutcome({ error: 'invalid_target', error_description: 'resource indicator mismatch' }, 'validation_failed');
   }
   let grantedScope = entry.scope;
   if (scope) {
     const granted = new Set(String(entry.scope).split(/\s+/).filter(Boolean));
     const requested = String(scope).split(/\s+/).filter(Boolean);
     if (requested.length === 0 || requested.some((s) => !granted.has(s))) {
-      saveStore(store);
-      return { error: 'invalid_scope', error_description: 'refresh may not widen scope' };
+      return withOutcome({ error: 'invalid_scope', error_description: 'refresh may not widen scope' }, 'validation_failed');
     }
     grantedScope = requested.join(' ');
   }
-  return issueTokenPair(store, {
+
+  const familyId = entry.familyId || randomToken(16); // a legacy entry gets its family on first rotation
+  const pair = issueTokenPair(store, {
     boundKey: entry.boundKey,
     accountEmail: entry.accountEmail,
     scope: grantedScope,
     clientId: entry.clientId,
     aud: entry.aud,
+    familyId,
+    save: false,
   });
+  const t = now();
+  const subject = entry.accountEmail ? { boundKey: '', accountEmail: entry.accountEmail } : { boundKey: entry.boundKey };
+  store.refreshTokens.delete(digest);
+  addConsumed(store, digest, {
+    ...subject,
+    familyId,
+    clientId: entry.clientId,
+    scope: grantedScope,
+    aud: entry.aud || '',
+    usedAt: t,
+    replayUntil: t + REFRESH_REPLAY_WINDOW_MS,
+    successorRefreshDigest: tokenDigest(pair.refresh_token),
+    sealed: sealPair(refreshToken, digest, familyId, { access_token: pair.access_token, refresh_token: pair.refresh_token, scope: pair.scope }),
+    expiresAt: t + CONSUMED_RECORD_TTL_MS,
+  });
+  saveStore(store);
+  return withOutcome(pair, 'rotated');
+}
+
+function sameScopeSet(requested, granted) {
+  const a = [...new Set(String(requested).split(/\s+/).filter(Boolean))].sort().join(' ');
+  const b = [...new Set(String(granted).split(/\s+/).filter(Boolean))].sort().join(' ');
+  return a === b;
+}
+
+/** A refresh token that is not live: answer from its consumed row, if there is one. */
+function refreshFromConsumed(store, digest, refreshToken, { clientId, scope, resource }) {
+  const unknown = (reason, delayS) => withOutcome({ error: 'invalid_grant', error_description: 'unknown refresh token' }, reason, delayS);
+  const row = store.consumedRefresh.get(digest);
+  const t = now();
+  if (!row || t > row.expiresAt) return unknown('unknown');
+  const delayS = Math.floor((t - row.usedAt) / 1000);
+  if (!clientId || row.clientId !== clientId) return unknown('client_mismatch');
+
+  if (t <= row.replayUntil) {
+    if (scope && !sameScopeSet(scope, row.scope)) {
+      return withOutcome({ error: 'invalid_scope', error_description: 'scope differs from the original request' }, 'validation_failed');
+    }
+    if (row.aud && resource && row.aud !== resource) {
+      return withOutcome({ error: 'invalid_target', error_description: 'resource indicator mismatch' }, 'validation_failed');
+    }
+    if (!store.refreshTokens.has(row.successorRefreshDigest)) return unknown('replay_unavailable', delayS);
+    const payload = row.sealed ? unsealPair(refreshToken, digest, row.familyId, row.sealed) : null;
+    if (!payload) return unknown('unseal_failed', delayS);
+    const access = store.tokens.get(tokenDigest(payload.access_token));
+    if (!access || t > access.expiresAt) return unknown('replay_unavailable', delayS);
+    return withOutcome({
+      access_token: payload.access_token,
+      token_type: 'Bearer',
+      expires_in: Math.max(0, Math.floor((access.expiresAt - t) / 1000)),
+      refresh_token: payload.refresh_token,
+      scope: payload.scope,
+    }, 'replay_served', delayS);
+  }
+
+  row.sealed = ''; // the window is over
+  if (store.reuseRevoke) {
+    revokeFamily(store, row.familyId);
+    return unknown('reuse_family_revoked', delayS);
+  }
+  return unknown('reuse_would_revoke', delayS);
 }
 
 /** Resolve an access token to its session, or null if invalid/expired. */
@@ -504,7 +662,7 @@ function listAccountConnections(store, accountEmail) {
 
 /** End every connection of a signed-in account, codes not yet exchanged included. */
 function disconnectAccount(store, accountEmail) {
-  for (const map of [store.codes, store.tokens, store.refreshTokens]) {
+  for (const map of [store.codes, store.tokens, store.refreshTokens, store.consumedRefresh]) {
     for (const [id, row] of map) if (accountEmail && row.accountEmail === accountEmail) map.delete(id);
   }
   saveStore(store);
@@ -518,6 +676,9 @@ function pruneExpired(store) {
   if (store.refreshTokens) {
     for (const [k, v] of store.refreshTokens) if (t > v.expiresAt) store.refreshTokens.delete(k);
   }
+  if (store.consumedRefresh) {
+    for (const [k, v] of store.consumedRefresh) if (t > v.expiresAt) store.consumedRefresh.delete(k);
+  }
 }
 
 module.exports = {
@@ -527,6 +688,11 @@ module.exports = {
   tokenDigest,
   refreshAccessToken,
   REFRESH_TOKEN_TTL_MS,
+  REFRESH_REPLAY_WINDOW_MS,
+  CONSUMED_RECORD_TTL_MS,
+  MAX_CONSUMED_PER_FAMILY,
+  MAX_CONSUMED,
+  revokeFamily,
   buildProtectedResourceMetadata,
   buildAuthServerMetadata,
   registerClient,

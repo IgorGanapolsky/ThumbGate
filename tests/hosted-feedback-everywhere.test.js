@@ -43,7 +43,7 @@ function issueCode(store, clientId, challenge, boundKey = 'k1') {
   }).code;
 }
 
-test('refresh tokens rotate, are single-use and cannot widen scope', () => {
+test('refresh tokens rotate, are single-use and cannot widen scope', (t) => {
   const store = oauth.createStore();
   const client = oauth.registerClient(store, { redirect_uris: [REDIRECT_URI] });
   assert.ok(client.grant_types.includes('refresh_token'));
@@ -61,7 +61,11 @@ test('refresh tokens rotate, are single-use and cannot widen scope', () => {
   assert.ok(next.refresh_token && next.refresh_token !== tok.refresh_token);
   assert.ok(oauth.resolveAccessToken(store, next.access_token));
 
-  assert.equal(oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id }).error, 'invalid_grant', 'old refresh token is spent');
+  // A retry of the spent token inside the replay window (a lost response) gets the same pair back.
+  const retry = oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id });
+  assert.equal(retry.access_token, next.access_token, 'a lost response is replayed');
+  assert.equal(retry.refresh_token, next.refresh_token);
+  assert.equal(retry.scope, next.scope);
 
   const third = oauth.refreshAccessToken(store, { refreshToken: next.refresh_token, clientId: client.client_id, scope: 'mcp:read' });
   assert.equal(third.scope, 'mcp:read', 'scope can narrow');
@@ -75,6 +79,11 @@ test('refresh tokens rotate, are single-use and cannot widen scope', () => {
   });
   assert.equal(oauth.refreshAccessToken(store, { refreshToken: tok2.refresh_token, clientId: 'tg_other' }).error, 'invalid_grant', 'client binding enforced');
   assert.deepEqual(oauth.buildAuthServerMetadata('https://thumbgate.ai').grant_types_supported, ['authorization_code', 'refresh_token']);
+
+  // After the window the old token is spent for good (and the session stays alive).
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(oauth.REFRESH_REPLAY_WINDOW_MS + 1000);
+  assert.equal(oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id }).error, 'invalid_grant', 'old refresh token is spent');
 });
 
 test('durable store survives a restart, keeps no plaintext secrets, and drops sessions of a rotated key', () => {

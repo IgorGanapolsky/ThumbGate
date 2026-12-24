@@ -1107,7 +1107,7 @@
     "test:mcp-config": "node --test tests/mcp-config.test.js tests/mcp-capability-exposure.test.js",
     "test:mcp-tool-annotations": "node --test tests/mcp-tool-annotations.test.js tests/claude-directory-privacy.test.js",
     "test:mcp-policy": "node --test tests/mcp-policy.test.js",
-    "test:mcp-oauth": "node --test tests/mcp-oauth.test.js tests/oauth-bad-input.test.js",
+    "test:mcp-oauth": "node --test tests/mcp-oauth.test.js tests/oauth-bad-input.test.js tests/mcp-oauth-refresh-replay.test.js",
     "test:mcp-oauth-flow": "node --test tests/mcp-oauth-flow.test.js tests/hosted-feedback-everywhere.test.js",
     "test:plan-gate": "node --test tests/plan-gate.test.js",
     "test:pulse": "node --test tests/pulse.test.js",

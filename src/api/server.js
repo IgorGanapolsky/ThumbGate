@@ -581,7 +581,7 @@ const oauthStore = mcpOauth.createStore({
 // key, code or email. Silent in tests.
 function logOauthTokenResult(grant, result) {
   if (process.env.NODE_ENV === 'test') return;
-  console.log(JSON.stringify({ event: 'oauth_token', grant, ok: !result.error, error: result.error || undefined, reason: result.error_description || undefined }));
+  console.log(JSON.stringify({ event: 'oauth_token', grant, ok: !result.error, error: result.error || undefined, reason: result.error_description || undefined, outcome: result.reason, delayS: result.delayS }));
 }
 if (oauthStore.persistPath && process.env.NODE_ENV !== 'test') {
   console.log(JSON.stringify({ event: 'oauth_store_loaded', ...oauthStore.restored }));
