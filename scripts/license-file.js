@@ -17,9 +17,17 @@ function licenseFilePath(homeDir) {
   return path.join(home, '.thumbgate', 'license.json');
 }
 
-/** First 16 hex characters of SHA-256(key): a consistency tag, not a secret. */
+const TOKEN_TAG_CACHE = new Map();
+
+/** 16 hex character consistency tag derived via scrypt (not a secret). */
 function tokenForKey(key) {
-  return crypto.createHash('sha256').update(String(key || '').trim()).digest('hex').slice(0, 16);
+  const normalized = String(key || '').trim();
+  const cached = TOKEN_TAG_CACHE.get(normalized);
+  if (cached !== undefined) return cached;
+  const tag = crypto.scryptSync(normalized, 'thumbgate-license-tag-v1', 8).toString('hex');
+  if (TOKEN_TAG_CACHE.size >= 256) TOKEN_TAG_CACHE.clear();
+  TOKEN_TAG_CACHE.set(normalized, tag);
+  return tag;
 }
 
 function readLicenseData(homeDir) {

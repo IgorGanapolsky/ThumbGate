@@ -75,6 +75,17 @@ function readUsage(feedbackDir) {
 }
 
 const UPGRADE_NOTE = 'Pro lifts this: https://thumbgate.ai/pricing';
+const FREE_USAGE_DIGEST_CACHE = new Map();
+
+function freeUsageDigest(key) {
+  const raw = String(key);
+  const cached = FREE_USAGE_DIGEST_CACHE.get(raw);
+  if (cached !== undefined) return cached;
+  const digest = crypto.scryptSync(raw, 'thumbgate-free-usage-v1', 16).toString('hex');
+  if (FREE_USAGE_DIGEST_CACHE.size >= 1024) FREE_USAGE_DIGEST_CACHE.clear();
+  FREE_USAGE_DIGEST_CACHE.set(raw, digest);
+  return digest;
+}
 
 /**
  * May this free account run this tool now? Counts a capture only when asked to (count: true), so a
@@ -87,7 +98,7 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
   if (toolName !== 'capture_feedback') return { allowed: true };
   const day = now.toISOString().slice(0, 10);
   const usage = readUsage(feedbackDir);
-  const digest = crypto.createHash('sha256').update(String(key)).digest('hex').slice(0, 32);
+  const digest = freeUsageDigest(key);
   const entry = usage[digest] && usage[digest].day === day ? usage[digest] : { day, captures: 0 };
   if (entry.captures >= FREE_DAILY_CAPTURES) {
     return { allowed: false, message: `Free plan: ${FREE_DAILY_CAPTURES} thumbs a day, used up for today. ${UPGRADE_NOTE}` };
@@ -112,7 +123,7 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
 function releaseFreeCapture({ key, feedbackDir, now = new Date() }) {
   const day = now.toISOString().slice(0, 10);
   const usage = readUsage(feedbackDir);
-  const digest = crypto.createHash('sha256').update(String(key)).digest('hex').slice(0, 32);
+  const digest = freeUsageDigest(key);
   const entry = usage[digest];
   if (!entry || entry.day !== day || entry.captures < 1) return;
   entry.captures -= 1;
