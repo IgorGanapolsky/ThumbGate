@@ -303,10 +303,11 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
 
   test('"thumbgate" inside a path does not make a command ThumbGate\'s, running the program or package does', () => {
     const { isThumbgateCommand } = require('../scripts/auto-wire-hooks');
-    for (const command of ['/home/u/thumbgate-project/company gate-check', '/home/u/thumbgate/company gate-check', 'my-thumbgate gate-check']) {
+    for (const command of ['/home/u/thumbgate-project/company gate-check', '/home/u/thumbgate/company gate-check', 'my-thumbgate gate-check',
+      'node /opt/company/bin/cli.js gate-check --profile=thumbgate', 'company --profile=thumbgate gate-check', 'company gate-check --tool thumbgate']) {
       assert.equal(isThumbgateCommand(command), false, command);
     }
-    for (const command of [OLD('gate-check'), 'thumbgate gate-check', 'THUMBGATE_STRICT=1 thumbgate gate-check', 'npx -y thumbgate@latest gate-check',
+    for (const command of [OLD('gate-check'), 'thumbgate gate-check', 'THUMBGATE_STRICT=1 thumbgate gate-check', 'npx -y thumbgate@latest gate-check', 'npx --package=thumbgate thumbgate gate-check',
       '"/home/u/.thumbgate/bin/thumbgate-hook" gate-check', 'node "/gone/ThumbGate/bin/cli.js" gate-check', 'node /x/node_modules/thumbgate/bin/cli.js gate-check',
       '"C:\\\\npm\\\\thumbgate.cmd" gate-check', 'bash /x/scripts/generate-pretool-hook.sh']) {
       assert.equal(isThumbgateCommand(command), true, command);
@@ -364,6 +365,11 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     assertRepaired(box);
     assert.ok(fs.lstatSync(box.file).isSymbolicLink());
     assert.equal(fs.statSync(real).mode & 0o777, 0o600);
+
+    fs.rmSync(real); // a symlink whose file is not there yet gets the file, not a replacement for the link
+    box.run(['-e', `require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))}).wireGeminiHooks({})`]);
+    assert.ok(fs.lstatSync(box.file).isSymbolicLink());
+    assert.match(fs.readFileSync(real, 'utf8'), /BeforeTool/);
   });
 
   test('settings with comments are left alone, and the person is told', () => {

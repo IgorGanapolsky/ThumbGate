@@ -1023,12 +1023,13 @@ const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
 
 // Another tool may have a subcommand called gate-check too: a command is ours only when it runs the thumbgate program or
 // package, a script only ThumbGate ships, or the bin/cli.js of a ThumbGate checkout, which may sit in a folder of any name.
-// "thumbgate" elsewhere in a path (~/thumbgate-project/other-tool) proves nothing.
-const THUMBGATE_PROGRAM = /(^|[\s"'\\/@=])thumbgate(-hook)?(@[\w.^~-]+)?(\.(cmd|ps1|exe))?(?=$|[\s"';|&)]|[\\/]+bin[\\/]+cli\.js)/i;
+// "thumbgate" elsewhere in a path (~/thumbgate-project/other-tool) or in an argument (--profile=thumbgate) proves nothing.
+const THUMBGATE_PROGRAM = /(^|[\s"'\\/@]|--package=)thumbgate(-hook)?(@[\w.^~-]+)?(\.(cmd|ps1|exe))?(?=$|[\s"';|&)]|[\\/]+bin[\\/]+cli\.js)/i;
 
 function isThumbgateCommand(command) {
-  if (THUMBGATE_PROGRAM.test(command) || /generate-pretool-hook\.sh|hook-auto-capture\.sh/i.test(command)) return true;
-  const [, a, b, c] = /"([^"]*bin[\\/]+cli\.js)"|'([^']*bin[\\/]+cli\.js)'|(\S*bin[\\/]+cli\.js)/.exec(command) || [];
+  const program = command.split(/\s(?:gate-check|hook-auto-capture)\b/)[0]; // what follows the subcommand is arguments
+  if (THUMBGATE_PROGRAM.test(program) || /generate-pretool-hook\.sh|hook-auto-capture\.sh/i.test(command)) return true;
+  const [, a, b, c] = /"([^"]*bin[\\/]+cli\.js)"|'([^']*bin[\\/]+cli\.js)'|(\S*bin[\\/]+cli\.js)/.exec(program) || [];
   try {
     return JSON.parse(fs.readFileSync(path.join(path.dirname(a || b || c), '..', 'package.json'), 'utf8')).name === 'thumbgate';
   } catch {
@@ -1083,7 +1084,11 @@ function unreadableHookFile(settingsPath) {
 function saveHookFile(settingsPath, settings) {
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
   const exists = fs.existsSync(settingsPath);
-  const target = exists ? fs.realpathSync(settingsPath) : settingsPath; // a dotfiles symlink stays a symlink
+  let target = settingsPath; // a dotfiles symlink stays a symlink, also when its file does not exist yet
+  if (exists) target = fs.realpathSync(settingsPath);
+  else if (fs.lstatSync(settingsPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    target = path.resolve(path.dirname(settingsPath), fs.readlinkSync(settingsPath));
+  }
   const tmp = `${target}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', exists ? { mode: 0o600 } : undefined);
