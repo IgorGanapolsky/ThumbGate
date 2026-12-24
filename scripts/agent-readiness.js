@@ -563,6 +563,10 @@ function generateAgentReadinessReport(options = {}) {
     warnings.push(gitScale.recommendation);
   }
   if (hookRuntime.stale || hookRuntime.drifted) warnings.push(hookRuntime.recommendation);
+  if (registeredHooks.some((hook) => hook.agent === 'gemini')) {
+    const unguarded = require('./google-agent-hooks').geminiRuntimeWarning(homeDir);
+    if (unguarded) warnings.push(unguarded);
+  }
 
   return {
     generatedAt: new Date().toISOString(),

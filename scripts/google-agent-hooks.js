@@ -228,6 +228,21 @@ function hasUnreadGeminiHooks(filePath) {
   }
 }
 
+// The first release whose gate-check answers in Gemini CLI's own format. Gemini CLI ignores an older runtime's block.
+const FIRST_GEMINI_RUNTIME = '1.104.1';
+
+/** What to tell the person when the hook runtime is too old to block in Gemini CLI, or '' when it is not. */
+function geminiRuntimeWarning(homeDir) {
+  let version;
+  try {
+    version = JSON.parse(fs.readFileSync(path.join(homeDir, '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json'), 'utf8')).version;
+  } catch {
+    return ''; // no runtime yet: the hook installs a current one on its first call
+  }
+  if (!require('./check-update').isOlder(version, FIRST_GEMINI_RUNTIME)) return '';
+  return `Gemini CLI is NOT protected yet: its hooks run ThumbGate ${version} from ~/.thumbgate/runtime, which cannot block in Gemini CLI. Run: curl -fsSL https://thumbgate.ai/install.sh | sh`;
+}
+
 function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
   if (!homeDir) return { changed: false, skipped: true, reason: 'no-home' };
   if (env.THUMBGATE_DISABLE_GOOGLE_SELF_HEAL === '1') return { changed: false, skipped: true, reason: 'disabled' };
@@ -237,11 +252,15 @@ function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPR
     const result = require('./auto-wire-hooks').wireGeminiHooks({ settingsPath });
     // stderr only: the MCP server speaks JSON-RPC on stdout.
     if (result.error) console.error(`[thumbgate] Gemini CLI hooks need repair: ${result.error}`);
-    else if (result.changed) console.error('[thumbgate] Updated the Gemini CLI hooks in ~/.gemini/settings.json; the old ones were never run. They take effect in new Gemini CLI sessions.');
+    else if (result.changed) {
+      console.error('[thumbgate] Updated the Gemini CLI hooks in ~/.gemini/settings.json; the old ones were never run. They take effect in new Gemini CLI sessions.');
+      const warning = geminiRuntimeWarning(homeDir);
+      if (warning) console.error(`[thumbgate] ${warning}`);
+    }
     return result;
   } catch (error) {
     return { changed: false, skipped: true, reason: 'repair-failed', error };
   }
 }
 
-module.exports = { repairGeminiHooks, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
+module.exports = { geminiRuntimeWarning, repairGeminiHooks, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
