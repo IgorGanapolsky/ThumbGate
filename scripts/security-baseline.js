@@ -2496,12 +2496,24 @@ function isReadOnlyUnblock(rest, rawCommand) {
   return true;
 }
 
+// Which words a shell might run as its script: each non-option word up to the first that cannot be an option's value.
+// `-o pipefail` takes one but `-norc` does not, though both contain an o, so these deny checks read every candidate.
+function shellScriptOperands(words) {
+  const found = [];
+  for (let i = 0; i < words.length; i += 1) {
+    if (/^[-+]/.test(words[i])) continue;
+    found.push(i);
+    if (!/^([-+][a-z]*o[a-z]*|--rcfile|--init-file)$/i.test(words[i - 1] || '')) break;
+  }
+  return found;
+}
+
 function checkGuardTamper(ctx, cmd, argv, runner, n) {
   const j = argv.join(' ');
   const tg = /^thumbgate(-hook)?(\.cmd|\.ps1)?$/i.test(cmd.split('/').pop()) || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(-hook)?(@\S*)?(\s|$)|bin\/cli\.js/.test(j))
     // a shell whose script, or a package manager whose first word, is the CLI
-    || (/^(bash|sh|zsh|dash|ksh|source|\.)$/.test(cmd) && /(^|\/)thumbgate(-hook)?$/.test(argv.find((a, i) => i > 0 && !/^[-+]/.test(a) && !/^([-+][a-z]*o[a-z]*|--rcfile|--init-file)$/i.test(argv[i - 1])) || ''))
-    || (/^(pnpm|yarn)$/.test(cmd) && /^thumbgate(-hook)?$/.test(argv[1] || ''));
+    || (/^(bash|sh|zsh|dash|ksh|source|\.)$/.test(cmd) && shellScriptOperands(argv.slice(1)).some((i) => /(^|\/)thumbgate(-hook)?$/.test(argv[i + 1])))
+    || (/^(pnpm|yarn)$/.test(cmd) && /(^|\/)thumbgate(-hook)?$/.test(argv.slice(1).find((a, i, all) => !a.startsWith('-') && !/^(-C|-F|--dir|--filter|--cwd)$/.test(all[i - 1] || '')) || ''));
   if (tg) {
     const rest = argv.slice(argv.findIndex((a, i) => /thumbgate(-hook)?(\.cmd|\.ps1)?(@\S*)?$|bin\/cli\.js$/.test(i ? a : a.toLowerCase())) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
@@ -2880,6 +2892,7 @@ const CATASTROPHIC_BASELINE_GATES = new Set([
 function isCatastrophicBaselineGate(id) { return CATASTROPHIC_BASELINE_GATES.has(String(id || '').toLowerCase()); }
 
 module.exports = {
+  shellScriptOperands,
   isCatastrophicBaselineGate,
   checkMcpAllowlist,
   loadMcpPolicy,

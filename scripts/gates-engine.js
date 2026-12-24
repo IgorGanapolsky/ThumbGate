@@ -4833,8 +4833,8 @@ function thumbgateArgsAfter(exe, args) {
   const isThumbgate = (tok) => /^thumbgate(?:-hook)?(?:\.cmd|\.ps1)?(?:@.*)?$/i.test(String(tok).split('/').at(-1) || '');
   if (isThumbgate(exe)) return [args];
   if (/^(?:bash|sh|zsh|dash|ksh|source|\.)$/.test(exe)) { // a shell given a script by path
-    const at = args.findIndex((a, i) => !/^[-+]/.test(a) && !/^([-+][a-z]*o[a-z]*|--rcfile|--init-file)$/i.test(args[i - 1] || ''));
-    return at >= 0 && isThumbgate(args[at]) ? [args.slice(at + 1)] : [];
+    const operands = require('./security-baseline').shellScriptOperands(args);
+    return operands.filter((at) => isThumbgate(args[at])).map((at) => args.slice(at + 1));
   }
   let search = null;
   if (PACKAGE_RUNNERS.has(exe)) search = args;
