@@ -1353,7 +1353,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // --dry-run previews; it never scaffolds. It used to wire nothing but still wrote .gitignore, .mcp.json and
   // agent folders (2026-11-30 report), so it now prints the hook preview and stops before any project write.
   if (args['dry-run'] && args.agent === 'kiro') {
-    for (const rel of ['.kiro/settings/mcp.json', '.kiro/steering/thumbgate.md', '.kiro/hooks/thumbgate.json', ...(args.global ? ['~/.kiro/hooks/thumbgate.json'] : [])]) console.log(`[DRY RUN] Would write ${rel}`);
+    for (const rel of ['.kiro/settings/mcp.json', '.kiro/steering/thumbgate.md', args.global ? '~/.kiro/hooks/thumbgate.json' : '.kiro/hooks/thumbgate.json']) console.log(`[DRY RUN] Would write ${rel}`);
     console.log(`[DRY RUN] Kiro setup in ${CWD}. Nothing was written.`);
     return;
   }
@@ -5066,12 +5066,15 @@ function holdsCommand() {
   const sendGate = require(path.join(PKG_ROOT, 'scripts', 'send-gate'));
   const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
   // Kiro's global hooks may keep this folder's holds in a store of their own (kiro-hook-gate): use what they use.
-  const dirs = require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).kiroHoldStores(CWD) || [resolveFeedbackDir({ cwd: CWD })];
+  const { kiroHoldStores } = require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate'));
+  const storesFor = (recovery) => kiroHoldStores(CWD, { recovery }) || [resolveFeedbackDir({ cwd: CWD })];
   const holdRecord = require(path.join(PKG_ROOT, 'scripts', 'hold-record'));
   const rest = process.argv.slice(3);
   const json = rest.includes('--json');
   const words = rest.filter((w) => !w.startsWith('--'));
   const action = String(words[0] || 'list').toLowerCase();
+  // Switching holds off or on leaves the per-name store alone: same-named folders share it.
+  const dirs = storesFor(action !== 'off' && action !== 'on');
   if (action === 'release') {
     console.log(`${dirs.reduce((n, feedbackDir) => n + sendGate.releaseHolds({ feedbackDir, by: 'cli' }), 0)} hold(s) released.`);
   } else if (action === 'wait') {
@@ -5086,9 +5089,11 @@ function holdsCommand() {
     console.log(action === 'off'
       ? 'Thumbs-down holds are off for this project (current holds cleared). Every other gate stays on. Turn back on with `npx thumbgate holds on`.'
       : 'Thumbs-down holds are on for this project.');
+    const left = storesFor(true).filter((d) => !dirs.includes(d) && sendGate.listHolds({ feedbackDir: d }).holds.length);
+    for (const d of left) console.log(`Holds that other agents keep for this folder in ${d} are unchanged. Same-named folders share them; clear them with \`thumbgate holds release\`.`);
   } else if (action === 'list') {
     const lists = dirs.map((feedbackDir) => sendGate.listHolds({ feedbackDir }));
-    const holdsOff = lists.every((l) => l.holdsOff);
+    const holdsOff = storesFor(false).every((feedbackDir) => sendGate.listHolds({ feedbackDir }).holdsOff);
     const holds = lists.flatMap((l) => l.holds);
     if (json) {
       console.log(JSON.stringify({ schema: holdRecord.SCHEMA, holdsOff, holds: holds.map(holdRecord.holdFromSendHold) }, null, 2));

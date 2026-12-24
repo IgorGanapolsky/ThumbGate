@@ -255,6 +255,9 @@ test('init --agent kiro --global also writes ~/.kiro/hooks/thumbgate.json; defau
   const hookOnly = go(['--wire-hooks', '--global'], tmp());
   assert.equal(hookOnly.status, 0, hookOnly.stderr);
   assert.match(hookOnly.stdout, /already wired for kiro at ~\/\.kiro\/hooks\/thumbgate\.json/);
+  const preview = go(['--global', '--dry-run'], tmp()).stdout;
+  assert.match(preview, /Would write ~\/\.kiro\/hooks\/thumbgate\.json/);
+  assert.doesNotMatch(preview, /Would write \.kiro\/hooks/, 'a global setup writes no project hook file');
 });
 
 test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in every repo; per-project stays local', () => {
@@ -410,6 +413,14 @@ test('--global steps aside only for a project hook that is enabled, on the right
   assert.equal(gate.projectHookCovers(dir, 'capture'), false);
   write([{ ...gateHook, matcher: 'read' }]);
   assert.equal(gate.projectHookCovers(dir, 'gate'), false);
+  for (const weak of [{ enabled: 'false' }, { timeout: 0.001 }]) {
+    write([{ ...gateHook, ...weak }]);
+    assert.equal(gate.projectHookCovers(dir, 'gate'), false, JSON.stringify(weak));
+  }
+  write(gate.KIRO_HOOKS.hooks);
+  const copy = path.join(dir, '.kiro', 'hooks', 'thumbgate.json');
+  fs.writeFileSync(copy, fs.readFileSync(copy, 'utf8').replace('"v1"', '"v0"'));
+  assert.equal(gate.projectHookCovers(dir, 'gate'), false, 'another file version does not count');
   write(gate.KIRO_HOOKS.hooks);
   fs.mkdirSync(path.join(dir, '.git'));
   const sub = path.join(dir, 'src');
@@ -426,6 +437,11 @@ test('the agent may read the per-folder stores but not change them', () => {
   assert.equal(deny('execute_bash', { command: 'cat ~/.thumbgate/kiro/ab/feedback-log.jsonl' }), null);
   assert.equal(deny('execute_bash', { command: 'cd ~/.thumbgate/kiro && ls 2>/dev/null' }), null);
   assert.equal(deny('execute_bash', { command: 'rm ~/.thumbgate/old.log' }), null);
+  // The whole folder by its other names.
+  for (const command of [`rm -rf ${os.homedir()}/.thumbgate`, `cd ${os.homedir()} && rm -rf .thumbgate`, `cd "${os.homedir()}" && rm -rf .thumbgate`,'cd ~ && rm -rf .thumbgate', 'rm -rf "$HOME"/.thumbgate']) {
+    assert.match(String(deny('execute_bash', { command })), /self-protect-kiro-store/, command);
+  }
+  assert.equal(deny('execute_bash', { command: 'cd /tmp/p && rm -rf .thumbgate' }), null, "a project's own folder");
 });
 
 test('--global: stores never leak between same-named folders, from the home folder, or when .thumbgate/ appears later', () => {
@@ -494,4 +510,44 @@ test('self-protect-kiro-hooks still blocks cd/pushd into .kiro/hooks followed by
   const { selfProtectReason } = require('../scripts/kiro-hook-gate');
   assert.match(selfProtectReason('execute_bash', { command: 'cd .kiro/hooks && rm -f thumbgate.json' }) || '', /self-protect-kiro-hooks/);
   assert.match(selfProtectReason('execute_bash', { command: 'pushd ~/.kiro/hooks && mv thumbgate.json thumbgate.bak' }) || '', /self-protect-kiro-hooks/);
+});
+
+test('--global: a project copy added during a session does not silence the global hooks', () => {
+  const k = globalKit();
+  const dir = tmp();
+  // A call the Kiro gate always refuses (writing its own hook file), so exit 2 shows the global gate ran.
+  const call = (session) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'fs_write', tool_input: { path: path.join(dir, '.kiro', 'hooks', 'thumbgate.json') }, ...(session ? { session_id: session } : {}), cwd: dir });
+  const gateWith = (session) => k.go(['kiro-gate', '--global'], dir, call(session)).status;
+  // The session is first seen at an ordinary prompt, before there is any project copy.
+  assert.equal(k.thumb(dir, 'list the files').status, 0);
+  assert.equal(k.go(['init', '--agent', 'kiro'], dir).status, 0);
+  assert.equal(gateWith('s'), 2, 'Kiro may not have loaded the new file yet');
+  assert.match(k.thumb(dir).stdout, /stored a thumbs up/);
+  // A session that starts with the copy in place leaves it the job; a call with no session id is always checked.
+  assert.equal(gateWith('t'), 0);
+  assert.equal(gateWith(''), 2);
+  // That answer holds only for the folder the session was first seen in.
+  const other = tmp();
+  assert.equal(k.go(['init', '--agent', 'kiro'], other).status, 0);
+  const elsewhere = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'fs_write', tool_input: { path: path.join(other, '.kiro', 'hooks', 'thumbgate.json') }, session_id: 't', cwd: other });
+  assert.equal(k.go(['kiro-gate', '--global'], other, elsewhere).status, 2);
+});
+
+test('holds list and release still reach the older per-name store another agent uses', () => {
+  const k = globalKit();
+  const named = path.join(tmp(), 'api');
+  fs.mkdirSync(named);
+  fs.mkdirSync(path.join(k.home, '.thumbgate', 'projects', 'api'), { recursive: true });
+  // With no store of its own yet, the project hooks place a hold in the older store.
+  assert.equal(k.go(['kiro-gate'], named, JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'execute_bash', tool_input: { command: 'touch a.txt' }, session_id: 'p', cwd: named })).status, 0);
+  assert.equal(k.go(['kiro-capture'], named, JSON.stringify({ prompt: 'thumbs down', session_id: 'p', cwd: named })).status, 0);
+  assert.equal(k.holds(named).length, 1);
+  // The global hooks then start this folder's Kiro store: the older hold stays visible and can be released.
+  assert.equal(k.thumb(named).status, 0);
+  assert.equal(k.holds(named).length, 1);
+  // Switching holds off leaves the shared older store alone, and says so.
+  assert.match(k.go(['holds', 'off'], named).stdout, /other agents keep for this folder in .+ are unchanged/);
+  assert.equal(k.holds(named).length, 1);
+  assert.match(k.go(['holds', 'release'], named).stdout, /1 hold\(s\) released/);
+  assert.equal(k.holds(named).length, 0);
 });
