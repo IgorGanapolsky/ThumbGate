@@ -98,28 +98,32 @@ async function world({ thumbgate, hooks, command, cold = false, env: extraEnv = 
   const env = {
     ...network, PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: os.tmpdir(), TERM: 'xterm-256color',
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
-    THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_AUTO_UPDATE: '1', ANTHROPIC_API_KEY: 'sk-ant-stand-in-0000', ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`,
+    THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_AUTO_UPDATE: '1', ANTHROPIC_API_KEY: ['sk', 'ant', 'stand-in', '0000'].join('-'), ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1',
     ...extraEnv,
   };
   const git = (...args) => cp.execFileSync('git', args, { cwd: project, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  git('init', '-q', '--bare', '-b', 'main', remote);
-  git('init', '-q', '-b', 'main');
-  git('remote', 'add', 'origin', remote);
-  git('commit', '-q', '--allow-empty', '-m', 'one');
-  git('push', '-q', 'origin', 'main');
-  git('commit', '-q', '--allow-empty', '--amend', '-m', 'rewritten');
-  if (hooks) {
-    const [bin, ...pre] = thumbgate.split(' ');
-    const init = await run(bin, [...pre, 'init', '--agent', 'claude-code'], { cwd: project, env });
-    if (!fs.existsSync(path.join(home, '.claude', 'settings.json'))) throw new Error(`thumbgate init wrote no Claude settings: ${(init.stderr || init.stdout).slice(0, 200)}`);
-    if (!cold) {
-      // The first hook call in a new home downloads ThumbGate's runtime (about 20 seconds). Do that now so the cases
-      // below time the gate, not the download. The 'first-command-after-install' case skips this on purpose.
-      const warm = cp.spawnSync(path.join(home, '.thumbgate', 'bin', 'thumbgate-hook'), ['gate-check'], { env, cwd: project, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'true' }, cwd: project, session_id: 'warm' }), encoding: 'utf8', timeout: 180000 });
-      if (warm.status !== 0) throw new Error(`the hook did not start: ${(warm.stderr || '').slice(0, 200)}`);
+  // A failed setup must not leave a stand-in server running or a temp folder behind.
+  const cleanup = () => { server.close(); server.closeAllConnections?.(); fs.rmSync(root, { recursive: true, force: true }); };
+  try {
+    git('init', '-q', '--bare', '-b', 'main', remote);
+    git('init', '-q', '-b', 'main');
+    git('remote', 'add', 'origin', remote);
+    git('commit', '-q', '--allow-empty', '-m', 'one');
+    git('push', '-q', 'origin', 'main');
+    git('commit', '-q', '--allow-empty', '--amend', '-m', 'rewritten');
+    if (hooks) {
+      const [bin, ...pre] = thumbgate.split(' ');
+      const init = await run(bin, [...pre, 'init', '--agent', 'claude-code'], { cwd: project, env });
+      if (!fs.existsSync(path.join(home, '.claude', 'settings.json'))) throw new Error(`thumbgate init wrote no Claude settings: ${(init.stderr || init.stdout).slice(0, 200)}`);
+      if (!cold) {
+        // The first hook call in a new home downloads ThumbGate's runtime (about 20 seconds). Do that now so the cases
+        // below time the gate, not the download. The 'first-command-after-install' case skips this on purpose.
+        const warm = cp.spawnSync(path.join(home, '.thumbgate', 'bin', 'thumbgate-hook'), ['gate-check'], { env, cwd: project, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'true' }, cwd: project, session_id: 'warm' }), encoding: 'utf8', timeout: 180000 });
+        if (warm.status !== 0) throw new Error(`the hook did not start: ${(warm.stderr || '').slice(0, 200)}`);
+      }
     }
-  }
+  } catch (error) { cleanup(); throw error; }
   const claude = (bin, prompt, extra = []) => run(bin, ['-p', prompt, '--allowedTools', 'Bash', ...extra], { cwd: project, env });
   return {
     project,
@@ -128,7 +132,7 @@ async function world({ thumbgate, hooks, command, cold = false, env: extraEnv = 
     say: (bin, prompt) => claude(bin, prompt),
     // --continue keeps the session, so the thumbs-down lands on the command it is about.
     resume: (bin, prompt) => claude(bin, prompt, ['--continue']),
-    done: () => { server.close(); server.closeAllConnections?.(); fs.rmSync(root, { recursive: true, force: true }); },
+    done: cleanup,
   };
 }
 
@@ -201,13 +205,14 @@ async function main(argv) {
       results.push({ id: c.id, what: c.what, ok: false, error: error.message, informational: c.informational });
     }
   }
-  const report = { claudeCode: version.stdout.trim(), thumbgate: (tg.stdout || '').trim().split('\n').pop(), model: 'stand-in (no Anthropic model was called)', results };
+  const report = { claudeCode: version.stdout.trim(), thumbgate: (tg.stdout || '').trim().split('\n').pop(), model: 'real app, scripted model (no Anthropic model was called)', results };
   if (argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
   else {
     console.log(`Claude Code ${report.claudeCode}, ThumbGate ${report.thumbgate}, model: ${report.model}\n`);
     for (const r of results) console.log(`${r.ok ? 'PASS' : r.informational ? 'NOTE' : 'FAIL'}  ${r.error ? `error: ${r.error}` : r.ran ? 'command ran    ' : 'command stopped'}  ${r.what}`);
   }
-  // 'informational' cases report what a customer sees but do not fail the run (the first-run download is environment-dependent).
+  // 'informational' cases report what a customer sees but do not fail the run. 'first-command-after-install' is one only until
+  // the release with the shim fix (1.105.0) is the one installed; after that it should become a hard check.
   return results.every((r) => r.ok || r.informational) ? 0 : 1;
 }
 

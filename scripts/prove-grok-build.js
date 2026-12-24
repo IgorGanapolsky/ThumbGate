@@ -104,23 +104,27 @@ async function world({ thumbgate, hooks, command, cold = false, env: extraEnv = 
     ...extraEnv,
   };
   const git = (...args) => cp.execFileSync('git', args, { cwd: project, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  git('init', '-q', '--bare', '-b', 'main', remote);
-  git('init', '-q', '-b', 'main');
-  git('remote', 'add', 'origin', remote);
-  git('commit', '-q', '--allow-empty', '-m', 'one');
-  git('push', '-q', 'origin', 'main');
-  git('commit', '-q', '--allow-empty', '--amend', '-m', 'rewritten');
-  if (hooks) {
-    const [bin, ...pre] = thumbgate.split(' ');
-    const init = await run(bin, [...pre, 'init', '--agent', 'claude-code'], { cwd: project, env });
-    if (!fs.existsSync(path.join(home, '.claude', 'settings.json'))) throw new Error(`thumbgate init wrote no Claude settings: ${(init.stderr || init.stdout).slice(0, 200)}`);
-    if (!cold) {
-      // The first hook call in a new home downloads ThumbGate's runtime (about 20 seconds). Do that now so the cases
-      // below time the gate, not the download. The 'first-command-after-install' case skips this on purpose.
-      const warm = cp.spawnSync(path.join(home, '.thumbgate', 'bin', 'thumbgate-hook'), ['gate-check'], { env, cwd: project, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'true' }, cwd: project, session_id: 'warm' }), encoding: 'utf8', timeout: 180000 });
-      if (warm.status !== 0) throw new Error(`the hook did not start: ${(warm.stderr || '').slice(0, 200)}`);
+  // A failed setup must not leave a stand-in server running or a temp folder behind.
+  const cleanup = () => { server.close(); server.closeAllConnections?.(); fs.rmSync(root, { recursive: true, force: true }); };
+  try {
+    git('init', '-q', '--bare', '-b', 'main', remote);
+    git('init', '-q', '-b', 'main');
+    git('remote', 'add', 'origin', remote);
+    git('commit', '-q', '--allow-empty', '-m', 'one');
+    git('push', '-q', 'origin', 'main');
+    git('commit', '-q', '--allow-empty', '--amend', '-m', 'rewritten');
+    if (hooks) {
+      const [bin, ...pre] = thumbgate.split(' ');
+      const init = await run(bin, [...pre, 'init', '--agent', 'claude-code'], { cwd: project, env });
+      if (!fs.existsSync(path.join(home, '.claude', 'settings.json'))) throw new Error(`thumbgate init wrote no Claude settings: ${(init.stderr || init.stdout).slice(0, 200)}`);
+      if (!cold) {
+        // The first hook call in a new home downloads ThumbGate's runtime (about 20 seconds). Do that now so the cases
+        // below time the gate, not the download. The 'first-command-after-install' case skips this on purpose.
+        const warm = cp.spawnSync(path.join(home, '.thumbgate', 'bin', 'thumbgate-hook'), ['gate-check'], { env, cwd: project, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'true' }, cwd: project, session_id: 'warm' }), encoding: 'utf8', timeout: 180000 });
+        if (warm.status !== 0) throw new Error(`the hook did not start: ${(warm.stderr || '').slice(0, 200)}`);
+      }
     }
-  }
+  } catch (error) { cleanup(); throw error; }
   const claude = (bin, prompt, extra = []) => run(bin, ['-p', prompt, '-m', 'stand-in', '--always-approve', ...extra], { cwd: project, env });
   return {
     project,
@@ -129,7 +133,7 @@ async function world({ thumbgate, hooks, command, cold = false, env: extraEnv = 
     say: (bin, prompt) => claude(bin, prompt),
     // --continue keeps the session, so the thumbs-down lands on the command it is about.
     resume: (bin, prompt) => claude(bin, prompt, ['--continue']),
-    done: () => { server.close(); server.closeAllConnections?.(); fs.rmSync(root, { recursive: true, force: true }); },
+    done: cleanup,
   };
 }
 
@@ -204,7 +208,7 @@ async function main(argv) {
       results.push({ id: c.id, what: c.what, ok: false, error: error.message, informational: c.informational });
     }
   }
-  const report = { grokBuild: version.stdout.trim(), thumbgate: (tg.stdout || '').trim().split('\n').pop(), model: 'stand-in (no xAI model was called)', results };
+  const report = { grokBuild: version.stdout.trim(), thumbgate: (tg.stdout || '').trim().split('\n').pop(), model: 'real app, scripted model (no xAI model was called)', results };
   if (argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
   else {
     console.log(`Grok Build ${report.grokBuild}, ThumbGate ${report.thumbgate}, model: ${report.model}\n`);
