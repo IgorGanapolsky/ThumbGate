@@ -145,7 +145,7 @@
               <tr><td><strong>MCP governance</strong></td><td>Service policies can define who can call which MCP services and enforce constraints as calls flow through the gateway.</td><td>PreToolUse rules can block or require proof for the local MCP tool call the agent is about to invoke.</td></tr>
               <tr><td><strong>Cost posture</strong></td><td>Tracks token consumption, budgets, and model/provider routing at the gateway layer.</td><td>Can block runaway local loops, require proof before expensive steps, and enforce budget-aware gate routing before a tool fires.</td></tr>
               <tr><td><strong>Failure mode caught</strong></td><td>Unapproved provider usage, ungoverned service calls, missing observability, policy violations in centralized AI traffic.</td><td>Repeated destructive commands, unverified claims, unsafe file writes, risky deploys, wrong-context MCP/API calls, and local automation drift.</td></tr>
-              <tr><td><strong>Time to first local test</strong></td><td>Enterprise platform setup and policy design.</td><td><code>npm install -g thumbgate</code>, then <code>thumbgate init</code> in the agent workflow.</td></tr>
+              <tr><td><strong>Time to first local test</strong></td><td>Enterprise platform setup and policy design.</td><td><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init</code> in the agent workflow.</td></tr>
               <tr><td><strong>Best together</strong></td><td>Govern the enterprise AI gateway.</td><td>Gate the developer-agent action before it reaches tools.</td></tr>
             </tbody>
           </table>
