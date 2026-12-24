@@ -1504,7 +1504,7 @@ function detectInterpreterExfil(command, cwd) {
     // command after a heredoc's closing EOF).
     if (!INTERPRETER_NETWORK_RE.test(code)) continue;
     // The call must be one this language can make (see interpreterCallsNetwork): a script or doc the snippet only
-    // writes (23 Dec 2026 field report) is not a call.
+    // writes is not a call.
     const callsNetwork = interpreterCallsNetwork(code, lang);
     if (!callsNetwork) continue;
     // Local dev smoke checks (`requests.get("http://localhost:8080/health", ...)` with local env vars) are not remote
