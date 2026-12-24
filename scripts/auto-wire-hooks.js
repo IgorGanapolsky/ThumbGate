@@ -1054,9 +1054,15 @@ function runsThumbgate(words, pattern) {
   const name = program.split(/[\\/]+/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase();
   if (name === 'node') return isThumbgateScript(args.find((arg, i) => !arg.startsWith('-') && !NODE_OPTIONS_WITH_VALUE.test(args[i - 1])) || '');
   if (name === 'bash' || name === 'sh') {
-    const inline = args.findIndex((arg) => /^-[a-z]*c[a-z]*$/.test(arg)); // -c, -lc, -ic
-    if (inline >= 0) return isThumbgateCommand(args[inline + 1] || '', pattern);
-    return isThumbgateScript(args.find((arg) => !arg.startsWith('-')) || '');
+    // Only the words before the script are the shell's own options; what follows the script is passed to it.
+    let inline = false;
+    let i = 0;
+    for (; /^[-+]./.test(args[i] || ''); i += 1) {
+      if (/^-[a-z]*c[a-z]*$/.test(args[i])) inline = true; // -c, -lc, -ic
+      if (/^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$/.test(args[i])) i += 1; // this option takes the next word
+    }
+    if (args[i] === '--') i += 1;
+    return inline ? isThumbgateCommand(args[i] || '', pattern) : isThumbgateScript(args[i] || '');
   }
   if (['npx', 'bunx', 'npm', 'pnpm', 'pnpx', 'yarn'].includes(name)) {
     // The first word that is neither a runner option nor its value names what is run.

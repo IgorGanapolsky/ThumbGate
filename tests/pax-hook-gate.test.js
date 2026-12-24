@@ -150,8 +150,18 @@ test('Pax and Kiro record a command for the thumbs-down hook only when they let 
   const denied = runHosts('echo "127.0.0.1 x" >> /etc/hosts', { THUMBGATE_FEEDBACK_DIR: feedback }, env);
   assert.deepEqual([denied.pax.status, denied.kiro.status], [2, 2]);
   assert.doesNotMatch(recorded(), /etc\/hosts/);
-  runHosts('ls -la docs', { THUMBGATE_FEEDBACK_DIR: feedback }, env);
-  assert.match(recorded(), /ls -la docs/);
+  // Each adapter on its own: one of them recording must not stand in for the other.
+  const cwd = env.THUMBGATE_STATE_DIR;
+  for (const [name, program, input] of [
+    ['pax', [ADAPTER], (command) => ({ event: 'before_tool', tool_name: 'shell', args: { command } })],
+    ['kiro', [CLI, 'kiro-gate'], (command) => ({ hook_event_name: 'PreToolUse', tool_name: 'shell', tool_input: { command } })],
+  ]) {
+    const dir = path.join(cwd, `feedback-${name}`);
+    const r = spawnSync(process.execPath, program, { cwd, encoding: 'utf8', timeout: 60000, env: { ...env, THUMBGATE_FEEDBACK_DIR: dir },
+      input: JSON.stringify({ session_id: 's', cwd, ...input(`ls -la ${name}-docs`) }) });
+    assert.equal(r.status, 0, name);
+    assert.match(fs.readFileSync(path.join(dir, 'recent-commands.jsonl'), 'utf8'), new RegExp(`ls -la ${name}-docs`));
+  }
 });
 
 test('Pax ordinary shell and file reads go through (exit 0)', () => {

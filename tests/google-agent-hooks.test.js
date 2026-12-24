@@ -335,12 +335,13 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     const { isThumbgateCommand } = require('../scripts/auto-wire-hooks');
     const gate = /\bgate-check\b/;
     for (const command of ['node -r dotenv/config /x/thumbgate/bin/cli.js gate-check', 'node --import tsx /x/thumbgate/bin/cli.js gate-check',
-      "bash -lc 'thumbgate gate-check'", 'cd /tmp && thumbgate gate-check', OLD('gate-check'),
+      "bash -lc 'thumbgate gate-check'", "bash -euo pipefail -c 'thumbgate gate-check'", 'cd /tmp && thumbgate gate-check', OLD('gate-check'),
       require('../scripts/published-cli').publishedCliShellCommand('1.104.0', ['gate-check'])]) {
       assert.equal(isThumbgateCommand(command, gate), true, command);
     }
     for (const command of ['node --require /x/thumbgate/bin/cli.js /other/bin/cli.js gate-check', 'thumbgate version >/dev/null; company-guard gate-check',
-      "bash -lc 'thumbgate version; company-guard gate-check'"]) {
+      "bash -lc 'thumbgate version; company-guard gate-check'",
+      "bash /opt/company/guard.sh -lc 'thumbgate gate-check'", "sh -e /opt/company/guard.sh -c 'thumbgate gate-check'"]) {
       assert.equal(isThumbgateCommand(command, gate), false, command);
     }
   });
