@@ -42,6 +42,7 @@ COPY src/ ./src/
 COPY config/ ./config/
 COPY adapters/ ./adapters/
 COPY public/ ./public/
+COPY fixtures/ ./fixtures/
 COPY .well-known/ ./.well-known/
 
 # Data directory for runtime feedback logs
