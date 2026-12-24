@@ -112,6 +112,21 @@ test('without a runtime, generated commands use the init launcher before npm', (
   assert.match(run(), /^npm exec .*thumbgate@latest/, 'nothing installed: the old last resort');
   put(path.join(home, '.thumbgate', 'bin', 'thumbgate-hook'), 'launcher');
   assert.equal(run(), 'launcher serve');
+  // The no-op that `thumbgate uninstall` leaves there is not a server.
+  const launcherFile = path.join(home, '.thumbgate', 'bin', 'thumbgate-hook');
+  const working = fs.readFileSync(launcherFile, 'utf8');
+  const marker = /NOOP_STUB_MARKER = (['"`])(.*?)\1/.exec(fs.readFileSync(path.join(__dirname, '..', 'scripts', 'uninstall.js'), 'utf8'))[2];
+  fs.writeFileSync(launcherFile, `#!/bin/sh\n${marker}\nexit 0\n`, { mode: 0o755 });
+  assert.match(run(), /^npm exec /, 'an uninstalled launcher is skipped');
+  fs.writeFileSync(launcherFile, working, { mode: 0o755 });
   put(path.join(home, '.thumbgate', 'runtime', 'node_modules', '.bin', 'thumbgate'), 'runtime');
   assert.equal(run(), 'runtime serve');
+});
+
+test('gate hooks never start through the launcher', () => {
+  // It can outlast a hook deadline and exits 1 for these names, which Pax lets through.
+  for (const sub of ['pax-gate', 'freehand-gate', 'kiro-gate', 'gate-check']) {
+    assert.doesNotMatch(publishedCliShellCommand('latest', [sub]), /thumbgate-hook/, sub);
+  }
+  assert.match(publishedCliShellCommand('latest', ['serve']), /thumbgate-hook/);
 });
