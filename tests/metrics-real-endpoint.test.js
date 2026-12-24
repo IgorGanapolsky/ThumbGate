@@ -295,9 +295,13 @@ test('completed Checkout sessions give an exact count with owner, test and unpai
   assert.equal(merged.unclassified, 1, 'a ledger row with no session stays unclassified and pins the count to a lower bound');
 
   const zero = await billing.listStripeCompletedCheckoutOrders({
-    stripeClient: { checkout: { sessions: { list: async () => ({ has_more: false, data: [session('cs_live_trial', 1, { amount_total: 0 })] }) } } },
+    stripeClient: {
+      checkout: { sessions: { list: async () => ({ has_more: false, data: [session('cs_live_trial', 1, { amount_total: 0, mode: 'subscription', subscription: 'sub_trial' })] }) } },
+      invoices: { list: async () => ({ has_more: false, data: [] }) },
+    },
   });
-  assert.equal(zero.length, 0, 'a zero-amount (trial or 100% off) session is not a paid order');
+  assert.equal(zero.length, 0, 'a zero-amount (trial or 100% off) session is not a paid order until an invoice is paid');
+  assert.equal(zero.reconciliation.status, 'ok');
 
   billing.resetPublicPaidOrdersCache();
   calls = 0;

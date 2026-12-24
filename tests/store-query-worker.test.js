@@ -86,6 +86,22 @@ describe('paid-order count', () => {
       assert.equal(calls, expectedCalls, `at ${minutes} minutes`);
     }
   });
+
+  it('keeps a higher count when a later Stripe read is partial and lower', async () => {
+    const MINUTE = 60_000;
+    for (const basis of ['stripe_reconciled', 'stripe_partial']) {
+      let clock = 0;
+      let answer = { allTime: 4, basis };
+      const read = createPaidOrdersReader({ now: () => clock, compute: async () => answer });
+      assert.equal((await read()).allTime, 4);
+      clock = 11 * MINUTE;
+      answer = { allTime: 1, basis: 'stripe_partial' };
+      assert.equal((await read()).allTime, 4, basis);
+      clock = 13 * MINUTE;
+      answer = { allTime: 5, basis: 'stripe_reconciled' };
+      assert.equal((await read()).allTime, 5, 'the kept value is retried a minute later');
+    }
+  });
 });
 
 describe('store routes with the worker on', () => {
