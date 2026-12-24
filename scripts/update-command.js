@@ -194,22 +194,26 @@ function finishUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = {})
   const tarball = (argv.find((a) => a.startsWith('--tarball=')) || '').slice('--tarball='.length);
   const version = currentVersion(pkgRoot);
   const runtime = readJson(path.join(home(env), '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json')).version;
-  const { geminiRepairSkipped, repairGeminiHooks } = require('./google-agent-hooks');
+  const { geminiIsWired, geminiRuntimeWarning, repairGeminiHooks } = require('./google-agent-hooks');
   let ok = true;
-  // Hooks about to be repaired need a runtime even when none is there yet: the first session may be offline.
-  const create = !runtime && !geminiRepairSkipped({ env });
+  // Gemini CLI's hooks need a runtime even when none is there yet: the first session may be offline. The package's
+  // install step may already have repaired them, so ask whether ThumbGate gates Gemini, not whether a repair is due.
+  const wired = geminiIsWired({ env });
+  const create = !runtime && wired;
   if (tarball && runtime !== version && (runtime || create)) ok = refreshRuntimeCopy(path.resolve(tarball), version, { env, create }).ok;
   const repaired = repairGeminiHooks({ env });
+  const warning = wired && !repaired.changed ? geminiRuntimeWarning(home(env)) : ''; // a repair says it itself
+  if (warning) console.error(`[thumbgate] ${warning}`);
   return ok && !repaired.error ? 0 : 1;
 }
 
 /** Hand over to the version that was just installed: this process still runs the old code. */
-function finishWithInstalledVersion({ method, env }) {
+function finishWithInstalledVersion({ method, env, file }) {
   const root = method === 'runtime' ? path.join(home(env), '.thumbgate', 'runtime', 'node_modules') : npmRootGlobal();
   const cli = path.join(root, 'thumbgate', 'bin', 'cli.js');
   // A rollback can install a version from before this command existed.
   if (!root || !fs.existsSync(cli) || !fs.readFileSync(cli, 'utf8').includes("case 'finish-update'")) return;
-  const r = spawnSync(process.execPath, [cli, 'finish-update'], { stdio: 'inherit', env });
+  const r = spawnSync(process.execPath, [cli, 'finish-update', ...(file ? [`--tarball=${file}`] : [])], { stdio: 'inherit', env });
   if (r.status !== 0) console.error('  warning: ThumbGate was updated, but its hooks were not. Run  thumbgate init  to finish.');
 }
 
@@ -227,7 +231,7 @@ async function installFromChannel(version, { dryRun, env, method }) {
     }
     const rt = refreshRuntimeCopy(file, version, { dryRun, env });
     if (method === 'runtime' && !rt.ok) return 1;
-    if (!dryRun) finishWithInstalledVersion({ method, env });
+    if (!dryRun) finishWithInstalledVersion({ method, env, file });
     return 0;
   } catch (err) {
     console.error(`Update failed before installing anything: ${err.message}`);

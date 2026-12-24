@@ -212,15 +212,15 @@ function takeNotes(payloadText) {
 
 const UNREAD_GEMINI_EVENTS = { PreToolUse: /\bgate-check\b|generate-pretool-hook\.sh/, UserPromptSubmit: /hook-auto-capture/ };
 
-/** True when Gemini's settings hold a ThumbGate command under an event name Gemini CLI does not have. */
-function hasUnreadGeminiHooks(filePath) {
+/** True when Gemini's settings hold a ThumbGate command under one of these event names. */
+function hasThumbgateGeminiHooks(filePath, events) {
   try {
     // Gemini CLI allows comments.
     const text = fs.readFileSync(filePath, 'utf8').replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, string) => string || '');
     const hooks = JSON.parse(text)?.hooks;
     if (!hooks || typeof hooks !== 'object') return false;
     const { isThumbgateCommand } = require('./auto-wire-hooks');
-    return Object.entries(UNREAD_GEMINI_EVENTS).some(([event, pattern]) => Array.isArray(hooks[event])
+    return Object.entries(events).some(([event, pattern]) => Array.isArray(hooks[event])
       && hooks[event].some((group) => Array.isArray(group?.hooks)
         && group.hooks.some((hook) => typeof hook?.command === 'string' && pattern.test(hook.command) && isThumbgateCommand(hook.command))));
   } catch {
@@ -246,7 +246,14 @@ function geminiRuntimeWarning(homeDir) {
 function geminiRepairSkipped({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
   if (!homeDir) return 'no-home';
   if (env.THUMBGATE_DISABLE_GOOGLE_SELF_HEAL === '1') return 'disabled';
-  return hasUnreadGeminiHooks(path.join(homeDir, '.gemini', 'settings.json')) ? null : 'nothing-to-repair';
+  return hasThumbgateGeminiHooks(path.join(homeDir, '.gemini', 'settings.json'), UNREAD_GEMINI_EVENTS) ? null : 'nothing-to-repair';
+}
+
+/** True when ThumbGate gates this person's Gemini CLI, under the old event name or the one Gemini CLI runs. */
+function geminiIsWired({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
+  if (!homeDir || env.THUMBGATE_DISABLE_GOOGLE_SELF_HEAL === '1') return false;
+  const { PreToolUse: gate } = UNREAD_GEMINI_EVENTS;
+  return hasThumbgateGeminiHooks(path.join(homeDir, '.gemini', 'settings.json'), { PreToolUse: gate, BeforeTool: gate });
 }
 
 function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
@@ -270,4 +277,4 @@ function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPR
   }
 }
 
-module.exports = { geminiRuntimeWarning, geminiRepairSkipped, repairGeminiHooks, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
+module.exports = { geminiIsWired, geminiRuntimeWarning, geminiRepairSkipped, repairGeminiHooks, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };

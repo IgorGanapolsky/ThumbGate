@@ -418,6 +418,39 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     }
   });
 
+  test("the package's install step replaces the old hooks on a global install only", () => {
+    const box = sandbox(oldSettings());
+    const postinstall = path.join(path.dirname(installedCli(box.home)), 'postinstall.js');
+    const before = box.read();
+    assert.equal(box.run([postinstall], { npm_config_global: '', CI: '' }).status, 0);
+    assert.equal(box.read(), before, 'a local install changes nothing');
+    assert.equal(box.run([postinstall], { npm_config_global: 'true', CI: '1' }).status, 0);
+    assertRepaired(box);
+  });
+
+  test('finish-update creates the runtime for hooks the install step already replaced', () => {
+    const gate = { matcher: '.*', hooks: [{ type: 'command', command: '"$HOME/.thumbgate/bin/thumbgate-hook" gate-check' }] };
+    for (const [settings, calls] of [[{ hooks: { BeforeTool: [gate] } }, 1], [{ theme: 'x' }, 0]]) {
+      const box = sandbox(settings);
+      const script = `const au = require(${JSON.stringify(path.join(ROOT, 'scripts', 'runtime-auto-update.js'))});
+        au.refreshRuntime = () => { console.log('refreshed'); return { ok: true }; };
+        process.exit(require(${JSON.stringify(path.join(ROOT, 'scripts', 'update-command.js'))}).finishUpdate(['--tarball=/x/tg.tgz']));`;
+      const r = box.run(['-e', script]);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout.split('\n').filter((line) => line === 'refreshed').length, calls, JSON.stringify(settings));
+    }
+  });
+
+  test('thumbgate update hands the tarball it verified to the new version', () => {
+    const box = sandbox();
+    const cli = path.join(box.home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'bin', 'cli.js');
+    fs.mkdirSync(path.dirname(cli), { recursive: true });
+    fs.writeFileSync(cli, "switch (process.argv[2]) { case 'finish-update': console.log(process.argv.slice(3).join(' ')); }");
+    const update = JSON.stringify(path.join(ROOT, 'scripts', 'update-command.js'));
+    const r = box.run(['-e', `require(${update}).finishWithInstalledVersion({ method: 'runtime', env: process.env, file: '/x/tg.tgz' })`]);
+    assert.equal(r.stdout.trim(), '--tarball=/x/tg.tgz');
+  });
+
   test('the opt-out leaves the old hooks alone', () => {
     const box = sandbox(oldSettings());
     const before = box.read();
