@@ -1,7 +1,7 @@
 # Kiro global hooks keep thumbs in one store per opened folder
 
 *   **Author:** Claude
-*   **Status:** Implemented in draft PR 6861. It must not be merged or released before PR 6909.
+*   **Status:** Implemented in draft PR 6861. It must not be merged or released before PR 6909: without it an agent can lift its own holds or relax checks, and global hooks would carry that into every folder.
 *   **Date:** 2026-12-23
 *   **Brief:** [concepts_brief.md](reviews/2026-12-23-kiro-hook-hardening/concepts_brief.md) (its self-protect read and last-reply parts are parked and not part of this design)
 
@@ -51,22 +51,22 @@ Global hooks fire in every folder Kiro opens. With no store there, the first thu
 **Choosing the store.** `selectKiroStore(cwd, env)` in `scripts/kiro-hook-gate.js` creates nothing and returns `{dir, kind}`, in this order:
 
 1.  `explicit`: `THUMBGATE_FEEDBACK_DIR` is set.
-2.  `none`: a data scope or `RAILWAY_VOLUME_MOUNT_PATH` (the hosted service's mounted data volume) is set. No store is chosen: the gate and capture still run, with the usual store.
+2.  `none`: a data scope (turned on by ThumbGate's tenant or hosted settings) or `RAILWAY_VOLUME_MOUNT_PATH` (the hosted service's mounted data volume) is set. No store is chosen: the gate and capture still run, with the usual store.
 3.  `kiro`: the opened folder's Kiro store already exists.
 4.  `own`: the opened folder has an own store.
 5.  `kiro`: otherwise, the new Kiro store.
 
 Only the opened folder is looked at. So no run in one folder can create a store that changes what another folder reads.
 
-`applySharedStore` removes `CLAUDE_PROJECT_DIR` and `THUMBGATE_PROJECT_DIR` from the hook's own environment and, unless the kind is `none`, sets `THUMBGATE_FEEDBACK_DIR` to the chosen directory, which the capture child process and the gate engine inherit. Only for `kiro` does it create directories and set mode 0700. `runKiroGate` and `runKiroCapture` reach it through `useKiroStore(cwd, global)`, including on error paths, before any hook-run line is written. With `--global` it always applies the choice. Without it (the project copy) it applies only when the folder's Kiro store already exists. Where none exists, the project copy behaves as before this PR: it uses the usual store and creates `<folder>/.thumbgate` on first write.
+`applySharedStore` removes `CLAUDE_PROJECT_DIR` and `THUMBGATE_PROJECT_DIR` from the hook's own environment, so that a project another tool exported cannot redirect the store, and, unless the kind is `none`, sets `THUMBGATE_FEEDBACK_DIR` to the chosen directory, which the capture child process and the gate engine inherit. Only for `kiro` does it create directories and set mode 0700. `runKiroGate` and `runKiroCapture` reach it through `useKiroStore(cwd, global)`, including on error paths, before any hook-run line is written. With `--global` it always applies the choice. Without it (the project copy) it applies only when the folder's Kiro store already exists. Where none exists, the project copy behaves as before this PR: it uses the usual store and creates `<folder>/.thumbgate` on first write.
 
-**Stepping aside.** The global gate and capture step aside only when the opened folder's project copy does the job now, and already did the first time the global hooks saw this Kiro session. Kiro may not load a hook file added while a session runs, so a copy that appears later does not silence the global hooks. `stepsAside(cwd, kind, sessionId)` records both answers once per session and folder in `~/.thumbgate/kiro/sessions/<hash>` (written with an exclusive create, under the protected store root) and reads that record afterwards. Every global prompt and tool call reaches it, so the record is made at the first prompt, before the agent can run a tool. It answers no, so the global hook runs, when there is no session id, under a data scope or mounted volume, or when the record cannot be read. `projectHookCovers(cwd, 'gate' | 'capture')` is true only when the opened folder's own project copy declares that job: the right trigger (`PreToolUse` or `UserPromptSubmit`), the exact command, not `enabled: false`, no `matcher`. It does not look at parent folders. When the global hooks step aside, the gate allows and the capture prints nothing, so that Kiro CLI does not check and store everything twice. When both run, both check the call, and the capture's existing event claim (`scripts/feedback-loop.js`) stores one thumb once in a shared store. ThumbGate cannot check that Kiro loads the project copy. A file in the repository therefore decides whether the global hooks act in that folder. The error paths do not check it, so bad input can be denied by both copies. `init --agent=kiro --global` writes the global file instead of a project one, and leaves an existing project copy in place. In the home folder the project path is the global file, so a plain `init` there leaves a `--global` file as it is.
+**Stepping aside.** A folder may hold both a project copy and the global hooks, and Kiro CLI is assumed to run both. To avoid doing everything twice, each global hook may step aside for the project copy. `stepsAside(cwd, job, sessionId)` in the same file decides, where `job` is `gate` or `capture` and `sessionId` comes from the hook's JSON payload (whether Kiro sends it to both hooks is assumed, not verified). The first time the global hooks see a session id, it writes `~/.thumbgate/kiro/sessions/<hash of the id>` with an exclusive create, holding that folder and whether its project copy then did the gate job and the capture job. A global hook steps aside only when the record names the same folder, says the project copy did that job, and it still does. Every global prompt and tool call asks, so the record exists before the agent's first tool runs. Kiro may not load a hook file added while a session runs, so a copy that appears later does not silence the global hooks. The answer is no, and the global hook runs, when there is no session id, under a data scope or mounted volume, when the folder differs, or when the record cannot be read. `projectHookCovers(cwd, job)` is true only when the opened folder's own project copy declares that job: file version `v1`, the right trigger (`PreToolUse` or `UserPromptSubmit`), the exact command, no `matcher`, not switched off, and no timeout under 10 seconds. It does not look at parent folders. When a global hook steps aside, the gate allows and the capture prints nothing, and it makes no store: the decision comes before the store is chosen. When both run, both check the call, and the capture's existing event claim (`scripts/feedback-loop.js`), which needs a session or prompt id, stores one thumb once in the same store. ThumbGate cannot check that Kiro loads the project copy. A file in the repository therefore decides whether the global hooks act in that folder. The error paths (bad JSON, no tool name) choose a store without asking about the project copy, so bad input can be denied by both copies. `init --agent=kiro --global` writes the global hook file instead of a project one, plus the same project files any Kiro `init` writes (`.kiro/settings/mcp.json`, the steering file, `.thumbgate/`), and leaves an existing project copy in place. In the home folder the project path is the global file, so a plain `init` there leaves a `--global` file as it is.
 
-**Protecting the stores.** `selfProtectReason` (the Kiro gate's check that stops the agent editing ThumbGate's hooks) also denies file writes and edits under `~/.thumbgate/kiro`, and shell commands that name `.thumbgate/kiro` or the whole `~/.thumbgate` and also change files: a mutation command (bare or called by its path), a redirect into the store, or a redirect after `cd` or `pushd`. It is a text match and not a sandbox: a change made indirectly, through a script, a variable or another program, is not detected.
+**Protecting the stores.** `selfProtectReason` (the Kiro gate's check that stops the agent editing ThumbGate's hooks) also denies file writes and edits under `~/.thumbgate/kiro`, and shell commands that name `.thumbgate/kiro` or the whole `~/.thumbgate` (written with `~`, `$HOME`, the home folder's full path, or bare after `cd` home) and also change files: a mutation command (bare or called by its path), a redirect into the store, or a redirect after `cd` or `pushd`. It is a text match and not a sandbox: a change made indirectly, through a script, a variable or another program, is not detected.
 
 **After a thumbs-down.** The hook asks the agent to ask "What should I do instead?". In a Kiro store it does not ask the agent to save the answer, because no MCP server or CLI capture points at that store and the answer would land somewhere else.
 
-**`thumbgate holds`.** `holdsCommand` in `bin/cli.js` asks `kiroHoldStores(cwd, { recovery })` which stores to cover. When the folder has a Kiro store, it returns that store, plus the folder's own store if there is one. With `recovery` (`list`, `release`, `wait`) and no own store, it also returns the older per-name store under `~/.thumbgate/projects` where one exists, because other agents keep this folder's holds there. It never follows the last active project. `off` and `on` do not include the per-name store, which same-named folders share, and `list` reports holds as off from the Kiro and own stores only. When the folder has no Kiro store, the function returns nothing and the command reads the usual store, as before.
+**`thumbgate holds`.** `holdsCommand` in `bin/cli.js` asks `kiroHoldStores(cwd, { recovery })` which stores to cover. When the folder has a Kiro store, it returns that store, plus the folder's own store if there is one. With `recovery` (`list`, `release`, `wait`) and no own store, it also returns the older per-name store under `~/.thumbgate/projects` where one exists, because other agents keep this folder's holds there. It never follows the last active project. `off` and `on` do not include the per-name store, which same-named folders share, and `list` says holds are off only when the Kiro store and the own store both have them off. After `off`, the command says when other agents' holds remain in that older store. In the home folder the older store is `~/.thumbgate` itself, so `release` there also releases the holds kept in it. When the folder has no Kiro store, the function returns nothing and the command reads the usual store, as before.
 
 **Undo.** Delete `~/.kiro/hooks/thumbgate.json`. Kiro stores stay on disk, and a project copy keeps using its folder's Kiro store. Removing a store directory loses its holds and lessons. `thumbgate uninstall` is not the undo for this: it removes ThumbGate from other agents too.
 
@@ -74,6 +74,9 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 
 ## Alternatives
 
+*   *The global gate never steps aside; only the capture does.* This would remove every doubt about whether Kiro loaded the project copy. Rejected: the gates engine consumes a verified admin approval on first use, so with both copies checking each call an approved action could be refused every time.
+*   *Neither global hook steps aside.* Rejected for the same reason.
+*   *Decide from the project copy alone, on every call.* Rejected: a copy added mid-session would silence the global hooks before Kiro had loaded it.
 *   *One shared store for all folders.* Rejected: approvals release other projects' holds and lessons cross projects.
 *   *One store per repository root.* Rejected: a run at the root or in a sibling could silently replace a subfolder's own store and its holds.
 *   *Always create `.thumbgate/` per repo.* Rejected: writes into repos the person did not choose.
@@ -84,8 +87,9 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 ## Risks and mitigations
 
 *   *A subfolder is a separate project.* A thumb given in `repo/pkg` is not seen when Kiro opens `repo`, and a repo root's `.thumbgate/` is not used from a subfolder. This matches the project copy, which also works on the opened folder. In the README.
-*   *The project copy is present but Kiro does not run it*, or `thumbgate` is not on PATH: in a session that starts with the file there, that folder has no gate. Accepted; the live run checks that Kiro runs it. A file added during a session no longer has this effect.
-*   *Both hooks run* when a copy appears mid-session and Kiro does load it at once, or when a session is resumed. Warnings show twice, and a one-time approval can be used up by one of the two checks, so the call is refused and the person approves again. This errs toward refusing.
+*   *The project copy is present but Kiro does not run it*, or `thumbgate` is not on PATH: in a session that starts with the file there, that folder has no gate. Accepted; the live run checks that Kiro runs it.
+*   *The record is made at the first prompt or call, not at launch.* A copy that the person, or another program, adds between starting Kiro and typing the first prompt counts as present. If Kiro had not loaded it, that session has no gate in that folder; a new session fixes it. The same holds for a resumed session whose copy was gone when it was resumed and is back afterwards. The agent cannot cause either: the record is made before its first tool runs.
+*   *Both hooks run* when a copy appears mid-session and Kiro does load it at once, or when a session is resumed. Warnings show twice, and an action that needs a verified admin approval is refused, because the first check consumes the approval. A new session ends this. It errs toward refusing.
 *   *Session records* are small files that accumulate under `~/.thumbgate/kiro/sessions`.
 *   *The older per-name store is shared by same-named folders*, so `holds release` in one releases holds kept there for the other, as it does today without Kiro.
 *   *Only `thumbgate holds` covers Kiro stores.* The dashboard, `thumbgate unblock holds`, `doctor` and `compass` read the usual store, and a hold message that mentions the dashboard does not apply to a Kiro store. Approving in Kiro and `thumbgate holds release` work.
@@ -100,7 +104,7 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 
 ## Files
 
-*   `scripts/kiro-hook-gate.js` (protected by the design-review policy): `selectKiroStore`, `applySharedStore`, `useKiroStore`, `kiroHoldStores`, `projectHookCovers`, `stepsAside`, the store self-protect check, the global hook file contents and the `--global` option.
+*   `scripts/kiro-hook-gate.js` (protected by the design-review policy): `selectKiroStore`, `applySharedStore`, `useKiroStore`, `kiroHoldStores`, `projectHookCovers`, `stepsAside`, the store self-protect check (`namesKiroStore`), the global hook file contents and the `--global` option.
 *   `bin/cli.js`: `kiro-gate` and `kiro-capture` pass `--global`; `writeKiroHooks` writes the global file; `holdsCommand` covers the stores `kiroHoldStores` returns.
 *   `tests/kiro-hooks.test.js`
 *   `adapters/kiro/README.md`
@@ -109,14 +113,14 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 ## Detailed Implementation Plan
 
 1.  Code as in Plan. The gate uses the payload's `cwd` (or the process working folder when the payload cannot be parsed); capture uses the process working folder. Kiro is assumed, not verified, to run both hooks in the opened folder.
-2.  Tests: global commands end in `--global`; a storeless folder stays empty, also after bad input, and its store is mode 0700; another tool's project variable does not redirect; an own store is used; same-named folders, the home folder and a later `.thumbgate/` do not change or share stores; two folders keep separate holds and `holds list` and `release` find them; a project copy added later keeps those holds, and `holds` never reaches another project; a subfolder gets its own store, a symlink the same one, a renamed folder a new one; a subfolder's own store and holds survive a run at its parent; the global hooks step aside only for an enabled, correctly triggered project copy in the opened folder; a copy added during a session leaves the global gate running, a session that starts with it steps aside, and a call with no session id is checked; `holds list` and `release` reach a hold in the per-name store after a Kiro store exists; store writes are denied and reads allowed; four captures at once over two folders lose no line.
-3.  Test evidence: `kiro-hooks`, `kiro-init`, `kiro-false-positives`, `kiro-thumbs-loop`, `cli` and `package-boundary`, 159 pass, 0 fail (24 Dec 2026 ET, local). The two newest tests fail without their fixes. Not covered by a test: the data scope and volume branches.
+2.  Tests: global commands end in `--global`; a storeless folder stays empty, also after bad input, and its store is mode 0700; another tool's project variable does not redirect; an own store is used; same-named folders, the home folder and a later `.thumbgate/` do not change or share stores; two folders keep separate holds and `holds list` and `release` find them; a project copy added later keeps those holds, and `holds` never reaches another project; a subfolder gets its own store, a symlink the same one, a renamed folder a new one; a subfolder's own store and holds survive a run at its parent; the global hooks step aside only for an enabled, correctly triggered project copy in the opened folder; a copy added during a session leaves the global gate running, a session that starts with it steps aside, and a call with no session id, or from a second folder in the same session, is checked; a project copy that is switched off or given too little time does not count; `holds list` and `release` reach a hold in the per-name store after a Kiro store exists, and `off` leaves it and says so; store writes are denied, under each spelling of the home folder, and reads allowed; four captures at once over two folders lose no line.
+3.  Test evidence: `kiro-hooks`, `kiro-init`, `kiro-false-positives`, `kiro-thumbs-loop`, `cli` and `package-boundary`, 159 pass, 0 fail (24 Dec 2026 ET, local). The mid-session-copy test and the per-name-store test both failed before their fixes. Not covered by a test: the data scope and volume branches.
 4.  The PR stays a draft until PR 6909 is merged and a live run in Kiro CLI V3, on a build of this PR with `--global`, passes all of these:
     *   In a throwaway folder with no project copy, a typed thumbs up is stored in the Kiro store and the folder gains no file.
     *   After a typed thumbs down, the next call on that action is warned, which shows that gate and capture use the same folder.
     *   With a project copy added, one thumb is stored once.
     *   After `init --agent=kiro` runs inside a session, a force push is still refused. If it is not, stepping aside must change before the PR leaves draft.
-    *   The agent is refused when it tries to switch holds off.
+    *   The agent is refused when it tries to switch holds off (refused by the baseline rules that PR 6909 adds).
 
 ## Accepted trade-offs
 
@@ -128,17 +132,3 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 *   Mode 0700 is best effort: if the folder cannot be created or changed, the hook carries on.
 *   The write and edit check covers the Kiro tool names the gate recognizes; a file tool under another name is not checked.
 *   "No file appears in a repo" covers hook runs only; `init` writes `.kiro/settings/mcp.json`, the steering file and `.thumbgate/` in the folder it runs in.
-
-<!-- design-review
-verdict: GO
-doc_sha256: c603d00eda39dd88981f6aa551ea077c8d3b748cf91dc372246f6eb4446aaaff
-author_run: session_01XTbxEaSJge7JiiZNMoTyWE
-stamped_at: 2026-12-24T01:53:11Z
-egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
-review comprehension: docs/designs/reviews/2026-12-23-kiro-hook-hardening/comprehension.md
-report_sha256 comprehension: afa2d299980425acc23d5ee9cc98faf6e88cb0ce40262936f9628b3f85a2c7e0
-review adversarial: docs/designs/reviews/2026-12-23-kiro-hook-hardening/adversarial.md
-report_sha256 adversarial: fbcef0c1739fddb5b5752c7ebc487fb15177de987f24e46be942ec20d8388b6f
-review readiness: docs/designs/reviews/2026-12-23-kiro-hook-hardening/readiness.md
-report_sha256 readiness: 1e8361010b5f2a9c236c2b875e56a48e668c5a83dcc3cad9fe616bb668b74f5d
--->
