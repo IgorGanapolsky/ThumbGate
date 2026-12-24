@@ -4523,7 +4523,7 @@ function buildApiRateLimitHeaders(res, extraHeaders = {}) {
   return headers;
 }
 
-const PRIVATE_HTML_PREFIXES = ['/admin', '/dashboard', '/lessons', '/team', '/signin', '/signout', '/login', '/auth', '/checkout', '/success', '/account', '/billing', '/api', '/mcp', '/connect', '/oauth'];
+const PRIVATE_HTML_PREFIXES = ['/admin', '/cloud', '/dashboard', '/lessons', '/team', '/signin', '/signout', '/login', '/auth', '/checkout', '/success', '/account', '/billing', '/api', '/mcp', '/connect', '/oauth'];
 const hdrKeyCI = (h, n) => Object.keys(h).find((k) => k.toLowerCase() === n);
 const getHdrCI = (h, n) => { const k = hdrKeyCI(h, n); return k ? String(h[k]) : ''; };
 function mergeVaryHeader(res, headers, token) {
@@ -4719,17 +4719,22 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
     ? { 'Origin-Trial': originTrialTokens.join(', ') }
     : {};
   const isPriv = PRIVATE_HTML_PREFIXES.some((p) => requestPath === p || requestPath.startsWith(`${p}/`));
-  const hasAuth = Boolean(res.req?.headers?.authorization || /\bthumbgate_session=/.test(String(res.req?.headers?.cookie || '')));
+  const hasAuth = Boolean(res.req?.headers?.authorization || /\bthumbgate_(?:auth_)?session=/.test(String(res.req?.headers?.cookie || '')));
   const hasState = Boolean(hdrKeyCI(extraHeaders, 'set-cookie')) || /\bserverVisitorId\s*=/.test(html);
   const defaultCacheHeader = (statusCode === 200 && !hdrKeyCI(extraHeaders, 'cache-control'))
     ? { 'Cache-Control': (isPriv || hasAuth) ? 'private, no-store' : (hasState ? 'private, no-cache' : 'public, max-age=300, stale-while-revalidate=600') }
     : {};
-  writeOptimizedResponse(res, statusCode, html, {
+  const outHeaders = {
     'Content-Type': 'text/html; charset=utf-8',
     ...defaultCacheHeader,
     ...originTrialHeader,
     ...extraHeaders,
-  }, { headOnly });
+  };
+  if (statusCode === 200 && allowAnalytics && !isPriv && !hasAuth && !hasState) {
+    mergeVaryHeader(res, outHeaders, 'DNT');
+    mergeVaryHeader(res, outHeaders, 'Sec-GPC');
+  }
+  writeOptimizedResponse(res, statusCode, html, outHeaders, { headOnly });
 }
 
 function getPublicBillingHeaders(traceId = '') {

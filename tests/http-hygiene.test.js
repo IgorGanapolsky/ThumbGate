@@ -108,4 +108,17 @@ test('fractional q-values compress, identity/304 advertise Vary: Accept-Encoding
 
   const lesson = await rawRequest('/lessons', { Authorization: 'Bearer test-api-key' });
   assert.doesNotMatch(lesson.headers['cache-control'] || '', /\bpublic\b/i);
+
+  const cloud = await rawRequest('/cloud');
+  assert.match(cloud.headers['cache-control'] || '', /private,\s*no-store/);
+  assert.equal(cloud.headers.etag, undefined);
+
+  const authTerms = await rawRequest('/terms', { Cookie: 'thumbgate_auth_session=opaque-token' });
+  assert.match(authTerms.headers['cache-control'] || '', /private,\s*no-store/);
+
+  const publicTerms = await rawRequest('/terms', { 'Accept-Encoding': 'br' });
+  assert.equal(publicTerms.status, 200);
+  assert.match(publicTerms.headers.vary || '', /\bDNT\b/i);
+  assert.match(publicTerms.headers.vary || '', /\bSec-GPC\b/i);
+  assert.match(publicTerms.headers.vary || '', /\bAccept-Encoding\b/i);
 });
