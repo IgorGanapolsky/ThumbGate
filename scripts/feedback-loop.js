@@ -390,6 +390,40 @@ function recentThumbsOutputPath() {
   return path.join(home, '.thumbgate', 'RECENT-THUMBS.md');
 }
 
+// An agent may not run these ThumbGate commands (tg-sec-agent-self-unblock refuses them), so a lesson must never tell
+// the next agent to. 23 Dec 2026 field report: a saved lesson said "run `npx thumbgate holds release` myself".
+const SELF_UNBLOCK_COMMAND_RE = /(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?\s+(?:unblock|approve|override|allow|disable|off|pause|bypass|break-glass|secret-allow|secret-approve|trust|holds\s+(?:release|off)|auto-approve\s+on)\b[^`\n.;]*/gi;
+
+// `thumbgate unblock` is read-only only when every word after it is a known inspection flag or word (scripts/unblock.js,
+// scripts/security-baseline.js isReadOnlyUnblock). Any other word, such as a gate id or --reason, makes it a grant.
+const READ_ONLY_UNBLOCK_WORDS = new Set(['--dry-run', '--help', '-h', '--json', '--all', 'list', 'status']);
+
+const PROSE_WORDS = new Set(['to', 'and', 'or', 'then', 'for', 'if', 'when', 'so', 'the', 'again', 'first', 'now', 'before', 'after', 'with', 'in', 'on', 'it', 'myself', 'yourself']);
+
+function isReadOnlyUnblockMatch(match) {
+  const words = match.trim().split(/\s+/);
+  const at = words.findIndex((w) => w.toLowerCase() === 'unblock');
+  if (at === -1) return false;
+  // A preview or help call changes nothing, with or without a gate id (scripts/unblock.js: --dry-run [<gate>]).
+  if (words.slice(at + 1).some((w) => ['--dry-run', '--help', '-h'].includes(w.toLowerCase()))) return true;
+  for (const raw of words.slice(at + 1)) {
+    const w = raw.toLowerCase();
+    if (READ_ONLY_UNBLOCK_WORDS.has(w)) continue;
+    // A word that is not an inspection flag is a gate id or another flag (a grant), unless it is plain prose that follows.
+    return !w.startsWith('-') && PROSE_WORDS.has(w);
+  }
+  return true;
+}
+
+/** Rewrite lesson text that sends an agent to a command only the person may run. */
+function scrubSelfUnblockAdvice(text) {
+  const value = String(text || '');
+  if (!value) return value;
+  return value.replace(SELF_UNBLOCK_COMMAND_RE, (match) => (isReadOnlyUnblockMatch(match)
+    ? match
+    : `[a person-only ThumbGate command: ${match.trim().slice(0, 60)}; an agent cannot run it, so say which step is blocked and wait]`));
+}
+
 function scrubThumbSentence(text) {
   let out = redactSecrets(String(text || ''));
   if (typeof out !== 'string') out = String(text || '');
@@ -1665,6 +1699,7 @@ function captureFeedback(params, options = {}) {
     ? `The reply to "${ratedTurn.request.slice(0, 160)}" was thumbed down: ${ratedTurn.reply.slice(0, 240)}`
     : params.whatWentWrong || reasonNote || distillation.inferredFields.whatWentWrong || null;
   let whatToChange = params.whatToChange || (bareRatedThumb ? null : distillation.inferredFields.whatToChange) || null;
+  if (whatToChange) whatToChange = scrubSelfUnblockAdvice(whatToChange);
   const whatWorked = params.whatWorked || distillation.inferredFields.whatWorked || null;
   extractAndSetConstraints(context);
 
@@ -1827,6 +1862,7 @@ function captureFeedback(params, options = {}) {
   // The person's own correction beats a sentence distilled from older history.
   if (incident && signal === 'negative' && !params.whatToChange) {
     whatToChange = require('./transcript-incident').correctionIn(submittedContext) || whatToChange;
+    if (whatToChange) whatToChange = scrubSelfUnblockAdvice(whatToChange);
   }
 
   // Tool-call attribution: link feedback to specific action (#203)
@@ -3478,6 +3514,7 @@ function buildCorrectiveActionsReminder(correctiveActions = []) {
 }
 
 module.exports = {
+  scrubSelfUnblockAdvice,
   captureFeedback: captureFeedbackIdempotent,
   emitAnonymousFeedbackPing,
   buildFeedbackSourceIdentity,
