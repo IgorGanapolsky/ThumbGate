@@ -1098,16 +1098,17 @@ test('CI workflow runs on PRs and merges to main and cancels stale non-main runs
   assert.match(workflow, /name: Check repository ruleset congruence[\s\S]*?npm run rulesets:check/);
 });
 
-test('CI runs the sharded suite and coverage lanes in parallel and the required check needs every lane', () => {
+test('CI runs the sharded suite and coverage lanes in parallel and the required check waits for the suite, shards and lcov, not coverage', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 
   // Coverage re-runs every test file (about 17 minutes). It runs as its own job so the two lanes
-  // overlap, and "CI full suite" (the required check) stays red unless both are green.
+  // overlap, and "CI full suite" (the required check) does not wait for it (Igor, 2026-12-24).
   assert.match(workflow, /^  suite:\n(?:    #.*\n)*    name: CI suite \(tests, proofs, evals\)$/m);
   assert.match(workflow, /^  coverage:\n    name: CI coverage lane$/m);
-  assert.match(workflow, /^  test:\n(?:    #.*\n)*    name: CI full suite\n    runs-on: ubuntu-latest\n    needs: \[suite, suite-shards, lcov, coverage\]/m);
-  assert.match(workflow, /SUITE_RESULT: \$\{\{ needs\.suite\.result \}\}[\s\S]*?SHARDS_RESULT: \$\{\{ needs\.suite-shards\.result \}\}[\s\S]*?LCOV_RESULT: \$\{\{ needs\.lcov\.result \}\}[\s\S]*?COVERAGE_RESULT: \$\{\{ needs\.coverage\.result \}\}/);
-  assert.match(workflow, /\[ "\$\{SUITE_RESULT\}" = "success" \] && \[ "\$\{SHARDS_RESULT\}" = "success" \] && \[ "\$\{LCOV_RESULT\}" = "success" \] && \[ "\$\{COVERAGE_RESULT\}" = "success" \]/);
+  assert.match(workflow, /^  test:\n(?:    #.*\n)*    name: CI full suite\n    runs-on: ubuntu-latest\n    needs: \[suite, suite-shards, lcov\]/m);
+  assert.match(workflow, /SUITE_RESULT: \$\{\{ needs\.suite\.result \}\}[\s\S]*?SHARDS_RESULT: \$\{\{ needs\.suite-shards\.result \}\}[\s\S]*?LCOV_RESULT: \$\{\{ needs\.lcov\.result \}\}/);
+  assert.doesNotMatch(workflow, /COVERAGE_RESULT/, 'the coverage lane must not hold the required check');
+  assert.match(workflow, /\[ "\$\{SUITE_RESULT\}" = "success" \] && \[ "\$\{SHARDS_RESULT\}" = "success" \] && \[ "\$\{LCOV_RESULT\}" = "success" \]/);
   // The npm test chain runs as 3 shards (1 in `suite`, 2 and 3 in `suite-shards`), 3 in total, never fewer.
   assert.match(workflow, /run: node scripts\/ci-test-shards\.js run --shard 1 --of 3/);
   assert.match(workflow, /run: node scripts\/ci-test-shards\.js run --shard \$\{\{ matrix\.shard \}\} --of 3/);

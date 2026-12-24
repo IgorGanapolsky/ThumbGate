@@ -22,8 +22,8 @@ concurrency:
 
 jobs:
   suite:
-    # Runs in parallel with the `coverage` job; the `test` job at the bottom
-    # ("CI full suite", the required check) is green only when both are green.
+    # Runs in parallel with the `coverage` job. The `test` job at the bottom
+    # ("CI full suite", the required check) waits for the suite shards and lcov, not for `coverage`.
     name: CI suite (tests, proofs, evals)
     runs-on: ubuntu-latest
     # Headroom for the full suite and the proof lanes.
@@ -461,20 +461,21 @@ jobs:
   test:
     # The required check. Distinct from the ship gate's `test` check: ship-policy keeps only the
     # newest check of each name, so a shared name could hide a red full suite.
-    # It depends on both lanes, so a red coverage lane or a red suite keeps it red.
+    # It waits for the suite shards and the lcov merge. The `coverage` lane (a second full run
+    # under node's coverage reporter) still runs and shows its own check, but no longer holds the
+    # merge (Igor, 2026-12-24): it takes about twice as long as the sharded suite.
     name: CI full suite
     runs-on: ubuntu-latest
-    needs: [suite, suite-shards, lcov, coverage]
+    needs: [suite, suite-shards, lcov]
     # A cancelled run (stale PR push) skips this job instead of reporting a false red.
     if: ${{ !cancelled() }}
     timeout-minutes: 5
     steps:
-      - name: Require every lane green
+      - name: Require the suite, every shard and the lcov merge green
         env:
           SUITE_RESULT: ${{ needs.suite.result }}
           SHARDS_RESULT: ${{ needs.suite-shards.result }}
           LCOV_RESULT: ${{ needs.lcov.result }}
-          COVERAGE_RESULT: ${{ needs.coverage.result }}
         run: |
-          echo "suite=${SUITE_RESULT} shards=${SHARDS_RESULT} lcov=${LCOV_RESULT} coverage=${COVERAGE_RESULT}"
-          [ "${SUITE_RESULT}" = "success" ] && [ "${SHARDS_RESULT}" = "success" ] && [ "${LCOV_RESULT}" = "success" ] && [ "${COVERAGE_RESULT}" = "success" ]
+          echo "suite=${SUITE_RESULT} shards=${SHARDS_RESULT} lcov=${LCOV_RESULT}"
+          [ "${SUITE_RESULT}" = "success" ] && [ "${SHARDS_RESULT}" = "success" ] && [ "${LCOV_RESULT}" = "success" ]
