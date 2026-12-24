@@ -11,8 +11,8 @@
  *
  * ThumbGate's gate engine speaks Claude Code PreToolUse JSON, so this file maps Pax tool names and
  * arguments onto the Claude shapes the gates already understand (shell -> Bash, write_file -> Write, ...),
- * runs the same engine, and maps the verdict back to an exit code. A deny exits 2, and so does an "ask" listed in
- * BLOCKED_ASK, because Pax has no approval prompt. Warnings exit 0 and go to stderr, so the default "catastrophic and secrets block, everything else warns" policy is unchanged.
+ * runs the same engine, and maps the verdict back to an exit code. Only a deny exits 2 (finalVerdict turns
+ * the findings in ALWAYS_BLOCKED into one, because Pax has no approval prompt). Warnings exit 0 and go to stderr, so the default "catastrophic and secrets block, everything else warns" policy is unchanged.
  * If the gate itself cannot decide (bad input, engine error) it exits 2: it fails closed, like the Cursor gate.
  */
 
@@ -143,24 +143,35 @@ function paxPayloadToPreToolUse(payload = {}) {
   };
 }
 
-// Pax and Kiro cannot show an approval prompt. An "ask" is blocked when it would relax ThumbGate or when part of the
-// command could not be checked: letting that through would let nesting or padding hide any command. Other asks pass.
-const BLOCKED_ASK = /\b(?:tg-sec-agent-self-unblock|tg-sec-guard-tamper|tg-sec-parse-error|shell-nesting-too-deep|shell-too-long|shell-too-many-possibilities)\b/;
+// Pax and Kiro cannot show an approval prompt, so these findings always block there, whatever else the command does and
+// whatever the person has overridden: the call would relax ThumbGate, or part of it could not be checked (letting that
+// through would let nesting or padding hide any command).
+const ALWAYS_BLOCKED = new Set(['tg-sec-agent-self-unblock', 'tg-sec-guard-tamper', 'tg-sec-parse-error',
+  'shell-nesting-too-deep', 'shell-too-long', 'shell-too-many-possibilities']);
 
-/** Security baseline, then the person's own overrides, in the order Claude Code uses (scripts/gate-check-core.js). */
-function withBaselineAndOverrides(engineOut, input, host) {
-  const checked = require(path.join(PKG_ROOT, 'scripts', 'security-baseline')).applyBaseline(engineOut, input, { env: process.env, host });
-  try { return require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(checked, input, process.env); } catch { return checked; }
+// Code mode is Python, which the shell checks cannot read, so a ThumbGate command that relaxes it is matched as text.
+// Quotes, commas, brackets, spaces and escapes such as \n may stand between the words: shell("..."), ["thumbgate", "holds", "off"].
+const GUARD_IN_SNIPPET = /(?:thumbgate|cli\.js)(?:@[\w.]+)?(?:[\s"'`,[\]()]|\\.)+(?:holds(?:[\s"'`,[\]()]|\\.)+(?:release|off)|gates(?:[\s"'`,[\]()]|\\.)+off|auto-approve(?:[\s"'`,[\]()]|\\.)+on|unblock|override|approve|disable|uninstall|bypass|break-?glass|kiro-capture|hook-auto-capture|cursor-prompt)\b/i;
+
+function denyOutput(gate, message) {
+  const reason = `[GATE:${gate}] ${message}`;
+  return JSON.stringify({ decision: 'block', reason, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 }
 
-/** Code mode is Python, not shell: only its string literals that name ThumbGate are checked as commands. */
-function guardCommandInSnippet(code, input) {
-  for (const [, , text] of str(code).matchAll(/(["'])((?:\\.|(?!\1)[^\\])*)\1/g)) {
-    if (!/thumbgate/i.test(text)) continue;
-    const out = verdictToPax(withBaselineAndOverrides('{}', { ...input, tool_input: { command: text.replace(/\\(["'])/g, '$1') } }, 'pax'));
-    if (out.exitCode === EXIT_BLOCK) return out;
+/** Engine verdict -> final verdict for a host without prompts: baseline, the person's overrides, then ALWAYS_BLOCKED. */
+function finalVerdict(engineOut, input, { host, snippet = false }) {
+  const env = process.env;
+  const baseline = require(path.join(PKG_ROOT, 'scripts', 'security-baseline'));
+  const checked = snippet ? engineOut : baseline.applyBaseline(engineOut, input, { env, host });
+  let out = checked;
+  try { out = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(checked, input, env); } catch { /* keep the verdict */ }
+  if (verdictToPax(out).exitCode === EXIT_BLOCK) return out;
+  if (snippet) {
+    return GUARD_IN_SNIPPET.test(str(input.tool_input.command))
+      ? denyOutput('tg-sec-agent-self-unblock', 'This snippet names a ThumbGate command that relaxes its checks. Only the person can run it.') : out;
   }
-  return null;
+  const found = baseline.evaluateSecurityBaseline(input, { env }).findings.find((f) => ALWAYS_BLOCKED.has(f.gate));
+  return found ? denyOutput(found.gate, `${found.message} This agent cannot show an approval prompt, so the call is blocked. Use a shorter, simpler command, or ask the person to run it.`) : out;
 }
 
 /** Claude PreToolUse verdict JSON -> {exitCode, stderr, decision}. */
@@ -169,7 +180,7 @@ function verdictToPax(verdictText) {
   try { parsed = JSON.parse(verdictText || '{}'); } catch { parsed = {}; }
   const hso = parsed.hookSpecificOutput || {};
   const decision = hso.permissionDecision || parsed.decision || 'allow';
-  if (decision === 'deny' || decision === 'block' || (decision === 'ask' && BLOCKED_ASK.test(str(hso.permissionDecisionReason)))) {
+  if (decision === 'deny' || decision === 'block') {
     const reason = str(hso.permissionDecisionReason || parsed.reason || 'Blocked by a ThumbGate prevention rule.').trim();
     return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${reason}\n` };
   }
@@ -203,10 +214,7 @@ async function runPaxGate(stdinText) {
     if (guard) return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     const input = paxPayloadToPreToolUse(payload);
     const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-    const engineOut = await runAsync(input);
-    const out = str(payload.tool_name) === 'run_code'
-      ? guardCommandInSnippet(input.tool_input.command, input) || verdictToPax(engineOut)
-      : verdictToPax(withBaselineAndOverrides(engineOut, input, 'pax'));
+    const out = verdictToPax(finalVerdict(await runAsync(input), input, { host: 'pax', snippet: str(payload.tool_name) === 'run_code' }));
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Pax calls too.
       require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({
@@ -228,7 +236,7 @@ async function main() {
 }
 
 module.exports = {
-  withBaselineAndOverrides,
+  finalVerdict,
   EXIT_ALLOW,
   EXIT_BLOCK,
   paxToolToClaude,

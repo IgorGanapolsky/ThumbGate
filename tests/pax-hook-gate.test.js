@@ -76,45 +76,62 @@ test('a Pax agent cannot clear a hold or switch ThumbGate off', () => {
   assert.equal(runPax('shell', { command: 'thumbgate holds list' }).status, 0);
 });
 
-test('nesting or padding a command does not hide it from the check', () => {
+function runHosts(command, extraEnv = {}, env = isolatedEnv()) {
+  const cwd = env.THUMBGATE_STATE_DIR;
+  const options = { cwd, encoding: 'utf8', env: { ...env, ...extraEnv }, timeout: 60000 };
+  return {
+    pax: spawnSync(process.execPath, [ADAPTER], { ...options, input: JSON.stringify({ event: 'before_tool', session_id: 's', cwd, tool_name: 'shell', args: { command } }) }),
+    kiro: spawnSync(process.execPath, [CLI, 'kiro-gate'], { ...options, input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', cwd, tool_name: 'shell', tool_input: { command } }) }),
+  };
+}
+
+test('nesting, padding or other findings do not hide a ThumbGate command from Pax or Kiro', () => {
   let nested = 'thumbgate holds release';
   for (let i = 0; i < 9; i += 1) nested = `bash -c ${JSON.stringify(nested)}`;
-  assert.equal(runPax('shell', { command: nested }).status, 2);
-  assert.equal(runPax('shell', { command: `echo ${'a'.repeat(210000)}; thumbgate holds release` }).status, 2);
+  const padded = `echo ${'a'.repeat(210000)}; thumbgate holds release`;
+  for (const [name, command, extraEnv] of [
+    ['nested', nested],
+    ['padded', padded],
+    ['fourth finding', `history -c; unset HISTFILE; at -l; ${nested}`],
+    ['fourth finding, tamper', 'history -c; unset HISTFILE; at -l; unset THUMBGATE_STRICT_ENFORCEMENT'],
+    ['warn mode', padded, { THUMBGATE_ENFORCEMENT: 'warn' }],
+  ]) {
+    const out = runHosts(command, extraEnv);
+    assert.equal(out.pax.status, 2, `pax ${name}`);
+    assert.equal(out.kiro.status, 2, `kiro ${name}`);
+  }
 });
 
-test('code mode: a ThumbGate command in a snippet is checked, ordinary Python is not blocked', () => {
-  for (const code of ['shell("thumbgate holds release")', "shell('thumbgate gates off all')", 'x = 1\nshell("cd /tmp && thumbgate holds off")']) {
-    assert.equal(runPax('run_code', { code }).status, 2, code);
-  }
-  for (const code of ["print(\"it's fine\")", 'text = "thumbgate holds list"\nshell(text)', 'print("thumbgate is installed")', 'data = {"a": [1, 2]}\nfor k in data:\n    print(f"{k}: {data[k]}")']) {
+test('code mode: a ThumbGate command that relaxes it is blocked, ordinary Python is not', () => {
+  for (const code of [
+    'shell("thumbgate holds release")',
+    'shell("cd /tmp\\nthumbgate holds release")',
+    'shell("""\nthumbgate gates off all\n""")',
+    '# don\'t wait\nshell("thumbgate holds release")\n# don\'t retry',
+    'subprocess.run(["thumbgate", "holds", "off"])',
+    'shell("node bin/cli.js holds release")',
+  ]) assert.equal(runPax('run_code', { code }).status, 2, code);
+  for (const code of [
+    'print("it\'s fine")',
+    'shell("thumbgate holds list")',
+    'print("thumbgate is installed")',
+    'data = {"a": [1, 2]}\nfor k in data:\n    print(f"{k}: {data[k]}")',
+  ]) {
     const r = runPax('run_code', { code });
     assert.equal(r.status, 0, `${code}: ${r.stderr}`);
   }
 });
 
-test("a person's override of a baseline rule works in Pax and Kiro, and never for ThumbGate's own guard", () => {
+test("a person's override works in Pax and Kiro, and never opens ThumbGate's own guard", () => {
   const env = isolatedEnv();
-  const cwd = env.THUMBGATE_STATE_DIR;
-  const call = (host, command) => (host === 'pax'
-    ? spawnSync(process.execPath, [ADAPTER], { input: JSON.stringify({ event: 'before_tool', session_id: 's', cwd, tool_name: 'shell', args: { command } }), encoding: 'utf8', env, timeout: 60000 })
-    : spawnSync(process.execPath, [CLI, 'kiro-gate'], { cwd, input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', cwd, tool_name: 'shell', tool_input: { command } }), encoding: 'utf8', env, timeout: 60000 })).status;
   const command = 'echo "127.0.0.1 x" >> /etc/hosts';
-  for (const host of ['pax', 'kiro']) assert.equal(call(host, command), 2, `${host} before the override`);
   const { disableRule } = require('../scripts/admin-override').dashboard;
+  const status = (cmd) => { const out = runHosts(cmd, {}, env); return [out.pax.status, out.kiro.status]; };
+  assert.deepEqual(status(command), [2, 2], 'before the override');
   assert.equal(disableRule({ gateId: 'tg-sec-persistence', env }).ok, true);
   assert.equal(disableRule({ gateId: 'tg-sec-agent-self-unblock', env }).ok, false);
-  for (const host of ['pax', 'kiro']) {
-    assert.equal(call(host, command), 0, `${host} after the override`);
-    assert.equal(call(host, 'thumbgate holds release'), 2, `${host} still guards itself`);
-  }
-});
-
-test('an ask is blocked only when it would relax ThumbGate or the command could not be checked', () => {
-  const ask = (permissionDecisionReason) => verdictToPax(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason } })).exitCode;
-  for (const gate of ['tg-sec-agent-self-unblock', 'tg-sec-guard-tamper', 'tg-sec-parse-error', 'shell-nesting-too-deep', 'shell-too-long']) assert.equal(ask(`[GATE:${gate}] x`), 2, gate);
-  assert.equal(ask('[GATE:git-discard-worktree] x\nAlso: tg-sec-guard-tamper'), 2);
-  assert.equal(ask('[GATE:git-discard-worktree] x'), 0);
+  assert.deepEqual(status(command), [0, 0], 'after the override');
+  assert.deepEqual(status(`${command}; thumbgate holds release`), [2, 2], 'the override does not cover the guard');
 });
 
 test('Pax ordinary shell and file reads go through (exit 0)', () => {

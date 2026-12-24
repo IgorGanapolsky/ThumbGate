@@ -195,5 +195,6 @@ test('a merge without a version bump does not replace the VSIX already published
   assert.match(workflow, /already on the v\$\{VERSION\} release; leaving it unchanged/);
   assert.match(workflow, /gh release download "v\$\{VERSION\}" --pattern/, 'the marketplaces get the retained file');
   const waits = workflow.indexOf('Wait for the ThumbGate build this extension starts');
-  assert.ok(waits > 0 && waits < workflow.indexOf('ovsx publish'), 'no marketplace publish before the build it starts');
+  const stores = Math.min(workflow.indexOf('npx --yes ovsx publish'), workflow.indexOf('npx --yes @vscode/vsce'));
+  assert.ok(workflow.indexOf('gh release download') < waits && waits < stores, 'the retained file and the wait come before both stores');
 });
