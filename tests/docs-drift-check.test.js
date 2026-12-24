@@ -94,3 +94,10 @@ test('the frozen npm version is reported but never fails the listing comparison'
     global.fetch = realFetch;
   }
 });
+
+test('a store that is ahead of the live site is not stale; one behind it is', () => {
+  const { isBehind } = require('../scripts/docs-drift-check');
+  assert.equal(isBehind('1.105.0', '1.104.1'), false);
+  assert.equal(isBehind('1.104.1', '1.104.1'), false);
+  assert.equal(isBehind('1.5.8', '1.104.1'), true);
+});
