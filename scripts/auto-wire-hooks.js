@@ -1024,7 +1024,7 @@ const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
 // Another tool may have a subcommand called gate-check too: a command is ours only when it names ThumbGate, a script only
 // ThumbGate ships, or the bin/cli.js of a ThumbGate checkout, which may sit in a folder of any name.
 function isThumbgateCommand(command) {
-  if (/thumbgate|generate-pretool-hook\.sh|hook-auto-capture/i.test(command)) return true;
+  if (/thumbgate|generate-pretool-hook\.sh|hook-auto-capture\.sh/i.test(command)) return true;
   const [, a, b, c] = /"([^"]*bin[\\/]+cli\.js)"|'([^']*bin[\\/]+cli\.js)'|(\S*bin[\\/]+cli\.js)/.exec(command) || [];
   try {
     return JSON.parse(fs.readFileSync(path.join(path.dirname(a || b || c), '..', 'package.json'), 'utf8')).name === 'thumbgate';

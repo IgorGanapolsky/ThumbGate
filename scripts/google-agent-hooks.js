@@ -215,7 +215,7 @@ const UNREAD_GEMINI_EVENTS = { PreToolUse: /\bgate-check\b|generate-pretool-hook
 /** True when Gemini's settings hold a ThumbGate command under an event name Gemini CLI does not have. */
 function hasUnreadGeminiHooks(filePath) {
   try {
-    // Gemini CLI allows comments. They are dropped only to look: the wiring leaves such a file alone and says so.
+    // Gemini CLI allows comments.
     const text = fs.readFileSync(filePath, 'utf8').replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, string) => string || '');
     const hooks = JSON.parse(text)?.hooks;
     if (!hooks || typeof hooks !== 'object') return false;

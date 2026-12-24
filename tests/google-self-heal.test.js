@@ -89,13 +89,18 @@ test("a checkout's own hooks are found in a folder of any name, another tool's b
   };
   const ours = checkout('project', 'thumbgate');
   const theirs = checkout('company', 'company-gate');
+  const capture = { type: 'command', command: theirs.command.replace('gate-check', 'hook-auto-capture') };
   fs.mkdirSync(path.dirname(box.file), { recursive: true });
-  fs.writeFileSync(box.file, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [ours, theirs] }], BeforeTool: [{ hooks: [theirs] }] } }));
+  fs.writeFileSync(box.file, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [ours, theirs] }], UserPromptSubmit: [{ hooks: [capture] }], BeforeTool: [{ hooks: [theirs] }] } }));
   assert.match(box.run([CLI, 'finish-update']).stderr, /Updated the Gemini CLI hooks/);
   const { hooks } = JSON.parse(box.read());
   assert.deepEqual(hooks.PreToolUse, [{ hooks: [theirs] }]);
   assert.deepEqual(hooks.BeforeTool[0], { hooks: [theirs] });
   assert.equal(hooks.BeforeTool.length, 2);
+  assert.deepEqual(hooks.UserPromptSubmit, [{ hooks: [capture] }]);
+
+  fs.writeFileSync(box.file, JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [capture] }] } }));
+  assert.equal(box.run([CLI, 'finish-update']).stderr, '', 'their hooks alone start no repair');
 });
 
 test('settings with comments are left alone, and the person is told', () => {
