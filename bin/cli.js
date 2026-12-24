@@ -1697,9 +1697,11 @@ function capture() {
   }
 
   if (!capLimit.allowed) {
-    const { proWouldHaveBlockedSentence } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
+    const { proWouldHaveBlockedSentence, NOT_SAVED_NOTICE } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
     const sentence = proWouldHaveBlockedSentence(whatWentWrong || context);
     if (sentence) process.stderr.write(`${sentence}\n`);
+    // THUMBGATE_NO_NUDGE hides the upgrade offer, never the fact that nothing was saved.
+    if (process.env.THUMBGATE_NO_NUDGE === '1') process.stderr.write(`${NOT_SAVED_NOTICE} Free tier: ${capLimit.limit} captures/day.\n`);
     limitNudge('capture_feedback', capLimit);
     process.exit(1);
   }
