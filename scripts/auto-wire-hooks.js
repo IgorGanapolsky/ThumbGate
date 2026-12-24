@@ -1045,13 +1045,79 @@ function geminiSettingsPath() {
 const GATE_CHECK_COMMAND = /(generate-pretool-hook\.sh|\bgate-check\b)/;
 const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
 
+// Another tool may have a subcommand called gate-check too: a command is ours only when the program it runs is ThumbGate's
+// (the thumbgate program or package, a script only ThumbGate ships, or the bin/cli.js of a ThumbGate checkout, which may sit
+// in a folder of any name). "thumbgate" in an argument (--profile=thumbgate) or elsewhere in a path proves nothing.
+const THUMBGATE_NAME = /^thumbgate(-hook)?(@[^\\/]*)?(\.(cmd|ps1|exe))?$/i;
+const THUMBGATE_SCRIPT = /(^|[\\/])(generate-pretool-hook\.sh|hook-auto-capture\.sh|thumbgate(@[^\\/]*)?[\\/]+bin[\\/]+cli\.js)$/i;
+const PACKAGE_RUNNER_OPTIONS_WITH_VALUE = /^(--prefix|--package|-p|--registry|--cache|--userconfig)$/;
+const NODE_OPTIONS_WITH_VALUE = /^(-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--env-file)$/;
+
+/** The commands in a shell line, each as its words with the quotes taken off. */
+function shellCommands(line) {
+  const commands = [[]];
+  for (const [, operator, word] of line.matchAll(/(&&|\|\||[;|&\n])|((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s"';|&])+)/g)) {
+    if (operator) commands.push([]);
+    else commands.at(-1).push(word.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/g, (_, double, single) => double ?? single));
+  }
+  return commands;
+}
+
+function isThumbgateScript(script) {
+  if (THUMBGATE_NAME.test(script.split(/[\\/]+/).pop()) || THUMBGATE_SCRIPT.test(script)) return true;
+  if (!/(^|[\\/])bin[\\/]+cli\.js$/.test(script)) return false;
+  try {
+    return JSON.parse(fs.readFileSync(path.join(path.dirname(script), '..', 'package.json'), 'utf8')).name === 'thumbgate';
+  } catch { return false; }
+}
+
+function runsThumbgate(words, pattern) {
+  const start = words.findIndex((word) => !/^(\w+=.*|exec|env|command|nohup|time|timeout|\d+[smh]?)$/s.test(word));
+  if (start < 0) return false;
+  const [program, ...args] = words.slice(start);
+  const name = program.split(/[\\/]+/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase();
+  if (name === 'node') return isThumbgateScript(args.find((arg, i) => !arg.startsWith('-') && !NODE_OPTIONS_WITH_VALUE.test(args[i - 1])) || '');
+  if (name === 'bash' || name === 'sh') {
+    // Only the words before the script are the shell's own options; what follows the script is passed to it.
+    let inline = false;
+    let i = 0;
+    for (; /^[-+]./.test(args[i] || ''); i += 1) {
+      if (/^-[a-z]*c[a-z]*$/.test(args[i])) inline = true; // -c, -lc, -ic
+      if (/^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$/.test(args[i])) i += 1; // this option takes the next word
+    }
+    if (args[i] === '--' || args[i] === '-') i += 1;
+    return inline ? isThumbgateCommand(args[i] || '', pattern) : isThumbgateScript(args[i] || '');
+  }
+  if (['npx', 'bunx', 'npm', 'pnpm', 'pnpx', 'yarn'].includes(name)) {
+    // The first word that is neither a runner option nor its value names what is run.
+    for (let i = 0; i < args.length; i += 1) {
+      if (PACKAGE_RUNNER_OPTIONS_WITH_VALUE.test(args[i])) i += 1;
+      else if (!args[i].startsWith('-') && !['exec', 'dlx'].includes(args[i])) return /^thumbgate(@[^\\/]*)?$/i.test(args[i]);
+    }
+    return false;
+  }
+  return isThumbgateScript(program);
+}
+
+/** True when one part of the line runs ThumbGate and, given a pattern, that same part matches it. */
+function isThumbgateCommand(command, pattern) {
+  return shellCommands(command).some((words) => runsThumbgate(words, pattern) && (!pattern || pattern.test(words.join(' '))));
+}
+function isThumbgateHook(hook, pattern) {
+  return typeof hook?.command === 'string' && isThumbgateCommand(hook.command, pattern);
+}
+
+function hasThumbgateHook(groups, pattern) {
+  return Array.isArray(groups) && groups.some((group) => Array.isArray(group?.hooks) && group.hooks.some((hook) => isThumbgateHook(hook, pattern)));
+}
+
 /**
  * Drop ThumbGate's commands under one event, except `keep`. A group shared with the user's own command keeps that
  * command; a group or event left empty is removed. Returns whether anything changed.
  */
 function removeThumbgateCommands(hooks, event, pattern, keep = null) {
   if (!Array.isArray(hooks[event])) return false;
-  const isOurs = (hook) => typeof hook?.command === 'string' && hook.command !== keep && pattern.test(hook.command);
+  const isOurs = (hook) => hook?.command !== keep && isThumbgateHook(hook, pattern);
   let changed = false;
   const kept = [];
   for (const group of hooks[event]) {
@@ -1080,9 +1146,25 @@ function unreadableHookFile(settingsPath) {
   return { changed: false, settingsPath, added: [], error: `${settingsPath} is not plain JSON, so it was left alone. Remove any comments or fix it, then run init again.` };
 }
 
+/** Where a link whose file does not exist yet points, so the file is created there; any other path as it is. */
+function linkTarget(file) {
+  try { return path.resolve(path.dirname(file), fs.readlinkSync(file)); } catch { return file; }
+}
+
+/** Written beside the file and renamed over it, so a full disk or a crash cannot cost the person their settings. */
 function saveHookFile(settingsPath, settings) {
-  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-  fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  const exists = fs.existsSync(settingsPath);
+  const target = exists ? fs.realpathSync(settingsPath) : linkTarget(settingsPath); // a dotfiles symlink stays a symlink
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', exists ? { mode: 0o600 } : undefined);
+    if (exists) fs.chmodSync(tmp, fs.statSync(target).mode);
+    fs.renameSync(tmp, target);
+  } catch (error) {
+    fs.rmSync(tmp, { force: true });
+    throw error;
+  }
 }
 
 // Gemini CLI has its own event names. Releases up to 1.104.0 wrote Claude Code's (PreToolUse, UserPromptSubmit) here:
@@ -1104,7 +1186,11 @@ function wireGeminiHooks(options) {
 
   for (const { event, stale, pattern, matcher, command: buildCommand } of GEMINI_HOOKS) {
     const command = buildCommand();
+    // The automatic repair only moves hooks the person has: it adds none they removed, and leaves one that already runs as
+    // they set it up, settings in front of it included.
+    const skip = options.repairOnly && (!hasThumbgateHook(settings.hooks[stale], pattern) || hasThumbgateHook(settings.hooks[event], pattern));
     if (removeThumbgateCommands(settings.hooks, stale, pattern)) changed = true;
+    if (skip) continue;
     if (removeThumbgateCommands(settings.hooks, event, pattern, command)) changed = true;
     settings.hooks[event] = settings.hooks[event] || [];
     if (!hookAlreadyPresent(settings.hooks[event], command)) {
@@ -1115,7 +1201,8 @@ function wireGeminiHooks(options) {
   }
 
   if (changed && !options.dryRun) saveHookFile(settingsPath, settings);
-  return { changed, settingsPath, added };
+  // A repair moves only what the person had, so a changed file does not always hold the gate.
+  return { changed, settingsPath, added, gated: hasThumbgateHook(settings.hooks.BeforeTool, GATE_CHECK_COMMAND) };
 }
 
 // --- Antigravity wiring ---
@@ -1267,6 +1354,7 @@ module.exports = {
   wireCursorBeforeShellGate,
   wireCodexHooks,
   wireGeminiHooks,
+  isThumbgateCommand,
   wireAntigravityHooks,
   wireForgeHooks,
   hookAlreadyPresent,
