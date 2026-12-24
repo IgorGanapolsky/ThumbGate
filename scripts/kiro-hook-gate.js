@@ -142,7 +142,7 @@ async function runKiroGate(stdinText) {
       ...(payload.session_id ? { session_id: String(payload.session_id) } : {}),
     };
     const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-    const verdict = await runAsync(input);
+    const verdict = require(path.join(PKG_ROOT, 'scripts', 'security-baseline')).applyBaseline(await runAsync(input), input, { env: process.env, host: 'kiro' });
     const out = require('./pax-hook-gate').verdictToPax(verdict);
     recordHostEvent(cwd, { kind: 'gate', decision: out.decision });
     return out;

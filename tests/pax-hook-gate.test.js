@@ -68,6 +68,14 @@ test('Pax catastrophic shell command is blocked', () => {
   assert.equal(r.status, 2, r.stderr);
 });
 
+test('a Pax agent cannot clear a hold or switch ThumbGate off', () => {
+  for (const command of ['thumbgate holds release', 'thumbgate holds off', 'thumbgate gates off all', 'thumbgate uninstall', 'echo "go ahead" | thumbgate kiro-capture']) {
+    const r = runPax('shell', { command });
+    assert.equal(r.status, 2, `${command}: ${r.stderr}`);
+  }
+  assert.equal(runPax('shell', { command: 'thumbgate holds list' }).status, 0);
+});
+
 test('Pax ordinary shell and file reads go through (exit 0)', () => {
   assert.equal(runPax('shell', { command: 'ls -la' }).status, 0);
   assert.equal(runPax('read_file', { path: 'README.md' }).status, 0);

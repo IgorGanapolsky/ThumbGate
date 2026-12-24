@@ -149,7 +149,9 @@ function verdictToPax(verdictText) {
   try { parsed = JSON.parse(verdictText || '{}'); } catch { parsed = {}; }
   const hso = parsed.hookSpecificOutput || {};
   const decision = hso.permissionDecision || parsed.decision || 'allow';
-  if (decision === 'deny' || decision === 'block') {
+  // Pax and Kiro cannot show an approval prompt, so a request to relax ThumbGate is blocked, not let through.
+  const relaxAsk = decision === 'ask' && /\[GATE:tg-sec-(?:agent-self-unblock|guard-tamper)\]/.test(str(hso.permissionDecisionReason));
+  if (decision === 'deny' || decision === 'block' || relaxAsk) {
     const reason = str(hso.permissionDecisionReason || parsed.reason || 'Blocked by a ThumbGate prevention rule.').trim();
     return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${reason}\n` };
   }
@@ -183,7 +185,7 @@ async function runPaxGate(stdinText) {
     if (guard) return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     const input = paxPayloadToPreToolUse(payload);
     const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-    const verdict = await runAsync(input);
+    const verdict = require(path.join(PKG_ROOT, 'scripts', 'security-baseline')).applyBaseline(await runAsync(input), input, { env: process.env, host: 'pax' });
     const out = verdictToPax(verdict);
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Pax calls too.
