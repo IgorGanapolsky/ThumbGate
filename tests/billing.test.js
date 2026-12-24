@@ -347,7 +347,7 @@ describe('billing.js — provisionApiKey', () => {
     assert.equal(subscriptionAfter.remainingCredits, null);
   });
 
-  test('cancellation tombstone blocks delayed checkout and rotation preserves recovery', () => {
+  test('cancellation tombstone blocks delayed checkout, and an old order never reveals a replaced key', () => {
     const billing = requireFreshBilling('');
     billing.disableCustomerKeys('cus_cancelled_before_provision', {
       subscriptionId: 'sub_cancelled_before_provision',
@@ -386,12 +386,13 @@ describe('billing.js — provisionApiKey', () => {
       entitlementKind: 'subscription',
     });
     const rotated = billing.rotateApiKey(original.key);
-    const recovered = billing.provisionApiKey('cus_rotation_recovery', {
+    const replayed = billing.provisionApiKey('cus_rotation_recovery', {
       orderId: 'cs_rotation_recovery',
       entitlementKind: 'subscription',
     });
-    assert.equal(recovered.key, rotated.key);
-    assert.equal(recovered.entitlementActive, true);
+    // Replacing a key cuts off everyone who had the old one, so the page after payment does not show the new one.
+    assert.equal(replayed.key, null);
+    assert.equal(billing.validateApiKey(rotated.key).valid, true);
   });
 });
 
@@ -686,6 +687,14 @@ describe('billing.js — funnel ledger', () => {
         throw new Error('duplicate send attempted');
       },
     });
+    const otherPurchase = await billing._sendTrialActivationEmail({
+      sessionId: 'cs_test_email_second_purchase',
+      customerEmail: 'buyer@example.com',
+      apiKey: 'tg_test_second_key',
+      planId: 'pro',
+      source: 'unit_test',
+    }, { transport: async () => ({ ok: true, body: { id: 'email_second_001' } }) });
+    assert.equal(otherPurchase.status, 'sent', 'each purchase mails its own key');
     const failed = await billing._sendTrialActivationEmail({
       sessionId: 'cs_test_email_failed',
       customerEmail: 'fail@example.com',
@@ -706,11 +715,9 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(delivered.length, 1);
 
     const rows = readTrialEmailRows();
-    assert.equal(rows.length, 2);
-    assert.equal(rows[0].status, 'sent');
-    assert.equal(rows[1].status, 'failed');
-    assert.equal(rows[1].error, 'provider rejected message');
-    assert.equal(Object.prototype.hasOwnProperty.call(rows[1], 'apiKey'), false);
+    assert.deepEqual(rows.map((row) => row.status), ['sent', 'sent', 'failed']);
+    assert.equal(rows[2].error, 'provider rejected message');
+    assert.equal(Object.prototype.hasOwnProperty.call(rows[2], 'apiKey'), false);
   });
 
   test('trial activation email records missing provider once per checkout session', async () => {
@@ -1633,6 +1640,23 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(revenueEvents[0].amountCents, 4900);
     assert.equal(revenueEvents[0].currency, 'USD');
     assert.equal(revenueEvents[0].recurringInterval, null);
+  });
+
+  test('a free GitHub Marketplace plan keeps its row and reconciles, but is not an external paid order', () => {
+    const billing = requireFreshBilling('');
+    billing.handleGithubWebhook({
+      action: 'purchased',
+      marketplace_purchase: {
+        billing_cycle: 'monthly',
+        account: { type: 'User', id: 79, login: 'free-plan' },
+        plan: { id: 9, name: 'Free', price_model: 'FREE', monthly_price_in_cents: 0 },
+      },
+    });
+
+    const summary = billing.getBusinessAnalytics({});
+    assert.equal(summary.revenue.paidOrders, 1);
+    assert.equal(summary.revenue.unreconciledPaidEvents, 0);
+    assert.equal(summary.revenue.external.paidOrders, 0);
   });
 
   test('handleGithubWebhook records booked revenue from webhook plan pricing before env mapping', () => {

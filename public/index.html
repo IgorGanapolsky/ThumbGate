@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.105.0">
+  <meta name="thumbgate-version" content="1.104.1">
   __GOOGLE_SITE_VERIFICATION_META__
   <meta name="business-profile-verification" content="Gm5qH9AG1JlIwbZaAtSNtmtl9vCoMIz1pB9saBF-Q-4">
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
@@ -782,17 +782,28 @@
       .hero-copy, .hero-right { display: contents; }
       .hero-copy > h1 { order: 1; margin: 0; }
       .hero-lede-short { order: 2; margin: 0; }
+      .hero-right .hero-agents { order: 3; }
       .hero-right .hero-install { order: 3; }
+      .hero-right .hero-agent-note { order: 3; }
       .hero-right .hero-free { order: 4; margin: -4px 0 0; font-size: 13px; line-height: 1.4; }
       .hero-steps { order: 5; display: grid; grid-template-columns: 1fr; gap: 8px; margin: 0; padding: 0; list-style: none; }
       .hero-steps li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #2a3446; border-radius: 10px; background: #0a0d12; color: #e6edf3; font-size: 14px; line-height: 1.35; }
       .hero-steps b { flex: none; width: 24px; height: 24px; border-radius: 50%; background: rgba(86,227,159,0.14); color: var(--green); font: 800 13px/24px ui-monospace, Menlo, monospace; text-align: center; }
-      .hero-copy .actions { order: 6; margin: 0 !important; }
-      .hero-copy .actions .button-primary { min-height: 44px !important; padding: 0 !important; background: none !important; color: var(--muted) !important; font: 650 14px/1 inherit !important; text-decoration: underline !important; }
+      .hero-copy .actions { order: 6; margin: 0 !important; align-self: stretch; }
+      /* Get Pro on phones is a clear outlined button in every link state (not a grey underlined link: it read as disabled) */
+      .hero-copy .actions .button-primary, .hero-copy .actions .button-primary:visited { display: flex !important; justify-content: center; width: 100%; box-sizing: border-box; min-height: 48px !important; padding: 0 20px !important; border: 1.5px solid rgba(255,255,255,0.6) !important; border-radius: 999px !important; background: transparent !important; box-shadow: none !important; color: #ffffff !important; font: 700 15px/1 inherit !important; text-decoration: none !important; }
+      .hero-copy .actions .button-primary:hover, .hero-copy .actions .button-primary:focus-visible, .hero-copy .actions .button-primary:active { background: rgba(255,255,255,0.12) !important; border-color: #ffffff !important; color: #ffffff !important; text-decoration: none !important; }
       .hero-right .hero-demo { order: 7; }
     }
+    .hero-agents{margin:0 0 10px}.hero-agents-label{margin:0 0 8px;color:#e6edf3;font:700 14px/1.3 inherit}
+    .hero-chips{display:flex;flex-wrap:wrap;gap:8px}
+    .hero-chip,.hero-chip:visited{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #3a4660;border-radius:999px;background:#0a0d12;color:#fff;font:650 14px/1 inherit;text-decoration:none}
+    .hero-chip small{margin-left:5px;color:#8b97ab;font-size:12px;font-weight:600}
+    .hero-chip:hover,.hero-chip:focus-visible,.hero-chip[aria-pressed="true"]{border-color:var(--green);background:rgba(86,227,159,0.12)}
+    .hero-install[hidden],.hero-agent-note[hidden]{display:none}
+    .hero-agent-note{margin:0 0 8px;color:var(--muted);font-size:13px;line-height:1.4}
     .hero-send{display:none}
-    @media (max-width: 700px) { .hero-send{display:block;order:4;margin:0;padding:0;border:0;background:none;color:var(--cyan);font:650 14px/1 inherit;min-height:44px;text-align:left;text-decoration:underline;cursor:pointer} }
+    @media (max-width: 700px) { .hero-send{display:flex;align-items:center;justify-content:center;order:4;margin:0;width:100%;box-sizing:border-box;min-height:48px;padding:0 20px;border:0;border-radius:999px;background:#fff;color:#05080c;font:750 15px/1.2 inherit;text-align:center;cursor:pointer} }
     .hero-steps { display: none; }
     @media (max-width: 700px) { .hero-steps { display: grid; } }
   </style>
@@ -864,7 +875,7 @@
           <p class="hero-kicker" style="margin:0 0 12px;font:700 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Grok Build, Kiro, Codex (Beta) &amp; Gemini CLI (Beta)</p>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-lede">Local PreToolUse guardrails for coding agents. Destructive tool calls are blocked out of the box, and each correction you give becomes a local rule that flags the next matching call in any later session.</p>
-          <p class="hero-lede-short">Blocks destructive commands before they run, and turns your thumbs-down into a rule.</p>
+          <p class="hero-lede-short">Stops your AI coding agent before it runs something destructive, and learns from every thumbs-down.</p>
           <p class="actions" style="margin:0 0 14px;"><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font:750 15px/1 inherit;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
           <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> every rule you teach stays active (Free keeps 3), plus recall and lesson search across everything you have taught it. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
         </div>
@@ -886,15 +897,26 @@
           </div>
           <figcaption>Recorded PreToolUse block in Claude Code, default force-push rule. <button type="button" id="hero-play" class="hero-play">▶ Watch the 30s replay</button></figcaption>
         </figure>
-          <div class="hero-install">
-            <code id="heroInstallCmd"><span aria-hidden="true">$ </span><span id="heroInstallText">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</span></code>
-            <button type="button" class="hero-copy-btn" data-copy="claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate" data-copy-plain data-cta-id="hero_install_copy_primary">Copy</button>
+          <div class="hero-agents" role="group" aria-labelledby="heroAgentsLabel">
+            <p class="hero-agents-label" id="heroAgentsLabel">Add it to your agent</p>
+            <div class="hero-chips">
+              <a class="hero-chip" href="#quick-setup" data-hero-agent="claude" data-cta-id="hero_agent_claude">Claude Code</a>
+              <a class="hero-chip" href="#quick-setup" data-hero-agent="grok" data-cta-id="hero_agent_grok">Grok Build</a>
+              <a class="hero-chip" href="#quick-setup" data-hero-agent="kiro" data-cta-id="hero_agent_kiro">Kiro <small>(advisory)</small></a>
+              <a class="hero-chip" href="#quick-setup" data-hero-agent="codex" data-cta-id="hero_agent_codex">Codex <small>(Beta)</small></a>
+              <a class="hero-chip" href="#quick-setup" data-hero-agent="gemini" data-cta-id="hero_agent_gemini">Gemini CLI <small>(Beta)</small></a>
+            </div>
           </div>
+          <div class="hero-install" id="heroInstall" hidden>
+            <code id="heroInstallCmd"><span aria-hidden="true">$ </span><span id="heroInstallText"></span></code>
+            <button type="button" class="hero-copy-btn" data-copy="" data-copy-plain data-cta-id="hero_install_copy_primary">Copy</button>
+          </div>
+          <p class="hero-agent-note" id="heroAgentNote" hidden></p>
           <ol class="hero-steps" aria-label="How a thumbs-down becomes a rule">
             <li><b>1</b><span>Thumbs-down a bad command.</span></li>
             <li><b>2</b><span>It becomes a rule that flags the next match.</span></li>
           </ol>
-          <p class="hero-free">Free, MIT, runs on your machine. Works with Claude Code, <a href="#quick-setup">Grok Build, Codex (Beta), Gemini CLI (Beta)</a>.</p>
+          <p class="hero-free">Free, MIT, runs on your machine. <a href="/for-business">Not a developer? Start here</a>.</p>
           <button type="button" class="hero-send" id="heroSend" data-cta-id="hero_send_to_computer">Send this to my computer</button>
           <script>
             (function () {
@@ -902,9 +924,11 @@
               if (!b) return;
               b.addEventListener('click', function () {
                 var t = document.getElementById('heroInstallText');
-                var cmd = t ? t.textContent : 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate';
+                var cmd = t ? t.textContent.trim() : '';
                 var url = 'https://thumbgate.ai/?utm_source=phone_share&utm_medium=send_to_computer';
-                var text = 'Install ThumbGate (free) on your computer. In a terminal, run:\n' + cmd + '\nMore: ' + url;
+                var text = cmd
+                  ? 'Install ThumbGate (free) on your computer. In a terminal, run:\n' + cmd + '\nMore: ' + url
+                  : 'ThumbGate (free) stops AI coding agents before they run destructive commands. Add it to your agent from your computer: ' + url;
                 var method = (navigator.share) ? 'share_sheet' : 'copy';
                 if (typeof window.tgTrack === 'function') window.tgTrack('send_to_computer_tap', { method: method, placement: 'hero' });
                 function copyText() {
@@ -912,7 +936,7 @@
                     navigator.clipboard.writeText(text).then(function () { b.textContent = 'Copied. Paste it into a message to yourself'; }).catch(failed);
                   } else { failed(); }
                 }
-                function failed() { b.textContent = 'Could not send. On your computer run: ' + cmd; }
+                function failed() { b.textContent = cmd ? 'Could not send. On your computer run: ' + cmd : 'Could not send. Open thumbgate.ai on your computer'; }
                 if (navigator.share) {
                   navigator.share({ title: 'Install ThumbGate', text: text }).catch(function (err) {
                     if (err && err.name === 'AbortError') return;
@@ -1019,7 +1043,7 @@
               prompt: "Review the setup with me. Ask before installing. Run only after approval: (d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent gemini"
             },
           };
-          var agent = 'claude', mode = 'manual';
+          var agent = 'claude', mode = 'manual', heroPicked = false;
           var MODE_LABELS = { claude: { manual: 'Plugin / Recommended', auto: 'CLI alternative' }, grok: { auto: 'Install plugin', manual: 'Verify setup' }, kiro: { auto: 'Install CLI', manual: 'Verify setup' }, codex: { auto: 'Install CLI', manual: 'Verify setup' }, gemini: { auto: 'Install CLI', manual: 'Verify setup' } };
           function render() {
             var c = CFG[agent] || CFG.claude;
@@ -1034,7 +1058,11 @@
             var heroCopy = document.querySelector('[data-cta-id="hero_install_copy_primary"]');
             if (heroCopy) heroCopy.setAttribute('data-copy', cmd);
             var heroText = document.getElementById('heroInstallText');
-            if (heroText) heroText.textContent = cmd;
+            if (heroText) heroText.textContent = heroPicked ? cmd : '';
+            var heroBox = document.getElementById('heroInstall'), heroNote = document.getElementById('heroAgentNote');
+            if (heroBox) heroBox.hidden = !heroPicked;
+            if (heroNote) { heroNote.hidden = !heroPicked; heroNote.textContent = mode === 'manual' ? c.noteManual : c.noteAuto; }
+            document.querySelectorAll('[data-hero-agent]').forEach(function(b){ b.setAttribute('aria-pressed', String(heroPicked && b.getAttribute('data-hero-agent') === agent)); });
             document.querySelectorAll('[data-vg-mode]').forEach(function(b){
               var m = b.getAttribute('data-vg-mode');
               var labels = MODE_LABELS[agent] || {};
@@ -1056,10 +1084,14 @@
           }
           function selectAgent(key) {
             if (!Object.prototype.hasOwnProperty.call(CFG, key)) return;
+            heroPicked = true;
             agent = key;
             mode = key === 'claude' ? 'manual' : 'auto';
             render();
           }
+          document.querySelectorAll('[data-hero-agent]').forEach(function(b) {
+            b.addEventListener('click', function(e) { e.preventDefault(); selectAgent(b.getAttribute('data-hero-agent')); });
+          });
           document.querySelectorAll('[data-vg-agent]').forEach(function(b) {
             b.addEventListener('click', function() { selectAgent(b.getAttribute('data-vg-agent')); });
           });
@@ -1081,6 +1113,12 @@
         </script>
     </div>
 
+    <figure class="shell feedback-teaser" id="feedback-teaser" style="margin:0 auto 28px;max-width:760px;">
+      <video controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent example: one thumbs-down becomes a rule that warns before the next matching command" style="width:100%;height:auto;aspect-ratio:16 / 9;border-radius:14px;background:#0b1017;display:block;">
+        <source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4">
+      </video>
+      <figcaption class="hero-note" style="margin-top:8px;">22 seconds, no sound. Scripted local example: one thumbs-down becomes a rule, and the next matching command is warned about (warn by default).</figcaption>
+    </figure>
     <div class="shell gate-proof" data-trust-bar aria-label="Public evidence">
       <a href="https://github.com/IgorGanapolsky/ThumbGate/stargazers" rel="noopener">★ GitHub stars ↗</a>
       <a href="https://github.com/IgorGanapolsky/ThumbGate/actions?query=branch%3Amain">Latest CI results ↗</a>
@@ -1599,7 +1637,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span data-footer-version>ThumbGate · MIT License · v1.105.0</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.104.1</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/entire">Entire</a>

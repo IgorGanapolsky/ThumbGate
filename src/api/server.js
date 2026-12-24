@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const { withDataScope, withoutDataScope, currentDataScope, tenantDataScope, assertScopedDataPath, dataScopeKey } = require('../../scripts/feedback-scope');
 const { isProjectFolder, parseProjectSelection, projectForCapture, projectForRecord, matchesProject, validProjectKey } = require('../../scripts/project-identity');
-const { readProjectRows, buildProjectCatalog } = require('../../scripts/project-catalog');
+const { readProjectRows } = require('../../scripts/project-catalog');
 const ownerAdmin = require('../../scripts/owner-admin');
 const clarity = require('../../scripts/clarity');
 const gaTag = require('../../scripts/ga-tag');
@@ -159,10 +159,8 @@ const {
   readRecentConversationWindow: () => [],
 }));
 const {
-  readJSONL,
   exportDpoFromMemories,
   DPO_SELF_TEST_FIXTURE,
-  DEFAULT_LOCAL_MEMORY_LOG,
 } = require('../../scripts/export-dpo-pairs');
 const {
   exportDatabricksBundle,
@@ -359,10 +357,12 @@ const {
   getCheckoutSessionStatus,
   provisionApiKey,
   resolvePaidEntitlementForEmail,
+  linkKeyAccount,
   validateApiKey,
   recordUsage,
   recordAccountFirstBlock,
   loadKeyStore,
+  loadKeyStoreChecked,
   rotateApiKey,
   handleWebhook,
   verifyWebhookSignature,
@@ -374,14 +374,15 @@ const {
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
-const { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
+const { buildRealMetrics, clearRealMetricsCache, createPaidOrdersReader, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
 const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
 const { buildLiveDashboard, createLiveDashboardRunner, liveDashboardWorkerEnabled } = require('../../scripts/live-dashboard');
+const { createStoreQueryRunner, runStoreQuery, storeQueryWorkerEnabled } = require('../../scripts/store-query');
 
 // Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
 async function readPublicPaidOrderCounts() {
   try {
-    return await countStripeVerifiedPaidOrdersLive();
+    return await (realMetricsWorkerEnabled() ? readPaidOrdersInChild() : countStripeVerifiedPaidOrdersLive());
   } catch {
     return { allTime: null, last30Days: null, last7Days: null, basis: 'unavailable', complete: false, asOf: new Date().toISOString() };
   }
@@ -512,9 +513,6 @@ const {
   getSettingsStatus,
 } = require('../../scripts/settings-hierarchy');
 const {
-  searchThumbgateAsync,
-} = require('../../scripts/thumbgate-search');
-const {
   appendTelemetryPing: persistTelemetryPing,
   headerHasPrivacyOptOut,
 } = require('../../scripts/telemetry-analytics');
@@ -581,6 +579,7 @@ const oauthStore = mcpOauth.createStore({
 });
 const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
+const OAUTH_AUTHORIZE_MAX_PENDING = 4096;
 const resendMailer = require('../../scripts/mailer/resend-mailer');
 const { syncSignupToSendPulse } = require('../../scripts/mailer/sendpulse-sync');
 
@@ -2587,9 +2586,31 @@ function loadLessonExport(request) {
 // Hosted: GET /v1/metrics/real is public and parses the whole telemetry log, so one child process computes it and the
 // answer is shared for a minute (2026-12-22: each call held every page for 1 to 4 seconds). Local servers compute it in place.
 const realMetricsRunner = createRealMetricsRunner();
+// Its paid-order count reads the billing ledgers every 10 minutes, for 7 seconds right after a deploy (2026-12-23).
+const readPaidOrdersInChild = createPaidOrdersReader();
 
 function loadRealMetrics(request) {
   return realMetricsWorkerEnabled() ? realMetricsRunner.get(request) : buildRealMetrics(request);
+}
+
+// Hosted: search, lesson search, the DPO export and the project list parse every log of the account, so one child process
+// answers them (2026-12-23: 2 to 5 seconds without a page per call, 18 right after a deploy). Tenant scopes and local servers
+// answer them in place.
+const storeQueryRunner = createStoreQueryRunner();
+
+async function sendStoreQuery(res, kind, input, { extra = {}, invalid = null } = {}) {
+  let answer;
+  try {
+    const request = { kind, input };
+    answer = await (storeQueryWorkerEnabled() && !tenantDataScope() ? storeQueryRunner.get(request) : runStoreQuery(request));
+  } catch (err) {
+    if (err?.code === 'STORE_QUERY_BUSY') {
+      sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Server busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
+      return;
+    }
+    throw invalid ? createHttpError(400, err.message || invalid) : err;
+  }
+  sendJson(res, 200, { ...answer, ...extra });
 }
 
 function forgetRealMetrics() {
@@ -3353,12 +3374,20 @@ function prunePendingOauthAuthorizeRequests(now = Date.now()) {
 
 function createPendingOauthAuthorizeRequest(params, now = Date.now()) {
   prunePendingOauthAuthorizeRequests(now);
+  while (pendingOauthAuthorizeRequests.size >= OAUTH_AUTHORIZE_MAX_PENDING) {
+    pendingOauthAuthorizeRequests.delete(pendingOauthAuthorizeRequests.keys().next().value);
+  }
   const token = crypto.randomBytes(32).toString('base64url');
   pendingOauthAuthorizeRequests.set(token, {
     params,
     expiresAt: now + OAUTH_AUTHORIZE_REQUEST_TTL_MS,
   });
   return token;
+}
+
+function peekPendingOauthAuthorizeRequest(token, now = Date.now()) {
+  const entry = pendingOauthAuthorizeRequests.get(String(token || ''));
+  return entry && entry.expiresAt > now ? entry : null;
 }
 
 function consumePendingOauthAuthorizeRequest(token, now = Date.now()) {
@@ -3587,6 +3616,14 @@ function renderProCycleSwitch(planView, parsed, includeAttribution) {
   return `<p class="choice-note"><a href="/checkout/pro?${escapeHtmlAttribute(params.toString())}" style="display:inline;color:#22d3ee">Switch to ${price}</a></p>`;
 }
 
+// What a Pro trial buyer must know before a card is entered: first charge, renewal, and where to cancel.
+// /portal opens Stripe's customer portal from the Pro key, and cancelling is enabled there.
+function renderProTrialTerms(planView) {
+  if (process.env.THUMBGATE_PRO_TRIAL === '0') return '';
+  const every = planView.directAction === '/go/pro-annual' ? 'year' : 'month';
+  return `<p class="choice-note" id="pro-trial-terms">In 14 days your card is charged ${planView.price}, then ${planView.price} every ${every} until you cancel. To cancel, open <a href="/portal" style="display:inline;color:#22d3ee">thumbgate.ai/portal</a> with your Pro key.</p>`;
+}
+
 function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = {}) {
   const plausibleDomain = escapeHtmlAttribute(resolvePlausibleDataDomain({ host: 'thumbgate.ai' }));
   const noticeCode = String(options.gateNotice || parsed?.searchParams?.get('gate_notice') || '');
@@ -3652,7 +3689,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
+${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProTrialTerms(planView)}${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
 ${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
 <p class="choice-note">${planView.team && planView.team.trialOn ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
@@ -5134,6 +5171,7 @@ function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
         '$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.',
         'Cancel anytime. Full refund within 7 days of your first charge.'
       )
+      .replace('In 14 days your card is charged, then', 'Your card is charged today, then')
       .replace('Try Pro yearly free for 14 days', 'Get Pro yearly ($149/year)');
   }
   return html;
@@ -6111,7 +6149,26 @@ function servePublicMarketingPage({
   );
 }
 
-function renderCheckoutSuccessPage(runtimeConfig) {
+function renderCheckoutSuccessPage(runtimeConfig, session = null) {
+  const isTeam = String(session?.metadata?.planId || '').toLowerCase() === 'team';
+  const planName = isTeam ? 'Team' : 'Pro';
+  const teamHeadline = session?.amount_total === 0 ? 'Your team trial is ready.' : 'Your team plan is ready.';
+  const headline = isTeam ? teamHeadline : 'Your local Pro dashboard is ready.';
+  const lead = isTeam
+    ? 'This page verifies your Stripe session, provisions the key if needed, and gives you the steps to set up your team.'
+    : 'This page verifies your Stripe session, provisions the key if needed, and gives you the exact command to save your license and launch your personal local dashboard.';
+  const installCommand = require('../../scripts/mailer/resend-mailer')._constants.INSTALL_COMMAND.replace(/&/g, '&amp;');
+  const teamSteps = `
+      <p>Then link your account. Open your <a href="/dashboard">dashboard</a>, sign in with Google or Apple, and paste your key there once. After that, run this and use the same sign-in:</p>
+      <pre>thumbgate team login</pre>
+      <p>Create your team and an invite code. Each code works once, so run the invite command again for each teammate:</p>
+      <pre>thumbgate team create "My team"
+thumbgate team invite</pre>
+      <p>Each teammate installs ThumbGate with the install command above, then runs:</p>
+      <pre>thumbgate team login
+thumbgate team join &lt;invite code&gt;</pre>
+      <p>Share your rules with the team. This shares all your learned rules; to pick single rules, use <code>--gate=&lt;id&gt;</code> instead of <code>--all</code>:</p>
+      <pre>thumbgate team push --all</pre>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6246,9 +6303,9 @@ function renderCheckoutSuccessPage(runtimeConfig) {
 <body>
   <main>
     <a href="/" class="brand-header"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="32" height="32"><span class="logo-text">ThumbGate</span></a>
-    <span class="eyebrow">ThumbGate Pro</span>
-    <h1>Your local Pro dashboard is ready.</h1>
-    <p class="lead">This page verifies your Stripe session, provisions the key if needed, and gives you the exact command to save your license and launch your personal local dashboard.</p>
+    <span class="eyebrow">ThumbGate ${planName}</span>
+    <h1>${headline}</h1>
+    <p class="lead">${lead}</p>
 
     <div class="card">
       <div class="status" id="status">Verifying payment and provisioning your key...</div>
@@ -6273,10 +6330,12 @@ function renderCheckoutSuccessPage(runtimeConfig) {
     </div>
 
     <div class="card">
-      <h2>Launch your personal dashboard</h2>
+      <h2>${isTeam ? 'Set up your team' : 'Launch your personal dashboard'}</h2>
+      <p>Install ThumbGate (using Codex, Cursor or Gemini? Change the name after <code>--agent</code>):</p>
+      <pre>${installCommand}</pre>
       <p>Run this command once to save your license key and open ThumbGate locally on <code>localhost</code>:</p>
       <pre id="activate-block">Waiting for provisioning...</pre>
-      <p class="muted">Your key is saved to <code>~/.thumbgate/license.json</code>. After that, rerun <code>npx thumbgate pro</code> any time to reopen your dashboard.</p>
+      <p class="muted">Your key is saved to <code>~/.thumbgate/license.json</code>. After that, rerun <code>thumbgate pro</code> any time to reopen your dashboard.</p>${isTeam ? teamSteps : ''}
     </div>
 
     <div class="card">
@@ -6434,7 +6493,7 @@ function renderCheckoutSuccessPage(runtimeConfig) {
           return;
         }
 
-        sendTelemetryOnce('checkout_paid_confirmed');
+        if (!body.noCharge) sendTelemetryOnce('checkout_paid_confirmed');
         // Paid order: tie it to the visitor's first AI touch (30 days, consent only) and offer the one-tap
         // "how did you hear" question. Both are stored with the order's trace id, never personal contact details.
         try {
@@ -6457,14 +6516,20 @@ function renderCheckoutSuccessPage(runtimeConfig) {
           }
         } catch (_) {}
         try { window.plausible && window.plausible('Checkout Pro Success Page Confirmed', { props: { sessionId: sessionId || '', traceId: traceId || '', source: 'success_page' } }); } catch (_) {}
-        statusEl.textContent = 'ThumbGate Pro activated.';
+        statusEl.textContent = 'ThumbGate ${planName} activated.';
         const resolvedTraceId = body.traceId || traceId || '';
         const emailStatus = body.trialEmail || {};
         const customerEmail = body.customerEmail || (emailStatus && emailStatus.customerEmail) || '';
         summaryEl.textContent = resolvedTraceId
-          ? 'Your Pro key is ready. Save it once, launch your local dashboard, and keep the optional hosted snippet for team workflows. Trace: ' + resolvedTraceId + '.'
-          : 'Your Pro key is ready. Save it once, launch your local dashboard, and keep the optional hosted snippet for team workflows.';
-        if (emailStatus.status === 'sent' || emailStatus.status === 'already_sent') {
+          ? 'Your ${planName} key is ready. Save it once, follow the steps below, and keep the optional hosted snippet for CI. Trace: ' + resolvedTraceId + '.'
+          : 'Your ${planName} key is ready. Save it once, follow the steps below, and keep the optional hosted snippet for CI.';
+        const noKey = 'No key to show for this order.';
+        if (!body.apiKey) {
+          statusEl.textContent = 'Payment confirmed.';
+          summaryEl.textContent = (body.offerKind ? 'This order comes without a key. ' : 'The key of this order was replaced or is no longer active. Use the new key if you have it. ') + 'Questions? Write to the address on your receipt.';
+          emailStatusEl.className = 'email-status';
+          emailStatusEl.textContent = '';
+        } else if (emailStatus.status === 'sent' || emailStatus.status === 'already_sent') {
           emailStatusEl.className = 'email-status';
           emailStatusEl.textContent = customerEmail
             ? 'Activation email sent to ' + customerEmail + '.'
@@ -6476,10 +6541,10 @@ function renderCheckoutSuccessPage(runtimeConfig) {
           emailStatusEl.className = 'email-status warning';
           emailStatusEl.textContent = 'Email delivery status is unknown. Copy the key below now.';
         }
-        keyBlock.textContent = body.apiKey || 'Provisioned, but no key was returned.';
+        keyBlock.textContent = body.apiKey || noKey;
         activateBlock.textContent = body.apiKey
-          ? 'npx thumbgate pro --activate --key=' + body.apiKey
-          : 'Key not available yet — refresh this page.';
+          ? 'thumbgate pro --activate --key=' + body.apiKey
+          : noKey;
         envBlock.textContent = body.nextSteps && body.nextSteps.env ? body.nextSteps.env : 'Environment snippet unavailable.';
         curlBlock.textContent = body.nextSteps && body.nextSteps.curl ? body.nextSteps.curl : 'curl snippet unavailable.';
         const portalUrl = '/portal?key=' + encodeURIComponent(body.apiKey || '') + (sessionId ? '&session_id=' + encodeURIComponent(sessionId) : '');
@@ -7315,6 +7380,13 @@ const APPLE_CLIENT_SECRET_TTL_SECONDS = 3600;
 const SSO_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const SSO_OAUTH_MAX_PENDING_STATES = 2048;
 const OIDC_JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
+const OIDC_JWKS_MIN_REFRESH_MS = 60 * 1000;
+
+// The old authorization-code flow needs a client secret, and a stale secret for a deleted client may still be saved
+// in the environment, so it is an explicit opt-in rather than something a leftover variable can switch on.
+function googleUsesCodeFlow(env = process.env) {
+  return String(env.GOOGLE_SIGNIN_FLOW || '').trim().toLowerCase() === 'code' && Boolean(String(env.GOOGLE_CLIENT_SECRET || '').trim());
+}
 const ssoPendingStates = new Map();
 let googleOAuthFetch = (...args) => fetch(...args);
 let googleJwksCache = { keys: [], expiresAt: 0 };
@@ -7354,7 +7426,8 @@ function safeNextPath(raw, fallback = '/dashboard') {
     parsedNext = new URL(value, 'https://next.invalid');
   } catch { return fallback; }
   if (parsedNext.origin !== 'https://next.invalid') return fallback;
-  return parsedNext.pathname + parsedNext.search;
+  const target = parsedNext.pathname + parsedNext.search;
+  return target.startsWith('//') ? fallback : target; // "/.//host" resolves to "//host"
 }
 
 function issueSsoPendingState(provider, redirectUri, nowMs = Date.now(), next = '/dashboard') {
@@ -7383,20 +7456,27 @@ function consumeSsoPendingState(stateNonce, expectedProvider, nowMs = Date.now()
   return entry;
 }
 
+// The sign-in was started by /oauth/authorize, so it returns there with the pending request.
+function isConnectorNext(next) {
+  return /^\/oauth\/authorize\?auth_request=[\w-]+$/.test(String(next || ''));
+}
+
 function ssoError(ssoReason, message) {
   return Object.assign(new Error(message), { ssoReason });
 }
 
-function redirectSsoError(res, reason, statusCode = 302) {
+function redirectSsoError(res, reason, statusCode = 302, next = '') {
   const raw = String(reason || '').trim().toLowerCase();
   const safeReason = /^[a-z0-9_]{1,48}$/.test(raw) ? raw : 'sso_failed';
   opsLog.recordSignInFailure(safeReason);
-  res.writeHead(statusCode, { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', Location: `/dashboard?sso_error=${safeReason}` });
+  res.writeHead(statusCode, { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', Location: isConnectorNext(next) || next === '/oauth/connections' ? `/signin?next=${encodeURIComponent(next)}&sso_error=${safeReason}` : `/dashboard?sso_error=${safeReason}` });
   res.end();
 }
 
 async function loadOidcJwks(fetchFn, jwksUrl, cacheRef, nowMs = Date.now(), forceRefresh = false) {
   if (!forceRefresh && cacheRef.expiresAt > nowMs && cacheRef.keys.length > 0) return cacheRef.keys;
+  // An unknown key id can be sent by anyone, so a forced refresh may hit Google at most once a minute.
+  if (forceRefresh && cacheRef.keys.length > 0 && nowMs - (cacheRef.fetchedAt || 0) < OIDC_JWKS_MIN_REFRESH_MS) return cacheRef.keys;
   const jwksRes = await fetchFn(jwksUrl, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -7406,6 +7486,7 @@ async function loadOidcJwks(fetchFn, jwksUrl, cacheRef, nowMs = Date.now(), forc
   const body = await jwksRes.json();
   cacheRef.keys = Array.isArray(body?.keys) ? body.keys : [];
   cacheRef.expiresAt = nowMs + OIDC_JWKS_CACHE_TTL_MS;
+  cacheRef.fetchedAt = nowMs;
   return cacheRef.keys;
 }
 
@@ -7457,7 +7538,7 @@ function assertCommonIdTokenClaims(payload, expectedClientId, nowMs) {
   if (!Number.isFinite(expSec) || expSec * 1000 <= nowMs) throw ssoError('expired_token', 'id_token expired');
 }
 
-async function verifyGoogleIdToken(idToken, expectedClientId, nowMs = Date.now()) {
+async function verifyGoogleIdToken(idToken, expectedClientId, nowMs = Date.now(), expectedNonce = null) {
   const { parts, header, payload } = parseJwtSegments(idToken);
   if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
     throw ssoError('invalid_id_token', 'Unsupported id_token header');
@@ -7468,6 +7549,9 @@ async function verifyGoogleIdToken(idToken, expectedClientId, nowMs = Date.now()
   }
   assertCommonIdTokenClaims(payload, expectedClientId, nowMs);
   if (!GOOGLE_VALID_ISSUERS.has(String(payload.iss || ''))) throw ssoError('invalid_issuer', 'id_token issuer mismatch');
+  if (expectedNonce !== null && !safeKeyEqual(String(payload.nonce || ''), String(expectedNonce))) {
+    throw ssoError('invalid_nonce', 'id_token nonce mismatch');
+  }
   const email = String(payload.email || '').trim().toLowerCase();
   const sub = String(payload.sub || '').trim();
   const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
@@ -7600,6 +7684,7 @@ function persistPaidAuthSession(sessionToken, entry, nowMs = Date.now()) {
   persisted[hashSessionToken(sessionToken)] = {
     subjectType: entry.subjectType || 'customer',
     customerId: entry.customerId || null,
+    keyHash: entry.subjectType === 'customer' ? hashSessionToken(entry.apiKey) : null,
     ssoProvider: entry.ssoProvider || null,
     ssoEmail: entry.ssoEmail || null,
     ...(entry.ssoName ? { ssoName: entry.ssoName } : {}),
@@ -7634,7 +7719,31 @@ function prunePaidAuthSessions(nowMs) {
     paidAuthSessions.delete(oldestKey);
   }
 }
-function getPaidAuthSessionEntry(sessionToken, expectedApiKey = getExpectedApiKey(), expectedOperatorKey = getExpectedOperatorKey()) {
+const isUsableKey = (meta) => Boolean(meta?.active) && !(typeof meta.remainingCredits === 'number' && meta.remainingCredits <= 0);
+
+// The paid key a signed-in account has linked. An email on a receipt is only what someone typed at the payment page, so it
+// never opens a plan by itself.
+function findLinkedKey(email) {
+  const accountHash = hashDataIdentity('sso_free', String(email || '').trim().toLowerCase());
+  const [key, meta] = Object.entries(loadKeyStoreChecked().store.keys).find(([, record]) => record?.linkedAccounts?.[accountHash]) || [];
+  return key && !isServerLevelKey(key) && isUsableKey(meta) ? { apiKey: key, customerId: meta.customerId } : null;
+}
+
+// A signed-in account's session follows its linked key on every read, so linking, replacing or cancelling a key shows
+// at once. With no link it is the account's own free session. A key-only session ends with its key.
+function getPaidAuthSessionEntry(...args) {
+  const entry = readAuthSessionEntry(...args);
+  if (!entry || !['customer', 'sso_free'].includes(entry.subjectType)) return entry;
+  if (!entry.ssoEmail) return isUsableKey(loadKeyStoreChecked().store.keys[entry.apiKey]) ? entry : null;
+  const linked = findLinkedKey(entry.ssoEmail);
+  return linked ? { ...entry, ...linked, subjectType: 'customer' } : { ...entry, apiKey: '', customerId: null, subjectType: 'sso_free' };
+}
+
+function findKeyByHash(keyHash) {
+  return (keyHash && Object.entries(loadKeyStoreChecked().store.keys).find(([key, meta]) => isUsableKey(meta) && hashSessionToken(key) === keyHash)?.[0]) || '';
+}
+
+function readAuthSessionEntry(sessionToken, expectedApiKey = getExpectedApiKey(), expectedOperatorKey = getExpectedOperatorKey()) {
   if (!sessionToken) return null;
   const nowMs = Date.now();
   const inMemory = paidAuthSessions.get(sessionToken);
@@ -7648,7 +7757,7 @@ function getPaidAuthSessionEntry(sessionToken, expectedApiKey = getExpectedApiKe
   const persisted = readPersistedAuthSessions(nowMs);
   const record = persisted[hashSessionToken(sessionToken)];
   if (!record || record.expiresAt <= nowMs) return null;
-  if (record.subjectType === 'sso_free') {
+  if (record.subjectType === 'sso_free' || (record.subjectType === 'customer' && record.ssoEmail)) {
     const hydratedFree = { ...record, apiKey: '' };
     paidAuthSessions.set(sessionToken, hydratedFree);
     return hydratedFree;
@@ -7656,7 +7765,8 @@ function getPaidAuthSessionEntry(sessionToken, expectedApiKey = getExpectedApiKe
   const restores = {
     admin: () => expectedApiKey || '',
     operator: () => expectedOperatorKey || '',
-    customer: () => (record.customerId ? (provisionApiKey(record.customerId, { source: record.ssoProvider || 'session_restore' })?.key || '') : ''),
+    // The key this session was opened with, never one that replaced it.
+    customer: () => findKeyByHash(record.keyHash),
     dev_enterprise: () => 'tg_op_dev_session',
     dev_pro: () => 'tg_dev_session',
   };
@@ -7724,31 +7834,28 @@ function resolveOwnerEnterpriseSessionAuth() {
 
 async function completeSsoSessionAndRedirect(res, { provider, email, ssoName = null, redirectStatus = 302, next = '/dashboard' }) {
   const isOwner = isConfiguredOwnerEmail(email);
-  const entitlement = isOwner ? null : await resolvePaidEntitlementForEmail(email);
-  const hasPaidKey = !isOwner && Boolean(entitlement?.entitled && entitlement?.apiKey);
+  // Known buyers get no new-signup mail. The key found here is not put in the session: see getPaidAuthSessionEntry.
+  const isPaid = !isOwner && Boolean(findLinkedKey(email) || (await resolvePaidEntitlementForEmail(email))?.entitled);
   const ownerAuth = isOwner ? resolveOwnerEnterpriseSessionAuth() : null;
   let sessionApiKey = '';
   let sessionSubjectType = 'sso_free';
   if (isOwner) {
     sessionApiKey = ownerAuth.apiKey;
     sessionSubjectType = ownerAuth.subjectType;
-  } else if (hasPaidKey) {
-    sessionApiKey = entitlement.apiKey;
-    sessionSubjectType = 'customer';
   }
   const nowMs = Date.now();
   const sessionToken = crypto.randomBytes(32).toString('hex');
   persistPaidAuthSession(sessionToken, {
     apiKey: sessionApiKey,
     subjectType: sessionSubjectType,
-    customerId: hasPaidKey ? entitlement.customerId : null,
+    customerId: null,
     ssoProvider: provider,
     ssoEmail: email,
     ...(ssoName ? { ssoName } : {}),
     createdAt: nowMs,
     expiresAt: nowMs + PAID_AUTH_SESSION_TTL_SECONDS * 1000,
   }, nowMs);
-  if (!hasPaidKey && email) {
+  if (!isPaid && email) {
     Promise.resolve()
       .then(() => resendMailer.dispatchSignupWelcomeEmail({
         to: email,
@@ -7781,10 +7888,28 @@ async function completeSsoSessionAndRedirect(res, { provider, email, ssoName = n
   res.end();
 }
 
-// Plain sign-in page for owner-only pages. Kept inline so it adds no file to the npm bundle.
-function renderSigninPage(nextPath, ssoError) {
-  const next = encodeURIComponent(safeNextPath(nextPath));
+const SIGNIN_PAGE_STYLE = `
+  :root { color-scheme: light dark; --bg: #0b1220; --fg: #e6edf7; --muted: #9fb0c8; --card: #121b2e; --line: #243049; --accent: #22d3ee; --on-accent: #04202a; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f6f8fb; --fg: #0f172a; --muted: #475569; --card: #fff; --line: #d6dde8; --accent: #0e7490; --on-accent: #fff; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { width: min(420px, calc(100vw - 32px)); margin: 16px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  p { margin: 0 0 18px; color: var(--muted); }
+  a.btn, button { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 10px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--fg); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+  a.btn:focus-visible, a.btn:hover, button:focus-visible, button:hover { border-color: var(--accent); outline: none; }
+  small { display: block; margin-top: 18px; color: var(--muted); }
+  small a, dd a { color: var(--accent); }
+`;
+
+// Plain sign-in page for owner-only pages and the Claude connector. Kept inline so it adds no file to the npm bundle.
+function renderSigninPage(nextPath, ssoError, switchAccount = false) {
+  const safeNext = safeNextPath(nextPath);
+  const next = encodeURIComponent(safeNext);
+  const connector = isConnectorNext(safeNext);
   const reason = /^[a-z0-9_]{1,48}$/.test(String(ssoError || '')) ? String(ssoError).replaceAll('_', ' ') : '';
+  const configured = getConfiguredSsoProviders();
+  const providers = configured.google || configured.apple ? configured : { google: true, apple: true };
   const notice = reason ? `<p role="alert" style="color:#f87171">Sign-in did not finish (${reason}). Please try again.</p>` : '';
   return `<!doctype html>
 <html lang="en">
@@ -7793,32 +7918,269 @@ function renderSigninPage(nextPath, ssoError) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Sign in - ThumbGate</title>
-<style>
-  :root { color-scheme: light dark; --bg: #0b1220; --fg: #e6edf7; --muted: #9fb0c8; --card: #121b2e; --line: #243049; --accent: #22d3ee; }
-  @media (prefers-color-scheme: light) { :root { --bg: #f6f8fb; --fg: #0f172a; --muted: #475569; --card: #fff; --line: #d6dde8; --accent: #0e7490; } }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; }
-  main { width: min(420px, calc(100vw - 32px)); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
-  h1 { margin: 0 0 6px; font-size: 22px; }
-  p { margin: 0 0 18px; color: var(--muted); }
-  a.btn { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 10px; border-radius: 8px; border: 1px solid var(--line); color: var(--fg); text-decoration: none; font-weight: 600; }
-  a.btn:focus-visible, a.btn:hover { border-color: var(--accent); outline: none; }
-  small { display: block; margin-top: 18px; color: var(--muted); }
-</style>
+<style>${SIGNIN_PAGE_STYLE}</style>
 </head>
 <body>
 <main>
-  <h1>Sign in to ThumbGate</h1>
+  <h1>${connector ? 'Sign in to connect ThumbGate' : 'Sign in to ThumbGate'}</h1>
   <p>Use your Google or Apple account. ThumbGate never asks for a typed email address.</p>
   ${notice}
-  <a class="btn" id="signinGoogle" href="/v1/cloud/sso/authorize?provider=google&amp;next=${next}">Continue with Google</a>
-  <a class="btn" id="signinApple" href="/v1/cloud/sso/authorize?provider=apple&amp;next=${next}">Continue with Apple</a>
+  ${providers.google ? `<a class="btn" id="signinGoogle" href="/v1/cloud/sso/authorize?provider=google&amp;next=${next}${switchAccount ? '&amp;prompt=select_account' : ''}">Continue with Google</a>` : ''}
+  ${providers.apple ? `<a class="btn" id="signinApple" href="/v1/cloud/sso/authorize?provider=apple&amp;next=${next}">Continue with Apple</a>` : ''}
+  ${connector ? `<small>Only have a ThumbGate key? <a href="${escapeHtmlAttribute(safeNext)}&amp;use=key">Use a key instead</a></small>` : ''}
 </main>
 </body>
 </html>
 `;
 }
 
-const DEFAULT_HOSTED_OWNER_EMAILS =['iganapolsky@gmail.com', 'igor.ganapolsky@gmail.com', 'igor@thumbgate.ai'];
+// ---- Connecting an app such as Claude: /oauth/authorize ------------------------------------------------------------
+const CONNECT_PAGE_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Robots-Tag': 'noindex, nofollow',
+  'X-Frame-Options': 'DENY',
+  // same-origin, not no-referrer: the Approve POST must carry a real Origin header.
+  'Referrer-Policy': 'same-origin',
+  // No form-action: browsers apply it to the redirect after Approve too, which goes to the app that asked.
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+function sendConnectPage(res, statusCode, title, body, options = {}) {
+  sendHtml(res, statusCode, `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>${title} - ThumbGate</title>
+<style>${SIGNIN_PAGE_STYLE}
+  h1, dd, li { overflow-wrap: anywhere; }
+  h2 { margin: 18px 0 4px; font-size: 16px; }
+  dl { margin: 14px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+  dt { color: var(--muted); font-size: 14px; }
+  dd { margin: 0 0 10px; }
+  dd:last-child { margin-bottom: 0; }
+  ul { margin: 0; padding-left: 20px; }
+  input[type=password] { width: 100%; min-height: 44px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
+  button.primary { margin-top: 20px; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+</style>
+</head>
+<body>
+<main>
+${body}
+</main>
+</body>
+</html>
+`, CONNECT_PAGE_HEADERS, { headOnly: options.headOnly, ga: false, funnel: false, clarity: false });
+}
+
+function sendConnectRequestError(res, options) {
+  sendConnectPage(res, 400, 'Connection request expired', `<h1>This request expired or is not valid</h1>
+<p>Nothing was connected. Go back to the app you came from and connect ThumbGate again.</p>`, options);
+}
+
+function sendConnectKeyForm(res, requestToken, signinHref, options) {
+  sendConnectPage(res, 200, 'Connect with a key', `<form method="post" action="/oauth/authorize">
+<h1>Connect with a ThumbGate key</h1>
+<p>The app you came from will act with this key. <code>thumbgate connect</code> gives you one.</p>
+<input type="hidden" name="auth_request_token" value="${escapeHtmlAttribute(requestToken)}">
+<input type="password" name="api_key" placeholder="ThumbGate API key" aria-label="ThumbGate API key" autocomplete="off" required>
+<button class="primary" type="submit" name="approve" value="yes">Approve</button>
+${signinHref ? `<small><a href="${escapeHtmlAttribute(signinHref)}">Sign in with Google or Apple instead</a></small>` : ''}
+</form>`, options);
+}
+
+// A paid key with this email. It lends the signed-in account its plan and credits only, never its store.
+function findPaidKeyForEmail(email) {
+  for (const [key, meta] of Object.entries(loadKeyStoreChecked().store.keys)) {
+    if (!meta?.active || isServerLevelKey(key) || String(meta.customerEmail || '').trim().toLowerCase() !== email) continue;
+    if (resolveAccountKeyIdentity(key)?.authContext.tier === 'pro') return key;
+  }
+  return '';
+}
+
+/**
+ * Who a connector call acts as: the key behind a raw bearer or a key-bound token, or the account a person signed in
+ * with. A signed-in account works in the store of the paid key it linked, or else of its own verified email, and then
+ * takes only plan and credits from planKey. It never maps to a server key, whoever the person is.
+ */
+function resolveConnectorCaller(oauthSession, bearer) {
+  const email = oauthSession?.accountEmail || '';
+  if (email) {
+    const tenantId = hashDataIdentity('sso_free', email);
+    const linked = findLinkedKey(email);
+    if (linked) return { ...resolveConnectorCaller(null, linked.apiKey), key: '' };
+    const planKey = findPaidKeyForEmail(email);
+    return {
+      key: '', planKey, usageId: tenantId, free: !planKey,
+      identity: {
+        partition: tenantId,
+        authContext: { tier: planKey ? 'pro' : 'free', tenantId },
+        accessContext: { tenantId, principalId: hashDataIdentity('principal', email), isAdmin: false },
+      },
+    };
+  }
+  const key = String((oauthSession ? oauthSession.boundKey : bearer) || '').trim();
+  const identity = isServerLevelKey(key) ? null : resolveAccountKeyIdentity(key);
+  return { key, planKey: key, usageId: key, free: Boolean(identity) && isFreePlan(validateApiKey(key).metadata), identity };
+}
+
+/** The person signed in with Google or Apple, or null. A session made by pasting a key proves no email: it signs in. */
+function resolveConnectorAccount(req, expectedApiKey, expectedOperatorKey) {
+  const sessionToken = parseCookies(req.headers?.cookie || '')[PAID_AUTH_COOKIE_NAME];
+  const entry = getPaidAuthSessionEntry(sessionToken, expectedApiKey, expectedOperatorKey);
+  const accountEmail = String(entry?.ssoEmail || '').trim().toLowerCase();
+  if (!accountEmail) return null;
+  const { free, planKey } = resolveConnectorCaller({ accountEmail }, '');
+  const plan = free ? 'Free' : resolvePaidSessionTier(planKey, expectedApiKey, expectedOperatorKey) || 'Free';
+  // Only this browser session can work out disconnectToken, so another site cannot send the Disconnect press.
+  const disconnectToken = crypto.createHmac('sha256', sessionToken).update('disconnect-apps').digest('base64url');
+  return { accountEmail, free, plan, sessionHash: hashSessionToken(sessionToken), disconnectToken };
+}
+
+function connectAppName(name) {
+  return escapeHtml(String(name || 'An app').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').trim().slice(0, 60) || 'An app');
+}
+
+function renderConnectConsent(requestToken, pending, client, account) {
+  const app = connectAppName(client.client_name);
+  const host = new URL(pending.params.redirectUri).hostname;
+  const returnsTo = ['localhost', '127.0.0.1'].includes(host) ? 'an app on this computer' : escapeHtml(host);
+  const scope = pending.params.scope || mcpOauth.DEFAULT_SCOPE;
+  const can = [
+    mcpOauth.scopeAllows({ scope }, 'mcp:feedback') && `Save your thumbs up and thumbs down${account.free ? ' (2 a day on Free)' : ''}`,
+    mcpOauth.scopeAllows({ scope }, 'mcp:read') && (account.free ? 'Read your feedback counts and summary' : 'Read the feedback, lessons and prevention rules saved with this account'),
+  ].filter(Boolean);
+  const next = `/oauth/authorize?auth_request=${requestToken}`;
+  return `<h1>Connect ${app} to ThumbGate</h1>
+<dl>
+<dt>Your account</dt><dd>${escapeHtml(account.accountEmail)}<br>${escapeHtml(account.plan)} plan. <a href="/signin?switch=1&amp;next=${encodeURIComponent(next)}">Use a different account</a></dd>
+<dt>App asking</dt><dd>${app}, which returns you to ${returnsTo}</dd>
+</dl>
+<h2>It will be able to</h2>
+<ul>${can.map((line) => `<li>${line}</li>`).join('')}</ul>
+<h2>It will not be able to</h2>
+<ul><li>Change your plan or billing</li><li>Approve blocked commands</li><li>See anyone else's account</li></ul>
+<small>It stays connected until you disconnect your apps in <a href="/oauth/connections">Connected apps</a> or leave it unused for 30 days. If your plan changes, what it can read and the credits it uses change too.</small>
+<form method="post" action="/oauth/authorize">
+<input type="hidden" name="auth_request_token" value="${escapeHtmlAttribute(requestToken)}">
+<input type="hidden" name="csrf_token" value="${escapeHtmlAttribute(pending.csrf)}">
+<button class="primary" type="submit" name="decision" value="approve">Approve</button>
+<button type="submit" name="decision" value="cancel">Cancel</button>
+</form>`;
+}
+
+function redirectToOauthClient(res, redirectUri, values) {
+  const query = Object.entries(values).filter(([, value]) => value).map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&');
+  res.writeHead(302, { 'Cache-Control': 'no-store', Location: `${redirectUri}${redirectUri.includes('?') ? '&' : '?'}${query}` });
+  res.end();
+}
+
+// GET /oauth/authorize. With Google or Apple configured a person signs in and presses Approve; the key form is a
+// fallback behind a link. A server with neither (a local or key-only setup) shows the key form.
+function handleOauthAuthorizePage(req, res, parsed, { headOnly, expectedApiKey, expectedOperatorKey }) {
+  const providers = getConfiguredSsoProviders();
+  const signInAvailable = providers.google || providers.apple;
+  let requestToken = parsed.searchParams.get('auth_request') || '';
+  const params = requestToken ? peekPendingOauthAuthorizeRequest(requestToken)?.params : getOauthAuthorizeParamsFromQuery(parsed.searchParams);
+  const valid = params && mcpOauth.validateAuthorizationRequest(oauthStore, params);
+  // Registration accepts any https address; one that cannot be parsed or put in a header has nowhere to return to.
+  const returnable = params && URL.canParse(params.redirectUri) && /^[\x21-\x7e]+$/.test(params.redirectUri);
+  if (!params || (signInAvailable && (valid.error || !returnable))) {
+    sendConnectRequestError(res, { headOnly });
+    return;
+  }
+  if (!requestToken) requestToken = createPendingOauthAuthorizeRequest(params);
+  const here = `/oauth/authorize?auth_request=${requestToken}`;
+  if (!signInAvailable || parsed.searchParams.get('use') === 'key') {
+    sendConnectKeyForm(res, requestToken, signInAvailable ? here : '', { headOnly });
+    return;
+  }
+  const account = resolveConnectorAccount(req, expectedApiKey, expectedOperatorKey);
+  if (!account) {
+    res.writeHead(302, { 'Cache-Control': 'no-store', Location: `/signin?next=${encodeURIComponent(here)}` });
+    res.end();
+    return;
+  }
+  const pending = peekPendingOauthAuthorizeRequest(requestToken);
+  pending.expiresAt = Date.now() + OAUTH_AUTHORIZE_REQUEST_TTL_MS; // signing in used up part of the time to press Approve
+  // One CSRF token per request and browser session: another session cannot use the one shown here.
+  if (pending.sessionHash !== account.sessionHash) {
+    pending.sessionHash = account.sessionHash;
+    pending.csrf = crypto.randomBytes(32).toString('base64url');
+  }
+  sendConnectPage(res, 200, 'Connect', renderConnectConsent(requestToken, pending, valid.client, account), { headOnly });
+}
+
+// The Approve or Cancel press. Anything that does not prove the press came from this page and this session only shows
+// the page again.
+function handleOauthDecision(req, res, form, hostedConfig, { expectedApiKey, expectedOperatorKey }) {
+  if (!isSameOriginCheckoutRequest(req, hostedConfig.appOrigin)) {
+    sendJson(res, 403, { error: 'access_denied', error_description: 'cross-site request refused' });
+    return;
+  }
+  const requestToken = form.get('auth_request_token') || '';
+  const pending = peekPendingOauthAuthorizeRequest(requestToken);
+  if (!pending) {
+    sendConnectRequestError(res);
+    return;
+  }
+  const account = resolveConnectorAccount(req, expectedApiKey, expectedOperatorKey);
+  const decision = form.get('decision');
+  if (!account || pending.sessionHash !== account.sessionHash || !safeKeyEqual(form.get('csrf_token'), pending.csrf) || !['approve', 'cancel'].includes(decision)) {
+    res.writeHead(302, { 'Cache-Control': 'no-store', Location: `/oauth/authorize?auth_request=${requestToken}` });
+    res.end();
+    return;
+  }
+  const params = consumePendingOauthAuthorizeRequest(requestToken);
+  if (decision === 'cancel') {
+    redirectToOauthClient(res, params.redirectUri, { error: 'access_denied', state: params.state });
+    return;
+  }
+  const issued = mcpOauth.createAuthorizationCode(oauthStore, {
+    ...params, accountEmail: account.accountEmail, resource: params.resource || buildPublicUrl(hostedConfig, '/mcp'),
+  });
+  if (issued.error) {
+    sendConnectRequestError(res);
+    return;
+  }
+  redirectToOauthClient(res, params.redirectUri, { code: issued.code, state: params.state });
+}
+
+// Connected apps: what this account approved, and one button that ends all of it. GET shows, POST disconnects.
+function handleOauthConnections(req, res, form, hostedConfig, { headOnly, expectedApiKey, expectedOperatorKey }) {
+  if (form && !isSameOriginCheckoutRequest(req, hostedConfig.appOrigin)) {
+    sendJson(res, 403, { error: 'access_denied', error_description: 'cross-site request refused' });
+    return;
+  }
+  const account = resolveConnectorAccount(req, expectedApiKey, expectedOperatorKey);
+  if (!account) {
+    res.writeHead(302, { 'Cache-Control': 'no-store', Location: `/signin?next=${encodeURIComponent('/oauth/connections')}` });
+    res.end();
+    return;
+  }
+  let notice = '';
+  if (form && safeKeyEqual(form.csrf_token, account.disconnectToken)) {
+    mcpOauth.disconnectAccount(oauthStore, account.accountEmail);
+    notice = '<p role="status">Disconnected. Those apps can no longer use this account.</p>';
+  }
+  // A failed save would bring an ended connection back after a restart: every visit retries it and says so until it works.
+  if (oauthStore.unsaved && !mcpOauth.saveStore(oauthStore)) {
+    notice = '<p role="alert">The latest change is not saved yet. If you just disconnected, open this page again in a minute.</p>';
+  }
+  const apps = mcpOauth.listAccountConnections(oauthStore, account.accountEmail);
+  const list = apps.length ? `<ul>${apps.map((name) => `<li>${connectAppName(name)}</li>`).join('')}</ul>` : '<p>No app is connected.</p>';
+  sendConnectPage(res, 200, 'Connected apps', `<h1>Connected apps</h1>
+<p>Apps you approved for ${escapeHtml(account.accountEmail)}. A connection made with a key ends when you replace that key.</p>
+${notice}${list}
+${apps.length ? `<form method="post" action="/oauth/connections">
+<input type="hidden" name="csrf_token" value="${escapeHtmlAttribute(account.disconnectToken)}">
+<button class="primary" type="submit">Disconnect all</button>
+</form>` : ''}`, { headOnly });
+}
+
+// Owners come only from the THUMBGATE_OWNER_EMAILS setting; no personal address is kept in public source.
+const DEFAULT_HOSTED_OWNER_EMAILS = [];
 
 function isHostedOwnerEmail(address) {
   const value = String(address || '').trim().toLowerCase();
@@ -7942,7 +8304,7 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
   const safeBodyInstallId = /^[A-Za-z0-9._:-]{1,128}$/.test(rawInstall) ? rawInstall : null;
   const installId = validKey?.installId || safeBodyInstallId || null;
   const useCookieTarget = !isAdmin && !isOperator && !validKey && !signedClaims;
-  const targetEmail = String((isAdmin && body?.email) || validKey?.customerEmail || (useCookieTarget ? sessionEntry?.ssoEmail : '') || '').trim().toLowerCase();
+  const targetEmail = String((isAdmin && body?.email) || (useCookieTarget ? sessionEntry?.ssoEmail : '') || '').trim().toLowerCase();
   const targetCustomerId = (isAdmin && body?.customerId ? String(body.customerId).trim() : null)
     || validKey?.customerId || signedClaims?.customerId || (useCookieTarget ? sessionEntry?.customerId : null) || null;
   const emailHash = targetEmail ? hashDataIdentity('sso_free', targetEmail) : null;
@@ -8003,7 +8365,61 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
   }, corsHeaders);
 }
 
+async function handleGoogleIdTokenCallback(req, res, parsed) {
+  let stateEntry = null; // kept so a failure still returns to where sign-in began (connector sign-in uses this)
+  try {
+    if (String(parsed.searchParams.get('provider') || 'google').trim().toLowerCase() !== 'google') {
+      redirectSsoError(res, 'unsupported_provider', 303);
+      return;
+    }
+    const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+    // Only the ID-token flow sends a nonce, so a server opted into the code flow refuses this POST.
+    if (googleUsesCodeFlow()) {
+      redirectSsoError(res, 'invalid_state', 303);
+      return;
+    }
+    // No Origin check like Apple's: Google's POST has no fixed Origin; state cookie, nonce and signature cover it.
+    const form = await parseFormBody(req, 64 * 1024);
+    const state = String(form.state || '');
+    const reqCookies = parseCookies(req?.headers?.cookie || '');
+    // Double-submit check: the browser must hold the cookie set when sign-in started.
+    if (!state || !safeKeyEqual(String(reqCookies[SSO_STATE_COOKIE_NAME] || ''), state)) {
+      stateEntry = consumeSsoPendingState(state, 'google');
+      redirectSsoError(res, 'invalid_state', 303, stateEntry?.next);
+      return;
+    }
+    stateEntry = consumeSsoPendingState(state, 'google'); // single use: a replayed POST finds nothing
+    if (!stateEntry) {
+      redirectSsoError(res, 'invalid_state', 303);
+      return;
+    }
+    if (form.error) {
+      redirectSsoError(res, 'oauth_denied', 303, stateEntry.next);
+      return;
+    }
+    if (!googleClientId) {
+      redirectSsoError(res, 'sso_not_configured', 303, stateEntry.next);
+      return;
+    }
+    const idToken = String(form.id_token || '').trim();
+    if (!idToken) {
+      redirectSsoError(res, 'missing_id_token', 303, stateEntry.next);
+      return;
+    }
+    const claims = await verifyGoogleIdToken(idToken, googleClientId, Date.now(), stateEntry.nonce);
+    await completeSsoSessionAndRedirect(res, {
+      provider: 'google',
+      email: claims.email,
+      redirectStatus: 303,
+      next: stateEntry.next,
+    });
+  } catch (err) {
+    redirectSsoError(res, err?.ssoReason || 'callback_failed', 303, stateEntry?.next);
+  }
+}
+
 async function handleAppleSsoCallback(req, res) {
+  let stateEntry = null;
   try {
     const form = await parseFormBody(req, 64 * 1024);
     const reqOrigin = String(req.headers.origin || '').trim().toLowerCase();
@@ -8013,29 +8429,29 @@ async function handleAppleSsoCallback(req, res) {
     const isLoopbackOrigin = isLoopbackServer && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(reqOrigin);
     const allowedPostOrigins = new Set([APPLE_ISSUER, publicOrigin]);
     if (!reqOrigin || (!allowedPostOrigins.has(reqOrigin) && !isLoopbackOrigin) || (secFetchSite === 'cross-site' && reqOrigin !== APPLE_ISSUER && !isLoopbackOrigin)) {
-      consumeSsoPendingState(form.state, 'apple');
-      redirectSsoError(res, 'invalid_origin', 303);
+      stateEntry = consumeSsoPendingState(form.state, 'apple');
+      redirectSsoError(res, 'invalid_origin', 303, stateEntry?.next);
       return;
     }
     if (form.error) {
-      consumeSsoPendingState(form.state, 'apple');
-      redirectSsoError(res, 'oauth_denied', 303);
+      const denied = consumeSsoPendingState(form.state, 'apple');
+      redirectSsoError(res, 'oauth_denied', 303, denied?.next);
       return;
     }
     const code = String(form.code || '').trim();
     if (!code) {
-      consumeSsoPendingState(form.state, 'apple');
-      redirectSsoError(res, 'missing_code', 303);
+      stateEntry = consumeSsoPendingState(form.state, 'apple');
+      redirectSsoError(res, 'missing_code', 303, stateEntry?.next);
       return;
     }
-    const stateEntry = consumeSsoPendingState(form.state, 'apple');
+    stateEntry = consumeSsoPendingState(form.state, 'apple');
     if (!stateEntry) {
       redirectSsoError(res, 'invalid_state', 303);
       return;
     }
     const appleEnv = readAppleOAuthEnv();
     if (!appleEnv) {
-      redirectSsoError(res, 'sso_not_configured', 303);
+      redirectSsoError(res, 'sso_not_configured', 303, stateEntry.next);
       return;
     }
     const clientSecret = buildAppleClientSecret(appleEnv);
@@ -8057,13 +8473,13 @@ async function handleAppleSsoCallback(req, res) {
       signal: AbortSignal.timeout(8000),
     });
     if (!tokenRes?.ok) {
-      redirectSsoError(res, 'token_exchange_failed', 303);
+      redirectSsoError(res, 'token_exchange_failed', 303, stateEntry.next);
       return;
     }
     const tokenBody = await tokenRes.json();
     const idToken = String(tokenBody?.id_token || '').trim();
     if (!idToken) {
-      redirectSsoError(res, 'missing_id_token', 303);
+      redirectSsoError(res, 'missing_id_token', 303, stateEntry.next);
       return;
     }
     const claims = await verifyAppleIdToken(idToken, appleEnv.clientId, stateEntry.nonce);
@@ -8076,7 +8492,7 @@ async function handleAppleSsoCallback(req, res) {
       next: stateEntry.next,
     });
   } catch (err) {
-    redirectSsoError(res, err?.ssoReason || 'callback_failed', 303);
+    redirectSsoError(res, err?.ssoReason || 'callback_failed', 303, stateEntry?.next);
   }
 }
 
@@ -8084,10 +8500,19 @@ async function handleAppleSsoCallback(req, res) {
 // ---- Device link + ingest: a signed-in person opts a machine in; the machine then pushes its own history ----------
 const SYNC_MAX_BODY_BYTES = 2 * 1024 * 1024;
 
+// A machine approved for a paid plan acts for it only while the key it was approved with is active and, when a signed-in
+// account approved it, still linked to that account.
+function linkedDevice(device) {
+  const { subjectType, email, keyHash } = device?.identity || {};
+  if (subjectType !== 'customer') return device;
+  const key = findKeyByHash(keyHash);
+  return key && (!email || findLinkedKey(email)?.apiKey === key) ? device : null;
+}
+
 function syncIdentityFromSession(entry) {
   if (!entry) return null;
   if (['admin', 'operator', 'dev_enterprise'].includes(entry.subjectType)) return { subjectType: entry.subjectType, email: entry.ssoEmail || null };
-  if (entry.subjectType === 'customer' && entry.customerId) return { subjectType: 'customer', customerId: entry.customerId, email: entry.ssoEmail || null };
+  if (entry.subjectType === 'customer' && entry.customerId) return { subjectType: 'customer', customerId: entry.customerId, email: entry.ssoEmail || null, keyHash: hashSessionToken(entry.apiKey) };
   return null;
 }
 
@@ -8151,11 +8576,11 @@ async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
   const sessionEntry = () => getPaidAuthSessionEntry(parseCookies(req.headers?.cookie || '')[PAID_AUTH_COOKIE_NAME]);
 
   // The owner's page: sign in with the browser session; the audit history is for owners only.
-  if (req.method === 'GET' && pathname === '/team') {
+  if ((req.method === 'GET' || isHeadRequest) && pathname === '/team') {
     const identity = teamIdentityFromSession(sessionEntry());
     if (!identity) { res.writeHead(302, { ...noStore, Location: `/signin?next=${encodeURIComponent('/team')}` }); res.end(); return true; }
     const summary = team.teamStatus(storeDir, identity, hooks);
-    if (!summary.team) { sendHtml(res, 200, '<!doctype html><title>Team - ThumbGate</title><body style="font:16px system-ui;padding:24px"><p>You are not in a team. Run <code>npx thumbgate team create</code> or <code>team join</code> in your terminal.</p>', noStore, { headOnly: isHeadRequest }); return true; }
+    if (!summary.team) { sendHtml(res, 200, '<!doctype html><title>Team - ThumbGate</title><body style="font:16px system-ui;padding:24px"><p>You are not in a team. Run <code>thumbgate team create</code> or <code>team join</code> in your terminal.</p>', noStore, { headOnly: isHeadRequest }); return true; }
     const audit = team.readAudit(storeDir, identity);
     if (!audit.ok) { sendHtml(res, 403, '<!doctype html><title>Team - ThumbGate</title><body style="font:16px system-ui;padding:24px"><p>Only the team owner can see the audit history.</p>', noStore, { headOnly: isHeadRequest }); return true; }
     sendHtml(res, 200, renderTeamPage(summary, audit), { ...noStore, 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
@@ -8171,10 +8596,11 @@ async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
     return reply(team.operatorGrant(storeDir, { owner: { customerId: body.customerId || null, email: body.email || null }, seats: body.seats, days: body.days }));
   }
 
-  const device = sync.resolveDeviceToken(storeDir, extractBearerToken(req));
-  if (!device || device.identity.scope !== 'team') { sendJson(res, 401, { ok: false, error: 'Run: npx thumbgate team login' }, noStore); return true; }
+  const device = linkedDevice(sync.resolveDeviceToken(storeDir, extractBearerToken(req)));
+  if (!device || device.identity.scope !== 'team') { sendJson(res, 401, { ok: false, error: 'Run: thumbgate team login' }, noStore); return true; }
   const identity = device.identity;
   const body = req.method === 'POST' ? await parseJsonBody(req, SYNC_MAX_BODY_BYTES).catch(() => null) : {};
+  if (!linkedDevice(device)) { sendJson(res, 401, { ok: false, error: 'Run: thumbgate team login' }, noStore); return true; }
   if (body === null) { sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, noStore); return true; }
 
   if (req.method === 'POST' && pathname === '/v1/team/create') return reply(team.createTeam(storeDir, identity, body, hooks));
@@ -8202,9 +8628,10 @@ function syncFeedbackDirFor(identity) {
 function renderSyncLinkPage(code, state) {
   const safeCode = escapeHtml(code);
   const codeJson = JSON.stringify(String(code)).replaceAll('<', String.raw`<`);
-  const body = state === 'free'
-    ? '<p>Syncing a machine needs the owner or a Pro account. This account is signed in but has no paid plan yet.</p>'
-    : `<p>${state === 'team' ? 'Approve linking this machine to your ThumbGate team. It can then share and receive team rules only; your feedback and logs stay on this machine. Unlink any time with <code>npx thumbgate team logout</code>.' : 'Approve linking a machine to this account. Its feedback, lessons, blocks and warnings will appear on your dashboard automatically. Unlink any time with <code>npx thumbgate sync logout</code>.'}</p>
+  const buyer = state === 'team_unlinked' ? '<p>Bought the Team plan? Paste its key on your <a href="/dashboard">dashboard</a> first, then run the command again. Joining with an invite code? Go on here.</p>\n' : '';
+  const body = buyer + (state === 'free'
+    ? '<p>Syncing a machine needs the owner or a Pro account. This account is signed in but no paid plan is linked to it. If you bought one, paste its key on your <a href="/dashboard">dashboard</a> once, then try again.</p>'
+    : `<p>${state.startsWith('team') ? 'Approve linking this machine to your ThumbGate team. It can then share and receive team rules only; your feedback and logs stay on this machine. Unlink any time with <code>npx thumbgate team logout</code>.' : 'Approve linking a machine to this account. Its feedback, lessons, blocks and warnings will appear on your dashboard automatically. Unlink any time with <code>npx thumbgate sync logout</code>.'}</p>
 <p>Code shown in your terminal: <strong id="code">${safeCode}</strong></p>
 <button id="approve" type="button">Approve</button> <span id="result" role="status"></span>
 <script>
@@ -8213,7 +8640,7 @@ document.getElementById('approve').addEventListener('click', function () {
     .then(function (r) { return r.json(); })
     .then(function (j) { document.getElementById('result').textContent = j.ok ? 'Approved. You can close this tab; your terminal continues on its own.' : 'Could not approve: ' + (j.error || 'unknown error'); });
 });
-</script>`;
+</script>`);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Link this machine - ThumbGate</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1220;color:#e6edf7;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:460px;padding:28px;background:#121b2e;border:1px solid #243049;border-radius:12px}button{min-height:44px;padding:10px 20px;border:0;border-radius:8px;background:#22d3ee;color:#04202a;font-weight:700;cursor:pointer}code{background:#0b1220;padding:2px 6px;border-radius:4px}</style></head><body><main><h1>Link this machine</h1>${body}</main></body></html>`;
 }
 
@@ -8226,13 +8653,13 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
   if (req.method === 'GET' && pathname === '/sync/link') {
     const code = String(parsed.searchParams.get('code') || '').trim().slice(0, 12);
     const entry = sessionEntry();
+    const teamLink = parsed.searchParams.get('scope') === 'team';
     if (!entry) {
-      res.writeHead(302, { ...noStore, Location: `/signin?next=${encodeURIComponent(`/sync/link?code=${encodeURIComponent(code)}`)}` });
+      res.writeHead(302, { ...noStore, Location: `/signin?next=${encodeURIComponent(`/sync/link?code=${encodeURIComponent(code)}${teamLink ? '&scope=team' : ''}`)}` });
       res.end();
       return true;
     }
-    const teamLink = parsed.searchParams.get('scope') === 'team';
-    const linkState = teamLink ? (teamIdentityFromSession(entry) ? 'team' : 'free') : (syncIdentityFromSession(entry) ? 'ok' : 'free');
+    const linkState = teamLink ? (teamIdentityFromSession(entry) ? (entry.subjectType === 'sso_free' ? 'team_unlinked' : 'team') : 'free') : (syncIdentityFromSession(entry) ? 'ok' : 'free');
     sendHtml(res, 200, renderSyncLinkPage(code, linkState), { ...noStore, 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
     return true;
   }
@@ -8244,7 +8671,11 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
   }
   if (req.method === 'POST' && pathname === '/v1/sync/device/token') {
     const body = await parseJsonBody(req, 4096).catch(() => ({}));
-    sendJson(res, 200, sync.exchangeDeviceCode(storeDir, String((body && body.deviceCode) || '')), noStore);
+    const exchanged = sync.exchangeDeviceCode(storeDir, String((body && body.deviceCode) || ''));
+    // An approval whose key or link ended in the meantime signs nothing in, so the machine keeps the sign-in it had.
+    const ended = exchanged.token && !linkedDevice(sync.resolveDeviceToken(storeDir, exchanged.token));
+    if (ended) sync.revokeDeviceToken(storeDir, exchanged.token);
+    sendJson(res, 200, ended ? { status: 'expired' } : exchanged, noStore);
     return true;
   }
   if (req.method === 'POST' && pathname === '/v1/sync/device/approve') {
@@ -8260,7 +8691,7 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
     return true;
   }
   if (pathname === '/v1/sync/ingest' || pathname === '/v1/sync/status' || pathname === '/v1/sync/purge') {
-    const device = sync.resolveDeviceToken(storeDir, extractBearerToken(req));
+    const device = linkedDevice(sync.resolveDeviceToken(storeDir, extractBearerToken(req)));
     if (!device) { sendJson(res, 401, { ok: false, error: 'Run: npx thumbgate sync login' }, noStore); return true; }
     if (device.identity.scope === 'team' || device.identity.subjectType === 'sso_free') { sendJson(res, 403, { ok: false, error: 'This link is for team rules only. Run: npx thumbgate sync login' }, noStore); return true; }
     const dir = syncFeedbackDirFor(device.identity);
@@ -8276,6 +8707,7 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
     }
     if (req.method === 'POST' && pathname === '/v1/sync/ingest') {
       const body = await parseJsonBody(req, SYNC_MAX_BODY_BYTES).catch(() => null);
+      if (!linkedDevice(device)) { sendJson(res, 401, { ok: false, error: 'Run: npx thumbgate sync login' }, noStore); return true; } // ended while the body arrived
       if (!body) { sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, noStore); return true; }
       const result = sync.ingestRows(dir, String(body.kind || ''), body.rows);
       sendJson(res, result.ok ? 200 : 400, result, noStore);
@@ -8285,7 +8717,7 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
   return false;
 }
 
-async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOperatorKey) {
+async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOperatorKey, appOrigin) {
   const noStoreHeaders = { 'Cache-Control': 'no-store' };
   if (req.method === 'GET') {
     const cookies = parseCookies(req && req.headers ? req.headers.cookie : '');
@@ -8303,6 +8735,8 @@ async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOper
       ssoProviders: getConfiguredSsoProviders(),
       ssoProvider: sessionEntry?.ssoProvider || null,
       ssoEmail: sessionEntry?.ssoEmail || null,
+      linkedPlan: sessionEntry?.subjectType === 'customer' && Boolean(sessionEntry.ssoEmail),
+      unlinkedPlan: sessionEntry?.subjectType === 'sso_free' && Boolean(findPaidKeyForEmail(String(sessionEntry.ssoEmail || '').trim().toLowerCase())),
     }, noStoreHeaders);
     return;
   }
@@ -8321,11 +8755,29 @@ async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOper
     return;
   }
   if (req.method === 'POST') {
+    if (req.headers.origin && !isSameOriginCheckoutRequest(req, appOrigin)) {
+      sendJson(res, 403, { ok: false, authenticated: false, error: 'Cross-site request refused' }, noStoreHeaders);
+      return;
+    }
     let body = {};
     try {
       body = await parseJsonBody(req);
     } catch {
       sendJson(res, 400, { ok: false, authenticated: false, error: 'Invalid JSON request body' }, noStoreHeaders);
+      return;
+    }
+    const current = getPaidAuthSessionEntry(parseCookies(req.headers.cookie || '')[PAID_AUTH_COOKIE_NAME], expectedApiKey, expectedOperatorKey);
+    const linkTo = String(body?.linkTo || '');
+    const accountHash = current?.ssoEmail && ['customer', 'sso_free'].includes(current.subjectType) && hashDataIdentity('sso_free', current.ssoEmail.trim().toLowerCase());
+    if (body?.unlinkFrom) {
+      const same = Boolean(accountHash) && body.unlinkFrom === current.ssoEmail;
+      if (same) linkKeyAccount(null, accountHash);
+      const { store, healthy } = loadKeyStoreChecked();
+      if (same && (!healthy || Object.values(store.keys).some((meta) => meta?.linkedAccounts?.[accountHash]))) {
+        sendJson(res, 503, { ok: false, error: 'This could not be saved. Try again in a minute.' }, noStoreHeaders);
+        return;
+      }
+      sendJson(res, same ? 200 : 409, { ok: same, ...(same ? { linked: false } : { error: 'Reload the page: another account is signed in.' }) }, noStoreHeaders);
       return;
     }
     const candidate = extractBearerToken(req) || String((body && body.apiKey) || '').trim();
@@ -8336,6 +8788,7 @@ async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOper
     }
     let subjectType = 'dev_pro';
     let customerId = null;
+    let account = null;
     if (expectedApiKey && safeKeyEqual(candidate, expectedApiKey)) {
       subjectType = 'admin';
     } else if (expectedOperatorKey && safeKeyEqual(candidate, expectedOperatorKey)) {
@@ -8345,9 +8798,18 @@ async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOper
       if (validation && validation.valid === true && validation.customerId) {
         subjectType = 'customer';
         customerId = validation.customerId;
+        // The dashboard asks for the link, naming the account it shows: that account then opens the plan at every
+        // sign-in, whatever email the receipt names. A key shown anywhere else opens one session, as before.
+        if (linkTo && tier !== 'Free' && linkTo === current?.ssoEmail && accountHash && linkKeyAccount(candidate, accountHash)) {
+          account = { ssoProvider: current.ssoProvider, ssoEmail: current.ssoEmail, ssoName: current.ssoName };
+        }
       } else if (tier === 'Enterprise') {
         subjectType = 'dev_enterprise';
       }
+    }
+    if (linkTo && !account) {
+      sendJson(res, 409, { ok: false, linked: false, error: 'This key could not be added to your sign-in. Reload the page and check the email shown, and that the key is for a paid plan.' }, noStoreHeaders);
+      return;
     }
     const nowMs = Date.now();
     const sessionToken = crypto.randomBytes(32).toString('hex');
@@ -8355,6 +8817,7 @@ async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOper
       apiKey: candidate,
       subjectType,
       customerId,
+      ...account,
       createdAt: nowMs,
       expiresAt: nowMs + PAID_AUTH_SESSION_TTL_SECONDS * 1000,
     }, nowMs);
@@ -8364,7 +8827,7 @@ async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOper
       sameSite: 'Lax',
       secure: true,
     });
-    sendJson(res, 200, { ok: true, authenticated: true, tier }, { ...noStoreHeaders, 'Set-Cookie': setCookie });
+    sendJson(res, 200, { ok: true, authenticated: true, tier, linked: Boolean(account) }, { ...noStoreHeaders, 'Set-Cookie': setCookie });
     return;
   }
   sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }, noStoreHeaders);
@@ -8678,16 +9141,6 @@ function resolveDpoExportPaths(body = {}, options = {}) {
       : null,
     fallbackMemoryLogPath,
   };
-}
-
-function loadDpoExportMemories({ inputPath, memoryLogPath, fallbackMemoryLogPath = null }) {
-  if (inputPath) {
-    const raw = fs.readFileSync(inputPath, 'utf-8');
-    const parsedMemories = JSON.parse(raw);
-    return Array.isArray(parsedMemories) ? parsedMemories : parsedMemories.memories || [];
-  }
-
-  return readJSONL(memoryLogPath || fallbackMemoryLogPath || DEFAULT_LOCAL_MEMORY_LOG);
 }
 
 function parseJobStatuses(value) {
@@ -9074,15 +9527,14 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // An account key (or its OAuth token) is offered only the tools it can call.
               const listBearer = extractBearerToken(req);
               const listSession = mcpOauth.resolveAccessToken(oauthStore, listBearer);
-              const listKey = listSession ? String(listSession.boundKey || '').trim() : String(listBearer || '').trim();
-              const listAccount = !isServerLevelKey(listKey) && resolveAccountKeyIdentity(listKey);
+              const listCaller = resolveConnectorCaller(listSession, listBearer);
               sendJson(res, 200, {
                 jsonrpc: '2.0',
                 id: msg.id,
                 result: {
-                  tools: listAccount
+                  tools: listCaller.identity
                     ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name)
-                      && (!isFreePlan(validateApiKey(listKey).metadata) || FREE_ACCOUNT_TOOLS.has(tool.name))
+                      && (!listCaller.free || FREE_ACCOUNT_TOOLS.has(tool.name))
                       && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
                     : getPublicMcpTools(),
                 },
@@ -9105,9 +9557,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // account tool list, inside that account's own data scope, and never a server role. It is
               // re-checked on every call so a revoked key stops working even with a live OAuth token.
               let freeCaptureReservation = null;
-              const callerKey = oauthSession ? String(oauthSession.boundKey || '').trim() : String(bearer || '').trim();
+              const { key: callerKey, planKey, identity: accountIdentity, free: freeAccount, usageId } = resolveConnectorCaller(oauthSession, bearer);
               const serverKeysConfigured = Boolean(adminKey || operatorKey || reviewerKey);
-              const accountIdentity = isServerLevelKey(callerKey) ? null : resolveAccountKeyIdentity(callerKey);
               const oauthKeyRevoked = Boolean(oauthSession) && serverKeysConfigured
                 && !isServerLevelKey(callerKey) && !accountIdentity;
               const authed = oauthSession
@@ -9266,9 +9717,9 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       return;
                     }
                     // A free account has a small daily allowance and no Pro-only tools.
-                    if (isFreePlan(validateApiKey(callerKey).metadata)) {
+                    if (freeAccount) {
                       const allowance = checkFreeAllowance({
-                        key: callerKey,
+                        key: usageId,
                         toolName: name,
                         feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR,
                         count: true, // reserved now (synchronously), so overlapping calls cannot all pass; refunded below if nothing was saved
@@ -9290,7 +9741,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       }
                     }
                     // Credit-pack accounts spend one credit per call, as on the REST routes.
-                    recordUsage(callerKey);
+                    recordUsage(planKey);
                   }
                   let result;
                   try {
@@ -9304,12 +9755,12 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       }, runTool)
                       : await runTool();
                   } catch (toolErr) {
-                    if (freeCaptureReservation) releaseFreeCapture({ key: callerKey, feedbackDir: freeCaptureReservation.feedbackDir });
+                    if (freeCaptureReservation) releaseFreeCapture({ key: usageId, feedbackDir: freeCaptureReservation.feedbackDir });
                     throw toolErr;
                   }
                   // A free thumb is spent only when the capture was accepted; refused or failed calls give it back.
                   if (freeCaptureReservation && (result?.isError || result?.structuredContent?.accepted === false)) {
-                    releaseFreeCapture({ key: callerKey, feedbackDir: freeCaptureReservation.feedbackDir });
+                    releaseFreeCapture({ key: usageId, feedbackDir: freeCaptureReservation.feedbackDir });
                   }
                   sendJson(res, 200, {
                     jsonrpc: '2.0', id: msg.id,
@@ -10144,13 +10595,20 @@ async function addContext(){
       const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
       const appleClientId = String(process.env.APPLE_CLIENT_ID || '').trim();
       if (provider === 'google' && googleClientId) {
+        // Default: ask Google for a signed ID token and take it by form POST. Verifying it needs only the public
+        // client ID. The authorization-code flow runs only when GOOGLE_SIGNIN_FLOW=code and a secret is set.
+        const idTokenFlow = !googleUsesCodeFlow();
         const stateNonce = issueSsoPendingState('google', callbackUrl, Date.now(), nextPath);
-        const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(googleClientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&response_type=code&scope=openid%20email%20profile&state=${encodeURIComponent(stateNonce)}`;
+        const flowParams = idTokenFlow
+          ? `response_type=id_token&response_mode=form_post&scope=openid%20email&nonce=${encodeURIComponent(ssoPendingStates.get(stateNonce).nonce)}`
+          : 'response_type=code&scope=openid%20email%20profile';
+        const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(googleClientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&${flowParams}&state=${encodeURIComponent(stateNonce)}${parsed.searchParams.get('prompt') === 'select_account' ? '&prompt=select_account' : ''}`;
         const ssoStateCookie = serializeCookie(SSO_STATE_COOKIE_NAME, stateNonce, {
           maxAge: Math.floor(SSO_OAUTH_STATE_TTL_MS / 1000),
           path: '/v1/cloud/sso',
           httpOnly: true,
-          sameSite: 'Lax',
+          // Google's form POST is cross-site, so the CSRF cookie must travel with it; Lax would drop it.
+          sameSite: idTokenFlow ? 'None' : 'Lax',
           secure: true,
         });
         if (parsed.searchParams.get('format') === 'json') {
@@ -10188,6 +10646,7 @@ async function addContext(){
     }
 
     if (isGetLikeRequest && pathname === '/v1/cloud/sso/callback') {
+      let stateEntry = null;
       try {
         const rawProvider = String(parsed.searchParams.get('provider') || 'google').trim().toLowerCase();
         if (rawProvider !== 'google') {
@@ -10195,24 +10654,24 @@ async function addContext(){
           return;
         }
         if (parsed.searchParams.get('error')) {
-          consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
-          redirectSsoError(res, 'oauth_denied');
+          const denied = consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
+          redirectSsoError(res, 'oauth_denied', 302, denied?.next);
           return;
         }
         const code = String(parsed.searchParams.get('code') || '').trim();
         if (!code) {
-          consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
-          redirectSsoError(res, 'missing_code');
+          stateEntry = consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
+          redirectSsoError(res, 'missing_code', 302, stateEntry?.next);
           return;
         }
         const stateParam = parsed.searchParams.get('state');
         const reqCookies = parseCookies(req?.headers?.cookie || '');
         if (!stateParam || !safeKeyEqual(String(reqCookies[SSO_STATE_COOKIE_NAME] || ''), String(stateParam))) {
-          consumeSsoPendingState(stateParam, 'google');
-          redirectSsoError(res, 'invalid_state');
+          stateEntry = consumeSsoPendingState(stateParam, 'google');
+          redirectSsoError(res, 'invalid_state', 302, stateEntry?.next);
           return;
         }
-        const stateEntry = consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
+        stateEntry = consumeSsoPendingState(parsed.searchParams.get('state'), 'google');
         if (!stateEntry) {
           redirectSsoError(res, 'invalid_state');
           return;
@@ -10220,7 +10679,7 @@ async function addContext(){
         const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
         const googleClientSecret = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
         if (!googleClientId || !googleClientSecret) {
-          redirectSsoError(res, 'sso_not_configured');
+          redirectSsoError(res, 'sso_not_configured', 302, stateEntry.next);
           return;
         }
         const tokenParams = new URLSearchParams({
@@ -10240,13 +10699,13 @@ async function addContext(){
           signal: AbortSignal.timeout(8000),
         });
         if (!tokenRes || !tokenRes.ok) {
-          redirectSsoError(res, 'token_exchange_failed');
+          redirectSsoError(res, 'token_exchange_failed', 302, stateEntry.next);
           return;
         }
         const tokenBody = await tokenRes.json();
         const idToken = String((tokenBody && tokenBody.id_token) || '').trim();
         if (!idToken) {
-          redirectSsoError(res, 'missing_id_token');
+          redirectSsoError(res, 'missing_id_token', 302, stateEntry.next);
           return;
         }
         const claims = await verifyGoogleIdToken(idToken, googleClientId);
@@ -10257,8 +10716,13 @@ async function addContext(){
           next: stateEntry.next,
         });
       } catch (err) {
-        redirectSsoError(res, err?.ssoReason || 'callback_failed');
+        redirectSsoError(res, err?.ssoReason || 'callback_failed', 302, stateEntry?.next);
       }
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/v1/cloud/sso/callback') {
+      await handleGoogleIdTokenCallback(req, res, parsed);
       return;
     }
 
@@ -11685,14 +12149,17 @@ async function addContext(){
       if (!successCheck || successCheck.verified !== true) {
         successCheck = { verified: false, reason: (successCheck && successCheck.reason) || 'verification_error' };
       }
-      const successEventType = successCheck.verified ? 'checkout_success_page_view' : 'checkout_success_unverified';
+      // A $0 trial is a success for the buyer (key, instructions) but not a sale: it gets its own event and no GA purchase.
+      const charged = successCheck.verified && successCheck.session?.amount_total !== 0;
+      const verifiedEventType = charged ? 'checkout_success_page_view' : 'checkout_trial_page_view';
+      const successEventType = successCheck.verified ? verifiedEventType : 'checkout_success_unverified';
       appendBestEffortTelemetry(FEEDBACK_DIR, {
         eventType: successEventType,
         ...buildCheckoutPageTelemetryMetadata(parsed, req, journeyState, '/success'),
         ...(successCheck.verified ? {} : { reasonCode: successCheck.reason }),
       }, req.headers, successEventType);
       // GA purchase only for a session Stripe reports paid; transaction_id lets GA drop a reloaded page's repeat.
-      const gaPurchase = successCheck.verified
+      const gaPurchase = charged
         ? [buildGaCheckoutEvent('purchase', hostedConfig, {
           planId: parsed.searchParams.get('plan_id'),
           billingCycle: parsed.searchParams.get('billing_cycle'),
@@ -11723,7 +12190,7 @@ async function addContext(){
         });
         return;
       }
-      sendHtml(res, 200, renderCheckoutSuccessPage(hostedConfig), cookieHeaders, {
+      sendHtml(res, 200, renderCheckoutSuccessPage(hostedConfig, successCheck.session), cookieHeaders, {
         gaEvents: gaPurchase,
         // Same eligibility as the server event: live, paid amount above zero, not the owner, ad ids consented.
         oaiPurchase: require('../../scripts/openai-ads').buildCapiEvent(successCheck.session, process.env)
@@ -11881,25 +12348,10 @@ async function addContext(){
       }));
       return;
     }
-    // Authorization endpoint: GET renders consent, POST issues the code.
+    // Authorization endpoint: GET signs the person in and asks, POST issues the code.
     if (pathname === '/oauth/authorize') {
       if (isGetLikeRequest) {
-        const authRequestToken = createPendingOauthAuthorizeRequest(
-          getOauthAuthorizeParamsFromQuery(parsed.searchParams)
-        );
-        const html = `<!doctype html><html><head><meta charset="utf-8"><title>Authorize ThumbGate</title>
-<style>body{font:15px system-ui;margin:0;background:#0b0b0c;color:#eee;display:flex;min-height:100vh;align-items:center;justify-content:center}
-.card{background:#161618;border:1px solid #2a2a2e;border-radius:12px;padding:28px;max-width:420px}
-input[type=password]{width:100%;padding:10px;margin:8px 0 16px;border-radius:8px;border:1px solid #2a2a2e;background:#0b0b0c;color:#eee}
-button{width:100%;padding:11px;border-radius:8px;border:0;background:#10b981;color:#04120c;font-weight:600;cursor:pointer}
-a{color:#8b9}</style></head><body><form class="card" method="post" action="/oauth/authorize">
-<h2>Authorize Claude → ThumbGate</h2>
-<p>Paste your ThumbGate API key to let this connector act as you. Get one with <code>npx thumbgate init</code> or from your <a href="/dashboard">dashboard</a>.</p>
-<input type="hidden" name="auth_request_token" value="${escapeHtmlAttribute(authRequestToken)}">
-<input type="password" name="api_key" placeholder="ThumbGate API key" autocomplete="off" required>
-<button type="submit" name="approve" value="yes">Approve</button>
-</form></body></html>`;
-        sendHtml(res, 200, html, {}, { headOnly: isHeadRequest });
+        handleOauthAuthorizePage(req, res, parsed, { headOnly: isHeadRequest, expectedApiKey, expectedOperatorKey });
         return;
       }
       if (req.method === 'POST') {
@@ -11907,6 +12359,10 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         req.on('data', (c) => { body += c; if (body.length > 16384) req.destroy(); });
         req.on('end', guardRequestCallback(res, () => {
           const form = new URLSearchParams(body);
+          if (form.has('decision')) {
+            handleOauthDecision(req, res, form, hostedConfig, { expectedApiKey, expectedOperatorKey });
+            return;
+          }
           const authorizationParams = getOauthAuthorizeParamsFromForm(form, hostedConfig);
           const redirectUri = authorizationParams.redirectUri;
           const state = authorizationParams.state;
@@ -11935,13 +12391,15 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
             sendJson(res, 400, { error: issued.error, error_description: issued.error_description });
             return;
           }
-          const sep = redirectUri.includes('?') ? '&' : '?';
-          const loc = `${redirectUri}${sep}code=${encodeURIComponent(issued.code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`;
-          res.writeHead(302, { Location: loc });
-          res.end();
+          redirectToOauthClient(res, redirectUri, { code: issued.code, state });
         }));
         return;
       }
+    }
+    if (pathname === '/oauth/connections' && (isGetLikeRequest || req.method === 'POST')) {
+      const form = req.method === 'POST' ? await parseFormBody(req, 16384) : null;
+      handleOauthConnections(req, res, form, hostedConfig, { headOnly: isHeadRequest, expectedApiKey, expectedOperatorKey });
+      return;
     }
     // Token endpoint (authorization_code + PKCE).
     if (req.method === 'POST' && pathname === '/oauth/token') {
@@ -12867,7 +13325,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
     // "Terms of service URL" field in Business → Public details. Mirrors the
     // /privacy + /support pages: thin HTML, no external deps, no DB hit.
     if (isGetLikeRequest && (pathname === '/signin' || pathname === '/signin.html')) {
-      sendHtml(res, 200, renderSigninPage(parsed.searchParams.get('next'), parsed.searchParams.get('sso_error')), { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
+      sendHtml(res, 200, renderSigninPage(parsed.searchParams.get('next'), parsed.searchParams.get('sso_error'), parsed.searchParams.get('switch') === '1'), { 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
       return;
     }
 
@@ -13610,7 +14068,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
     if ((pathname === '/team' || pathname.startsWith('/v1/team/')) && await handleTeamRoute(req, res, pathname, parsed, isHeadRequest)) return;
 
     if (pathname === '/v1/auth/session') {
-      await handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOperatorKey);
+      await handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOperatorKey, hostedConfig.appOrigin);
       return;
     }
 
@@ -13689,7 +14147,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       if (req.method === 'GET' && pathname === '/v1/projects') {
         // The folder the dashboard was opened for: the page's own projectDir (loopback only), else the server's.
         const catalogDir = getEffectiveRequestedProjectSelection(req, parsed) || projectOptions.projectDir || process.env.THUMBGATE_PROJECT_DIR || null;
-        sendJson(res, 200, { ...buildProjectCatalog(requestFeedbackDir, projectOptions), projectDir: catalogDir, projectDirIsProject: catalogDir ? isProjectFolder(catalogDir) : null });
+        await sendStoreQuery(res, 'projects', { feedbackDir: requestFeedbackDir, projectOptions }, { extra: { projectDir: catalogDir, projectDirIsProject: catalogDir ? isProjectFolder(catalogDir) : null } });
         return;
       }
       if (requestProjectKey != null && req.method === 'GET' && ['/v1/dashboard', '/v1/feedback/stats'].includes(pathname)) {
@@ -13947,8 +14405,16 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         };
 
         const subscriberKey = dataScopeKey();
+        // The stream ends with the key or session that opened it, checked before anything is sent.
+        const credential = extractApiKey(req);
+        const ended = () => {
+          if (extractApiKey(req) === credential && (isOperatorReadonlyGet(req, expectedOperatorKey, pathname) || isAuthorized(req, expectedApiKey))) return false;
+          cleanup();
+          res.end();
+          return true;
+        };
         const onEvent = (envelope) => {
-          if (envelope.scopeKey !== subscriberKey) return;
+          if (envelope.scopeKey !== subscriberKey || ended()) return;
           const payload = envelope.payload;
           if (!matchesProject(payload, requestProjectKey)) return;
           const { accountRoot, ...publicPayload } = payload;
@@ -13959,7 +14425,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         // Heartbeat every 25s keeps proxies (Railway, CDNs) from idle-closing
         // the connection. Clients ignore comment frames per the SSE spec.
         const heartbeat = setInterval(() => {
-          safeWrite(':ping\n\n');
+          if (!ended()) safeWrite(':ping\n\n');
         }, 25_000);
 
         const cleanup = () => {
@@ -14318,6 +14784,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           repoPath: body.repoPath,
           localOnly: body.localOnly === true,
           ttlMs: body.ttlMs,
+          allowedSystems: body.allowedSystems,
           clear: body.clear === true,
         });
         sendJson(res, 200, { scope });
@@ -14488,16 +14955,18 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           .split(',')
           .map((tag) => tag.trim())
           .filter(Boolean);
-        const lessonSearch = requirePrivateApiModule('lessonSearch', 'Lesson search');
-        const results = lessonSearch.searchLessons(query, {
-          ...projectOptions,
-          limit: Number.isFinite(limit) ? limit : 10,
-          category,
-          tags,
-          feedbackDir: requestFeedbackDir,
-          projectKey: requestProjectKey,
+        requirePrivateApiModule('lessonSearch', 'Lesson search');
+        await sendStoreQuery(res, 'lessonSearch', {
+          query,
+          options: {
+            ...projectOptions,
+            limit: Number.isFinite(limit) ? limit : 10,
+            category,
+            tags,
+            feedbackDir: requestFeedbackDir,
+            projectKey: requestProjectKey,
+          },
         });
-        sendJson(res, 200, results);
         return;
       }
 
@@ -14511,28 +14980,22 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         const limit = Number(parsed.searchParams.get('limit') || 10);
         const source = parsed.searchParams.get('source') || 'all';
         const signal = parsed.searchParams.get('signal') || null;
-        let results;
-        try {
-          results = await searchThumbgateAsync({
-            ...projectOptions,
-            query,
-            limit: Number.isFinite(limit) ? limit : 10,
-            source,
-            signal,
-            feedbackDir: requestFeedbackDir,
+        await sendStoreQuery(res, 'search', {
+          ...projectOptions,
+          query,
+          limit: Number.isFinite(limit) ? limit : 10,
+          source,
+          signal,
+          feedbackDir: requestFeedbackDir,
           projectKey: requestProjectKey,
-            metadataFilters: {
-              tags: (parsed.searchParams.get('tags') || '').split(',').map((tag) => tag.trim()).filter(Boolean),
-              sourceFormat: parsed.searchParams.get('sourceFormat') || undefined,
-              sourceType: parsed.searchParams.get('sourceType') || undefined,
-            },
-            queryRewrite: parsed.searchParams.get('queryRewrite') !== 'false',
-            accessContext: requestDocumentAccessContext,
-          });
-        } catch (err) {
-          throw createHttpError(400, err.message || 'Invalid ThumbGate search request');
-        }
-        sendJson(res, 200, results);
+          metadataFilters: {
+            tags: (parsed.searchParams.get('tags') || '').split(',').map((tag) => tag.trim()).filter(Boolean),
+            sourceFormat: parsed.searchParams.get('sourceFormat') || undefined,
+            sourceType: parsed.searchParams.get('sourceType') || undefined,
+          },
+          queryRewrite: parsed.searchParams.get('queryRewrite') !== 'false',
+          accessContext: requestDocumentAccessContext,
+        }, { invalid: 'Invalid ThumbGate search request' });
         return;
       }
 
@@ -14543,23 +15006,17 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
         const body = await readProjectBody(req);
-        let results;
-        try {
-          results = await searchThumbgateAsync({
-            query: body.query || body.q || '',
-            limit: body.limit,
-            source: body.source,
-            signal: body.signal,
-            feedbackDir: requestFeedbackDir,
+        await sendStoreQuery(res, 'search', {
+          query: body.query || body.q || '',
+          limit: body.limit,
+          source: body.source,
+          signal: body.signal,
+          feedbackDir: requestFeedbackDir,
           projectKey: requestProjectKey,
-            metadataFilters: body.filters,
-            queryRewrite: body.queryRewrite !== false,
-            accessContext: requestDocumentAccessContext,
-          });
-        } catch (err) {
-          throw createHttpError(400, err.message || 'Invalid ThumbGate search request');
-        }
-        sendJson(res, 200, results);
+          metadataFilters: body.filters,
+          queryRewrite: body.queryRewrite !== false,
+          accessContext: requestDocumentAccessContext,
+        }, { invalid: 'Invalid ThumbGate search request' });
         return;
       }
 
@@ -14818,47 +15275,19 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
 
-        let memories = body.inputPath ? loadDpoExportMemories(paths).map((row) => ({ ...row, ...projectForRecord(row) })) : readProjectRows(requestFeedbackDir, 'memory-log.jsonl', projectOptions);
         // "All projects" on this machine also means the user's main ~/.thumbgate store. Loopback callers of a local
         // server only: never a hosted tenant, and never a deployed server reading its own home directory.
-        let home = null;
-        if (!body.inputPath && !body.memoryLogPath && parsed.searchParams.get('project') === 'all'
+        const withHomeStore = !body.inputPath && !body.memoryLogPath && parsed.searchParams.get('project') === 'all'
           && !requestDataIdentity.partition && !tenantDataScope() && !process.env.RAILWAY_ENVIRONMENT
-          && isLocalRequest(req) && /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '')) {
-          try {
-            home = require('../../scripts/export-dpo-pairs').homeStore(requestFeedbackDir, memories);
-          } catch (error) {
-            debugApiFallback('home store left out of the DPO export', error);
-          }
-          if (home) memories = home.memories;
-        }
-        // Strict pairing reads this request's feedback-log.jsonl, not the default store.
-        const result = exportDpoFromMemories(memories, body.inputPath ? projectOptions : { ...projectOptions, feedbackDir: requestFeedbackDir, extraFeedbackDirs: home ? home.feedbackDirs : [] });
-        if (paths.outputPath) {
-          fs.mkdirSync(path.dirname(paths.outputPath), { recursive: true });
-          fs.writeFileSync(paths.outputPath, result.jsonl);
-        }
-
-        const response = {
-          pairs: result.pairs.length,
-          pairCount: result.pairs.length,
-          errors: result.errors.length,
-          learnings: result.learnings.length,
-          unpairedErrors: result.unpairedErrors.length,
-          unpairedLearnings: result.unpairedLearnings.length,
-          // Why each record did not become a pair (counts only, no content), e.g. no_rejected_action_recorded.
-          droppedByReason: result.droppedByReason || {},
-          // Unpaired KTO rows ({ prompt, completion, label }) from every thumbs record with a prompt and an agent action.
-          ktoCount: (result.ktoRecords || []).length,
-          ktoSkippedByReason: result.ktoSkippedByReason || {},
-          homeStoreMemories: home ? home.memoriesAdded : 0,
+          && isLocalRequest(req) && /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '');
+        await sendStoreQuery(res, 'dpoExport', {
+          projectOptions,
+          feedbackDir: requestFeedbackDir,
+          inputPath: paths.inputPath,
           outputPath: paths.outputPath,
-        };
-        if (body.includePairs === true) {
-          response.records = result.pairs;
-          response.ktoRecords = result.ktoRecords || [];
-        }
-        sendJson(res, 200, response);
+          includePairs: body.includePairs === true,
+          withHomeStore,
+        });
         return;
       }
 
@@ -16146,6 +16575,9 @@ module.exports = {
   createApiServer,
   startServer,
   __test__: {
+    oauthStore,
+    pendingOauthAuthorizeRequests,
+    hashDataIdentity,
     isLocalRequest,
     createPosthogTelemetry,
     posthogTelemetryContext,
@@ -16204,6 +16636,7 @@ module.exports = {
     issueSsoPendingState,
     consumeSsoPendingState,
     clearInMemoryAuthSessionsForTests,
+    isHostedOwnerEmail,
     requestPrefersMarkdown,
     buildApiRateLimitHeaders,
     filterOriginTrialTokensForHost,

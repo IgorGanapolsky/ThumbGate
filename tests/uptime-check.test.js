@@ -96,6 +96,23 @@ test('uptime check alerts once on down and once on recovery, and keeps the down 
   assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
 });
 
+test('a down alert that no channel takes is sent again on the next run', async (t) => {
+  let status = 500;
+  let posts = 0;
+  const slack = await listen((req, res) => { req.resume(); req.on('end', () => { posts += 1; res.writeHead(status); res.end('x'); }); });
+  t.after(() => slack.close());
+  const stateFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-')), 'state');
+  const base = { UPTIME_STATE_FILE: stateFile, SLACK_WEBHOOK: `http://127.0.0.1:${slack.address().port}/hook`, UPTIME_URLS: await closedPortUrl() };
+  await run(base);
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
+  status = 200;
+  await run(base);
+  assert.equal(posts, 2);
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^down /);
+  await run(base);
+  assert.equal(posts, 2);
+});
+
 test('uptime test alert fails only when no channel is configured, and never touches the state', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
   const stateFile = path.join(dir, 'state');
@@ -190,6 +207,7 @@ test('uptime-check workflow: schedule, queue, cache state and secrets only throu
   assert.match(wf, /run: bash scripts\/uptime-check\.sh/);
   assert.match(wf, /permissions:\n  contents: read\n  issues: write\n/);
   assert.match(wf, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(wf, /UPTIME_SIGNIN_URL: https:\/\/thumbgate\.ai\/v1\/cloud\/sso\/authorize\?provider=google&format=json/);
   for (const line of wf.split('\n').filter((l) => /^\s*run:/.test(l))) {
     assert.doesNotMatch(line, /\$\{\{\s*secrets/);
   }
@@ -243,4 +261,111 @@ test('a failed issue close is retried on the next run without repeating the reco
   assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
   // The retry only closes the issue; the recovery alert is not sent again.
   assert.equal(slackMessages.length, 1);
+});
+
+test('a deleted Google client alerts once, with its own issue, while the pages still answer 200', async (t) => {
+  let google = { error: 'deleted_client', error_description: 'The OAuth client was deleted.' };
+  const asked = [];
+  const site = await listen((req, res) => {
+    res.writeHead(200);
+    if (req.url.startsWith('/authorize')) {
+      res.end(JSON.stringify({ redirectUrl: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=123-abc.apps.googleusercontent.com&state=x' }));
+      return;
+    }
+    if (req.url === '/token') {
+      let body = '';
+      req.on('data', (d) => { body += d; });
+      req.on('end', () => { asked.push(new URLSearchParams(body)); res.end(JSON.stringify(google)); });
+      return;
+    }
+    res.end('ok');
+  });
+  const issues = [];
+  const api = await listen((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method === 'POST' && req.url === '/repos/o/r/issues') {
+        const issue = { number: issues.length + 1, state: 'open', ...JSON.parse(body) };
+        issues.push(issue);
+        res.writeHead(201); res.end(JSON.stringify(issue)); return;
+      }
+      if (req.method === 'GET') { res.writeHead(200); res.end(JSON.stringify(issues.filter((i) => i.state === 'open'))); return; }
+      const m = req.url.match(/^\/repos\/o\/r\/issues\/(\d+)/);
+      if (m && req.method === 'PATCH') issues[Number(m[1]) - 1].state = JSON.parse(body).state;
+      res.writeHead(req.method === 'POST' ? 201 : 200); res.end('{}');
+    });
+  });
+  t.after(() => { site.close(); api.close(); });
+  const origin = `http://127.0.0.1:${site.address().port}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
+  const stateFile = path.join(dir, 'state');
+  const base = {
+    UPTIME_STATE_FILE: stateFile,
+    UPTIME_URLS: `${origin}/health`,
+    UPTIME_SIGNIN_URL: `${origin}/authorize`,
+    UPTIME_GOOGLE_TOKEN_URL: `${origin}/token`,
+    GH_TOKEN: 'test-token',
+    GITHUB_REPOSITORY: 'o/r',
+    GITHUB_API_URL: `http://127.0.0.1:${api.address().port}`,
+  };
+
+  let r = await run(base);
+  assert.equal(r.code, 1, r.stdout + r.stderr);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].title, 'Google sign-in on thumbgate.ai is broken (uptime check)');
+  assert.match(issues[0].body, /deleted_client/);
+  assert.equal(asked[0].get('client_id'), '123-abc.apps.googleusercontent.com');
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
+
+  r = await run(base);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(issues.length, 1);
+
+  // Google having a bad moment is not a recovery and not a new outage.
+  google = { error: 'temporarily_unavailable' };
+  r = await run(base);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(issues[0].state, 'open');
+
+  // A live client refuses only because no credential was sent: that is the healthy answer.
+  google = { error: 'invalid_request', error_description: 'client_secret is missing.' };
+  r = await run(base);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(issues[0].state, 'closed');
+  assert.match(fs.readFileSync(`${stateFile}-signin`, 'utf8'), /^up /);
+});
+
+test('an unsent alert keeps the time it was first seen, and an unsent recovery is sent again', async (t) => {
+  const site = await listen((req, res) => { res.writeHead(200); res.end('ok'); });
+  let status = 200;
+  const messages = [];
+  const slack = await listen((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => { if (status === 200) messages.push(JSON.parse(body).text); res.writeHead(status); res.end('x'); });
+  });
+  t.after(() => { site.close(); slack.close(); });
+  const stateFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-')), 'state');
+  const base = { UPTIME_STATE_FILE: stateFile, SLACK_WEBHOOK: `http://127.0.0.1:${slack.address().port}/hook` };
+  const down = await closedPortUrl();
+
+  // The outage was first seen long ago and no channel took the alert.
+  fs.writeFileSync(stateFile, 'up 2026-12-14T10:00:00Z 2026-12-14T10:00:00Z\n');
+  await run({ ...base, UPTIME_URLS: down });
+  assert.match(messages[0], /first seen down 2026-12-14T10:00:00Z/);
+  assert.equal(fs.readFileSync(stateFile, 'utf8'), 'down 2026-12-14T10:00:00Z\n');
+
+  // It is back, but the recovery alert fails: it stays pending, then goes out once.
+  status = 500;
+  const up = `http://127.0.0.1:${site.address().port}/health`;
+  await run({ ...base, UPTIME_URLS: up });
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^down 2026-12-14T10:00:00Z \d{4}-/);
+  status = 200;
+  await run({ ...base, UPTIME_URLS: up });
+  await run({ ...base, UPTIME_URLS: up });
+  assert.equal(messages.length, 2);
+  assert.match(messages[1], /back up/);
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^up \S+\n$/);
 });

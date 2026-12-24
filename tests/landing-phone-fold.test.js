@@ -43,7 +43,17 @@ test('footer and offer link rows give standalone links a 24px target (WCAG 2.5.8
 test('phone hero leads with the free install command, then the two-step thumbs-down to rule strip, Pro last (22 Dec 2026)', () => {
   assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Thumbs-down a bad command[\s\S]*?becomes a rule[\s\S]*?<\/ol>/);
   const phone = html.slice(html.indexOf('@media (max-width: 700px) {\n      /* 22 Dec 2026: phone page'));
-  const order = (sel) => Number((phone.match(new RegExp(sel.replace(/[.]/g, '\\.') + '[^}]*order: (\\d+)')) || [])[1]);
+  const order = (sel) => {
+    let pos = 0;
+    while ((pos = phone.indexOf(sel, pos)) !== -1) {
+      const end = phone.indexOf('}', pos);
+      const block = end === -1 ? phone.slice(pos) : phone.slice(pos, end);
+      const match = block.match(/order:\s*(\d+)/);
+      if (match) return Number(match[1]);
+      pos += sel.length;
+    }
+    return NaN;
+  };
   assert.ok(order('.hero-right .hero-install') < order('.hero-steps'), 'install before the strip');
   assert.ok(order('.hero-steps') < order('.hero-copy .actions'), 'Pro link after the strip');
   assert.ok(order('.hero-copy .actions') < order('.hero-right .hero-demo'), 'terminal replay last');
@@ -67,7 +77,13 @@ test('closing band repeats one install call to action and keeps Pro as a quiet l
 
 test('send-to-computer handler shares, falls back to copy, stays quiet on cancel and shows the command when both fail (22 Dec 2026)', async () => {
   const vm = require('node:vm');
-  const script = html.match(/<script>\s*\(function \(\) \{\s*var b = document\.getElementById\('heroSend'\);[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g, '');
+  const marker = "var b = document.getElementById('heroSend');";
+  const markerPos = html.indexOf(marker);
+  assert.ok(markerPos > 0, 'heroSend script marker not found');
+  const openTagStart = html.lastIndexOf('<script>', markerPos);
+  const closeTagStart = html.indexOf('</script>', markerPos);
+  assert.ok(openTagStart >= 0 && closeTagStart > openTagStart, 'heroSend script tags not found');
+  const script = html.slice(openTagStart + '<script>'.length, closeTagStart);
   const run = async (nav) => {
     let click; const types = [];
     const button = { textContent: 'Send this to my computer', addEventListener: (type, fn) => { types.push(type); click = fn; } };
@@ -99,4 +115,21 @@ test('send-to-computer handler shares, falls back to copy, stays quiet on cancel
   r = await run({});
   assert.equal(r.events[0][1], 'copy');
   assert.match(r.button.textContent, /^Could not send\. On your computer run: claude plugin install/);
+});
+
+test('phone Get Pro stays a clear, tappable button in every link state (24 Dec 2026: it rendered as a grey underlined link that read as disabled)', () => {
+  const phone = html.slice(html.indexOf('@media (max-width: 700px) {\n      /* 22 Dec 2026: phone page'));
+  const rules = [...phone.matchAll(/\.hero-copy \.actions \.button-primary[^{]*\{([^}]*)\}/g)].map((m) => m[0]);
+  assert.ok(rules.length >= 2, 'base and interactive-state rules exist');
+  const all = rules.join('\n');
+  assert.doesNotMatch(all, /text-decoration:\s*underline/, 'no underline: it looks like a link, not a button');
+  assert.doesNotMatch(all, /color:\s*var\(--muted\)/, 'label is not grey');
+  assert.match(all, /:visited/, 'visited keeps the button look');
+  assert.match(all, /:hover/);
+  assert.match(all, /:focus-visible/);
+  assert.match(all, /:active/);
+  assert.match(all, /min-height:\s*48px/, 'tap target is at least 44px');
+  assert.match(all, /padding:\s*0 20px/, 'label has side padding');
+  assert.match(all, /border:\s*1\.5px solid/, 'visible edge');
+  assert.match(html, /<a class="button-primary" href="\/checkout\/pro"[^>]*data-cta-id="hero_pro_checkout"/, 'still goes to checkout');
 });
