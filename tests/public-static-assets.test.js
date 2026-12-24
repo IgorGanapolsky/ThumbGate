@@ -401,7 +401,7 @@ test('GET /chatgpt-app serves the ChatGPT app and GPT Action landing HTML', asyn
     const body = await res.text();
     assert.match(body, /ThumbGate for ChatGPT/);
     assert.match(body, /GPT Action schema/);
-    assert.match(body, /Open ThumbGate GPT/);
+    assert.match(body, /Connect ThumbGate to ChatGPT/);
     assert.match(body, /native thumbs rating buttons are not the ThumbGate memory path/i);
     assert.match(body, /thumbgate init --agent codex/);
     assert.match(body, /does not claim official OpenAI marketplace approval/i);

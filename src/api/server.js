@@ -348,6 +348,7 @@ const {
   getReliability,
   samplePosteriors,
 } = require('../../scripts/thompson-sampling');
+const { ensureComplimentaryPro } = require('../../scripts/complimentary-pro');
 const {
   CONFIG: billingConfig,
   appendFunnelEvent,
@@ -888,8 +889,9 @@ const TRACKED_LINK_QUERY_KEYS = new Set([
 ]);
 const TRACKED_LINK_TARGETS = Object.freeze({
   gpt: {
-    href: 'https://chatgpt.com/g/g-69dcfd1cd5f881918ae31874631d6f08-thumbgate',
-    external: true,
+    // The custom GPT now returns 404 on chatgpt.com (checked 2026-12-24), so the old link
+    // lands on this page, which explains the replacement routes.
+    path: '/chatgpt-app',
     ctaId: 'go_gpt',
     ctaPlacement: 'link_router',
     eventType: 'chatgpt_gpt_open',
@@ -7838,8 +7840,26 @@ function resolveOwnerEnterpriseSessionAuth() {
   return { apiKey: 'tg_op_dev_session', subjectType: 'dev_enterprise' };
 }
 
+// Sign-in methods whose provider has confirmed the address (Google checks email_verified, Apple only issues verified
+// addresses). Complimentary Pro and owner rights open only for these: a method that does not prove the address, such as
+// a password sign-up before the email is confirmed, must never be added here, or anyone could register someone else's
+// address and take their plan.
+const VERIFIED_EMAIL_PROVIDERS = new Set(['google', 'apple']);
+
 async function completeSsoSessionAndRedirect(res, { provider, email, ssoName = null, redirectStatus = 302, next = '/dashboard' }) {
   const isOwner = isConfiguredOwnerEmail(email);
+  // An address the owner named for complimentary Pro gets its own linked key before the plan is read below.
+  if (!isOwner && VERIFIED_EMAIL_PROVIDERS.has(provider)) {
+    try {
+      ensureComplimentaryPro(email, {
+        billing: { provisionApiKey, linkKeyAccount },
+        accountHash: (value) => hashDataIdentity('sso_free', value),
+        hasLinkedKey: (value) => Boolean(findLinkedKey(value)),
+      });
+    } catch (err) {
+      console.warn(`[complimentary-pro] grant failed: ${err?.code || err?.name || 'error'}`);
+    }
+  }
   // Known buyers get no new-signup mail. The key found here is not put in the session: see getPaidAuthSessionEntry.
   const isPaid = !isOwner && Boolean(findLinkedKey(email) || (await resolvePaidEntitlementForEmail(email))?.entitled);
   const ownerAuth = isOwner ? resolveOwnerEnterpriseSessionAuth() : null;
@@ -8014,6 +8034,19 @@ function resolveConnectorCaller(oauthSession, bearer) {
   const email = oauthSession?.accountEmail || '';
   if (email) {
     const tenantId = hashDataIdentity('sso_free', email);
+    // The owner's own addresses and the owner's complimentary list are Pro: each call checks, so an app connected
+    // before the grant needs no new sign-in.
+    try {
+      ensureComplimentaryPro(email, {
+        // Plan only: the key is not linked, so the account keeps its own store (see findPaidKeyForEmail).
+        billing: { provisionApiKey, linkKeyAccount: () => true },
+        accountHash: (value) => hashDataIdentity('sso_free', value),
+        hasLinkedKey: (value) => Boolean(findLinkedKey(value) || findPaidKeyForEmail(value)),
+        alsoAllow: (value) => isConfiguredOwnerEmail(value),
+      });
+    } catch (err) {
+      console.warn(`[complimentary-pro] grant failed: ${err?.code || err?.name || 'error'}`);
+    }
     const linked = findLinkedKey(email);
     if (linked) return { ...resolveConnectorCaller(null, linked.apiKey), key: '' };
     const planKey = findPaidKeyForEmail(email);
@@ -8036,7 +8069,7 @@ function resolveConnectorAccount(req, expectedApiKey, expectedOperatorKey) {
   const sessionToken = parseCookies(req.headers?.cookie || '')[PAID_AUTH_COOKIE_NAME];
   const entry = getPaidAuthSessionEntry(sessionToken, expectedApiKey, expectedOperatorKey);
   const accountEmail = String(entry?.ssoEmail || '').trim().toLowerCase();
-  if (!accountEmail) return null;
+  if (!accountEmail || !VERIFIED_EMAIL_PROVIDERS.has(String(entry?.ssoProvider || ''))) return null;
   const { free, planKey } = resolveConnectorCaller({ accountEmail }, '');
   const plan = free ? 'Free' : resolvePaidSessionTier(planKey, expectedApiKey, expectedOperatorKey) || 'Free';
   // Only this browser session can work out disconnectToken, so another site cannot send the Disconnect press.
