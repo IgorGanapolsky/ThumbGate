@@ -1021,9 +1021,17 @@ function geminiSettingsPath() {
 const GATE_CHECK_COMMAND = /(generate-pretool-hook\.sh|\bgate-check\b)/;
 const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
 
-// Another tool may have a subcommand called gate-check too: a command is ours only when it also names ThumbGate, a
-// checkout's own CLI, or a script only ThumbGate ships.
-const THUMBGATE_OWNED = /thumbgate|bin[\\/]+cli\.js|generate-pretool-hook\.sh|hook-auto-capture/i;
+// Another tool may have a subcommand called gate-check too: a command is ours only when it names ThumbGate, a script only
+// ThumbGate ships, or the bin/cli.js of a ThumbGate checkout, which may sit in a folder of any name.
+function isThumbgateCommand(command) {
+  if (/thumbgate|generate-pretool-hook\.sh|hook-auto-capture/i.test(command)) return true;
+  const [, a, b, c] = /"([^"]*bin[\\/]+cli\.js)"|'([^']*bin[\\/]+cli\.js)'|(\S*bin[\\/]+cli\.js)/.exec(command) || [];
+  try {
+    return JSON.parse(fs.readFileSync(path.join(path.dirname(a || b || c), '..', 'package.json'), 'utf8')).name === 'thumbgate';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Drop ThumbGate's commands under one event, except `keep`. A group shared with the user's own command keeps that
@@ -1032,7 +1040,7 @@ const THUMBGATE_OWNED = /thumbgate|bin[\\/]+cli\.js|generate-pretool-hook\.sh|ho
 function removeThumbgateCommands(hooks, event, pattern, keep = null) {
   if (!Array.isArray(hooks[event])) return false;
   const isOurs = (hook) => typeof hook?.command === 'string' && hook.command !== keep
-    && pattern.test(hook.command) && THUMBGATE_OWNED.test(hook.command);
+    && pattern.test(hook.command) && isThumbgateCommand(hook.command);
   let changed = false;
   const kept = [];
   for (const group of hooks[event]) {
@@ -1248,6 +1256,7 @@ module.exports = {
   wireCursorBeforeShellGate,
   wireCodexHooks,
   wireGeminiHooks,
+  isThumbgateCommand,
   wireAntigravityHooks,
   wireForgeHooks,
   hookAlreadyPresent,

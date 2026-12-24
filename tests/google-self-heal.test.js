@@ -80,6 +80,44 @@ test("another tool's gate-check hook survives the repair, under both event names
   assert.deepEqual(hooks.PreToolUse.at(-1), theirs);
 });
 
+test("a checkout's own hooks are found in a folder of any name, another tool's bin/cli.js is not", () => {
+  const box = sandbox();
+  const checkout = (dir, name) => {
+    fs.mkdirSync(path.join(box.home, dir, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(box.home, dir, 'package.json'), JSON.stringify({ name }));
+    return { type: 'command', command: `node ${path.join(box.home, dir, 'bin', 'cli.js')} gate-check` };
+  };
+  const ours = checkout('project', 'thumbgate');
+  const theirs = checkout('company', 'company-gate');
+  fs.mkdirSync(path.dirname(box.file), { recursive: true });
+  fs.writeFileSync(box.file, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [ours, theirs] }], BeforeTool: [{ hooks: [theirs] }] } }));
+  assert.match(box.run([CLI, 'finish-update']).stderr, /Updated the Gemini CLI hooks/);
+  const { hooks } = JSON.parse(box.read());
+  assert.deepEqual(hooks.PreToolUse, [{ hooks: [theirs] }]);
+  assert.deepEqual(hooks.BeforeTool[0], { hooks: [theirs] });
+  assert.equal(hooks.BeforeTool.length, 2);
+});
+
+test('settings with comments are left alone, and the person is told', () => {
+  const box = sandbox(`// see https://example.com/x\n${JSON.stringify(oldSettings())} /* end */`);
+  const before = box.read();
+  const r = box.run([CLI, 'finish-update']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not plain JSON, so it was left alone/);
+  assert.equal(box.read(), before);
+});
+
+test('an update says so when the new version could not bring the hooks up to date', () => {
+  const box = sandbox();
+  const cli = path.join(box.home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'bin', 'cli.js');
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  const update = JSON.stringify(path.join(ROOT, 'scripts', 'update-command.js'));
+  for (const [code, expected] of [[1, /its hooks were not\. Run {2}thumbgate init/], [0, /^$/]]) {
+    fs.writeFileSync(cli, `switch (process.argv[2]) { case 'finish-update': process.exit(${code}); }`);
+    assert.match(box.run(['-e', `require(${update}).finishWithInstalledVersion({ method: 'runtime', env: process.env })`]).stderr, expected);
+  }
+});
+
 test('the opt-out leaves the old hooks alone', () => {
   const box = sandbox(oldSettings());
   const before = box.read();

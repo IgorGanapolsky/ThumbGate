@@ -207,24 +207,24 @@ function takeNotes(payloadText) {
   }
 }
 
-// Self-heal for Gemini CLI hooks written by thumbgate <= 1.104.0. Their `init` used Claude Code's event names, which
-// Gemini CLI skips with a warning, so the hook never ran and cannot repair itself. Anything else that runs the new
-// version can: the installer, `thumbgate update`, the MCP server, another agent's session start, or a command typed by
-// the person. It only rewrites ThumbGate's own entries, and only where a person had already asked for them with `init`.
-// Opt out with THUMBGATE_DISABLE_GOOGLE_SELF_HEAL=1.
+// Replaces ThumbGate's own Gemini CLI hooks from thumbgate <= 1.104.0, whose event names Gemini CLI never runs, so they
+// cannot repair themselves. Opt out with THUMBGATE_DISABLE_GOOGLE_SELF_HEAL=1.
 
 const UNREAD_GEMINI_EVENTS = { PreToolUse: /\bgate-check\b|generate-pretool-hook\.sh/, UserPromptSubmit: /hook-auto-capture/ };
 
 /** True when Gemini's settings hold a ThumbGate command under an event name Gemini CLI does not have. */
 function hasUnreadGeminiHooks(filePath) {
   try {
-    const hooks = JSON.parse(fs.readFileSync(filePath, 'utf8'))?.hooks;
+    // Gemini CLI allows comments. They are dropped only to look: the wiring leaves such a file alone and says so.
+    const text = fs.readFileSync(filePath, 'utf8').replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, string) => string || '');
+    const hooks = JSON.parse(text)?.hooks;
     if (!hooks || typeof hooks !== 'object') return false;
+    const { isThumbgateCommand } = require('./auto-wire-hooks');
     return Object.entries(UNREAD_GEMINI_EVENTS).some(([event, pattern]) => Array.isArray(hooks[event])
       && hooks[event].some((group) => Array.isArray(group?.hooks)
-        && group.hooks.some((hook) => typeof hook?.command === 'string' && /thumbgate/i.test(hook.command) && pattern.test(hook.command))));
+        && group.hooks.some((hook) => typeof hook?.command === 'string' && pattern.test(hook.command) && isThumbgateCommand(hook.command))));
   } catch {
-    return false; // missing, or not plain JSON: init says so when the person runs it
+    return false; // missing or broken: init says so when the person runs it
   }
 }
 

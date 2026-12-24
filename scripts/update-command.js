@@ -206,7 +206,8 @@ function finishWithInstalledVersion({ method, env }) {
   const cli = path.join(root, 'thumbgate', 'bin', 'cli.js');
   // A rollback can install a version from before this command existed.
   if (!root || !fs.existsSync(cli) || !fs.readFileSync(cli, 'utf8').includes("case 'finish-update'")) return;
-  spawnSync(process.execPath, [cli, 'finish-update'], { stdio: 'inherit', env });
+  const r = spawnSync(process.execPath, [cli, 'finish-update'], { stdio: 'inherit', env });
+  if (r.status !== 0) console.error('  warning: ThumbGate was updated, but its hooks were not. Run  thumbgate init  to finish.');
 }
 
 async function installFromChannel(version, { dryRun, env, method }) {
@@ -384,4 +385,4 @@ function firstThumbNotice({ env = process.env, now = Date.now(), hasFeedback = (
   }
 }
 
-module.exports = { hasCapturedFeedback, detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, finishUpdate, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };
+module.exports = { hasCapturedFeedback, detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, finishUpdate, finishWithInstalledVersion, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };
