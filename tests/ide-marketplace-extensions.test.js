@@ -43,6 +43,7 @@ test('VS Code extension registers ThumbGate MCP provider and conversion commands
   assert.match(extension, /registerMcpServerDefinitionProvider/);
   assert.match(extension, /McpStdioServerDefinition/);
   assert.doesNotMatch(extension, /thumbgate@/, 'npm can stay on an old build');
+  assert.doesNotMatch(readme, /npx thumbgate|npm i(nstall)? [^\n]*thumbgate/, 'the store page must not send buyers to the frozen npm build');
   assert.doesNotMatch(readme, /thumbgate@latest/);
   assert.match(extension, /writeWorkspaceMcpConfig/);
   assert.doesNotMatch(extension, /--agent', 'vscode/);
