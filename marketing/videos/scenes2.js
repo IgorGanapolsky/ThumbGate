@@ -20,7 +20,7 @@ const videos = {
     voice: 'en-US-AndrewNeural',
     app: 'Claude Code',
     scenes: [
-      { kind: 'hook', min: 4, head: 'Your AI can run [[any command]] on your computer.',
+      { kind: 'hook', min: 4, head: 'Your AI can run [[any command]] on your computer.', sub: 'Even the one that wipes out your work.',
         say: 'Your AI can run any command on your computer. Even the one that wipes out your work.',
         cap: 'It can run any command, even the one that wipes out your work.' },
       { kind: 'win', min: 5, title: 'Terminal', label: 'STEP 1 · INSTALL',
@@ -45,7 +45,7 @@ const videos = {
     voice: 'en-US-AndrewNeural',
     app: 'Claude Code',
     scenes: [
-      { kind: 'hook', min: 6, head: 'Your AI can run [[any command]] on your computer.',
+      { kind: 'hook', min: 6, head: 'Your AI can run [[any command]] on your computer.', sub: 'Including the one that wipes out your work.',
         say: 'Your AI coding assistant can run any command on your computer. Including the one that wipes out your work.',
         cap: 'It can run any command, including the one that wipes out your work.' },
       { kind: 'win', min: 5, title: 'claude  ~/my-project',
@@ -84,7 +84,7 @@ const videos = {
     voice: 'en-US-AndrewNeural',
     app: 'Claude Code',
     scenes: [
-      { kind: 'hook', min: 6, head: 'Your AI makes the same mistake [[again tomorrow]].',
+      { kind: 'hook', min: 6, head: 'Your AI makes the same mistake [[again tomorrow]].', sub: 'Because it forgot.',
         say: 'Your AI coding assistant makes the same mistake again tomorrow. Because it forgot what you told it yesterday.',
         cap: 'It makes the same mistake again tomorrow, because it forgot.' , tone: 'bad' },
       { kind: 'win', min: 8, title: 'claude  ~/my-app  ·  Monday', label: 'MONDAY · SESSION 1', tone: 'bad', note: 'Illustrated example of a typical mistake',
@@ -99,7 +99,7 @@ const videos = {
         lines: [{ t: 0.5, k: 'you', text: 'Thumbs down. Deployed with no tests.', type: 1.8 },
           { t: 3.0, k: 'ok', text: 'Feedback Captured [DOWN]' },
           { t: 3.8, k: 'dim', text: 'Saved as a lesson on your machine, in .thumbgate/' }] },
-      { kind: 'hook', min: 5, head: 'New day. New session.', sub: 'The AI has forgotten everything.',
+      { kind: 'hook', min: 5, head: 'New day. New session.', sub: 'The AI forgot. ThumbGate did not.',
         say: 'Tuesday. A brand new session. The AI has forgotten everything. But ThumbGate has not.',
         cap: 'Tuesday: new session, the AI forgot. ThumbGate did not.' },
       { kind: 'win', min: 11, title: 'claude  ~/my-app  ·  Tuesday', label: 'TUESDAY · SESSION 2', tone: 'warn', reset: true, stamp: { t: 3.0, text: 'WARNED', tone: 'warn' },
@@ -122,7 +122,7 @@ const videos = {
     voice: 'en-US-AndrewNeural',
     app: 'Grok',
     scenes: [
-      { kind: 'hook', min: 6, head: 'Grok Build can run [[any command]] on your computer.',
+      { kind: 'hook', min: 6, head: 'Grok Build can run [[any command]] on your computer.', sub: 'Here is a safety net.',
         say: 'Grok Build can run any command on your computer. Here is a safety net, in five short steps.',
         cap: 'Grok Build can run any command. Here is a safety net.' },
       { kind: 'win', min: 6, title: 'Terminal', label: 'STEP 1 · CHECK WHAT YOU NEED',
