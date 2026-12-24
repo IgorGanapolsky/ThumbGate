@@ -11,8 +11,8 @@
  *
  * ThumbGate's gate engine speaks Claude Code PreToolUse JSON, so this file maps Pax tool names and
  * arguments onto the Claude shapes the gates already understand (shell -> Bash, write_file -> Write, ...),
- * runs the same engine, and maps the verdict back to an exit code. Only a deny exits 2. Warnings exit 0 and
- * go to stderr, so the default "catastrophic and secrets block, everything else warns" policy is unchanged.
+ * runs the same engine, and maps the verdict back to an exit code. A deny exits 2, and so does an "ask" listed in
+ * BLOCKED_ASK, because Pax has no approval prompt. Warnings exit 0 and go to stderr, so the default "catastrophic and secrets block, everything else warns" policy is unchanged.
  * If the gate itself cannot decide (bad input, engine error) it exits 2: it fails closed, like the Cursor gate.
  */
 
@@ -143,15 +143,33 @@ function paxPayloadToPreToolUse(payload = {}) {
   };
 }
 
+// Pax and Kiro cannot show an approval prompt. An "ask" is blocked when it would relax ThumbGate or when part of the
+// command could not be checked: letting that through would let nesting or padding hide any command. Other asks pass.
+const BLOCKED_ASK = /\b(?:tg-sec-agent-self-unblock|tg-sec-guard-tamper|tg-sec-parse-error|shell-nesting-too-deep|shell-too-long|shell-too-many-possibilities)\b/;
+
+/** Security baseline, then the person's own overrides, in the order Claude Code uses (scripts/gate-check-core.js). */
+function withBaselineAndOverrides(engineOut, input, host) {
+  const checked = require(path.join(PKG_ROOT, 'scripts', 'security-baseline')).applyBaseline(engineOut, input, { env: process.env, host });
+  try { return require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(checked, input, process.env); } catch { return checked; }
+}
+
+/** Code mode is Python, not shell: only its string literals that name ThumbGate are checked as commands. */
+function guardCommandInSnippet(code, input) {
+  for (const [, , text] of str(code).matchAll(/(["'])((?:\\.|(?!\1)[^\\])*)\1/g)) {
+    if (!/thumbgate/i.test(text)) continue;
+    const out = verdictToPax(withBaselineAndOverrides('{}', { ...input, tool_input: { command: text.replace(/\\(["'])/g, '$1') } }, 'pax'));
+    if (out.exitCode === EXIT_BLOCK) return out;
+  }
+  return null;
+}
+
 /** Claude PreToolUse verdict JSON -> {exitCode, stderr, decision}. */
 function verdictToPax(verdictText) {
   let parsed = {};
   try { parsed = JSON.parse(verdictText || '{}'); } catch { parsed = {}; }
   const hso = parsed.hookSpecificOutput || {};
   const decision = hso.permissionDecision || parsed.decision || 'allow';
-  // Pax and Kiro cannot show an approval prompt, so a request to relax ThumbGate is blocked, not let through.
-  const relaxAsk = decision === 'ask' && /\[GATE:tg-sec-(?:agent-self-unblock|guard-tamper)\]/.test(str(hso.permissionDecisionReason));
-  if (decision === 'deny' || decision === 'block' || relaxAsk) {
+  if (decision === 'deny' || decision === 'block' || (decision === 'ask' && BLOCKED_ASK.test(str(hso.permissionDecisionReason)))) {
     const reason = str(hso.permissionDecisionReason || parsed.reason || 'Blocked by a ThumbGate prevention rule.').trim();
     return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${reason}\n` };
   }
@@ -185,8 +203,10 @@ async function runPaxGate(stdinText) {
     if (guard) return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     const input = paxPayloadToPreToolUse(payload);
     const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-    const verdict = require(path.join(PKG_ROOT, 'scripts', 'security-baseline')).applyBaseline(await runAsync(input), input, { env: process.env, host: 'pax' });
-    const out = verdictToPax(verdict);
+    const engineOut = await runAsync(input);
+    const out = str(payload.tool_name) === 'run_code'
+      ? guardCommandInSnippet(input.tool_input.command, input) || verdictToPax(engineOut)
+      : verdictToPax(withBaselineAndOverrides(engineOut, input, 'pax'));
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Pax calls too.
       require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({
@@ -208,6 +228,7 @@ async function main() {
 }
 
 module.exports = {
+  withBaselineAndOverrides,
   EXIT_ALLOW,
   EXIT_BLOCK,
   paxToolToClaude,
