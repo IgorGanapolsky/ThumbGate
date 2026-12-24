@@ -1484,11 +1484,11 @@ describe('bin/cli.js', () => {
       }),
     });
     assert.strictEqual(result.status, 0, `init should succeed: ${result.stderr}`);
-    assert.match(result.stdout, /npx thumbgate feedback-self-test/);
+    assert.match(result.stdout, /thumbgate feedback-self-test/);
     assert.match(result.stdout, /thumbs down: agent skipped verification/);
     assert.doesNotMatch(result.stdout, /--what-went-wrong/);
     assert.doesNotMatch(result.stdout, /--what-to-change/);
-    assert.match(result.stdout, /npx thumbgate init --email you@company\.com/);
+    assert.match(result.stdout, /thumbgate init --email <your-email>/);
     assert.match(result.stdout, /7-day Pro trial active through \d{4}-\d{2}-\d{2}/);
     assert.match(result.stdout, /utm_source=cli_init/);
     fs.rmSync(initDir, { recursive: true, force: true });
