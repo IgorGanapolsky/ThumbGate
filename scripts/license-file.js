@@ -11,8 +11,10 @@ const LOCK_POLL_MS = 25;
 const LOCK_WAIT_MS = 2000;
 const LOCK_STALE_MS = 30000;
 const TOKEN_FIELDS = ['token', 'tokenExp', 'tokenFor'];
+const TOKEN_FOR_KEY_PREFIX = 's1:';
 const TOKEN_FOR_KEY_SALT = 'thumbgate-license-token-for-v1';
 const TOKEN_FOR_KEY_CACHE_LIMIT = 256;
+const LEGACY_TOKEN_FOR_RE = /^[0-9a-f]{16}$/;
 const tokenForKeyCache = new Map();
 
 function licenseFilePath(homeDir) {
@@ -21,15 +23,15 @@ function licenseFilePath(homeDir) {
 }
 
 /**
- * Deterministic 16-hex consistency tag binding a cached signed token to its API key.
- * Uses scrypt (matching src/api/server.js hashDataIdentity) so API keys are never passed
- * through a fast digest; bounded memoization keeps repeated lookups O(1).
+ * Versioned deterministic consistency tag (`s1:<16-hex>`) binding a cached signed token
+ * to its API key. Uses scrypt (matching src/api/server.js hashDataIdentity) so API keys
+ * are never passed through a fast digest; bounded memoization keeps repeated lookups O(1).
  */
 function tokenForKey(key) {
   const normalized = String(key || '').trim();
   const cached = tokenForKeyCache.get(normalized);
   if (cached) return cached;
-  const derived = crypto.scryptSync(
+  const derived = TOKEN_FOR_KEY_PREFIX + crypto.scryptSync(
     normalized,
     TOKEN_FOR_KEY_SALT,
     8,
@@ -38,6 +40,39 @@ function tokenForKey(key) {
   if (tokenForKeyCache.size >= TOKEN_FOR_KEY_CACHE_LIMIT) tokenForKeyCache.clear();
   tokenForKeyCache.set(normalized, derived);
   return derived;
+}
+
+/** Pre-scrypt tokenFor values were bare 16-character lowercase hex digests. */
+function isLegacyTokenForTag(tag) {
+  return typeof tag === 'string' && LEGACY_TOKEN_FOR_RE.test(tag);
+}
+
+/**
+ * Does `data.tokenFor` bind `data.token` to `key`? Matches the current `s1:` scrypt tag
+ * for any key, and preserves offline compatibility for pre-upgrade bare 16-hex tags when
+ * the file stores the exact same key (writeLicenseFile always wipes token fields on key change).
+ */
+function tokenMatchesKey(data, key) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.tokenFor === tokenForKey(key)) return true;
+  const normalized = String(key || '').trim();
+  return Boolean(
+    normalized
+    && isLegacyTokenForTag(data.tokenFor)
+    && typeof data.key === 'string'
+    && data.key.trim() === normalized,
+  );
+}
+
+/** Opportunistically upgrade a pre-scrypt file-stored tokenFor tag in place (best-effort). */
+function migrateLegacyTokenTag(data, key, homeDir) {
+  if (!data || !isLegacyTokenForTag(data.tokenFor)) return;
+  try {
+    writeLicenseFile({ tokenFor: tokenForKey(key) }, {
+      homeDir,
+      when: (cur) => cur.key === data.key && cur.token === data.token && cur.tokenFor === data.tokenFor,
+    });
+  } catch { /* read-only home or busy lock: verified token still works */ }
 }
 
 function readLicenseData(homeDir) {
@@ -163,6 +198,9 @@ module.exports = {
   licenseFilePath,
   readLicenseData,
   tokenForKey,
+  isLegacyTokenForTag,
+  tokenMatchesKey,
+  migrateLegacyTokenTag,
   writeLicenseFile,
   claimAttempt,
   TOKEN_FIELDS,
