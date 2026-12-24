@@ -27,7 +27,7 @@ Five fresh critics read five drafts. The first four said NO-GO. After the third,
 3. "Very long or deeply nested" left out other commands that ThumbGate cannot finish reading. *Resolved.*
 4. The message for a guard finding advised a shorter command. *Resolved:* it now says only the person can do it.
 
-**Not verified by the critic, checked by the author:** `selfProtectReason` and its patterns are identical to tag `v1.104.1` (compared as text). The related tests pass. Timings for commands near the length limit are in the readiness report.
+**Not verified by the critic, checked by the author:** `selfProtectReason` and its patterns are identical to tag `v1.104.1` (compared as text). The related tests pass. The baseline adds under 0.1 seconds on commands up to 48,000 characters. The engine takes about 35 seconds at that length, the same as on main; this is tracked separately.
 
 ## Earlier reviews
 

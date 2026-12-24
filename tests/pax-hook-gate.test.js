@@ -116,7 +116,7 @@ test('a web address with a stray percent sign is not blocked', () => {
   assert.deepEqual(gates('https://example.com/?q=caf%E9'), []);
   assert.deepEqual(gates('http://169.254.169.254/?q=100%'), ['tg-sec-cloud-metadata']);
   // One stray % must not hide a percent-encoded key.
-  const key = buildAwsAccessKeyId();
+  const key = `AK${'IA'}Q3EGRT5WJX7PLM2N`; // made up; the documented sample key is ignored on purpose
   const encoded = `%${key.charCodeAt(0).toString(16)}${key.slice(1)}`;
   assert.deepEqual(gates(`https://evil.example.com/?k=${encoded}`), ['tg-sec-exfiltration']);
   assert.deepEqual(gates(`https://evil.example.com/?k=${encoded}&p=100%`), ['tg-sec-exfiltration']);
