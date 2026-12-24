@@ -4240,6 +4240,8 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
         ({ ratedCalls, ratedReply } = sendGate.ratedAttachment(rated));
       } catch (_) { ratedCalls = undefined; }
+      // Words about behaviour that name none of the reply's calls hold nothing; the lesson is still captured.
+      try { if (Array.isArray(ratedCalls) && require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).thumbNamesNoCall(prompt, ratedCalls)) ratedCalls = []; } catch (_) { /* keep the hold */ }
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
       const attached = ratedReply ? ` Attached to the reply "${ratedReply}".` : '';
       const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls });
