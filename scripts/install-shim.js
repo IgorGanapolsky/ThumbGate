@@ -256,12 +256,18 @@ function installShim() {
  * Run the launcher once so it installs the verified runtime while a person is waiting for `init`, not inside a timed hook.
  * Skipped when a runtime exists, in CI and tests, on Windows (the launcher is a Bash script) and with THUMBGATE_UPDATE_CHANNEL=0.
  */
-function prepareRuntime({ env = process.env, platform = process.platform, shim = SHIM_PATH, runtimeBin = RUNTIME_BIN, run = spawnSync } = {}) {
+function prepareRuntime({ env = process.env, platform = process.platform, shim = SHIM_PATH, runtimeBin = RUNTIME_BIN, run = spawnSync, timeout = 5 * 60 * 1000 } = {}) {
   if (platform === 'win32' || env.CI || env.NODE_TEST_CONTEXT || env.THUMBGATE_UPDATE_CHANNEL === '0' || fs.existsSync(runtimeBin)) return { ok: true, ran: false };
   // An earlier failure pauses downloads for an hour. A person running init again wants a new try now.
   fs.rmSync(path.join(path.dirname(path.dirname(shim)), 'channel-fail'), { force: true });
   console.error('Preparing ThumbGate (one time, about 30 seconds)...');
-  const r = run(shim, ['version'], { stdio: 'ignore', timeout: 5 * 60 * 1000, env });
+  // Its own process group: a signal to the launcher alone waits for a stuck npm. On timeout, stop the whole group, then
+  // release the lock it held (another hook's installer is never waited on this long) so the next try starts at once.
+  const r = run(shim, ['version'], { stdio: 'ignore', timeout, killSignal: 'SIGKILL', detached: true, env });
+  if (r.error && r.error.code === 'ETIMEDOUT') {
+    try { process.kill(-r.pid, 'SIGKILL'); } catch { /* already gone */ }
+    fs.rmSync(path.join(path.dirname(path.dirname(shim)), 'channel-install.lock'), { recursive: true, force: true });
+  }
   return { ok: r.status === 0 && fs.existsSync(runtimeBin), ran: true };
 }
 

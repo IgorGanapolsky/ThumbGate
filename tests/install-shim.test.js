@@ -404,6 +404,26 @@ test('init prepares the runtime once, and says so when it cannot', () => {
   assert.equal(runs, 1);
 });
 
+test('a stuck install is stopped with everything it started', { skip: process.platform === 'win32' }, () => {
+  const { prepareRuntime } = require('../scripts/install-shim');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-stuck-'));
+  const shim = path.join(dir, 'bin', 'thumbgate-hook');
+  const pidFile = path.join(dir, 'child');
+  const lock = path.join(dir, 'channel-install.lock');
+  fs.mkdirSync(path.dirname(shim));
+  // Like the launcher: a TERM trap that cannot run until the foreground child ends.
+  fs.writeFileSync(shim, `#!/usr/bin/env bash\ntrap 'exit 143' TERM\nmkdir ${JSON.stringify(lock)}\nbash -c 'echo $$ > "$0"; exec sleep 30' ${JSON.stringify(pidFile)}\n`, { mode: 0o755 });
+  const started = Date.now();
+  assert.deepEqual(prepareRuntime({ env: { PATH: process.env.PATH }, shim, runtimeBin: path.join(dir, 'none'), timeout: 1500 }), { ok: false, ran: true });
+  assert.ok(Date.now() - started < 15000, 'init does not wait for the stuck child');
+  const child = Number(fs.readFileSync(pidFile, 'utf8'));
+  const state = () => { try { process.kill(child, 0); return /\nState:\s+Z/.test(fs.readFileSync(`/proc/${child}/status`, 'utf8')) ? 'gone' : 'alive'; } catch { return 'gone'; } };
+  for (let i = 0; i < 40 && state() === 'alive'; i += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  assert.equal(state(), 'gone');
+  assert.equal(fs.existsSync(lock), false, 'the next try does not wait for a dead installer');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 describe('when the runtime cannot be downloaded', () => {
   const { spawnSync } = require('node:child_process');
   let tmpDir;
@@ -442,6 +462,22 @@ describe('when the runtime cannot be downloaded', () => {
       assert.doesNotMatch(r.all, /initialized\.|Claude Code: already configured/);
       assert.equal(claudeHooks(), '{}');
       assert.equal(r.downloads, 1, 'the download is tried once');
+    });
+  }
+
+  test('a failed init still keeps .thumbgate/ out of git', () => {
+    fs.mkdirSync(path.join(tmpDir, 'project'), { recursive: true });
+    spawnSync('git', ['init', '-q', path.join(tmpDir, 'project')]);
+    runInstalled([path.join(repo, 'bin', 'cli.js'), 'init', '--agent', 'claude-code']);
+    assert.match(fs.readFileSync(path.join(tmpDir, 'project', '.gitignore'), 'utf8'), /\.thumbgate\//);
+  });
+
+  for (const [command, claim] of [['quick-start', /Enforcement setup complete/], ['install', /Success!|already configured\./], ['cloud-setup', /Claude Code hooks: (already )?wired/]]) {
+    test(`${command} fails and does not claim success`, () => {
+      const r = runInstalled([path.join(repo, 'bin', 'cli.js'), command]);
+      assert.equal(r.status, 1, r.all);
+      assert.match(r.all, /could not download the ThumbGate runtime/);
+      assert.doesNotMatch(r.all, claim);
     });
   }
 
