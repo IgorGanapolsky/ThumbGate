@@ -153,6 +153,23 @@ test('public/js/webmcp.js runs: every tool registers, passes the audit and answe
   }
 });
 
+test('the listed gates match config/gates/default.json, and odd agent names fall back', async () => {
+  const tools = new Map();
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'public', 'js', 'webmcp.js'), 'utf8'), {
+    document: { modelContext: { registerTool: (tool) => tools.set(tool.name, tool) } },
+  });
+  const config = require('../config/gates/default.json');
+  const actions = new Map((config.gates || config).map((gate) => [gate.id, gate.action]));
+  const listed = JSON.parse(await tools.get('thumbgate_list_blocked_actions').execute({})).gates;
+  assert.ok(listed.length > 0);
+  for (const gate of listed) assert.equal(actions.get(gate.id), gate.action, gate.id);
+  for (const agent of ['constructor', 'toString', '__proto__']) {
+    const out = JSON.parse(await tools.get('thumbgate_get_install_command').execute({ agent }));
+    assert.equal(out.agent, 'claude-code', agent);
+    assert.ok(out.command, agent);
+  }
+});
+
 test('product, installation and pricing pages load the WebMCP script and carry the readiness marker', () => {
   for (const page of ['index.html', 'pricing.html', 'install.html']) {
     const body = fs.readFileSync(path.join(root, 'public', page), 'utf8');

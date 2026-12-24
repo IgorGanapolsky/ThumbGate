@@ -50,7 +50,8 @@
     },
     annotations: { readOnlyHint: true },
     execute: function (input) {
-      var agent = input && INSTALL[input.agent] ? input.agent : 'claude-code';
+      var asked = input && input.agent;
+      var agent = Object.prototype.hasOwnProperty.call(INSTALL, asked) ? asked : 'claude-code';
       var out = { agent: agent, command: INSTALL[agent], guide: '/install.html' };
       if (agent === 'other') out.note = 'Replace <name> with codex, cursor, gemini, kiro and so on. Hooks need the --agent flag.';
       return Promise.resolve(JSON.stringify(out));
