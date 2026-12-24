@@ -38,7 +38,7 @@ function hook(shim, env) {
     if (calls > 1) seen.twoInstalls += 1;
     if (results.some((r) => !r.ran)) { seen.hookWithoutRuntime += 1; results.filter((r) => !r.ran).forEach((r) => errors.add(`${r.code} ${r.err.slice(0, 300)}`)); }
     if (fs.existsSync(path.join(tg, 'runtime', 'rt'))) seen.nestedRuntime += 1;
-    if (fs.existsSync(path.join(tg, 'channel-install.lock'))) seen.lockLeft += 1;
+    if (fs.existsSync(path.join(tg, 'channel-install.lockfile'))) seen.lockLeft += 1;
     if (fs.readdirSync(tg).some((n) => n.startsWith('shim-stage'))) seen.stageLeft += 1;
   }
   console.log(JSON.stringify(seen));

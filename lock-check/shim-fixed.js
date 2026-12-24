@@ -35,7 +35,7 @@ function shimContent() {
   const escapedRuntimeDir = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'runtime'));
   const escapedStamp = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'shim-latest-check'));
   const escapedFail = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'channel-fail'));
-  const escapedLock = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'channel-install.lock'));
+  const escapedLock = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'channel-install.lockfile'));
 
   return `#!/usr/bin/env bash
 # ThumbGate hook shim — DO NOT EDIT
@@ -81,10 +81,9 @@ CHANNEL_LOCKED=0
 # because the uutils mkdir of Ubuntu 26.04 reports success to two callers at once.
 channel_take() { ( set -C; : > "$1" ) 2>/dev/null; }
 
-# Removes a lock older than 10 minutes, left by a killed hook. Older shims made a folder here.
-channel_expire() {
-  find "$1" -maxdepth 0 -mmin +10 \\( -type d -exec rmdir {} + -o -exec rm -f {} + \\) 2>/dev/null || true
-}
+# Removes a lock older than 10 minutes, left by a killed hook. find checks the age and deletes in one process, so a slow
+# rm cannot hit a lock that was taken again in between. BSD find deletes only names without a slash, hence the cd.
+channel_expire() { ( cd "$(dirname "$1")" && find "$(basename "$1")" -maxdepth 0 -mmin +10 -delete ) 2>/dev/null || true; }
 
 channel_cleanup() {
   [ -z "$CHANNEL_STAGE" ] || rm -rf "$CHANNEL_STAGE"

@@ -10,7 +10,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-26.04, shim: scripts/install-shim.js, bash: bash, name: today }
           - { os: ubuntu-26.04, shim: lock-check/shim-fixed.js, bash: bash, name: fixed }
           - { os: macos-latest, shim: lock-check/shim-fixed.js, bash: /bin/bash, name: fixed-mac }
     name: ${{ matrix.name }}
@@ -26,4 +25,10 @@ jobs:
           persist-credentials: false
       - run: uname -a; ${{ matrix.bash }} --version | head -1
       - run: ${{ matrix.bash }} lock-check/take-race.sh 3000
-      - run: node lock-check/race.js ${{ matrix.shim }} 300 6
+      - run: node lock-check/race.js ${{ matrix.shim }} 400 6
+      - name: The unit tests with the fixed shim
+        run: |
+          cp lock-check/shim-fixed.js scripts/install-shim.js
+          cp lock-check/install-shim.test.js tests/install-shim.test.js
+          PATH="/bin:$PATH" bash --version | head -1
+          PATH="/bin:$PATH" node --test tests/install-shim.test.js
