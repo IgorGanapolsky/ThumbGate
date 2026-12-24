@@ -166,7 +166,9 @@ test('the listed gates match config/gates/default.json, and odd agent names fall
   // protected-branch-push blocks by default through the overridable list.
   const blocksByDefault = new Set([...engine.DEFAULT_HARD_BLOCK_GATE_IDS, 'protected-branch-push']);
   for (const gate of listed) {
-    assert.equal(actions.get(gate.id), gate.action, gate.id);
+    // secret-exfiltration is built into the engine, so it has no entry in default.json.
+    if (actions.has(gate.id)) assert.equal(actions.get(gate.id), gate.action, gate.id);
+    else assert.ok(blocksByDefault.has(gate.id), `unknown gate ${gate.id}`);
     assert.equal(gate.byDefault, blocksByDefault.has(gate.id) ? 'blocks' : 'warns', gate.id);
   }
   for (const agent of ['constructor', 'toString', '__proto__']) {

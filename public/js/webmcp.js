@@ -68,7 +68,7 @@
     { id: 'db-drop-database-or-schema', action: 'block', byDefault: 'blocks', what: 'DROP DATABASE and DROP SCHEMA' },
     { id: 'terraform-destroy', action: 'block', byDefault: 'blocks', what: 'terraform destroy and apply -destroy' },
     { id: 'kubectl-bulk-delete', action: 'block', byDefault: 'blocks', what: 'kubectl delete in every form' },
-    { id: 'secret-egress', action: 'block', byDefault: 'warns', what: 'commands that read credentials and send them off the machine' },
+    { id: 'secret-exfiltration', action: 'block', byDefault: 'blocks', what: 'commands that expose secrets, such as reading a .env file or posting it to a server' },
     { id: 'outbound-email-send', action: 'block', byDefault: 'warns', what: 'sending outbound email from an agent' },
     { id: 'production-deploy-approval', action: 'approve', byDefault: 'warns', what: 'production deploys; held for a human only in strict mode' },
   ];
