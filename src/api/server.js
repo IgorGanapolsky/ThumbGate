@@ -540,6 +540,7 @@ const {
   TRIAL_DAYS,
   FREE_TIER_MAX_GATES,
   UPGRADE_MESSAGE: RATE_LIMIT_MESSAGE,
+  NOT_SAVED_NOTICE,
 } = require('../../scripts/rate-limiter');
 const { sendProblem, PROBLEM_TYPES } = require('../../scripts/problem-detail');
 const { TOOLS: MCP_TOOLS } = require('../../scripts/tool-registry');
@@ -15064,7 +15065,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             type: PROBLEM_TYPES.RATE_LIMIT,
             title: 'Free tier limit reached',
             status: 429,
-            detail: `This feedback was not saved. ${sentence || RATE_LIMIT_MESSAGE}`,
+            detail: `${NOT_SAVED_NOTICE} ${sentence || RATE_LIMIT_MESSAGE}`,
           });
           return;
         }

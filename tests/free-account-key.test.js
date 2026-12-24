@@ -130,7 +130,7 @@ test('a free key allows 2 thumbs a day and then says how to upgrade', async () =
   const third = await thumb(3);
   assert.equal(third.body.result?.isError, true, JSON.stringify(third.body));
   assert.match(JSON.stringify(third.body), /thumbgate\.ai\/pricing/);
-  assert.match(JSON.stringify(third.body), /This one was not saved/);
+  assert.match(JSON.stringify(third.body), /This feedback was not saved/);
   const stats = await call(body.key, 'feedback_stats');
   assert.equal(failed(stats), false, 'reading stats is still allowed');
 });

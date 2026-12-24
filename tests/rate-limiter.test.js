@@ -210,8 +210,7 @@ describe('rate-limiter', () => {
   });
 
 
-  // A route that turns feedback away has to say that nothing was saved (Dec 24, 2026: the command line said "stored
-  // locally" while the third thumbs-down of the day was in no file).
+  // A route that turns feedback away has to say that nothing was saved.
   function usedUpDay() {
     const usagePath = path.join(tempHomeDir, '.thumbgate', 'usage-limits.json');
     fs.mkdirSync(path.dirname(usagePath), { recursive: true });
@@ -243,6 +242,7 @@ describe('rate-limiter', () => {
       assert.equal(fs.existsSync(log), false, 'nothing is stored');
       assert.match(result.stderr, /This feedback was not saved/);
       assert.doesNotMatch(result.stderr, /stored locally/);
+      if (noNudge) assert.doesNotMatch(result.stderr, /upgrade/i, 'the opt-out hides the upgrade offer');
     });
   }
 
