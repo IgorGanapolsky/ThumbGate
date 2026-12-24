@@ -90,6 +90,74 @@ test('near-duplicate lookup only matches the person\'s own recent thumb of the s
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('an agent follow-up enriches a bare human thumb with a reusable lesson without double-counting', () => {
+  const { dir } = freshStore();
+  const prev = { dir: process.env.THUMBGATE_FEEDBACK_DIR, rl: process.env.THUMBGATE_NO_RATE_LIMIT };
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  process.env.THUMBGATE_NO_RATE_LIMIT = '1';
+  try {
+    delete require.cache[require.resolve('../scripts/feedback-loop')];
+    const { captureFeedback } = require('../scripts/feedback-loop');
+    const { getFeedbackPaths } = require('../scripts/feedback-paths');
+    // Hook records a bare human thumbs-down (no reusable memory yet).
+    const human = captureFeedback({
+      signal: 'down',
+      context: 'thumbs down',
+      reviewOrigin: 'human',
+      actor: 'human',
+      sessionId: 'sess-enrich-1',
+      cwd: dir,
+    });
+    assert.equal(human.accepted, true);
+    assert.equal(human.promoted, false);
+    assert.equal(rows(dir).length, 1);
+
+    // Seconds later, the agent captures the real lesson for that same thumb.
+    const enriched = captureFeedback({
+      signal: 'down',
+      context: 'thumbs down',
+      whatWentWrong: 'Claimed the API restart failed when only the stale PID check returned exit 1',
+      whatToChange: 'Verify the health endpoint before reporting a restart failure',
+      reviewOrigin: 'automated',
+      actor: 'agent',
+      sessionId: 'sess-enrich-1',
+      cwd: dir,
+    });
+    assert.equal(enriched.accepted, true);
+    assert.equal(enriched.promoted, true);
+    assert.equal(enriched.enriched, true);
+    assert.equal(enriched.duplicateOf, human.feedbackEvent.id);
+    assert.equal(enriched.memoryRecord.sourceFeedbackId, human.feedbackEvent.id);
+    assert.equal(enriched.memoryRecord.enrichedFromFeedbackId, human.feedbackEvent.id);
+    assert.equal(rows(dir).length, 1, 'enrichment must not append a duplicate feedback-log row');
+    const { SUMMARY_PATH } = getFeedbackPaths({ feedbackDir: dir });
+    const summary = JSON.parse(fs.readFileSync(SUMMARY_PATH, 'utf8'));
+    assert.equal(summary.total, 1, 'human thumb is counted once');
+    assert.equal(summary.negative, 1);
+    assert.equal(summary.accepted, 1);
+    assert.equal(summary.rejected, 0);
+
+    // Once enriched, a repeat agent capture for the same thumb is cleanly rejected as a duplicate.
+    const repeat = captureFeedback({
+      signal: 'down',
+      context: 'thumbs down',
+      whatWentWrong: 'Repeated capture for same thumb',
+      whatToChange: 'Skip duplicate',
+      reviewOrigin: 'automated',
+      actor: 'agent',
+      sessionId: 'sess-enrich-1',
+      cwd: dir,
+    });
+    assert.equal(repeat.accepted, false);
+    assert.equal(repeat.duplicateOf, human.feedbackEvent.id);
+    assert.equal(rows(dir).length, 1);
+  } finally {
+    for (const [k, v] of [['THUMBGATE_FEEDBACK_DIR', prev.dir], ['THUMBGATE_NO_RATE_LIMIT', prev.rl]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    delete require.cache[require.resolve('../scripts/feedback-loop')];
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('sourceLabel names the actor, falling back to the review origin on older rows', () => {
   assert.equal(sourceLabel({ actor: 'human', reviewOrigin: 'human' }), 'human');
   assert.equal(sourceLabel({ actor: 'agent' }), 'agent');

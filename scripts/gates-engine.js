@@ -2855,6 +2855,13 @@ function helperBypassActionKey() {
   return sessionId ? `${HELPER_BYPASS_ACTION}:${sessionId}` : HELPER_BYPASS_ACTION;
 }
 
+const STANDALONE_HELP_FLAG_RE = /^[A-Za-z][A-Za-z0-9_.-]*(?:\s+[A-Za-z0-9_.-]+){0,6}\s+(?:--help|-h|--version)$/;
+const INTERPRETER_RUNNER_RE = /^(?:sh|bash|zsh|dash|ksh|fish|node|nodejs|python[\d.]*|ruby|perl|php|deno|bun|tsx|ts-node|npx|pnpm|yarn|uv|env|exec|eval)\s+\S+\s+(?:--help|-h|--version)$/i;
+function isStandaloneHelpFlag(command) {
+  const cmd = String(command || '').trim();
+  return Boolean(cmd && STANDALONE_HELP_FLAG_RE.test(cmd) && !INTERPRETER_RUNNER_RE.test(cmd));
+}
+
 function evaluateStatefulHelperBypassGate(toolName, toolInput = {}) {
   if (process.env.THUMBGATE_HELPER_BYPASS_GUARD === '0') return null;
   if (toolName !== 'Bash') {
@@ -2863,7 +2870,7 @@ function evaluateStatefulHelperBypassGate(toolName, toolInput = {}) {
   }
 
   const command = String(toolInput.command || '').trim();
-  if (!command) return null;
+  if (!command || isStandaloneHelpFlag(command)) return null;
 
   if (DOWNLOAD_EXEC_CHAIN_PATTERN.test(command)) {
     return {
@@ -5049,6 +5056,9 @@ function evaluateMemoryGuard(toolName, toolInput = {}, options = {}) {
   if (isSafeLocalCredentialHardeningCommand(toolName, toolInput)) {
     return null;
   }
+  if (isStandaloneHelpFlag(toolInput.command || '') || require('./send-gate').isReadOnlyCall(toolName, toolInput)) {
+    return null;
+  }
   if (!isHighRiskAction(toolName, toolInput, affectedFiles)) {
     return null;
   }
@@ -6961,6 +6971,14 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   const sendGate = refuses(evaluateSendGate(input));
   if (sendGate) return { hardFloor: sendGate, securityScan, advisories };
 
+  // Emails and messages to a person: history read, one agent per contact, owner saw the reply, promises, do-not-contact
+  // (scripts/contact-guard.js). By default all but do-not-contact are advice; THUMBGATE_CONTACT_GUARD=block makes them refuse; =off disables.
+  const contact = require('./contact-guard').evaluateForHook(input, { record: false });
+  if (contact) {
+    if (contact.alwaysBlock || require('./contact-guard').mode() === 'block') return { hardFloor: contact, securityScan, advisories };
+    advisories.push(warnOnlyResult({ ...contact, advisoryMessage: `${contact.message} (advice only: THUMBGATE_CONTACT_GUARD=block makes this refuse the send.)` }));
+  }
+
   // Content warnings, never blocks: a public social post with no hashtags or no link (scripts/social-post-check.js),
   // and every outbound Microsoft Teams message sent through Graph (scripts/teams-send-check.js).
   for (const check of [
@@ -7606,6 +7624,7 @@ function rememberAllowedShellCommand(rawInput, output) {
 // the host-shown `systemMessage`; the reason the model reads is untouched. See first-block-upsell.js.
 async function runAsync(rawInput, runOptions = {}) {
   const output = await runAsyncCore(rawInput, runOptions);
+  rememberContactSend(rawInput, output);
   rememberAllowedShellCommand(rawInput, output);
   rememberDeniedCall(rawInput, output);
   try {
@@ -7688,8 +7707,19 @@ async function runAsyncCore(rawInput, runOptions = {}) {
 
 }
 
+// A send that every gate let through is the contact's last send attempt (scripts/contact-guard.js). Never throws.
+function rememberContactSend(rawInput, output) {
+  try {
+    const parsed = JSON.parse(output);
+    const verdict = (parsed.hookSpecificOutput && parsed.hookSpecificOutput.permissionDecision) || parsed.decision || '';
+    if (verdict === 'deny' || verdict === 'block' || verdict === 'ask') return;
+    require('./contact-guard').recordAllowed(canonicalizeHookInput(rawInput));
+  } catch { /* the guard never breaks a call */ }
+}
+
 function run(rawInput) {
   const output = runCore(rawInput);
+  rememberContactSend(rawInput, output);
   rememberDeniedCall(rawInput, output);
   return output;
 }

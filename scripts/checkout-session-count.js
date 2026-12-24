@@ -11,6 +11,7 @@
  *   human         uaClass = browser and ipClass = unknown -> the only bucket counted, an upper bound on real starts
  *                 (agent/datacenter ipClass -> bot, internal -> internal, unparsed or missing ipClass -> unclassified)
  *   bot           uaClass = bot      -> excluded
+ *                 also, unless completed: the browser said it is automated or headless, or an AI agent signed
  *   unknownUa     uaClass = unknown  -> excluded (no user agent sent)
  *   unclassified  no uaClass         -> excluded: created before the gate, user agent not recorded,
  *                                       cannot be told apart from a crawler session
@@ -29,6 +30,9 @@ const BOT_CHECK_BEGAN_LABEL = '18 Nov 2026, 7:04 PM ET';
 
 const QA_TAG_PATTERN = /(?:^|[^a-z0-9])(?:qa|verify|synthetic|probe|smoke)(?:$|[^a-z0-9])/i;
 
+// visitAgent values that name a signed AI agent (scripts/checkout-human-gate.js).
+const SIGNED_AGENTS = ['openai', 'google', 'other'];
+
 function classifySession(session, { ownerEmails = [] } = {}) {
   const metadata = (session && session.metadata) || {};
   if (metadata.source === 'internal_audit') return 'internal';
@@ -40,6 +44,9 @@ function classifySession(session, { ownerEmails = [] } = {}) {
   // Network class (gate-stamped since 2026-12-21). Mapped onto existing buckets so every consumer's sums still equal `started`.
   if (metadata.ipClass === 'internal') return 'internal';
   if (metadata.ipClass === 'agent' || metadata.ipClass === 'datacenter') return 'bot';
+  // Visit facts (since 2026-12-23). A completed checkout stays a customer even when an agent did the clicking.
+  if (session?.status !== 'complete' && (metadata.visitAutomated === 'yes' || metadata.visitHeadless === 'yes'
+    || SIGNED_AGENTS.includes(metadata.visitAgent))) return 'bot';
   if (metadata.uaClass === 'browser' && metadata.ipClass !== 'unknown') return 'unclassified'; // unparsed address, or created before ipClass existed
   if (metadata.uaClass === 'browser') return 'human';
   if (metadata.uaClass === 'bot') return 'bot';
@@ -61,7 +68,8 @@ function countSessions(sessions, { ownerEmails = getOwnerEmails() } = {}) {
     if (kind === 'human') {
       human += 1;
       if (isComplete) humanCompleted += 1;
-      if (session.payment_status === 'paid') humanPaid += 1;
+      // A $0 trial checkout is marked "paid" by Stripe.
+      if (session.payment_status === 'paid' && session.amount_total !== 0) humanPaid += 1;
     } else {
       excluded[kind] += 1;
     }

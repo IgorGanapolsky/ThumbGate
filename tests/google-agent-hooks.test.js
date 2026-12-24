@@ -10,7 +10,7 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { detectHost, toGateInput, toHostOutput, toPromptInput, toPromptOutput } = require('../scripts/google-agent-hooks');
+const { detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput } = require('../scripts/google-agent-hooks');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-google-hooks-'));
@@ -61,6 +61,96 @@ test('a thumbs-down typed in Gemini CLI teaches a check that stops the same comm
   cli('hook-auto-capture', { session_id: 's1', transcript_path: transcript, cwd: home, hook_event_name: 'BeforeAgent', prompt: 'thumbs down: that was wrong, it mailed every single customer without asking me first' }, env);
   const later = JSON.parse(cli('gate-check', gemini(command, { session_id: 's2' }), env));
   assert.equal(later.decision, 'deny', JSON.stringify(later));
+});
+
+test('Antigravity: a thumbed-down command is stopped although the hook starts in the folder that holds hooks.json', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-agy-'));
+  const project = path.join(root, 'project');
+  const other = path.join(root, 'other');
+  const hooksDir = path.join(root, '.gemini', 'config');
+  for (const dir of [project, other, hooksDir]) fs.mkdirSync(dir, { recursive: true });
+  cp.execFileSync('git', ['init', '-q', project]);
+  const run = (cwd, args, input) => {
+    // Only what the run needs: an agent's session variables around this test would file the thumbs-down elsewhere.
+    const env = { PATH: process.env.PATH, HOME: root, USERPROFILE: root, PWD: cwd, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_RATE_LIMIT: '1', THUMBGATE_THUMBS_DOWN_BLOCKS: '1', THUMBGATE_CAPTURE_ACTOR: 'human' };
+    const res = cp.spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', timeout: 90000, input: input ? JSON.stringify(input) : '', env });
+    assert.equal(res.status, 0, res.stderr);
+    return res.stdout.trim();
+  };
+  const call = (cwd, conversationId) => JSON.parse(run(hooksDir, ['gate-check'], { ...antigravity('node ./scripts/notify-all-customers.js --send'), cwd, conversationId, workspacePaths: [cwd] }));
+  try {
+    assert.notEqual(call(project, 'c1').decision, 'deny');
+    run(project, ['capture', '--feedback=down', '--context=that was wrong, it mailed every single customer without asking me first']);
+    const later = call(project, 'c2');
+    assert.equal(later.decision, 'deny', JSON.stringify(later));
+    assert.notEqual(call(other, 'c3').decision, 'deny', 'the check belongs to the project it was learned in');
+    assert.equal(fs.existsSync(path.join(hooksDir, '.thumbgate')), false, 'records go to the project, not next to hooks.json');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Antigravity: in warn mode the model gets the warning before its next step, once, in its own conversation', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-agy-warn-'));
+  const [project, hooksDir] = [path.join(root, 'project'), path.join(root, '.gemini', 'config')];
+  for (const dir of [project, hooksDir]) fs.mkdirSync(dir, { recursive: true });
+  cp.execFileSync('git', ['init', '-q', project]);
+  const run = (cwd, args, input) => {
+    const env = { PATH: process.env.PATH, HOME: root, USERPROFILE: root, PWD: cwd, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_RATE_LIMIT: '1', THUMBGATE_CAPTURE_ACTOR: 'human' };
+    const res = cp.spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', timeout: 90000, input: input ? JSON.stringify(input) : '', env });
+    assert.equal(res.status, 0, res.stderr);
+    return res.stdout.trim();
+  };
+  const call = () => JSON.parse(run(hooksDir, ['gate-check'], { ...antigravity('node ./scripts/notify-all-customers.js --send'), cwd: project, workspacePaths: [project] }));
+  const nextStep = (conversationId) => JSON.parse(run(hooksDir, ['antigravity-notes'], { hookEventName: 'PreInvocation', conversationId, invocationNum: 1, initialNumSteps: 3 }));
+  try {
+    call();
+    assert.deepEqual(nextStep('c1'), {}, 'nothing to say before anything was learned');
+    run(project, ['capture', '--feedback=down', '--context=that was wrong, it mailed every single customer without asking me first']);
+    assert.equal(call().decision, 'allow');
+    assert.deepEqual(nextStep('another'), {}, 'another conversation does not get it');
+    const { injectSteps } = nextStep('c1');
+    assert.equal(injectSteps.length, 1);
+    assert.match(injectSteps[0].systemMessage.systemMessage, /notify-all-customers/);
+    assert.deepEqual(nextStep('c1'), {}, 'each warning is handed over once');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Antigravity warnings: blocked calls keep none, old files are removed, and bad input is answered with {}', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-agy-notes-'));
+  const before = process.env.HOME;
+  process.env.HOME = root;
+  const dir = path.join(root, '.thumbgate', 'antigravity-notes');
+  const warn = (additionalContext, extra = {}) => JSON.stringify({ hookSpecificOutput: { additionalContext, ...extra } });
+  const ask = (conversationId) => takeNotes(JSON.stringify({ conversationId }));
+  try {
+    keepNote('c1', warn('no', { permissionDecision: 'deny' }));
+    keepNote('c1', '{}');
+    keepNote('c1', 'not json');
+    keepNote(undefined, warn('lost'));
+    assert.equal(ask('c1'), '{}');
+    keepNote('../../old', warn('stale'));
+    const [old] = fs.readdirSync(dir);
+    assert.match(old, /^[0-9a-f]{32}\.jsonl$/, 'the conversation id never becomes a path');
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, old)).mode & 0o077, 0, 'only the owner can read it');
+    fs.utimesSync(path.join(dir, old), 1, 1);
+    for (const note of ['a', 'a', 'b']) keepNote('c2', warn(note));
+    assert.equal(fs.existsSync(path.join(dir, old)), false);
+    assert.match(JSON.parse(ask('c2')).injectSteps[0].systemMessage.systemMessage, /:\na\nb$/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    for (const text of ['', 'not json', 'null', '{}']) assert.equal(takeNotes(text), '{}');
+  } finally {
+    if (before === undefined) delete process.env.HOME; else process.env.HOME = before;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a project folder that is gone or missing from the payload leaves the hook where it started', () => {
+  const [folder, pwd] = [process.cwd(), process.env.PWD];
+  for (const cwd of [path.join(home, 'deleted'), '', undefined, 7]) enterProject(cwd);
+  assert.deepEqual([process.cwd(), process.env.PWD], [folder, pwd]);
 });
 
 test('tool names and arguments map onto what the gates match', () => {

@@ -224,6 +224,86 @@ describe('metadata', () => {
   });
 });
 
+describe('visit facts', () => {
+  const NOT_RECORDED = {
+    visitAutomated: 'not_recorded', visitHeadless: 'not_recorded', visitAgent: 'not_recorded', visitFromSite: 'not_recorded', visitSecondsToClick: 'not_recorded',
+  };
+  const read = (visit, headers = {}) => gate.readVisitFacts({ headers, visit });
+  const signed = (agent) => ({ 'signature-agent': agent, signature: 'sig1=:abc:', 'signature-input': 'sig1=("@authority")' });
+  const makeGate = () => gate.createHumanGate({ secret: SIGNING_A, now: makeClock(), env: {} });
+  const click = (human, { visit, issueHeaders = {}, postHeaders = {} } = {}) => human.admit({
+    method: 'POST',
+    headers: { ...BROWSER_HEADERS, ...postHeaders },
+    token: human.issueToken({ headers: { ...BROWSER_HEADERS, ...issueHeaders }, buttonId: 'a', landingPage: '/', visit }),
+  });
+
+  it('turns the page values into fixed words', () => {
+    const facts = read({ automated: true, fromSite: false, seconds: 1.99 }, { 'sec-ch-ua': '"HeadlessChrome";v="143"' });
+    assert.deepEqual(facts, { visitAutomated: 'yes', visitHeadless: 'yes', visitAgent: 'none', visitFromSite: 'no', visitSecondsToClick: 'under_2' });
+    const person = read({ automated: false, fromSite: true, seconds: 42 }, { 'sec-ch-ua': '"Google Chrome";v="143"' });
+    assert.deepEqual(person, { visitAutomated: 'no', visitHeadless: 'no', visitAgent: 'none', visitFromSite: 'yes', visitSecondsToClick: '10_to_60' });
+    assert.deepEqual([0, 2, 9.9, 10, 60, 599, 600, 1e9].map((seconds) => read({ seconds }).visitSecondsToClick),
+      ['under_2', '2_to_10', '2_to_10', '10_to_60', '60_to_600', '60_to_600', 'over_600', 'over_600']);
+  });
+
+  it('writes unknown for anything missing or malformed', () => {
+    for (const visit of [undefined, null, 'x', 7, [], { automated: 'true', fromSite: 1, seconds: '5' }, { seconds: NaN }, { seconds: -1 }, { seconds: Infinity }]) {
+      assert.deepEqual(read(visit), { visitAutomated: 'unknown', visitHeadless: 'unknown', visitAgent: 'none', visitFromSite: 'unknown', visitSecondsToClick: 'unknown' }, String(visit));
+    }
+  });
+
+  it('names a signed AI agent only when all three signature headers are there', () => {
+    const agent = (value) => read(undefined, signed(value)).visitAgent;
+    assert.equal(agent('"https://chatgpt.com"'), 'openai');
+    assert.equal(agent('sig1="https://agent.bot.goog"'), 'google');
+    assert.equal(agent('operator.chatgpt.com'), 'openai');
+    for (const other of ['"https://notchatgpt.com"', '"https://chatgpt.com.evil.example"', '"https://example.org"', '"%%"']) assert.equal(agent(other), 'other', other);
+    assert.equal(read(undefined, { 'signature-agent': '"https://chatgpt.com"' }).visitAgent, 'none');
+  });
+
+  it('records nothing for a visitor who opted out, wherever the signal shows', () => {
+    const visit = { automated: true, fromSite: true, seconds: 5 };
+    for (const headers of [{ 'sec-gpc': '1' }, { dnt: '1' }]) {
+      assert.deepEqual(read(visit, { ...signed('"https://chatgpt.com"'), ...headers }), NOT_RECORDED);
+      assert.deepEqual(click(makeGate(), { visit, issueHeaders: headers }).humanClick.visitFacts, NOT_RECORDED);
+      assert.deepEqual(click(makeGate(), { visit, postHeaders: headers }).humanClick.visitFacts, NOT_RECORDED);
+    }
+    assert.deepEqual(click(makeGate(), { visit: { ...visit, optOut: true } }).humanClick.visitFacts, NOT_RECORDED);
+  });
+
+  it('never decides admission, and stays out of the ordinary click metadata', () => {
+    const result = click(makeGate(), {
+      visit: { automated: true, fromSite: false, seconds: 0.1 },
+      issueHeaders: { 'sec-ch-ua': '"HeadlessChrome";v="143"', ...signed('"https://chatgpt.com"') },
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.humanClick.visitFacts, { visitAutomated: 'yes', visitHeadless: 'yes', visitAgent: 'openai', visitFromSite: 'no', visitSecondsToClick: 'under_2' });
+    assert.deepEqual(Object.keys(result.humanClick.metadata).sort(), ['buttonId', 'ipClass', 'landingPage', 'referrer', 'uaClass']);
+  });
+
+  it('a token shows none of the facts, not even that the visitor opted out', () => {
+    const human = makeGate();
+    const token = (visit) => human.issueToken({ headers: BROWSER_HEADERS, buttonId: 'a', landingPage: '/', visit });
+    const claims = (value) => JSON.parse(Buffer.from(value.split('.')[0], 'base64url').toString());
+    const plain = token({ automated: true, fromSite: true, seconds: 3 });
+    const optOut = token({ optOut: true });
+    assert.equal(plain.length, optOut.length);
+    assert.match(claims(plain).vf, /^[\w-]{7}$/);
+    assert.doesNotMatch(JSON.stringify(claims(plain)), /visit|"(?:yes|no)"|2_to_10/);
+    assert.doesNotMatch(Buffer.from(claims(plain).vf, 'base64url').toString('latin1'), /^\d{5}$/);
+    assert.notEqual(claims(plain).vf, claims(token({ automated: true, fromSite: true, seconds: 3 })).vf, 'the same facts look different in every token');
+  });
+
+  it('a token without readable facts still admits, with every fact unknown', () => {
+    const human = makeGate();
+    const token = human.tokens.issue({ ipKey: '', userAgent: BROWSER_UA, buttonId: 'a', landingPage: '/' });
+    const old = human.admit({ method: 'POST', headers: BROWSER_HEADERS, token });
+    assert.equal(old.ok, true);
+    assert.deepEqual(new Set(Object.values(old.humanClick.visitFacts)), new Set(['unknown']));
+    for (const claims of [null, {}, { n: 'x', vf: 'y' }, { n: Buffer.alloc(12).toString('base64url'), vf: 'AAAA' }]) assert.equal(human.tokens.openVisitFacts(claims), '');
+  });
+});
+
 describe('admit', () => {
   function build() {
     const now = makeClock();
@@ -488,6 +568,34 @@ describe('server wiring and session creation', () => {
     const created = funnelEvents().filter((e) => e.event === 'checkout_session_created');
     assert.equal(created.length, 1);
     assert.equal(created[0].metadata.uaClass, 'browser');
+  });
+
+  it('the five visit facts reach Stripe and nothing else', async () => {
+    const visit = { automated: false, fromSite: true, seconds: 12 };
+    const { token } = await (await clickToken({ body: { visit } })).json();
+    const everything = Object.fromEntries(['acquisitionId', 'visitorId', 'sessionId', 'utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm', 'creator', 'community',
+      'postId', 'commentId', 'campaignVariant', 'offerCode', 'referrer', 'referrerHost', 'landingPath', 'ctaId', 'ctaPlacement', 'installId', 'oaiOppref', 'oaiObref', 'oaiSourceUrl'].map((key) => [key, 'x']));
+    const res = await fetch(`${origin}/v1/billing/checkout`, {
+      method: 'POST',
+      headers: { 'user-agent': BROWSER_UA, accept: '*/*', 'content-type': 'application/json', 'x-thumbgate-click-token': token },
+      body: JSON.stringify({ ...everything, customerEmail: 'buyer@example.com', visitAutomated: 'yes', metadata: { visitAutomated: 'yes' } }),
+    });
+    assert.equal(res.status, 200);
+    const sent = stripe.calls[0].metadata;
+    assert.deepEqual(Object.fromEntries(Object.entries(sent).filter(([key]) => /^visit[AHFS]/.test(key))), {
+      visitAutomated: 'no', visitHeadless: 'unknown', visitAgent: 'none', visitFromSite: 'yes', visitSecondsToClick: '10_to_60',
+    }, 'from the signed token, not from what the caller claims');
+    assert.ok(Object.keys(sent).length > 35 && Object.keys(sent).length <= 50, `Stripe allows 50 keys, sent ${Object.keys(sent).length}`);
+    const elsewhere = JSON.stringify(funnelEvents()) + await res.text();
+    assert.match(elsewhere, /checkout_session_created/);
+    assert.doesNotMatch(elsewhere, /visitAutomated|visitHeadless|visitAgent|visitFromSite|visitSecondsToClick/);
+  });
+
+  it('a do-not-track buyer still reaches Stripe, with the facts marked not recorded', async () => {
+    const { token } = await (await clickToken({ headers: { 'sec-gpc': '1' }, body: { visit: { automated: false, fromSite: true, seconds: 12 } } })).json();
+    assert.equal((await postConfirm(token)).status, 302);
+    assert.equal(stripe.calls[0].metadata.visitSecondsToClick, 'not_recorded');
+    assert.equal(stripe.calls[0].metadata.visitAutomated, 'not_recorded');
   });
 
   it('a token cannot be used twice', async () => {
@@ -759,6 +867,14 @@ describe('server wiring and session creation', () => {
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script\s*>/gi)].map((m) => m[1]);
     assert.ok(scripts.length >= 2);
     for (const code of scripts) assert.doesNotThrow(() => new vm.Script(code), 'inline script must be valid JavaScript');
+    assert.match(html, /visit: visitFacts\(\)/);
+    const source = /function visitFacts\(\) \{[\s\S]*?catch \(_\) \{\}\n  \}/.exec(html)[0];
+    const visit = (context) => vm.runInNewContext(`${source}; JSON.stringify(visitFacts())`, { URL, window: {}, location: { origin: 'https://thumbgate.ai' }, performance: { now: () => 4500 }, ...context });
+    assert.equal(visit({ navigator: { webdriver: true }, document: { referrer: 'https://thumbgate.ai/pricing' } }), '{"automated":true,"fromSite":true,"seconds":4.5}');
+    assert.equal(visit({ navigator: { webdriver: {} }, document: { referrer: '' } }), '{"automated":null,"fromSite":false,"seconds":4.5}');
+    assert.equal(visit({ navigator: { globalPrivacyControl: true }, document: { referrer: '' } }), '{"optOut":true}');
+    assert.equal(visit({ navigator: { doNotTrack: '1' }, document: { referrer: '' } }), '{"optOut":true}');
+    assert.equal(visit({}), undefined, 'an error leaves the field out and the click goes on');
   });
 
   it('createCheckoutSession refuses without a human click', async () => {

@@ -154,6 +154,90 @@ test('handleWebhook invokes mailer.sendTrialWelcomeEmail with license key + cust
   billing._mailer = null;
 });
 
+test('a $0 Team trial that Stripe marks paid is still emailed as a trial; a charged Team checkout is not', async () => {
+  for (const [suffix, amountTotal, expected] of [['teamtrial', 0, true], ['teampaid', 4800, false]]) {
+    primeEnv(suffix);
+    const billing = freshBilling();
+    const calls = [];
+    billing._mailer = {
+      sendTrialWelcomeEmail: async (args) => {
+        calls.push(args);
+        return { sent: true, id: `email_fake_${suffix}` };
+      },
+    };
+    await billing.handleWebhook(Buffer.from(JSON.stringify(makeCheckoutCompletedEvent({
+      email: 'buyer@example.com',
+      customerId: `cus_test_${suffix}`,
+      sessionId: `cs_test_${suffix}`,
+      trialEndUnix: Math.floor(Date.UTC(2027, 0, 6) / 1000),
+      amountTotal,
+      metadata: { planId: 'team', seatCount: '2' },
+    }))), null);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].trialing, expected, `amount ${amountTotal}`);
+    billing._mailer = null;
+  }
+});
+
+test('a $0 trial grants a key but appears in no sales total', async () => {
+  primeEnv('zero-trial-totals');
+  const billing = freshBilling();
+  billing._mailer = { sendTrialWelcomeEmail: async () => ({ sent: true, id: 'email_zero' }) };
+  const result = await billing.handleWebhook(JSON.stringify(makeCheckoutCompletedEvent({
+    email: 'buyer@example.com', customerId: 'cus_zero', sessionId: 'cs_zero_trial',
+    amountTotal: 0, metadata: { planId: 'team', installId: 'install_zero', traceId: 'trace_zero' },
+  })), 'unused');
+  assert.equal(result.handled, true);
+  assert.ok(billing.loadRevenueLedger().some((row) => row.orderId === 'cs_zero_trial'), 'the trial is still on record');
+  assert.ok(Object.values(billing.loadKeyStore().keys).some((meta) => meta.customerId === 'cus_zero' && meta.active), 'the trial buyer has a working key');
+  const summary = billing.getBusinessAnalytics({});
+  assert.equal(summary.revenue.paidOrders, 0);
+  assert.equal(summary.revenue.paidCustomers, 0);
+  assert.equal(summary.revenue.paidProviderEvents, 0);
+  assert.equal(summary.revenue.external.excluded.unknown, 0);
+  assert.equal(summary.funnel.stageCounts.paid, 0);
+  assert.equal(billing.classifyCheckoutSessionDepth({ payment_status: 'paid', amount_total: 0 }), 'raw');
+});
+
+test('webhook reads trial_end from the Stripe subscription when the session carries only its id', async () => {
+  primeEnv('subid');
+  const billing = freshBilling();
+  const calls = [];
+  billing._mailer = {
+    sendTrialWelcomeEmail: async (args) => {
+      calls.push(args);
+      return { sent: true, id: 'email_fake_subid' };
+    },
+  };
+  const trialEndUnix = Math.floor(Date.UTC(2026, 11, 28) / 1000);
+  const retrieved = [];
+  billing._setStripeClient({
+    subscriptions: {
+      retrieve: async (id) => {
+        retrieved.push(id);
+        return { id, trial_end: trialEndUnix };
+      },
+    },
+  });
+  const event = makeCheckoutCompletedEvent({
+    email: 'subid@example.com',
+    customerId: 'cus_test_subid',
+    sessionId: 'cs_test_subid',
+  });
+  event.data.object.subscription = 'sub_test_subid';
+  event.data.object.metadata = { installId: 'install_test', planId: 'pro', proCardTrial: 'true' };
+
+  const res = await billing.handleWebhook(Buffer.from(JSON.stringify(event)), null);
+
+  assert.equal(res.handled, true);
+  assert.deepEqual(retrieved, ['sub_test_subid']);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].trialEndAt.toISOString(), new Date(trialEndUnix * 1000).toISOString());
+
+  billing._setStripeClient(null);
+  billing._mailer = null;
+});
+
 test('a $499 diagnostic payment sends fulfillment emails and never provisions a Pro key', async () => {
   primeEnv('diagnostic');
   process.env.THUMBGATE_OPERATOR_ALERT_EMAIL = 'owner@example.com';
@@ -606,6 +690,58 @@ test('out-of-order subscription cancellation blocks delayed checkout fulfillment
   billing._mailer = null;
 });
 
+test('webhook skips the Stripe subscription lookup for a non-trial subscription', async () => {
+  primeEnv('subid-paid');
+  const billing = freshBilling();
+  billing._mailer = { sendTrialWelcomeEmail: async () => ({ sent: true, id: 'email_paid' }) };
+  const retrieved = [];
+  billing._setStripeClient({ subscriptions: { retrieve: async (id) => { retrieved.push(id); return { id }; } } });
+  const event = makeCheckoutCompletedEvent({
+    email: 'paidsub@example.com',
+    customerId: 'cus_test_paidsub',
+    sessionId: 'cs_test_paidsub',
+  });
+  event.data.object.subscription = 'sub_test_paidsub';
+
+  const res = await billing.handleWebhook(Buffer.from(JSON.stringify(event)), null);
+
+  assert.equal(res.handled, true);
+  assert.deepEqual(retrieved, [], 'fulfillment of a paid subscription never waits on a Stripe read');
+  billing._setStripeClient(null);
+  billing._mailer = null;
+});
+
+test('a cancelled Pro card trial stops validating its issued key', async () => {
+  primeEnv('pro-trial-cancel');
+  const billing = freshBilling();
+  billing._mailer = { sendTrialWelcomeEmail: async () => ({ sent: true, id: 'email_trial_cancel' }) };
+  const checkout = makeCheckoutCompletedEvent({
+    email: 'trialcancel@example.com',
+    customerId: 'cus_trial_cancel',
+    sessionId: 'cs_trial_cancel',
+    amountTotal: 0,
+    paymentStatus: 'no_payment_required',
+    metadata: { installId: 'install_trial_cancel', planId: 'pro', proCardTrial: 'true' },
+  });
+  checkout.data.object.subscription = 'sub_trial_cancel';
+  checkout.data.object.created = 100;
+
+  const started = await billing.handleWebhook(Buffer.from(JSON.stringify(checkout)), null);
+  const key = started.result.key;
+  assert.equal(billing.validateApiKey(key).valid, true, 'trial key works while the trial runs');
+
+  const cancellation = {
+    id: 'evt_trial_cancel',
+    created: 200,
+    type: 'customer.subscription.deleted',
+    data: { object: { id: 'sub_trial_cancel', customer: 'cus_trial_cancel', canceled_at: 200 } },
+  };
+  const canceled = await billing.handleWebhook(Buffer.from(JSON.stringify(cancellation)), null);
+  assert.equal(canceled.action, 'disabled_customer_keys');
+  assert.equal(billing.validateApiKey(key).valid, false, 'cancelling the trial ends the hosted entitlement');
+  billing._mailer = null;
+});
+
 test('Resend authentication failure remains retryable after payment is recorded', async () => {
   primeEnv('diagnostic-resend-auth');
   const billing = freshBilling();
@@ -827,6 +963,11 @@ test('handleWebhook emits Plausible purchase event on checkout completion', asyn
     assert.equal(payload.props.customerId, 'cus_test_plausible');
     assert.equal(payload.props.amount, '1900');
     assert.equal(payload.props.currency, 'usd');
+
+    await billing.handleWebhook(Buffer.from(JSON.stringify(makeCheckoutCompletedEvent({
+      email: 'trial3@example.com', customerId: 'cus_test_plausible_zero', sessionId: 'cs_test_plausible_zero', amountTotal: 0,
+    }))), null);
+    assert.equal(requests.length, 1, 'a $0 trial is not reported as a purchase');
 
     billing._mailer = null;
   } finally {

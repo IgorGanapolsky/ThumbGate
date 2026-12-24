@@ -577,8 +577,13 @@ const RELEASE_PROMPT_RE = /^\s*(?:ok(?:ay)?[,\s]+)?(?:go\s+ahead|continue|procee
 // A plain order to fix what was marked wrong: "fix it", "please fix all problems", "ok, now repair this".
 const FIX_PROMPT_RE = /^\s*(?:(?:ok(?:ay)?|please|now|then|just)[,\s]+)*(?:fix|repair)\b/i;
 
+// Explicit owner order to clear or override a hold: "do an admin override and remove that hold", "clear the hold", "lift all holds".
+// The order has to be the whole message: "override the padding in the CSS" or "drop the hold music" is work, not a release.
+const OVERRIDE_HOLD_RE = /^\s*(?:(?:ok(?:ay)?|please|now|then|just)[,\s]+)*(?:(?:do|run|use|apply)\s+(?:an?\s+)?)?(?:admin\s+override|(?:(?:admin\s+)?override|(?:(?:admin\s+)?override\s+(?:and\s+)?)?(?:remove|clear|drop|lift|release))\s+(?:that|the|this|all(?:\s+(?:of\s+)?the)?)\s+holds?)(?:[,\s]+(?:please|now|for\s+me|(?:and\s+)?(?:continue|proceed|go\s+(?:on|ahead))))*\s*[.!]*\s*$/i;
+
 function isReleasePrompt(prompt) {
-  return RELEASE_PROMPT_RE.test(String(prompt || '')) || FIX_PROMPT_RE.test(String(prompt || ''));
+  const text = String(prompt || '');
+  return RELEASE_PROMPT_RE.test(text) || FIX_PROMPT_RE.test(text) || OVERRIDE_HOLD_RE.test(text);
 }
 
 /** The person said to go on: release every hold. Returns how many were released. */
