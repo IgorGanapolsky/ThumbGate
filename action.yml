@@ -12,7 +12,7 @@ inputs:
     required: false
     default: 'doctor'
   version:
-    description: 'npm version of the thumbgate package to run, e.g. "1.35.0". Defaults to the latest published release.'
+    description: 'Required ThumbGate version. The default uses the version bundled with the selected action ref.'
     required: false
     default: 'latest'
   fail-on:
@@ -71,7 +71,12 @@ runs:
 
         report="$(mktemp -t thumbgate-report.XXXXXX)"
 
-        npx --yes "thumbgate@${TG_VERSION}" "$TG_COMMAND" 2>&1 | tee "$report"
+        version="$(node -p 'require(process.env.GITHUB_ACTION_PATH+"/package.json").version')" || exit 1
+        if [ "$TG_VERSION" != 'latest' ] && [ "$version" != "$TG_VERSION" ]; then
+          echo "::error::Pin the ThumbGate action ref to the requested version."
+          exit 1
+        fi
+        node "$GITHUB_ACTION_PATH/bin/cli.js" "$TG_COMMAND" 2>&1 | tee "$report"
         code="${PIPESTATUS[0]}"
 
         status="$(grep -m1 -oE '^Overall:[[:space:]]*[A-Z_]+' "$report" | awk '{print $2}')"
@@ -93,9 +98,9 @@ runs:
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
 
-        # Exit code 127 means npx could not resolve the package at all.
+        # Exit code 127 means the runner could not start Node.
         if [ "$code" -eq 127 ]; then
-          echo "::error::Could not resolve thumbgate@${TG_VERSION} from npm."
+          echo "::error::Install Node.js 22.13 or later on the runner."
           exit 1
         fi
 

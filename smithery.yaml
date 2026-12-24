@@ -9,9 +9,7 @@ startCommand:
         default: "default"
     required: []
   commandFunction:
-    command: "npx"
+    command: "thumbgate"
     args:
-      - "-y"
-      - "thumbgate"
       - "serve"
-description: "ThumbGate — pre-action gates for AI coding agents. Turns thumbs-down feedback into prevention rules and evaluates tool calls over stdio MCP (npx -y thumbgate serve) before they run. Not the HTTP API (npm start). Works with Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode, and any MCP-compatible agent."
+description: "Runs the installed ThumbGate CLI over local stdio. Requires thumbgate on PATH. Host hooks provide pre-action checks."

@@ -28,7 +28,7 @@ Gemini CLI needs a release newer than 1.104.0.
 
 ## Quick start
 
-Install in Claude Code, restart it, then ask it to run `git push --force --dry-run` — ThumbGate should block it:
+Install in Claude Code and restart it. In an empty scratch repository with no remote, ask Claude Code to run `git push --force --dry-run`. ThumbGate should block the tool call.
 
 ```bash
 claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
@@ -54,16 +54,18 @@ This aligns with published guidance — not NIST certification, CrowdStrike endo
 
 ## Install in 60 seconds
 
-Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. After running the Quick start plugin command above, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
+Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 22.13+. After running the Quick start plugin command above, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
+
+With the CLI installed, you can send a simulated tool call to the hook. This does not run Git.
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
 ```
 
-Without the plugin:
+For Cursor, Codex and other hosts, [choose your setup](https://thumbgate.ai/install). To use the CLI with Claude Code on macOS, Linux or WSL, put `~/.local/bin` on your PATH and run these commands in your project.
 
 ```bash
-curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && "$HOME/.local/bin/thumbgate" init --agent claude-code
 thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
@@ -84,10 +86,10 @@ ThumbGate checks AI coding actions before they run: allow, warn or deny. Results
 | Download and run, persistence, agent config | `curl ... \| sh`, shell rc edits, `authorized_keys`, crontab, LaunchAgents, `git config --global core.hooksPath`, writes to `~/.cursor/mcp.json` or `~/.claude` | Denied. `systemctl --user enable` asks |
 | Privilege and defense evasion | sudoers edits, setuid, firewall or Gatekeeper shutdowns, reverse shells | Denied |
 | Switching ThumbGate off | `pkill -f thumbgate`, editing hooks or config, an agent running `thumbgate unblock` | Denied |
-| Supply chain | registry swaps and plain-HTTP package indexes | Denied. URL and git installs, typosquats, `npx -y` and `npm publish` ask |
+| Supply chain | registry swaps and plain-HTTP package indexes | Denied. URL and git installs, typosquats and package publishing ask |
 | Production deploys and network egress | `kubectl apply`, `curl` to an unknown host | Warns. Denied in strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) |
 
-Ask means the host asks you before the call runs. Warn means the command can still run. Ordinary work such as `git status` and `npm ci` is allowed; `rm -rf node_modules` still draws a warning. `THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into warnings; the catastrophic tier (home or root deletes, force-push, `DROP`, reverse shells, tampering, agent self-unblock) always denies.
+Ask means the host asks you before the call runs. Warn means the command can still run. Ordinary work such as `git status` and `node --test` is allowed; `rm -rf node_modules` still draws a warning. `THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into warnings; the catastrophic tier (home or root deletes, force-push, `DROP`, reverse shells, tampering, agent self-unblock) always denies.
 
 ## How 👎 learning works
 
@@ -137,7 +139,7 @@ The [Node SDK](adapters/chatbot/README.md) includes TypeScript types. It checks 
 - Risk score: advisory, never blocks, asks when unsure: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md), [Docs index](docs/README.md), [Architecture](docs/ARCHITECTURE-SCORECARD.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
-- MCP clients (Glama, others) run `npx -y thumbgate serve`; npm still serves 1.93.0, so use the script above, then `thumbgate serve`. Do **not** use `npm start` for MCP (it starts the HTTP API).
+- For MCP clients such as Glama, install the CLI first. Set the command to `thumbgate` and the arguments to `["serve"]`. Use the absolute path to the executable if the client cannot see your shell PATH.
 - Follow: [YouTube](https://www.youtube.com/@thumbgateai), [Udemy](https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&utm_source=github&utm_medium=readme&utm_campaign=udemy_course), [Medium](https://medium.com/@iganapolsky), [Product Hunt](https://www.producthunt.com/@igorganapolsky), [Bluesky](https://bsky.app/profile/iganapolsky.bsky.social), [X](https://x.com/IgorGanapolsky), [LinkedIn](https://www.linkedin.com/in/igorganapolsky), [Substack](https://saasgrowthdispatch.substack.com)
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 
