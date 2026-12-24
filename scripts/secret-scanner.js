@@ -1402,7 +1402,7 @@ const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\
 // Library names the scanner has always treated as a call, in every language; the per-language forms below add to them.
 const INTERPRETER_DIRECT_NETWORK_BASE_RE = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|axios|got\()/i;
 const INTERPRETER_DIRECT_NETWORK_BY_LANG = {
-  python: /\b(?:requests\.\w+|httpx\.\w+|urllib\.request\.\w+|urlopen|aiohttp\.\w+|socket\.\w+|http\.client\.\w+|wget\.download|pycurl\.Curl|Curl)\s*\(|\bfrom\s+pycurl\s+import\b|\bimport\b[^;\n]*\bpycurl\b/i,
+  python: /\b(?:requests\.\w+|httpx\.\w+|urllib\.request\.\w+|urlopen|aiohttp\.\w+|socket\.\w+|http\.client\.\w+|wget\.download|pycurl\.Curl|Curl)\s*\(|(?:^|[;\n])[ \t]*(?:from[ \t]+pycurl[ \t]+import\b|import[ \t]+[^;\n]*\bpycurl\b)/im,
   node: /\b(?:fetch|axios(?:\.\w+)?|got(?:\.\w+)?|https?\.(?:request|get)|require\(\s*["']https?["']\s*\)\.(?:request|get)|net\.(?:connect|createConnection)|tls\.connect)\s*\(/i,
   ruby: /\b(?:Net::HTTP|Curl::|HTTParty|Faraday|RestClient|TCPSocket\.(?:new|open))\b|\bURI\.open\b|\bopen-uri\b/,
   perl: /\b(?:LWP::|HTTP::Tiny|IO::Socket|Net::[A-Z]\w+)/,
@@ -1410,7 +1410,7 @@ const INTERPRETER_DIRECT_NETWORK_BY_LANG = {
 };
 // Ways the interpreter starts another program (the program being curl or wget, checked separately):
 const INTERPRETER_RUNS_PROCESS_BY_LANG = {
-  python: /\b(?:os\.(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*)|create_subprocess_(?:exec|shell)|pty\.spawn)\s*\(|\bsubprocess\b|\bPopen\b|\bfrom\s+(?:os|pty|asyncio)\s+import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|create_subprocess_(?:exec|shell))\b/,
+  python: /\b(?:os\.(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*)|create_subprocess_(?:exec|shell)|pty\.spawn)\s*\(|\bsubprocess\b|\bPopen\b|(?:^|[;\n])[ \t]*from[ \t]+(?:os|pty|asyncio)[ \t]+import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|create_subprocess_(?:exec|shell))\b/m,
   node: /\bchild_process\b|\b(?:exec(?:Sync|File|FileSync)?|spawn(?:Sync)?|fork)\s*\(/,
   ruby: /\b(?:system|exec|spawn)\b\s*[("'`%]|\bOpen3\b|\bIO\.popen\b|\bKernel\.(?:system|exec|spawn)\b|\bPTY\.spawn\b|%x[{(\[]|`[^`\n]*\b(?:curl|wget)\b[^`\n]*`|\bopen\s*\(?[^;\n]*["']\|/,
   perl: /\b(?:system|exec)\b\s*[("'`]|\bqx\s*[{(\[<\/|!]|`[^`\n]*\b(?:curl|wget)\b[^`\n]*`|\bopen\b[^;\n]*(?:["']\|-?["']|["']\s*\|\s*(?:curl|wget)\b|\b(?:curl|wget)\b[^"'\n]*\|\s*["'])/,

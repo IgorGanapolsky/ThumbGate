@@ -1,8 +1,8 @@
 'use strict';
 
-// 23 Dec 2026 field report: an inline python3 heredoc that only edited files (a shell uptime script and its test) was
-// denied as "Interpreter secret exfiltration" because the text it wrote held a secret-named variable, a token URL and
-// the word curl. The Python read no secret and made no call. A real call must still be caught.
+// An inline python3 heredoc that only edits files (a shell uptime script and its test) must not be denied as
+// "Interpreter secret exfiltration" just because the text it writes holds a secret-named variable, a token URL and
+// the word curl: it reads no secret and makes no call. A real call must still be caught.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { scanBashCommand } = require('../scripts/secret-scanner');
@@ -175,6 +175,9 @@ test('Python names imported directly (from os import system, from pycurl import 
   const docs = [
     `python3 -c 'open("n.md","w").write("Install pycurl and set API_TOKEN; see ${url}")'`,
     `python3 -c 'open("n.md","w").write("the system uses curl with API_TOKEN, see ${url}")'`,
+    `python3 -c 'open("n.md","w").write("import pycurl; set API_TOKEN at ${url}")'`,
+    `python3 -c 'open("n.md","w").write("from os import system; curl with API_TOKEN at ${url}")'`,
+    `python3 -c 'open("n.md","w").write("from pycurl import Curl as C; set API_TOKEN at ${url}")'`,
   ];
   for (const command of docs) assert.deepEqual(interpreterFindings(command), [], command);
 });
