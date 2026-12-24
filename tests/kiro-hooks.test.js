@@ -290,16 +290,6 @@ test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in e
   assert.equal(fs.existsSync(path.join(other, '.thumbgate', 'feedback-log.jsonl')), false, 'another tool\'s project dir does not take the thumb');
   assert.equal(fs.statSync(storeOf(home, bare)).mode & 0o077, 0, 'the store is private to the user');
 
-  // Kiro opened in a subfolder of a repo that has its own store uses the repo's store, and the folder stays clean.
-  const repo = tmp();
-  fs.mkdirSync(path.join(repo, '.thumbgate'));
-  fs.mkdirSync(path.join(repo, '.git'));
-  const sub = path.join(repo, 'packages', 'a');
-  fs.mkdirSync(sub, { recursive: true });
-  assert.equal(go(['kiro-capture', '--global'], sub, JSON.stringify({ prompt: 'thumbs up', session_id: 'sub', cwd: sub })).status, 0);
-  assert.ok(fs.existsSync(path.join(repo, '.thumbgate', 'feedback-log.jsonl')), 'the repo store got the thumb');
-  assert.equal(fs.existsSync(path.join(sub, '.thumbgate')), false);
-
   // A project that already has its own store keeps using it.
   const owned = tmp();
   fs.mkdirSync(path.join(owned, '.thumbgate'));
@@ -339,20 +329,23 @@ test('--global: each folder has its own holds, a thumbs-up elsewhere releases no
   assert.deepEqual(fs.readdirSync(a), []);
 });
 
-test('--global: subfolders share the repo store; worktrees, moved folders and symlinks behave as documented', () => {
+test('--global: each opened folder has its own store; moved folders and symlinks behave as documented', () => {
   const k = globalKit();
   const repo = tmp();
-  fs.mkdirSync(path.join(repo, '.git'));
   const sub = path.join(repo, 'src');
   fs.mkdirSync(sub);
   assert.equal(k.thumb(sub).status, 0);
-  assert.ok(fs.existsSync(path.join(storeOf(k.home, repo), 'feedback-log.jsonl')), 'subfolder uses the repo root id');
+  assert.ok(fs.existsSync(path.join(storeOf(k.home, sub), 'feedback-log.jsonl')), 'a subfolder has its own store');
+  assert.equal(fs.existsSync(storeOf(k.home, repo)), false);
 
-  // A git worktree has a .git file and is its own folder, so it has its own store.
-  const worktree = tmp();
-  fs.writeFileSync(path.join(worktree, '.git'), 'gitdir: ' + path.join(repo, '.git') + '\n');
-  assert.equal(k.thumb(worktree).status, 0);
-  assert.ok(fs.existsSync(path.join(storeOf(k.home, worktree), 'feedback-log.jsonl')));
+  // A subfolder's own .thumbgate/ keeps being used after Kiro opens the folder above it.
+  const owned = path.join(repo, 'pkg');
+  fs.mkdirSync(path.join(owned, '.thumbgate'), { recursive: true });
+  assert.equal(k.act(owned, 'touch a.txt').status, 0);
+  assert.equal(k.thumb(owned, 'thumbs down').status, 0);
+  assert.equal(k.thumb(repo).status, 0);
+  assert.equal(gate.selectKiroStore(owned, {}).kind, 'own');
+  assert.equal(k.holds(owned).length, 1);
 
   // A link to the repo names the same store.
   const link = path.join(tmp(), 'link');
@@ -423,11 +416,12 @@ test('--global steps aside only for a project hook that is enabled, on the right
 
 test('the agent may read the per-folder stores but not change them', () => {
   const deny = (name, input) => gate.selfProtectReason(name, input, '/tmp/p');
-  for (const command of ['rm -rf ~/.thumbgate/kiro', 'echo {} > /home/u/.thumbgate/kiro/ab/send-gate-state.json', 'mv $HOME/.thumbgate /tmp/x', 'rm -r ~/.thumbgate/*']) {
+  for (const command of ['rm -rf ~/.thumbgate/kiro', 'echo {} > /home/u/.thumbgate/kiro/ab/send-gate-state.json', 'mv $HOME/.thumbgate /tmp/x', 'rm -r ~/.thumbgate/*', '/bin/rm -rf ~/.thumbgate/kiro', 'cd ~/.thumbgate/kiro/ab && echo {} > send-gate-state.json']) {
     assert.match(String(deny('execute_bash', { command })), /self-protect-kiro-store/, command);
   }
   assert.match(String(deny('fs_write', { path: '/home/u/.thumbgate/kiro/ab/learned-rules.json' })), /self-protect-kiro-store/);
   assert.equal(deny('execute_bash', { command: 'cat ~/.thumbgate/kiro/ab/feedback-log.jsonl' }), null);
+  assert.equal(deny('execute_bash', { command: 'cd ~/.thumbgate/kiro && ls 2>/dev/null' }), null);
   assert.equal(deny('execute_bash', { command: 'rm ~/.thumbgate/old.log' }), null);
 });
 
