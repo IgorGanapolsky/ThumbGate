@@ -133,7 +133,7 @@ The [Node SDK](adapters/chatbot/README.md) includes TypeScript types. It checks 
 
 ## More
 
-- [Full README](docs/README-DETAILS.md): enforcement, hosts.
+- [Full README](docs/README-DETAILS.md): enforcement, hosts, local experiments (`0/5` false denials), and discovery questions.
 - Risk score: advisory, never blocks, asks when unsure: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md), [Docs index](docs/README.md), [Architecture](docs/ARCHITECTURE-SCORECARD.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).

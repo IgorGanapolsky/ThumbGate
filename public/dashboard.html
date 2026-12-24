@@ -1751,7 +1751,34 @@ function scheduleDashboardHydration(delayMs) {
 }
 
 var __liveEventsController = null;
+var __liveReconnectTimer = null;
+var __liveReconnectDelayMs = 2000;
+var __livePollTimer = null;
+var __liveRefreshTimer = null;
+
+function scheduleLiveRefresh(delayMs) {
+  if (__liveRefreshTimer) return;
+  __liveRefreshTimer = setTimeout(function () {
+    __liveRefreshTimer = null;
+    if (isDemo || (document.hidden && document.visibilityState === 'hidden')) return;
+    refreshStatsOnly();
+    loadDashboardData();
+  }, typeof delayMs === 'number' ? delayMs : 250);
+}
+
+function startLiveFallbackPoll() {
+  if (__livePollTimer) return;
+  // Keeps local CLI hook writes (thumbs-up, thumbs-down, rules, Blocked today) live without manual page refresh.
+  __livePollTimer = setInterval(function () {
+    if (isDemo || document.hidden) return;
+    refreshStatsOnly();
+    loadDashboardData();
+  }, 5000);
+}
+
 async function subscribeToLiveEvents() {
+  startLiveFallbackPoll();
+  if (__liveReconnectTimer) { clearTimeout(__liveReconnectTimer); __liveReconnectTimer = null; }
   if (__liveEventsController) {
     try { __liveEventsController.abort(); } catch (_) { /* already aborted */ }
   }
@@ -1765,7 +1792,10 @@ async function subscribeToLiveEvents() {
       headers: eventHeaders,
       signal: controller.signal,
     });
-    if (!res.ok || !res.body || !res.body.getReader) return;
+    if (!res.ok || !res.body || !res.body.getReader) {
+      throw new Error('SSE unavailable');
+    }
+    __liveReconnectDelayMs = 2000;
     var reader = res.body.getReader();
     var decoder = new TextDecoder('utf-8');
     var buffer = '';
@@ -1780,6 +1810,12 @@ async function subscribeToLiveEvents() {
       }
     }
   } catch (e) {
+    if (controller.signal && controller.signal.aborted) return;
+  }
+  if (!isDemo && (!controller.signal || !controller.signal.aborted)) {
+    var retryMs = __liveReconnectDelayMs;
+    __liveReconnectDelayMs = Math.min(__liveReconnectDelayMs * 2, 30000);
+    __liveReconnectTimer = setTimeout(function () { subscribeToLiveEvents(); }, retryMs);
   }
 }
 
@@ -1801,7 +1837,7 @@ function handleLiveEventFrame(frame) {
 
 function onLiveEvent(eventName, payload) {
   if (eventName === 'connected') return;
-  refreshStatsOnly();
+  scheduleLiveRefresh(150);
 }
 
 async function refreshStatsOnly() {
@@ -1810,6 +1846,7 @@ async function refreshStatsOnly() {
     if (!res.ok) return;
     var data = await res.json();
     renderStats(data);
+    markDashboardRefreshed();
   } catch (_) { /* ignore transient errors */ }
 }
 

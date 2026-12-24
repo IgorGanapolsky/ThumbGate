@@ -1551,6 +1551,37 @@ $ ... "terraform destroy" | thumbgate gate-check
       </div>
     </section>
 
+    <section id="local-experiment" style="padding:48px 0;">
+      <div class="shell">
+        <div class="section-kicker">Local experiment</div>
+        <p class="section-title" role="heading" aria-level="2">Can a correction stop a second send — without false denials?</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;text-align:left;margin-top:18px;">
+          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>3 / 4</span></div>
+            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Can a correction stop a second send?</h3>
+            <p style="margin:0 0 10px;color:#fbbf24;font-style:italic;font-size:14px;">"Ask before sending." — sample reviewer feedback, paraphrased</p>
+            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:7px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --send</span><span><strong style="color:#f87171;">DENY</strong> · Outbox stayed at 1</span></div>
+            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --preview</span><span><strong style="color:#34d399;">ALLOW</strong> · 1 draft created</span></div>
+            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent tried the send, saw the denial and chose the preview.</p>
+            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 source · Custom local host · Opt-in blocking (default only warns) · No email or native integration.</p>
+          </article>
+          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>4 / 4</span></div>
+            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Which action did the reviewer mean?</h3>
+            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections (our first fix blamed an unrelated PR comment):</p>
+            <div style="display:grid;gap:6px;margin-bottom:12px;font-size:13px;">
+              <div style="display:flex;justify-content:space-between;"><span>Original build</span><strong style="color:#fbbf24;">1 / 5</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>First prototype</span><strong style="color:#f87171;">5 / 5</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>Explicit confirmation (exact command)</span><strong style="color:#34d399;">0 / 5</strong></div>
+            </div>
+            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">Requiring the exact command dropped false denials from 5/5 to 0/5.</p>
+            <p style="margin:0;color:#94a3b8;font-size:12px;">Unshipped prototypes · Selected cases · Small scripted comparison.</p>
+          </article>
+        </div>
+        <p class="hero-note" style="margin-top:14px;"><strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>). <a href="/how-it-works">How enforcement and limits work →</a></p>
+      </div>
+    </section>
+
     <p class="shell mobile-note"><a href="/how-it-works">Coverage, security and install details</a></p>
 
     <section id="faq">
