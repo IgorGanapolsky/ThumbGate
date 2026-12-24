@@ -8,6 +8,8 @@
   <meta name="thumbgate-version" content="1.104.1">
   __GOOGLE_SITE_VERIFICATION_META__
   <meta name="business-profile-verification" content="Gm5qH9AG1JlIwbZaAtSNtmtl9vCoMIz1pB9saBF-Q-4">
+  <link rel="preload" href="/assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/inter-display-800.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
   <link rel="canonical" href="__APP_ORIGIN__/">
   <link rel="alternate" type="text/markdown" title="ThumbGate LLM context" href="__APP_ORIGIN__/llm-context.md">
@@ -101,6 +103,11 @@
       --max: 1120px;
     }
     * { box-sizing: border-box; }
+    /* 24 Dec 2026 typography: self-hosted Inter (OFL) so every visitor sees the same type, with a metric-matched fallback to avoid layout shift */
+    @font-face { font-family: "Inter Web"; src: url("/assets/fonts/inter-400.woff2") format("woff2"); font-weight: 400 500; font-style: normal; font-display: swap; }
+    @font-face { font-family: "Inter Web"; src: url("/assets/fonts/inter-700.woff2") format("woff2"); font-weight: 600 700; font-style: normal; font-display: swap; }
+    @font-face { font-family: "Inter Display Web"; src: url("/assets/fonts/inter-display-800.woff2") format("woff2"); font-weight: 700 900; font-style: normal; font-display: swap; }
+    @font-face { font-family: "Inter Fallback"; src: local("Arial"); size-adjust: 107.4%; ascent-override: 90.2%; descent-override: 22.5%; line-gap-override: 0%; }
     html { scroll-behavior: smooth; overflow-x: clip; }
     body {
       margin: 0;
@@ -109,7 +116,7 @@
       background:
         radial-gradient(circle at 72% 4%, rgba(56, 215, 255, 0.13), transparent 32rem),
         linear-gradient(180deg, #080b10 0%, #0b1018 45%, #080b10 100%);
-      font: 16px/1.6 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font: 16px/1.6 "Inter Web", Inter, "Inter Fallback", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
     a { color: inherit; }
     button, input { font: inherit; }
@@ -200,8 +207,8 @@
     .release-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; margin: 0 0 10px; padding: 3px 10px; border: 1px solid var(--line, #2a3340); border-radius: 999px; color: var(--muted, #9aa4b2); font: 600 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; }
     .release-badge strong { color: var(--green); font-weight: 800; }
     .release-badge:hover { color: var(--text, #e6edf3); }
-    .eyebrow, .section-kicker { color: var(--green); font: 800 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.13em; text-transform: uppercase; }
-    h1 { max-width: 760px; margin: 18px 0; font-size: clamp(30px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -0.04em; }
+    .eyebrow, .section-kicker { color: var(--green); font-family:inherit;font-weight:700;font-size:12px;line-height:1.2; letter-spacing: 0.13em; text-transform: uppercase; }
+    h1 { max-width: 760px; margin: 18px 0; font-family: "Inter Display Web", "Inter Web", "Inter Fallback", ui-sans-serif, system-ui, sans-serif; font-weight: 800; font-size: clamp(32px, 4.6vw, 62px); line-height: 1.04; letter-spacing: -0.035em; }
     .why-list { margin: 18px 0 0; padding-left: 20px; display: grid; gap: 10px; max-width: 760px; color: #c5ceda; }
     .why-list li strong { color: var(--text); }
 
@@ -791,19 +798,19 @@
       .hero-steps b { flex: none; width: 24px; height: 24px; border-radius: 50%; background: rgba(86,227,159,0.14); color: var(--green); font: 800 13px/24px ui-monospace, Menlo, monospace; text-align: center; }
       .hero-copy .actions { order: 6; margin: 0 !important; align-self: stretch; }
       /* Get Pro on phones is a clear outlined button in every link state (not a grey underlined link: it read as disabled) */
-      .hero-copy .actions .button-primary, .hero-copy .actions .button-primary:visited { display: flex !important; justify-content: center; width: 100%; box-sizing: border-box; min-height: 48px !important; padding: 0 20px !important; border: 1.5px solid rgba(255,255,255,0.6) !important; border-radius: 999px !important; background: transparent !important; box-shadow: none !important; color: #ffffff !important; font: 700 15px/1 inherit !important; text-decoration: none !important; }
+      .hero-copy .actions .button-primary, .hero-copy .actions .button-primary:visited { display: flex !important; justify-content: center; width: 100%; box-sizing: border-box; min-height: 48px !important; padding: 0 20px !important; border: 1.5px solid rgba(255,255,255,0.6) !important; border-radius: 999px !important; background: transparent !important; box-shadow: none !important; color: #ffffff !important; font-family:inherit !important;font-weight:700 !important;font-size:15px !important;line-height:1 !important; text-decoration: none !important; }
       .hero-copy .actions .button-primary:hover, .hero-copy .actions .button-primary:focus-visible, .hero-copy .actions .button-primary:active { background: rgba(255,255,255,0.12) !important; border-color: #ffffff !important; color: #ffffff !important; text-decoration: none !important; }
       .hero-right .hero-demo { order: 7; }
     }
-    .hero-agents{margin:0 0 10px}.hero-agents-label{margin:0 0 8px;color:#e6edf3;font:700 14px/1.3 inherit}
+    .hero-agents{margin:0 0 10px}.hero-agents-label{margin:0 0 8px;color:#e6edf3;font-family:inherit;font-weight:700;font-size:14px;line-height:1.3}
     .hero-chips{display:flex;flex-wrap:wrap;gap:8px}
-    .hero-chip,.hero-chip:visited{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #3a4660;border-radius:999px;background:#0a0d12;color:#fff;font:650 14px/1 inherit;text-decoration:none}
+    .hero-chip,.hero-chip:visited{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #3a4660;border-radius:999px;background:#0a0d12;color:#fff;font-family:inherit;font-weight:650;font-size:14px;line-height:1;text-decoration:none}
     .hero-chip small{margin-left:5px;color:#8b97ab;font-size:12px;font-weight:600}
     .hero-chip:hover,.hero-chip:focus-visible,.hero-chip[aria-pressed="true"]{border-color:var(--green);background:rgba(86,227,159,0.12)}
     .hero-install[hidden],.hero-agent-note[hidden]{display:none}
     .hero-agent-note{margin:0 0 8px;color:var(--muted);font-size:13px;line-height:1.4}
     .hero-send{display:none}
-    @media (max-width: 700px) { .hero-send{display:flex;align-items:center;justify-content:center;order:4;margin:0;width:100%;box-sizing:border-box;min-height:48px;padding:0 20px;border:0;border-radius:999px;background:#fff;color:#05080c;font:750 15px/1.2 inherit;text-align:center;cursor:pointer} }
+    @media (max-width: 700px) { .hero-send{display:flex;align-items:center;justify-content:center;order:4;margin:0;width:100%;box-sizing:border-box;min-height:48px;padding:0 20px;border:0;border-radius:999px;background:#fff;color:#05080c;font-family:inherit;font-weight:750;font-size:15px;line-height:1.2;text-align:center;cursor:pointer} }
     .hero-steps { display: none; }
     @media (max-width: 700px) { .hero-steps { display: grid; } }
   </style>
@@ -872,7 +879,7 @@
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <p class="hero-kicker" style="margin:0 0 12px;font:700 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Grok Build, Kiro, Codex (Beta) &amp; Gemini CLI (Beta)</p>
+          <p class="hero-kicker" style="margin:0 0 12px;font-family:inherit;font-weight:700;font-size:12px;line-height:1.3;letter-spacing:0.08em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Grok Build, Kiro, Codex (Beta) &amp; Gemini CLI (Beta)</p>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-lede">Local PreToolUse guardrails for coding agents. Destructive tool calls are blocked out of the box, and each correction you give becomes a local rule that flags the next matching call in any later session.</p>
           <p class="hero-lede-short">Stops your AI coding agent before it runs something destructive, and learns from every thumbs-down.</p>

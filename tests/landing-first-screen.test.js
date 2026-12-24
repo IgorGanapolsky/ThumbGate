@@ -74,3 +74,13 @@ test('in a phone-width browser the chips, Send and Get Pro are all visible, tapp
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390), 'no sideways scroll at 390px');
   } finally { await browser.close(); }
 });
+
+test('type is self-hosted (no reliance on the visitor having Inter) and the headline is large', () => {
+  assert.match(html, /@font-face \{ font-family: "Inter Web"; src: url\("\/assets\/fonts\/inter-400\.woff2"\)/);
+  assert.match(html, /font-family: "Inter Display Web"; src: url\("\/assets\/fonts\/inter-display-800\.woff2"\)/);
+  for (const f of ['inter-400', 'inter-700', 'inter-display-800']) {
+    assert.ok(fs.existsSync(path.join(root, 'public', 'assets', 'fonts', `${f}.woff2`)), `${f}.woff2 ships with the site`);
+  }
+  assert.match(html, /\n    h1 \{[^}]*clamp\(32px, 4\.6vw, 62px\)/, 'desktop headline reaches 62px');
+  assert.match(html, /\.eyebrow, \.section-kicker \{[^}]*font-family:inherit/, 'marketing labels are sans, monospace stays for code');
+});
