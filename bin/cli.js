@@ -4218,8 +4218,8 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
       try { refuses = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).gateBlocks('thumbs-down-hold'); } catch (_) { refuses = false; }
       const verb = refuses ? 'is refused' : 'gets a warning with your reason';
       const what = hold.kind === 'post'
-        ? `New chat or colleague posts ${refuses ? 'are refused' : 'get a warning'} until you edit the last bubble in place, or the person says "go ahead".`
-        : `${hold.signature ? `\`${hold.signature} …\`` : hold.toolName} ${verb} until the person says "go ahead". Ask what to change.`;
+        ? `New chat or colleague posts ${refuses ? 'are refused' : 'get a warning'} until you edit the last bubble in place or the person says "go ahead", for up to 24 hours.`
+        : `${hold.signature ? `\`${hold.signature} …\`` : hold.toolName} ${verb} until the person says "go ahead", for up to 24 hours. Ask what to change.${hold.signature ? '' : ' A thumbs-down on a tool that is not a shell command makes no lasting rule, so tell the person: after 24 hours this tool runs with no warning.'}`;
       // The exits are taught once per project, in the first hold message; later ones stay short.
       const lesson = sendGate.teachOnce({ feedbackDir }) ? ` First hold in this project, so tell the person once, in plain words: a hold is a pause on the action they just marked wrong, so you do not repeat it. To continue they say "go ahead"; to stop holds they run \`thumbgate holds off\` (every other gate stays on). ${sendGate.HOLD_EXITS}` : '';
       return `ThumbGate hold${hold.repeated ? ' (already held, one release clears it)' : ''}: thumbs-down received.${attached} ${what}${lesson}`;
