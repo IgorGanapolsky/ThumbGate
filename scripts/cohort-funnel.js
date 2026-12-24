@@ -54,7 +54,8 @@ function matchInstall(event, installs, installsByKey) {
 function buildReport(telemetry, revenue) {
   const events = [
     ...telemetry.flatMap((row) => timedEvent(row, telemetryStage(row))),
-    ...revenue.flatMap((row) => timedEvent(row, String(row?.status).toLowerCase() === 'paid' ? 3 : -1)),
+    // A $0 row is a free trial, not a payment.
+    ...revenue.flatMap((row) => timedEvent(row, String(row?.status).toLowerCase() === 'paid' && !(row.amountKnown && row.amountCents === 0) ? 3 : -1)),
   ].sort((a, b) => a.at - b.at || a.stage - b.stage);
 
   const installs = new Map();

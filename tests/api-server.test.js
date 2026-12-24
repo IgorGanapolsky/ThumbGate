@@ -2330,6 +2330,26 @@ test('success page renders success with a GA purchase only for a Stripe-paid ses
   assert.ok(telemetryEvents.some((entry) => entry.eventType === 'checkout_success_page_view' && entry.traceId === 'trace_stubbed_paid'));
 });
 
+test('success page for a $0 trial gives the key steps but records no sale', async () => {
+  const original = billing.verifyPaidCheckoutSession;
+  billing.verifyPaidCheckoutSession = async () => ({ verified: true, reason: 'paid', session: { amount_total: 0, metadata: { planId: 'team' } } });
+  let res;
+  let body;
+  try {
+    res = await fetch(apiUrl('/success?session_id=cs_test_zerotrial123456&trace_id=trace_zero_trial'));
+    body = await res.text();
+  } finally {
+    billing.verifyPaidCheckoutSession = original;
+  }
+  assert.equal(res.status, 200);
+  assert.match(body, /Your team trial is ready\./);
+  assert.doesNotMatch(body, /gtag\('event', 'purchase'/);
+  assert.match(body, /if \(!body\.noCharge\) sendTelemetryOnce\('checkout_paid_confirmed'\)/);
+  const events = readJsonl(path.join(tmpFeedbackDir, 'telemetry-pings.jsonl')).filter((entry) => entry.traceId === 'trace_zero_trial');
+  assert.ok(events.some((entry) => entry.eventType === 'checkout_trial_page_view'));
+  assert.ok(!events.some((entry) => entry.eventType === 'checkout_success_page_view'));
+});
+
 test('dashboard auto-bootstraps local Pro auth only for localhost requests', async () => {
   const previousProMode = process.env.THUMBGATE_PRO_MODE;
   process.env.THUMBGATE_PRO_MODE = '1';
