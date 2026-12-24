@@ -23,12 +23,12 @@ OpenAI's plugin guidelines (https://developers.openai.com/plugins/app-guidelines
 
 Two more facts found in review of the code:
 *   Today, a free caller's `recall` that passed the server check would still carry a checkout link: `buildRecallResponse` calls `checkLimit('recall')`, which refuses free-tier contexts (limit 0), and then appends "Pro pack: https://thumbgate.ai/checkout/pro" to the result text.
-*   `recall` is not a pure read. Inside the caller's own store (`scripts/contextfs.js`) it creates the namespace folders on first use, appends the built context pack (up to about 6,000 characters) to `packs.jsonl`, appends to the provenance `events.jsonl`, and appends to the semantic cache. Outside it, like every connector tool call, it adds a line to the server's tool-call log (`recordToolCall`, existing behavior for all callers). No lesson, rule or other account's data is changed. Today `scripts/tool-registry.js` advertises `recall` as `readOnlyHint: true`, which is not accurate for these writes.
+*   `recall` is not a pure read. Inside the caller's own store (`scripts/contextfs.js`) it creates the namespace folders on first use, appends the built context pack (up to about 6,000 characters) to `packs.jsonl`, appends to the provenance `events.jsonl`, and appends to the semantic cache. Outside it, like every connector tool call, it adds a line to the server's tool-call log (`recordToolCall`, existing behavior for all callers). No lesson, rule or other account's data is changed. `scripts/tool-registry.js` advertises `recall` as `readOnlyHint: true`; that stays (see Plan).
 
 ## Goals
 
 *   A free connector caller can run `recall` 3 times per UTC day and gets a clear refusal on the 4th.
-*   Recall for a free account reads only that account's own store. It never changes lessons or rules and never touches another account's data. Its writes are limited to the list above (the caller's own store, the usage counter and the existing server tool-call log), and a test checks that every file written during a free recall is under the caller's own store directory.
+*   Recall for a free account reads only that account's own store. It never changes lessons or rules and never touches another account's data. Its writes are limited to the list above (the caller's own store, the usage counter and the existing server tool-call log), and a test checks that every file written during a free recall is under the caller's own store directory. The reviewer key, which may call only read-only tools, keeps recall exactly as today.
 *   Nothing a free caller receives from the connector (refusals and recall results) contains a link to a page with checkout buttons.
 *   Pro, operator and reviewer callers behave as they do today.
 *   Public text about the connector's free plan matches the server.
@@ -44,8 +44,8 @@ Two more facts found in review of the code:
 *   Add `recall` to `FREE_ACCOUNT_TOOLS` with `FREE_DAILY_RECALLS = 3`. Recalls are counted in the same per-day usage file as captures, keyed per credential (the same `usageId` captures use). The count is reserved before the tool runs, synchronously, so overlapping calls in one process cannot exceed 3.
 *   A reserved recall is given back only when the call throws or the result has `isError`. A recall that runs and returns nothing found counts (it did the work). This is stated in the tool description for free callers ("a lookup that finds nothing still counts"). The refund goes to the day the reservation was made (stored with the reservation), so a call that finishes after midnight UTC never reduces the next day's count.
 *   For free callers, `recall` arguments are rebuilt from an allowlist of two fields: `query` (text, cut at 500 characters, silently) and `limit` (an integer clamped to 1-5; anything else becomes 5). Every other key is dropped. `repoPath` is already refused for account callers.
-*   The free caller's `tools/list` description of `recall` says it is limited to 3 a day and should be used only when the user asks to look something up (the server already rewrites tool descriptions per caller in `hostedToolSpec`), so a model does not spend the 3 on its first three tasks.
-*   `recall` is advertised with `readOnlyHint: false` and `destructiveHint: false` (it appends to the caller's own store only), so directory reviewers see an accurate annotation. This changes the annotation for all callers of `/mcp`, not only free ones.
+*   For a free caller the `tools/list` handler replaces the `recall` description with a fixed string (`FREE_RECALL_DESCRIPTION`, in `src/api/server.js`): "Look up lessons you saved by topic. Free accounts get 3 recalls a day, and a lookup that finds nothing still counts, so call it only when the user asks to look something up. Each lookup keeps a small private cache in your own store." (no link). `hostedToolSpec` is not caller-aware, so the override is applied in the `tools/list` handler after the free filter: `listCaller.free ? tools.map(...) : tools`. The input schema is left as is (`repoPath` is refused for account callers).
+*   The `recall` annotation stays `readOnlyHint: true` (scope `mcp:read`, risk tier read-only). Changing it would break `tests/mcp-tool-annotations.test.js`, would change the OAuth scope the tool needs and would make the reviewer key (which may call only read-only tools) lose it. Instead, the free caller's description says plainly that a lookup keeps a small private cache in the account's own store. This is accepted as the same kind of internal log every read-only tool already leaves in the tool-call log; see Accepted trade-offs.
 *   In `buildRecallResponse`, when the call runs inside an account (tenant) scope, skip the local-tier upsell tail. The local `checkLimit('recall')` does not block the call (the pack is built either way; it only decides whether the tail is appended), so for hosted callers it only needs its tail removed. Access is decided earlier by the server's free branch, which classifies callers with `isFreePlan`. The hosted connector never shows an upgrade pitch to any account, so the tail is dropped for every account call, including a key with an unusual plan that the free branch does not classify as free (such a key can already recall without a daily cap today; that existing gap is out of scope here and recorded under Risks). Local (non-tenant) behavior is unchanged.
 *   Connector refusal messages carry no link: "recall is not on your plan." and "Free plan: 3 recalls a day, used up for today (resets at midnight UTC)." The capture refusal gets the same link-free treatment. `thumbgate connect` (CLI output) keeps its `/pricing` link, because the CLI is not inside a plugin.
 *   The OAuth consent page text and the free-key response body state the new allowance (3 recalls a day) so they match the server.
@@ -65,7 +65,6 @@ Two more facts found in review of the code:
 *   `scripts/free-account-key.js`
 *   `src/api/server.js`
 *   `adapters/mcp/server-stdio.js`
-*   `scripts/tool-registry.js`
 *   `tests/free-account-key.test.js`
 *   `public/pricing.html`
 *   `public/llm-context.md`
@@ -82,12 +81,46 @@ Two more facts found in review of the code:
 
 ## Detailed Implementation Plan
 
-1. `scripts/free-account-key.js`: add `recall` to `FREE_ACCOUNT_TOOLS`; add `FREE_DAILY_RECALLS = 3`; usage entries become `{ day, captures, recalls }`, read with `|| 0` so older files without `recalls` stay valid and day rollover starts both at 0. `checkFreeAllowance` counts `recall` like `capture_feedback` when `count: true`, and refuses with a link-free message. `releaseFreeCapture` (name kept) takes optional `tool` (default `'capture_feedback'`) and `day` (default today) and decrements the matching counter of that day, never below 0. The not-allowed message for other tools becomes "<tool> is not on your plan." The `issueFreeKey` limits body gains `recallsPerDay: 3`. `UPGRADE_NOTE` remains only in `connectCommand` output.
-2. `src/api/server.js` (tools/call, free branch): when the tool is `recall`, bound `limit` and `query` as above before running; reserve as for captures; `freeCaptureReservation` also stores the tool name and the UTC day of the reservation, and is set for `recall` as for `capture_feedback` (not for `feedback_stats` or `feedback_summary`, which count nothing); the catch block and the post-call `isError` check both call `releaseFreeCapture` with that tool name. `tools/list` already filters by `FREE_ACCOUNT_TOOLS`. Update the consent lines ("Save your thumbs up and thumbs down (2 a day on Free)" and the read line) to mention 3 recalls a day.
-3. `adapters/mcp/server-stdio.js`: in `buildRecallResponse`, append the upsell tail only when there is no tenant data scope (`tenantDataScope()` is null).
-4. `tests/free-account-key.test.js`: (a) a free key lists and may call recall; the 4th call is refused; neither the refusal nor any recall result for a lesson that itself contains no URL contains `http` (the check is on text ThumbGate writes, not on a user's own lesson text); and no text a free caller can receive from ThumbGate contains `http`: the `tools/list` descriptions, the consent page, the free-key response body and the results of the other free tools; (b) a recall that throws and one that returns `isError` each leave the capture count and the recall count unchanged, checked in the usage file; (c) recall of account A never returns a lesson saved by account B, for key callers and SSO callers, including repeating A's query after B's (cache); (d) a Pro key runs recall 5 times and no usage row is written for it; (e) a free key is still refused for `search_lessons`, `retrieve_lessons`, `prevention_rules`; (f) a usage file without `recalls` is read as 0 and a new day resets it; (g) 10 parallel free recalls in one process give exactly 3 successes; (h) `limit` above 5 and a query above 500 characters are bounded; (i) a recall reserved on day D and refunded after the date changed reduces day D's count only; every file written during a free recall is under the caller's own store directory; `tools/list` shows `recall` with `readOnlyHint: false`; (j) `feedback_summary` on a free account returns the lessons it just saved (a regression test of today's behavior, kept because the design relies on it as the free user's "before").
-5. Public text: one sentence in each of `public/pricing.html` (next to the Free vs Pro comparison) and `public/llm-context.md` (next to the Pro line); write the new free-plan section in `public/docs/connectors.html`. Surfaces that call recall a Pro feature about the local tier were reviewed and stay unchanged: `public/pro.html`, `public/guide.html`, `public/guides/thumbgate-questions-answered.html`, `public/learn/what-is-thumbgate.html`, `docs/README-DETAILS.md`, `skills/thumbgate/SKILL.md`. This design supersedes the line in `docs/designs/2026-12-22-free-hosted-key.md` that says refusals carry the pricing link. Run `tests/skill-pricing-claims.test.js` and `tests/funnel-invariants.test.js`; they assert the local tier's recall limit of 0, which must still pass.
-6. Run the touched tests plus `tests/mcp-oauth-sso.test.js`, `tests/rate-limiter.test.js`, `tests/api-server.test.js` and `tests/cli-trial-and-help.test.js`.
+Phases, each leaving the build and its tests passing:
+
+**Phase 1: usage module (`scripts/free-account-key.js`).**
+*   Add `recall` to `FREE_ACCOUNT_TOOLS`; add `FREE_DAILY_RECALLS = 3`.
+*   Usage entries become `{ day, captures, recalls }`; every read uses `|| 0` so older files without `recalls` stay valid, and a day rollover starts both at 0.
+*   `checkFreeAllowance({ key, toolName, feedbackDir, count, now })` counts `recall` exactly as it counts `capture_feedback` when `count: true`, and returns `{ allowed: true, day }` (the UTC date string used for the count) or `{ allowed: false, message }`. Messages carry no link: "<tool> is not on your plan." for other tools; "Free plan: 2 thumbs a day, used up for today. It resets at midnight UTC." for captures; "Free plan: 3 recalls a day, used up for today. It resets at midnight UTC." for recall.
+*   `releaseFreeCapture({ key, feedbackDir, tool = 'capture_feedback', day })` decrements that tool's counter on `day` (default today), never below 0.
+*   `issueFreeKey` limits body gains `recallsPerDay: 3` next to `capturesPerDay`. `UPGRADE_NOTE` stays only in `connectCommand` output.
+
+**Phase 2: server branch (`src/api/server.js`).**
+*   `tools/list`: after the free filter, when `listCaller.free`, replace the `recall` entry's description with `FREE_RECALL_DESCRIPTION` (text in Plan).
+*   `tools/call`, free branch, in this order: (1) the existing blocked-argument check (`repoPath` and other path arguments are refused with the existing error, before anything is rebuilt or counted); (2) for `recall`, rebuild the arguments from the allowlist: `query` is the string value cut at 500 characters (a missing or non-string value becomes the empty string), `limit` is `Number(value)` when it is an integer from 1 to 5, otherwise 5 (so 0, negative, fractional, NaN, text and 7 all become 5); every other key is dropped; `runTool` is given the rebuilt arguments; (3) `checkFreeAllowance` with `count: true`; (4) when allowed and the tool is `capture_feedback` or `recall`, set `freeCaptureReservation = { feedbackDir, tool: name, day: allowance.day }` (not for `feedback_stats` or `feedback_summary`, which count nothing).
+*   Refund: in the catch block and after the call, `releaseFreeCapture({ key: usageId, feedbackDir, tool: reservation.tool, day: reservation.day })`. After the call: capture refunds when `result.isError` or `structuredContent.accepted === false` (as today); recall refunds only when `result.isError`. A recall that finds nothing is not refunded.
+*   Consent page strings (`renderConnectConsent`, near line 8051): free accounts see "Save your thumbs up and thumbs down (2 a day on Free)" and "Read your feedback counts and summary, and look up saved lessons (3 a day on Free)". Paid text is unchanged.
+
+**Phase 3: recall tail (`adapters/mcp/server-stdio.js`).** In `buildRecallResponse`, append the upsell tail only when `tenantDataScope()` is null.
+
+**Phase 4: public text.**
+*   `public/pricing.html`, in the paragraph after the Free vs Pro table: "In the Claude and ChatGPT connector, a free account can also look up what it saved: 3 recalls a day."
+*   `public/llm-context.md`, after the Pro line: "In the hosted Claude and ChatGPT connector a free account gets 3 recalls a day."
+*   `public/docs/connectors.html`: a new "Free plan" section listing the three free tools plus recall, 2 saves and 3 recalls a day, resetting at midnight UTC, no link to checkout.
+*   No other surface changes (see Plan for the reviewed list).
+*   `.changeset/free-connector-recall.md`: front matter `"thumbgate": patch`, one sentence.
+
+**Phase 5: tests.** Existing assertions to change: `tests/free-account-key.test.js` lines 150-152 (free `recall` is no longer refused; it asserts a result, and that `search_lessons` is refused with the new "is not on your plan" text); `tests/mcp-oauth-sso.test.js` consent-text assertions for free accounts. New tests, in `tests/free-account-key.test.js` unless noted:
+*   (a) a free key lists `recall` and may call it; the 4th call is refused with the link-free message.
+*   (b) a recall that throws and one that returns `isError` each leave both counters unchanged, read from the usage file.
+*   (c) recall of account A never returns a lesson saved by account B, for key callers (here) and SSO callers (in `tests/mcp-oauth-sso.test.js`), including repeating A's query after B's.
+*   (d) a Pro key runs recall 5 times and no usage row is written for it.
+*   (e) a free key is still refused for `search_lessons`, `retrieve_lessons`, `prevention_rules`.
+*   (f) a usage file without `recalls` reads as 0; a new day resets it (the clock is passed as `now`).
+*   (g) 10 parallel free recalls in one process give exactly 3 successes.
+*   (h) `limit` values 0, -1, 2.5, "x", 7 become 5 and a 600-character query is cut at 500.
+*   (i) a refund after the date changed reduces the reservation day's count only; every file written during a free recall is under the caller's own store directory.
+*   (j) no ThumbGate-written text a free caller receives contains `http`: refusal messages, the `tools/list` descriptions, the consent lines (the text lines in the `can` list, not the whole HTML page, which has form targets), the free-key response body, and the results of the other free tools; recall results are checked using a saved lesson that contains no URL.
+*   (k) the free caller's `tools/list` shows `FREE_RECALL_DESCRIPTION` for `recall`; a Pro caller's shows the registry description; `recall` is still `readOnlyHint: true`.
+*   (l) `buildRecallResponse` inside a tenant data scope has no "Pro pack" or `http`; outside one it still has the tail (same file, using `withDataScope`).
+*   (m) `feedback_summary` on a free account returns the lessons it just saved (a regression test of today's behavior, kept because the design relies on it as the free user's "before").
+
+**Phase 6: run.** The touched tests, plus `tests/mcp-tool-annotations.test.js`, `tests/tool-registry.test.js`, `tests/mcp-oauth-reviewer.test.js`, `tests/mcp-oauth-sso.test.js`, `tests/rate-limiter.test.js`, `tests/skill-pricing-claims.test.js`, `tests/funnel-invariants.test.js`, `tests/cli-trial-and-help.test.js`, `tests/api-server.test.js`.
 
 ## Risks and mitigations
 
@@ -104,3 +137,4 @@ Two more facts found in review of the code:
 *   Free recall appends small provenance and cache entries in the caller's own store (bounded by 3 calls a day and the query cap) instead of being write-free.
 *   The counter is not cross-process safe (as for captures).
 *   An empty recall result still counts toward the 3.
+*   `recall` stays advertised as read-only although it leaves small private cache and provenance entries in the caller's own store (the same kind of internal log every read-only tool leaves in the tool-call log). The free description discloses it. Changing the annotation would alter OAuth scopes and the reviewer key's access, which is out of scope.
