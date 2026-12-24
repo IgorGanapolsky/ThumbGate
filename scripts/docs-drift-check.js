@@ -20,8 +20,6 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const OLD_HOST = 'thumbgate-production.up.railway.app';
-// The version npm still serves. Kept in one place, config/product-facts.json.
-const FROZEN_NPM_VERSION = require('../config/product-facts.json').publishedVersion;
 const SITE = process.env.THUMBGATE_DRIFT_SITE || 'https://thumbgate.ai';
 
 // Files people and answer engines read. Historical records (CHANGELOG, dated evidence and audit
@@ -198,13 +196,15 @@ async function fetchJson(url, init) {
 async function listingVersions() {
   const out = {};
   const tryGet = async (name, fn) => { try { out[name] = await fn(); } catch (e) { out[name] = `error: ${e.message}`; } };
-  // The release people install (install.sh, Homebrew, the plugin). npm is frozen at 1.93.0 and is not a ThumbGate route.
+  // The release people install (install.sh, Homebrew, the plugin).
   await tryGet('release', async () => {
     const { status, text } = await fetchText('https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/latest.txt');
     const version = text.trim().split(/\s+/)[0];
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`release channel -> HTTP ${status}`);
     return version;
   });
+  // npm is frozen and is not a ThumbGate route. Read only because the MCP Registry entry installs from it.
+  await tryGet('npm', async () => (await fetchJson('https://registry.npmjs.org/thumbgate/latest')).version);
   await tryGet('health', async () => (await fetchJson(`${SITE}/health`)).version);
   await tryGet('openVsx', async () => (await fetchJson('https://open-vsx.org/api/IgorGanapolsky/thumbgate')).version);
   await tryGet('mcpRegistry', async () => {
@@ -235,11 +235,16 @@ function pageText(html) {
 async function checkLive({ version } = {}) {
   const findings = [];
   const versions = await listingVersions();
-  const { release } = versions;
+  const { release, npm } = versions;
   for (const [name, v] of Object.entries(versions)) {
-    if (name === 'mcpRegistry' && v === FROZEN_NPM_VERSION) continue; // its entry installs from npm, so it stays there
-    if (String(v).startsWith('error:') || v !== release) {
-      findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why: `The current release is ${release}.` });
+    const failed = String(v).startsWith('error:');
+    if (name === 'npm' && !failed) continue;
+    // The registry entry installs from npm, so it must match what npm serves, frozen or not.
+    const [expected, why] = name === 'mcpRegistry'
+      ? [npm, `Its entry installs from npm, which serves ${npm}.`]
+      : [release, `The current release is ${release}.`];
+    if (failed || v !== expected) {
+      findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why });
     }
   }
   const rules = buildRules(version || release);

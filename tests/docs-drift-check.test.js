@@ -64,10 +64,11 @@ test('a live crawl that cannot reach the site still produces a report', async ()
 test('listings are compared with the GitHub release, not the frozen npm copy', async () => {
   const { checkLive } = require('../scripts/docs-drift-check');
   const realFetch = global.fetch;
-  const run = async (vsCode) => {
+  const run = async (vsCode, npm = '1.93.0') => {
     global.fetch = async (url) => {
       const reply = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
       if (/latest\.txt/.test(url)) return reply(`1.104.1 ${'a'.repeat(64)}\n`);
+      if (/npmjs/.test(url)) return reply({ version: npm });
       if (/health/.test(url) || /open-vsx/.test(url)) return reply({ version: '1.104.1' });
       if (/modelcontextprotocol/.test(url)) return reply({ server: { version: '1.93.0' } });
       if (/visualstudio/.test(url)) return reply({ results: [{ extensions: [{ versions: [{ version: vsCode }] }] }] });
@@ -78,6 +79,7 @@ test('listings are compared with the GitHub release, not the frozen npm copy', a
   try {
     assert.deepEqual(await run('1.104.1'), []);
     assert.deepEqual(await run('1.90.0'), ['vsCodeMarketplace'], 'a listing that is really behind still fails');
+    assert.deepEqual(await run('1.104.1', '1.104.1'), ['mcpRegistry'], 'if npm publishing resumes, a registry entry left at 1.93.0 is stale');
   } finally {
     global.fetch = realFetch;
   }
