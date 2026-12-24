@@ -18,7 +18,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contact-guard-'));
   savedMode = process.env.THUMBGATE_CONTACT_GUARD;
   savedFeedbackDir = process.env.THUMBGATE_FEEDBACK_DIR;
-  delete process.env.THUMBGATE_CONTACT_GUARD;
+  process.env.THUMBGATE_CONTACT_GUARD = 'block'; // most tests exercise the checks themselves; the setting test covers the default
 });
 afterEach(() => {
   if (savedMode === undefined) delete process.env.THUMBGATE_CONTACT_GUARD; else process.env.THUMBGATE_CONTACT_GUARD = savedMode;
@@ -147,6 +147,25 @@ test('non-sends and drafts pass; unrelated tools are untouched', () => {
   assert.equal(call('mcp__slack__slack_send_message', { channel_id: 'C1', text: 'hi' }), null);
 });
 
+test('the setting: warn by default, block is opt-in, do-not-contact blocks either way, off disables', () => {
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  const engine = require('../scripts/gates-engine');
+  const hook = (to) => engine.evaluateUnconditionalHardFloor({ tool_name: SEND, tool_input: { to, subject: 's', body: 'b' }, session_id: 'agent-a', cwd: dir });
+  delete process.env.THUMBGATE_CONTACT_GUARD;
+  assert.equal(guard.mode(), 'warn', 'our own agents are not limited unless the owner opts in');
+  process.env.THUMBGATE_CONTACT_GUARD = 'block';
+  assert.equal(guard.mode(), 'block');
+  assert.match(hook(EDITOR).hardFloor.gate, /contact-guard:no-history-read/);
+  delete process.env.THUMBGATE_CONTACT_GUARD;
+  const warned = hook(EDITOR);
+  assert.ok(!warned || !warned.hardFloor || !/contact-guard/.test(warned.hardFloor.gate), 'warn mode lets the send run');
+  assert.ok(warned && warned.advisories.some((a) => /contact-guard:no-history-read/.test(a.gate || '')), 'and says why');
+  guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'x' });
+  assert.match(hook(EDITOR).hardFloor.gate, /contact-guard:do-not-contact/, 'do-not-contact blocks in the default warn mode');
+  process.env.THUMBGATE_CONTACT_GUARD = 'off';
+  assert.ok(!hook(EDITOR) || !hook(EDITOR).hardFloor || !/contact-guard/.test(hook(EDITOR).hardFloor.gate));
+});
+
 test('domain do-not-contact covers subdomains but never a free-mail provider', () => {
   guard.setDoNotContact({ feedbackDir: dir, domain: 'news.example', reason: 'x' });
   assert.equal(gateOf(guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to: 'x@mail.news.example' } })), 'do-not-contact');
@@ -204,6 +223,20 @@ test('the claim is made under the same lock as the check: a stale reader cannot 
   assert.equal(gateOf(send('agent-b', D(10, '10:01'), 'two')), 'other-agent');
   const held = JSON.parse(fs.readFileSync(path.join(dir, guard.FILE_NAME), 'utf8')).contacts[EDITOR].holder.agent;
   assert.equal(held, 'agent-a');
+});
+
+test('the ledger check also blocks a hashed domain', async () => {
+  const crypto = require('node:crypto');
+  const ledger = require('../scripts/outreach-ledger');
+  const hashes = path.join(dir, 'h.json');
+  fs.writeFileSync(hashes, JSON.stringify({ domains: [{ sha256: crypto.createHash('sha256').update('news.example').digest('hex'), reason: 'hashed owner-only domain' }] }));
+  const saved = process.env.THUMBGATE_DNC_HASHES;
+  process.env.THUMBGATE_DNC_HASHES = hashes;
+  try {
+    const r = await ledger.check({ contacts: [] }, { contacts: [] }, ['x@mail.news.example'], { fetchHistory: async () => [] });
+    assert.equal(r.code, 2);
+    assert.match(r.reason, /hashed owner-only domain/);
+  } finally { if (saved === undefined) delete process.env.THUMBGATE_DNC_HASHES; else process.env.THUMBGATE_DNC_HASHES = saved; }
 });
 
 test('phone contacts work in every owner and agent operation, not just the hook', () => {
@@ -326,20 +359,21 @@ test('a Slack direct message by id is a send to a person and is checked like an 
   assert.equal(guard.isSend('mcp__slack__post_message', { channel: 'C0123456789', text: 'hi' }), false, 'a public channel is not a person');
 });
 
-test('a draft sent by its id alone is checked once the draft is recorded, and refused (even in warn mode) before', () => {
+test('a draft sent by its id alone is checked once the draft is recorded, and flagged (advice in warn mode, a refusal in block mode) before', () => {
   const sendDraft = (now) => guard.evaluate({ feedbackDir: dir, toolName: 'mcp__Gmail__send_draft', sessionId: 'a', now, toolInput: { draftId: 'r1' } });
   process.env.THUMBGATE_CONTACT_GUARD = 'warn';
-  assert.equal(sendDraft(D(10)).alwaysBlock, true);
-  delete process.env.THUMBGATE_CONTACT_GUARD;
+  assert.equal(gateOf(sendDraft(D(10))), 'unknown-recipient');
+  assert.ok(!sendDraft(D(10)).alwaysBlock, 'warn mode never limits an agent for a recipient it cannot read');
+  process.env.THUMBGATE_CONTACT_GUARD = 'block';
   guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'owner only' });
   guard.review({ feedbackDir: dir, to: EDITOR, sources: ['anywhere'], threads: ['draft:r1'], now: D(10) });
   assert.equal(gateOf(sendDraft(D(10, '12:05'))), 'do-not-contact');
 });
 
-test('a reply to a thread ThumbGate does not know is refused even with an explicit CC', () => {
+test('a reply to a thread ThumbGate does not know is flagged even with an explicit CC', () => {
   const r = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { threadId: 'unknown-thread', cc: 'other@elsewhere.example', body: 'hi' } });
   assert.equal(gateOf(r), 'unknown-recipient');
-  assert.equal(r.alwaysBlock, true);
+  assert.ok(!r.alwaysBlock, 'only block mode refuses it');
 });
 
 test('a history review by another agent does not count for the sender', () => {
@@ -387,3 +421,87 @@ test('a seeded do-not-contact phone number matches a phone recipient', () => {
     assert.equal(gateOf(r), 'do-not-contact');
   } finally { if (saved === undefined) delete process.env.THUMBGATE_OUTREACH_SEED; else process.env.THUMBGATE_OUTREACH_SEED = saved; }
 });
+
+test('default warn mode: an unknown recipient or an unreadable store advises and the send runs; block mode refuses', () => {
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  const engine = require('../scripts/gates-engine');
+  const hook = (input) => engine.evaluateUnconditionalHardFloor({ ...input, session_id: 'agent-a', cwd: dir });
+  const odd = { tool_name: 'mcp__mail__send_mail', tool_input: { recipient_email: EDITOR, body: 'b' } };
+  delete process.env.THUMBGATE_CONTACT_GUARD;
+  const warned = hook(odd);
+  assert.ok(!warned || !warned.hardFloor || !/contact-guard/.test(warned.hardFloor.gate), 'the default never refuses for an unreadable recipient field');
+  assert.ok(warned.advisories.some((a) => /contact-guard:unknown-recipient/.test(a.gate || '') && /THUMBGATE_CONTACT_GUARD=block/.test(a.message)), 'and names the opt-in');
+  fs.writeFileSync(path.join(dir, 'contacts.json'), '{not json');
+  const broken = hook({ tool_name: SEND, tool_input: { to: EDITOR, subject: 's', body: 'b' } });
+  assert.ok(!broken || !broken.hardFloor || !/contact-guard/.test(broken.hardFloor.gate), 'an unreadable store advises in the default');
+  assert.ok(broken.advisories.some((a) => /contact-guard:store-unreadable/.test(a.gate || '')));
+  process.env.THUMBGATE_CONTACT_GUARD = 'block';
+  assert.match(hook({ tool_name: SEND, tool_input: { to: EDITOR, subject: 's', body: 'b' } }).hardFloor.gate, /contact-guard:store-unreadable/);
+  fs.rmSync(path.join(dir, 'contacts.json'));
+  assert.match(hook(odd).hardFloor.gate, /contact-guard:unknown-recipient/);
+});
+
+test('a hashed do-not-contact domain still blocks when the store is unreadable or the recipient field is unknown, in every mode', () => {
+  const crypto = require('node:crypto');
+  const hashes = path.join(dir, 'hashes-gap.json');
+  fs.writeFileSync(hashes, JSON.stringify({ domains: [{ sha256: crypto.createHash('sha256').update('news.example').digest('hex'), reason: 'hashed owner-only domain' }] }));
+  const saved = [process.env.THUMBGATE_DNC_HASHES, process.env.THUMBGATE_OUTREACH_SEED];
+  process.env.THUMBGATE_DNC_HASHES = hashes;
+  process.env.THUMBGATE_OUTREACH_SEED = path.join(dir, 'missing-seed.json');
+  try {
+    for (const mode of ['warn', 'block']) {
+      process.env.THUMBGATE_CONTACT_GUARD = mode;
+      const odd = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__mail__send_mail', sessionId: 'a', now: D(10), toolInput: { recipient_email: EDITOR, body: 'b' } });
+      assert.equal(gateOf(odd), 'do-not-contact');
+      assert.equal(odd.alwaysBlock, true);
+      fs.writeFileSync(path.join(dir, 'contacts.json'), '{not json');
+      const broken = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to: EDITOR } });
+      assert.equal(gateOf(broken), 'do-not-contact');
+      assert.equal(broken.alwaysBlock, true);
+      const other = guard.evaluate({ feedbackDir: dir, toolName: SEND, sessionId: 'a', now: D(10), toolInput: { to: 'ok@elsewhere.example' } });
+      assert.equal(gateOf(other), 'store-unreadable');
+      assert.ok(!other.alwaysBlock);
+      fs.rmSync(path.join(dir, 'contacts.json'));
+    }
+  } finally {
+    for (const [k, v] of [['THUMBGATE_DNC_HASHES', saved[0]], ['THUMBGATE_OUTREACH_SEED', saved[1]]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
+test('an address that cannot be parsed in an unknown field does not stop the DNC scan', () => {
+  const crypto = require('node:crypto');
+  const hashes = path.join(dir, 'hashes-null.json');
+  fs.writeFileSync(hashes, JSON.stringify({ domains: [{ sha256: crypto.createHash('sha256').update('news.example').digest('hex'), reason: 'hashed owner-only domain' }] }));
+  const saved = [process.env.THUMBGATE_DNC_HASHES, process.env.THUMBGATE_OUTREACH_SEED];
+  process.env.THUMBGATE_DNC_HASHES = hashes;
+  process.env.THUMBGATE_OUTREACH_SEED = path.join(dir, 'missing-seed.json');
+  try {
+    const r = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__mail__send_mail', sessionId: 'a', now: D(10), toolInput: { note: '+x@example.com', recipient_email: EDITOR } });
+    assert.equal(gateOf(r), 'do-not-contact');
+  } finally {
+    for (const [k, v] of [['THUMBGATE_DNC_HASHES', saved[0]], ['THUMBGATE_OUTREACH_SEED', saved[1]]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
+test('the engine records an allowed send after run(), and records nothing for a refused one', () => {
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  process.env.THUMBGATE_CONTACT_GUARD = 'warn';
+  const engine = require('../scripts/gates-engine');
+  const raw = (to) => ({ tool_name: SEND, session_id: 'agent-a', cwd: dir, tool_input: { to, subject: 's', body: 'b' } });
+  guard.setDoNotContact({ feedbackDir: dir, to: 'blocked@news.example', reason: 'owner only' });
+  engine.run(raw('blocked@news.example'));
+  assert.equal((guard.readState(dir).contacts['blocked@news.example'] || {}).holder, undefined, 'a refused send leaves no holder');
+  engine.run(raw(EDITOR));
+  const c = guard.readState(dir).contacts[EDITOR];
+  assert.equal(c && c.holder && c.holder.agent, 'agent-a', 'the allowed send is recorded by run()');
+});
+
+test('a stored do-not-contact recipient blocks a reply on an unrecorded thread, in warn mode too', () => {
+  process.env.THUMBGATE_CONTACT_GUARD = 'warn';
+  guard.setDoNotContact({ feedbackDir: dir, to: EDITOR, reason: 'owner replies by hand' });
+  const r = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__Gmail__reply', sessionId: 'agent-a', now: D(20), toolInput: { threadId: 't-never-recorded', to: EDITOR, body: 'Following up' } });
+  assert.equal(gateOf(r), 'do-not-contact');
+  const noRecipient = guard.evaluate({ feedbackDir: dir, toolName: 'mcp__Gmail__reply', sessionId: 'agent-a', now: D(20), toolInput: { threadId: 't-never-recorded', body: `cc ${EDITOR}` } });
+  assert.equal(gateOf(noRecipient), 'do-not-contact');
+});
+

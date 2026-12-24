@@ -10,11 +10,18 @@ const DASHBOARD_URL = 'https://thumbgate.ai/dashboard?utm_source=vscode&utm_medi
 const PRO_URL = 'https://thumbgate.ai/checkout/pro?utm_source=vscode&utm_medium=extension&utm_campaign=pro_follow_on&plan_id=pro';
 const GUIDE_URL = 'https://thumbgate.ai/guide?utm_source=vscode&utm_medium=extension&utm_campaign=setup';
 
+// The same version as this extension, from the GitHub release that publishes both: npm's `latest` can stay on an old
+// build. npm 12 blocks URL packages and install scripts unless a command names them, so this one allows exactly its own
+// package and the SQLite module it needs. Older npm versions ignore both flags.
+const VERSION = require('../package.json').version;
+const PACKAGE_URL = `https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/thumbgate-${VERSION}.tgz`;
+
+function npxArgs(...args) {
+  return ['--yes', '--allow-remote=root', '--allow-scripts=better-sqlite3', '--package', PACKAGE_URL, 'thumbgate', ...args];
+}
+
 function thumbgateMcpServerConfig() {
-  return {
-    command: 'npx',
-    args: ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve'],
-  };
+  return { command: 'npx', args: npxArgs('serve') };
 }
 
 function vscodeMcpServerDefinition() {
@@ -24,8 +31,8 @@ function vscodeMcpServerDefinition() {
   return new vscode.McpStdioServerDefinition({
     label: 'ThumbGate',
     command: 'npx',
-    args: ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve'],
-    version: '1.16.22',
+    args: npxArgs('serve'),
+    version: VERSION, // VS Code restarts the server when this changes
   });
 }
 
@@ -61,9 +68,9 @@ function writeWorkspaceMcpConfig(filePath = workspaceMcpPath()) {
 
 function runThumbgate(args, cwd = workspaceRoot()) {
   return new Promise((resolve) => {
-    cp.execFile('npx', ['--yes', '--package', 'thumbgate@latest', 'thumbgate', ...args], {
+    cp.execFile('npx', npxArgs(...args), {
       cwd: cwd || process.cwd(),
-      timeout: 60000,
+      timeout: 180000, // the first run downloads the package
       windowsHide: true,
     }, (error, stdout, stderr) => {
       resolve({

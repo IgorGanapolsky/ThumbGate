@@ -258,7 +258,10 @@ test('RFC 8707: token is audience-bound to the resource, mismatch rejected', () 
 
 test('expired access token resolves to null', () => {
   const store = oauth.createStore();
-  store.tokens.set('tgat_x', { boundKey: 'k', scope: 'mcp:read', clientId: 'c', expiresAt: Date.now() - 1 });
+  const row = { boundKey: 'k', scope: 'mcp:read', clientId: 'c', expiresAt: Date.now() + 60000 };
+  store.tokens.set(oauth.tokenDigest('tgat_x'), row);
+  assert.equal(oauth.resolveAccessToken(store, 'tgat_x').boundKey, 'k', 'it works before it expires');
+  row.expiresAt = Date.now() - 1;
   assert.equal(oauth.resolveAccessToken(store, 'tgat_x'), null);
   assert.equal(oauth.resolveAccessToken(store, 'nope'), null);
 });

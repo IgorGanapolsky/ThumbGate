@@ -7062,6 +7062,9 @@ switch (COMMAND) {
   case 'unblock':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'unblock')).runCli(process.argv.slice(3), { cwd: CWD });
     break;
+  case 'contacts':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'contact-guard')).runCli(process.argv.slice(3), { cwd: CWD });
+    break;
   case 'rule-preview':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'rule-preview')).runCli(process.argv.slice(3));
     break;
