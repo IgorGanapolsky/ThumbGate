@@ -487,12 +487,12 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 
 ## Pricing & buyer paths
 
-Free tier: **no daily limit on thumbs typed in the chat or sent through the local MCP tool**, **2 feedback captures/day** through the command line, VS Code, the local server and the hosted connector, and **up to 3 active auto-promoted prevention rules**. Pro ($19/mo or $149/yr) is the individual tier for unlimited rules, history-aware lessons, linked feedback session flow, personal dashboard, and DPO export. **Enterprise is custom and scoped after intake**; hosted team lesson sync and a hosted org dashboard are not general availability.
+Free tier: **no daily limit on thumbs typed in your coding agent or sent through the local MCP tool**, **2 feedback captures/day** through the command line, VS Code, the local server and the hosted connector, and **up to 3 active auto-promoted prevention rules**. Pro ($19/mo or $149/yr) is the individual tier for unlimited rules, history-aware lessons, linked feedback session flow, personal dashboard, and DPO export. **Enterprise is custom and scoped after intake**; hosted team lesson sync and a hosted org dashboard are not general availability.
 
 | | Free | Pro ($19/mo or $149/yr) | Enterprise |
 |---|---|---|---|
 | Local CLI + PreToolUse | ✅ | ✅ | Scoped after intake |
-| Feedback captures | No daily limit in the chat or the local MCP tool, 2 a day elsewhere | Unlimited on every route | Scoped after intake |
+| Feedback captures | No daily limit in your coding agent or the local MCP tool, 2 a day elsewhere | Unlimited on every route | Scoped after intake |
 | Active auto-promoted rules | up to 3 active auto-promoted prevention rules | Unlimited | Scoped after intake |
 | Personal dashboard + DPO export | — | ✅ | Reviewed during intake |
 | Hosted team lesson sync | — | — | Not general availability |

@@ -33,7 +33,7 @@ This document is the source of truth for product, pricing, traction, and proof c
 
 ### Free (local, `npx thumbgate serve`)
 
-- No daily limit on thumbs typed in the chat or sent through the local MCP tool; 2 feedback captures/day through the command line, VS Code, the local server and the hosted connector (no total cap since 2026-12-01)
+- No daily limit on thumbs typed in your coding agent or sent through the local MCP tool; 2 feedback captures/day through the command line, VS Code, the local server and the hosted connector (no total cap since 2026-12-01)
 - Up to 3 active auto-promoted prevention rules
 - No recall or lesson search
 - No exports (DPO, Databricks, HuggingFace)
