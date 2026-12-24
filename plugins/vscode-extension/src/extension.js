@@ -10,11 +10,18 @@ const DASHBOARD_URL = 'https://thumbgate.ai/dashboard?utm_source=vscode&utm_medi
 const PRO_URL = 'https://thumbgate.ai/checkout/pro?utm_source=vscode&utm_medium=extension&utm_campaign=pro_follow_on&plan_id=pro';
 const GUIDE_URL = 'https://thumbgate.ai/guide?utm_source=vscode&utm_medium=extension&utm_campaign=setup';
 
+// The same version as this extension, from the GitHub release that publishes both: npm's `latest` can stay on an old
+// build. npm 12 blocks URL packages and install scripts unless a command names them, so this one allows exactly its own
+// package and the SQLite module it needs. Older npm versions ignore both flags.
+const VERSION = require('../package.json').version;
+const PACKAGE_URL = `https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/thumbgate-${VERSION}.tgz`;
+
+function npxArgs(...args) {
+  return ['--yes', '--allow-remote=root', '--allow-scripts=better-sqlite3', '--package', PACKAGE_URL, 'thumbgate', ...args];
+}
+
 function thumbgateMcpServerConfig() {
-  return {
-    command: 'npx',
-    args: ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve'],
-  };
+  return { command: 'npx', args: npxArgs('serve') };
 }
 
 function vscodeMcpServerDefinition() {
@@ -24,8 +31,8 @@ function vscodeMcpServerDefinition() {
   return new vscode.McpStdioServerDefinition({
     label: 'ThumbGate',
     command: 'npx',
-    args: ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve'],
-    version: '1.16.22',
+    args: npxArgs('serve'),
+    version: VERSION, // VS Code restarts the server when this changes
   });
 }
 
@@ -59,11 +66,26 @@ function writeWorkspaceMcpConfig(filePath = workspaceMcpPath()) {
   return filePath;
 }
 
+// On Windows npx is npx.cmd, which Node starts only through a shell, and a shell would also read the feedback text the
+// user typed. So this runs npm's own npx script with the node.exe beside it.
+function npxCommand(args, platform = process.platform, searchPath = process.env.PATH) {
+  if (platform !== 'win32') return ['npx', args];
+  for (const dir of String(searchPath || '').split(';').map((entry) => entry.replaceAll('"', ''))) {
+    if (!path.isAbsolute(dir)) continue;
+    if (fs.existsSync(path.join(dir, 'npx.exe'))) break;
+    const script = path.join(dir, 'node_modules', 'npm', 'bin', 'npx-cli.js');
+    if (!fs.existsSync(script)) continue;
+    const node = path.join(dir, 'node.exe');
+    return [fs.existsSync(node) ? node : 'node', [script, ...args]];
+  }
+  return ['npx', args];
+}
+
 function runThumbgate(args, cwd = workspaceRoot()) {
   return new Promise((resolve) => {
-    cp.execFile('npx', ['--yes', '--package', 'thumbgate@latest', 'thumbgate', ...args], {
+    cp.execFile(...npxCommand(npxArgs(...args)), {
       cwd: cwd || process.cwd(),
-      timeout: 60000,
+      timeout: 600000, // the first run downloads the package, which took up to 3 minutes on Windows
       windowsHide: true,
     }, (error, stdout, stderr) => {
       resolve({
@@ -104,8 +126,12 @@ async function showStats() {
 
 async function initWorkspace() {
   const filePath = writeWorkspaceMcpConfig();
-  await runThumbgate(['init']);
+  const result = await runThumbgate(['init']);
   const relative = vscode.workspace.asRelativePath(filePath);
+  if (!result.ok) {
+    vscode.window.showErrorMessage(`ThumbGate MCP added to ${relative}, but thumbgate init failed: ${(result.stderr || result.message).trim()}`);
+    return;
+  }
   vscode.window.showInformationMessage(`ThumbGate MCP installed in ${relative}. Start it from MCP: List Servers.`);
 }
 
@@ -139,6 +165,7 @@ function deactivate() {}
 module.exports = {
   activate,
   deactivate,
+  npxCommand,
   thumbgateMcpServerConfig,
   workspaceMcpPath,
   writeWorkspaceMcpConfig,
