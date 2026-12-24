@@ -1,5 +1,5 @@
 /*
- * ThumbGate "Connect to your agent" panel, free preview and agent safety score.
+ * ThumbGate "Connect to your AI tool" panel, free preview and AI safety score.
  * Runs entirely in the browser. Nothing a visitor pastes or answers is sent anywhere or stored.
  * Rule patterns marked source "default" are copied verbatim from config/gates/default.json;
  * tests/connect-panel.test.js fails if they drift.

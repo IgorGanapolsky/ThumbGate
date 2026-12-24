@@ -631,7 +631,7 @@ test('homepage keeps conversion noise off while offering both paid paths', () =>
 
 test('homepage names the installers that ship', () => {
   const installPage = fs.readFileSync(path.join(__dirname, '..', 'public', 'install.html'), 'utf8');
-  assert.match(landingPage, /aria-label="Install ThumbGate for other agents"/);
+  assert.match(landingPage, /aria-label="Install ThumbGate for other AI tools"/);
   assert.match(landingPage, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(landingPage, /\/plugin install thumbgate@thumbgate-marketplace/);
   assert.match(landingPage, /thumbgate init --agent claude/);

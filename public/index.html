@@ -840,7 +840,7 @@
   <meta http-equiv="origin-trial" content="A06wj3yXAwOhT5Cd5WYdVQotlYa/OID3SW099ZQB+cs9eHeJmtH1yHudLwqDKZ7y43tQvLB4TfM/pjmUa7aJNQsAAAB4eyJvcmlnaW4iOiJodHRwczovL3d3dy50aHVtYmdhdGUuYXBwOjQ0MyIsImZlYXR1cmUiOiJXZWJNQ1AiLCJleHBpcnkiOjE4MDYzNjQ4MDAsImlzU3ViZG9tYWluIjp0cnVlLCJpc1RoaXJkUGFydHkiOnRydWV9" />
   <script src="/js/webmcp.js" defer></script>
 <!-- product-facts:home-faq-jsonld:start -->
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which agents does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which AI tools does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
 <!-- product-facts:home-faq-jsonld:end -->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ThumbGate","applicationCategory":"DeveloperApplication","operatingSystem":"Cross-platform","url":"__APP_ORIGIN__/","description":"Turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.","license":"https://opensource.org/licenses/MIT","publisher":{"@type":"Organization","name":"ThumbGate","url":"__APP_ORIGIN__"},"offers":[{"@type":"Offer","name":"ThumbGate Free","price":"0","priceCurrency":"USD","url":"__APP_ORIGIN__/install","description":"MIT local CLI: every default Denied check, 3 active learned rules, the local dashboard. No account."},{"@type":"Offer","name":"ThumbGate Pro","price":"__PRO_PRICE_DOLLARS__","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro","description":"Monthly, one developer. Unlimited active learned rules, unlimited thumbs, recall and lesson search, DPO and training-data exports."},{"@type":"Offer","name":"ThumbGate Pro (yearly)","price":"149","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro?billing_cycle=annual","description":"Yearly, one developer. Same features as monthly Pro."}]}</script>
 </head>
@@ -951,7 +951,7 @@
                 var url = 'https://thumbgate.ai/?utm_source=phone_share&utm_medium=send_to_computer';
                 var text = cmd
                   ? 'Install ThumbGate (free) on your computer. In a terminal, run:\n' + cmd + '\nMore: ' + url
-                  : 'ThumbGate (free) stops AI coding agents before they run destructive commands. Add it to your agent from your computer: ' + url;
+                  : 'ThumbGate (free) stops AI coding tools before they run destructive commands. Add it to your AI tool from your computer: ' + url;
                 var method = (navigator.share) ? 'share_sheet' : 'copy';
                 if (typeof window.tgTrack === 'function') window.tgTrack('send_to_computer_tap', { method: method, placement: 'hero' });
                 function copyText() {
@@ -980,8 +980,8 @@
         <p class="hero-note"><a href="/demo" data-cta-id="hero_demo_link">2-min demo</a> · <a href="#install">Full install steps</a></p>
       </div>
         <figure class="hero-visual hero-flow-wrap" style="border-radius:18px;padding:1px;background:linear-gradient(135deg,rgba(86,227,159,0.55),rgba(56,215,255,0.35),rgba(138,92,246,0.45));box-shadow:0 0 60px rgba(56,215,255,0.14),0 24px 70px rgba(0,0,0,0.55);">
-          <div style="border-radius:17px;background:#0a0d12;overflow:hidden;" aria-label="Interactive agent setup card for Claude Code, Grok Build, Kiro, ChatGPT (Codex), and Gemini CLI (Beta)">
-            <div role="tablist" aria-label="Choose coding agent" id="vgAgentTabs" style="display:flex;gap:4px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid #1e2634;background:#070a0f;font-family:inherit;font-weight:600;font-size:16px;line-height:1;">
+          <div style="border-radius:17px;background:#0a0d12;overflow:hidden;" aria-label="Interactive AI tool setup card for Claude Code, Grok Build, Kiro, ChatGPT (Codex), and Gemini CLI (Beta)">
+            <div role="tablist" aria-label="Choose AI tool" id="vgAgentTabs" style="display:flex;gap:4px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid #1e2634;background:#070a0f;font-family:inherit;font-weight:600;font-size:16px;line-height:1;">
               <button type="button" role="tab" data-vg-agent="claude" aria-selected="true" style="padding:7px 11px;border-radius:8px;border:1px solid #303b50;background:#151b26;color:#fff;font:inherit;cursor:pointer;">Claude Code</button>
               <button type="button" role="tab" data-vg-agent="grok" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Grok Build</button>
               <button type="button" role="tab" data-vg-agent="kiro" aria-selected="false" style="padding:7px 11px;border-radius:8px;border:1px solid transparent;background:transparent;color:#8b97ab;font:inherit;cursor:pointer;">Kiro</button>
@@ -1022,7 +1022,7 @@
               </div>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid #1e2634;background:#070a0f;font-size:16px;">
-              <button type="button" id="vgCopyForAgent" style="background:transparent;border:0;color:#c8d2df;font-family:inherit;font-weight:600;font-size:16px;line-height:1;cursor:pointer;padding:6px 0;">⧉ Copy for agent</button>
+              <button type="button" id="vgCopyForAgent" style="background:transparent;border:0;color:#c8d2df;font-family:inherit;font-weight:600;font-size:16px;line-height:1;cursor:pointer;padding:6px 0;">⧉ Copy for your AI</button>
               <a href="/how-it-works" style="color:#95a4ba;text-decoration:none;font-weight:600;">Read docs ↗</a>
             </div>
           </div>
@@ -1130,7 +1130,7 @@
           var cp1 = document.getElementById('vgCopyStep1');
           if (cp1) cp1.addEventListener('click', function(){ var t = document.getElementById('vgStep1Cmd').textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); cp1.textContent = 'Copied!'; setTimeout(function(){ cp1.textContent = 'Copy'; }, 1600); });
           var cpa = document.getElementById('vgCopyForAgent');
-          if (cpa) cpa.addEventListener('click', function(){ var t = (CFG[agent] || CFG.claude).prompt; if (navigator.clipboard) navigator.clipboard.writeText(t); cpa.textContent = '✓ Copied agent prompt'; setTimeout(function(){ cpa.textContent = '⧉ Copy for agent'; }, 1800); });
+          if (cpa) cpa.addEventListener('click', function(){ var t = (CFG[agent] || CFG.claude).prompt; if (navigator.clipboard) navigator.clipboard.writeText(t); cpa.textContent = '✓ Copied prompt for your AI'; setTimeout(function(){ cpa.textContent = '⧉ Copy for your AI'; }, 1800); });
           render();
         })();
         </script>
@@ -1155,7 +1155,7 @@
         <p class="lede">What you might say, and what ThumbGate does today.</p>
         <div class="problem-grid">
           <article class="problem"><p class="problem-q">"I keep telling my AI the same thing."</p><p>Give a mistake a thumbs down once. ThumbGate saves it as a lesson and warns your AI when it is about to repeat it. <em>Example:</em> you say "never delete my Invoices folder", and next time it tries, you get a warning first.</p></article>
-          <article class="problem"><p class="problem-q">"I'm afraid it will delete something important."</p><p>The most dangerous commands, like overwriting your shared code, are stopped on the spot. Other risky ones, like deleting a folder you marked off limits, get a warning. You can turn warnings into full stops.</p></article>
+          <article class="problem"><p class="problem-q">"I'm afraid it will delete something important."</p><p>The most dangerous commands, like overwriting your shared code, are stopped on the spot. Others, like deleting a folder you marked off limits, get a warning.</p></article>
           <article class="problem"><p class="problem-q">"It forgets what I told it yesterday."</p><p>Lessons are saved on your computer, so a new session starts with them. This works inside AI coding tools like Claude Code. In chat apps, it cannot see or stop what your AI does.</p></article>
           <article class="problem"><p class="problem-q">For business owners: "My AI helper emailed the same person twice."</p><p>Checks for this are planned for the next release and not available today. <a href="/for-business">See what is coming</a>. For now, thumbs-down the mistake so it is remembered.</p></article>
           <article class="problem"><p class="problem-q">For writers and publishers: "A helper contacted someone who asked not to be."</p><p>A do-not-contact list that always refuses is planned, not available today. <a href="/for-business">Read the plan</a>.</p></article>
@@ -1166,7 +1166,7 @@
     <section id="try">
       <div class="shell">
         <div class="section-kicker">Try your own commands</div>
-        <h2 class="section-title">Paste commands from your last agent session.</h2>
+        <h2 class="section-title">Paste commands from your last AI session.</h2>
         <p class="section-lede">See which ones the default rules leave allowed, warned, or denied. This runs in your browser and nothing you paste is sent.</p>
         <div id="preview-app" aria-label="Try the default ThumbGate rules in your browser"></div>
       </div>
@@ -1189,7 +1189,7 @@
       <div class="shell">
         <div class="section-kicker">Install</div>
         <h2 class="section-title">Add ThumbGate to your AI tool.</h2>
-        <p class="section-lede">Free to start. Pick the tool you use, or choose "I'm not a developer".</p>
+        <p class="section-lede">Pick the tool you use, or choose "I'm not a developer".</p>
 
 <div class="app-tabs" role="group" aria-label="Choose your coding app">
           <input type="radio" name="app" id="app-nodev">
@@ -1270,9 +1270,9 @@
             <details class="install-fold"><summary>See the real terminal run and how the check works</summary>
             <div class="install-visuals">
               <figure class="install-flow">
-                <svg viewBox="0 0 640 150" role="img" aria-label="Flow: the agent proposes a tool call, ThumbGate checks it, then it runs, runs with a warning, or is denied">
+                <svg viewBox="0 0 640 150" role="img" aria-label="Flow: the AI proposes a tool call, ThumbGate checks it, then it runs, runs with a warning, or is denied">
                   <rect x="8" y="49" width="150" height="52" rx="10" fill="#111722" stroke="#273246"/>
-                  <text x="83" y="81" text-anchor="middle" fill="#e8eef7" font-size="17" font-family="ui-monospace,Menlo,monospace">Agent</text>
+                  <text x="83" y="81" text-anchor="middle" fill="#e8eef7" font-size="17" font-family="ui-monospace,Menlo,monospace">AI</text>
                   <path d="M158 75h64" stroke="#9ca8ba" stroke-width="2"/><path d="M216 69l8 6-8 6" fill="none" stroke="#9ca8ba" stroke-width="2"/>
                   <rect x="226" y="41" width="188" height="68" rx="12" fill="#0d2a20" stroke="#56e39f" stroke-width="2"/>
                   <text x="320" y="71" text-anchor="middle" fill="#56e39f" font-size="17" font-weight="700" font-family="ui-monospace,Menlo,monospace">ThumbGate</text>
@@ -1316,7 +1316,7 @@
               <li><strong>Check it is on</strong>
                 <pre class="cc-cmd"><code>grok plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                 <p class="step-note"><code>thumbgate</code> is listed.</p>
-                <p class="step-note">Ask the Grok terminal agent to run <code>git push --force --dry-run</code> in a new folder you made with <code>mkdir ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init</code>. The hook's denial starts <code>[GATE:force-push] Force push blocked.</code> (the first check can instead say it could not run in time; that is also a block). A plain git error means the check did not run. <a href="/grok">Full Grok Build quick start</a>.</p></li>
+                <p class="step-note">Ask Grok Build to run <code>git push --force --dry-run</code> in a new folder you made with <code>mkdir ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init</code>. The hook's denial starts <code>[GATE:force-push] Force push blocked.</code> (the first check can instead say it could not run in time; that is also a block). A plain git error means the check did not run. <a href="/grok">Full Grok Build quick start</a>.</p></li>
               <li><strong>How to undo</strong>
                 <p class="step-note">In a terminal, run <code>grok plugin uninstall thumbgate</code>. Restart and check the list again.</p></li>
             </ol>
@@ -1341,8 +1341,8 @@
             <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
           </div>
         </div>
-        <details class="install-fold"><summary>Other agents, rule files, telemetry and the local dashboard</summary>
-        <p class="hero-note"><a href="/install" aria-label="Install ThumbGate for other agents">Also works with other agents</a>.</p>
+        <details class="install-fold"><summary>Other AI tools, rule files, telemetry and the local dashboard</summary>
+        <p class="hero-note"><a href="/install" aria-label="Install ThumbGate for other AI tools">Also works with other AI tools</a>.</p>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
 <!-- product-facts:telemetry-short:start -->
@@ -1368,7 +1368,7 @@
 <tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="catastrophic-cloud"><th><code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code> and other cloud or cluster wipes</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
-<tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the AI tool</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again</th><td>Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.</td><td>Denied (a rule that would have blocked your past safe calls stays a Warning)</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
@@ -1379,7 +1379,7 @@
         </div>
         <p class="hero-note" id="never-allow"><strong>Never returns “allow” by default.</strong> Native Auto Mode denials stand; auto-approve is opt-in. Learned rules warn by default; <a href="#learned-blocks">one setting makes them block</a>.</p>
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
-        <details class="install-fold coverage-notes"><summary>Which agents it enforces in, the four terms, the Stop hook and rule states</summary>
+        <details class="install-fold coverage-notes"><summary>Which AI tools it enforces in, the four terms, the Stop hook and rule states</summary>
 <!-- product-facts:runtimes-note:start -->
 <p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Grok Build terminal app</strong>: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. <strong>Gemini CLI</strong>: Shell commands: Denied and Warning, after release 1.104.0. <strong>Codex</strong>: Wired, untested. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
 <!-- product-facts:runtimes-note:end -->
@@ -1416,11 +1416,11 @@ $ ... "terraform destroy" | thumbgate gate-check
       <div class="shell">
         <div class="section-kicker">Security model</div>
         <h2 class="section-title">Enforced by code, outside the model.</h2>
-        <p class="section-lede"><a href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener">CrowdStrike’s OpenClaw research</a> and <a href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems" target="_blank" rel="noopener">NIST’s agent identity guidance</a> explain why policy checks belong outside the model.</p>
+        <p class="section-lede"><a href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener">CrowdStrike’s OpenClaw research</a> and <a href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems" target="_blank" rel="noopener">NIST’s guidance on identity for AI systems</a> explain why policy checks belong outside the model.</p>
         <ul class="why-list">
-          <li><strong>Denied by default.</strong> Destructive git, file, SQL and cloud commands, including reworded ones such as <code>rm -r -f /</code>, plus secrets, credential-store reads, exfiltration, <code>curl | sh</code>, persistence, agent-config writes, and an agent switching ThumbGate off.</li>
+          <li><strong>Denied by default.</strong> Destructive git, file, SQL and cloud commands, including reworded ones such as <code>rm -r -f /</code>, plus secrets, credential-store reads, exfiltration, <code>curl | sh</code>, persistence, AI-tool settings writes, and an AI switching ThumbGate off.</li>
           <li><strong>Asks or warns.</strong> The host asks before <code>npm publish</code> and <code>--no-verify</code>. Production deploys and network egress warn; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) denies them.</li>
-          <li><strong>Out of scope.</strong> Not a sandbox. It does not prevent prompt injection and does not read code inside a script the agent runs. A missing runtime fails closed; <code>THUMBGATE_FAIL_MODE=open</code> opts out.</li>
+          <li><strong>Out of scope.</strong> Not a sandbox. It does not prevent prompt injection and does not read code inside a script the AI runs. A missing runtime fails closed; <code>THUMBGATE_FAIL_MODE=open</code> opts out.</li>
           <li><strong>Team policy.</strong> A thumbs-down becomes a shared rule on every teammate's machine, with owner alerts and a hash-chained rule history. $24/user/month, 14-day trial. <a href="/pricing#team-seats" data-cta-id="security_team_seats">Choose seats</a>.</li>
         </ul>
         <p class="hero-note">We red-team ourselves in public. Our first run let 14 of 59 hook cases through. After the December 15 fix every attack case is denied or asked. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md" target="_blank" rel="noopener">Every case and result</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359" target="_blank" rel="noopener">open gaps (#6359)</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THREAT_MODEL.md" target="_blank" rel="noopener">threat model</a>. We wrote both the cases and the fixes.</p>
@@ -1561,7 +1561,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What is free?</button><div class="faq-a">The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does Pro add?</button><div class="faq-a">Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does ThumbGate not do?</button><div class="faq-a">It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on.</div></div>
-<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which agents does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
+<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which AI tools does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
 <!-- product-facts:home-faq:end -->
         </div>
       </div>
@@ -1569,7 +1569,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
     <section class="final">
       <div class="shell">
-        <h2 class="section-title">Stop your agent before it repeats last week's mistake.</h2>
+        <h2 class="section-title">Stop your AI before it repeats last week's mistake.</h2>
         <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:22px">
           <a class="nav-buy" href="#install" data-cta-id="final_install_free">Install free</a>
           <a class="final-pro-link" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Or get Pro</a>
@@ -1579,7 +1579,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           <p style="margin:0;opacity:.8;font-size:1em">You get a short welcome series, then release notes. Unsubscribe any time.</p>
           <label for="launch-list-email" style="position:absolute;left:-9999px">Email</label>
           <input id="launch-list-email" type="email" name="email" placeholder="Your email" required autocomplete="email" style="padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit">
-          <label for="launch-list-pain" style="font-size:1em;opacity:.9">Optional: what's the last thing your coding agent did that you had to undo?</label>
+          <label for="launch-list-pain" style="font-size:1em;opacity:.9">Optional: what's the last thing your AI coding tool did that you had to undo?</label>
           <textarea id="launch-list-pain" name="pain" rows="2" maxlength="500" style="padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit"></textarea>
           <button type="submit" class="nav-buy" style="justify-self:start;cursor:pointer">Get release notes</button>
           <p id="launch-list-status" aria-live="polite" style="margin:0;font-size:1em"></p>
