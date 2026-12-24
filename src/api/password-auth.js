@@ -1,19 +1,16 @@
 'use strict';
 
-/**
- * Email and password accounts for thumbgate.ai, built only on node:crypto.
- *
- * - Passwords are stored as salted scrypt hashes (never the password), compared in constant time.
- * - A password can only be set from an emailed single-use link, so every account owns its address from the first
- *   day. Nobody can register an address they cannot read, and a typed address alone never signs anyone in.
- * - Links are random 256-bit values stored as SHA-256 hashes, expire (1 hour to reset, 24 hours to create) and
- *   work once. At most three links are open per address, and using one closes the rest.
- * - Repeated attempts are limited in memory by address and by network address.
- */
+// Email and password accounts for thumbgate.ai, built only on node:crypto.
+// - Passwords are stored as salted scrypt hashes, compared in constant time.
+// - A password can only be set from an emailed single-use link, so nobody can register an address they cannot read.
+// - Links are random 256-bit values stored as SHA-256 hashes; they expire (1 hour reset, 24 hours create) and work once.
+//   At most three are open per address, and using one closes the rest.
+// - Repeated attempts are limited in memory by address and by network address.
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { promisify } = require('node:util');
 
 const STORE_FILE = 'password-accounts.json';
 const SCRYPT_PARAMS = { N: 32768, r: 8, p: 1, keylen: 64, maxmem: 64 * 1024 * 1024 };
@@ -50,14 +47,7 @@ function passwordProblem(password, email = '') {
   return '';
 }
 
-function scryptAsync(password, salt, params) {
-  return new Promise((resolve, reject) => {
-    crypto.scrypt(password, salt, params.keylen, { N: params.N, r: params.r, p: params.p, maxmem: params.maxmem }, (err, key) => {
-      if (err) reject(err);
-      else resolve(key);
-    });
-  });
-}
+const scryptAsync = (password, salt, { keylen, ...options }) => promisify(crypto.scrypt)(password, salt, keylen, options);
 
 async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
@@ -97,11 +87,8 @@ function createPasswordStore({ dir, now = () => Date.now() } = {}) {
 
   function read() {
     try {
-      const raw = JSON.parse(fs.readFileSync(storePath, 'utf8'));
-      return {
-        accounts: raw && typeof raw.accounts === 'object' && raw.accounts ? raw.accounts : {},
-        tokens: raw && typeof raw.tokens === 'object' && raw.tokens ? raw.tokens : {},
-      };
+      const raw = JSON.parse(fs.readFileSync(storePath, 'utf8')) || {};
+      return { accounts: raw.accounts || {}, tokens: raw.tokens || {} };
     } catch {
       return { accounts: {}, tokens: {} };
     }
@@ -122,6 +109,9 @@ function createPasswordStore({ dir, now = () => Date.now() } = {}) {
     const hashes = Object.keys(data.tokens);
     while (hashes.length > MAX_STORED_TOKENS) delete data.tokens[hashes.shift()];
   }
+
+  const isLinkShaped = (raw) => typeof raw === 'string' && raw.length >= 20 && raw.length <= 200;
+  const liveDetails = (token) => (token && Number(token.expiresAt) > now() ? { purpose: token.purpose, email: token.email, next: token.next } : null);
 
   return {
     hasAccount(email) {
@@ -156,13 +146,11 @@ function createPasswordStore({ dir, now = () => Date.now() } = {}) {
     },
     // Looks at a link without using it, so opening it (or a mail scanner fetching it) costs nothing.
     peekToken(raw) {
-      if (typeof raw !== 'string' || raw.length < 20 || raw.length > 200) return null;
-      const token = read().tokens[sha256Hex(raw)];
-      return token && Number(token.expiresAt) > now() ? { purpose: token.purpose, email: token.email, next: token.next } : null;
+      return liveDetails(isLinkShaped(raw) ? read().tokens[sha256Hex(raw)] : null);
     },
     // Uses a link up. Only the first caller gets the details.
     consumeToken(raw) {
-      if (typeof raw !== 'string' || raw.length < 20 || raw.length > 200) return null;
+      if (!isLinkShaped(raw)) return null;
       const data = read();
       const hash = sha256Hex(raw);
       const token = data.tokens[hash];
@@ -172,7 +160,7 @@ function createPasswordStore({ dir, now = () => Date.now() } = {}) {
         if (otherHash === hash || other.email === token.email) delete data.tokens[otherHash];
       }
       write(data);
-      return Number(token.expiresAt) > now() ? { purpose: token.purpose, email: token.email, next: token.next } : null;
+      return liveDetails(token);
     },
   };
 }
@@ -217,15 +205,9 @@ function createAttemptLimiter({ now = () => Date.now(), maxKeys = 20000 } = {}) 
 }
 
 // ---- Pages and form handlers -------------------------------------------------------------------------------------
-/**
- * Pages and form handlers for email and password accounts: /signin (the form lives on that page), /signup,
- * /forgot-password, /signin/check-email and /signin/set-password. The account store, hashing and limits live in
- * scripts/password-auth.js; this file only joins them to the server's sessions and mailer.
- *
- * Sign-up and "forgot password" are the same act: ThumbGate emails a single-use link to the address, and the page that
- * link opens is where the password is chosen. A typed address alone never signs anyone in, and the reply to every
- * request is the same whether or not the address already has an account.
- */
+// Pages and form handlers: /signup, /forgot-password, /signin/check-email, /signin/set-password and the /signin form.
+// Sign-up and "forgot password" are one act: a single-use link is emailed, and the page it opens is where the password
+// is chosen. A typed address alone never signs anyone in, and every reply is the same whether or not an account exists.
 
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
 const ONE_HOUR = 60 * 60 * 1000;
@@ -311,6 +293,7 @@ ${bodyHtml}
 
   function send(res, status, html, headOnly = false) {
     sendHtml(res, status, html, PAGE_HEADERS, { ...PAGE_OPTIONS, headOnly });
+    return true;
   }
 
   function redirect(res, location, extraHeaders = {}) {
@@ -318,12 +301,13 @@ ${bodyHtml}
     res.end();
   }
 
+  const alertHtml = (message) => (message ? `<p class="err" role="alert">${escape(message)}</p>` : '');
   const nextQuery = (next) => (next && next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : '');
 
   // The email form shown under the Google and Apple buttons on /signin.
   function renderEmailSignin(nextPath, errorCode = '') {
     const next = safeNextPath(nextPath);
-    const error = LOGIN_ERRORS[errorCode] ? `<p class="err" role="alert">${escape(LOGIN_ERRORS[errorCode])}</p>` : '';
+    const error = alertHtml(LOGIN_ERRORS[errorCode]);
     return `<div class="or" role="separator">or sign in with your email</div>
   ${error}<form method="post" action="/signin/password" novalidate>
     <input type="hidden" name="next" value="${escape(next)}">
@@ -339,7 +323,7 @@ ${bodyHtml}
   function renderRequestPage(kind, nextPath, message = '', headOnly = false) {
     const next = safeNextPath(nextPath);
     const isSignup = kind === 'signup';
-    const alert = message ? `<p class="err" role="alert">${escape(message)}</p>` : '';
+    const alert = alertHtml(message);
     return shell(isSignup ? 'Create your account' : 'Reset your password', `  <h1>${isSignup ? 'Create your ThumbGate account' : 'Reset your password'}</h1>
   <p>${isSignup
     ? 'Enter your email address. We will email you a link where you choose a password. That is how we know the address is yours.'
@@ -353,15 +337,15 @@ ${bodyHtml}
   <p class="links"><a href="/signin${nextQuery(next)}">Back to sign in</a>${isSignup ? '' : `<br><a href="/signup${nextQuery(next)}">New here? Create an account</a>`}</p>`);
   }
 
-  function renderCheckEmail() {
-    return shell('Check your email', `  <h1>Check your email</h1>
+  const BACK_LINK = '<p class="links"><a href="/signin">Back to sign in</a></p>';
+
+  const renderCheckEmail = () => shell('Check your email', `  <h1>Check your email</h1>
   <p>If that address can be used with ThumbGate, a link is on its way. Open it to choose your password.</p>
   <p>The link works once. It lasts 1 hour for a password reset and 24 hours for a new account. If you do not see it in a few minutes, look in your spam folder.</p>
-  <p class="links"><a href="/signin">Back to sign in</a></p>`);
-  }
+  ${BACK_LINK}`);
 
   function renderSetPassword(token, email, message = '') {
-    const alert = message ? `<p class="err" role="alert">${escape(message)}</p>` : '';
+    const alert = alertHtml(message);
     return shell('Choose a password', `  <h1>Choose a password</h1>
   <p>For <strong>${escape(email)}</strong></p>
   ${alert}<form method="post" action="/signin/set-password" novalidate>
@@ -375,21 +359,15 @@ ${bodyHtml}
   </form>`);
   }
 
-  function renderLinkProblem() {
-    return shell('Link expired', `  <h1>That link has expired</h1>
+  const renderLinkProblem = () => shell('Link expired', `  <h1>That link has expired</h1>
   <p>Links work once and run out after a while. Ask for a new one and we will email it right away.</p>
   <p class="links"><a id="newLink" href="/forgot-password">Email me a new link</a><br><a href="/signin">Back to sign in</a></p>`);
-  }
 
-  function renderBusy() {
-    return shell('Please wait', `  <h1>Please wait a few minutes</h1>
+  const renderBusy = () => shell('Please wait', `  <h1>Please wait a few minutes</h1>
   <p>There were too many attempts from your network. Try again shortly.</p>
-  <p class="links"><a href="/signin">Back to sign in</a></p>`);
-  }
+  ${BACK_LINK}`);
 
-  function refuseCrossSite(res) {
-    send(res, 403, shell('Not allowed', '  <h1>That did not work</h1>\n  <p>Please use the form on thumbgate.ai.</p>\n  <p class="links"><a href="/signin">Back to sign in</a></p>'));
-  }
+  const refuseCrossSite = (res) => send(res, 403, shell('Not allowed', `  <h1>That did not work</h1>\n  <p>Please use the form on thumbgate.ai.</p>\n  ${BACK_LINK}`));
 
   function emailLink(token, req) {
     return `${getLinkOrigin(req)}/signin/set-password?token=${encodeURIComponent(token)}`;
@@ -417,10 +395,7 @@ ${bodyHtml}
     const form = await parseFormBody(req, MAX_FORM_BYTES);
     const next = safeNextPath(form.next);
     const email = normalizeEmail(form.email);
-    if (!email) {
-      send(res, 400, renderRequestPage(kind, next, 'Enter a full email address, like name@example.com.'));
-      return;
-    }
+    if (!email) return send(res, 400, renderRequestPage(kind, next, 'Enter a full email address, like name@example.com.'));
     Promise.resolve().then(() => mailLink(req, email, next)).catch((err) => log(`[password-auth] link email failed: ${err && err.message}`));
     redirect(res, '/signin/check-email');
   }
@@ -471,18 +446,13 @@ ${bodyHtml}
     const isGet = req.method === 'GET' || isHead;
     const next = parsed.searchParams.get('next');
     if (isGet && (pathname === '/signup' || pathname === '/forgot-password')) {
-      send(res, 200, renderRequestPage(pathname === '/signup' ? 'signup' : 'reset', next), isHead);
-      return true;
+      return send(res, 200, renderRequestPage(pathname === '/signup' ? 'signup' : 'reset', next), isHead);
     }
-    if (isGet && pathname === '/signin/check-email') {
-      send(res, 200, renderCheckEmail(), isHead);
-      return true;
-    }
+    if (isGet && pathname === '/signin/check-email') return send(res, 200, renderCheckEmail(), isHead);
     if (isGet && pathname === '/signin/set-password') {
       const token = parsed.searchParams.get('token') || '';
       const pending = storeFor().peekToken(token);
-      send(res, pending ? 200 : 410, pending ? renderSetPassword(token, pending.email) : renderLinkProblem(), isHead);
-      return true;
+      return send(res, pending ? 200 : 410, pending ? renderSetPassword(token, pending.email) : renderLinkProblem(), isHead);
     }
     if (req.method !== 'POST') return false;
     if (pathname === '/signup') await handleRequestPost(req, res, 'signup');

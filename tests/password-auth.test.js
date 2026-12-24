@@ -50,10 +50,14 @@ test('a password is stored as a salted scrypt hash and checks in constant time',
   assert.equal(await verifyPasswordHash(STRONG, 's1$999999999$8$1$AAAA$AAAA'), false, 'an absurd cost is refused, not run');
 });
 
-test('links work once, expire, and never sit in the store in the clear', () => {
+// A store in its own folder with a clock the test moves by hand; the folder is removed when the test ends.
+function withStore(startMs, run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pw-store-'));
-  let clock = 1_000_000;
-  const store = createPasswordStore({ dir, now: () => clock });
+  const clock = { ms: startMs };
+  try { run({ dir, clock, store: createPasswordStore({ dir, now: () => clock.ms }) }); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('links work once, expire, and never sit in the store in the clear', () => withStore(1_000_000, ({ dir, clock, store }) => {
   const raw = store.issueToken('reset', PERSON, '/admin');
   assert.ok(!fs.readFileSync(path.join(dir, 'password-accounts.json'), 'utf8').includes(raw));
   assert.deepEqual(store.peekToken(raw), { purpose: 'reset', email: PERSON, next: '/admin' });
@@ -63,36 +67,31 @@ test('links work once, expire, and never sit in the store in the clear', () => {
   assert.equal(store.peekToken(raw), null);
 
   const late = store.issueToken('reset', PERSON);
-  clock += 60 * 60 * 1000 + 1;
+  clock.ms += 60 * 60 * 1000 + 1;
   assert.equal(store.peekToken(late), null, 'a reset link lasts an hour');
   const signup = store.issueToken('signup', PERSON);
-  clock += 23 * 60 * 60 * 1000;
+  clock.ms += 23 * 60 * 60 * 1000;
   assert.ok(store.peekToken(signup), 'a sign-up link lasts a day');
-  clock += 2 * 60 * 60 * 1000;
+  clock.ms += 2 * 60 * 60 * 1000;
   assert.equal(store.peekToken(signup), null);
   assert.equal(store.peekToken('x'), null);
   assert.equal(store.peekToken(undefined), null);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
+}));
 
-test('using one link closes the others, and asking again does not cancel a link already sent', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pw-store-'));
-  let clock = 5_000;
-  const store = createPasswordStore({ dir, now: () => clock });
+test('using one link closes the others, and asking again does not cancel a link already sent', () => withStore(5_000, ({ clock, store }) => {
   const first = store.issueToken('reset', PERSON);
-  clock += 10;
+  clock.ms += 10;
   const second = store.issueToken('reset', PERSON);
   assert.ok(store.peekToken(first), 'the first link still works');
-  clock += 10;
-  store.issueToken('reset', PERSON);
-  clock += 10;
-  store.issueToken('reset', PERSON);
+  for (let i = 0; i < 2; i += 1) {
+    clock.ms += 10;
+    store.issueToken('reset', PERSON);
+  }
   assert.equal(store.peekToken(first), null, 'at most three stay open');
   assert.ok(store.peekToken(second));
   store.consumeToken(second);
   assert.equal(store.consumeToken(first), null);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
+}));
 
 test('the attempt limiter counts inside a window and starts over after it', () => {
   let clock = 0;
@@ -161,11 +160,16 @@ async function whoAmI(cookie) {
   return res.json();
 }
 
-async function createAccount(email, password) {
+// Posts a form that sends mail, with an empty outbox first and the background send finished after.
+async function askFor(route, fields) {
   outbox.length = 0;
-  const asked = await post('/signup', { email });
-  assert.equal(asked.status, 303);
+  const res = await post(route, fields);
   await settle();
+  return res;
+}
+
+async function createAccount(email, password) {
+  assert.equal((await askFor('/signup', { email })).status, 303);
   assert.equal(outbox.length, 1);
   const done = await post('/signin/set-password', { token: tokenFrom(outbox[0]), password, confirm: password });
   assert.equal(done.status, 303);
@@ -187,12 +191,10 @@ test('the sign-in page offers the email form beside Google and Apple, with large
 });
 
 test('sign up, confirm, sign in, forget, reset and sign in again', async () => {
-  outbox.length = 0;
-  const asked = await post('/signup', { email: 'New.Person@Example.test', next: '/admin' });
+  const asked = await askFor('/signup', { email: 'New.Person@Example.test', next: '/admin' });
   assert.equal(asked.status, 303);
   assert.equal(asked.headers.get('location'), '/signin/check-email');
   assert.equal(sessionCookie(asked), undefined, 'asking for a link signs nobody in');
-  await settle();
   assert.equal(outbox.length, 1);
   assert.equal(outbox[0].to, PERSON);
   assert.equal(outbox[0].kind, 'signup');
@@ -245,10 +247,8 @@ test('sign up, confirm, sign in, forget, reset and sign in again', async () => {
   assert.equal((await whoAmI(secondSession)).authenticated, true);
 
   // Forget the password: the reply is the same, the email says reset, and the new password replaces the old one.
-  outbox.length = 0;
-  const forgot = await post('/forgot-password', { email: PERSON });
+  const forgot = await askFor('/forgot-password', { email: PERSON });
   assert.equal(forgot.headers.get('location'), '/signin/check-email');
-  await settle();
   assert.equal(outbox.length, 1);
   assert.equal(outbox[0].kind, 'reset');
   assert.equal(outbox[0].expiresInText, '1 hour');
@@ -287,10 +287,8 @@ test('the reply is the same for an address with an account, without one, and wit
 });
 
 test('owner addresses never use a password, and no mail is sent for them', async () => {
-  outbox.length = 0;
-  const asked = await post('/signup', { email: OWNER });
+  const asked = await askFor('/signup', { email: OWNER });
   assert.equal(asked.headers.get('location'), '/signin/check-email', 'same reply');
-  await settle();
   assert.equal(outbox.length, 0);
   const tried = await post('/signin/password', { email: OWNER, password: STRONG });
   assert.match(tried.headers.get('location'), /pw_error=invalid/);
@@ -299,9 +297,7 @@ test('owner addresses never use a password, and no mail is sent for them', async
 
 test('a typed address cannot reach a Google or Apple account: only the inbox owner can set a password', async () => {
   // Someone asks for a link for an address they do not own. Without the emailed link they have nothing.
-  outbox.length = 0;
-  await post('/signup', { email: 'victim.person@example.test' });
-  await settle();
+  await askFor('/signup', { email: 'victim.person@example.test' });
   assert.equal(outbox.length, 1);
   for (const password of [STRONG, 'attacker chosen phrase']) {
     const tried = await post('/signin/password', { email: 'victim.person@example.test', password });
@@ -322,9 +318,7 @@ test('eight wrong tries lock that address for a while, and a reset opens it agai
   const locked = await post('/signin/password', { email, password: STRONG });
   assert.match(locked.headers.get('location'), /pw_error=locked/, 'even the right password waits');
   assert.equal(sessionCookie(locked), undefined);
-  outbox.length = 0;
-  await post('/forgot-password', { email });
-  await settle();
+  await askFor('/forgot-password', { email });
   const fresh = 'a fresh passphrase here';
   assert.equal((await post('/signin/set-password', { token: tokenFrom(outbox[0]), password: fresh, confirm: fresh })).status, 303);
   assert.ok(sessionCookie(await post('/signin/password', { email, password: fresh })));
@@ -358,21 +352,14 @@ test('forms from another site are refused', async () => {
 });
 
 test('"next" survives the email path and never leaves the site', async () => {
-  outbox.length = 0;
-  await post('/signup', { email: 'redirect.person@example.test', next: 'https://evil.example/steal' });
-  await settle();
+  await askFor('/signup', { email: 'redirect.person@example.test', next: 'https://evil.example/steal' });
   const done = await post('/signin/set-password', { token: tokenFrom(outbox[0]), password: STRONG, confirm: STRONG });
   assert.equal(done.headers.get('location'), '/dashboard');
 });
 
 test('the email link always points at ThumbGate, whatever Host header arrives', async () => {
   outbox.length = 0;
-  await fetch(`${origin}/signup`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', origin, 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https' },
-    body: form({ email: 'host.person@example.test' }),
-    redirect: 'manual',
-  });
+  await post('/signup', { email: 'host.person@example.test' }, { 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https' });
   await settle();
   assert.equal(outbox.length, 1);
   assert.ok(!outbox[0].link.includes('evil.example'), outbox[0].link);

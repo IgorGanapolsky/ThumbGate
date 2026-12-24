@@ -7924,10 +7924,9 @@ function isSameOriginFormPost(req) {
   return !site || site === 'same-origin' || site === 'none';
 }
 
-let passwordMailSender = (...args) => resendMailer.sendPasswordLinkEmail(...args);
-function setPasswordMailerForTests(fn) {
-  passwordMailSender = typeof fn === 'function' ? fn : ((...args) => resendMailer.sendPasswordLinkEmail(...args));
-}
+const sendPasswordLinkWithResend = (...args) => resendMailer.sendPasswordLinkEmail(...args);
+let passwordMailSender = sendPasswordLinkWithResend;
+const setPasswordMailerForTests = (fn) => { passwordMailSender = typeof fn === 'function' ? fn : sendPasswordLinkWithResend; };
 
 let passwordAuthRoutes = null;
 function getPasswordAuthRoutes() {

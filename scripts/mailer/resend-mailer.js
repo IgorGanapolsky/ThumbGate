@@ -695,9 +695,8 @@ function renderPasswordLinkBodies({ kind, link, expiresInText }) {
 
 async function sendPasswordLinkEmail({ to, kind, link, expiresInText, idempotencyKey, fetchImpl, dnsResolver } = {}) {
   if (!isNonEmptyString(to)) throw new Error('sendPasswordLinkEmail: `to` is required');
-  const cleanTo = extractEmailAddress(to).toLowerCase();
   const { subject, html, text } = renderPasswordLinkBodies({ kind, link, expiresInText });
-  return sendEmail({ to: cleanTo, subject, html, text, replyTo: getReplyTo(), idempotencyKey, fetchImpl, dnsResolver });
+  return sendEmail({ to: extractEmailAddress(to).toLowerCase(), subject, html, text, replyTo: getReplyTo(), idempotencyKey, fetchImpl, dnsResolver });
 }
 
 function hasPriorSentSignupWelcome(ledgerPath, normalizedEmail) {
