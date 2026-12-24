@@ -330,8 +330,9 @@ test('homepage navbar exposes paid-user Log in drawer and exchanges keys for an 
     assert.equal(ownerSession.authenticated, true);
     assert.equal(ownerSession.tier, 'Free');
 
-    // 5b. Subscribed Google user -> tier 'Pro' and survives redeploy
-    provisionApiKey('cus_paid_subscriber_1', { customerEmail: 'subscriber@thumbgate.ai', entitlementKind: 'subscription', subscriptionId: 'sub_live_test_1', source: 'stripe_webhook_checkout_completed' });
+    // 5b. Subscribed Google user who has shown the key -> tier 'Pro' and survives redeploy
+    const showedKey = (issued, email) => require('../scripts/billing').linkKeyAccount(issued.key, serverTestHooks.hashDataIdentity('sso_free', email));
+    showedKey(provisionApiKey('cus_paid_subscriber_1', { customerEmail: 'subscriber@thumbgate.ai', entitlementKind: 'subscription', subscriptionId: 'sub_live_test_1', source: 'stripe_webhook_checkout_completed' }), 'subscriber@thumbgate.ai');
     mockGoogleJwt(makeUserJwt('subscriber@thumbgate.ai', 'google_uid_sub_1'));
     const goodState = await issueFreshState();
     const goodCbRes = await fetch(`${origin}/v1/cloud/sso/callback?provider=google&code=sub_google_code&state=${goodState}`, googleCbOpts());
@@ -500,13 +501,13 @@ test('homepage navbar exposes paid-user Log in drawer and exchanges keys for an 
     // Replaying consumed Apple state must fail closed
     assert.equal((await postAppleForm({ code: 'valid_apple_code_free', state: freeAppleAuth.state })).headers.get('location'), '/dashboard?sso_error=invalid_state');
 
-    // A5. Subscribed Apple private-relay user -> tier 'Pro' and survives redeploy
-    provisionApiKey('cus_paid_apple_relay_1', {
+    // A5. Subscribed Apple private-relay user who has shown the key -> tier 'Pro' and survives redeploy
+    showedKey(provisionApiKey('cus_paid_apple_relay_1', {
       customerEmail: 'relay-pro@privaterelay.appleid.com',
       entitlementKind: 'subscription',
       subscriptionId: 'sub_apple_live_1',
       source: 'stripe_webhook_checkout_completed',
-    });
+    }), 'relay-pro@privaterelay.appleid.com');
     const proAppleAuth = await issueAppleAuth();
     nextAppleIdToken = signAppleIdToken({
       iss: 'https://appleid.apple.com',
@@ -671,8 +672,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3290: the Cursor and Codex tabs install from the GitHub release instead of npm, which still serves 1.93.0 (20 Dec 2026).
   // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
   // 21 Dec 2026: the hero's BLOCKED terminal is HTML text (was a video still), so it counts; the cap stays at 3450.
-  // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents. 3500: phone-only "Send this to my computer" button (22 Dec 2026).
-  assert.ok(words.length <= 3500,`visible homepage is ${words.length} words`);
+  // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents. 3500: phone-only "Send this to my computer" button (22 Dec 2026). 3505: the hero agent picker replaces the single Claude command (24 Dec 2026). 3530: the labelled 22-second teaser under the setup card (24 Dec 2026).
+  assert.ok(words.length <= 3530,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -709,7 +710,7 @@ test('hero is headline, one sentence and one CTA, with the BLOCKED replay, a Pro
   assert.doesNotMatch(hero, /Replay Session 1|Browser tools|Copy for agent|BLOCKED<\/span> ·/, 'the hero carries no setup card, replay button or repeated deny list');
   assert.match(hero, /<figure class="hero-demo"[\s\S]*id="hero-video"/, 'the BLOCKED replay is the hero visual');
   assert.match(hero, /class="hero-term-stamp">BLOCKED<\/span>[\s\S]*\[GATE:force-push\] Force push blocked\./, 'the BLOCKED terminal is real markup, not a video still');
-  assert.match(hero, /id="heroInstallText">claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate</, 'the copied command is visible next to its button');
+  assert.match(hero, /id="heroInstallText"><\/span>/, 'the copied command is filled in for the agent the visitor picks, never a fixed Claude command');
   assert.doesNotMatch(hero, /flags? the next matching call[^.]*\b(?:can't|cannot|never) (?:violate|repeat)/i, 'learned rules warn by default; no never-again promise');
   assert.match(hero, /Claude Code, Grok Build, Kiro, Codex \(Beta\) &amp; Gemini CLI \(Beta\)<\/p>/, 'the eyebrow lists the same five agents as the setup tabs, with no trailing period');
   assert.match(hero, /id="hero-pro"[\s\S]*every rule you teach stays active \(Free keeps 3\)/, 'one above-the-fold reason to choose Pro');
