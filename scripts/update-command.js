@@ -76,7 +76,8 @@ function detectInstallMethod({ pkgRoot = PKG_ROOT, env = process.env } = {}) {
   if (/\/\.thumbgate\/runtime\//.test(norm)) return 'runtime';
   if (/\/_npx\//.test(norm)) return 'npx';
   if (/\/Cellar\/thumbgate\//.test(norm)) return 'homebrew';
-  if (/\/scoop\/apps\/thumbgate\//i.test(norm)) return 'scoop';
+  // <any Scoop root>/apps/thumbgate/<version>/node_modules/thumbgate: SCOOP can point the root anywhere.
+  if (/\/apps\/thumbgate\/[^/]+\/node_modules\/thumbgate$/i.test(norm)) return 'scoop';
   return 'global';
 }
 
@@ -236,6 +237,10 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
   const current = currentVersion(pkgRoot);
   console.log(`ThumbGate ${current} (installed as: ${method})`);
 
+  if (PACKAGE_MANAGERS[method] && !flag('check') && (pinned || channel === 'stable')) {
+    console.log(`${PACKAGE_MANAGERS[method].name} always installs the newest version, so it cannot follow ${pinned ? `version ${pinned}` : 'the stable channel'}. Nothing was changed.`);
+    return 1;
+  }
   const target = pinned || await targetVersion({ channel, env });
   if (!target) { console.error('Could not reach the release channel. Check your connection and try again.'); return 1; }
   writeJson(stateFile(env), { ...readJson(stateFile(env)), latestVersion: target, checkedAt: Date.now() });
@@ -280,10 +285,6 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
   if (PACKAGE_MANAGERS[method]) {
     // The package manager owns these files. An npm install on top would leave two copies fighting over one command.
     const { name, command } = PACKAGE_MANAGERS[method];
-    if (pinned) {
-      console.log(`${name} installs the newest version and cannot be pinned from here.`);
-      return 1;
-    }
     console.log(`${name} manages this copy. Update it with: ${command}`);
     return 0;
   }

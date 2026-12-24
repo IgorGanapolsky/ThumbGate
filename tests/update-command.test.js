@@ -34,9 +34,39 @@ test('detectInstallMethod tells plugin, runtime, npx and global apart', () => {
   assert.equal(uc.detectInstallMethod({ pkgRoot: mk('.npm', '_npx', 'abc', 'node_modules', 'thumbgate'), env: {} }), 'npx');
   assert.equal(uc.detectInstallMethod({ pkgRoot: mk('lib', 'node_modules', 'thumbgate'), env: {} }), 'global');
   assert.equal(uc.detectInstallMethod({ pkgRoot: mk('Cellar', 'thumbgate', '1.0.0', 'libexec', 'lib', 'node_modules', 'thumbgate'), env: {} }), 'homebrew');
-  assert.equal(uc.detectInstallMethod({ pkgRoot: mk('scoop', 'apps', 'thumbgate', 'current', 'node_modules', 'thumbgate'), env: {} }), 'scoop');
+  assert.equal(uc.detectInstallMethod({ pkgRoot: mk('scoop', 'apps', 'thumbgate', '1.0.0', 'node_modules', 'thumbgate'), env: {} }), 'scoop');
+  assert.equal(uc.detectInstallMethod({ pkgRoot: mk('Tools', 'apps', 'thumbgate', '1.0.0', 'node_modules', 'thumbgate'), env: {} }), 'scoop', 'a custom SCOOP root');
   const src = mk('checkout'); fs.mkdirSync(path.join(src, '.git'));
   assert.equal(uc.detectInstallMethod({ pkgRoot: src, env: {} }), 'source');
+});
+
+test('a Homebrew copy answers `update` itself, and refuses what Homebrew cannot do', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-brew-'));
+  const put = (root, version) => {
+    fs.mkdirSync(path.join(root, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version }));
+    fs.writeFileSync(path.join(root, 'bin', 'cli.js'), '');
+    return root;
+  };
+  const brew = put(path.join(home, 'Cellar', 'thumbgate', '1.0.0', 'libexec', 'lib', 'node_modules', 'thumbgate'), '1.0.0');
+  put(path.join(home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate'), '1.1.0');
+  const { delegateIfNewer } = require('../scripts/runtime-delegate');
+  const calls = [];
+  const run = (...args) => { calls.push(args); return { status: 0 }; };
+  assert.equal(delegateIfNewer({ argv: ['update'], env: { HOME: home }, pkgRoot: brew, run }), null);
+  assert.equal(calls.length, 0, 'update is not handed to the runtime');
+  assert.equal(delegateIfNewer({ argv: ['gate-check'], env: { HOME: home }, pkgRoot: brew, run }), 0);
+  assert.equal(calls.length, 1, 'everything else still is');
+
+  const lines = [];
+  const log = console.log;
+  console.log = (line) => lines.push(String(line));
+  try {
+    assert.equal(await uc.runUpdate(['--version', '9.9.9'], { env: { HOME: home }, pkgRoot: brew }), 1);
+    assert.equal(await uc.runUpdate(['--channel', 'stable'], { env: { HOME: home }, pkgRoot: brew }), 1);
+  } finally { console.log = log; }
+  assert.match(lines.join('\n'), /Homebrew always installs the newest version, so it cannot follow version 9\.9\.9\. Nothing was changed\./);
+  assert.match(lines.join('\n'), /cannot follow the stable channel/);
 });
 
 test('dailyNotice shows once a day, only when a newer version is cached', () => {
