@@ -6,6 +6,9 @@ const path = require('path');
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 
+// An exported CODEX_HOME would send these repairs into the real profile.
+delete process.env.CODEX_HOME;
+
 const {
   codexConfigPath,
   repairCodexHooks,

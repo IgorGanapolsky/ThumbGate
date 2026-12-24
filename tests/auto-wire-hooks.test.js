@@ -24,6 +24,8 @@ const assert = require('node:assert/strict');
 // Keep the hook bundle the same on every machine: PreSkillShellCommand is wired only
 // when the local `claude` is 2.1.332+, and tests/skill-shell-gate.test.js covers it.
 process.env.THUMBGATE_SKILL_SHELL_HOOK = '0';
+// An exported CODEX_HOME would send the Codex cases into the real profile.
+delete process.env.CODEX_HOME;
 
 const {
   detectAgent,

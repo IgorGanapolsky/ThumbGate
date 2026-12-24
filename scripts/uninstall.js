@@ -178,11 +178,21 @@ function stripThumbGate(settings) {
   return { next, removed };
 }
 
+// A TOML table header: bare or quoted keys joined by dots, with optional spaces.
+const TOML_KEY = String.raw`(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')`;
+const TOML_PATH = String.raw`${TOML_KEY}(?:[ \t]*\.[ \t]*${TOML_KEY})*`;
+const TOML_HEADER = String.raw`[ \t]*\[{1,2}[ \t]*(${TOML_PATH})[ \t]*\]{1,2}[ \t\r]*(?:#.*)?$`;
+const TOML_SECTION_HEADER = new RegExp(`^${TOML_HEADER}`, 'm');
+// The same header without its capture group: split() would put a captured name into the list of sections.
+const TOML_SECTION_START = new RegExp(`^(?=${TOML_HEADER.replace(`(${TOML_PATH})`, () => `(?:${TOML_PATH})`)})`, 'm');
+const TOML_KEY_PART = new RegExp(TOML_KEY, 'g');
+
 // Codex keeps its MCP registration in TOML. Drop ThumbGate's tables (and their sub-tables); keep the rest.
 function stripThumbGateToml(text) {
-  const sections = String(text).split(/^(?=[ \t]*\[{1,2}[\w."'-]+\]{1,2}[ \t\r]*(?:#.*)?$)/m);
-  const header = (section) => (/^[ \t]*\[{1,2}([\w."'-]+)\]/.exec(section) || [])[1] || '';
-  const serverName = (section) => (/^mcp_servers\.["']?([\w-]+)/.exec(header(section)) || [])[1];
+  const sections = String(text).split(TOML_SECTION_START);
+  const header = (section) => (TOML_SECTION_HEADER.exec(section) || [])[1] || '';
+  const keys = (section) => (header(section).match(TOML_KEY_PART) || []).map((key) => key.replace(/^(["'])(.*)\1$/, '$2'));
+  const serverName = (section) => (keys(section)[0] === 'mcp_servers' ? keys(section)[1] : undefined);
   const ourServers = new Set(sections.filter((section) => {
     const name = serverName(section);
     return name && (MENTIONS_THUMBGATE.test(name) || THUMBGATE_LAUNCHER.some((re) => re.test(section)));
@@ -190,7 +200,7 @@ function stripThumbGateToml(text) {
   const removed = [];
   const next = sections.filter((section) => {
     const ours = ourServers.has(serverName(section))
-      || (header(section).startsWith('hooks.') && MENTIONS_THUMBGATE.test(section));
+      || (keys(section)[0] === 'hooks' && keys(section).length > 1 && MENTIONS_THUMBGATE.test(section));
     if (ours) removed.push(`[${header(section)}]`);
     return !ours;
   }).join('');
@@ -208,10 +218,14 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
   const codexToml = path.join(codexHomeFor(home), 'config.toml');
   if (fs.existsSync(codexToml)) {
     // Removing the MCP server also stops its startup self-heal from wiring the hooks again.
-    const { next, removed } = stripThumbGateToml(fs.readFileSync(codexToml, 'utf8'));
-    if (removed.length) {
-      if (!dryRun) fs.writeFileSync(codexToml, next);
-      changes.push({ file: codexToml, removed });
+    try {
+      const { next, removed } = stripThumbGateToml(fs.readFileSync(codexToml, 'utf8'));
+      if (removed.length) {
+        if (!dryRun) fs.writeFileSync(codexToml, next);
+        changes.push({ file: codexToml, removed });
+      }
+    } catch (error) {
+      changes.push({ file: codexToml, removed: [], error: `could not be updated, left as is (${error.message})` });
     }
   }
   for (const file of candidateFiles({ home, projectDir })) {

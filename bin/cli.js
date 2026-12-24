@@ -691,6 +691,8 @@ function claudeHookTarget(options = {}) {
 
 // True when init could not install the Claude Code launcher or runtime, so no hooks were added.
 let claudeUnprotected = false;
+// The same for Codex: its hooks were refused, so nothing may report it as configured.
+let codexUnwired = false;
 
 function setupClaude(options = {}) {
   const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
@@ -743,7 +745,8 @@ function setupCodex() {
   if (hookResult.error) {
     console.error(`  Codex hooks were not wired: ${hookResult.error}`);
     process.exitCode = 1;
-    return true; // never report "already configured" for a failed setup
+    codexUnwired = true;
+    return false;
   }
   if (hookResult.changed) {
     console.log(`  Codex: wrote hooks to ${hookResult.hooksJsonPath || 'hooks.json'}`);
@@ -1486,10 +1489,11 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     if (detectPlatform(p.name, p.detect)) {
       const didSetup = p.setup();
       if (didSetup) configured++;
-      else if (!(claudeUnprotected && p.agent === 'claude-code')) console.log(`  ${p.name}: already configured`);
+      else if (!(claudeUnprotected && p.agent === 'claude-code') && !(codexUnwired && p.agent === 'codex')) console.log(`  ${p.name}: already configured`);
     }
   }
   if (claudeUnprotected && args.agent === 'claude-code') return; // the same wiring would only fail again below
+  if (codexUnwired && args.agent === 'codex') return;
 
   // ChatGPT — cannot be automated
   const chatgptSpec = [
@@ -1502,7 +1506,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log(`  ChatGPT: import ${path.relative(CWD, projectChatgptSpec)} in GPT Builder > Actions`);
   }
 
-  if (configured === 0 && !claudeUnprotected) console.log('  All detected platforms already configured.');
+  if (configured === 0 && !claudeUnprotected && !codexUnwired) console.log('  All detected platforms already configured.');
 
   // Agents without a native pre-tool hook surface (cline, amp, opencode) are wired
   // by their own setup function. Previously only cline was handled here: `--agent amp`
@@ -1542,7 +1546,8 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   applyMemoryTool(memoryToolWanted);
 
   console.log('');
-  if (claudeUnprotected) console.error('Setup is not finished: Claude Code has no ThumbGate hooks. Run init again when the problem above is fixed.');
+  const unprotected = [claudeUnprotected && 'Claude Code', codexUnwired && 'Codex'].filter(Boolean);
+  if (unprotected.length) console.error(`Setup is not finished: ${unprotected.join(' and ')} ${unprotected.length > 1 ? 'have' : 'has'} no ThumbGate hooks. Run init again when the problem above is fixed.`);
   else console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
   const onboardingEmail = typeof args.email === 'string'
     ? args.email.trim()
@@ -4101,8 +4106,9 @@ function install() {
     setupForge()
   ];
   const success = results.some(r => r === true);
-  if (claudeUnprotected) {
-    console.error('\nSetup is not finished: Claude Code has no ThumbGate hooks. Run install again when the problem above is fixed.');
+  if (claudeUnprotected || codexUnwired) {
+    const unprotected = [claudeUnprotected && 'Claude Code', codexUnwired && 'Codex'].filter(Boolean);
+    console.error(`\nSetup is not finished: no ThumbGate hooks for ${unprotected.join(' and ')}. Run install again when the problem above is fixed.`);
   } else if (success) {
     console.log('\nSuccess! ThumbGate is now available to your agents.');
     console.log('Try asking your agent: "Capture positive feedback for this task"');

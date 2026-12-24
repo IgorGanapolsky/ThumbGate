@@ -2296,6 +2296,17 @@ function patternMatchesCommand(regex, matchText) {
   return gateMatchCandidates(matchText).some((candidate) => regex.test(candidate));
 }
 
+// A Codex home inside the project arrives as a repo-relative path (profile/hooks.json), which names no Codex folder.
+function editsCustomCodexHooks(toolInput, affectedFiles) {
+  const home = process.env.CODEX_HOME;
+  if (!home) return false;
+  const homes = [path.resolve(home)];
+  try { homes.push(fs.realpathSync.native(home)); } catch { /* not created yet */ }
+  const targets = new Set(homes.flatMap((dir) => [path.join(dir, 'hooks.json'), path.join(dir, 'config.toml')]));
+  const base = resolveRepoRoot(toolInput) || process.cwd();
+  return affectedFiles.some((file) => targets.has(path.resolve(base, file)));
+}
+
 function extractAffectedFiles(toolName, toolInput = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return { repoRoot: null, files: [] };
   const repoRoot = resolveRepoRoot(toolInput);
@@ -4965,7 +4976,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       : SELF_PROTECT_HOOK_TARGET_PATTERN;
     if (EDIT_LIKE_TOOLS.has(toolName)) {
       matchText = affectedFiles.join(' ');
-      if (!targetPattern.test(matchText)) return null;
+      if (!targetPattern.test(matchText) && !(gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(toolInput, affectedFiles))) return null;
       if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'

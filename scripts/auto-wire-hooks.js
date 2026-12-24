@@ -37,7 +37,7 @@ const {
   cursorCliHookCommand,
   isDisposableCheckout,
 } = require('./hook-runtime');
-const { installShim, prepareRuntime, shimInstalled } = require('./install-shim');
+const { installShim, prepareRuntime, shimInstalled, shimPath } = require('./install-shim');
 
 function getHome() {
   return process.env.HOME || process.env.USERPROFILE || '';
@@ -704,12 +704,12 @@ function pruneStaleHooksInFile(filePath, baseDir, dryRun) {
 // not on npm: the hook fails and the agent runs the command anyway. So a launcher that cannot be installed is an error, and
 // nothing is wired. Source checkouts use direct node commands; worktree checkouts get hooks that call the launcher.
 // Codex hooks call the launcher from a stable source checkout too (`always`): one that is missing is installed there,
-// one that exists is left alone.
+// one that works is left alone. The exit-0 stub that uninstall leaves behind does not work: it checks nothing.
 // Returns null, or the result the caller returns when the launcher could not be installed.
 function installLauncher({ dryRun = false, always = false, fetchRuntime = true } = {}) {
   const sourceRoot = path.join(__dirname, '..');
   const stableCheckout = require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot);
-  if (dryRun || (stableCheckout && !(always && !shimInstalled()))) return null;
+  if (dryRun || (stableCheckout && !(always && !launcherWorks()))) return null;
   try {
     installShim();
   } catch (err) {
@@ -731,6 +731,12 @@ function installLauncher({ dryRun = false, always = false, fetchRuntime = true }
     // Best effort: the shim's daily check and the MCP path still catch up.
   }
   return null;
+}
+
+function launcherWorks() {
+  try {
+    return shimInstalled() && !fs.readFileSync(shimPath(), 'utf8').includes('# thumbgate-uninstalled-noop-stub');
+  } catch { return false; }
 }
 
 function wireClaudeHooks(options) {
@@ -896,6 +902,14 @@ const CODEX_LEGACY_PATTERNS = {
   SessionStart: /(thumbgate_session_start\.sh|thumbgate\S*\s+session-start\b)/,
 };
 
+// Old ThumbGate script names that do not say which program runs them.
+const CODEX_LEGACY_SCRIPTS = /(hook-thumbgate-cache-updater|thumbgate_session_start\.sh)/;
+
+// Another tool may have its own gate-check or cache-update: replace a command only when it is ThumbGate's.
+function codexLegacyHook(pattern) {
+  return { test: (command) => isThumbgateCommand(command, pattern) || (CODEX_LEGACY_SCRIPTS.test(command) && pattern.test(command)) };
+}
+
 // Codex reads hooks from hooks.json (or [hooks] in config.toml), never config.json.
 // Write the documented file next to config.json.
 function wireCodexHooksJson(configPath, dryRun) {
@@ -903,10 +917,14 @@ function wireCodexHooksJson(configPath, dryRun) {
   const config = readHookFile(hooksPath);
   if (!config) return { hooksPath, changed: false, error: unreadableHookFile(hooksPath).error };
   config.hooks = config.hooks || {};
+  // A list would take the new events as properties that saving drops.
+  if (typeof config.hooks !== 'object' || Array.isArray(config.hooks)) {
+    return { hooksPath, changed: false, error: `${hooksPath} has a "hooks" field that is not an object, so it was left alone. Fix it, then run init again.` };
+  }
   const added = [];
   for (const [lifecycle, defs] of Object.entries(CODEX_HOOKS)) {
     for (const hookDef of hookDefinitionList(defs)) {
-      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle]));
+      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, codexLegacyHook(hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle])));
     }
   }
   if (added.length) writeJsonFile(hooksPath, config, dryRun);
@@ -1024,9 +1042,9 @@ function wireCodexHooks(options) {
   const configPath = options.settingsPath || codexConfigPath();
   const dryRun = options.dryRun || false;
   const desiredStatusLine = codexStatuslineCommand();
-  const tomlResult = upsertCodexUserPromptToml(configPath, dryRun);
   const hooksJson = wireCodexHooksJson(configPath, dryRun);
   if (hooksJson.error) return { changed: false, settingsPath: hooksJson.hooksPath, added: [], error: hooksJson.error };
+  const tomlResult = upsertCodexUserPromptToml(configPath, dryRun); // after the refusal above, so a refusal changes nothing
 
   const config = loadJsonFile(configPath) || {};
   const pruned = pruneCodexConfigJsonHooks(config);
