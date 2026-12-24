@@ -152,7 +152,7 @@ test('VS Code commands start npx on Windows without a shell', () => {
     // A real npx.exe that comes first needs no help, and neither does a PATH without npm.
     touch('volta', 'npx.exe');
     assert.deepEqual(npxCommand(args, 'win32', `${path.join(tmp, 'volta')};${nodejs}`), ['npx', args]);
-    assert.deepEqual(npxCommand(args, 'win32', undefined), ['npx', args]);
+    assert.deepEqual(npxCommand(args, 'win32', ''), ['npx', args]);
   } finally {
     Module._load = originalLoad;
     delete require.cache[extensionPath];

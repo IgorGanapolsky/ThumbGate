@@ -82,7 +82,7 @@ function runThumbgate(args, cwd = workspaceRoot()) {
   return new Promise((resolve) => {
     cp.execFile(...npxCommand(npxArgs(...args)), {
       cwd: cwd || process.cwd(),
-      timeout: 180000, // the first run downloads the package
+      timeout: 600000, // the first run downloads the package, which took up to 3 minutes on Windows
       windowsHide: true,
     }, (error, stdout, stderr) => {
       resolve({
