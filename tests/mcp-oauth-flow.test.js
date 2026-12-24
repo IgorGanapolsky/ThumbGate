@@ -95,6 +95,14 @@ test('end-to-end OAuth 2.1 PKCE flow: register -> authorize -> token -> authenti
   });
   assert.equal(unauth.status, 401, 'unauthenticated tool call is rejected');
   assert.match(unauth.headers.get('www-authenticate') || '', /resource_metadata=/, 'WWW-Authenticate points at PRM');
+  // Claude's connector docs: invalid_token error plus the path-suffixed metadata URL, and that URL must resolve.
+  const challenge401 = unauth.headers.get('www-authenticate') || '';
+  assert.match(challenge401, /error="invalid_token"/, 'challenge names the invalid_token error');
+  const metadataUrl = challenge401.match(/resource_metadata="([^"]+)"/)[1];
+  assert.match(metadataUrl, /\/\.well-known\/oauth-protected-resource\/mcp$/, 'challenge points at the path-suffixed document');
+  const suffixed = await fetch(`${base}/.well-known/oauth-protected-resource/mcp`);
+  assert.equal(suffixed.status, 200, 'path-suffixed protected-resource document is served');
+  assert.deepEqual(await suffixed.json(), prm, 'path-suffixed document matches the root one');
 
   // 5b. tools/call WITH the OAuth access token -> executes (authenticated)
   const callRes = await fetch(`${base}/mcp`, {
