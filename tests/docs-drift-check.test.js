@@ -60,3 +60,25 @@ test('a live crawl that cannot reach the site still produces a report', async ()
     global.fetch = realFetch;
   }
 });
+
+test('listings are compared with the GitHub release, not the frozen npm copy', async () => {
+  const { checkLive } = require('../scripts/docs-drift-check');
+  const realFetch = global.fetch;
+  const run = async (vsCode) => {
+    global.fetch = async (url) => {
+      const reply = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
+      if (/latest\.txt/.test(url)) return reply(`1.104.1 ${'a'.repeat(64)}\n`);
+      if (/health/.test(url) || /open-vsx/.test(url)) return reply({ version: '1.104.1' });
+      if (/modelcontextprotocol/.test(url)) return reply({ server: { version: '1.93.0' } });
+      if (/visualstudio/.test(url)) return reply({ results: [{ extensions: [{ versions: [{ version: vsCode }] }] }] });
+      return reply('');
+    };
+    return (await checkLive({ version: '1.104.1' })).findings.filter((f) => f.rule === 'listing-version').map((f) => f.where);
+  };
+  try {
+    assert.deepEqual(await run('1.104.1'), []);
+    assert.deepEqual(await run('1.90.0'), ['vsCodeMarketplace'], 'a listing that is really behind still fails');
+  } finally {
+    global.fetch = realFetch;
+  }
+});

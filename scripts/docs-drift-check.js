@@ -20,6 +20,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const OLD_HOST = 'thumbgate-production.up.railway.app';
+const FROZEN_NPM_VERSION = '1.93.0';
 const SITE = process.env.THUMBGATE_DRIFT_SITE || 'https://thumbgate.ai';
 
 // Files people and answer engines read. Historical records (CHANGELOG, dated evidence and audit
@@ -196,7 +197,13 @@ async function fetchJson(url, init) {
 async function listingVersions() {
   const out = {};
   const tryGet = async (name, fn) => { try { out[name] = await fn(); } catch (e) { out[name] = `error: ${e.message}`; } };
-  await tryGet('npm', async () => (await fetchJson('https://registry.npmjs.org/thumbgate/latest')).version);
+  // The release people install (install.sh, Homebrew, the plugin). npm is frozen at 1.93.0 and is not a ThumbGate route.
+  await tryGet('release', async () => {
+    const { status, text } = await fetchText('https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/latest.txt');
+    const version = text.trim().split(/\s+/)[0];
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`release channel -> HTTP ${status}`);
+    return version;
+  });
   await tryGet('health', async () => (await fetchJson(`${SITE}/health`)).version);
   await tryGet('openVsx', async () => (await fetchJson('https://open-vsx.org/api/IgorGanapolsky/thumbgate')).version);
   await tryGet('mcpRegistry', async () => {
@@ -227,13 +234,14 @@ function pageText(html) {
 async function checkLive({ version } = {}) {
   const findings = [];
   const versions = await listingVersions();
-  const npm = versions.npm;
+  const { release } = versions;
   for (const [name, v] of Object.entries(versions)) {
-    if (String(v).startsWith('error:') || (name !== 'npm' && v !== npm)) {
-      findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why: `npm latest is ${npm}.` });
+    if (name === 'mcpRegistry' && v === FROZEN_NPM_VERSION) continue; // its entry installs from npm, so it stays there
+    if (String(v).startsWith('error:') || v !== release) {
+      findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why: `The current release is ${release}.` });
     }
   }
-  const rules = buildRules(version || npm);
+  const rules = buildRules(version || release);
   let sitemap;
   try {
     sitemap = await fetchText(`${SITE}/sitemap.xml`);
