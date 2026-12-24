@@ -1196,8 +1196,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.47 -> 14.50 MB (2026-12-23): bare-thumb enrichment, probe foresight filter, and chat hold-override phrases (#6842).
   //   14.50 -> 14.52 MB (2026-12-23): Google and Apple sign-in and Connected apps for the Claude connector, about 17 KB. Measured 14,505,332.
   //   14.52 -> 14.55 MB (2026-12-23): task-scope allowed systems (system gate, project-keyed scope state), about 20 KB.
-  manifest.unpackedSize <= 14_550_000,
-  `npm package should stay <= 14.55 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.55 -> 14.60 MB (2026-12-24): main alone measured 14,574,327 after the plain-words homepage, so 14.55 MB failed CI on every PR.
+  manifest.unpackedSize <= 14_600_000,
+  `npm package should stay <= 14.60 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
