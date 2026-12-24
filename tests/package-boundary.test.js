@@ -1197,8 +1197,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.50 -> 14.52 MB (2026-12-23): Google and Apple sign-in and Connected apps for the Claude connector, about 17 KB. Measured 14,505,332.
   //   14.52 -> 14.55 MB (2026-12-23): task-scope allowed systems (system gate, project-keyed scope state), about 20 KB.
   //   14.55 -> 14.60 MB (2026-12-24): directory reviewer key (connector-only time-limited key, sample-data seeding, sweep, daily caps, owner admin routes), about 32 KB. Measured 14,582,281.
-  manifest.unpackedSize <= 14_600_000,
-  `npm package should stay <= 14.60 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.60 -> 14.65 MB (2026-12-24): re-measured 14,614,333 after merging main (main itself grew since).
+  manifest.unpackedSize <= 14_650_000,
+  `npm package should stay <= 14.65 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
