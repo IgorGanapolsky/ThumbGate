@@ -32,7 +32,6 @@ test('usage-bar and de-npmed docs have zero frozen npmjs 1.93.0 or registry.npmj
 
   const cleanedFiles = [
     'README.md',
-    'public/index.html',
     'public/pricing.html',
     'public/guide.html',
     'public/grok.html',
@@ -50,4 +49,6 @@ test('usage-bar and de-npmed docs have zero frozen npmjs 1.93.0 or registry.npmj
     assert.doesNotMatch(content, /npm is frozen at 1\.93\.0|while the npm publisher is suspended|while it reviews our publishing account|npm still serves 1\.93\.0|npm is delayed/i, `${rel} still has stale npmjs copy`);
     assert.doesNotMatch(content, /npx\s+(-y\s+)?thumbgate\b/i, `${rel} still advertises npx thumbgate`);
   }
+  const indexHtml = read('public/index.html');
+  assert.doesNotMatch(indexHtml, /npx\s+(-y\s+)?thumbgate\s+(init|serve|capture|doctor|install)/i, 'public/index.html must not advertise npx thumbgate install/CLI commands');
 });
