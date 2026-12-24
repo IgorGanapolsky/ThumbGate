@@ -87,3 +87,17 @@ Every consumed-row refusal that is an `invalid_grant` (steps 2.1 to 2.4, any rea
 New file plus `mcp-oauth`, `mcp-oauth-sso`, `mcp-oauth-flow`, `oauth-bad-input`, `hosted-feedback-everywhere`. After the next daily deploy (07:17 UTC) a live check with a throwaway free key: refresh, drop, retry inside 60 s (same pair), retry after 60 s (plain `invalid_grant`, session still alive, `reuse_would_revoke` in the logs).
 
 Tests that ship before PR 6935 merges: everything at the library level, including `JSON.stringify(result)` containing neither `reason` nor `delayS`. Deferred until it merges: the end-to-end HTTP body and log-line assertions.
+
+<!-- design-review
+verdict: GO
+doc_sha256: ffda7dc8a1511deb21e6ada181cb5589b444337b438b98cbbd6e4c089995541a
+author_run: author-oauth-refresh-r6
+stamped_at: 2026-12-24T14:40:52Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-24-oauth-refresh-lost-response/comprehension.md
+report_sha256 comprehension: aeba732e535f5867a834f02c9f95215554eb745ca4e2c197d4f43d31d2c67482
+review adversarial: docs/designs/reviews/2026-12-24-oauth-refresh-lost-response/adversarial.md
+report_sha256 adversarial: 01978e1bebf0bc8ca8d56516a2faa7fb0e07e8d071b0e53fd1e71b653088908f
+review readiness: docs/designs/reviews/2026-12-24-oauth-refresh-lost-response/readiness.md
+report_sha256 readiness: 4a1e5bdd8f1cf76856e5a547b7b0b8d53e2a0e37be5a4c54b009fe35f58e5df5
+-->
