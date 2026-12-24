@@ -26,6 +26,7 @@
 - #6906: Hardening for license and free-key file handling (CodeQL findings).
 - #6913: The contact guard matches phrases literally instead of building patterns from them (CodeQL finding).
 - #6909: Security: closes gaps where an agent could lift its own ThumbGate hold or relax its checks. You can still manage holds from your own terminal. Other routes, such as changing ThumbGate's files or calling its code from a script, have not all been tested.
+- #6893: Pax and Kiro now also apply the security baseline, so some commands that passed there before are blocked, and so is a command too long or too deeply nested to check. For most of these you can still allow the command yourself. Pax's code mode, Freehand, Hermes and the Claude Agent SDK do not apply it yet.
 - #6911: VS Code extension: VS Code now lists the ThumbGate MCP server and can start it. Before, the extension described it in a form VS Code could not read. **Init Workspace** and the extension's own commands were not affected.
 - The extension is published to the marketplaces only after the build it starts is up. A Gemini settings link whose file does not exist yet stays a link.
 - #6757: The site keeps campaign and referrer host on page views and counts `/udemy` clicks, without path or query details.
