@@ -7719,12 +7719,14 @@ function prunePaidAuthSessions(nowMs) {
     paidAuthSessions.delete(oldestKey);
   }
 }
+const isUsableKey = (meta) => Boolean(meta?.active) && !(typeof meta.remainingCredits === 'number' && meta.remainingCredits <= 0);
+
 // The paid key a signed-in account has linked. An email on a receipt is only what someone typed at the payment page, so it
 // never opens a plan by itself.
 function findLinkedKey(email) {
   const accountHash = hashDataIdentity('sso_free', String(email || '').trim().toLowerCase());
   const [key, meta] = Object.entries(loadKeyStoreChecked().store.keys).find(([, record]) => record?.linkedAccounts?.[accountHash]) || [];
-  return key && !isServerLevelKey(key) && validateApiKey(key).valid ? { apiKey: key, customerId: meta.customerId } : null;
+  return key && !isServerLevelKey(key) && isUsableKey(meta) ? { apiKey: key, customerId: meta.customerId } : null;
 }
 
 // A signed-in account's session follows its linked key on every read, so linking, replacing or cancelling a key shows
@@ -7732,13 +7734,13 @@ function findLinkedKey(email) {
 function getPaidAuthSessionEntry(...args) {
   const entry = readAuthSessionEntry(...args);
   if (!entry || !['customer', 'sso_free'].includes(entry.subjectType)) return entry;
-  if (!entry.ssoEmail) return loadKeyStoreChecked().store.keys[entry.apiKey] && validateApiKey(entry.apiKey).valid ? entry : null;
+  if (!entry.ssoEmail) return isUsableKey(loadKeyStoreChecked().store.keys[entry.apiKey]) ? entry : null;
   const linked = findLinkedKey(entry.ssoEmail);
   return linked ? { ...entry, ...linked, subjectType: 'customer' } : { ...entry, apiKey: '', customerId: null, subjectType: 'sso_free' };
 }
 
 function findKeyByHash(keyHash) {
-  return (keyHash && Object.keys(loadKeyStoreChecked().store.keys).find((key) => hashSessionToken(key) === keyHash && validateApiKey(key).valid)) || '';
+  return (keyHash && Object.entries(loadKeyStoreChecked().store.keys).find(([key, meta]) => isUsableKey(meta) && hashSessionToken(key) === keyHash)?.[0]) || '';
 }
 
 function readAuthSessionEntry(sessionToken, expectedApiKey = getExpectedApiKey(), expectedOperatorKey = getExpectedOperatorKey()) {
@@ -8047,7 +8049,7 @@ function renderConnectConsent(requestToken, pending, client, account) {
   const scope = pending.params.scope || mcpOauth.DEFAULT_SCOPE;
   const can = [
     mcpOauth.scopeAllows({ scope }, 'mcp:feedback') && `Save your thumbs up and thumbs down${account.free ? ' (2 a day on Free)' : ''}`,
-    mcpOauth.scopeAllows({ scope }, 'mcp:read') && (account.free ? 'Read your feedback counts and summary' : 'Read the feedback, lessons and prevention rules of your plan'),
+    mcpOauth.scopeAllows({ scope }, 'mcp:read') && (account.free ? 'Read your feedback counts and summary' : 'Read the feedback, lessons and prevention rules saved with this account'),
   ].filter(Boolean);
   const next = `/oauth/authorize?auth_request=${requestToken}`;
   return `<h1>Connect ${app} to ThumbGate</h1>
@@ -8650,12 +8652,12 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
   if (req.method === 'GET' && pathname === '/sync/link') {
     const code = String(parsed.searchParams.get('code') || '').trim().slice(0, 12);
     const entry = sessionEntry();
+    const teamLink = parsed.searchParams.get('scope') === 'team';
     if (!entry) {
-      res.writeHead(302, { ...noStore, Location: `/signin?next=${encodeURIComponent(`/sync/link?code=${encodeURIComponent(code)}`)}` });
+      res.writeHead(302, { ...noStore, Location: `/signin?next=${encodeURIComponent(`/sync/link?code=${encodeURIComponent(code)}${teamLink ? '&scope=team' : ''}`)}` });
       res.end();
       return true;
     }
-    const teamLink = parsed.searchParams.get('scope') === 'team';
     const linkState = teamLink ? (teamIdentityFromSession(entry) ? (entry.subjectType === 'sso_free' ? 'team_unlinked' : 'team') : 'free') : (syncIdentityFromSession(entry) ? 'ok' : 'free');
     sendHtml(res, 200, renderSyncLinkPage(code, linkState), { ...noStore, 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
     return true;

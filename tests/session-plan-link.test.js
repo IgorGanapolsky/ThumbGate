@@ -397,7 +397,11 @@ test('a Team buyer creates the team after showing the key once; before that the 
   const json = async (route, body, headers = {}) => (await fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }));
   const createTeam = async () => {
     const code = await (await json('/v1/sync/device/code', { scope: 'team' })).json();
-    const page = await (await fetch(`${base}/sync/link?scope=team&code=${code.userCode}`, { headers: { Cookie: cookie } })).text();
+    // As a signed-out person gets there: sent to the sign-in, and back to the address it names.
+    const away = await fetch(`${base}/sync/link?scope=team&code=${code.userCode}`, { redirect: 'manual' });
+    const back = new URL(away.headers.get('location'), base).searchParams.get('next');
+    const page = await (await fetch(`${base}${back}`, { headers: { Cookie: cookie } })).text();
+    assert.match(page, /id="approve"/);
     assert.equal((await json('/v1/sync/device/approve', { userCode: code.userCode }, { Cookie: cookie })).status, 200);
     const { token } = await (await json('/v1/sync/device/token', { deviceCode: code.deviceCode })).json();
     return { page, status: (await json('/v1/team/create', { name: 'Mine' }, { Authorization: `Bearer ${token}` })).status };
