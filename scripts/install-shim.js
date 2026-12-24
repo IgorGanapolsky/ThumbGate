@@ -259,14 +259,21 @@ function installShim() {
 function prepareRuntime({ env = process.env, platform = process.platform, shim = SHIM_PATH, runtimeBin = RUNTIME_BIN, run = spawnSync, timeout = 5 * 60 * 1000 } = {}) {
   if (platform === 'win32' || env.CI || env.NODE_TEST_CONTEXT || env.THUMBGATE_UPDATE_CHANNEL === '0' || fs.existsSync(runtimeBin)) return { ok: true, ran: false };
   // An earlier failure pauses downloads for an hour. A person running init again wants a new try now.
-  fs.rmSync(path.join(path.dirname(path.dirname(shim)), 'channel-fail'), { force: true });
+  const root = path.dirname(path.dirname(shim));
+  const lock = path.join(root, 'channel-install.lock');
+  fs.rmSync(path.join(root, 'channel-fail'), { force: true });
+  // A lock that is already there belongs to another hook's installer, which may still be working after this launcher stops.
+  const ownLock = !fs.existsSync(lock);
   console.error('Preparing ThumbGate (one time, about 30 seconds)...');
-  // Its own process group: a signal to the launcher alone waits for a stuck npm. On timeout, stop the whole group, then
-  // release the lock it held (another hook's installer is never waited on this long) so the next try starts at once.
+  // Its own process group: a signal to the launcher alone waits for a stuck npm. SIGKILL skips the
+  // launcher's own cleanup, so on timeout stop the whole group, then remove its partial download and its lock.
   const r = run(shim, ['version'], { stdio: 'ignore', timeout, killSignal: 'SIGKILL', detached: true, env });
   if (r.error && r.error.code === 'ETIMEDOUT') {
     try { process.kill(-r.pid, 'SIGKILL'); } catch { /* already gone */ }
-    fs.rmSync(path.join(path.dirname(path.dirname(shim)), 'channel-install.lock'), { recursive: true, force: true });
+    if (ownLock) {
+      for (const name of fs.readdirSync(root)) if (name.startsWith('shim-stage.')) fs.rmSync(path.join(root, name), { recursive: true, force: true });
+      fs.rmSync(lock, { recursive: true, force: true });
+    }
   }
   return { ok: r.status === 0 && fs.existsSync(runtimeBin), ran: true };
 }

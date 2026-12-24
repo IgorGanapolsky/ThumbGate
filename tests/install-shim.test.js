@@ -410,9 +410,10 @@ test('a stuck install is stopped with everything it started', { skip: process.pl
   const shim = path.join(dir, 'bin', 'thumbgate-hook');
   const pidFile = path.join(dir, 'child');
   const lock = path.join(dir, 'channel-install.lock');
+  const stage = path.join(dir, 'shim-stage.abc123');
   fs.mkdirSync(path.dirname(shim));
   // Like the launcher: a TERM trap that cannot run until the foreground child ends.
-  fs.writeFileSync(shim, `#!/usr/bin/env bash\ntrap 'exit 143' TERM\nmkdir ${JSON.stringify(lock)}\nbash -c 'echo $$ > "$0"; exec sleep 30' ${JSON.stringify(pidFile)}\n`, { mode: 0o755 });
+  fs.writeFileSync(shim, `#!/usr/bin/env bash\ntrap 'exit 143' TERM\nmkdir ${JSON.stringify(lock)} ${JSON.stringify(stage)}\nbash -c 'echo $$ > "$0"; exec sleep 30' ${JSON.stringify(pidFile)}\n`, { mode: 0o755 });
   const started = Date.now();
   assert.deepEqual(prepareRuntime({ env: { PATH: process.env.PATH }, shim, runtimeBin: path.join(dir, 'none'), timeout: 1500 }), { ok: false, ran: true });
   assert.ok(Date.now() - started < 15000, 'init does not wait for the stuck child');
@@ -421,6 +422,19 @@ test('a stuck install is stopped with everything it started', { skip: process.pl
   for (let i = 0; i < 40 && state() === 'alive'; i += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   assert.equal(state(), 'gone');
   assert.equal(fs.existsSync(lock), false, 'the next try does not wait for a dead installer');
+  assert.equal(fs.existsSync(stage), false, 'the partial download is removed');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a timed-out wait leaves another installer\'s lock and download alone', { skip: process.platform === 'win32' }, () => {
+  const { prepareRuntime } = require('../scripts/install-shim');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-other-'));
+  const shim = path.join(dir, 'bin', 'thumbgate-hook');
+  const theirs = ['channel-install.lock', 'shim-stage.theirs'].map((name) => path.join(dir, name));
+  for (const d of [path.dirname(shim), ...theirs]) fs.mkdirSync(d);
+  fs.writeFileSync(shim, '#!/usr/bin/env bash\nexec sleep 30\n', { mode: 0o755 });
+  assert.deepEqual(prepareRuntime({ env: { PATH: process.env.PATH }, shim, runtimeBin: path.join(dir, 'none'), timeout: 500 }), { ok: false, ran: true });
+  assert.deepEqual(theirs.map((d) => fs.existsSync(d)), [true, true]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
