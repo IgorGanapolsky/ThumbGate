@@ -10,28 +10,28 @@ on:
       - 'src/api/server.js'
       - 'tests/stripe-checkout-diagnostic.test.js'
   workflow_dispatch:
-permissions:
-  contents: read
-  id-token: write
 jobs:
   diag:
     runs-on: ubuntu-latest
+    env:
+      HAS_OP_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: '20', cache: 'npm' }
       - run: npm ci --no-audit --no-fund
-      # The Google vault first. The GitHub secret is used only until the vault holds this key.
-      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
-        with:
-          project_id: thumbgate-analytics
-          workload_identity_provider: projects/450576416426/locations/global/workloadIdentityPools/github/providers/thumbgate-main
-      - name: Load Stripe key from the vault
-        id: vault
-        run: node .github/scripts/vault.mjs read tg-payments STRIPE_SECRET_KEY
+      # 1Password first. The GitHub secret is used only while no service account token is set.
+      - name: Load Stripe key from 1Password
+        id: op
+        if: env.HAS_OP_TOKEN == 'true'
+        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        with: { export-env: false }
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          STRIPE_SECRET_KEY: op://ThumbGate/STRIPE_SECRET_KEY/credential
       - name: Run stripe-checkout-diagnostic
         env:
-          STRIPE_SECRET_KEY: ${{ steps.vault.outputs.STRIPE_SECRET_KEY || secrets.STRIPE_SECRET_KEY }}
+          STRIPE_SECRET_KEY: ${{ steps.op.outputs.STRIPE_SECRET_KEY || secrets.STRIPE_SECRET_KEY }}
         run: |
           mkdir -p reports/revenue
           node scripts/stripe-checkout-diagnostic.js | tee reports/revenue/stripe-checkout-diagnostic.md
