@@ -15,6 +15,8 @@ test('public/install.ps1 installs SHA-256-verified GitHub Releases tarballs with
   assert.match(ps1, /SHA-256 mismatch/);
   assert.match(ps1, /-Version/);
   assert.match(ps1, /'stable'/);
+  assert.match(ps1, /\$LatestFields\s*=\s*\$LatestLine\s*-split\s*'\\s\+'/);
+  assert.match(ps1, /\$PointerSha/);
   assert.doesNotMatch(ps1, /registry\.npmjs\.org\/thumbgate/i);
   assert.doesNotMatch(ps1, /npx\s+thumbgate/i);
 });

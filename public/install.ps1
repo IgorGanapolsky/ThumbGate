@@ -30,6 +30,7 @@ $Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("thumbgate-install-" + [Syst
 New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
 
 try {
+  $PointerSha = $null
   if (-not $Version) {
     if ($Channel -eq 'stable') {
       Write-Host '[thumbgate] Looking up newest release at least 24 hours old...'
@@ -44,7 +45,12 @@ try {
     } else {
       Write-Host '[thumbgate] Looking up newest GitHub release...'
       $LatestText = (Invoke-WebRequest -Uri "$Base/latest.txt" -UseBasicParsing).Content
-      $Version = ($LatestText -split "`r?`n")[0].Trim()
+      $LatestLine = ($LatestText -split "`r?`n")[0].Trim()
+      $LatestFields = $LatestLine -split '\s+'
+      $Version = $LatestFields[0]
+      if ($LatestFields.Length -ge 2 -and $LatestFields[1] -match '^[0-9A-Fa-f]{64}$') {
+        $PointerSha = $LatestFields[1].ToLowerInvariant()
+      }
     }
   }
 
@@ -58,9 +64,12 @@ try {
 
   Write-Host "[thumbgate] Downloading $File from GitHub Releases..."
   Invoke-WebRequest -Uri "$Base/$File" -OutFile $TgzPath -UseBasicParsing
-  Invoke-WebRequest -Uri "$Base/$File.sha256" -OutFile $ShaPath -UseBasicParsing
-
-  $ExpectedSha = ((Get-Content $ShaPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+  if ($PointerSha) {
+    $ExpectedSha = $PointerSha
+  } else {
+    Invoke-WebRequest -Uri "$Base/$File.sha256" -OutFile $ShaPath -UseBasicParsing
+    $ExpectedSha = ((Get-Content $ShaPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+  }
   $ActualSha = (Get-FileHash -Path $TgzPath -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($ActualSha -ne $ExpectedSha) {
     throw "SHA-256 mismatch for ${File}: expected $ExpectedSha, got $ActualSha"
