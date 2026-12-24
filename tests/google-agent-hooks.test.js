@@ -504,7 +504,8 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     const runtime = path.join(box.home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate');
     fs.mkdirSync(runtime, { recursive: true });
     fs.writeFileSync(path.join(runtime, 'package.json'), JSON.stringify({ name: 'thumbgate', version: '1.104.0' }));
-    assert.match(box.run([CLI, 'finish-update']).stderr, /Gemini CLI is NOT protected yet/);
+    // As installed: a source checkout's hooks run the checkout itself, not the cached runtime, so it rightly says nothing.
+    assert.match(box.run([installedCli(box.home), 'finish-update']).stderr, /Gemini CLI is NOT protected yet/);
     const doctor = () => {
       const { generateAgentReadinessReport } = require('../scripts/agent-readiness');
       return generateAgentReadinessReport({ projectRoot: box.home, homeDir: box.home, plugin: {} }).warnings.join('\n');
