@@ -27,7 +27,7 @@ const {
   evaluateOperationalIntegrity,
   isDestructiveDeleteCommand,
 } = require('./operational-integrity');
-const { canonicalizeToolCall } = require('./harness-tool-names');
+const { canonicalizeToolCall, applyPatchInput } = require('./harness-tool-names');
 const {
   evaluateWorkflowSentinel,
 } = require('./workflow-sentinel');
@@ -459,7 +459,7 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
 );
 // Codex reads hooks.json and config.toml from $CODEX_HOME, which need not be a folder named .codex.
 const CODEX_HOMES = [String.raw`\.codex`, String.raw`\$\{?CODEX_HOME\}?`, String(process.env.CODEX_HOME || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)];
-const CODEX_HOOK_FILES = String.raw`(?:${CODEX_HOMES.filter(Boolean).join('|')})\/(?:config\.toml|hooks\.json)`;
+const CODEX_HOOK_FILES = String.raw`(?:${CODEX_HOMES.filter(Boolean).join('|')})\/(?:config\.toml|hooks\.json)(?![\w.-])`;
 const SELF_PROTECT_HOOK_TARGET_PATTERN = new RegExp(String.raw`(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/]+\.(?:js|sh)|hooks\/hooks\.json)$`, 'i');
 // A shell argument that IS a store directory (or one of its parents inside the project), so
 // `mv .thumbgate /tmp/x`, `rm -rf .claude/memory` or `rm -rf .thumbgate/*` cannot remove every
@@ -2296,15 +2296,22 @@ function patternMatchesCommand(regex, matchText) {
   return gateMatchCandidates(matchText).some((candidate) => regex.test(candidate));
 }
 
-// A Codex home inside the project arrives as a repo-relative path (profile/hooks.json), which names no Codex folder.
-function editsCustomCodexHooks(toolInput, affectedFiles) {
-  const home = process.env.CODEX_HOME;
-  if (!home) return false;
-  const homes = [path.resolve(home)];
-  try { homes.push(fs.realpathSync.native(home)); } catch { /* not created yet */ }
-  const targets = new Set(homes.flatMap((dir) => [path.join(dir, 'hooks.json'), path.join(dir, 'config.toml')]));
-  const base = resolveRepoRoot(toolInput) || process.cwd();
-  return affectedFiles.some((file) => targets.has(path.resolve(base, file)));
+// A custom or symlinked Codex home: compare the paths the edit names, as written and resolved, with the two files
+// Codex reads hooks from. The repo-relative forms lose a leading slash, so this reads the tool input itself.
+function editsCustomCodexHooks(toolInput) {
+  const home = path.resolve(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+  const real = (file) => {
+    for (const probe of [file, path.dirname(file)]) {
+      try { return path.join(fs.realpathSync.native(probe), path.relative(probe, file)); } catch { /* not created yet */ }
+    }
+    return file;
+  };
+  const targets = new Set(['hooks.json', 'config.toml'].flatMap((name) => [path.join(home, name), real(path.join(home, name))]));
+  const base = toolInput.cwd || process.cwd();
+  return [toolInput.file_path, toolInput.notebook_path, ...(Array.isArray(toolInput.file_paths) ? toolInput.file_paths : [])]
+    .filter((file) => typeof file === 'string' && file)
+    .map((file) => path.resolve(base, file))
+    .some((file) => targets.has(file) || targets.has(real(file)));
 }
 
 function extractAffectedFiles(toolName, toolInput = {}) {
@@ -3837,6 +3844,8 @@ function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
   // `sh -c '…'`, `eval '…'` and `python -c "os.system('…')"` run a command inside a string; gates see that command too.
   for (const inner of unwrapCommandPayloads(command)) push(inner);
   push(filePath);
+  // A patch edits several files at once; a path rule must see each one, not just the first.
+  if (EDIT_LIKE_TOOLS.has(name) && Array.isArray(toolInput.file_paths)) toolInput.file_paths.forEach(push);
   push(name);
   if (name && command) push(`${name} ${command}`);
   if (name && filePath) push(`${name} ${filePath}`);
@@ -4976,14 +4985,18 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       : SELF_PROTECT_HOOK_TARGET_PATTERN;
     if (EDIT_LIKE_TOOLS.has(toolName)) {
       matchText = affectedFiles.join(' ');
-      if (!targetPattern.test(matchText) && !(gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(toolInput, affectedFiles))) return null;
+      if (!targetPattern.test(matchText) && !(gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(toolInput))) return null;
       if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'
         ? SELF_PROTECT_CONFIG_COMMAND_PATTERN
         : SELF_PROTECT_HOOK_COMMAND_PATTERN;
 
-      if (!doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
+      // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
+      const patch = /(?:^|[;&|\n])\s*apply_patch\s*<</.test(command) ? applyPatchInput({ command }, toolInput.cwd) : null;
+      const patchHit = patch && (patch.file_paths.some((file) => commandTargetPattern.test(file))
+        || (gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(patch)));
+      if (!patchHit && !doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
         return null;
       }
       // Break-glass covers the agent's settings files however they are written (jq > file, cp, node -e), not only Edit.
@@ -6944,7 +6957,7 @@ function canonicalizeHookInput(input = {}) {
   if (!input || typeof input !== 'object') return {};
   const rawName = input.tool_name ?? input.toolName ?? '';
   const rawToolInput = input.tool_input ?? input.toolInput ?? {};
-  const { toolName, toolInput } = canonicalizeToolCall(rawName, rawToolInput);
+  const { toolName, toolInput } = canonicalizeToolCall(rawName, rawToolInput, { cwd: input.cwd });
   return {
     ...input,
     tool_name: toolName,

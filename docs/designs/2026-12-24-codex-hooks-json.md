@@ -1,54 +1,82 @@
 # Codex hooks in hooks.json, protected from the agent they check
 
-*   **Author:** Claude (Elephant)
+*   **Author:** Claude
 *   **Status:** Implemented on PR 6868; this review is retrospective.
 *   **Date:** 2026-12-24
 *   **Brief:** [concepts_brief.md](reviews/2026-12-24-codex-hooks-json/concepts_brief.md)
 
 ## Overview
 
-ThumbGate checks each tool call an AI coding agent is about to run. It can only do that if the agent's host runs ThumbGate's *hook*, a command the host calls before a tool call. OpenAI's Codex reads hooks from `hooks.json` (or `[hooks]` tables in `config.toml`) in its home folder: `$CODEX_HOME`, or `~/.codex` when that is not set.
+ThumbGate checks each tool call an AI coding agent is about to run. It can only do that if the agent's host runs ThumbGate's *hook*, a command the host calls before a tool call. The hook runs ThumbGate's *gates*: rules that allow or refuse the call. OpenAI's Codex reads hooks from `hooks.json` (or `[[hooks.PreToolUse]]` tables in `config.toml`) in its home folder: `$CODEX_HOME`, or `~/.codex` when that is not set ([Codex hooks](https://learn.chatgpt.com/docs/hooks)). Codex reports every file edit as the tool `apply_patch`, with the patch text in `tool_input.command`.
 
 ## Problem
 
-`thumbgate init --agent codex` wrote the hooks into `config.json`. Codex does not read hooks there, so a Codex user got the ThumbGate MCP server and no check on any action. A custom `CODEX_HOME` was also ignored. Once the hooks live in `hooks.json`, that file is a safety control, and the agent being checked can write to it.
+`thumbgate init --agent codex` wrote the hooks into `config.json`, which Codex does not read for hooks, so a Codex user got the ThumbGate MCP server and no check on any action. A custom `CODEX_HOME` was ignored. The gates did not know `apply_patch`, so even a wired hook would not have judged a file edit. And once the hooks live in `hooks.json`, that file is a safety control that the checked agent can write to.
+
+## Goals and non-goals
+
+*   **Goal:** Codex shell commands and file edits are judged; an agent's ordinary writes cannot switch the check off; other tools' settings survive setup and removal.
+*   **Non-goal:** a sandbox. The gates read a tool call before it runs. A program the agent writes and then runs can do what the gates would have refused.
+*   **Non-goal:** trusting the hooks for the person.
 
 ## Plan
 
-1. **Wiring** (`wireCodexHooks`, `scripts/auto-wire-hooks.js`). Write `hooks.json` next to `config.json` in the Codex home, through a temp file and a rename. Replace a command only when it runs ThumbGate, so another tool's command in the same group stays. Refuse an unreadable file, or a `hooks` field that is not an object, and change nothing. A failed setup makes `init` exit non-zero and say that no hooks were added.
-2. **Launcher.** Hooks call `~/.thumbgate/bin/thumbgate-hook`, which runs the installed release. Wiring installs it, replaces the no-op that removal leaves behind, and restores its execute bit. A developer's source-runtime override skips it.
-3. **Self-protection** (`scripts/gates-engine.js`, the only gate-logic file). The `self-protect-hooks-disable` gate refuses agent writes to `hooks.json` and `config.toml` in: a folder named `.codex`, a command that writes `$CODEX_HOME/...`, and the absolute path in the gate process's `CODEX_HOME`. A file edit tool reaching a custom home inside the project arrives as a repo-relative path, so `editsCustomCodexHooks` resolves it against the repository root and compares it with the home and its real path. Reading the files is allowed.
-4. **Removal** (`scripts/uninstall.js`). Take out of `hooks.json` only commands that run ThumbGate, remove the MCP server tables from `config.toml`, keep everything else, and report a file that could not be written.
-5. **Trust.** Codex skips hooks a person has not reviewed. `init` and the guide say to run `/hooks` once. ThumbGate does not trust its own hooks.
+1. **Wiring** (`wireCodexHooks`). Write `hooks.json` in the Codex home through a temp file and a rename. Refuse an unreadable file, a `hooks` field that is not an object, or an event that is not a list, and leave `hooks.json` as it was; `init` then exits non-zero and says no hooks were added (the MCP server entry in `config.toml` is written first and stays). A `config.json` that does not parse is not rewritten.
+2. **Whose command is it.** A command is ThumbGate's to replace or remove only when at least one part of it runs ThumbGate and every other part is `[`, `test`, `mkdir`, `true`, `false`, `exit`, `:` or `cd`. So `my-audit && thumbgate gate-check` stays. A current command with only environment settings in front of it (`THUMBGATE_STRICT_ENFORCEMENT=1 …`) is left as written. ThumbGate's old entries in `config.json`, which Codex never read, are taken out.
+3. **Launcher.** Hooks call `~/.thumbgate/bin/thumbgate-hook`, which runs the installed release. Wiring installs it, restores its execute bit, and replaces the do-nothing script that removal leaves there (so agent sessions still open do not fail). With `THUMBGATE_CODEX_USE_SOURCE_RUNTIME=1` on a source checkout, the hooks run that checkout and no launcher is installed.
+4. **File edits** (`applyPatchInput`, `scripts/harness-tool-names.js`). An `apply_patch` call becomes an `Edit` call that carries every file the patch adds, updates, deletes or moves to (absolute, from the hook's `cwd`) and the lines it adds. Path rules see each file; content rules see the added lines.
+5. **Self-protection** (`scripts/gates-engine.js`). The `self-protect-hooks-disable` gate refuses these writes to `hooks.json` and `config.toml`; reading is allowed.
+
+| How the agent writes | Target | Refused |
+| --- | --- | --- |
+| edit tool or patch | the two files in the gate process's `CODEX_HOME` (or `~/.codex`), by any path that resolves to them, including through symlinks | yes |
+| edit tool, patch or shell | any folder named `.codex` | yes |
+| shell redirect, `rm`, `mv`, `cp`, `tee`, `sed -i` and similar | `$CODEX_HOME/…` or the absolute path | yes |
+| `apply_patch <<…` in the shell | as for a patch | yes |
+| shell, any other way (see Limits) | | no |
+
+6. **Removal** (`scripts/uninstall.js`). Take out of `hooks.json` only ThumbGate's commands (rule 2), remove ThumbGate's MCP server and hook tables from `config.toml`, replace the launcher with the do-nothing script, and report a file that could not be written.
+7. **Repair at MCP server start** (`scripts/codex-self-heal.js`). When the ThumbGate MCP server starts and the Codex home folder exists, run the same wiring without downloading anything. `THUMBGATE_DISABLE_CODEX_SELF_HEAL=1` turns it off. When it changes hooks it says so on stderr.
+8. **Trust.** Codex skips a new or changed hook until the person reviews it in `/hooks`. Until then no Codex call is checked. `init`, the repair notice and the [guide](../../plugins/codex-profile/INSTALL.md) say so.
 
 ## Alternatives
 
-*   **`[hooks]` tables in `config.toml` only.** Codex reads them, but editing TOML in place without a parser risks another tool's tables. JSON can be read and rewritten whole.
+*   **`[[hooks.*]]` tables in `config.toml` only.** Codex reads them, but editing TOML without a parser risks another tool's tables. JSON can be read and rewritten whole.
 *   **Keep `config.json`.** Codex never runs those hooks.
 *   **Protect every file named `hooks.json`.** Many projects have one, so ordinary edits would be refused.
 *   **Protect only `.codex`.** A custom `CODEX_HOME` would leave the check open to the agent.
+*   **Teach each gate to parse patches.** Every future gate would have to remember to. One conversion at the input covers them all.
 
 ## Detailed Implementation Plan
 
-1. `scripts/auto-wire-hooks.js`: `wireCodexHooks`, `wireCodexHooksJson`, ownership by `isThumbgateCommand`, `saveHookFile`.
-2. `scripts/gates-engine.js`: build the two self-protect hook patterns from the Codex home names; add `editsCustomCodexHooks` for edit tools.
-3. `scripts/uninstall.js`: Codex ownership, TOML table removal, write failures reported.
-4. `scripts/codex-self-heal.js`: repair at MCP server start, without downloading the runtime.
-5. Tests: `tests/codex-home-findings.test.js`, each written to fail on the earlier code.
+1. `scripts/harness-tool-names.js`: `applyPatchInput`, and `canonicalizeToolCall` turns `apply_patch` into `Edit`.
+2. `scripts/gates-engine.js`: pass the hook's `cwd` to that conversion; build the two self-protect patterns from the Codex home names (`.codex`, `$CODEX_HOME`, the absolute path), ending at the file name; `editsCustomCodexHooks` for edit tools; shell-run patches; path rules see every file of a patch.
+3. `scripts/auto-wire-hooks.js`: wiring, ownership, launcher.
+4. `scripts/install-shim.js`: execute bit. `scripts/hook-runtime.js`: Codex hook commands. `bin/cli.js`: a failed setup is reported as failed.
+5. `scripts/uninstall.js`, `scripts/codex-self-heal.js`.
+6. `plugins/codex-profile/INSTALL.md` and `adapters/codex/config.toml`: installer route, `/hooks`, removal.
+7. Tests in `tests/codex-home-findings.test.js`, each written to fail on the earlier code.
 
-Rollback: revert the merge commit. Hook files already written keep calling the launcher until ThumbGate is removed from them.
+Rollback: before reverting, a person who already ran this release's `init` keeps the hooks and launcher; they can remove ThumbGate with its removal command from that release, then install the earlier one. Reverting the merge alone does not edit anyone's files.
 
-## Limits
+## Accepted trade-offs
 
-*   A shell command that writes a custom Codex home **inside the project** by a relative path (`profile/hooks.json`) is not matched. Edit and write tools are.
-*   The gate sees `CODEX_HOME` as its own process has it. An agent host that unsets it for hooks leaves only the `.codex` and `$CODEX_HOME` forms protected.
-*   Two processes writing `hooks.json` at once: the last one wins. There is no lock.
-*   The launcher is shared by every agent ThumbGate wires, and this change adds no new protection for it.
-*   Not tested: the interactive `/hooks` approval, and a first install on a machine with no cached runtime. An earlier build of this branch was run with `codex-cli 0.180.0-alpha.5.1`, a throwaway `CODEX_HOME` and the hook-trust bypass: a force push was refused.
+Each is a limit of this change, with why it is accepted and what would close it.
+
+*   **Other shell forms still reach the hook files:** `cd` into the home then `rm hooks.json`, copying into the folder by directory name, moving or renaming the folder, `ln`, `curl -o`, `find -delete`, or a relative path to a custom home inside the project. The same matcher guards Claude Code's settings with the same gaps. Edit tools and patches, the usual way an agent changes a file, are covered. Closing it: resolve shell targets against the tracked `cd` and treat the home folder itself as protected, for every agent at once.
+*   **The launcher itself is not protected** from shell writes. It is shared by every agent ThumbGate wires and predates this change. Closing it: add `~/.thumbgate/bin` to the self-protect paths.
+*   **`config.toml` hook tables.** `init` still writes `[hooks.pre_tool_use]` and `[hooks.user_prompt_submit]`, as it did before this change, and edits them by pattern. Those are not Codex event names. A separate change that removes the npm fallback from these lines owns their removal.
+*   **The gate sees `CODEX_HOME` as its own process has it.** A host that strips it from hooks leaves the `.codex` and `$CODEX_HOME` forms protected.
+*   **Two writers at once:** the last one wins. There is no lock.
+*   **The repair can re-add hooks a person deleted by hand** while the MCP server stays registered. The removal command also removes that registration.
+*   **A project's own `.codex/hooks.json` or `config.toml` is refused too**, as before for `config.toml`. The person edits it themselves.
+*   **Another tool's `statusLine` in `config.json` is replaced**, as before this change.
+*   **Not tested:** the interactive `/hooks` approval, and a first install on a machine with no cached runtime. An earlier build of this branch was run with `codex-cli 0.180.0-alpha.5.1`, a throwaway `CODEX_HOME` and Codex's option that skips hook review: a force push was refused. The patch conversion came after that run and is tested against the documented hook input.
 
 ## Files
 
 *   `scripts/gates-engine.js`
+*   `scripts/harness-tool-names.js`
 *   `scripts/auto-wire-hooks.js`
 *   `scripts/uninstall.js`
 *   `scripts/codex-self-heal.js`

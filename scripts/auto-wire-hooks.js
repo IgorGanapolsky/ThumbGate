@@ -906,12 +906,26 @@ const CODEX_LEGACY_PATTERNS = {
 const CODEX_LEGACY_SCRIPTS = /(hook-thumbgate-cache-updater|thumbgate_session_start\.sh)/;
 
 // Another tool may have its own gate-check or cache-update: replace a command only when it is ThumbGate's.
-function codexLegacyHook(pattern) {
-  return { test: (command) => isThumbgateCommand(command, pattern) || (CODEX_LEGACY_SCRIPTS.test(command) && pattern.test(command)) };
+function codexLegacyHook(pattern, current) {
+  return { test: (command) => withoutSettings(command) !== current && isThumbgateCodexCommand(command, pattern) };
 }
 
-// What uninstall may take out of Codex's hooks.json: a command that runs ThumbGate, not one that only names it.
-const isThumbgateCodexCommand = (command) => isThumbgateCommand(command) || CODEX_LEGACY_SCRIPTS.test(command);
+// A command in Codex's hooks.json is ThumbGate's to replace or remove only when every part of it is ThumbGate (or the
+// shell housekeeping around it). One that also runs another tool stays.
+const SHELL_HOUSEKEEPING = /^(\[|\[\[|test|mkdir|true|false|exit|:|cd|\d+)$/;
+function runsCodexLegacyScript(words) {
+  const [program = '', ...args] = words.filter((word) => !/^(\w+=.*|exec|env)$/s.test(word));
+  const script = /(^|[\\/])(node|bash|sh)$/.test(program) ? args.find((arg) => !arg.startsWith('-')) : program;
+  return CODEX_LEGACY_SCRIPTS.test(script || '');
+}
+function isThumbgateCodexCommand(command, pattern) {
+  const parts = shellCommands(command).filter((words) => words.length);
+  const ours = (words) => runsThumbgate(words, pattern) || runsCodexLegacyScript(words);
+  return parts.some((words) => ours(words) && (!pattern || pattern.test(words.join(' '))))
+    && parts.every((words) => ours(words) || SHELL_HOUSEKEEPING.test(words[0]));
+}
+// The same command with only settings in front of it (THUMBGATE_STRICT_ENFORCEMENT=1 ...) is the person's, and current.
+const withoutSettings = (command) => String(command || '').replace(/^\s*(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"';&|]*)\s+)+/, '');
 
 // Codex reads hooks from hooks.json (or [hooks] in config.toml), never config.json.
 // Write the documented file next to config.json.
@@ -924,14 +938,22 @@ function wireCodexHooksJson(configPath, dryRun) {
   if (typeof config.hooks !== 'object' || Array.isArray(config.hooks)) {
     return { hooksPath, changed: false, error: `${hooksPath} has a "hooks" field that is not an object, so it was left alone. Fix it, then run init again.` };
   }
+  const notAList = Object.keys(CODEX_HOOKS).find((event) => config.hooks[event] !== undefined && !Array.isArray(config.hooks[event]));
+  if (notAList) {
+    return { hooksPath, changed: false, error: `${hooksPath} has a "${notAList}" hook that is not a list, so it was left alone. Fix it, then run init again.` };
+  }
   const added = [];
   for (const [lifecycle, defs] of Object.entries(CODEX_HOOKS)) {
     for (const hookDef of hookDefinitionList(defs)) {
-      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, codexLegacyHook(hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle])));
+      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, codexLegacyHook(hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle], hookDef.hooks[0].command)));
     }
   }
   // Atomic: a write that stops half way must not take other tools' hooks with it.
-  if (added.length && !dryRun) saveHookFile(hooksPath, config);
+  try {
+    if (added.length && !dryRun) saveHookFile(hooksPath, config);
+  } catch (error) {
+    return { hooksPath, changed: false, error: `could not write ${hooksPath} (${error.message}), so no Codex hooks were added.` };
+  }
   return { hooksPath, changed: added.length > 0, added };
 }
 
@@ -1016,7 +1038,7 @@ function upsertCodexHook(configHooks, lifecycle, hookDef, legacyPattern) {
     added.push({ lifecycle, command: `${hookCommand} (replaced legacy ThumbGate hook)` });
   }
 
-  if (hookAlreadyPresent(configHooks[lifecycle], hookCommand)) {
+  if (configHooks[lifecycle].some((group) => (group?.hooks || []).some((hook) => withoutSettings(hook?.command) === hookCommand))) {
     return added;
   }
 
@@ -1055,9 +1077,10 @@ function wireCodexHooks(options) {
   if (hooksJson.error) return { changed: false, settingsPath: hooksJson.hooksPath, added: [], error: hooksJson.error };
   const tomlResult = upsertCodexUserPromptToml(configPath, dryRun); // after the refusal above, so a refusal changes nothing
 
-  const config = loadJsonFile(configPath) || {};
-  const pruned = pruneCodexConfigJsonHooks(config);
-  const statusChanged = syncCodexStatusLine(config, desiredStatusLine);
+  // A config.json that does not parse is left as it is: writing it back would drop everything in it.
+  const config = readHookFile(configPath);
+  const pruned = Boolean(config) && pruneCodexConfigJsonHooks(config);
+  const statusChanged = Boolean(config) && syncCodexStatusLine(config, desiredStatusLine);
   if (pruned || statusChanged) writeJsonFile(configPath, config, dryRun);
 
   const added = [...hooksJson.added];

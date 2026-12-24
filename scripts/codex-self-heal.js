@@ -30,7 +30,10 @@ function repairCodexHooks(options = {}) {
   const settingsPath = options.settingsPath || codexConfigPath(homeDir, env);
   try {
     // No runtime download here: this runs at MCP start, and the server must answer at once.
-    return wireCodexHooks({ settingsPath, dryRun: options.dryRun, fetchRuntime: false });
+    const result = wireCodexHooks({ settingsPath, dryRun: options.dryRun, fetchRuntime: false });
+    // Codex skips a new or changed hook until the person trusts it, so say so. stderr: stdout carries the MCP protocol.
+    if (result.changed && !options.dryRun) process.stderr.write('[thumbgate] Codex hooks were updated. Open Codex and run /hooks to trust them; until then they do not run.\n');
+    return result;
   } catch (error) {
     return { changed: false, skipped: true, reason: 'repair-failed', error };
   }

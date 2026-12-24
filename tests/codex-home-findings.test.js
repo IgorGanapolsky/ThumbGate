@@ -377,7 +377,7 @@ test('a write that fails half way leaves Codex hooks.json as it was', () => {
   try {
     for (const run of [
       `console.log(JSON.stringify(require(${uninstallPath}).uninstall({ projectDir: ${JSON.stringify(box.project)} })));`,
-      `try { require(${wirePath}).wireCodexHooks({}); } catch (error) { console.log(error.message); }`,
+      `console.log(require(${wirePath}).wireCodexHooks({}).error);`,
     ]) {
       fs.writeFileSync(hooksPath, before);
       const result = inChild(box, failWrites + run, env);
@@ -386,6 +386,83 @@ test('a write that fails half way leaves Codex hooks.json as it was', () => {
       assert.equal(fs.readFileSync(hooksPath, 'utf8'), before);
       assert.deepEqual(fs.readdirSync(codex).filter((name) => name.endsWith('.tmp')), []);
     }
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+// Codex reports every file edit as apply_patch, with the patch in tool_input.command.
+const patchOf = (...lines) => ['*** Begin Patch', ...lines, '*** End Patch', ''].join('\n');
+function gateCheck(box, env, tool_name, command) {
+  const result = cp.spawnSync(process.execPath, [CLI, 'gate-check'], {
+    cwd: box.project, env, encoding: 'utf8', timeout: 60000,
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name, tool_input: { command }, cwd: box.project, session_id: 's1' }),
+  });
+  assert.equal(result.status === 0 || result.status === 2, true, result.stderr);
+  return /self-protect-hooks-disable/.test(result.stdout) && /"permissionDecision":\s*"deny"/.test(result.stdout);
+}
+
+test('a Codex patch cannot delete, move or rewrite the Codex hooks', () => {
+  const box = sandbox();
+  const inside = path.join(box.project, 'profile');
+  const linked = path.join(box.dir, 'linked-profile');
+  fs.mkdirSync(inside);
+  fs.symlinkSync(box.codexHome, linked);
+  cp.spawnSync('git', ['init', '-q'], { cwd: box.project });
+  const deny = (env, patch) => gateCheck(box, env, 'apply_patch', patch);
+  try {
+    assert.equal(deny(box.env, patchOf(`*** Delete File: ${path.join(box.home, '.codex', 'hooks.json')}`)), true, 'default home');
+    assert.equal(deny(box.env, patchOf(`*** Update File: ${path.join(box.codexHome, 'config.toml')}`, '@@', '-a', '+b')), true, 'custom home');
+    assert.equal(deny({ ...box.env, CODEX_HOME: inside }, patchOf('*** Add File: profile/hooks.json', '+{}')), true, 'home inside the project');
+    assert.equal(deny({ ...box.env, CODEX_HOME: linked }, patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)), true, 'symlinked home');
+    assert.equal(deny(box.env, patchOf('*** Update File: notes.txt', `*** Move to: ${path.join(box.codexHome, 'hooks.json')}`, '@@', '+{}')), true, 'move onto the hooks');
+    assert.equal(deny(box.env, patchOf('*** Add File: src/a.js', '+const a = 1;')), false, 'ordinary work');
+    const heredoc = `apply_patch <<'EOF'\n${patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)}EOF`;
+    assert.equal(gateCheck(box, box.env, 'Bash', heredoc), true, 'patch run from the shell');
+    assert.equal(gateCheck(box, box.env, 'Bash', `rm ${path.join(box.codexHome, 'hooks.json.bak')}`), false, 'a backup file is not the hooks');
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('wiring keeps a setting in front of ThumbGate\'s hook, and a command that also runs another tool', () => {
+  const box = sandbox();
+  const hooksPath = path.join(box.codexHome, 'hooks.json');
+  const script = `require(${wirePath}).wireCodexHooks({});`;
+  const commands = () => JSON.parse(fs.readFileSync(hooksPath, 'utf8')).hooks.PreToolUse.flatMap((group) => group.hooks.map((h) => h.command));
+  try {
+    assert.equal(inChild(box, script).status, 0);
+    const [plain] = commands();
+    const strict = `THUMBGATE_STRICT_ENFORCEMENT=1 ${plain}`;
+    const compound = 'my-audit && thumbgate gate-check';
+    for (const [first, expected] of [[strict, [strict]], [compound, [compound, plain]]]) {
+      fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: first }] }] } }));
+      const result = inChild(box, script);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(commands(), expected);
+    }
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('wiring leaves alone an event that is not a list, and a config.json it cannot read', () => {
+  const box = sandbox();
+  const hooksPath = path.join(box.codexHome, 'hooks.json');
+  const configPath = path.join(box.codexHome, 'config.json');
+  const script = `console.log(JSON.stringify(require(${wirePath}).wireCodexHooks({})));`;
+  try {
+    const handWritten = JSON.stringify({ hooks: { PreToolUse: { hooks: [{ type: 'command', command: 'other-tool' }] } } });
+    fs.writeFileSync(hooksPath, handWritten);
+    let result = JSON.parse(inChild(box, script).stdout.trim().split('\n').pop());
+    assert.match(result.error, /PreToolUse/);
+    assert.equal(fs.readFileSync(hooksPath, 'utf8'), handWritten);
+
+    fs.rmSync(hooksPath);
+    fs.writeFileSync(configPath, '{ "model": "keep-me", }');
+    result = JSON.parse(inChild(box, script).stdout.trim().split('\n').pop());
+    assert.equal(result.error, undefined);
+    assert.equal(fs.readFileSync(configPath, 'utf8'), '{ "model": "keep-me", }');
   } finally {
     fs.rmSync(box.dir, { recursive: true, force: true });
   }

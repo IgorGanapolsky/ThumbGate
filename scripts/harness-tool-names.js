@@ -1,5 +1,7 @@
 'use strict';
 
+const path = require('node:path');
+
 /**
  * Harness tool names -> canonical gate-engine names.
  *
@@ -79,7 +81,23 @@ function canonicalizeToolInput(toolInput) {
   return out;
 }
 
-function canonicalizeToolCall(toolName, toolInput) {
+// Codex reports every file edit as apply_patch, with the patch text in `command`. Gates read file paths, so hand them
+// the files the patch names (absolute, from the session's folder) and the lines it adds.
+const PATCH_FILE_LINE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/gm;
+
+function applyPatchInput(toolInput, cwd) {
+  const value = toolInput?.command ?? toolInput?.input ?? toolInput?.patch;
+  const patch = Array.isArray(value) ? value.find((item) => String(item).includes('*** ')) : value;
+  if (typeof patch !== 'string') return null;
+  const files = [...new Set([...patch.matchAll(PATCH_FILE_LINE)].map((match) => path.resolve(cwd || process.cwd(), match[1])))];
+  if (!files.length) return null;
+  const added = patch.split('\n').filter((line) => line.startsWith('+')).map((line) => line.slice(1)).join('\n');
+  return { file_path: files[0], file_paths: files, new_string: added };
+}
+
+function canonicalizeToolCall(toolName, toolInput, { cwd } = {}) {
+  const patched = String(toolName || '').trim() === 'apply_patch' ? applyPatchInput(toolInput, cwd) : null;
+  if (patched) return { toolName: 'Edit', toolInput: patched };
   return {
     toolName: canonicalizeToolName(toolName),
     toolInput: canonicalizeToolInput(toolInput),
@@ -87,6 +105,7 @@ function canonicalizeToolCall(toolName, toolInput) {
 }
 
 module.exports = {
+  applyPatchInput,
   canonicalizeToolCall,
   canonicalizeToolName,
   canonicalizeToolInput,
