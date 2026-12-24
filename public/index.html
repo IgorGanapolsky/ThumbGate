@@ -679,6 +679,7 @@
     .quick-setup .hero-visual { position: static; }
     @media (max-width: 900px) { .quick-setup { grid-template-columns: 1fr; } }
     .loop-steps > li > strong:first-child { color: var(--red); font-weight: 800; }
+    @media (min-width: 701px) { .nav-links > a:not(.nav-more) { display: inline-flex; align-items: center; min-height: 44px; } }
     .hero-note { margin: 12px 0 0; color: var(--muted); font-size: 20px; line-height: 1.45; }
     .hero-note { margin: 0 0 8px; line-height: 1.5; }
     /* Orion rec 18fa55bb (predicted attention 49 -> 52): quiet the compatibility and price lines, enlarge the learns-section install button */
@@ -780,6 +781,7 @@
     @media (max-width: 700px) {
       /* 22 Dec 2026: phone page is short and plain; detail sections stay on desktop and /how-it-works */
       .hero-copy > div:first-child, .hero-kicker, .hero-lede, .hero-pro, .hero-right .hero-demo figcaption { display: none !important; }
+      .hero-install-free { display: none !important; }
       .hero-lede-short { display: block; margin: 0 0 18px; color: #c5ceda; font-size: 22px; line-height: 1.45; }
       .nav-links > .nav-buy { display: none; }
       #why-not-claude-md, #coverage, #security, #see-it { display: none; }
@@ -881,11 +883,11 @@
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <p class="hero-kicker" style="margin:0 0 12px;font-family:inherit;font-weight:700;font-size:28px;line-height:1.25;letter-spacing:0.04em;text-transform:uppercase;color:var(--green);">The guardrail and learning layer for Claude Code, Grok Build, Kiro, ChatGPT (Codex) &amp; Gemini CLI (Beta)</p>
+          <p class="hero-kicker" style="margin:0 0 12px;font-family:inherit;font-weight:700;font-size:28px;line-height:1.25;color:var(--green);">Guardrails that learn, for Claude Code and other coding agents</p>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-lede">Stops your AI coding agent before it runs something destructive, like a force-push or a deleted folder. Each thumbs-down you give becomes a local rule that flags the next matching command, in any later session.</p>
           <p class="hero-lede-short">Stops your AI coding agent before it runs something destructive, and learns from every thumbs-down.</p>
-          <p class="actions" style="margin:0 0 14px;"><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
+          <p class="actions" style="margin:0 0 14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"><a class="hero-install-free" href="#quick-setup" data-cta-id="hero_install_free" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Install free</a><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:transparent;border:1.5px solid rgba(255,255,255,0.6);color:#ffffff !important;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
           <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> every rule you teach stays active (Free keeps 3), plus recall and lesson search across everything you have taught it. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
         </div>
         <div class="hero-right">
@@ -1376,7 +1378,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
             <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
           </div>
           <div class="app-panel" id="apanel-codex">
-            <p>Codex CLI · Still being tested in the real app. Hook wiring only.</p>
+            <p>Codex CLI · Still being tested in the real app.</p>
             <pre class="cc-cmd"><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
             <p class="step-note">Restart and check setup.</p>
             <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>

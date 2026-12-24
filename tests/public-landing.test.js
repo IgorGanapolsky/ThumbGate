@@ -702,7 +702,7 @@ test('hero is headline, one sentence and one CTA, with the BLOCKED replay, a Pro
   assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
   assert.match(hero, /Your coding agent shouldn't need the same correction twice/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
-  assert.match(hero, /The guardrail and learning layer for Claude Code/);
+  assert.match(hero, /Guardrails that learn, for Claude Code and other coding agents/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Stops your AI coding agent before it runs something destructive/, 'the lede is plain words, no hook jargon');
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
@@ -712,7 +712,7 @@ test('hero is headline, one sentence and one CTA, with the BLOCKED replay, a Pro
   assert.match(hero, /class="hero-term-stamp">BLOCKED<\/span>[\s\S]*\[GATE:force-push\] Force push blocked\./, 'the BLOCKED terminal is real markup, not a video still');
   assert.match(hero, /id="heroInstallText"><\/span>/, 'the copied command is filled in for the agent the visitor picks, never a fixed Claude command');
   assert.doesNotMatch(hero, /flags? the next matching call[^.]*\b(?:can't|cannot|never) (?:violate|repeat)/i, 'learned rules warn by default; no never-again promise');
-  assert.match(hero, /Claude Code, Grok Build, Kiro, ChatGPT \(Codex\) &amp; Gemini CLI \(Beta\)<\/p>/, 'the eyebrow lists the same five agents as the setup tabs, with no trailing period');
+  assert.match(hero, /Guardrails that learn, for Claude Code and other coding agents<\/p>/, 'the eyebrow is plain words; the agent buttons below list every agent');
   assert.match(hero, /id="hero-pro"[\s\S]*every rule you teach stays active \(Free keeps 3\)/, 'one above-the-fold reason to choose Pro');
   assert.doesNotMatch(hero, /Never returns|One setting makes them block/, 'defensive fine print sits under the coverage table, not in the hero');
   assert.match(landingPage, /id="never-allow"><strong>Never returns “allow” by default\.<\/strong>/);
