@@ -178,6 +178,25 @@ test('the listed gates match config/gates/default.json, and odd agent names fall
   }
 });
 
+test('every install command names an agent the CLI accepts', async () => {
+  const tools = new Map();
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'public', 'js', 'webmcp.js'), 'utf8'), {
+    document: { modelContext: { registerTool: (tool) => tools.set(tool.name, tool) } },
+  });
+  const cli = fs.readFileSync(path.join(root, 'bin', 'cli.js'), 'utf8');
+  const map = cli.match(/const SUPPORTED_AGENTS = \{([\s\S]*?)\n\};/)[1];
+  const supported = new Set([...map.matchAll(/^\s*'?([a-z-]+)'?:/gm)].map((m) => m[1]));
+  const tool = tools.get('thumbgate_get_install_command');
+  for (const agent of tool.inputSchema.properties.agent.enum) {
+    const { command, note } = JSON.parse(await tool.execute({ agent }));
+    const flag = command.match(/init --agent (\S+)$/);
+    if (flag && flag[1] !== '<name>') assert.ok(supported.has(flag[1]), `${flag[1]} is not a CLI agent`);
+    for (const name of (agent === 'other' ? note.match(/with (.+) and so on/)[1].split(', ') : [])) {
+      assert.ok(supported.has(name), `${name} is not a CLI agent`);
+    }
+  }
+});
+
 test('product, installation and pricing pages load the WebMCP script and carry the readiness marker', () => {
   for (const page of ['index.html', 'pricing.html', 'install.html']) {
     const body = fs.readFileSync(path.join(root, 'public', page), 'utf8');

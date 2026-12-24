@@ -20,10 +20,26 @@
 
   var noInput = { type: 'object', properties: {} };
 
+  // Download to a fresh temp dir, run, clean up: the same command the site shows.
+  var SCRIPT_INSTALL = '(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" && sh "$d/thumbgate-install.sh" && rm "$d/thumbgate-install.sh" && rmdir "$d") && thumbgate init --agent ';
+
   var INSTALL = {
     'claude-code': 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
     'grok': "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
-    'other': '(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" && sh "$d/thumbgate-install.sh" && rm "$d/thumbgate-install.sh" && rmdir "$d") && thumbgate init --agent <name>',
+    'codex': SCRIPT_INSTALL + 'codex',
+    'cursor': SCRIPT_INSTALL + 'cursor',
+    'gemini': SCRIPT_INSTALL + 'gemini',
+    'kiro': SCRIPT_INSTALL + 'kiro',
+    'other': SCRIPT_INSTALL + '<name>',
+  };
+
+  var CHECK = { 'claude-code': 'claude plugin list', 'grok': 'grok plugin list' };
+
+  var NOTES = {
+    'codex': 'Beta. Sets up the Codex CLI hooks. End-to-end testing is pending.',
+    'gemini': 'Beta. Sets up Gemini CLI hooks. End-to-end testing is pending.',
+    'kiro': 'Adds MCP and steering for Kiro. Advisory only.',
+    'other': 'Replace <name> with antigravity, cline, amp, opencode and so on. Hooks need the --agent flag.',
   };
 
   ctx.registerTool({
@@ -45,17 +61,17 @@
 
   ctx.registerTool({
     name: 'thumbgate_get_install_command',
-    description: 'Read-only: the exact shell command to install ThumbGate for a given coding agent (claude-code, grok, or other agents such as codex, cursor, gemini, kiro). Returns the command and the page with check and remove steps. Does not run anything.',
+    description: 'Read-only: the exact shell command to install ThumbGate for a given coding agent (claude-code, grok, codex, cursor, gemini, kiro or other). Returns the command, how to check it, and the page with remove steps. Does not run anything.',
     inputSchema: {
       type: 'object',
-      properties: { agent: { type: 'string', enum: ['claude-code', 'grok', 'other'], description: 'Coding agent to install for. Use other for codex, cursor, gemini, kiro and similar.' } },
+      properties: { agent: { type: 'string', enum: Object.keys(INSTALL), description: 'Coding agent to install for (defaults to claude-code).' } },
     },
     annotations: { readOnlyHint: true },
     execute: function (input) {
       var asked = input && input.agent;
       var agent = Object.prototype.hasOwnProperty.call(INSTALL, asked) ? asked : 'claude-code';
-      var out = { agent: agent, command: INSTALL[agent], guide: '/install.html' };
-      if (agent === 'other') out.note = 'Replace <name> with codex, cursor, gemini, kiro and so on. Hooks need the --agent flag.';
+      var out = { agent: agent, command: INSTALL[agent], check: CHECK[agent] || 'thumbgate doctor', guide: '/install.html' };
+      if (NOTES[agent]) out.note = NOTES[agent];
       return Promise.resolve(JSON.stringify(out));
     },
   });
