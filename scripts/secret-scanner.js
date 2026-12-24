@@ -1399,6 +1399,8 @@ const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\
 // a backtick runs a command in Ruby, Perl and PHP but is a plain string in Python and JavaScript. Written text that only
 // mentions a library or a command (a script or doc the snippet writes) must not count; a call must.
 // Direct network calls made inside the interpreter itself:
+// Library names the scanner has always treated as a call, in every language; the per-language forms below add to them.
+const INTERPRETER_DIRECT_NETWORK_BASE_RE = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|axios|got\()/i;
 const INTERPRETER_DIRECT_NETWORK_BY_LANG = {
   python: /\b(?:requests\.\w+|httpx\.\w+|urllib\.request\.\w+|urlopen|aiohttp\.\w+|socket\.\w+|http\.client\.\w+|wget\.download|pycurl\.Curl|Curl)\s*\(/i,
   node: /\b(?:fetch|axios(?:\.\w+)?|got(?:\.\w+)?|https?\.(?:request|get)|require\(\s*["']https?["']\s*\)\.(?:request|get)|net\.(?:connect|createConnection)|tls\.connect)\s*\(/i,
@@ -1424,7 +1426,7 @@ function interpreterCallsNetwork(code, lang) {
   const direct = INTERPRETER_DIRECT_NETWORK_BY_LANG[lang];
   const process = INTERPRETER_RUNS_PROCESS_BY_LANG[lang];
   // An unrecognised interpreter keeps every rule (stricter, never weaker).
-  const directHit = direct ? direct.test(code) : Object.values(INTERPRETER_DIRECT_NETWORK_BY_LANG).some((re) => re.test(code));
+  const directHit = INTERPRETER_DIRECT_NETWORK_BASE_RE.test(code) || (direct ? direct.test(code) : Object.values(INTERPRETER_DIRECT_NETWORK_BY_LANG).some((re) => re.test(code)));
   if (directHit) return true;
   // A `curl` or `wget` only counts when the code can run it, not when it is text the snippet writes.
   if (!/\b(?:curl|wget)\b/i.test(code)) return false;
