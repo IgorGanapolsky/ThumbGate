@@ -2,67 +2,33 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-24-release-1-105-0-gates-and-publish.md
-doc_sha256: 29c1e8b2d752fb27c739f6e8aa8bf70933ac92f8e88c3a81c368bbdc6ea7757b
-reviewer_run: a2dbaf520749a00ca
+doc_sha256: 5cc39bdcfdb43ef10f55ceb4de52d36ac19b46b96166f23e3954bfae4facf763
+reviewer_run: a217ddce36407555a
 verdict: GO
 blockers: 0
 ---
 
 # Adversarial review
 
-Details of forms that are still not covered were removed from this public copy on 2026-12-24 and are kept in private notes. Verdicts and severities are unchanged.
+The reviewer read the document and the code it lists, and ran nothing. Where a finding describes a limit that is not fixed, the working details are left out of this public report and are kept in the maintainers' private list.
 
-Five fresh critics read five drafts. The first four said NO-GO. After the third, the change was narrowed instead of extended, as the review rules ask. The fifth critic read the narrowed draft and said GO. Each critic worked by reading code and ran nothing.
+## Blockers
 
-## Fifth review (the verdict above)
+None.
 
-**Blockers:** none.
+## Major
 
-**Major**
+1. **One reading limit raised no finding** (`scripts/security-baseline.js`). *Resolved in code:* it now raises one, with a test that failed before the change, and the Plan says so.
+2. **A trade-off of allowing one exact call is wider than the goals say.** Claude Code behaves the same way today. *Not fixed in this release;* kept in the private list.
+3. **One claimed test could not fail** (`tests/pax-hook-gate.test.js`). *Resolved in the document:* it now says what the test does not prove.
+4. **The main alternative, reusing the Claude Code chain, was not weighed.** *Resolved:* added to Alternatives with the reason.
 
-1. The fix for a stray `%` in a web address left the whole part undecoded. A percent-encoded key plus a stray `%` would no longer be seen, where Claude Code used to ask. *Resolved:* each escape is now decoded on its own, with a test that hides a key this way.
+## Nits
 
-**Nits**
+5. One part of goal 1 is tested through the Pax and Kiro adapters only.
+6. Hook time limits are not discussed. Kept in the private list.
+7. A contact send that the adapters deny can still count as an attempt. Kept in the private list.
 
-1. The goal about overrides left out the four checking limits. *Resolved.*
-2. The block-log sentence was not exact for warn mode. *Resolved.*
-3. "Very long or deeply nested" left out other commands that ThumbGate cannot finish reading. *Resolved.*
-4. The message for a guard finding advised a shorter command. *Resolved:* it now says only the person can do it.
+## Not verified by the reviewer
 
-**Not verified by the critic, checked by the author:** `selfProtectReason` and its patterns are identical to tag `v1.104.1` (compared as text). The related tests pass. The baseline adds under 0.1 seconds on commands up to 48,000 characters. An engine timing note is tracked privately.
-
-## Earlier reviews
-
-**First (run ae716b9c570bbae1b, NO-GO, 1 Blocker).**
-
-- Blocker: in Pax and Kiro, a person's override of the new baseline denials was reported as granted and then ignored. *Resolved:* overrides now apply.
-- Major: nesting and padding hid a command, because "could not check" was only an ask. *Resolved:* blocked.
-- Major: the text on baseline crashes was wrong. *Resolved.*
-- Major: plain `thumbgate uninstall` was already denied. *Resolved* in the text.
-- Major: Freehand and Hermes are not covered. *Accepted* and stated under Non-Goals.
-- Major: Pax's code mode is not covered. *Accepted* and stated under Non-Goals.
-- Major: one more form is not covered. *Accepted* and stated under Non-Goals.
-- Nits: message matching, `find` counted as a change, no margin in the wait, a differing workflow artifact, a stale comment. *Resolved* or stated.
-
-**Second (run af1d105e8fcc5a6cc, NO-GO, 2 Blockers).**
-
-- Blocker: three harmless findings in front of a hidden command pushed its name out of the message. *Resolved:* the decision reads every finding.
-- Blocker: the code-mode check did not hold. *Resolved* by removing the code-mode check from this change.
-- Major: warn mode let unchecked commands through. *Resolved.*
-- Major: overriding one engine rule also skipped ThumbGate's guard. *Resolved:* an engine deny is final in Pax and Kiro.
-- Nits: a missing step in the comparison with Claude Code, and test gaps. *Resolved.*
-
-**Third (run af1fa213526296891, NO-GO, 1 Blocker).**
-
-- Blocker: the goal "a command ThumbGate could not fully check is blocked" was false. *Resolved:* the goal names `ALWAYS_BLOCKED`, and the open forms are listed.
-- Major: overriding an engine rule dropped every other baseline denial. *Resolved,* as above.
-- Major: some command forms are not covered, here and in the Kiro rule. *Accepted* and stated.
-- Major: `THUMBGATE_HOTFIX_BYPASS=1` is an exception. *Resolved* in the text.
-
-**Fourth (run a0a94d0fcf9a394cd, NO-GO, 3 Blockers).**
-
-- Blocker: the code-mode pattern could hang on a long row of dashes. *Resolved:* the pattern was removed.
-- Blocker: `thumbgate gates off all` is not a real command. *Resolved* in the text.
-- Blocker: the text said a second denial always stands; an exact allow-once skips it. *Resolved* in the text.
-- Major: the chat override hint does not work in Pax. *Accepted* and stated.
-- Major: a web address with a stray `%` was blocked. *Resolved.*
+That the Kiro rule is identical to tag `v1.104.1`, that no other protected file changed, and the timing figure.

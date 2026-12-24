@@ -115,3 +115,17 @@ Step 4 reads the findings and not the message, because the message names at most
 *   **The wait can hold a runner for 45 minutes.** It costs nothing on a public repository. The build workflow can itself take about that long, and a merge made with the default GitHub token does not start it until a daily check. This job then fails, or never starts, and a person or agent has to run it by hand. Nothing broken is published in either case.
 *   **The VSIX kept as a workflow artifact can differ from the published one.** It is uploaded before the retained file is fetched. The `v<version>` release has the published file.
 *   **Not tested:** a live Kiro, Pax or Antigravity session, the VS Code window on Windows and macOS, and the workflow against the real stores. The override tests call the override functions directly, so the Kiro chat phrase, the dashboard route and allowing one exact call are not tested end to end.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 9f731c044de3e118ea0872df0567734613bab010f557fa5e074ee09f58999ece
+author_run: cse_01XTbxEYxhjF7ZU1N5Vpjrke
+stamped_at: 2026-12-24T17:33:10Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-24-release-1-105-0-gates-and-publish/comprehension.md
+report_sha256 comprehension: 96a01220fc2e7543452f3c7e93d56a463de7f2710acff2570d04441fef530ae1
+review adversarial: docs/designs/reviews/2026-12-24-release-1-105-0-gates-and-publish/adversarial.md
+report_sha256 adversarial: 33e02a572844afbf57479b29182602b6305c82ab623d0e707a3e37a8ee80d7ed
+review readiness: docs/designs/reviews/2026-12-24-release-1-105-0-gates-and-publish/readiness.md
+report_sha256 readiness: d0a4b856a48814c51f1c1632ddaa0da2ff635bef1d749f77ca127f77f06df070
+-->
