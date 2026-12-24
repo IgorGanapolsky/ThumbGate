@@ -221,7 +221,9 @@ describe('GET /v1/dashboard with the worker on', () => {
       for (const question of ['How many mistakes were blocked today?', 'Which gates are active?', 'What did tokens cost?']) refused.push(await ask(question));
       assert.deepEqual(outside, []);
       await ask('Hello there'); // open-ended, so it goes to the model the owner configured: the check above can see such a call
-      assert.ok(outside.some((url) => url.includes('generativelanguage.googleapis.com')), outside.join(' '));
+      assert.ok(outside.some((url) => {
+        try { return new URL(url).hostname === 'generativelanguage.googleapis.com'; } catch { return false; }
+      }), outside.join(' '));
     } finally { restore('NODE_OPTIONS'); }
     for (const res of refused) {
       assert.deepEqual([res.status, res.headers.get('retry-after')], [503, '30']);
