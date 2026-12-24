@@ -27,7 +27,8 @@
       return Promise.resolve(JSON.stringify({
         product: 'ThumbGate',
         summary: 'Infrastructure firewall for AI coding agents: feedback -> memory -> prevention rules -> PreToolUse enforcement.',
-        install: 'npm install -g thumbgate',
+        install: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
+        installForOtherAgents: '/install',
         docs: '/guide.html',
         pricing: '/pricing.html',
       }));
@@ -43,7 +44,7 @@
       return Promise.resolve(JSON.stringify({
         note: 'Plans and current prices are listed on the pricing page. Agent-initiated purchase is not supported by design; hand off to a human.',
         pricingPage: '/pricing.html',
-        openSource: 'npm install -g thumbgate (permissive public code)',
+        openSource: 'https://github.com/IgorGanapolsky/ThumbGate',
       }));
     },
   });

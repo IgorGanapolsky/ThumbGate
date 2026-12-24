@@ -11,7 +11,7 @@ ThumbGate checks AI coding agent actions before they run: catastrophic commands 
 
 - **Hermes Mobile** is the operator-facing control surface (approvals, session UI, mobile leash).
 - **ThumbGate** is the learning safety layer inside that stack: local lessons, re-ranking, promotion/expiry, PreToolUse enforcement.
-- This repository and npm package `thumbgate` stay ThumbGate-only. Do not rename the package or present Hermes as a second npm product here. Use the hierarchy in store and multi-app narratives.
+- This repository and local CLI `thumbgate` stay ThumbGate-only. Do not rename the package or present Hermes as a second product here. Use the hierarchy in store and multi-app narratives.
 
 ## Proof sequence (verified)
 
@@ -44,7 +44,7 @@ This is not a static allowlist and not model fine-tuning. ThumbGate captures thu
 
 ## How ThumbGate Works Technically
 
-ThumbGate is built on Node.js >=18.18.0 and runs locally on each developer's machine. Rules are not shared between machines.
+ThumbGate is built on Node.js >=22.13.0 and runs locally on each developer's machine. Rules are not shared between machines.
 
 **CLI-first install, MCP-compatible transport**: `thumbgate init` is the default setup path. It installs the local gateway, wires the needed hooks, and configures MCP transport automatically for the agent that is already in use. MCP matters for compatibility, but the product surface is the operator-friendly CLI.
 
@@ -134,9 +134,9 @@ ThumbGate is built on Node.js >=18.18.0 and runs locally on each developer's mac
 
 **Network Egress Firewall Governance**: ThumbGate can model Claw Patrol-style egress controls by proxying outbound agent HTTP requests through an allowlist, scanning headers and bodies for credential-shaped values, and recording method, target, status, latency, policy decision, and matching rule in a live request ledger before data leaves the machine.
 
-**Supply Chain Quarantine**: Code from GitHub, npm, PyPI, and other registries should be downloaded into a disposable sandbox or gold-image VM first, audited with AI-assisted and deterministic scanners, checked for auto-update behavior, and promoted only with source, hash, scanner output, and reviewer receipt evidence.
+**Supply Chain Quarantine**: Code from GitHub, PyPI, and other registries should be downloaded into a disposable sandbox or gold-image VM first, audited with AI-assisted and deterministic scanners, checked for auto-update behavior, and promoted only with source, hash, scanner output, and reviewer receipt evidence.
 
-**Malicious Package Exfiltration Gates**: Recent npm malware patterns include postinstall scripts, binary droppers, credential reads, recursive file walkers, GitHub Contents API uploads, HuggingFace dataset exfiltration, and fake diagnostic logs. ThumbGate's supply-chain quarantine blocks execution until install scripts, network targets, file access, package provenance, and maintainer-account risk have been reviewed.
+**Malicious Package Exfiltration Gates**: Recent malicious package patterns include postinstall scripts, binary droppers, credential reads, recursive file walkers, GitHub Contents API uploads, HuggingFace dataset exfiltration, and fake diagnostic logs. ThumbGate's supply-chain quarantine blocks execution until install scripts, network targets, file access, package provenance, and maintainer-account risk have been reviewed.
 
 **GitHub Code Quality Enablement**: GitHub's Code Quality Repository Enablement API can programmatically GET/PATCH repository setup for supported languages such as JavaScript/TypeScript and Python. ThumbGate treats it as a complementary CI signal alongside CodeQL, Sonar, and PreToolUse gates, with API response, schedule, runner, and status-check evidence recorded.
 
@@ -253,7 +253,7 @@ thumbgate-dashboard
 ```
 
 <!-- product-facts:facts-md:start -->
-## Product facts (verified 2026-12-11, npm 1.93.0)
+## Product facts (verified 2026-12-11, release 1.93.0)
 
 Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 
@@ -271,7 +271,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `thumbgate unblock protected-branch-push --reason "why you need it"`) | Denied | Free | Shipped (1.64.0) |
 | A command you gave a thumbs-down, right after and each time it runs again | Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. | Denied (a rule that would have blocked your past safe calls stays a Warning) | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
 | A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
-| Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
+| Other flagged actions, such as a production deployment | Warning | Denied | Free | Shipped (1.59.0) |
 | Claude Code runs a deploy (a push, a merge, `kubectl apply`, `aws ecs update-service`) and says it is deployed or live with no health or status read after it (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
 | The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks). | Warning for common rewordings, not caught for the rest | Free | Known limit |
 | Damage from a command ThumbGate allows | Not contained. ThumbGate is not a sandbox. | Not contained | Free | Known limit |

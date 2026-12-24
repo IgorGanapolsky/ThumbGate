@@ -10,15 +10,27 @@ call runs. Known-bad calls are blocked or warned on. It runs locally, needs no A
 
 Work through the steps in order. Stop where a step says to.
 
-## Step 1: Install
+## Step 1: Install the CLI
 
-Run in the project root:
+This walkthrough uses the local CLI. See https://thumbgate.ai/install for native plugins and IDE extensions.
+If `thumbgate --version` already works, keep that installation and skip the download.
+Otherwise use Node.js 22.13 or newer with macOS, Linux or WSL. Run the GitHub release installer in a temporary directory.
+It checks the archive SHA-256 before installing the executable under `~/.local/bin`.
+
+```bash
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+export PATH="$HOME/.local/bin:$PATH"
+thumbgate --version
+```
+
+Stop if the installer or version check fails. Make sure the agent can find the executable on its PATH after restart.
+Return to the project root to wire the hooks.
 
 ```bash
 thumbgate init
 ```
 
-It detects the agent and wires its pre-tool hook. If it cannot tell which agent this is, run it again with
+It detects the agent and configures supported hooks or MCP tools. MCP-only integrations are advisory. If it cannot tell which agent this is, run it again with
 `--agent claude-code` (or `cursor`, `codex`, `gemini`, `amp`, `opencode`).
 
 ## Step 2: Check the wiring
@@ -48,7 +60,7 @@ Then prove thumbs-down capture works, in a throwaway store that does not touch t
 thumbgate feedback-self-test
 ```
 
-Tell the person, in one or two sentences: the default gates are active now, and each thumbs-down they give (in the chat,
+Tell the person which checks passed. Distinguish a simulated verdict from live hook enforcement. Each thumbs-down they give (in the chat,
 or `thumbgate capture --feedback=down --context "..."`) is stored as a lesson. Lessons that name a concrete command
 become gates after they repeat; do not claim a new thumbs-down blocks anything until `gate-check` shows it.
 
@@ -62,9 +74,8 @@ become gates after they repeat; do not claim a new thumbs-down blocks anything u
 ## Rules for you, the agent
 
 - When ThumbGate blocks a call, read the reason and pick a different action. Do not route around the block.
-- If a block is wrong, `thumbgate unblock <gate-id> --reason "<why>" --ttl 1h` gives a time-boxed, logged
-  override. It refuses catastrophic and secret gates on purpose.
+- If a block is wrong, explain it to the person. Only they may run `thumbgate unblock <gate-id> --reason "<why>" --ttl 1h` in their own terminal for a logged, temporary override. Catastrophic and secret gates cannot be overridden.
 - Never commit `.thumbgate/` (local runtime state) or any secret.
-- Building your own agent instead? See the Claude Agent SDK and Mastra adapters in the package's `adapters/` folder.
+- Building your own agent instead? See the Claude Agent SDK and Mastra adapters in the [source checkout](https://github.com/IgorGanapolsky/ThumbGate/tree/main/adapters).
 
 Docs: https://thumbgate.ai/llm-context.md

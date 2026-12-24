@@ -2,14 +2,14 @@ ThumbGate
 
 ThumbGate is an open-source, local-first policy and observability layer that evaluates a proposed tool call in an agent pre-action hook and can allow, warn, or deny it, and remembers thumbs-down feedback so a repeat mistake gets flagged before it runs.
 
-Install: npm package thumbgate; https://github.com/IgorGanapolsky/ThumbGate
+Agent plugins, IDE extensions and GitHub release installer: https://thumbgate.ai/install
 Docs: https://thumbgate.ai
 https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ENFORCEMENT-COVERAGE.md
 https://github.com/IgorGanapolsky/ThumbGate/blob/main/README.md
 
 Enforcement coverage:
 claude-code: hard pre-tool-use
-codex: hard pre-tool-use
+codex: hooks wired, end-to-end verification pending
 gemini: hard pre-tool-use
 forge: hard pre-tool-use
 cursor: hard for shell only; advisory for file edits and MCP; shell hook fails open on error
