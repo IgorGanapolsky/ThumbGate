@@ -1335,6 +1335,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       }
       console.log(`  Settings: ${hookResult.settingsPath}`);
     }
+    if (hookResult.agent === 'codex' && !args['dry-run']) {
+      console.log('  Codex: open Codex, run /hooks and trust the ThumbGate hooks once. Codex skips unreviewed hooks, so nothing is blocked until then.');
+    }
     return;
   }
 
