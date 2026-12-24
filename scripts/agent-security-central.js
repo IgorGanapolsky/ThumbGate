@@ -528,7 +528,7 @@ function buildSecurityCentralReport(options = {}) {
     remediation: buildRemediation(findings),
     commercialCta: {
       // Soft self-serve only — no $499 pilot language (ECI-safe)
-      free: 'npx thumbgate init && npx thumbgate security-central',
+      free: 'thumbgate init && thumbgate security-central',
       softPro: 'https://thumbgate.ai/?utm_source=security_central&utm_medium=cli&utm_campaign=oracle_free_posture&cta_id=security_central_free',
     },
   };
@@ -538,7 +538,7 @@ function buildRemediation(findings) {
   const steps = [];
   const ids = new Set(findings.map((f) => f.id));
   if (ids.has('hook-drift-missing-thumbgate') || ids.has('hook-drift-weak-marker')) {
-    steps.push('Run `npx thumbgate init` (or re-wire PreToolUse hooks) so gate-check runs before every tool call.');
+    steps.push('Run `thumbgate init` (or re-wire PreToolUse hooks) so gate-check runs before every tool call.');
   }
   if (ids.has('mcp-missing') || ids.has('mcp-no-thumbgate')) {
     steps.push('Add a `thumbgate` entry to project `.mcp.json` so discovery matches callable tools.');

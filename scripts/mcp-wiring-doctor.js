@@ -239,7 +239,7 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
   if (!pluginMcp && !userLevel && !hasProjectMcpFile && unattendedCaptureReady && lessonsStore.writable) {
     overall = 'warning';
     findings.splice(0, findings.length,
-      'Missing project .mcp.json: feedback still saves; to add the MCP tools here run: npx thumbgate init --agent claude-code');
+      'Missing project .mcp.json: feedback still saves; to add the MCP tools here run: thumbgate init --agent claude-code');
   }
 
   return {

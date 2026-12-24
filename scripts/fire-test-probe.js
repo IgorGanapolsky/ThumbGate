@@ -138,7 +138,7 @@ const HEADLINE = {
   firing: 'PASS: a registered ThumbGate hook denied the canary call.',
   silent: 'FAIL: the hook ran but allowed the canary call. It is installed and not enforcing.',
   broken: 'FAIL: a registered ThumbGate hook did not run cleanly, so it is not protecting this machine.',
-  'not-registered': 'FAIL: no ThumbGate PreToolUse command found in the settings files Claude Code reads. Run `npx thumbgate init`.',
+  'not-registered': 'FAIL: no ThumbGate PreToolUse command found in the settings files Claude Code reads. Run `thumbgate init`.',
 };
 
 function formatFireTest(report) {

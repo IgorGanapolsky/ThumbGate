@@ -213,7 +213,7 @@ function exploreGates(options = {}) {
   lines.push('─'.repeat(60));
 
   if (gates.length === 0) {
-    lines.push('  No gates configured. Run: npx thumbgate init');
+    lines.push('  No gates configured. Run: thumbgate init');
   }
 
   for (const g of gates) {

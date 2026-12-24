@@ -702,16 +702,16 @@ const NEXT_STEPS = {
     failing: 'Run `npx thumbgate improve` so the golden-example eval runs and new work is checked against the examples.',
   },
   counter: {
-    unmeasured: 'Install the ThumbGate status line (`npx thumbgate init`) so its all-projects count can be compared.',
-    failing: 'Run `npx thumbgate doctor`; the status line and the feedback stores disagree on the all-projects count.',
+    unmeasured: 'Install the ThumbGate status line (`thumbgate init`) so its all-projects count can be compared.',
+    failing: 'Run `thumbgate doctor`; the status line and the feedback stores disagree on the all-projects count.',
   },
   approval: {
     unmeasured: 'Keep rating replies: this bar needs thumbs in both of the last two 30-day windows.',
     failing: 'Open `npx thumbgate lessons` and turn this month\'s repeated thumbs-downs into checks.',
   },
   hookTime: {
-    unmeasured: 'Run a session with the PreToolUse hook installed (`npx thumbgate init`) so hook timing is recorded.',
-    failing: 'Run `npx thumbgate doctor` to check the hook wiring; timings come from ~/.thumbgate/hook-timing.jsonl.',
+    unmeasured: 'Run a session with the PreToolUse hook installed (`thumbgate init`) so hook timing is recorded.',
+    failing: 'Run `thumbgate doctor` to check the hook wiring; timings come from ~/.thumbgate/hook-timing.jsonl.',
   },
   contradictions: {
     unmeasured: 'Run `npx thumbgate stats` once so feedback stats exist on this machine.',

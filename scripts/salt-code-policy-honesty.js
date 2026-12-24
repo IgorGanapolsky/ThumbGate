@@ -342,8 +342,8 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
         ? {
             mcpServers: {
               thumbgate: {
-                command: 'npx',
-                args: ['-y', 'thumbgate', 'mcp'],
+                command: 'thumbgate',
+                args: ['serve'],
               },
             },
           }
@@ -369,7 +369,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
         name: 'thumbgate',
         type: mode === 'local' ? 'command' : 'http',
         ...(mode === 'local'
-          ? { command: 'npx', args: ['-y', 'thumbgate', 'mcp'] }
+          ? { command: 'thumbgate', args: ['serve'] }
           : { url: serverUrl, headers: { Authorization: `Bearer ${token}` } }),
       };
       configText = JSON.stringify({ mcp: { servers: { thumbgate: configObj } } }, null, 2);
@@ -379,14 +379,14 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
     }
     case 'claude': {
       cliCommand = mode === 'local'
-        ? 'claude mcp add thumbgate -- npx -y thumbgate mcp'
+        ? 'claude mcp add thumbgate -- thumbgate serve'
         : `claude mcp add thumbgate ${serverUrl} --transport http --header "Authorization: Bearer ${token}" -s user`;
       configText = cliCommand;
       break;
     }
     case 'copilot_cli': {
       cliCommand = mode === 'local'
-        ? 'copilot mcp add thumbgate -- command npx -y thumbgate mcp'
+        ? 'copilot mcp add thumbgate -- command thumbgate serve'
         : `copilot mcp add thumbgate ${serverUrl} --header "Authorization: Bearer ${token}"`;
       configText = cliCommand;
       break;
@@ -395,7 +395,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
       const configObj = {
         mcpServers: {
           thumbgate: mode === 'local'
-            ? { command: 'npx', args: ['-y', 'thumbgate', 'mcp'] }
+            ? { command: 'thumbgate', args: ['serve'] }
             : { type: 'http', serverUrl, headers: { Authorization: `Bearer ${token}` } },
         },
       };
@@ -407,7 +407,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
       const configObj = {
         mcpServers: {
           thumbgate: mode === 'local'
-            ? { command: 'npx', args: ['-y', 'thumbgate', 'mcp'] }
+            ? { command: 'thumbgate', args: ['serve'] }
             : { type: 'http', url: serverUrl, headers: { Authorization: `Bearer ${token}` } },
         },
       };
@@ -417,7 +417,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
     }
     case 'codex': {
       configText = mode === 'local'
-        ? '[mcp_servers.thumbgate]\ncommand = "npx"\nargs = ["-y", "thumbgate", "mcp"]'
+        ? '[mcp_servers.thumbgate]\ncommand = "thumbgate"\nargs = ["serve"]'
         : `[mcp_servers.thumbgate]\ntype = "http"\nurl = "${serverUrl}"\n\n[mcp_servers.thumbgate.headers]\nAuthorization = "Bearer ${token}"`;
       cliCommand = '# Add to ~/.codex/config.toml';
       break;
@@ -426,7 +426,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
       const configObj = {
         mcpServers: {
           thumbgate: mode === 'local'
-            ? { command: 'npx', args: ['-y', 'thumbgate', 'mcp'] }
+            ? { command: 'thumbgate', args: ['serve'] }
             : { httpUrl: serverUrl, headers: { Authorization: `Bearer ${token}` } },
         },
       };
@@ -443,16 +443,16 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
     }
     case 'opencode': {
       cliCommand = 'opencode mcp add';
-      configText = `# Run opencode mcp add and select remote (${serverUrl}) or stdio (npx -y thumbgate mcp)`;
+      configText = `# Run opencode mcp add and select remote (${serverUrl}) or stdio (thumbgate serve)`;
       break;
     }
     case 'jetbrains': {
       const configObj = {
         mcpServers: {
           thumbgate: mode === 'local'
-            ? { command: 'npx', args: ['-y', 'thumbgate', 'mcp'] }
+            ? { command: 'thumbgate', args: ['serve'] }
             : {
-                command: 'npx',
+                command: 'thumbgate',
                 args: ['-y', 'mcp-remote', serverUrl, '--header', `Authorization: Bearer ${token}`],
               },
         },
@@ -463,7 +463,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
     }
     case 'grok': {
       cliCommand = mode === 'local'
-        ? 'grok mcp add thumbgate -- npx -y thumbgate mcp'
+        ? 'grok mcp add thumbgate -- thumbgate serve'
         : `grok mcp add --transport http thumbgate ${serverUrl} --header "Authorization: Bearer ${token}"`;
       configText = cliCommand;
       break;
@@ -477,7 +477,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
       const configObj = {
         mcpServers: {
           thumbgate: mode === 'local'
-            ? { command: 'npx', args: ['-y', 'thumbgate', 'mcp'], disabled: false, autoApprove: [] }
+            ? { command: 'thumbgate', args: ['serve'], disabled: false, autoApprove: [] }
             : { type: 'streamableHttp', url: serverUrl, headers: { Authorization: `Bearer ${token}` }, disabled: false, autoApprove: [] },
         },
       };
@@ -493,7 +493,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
     case 'generic':
     default: {
       const configObj = mode === 'local'
-        ? { command: 'npx', args: ['-y', 'thumbgate', 'mcp'] }
+        ? { command: 'thumbgate', args: ['serve'] }
         : { type: 'http', url: serverUrl, headers: { Authorization: `Bearer ${token}` } };
       configText = JSON.stringify(configObj, null, 2);
       cliCommand = '# Generic MCP client: use stdio or streamable HTTP';

@@ -113,7 +113,7 @@ function immuneBalance(r) {
     note = `${falsePct}% of blocks were overridden or re-run and allowed: loosen or retire the noisy gate (npx thumbgate effect).`;
   } else if (blocks === 0 && down >= WEAK_RESPONSE_MIN_DOWN) {
     state = 'weak-response';
-    note = `${down} thumbs-down captured but nothing was blocked in this window: check that the rules are active (npx thumbgate doctor).`;
+    note = `${down} thumbs-down captured but nothing was blocked in this window: check that the rules are active (thumbgate doctor).`;
   } else if (blocks === 0 && down === 0) {
     state = 'no-signal';
     note = 'No blocks and no thumbs-down in this window, so there is nothing to judge yet.';

@@ -23,7 +23,7 @@
  * Design:
  *   - Offline + deterministic: Levenshtein distance to a bundled popular-package
  *     list per ecosystem. No network call in the gate path (honors local-first +
- *     latency + deny-network-egress). Optional online existence verification is a
+ *     latency + deny-network-egress). Optional online PyPI existence verification is a
  *     separate, explicitly-invoked async utility (verifyPackageExists).
  *   - False-positive safe: a KNOWN_LEGIT allowlist exempts popular packages and
  *     their legitimate near-neighbors (e.g. `preact` is distance-1 from `react`).
@@ -349,32 +349,18 @@ function resolveMode(env = process.env) {
 }
 
 // ---------------------------------------------------------------------------
-// Optional online existence verification — NOT used in the gate hot path.
+// Optional online PyPI existence verification — NOT used in the gate hot path.
 // Exposed for explicit audit/CLI use. Requires global fetch.
 // ---------------------------------------------------------------------------
 
-// Build a registry URL with each path segment encoded independently. Avoids
-// fragile post-hoc unescaping (a scoped name "@scope/pkg" needs the '@' literal
-// and the '/' as %2f) and keeps every component fully sanitized.
-function npmRegistryUrl(name) {
-  if (name.startsWith('@')) {
-    const slash = name.indexOf('/');
-    const scope = name.slice(1, slash === -1 ? undefined : slash);
-    const pkg = slash === -1 ? '' : name.slice(slash + 1);
-    return `https://registry.npmjs.org/@${encodeURIComponent(scope)}%2f${encodeURIComponent(pkg)}`;
-  }
-  return `https://registry.npmjs.org/${encodeURIComponent(name)}`;
-}
-
 async function verifyPackageExists(name, ecosystem = 'npm', options = {}) {
+  if (ecosystem !== 'pypi') return { ok: true, checked: false, reason: 'offline-only' };
   if (typeof fetch !== 'function') return { ok: true, checked: false, reason: 'no-fetch' };
   const timeoutMs = options.timeoutMs || 4000;
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    const url = ecosystem === 'pypi'
-      ? `https://pypi.org/pypi/${encodeURIComponent(name)}/json`
-      : npmRegistryUrl(name);
+    const url = `https://pypi.org/pypi/${encodeURIComponent(name)}/json`;
     const res = await fetch(url, { signal: controller ? controller.signal : undefined });
     return { ok: res.status !== 404, checked: true, status: res.status, exists: res.status !== 404 };
   } catch (err) {
@@ -393,7 +379,6 @@ module.exports = {
   levenshtein,
   bareName,
   resolveMode,
-  npmRegistryUrl,
   verifyPackageExists,
   POPULAR_NPM,
   POPULAR_PYPI,
