@@ -232,8 +232,11 @@ function createPaidOrdersReader({ now = Date.now, ...overrides } = {}) {
       throw error;
     }
     const degraded = count.basis === 'ledger_only';
-    if (!degraded || !kept || kept.basis === 'ledger_only') kept = count;
-    until = now() + (degraded ? CACHE_TTL_MS : PAID_ORDERS_KEPT_MS);
+    const better = Boolean(kept && kept.basis !== 'ledger_only');
+    // A partial read that lost orders (a failed invoice list) must not lower a count already read.
+    const lower = better && count.basis === 'stripe_partial' && count.allTime < kept.allTime;
+    if (!(better && (degraded || lower))) kept = count;
+    until = now() + (degraded || lower ? CACHE_TTL_MS : PAID_ORDERS_KEPT_MS);
     return kept;
   };
 }

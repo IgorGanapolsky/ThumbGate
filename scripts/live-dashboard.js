@@ -15,8 +15,8 @@ const { generateDashboard } = require('./dashboard');
 
 // Stripe can take longer than a caller waits, so past this the summary is made from the local ledgers only.
 const IN_PLACE_BILLING_WAIT_MS = 4000;
-// A child holds nobody up, so there the wait covers the 6 second limit of the Stripe reads in scripts/billing.js.
-const CHILD_BILLING_WAIT_MS = 8000;
+// A child holds nobody up, so there the wait covers the Stripe reads in scripts/billing.js: 6 seconds, then 5 for checkouts.
+const CHILD_BILLING_WAIT_MS = 12000;
 
 async function loadBillingSummary(analyticsWindow, waitMs) {
   const controller = new AbortController();

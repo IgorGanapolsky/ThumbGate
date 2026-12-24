@@ -2140,6 +2140,42 @@ function retainRevenueEvidence(result, ...entries) {
   return result;
 }
 
+const CHARGE_PAIRING_WINDOW_MS = 72 * 60 * 60 * 1000;
+
+// A checkout payment's charge shares no id with its session, so match buyer, amount and time.
+function findCheckoutRowForCharge(merged, charge) {
+  if (charge.event !== 'stripe_charge_reconciled' || !Number.isInteger(charge.amountCents)) return -1;
+  const chargedAt = Date.parse(charge.timestamp || '');
+  let best = -1;
+  let bestGap = Infinity;
+  merged.forEach((row, index) => {
+    if (row?.provider !== 'stripe' || !String(row.event || '').startsWith('stripe_checkout') || row.metadata?.chargeId) return;
+    if (!row.customerId || row.customerId !== charge.customerId || row.amountCents !== charge.amountCents
+      || normalizeCurrency(row.currency) !== normalizeCurrency(charge.currency)) return;
+    const gap = Math.abs(Date.parse(row.timestamp || '') - chargedAt);
+    if (gap <= CHARGE_PAIRING_WINDOW_MS && gap < bestGap) {
+      best = index;
+      bestGap = gap;
+    }
+  });
+  return best;
+}
+
+// The checkout row keeps its order id, event, date and attribution; the charge adds its ids.
+function pairCheckoutRowWithCharge(checkout, charge) {
+  const classes = [classifyRevenueRecord(checkout), classifyRevenueRecord(charge)];
+  const chargeMetadata = Object.fromEntries(Object.entries(charge.metadata || {}).filter(([, value]) => value !== null && value !== undefined));
+  return retainRevenueEvidence({
+    ...charge,
+    ...checkout,
+    customerEmail: normalizeText(charge.customerEmail) || checkout.customerEmail || null,
+    identityClassification: ['internal', 'test'].find((value) => classes.includes(value)) || null,
+    identityEmails: [...new Set([...revenueIdentityEmails(checkout), ...revenueIdentityEmails(charge)])],
+    amountRefundedCents: charge.amountRefundedCents,
+    metadata: { ...checkout.metadata, ...chargeMetadata },
+  }, checkout, charge);
+}
+
 function mergeRevenueEvents(entries = [], extraEntries = []) {
   const merged = [...entries];
 
@@ -2165,14 +2201,21 @@ function mergeRevenueEvents(entries = [], extraEntries = []) {
       merged[index] = retainRevenueEvidence(merged[index], existing, entry);
       continue;
     }
+    const paired = findCheckoutRowForCharge(merged, entry);
+    if (paired >= 0) {
+      merged[paired] = pairCheckoutRowWithCharge(merged[paired], entry);
+      continue;
+    }
     merged.push(entry);
   }
 
   return merged;
 }
 
-function buildStripePriceCatalog(currentPrice, relatedPrices = []) {
-  const productId = normalizeText(CONFIG.STRIPE_PRODUCT_ID || (currentPrice && currentPrice.product));
+function buildStripePriceCatalog(currentPrice, relatedPrices = [], extraPrices = []) {
+  // Every product checkout sells: Team is a different product from Pro.
+  const currentProductId = normalizeText(CONFIG.STRIPE_PRODUCT_ID || (currentPrice && currentPrice.product));
+  const productIds = new Set([currentProductId, ...extraPrices.map((price) => normalizeText(price?.product))].filter(Boolean));
   const prices = new Map();
 
   function addPrice(price) {
@@ -2181,7 +2224,7 @@ function buildStripePriceCatalog(currentPrice, relatedPrices = []) {
     if (!priceId) return;
     prices.set(priceId, {
       priceId,
-      productId: normalizeText(price.product) || productId,
+      productId: normalizeText(price.product) || currentProductId || null,
       unitAmount: normalizeInteger(price.unit_amount),
       recurringInterval: normalizeText(price.recurring && price.recurring.interval),
       active: Boolean(price.active),
@@ -2189,12 +2232,12 @@ function buildStripePriceCatalog(currentPrice, relatedPrices = []) {
   }
 
   addPrice(currentPrice);
-  for (const price of relatedPrices) {
+  for (const price of [...relatedPrices, ...extraPrices]) {
     addPrice(price);
   }
 
   return {
-    productId,
+    productIds,
     prices,
   };
 }
@@ -2208,7 +2251,7 @@ function matchStripeInvoiceLine(priceCatalog, line = {}) {
     return priceCatalog.prices.get(priceId);
   }
 
-  if (productId && priceCatalog.productId && productId === priceCatalog.productId) {
+  if (productId && priceCatalog.productIds.has(productId)) {
     return {
       priceId: priceId || null,
       productId,
@@ -2238,7 +2281,7 @@ function matchStripeChargeFromSubscriptions(priceCatalog, charge, subscriptions 
       const unitAmount = normalizeInteger(price.unit_amount);
       const recurringInterval = normalizeText(price.recurring && price.recurring.interval);
       const matchesConfiguredPrice = priceId && priceCatalog.prices.has(priceId);
-      const matchesConfiguredProduct = productId && priceCatalog.productId && productId === priceCatalog.productId;
+      const matchesConfiguredProduct = productId && priceCatalog.productIds.has(productId);
 
       if (!matchesConfiguredPrice && !matchesConfiguredProduct) {
         continue;
@@ -2246,8 +2289,9 @@ function matchStripeChargeFromSubscriptions(priceCatalog, charge, subscriptions 
 
       matches.push({
         priceId: priceId || null,
-        productId: productId || priceCatalog.productId,
+        productId: productId || null,
         unitAmount,
+        quantity: normalizeInteger(item.quantity) || 1,
         recurringInterval,
         subscriptionId: normalizeText(subscription.id),
       });
@@ -2259,7 +2303,9 @@ function matchStripeChargeFromSubscriptions(priceCatalog, charge, subscriptions 
   }
 
   const exactAmountMatch = matches.find((candidate) => {
-    return candidate.unitAmount !== null && candidate.unitAmount === normalizeInteger(charge.amount);
+    const amount = normalizeInteger(charge.amount);
+    return candidate.unitAmount !== null
+      && (candidate.unitAmount === amount || candidate.unitAmount * candidate.quantity === amount);
   });
   if (exactAmountMatch) {
     return exactAmountMatch;
@@ -2456,6 +2502,8 @@ async function listStripeCompletedCheckoutOrders({ deadline = Date.now() + 5000,
   }
   let status = 'ok';
   let startingAfter = null;
+  let failed = false;
+  const trials = new Map(); // subscription id -> $0 checkout session
   try {
     for (let page = 0; page < maxPages; page += 1) {
       if (Date.now() >= deadline) { status = 'partial'; break; }
@@ -2468,8 +2516,13 @@ async function listStripeCompletedCheckoutOrders({ deadline = Date.now() + 5000,
       const rows = Array.isArray(listed?.data) ? listed.data : [];
       for (const row of rows) {
         const paid = row.payment_status === 'paid' || (row.mode === 'subscription' && row.payment_status === 'no_payment_required');
-        // A trial or 100%-off session is not a paid order.
-        if (!row?.id || !paid || !(Number(row.amount_total) > 0)) continue;
+        if (!row?.id || !paid) continue;
+        // A trial or 100%-off checkout is not a paid order until its subscription's first paid invoice.
+        if (!(Number(row.amount_total) > 0)) {
+          const subscriptionId = normalizeText(row.subscription?.id || row.subscription);
+          if (row.mode === 'subscription' && subscriptionId && Number(row.amount_total) === 0) trials.set(subscriptionId, row);
+          continue;
+        }
         const customerId = normalizeText(typeof row.customer === 'object' ? row.customer?.id : row.customer) || row.id;
         events.push({
           timestamp: new Date(Number(row.created) * 1000).toISOString(),
@@ -2492,9 +2545,74 @@ async function listStripeCompletedCheckoutOrders({ deadline = Date.now() + 5000,
       if (page === maxPages - 1) status = 'partial';
     }
   } catch {
+    failed = true;
     status = events.length ? 'partial' : 'unavailable';
   }
+  if (!failed && trials.size && !(await addConvertedTrials(events, stripe, trials, { deadline, maxPages })) && status === 'ok') {
+    status = 'partial';
+  }
   return finish(status);
+}
+
+// Adds one order per trial that has since been paid, dated at the first payment.
+// Returns false when the invoices could not all be read.
+async function addConvertedTrials(events, stripe, trials, { deadline, maxPages }) {
+  const invoices = [];
+  const since = Math.min(...[...trials.values()].map((session) => Number(session.created) || 0));
+  let readAll = false;
+  try {
+    let startingAfter = null;
+    for (let page = 0; page < maxPages && !readAll && Date.now() < deadline; page += 1) {
+      const timeout = Math.max(1, Math.min(8000, deadline - Date.now()));
+      const params = { limit: 100, status: 'paid', created: { gte: since } };
+      if (startingAfter) params.starting_after = startingAfter;
+      const listed = await withTimeout(withStripeReadSlot(
+        () => stripe.invoices.list(params, { timeout, maxNetworkRetries: 0 })
+      ), timeout);
+      const rows = Array.isArray(listed?.data) ? listed.data : [];
+      invoices.push(...rows);
+      if (!listed?.has_more || rows.length === 0) readAll = true;
+      else startingAfter = rows[rows.length - 1].id;
+    }
+  } catch {
+    // A partial list still dates the trials it reaches back to.
+  }
+  const paidAt = (invoice) => Number(invoice.status_transitions?.paid_at || invoice.created);
+  const oldestRead = invoices.reduce((oldest, invoice) => Math.min(oldest, Number(invoice.created)), Infinity);
+  for (const [subscriptionId, session] of trials) {
+    // Without every invoice since checkout, a renewal could pass for the first payment.
+    if (!readAll && !(oldestRead <= Number(session.created))) continue;
+    const [first] = invoices
+      .filter((invoice) => Number(invoice.amount_paid) > 0
+        && normalizeText(invoice.parent?.subscription_details?.subscription?.id
+          || invoice.parent?.subscription_details?.subscription || invoice.subscription) === subscriptionId)
+      .sort((a, b) => paidAt(a) - paidAt(b));
+    if (!first) continue;
+    const amountCents = normalizeInteger(first.amount_paid);
+    events.push({
+      timestamp: new Date(paidAt(first) * 1000).toISOString(),
+      provider: 'stripe',
+      event: 'stripe_checkout_session_paid',
+      status: 'paid',
+      orderId: session.id,
+      evidence: session.id,
+      customerId: normalizeText(session.customer?.id || session.customer) || session.id,
+      customerEmail: session.customer_details?.email || session.customer_email || null,
+      livemode: session.livemode,
+      amountCents,
+      currency: normalizeCurrency(first.currency),
+      amountKnown: amountCents !== null,
+      metadata: {
+        ...(session.metadata || {}),
+        sessionId: session.id,
+        invoiceId: first.id,
+        subscriptionId,
+        convertedTrial: true,
+        stripeReconciled: true,
+      },
+    });
+  }
+  return readAll;
 }
 
 async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile = listStripeCompletedCheckoutOrders } = {}) {
@@ -2503,10 +2621,12 @@ async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile =
     publicPaidOrdersInFlight = computePublicPaidOrders({ now, reconcile }).then((value) => {
       const previous = publicPaidOrdersCache && publicPaidOrdersCache.value;
       const degraded = value.basis === 'ledger_only';
-      const keepPrevious = degraded && previous && previous.basis !== 'ledger_only';
+      const kept = Boolean(previous && previous.basis !== 'ledger_only');
+      // A partial read that lost orders (a failed invoice list) must not lower a count already read.
+      const lower = kept && value.basis === 'stripe_partial' && value.allTime < previous.allTime;
       publicPaidOrdersCache = {
-        value: keepPrevious ? previous : value,
-        expiresAt: now + (degraded ? 60 * 1000 : PUBLIC_PAID_ORDERS_CACHE_MS),
+        value: kept && (degraded || lower) ? previous : value,
+        expiresAt: now + (degraded || lower ? 60 * 1000 : PUBLIC_PAID_ORDERS_CACHE_MS),
       };
       return publicPaidOrdersCache.value;
     }).finally(() => { publicPaidOrdersInFlight = null; });
@@ -2557,18 +2677,58 @@ function buildStripeReconciledRevenueEvent(charge, match = {}) {
   };
 }
 
+// One price list covers the usual case; an id it does not hold is read on its own.
+async function readStripePriceCatalog(stripe, request, checkDeadline, diagnostics) {
+  const listed = await request((options) => stripe.prices.list({ limit: 100 }, options), { paged: false });
+  const listedPrices = Array.isArray(listed?.data) ? listed.data : [];
+  // Checkout falls back to this Team price when the configured id is wrong.
+  let teamPrice = listedPrices.find((price) => price.lookup_key === TEAM_SEAT_LOOKUP_KEY);
+  if (!teamPrice && listed?.has_more) {
+    // Past the first page: ask by key, as checkout does.
+    try {
+      const found = await request((options) => stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], limit: 1 }, options), { paged: false });
+      teamPrice = (found?.data || []).find((price) => price.lookup_key === TEAM_SEAT_LOOKUP_KEY);
+    } catch {
+      checkDeadline();
+    }
+  }
+  if (listed?.has_more && !teamPrice) diagnostics.complete = false;
+  const wantedIds = new Set([CONFIG.STRIPE_PRICE_ID, ...configuredCheckoutPrices().map((price) => price.id)]
+    .map((id) => normalizeText(id)).filter(Boolean));
+  const wanted = teamPrice ? [teamPrice] : [];
+  let currentPrice = null;
+  for (const id of wantedIds) {
+    let price = listedPrices.find((candidate) => candidate.id === id);
+    if (!price) {
+      try {
+        price = await request((options) => stripe.prices.retrieve(id, options));
+      } catch {
+        checkDeadline();
+        if (!(teamPrice && id === normalizeText(CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY))) diagnostics.complete = false;
+        continue;
+      }
+    }
+    if (!price) continue;
+    if (id === normalizeText(CONFIG.STRIPE_PRICE_ID)) currentPrice = price;
+    wanted.push(price);
+  }
+  const productIds = new Set([CONFIG.STRIPE_PRODUCT_ID, ...wanted.map((price) => price.product)]
+    .map((id) => normalizeText(id)).filter(Boolean));
+  return buildStripePriceCatalog(currentPrice, listedPrices.filter((price) => productIds.has(normalizeText(price.product))), wanted);
+}
+
 async function listStripeReconciledRevenueEvents({ signal, deadline = Infinity } = {}) {
   const diagnostics = { status: 'ok', complete: true };
   const result = (events, status = diagnostics.status) => Object.defineProperty(events, 'reconciliation', { value: { ...diagnostics, status }, enumerable: false });
   const checkDeadline = () => {
     if (signal?.aborted || Date.now() >= deadline) throw Object.assign(new Error('Stripe reconciliation timeout'), { code: 'reconciliation_timeout' });
   };
-  const request = async (fn) => {
+  const request = async (fn, { paged = true } = {}) => {
     checkDeadline();
     const timeout = Math.max(1, Math.min(8000, deadline - Date.now()));
     const value = await withTimeout(withStripeReadSlot(() => fn({ timeout, maxNetworkRetries: 0 }), { signal }), timeout);
     checkDeadline();
-    if (value?.has_more || value?.lines?.has_more) diagnostics.complete = false;
+    if (paged && (value?.has_more || value?.lines?.has_more)) diagnostics.complete = false;
     return value;
   };
   const testEvents = parseTestStripeReconciledRevenueEvents();
@@ -2587,16 +2747,8 @@ async function listStripeReconciledRevenueEvents({ signal, deadline = Infinity }
     return result([], 'unavailable');
   }
 
-  const currentPrice = await request((options) => stripe.prices.retrieve(CONFIG.STRIPE_PRICE_ID, options));
-  const relatedPrices = await request((options) => stripe.prices.list({
-    product: CONFIG.STRIPE_PRODUCT_ID || currentPrice.product,
-    limit: 100,
-  }, options));
-  const priceCatalog = buildStripePriceCatalog(
-    currentPrice,
-    relatedPrices && Array.isArray(relatedPrices.data) ? relatedPrices.data : []
-  );
-  if (!priceCatalog.productId) {
+  const priceCatalog = await readStripePriceCatalog(stripe, request, checkDeadline, diagnostics);
+  if (!priceCatalog.productIds.size) {
     return result([], 'unavailable');
   }
 
@@ -3518,6 +3670,7 @@ function buildBillingSummaryFailure(error) {
 
 async function getBillingSummariesLive(optionsByWindow = {}, {
   listStripeReconciledRevenueEventsFn = listStripeReconciledRevenueEvents,
+  listStripeCheckoutOrdersFn = listStripeCompletedCheckoutOrders,
   listStripeCheckoutSessionDepthFn = listStripeCheckoutSessionDepth,
   signal,
 } = {}) {
@@ -3549,7 +3702,22 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
     controller.abort();
     signal?.removeEventListener('abort', abort);
   }
-  if (signal?.aborted) throw Object.assign(new Error('Collection stopped'), { code: 'collection_timeout' });
+  const stopIfAborted = () => {
+    if (signal?.aborted) throw Object.assign(new Error('Collection stopped'), { code: 'collection_timeout' });
+  };
+  stopIfAborted();
+  // The charge reconciliation often times out, so a trial's conversion comes from the session listing.
+  let checkoutOrders = [];
+  let listing = 'unavailable';
+  try {
+    checkoutOrders = await listStripeCheckoutOrdersFn({ deadline: Date.now() + 5000 });
+    listing = checkoutOrders.reconciliation?.status || 'ok';
+  } catch { /* reported below as an incomplete summary */ }
+  stopIfAborted();
+  if (listing === 'partial' || listing === 'unavailable') {
+    reconciliation = { ...reconciliation, complete: false, status: reconciliation.status === 'ok' ? 'partial' : reconciliation.status };
+  }
+  extraRevenueEvents = [...checkoutOrders.filter((entry) => entry.metadata?.convertedTrial), ...extraRevenueEvents];
   try {
     return Object.fromEntries(entries.map(([key, options]) => [key, {
       ...getBillingSummary({ ...options, extraRevenueEvents, checkoutSessionDepth }), reconciliation,
