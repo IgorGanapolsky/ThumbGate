@@ -88,6 +88,8 @@
   }
   </script>
 
+<link rel="stylesheet" href="/css/theme.css">
+  <script>(function(){var t='light';try{if(localStorage.getItem('thumbgate-theme')==='dark')t='dark'}catch(e){}document.documentElement.setAttribute('data-theme',t)})()</script>
   <style>
     :root {
       color-scheme: dark;
@@ -832,6 +834,34 @@
   .hero-benefits{margin:0 0 12px;padding:0;list-style:none;font-size:18px;color:#e6edf7}.hero-benefits li{margin:4px 0;padding-left:26px;position:relative}.hero-benefits li:before{content:"✓";position:absolute;left:0;color:#5eead4;font-weight:800}
     .hero-works-with{margin:0 0 14px;font-size:18px;color:#c9d3e0}
 .problem-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:18px}.problem{border:1px solid #1e2634;border-radius:14px;padding:18px;background:#0a0f16}.problem-q{margin:0 0 8px !important;font-size:22px !important;font-weight:700;color:#fff}.problem p{margin:0;font-size:18px;line-height:1.5}
+
+    /* Light mode (default for new visitors). Dark stays one click away: data-theme="dark" on <html>. */
+    :root[data-theme="light"] body { background: var(--bg); color: var(--text); }
+    :root[data-theme="light"] body { background: linear-gradient(180deg, #f7f9fc 0%, #eef3fa 100%); }
+    :root[data-theme="light"] .site-nav { background: rgba(255,255,255,0.92); border-bottom-color: var(--line); }
+    :root[data-theme="light"] section + section { border-top-color: var(--line); }
+    :root[data-theme="light"] .hero-lede, :root[data-theme="light"] .hero-lede-short, :root[data-theme="light"] .why-list, :root[data-theme="light"] .hero-pro strong, :root[data-theme="light"] .hero-benefits, :root[data-theme="light"] .hero-works-with, :root[data-theme="light"] .hero-agents-label { color: var(--text); }
+    :root[data-theme="light"] .hero-chip, :root[data-theme="light"] .hero-chip:visited { background: #fff; color: var(--text); border-color: #aab6c8; }
+    :root[data-theme="light"] .hero-chip small { color: var(--muted); }
+    :root[data-theme="light"] .release-badge { background: #fff; color: var(--muted); }
+    :root[data-theme="light"] .button-primary, :root[data-theme="light"] .button-primary:visited { background: var(--text); color: #fff !important; border-color: var(--text); }
+    :root[data-theme="light"] .hero-copy .actions .button-primary { background: var(--text) !important; color: #fff !important; }
+    :root[data-theme="light"] .problem, :root[data-theme="light"] .usecase, :root[data-theme="light"] .checkout-card, :root[data-theme="light"] .pro-card, :root[data-theme="light"] .app-pick label { background: #fff; border-color: var(--line); box-shadow: 0 6px 22px rgba(16,24,39,0.06); }
+    :root[data-theme="light"] .problem-q { color: var(--text); }
+    :root[data-theme="light"] .problem p, :root[data-theme="light"] .checkout-card p, :root[data-theme="light"] .offer-points li { color: var(--muted); }
+    :root[data-theme="light"] .hero-example-card { background: #fff; border-color: var(--line); }
+    :root[data-theme="light"] .hero-example-card .ex-row { background: #eef2f8; color: var(--text); }
+    :root[data-theme="light"] .hero-example-card .ex-warn { background: #fff4d6; border-color: #d99a1a; }
+    :root[data-theme="light"] .hero-example-card .ex-warn b { color: #8a5a00; }
+    :root[data-theme="light"] .checkout-card input[type="email"] { background: #fff; }
+    :root[data-theme="light"] .hero-steps li { background: #fff; color: var(--text); border-color: var(--line); }
+    /* Code windows stay dark in both modes, with their own dark palette. */
+    :root[data-theme="light"] .terminal, :root[data-theme="light"] .teach-demo, :root[data-theme="light"] #install pre.cc-cmd, :root[data-theme="light"] .itab-panel, :root[data-theme="light"] .try-panel, :root[data-theme="light"] .gate-demo > div {
+      --bg: #080b10; --panel: #111722; --text: #f5f7fb; --muted: #9ca8ba; --line: #273246; --cyan: #38d7ff; --green: #56e39f; --yellow: #ffd166; --red: #ff647c;
+    }
+    .ba-figure { margin: 0 0 24px; max-width: 360px; } .ba-figure img { display: block; width: 100%; height: auto; border-radius: 16px; }
+    .theme-img-dark { display: none; }
+    :root[data-theme="dark"] .theme-img-light { display: none; } :root[data-theme="dark"] .theme-img-dark { display: block; }
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -861,6 +891,7 @@
         <a class="nav-more" href="#security">Security</a>
         <button type="button" id="navPaidLoginBtn" data-cta-id="nav_paid_login" aria-expanded="false" aria-controls="paidLoginBar" onclick="window.tgTogglePaidLogin()" style="display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:8px 13px;border-radius:8px;border:1px solid rgba(56,215,255,0.45);background:rgba(56,215,255,0.08);color:var(--cyan);font-family:inherit;font-weight:800;font-size:16px;line-height:1;">Log in</button>
         <a id="navPaidDashboardLink" href="/dashboard" data-cta-id="nav_paid_dashboard" style="display:none;align-items:center;min-height:44px;min-width:44px;padding:8px 13px;border-radius:8px;border:1px solid rgba(86,227,159,0.45);background:rgba(86,227,159,0.12);color:var(--green);font-family:inherit;font-weight:800;font-size:16px;line-height:1;text-decoration:none;">Dashboard →</a>
+        <button type="button" class="theme-toggle" data-theme-toggle data-cta-id="nav_theme_toggle" aria-pressed="false" aria-label="Switch to dark mode"><span aria-hidden="true">◐</span> <span data-theme-label>Dark</span></button>
         <a class="nav-buy" href="/checkout/pro" data-cta-id="nav_pro_checkout">Get Pro</a>
       </div>
     </div>
@@ -1136,12 +1167,8 @@
         </script>
     </div>
 
-    <figure class="shell feedback-teaser" id="feedback-teaser" style="margin:0 auto 28px;max-width:760px;">
-      <video controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent example: one thumbs-down becomes a rule that warns before the next matching command" style="width:100%;height:auto;aspect-ratio:16 / 9;border-radius:14px;background:#0b1017;display:block;">
-        <source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4">
-      </video>
-      <figcaption class="hero-note" style="margin-top:8px;">22 seconds, no sound. Scripted local example: one thumbs-down becomes a rule, and the next matching command is warned about (warn by default).</figcaption>
-    </figure>
+    <!-- Slot for the everyday-words video (consumer-friendly videos live here; technical ones live on /how-it-works). -->
+    <div class="shell" id="everyday-video" data-slot="everyday-video"></div>
     <div class="shell gate-proof" data-trust-bar aria-label="Public evidence">
       <a href="https://github.com/IgorGanapolsky/ThumbGate/stargazers" rel="noopener">★ GitHub stars ↗</a>
       <a href="https://github.com/IgorGanapolsky/ThumbGate/actions?query=branch%3Amain">Latest CI results ↗</a>
@@ -1152,6 +1179,10 @@
     <section id="answers" class="band">
       <div class="shell">
         <h2>Five quick answers</h2>
+        <figure class="ba-figure">
+          <img class="theme-img-light" src="/assets/graphics/before-after-light.png" width="640" height="800" loading="lazy" alt="Two cards. Without ThumbGate: Monday a mistake, Tuesday the same mistake. With ThumbGate: Monday you type thumbs down, Tuesday it warns first.">
+          <img class="theme-img-dark" src="/assets/graphics/before-after-dark.png" width="640" height="800" loading="lazy" alt="Two cards. Without ThumbGate: Monday a mistake, Tuesday the same mistake. With ThumbGate: Monday you type thumbs down, Tuesday it warns first.">
+        </figure>
         <div class="problem-grid">
           <article class="problem"><p class="problem-q">Where do I give a thumbs down?</p><p>There is no button. In Claude Code, type "thumbs down:" in the chat and say what went wrong, like the example above.</p></article>
           <article class="problem"><p class="problem-q">Who sees the warning?</p><p>You do, and so does your AI. By default it is a warning and the action can still go ahead. The most dangerous commands are stopped. Stricter blocking is a setting you turn on.</p></article>
@@ -2103,6 +2134,7 @@ $ ... "terraform destroy" | thumbgate gate-check
     if (window.location.hash === '#login') window.tgTogglePaidLogin(true);
   })();
 </script>
+<script src="/js/theme.js" defer></script>
 <script src="/js/connect-panel.js" defer></script>
 <script src="/tg-analytics.js"></script>
 <script data-tg-posthog>

@@ -26,6 +26,8 @@
   "author": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky" }
 }
 </script>
+<link rel="stylesheet" href="/css/theme.css">
+<script>(function(){var t='light';try{if(localStorage.getItem('thumbgate-theme')==='dark')t='dark'}catch(e){}document.documentElement.setAttribute('data-theme',t)})()</script>
 <style>
   :root { --bg:#0b0f14; --panel:#111823; --border:#1e2a3a; --text:#e6edf3; --muted:#9aa7b4; --cyan:#39c5cf; --green:#56e39f; --amber:#f5b84b; --red:#f87171; }
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -86,7 +88,9 @@
   <a href="/architecture">Diagrams</a>
   <a href="/pricing">Pricing</a>
   <a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a>
+  <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" aria-label="Switch to dark mode"><span aria-hidden="true">◐</span> <span data-theme-label>Dark</span></button>
 </nav>
+<script src="/js/theme.js" defer></script>
 <main class="container">
   <h1>How ThumbGate works and where it runs</h1>
   <p class="lede">For the engineer evaluating it. ThumbGate sits between your AI coding agent and its tools. A thumbs-down you give becomes a rule, and the rule is checked locally before the next matching tool call. This page covers the parts, the data, and every place it runs, with the setup for each.</p>
@@ -111,6 +115,13 @@
 
   <h2 id="watch">Watch it work</h2>
   <p>Short videos with a voice and captions, no jargon. Terminal output is from real runs on a fresh install, trimmed for length. Lessons you teach it warn first; dangerous commands such as a push to main are blocked outright.</p>
+    <figure class="feedback-teaser" id="feedback-teaser" style="margin:0 auto 28px;max-width:760px;">
+      <video controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent example: one thumbs-down becomes a rule that warns before the next matching command" style="width:100%;height:auto;aspect-ratio:16 / 9;border-radius:14px;background:#0b1017;display:block;">
+        <source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4">
+      </video>
+      <figcaption class="hero-note" style="margin-top:8px;">22 seconds, no sound. Scripted local example: one thumbs-down becomes a rule, and the next matching command is warned about (warn by default).</figcaption>
+    </figure>
+
   <div style="max-width:960px;margin:0 auto 24px"><h3>See it block a force push (30 seconds, with voice and captions)</h3>
       <video controls preload="none" playsinline width="1920" height="1080" style="width:100%;height:auto;border-radius:10px" poster="/media/explainers/hero-30s-wide-poster.jpg" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs."><source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4"><track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default></video></div>
   <div class="grid">
