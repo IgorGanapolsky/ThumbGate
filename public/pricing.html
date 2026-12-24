@@ -124,6 +124,7 @@
     table.compare thead th { color:var(--cyan); font-size:.8rem; letter-spacing:.08em; text-transform:uppercase; }
     table.compare caption { text-align:left; color:var(--muted); padding-bottom:6px; }
     .table-scroll { max-width:100%; overflow-x:auto; }
+    .table-scroll:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
     @media (max-width:400px) {
       table.compare th, table.compare td { padding-inline:5px; }
     }
@@ -317,7 +318,7 @@
 
     <section id="plans-by-stage"><h2>Every plan, and what ships today</h2>
       <p>Each line says whether it ships now or is planned. Planned items are not part of any plan you can buy today.</p>
-      <div class="table-scroll"><table class="compare">
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Plan comparison table, scrolls sideways"><table class="compare">
         <caption>Free, Pro, Team and Enterprise (status checked against docs/business/open-core-boundary.json)</caption>
         <thead><tr><th scope="col">Plan</th><th scope="col">For</th><th scope="col">Ships today</th><th scope="col">Planned, not in any plan yet</th></tr></thead>
         <tbody>
