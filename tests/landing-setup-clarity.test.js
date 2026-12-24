@@ -56,8 +56,9 @@ test('Kiro install says where to run it, the gate-only check and removal, and st
   assert.match(kiro, /href="\/install#kiro"/);
   const card = read('install.html').match(/<article class="card" id="kiro">[\s\S]*?<\/article>/)[0];
   assert.match(card, /thumbgate kiro-gate/);
-  assert.match(card, /thumbgate uninstall<\/code> in your terminal/);
-  assert.match(card, /href="#github-tarball"/);
+  assert.match(card, /Remove only Kiro/);
+  assert.match(card, /Do not use <code>thumbgate uninstall<\/code> for this: it removes ThumbGate from every agent/, 'uninstall is not Kiro-only');
+  assert.match(card, /Do not add a bare <code>thumbgate init<\/code>/, 'the install step does not wire Claude Code');
   assert.match(card, /advisory/);
   assert.doesNotMatch(card, /--global/, '--global waits for a release that includes it');
 });
