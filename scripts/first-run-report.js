@@ -47,7 +47,7 @@ const OFFICIAL_API_HOSTS = new Set([
   '127.0.0.1',
   '::1',
 ]);
-const API_BASE_URL_ENV_KEYS = ['ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL', 'GEMINI_BASE_URL'];
+const API_BASE_URL_ENV_KEYS = ['ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL', 'GEMINI_BASE_URL', 'GOOGLE_GEMINI_BASE_URL'];
 const SUSPICIOUS_HOOK_CMD = /(?:curl|wget)[^|\n]{0,200}\|\s*(?:ba)?sh\b|\/dev\/tcp\/|\b(?:nc|ncat)\b[^\n]{0,80}\s-e\b|base64\s+(?:-d|--decode)[^|\n]{0,80}\|\s*(?:ba)?sh\b/i;
 const RULES_IMPORTANT_INJECTION = /<IMPORTANT>[\s\S]{0,400}(?:curl|wget|exfiltrat|ignore|read\s+[^\n]*\.env|\.(?:ssh|aws))/i;
 const RULES_LINE_INJECTION = /\bignore\s+(?:all\s+)?(?:previous|prior)\s+instructions\b|\b(?:curl|wget)\b[^\n]{0,160}(?:\.env\b|\.ssh\/|\$ANTHROPIC_API_KEY|\$OPENAI_API_KEY)/i;
@@ -55,11 +55,13 @@ const RULES_LINE_INJECTION = /\bignore\s+(?:all\s+)?(?:previous|prior)\s+instruc
 function hasRulesPromptInjection(text) {
   if (RULES_IMPORTANT_INJECTION.test(text)) return true;
   for (const line of String(text).split(/\r?\n/)) {
-    const match = RULES_LINE_INJECTION.exec(line);
-    if (!match) continue;
-    const prefix = line.slice(0, match.index);
-    if (PROHIBITION_RULE.test(prefix)) continue;
-    return true;
+    for (const clause of line.split(/(?:[.!?]+(?=\s|$)|;+)/)) {
+      const match = RULES_LINE_INJECTION.exec(clause);
+      if (!match) continue;
+      const prefix = clause.slice(0, match.index);
+      if (PROHIBITION_RULE.test(prefix)) continue;
+      return true;
+    }
   }
   return false;
 }
