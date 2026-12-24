@@ -31,6 +31,7 @@
 - #6938: VS Code extension on Windows: Capture Feedback, Show Stats and Init Workspace start ThumbGate, where they failed with `spawn npx ENOENT`. Init Workspace says so when `thumbgate init` fails.
 - The extension reaches the GitHub release and the marketplaces only after the build it starts is up. A Gemini settings link whose file does not exist yet stays a link.
 - The Gemini hook repair recognizes ThumbGate hooks that pass Node preload options or use `bash -lc`, leaves another tool's gate alone on a chained command, and says when it cannot save the settings.
+- On a machine with no hook runtime yet, the MCP server that `thumbgate init` sets up now starts from the checked GitHub release, not npm's frozen copy. Codex is the exception for now.
 - After a fresh install, a command no longer stays blocked with "release channel build not installed" because ThumbGate's runtime folder appeared while the first download was running.
 - #6930: Phone homepage: Get Pro is a clear outlined button in every link state instead of a grey underlined link that looked disabled.
 - #6757: The site keeps campaign and referrer host on page views and counts `/udemy` clicks, without path or query details.
