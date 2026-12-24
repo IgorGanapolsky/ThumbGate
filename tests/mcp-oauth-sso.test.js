@@ -399,7 +399,7 @@ test('the address after sign-in cannot leave this site', async () => {
 
 test('the owner\'s token is the owner\'s own account on Pro: unlimited thumbs, no admin or operator tool, key or data', async () => {
   const { access_token: token } = await connect(OWNER);
-  assert.deepEqual(await toolNames(token), [...FREE_TOOLS, 'prevention_rules', 'recall', 'retrieve_lessons', 'search_lessons'].sort());
+  assert.deepEqual(await toolNames(token), [...FREE_TOOLS, 'prevention_rules', 'retrieve_lessons', 'search_lessons'].sort());
   for (const name of ['set_branch_governance', 'approve_protected_action', 'session_report']) {
     const res = await call(token, name);
     assert.ok(res.body.error || res.body.result?.isError, `${name} was allowed`);
